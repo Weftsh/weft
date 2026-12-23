@@ -12,7 +12,7 @@ enum Past {
     Stays(&'static str),
 }
 
-const ENDS: [(&str, &str, Past); 11] = [
+const ENDS: [(&str, &str, Past); 12] = [
     (
         "alert_addresses",
         "token_until",
@@ -35,6 +35,7 @@ const ENDS: [(&str, &str, Past); 11] = [
         "expires_at",
         Past::Stays("the team's links are listed with who made each and when it ends"),
     ),
+    ("stripe_events", "lease_until", Past::Stays("an event whose lease ran out is handled again")),
     ("webhook_deliveries", "lease_until", Past::Stays("a delivery whose lease ran out is sent again")),
 ];
 

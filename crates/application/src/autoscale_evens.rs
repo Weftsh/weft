@@ -1,6 +1,6 @@
 //! The autoscaler's moves that even a full and an almost empty server out (decision 0246, `specs/tla/Autoscaler.tla`).
 //! The pool says which app would go (`weft_domain::autoscale_even`); what the pool does not hold is asked here, of that app
-//! alone: whether it has rested, and whether another server could get its build. If not, the rule is asked again without
+//! alone: whether it has rested, and whether any server can build it again. If not, the rule is asked again without
 //! it, in the same look. Then the move is booked only while the pool is as it was when it was decided.
 
 use weft_domain::autoscale::decide;
@@ -49,7 +49,8 @@ where
     }
 
     /// Whether an app may move for this now. Not if it moved, or a move of it was cancelled, within the policy's rest;
-    /// nor if a deployment routed as it came from a folder, as no other server can get that build yet.
+    /// nor if a deployment routed as it came from a folder: another server has that build only from the team's bucket
+    /// (decision 0096), and nothing here says that the bucket holds it and that server's agent takes it.
     async fn may_go(
         &self,
         project: &ProjectId,

@@ -2,7 +2,7 @@ import { Children, type ReactNode } from "react";
 
 import { spans } from "./spans.ts";
 
-/** `text` with each backticked span drawn as code (see `spans`). */
+/** `text` with each backticked span drawn as code, and each time kept on one line (see `spans`). */
 export function Words({ text }: { text: string }) {
   return (
     <>
@@ -12,6 +12,10 @@ export function Words({ text }: { text: string }) {
           <code key={index} className="rounded bg-muted px-1 py-px font-mono text-[0.9em] text-foreground">
             {span.text}
           </code>
+        ) : span.time ? (
+          <span key={index} className="whitespace-nowrap">
+            {span.text}
+          </span>
         ) : (
           span.text
         ),

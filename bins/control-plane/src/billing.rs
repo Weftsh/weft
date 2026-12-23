@@ -205,6 +205,8 @@ pub struct Billed {
     pub(crate) stripe: Stripe,
     /// HMAC-SHA256 under the webhook secret, whole (`whsec_...`), as Stripe signs.
     pub(crate) webhook: Arc<dyn MessageAuth>,
+    /// Told as an event of Stripe's is kept, for the loop that handles it (`crate::stripe_events`).
+    pub(crate) kept: Arc<tokio::sync::Notify>,
     pub(crate) price: String,
     /// The dashboard's Plan tab.
     pub(crate) return_url: String,
@@ -244,6 +246,7 @@ impl<S: Stores> AppState<S> {
         self.stripe = Some(Billed {
             stripe: Stripe(stripe),
             webhook: Arc::new(HmacSha256::new(webhook_secret)),
+            kept: Arc::default(),
             price: price.to_owned(),
             return_url: format!("{}/team/?tab=plan", self.public_url),
             paid_url: format!("{}/team/?tab=plan&paid=1", self.public_url),

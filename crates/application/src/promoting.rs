@@ -118,8 +118,9 @@ impl<S: ServerStore + MoveStore + SpreadStore + ?Sized, C: Clock + ?Sized> Placi
     /// Places `project`'s production if it is placed nowhere, for a deployment made as a preview that production
     /// comes to serve: on the server of the previews, which has its build, if production fits there; else where a
     /// production deploy would go, whose server builds it again; and where that is nowhere, with the previews all the
-    /// same, whose server runs it already. One with no commit, deployed from a folder, is built again by no other
-    /// server (`Builds::rebuild`), so its production goes with the previews whatever their server takes.
+    /// same, whose server runs it already. One with no commit, deployed from a folder, another server only takes from
+    /// the team's bucket, where there is one and it holds the build (`Builds::rebuild`), so its production goes with
+    /// the previews whatever their server takes.
     async fn place_production(
         &self,
         ours: &[Project],

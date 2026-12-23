@@ -121,6 +121,16 @@ Feature: Hosted billing: $5 a month with two servers, $3 for each after
     Then the control plane answers it 200
     And `weft billing` says "on: 1 server, $5.00 a month"
 
+  Scenario: Stripe is answered while the team's plan is being changed, and its word counts once that is done
+    Given the control plane bills through Stripe
+    And the team is on a plan
+    And another change to the team's plan is under way
+    When Stripe cancels the team's subscription
+    Then the control plane answers it 200
+    When that change is done
+    Then `weft activity` says once "plan lapsed: new deploys and servers wait for a card"
+    And `weft billing` says "lapsed: new deploys and servers wait for a card (weft billing checkout)"
+
   Scenario: An event signed with another secret is refused
     Given the control plane bills through Stripe
     When an event arrives signed with another secret

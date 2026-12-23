@@ -106,7 +106,7 @@ impl EdgeRecord {
     pub fn leads_nobody_when(&self) -> String {
         self.leads_nobody_at().map_or_else(
             || "two minutes after the last of Weft's names has left it".to_owned(),
-            |at| format!("at {}", at.iso8601()),
+            |at| format!("at {}", at.to_the_minute()),
         )
     }
 

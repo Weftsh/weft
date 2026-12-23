@@ -241,7 +241,10 @@ fn turning_off_points_names_back_and_gives_the_address_back_two_ttls_later() {
     let ended = block_on(world.edge().disable()).unwrap();
     assert_eq!(ended.ending, Some(world.clock.now()));
     let at = ended.given_back_at().unwrap();
-    assert_eq!(world.enable(), Err(EdgeError::TurningOff { address, when: format!("at {}", at.iso8601()) }));
+    assert_eq!(
+        world.enable(),
+        Err(EdgeError::TurningOff { address, when: format!("at {}", at.to_the_minute()) })
+    );
     assert_eq!(block_on(world.edge().disable()).unwrap(), ended, "turned off already");
     world.clock.advance(Duration::from_secs(119));
     world.pass();
@@ -329,7 +332,7 @@ fn an_account_holding_the_edge_address_is_not_disconnected_until_it_is_given_bac
              `weft edge disable` first, and disconnect it once the address is given back, two minutes later"
         )
     );
-    let at = block_on(world.edge().disable()).unwrap().given_back_at().unwrap().iso8601();
+    let at = block_on(world.edge().disable()).unwrap().given_back_at().unwrap().to_the_minute();
     let refused = disconnect().unwrap_err().to_string();
     assert!(
         refused.ends_with(&format!("it is given back at {at}, and the account can be disconnected then")),

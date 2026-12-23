@@ -44,9 +44,26 @@ impl Timestamp {
         if millis > now.plus(CLOCK_AHEAD).0 { now } else { Self(millis) }
     }
 
-    /// `2026-12-02T14:03:05.123Z`: ISO 8601 in UTC, to the millisecond (the proleptic Gregorian calendar).
+    /// `2026-12-02T14:03:05.123Z`: ISO 8601 in UTC, to the millisecond, for a program. A person is told
+    /// `to_the_minute`.
     pub fn iso8601(self) -> String {
-        let (days, rest) = (self.0 / 86_400_000, self.0 % 86_400_000);
+        let (date, rest) = (self.date(), self.0 % 86_400_000);
+        let (hours, minutes, seconds, ms) =
+            (rest / 3_600_000, rest / 60_000 % 60, rest / 1000 % 60, rest % 1000);
+        format!("{date}T{hours:02}:{minutes:02}:{seconds:02}.{ms:03}Z")
+    }
+
+    /// `2026-12-02 14:04 UTC`: from when something can be done, as a person is told: to the minute, rounded up, so it is
+    /// never early.
+    pub fn to_the_minute(self) -> String {
+        let up = Self(self.0.div_ceil(60_000).saturating_mul(60_000));
+        let rest = up.0 % 86_400_000;
+        format!("{} {:02}:{:02} UTC", up.date(), rest / 3_600_000, rest / 60_000 % 60)
+    }
+
+    /// `2026-12-02`: its day in UTC (the proleptic Gregorian calendar).
+    fn date(self) -> String {
+        let days = self.0 / 86_400_000;
         // Days since 1970-01-01 to a civil date: Howard Hinnant's algorithm, for non-negative days.
         let z = days + 719_468;
         let era = z / 146_097;
@@ -57,9 +74,7 @@ impl Timestamp {
         let day = doy - (153 * mp + 2) / 5 + 1;
         let month = if mp < 10 { mp + 3 } else { mp - 9 };
         let year = yoe + era * 400 + u64::from(month <= 2);
-        let (hours, minutes, seconds, ms) =
-            (rest / 3_600_000, rest / 60_000 % 60, rest / 1000 % 60, rest % 1000);
-        format!("{year:04}-{month:02}-{day:02}T{hours:02}:{minutes:02}:{seconds:02}.{ms:03}Z")
+        format!("{year:04}-{month:02}-{day:02}")
     }
 }
 
@@ -96,5 +111,16 @@ mod tests {
         assert_eq!(Timestamp::from_millis(0).iso8601(), "1970-01-01T00:00:00.000Z");
         assert_eq!(Timestamp::from_millis(951_782_400_000).iso8601(), "2000-02-29T00:00:00.000Z");
         assert_eq!(Timestamp::from_millis(1_796_220_185_123).iso8601(), "2026-12-02T14:03:05.123Z");
+    }
+
+    #[test]
+    fn tells_a_person_the_minute_and_never_one_too_early() {
+        let said = |millis| Timestamp::from_millis(millis).to_the_minute();
+        // What the refusal of one share link too many printed as `2026-12-24T22:41:42.646Z`.
+        assert_eq!(said(1_798_152_102_646), "2026-12-24 22:42 UTC");
+        assert_eq!(said(1_798_152_120_000), "2026-12-24 22:42 UTC", "a whole minute is that one");
+        assert_eq!(said(1_798_152_120_001), "2026-12-24 22:43 UTC");
+        assert_eq!(said(1_798_761_599_999), "2027-01-01 00:00 UTC", "into the next year");
+        assert!(said(u64::MAX).ends_with(" UTC"), "the far future is not a panic");
     }
 }

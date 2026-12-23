@@ -17,8 +17,8 @@ pays for goes unused. When may Weft move an app only because of memory, and what
 - **Rest.** An app that moved in the last 24 hours, for any reason, or whose move was cancelled in them, is passed over, and
   the next one is taken.
 - **One at a time**, and none while another move of the team is under way.
-- **An app from a folder stays** (2026-12-23), if any deployment routed as it has no commit: no other server can get its
-  build yet.
+- **An app from a folder stays** (2026-12-23), if any deployment routed as it has no commit: only the bucket may have its
+  build (0096), and no look knows that it does. A drain moves it.
 - **No hold at the limit is told** (2026-12-23) while an app is left to move, or while a move the autoscaler booked is under
   way, which may make the room that is short.
 - **A server is still added first** when memory is short below the limit (0025, 0093). Weft evens out where it would

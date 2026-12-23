@@ -87,9 +87,15 @@ fn router_for(dir: &TempDir, port: u16, keys: &TempDir) -> Arc<RouterState> {
     Arc::new(state.with_wake_waits(Duration::from_millis(200), Duration::from_millis(200)))
 }
 
-/// Serves HTTPS, and with it the channel between routers, for `state` at `address` on `port`.
-async fn serve_at(address: IpAddr, port: u16, dir: &TempDir, state: Arc<RouterState>) {
-    let listener = tokio::net::TcpListener::bind((address, port)).await.unwrap();
+/// `listener`, bound since its port was picked, for a router to serve on.
+fn served(listener: std::net::TcpListener) -> tokio::net::TcpListener {
+    listener.set_nonblocking(true).unwrap();
+    tokio::net::TcpListener::from_std(listener).unwrap()
+}
+
+/// Serves HTTPS, and with it the channel between routers, for `state` on `listener`.
+fn serve_on(listener: std::net::TcpListener, dir: &TempDir, state: Arc<RouterState>) {
+    let listener = served(listener);
     let certificates = Arc::new(Certificates::load(dir.path().join("certs"), TestCa::new().unwrap()));
     tokio::spawn(crate::https::serve(listener, state, certificates));
 }
@@ -111,13 +117,14 @@ async fn two(
 ) -> Two {
     let (spread_keys, home_keys) = (TempDir::new("router-spread-keys"), TempDir::new("router-spread-keys"));
     let (spread_public, home_public) = (key(&spread_keys).1, key(&home_keys).1);
-    let port = weft_testkit::free_port();
+    let [there, here] = weft_testkit::listeners([THERE, HERE]);
+    let port = here.local_addr().unwrap().port();
     let home_dir = shop_at(home, home_more, &[("srv_b", HERE, &spread_public)], home_runs).await;
     let home_router = router_for(&home_dir, port, &home_keys);
-    serve_at(THERE, port, &home_dir, Arc::clone(&home_router)).await;
+    serve_on(there, &home_dir, Arc::clone(&home_router));
     let spread_dir = shop_at(spread, &[], &[("srv_a", THERE, &home_public)], spread_runs).await;
     let spread_router = router_for(&spread_dir, port, &spread_keys);
-    serve_at(HERE, port, &spread_dir, Arc::clone(&spread_router)).await;
+    serve_on(here, &spread_dir, Arc::clone(&spread_router));
     Two { spread: spread_router, home: home_router, _kept: [spread_dir, home_dir, spread_keys, home_keys] }
 }
 
@@ -209,11 +216,11 @@ fn a_request_this_server_asked_an_edge_server_passed_or_an_app_called_stays_wher
     assert!(super::stays(&passed), "sent here over the channel, or passed here by an edge server");
 }
 
-/// A stand-in for the router of another of shop's servers on `address`: its own answer to the authority's challenge
+/// A stand-in for the router of another of shop's servers on `listener`: its own answer to the authority's challenge
 /// `theirs`, "No such challenge." to any other, and how many it was asked, and how many came marked as sent on.
-async fn other_router(address: IpAddr, port: u16) -> Arc<(AtomicUsize, AtomicUsize)> {
+fn other_router(listener: std::net::TcpListener) -> Arc<(AtomicUsize, AtomicUsize)> {
     let counts = Arc::new((AtomicUsize::new(0), AtomicUsize::new(0)));
-    let listener = tokio::net::TcpListener::bind((address, port)).await.unwrap();
+    let listener = served(listener);
     let seen = Arc::clone(&counts);
     let answers = axum::Router::new().fallback(any(move |request: Request| {
         let seen = Arc::clone(&seen);
@@ -255,8 +262,9 @@ async fn challenge(state: &Arc<RouterState>, token: &str, marked: bool) -> (Stat
 
 #[tokio::test]
 async fn asks_the_apps_other_servers_for_a_challenge_it_cannot_answer_marked_so_none_sends_it_on_again() {
-    let port = weft_testkit::free_port();
-    let counts = other_router(THERE, port).await;
+    let [there] = weft_testkit::listeners([THERE]);
+    let port = there.local_addr().unwrap().port();
+    let counts = other_router(there);
     let (here, _dir) = with_tls(port).await;
     assert_eq!(challenge(&here, "ours", false).await, (StatusCode::OK, "ours.here".to_owned()), "its own");
     assert_eq!(counts.0.load(Ordering::SeqCst), 0, "one it can answer, it answers alone");

@@ -294,8 +294,9 @@ starts, such as `NODE_OPTIONS`, are left out and named: `weft dev --allow-env NO
 team's bucket by a URL the control plane signs, or, for a team with no bucket, to the control plane, which holds it
 only until its build has ended, and at most 20 folders of a team at once (500 MB of them); the server that builds it
 checks it against what was packed before unpacking it. Add `--branch feature/login` for a preview, or `--dry-run` to
-see what it would deploy and send nothing. A folder deploy has no commit to build again, so for now only the server it
-was first deployed on runs it, with a bucket or without.
+see what it would deploy and send nothing. A folder deploy has no commit to build again. With the team's bucket,
+another server takes its build from there, so the app moves, spreads and starts elsewhere when its server fails, as any
+other does. Without a bucket, only the server it was first deployed on runs it.
 
 ### Going back
 
@@ -321,7 +322,8 @@ from the team's bucket or builds it again from the same commit, once any build a
 until that is done it goes on serving the deployment it served before (decision 0036). So visitors still get the one
 you left for as long as the build takes, and while it fails, which is tried again every ten minutes.
 `weft deployments list shop` and the Deployments tab say which one they get, and why the build failed (decision 0222). A
-deployment made from a folder has no commit to build again, so only the server it was first deployed on runs it.
+deployment made from a folder has no commit to build again: another server takes its build from the team's bucket, and
+where the bucket does not hold it, or the team has none, only the server it was first deployed on runs it.
 
 ### Builds: frameworks, Node and the build cache
 

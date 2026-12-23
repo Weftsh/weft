@@ -140,7 +140,7 @@ fn takes_another_app_once_a_move_is_cancelled_and_the_same_one_again_a_day_later
     assert_eq!(next(), "prj_a1");
 }
 
-/// No other server can get its build yet, with a bucket or without one.
+/// Whether another server can get its build is not known here: only the team's bucket may have it (decision 0096).
 #[test]
 fn leaves_an_app_that_came_from_a_folder_and_takes_another() {
     let world = World::new(1024, "2", ScalingMode::On);

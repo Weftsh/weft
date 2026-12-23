@@ -1,7 +1,6 @@
 //! The wall a build runs behind, tried from inside by a Dockerfile that means to get out.
 
 use std::io::{Read, Write};
-use std::net::TcpListener;
 use std::path::Path;
 use std::process::Command;
 use std::sync::Arc;
@@ -19,7 +18,7 @@ use super::{Behind, pasta};
 /// A page only the server's own programs may read, on its loopback, as an app's port or the agent's is; and how often
 /// it was asked for.
 fn secret() -> (u16, Arc<AtomicUsize>) {
-    let listener = TcpListener::bind(("127.0.0.1", weft_testkit::free_port())).unwrap();
+    let listener = weft_testkit::listener();
     let (port, asked) = (listener.local_addr().unwrap().port(), Arc::new(AtomicUsize::new(0)));
     let count = Arc::clone(&asked);
     std::thread::spawn(move || {
