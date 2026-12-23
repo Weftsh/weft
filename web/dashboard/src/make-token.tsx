@@ -17,6 +17,7 @@ export function MakeToken() {
   const [days, setDays] = useState(DEFAULT_DAYS);
   const [production, setProduction] = useState(false);
   const projects = useOperation("projects.list", {}).data ?? [];
+  const daysError = wrongDays(days);
   const command = makeCommand({ name, project, days, production });
 
   return (
@@ -46,14 +47,14 @@ export function MakeToken() {
           onChange={setProject}
         />
       </div>
-      <Advanced defaults="it stops in 30 days">
+      <Advanced defaults="it stops in 30 days" wrong={daysError !== undefined}>
         <TextField
           name="days"
           label="Days"
           inputMode="numeric"
           value={days}
           onValueChange={setDays}
-          error={wrongDays(days)}
+          error={daysError}
         />
       </Advanced>
       <CheckboxField name="production" value="yes" label="Production too" onCheckedChange={setProduction} />

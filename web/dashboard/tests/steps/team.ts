@@ -130,6 +130,10 @@ When("I ask for it to last {int} days", async ({ page }, days: number) => {
   await tokenForm(page).getByRole("textbox", { name: "Days" }).fill(String(days));
 });
 
+When("I try to close {string}", async ({ page }, words: string) => {
+  await tokenForm(page).locator("summary", { hasText: words }).click();
+});
+
 When("I ask for production too", async ({ page }) => {
   await tokenForm(page).getByRole("checkbox", { name: "Production too" }).click();
 });
@@ -177,6 +181,16 @@ Then("the token it made is taken by the API as {string}", async ({ request }, na
 Then("the tokens list has {string} reaching {string}", async ({ page }, name: string, reach: string) => {
   const row = page.getByRole("list", { name: "Tokens" }).getByRole("listitem").filter({ hasText: name });
   await expect(row).toContainText(reach);
+});
+
+// The CLI makes the token, so nothing on the page is told of it: the list reads itself again every few seconds.
+Then("the open page lists {string} reaching {string}", async ({ page }, name: string, reach: string) => {
+  const row = page.getByRole("list", { name: "Tokens" }).getByRole("listitem").filter({ hasText: name });
+  await expect(row).toContainText(reach, { timeout: 10_000 });
+});
+
+Then("I do not see the token's days", async ({ page }) => {
+  await expect(tokenForm(page).locator("input[name=days]")).toBeHidden();
 });
 
 Then("the page does not show the token it made", async ({ page }) => {

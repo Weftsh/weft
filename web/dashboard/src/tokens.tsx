@@ -2,17 +2,20 @@
 
 // The team's tokens, as `weft tokens list` shows them: whose each is, what it reaches and when it stops, never the
 // token. Revoking one asks for its id to be typed; whatever uses it is refused from its next request. A token for
-// an agent is made in the terminal, with the command the form above the list writes.
+// an agent is made in the terminal, with the command the form above the list writes, so nothing here is told of it: the
+// list is read again every few seconds, and shows a token just made without reloading the page.
 
 import { call, type Token } from "@weft/sdk";
 import { Card, Confirm, Notice } from "@weft/ui";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { MakeToken } from "./make-token.tsx";
 import { Reveal } from "./reveal.tsx";
 import { reaches, stops } from "./token-words.ts";
 import { useOperation } from "./use-operation.ts";
 import { ago, at } from "./when.ts";
+
+const EVERY_MS = 5000;
 
 function Row({ token, onRevoked }: { token: Token; onRevoked: (said: string) => void }) {
   // A client's name is its own claim, so it is shown quoted.
@@ -49,11 +52,16 @@ function Row({ token, onRevoked }: { token: Token; onRevoked: (said: string) => 
 
 export function Tokens() {
   const list = useOperation("tokens.list", {});
+  const { reload } = list;
+  useEffect(() => {
+    const timer = setInterval(reload, EVERY_MS);
+    return () => clearInterval(timer);
+  }, [reload]);
   const [said, setSaid] = useState<string>();
   const tokens = list.data;
   const revoked = (words: string) => {
     setSaid(words);
-    list.reload();
+    reload();
   };
   return (
     <section aria-labelledby="tokens-heading" className="grid gap-3">

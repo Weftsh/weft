@@ -35,6 +35,7 @@ Feature: The dashboard: a team's members, tokens and activity
     And the page has no button that makes a token
     When I run the command the page wrote with a token of my own
     Then the token it made is taken by the API as "claude"
+    And the open page lists "claude" reaching "previews of agentic, for 7 more days"
     When I reload the page
     Then the tokens list has "claude" reaching "previews of agentic, for 7 more days"
     And the page does not show the token it made
@@ -63,6 +64,12 @@ Feature: The dashboard: a team's members, tokens and activity
     And I ask for it to last 400 days
     Then I see "a token works for 1 to 365 days, not 400"
     And the page writes no command
+    When I try to close "Advanced"
+    Then I see "a token works for 1 to 365 days, not 400"
+    When I ask for it to last 7 days
+    Then the page writes the command "weft tokens create --name claude --project agentic --days 7"
+    When I try to close "Advanced"
+    Then I do not see the token's days
 
   Scenario: A name no token may have is refused, and says what one may hold
     Given the team has a project "agentic" from "acme/agentic"
