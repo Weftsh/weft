@@ -136,6 +136,8 @@ pub(crate) struct Weft {
     pub(crate) dns: Option<crate::steps::names::Answering>,
     /// What the last of them was given when it asked for work.
     pub(crate) claimed: Option<weft_contracts::Claimed>,
+    /// The job each of them was last given.
+    pub(crate) given: std::collections::BTreeMap<String, weft_contracts::AssignedJob>,
     /// The server the autoscaler added, by id.
     pub(crate) made_by_autoscaler: Option<String>,
     /// What the server's last turn did: `Some(None)` when there was nothing to do.

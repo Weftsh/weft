@@ -22,6 +22,13 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - **A deploy is never built on two servers at once** where a build server builds for the others. Asked for in the same
   moment, its build ahead and its own job could go to a server each, and its `release:` command ran on both. A build
   server that goes offline part way holds the deploy back until its turn runs out, half a minute (decision 0094).
+- **A deploy no longer waits behind another app's build while one of your servers has nothing to do.** With a bucket
+  connected, an idle server with the same kind of processor builds it at once, and the app's server takes the build from the
+  bucket and puts it live. The app stays where it is. The deploy's `release:` command then runs on the server that builds,
+  so a database that lets in only the app's server has to let in the team's others too. To keep a server from building for
+  others, label it without `build`: `weft servers label srv_2 prod,preview` (decision 0094).
+- **Two deploys of one app are built one after the other with several build servers too.** Two build servers could build
+  them side by side, and their `release:` commands could overlap (decision 0094).
 - **The autoscaler counts the memory waiting apps need together.** Three new apps that each fit into the same last gap
   counted as none waiting, and no server was added for the two that do not fit. Apps of a failed server take the room
   there is first, then new apps, the oldest deploy first (decision 0025).

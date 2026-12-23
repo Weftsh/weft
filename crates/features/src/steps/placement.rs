@@ -49,6 +49,11 @@ pub(super) async fn agent_call_with(
 }
 
 pub(super) async fn ask_for_work(world: &mut Weft, server: &str) -> Claimed {
+    ask_as(world, server, false).await
+}
+
+/// `server`'s agent asks for work, as one that takes one-off commands when it `runs` them.
+pub(super) async fn ask_as(world: &mut Weft, server: &str, runs: bool) -> Claimed {
     let memory_mb = world.other_servers.iter().find(|(id, _)| id == server).map(|(_, mb)| *mb);
     let cpus = world.processors.iter().find(|(id, _)| id == server).map(|(_, cpus)| *cpus);
     let arch = world.processor_kinds.iter().find(|(id, _)| id == server).map(|(_, kind)| kind.clone());
@@ -69,7 +74,7 @@ pub(super) async fn ask_for_work(world: &mut Weft, server: &str) -> Claimed {
         edge_address: None,
         went_back: None,
         moves: Vec::new().into(),
-        runs: false,
+        runs,
         builds_ahead: world.build_servers.iter().any(|id| id == server),
         spreads: false,
         plain_processes: false,
@@ -80,7 +85,11 @@ pub(super) async fn ask_for_work(world: &mut Weft, server: &str) -> Claimed {
     };
     let body =
         agent_call(world, "POST", "/v1/agent/claim".to_owned(), Some(serde_json::to_value(hello).unwrap()));
-    serde_json::from_str(&body.await).unwrap()
+    let claimed: Claimed = serde_json::from_str(&body.await).unwrap();
+    if let Some(job) = &claimed.job {
+        world.given.insert(server.to_owned(), job.clone());
+    }
+    claimed
 }
 
 /// One server's agent asks for work until there is none, and reports each build as made.

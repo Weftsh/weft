@@ -57,6 +57,7 @@ pub mod failover;
 pub mod firewall;
 mod free_gate;
 pub mod github_app;
+mod helping;
 pub mod idempotency;
 mod image_build;
 pub mod import_plan;

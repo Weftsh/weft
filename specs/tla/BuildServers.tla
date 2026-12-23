@@ -30,8 +30,10 @@
 (* an idle server is given the prebuild then. Free again, it leaves the    *)
 (* deploy to a server that holds the prebuild. One that is only queued, or *)
 (* whose builder went quiet, also on the last attempt, it closes, and      *)
-(* builds the revision itself. A newer deploy is neither built ahead nor   *)
-(* taken until the older one has ended.                                    *)
+(* builds the revision itself.                                             *)
+(*                                                                         *)
+(* Whichever labels the app's server carries, a newer deploy is neither    *)
+(* built ahead nor taken until the older one has ended.                    *)
 (*                                                                         *)
 (* Every server of the team, one taken or removed since among them, can    *)
 (* write over what the bucket holds at any time; the app's server takes    *)
@@ -52,7 +54,9 @@
 (* once as it comes back, though another holds the prebuild; "queued" has  *)
 (* it wait for a prebuild that is only queued, which an idle server may    *)
 (* then still take; "newer" has it take the newer deploy while the older   *)
-(* one is with its builder.                                                *)
+(* one is with its builder. Of either: "overlap" has an older deploy count *)
+(* only while its job waits, so the newer one is built ahead while the     *)
+(* app's server builds the older.                                          *)
 (***************************************************************************)
 EXTENDS Naturals
 
@@ -99,8 +103,9 @@ AtWork(s) ==
     \/ busy[s]
     \/ \E d \in Ds : IF s = App THEN deploy[d] = "leased" ELSE pre[d].holder = s
 
-\* Whether an older deploy of the app has yet to end.
-OlderFirst(d) == \E o \in Ds : o < d /\ revision[o] = "building"
+\* Whether an older deploy of the app has yet to end: also one a server builds, whose job waits no longer.
+OlderFirst(d) == \E o \in Ds :
+    o < d /\ revision[o] = "building" /\ (Variant = "overlap" => deploy[o] = "queued")
 
 TypeOK ==
     /\ carries \in BOOLEAN
@@ -129,14 +134,14 @@ Init ==
     /\ fooled = FALSE /\ late = FALSE
     /\ revision = [d \in Ds |-> "building"]
 
-\* Whether an app's server that carries build is helped with deploy d: it is at work, and no older deploy comes first.
-Helped(d) == (AtWork(App) \/ Variant = "queued") /\ ~OlderFirst(d)
+\* Whether an app's server that carries build is helped: it is at work.
+Helped == AtWork(App) \/ Variant = "queued"
 
 \* The prebuild is queued, once by its key, while the deploy's job waits: for an app's server without build while a
-\* build server is online, for one that carries it as an idle server asks for work.
+\* build server is online, for one that carries it as an idle server asks for work. No older deploy comes first.
 Queue(d) ==
-    /\ deploy[d] = "queued" /\ pre[d].state = "none"
-    /\ IF carries THEN Helped(d) /\ \E b \in BuildServers : online[b] /\ ~AtWork(b) ELSE Elsewhere
+    /\ deploy[d] = "queued" /\ pre[d].state = "none" /\ ~OlderFirst(d)
+    /\ IF carries THEN Helped /\ \E b \in BuildServers : online[b] /\ ~AtWork(b) ELSE Elsewhere
     /\ pre' = [pre EXCEPT ![d].state = "queued"]
     /\ UNCHANGED <<servers, code, deploy, kept, has, compiled, note, fooled, late, revision>>
 
@@ -144,7 +149,7 @@ Queue(d) ==
 ClaimPre(b, d) ==
     /\ online[b] /\ ~AtWork(b) /\ pre[d].state = "queued"
     /\ (Variant = "stale" \/ deploy[d] = "queued")
-    /\ (carries => Helped(d))
+    /\ ~OlderFirst(d) /\ (carries => Helped)
     /\ late' = (late \/ deploy[d] # "queued")
     /\ pre' = [pre EXCEPT ![d] = [state |-> "leased", holder |-> b, attempts |-> @.attempts + 1]]
     /\ UNCHANGED <<servers, code, deploy, kept, has, compiled, note, fooled, revision>>
@@ -196,14 +201,14 @@ Forge(d) ==
 
 \* When the app's server, free to ask for work, may take the deploy's job.
 MayClaim(d) ==
-    IF carries
-       THEN /\ (~Held(d) \/ Variant = "both")
-            /\ (pre[d].state # "queued" \/ Variant # "queued")
-            /\ (~OlderFirst(d) \/ Variant = "newer")
-       ELSE CASE Variant = "eager" -> TRUE
-              [] Variant = "waits" -> Over(d) \/ (pre[d].state = "none" /\ ~Elsewhere)
-              [] Variant = "away" -> Over(d) \/ ~Elsewhere
-              [] OTHER -> Over(d) \/ (~Elsewhere /\ ~Held(d))
+    /\ ~OlderFirst(d) \/ Variant = "newer"
+    /\ IF carries
+          THEN /\ (~Held(d) \/ Variant = "both")
+               /\ (pre[d].state # "queued" \/ Variant # "queued")
+          ELSE CASE Variant = "eager" -> TRUE
+                 [] Variant = "waits" -> Over(d) \/ (pre[d].state = "none" /\ ~Elsewhere)
+                 [] Variant = "away" -> Over(d) \/ ~Elsewhere
+                 [] OTHER -> Over(d) \/ (~Elsewhere /\ ~Held(d))
 
 \* The app's server claims its job. One whose prebuild failed is failed then and there, with the prebuild's reason. A
 \* prebuild given up because its builders went quiet does the same, unless the app's server carries build: it builds.
@@ -277,9 +282,9 @@ PrebuildsOnlyWhileWaiting == ~late
 \* The app's server never works a deploy while another server holds its prebuild, whichever labels it carries.
 NeverBoth == \A d \in Ds : ~(deploy[d] = "leased" /\ Held(d))
 
-\* Two deploys of an app whose server carries build are never at work at once, on whichever servers.
+\* Two deploys of one app are never at work at once, on whichever servers.
 OneDeployAtATime ==
-    carries => \A d, e \in Ds : (deploy[d] = "leased" \/ Held(d)) /\ (deploy[e] = "leased" \/ Held(e)) => d = e
+    \A d, e \in Ds : (deploy[d] = "leased" \/ Held(d)) /\ (deploy[e] = "leased" \/ Held(e)) => d = e
 
 \* Every deploy ends, ready or failed, whatever its build servers do.
 EventuallyEnds == \A d \in Ds : <>(revision[d] # "building")

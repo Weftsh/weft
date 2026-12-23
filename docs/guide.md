@@ -116,7 +116,14 @@ once it has it, so the servers that run apps stay calm while builds run. A build
 naming the build server, and the app's server builds nothing; with no build server online, or no bucket, the app's
 server builds it itself (decision 0094). A build may hold programs compiled for the processor it was made on, so a build
 server builds only for servers with its own kind, x86_64 or aarch64: with servers of both kinds, label a build server of
-each, or a server with none of its kind builds its own deploys. It also shows where each server is reached: its agent reports the address its route to the
+each, or a server with none of its kind builds its own deploys. You need not label anything for a deploy to skip a queue:
+once a bucket is connected, a deploy whose server is at work on another build or a `weft run` is built at once on one of
+your servers that has nothing to do, and the app's server takes it from the bucket and puts it live. The app stays where it
+is. The idle server has to carry `build`, as every server does until you label it, and to have the same kind of
+processor. The build **and the `release:` command** then run on that other server: a database that lets in only the app's
+server has to let in your other servers too. To stop it, label servers without `build` (`weft servers label srv_2
+prod,preview`): one without `build` never builds for others, and if none of your servers carries it, each builds its own.
+Two deploys of one app are always built one after the other, so their `release:` commands never overlap. It also shows where each server is reached: its agent reports the address its route to the
 control plane leaves from, which on most servers is their public one, or `WEFT_PUBLIC_ADDRESS` on a server
 behind NAT: add `WEFT_PUBLIC_ADDRESS=<its public address>` to `/etc/weft/agent.env` there and run `systemctl restart
 weft-agent`, once, as installing Weft on it again keeps that line. That is where Weft points the names of the apps it

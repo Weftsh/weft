@@ -1,28 +1,44 @@
 //! Prebuilds (decision 0094, `specs/tla/BuildServers.tla`): a deploy built ahead on one of the team's build servers
 //! and kept in its bucket, for the server its app is placed on to take. The deploy's own job stays where it was,
 //! claimed only by the app's server and ending the deployment; its prebuild is queued beside it, once, as the app's
-//! server asks, and claimed only by a build server while the deploy's job waits. The deploy's job waits while its
-//! prebuild is queued or running, unless no build server is online.
+//! server asks, or as an idle server does while the app's is at work (`helping`), and claimed only by a server that
+//! builds for others while the deploy's job waits. The deploy's job waits while a server holds its prebuild. The job of
+//! an app whose server does not carry `build` also waits for one that is queued, unless no build server is online. No
+//! deploy is built ahead while an older one of its app is still building.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use weft_domain::{
-    BuildEnd, Job, JobId, JobState, Lease, Revision, RevisionId, RevisionStatus, ServerId, ServerRecord,
-    Timestamp, builds_for_others, hands_builds_over, may_build_for, prebuild_failed,
+    BuildEnd, Job, JobId, JobState, Lease, Prebuild, ProjectId, Revision, RevisionId, RevisionStatus,
+    STOPPED_RESPONDING, ServerId, ServerLabel, ServerRecord, Timestamp, builds_for_others, hands_builds_over,
+    may_build_for, prebuild_failed,
 };
 use weft_ports::{Clock, DeploymentStore, Ids, JobQueue, JobQueueError, MoveStore, ServerStore, SpreadStore};
 
 use crate::builds::{BuildError, Builds};
+use crate::deployments::DeployError;
 use crate::free_gate::PlanGate;
 use crate::placing::app_of;
 
 /// Why a prebuild nobody needs any more is closed without being built.
 const NOT_NEEDED: &str = "its app's server took the deploy's job first: nothing was built ahead";
 
+/// Whether a prebuild that ended for `reason` left its deploy to the app's server to build: nobody built it, or its
+/// builders went quiet and the app's server `carries` the label `build`, so that it builds its own.
+fn left_to_the_apps_server(reason: &str, carries: bool) -> bool {
+    reason == NOT_NEEDED || (carries && reason == STOPPED_RESPONDING)
+}
+
+/// Whether `server` carries `build`, by its team's `records`. One that is not on record carries every label.
+pub(crate) fn carries_build(server: &ServerId, records: &[ServerRecord]) -> bool {
+    let on_record = records.iter().find(|record| &record.id == server);
+    on_record.is_none_or(|record| record.labels.contains(&ServerLabel::build()))
+}
+
 /// What the server asking for work makes of the prebuilds of the team's deploys, as it asks.
 #[derive(Debug, Default)]
 pub(crate) struct Ahead {
-    /// The deploys' jobs of apps on the asking server that wait while their prebuild is queued or running.
+    /// The deploys' jobs of apps on the asking server that wait for their prebuild.
     pub(crate) held: BTreeSet<JobId>,
     /// The deploys' jobs whose prebuild failed, with why: the asking server closes them, failing the deployment.
     pub(crate) failed: BTreeMap<JobId, String>,
@@ -30,8 +46,11 @@ pub(crate) struct Ahead {
     pub(crate) built: BTreeSet<JobId>,
     /// The revisions whose deploy's job waits: only their prebuilds are built.
     pub(crate) waiting: BTreeSet<RevisionId>,
-    /// Those of `waiting` whose prebuild the asking server may take: it builds for the server their app runs on.
+    /// Those of `waiting` whose queued prebuild the asking server may take before anything else: it builds for the
+    /// server their app runs on, which does not carry `build`.
     pub(crate) builds: BTreeSet<RevisionId>,
+    /// Whether the asking server hands its builds over: it builds a deploy only when nobody else can.
+    pub(crate) hands_over: bool,
     /// Whether a prebuild was queued just now, which a build server's held claim should hear of.
     pub(crate) queued: bool,
 }
@@ -83,8 +102,8 @@ impl<
         Ok(ahead)
     }
 
-    /// Queues the prebuild of each of `deploys`, whose apps are on `server`, once, if `server` hands its builds over, and
-    /// says in `ahead` what became of each.
+    /// Says in `ahead` what became of the prebuild of each of `deploys`, whose apps are on `server`. If `server` hands its
+    /// builds over, it queues first the one of the app's oldest deploy, once.
     pub(crate) async fn hand_over(
         &self,
         server: &ServerId,
@@ -93,36 +112,79 @@ impl<
         deploys: &[&Job],
         ahead: &mut Ahead,
     ) -> Result<(), BuildError> {
-        let now = self.clock.now();
-        if !hands_builds_over(server, records, bucket, now) {
-            return Ok(());
-        }
+        let hands_over = hands_builds_over(server, records, bucket, self.clock.now());
+        ahead.hands_over = hands_over;
+        let carries = carries_build(server, records);
+        let mut prebuilds = self.prebuilds_of(deploys).await?;
         for deploy in deploys {
-            let Some(kind) = deploy.kind.ahead() else { continue };
-            let id =
-                JobId::parse(&self.ids.next("job")).map_err(|e| JobQueueError::Unavailable(e.to_string()))?;
-            let lease = Lease::new(self.policy.max_attempts, self.policy.max_renewals);
-            let prebuild = crate::traced_jobs::Traced(self.jobs)
-                .enqueue(Job { id: id.clone(), kind, lease, created_at: now })
-                .await?;
-            ahead.queued |= prebuild.id == id;
-            match prebuild.lease.state {
-                JobState::Succeeded => {
+            let prebuild = match prebuilds.remove(deploy.kind.revision()) {
+                None if hands_over && self.comes_first(deploy).await? => {
+                    let (prebuild, new) = self.queue_ahead(deploy).await?;
+                    ahead.queued |= new;
+                    Prebuild::of(&prebuild, self.clock.now())
+                }
+                // Nobody takes it while an older deploy is building, so it is not waited for either.
+                Some(Prebuild::Queued) if hands_over && !self.comes_first(deploy).await? => continue,
+                None => continue,
+                Some(prebuild) => prebuild,
+            };
+            match prebuild {
+                Prebuild::Queued if !hands_over => {}
+                Prebuild::Queued | Prebuild::Held(_) => {
+                    ahead.held.insert(deploy.id.clone());
+                }
+                Prebuild::Done => {
                     ahead.built.insert(deploy.id.clone());
                 }
-                JobState::Failed { reason } => {
+                Prebuild::Failed(reason) if left_to_the_apps_server(&reason, carries) => {}
+                Prebuild::Failed(reason) => {
                     ahead.failed.insert(deploy.id.clone(), prebuild_failed(&reason));
-                }
-                JobState::Queued | JobState::Leased { .. } => {
-                    ahead.held.insert(deploy.id.clone());
                 }
             }
         }
         Ok(())
     }
 
+    /// What became of the prebuilds of `deploys`, by revision: one that has none is not among them.
+    pub(crate) async fn prebuilds_of(
+        &self,
+        deploys: &[&Job],
+    ) -> Result<BTreeMap<RevisionId, Prebuild>, BuildError> {
+        if deploys.is_empty() {
+            return Ok(BTreeMap::new());
+        }
+        let projects: BTreeSet<ProjectId> = deploys.iter().map(|job| job.kind.app().0.clone()).collect();
+        let projects: Vec<ProjectId> = projects.into_iter().collect();
+        let revisions: Vec<RevisionId> = deploys.iter().map(|job| job.kind.revision().clone()).collect();
+        Ok(self.jobs.prebuilds(&projects, &revisions, self.clock.now()).await?)
+    }
+
+    /// Queues the prebuild of `deploy` unless it has one, and says which it has and whether it is new.
+    pub(crate) async fn queue_ahead(&self, deploy: &Job) -> Result<(Job, bool), BuildError> {
+        let id =
+            JobId::parse(&self.ids.next("job")).map_err(|e| JobQueueError::Unavailable(e.to_string()))?;
+        let kind = deploy.kind.ahead().ok_or_else(|| JobQueueError::UnknownJob(deploy.id.clone()))?;
+        let lease = Lease::new(self.policy.max_attempts, self.policy.max_renewals);
+        let prebuild = crate::traced_jobs::Traced(self.jobs)
+            .enqueue(Job { id: id.clone(), kind, lease, created_at: self.clock.now() })
+            .await?;
+        let new = prebuild.id == id;
+        Ok((prebuild, new))
+    }
+
+    /// Whether the deployment of `job` is building, and no older one of its app is: only then is it built ahead, so that
+    /// two deploys of one app are never built at once, nor their `release:` commands run.
+    pub(crate) async fn comes_first(&self, job: &Job) -> Result<bool, BuildError> {
+        let (project, environment) = job.kind.app();
+        let revisions = self.deployments.revisions(project).await.map_err(DeployError::from)?;
+        // ast-grep-ignore: app-by-what-a-deploy-was-made-as -- one still building is not promoted yet: it is that alone.
+        let building = |r: &&Revision| r.environment == environment && r.status == RevisionStatus::Building;
+        Ok(revisions.iter().rfind(building).is_some_and(|oldest| &oldest.id == job.kind.revision()))
+    }
+
     /// The revisions among `deploys` whose prebuild waits and `server` may build: for the server their app runs on, as
-    /// that server asks whether to wait for it (`may_build_for`).
+    /// that server asks whether to wait for it (`may_build_for`). An app whose server carries `build` comes after all else
+    /// (`helping`).
     async fn builds_ahead(
         &self,
         server: &ServerId,
@@ -143,7 +205,10 @@ impl<
         for prebuild in prebuilds {
             let on = self.server_of(&app_of(prebuild), &placements, &moving).await?;
             let on = on.and_then(|on| records.iter().find(|r| r.id == on));
-            if on.is_some_and(|on| may_build_for(asking, on, now)) {
+            let may = on.is_some_and(|on| {
+                !on.labels.contains(&ServerLabel::build()) && may_build_for(asking, on, now)
+            });
+            if may && self.comes_first(prebuild).await? {
                 builds.insert(prebuild.kind.revision().clone());
             }
         }
@@ -206,7 +271,8 @@ impl<
 
     /// Ends a prebuild's deployment as the prebuild ended, while the deploy's job still waits: failed or skipped
     /// then and there, with the build server's words; a prebuild that succeeded leaves it to the app's server, which
-    /// is ready only once it has the build. Once the app's server took its job, the prebuild changes nothing.
+    /// is ready only once it has the build. One whose builders went quiet is left to an app's server that carries `build`.
+    /// Once the app's server took its job, the prebuild changes nothing.
     pub(crate) async fn apply_ahead(
         &self,
         job: &Job,
@@ -219,6 +285,11 @@ impl<
         let waiting = self.jobs.waiting(std::slice::from_ref(project), now).await?;
         let waits = waiting.iter().any(|j| j.kind.is_deploy() && j.kind.revision() == revision);
         let end = match (&job.lease.state, skipped) {
+            (JobState::Failed { reason }, _)
+                if waits && reason == STOPPED_RESPONDING && self.builds_its_own(job).await? =>
+            {
+                None
+            }
             (JobState::Failed { reason }, _) => Some(BuildEnd::Failed(prebuild_failed(reason))),
             (JobState::Succeeded, Some(why)) => Some(BuildEnd::Skipped(why)),
             _ => None,
@@ -230,6 +301,14 @@ impl<
             }
             _ => Ok(deployments.find(project, revision).await?),
         }
+    }
+
+    /// Whether the server that `job`'s app runs on carries `build`, and so builds what nobody built ahead for it.
+    async fn builds_its_own(&self, job: &Job) -> Result<bool, BuildError> {
+        let (moving, placements) = (self.servers.moving().await?, self.servers.placements().await?);
+        let Some(on) = self.server_of(&app_of(job), &placements, &moving).await? else { return Ok(true) };
+        let Some(team) = self.servers.team_of(&on).await? else { return Ok(true) };
+        Ok(carries_build(&on, &self.servers.list(&team).await?))
     }
 }
 
