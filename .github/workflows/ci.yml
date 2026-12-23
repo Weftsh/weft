@@ -112,16 +112,19 @@ jobs:
       - name: Fetch the base commit
         id: base
         run: |
-          git fetch --no-tags --depth=1 origin "$BASE" || echo "base $BASE not fetched; every gate will run"
+          git fetch --no-tags --filter=blob:limit=1g --depth=1 origin "$BASE" ||
+            echo "base $BASE not fetched; every gate will run"
           echo "base=$BASE" >> "$GITHUB_OUTPUT"
       # What a pull request gives users stands in its own commits' messages (decision 0110), those of its second parent
       # that main, its first, does not have. Main's files come first: the history after them is commits alone. Without
-      # it the plan fails, and says so.
+      # it the plan fails, and says so. The base and main are fetched with a filter that leaves nothing out: git 2.56
+      # stops with a `BUG:` on a history without its files whose commits name one it fetched with no filter, as those of
+      # a branch that merged the newest main do.
       - name: Fetch main as this is merged into it, and the history's messages
         if: github.event_name == 'pull_request'
         run: |
           main=$(git cat-file -p HEAD | sed -n 's/^parent //p' | sed -n 1p)
-          git fetch --no-tags --depth=1 origin "$main"
+          git fetch --no-tags --filter=blob:limit=1g --depth=1 origin "$main"
           git fetch --no-tags --filter=tree:0 --unshallow origin "$GITHUB_SHA"
       - name: Read the pinned toolchain
         run: |
