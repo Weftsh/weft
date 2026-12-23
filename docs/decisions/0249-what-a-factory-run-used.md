@@ -39,6 +39,9 @@ Claude Code starts such a session in the folder above the clones and reads no ho
 hook put into this repository's settings did not run for a command or for the end of an agent. Those roles run the script
 as their last command (`docs/working/factory.md`).
 
+With this repository alone that page says the hooks are read. No run has shown it yet, because it cannot be tried before
+the hook is on `main`. The first run after the merge that has `FACTORY_ACCOUNT` shows it.
+
 ## Not chosen
 
 - **`SessionEnd`** instead of `Stop`: nothing promises that it runs before a cloud machine is taken away. `Stop` writes more
