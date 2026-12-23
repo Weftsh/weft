@@ -57,6 +57,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - The red button of a dialog that asks before something goes keeps a long name inside the dialog, on as many lines as
   it takes: it ran out over the dialog's edge, on a desktop as well as a phone.
 - The heading of a running deploy or server setup lines up with the steps under it.
+- While the control plane restarts, a page that cannot read from it says that it did not answer, and to try again in a
+  moment. It showed an empty red box.
 
 ### Marketplace
 
