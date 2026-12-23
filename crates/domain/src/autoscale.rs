@@ -15,8 +15,8 @@
 use std::collections::BTreeSet;
 use std::time::Duration;
 
-use crate::autoscale_load::{ServerLoad, busy, cpu_used};
-use crate::autoscale_spread::{ending, made_for_nothing, may_end, may_spread, relief};
+use crate::autoscale_load::{ServerLoad, cpu_used};
+use crate::autoscale_spread::{busy_ones, ending, made_for_nothing, may_end, may_spread, relief};
 use crate::connect::{Arch, known_to_differ};
 use crate::env::EnvTarget;
 use crate::ids::{ProjectId, ServerId};
@@ -178,11 +178,12 @@ pub fn decide(
     }
     let cooling = last_action.is_some_and(|at| now.since(at) < policy.cooldown);
     let short = short_of_memory(policy, pool);
-    let busy = pool.servers.iter().find(|s| busy(s, policy).is_some());
-    if let Some(relief) = busy.filter(|_| !short).and_then(|from| relief(policy, pool, from, true)) {
+    let busy = busy_ones(policy, pool);
+    // Every busy server is looked at: one that nothing here relieves may stay busy, and keeps no other from relief.
+    if let Some(relief) = busy.iter().filter(|_| !short).find_map(|from| relief(policy, pool, from, true)) {
         return if cooling { Scaling::Hold(HoldReason::CoolingDown) } else { relief };
     }
-    if short || busy.is_some() {
+    if short || !busy.is_empty() {
         if let Some(draining) = lowest_draining(pool) {
             return Scaling::Undrain(draining.id.clone());
         }
@@ -190,8 +191,8 @@ pub fn decide(
             Scaling::Hold(HoldReason::AtMaxServers)
         } else if cooling {
             Scaling::Hold(HoldReason::CoolingDown)
-        } else if !short && busy.is_some_and(|from| made_for_nothing(policy, pool, from)) {
-            Scaling::Hold(HoldReason::Steady)
+        } else if !short && busy.iter().all(|from| made_for_nothing(policy, pool, from)) {
+            ending(policy, pool).unwrap_or(Scaling::Hold(HoldReason::Steady))
         } else {
             Scaling::ScaleOut
         };

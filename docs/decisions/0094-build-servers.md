@@ -98,5 +98,7 @@ servers of both kinds, `x86_64` and `aarch64`, and nothing told the control plan
   server, by a move or a spread, and not when it drains one to remove it. If the only room is on such a server, the
   server is kept, or its drain stops, and `weft activity` says why. While a server Weft made stands quiet and its kind
   alone keeps a busy server's apps off it, no other is added for that busy server: Weft would make one more of the same.
+  Such a server may stay busy, so the autoscaler looks at every busy server, not only the first: the others are relieved,
+  or a server is added for them, and spreads still end.
 - **Not covered**: a person's drain, a failover and a promote choose as before, and a server that lacks a build still
   takes the one kept in the bucket, whatever made it.

@@ -15,6 +15,11 @@ use crate::ids::{ProjectId, ServerId};
 use crate::spreads::{Spread, SpreadPhase};
 use crate::time::Timestamp;
 
+/// The busy servers, in the pool's order.
+pub(crate) fn busy_ones<'a>(policy: &ScalingPolicy, pool: &'a Pool) -> Vec<&'a PoolServer> {
+    pool.servers.iter().filter(|s| busy(s, policy).is_some()).collect()
+}
+
 /// What relieves busy `from`: a spread of its busiest production that may spread, or a move of its busiest app that
 /// may move; with `moves` false, only a spread.
 pub(crate) fn relief(policy: &ScalingPolicy, pool: &Pool, from: &PoolServer, moves: bool) -> Option<Scaling> {
@@ -94,9 +99,8 @@ pub fn spreading(
     now: Timestamp,
 ) -> Scaling {
     let cooling = last_action.is_some_and(|at| now.since(at) < policy.cooldown);
-    let busy_one = pool.servers.iter().find(|s| busy(s, policy).is_some());
-    let decision =
-        busy_one.and_then(|from| relief(policy, pool, from, false)).or_else(|| ending(policy, pool));
+    let relieved = busy_ones(policy, pool).into_iter().find_map(|from| relief(policy, pool, from, false));
+    let decision = relieved.or_else(|| ending(policy, pool));
     match decision {
         Some(_) if cooling => Scaling::Hold(HoldReason::CoolingDown),
         Some(decision) => decision,
