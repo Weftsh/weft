@@ -9,7 +9,9 @@ set -u
 E=${WEFT_E2E:-/tmp/weft-e2e}
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 BIN=$ROOT/target/${WEFT_E2E_PROFILE:-debug}
-pkill -f "$BIN/weft-router" 2>/dev/null && sleep 0.5
+# shellcheck source=tools/lib/e2e-stop.sh
+. "$ROOT/tools/lib/e2e-stop.sh"
+weft_e2e_stop_programs router && sleep 0.5
 cd $E
 if [ "${WEFT_E2E_HTTPS:-0}" = 1 ]; then
   export WEFT_ROUTER_TLS_LISTEN=127.0.0.1:8443 WEFT_ROUTER_SCHEME=http WEFT_ACME_DIRECTORY=http://127.0.0.1:9/directory
