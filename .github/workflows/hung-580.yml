@@ -1,0 +1,108 @@
+name: Issue 580, the hung browser
+
+# Not for main: runs the scenario that hung many times over on GitHub's runner, and counts.
+on:
+  push:
+    branches: [claude/issue-580-hung-runs]
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+  RUST_BACKTRACE: short
+  CHROME_PATH: /usr/bin/google-chrome
+  COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
+
+jobs:
+  hung:
+    runs-on: ${{ vars.WEFT_LINUX_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { how: alone, n: 1 }
+          - { how: alone, n: 2 }
+          - { how: alone, n: 3, port: without }
+          - { how: alone, n: 4, port: without }
+          - { how: fresh, n: 1 }
+          - { how: fresh, n: 2 }
+          - { how: suite, n: 1 }
+          - { how: suite, n: 2, port: without }
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Read the pinned toolchain
+        run: |
+          toolchain=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
+          echo "TOOLCHAIN=$toolchain-x86_64-unknown-linux-gnu" >> "$GITHUB_ENV"
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            ~/.rustup/toolchains/${{ env.TOOLCHAIN }}
+            ~/.rustup/update-hashes/${{ env.TOOLCHAIN }}
+          key: rustup-${{ env.TOOLCHAIN }}-llvm-tools
+      - run: cargo --version
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: ci-dashboard
+          save-if: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: web/.node-version
+      - name: pnpm, at the pinned version
+        run: |
+          corepack enable
+          pnpm_store=$(cd web && pnpm store path)
+          echo "PNPM_STORE=$pnpm_store" >> "$GITHUB_ENV"
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ env.PNPM_STORE }}
+          key: pnpm-${{ hashFiles('web/pnpm-lock.yaml') }}
+      - name: Build what the scenarios run on
+        run: |
+          "$CHROME_PATH" --version
+          cargo build --locked -p weft-control-plane &
+          (cd web && pnpm install --frozen-lockfile --prefer-offline && pnpm --dir dashboard run build)
+          wait $!
+          cd web/dashboard && npx bddgen
+      - name: Run it over and over, in three shards side by side
+        working-directory: web/dashboard
+        env:
+          HOW: ${{ matrix.how }}
+          PORT: ${{ matrix.port }}
+        run: |
+          if [ "$PORT" = without ]; then
+            # As main has it: whether the debugging port changes how often it hangs.
+            sed -i 's/args: \["--no-sandbox", .*\],/args: ["--no-sandbox"],/' playwright.config.ts
+          fi
+          grep -n 'args: ' playwright.config.ts
+          log=$RUNNER_TEMP/runs.log
+          began=$SECONDS
+          while [ $((SECONDS - began)) -lt 2100 ]; do
+            case "$HOW" in
+              # Long rounds of the scenario alone.
+              alone) node tests/shards.mjs --grep "Slowest bars" --repeat-each=300 ;;
+              # Short rounds, so that it often meets a browser just started beside others that start.
+              fresh) node tests/shards.mjs --grep "a project's metrics" --repeat-each=2 ;;
+              # The half of the suite it hung in, as CI runs it.
+              suite) WEFT_TEST_PART=2/2 node tests/shards.mjs ;;
+            esac >> "$log" 2>&1 || echo "a round failed"
+          done
+          echo "scenario passed: $(grep -c '✓.*Slowest bars' "$log" || true)"
+          echo "scenario failed: $(grep -c '✘.*Slowest bars' "$log" || true)"
+          echo "any passed: $(grep -c '✓' "$log" || true), any failed: $(grep -c '✘' "$log" || true)"
+          grep -E 'ran out of its time|timeout of 30000ms' "$log" | sort | uniq -c || true
+          grep -A8 'just before' "$log" | grep -v WebServer || true
+          grep '✘' "$log" || true
+          grep '✓.*Slowest bars' "$log" | grep -oE '\([0-9.]+m?s\)$' | sort | uniq -c | sort -k2 | tail -40
