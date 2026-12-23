@@ -86,6 +86,9 @@ pub(crate) struct Weft {
     pub(crate) router_state: Option<Arc<weft_router::RouterState>>,
     /// Where that router serves HTTPS, when it does, and the test authority its certificates come from.
     pub(crate) https: Option<std::net::SocketAddr>,
+    /// The port every router that takes the channel from the team's others serves HTTPS on, held at each server's
+    /// address until its router listens there.
+    pub(crate) channel: Option<crate::steps::places::Places>,
     pub(crate) authority: Option<Arc<weft_adapter_fakes::TestCa>>,
     /// Whether the server's router asks for names a public authority would not issue for (decision 0101).
     pub(crate) any_name: bool,
