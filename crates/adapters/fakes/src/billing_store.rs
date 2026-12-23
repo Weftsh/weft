@@ -2,19 +2,21 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::future::poll_fn;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::task::{Poll, Waker};
 
 use weft_domain::{TeamBilling, TeamId};
 use weft_ports::{BillingStore, BillingStoreError, MOST_WAIT_FOR_BILLING};
 
 use crate::lock;
+use crate::stripe_events::Events;
 
 /// Each team's billing, by team, and who holds or waits for a team's billing lock.
 #[derive(Debug, Default)]
 pub struct MemoryBilling {
     billings: Mutex<BTreeMap<TeamId, TeamBilling>>,
-    locks: Mutex<Locks>,
+    locks: Arc<Mutex<Locks>>,
+    pub(crate) events: Mutex<Events>,
 }
 
 /// The teams whose billing lock is held, how many wait for each team's, and the tasks to wake as one is given back.
@@ -40,9 +42,29 @@ impl Drop for Waits<'_> {
     }
 }
 
-/// A team's billing lock while it is held.
+/// A team's billing lock while it is held: given back once it is dropped.
 #[derive(Debug)]
-pub struct HeldBilling(TeamId);
+pub struct HeldBilling {
+    team: TeamId,
+    locks: Arc<Mutex<Locks>>,
+}
+
+impl Drop for HeldBilling {
+    fn drop(&mut self) {
+        let waiting = {
+            let mut locks = lock(&self.locks);
+            locks.held.remove(&self.team);
+            std::mem::take(&mut locks.wakers)
+        };
+        waiting.into_iter().for_each(Waker::wake);
+    }
+}
+
+impl MemoryBilling {
+    fn held(&self, team: &TeamId) -> HeldBilling {
+        HeldBilling { team: team.clone(), locks: Arc::clone(&self.locks) }
+    }
+}
 
 impl BillingStore for MemoryBilling {
     type BillingLock = HeldBilling;
@@ -60,7 +82,7 @@ impl BillingStore for MemoryBilling {
     }
 
     async fn save_billing(&self, held: &HeldBilling, billing: &TeamBilling) -> Result<(), BillingStoreError> {
-        if held.0 != billing.team {
+        if held.team != billing.team {
             return Err(BillingStoreError::Unavailable("another team's billing lock is held".to_owned()));
         }
         lock(&self.billings).insert(billing.team.clone(), billing.clone());
@@ -71,7 +93,7 @@ impl BillingStore for MemoryBilling {
         let _waits = {
             let mut locks = lock(&self.locks);
             if locks.held.insert(team.clone()) {
-                return Ok(HeldBilling(team.clone()));
+                return Ok(self.held(team));
             }
             let waiting = locks.waiting.entry(team.clone()).or_default();
             if *waiting >= MOST_WAIT_FOR_BILLING {
@@ -90,7 +112,7 @@ impl BillingStore for MemoryBilling {
             }
         })
         .await;
-        Ok(HeldBilling(team.clone()))
+        Ok(self.held(team))
     }
 
     async fn lock_billing_for_a_deploy(&self, team: &TeamId) -> Result<HeldBilling, BillingStoreError> {
@@ -98,12 +120,7 @@ impl BillingStore for MemoryBilling {
     }
 
     async fn unlock_billing(&self, held: HeldBilling) {
-        let waiting = {
-            let mut locks = lock(&self.locks);
-            locks.held.remove(&held.0);
-            std::mem::take(&mut locks.wakers)
-        };
-        waiting.into_iter().for_each(Waker::wake);
+        drop(held);
     }
 }
 

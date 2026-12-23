@@ -1,6 +1,8 @@
 //! The hosted plan (decision 0087): $5 a month with two servers, $3 for each after, by the team's connected
 //! servers; what Stripe's standing of a subscription means; and when a team may build or add a server.
 
+use core::time::Duration;
+
 use crate::ids::{ProjectId, TeamId};
 use crate::price::MonthlyPrice;
 use crate::time::Timestamp;
@@ -230,6 +232,46 @@ pub const fn server_cap(standing: PlanStanding) -> Option<ServerCap> {
             Some(ServerCap { most: INCLUDED_SERVERS, why: NeedsPlan::ThirdServer })
         }
     }
+}
+
+/// How long a control plane has an event of Stripe's it took to handle before another may take it.
+pub const STRIPE_EVENT_LEASE: Duration = Duration::from_secs(3 * 60);
+
+/// How long handling one may take: less than its lease, so two control planes seldom handle one at once.
+pub const STRIPE_EVENT_WITHIN: Duration = Duration::from_secs(150);
+
+/// How long a handled event is kept, so that one delivered again is known: Stripe sends one again for three days by
+/// itself, and for a month when the operator asks it to.
+pub const STRIPE_EVENT_KEPT: Duration = Duration::from_secs(30 * 24 * 60 * 60);
+
+/// What an event of Stripe's that Weft acts on is about.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StripeObject {
+    Session,
+    Subscription,
+    Invoice,
+}
+
+impl StripeObject {
+    /// As Stripe writes it in an event's `object`, and as it is kept.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Session => "checkout.session",
+            Self::Subscription => "subscription",
+            Self::Invoice => "invoice",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        [Self::Session, Self::Subscription, Self::Invoice].into_iter().find(|x| x.as_str() == s)
+    }
+}
+
+/// How long after its try number `tries` failed an event is tried again: 5, 10, 20 … seconds, an hour at most. A lock
+/// that was busy is free by then, and after an outage of Stripe's nobody waits much longer than it lasted.
+pub fn stripe_retry_after(tries: u32) -> Duration {
+    let seconds = 5u64 << tries.saturating_sub(1).min(10);
+    Duration::from_secs(seconds.min(60 * 60))
 }
 
 #[cfg(test)]

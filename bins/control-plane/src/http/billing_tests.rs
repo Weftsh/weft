@@ -14,7 +14,8 @@ use weft_domain::TeamId;
 use weft_ports::MessageAuth;
 
 use super::super::router;
-use super::super::tests::{TOKEN, authed, call, state};
+use super::super::tests::{State, TOKEN, authed, call, state};
+use crate::stripe_events::handle_due;
 
 /// The webhook secret these tests sign with: made up, as Stripe's look.
 pub(crate) const SECRET: &str = "whsec_test_test_test_test_test_test";
@@ -22,9 +23,10 @@ pub(crate) const SECRET: &str = "whsec_test_test_test_test_test_test";
 /// The test clock's second: `ManualClock::at(1_000)`.
 const NOW: u64 = 1;
 
-pub(super) fn billing() -> (Router, Arc<FakeStripe>) {
+pub(super) fn billing() -> (State, Router, Arc<FakeStripe>) {
     let stripe = Arc::new(FakeStripe::default());
-    (router(state().with_stripe(stripe.clone(), SECRET, PLAN_PRICE)), stripe)
+    let state = state().with_stripe(stripe.clone(), SECRET, PLAN_PRICE);
+    (state.clone(), router(state), stripe)
 }
 
 fn hex(bytes: &[u8]) -> String {
@@ -48,19 +50,27 @@ pub(super) async fn deliver(app: &Router, signature: Option<String>, body: &str)
     (status, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
 }
 
-fn event(kind: &str, object: &str, id: &str) -> String {
-    json!({"id": "evt_1", "type": kind, "data": {"object": {"id": id, "object": object, "status": "active"}}})
+/// Stripe's signed word is taken, and what it was sent for is done.
+pub(crate) async fn told(state: &State, app: &Router, body: &str) {
+    let (status, answer) = deliver(app, Some(signature(SECRET, NOW, body)), body).await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    handle_due(state).await;
+}
+
+/// An event of its own, as Stripe names each.
+pub(super) fn event(kind: &str, object: &str, id: &str) -> String {
+    json!({"id": format!("evt_{kind}_{id}"), "type": kind, "data": {"object": {"id": id, "object": object, "status": "active"}}})
         .to_string()
 }
 
 /// The team checks out, pays at the link, and Stripe's signed word of the session arrives.
-pub(super) async fn paid(app: &Router, stripe: &FakeStripe) -> (StatusCode, Value) {
+pub(super) async fn paid(state: &State, app: &Router, stripe: &FakeStripe) {
     let (status, link) = authed(app, Method::POST, "/v1/billing/checkout", None).await;
     assert_eq!(status, StatusCode::OK, "{link}");
     let session = stripe.sessions_for(&TeamId::first()).remove(0).id;
     stripe.pay(&session);
     let body = event("checkout.session.completed", "checkout.session", &session);
-    deliver(app, Some(signature(SECRET, NOW, &body)), &body).await
+    told(state, app, &body).await;
 }
 
 #[tokio::test]
@@ -82,13 +92,13 @@ async fn a_control_plane_given_no_stripe_settings_bills_nobody() {
 
 #[tokio::test]
 async fn paying_at_the_checkout_link_puts_the_plan_on_once_stripes_signed_word_arrives() {
-    let (app, stripe) = billing();
+    let (state, app, stripe) = billing();
     let (_, before) = authed(&app, Method::GET, "/v1/billing", None).await;
     assert_eq!(before["says"], "no plan yet: free until your first app is live", "{before}");
     let (_, link) = authed(&app, Method::POST, "/v1/billing/checkout", None).await;
     assert!(link["url"].as_str().unwrap().starts_with("https://checkout.stripe.test/"), "{link}");
     assert_eq!(authed(&app, Method::POST, "/v1/billing/checkout", None).await.1, link, "the same link again");
-    assert_eq!(paid(&app, &stripe).await, (StatusCode::OK, json!({"standing": "active"})));
+    paid(&state, &app, &stripe).await;
     let (_, shown) = authed(&app, Method::GET, "/v1/billing", None).await;
     assert_eq!((shown["standing"].as_str(), shown["may_deploy"].as_bool()), (Some("active"), Some(true)));
     assert_eq!(shown["monthly_cents"], 500, "{shown}");
@@ -107,13 +117,13 @@ async fn paying_at_the_checkout_link_puts_the_plan_on_once_stripes_signed_word_a
 async fn whoami_says_whether_this_control_plane_bills() {
     let (_, me) = authed(&router(state()), Method::GET, "/v1/me", None).await;
     assert_eq!(me.get("bills"), None, "{me}");
-    let (_, me) = authed(&billing().0, Method::GET, "/v1/me", None).await;
+    let (_, me) = authed(&billing().1, Method::GET, "/v1/me", None).await;
     assert_eq!(me["bills"], true, "{me}");
 }
 
 #[tokio::test]
 async fn refuses_a_delivery_not_signed_with_the_secret_or_signed_more_than_five_minutes_off() {
-    let (app, stripe) = billing();
+    let (_, app, stripe) = billing();
     authed(&app, Method::POST, "/v1/billing/checkout", None).await;
     let session = stripe.sessions_for(&TeamId::first()).remove(0).id;
     stripe.pay(&session);
@@ -136,27 +146,23 @@ async fn refuses_a_delivery_not_signed_with_the_secret_or_signed_more_than_five_
 }
 
 #[tokio::test]
-async fn an_event_about_a_subscription_weft_did_not_make_is_answered_and_ignored() {
-    let (app, _) = billing();
-    let body = event("customer.subscription.updated", "subscription", "sub_someone_elses");
-    let (status, answer) = deliver(&app, Some(signature(SECRET, NOW, &body)), &body).await;
-    assert_eq!(status, StatusCode::OK, "{answer}");
-    assert_eq!(answer, json!({"ignored": "customer.subscription.updated"}));
-    let invoice = event("invoice.paid", "invoice", "in_1");
-    let (status, answer) = deliver(&app, Some(signature(SECRET, NOW, &invoice)), &invoice).await;
-    assert_eq!((status, answer), (StatusCode::OK, json!({"ignored": "invoice.paid"})));
+async fn an_event_about_a_subscription_weft_did_not_make_is_answered_and_changes_nothing() {
+    let (state, app, _) = billing();
+    told(&state, &app, &event("customer.subscription.updated", "subscription", "sub_someone_elses")).await;
+    told(&state, &app, &event("invoice.paid", "invoice", "in_1")).await;
+    assert_eq!(state.billing.events_waiting(), [""; 0], "handled: there is nothing to do for them");
+    assert_eq!(authed(&app, Method::GET, "/v1/billing", None).await.1["standing"], "none");
 }
 
 #[tokio::test]
 async fn a_lapsed_plan_says_so_and_what_to_do() {
-    let (app, stripe) = billing();
-    paid(&app, &stripe).await;
+    let (state, app, stripe) = billing();
+    paid(&state, &app, &stripe).await;
     let subscription = stripe.subscriptions_for(&TeamId::first()).remove(0).id;
     stripe.set_status(&subscription, "canceled");
-    let body = event("customer.subscription.deleted", "subscription", &subscription);
-    let (status, answer) = deliver(&app, Some(signature(SECRET, NOW, &body)), &body).await;
-    assert_eq!((status, answer), (StatusCode::OK, json!({"standing": "lapsed"})));
+    told(&state, &app, &event("customer.subscription.deleted", "subscription", &subscription)).await;
     let (_, shown) = authed(&app, Method::GET, "/v1/billing", None).await;
+    assert_eq!(shown["standing"], "lapsed", "{shown}");
     assert_eq!(shown["says"], "lapsed: new deploys and servers wait for a card (weft billing checkout)");
     assert_eq!(shown["may_deploy"], false, "{shown}");
     assert_eq!(shown.get("period_end"), None, "nothing renews: {shown}");
@@ -164,13 +170,13 @@ async fn a_lapsed_plan_says_so_and_what_to_do() {
 
 #[tokio::test]
 async fn the_portal_is_for_a_team_with_a_plan() {
-    let (app, stripe) = billing();
+    let (state, app, stripe) = billing();
     let (status, refused) = authed(&app, Method::POST, "/v1/billing/portal", None).await;
     assert_eq!(
         (status, refused["message"].as_str()),
         (StatusCode::CONFLICT, Some("No plan yet: weft billing checkout"))
     );
-    paid(&app, &stripe).await;
+    paid(&state, &app, &stripe).await;
     let (status, portal) = authed(&app, Method::POST, "/v1/billing/portal", None).await;
     assert_eq!(status, StatusCode::OK, "{portal}");
     assert!(portal["url"].as_str().unwrap().starts_with("https://billing.stripe.test/"), "{portal}");
@@ -179,7 +185,7 @@ async fn the_portal_is_for_a_team_with_a_plan() {
 /// Billing is a person's: an agent token, scoped to a project, reaches none of it.
 #[tokio::test]
 async fn an_agent_token_is_refused_billing() {
-    let (app, stripe) = billing();
+    let (_, app, stripe) = billing();
     call(&app, Method::POST, "/v1/projects", Some(json!({"name": "shop", "repo": "acme/shop"})), Some(TOKEN))
         .await;
     let scoped = json!({"name": "claude", "project": "shop", "reach": "production"});
@@ -198,7 +204,7 @@ async fn an_agent_token_is_refused_billing() {
 
 #[tokio::test]
 async fn checkout_forwards_promo_code_and_refuses_unknown_codes_with_400() {
-    let (app, stripe) = billing();
+    let (_, app, stripe) = billing();
     let (status, first) = authed(&app, Method::POST, "/v1/billing/checkout", None).await;
     assert_eq!(status, StatusCode::OK, "{first}");
     let (status, with_promo) =
@@ -217,9 +223,9 @@ async fn checkout_forwards_promo_code_and_refuses_unknown_codes_with_400() {
 
 #[tokio::test]
 async fn the_plan_answers_what_a_month_costs_after_the_subscriptions_discount() {
-    let (app, stripe) = billing();
+    let (state, app, stripe) = billing();
     authed(&app, Method::POST, "/v1/billing/checkout", None).await;
-    paid(&app, &stripe).await;
+    paid(&state, &app, &stripe).await;
     let (_, shown) = authed(&app, Method::GET, "/v1/billing", None).await;
     assert_eq!(shown["says"], "on: 1 server, $5.00 a month", "{shown}");
     let subscription = stripe.subscriptions_for(&TeamId::first()).remove(0).id;
@@ -246,7 +252,7 @@ async fn the_plan_answers_what_a_month_costs_after_the_subscriptions_discount() 
 
 /// Stripe's API answering each of `subscriptions` by its id, and any other as Stripe says it has none, behind the adapter
 /// an operator's control plane has.
-async fn over_the_adapter(subscriptions: Vec<Value>) -> Router {
+async fn over_the_adapter(subscriptions: Vec<Value>) -> State {
     use axum::Json;
     use axum::extract::Path;
     use axum::routing::get;
@@ -261,32 +267,26 @@ async fn over_the_adapter(subscriptions: Vec<Value>) -> Router {
     let api = Router::new().route("/v1/subscriptions/{id}", get(read));
     tokio::spawn(async move { axum::serve(listener, api).await });
     let stripe = weft_adapter_stripe::Stripe::at(&base, "sk_test_stand_in", PLAN_PRICE);
-    router(state().with_stripe(Arc::new(stripe), SECRET, PLAN_PRICE))
+    state().with_stripe(Arc::new(stripe), SECRET, PLAN_PRICE)
 }
 
 #[tokio::test]
-async fn what_the_operator_sells_besides_weft_is_acknowledged_and_an_unclear_plan_is_asked_for_again() {
+async fn what_the_operator_sells_besides_weft_is_done_with_and_an_unclear_plan_is_tried_again() {
     let sold = |id: &str, team: &Value, status: &str| {
         let item = |id: &str| json!({"id": id, "quantity": 1, "price": {"id": format!("price_{id}")}});
         json!({"id": id, "customer": "cus_1", "status": status, "cancel_at_period_end": false,
             "metadata": team, "items": {"data": [item("si_1"), item("si_2")]}})
     };
     let ours = json!({"weft_team": TeamId::first().as_str()});
-    let app = over_the_adapter(vec![
+    let state = over_the_adapter(vec![
         sold("sub_other", &json!({}), "active"),
         sold("sub_ours", &ours, "active"),
         sold("sub_over", &ours, "canceled"),
     ])
     .await;
-    for (id, answered) in [
-        // Stripe turns off an endpoint that keeps failing: nothing of the operator's own may.
-        ("sub_other", StatusCode::OK),
-        ("sub_gone", StatusCode::OK),
-        ("sub_ours", StatusCode::SERVICE_UNAVAILABLE),
-        ("sub_over", StatusCode::OK),
-    ] {
-        let body = event("customer.subscription.updated", "subscription", id);
-        let (status, said) = deliver(&app, Some(signature(SECRET, NOW, &body)), &body).await;
-        assert_eq!(status, answered, "{id}: {said}");
+    let app = router(state.clone());
+    for id in ["sub_other", "sub_gone", "sub_ours", "sub_over"] {
+        told(&state, &app, &event("customer.subscription.updated", "subscription", id)).await;
     }
+    assert_eq!(state.billing.events_waiting(), ["evt_customer.subscription.updated_sub_ours"]);
 }

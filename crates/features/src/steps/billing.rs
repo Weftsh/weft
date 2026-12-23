@@ -9,7 +9,7 @@ use weft_adapter_crypto::HmacSha256;
 use weft_adapter_fakes::FakeStripe;
 use weft_application::Rereads;
 use weft_domain::TeamId;
-use weft_ports::{CheckoutState, Clock, MessageAuth};
+use weft_ports::{BillingStore, CheckoutState, Clock, MessageAuth};
 
 use super::projects::{start_control_plane, weft};
 use crate::world::{TOKEN, Weft};
@@ -27,12 +27,10 @@ fn stripe(world: &Weft) -> Arc<FakeStripe> {
     Arc::clone(world.stripe.as_ref().expect("the control plane does not bill"))
 }
 
-/// An event about `object` `id` as Stripe sends it, signed with `secret` at the control plane's own second: what
-/// the control plane answered.
-async fn send(world: &mut Weft, kind: &str, (object, id): (&str, &str), status: &str, secret: &str) -> u16 {
-    let event = serde_json::json!({"id": "evt_features", "type": kind,
-        "data": {"object": {"id": id, "object": object, "status": status}}});
-    let body = event.to_string();
+/// Delivers `body` to the webhook, signed with `secret` at the control plane's own second: what the control plane answered,
+/// within the few seconds Stripe can be sure to wait. What the event was sent for is done after, as the control plane's
+/// loop does it, unless another change to the plan is under way.
+pub(super) async fn deliver(world: &mut Weft, body: String, secret: &str) -> u16 {
     let now = world.clock.as_ref().expect("the control plane is not running").now().as_millis() / 1000;
     let tag: String = HmacSha256::new(secret)
         .sign(format!("{now}.{body}").as_bytes())
@@ -41,14 +39,46 @@ async fn send(world: &mut Weft, kind: &str, (object, id): (&str, &str), status: 
         .collect();
     let url = format!("{}/v1/webhooks/stripe", world.api.clone().expect("the control plane is not running"));
     let answer = tokio::task::spawn_blocking(move || {
-        let agent: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).build().into();
+        let agent: ureq::Agent = ureq::Agent::config_builder()
+            .http_status_as_error(false)
+            .timeout_global(Some(Duration::from_secs(5)))
+            .build()
+            .into();
         let sent = agent.post(&url).header("stripe-signature", &format!("t={now},v1={tag}")).send(&body);
-        sent.unwrap().status().as_u16()
+        sent.expect("Stripe was not answered in time").status().as_u16()
     })
     .await
     .unwrap();
     world.stripe_answer = Some(answer);
+    if world.plan_changing.is_none() {
+        handle_events(world).await;
+    }
     answer
+}
+
+async fn handle_events(world: &Weft) {
+    let state = world.control_plane.as_ref().expect("the control plane is not running");
+    weft_control_plane::stripe_events::handle_due(state).await;
+}
+
+#[given("another change to the team's plan is under way")]
+async fn another_change_is_under_way(world: &mut Weft) {
+    let state = world.control_plane.as_ref().expect("the control plane is not running");
+    let held = state.billing.lock_billing(&TeamId::first()).await.unwrap();
+    world.plan_changing = Some(held);
+}
+
+#[when("that change is done")]
+async fn that_change_is_done(world: &mut Weft) {
+    drop(world.plan_changing.take().expect("no change is under way"));
+    handle_events(world).await;
+}
+
+/// An event about `object` `id` as Stripe sends it, signed with `secret`: what the control plane answered.
+async fn send(world: &mut Weft, kind: &str, (object, id): (&str, &str), status: &str, secret: &str) -> u16 {
+    let event = serde_json::json!({"id": format!("evt_{kind}_{id}_{status}"), "type": kind,
+        "data": {"object": {"id": id, "object": object, "status": status}}});
+    deliver(world, event.to_string(), secret).await
 }
 
 /// The team's one subscription at Stripe.

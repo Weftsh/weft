@@ -19,6 +19,9 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   memory. Several new apps deployed at once spread over the servers that are free, where one server got them all and built
   them one after the other. `weft deploy --dry-run` names the server by the same rule. An app that is placed stays where it
   is (decision 0247).
+- **Stripe's webhook is answered at once**, also while the team's plan is being changed or Stripe is slow. Weft keeps the event
+  first and does what it is for after, trying again by itself until it is done, so a payment or a cancellation is no longer
+  lost to a webhook that timed out. The log names an event that has to be tried again, by its type and id (decision 0087).
 
 ### Apps on several servers
 

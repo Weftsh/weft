@@ -68,6 +68,7 @@ mod signatures;
 mod spreads;
 mod ssh_keys;
 mod storage;
+mod stripe_events;
 mod tells;
 mod tokens;
 mod toolchains;
