@@ -73,8 +73,9 @@ impl Apps {
         self.down().remove(id);
         self.retiring_now().remove(id);
         self.keep_last_words(id);
-        if let Err(error) = self.runtime.stop(id) {
-            eprintln!("{error}");
+        if let Err(reason) = self.runtime.stop(id) {
+            let (project, revision, process) = super::split_id(id).unwrap_or_default();
+            tracing::error!(project, revision, process, %reason, "could not stop a process");
             return;
         }
         self.outputs.end(id);

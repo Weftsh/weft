@@ -212,16 +212,24 @@ fn signs_the_mac_build_with_sums_that_name_it_alone() {
     std::fs::remove_dir_all(&root).unwrap();
 }
 
-/// The Release workflow's first job, from its changelog on, for a commit of `repo` with 0.1.0 out: what it says, whether
-/// it lets the release start, and the notes it made. `gh` stands in for GitHub's.
-fn first_job(repo: &Repo, commit: &str, version: &str, rehearse: bool) -> (String, bool, String) {
+/// The Release workflow's first job, from its changelog on, for a commit of `repo` with 0.1.0 out and `unwalked` given as
+/// why nobody walked it: what it says, whether it lets the release start, and the notes it made. `gh` stands in for
+/// GitHub's.
+fn first_job(
+    repo: &Repo,
+    commit: &str,
+    version: &str,
+    rehearse: bool,
+    unwalked: &str,
+) -> (String, bool, String) {
     let text = include_str!("../../.github/workflows/release.yml");
     let jobs = super::super::jobs(text);
     let job = jobs.iter().find(|job| job.name == "check").unwrap();
-    let asks =
-        |run: &&str| run.contains("changelog.sh") || run.contains("release-") || run.contains("git fetch");
+    let asks = |run: &&str| {
+        ["changelog.sh", "release-", "git fetch", "walked.sh"].iter().any(|asked| run.contains(asked))
+    };
     let steps: Vec<_> = job.steps.iter().filter_map(|step| step.run.as_deref()).filter(asks).collect();
-    assert_eq!(steps.len(), 4, "{steps:?}");
+    assert_eq!(steps.len(), 5, "{steps:?}");
 
     let sha = repo.git(&["rev-parse", commit]);
     repo.git(&["branch", "-f", "released", commit]);
@@ -233,7 +241,7 @@ fn first_job(repo: &Repo, commit: &str, version: &str, rehearse: bool) -> (Strin
     let mut said = String::new();
     let env = clone.dir.join("env");
     for step in steps {
-        if rehearse && step.contains("changelog.sh check") {
+        if rehearse && (step.contains("changelog.sh check") || step.contains("walked.sh check")) {
             continue;
         }
         let before = std::fs::read_to_string(&env).unwrap_or_default();
@@ -242,6 +250,7 @@ fn first_job(repo: &Repo, commit: &str, version: &str, rehearse: bool) -> (Strin
             .current_dir(&clone.dir)
             .env("VERSION", version)
             .env("REHEARSE", rehearse.to_string())
+            .env("UNWALKED", unwalked)
             .env("BEFORE", before.trim().trim_start_matches("BEFORE="))
             .env("GITHUB_REPOSITORY", "Weftsh/weft")
             .env("GITHUB_SHA", &sha)
@@ -263,7 +272,7 @@ fn a_release_starts_only_with_every_note_in_its_section_and_a_rehearsal_lists_th
         repo.branch(branch, "v0.1.0", &[&format!("Changelog: What {branch} gives.")]);
         repo.merge("main", number, branch);
     }
-    let (said, ok, notes) = first_job(&repo, "main", "0.0.0-rehearsal", true);
+    let (said, ok, notes) = first_job(&repo, "main", "0.0.0-rehearsal", true, "");
     assert!(ok, "{said}");
     assert!(notes.starts_with("\n- Waiting.\n"), "what still stands under Unreleased comes first: {notes}");
     assert!(
@@ -274,11 +283,35 @@ fn a_release_starts_only_with_every_note_in_its_section_and_a_rehearsal_lists_th
     let release = |section: &str| {
         repo.write("CHANGELOG.md", &CHANGELOG.replace("- Waiting.", section));
         repo.commit("0.2.0's section");
-        first_job(&repo, "main", "0.2.0", false)
+        first_job(&repo, "main", "0.2.0", false, "a fix that cannot wait")
     };
     let (said, ok, _) = release("## 0.2.0 (2026-12-24)\n\n- One (#1).");
     assert!(!ok && said.contains("::error::the section of 0.2.0 in CHANGELOG.md leaves out #2"), "{said}");
     let (said, ok, notes) = release("## 0.2.0 (2026-12-24)\n\n- Both (#1, #2).");
     assert!(ok, "{said}");
-    assert_eq!(notes, "\n- Both (#1, #2).\n\n");
+    assert!(notes.starts_with("\n- Both (#1, #2).\n\n"), "{notes}");
+}
+
+/// What nobody walked goes out only with a reason, and its notes then hold it (decision 0237).
+#[test]
+fn a_release_of_what_nobody_walked_is_refused_or_its_notes_say_why() {
+    let repo = Repo::new("unwalked");
+    repo.write("web/a.ts", "a screen");
+    repo.write("CHANGELOG.md", &CHANGELOG.replace("- Waiting.", "## 0.2.0 (2026-12-24)\n\n- A screen."));
+    repo.commit("0.2.0's section");
+    for blank in ["", "  ", " \n\t\r\n"] {
+        let (said, ok, _) = first_job(&repo, "main", "0.2.0", false, blank);
+        assert!(
+            !ok && said.contains("::error::nobody has walked what this commit ships"),
+            "{blank:?}: {said}"
+        );
+        assert!(said.contains("(none): web\n") && said.contains("tools/walk.sh record"), "{said}");
+    }
+    let (said, ok, notes) = first_job(&repo, "main", "0.2.0", false, "$(exit 1) cannot\n::error::wait");
+    assert!(ok, "{said}");
+    assert!(!said.contains("\n::error::"), "a line of its own is a command to the runner: {said}");
+    let why = "**Released before it was walked by hand:** $(exit 1) cannot ::error::wait\n";
+    assert_eq!(notes, format!("\n- A screen.\n\n\n{why}"));
+    let (said, ok, notes) = first_job(&repo, "main", "0.0.0-rehearsal", true, "");
+    assert!(ok && !notes.contains("walked"), "a rehearsal is not asked: {said}{notes}");
 }

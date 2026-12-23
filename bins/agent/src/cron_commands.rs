@@ -56,8 +56,8 @@ impl OneOff {
         let runs = self.data_dir.join("runs");
         let (copy, log) = (runs.join(key), runs.join(format!("{key}.log")));
         let logs = &self.apps.build_logs;
-        if let Err(why) = logs.start_keyed(&log, key, (project, revision, CRON_PROCESS), &env) {
-            eprintln!("cannot run the cron `{command}` of {project}: {why}");
+        if let Err(error) = logs.start_keyed(&log, key, (project, revision, CRON_PROCESS), &env) {
+            tracing::error!(project, revision, command, %error, "cannot run a cron");
             return;
         }
         let started = Instant::now();
@@ -69,7 +69,7 @@ impl OneOff {
         let _ = weft_folders::remove(&copy);
         let said = ended(command, ran, started.elapsed(), self.timeout);
         if let Err(error) = append(&log, &redact(&said, secrets(&env))) {
-            eprintln!("cannot say how the cron `{command}` of {project} ended: {error}");
+            tracing::warn!(project, revision, command, %error, "cannot say how a cron ended");
         }
         logs.finish_as(key);
     }
@@ -137,5 +137,32 @@ mod tests {
         drop(place);
         assert!(running.take("prj_1", "node digest.js").is_some(), "its run ended");
         drop(other);
+    }
+
+    /// Its log cannot be made, as a file stands where its folder goes.
+    #[test]
+    fn a_cron_that_cannot_run_is_an_error_with_its_command_in_a_field() {
+        let data = weft_testkit::TempDir::new("agent-cron-cannot-run");
+        std::fs::write(data.path().join("runs"), "").unwrap();
+        let runtime = Arc::<weft_adapter_fakes::MemoryRuntime>::default();
+        let runner = weft_adapter_fakes::ScriptedRunner::default();
+        let agent = crate::claimed::tests::agent_of(&data, "http://127.0.0.1:1", runner, runtime);
+        let command = "node digest.js --for acme";
+        let due = DueCron {
+            project: "prj_1".to_owned(),
+            revision: "rev_1".to_owned(),
+            host: "shop.weft.localhost".to_owned(),
+            task: weft_domain::CronTask::Command(command.to_owned()),
+        };
+        let one_off = agent.one_off();
+        let ((), events) = weft_testkit::traced(|| one_off.run_cron(&due, command, "cron-1"));
+        let [said] = events.as_slice() else { panic!("one line: {events:?}") };
+        assert_eq!((said.level.as_str(), said.message()), ("ERROR", "cannot run a cron"));
+        for (field, value) in [("project", "prj_1"), ("revision", "rev_1"), ("command", command)] {
+            assert_eq!(said.fields.get(field).map(String::as_str), Some(value), "{field} of {said:?}");
+        }
+        let error = said.fields.get("error").map_or("", String::as_str);
+        assert!(error.starts_with("cannot start the log at "), "{said:?}");
+        assert!(!error.contains(command), "{said:?}");
     }
 }

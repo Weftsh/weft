@@ -166,11 +166,23 @@ impl Agent {
         if let Some(app) = grew_most(&before.written, &now.written, what) {
             // Its record has room even on a disk the app filled.
             let _ = std::fs::remove_file(data.join(RESERVE));
+            let (project, revision) = app.split_once('/').unwrap_or_default();
             match self.apps.stop_for_disk(app, &refusal) {
-                Ok(()) => eprintln!("{refusal}: stopped {app}, which was writing files or output"),
-                Err(reason) => {
-                    eprintln!("{refusal}: could not stop {app}, which was writing files or output: {reason}");
+                Ok(()) => {
+                    tracing::warn!(
+                        project,
+                        revision,
+                        error = %refusal,
+                        "stopped an app, which was writing files or output"
+                    );
                 }
+                Err(reason) => tracing::error!(
+                    project,
+                    revision,
+                    error = %refusal,
+                    %reason,
+                    "could not stop an app, which was writing files or output"
+                ),
             }
         }
         *before = now;
@@ -216,9 +228,15 @@ impl Agent {
             match remove_build(data, project, revision) {
                 Ok(()) => {
                     removed = true;
-                    eprintln!("the disk is nearly full: removed the build of {key}, which nothing here runs");
+                    tracing::info!(
+                        project,
+                        revision,
+                        "the disk is nearly full: removed a build, which nothing here runs"
+                    );
                 }
-                Err(error) => eprintln!("could not remove the build of {key} to free the disk: {error}"),
+                Err(error) => {
+                    tracing::error!(project, revision, %error, "could not remove a build to free the disk");
+                }
             }
         }
         removed

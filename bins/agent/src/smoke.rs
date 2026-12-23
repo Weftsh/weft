@@ -95,12 +95,26 @@ impl Agent {
             Some(tested) => tested,
             None => {
                 let tested = self.front_page(&host, &revision);
-                eprintln!("smoke test of {} at {host}: {}", note.revision, tested.said());
+                tracing::info!(
+                    project = note.project,
+                    revision = note.revision,
+                    host,
+                    status = tested.status,
+                    millis = tested.millis,
+                    // Of a screenshot not taken, what Chrome said, which may be the page's own words.
+                    reason = tested.note,
+                    "smoke test of a preview"
+                );
                 tested
             }
         };
         note.tested = Some(tested.clone());
         let _ = write(dir, &note);
+        self.tell_smoke_test(path, &note, tested)
+    }
+
+    /// Tells the control plane what the test of the note at `path` found. The note goes once it is taken or refused.
+    fn tell_smoke_test(&self, path: &Path, note: &Note, tested: SmokeTest) -> bool {
         let report = SmokeReport {
             server: self.config.server.as_str().into(),
             project: note.project.as_str().into(),
@@ -113,14 +127,21 @@ impl Agent {
                 true
             }
             Err(error) if matches!(error.code, ErrorCode::Unavailable | ErrorCode::Internal) => {
-                eprintln!(
-                    "smoke test of {}: the control plane is told later: {}",
-                    note.revision, error.message
+                tracing::warn!(
+                    project = note.project,
+                    revision = note.revision,
+                    reason = %error.message,
+                    "smoke test of a preview: the control plane is told later"
                 );
                 false
             }
             Err(error) => {
-                eprintln!("smoke test of {}: the control plane refused it: {}", note.revision, error.message);
+                tracing::warn!(
+                    project = note.project,
+                    revision = note.revision,
+                    reason = %error.message,
+                    "smoke test of a preview: the control plane refused it"
+                );
                 let _ = std::fs::remove_file(path);
                 false
             }
@@ -131,7 +152,11 @@ impl Agent {
     fn front_page(&self, host: &str, revision: &RevisionId) -> SmokeTest {
         let key = own_key(&self.config.data_dir);
         if let Err(error) = &key {
-            eprintln!("cannot read or make {LOCAL_KEY_FILE}: {error}");
+            tracing::warn!(
+                path = LOCAL_KEY_FILE,
+                %error,
+                "cannot read or make the key of this server's own requests"
+            );
         }
         let http: ureq::Agent = ureq::Agent::config_builder()
             .http_status_as_error(false)

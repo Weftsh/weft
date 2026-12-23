@@ -52,7 +52,9 @@ fn troubles_in(said: &[HostTls], now: Timestamp) -> BTreeMap<String, String> {
     for host in said.iter().filter(|host| !served.contains(host.host())) {
         let why = match (host.trouble(), host.until()) {
             (Some(trouble), _) => trouble.detail.clone(),
-            (None, Some(until)) => format!("{}: its certificate ran out on {}", host.host(), until.iso8601()),
+            (None, Some(until)) => {
+                format!("{}: its certificate ran out on {}", host.host(), until.to_the_minute())
+            }
             (None, None) => continue,
         };
         troubles.entry(host.host().to_owned()).or_insert(why);

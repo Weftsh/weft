@@ -38,9 +38,10 @@ pub(crate) fn leave_out_the_unanswered(data_dir: &Path) -> Result<(), String> {
     if after == before {
         return Ok(());
     }
-    eprintln!(
-        "{} of the {before} apps' addresses the router was sent answer nothing: it holds their requests",
-        before - after
+    tracing::warn!(
+        unanswered = before - after,
+        sent = before,
+        "apps' addresses the router was sent answer nothing: it holds their requests"
     );
     send(data_dir, &upstreams)
 }
@@ -68,8 +69,10 @@ impl Apps {
         let listed = self.runtime.processes();
         let before = self.unlisted.swap(listed.is_err(), Ordering::Relaxed);
         match &listed {
-            Err(why) if !before => eprintln!("{why}: every app is left as it is until the runtime says"),
-            Ok(_) if before => eprintln!("the runtime says what runs here again"),
+            Err(reason) if !before => {
+                tracing::warn!(%reason, "every app is left as it is until the runtime says what runs");
+            }
+            Ok(_) if before => tracing::info!("the runtime says what runs here again"),
             _ => {}
         }
         listed.ok()

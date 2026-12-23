@@ -70,7 +70,13 @@ impl Deliverer {
         // Without it, a project that lets in only the addresses it names would refuse its own jobs.
         match own_key(&self.data_dir) {
             Ok(key) => request = request.header(LOCAL_KEY_HEADER, key),
-            Err(error) => eprintln!("cannot read or make {LOCAL_KEY_FILE}: {error}"),
+            Err(error) => {
+                tracing::warn!(
+                    path = LOCAL_KEY_FILE,
+                    %error,
+                    "cannot read or make the key of this server's own requests"
+                );
+            }
         }
         match request.send(delivery.payload.as_bytes()) {
             Ok(response) => Ok(response.status().as_u16()),
@@ -127,9 +133,11 @@ impl Agent {
                     let answer = place.0.deliver(&delivery);
                     let text = said(&delivery, &answer, started);
                     if let Err(error) = client.report_delivery(&delivery.job, delivery.attempt, answer) {
-                        eprintln!(
-                            "job {}: could not report attempt {}: {}",
-                            delivery.job, delivery.attempt, error.message
+                        tracing::error!(
+                            id = %delivery.job,
+                            attempt = delivery.attempt,
+                            error = %error.message,
+                            "could not report a background job's attempt"
                         );
                     }
                     if let Some((project, revision)) = logged {
