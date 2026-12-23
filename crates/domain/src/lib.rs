@@ -21,6 +21,7 @@ pub mod api_routes;
 pub mod app_key;
 pub mod app_ports;
 pub mod app_states;
+pub mod asked_at_github;
 pub mod autoscale;
 pub mod autoscale_load;
 mod autoscale_spread;

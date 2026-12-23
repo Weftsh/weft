@@ -13,6 +13,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - Servers' calls are no longer refused from half an hour after the control plane starts, where its database allows about as
   many connections as it was told to open. Edge mode, checkouts and finished deploys no longer fail before that either.
 - With PostHog set, a 5xx answer names what failed: no database connection to be had, a lock, or something else.
+- **`weft login` gets its token once GitHub confirms who pressed "Sign the CLI in"**, also in a browser that is signed in
+  already. GitHub asks which account you are, and only the one that asked is let through (decision 0013).
 
 ### Dashboard
 

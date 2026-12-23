@@ -1,6 +1,6 @@
 //! The codes a browser carries back to a program on the person's machine, or to an AI product on the web, in an address its
-//! history keeps: an MCP client's (decision 0161) and `weft login`'s (decision 0013). Each is what it was given for, sealed, so it is read here alone, and
-//! is taken once.
+//! history keeps: an MCP client's (decision 0161) and `weft login`'s (decision 0013); and what a browser keeps while
+//! GitHub confirms who asks. Each is what it was given for, sealed, so it is read here alone, and is taken once.
 
 use axum::http::StatusCode;
 use serde::Serialize;
@@ -26,6 +26,8 @@ pub(super) const MCP: Codes =
 pub(super) const CLI: Codes = Codes { context: "cli-sign-in-code", used: IdempotencyScope::used_cli_codes };
 /// What a person's yes to an MCP client's question is good for once (decision 0238).
 pub(super) const CONFIRMS: Codes = Codes { context: "mcp-yes", used: IdempotencyScope::used_confirms };
+/// What a person confirms at GitHub, which their browser keeps while it is there (decision 0013).
+pub(super) const ASKED: Codes = Codes { context: "asked-at-github", used: IdempotencyScope::asked_at_github };
 
 impl Codes {
     /// The code as the browser carries it: what it was given for, sealed, in base64url.

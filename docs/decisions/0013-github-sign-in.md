@@ -67,3 +67,40 @@ its words, before a person is sent to sign in.
 `weft login` also hears each connection to its port on a thread of its own, and lets go of one that says nothing for ten
 seconds. It heard them one after the other, so a browser's spare connection, or any program on the machine, could keep
 the browser's answer waiting until the sign-in ran out.
+
+## Changed 22 December 2026: `weft login` is confirmed at GitHub
+
+A browser's session says who somebody was when it was made, not who sits there now, and a script that runs on a page of
+the dashboard has it too. "Sign the CLI in" gave either a token good for 90 days. Now the button goes through GitHub,
+however lately the browser signed in, and the CLI gets its code only when GitHub names the account that pressed it, by
+GitHub's number.
+
+- **What was asked is sealed** (`AskedAtGitHub`): what, who, for which team, until when (ten minutes), a nonce and a PKCE
+  verifier. The browser keeps it in a cookie of that request's own, so a second request in another tab, or a sign-in, does
+  not take its place.
+- **On the return** the control plane opens it, has GitHub name the person, and compares person, time and team. Then it
+  takes the nonce, once, looks at time and team again, and answers the CLI. A return that is refused takes nothing, so
+  whoever asked can still finish. The session stays as it was, and the page says why and what to do.
+- **`prompt=select_account`** has GitHub show its account picker, so the person presses something there. A plain sign-in
+  does not ask for it.
+- **PKCE ties GitHub's answer to the request.** The `state` alone does not: whoever sits at the browser can put one
+  request's `state` beside another's code.
+- **GitHub's address is in no page of ours.** The page after the button goes on to `/v1/auth/github/confirm`, which
+  redirects. A script could otherwise read the address and open it without the picker, and GitHub sends an account that
+  let Weft in before straight back.
+- **By pages, not redirects**, to GitHub and back to `127.0.0.1`: browsers hold a form's redirects to its page's
+  `form-action` all the way (decision 0120).
+
+The order, and what goes wrong without each part of it, is `specs/tla/AskedAtGitHub.tla`; `asked_at_github_tests.rs` tries
+each of the model's broken versions on the code. A CLI that sends no challenge is held to the same.
+
+What is left open:
+
+- Whoever sits at the browser, and not a script, can take `prompt` or the challenge out of GitHub's address by hand. GitHub
+  must still name the account that asked, so they gain nothing over pressing its button there.
+- GitHub Enterprise Server's documentation says it does not take PKCE. There the `state` and the person are compared, and
+  an answer is not tied to its request.
+- GitHub's own page on both parameters could not be opened from where this was built. What it says of them was read from a
+  search engine's summary of it, so the first sign-in on weft.sh after the release is worth watching.
+
+A person who is signed out goes to GitHub twice: to sign in, and to confirm.

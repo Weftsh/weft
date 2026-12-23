@@ -4687,6 +4687,14 @@ You can close this tab", the console held nothing the policy refused, the CLI sa
 refused. Before the fix, the same page in Chrome logged "Sending form data to '.../v1/auth/cli' violates the following
 Content Security Policy directive: "form-action 'self'"" and the CLI heard nothing.
 
+Walked again on 2026-12-22, once the button goes through GitHub (decision 0013): "Sign the CLI in", then the stand-in,
+whose heading is "Choose an account" when it was asked for the picker. Signed out, Chrome went to it twice, and the CLI said
+"Signed in as octocat". Signed in as octocat, with monalisa typed there: "octocat asked, and GitHub says that you are
+monalisa. Nothing was granted.", the CLI still waited, the browser was still octocat's, and the same page confirmed as
+octocat then signed the CLI in. What the button is answered names neither GitHub's address nor the CLI's, and a script's
+`fetch` of where it goes on to is an opaque redirect. A CLI that sends no challenge went through GitHub too, and
+"stranger", on no team, was told so as before (exit 4).
+
 ### 141. MCP from the control plane, signed in in the browser
 
 An MCP client connects to `/v1/mcp` by its address and signs in with OAuth to a callback on the person's own machine

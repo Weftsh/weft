@@ -29,6 +29,12 @@ When("I open the CLI's sign-in page and sign in with GitHub as {string}", async 
   await expect(page.getByRole("heading", { name: "Sign in the CLI" })).toBeVisible();
 });
 
+When("I choose {string} at GitHub, which asks which account I am", async ({ page }, login: string) => {
+  await expect(page.getByRole("heading", { name: "Choose an account" })).toBeVisible();
+  await page.getByLabel("GitHub login").fill(login);
+  await page.getByRole("button", { name: "Sign in" }).click();
+});
+
 Then("the CLI exchanges the code it is handed for a token that works as octocat", async ({ program, request }) => {
   await expect.poll(() => program.heard.length, { message: "requests the CLI heard" }).toBe(1);
   const [heard] = program.heard;

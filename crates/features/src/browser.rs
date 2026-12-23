@@ -31,6 +31,8 @@ pub(crate) struct Browser {
     lets: Lets,
     /// The page that asked them, as it was shown last.
     pub(crate) asked_on: Option<String>,
+    /// Whether GitHub was asked to have them choose their account, the last time they were sent there.
+    pub(crate) chose_account: bool,
 }
 
 /// What a person lets a program do.
@@ -157,6 +159,9 @@ fn absolute(from: &str, to: &str) -> String {
 /// GitHub's own page at `url`: `person` signs in, and is sent back with a code.
 fn back_from_github(url: &str, person: &AtGitHub<'_>) -> String {
     let code = person.github.sign_in_as(person.id, person.login, person.orgs, &[]).unwrap();
+    if let Some(challenge) = query(url, "code_challenge") {
+        person.github.asked_with(&code, &challenge, weft_adapter_crypto::pkce_challenge);
+    }
     let back = query(url, "redirect_uri").unwrap();
     format!("{back}?code={code}&state={}", encode(&query(url, "state").unwrap()))
 }
@@ -196,6 +201,7 @@ impl Browser {
             lets_programs_in: "allow",
             lets: Lets::AsOffered,
             asked_on: None,
+            chose_account: false,
         }
     }
 
@@ -318,6 +324,7 @@ impl Browser {
                 url = match (host(&next).as_str(), person) {
                     ("github.test", Some(person)) => {
                         via_github = true;
+                        self.chose_account = query(&next, "prompt").as_deref() == Some("select_account");
                         back_from_github(&next, person)
                     }
                     // Nobody is there to sign in: the browser waits on GitHub's page.

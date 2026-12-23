@@ -8,7 +8,7 @@ use std::time::Duration;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use weft_domain::{GitHubLogin, GitHubUser, Timestamp};
-use weft_ports::{GitHubError, GitHubSignIn, MOST_ANSWER, read_at_most};
+use weft_ports::{GitHubError, GitHubSignIn, MOST_ANSWER, SentFor, read_at_most};
 
 /// What GitHub calls are allowed to take before the sign-in is given up on.
 const CALL_LIMIT: Duration = Duration::from_secs(15);
@@ -59,8 +59,13 @@ impl GitHubOAuth {
         }
     }
 
-    fn identify_blocking(&self, code: &str, redirect_uri: &str) -> Result<GitHubUser, GitHubError> {
-        let token = self.exchange(code, redirect_uri)?;
+    fn identify_blocking(
+        &self,
+        code: &str,
+        redirect_uri: &str,
+        verifier: Option<&str>,
+    ) -> Result<GitHubUser, GitHubError> {
+        let token = self.exchange(code, redirect_uri, verifier)?;
         let user: User = self.get(&token, "/user")?;
         let orgs: Vec<Org> = self.list(&token, "/user/orgs")?;
         let teams: Vec<Team> = self.list(&token, "/user/teams")?;
@@ -89,13 +94,19 @@ impl GitHubOAuth {
     }
 
     /// The code for an access token: GitHub answers 200 with an `error` field when it refuses.
-    fn exchange(&self, code: &str, redirect_uri: &str) -> Result<String, GitHubError> {
-        let form = [
+    fn exchange(
+        &self,
+        code: &str,
+        redirect_uri: &str,
+        verifier: Option<&str>,
+    ) -> Result<String, GitHubError> {
+        let mut form = vec![
             ("client_id", self.client_id.as_str()),
             ("client_secret", self.client_secret.as_str()),
             ("code", code),
             ("redirect_uri", redirect_uri),
         ];
+        form.extend(verifier.map(|verifier| ("code_verifier", verifier)));
         let mut response = self
             .http
             .post(format!("{}/login/oauth/access_token", self.web))
@@ -186,9 +197,16 @@ pub(crate) fn encode(text: &str) -> String {
 }
 
 impl GitHubSignIn for GitHubOAuth {
-    fn authorize_url(&self, state: &str, redirect_uri: &str) -> String {
+    fn authorize_url(&self, state: &str, redirect_uri: &str, sent_for: SentFor<'_>) -> String {
+        let confirming = match sent_for {
+            SentFor::SigningIn => String::new(),
+            SentFor::Confirming { challenge } => format!(
+                "&prompt=select_account&code_challenge={}&code_challenge_method=S256",
+                encode(challenge)
+            ),
+        };
         format!(
-            "{}/login/oauth/authorize?client_id={}&scope={}&state={}&redirect_uri={}",
+            "{}/login/oauth/authorize?client_id={}&scope={}&state={}&redirect_uri={}{confirming}",
             self.web,
             encode(&self.client_id),
             encode("read:org"),
@@ -197,11 +215,19 @@ impl GitHubSignIn for GitHubOAuth {
         )
     }
 
-    async fn identify(&self, code: &str, redirect_uri: &str) -> Result<GitHubUser, GitHubError> {
+    async fn identify(
+        &self,
+        code: &str,
+        redirect_uri: &str,
+        verifier: Option<&str>,
+    ) -> Result<GitHubUser, GitHubError> {
         let (github, code, redirect_uri) = (self.clone(), code.to_owned(), redirect_uri.to_owned());
-        tokio::task::spawn_blocking(move || github.identify_blocking(&code, &redirect_uri))
-            .await
-            .map_err(|e| GitHubError::Unavailable(e.to_string()))?
+        let verifier = verifier.map(str::to_owned);
+        tokio::task::spawn_blocking(move || {
+            github.identify_blocking(&code, &redirect_uri, verifier.as_deref())
+        })
+        .await
+        .map_err(|e| GitHubError::Unavailable(e.to_string()))?
     }
 }
 
