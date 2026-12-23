@@ -304,6 +304,10 @@ impl MoveStore for PgStores {
         of_team::moving_in(self, team).await
     }
 
+    async fn last_moves(&self, projects: &[ProjectId]) -> Result<Vec<Move>, ServerStoreError> {
+        of_team::last_moves(self, projects).await
+    }
+
     async fn last_off(
         &self,
         servers: &[ServerId],

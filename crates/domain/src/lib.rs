@@ -26,6 +26,7 @@ pub mod autoscale;
 pub mod autoscale_even;
 pub mod autoscale_load;
 mod autoscale_spread;
+pub mod autoscale_stays;
 mod autoscale_words;
 pub mod background_job;
 pub mod base64url;

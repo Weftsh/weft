@@ -56,6 +56,21 @@ Feature: The dashboard: a team's cloud accounts
     And hetzner's account says "1 of at most 4 servers running · up to €18.04 a month"
     And the API lists hetzner in "nbg1" with up to 4 servers
 
+  Scenario: An account at its limit says why its apps stay where they are, and what would help
+    Given the team has a Hetzner account in "nbg1" with a server in it
+    And the API says that hetzner is at its limit, and why its apps stay:
+      """
+      srv_3 has 88% of its memory free, and nothing can move there.
+      shop's production stays on srv_1, because shop.a-rather-long-name-for-a-shop-that-sells-everything.example points at that server's address. `weft servers drain srv_1` moves it, and says which record to change.
+      srv_3 takes only previews. `weft servers label srv_3 prod,preview` lets production go there too.
+      """
+    When I open the servers signed in as "octocat"
+    Then hetzner's account says "At its limit: Weft adds no servers."
+    And under it is each of those sentences, on a line of its own, with its commands as code
+    And the button that raises the limit is at their right at 1280 pixels, and below them at 375
+    And axe finds nothing wrong at desktop and phone widths
+    And nothing scrolls sideways on a phone
+
   Scenario: A member sets the autoscaler to a dry run
     Given the team has a Hetzner account in "nbg1"
     When I open the servers signed in as "octocat"

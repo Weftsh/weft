@@ -5,7 +5,11 @@
 
 use weft_domain::autoscale::decide;
 use weft_domain::autoscale_even::EvenSeen;
-use weft_domain::{EnvTarget, Pool, ProjectId, Scaling, Timestamp, routed_as};
+use weft_domain::autoscale_load::PassedOver;
+use weft_domain::{
+    EnvTarget, Move, MovePhase, Pool, ProjectId, Revision, RevisionId, Scaling, ScalingPolicy, Timestamp,
+    routed_as,
+};
 use weft_ports::{
     ActivityStore, AlertStore, Clock, CloudStore, DeploymentStore, DomainStore, EdgeStore, Ids, JobQueue,
     MetricStore, MoveStore, ProjectStore, Sealer, ServerStore, SpreadStore,
@@ -37,33 +41,26 @@ where
         now: Timestamp,
     ) -> Result<Scaling, AutoscaleError> {
         while let Scaling::Even { project, environment, .. } = decide(&self.policy, pool, None, now) {
-            if self.may_go(&project, environment, now).await? {
-                break;
-            }
-            let apps = pool.servers.iter_mut().flat_map(|s| &mut s.load.apps);
-            for app in apps.filter(|a| a.project == project && a.environment == environment) {
-                app.passed_over = true;
-            }
+            let Some(why) = self.passed_over(&project, environment, now).await? else { break };
+            pass_over(pool, &project, environment, why);
         }
         Ok(decide(&self.policy, pool, last_action, now))
     }
 
-    /// Whether an app may move for this now. Not if it moved, or a move of it was cancelled, within the policy's rest;
-    /// nor if a deployment routed as it came from a folder: another server has that build only from the team's bucket
-    /// (decision 0096), and nothing here says that the bucket holds it and that server's agent takes it.
-    async fn may_go(
+    /// Why an app may not move for this now, if it may not.
+    async fn passed_over(
         &self,
         project: &ProjectId,
         environment: EnvTarget,
         now: Timestamp,
-    ) -> Result<bool, AutoscaleError> {
+    ) -> Result<Option<PassedOver>, AutoscaleError> {
         let last = self.servers.last_move(project, environment).await?;
-        if last.is_some_and(|m| m.changed_at > now.minus(self.policy.rest)) {
-            return Ok(false);
+        if let Some(rests) = last.and_then(|last| rests(&last, &self.policy, now)) {
+            return Ok(Some(rests));
         }
         let alias = self.deployments.alias(project).await?;
         let revisions = self.deployments.revisions(project).await?;
-        Ok(routed_as(environment, alias.current(), &revisions).iter().all(|r| r.commit.is_some()))
+        Ok(from_a_folder(environment, alias.current(), &revisions))
     }
 
     /// Books the move `decision` says, decided on `pool`: what it did, or `None` when the store refused it because the
@@ -82,4 +79,30 @@ where
         let app = moving.app(project, *environment).await?;
         Ok(Some((format!("moving {app} from {from} to {to}"), true)))
     }
+}
+
+/// Marks `project`'s `environment` in `pool` as asked, and why it may not go.
+pub(crate) fn pass_over(pool: &mut Pool, project: &ProjectId, environment: EnvTarget, why: PassedOver) {
+    let apps = pool.servers.iter_mut().flat_map(|s| &mut s.load.apps);
+    for app in apps.filter(|a| &a.project == project && a.environment == environment) {
+        app.passed_over = Some(why);
+    }
+}
+
+/// An app whose newest move is `last` rests if it moved, or that move was cancelled, within the policy's rest.
+pub(crate) fn rests(last: &Move, policy: &ScalingPolicy, now: Timestamp) -> Option<PassedOver> {
+    let cancelled = last.phase == MovePhase::Cancelled;
+    let why = if cancelled { PassedOver::Cancelled } else { PassedOver::Moved };
+    (last.changed_at > now.minus(policy.rest)).then_some(why)
+}
+
+/// An app stays if a deployment routed as it came from a folder: another server has that build only from the team's
+/// bucket (decision 0096), and nothing here says that the bucket holds it and that server's agent takes it.
+pub(crate) fn from_a_folder(
+    environment: EnvTarget,
+    production: Option<&RevisionId>,
+    revisions: &[Revision],
+) -> Option<PassedOver> {
+    let routed = routed_as(environment, production, revisions);
+    routed.iter().any(|r| r.commit.is_none()).then_some(PassedOver::Folder)
 }

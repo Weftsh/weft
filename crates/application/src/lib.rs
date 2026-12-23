@@ -12,6 +12,7 @@ mod api_functions;
 pub mod app_keys;
 mod autoscale_evens;
 mod autoscale_spreads;
+mod autoscale_stays;
 pub mod autoscaling;
 pub mod background_jobs;
 pub mod billing;

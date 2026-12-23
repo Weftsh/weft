@@ -11,7 +11,7 @@ use std::future::Future;
 use weft_domain::{
     Activity, CloudAccount, CloudKind, CloudServer, EnvTarget, Headroom, HoldReason, Job, MoveCause,
     NeedsPlan, Placement, Pool, Project, ProjectId, Scaling, ScalingMode, ScalingPolicy, ServerCap, ServerId,
-    ServerRecord, Standing, TeamId, Timestamp, explain,
+    ServerRecord, Standing, TeamId, Timestamp,
 };
 use weft_ports::{
     ActivityStore, ActivityStoreError, AlertStore, Clock, CloudStore, ComputeProvider, DeploymentStore,
@@ -170,7 +170,7 @@ where
         add_loads(&mut pool, records, &whereabouts, &minutes, &self.policy, now);
         let last_action = recent.iter().find(|e| e.by == AUTOSCALER && e.done).map(|e| e.at);
         let decision = self.decided(&mut pool, last_action, now).await?;
-        let why = explain(&decision, &self.policy, &pool);
+        let why = self.why(&decision, account, &pool);
         let what = match account.scaling {
             ScalingMode::On => self.act(&decision, account, &pool, made, provider, release).await?,
             _ => Some((would(&decision, account.kind.as_str()), false)),

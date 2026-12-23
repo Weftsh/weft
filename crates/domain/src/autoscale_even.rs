@@ -11,7 +11,7 @@
 use std::cmp::Ordering;
 
 use crate::autoscale::{HoldReason, Pool, PoolServer, PoolState, Scaling, ScalingPolicy, free};
-use crate::autoscale_load::{AppLoad, quiet};
+use crate::autoscale_load::{AppLoad, PassedOver, quiet};
 use crate::autoscale_spread::runs;
 use crate::env::EnvTarget;
 use crate::ids::{ProjectId, ServerId};
@@ -111,20 +111,77 @@ pub(crate) fn may_even(
 
 /// Whether `app` moving off `from` evens it and `to` out.
 fn evens(policy: &ScalingPolicy, pool: &Pool, (from, to): (&PoolServer, &PoolServer), app: &AppLoad) -> bool {
+    apart(policy, from, to) && kept_by(policy, pool, (from, to), app).is_none()
+}
+
+/// What keeps an app from going to an emptier server (`crate::autoscale_stays` says it in words).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum KeptBy {
+    /// It is a spread, or a production with one there, or sets nothing aside: nothing a person would change.
+    Itself,
+    /// A custom domain that reaches it by its server's address.
+    Domain,
+    /// The labels of the server it would go to.
+    Labels,
+    Processors,
+    /// It has no room there, would make that server the fuller one, or would take the warm spare's room.
+    Size,
+    /// The server it would go to is not quiet.
+    AtWork,
+    PassedOver(PassedOver),
+    /// It runs on its new server, and the one it left still forwards to it.
+    Moving,
+}
+
+/// The first thing that keeps `app` on `from` rather than on `to`, however full the two are; `None` where it may go.
+pub(crate) fn kept_by(
+    policy: &ScalingPolicy,
+    pool: &Pool,
+    (from, to): (&PoolServer, &PoolServer),
+    app: &AppLoad,
+) -> Option<KeptBy> {
     let spread_there = app.environment == EnvTarget::Production && runs(pool, &app.project, &to.id);
     // One that sets nothing aside evens nothing out, and fits anywhere, also on a server past its memory.
-    app.memory_mb > 0
-        && app.movable
-        && !app.passed_over
-        && !app.spread
-        && apart(policy, from, to)
-        && to.takes(app.environment)
-        && to.runs_builds_of(from)
-        && free(to) >= app.memory_mb
-        && !spread_there
-        && quiet(to, policy)
+    if app.memory_mb == 0 || app.spread || spread_there {
+        Some(KeptBy::Itself)
+    } else if app.pinned_by.is_some() {
+        Some(KeptBy::Domain)
+    } else if !to.takes(app.environment) {
+        Some(KeptBy::Labels)
+    } else if !to.runs_builds_of(from) {
+        Some(KeptBy::Processors)
+    } else if !small_enough(policy, pool, (from, to), app) {
+        Some(KeptBy::Size)
+    } else if !quiet(to, policy) {
+        Some(KeptBy::AtWork)
+    } else if let Some(why) = app.passed_over {
+        Some(KeptBy::PassedOver(why))
+    } else {
+        (!app.movable).then_some(KeptBy::Moving)
+    }
+}
+
+/// Whether `to` has room for `app`, would not be the fuller of the two with it, and leaves the warm spare its room.
+pub(crate) fn small_enough(
+    policy: &ScalingPolicy,
+    pool: &Pool,
+    (from, to): (&PoolServer, &PoolServer),
+    app: &AppLoad,
+) -> bool {
+    free(to) >= app.memory_mb
         && not_too_far(from, to, app.memory_mb)
         && keeps_spare(policy, pool, (from, to), app.memory_mb)
+}
+
+/// The emptiest server and those far enough from it for an app to go there, where there are any.
+pub(crate) fn far_apart<'a>(
+    policy: &ScalingPolicy,
+    pool: &'a Pool,
+) -> Option<(&'a PoolServer, Vec<&'a PoolServer>)> {
+    let weighed = || pool.servers.iter().filter(|s| counts(s));
+    let emptiest = weighed().min_by(|a, b| by_fullness(a, b).then_with(|| a.id.cmp(&b.id)))?;
+    let fuller: Vec<&PoolServer> = weighed().filter(|s| apart(policy, s, emptiest)).collect();
+    (!fuller.is_empty()).then_some((emptiest, fuller))
 }
 
 /// Whether its fullness is weighed: an active server whose agent can tell its memory.
@@ -188,7 +245,7 @@ fn asked(app: &AppLoad) -> u64 {
 
 #[cfg(test)]
 #[path = "autoscale_even_tests.rs"]
-mod tests;
+pub(crate) mod tests;
 
 #[cfg(test)]
 #[path = "autoscale_even_model_tests.rs"]
