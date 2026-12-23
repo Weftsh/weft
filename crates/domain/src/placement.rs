@@ -19,7 +19,7 @@ pub const PRODUCTION_MEMORY_MB: u64 = 512;
 pub const PREVIEW_MEMORY_MB: u64 = 256;
 /// What a server whose agent cannot tell its memory is taken to have: room for anything, so apps spread over
 /// such servers by what is already placed on them.
-const UNKNOWN_MEMORY_MB: u64 = u64::MAX / 4;
+pub(crate) const UNKNOWN_MEMORY_MB: u64 = u64::MAX / 4;
 
 /// A label a team puts on servers: `prod`, `preview`, `build`. Same rules as a project name.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]

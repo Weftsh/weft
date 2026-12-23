@@ -10,12 +10,15 @@
 //! its apps' requests and how long their answers take, held for some minutes or forecast from their trend. A busy
 //! server's production spreads to a quiet server that takes spreads, and any other app moves to a quiet server
 //! labelled for it with room (`crate::autoscale_spread`); with none, a server is added for it. A production's newest
-//! spread ends once its servers are quiet (decision 0178).
+//! spread ends once its servers are quiet (decision 0178). What evens a full and an empty server out is
+//! `crate::autoscale_even` (decision 0246), which `decide` does not ask yet.
 
 use std::collections::BTreeSet;
 use std::time::Duration;
 
+use crate::autoscale_even::may_even;
 use crate::autoscale_load::{ServerLoad, cpu_used};
+pub use crate::autoscale_spread::spreading;
 use crate::autoscale_spread::{busy_ones, ending, made_for_nothing, may_end, may_spread, relief};
 use crate::connect::{Arch, known_to_differ};
 use crate::env::EnvTarget;
@@ -104,6 +107,9 @@ pub struct ScalingPolicy {
     pub forecast_minutes: u8,
     /// Answers no faster than this, in microseconds, are slow.
     pub slow_us: u64,
+    /// How much fuller one server must be than another before an app moves to even them out, in percentage points of
+    /// their memory (decision 0246).
+    pub apart_points: u8,
 }
 
 impl Default for ScalingPolicy {
@@ -117,6 +123,7 @@ impl Default for ScalingPolicy {
             trend_minutes: 15,
             forecast_minutes: 10,
             slow_us: 200_000,
+            apart_points: 30,
         }
     }
 }
@@ -133,6 +140,13 @@ pub enum Scaling {
     Destroy(ServerId),
     /// Move one app off a busy server to a quiet one with room for it.
     Relieve {
+        from: ServerId,
+        to: ServerId,
+        project: ProjectId,
+        environment: EnvTarget,
+    },
+    /// Move one app off a full server to an emptier one, to even them out (decision 0246).
+    Even {
         from: ServerId,
         to: ServerId,
         project: ProjectId,
@@ -258,7 +272,7 @@ fn cpu_within(policy: &ScalingPolicy, pool: &Pool, without: Option<&PoolServer>,
 }
 
 /// The re-check at apply time: is `decision` still allowed by the pool as it is now?
-pub fn still_valid(decision: &Scaling, pool: &Pool) -> bool {
+pub fn still_valid(decision: &Scaling, policy: &ScalingPolicy, pool: &Pool) -> bool {
     let state_of = |id: &ServerId| pool.servers.iter().find(|s| &s.id == id);
     match decision {
         Scaling::Hold(_) => true,
@@ -285,6 +299,9 @@ pub fn still_valid(decision: &Scaling, pool: &Pool) -> bool {
                             && free(s) >= app.memory_mb
                     })
                 })
+        }
+        Scaling::Even { from, to, project, environment } => {
+            may_even(policy, pool, (from, to), (project, *environment))
         }
         Scaling::Spread { from, to, project } => may_spread(pool, from, to, project),
         Scaling::EndSpread { project, server } => may_end(&pool.spreads, project, server),
