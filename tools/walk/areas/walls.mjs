@@ -158,7 +158,7 @@ await step("a build whose project is deleted, or whose agent is stopped, leaves 
   equal((await box.visit(host)).status, 200, "the app that ran all along");
 }, { timeout: 400_000 });
 await step("a build's processes and memory are held to a limit", async () => {
-  notHere("a build is held by a cgroup of version 2, which this sandbox does not have (version 1): the agent says it runs builds at a low priority alone");
+  notHere("a build is held by the cgroup (of version 2) systemd hands an agent it runs, and the walk starts its agents itself: they say they run builds at a low priority alone");
 });
 await box.stop();
 // What a build here left running is this area's to end, or the next run would find it and take it for its own.
