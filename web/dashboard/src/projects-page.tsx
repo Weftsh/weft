@@ -56,7 +56,7 @@ function ProjectRow({ project }: { project: Project }) {
             {project.name}
           </a>
           <p className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
-            <span className="min-w-0 break-words">
+            <span className="min-w-0">
               <span className={`font-medium ${STATE[standing.tone]}`}>{standing.state}</span> ·{" "}
               <Words text={standing.detail} />
               {standing.tone === "waits" ? (
@@ -202,14 +202,14 @@ function Projects({ me }: { me: WhoAmI }) {
       <ProjectList read={projects} />
       {/* A network needs two projects to mean anything. */}
       {data && data.length > 1 ? (
-        <p className="min-w-0 break-words text-sm text-muted-foreground">
+        <p className="min-w-0 text-sm text-muted-foreground">
           Which of them reach each other at http://&lt;project&gt;.internal:{" "}
           <a href={NETWORKS_HREF} className="font-medium text-accent underline-offset-4 hover:underline">
             Networks
           </a>
         </p>
       ) : null}
-      <p className="min-w-0 break-words text-sm text-muted-foreground">
+      <p className="min-w-0 text-sm text-muted-foreground">
         Databases and other services on your own servers, coming soon:{" "}
         <a href={MARKETPLACE_HREF} className="font-medium text-accent underline-offset-4 hover:underline">
           Marketplace

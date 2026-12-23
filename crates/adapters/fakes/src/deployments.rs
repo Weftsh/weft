@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, Ordering};
 
@@ -116,6 +116,17 @@ impl DeploymentStore for MemoryDeployments {
             .get(project)
             .map(|all| all.iter().rev().cloned().collect())
             .unwrap_or_default())
+    }
+
+    async fn building(
+        &self,
+        projects: &[ProjectId],
+        named: &BTreeSet<RevisionId>,
+    ) -> Result<BTreeSet<RevisionId>, DeploymentStoreError> {
+        let data = lock(&self.0);
+        let all = projects.iter().filter_map(|project| data.revisions.get(project)).flatten();
+        let building = all.filter(|r| r.status == RevisionStatus::Building && named.contains(&r.id));
+        Ok(building.map(|r| r.id.clone()).collect())
     }
 
     async fn alias(&self, project: &ProjectId) -> Result<ProductionAlias, DeploymentStoreError> {

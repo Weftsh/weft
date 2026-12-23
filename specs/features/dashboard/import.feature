@@ -57,3 +57,10 @@ Feature: The dashboard: importing a project from Vercel
     And I import "storefront" from Vercel into "store-two"
     Then axe finds nothing wrong at desktop and phone widths
     And nothing scrolls sideways on a phone
+
+  Scenario: A variable with a long name that was not carried over is read whole
+    When I open the dashboard
+    And I sign in with GitHub as "octocat"
+    And I import "long-names" from Vercel into "long-variable"
+    Then all of "NEXT_PUBLIC_THE_ADDRESS_OF_THE_STAGING_PAYMENT_GATEWAY_FOR_LOCAL_WORK" can be read at desktop and phone widths
+    And nothing scrolls sideways on a phone

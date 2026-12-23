@@ -27,7 +27,7 @@ pub fn app_of(job: &Job) -> App {
     (project.clone(), environment)
 }
 
-fn is_of(placement: &Placement, app: &App) -> bool {
+pub(crate) fn is_of(placement: &Placement, app: &App) -> bool {
     placement.project == app.0 && placement.environment == app.1
 }
 
@@ -74,8 +74,13 @@ impl AtWork {
         self
     }
 
+    /// Whether `server` holds a job.
+    pub(crate) fn holds(&self, server: &ServerId) -> bool {
+        self.holding.contains(server)
+    }
+
     fn of_server(&self, server: &ServerId, placements: &[Placement]) -> Work {
-        if self.holding.contains(server) {
+        if self.holds(server) {
             Work::HoldsJob
         } else if placements
             .iter()

@@ -12,8 +12,9 @@ pub(super) fn escape(text: &str) -> String {
 
 /// The one style of every page here, which its policy names.
 const STYLE: &str = "body{font: 16px/1.5 system-ui, sans-serif; max-width: 40rem; margin: 4rem auto; padding: 0 1rem; \
-    color: #111214} button{font: inherit; padding: .6rem 1rem; border-radius: 8px; border: 1px solid #111214; \
-    background: #111214; color: #fff} button.quiet{background: #fff; color: #111214} .wrong{color: #a3260f} \
+    color: #111214; overflow-wrap: anywhere} button{font: inherit; padding: .6rem 1rem; border-radius: 8px; \
+    border: 1px solid #111214; background: #111214; color: #fff} button.quiet{background: #fff; color: #111214} \
+    .wrong{color: #a3260f} \
     fieldset{border: 0; margin: 1.5rem 0; padding: 0} legend{padding: 0; margin-bottom: .25rem; font-weight: 600} \
     fieldset label{display: flex; gap: .75rem; padding: .75rem 0; cursor: pointer} fieldset strong{display: block} \
     fieldset input{flex: none; width: 1.15rem; height: 1.15rem; margin: .2rem 0 0; accent-color: #111214} \

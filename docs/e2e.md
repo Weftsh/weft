@@ -813,8 +813,8 @@ December 2026.
 
 `tools/e2e/up.sh` starts `tools/e2e/vercel.mjs` on :4703, which answers the three calls an import makes to
 Vercel's API (the project, its variables decrypted, its domains) and points the control plane at it with
-`WEFT_VERCEL_API_URL`. Every token but one starting `bad-` sees two projects: `storefront`, linked to `acme/shop`,
-and `loose`, linked to nothing.
+`WEFT_VERCEL_API_URL`. Every token but one starting `bad-` sees three projects: `storefront`, linked to `acme/shop`,
+`long-names`, whose one variable has a name wider than a phone, and `loose`, linked to nothing.
 
 ```sh
 umask 077; [ -f $E/vercel-token ] || openssl rand -hex 16 > $E/vercel-token
@@ -3013,6 +3013,14 @@ said `riscv64`, or no kind, as an agent of a release before, it was given the bu
 the Hetzner stand-in: the server Weft made (x86_64) ran shop, and the only other with room was aarch64: "autoscaler: kept
 srv_…: shop's production fits on no other server (srv_own has room, but another kind of processor than srv_…)". When that one
 said x86_64, the next look drained the server and booked shop onto it.
+
+Run on 23 December 2026 with nothing labelled by hand, on `up.sh`'s stack with moto: srv_a runs quick and slow, srv_b beside
+it has nothing to do. slow's `release:` command takes 25 seconds. slow was deployed again, and quick 3 seconds later.
+Before an idle server built for a busy one, quick's build began 22.4 s after its deploy, on srv_a, once slow's was over. With
+it, 0.1 s after its deploy, on srv_b, its `release:` command there too; when srv_a was done with slow, `weft logs quick` said
+"took the build from the team's bucket: nothing was cloned or built", and `weft servers list` showed both apps on srv_a
+still. Then srv_b's agent was killed in the middle of a build of quick, with srv_a at work on slow: once srv_b's lease had run
+out, srv_a built quick itself, and it went live.
 
 ### 82. Crons that run a command
 
