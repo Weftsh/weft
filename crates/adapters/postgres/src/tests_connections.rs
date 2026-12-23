@@ -21,12 +21,12 @@ async fn allowing(most: u32) -> String {
     let url = empty().await;
     let (base, name) = url.rsplit_once('/').unwrap();
     let admin = sqlx::PgPool::connect(&url).await.unwrap();
-    // The names are ours (`empty` made the database's), so building the statements is safe.
     for statement in [
         format!("CREATE ROLE {name} LOGIN PASSWORD 'made-up' CONNECTION LIMIT {most}"),
         format!("ALTER DATABASE {name} OWNER TO {name}"),
         format!("ALTER SCHEMA public OWNER TO {name}"),
     ] {
+        // nosemgrep: sql-built-at-run-time -- a number, and the name `empty` made up for the database
         sqlx::query(sqlx::AssertSqlSafe(statement)).execute(&admin).await.unwrap();
     }
     admin.close().await;
