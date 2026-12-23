@@ -1,4 +1,4 @@
-//! `app-sdk.feature`: an app built on `@weft/app` (decision 0105), with the package's own files beside it as an
+//! `app-sdk.feature`: an app built on `@weftsh/app` (decision 0105), with the package's own files beside it as an
 //! install would put them, run by a real agent behind a real router: it keeps files in the team's bucket and
 //! queues jobs with its own key, and checks each POST it is sent with `jobs.isFromWeft`.
 
