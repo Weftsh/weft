@@ -22,7 +22,8 @@ const LEFT_BEHIND_MS: u64 = 24 * 60 * 60 * 1000;
 pub(crate) const BY_ID: &[&str] = &[
     "DELETE FROM revisions WHERE project = ANY($1)",
     "DELETE FROM aliases WHERE project = ANY($1)",
-    "DELETE FROM jobs WHERE project = ANY($1)",
+    // In the order they were queued, a deploy's before its prebuild's, as a claim locks the two (`jobs_beside.rs`).
+    "DELETE FROM jobs WHERE id IN (SELECT id FROM jobs WHERE project = ANY($1) ORDER BY seq FOR UPDATE)",
     "DELETE FROM env_vars WHERE project = ANY($1)",
     "DELETE FROM log_lines WHERE project = ANY($1)",
     "DELETE FROM build_log_lines WHERE project = ANY($1)",

@@ -1,9 +1,10 @@
 //! The queue of work for agents: Postgres in production (one transaction per call), memory in tests.
 
+use std::collections::BTreeMap;
 use std::future::Future;
 use std::time::Duration;
 
-use weft_domain::{Job, JobId, LeaseError, ProjectId, ServerId, Timestamp};
+use weft_domain::{Job, JobId, LeaseError, Prebuild, ProjectId, RevisionId, ServerId, Timestamp};
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum JobQueueError {
@@ -29,6 +30,13 @@ pub const UNTOLD_AFTER: Duration = Duration::from_secs(60);
 ///   existing job is returned. One someone asked for (`JobKind::is_asked_for`) is `Full` once its project has
 ///   `MOST_WAITING_JOBS` of them queued or running, in one step, so two at once never take a project past it.
 /// - `claim` leases to `server` the oldest claimable job of `projects` that `eligible` accepts, or returns `None`.
+///   Of a deploy's own job and its prebuild it hands out one at a time (`Job::may_be_handed_out`), judged in the same
+///   step as the claim: a prebuild only while the deploy's job waits, that job not while a server holds the prebuild's
+///   lease. One it may not hand out is passed by for the next (`specs/tla/BuildServers.tla`).
+/// - `close` ends a job that waits as `server` says, with nothing done for it and whatever stands beside it, or returns
+///   `None` when it waits no longer: a prebuild nobody needs, a deploy that may not be built.
+/// - `prebuilds` says what became of the prebuilds of those of `revisions` that are of `projects`, in one read. One that
+///   is not in the answer has none.
 /// - `waiting` lists the claimable jobs of `projects`, oldest first, without claiming any. Neither reads any other
 ///   project's, nor stops at a job it cannot read: one team's queue costs no other team's claims anything.
 /// - `open` counts what is asked for in `project` and queued or running: what `enqueue` holds to its most.
@@ -55,6 +63,21 @@ pub trait JobQueue: Send + Sync {
         lease: Duration,
         eligible: &(dyn Fn(&Job) -> bool + Sync),
     ) -> impl Future<Output = Result<Option<Job>, JobQueueError>> + Send;
+
+    fn close(
+        &self,
+        job: &JobId,
+        server: &ServerId,
+        now: Timestamp,
+        outcome: Result<(), String>,
+    ) -> impl Future<Output = Result<Option<Job>, JobQueueError>> + Send;
+
+    fn prebuilds(
+        &self,
+        projects: &[ProjectId],
+        revisions: &[RevisionId],
+        now: Timestamp,
+    ) -> impl Future<Output = Result<BTreeMap<RevisionId, Prebuild>, JobQueueError>> + Send;
 
     fn waiting(
         &self,

@@ -19,6 +19,10 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   that is signed in already. The client gets its code only when GitHub names the account that asked. Letting one in to
   read stays one click. Tests hold each way this could go wrong, from a model of it (decision 0161).
 
+- **A deploy is never built on two servers at once** where a build server builds for the others. Asked for in the same
+  moment, its build ahead and its own job could go to a server each, and its `release:` command ran on both. A build
+  server that goes offline part way holds the deploy back until its turn runs out, half a minute (decision 0094).
+
 ### Dashboard
 
 - **A member is added from the Team page once GitHub confirms who adds them**, also in a browser that is signed in already.

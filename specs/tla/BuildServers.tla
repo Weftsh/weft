@@ -22,8 +22,9 @@
 (* An app's server without the label build hands its builds over: a        *)
 (* prebuild is queued while a build server is online, and it waits for it, *)
 (* also for one that is only queued; with no build server online it builds *)
-(* as it always did. Whether the prebuild's servers are at work it does    *)
-(* not ask, so its deploys end because they finish their other work.       *)
+(* as it always did, once no server holds the prebuild's lease. Whether    *)
+(* the prebuild's servers are at work it does not ask, so its deploys end  *)
+(* because they finish their other work.                                   *)
 (*                                                                         *)
 (* An app's server that carries build is helped only while it is at work:  *)
 (* an idle server is given the prebuild then. Free again, it leaves the    *)
@@ -44,8 +45,10 @@
 (* server build a revision whose prebuild failed; "waits" has one without  *)
 (* build wait for the prebuild even when no build server is online;        *)
 (* "stale" lets a build server claim the prebuild after the deploy's job   *)
-(* was taken; "unchecked" has the app's server run whatever the bucket     *)
-(* holds. Of an app's server that carries build: "both" has it build at    *)
+(* was taken; "away" has one without build take its job once every build   *)
+(* server is away, though one of them still holds the prebuild;            *)
+(* "unchecked" has the app's server run whatever the bucket holds. Of an   *)
+(* app's server that carries build: "both" has it build at                 *)
 (* once as it comes back, though another holds the prebuild; "queued" has  *)
 (* it wait for a prebuild that is only queued, which an idle server may    *)
 (* then still take; "newer" has it take the newer deploy while the older   *)
@@ -199,7 +202,8 @@ MayClaim(d) ==
             /\ (~OlderFirst(d) \/ Variant = "newer")
        ELSE CASE Variant = "eager" -> TRUE
               [] Variant = "waits" -> Over(d) \/ (pre[d].state = "none" /\ ~Elsewhere)
-              [] OTHER -> Over(d) \/ ~Elsewhere
+              [] Variant = "away" -> Over(d) \/ ~Elsewhere
+              [] OTHER -> Over(d) \/ (~Elsewhere /\ ~Held(d))
 
 \* The app's server claims its job. One whose prebuild failed is failed then and there, with the prebuild's reason. A
 \* prebuild given up because its builders went quiet does the same, unless the app's server carries build: it builds.
@@ -270,9 +274,8 @@ CompilesOnlyWhenItMust ==
 \* A build server never builds a revision whose server has already taken its job.
 PrebuildsOnlyWhileWaiting == ~late
 
-\* An app's server that carries build never works a deploy while another server holds its prebuild. One without build
-\* may, when every build server is away and one of them still has its lease.
-NeverBoth == carries => \A d \in Ds : ~(deploy[d] = "leased" /\ Held(d))
+\* The app's server never works a deploy while another server holds its prebuild, whichever labels it carries.
+NeverBoth == \A d \in Ds : ~(deploy[d] = "leased" /\ Held(d))
 
 \* Two deploys of an app whose server carries build are never at work at once, on whichever servers.
 OneDeployAtATime ==

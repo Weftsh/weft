@@ -114,3 +114,23 @@ build servers may build two deploys of its app at once.
 Three broken versions fail: `must-fail-both` (the app's server comes back and builds at once, though another is building
 the revision), `must-fail-queued` (it waits for a prebuild that is only queued, while every other server is at work or
 away) and `must-fail-newer` (it leaves the older deploy to its builder and builds the newer one meanwhile).
+
+## Changed 23 December 2026: the queue hands out one of the two
+
+Two servers may ask in the same moment, one for the deploy's job and the other for its prebuild. Both read what waits
+before they claimed, so each could be given its own. Now the queue decides as it hands a job out (`JobQueue::claim`):
+
+- **A prebuild** is given to build only while its deploy's own job waits: queued, or with its lease run out and attempts
+  left.
+- **A deploy's own job** is not given while a server holds a live lease on its prebuild. That is so whoever holds it, also a
+  server that is offline or builds for others no more, and whether or not the team's bucket is still connected. So "no
+  build server, no wait" above has one exception: a deploy waits for a lease that is still live, half a minute at most
+  once its holder is quiet. `BuildServers.tla` let the app's server start at once there (`must-fail-away` keeps that
+  version), and then two servers built one revision.
+- **The server that is refused** is given the next job it may take, or nothing.
+- **Ending a job that waits is apart from claiming it** (`JobQueue::close`): a prebuild nobody needs, and a deploy the
+  team's plan holds back, end at once whatever stands beside them.
+
+On Postgres the two jobs are two rows. A claim of either locks the deploy's row first and then its prebuild's, and waits
+for a lock rather than passing it by: the second of two reads what the first took, and neither waits for the other in a
+circle. A project's deletion takes the rows in the same order.
