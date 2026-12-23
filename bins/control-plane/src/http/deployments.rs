@@ -171,7 +171,9 @@ async fn views<S: Stores>(state: &AppState<S>, project: &Project) -> Result<Vec<
         view.app = apps.remove(&r.id.to_string());
         if production {
             view.runs_on = runs_on(state, project, &r.id, &words).await?;
-            view.moving_over = MovingOverView::of(&words, &project.id, r.id.as_str());
+            let behind = MovingOverView::all(&words, &project.id, r.id.as_str());
+            (view.moving_over, view.also_moving_over) =
+                super::standing_in::of_production(behind, &view.runs_on);
         }
         views.push(view);
     }
