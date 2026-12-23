@@ -6,6 +6,7 @@
 // the control plane's own name server (TXT at `_acme-challenge.<name>`). Every request's JWS is checked against the
 // account's key (ES256 or RS256), and its nonce used once. Never for production: point a router at it with
 //   WEFT_ACME_DIRECTORY=https://localhost:14000/directory WEFT_ACME_ROOT=/tmp/weft-e2e/ca/ca.pem
+// A router of `dns:80` is, for each name, the address the name server gives it, as for Let's Encrypt.
 // Each order it takes, each check it makes and each certificate it issues is a line on its output.
 // Usage: node tools/e2e/acme.mjs <port> <tls key.pem> <tls cert.pem> <ca.pem> <ca.key> <router host:port> <dns host:port>
 
@@ -114,10 +115,12 @@ const authzView = (authz) => ({
 });
 
 /// Fetches the router's HTTP-01 answer for `token`, as the authority does over port 80.
-function fetchAnswer(name, token) {
+async function fetchAnswer(name, token) {
+  const host = routerHost === "dns" ? (await resolver.resolve4(name).catch(() => []))[0] : routerHost;
+  if (!host) return null;
   return new Promise((resolve) => {
     const request = http.get(
-      { host: routerHost, port: routerPort, path: `/.well-known/acme-challenge/${token}`, headers: { host: name }, timeout: 5000 },
+      { host, port: routerPort, path: `/.well-known/acme-challenge/${token}`, headers: { host: name }, timeout: 5000 },
       (response) => {
         let text = "";
         response.on("data", (chunk) => (text += chunk));

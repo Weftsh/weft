@@ -15,7 +15,7 @@ import { ago, at } from "./when.ts";
 function Row({ run: { entry, times } }: { run: Run<Entry> }) {
   return (
     <li className="grid gap-0.5 px-4 py-2.5 sm:grid-cols-[1fr_auto] sm:items-baseline sm:gap-x-4">
-      <p className="min-w-0 break-words text-sm" title={entry.what}>
+      <p className="min-w-0 text-sm" title={entry.what}>
         <span className="font-medium">{entry.by}</span> {said(entry.what)}
         {times > 1 ? <span className="text-muted-foreground"> ({times} times)</span> : null}
         {entry.done ? null : (

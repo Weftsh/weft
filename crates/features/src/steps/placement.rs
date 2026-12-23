@@ -49,8 +49,17 @@ pub(super) async fn agent_call_with(
 }
 
 pub(super) async fn ask_for_work(world: &mut Weft, server: &str) -> Claimed {
-    let hello = hello_of(world, server);
-    claim(world, hello).await
+    ask_as(world, server, false).await
+}
+
+/// `server`'s agent asks for work, as one that takes one-off commands when it `runs` them.
+pub(super) async fn ask_as(world: &mut Weft, server: &str, runs: bool) -> Claimed {
+    let hello = AgentHello { runs, ..hello_of(world, server) };
+    let claimed = claim(world, hello).await;
+    if let Some(job) = &claimed.job {
+        world.given.insert(server.to_owned(), job.clone());
+    }
+    claimed
 }
 
 /// What `server`'s agent says of itself as it asks for work.

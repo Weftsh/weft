@@ -131,6 +131,10 @@ pub struct DeploymentView {
     /// what that server goes on serving until it has.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub moving_over: Option<crate::MovingOverView>,
+    /// The other servers production runs on, spread across several, that say they have no build of it either, each
+    /// as `moving_over` says it of the first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub also_moving_over: Vec<crate::MovingOverView>,
     /// In the answer to a promote or a rollback: production's server, which has not said yet that it serves this
     /// deployment. It does within seconds where it still has its build, and where it has not, it builds it again first
     /// and serves the one before until then, as `moving_over` says in the list of deployments (decision 0222).
@@ -192,6 +196,7 @@ impl DeploymentView {
             app: None,
             runs_on: Vec::new(),
             moving_over: None,
+            also_moving_over: Vec::new(),
             switching: None,
             timeline: None,
         };

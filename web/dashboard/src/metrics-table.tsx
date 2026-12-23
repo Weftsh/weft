@@ -34,7 +34,7 @@ export function Table({
         aria-label={`${name}'s ${hours ? "hours" : "minutes"}`}
         className="max-h-80 overflow-auto border-t border-border"
       >
-        <table className="w-full text-right text-sm tabular-nums">
+        <table className="w-full text-right text-sm wrap-break-word tabular-nums">
           <thead className="sticky top-0 bg-card text-xs text-muted-foreground">
             <tr>
               {heads.map((head) => (

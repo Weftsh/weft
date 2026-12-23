@@ -369,6 +369,7 @@ macro_rules! job_queue_contract {
                 builds_again_what_succeeded_with_its_report_lost,
                 builds_again_nothing_but_what_succeeded,
                 holds_nothing_of_a_job_that_ends_no_deployment,
+                lists_the_deploys_builds_that_may_still_end_a_deployment,
                 keeps_each_run_and_never_hands_one_out_twice,
                 hands_out_only_what_the_caller_accepts_and_lists_what_waits,
                 reads_and_hands_out_only_the_jobs_of_the_projects_asked_about,

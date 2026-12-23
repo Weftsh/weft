@@ -37,3 +37,4 @@ Feature: The dashboard: background jobs
     When I open the jobs of "jobs-read" signed in as "octocat"
     Then axe finds nothing wrong at desktop and phone widths
     And nothing scrolls sideways on a phone
+    And on a phone, "Dead" is drawn on one line

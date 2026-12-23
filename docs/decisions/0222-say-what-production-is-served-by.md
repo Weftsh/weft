@@ -21,6 +21,10 @@ line in the project's log said so, and nothing did where that build failed.
 - **The deployment production points at shows it** (`moving_over`): the server, the deployment it serves meanwhile and why
   the last build failed, in `weft deployments list`, over MCP and in the dashboard. The activity log has a line for the
   first failure; the build is tried again within ten minutes, as any missing build is.
+- **Every server that is behind is said**, not only the first. While production is spread across servers (decision 0178),
+  its home and a spread can both lack the build, as after a rollback. The first stays in `moving_over`, which clients
+  read already; the others are beside it, in `also_moving_over`. The dashboard names whose visitors get the deployment
+  before, and says "visitors" where none of production's servers serves the new one.
 - **An answer claims no more than the server said.** A promote or a rollback says "now serves" only where the server's own
   word, three minutes old at most, is that it serves that deployment. Else it names the server (`switching`), which moves
   over at once if it still has the build. The dashboard reads the list again three seconds later.

@@ -37,7 +37,7 @@ function Row({ request, slowest, now }: { request: SlowRequest; slowest: number;
   return (
     <li className="grid gap-1.5 border-t border-border px-3 py-2 text-sm">
       <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-3 gap-y-1 max-[419px]:flex-col max-[419px]:items-stretch">
-        <p className="min-w-0 font-mono text-xs break-words">
+        <p className="min-w-0 font-mono text-xs">
           {request.method} <Path text={request.path} />
         </p>
         <p className="flex shrink-0 flex-wrap items-baseline gap-x-3 tabular-nums text-muted-foreground max-[419px]:justify-end">

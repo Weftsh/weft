@@ -16,6 +16,7 @@ use super::cli_login::session;
 use super::pages::{escape, form_field, page};
 use super::{asked_at_github, members};
 use crate::audit::{self, Asked, Done};
+use crate::errors::because;
 use crate::state::{AppState, Stores};
 
 /// Where the dashboard's form posts (`ADD_MEMBER_URL` in `@weft/sdk`).
@@ -96,5 +97,5 @@ fn not_added(status: StatusCode, why: &str, then: &str) -> Response {
 }
 
 fn unavailable(error: &AccountError) -> Response {
-    not_added(StatusCode::SERVICE_UNAVAILABLE, &escape(&error.to_string()), AGAIN)
+    because(error, not_added(StatusCode::SERVICE_UNAVAILABLE, &escape(&error.to_string()), AGAIN))
 }

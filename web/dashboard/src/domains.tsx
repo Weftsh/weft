@@ -251,9 +251,10 @@ function PutCloudflareInFront({ name }: { name: string }) {
   const firewall = useOperation("firewall.show", { name });
   if (!firewall.data || firewall.data.cloudflare) return null;
   return (
-    <div className="grid justify-items-start gap-2 rounded-lg border border-border bg-card px-4 py-3 sm:flex sm:items-center sm:justify-between sm:gap-4">
+    // Why it was refused stands under the button, in at most half the row, as in a Setting.
+    <div className="grid gap-2 rounded-lg border border-border bg-card px-4 py-3 sm:grid-cols-[1fr_fit-content(50%)] sm:items-center sm:gap-4">
       <p className="text-sm text-muted-foreground">{cloudflareNotInFront(name)}</p>
-      <div className="shrink-0">
+      <div className="grid justify-items-start gap-2 sm:justify-items-end">
         <CloudflareInFront name={name} on={false} onChanged={firewall.reload} />
       </div>
     </div>

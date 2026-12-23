@@ -100,4 +100,4 @@ pub use local_ports::{ClosedPort, closed_port, free_port, free_ports, listener, 
 pub use project_settings::with_access;
 pub use run::{all_at_once, block_on};
 pub use temp_dir::TempDir;
-pub use traced::{TracedEvent, TracedSpan, traced};
+pub use traced::{TracedEvent, TracedSpan, heard_on_every_thread, traced, traced_through};
