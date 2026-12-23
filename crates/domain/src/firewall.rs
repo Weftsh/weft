@@ -82,9 +82,7 @@ impl RateLimit {
     /// One address's request at `now`, given when its next request was due (`due`, none for an address not seen
     /// or long quiet): when the one after is due, or how long until it may ask again (GCRA, decision 0056).
     pub fn take(&self, due: Option<Timestamp>, now: Timestamp) -> Result<Timestamp, Duration> {
-        let per = u64::try_from(self.per.as_millis()).unwrap_or(u64::MAX);
-        // Rounded up, so whole milliseconds never let an address through more often than its share.
-        let each = Duration::from_millis(per.div_ceil(u64::from(self.requests)).max(1));
+        let each = self.each();
         let burst = self.per.saturating_sub(each);
         let due = due.filter(|due| *due > now).unwrap_or(now);
         let ahead = due.since(now);
@@ -92,6 +90,20 @@ impl RateLimit {
             return Err(ahead - burst);
         }
         Ok(due.plus(each))
+    }
+
+    /// How many more requests an address whose next is `due` may make at `now`, all at once.
+    pub fn left(&self, due: Option<Timestamp>, now: Timestamp) -> u32 {
+        let ahead = due.map_or(Duration::ZERO, |due| due.since(now));
+        let left = self.per.saturating_sub(ahead).as_millis() / self.each().as_millis();
+        u32::try_from(left).unwrap_or(u32::MAX)
+    }
+
+    /// The time each request takes of an address's share: rounded up, so whole milliseconds never let one through
+    /// more often than its share.
+    fn each(&self) -> Duration {
+        let per = u64::try_from(self.per.as_millis()).unwrap_or(u64::MAX);
+        Duration::from_millis(per.div_ceil(u64::from(self.requests)).max(1))
     }
 }
 

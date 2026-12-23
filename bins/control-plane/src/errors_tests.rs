@@ -1,8 +1,11 @@
 //! Error tracking: the labels on every event's side, `$exception` for panics, 5xx answers and the dashboard's
 //! browser errors posted to `/v1/client-errors`.
 
+use std::net::SocketAddr;
+
 use axum::Router;
 use axum::body::Body;
+use axum::extract::ConnectInfo;
 use axum::http::{Method, Request, StatusCode};
 use axum::routing::{get, post};
 use serde_json::{Value, json};
@@ -267,15 +270,16 @@ async fn client_errors_takes_an_origin_header_naming_this_control_plane() {
 #[tokio::test]
 async fn one_visitor_s_errors_leave_another_s_alone() {
     let app = router(state());
-    let from = |address: &str| {
+    let from = |peer: &str, says: &str| {
         let mut request = posted(r#"{"type":"TypeError","message":"boom"}"#, Some("same-origin"));
-        request.headers_mut().insert("x-forwarded-for", address.parse().unwrap());
+        request.headers_mut().insert("x-forwarded-for", says.parse().unwrap());
+        request.extensions_mut().insert(ConnectInfo(SocketAddr::new(peer.parse().unwrap(), 40_000)));
         status(&app, request)
     };
-    for _ in 0..BROWSER_ERRORS.each {
-        assert_eq!(from("203.0.113.7").await, StatusCode::NO_CONTENT);
+    for n in 0..BROWSER_ERRORS.each {
+        assert_eq!(from("203.0.113.7", &format!("198.51.100.{n}")).await, StatusCode::NO_CONTENT);
     }
-    assert_eq!(from("203.0.113.7").await, StatusCode::TOO_MANY_REQUESTS);
-    assert_eq!(from("192.0.2.1, 203.0.113.7").await, StatusCode::TOO_MANY_REQUESTS, "its own word for it");
-    assert_eq!(from("198.51.100.9").await, StatusCode::NO_CONTENT, "another visitor's was refused");
+    let refused = from("203.0.113.7", "198.51.100.200").await;
+    assert_eq!(refused, StatusCode::TOO_MANY_REQUESTS, "whatever address it makes up");
+    assert_eq!(from("203.0.113.8", "").await, StatusCode::NO_CONTENT, "another visitor's was refused");
 }

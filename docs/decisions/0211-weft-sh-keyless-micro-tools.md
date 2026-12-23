@@ -1,6 +1,6 @@
 # 0211: weft.sh keyless micro-tools (WEF-64)
 
-Date: 2026-12-21. Status: accepted.
+Date: 2026-12-21. Status: accepted. Changed the same day: whose address the rate is held by, and where (see the end).
 
 ## Question
 
@@ -45,6 +45,37 @@ alone, so a link to it still works, and PostHog is told to leave fragments out o
 Every event then has each address in it cut to the page, its `utm_*` and a `ref` that is a word
 (`web/site/src/scripts/reported-addresses.ts`), attributes are masked, and the tools that show what was typed are
 marked `ph-no-capture`. `cargo xtask check` refuses a PostHog started without these.
+
+## Changed 21 December 2026: whose address a tool's rate is held by
+
+Each tool kept a limit of its own by the first address in `X-Forwarded-For`, which a visitor writes: one who made up
+another each time had no limit, and on weft.sh, where nginx passes connections on to Caddy whole, Caddy saw 127.0.0.1
+for everyone, so one visitor used up the rate of all.
+
+- **One layer, in front of every tool.** `within_rate` in `tools/mod.rs` counts each visitor, 30 a minute a tool, before
+  it reads the request. `cargo xtask check` refuses a tool's route added after it (`xtask/src/tools_proxy.rs`).
+- **One place that says who a visitor is.** `bins/control-plane/src/visitors.rs`: the connection's own address, unless
+  it is a proxy the operator named in `WEFT_TRUSTED_PROXIES` (none unless set), whose `X-Forwarded-For` is then read
+  from the right, as a router reads it (decision 0056). At most 10,000 visitors are counted at once, an IPv6 one by
+  its /64. The rule pack's `visitor-address-from-header` refuses that header read anywhere else. A tool MCP's keyless
+  path calls in process (decision 0213) is asked for the visitor that path saw, handed on as a `Visitor`, which no
+  header writes.
+- **weft.sh keeps one rate for all of its visitors, as before, for now** (22 December 2026). For Caddy there to see who a
+  visitor is, nginx's stream has to send it a PROXY header and Caddy has to read one without missing one that is not
+  there: `fallback_policy`, which is Caddy 2.8's. weft.sh's is older: its deploys log `using provided configuration`,
+  which 2.7.6 was the last to say, and 2.6.2 and 2.7.6 both refuse a Caddyfile with that block. It would have stopped
+  every deploy, so it is not in the Caddyfile, and `cargo xtask check` refuses it there. `WEFT_TRUSTED_PROXIES` stays
+  unset on that server until then: what Caddy says of a visitor is 127.0.0.1 for everyone.
+- **What gives each its own there** is a change of its own, that brings Caddy 2.8 or later to weft.sh and adds the block
+  in the same go. The block was run on 2.8.0, 2.8.4 and 2.11.9 behind a real nginx:
+  `listener_wrappers { proxy_protocol { allow 127.0.0.1/32; fallback_policy skip }; tls }` (a line each), in `servers`.
+  The order on the server is then that Caddyfile, `proxy_protocol on;` in the nginx `stream` server that passes to
+  `127.0.0.1:4443`, and last `WEFT_TRUSTED_PROXIES=127.0.0.1` with a restart of `weft-control-plane`. nginx before Caddy
+  takes the site down, as a Caddy without the block takes the header for a broken TLS handshake; the setting before nginx
+  has a visitor's own header believed. Whatever else that `stream` server passes on has to read the header too.
+- **A Caddyfile its Caddy does not take changes nothing.** `install.sh` validates it, then reloads Caddy before it swaps
+  anything else: when the reload is refused, Caddy keeps what it runs, the file before it is put back and the deploy
+  stops there (`xtask/src/deploy_scripts_tests.rs`).
 
 ## Changed 21 December 2026: an answer stays small whatever was sent
 

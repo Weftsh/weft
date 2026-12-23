@@ -68,6 +68,7 @@ pub mod team_turns;
 pub mod telemetry;
 pub mod upload_sweep;
 pub mod uptime;
+pub mod visitors;
 mod web_risk_settings;
 mod writing;
 

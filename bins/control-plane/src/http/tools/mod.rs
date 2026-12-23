@@ -1,12 +1,12 @@
 //! Keyless marketing tools on weft.sh (`POST /api/tools/*`), served by this control plane and
 //! proxied from Caddy on the marketing host (and from `mcp.weft.sh` for MCP keyless tools,
-//! decision 0213). No credential; CORS open; IP rate-limited.
+//! decision 0213). No credential; CORS open; each visitor held to a rate, in one layer in front of every tool
+//! (`within_rate`).
 
 mod dockerfile_gen;
 mod domain_advice;
 mod domain_check;
 mod nextjs_dockerfile;
-mod rate_limit;
 mod savings_calc;
 mod savings_rates;
 mod vercel_json;
@@ -18,13 +18,17 @@ mod vps_size;
 use std::sync::Arc;
 
 use axum::Router;
-use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode, header};
+use axum::extract::{Request, State};
+use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode, header};
+use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::post;
 use serde::Serialize;
+use serde_json::json;
 
 use crate::analytics::Capture;
 use crate::state::{AppState, Stores};
+use crate::visitors::Visitor;
 
 pub(super) const VERCEL_JSON_CHECK: &str = "/api/tools/vercel-json-check";
 pub(super) const VERCEL_SAVINGS: &str = "/api/tools/vercel-savings";
@@ -54,8 +58,12 @@ pub(super) fn largest_body(path: &str) -> usize {
 
 const ALLOW_HEADERS: &str = "content-type, x-weft-tool-source";
 
-/// Routes for keyless weft.sh / mcp.weft.sh tools (no token).
-pub(super) fn routes<S: Stores>() -> Router<AppState<S>> {
+/// How often a visitor may ask one tool, in a minute and all at once.
+const A_MINUTE: u32 = 30;
+
+/// Routes for keyless weft.sh / mcp.weft.sh tools (no token). Every tool goes before the layer that holds visitors to a
+/// rate, which covers no route added after it: `cargo xtask check` refuses one.
+pub(super) fn routes<S: Stores>(state: &AppState<S>) -> Router<AppState<S>> {
     Router::new()
         .route(
             VERCEL_JSON_CHECK,
@@ -87,6 +95,30 @@ pub(super) fn routes<S: Stores>() -> Router<AppState<S>> {
                 .options(preflight)
                 .layer(axum::extract::DefaultBodyLimit::max(nextjs_dockerfile::LARGEST_BODY)),
         )
+        .route_layer(middleware::from_fn_with_state(state.clone(), within_rate::<S>))
+}
+
+/// Holds each visitor to a tool's rate, before anything of its request is read. A preflight asks nothing of a tool.
+async fn within_rate<S: Stores>(State(state): State<AppState<S>>, request: Request, next: Next) -> Response {
+    if request.method() == Method::OPTIONS {
+        return next.run(request).await;
+    }
+    let visitor = Visitor(state.visitors.address(request.extensions(), request.headers()));
+    let taken = state.visitors.take(request.uri().path(), visitor, A_MINUTE, state.clock.now());
+    let (mut response, left) = match taken {
+        Ok(left) => (next.run(request).await, left),
+        Err(wait) => {
+            let refused = json!({
+                "error": "Too many requests. Retry after the Retry-After seconds.",
+                "code": "rate_limited"
+            });
+            (json_response(StatusCode::TOO_MANY_REQUESTS, refused, &[("retry-after", &wait.to_string())]), 0)
+        }
+    };
+    let headers = response.headers_mut();
+    headers.insert("x-ratelimit-limit", HeaderValue::from(A_MINUTE));
+    headers.insert("x-ratelimit-remaining", HeaderValue::from(left));
+    response
 }
 
 async fn preflight() -> Response {
@@ -157,35 +189,6 @@ fn counted_in<S: Stores>(state: &AppState<S>, source: ToolSource) -> Option<Arc<
     state.analytics.clone().filter(|_| source != ToolSource::LiveLook)
 }
 
-/// Requests counted by the address they come from, before what they say is read.
-pub(super) struct AddressRate(rate_limit::IpRateLimiter);
-
-impl AddressRate {
-    pub(super) fn a_minute(requests: u32) -> Self {
-        Self(rate_limit::IpRateLimiter::a_minute(requests))
-    }
-
-    /// Counts one more request, or says how many seconds its sender has to wait to send another.
-    pub(super) fn wait(&self, headers: &HeaderMap) -> Option<u64> {
-        let counted = self.0.take(&client_ip(headers), std::time::Instant::now());
-        (!counted.allowed).then_some(counted.retry_after_seconds)
-    }
-}
-
-fn client_ip(headers: &HeaderMap) -> String {
-    if let Some(forwarded) = headers.get("x-forwarded-for").and_then(|v| v.to_str().ok())
-        && let Some(first) = forwarded.split(',').next().map(str::trim).filter(|s| !s.is_empty())
-    {
-        return first.to_owned();
-    }
-    if let Some(real) = headers.get("x-real-ip").and_then(|v| v.to_str().ok()).map(str::trim)
-        && !real.is_empty()
-    {
-        return real.to_owned();
-    }
-    "unknown".to_owned()
-}
-
 #[cfg(test)]
 #[path = "vercel_json_tests.rs"]
 mod vercel_json_tests;
@@ -205,6 +208,10 @@ mod domain_check_tests;
 #[cfg(test)]
 #[path = "nextjs_dockerfile_tests.rs"]
 mod nextjs_dockerfile_tests;
+
+#[cfg(test)]
+#[path = "rate_tests.rs"]
+mod rate_tests;
 
 #[cfg(test)]
 #[path = "counting_tests.rs"]

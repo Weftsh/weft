@@ -34,7 +34,7 @@ pub(super) fn hold_caller<S: Stores>(
         _ => (limits.caller, "each person and agent token"),
     };
     if let Some(limit) = &own
-        && let Err(wait) = state.api_counts.take(caller.identity(), limit, now)
+        && let Err(wait) = state.counted.calls.take(caller.identity(), limit, now)
     {
         let rate = rate_words(limit);
         return Some(refused(wait, &format!("from {}: the API takes {rate} from {each}", caller.named())));
@@ -43,7 +43,7 @@ pub(super) fn hold_caller<S: Stores>(
         return None;
     }
     let limit = limits.team.as_ref()?;
-    let wait = state.api_counts.take(format!("team:{team}"), limit, now).err()?;
+    let wait = state.counted.calls.take(format!("team:{team}"), limit, now).err()?;
     let rate = rate_words(limit);
     Some(refused(
         wait,
@@ -54,7 +54,7 @@ pub(super) fn hold_caller<S: Stores>(
 /// A request from a server's agent: `Some` refusal once the server has sent more than its limit.
 pub(super) fn hold_server<S: Stores>(state: &AppState<S>, server: &ServerId) -> Option<Response> {
     let limit = state.abuse.api.server.as_ref()?;
-    let wait = state.api_counts.take(format!("server:{server}"), limit, state.clock.now()).err()?;
+    let wait = state.counted.calls.take(format!("server:{server}"), limit, state.clock.now()).err()?;
     let rate = rate_words(limit);
     Some(refused(wait, &format!("from {server}'s agent: the API takes {rate} from each server's agent")))
 }
