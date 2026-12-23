@@ -17,8 +17,13 @@ use hyper_util::rt::TokioExecutor;
 use tokio::net::{TcpListener, TcpSocket, TcpStream};
 use tokio::time::Instant;
 
-use super::{AT_ONCE, Openings, Paced, SETTLING};
+use super::{Openings, Paced};
 use crate::proxy::AppClient;
+
+/// What decision 0166 promises, written out here and never taken from the router's own constants: a test that compares
+/// the router with its own limit passes at any limit.
+const AT_ONCE: usize = 4;
+const SETTLING: Duration = Duration::from_millis(20);
 
 /// Answers each request on a connection, for as long as it is kept open.
 fn answer(stream: StdStream) {
@@ -145,7 +150,8 @@ async fn an_app_that_takes_no_connection_for_longer_than_settling_is_sent_more_a
 
 #[tokio::test(start_paused = true)]
 async fn a_connection_past_the_first_four_waits_for_an_answer_or_for_settling() {
-    let openings = Arc::new(Openings::default());
+    // As the router's own client is made.
+    let openings = Paced::new(HttpConnector::new()).openings;
     let started = Instant::now();
     let mut new = Vec::new();
     for _ in 0..AT_ONCE {
