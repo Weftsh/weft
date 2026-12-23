@@ -16,6 +16,7 @@ use super::super::sign_in_tests::{get, send};
 use crate::state::{AppState, InMemory};
 
 const HERE: &str = "https://cp.weft.test";
+const ALICE: (u64, &str) = (7, "alice");
 const BOB: (u64, &str) = (8, "bob");
 
 fn hers() -> TeamId {
@@ -26,13 +27,14 @@ fn bob() -> GitHubAccount {
     GitHubAccount::new(BOB.0, GitHubLogin::parse(BOB.1).unwrap())
 }
 
-/// What the dashboard of `cookie`'s browser is answered when it adds `login` to the team.
-async fn adds(state: &AppState<InMemory>, cookie: &str, login: &str) -> (StatusCode, Value) {
+/// What the API answers when alice adds `login` to `team`, with a token of her own: a session is refused it.
+async fn adds(state: &AppState<InMemory>, team: &TeamId, login: &str) -> (StatusCode, Value) {
+    let alice = GitHubAccount::new(ALICE.0, GitHubLogin::parse(ALICE.1).unwrap());
+    let own = state.accounts().issue_token(team, &alice).await.unwrap().token;
     let request = Request::builder()
         .method("POST")
         .uri("/v1/members")
-        .header(header::COOKIE, cookie)
-        .header(header::ORIGIN, HERE)
+        .header(header::AUTHORIZATION, format!("Bearer {own}"))
         .header(header::CONTENT_TYPE, "application/json")
         .body(Body::from(json!({ "login": login }).to_string()))
         .unwrap();
@@ -43,8 +45,9 @@ async fn adds(state: &AppState<InMemory>, cookie: &str, login: &str) -> (StatusC
 /// Open to sign-up, with alice on a team of her own that has asked bob onto it: her browser's session too.
 async fn alice_asked_bob() -> (AppState<InMemory>, Arc<FakeGitHub>, String) {
     let (state, github) = signing_in(true);
-    let (alice, _) = signs_in(&state, &github, (7, "alice")).await;
-    let (status, added) = adds(&state, &alice, "bob").await;
+    let (alice, _) = signs_in(&state, &github, ALICE).await;
+    assert_eq!(team_of(&state, &alice).await.as_deref(), Some("team_gh_alice"), "made as she first asks");
+    let (status, added) = adds(&state, &hers(), "bob").await;
     assert_eq!(status, StatusCode::CREATED);
     let at = format!("{HERE}/v1/auth/join");
     assert_eq!(added, json!({"login": "bob", "added": true, "join_at": at}), "and where bob says yes");
@@ -127,7 +130,7 @@ async fn someone_asked_starts_a_team_of_their_own_and_joins_the_other_later() {
 /// The attacks: a team nobody asked them onto, and a page of another site that answers for them.
 #[tokio::test]
 async fn nobody_joins_a_team_that_did_not_ask_them_nor_by_another_sites_form() {
-    let (state, github, alice) = alice_asked_bob().await;
+    let (state, github, _) = alice_asked_bob().await;
     let (carol, _) = signs_in(&state, &github, (9, "carol")).await;
     let (status, _, _, _) = send(&state, form("/v1/auth/join", &carol, HERE, "team=team_gh_alice")).await;
     assert_eq!(status, StatusCode::GONE);
@@ -136,7 +139,7 @@ async fn nobody_joins_a_team_that_did_not_ask_them_nor_by_another_sites_form() {
     assert_eq!(send(&state, elsewhere).await.0, StatusCode::FORBIDDEN);
     assert_eq!(state.accounts().members(&hers()).await.unwrap().len(), 1, "alice alone");
     // Asked twice is asked once, and says so.
-    let (status, again) = adds(&state, &alice, "bob").await;
+    let (status, again) = adds(&state, &hers(), "bob").await;
     assert_eq!((status, &again["added"]), (StatusCode::OK, &json!(false)));
     assert!(again["join_at"].is_string(), "not a member already: {again}");
 }
@@ -174,8 +177,8 @@ async fn weft_login_asks_which_team_first_and_then_goes_on() {
 async fn a_member_adds_someone_at_once_where_sign_up_is_closed() {
     let (state, github) = signing_in(false);
     state.accounts().add_member(&TeamId::first(), "alice").await.unwrap();
-    let (alice, _) = signs_in(&state, &github, (7, "alice")).await;
-    let (status, added) = adds(&state, &alice, "bob").await;
+    signs_in(&state, &github, ALICE).await;
+    let (status, added) = adds(&state, &TeamId::first(), "bob").await;
     assert_eq!((status, added), (StatusCode::CREATED, json!({"login": "bob", "added": true})));
     let (browser, landed) = signs_in(&state, &github, BOB).await;
     assert_eq!(landed, "/");

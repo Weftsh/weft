@@ -18,6 +18,7 @@ export const OPERATOR_ROUTES: { readonly [Id in OperatorOperationId]: readonly [
 export const TOKEN_ROUTES: { readonly [Id in TokenOperationId]: readonly [Method, string, ...string[]] } = {
   "env.pull": ["GET", "/v1/projects/{name}/env/values/{environment}"],
   "runs.create": ["POST", "/v1/projects/{name}/runs", "command", "deployment?"],
+  "members.add": ["POST", "/v1/members", "login"],
   "servers.install_script": ["GET", "/v1/servers/{id}/install-script"],
   "tokens.create": ["POST", "/v1/tokens", "name", "project", "reach?", "days?"],
 };

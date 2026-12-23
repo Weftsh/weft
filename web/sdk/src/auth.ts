@@ -18,3 +18,6 @@ export const JOIN_URL = "/v1/auth/join";
 
 /** Where a sign-out form posts. The API checks that it came from this control plane's own page (`Origin`). */
 export const SIGN_OUT_URL = "/v1/auth/sign-out";
+
+/** Where the form that adds a member posts: the browser goes on to GitHub, which confirms who asks (decision 0042). */
+export const ADD_MEMBER_URL = "/v1/auth/members";

@@ -64,6 +64,8 @@ pub const NO_SESSION: &[NoSession] = &[
     NoSession { operation: "tokens.create", what: "make a token", instead: "weft tokens create" },
     // A command reads the variables it runs with, which `env.pull` keeps from a session.
     NoSession { operation: "runs.create", what: "run a command", instead: "weft run" },
+    // Whoever is added sees and changes everything the team has. The dashboard has GitHub confirm who adds them first.
+    NoSession { operation: "members.add", what: "add a member", instead: "weft members add" },
 ];
 
 /// Why the operation `id` is refused to a browser's session, with what to run instead; `None` when it is not.

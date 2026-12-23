@@ -232,3 +232,27 @@ signed in, could read it and enrol a machine of its own as that server, one the 
 
 What this keeps from a session is reading the key. A session may still connect a server and have Weft install it over
 SSH, as a member does from the page.
+
+## Changed 23 December 2026: a member is added once GitHub confirms who adds them
+
+Whoever is added to a team sees and changes everything it has, for as long as they are on it. A session could add anyone,
+so a script on the page, or whoever sat at a browser left signed in, could let themselves in and stay.
+
+- `members.add` is refused to a session (`403`, on `NO_SESSION`) and says to run `weft members add`. A person's own token
+  and the operator's add members as before, by the API, the CLI and MCP.
+- The Team page's form goes to a page of the control plane (`/v1/auth/members`), and on to GitHub with its account picker,
+  as `weft login` does (decision 0013, "`weft login` is confirmed at GitHub"; the same code, `asked_at_github.rs`). What is
+  sealed is whom to add, who asked and for which team. A login that cannot exist is refused before that.
+- **When GitHub names the account that asked**, that login is added, or asked onto the team where anyone may sign up
+  (decision 0219). It happens as the browser comes back, not on the page it ends on, so loading that page again adds nobody.
+  The page says what came of it in the CLI's words, with the link to say yes at, and leads back to the team.
+- **Somebody else, a return after ten minutes or a second one, anything changed on the way, and a person who left the team
+  meanwhile** add nobody, and the page says why.
+- The activity log has it as it has `members.add`, under who asked.
+
+The order, and what goes wrong without each part of it, is `specs/tla/AskedAtGitHub.tla`, where this is one of the kinds of
+request. `add_member_tests.rs` tries its broken versions on this request. What decision 0013 leaves open is open here too.
+Removing a member stays a session's to do: it lets nobody in.
+
+`browser-agent.test.ts` finds what a page sends by its operation, and a form names none, so it now also holds every form
+that goes to a page of the control plane to `data-agent-confirm`, or to a reason why an agent may send it.

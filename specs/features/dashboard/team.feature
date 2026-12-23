@@ -1,19 +1,33 @@
 @browser
 Feature: The dashboard: a team's members, tokens and activity
   A team is one customer, a person or an organisation, with its own servers and projects. On the Team page a member
-  adds people by GitHub login and removes them, as `weft members` does; gets the command that makes a token for an agent
+  adds people by GitHub login, once GitHub confirms who asks, and removes them, as `weft members` does; gets the command that makes a token for an agent
   that reaches one project, since a browser is refused making one, and lists and revokes tokens, as `weft tokens` does;
   and reads who changed what, newest first, as `weft activity` does.
 
   Background:
     Given octocat is a member of the team
 
-  Scenario: A member adds someone by GitHub login, and the API has them
+  Scenario: A member adds someone by GitHub login once GitHub confirms who asks, and the API has them
     When I open the team's members signed in as "octocat"
     And I add "monalisa" to the team
+    Then the API does not list "monalisa" as a member
+    When I choose "octocat" at GitHub, which asks which account I am
     Then I see "Added monalisa: they can sign in with GitHub, use the API and open previews."
-    And the members list has "monalisa"
+    And axe finds nothing wrong at desktop and phone widths
+    And nothing scrolls sideways on a phone
+    When I go back to my team
+    Then the members list has "monalisa"
     And the API lists "monalisa" as a member
+
+  Scenario: Somebody else at GitHub adds nobody, though the browser is signed in as a member
+    When I open the team's members signed in as "octocat"
+    And I add "not-by-hubot" to the team
+    And I choose "hubot" at GitHub, which asks which account I am
+    Then I see "octocat asked, and GitHub says that you are hubot."
+    When I go back to my team
+    Then the members list has "octocat"
+    And the API does not list "not-by-hubot" as a member
 
   Scenario: Removing a member asks for their login to be typed, and then the API has them no more
     Given "hubot-leaves" is a member of the team
@@ -99,6 +113,8 @@ Feature: The dashboard: a team's members, tokens and activity
   Scenario: The activity log says who changed what, newest first
     When I open the team's members signed in as "octocat"
     And I add "logged-one" to the team
+    And I choose "octocat" at GitHub, which asks which account I am
+    And I go back to my team
     And I open the team's activity
     Then the newest change in the activity log reads "octocat added a member"
 
