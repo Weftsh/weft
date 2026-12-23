@@ -4,7 +4,7 @@ Every command and tool of this repo. `CLAUDE.md` has the few a change needs; fin
 
 ```sh
 cargo xtask gates          # every gate on every crate: green here means green in CI
-cargo xtask affected       # the gates on what changed since origin/main, as CI runs them: the quick loop
+cargo xtask affected       # the gates on what changed since origin/main, as CI runs them: to repeat its answer here, not before each push
 cargo xtask check          # static checks only, no compiling (seconds): architecture, file sizes, crate map, secrets, the Rust rule pack
 cargo xtask plan --base origin/main   # which of CI's legs a change starts, as ci.yml asks it (decision 0215)
 cargo xtask pre-commit     # formatting, static checks, clippy, and the web lint when a web file is staged: what the git hook runs
@@ -32,8 +32,10 @@ cargo nextest run -p weft-domain    # one crate's tests
 INSTA_UPDATE=always cargo nextest run -p weft-features snapshots   # after changing what the CLI prints or the API answers: rewrite their snapshots, then read the diff (decision 0122)
 cargo nextest run -p weft-features --no-capture   # the Cucumber features in specs/features, step by step
 WEFT_FEATURE=replicas cargo nextest run -p weft-features --no-capture   # only the features whose file name holds it
+tools/warm.sh              # the cargo-nextest CI uses, ready-made, in seconds; also as a Claude cloud environment's setup script (the documentation does not say whether the repository is there before it runs: on 2026-12-23 it was, and the script does not need it)
 git config core.hooksPath .githooks # once per clone: `cargo xtask pre-commit` before each commit, no push to a red main
 tools/pin-actions.sh       # each action the workflows use at its newest release's commit, as they must name it (decision 0215)
+tools/second-tree.sh <ref> <folder>   # `main`, or any commit, beside a change: a worktree with a `target/` of its own that never runs what this tree built (build there before you start a program: it brings none); one that shares `CARGO_TARGET_DIR` or is given a copy of `target/` by hand does
 tools/ci-wait.sh           # after every push to main: waits for its CI run; when red, says what failed and exits 1
 WEFT_TOKEN=$(openssl rand -hex 32) cargo run -p weft-control-plane   # the API on 127.0.0.1:4700, data in memory
 WEFT_DATABASE_URL=postgres://weft@127.0.0.1/weft WEFT_SECRET_KEY=$(openssl rand -hex 32) ...   # data in Postgres
@@ -55,7 +57,7 @@ domain's mutation score (decision 0114), `cargo-fuzz` and the nightly toolchain 
 (decision 0117), ast-grep at the release `.unslop/requirements.txt` pins for the Rust rule pack (`pip install -r
 .unslop/requirements.txt` in a virtualenv, its `bin` on `PATH`; decision 0130), Semgrep at the release `.semgrep/requirements.txt` pins (`python3 -m venv ~/.cache/weft-semgrep &&
 ~/.cache/weft-semgrep/bin/pip install -r .semgrep/requirements.txt`, where the gates find it whether or not that folder's `bin` is on `PATH`, as CI does; decision 0119), docker for ZAP's image in `tools/zap-scan.sh` (decision 0120), moto's server for `tools/chaos-test.sh` (`pip install 'moto[server]'`, decision 0121), QEMU (`qemu-system-x86`, or `qemu-system-arm` and `qemu-efi-aarch64` on arm64, and `qemu-utils`) and the musl target for `tools/vm-test.sh` (decision 0124), Java 11+ for TLC,
-and Postgres (`initdb`, `pg_ctl`) for `weft-adapter-postgres`'s tests: `cargo xtask` starts a throwaway server
+and Postgres (`initdb`, `pg_ctl`) for `weft-adapter-postgres`'s tests and the control plane's `database_trips_tests`: `cargo xtask` starts a throwaway server
 for them on its own (decision 0004), and runc for `weft-adapter-runc`'s, which make real containers and so run as
 root: under `sudo -n` when the gates are not root (decision 0047), with nftables (`nft`) for the test that closes an
 app's port (decision 0076), pasta (`passt`) for an image app's network (decision 0077), and CRIU for its snapshot tests (Ubuntu's own package

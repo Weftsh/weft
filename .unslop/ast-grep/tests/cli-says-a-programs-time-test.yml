@@ -1,0 +1,16 @@
+id: cli-says-a-programs-time
+valid:
+  - |
+    fn when(at: u64) -> String { format!("at {}", Timestamp::from_millis(at).to_the_minute()) }
+invalid:
+  # `weft edge disable`, as it stood.
+  - |
+    fn when(at: Option<u64>) -> String {
+        at.map_or_else(
+            || "two minutes after the last of Weft's names has left it".to_owned(),
+            |at| format!("at {}, once resolvers have let it go", Timestamp::from_millis(at).iso8601()),
+        )
+    }
+  # Handed on by its name.
+  - |
+    fn until(at: Option<Timestamp>) -> Option<String> { at.map(Timestamp::iso8601) }

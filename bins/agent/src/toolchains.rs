@@ -50,12 +50,13 @@ impl Agent {
         match toolchains.prune(&keep, UNUSED_FOR) {
             Ok(removed) => {
                 for name in removed {
-                    eprintln!(
-                        "{name} removed: no build here runs on it, and nothing has used it for 30 days"
+                    tracing::info!(
+                        toolchain = name,
+                        "a toolchain removed: no build here runs on it, and nothing has used it for 30 days"
                     );
                 }
             }
-            Err(error) => eprintln!("toolchains not pruned: {error}"),
+            Err(error) => tracing::warn!(%error, "toolchains not pruned"),
         }
     }
 }

@@ -131,8 +131,8 @@ impl Apps {
         self.listening().remove(id);
         let generation = match self.write_upstreams() {
             Ok(generation) => generation,
-            Err(reason) => {
-                eprintln!("{reason}");
+            Err(error) => {
+                tracing::error!(%error, "could not take a process from the router, so it is not stopped");
                 return;
             }
         };

@@ -100,6 +100,7 @@ pub(crate) fn static_checks(root: &Path) -> Result {
     problems.extend(web_graph::violations(root, &files));
     problems.extend(crate::workflows::shape(root));
     problems.extend(crate::workflows::trusts_a_forks_run(root, &files));
+    problems.extend(crate::workflows::loses_githubs_answer(root, &files));
     problems.extend(crate::upgrade_wiring::shape(root));
     problems.extend(crate::tools_proxy::shape(root));
     problems.extend(crate::tools_schema::shape(root));
@@ -222,12 +223,30 @@ pub(crate) fn run(root: &Path, program: &str, args: &[&str]) -> Result {
 }
 
 pub(crate) fn run_with(root: &Path, program: &str, args: &[&str], env: &[(&str, &str)]) -> Result {
-    let status = Command::new(program).args(args).envs(env.iter().copied()).current_dir(root).status()?;
+    let status = command(root, program, args, env)?.status()?;
     if status.success() {
         Ok(())
     } else {
         Err(format!("`{program} {}` exited with {status}", args.join(" ")).into())
     }
+}
+
+/// `program args` in `root`, with `env`, and without the variables by which git tells a hook, and all it starts, which
+/// repository and index a commit is being made in: not even `env` can set those. Every test a gate runs starts here. The
+/// commit hook and `git rebase --exec` run gates, and git heeds a variable before the folder it runs in: a test that made a
+/// repository of its own wrote to the one being committed to. `git commit -a` then failed with "invalid object", and in a
+/// linked worktree the test's own commit landed on the branch.
+pub(crate) fn command(root: &Path, program: &str, args: &[&str], env: &[(&str, &str)]) -> Result<Command> {
+    let mut command = Command::new(program);
+    command.args(args).envs(env.iter().copied()).current_dir(root);
+    let told = Command::new("git").args(["rev-parse", "--local-env-vars"]).output()?;
+    if !told.status.success() {
+        return Err(format!("`git rev-parse --local-env-vars` exited with {}", told.status).into());
+    }
+    for name in String::from_utf8_lossy(&told.stdout).lines() {
+        command.env_remove(name);
+    }
+    Ok(command)
 }
 
 pub(crate) fn has_tool(program: &str, args: &[&str]) -> bool {
@@ -236,6 +255,38 @@ pub(crate) fn has_tool(program: &str, args: &[&str]) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    /// `usage_test.py`, run by the commit hook, put its made-up files in the index of the commit, and in a linked worktree
+    /// its commit on the branch. Rust's tests, run by `git rebase --exec`, did the same.
+    #[test]
+    fn a_test_that_makes_a_repository_leaves_the_one_being_committed_to_alone() {
+        let root = std::env::temp_dir().join(format!("weft-xtask-commit-{}", std::process::id()));
+        drop(std::fs::remove_dir_all(&root));
+        std::fs::create_dir_all(&root).unwrap();
+        let script = "set -e\nhere=$(mktemp -d)\ntrap 'rm -rf \"$here\"' EXIT\ncd \"$here\"\ngit init -q\necho theirs > theirs\n\
+                      git add .\ngit -c user.name=b -c user.email=b@example.com -c commit.gpgsign=false commit -qm theirs\n";
+        std::fs::write(root.join("makes_a_repository_test.sh"), script).unwrap();
+        let git = |args: &[&str]| {
+            let who = ["-c", "user.name=a", "-c", "user.email=a@example.com", "-c", "commit.gpgsign=false"];
+            let args = [&who[..], &["-c", "core.hooksPath=/dev/null"], args].concat();
+            let done = command(&root, "git", &args, &[]).unwrap().output().unwrap();
+            assert!(done.status.success(), "{args:?}: {}", String::from_utf8_lossy(&done.stderr));
+            String::from_utf8_lossy(&done.stdout).into_owned()
+        };
+        git(&["init", "-q"]);
+        git(&["add", "."]);
+        git(&["commit", "-qm", "ours"]);
+        let state = || (git(&["log", "--format=%s"]), git(&["ls-files"]), git(&["config", "core.bare"]));
+        let before = state();
+        let (dir, index) = (root.join(".git"), root.join(".git/index"));
+        // As git sets them for the hook of a commit in a linked worktree.
+        let told = [("GIT_DIR", dir.to_str().unwrap()), ("GIT_INDEX_FILE", index.to_str().unwrap())];
+        run_with(&root, "bash", &["makes_a_repository_test.sh"], &told).unwrap();
+        assert_eq!(state(), before);
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
     /// Two merges of 21 December each left a check called twice, once from either side: a second for nothing, and every
     /// finding of it said twice.
     #[test]

@@ -66,13 +66,20 @@ fn listening_on(line: &str, port: u16) -> Option<u64> {
 fn holds(pid: u32, sockets: &BTreeSet<u64>) -> Option<bool> {
     let open = match std::fs::read_dir(format!("/proc/{pid}/fd")) {
         Ok(open) => open,
-        Err(error) if error.kind() == ErrorKind::PermissionDenied => return None,
+        Err(error) if error.kind() == ErrorKind::PermissionDenied => return ended(pid).then_some(false),
         Err(_) => return Some(false),
     };
     Some(open.flatten().any(|fd| {
         let target = std::fs::read_link(fd.path()).ok();
         target.and_then(|t| socket_inode(&t.to_string_lossy())).is_some_and(|inode| sockets.contains(&inode))
     }))
+}
+
+/// Whether process `pid` has ended and is still to be waited for (state `Z`): it holds nothing any more, but what it
+/// had open is root's to read, so any other user is refused as for a stranger's process.
+fn ended(pid: u32) -> bool {
+    std::fs::read_to_string(format!("/proc/{pid}/stat"))
+        .is_ok_and(|stat| stat.rsplit_once(')').is_some_and(|(_, after)| after.trim_start().starts_with('Z')))
 }
 
 /// `socket:[123]` as 123.
@@ -101,6 +108,22 @@ mod tests {
         other.kill().unwrap();
         other.wait().unwrap();
         assert_eq!(owner(port, Some(&[other.id()])), Owner::Stranger, "an app that has ended holds nothing");
+    }
+
+    /// Until it is waited for, an ended process's open files are root's: to an agent that is not root, an app that had
+    /// stopped was one it could not tell of, and so served on the port another program answered on (CI of #575).
+    /// Run as root, this passes either way.
+    #[test]
+    fn an_app_that_ended_and_was_not_waited_for_yet_listens_nowhere() {
+        let held = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = held.local_addr().unwrap().port();
+        let mut app = Command::new("true").spawn().unwrap();
+        let stat = format!("/proc/{}/stat", app.id());
+        while !std::fs::read_to_string(&stat).unwrap().contains(") Z ") {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert_eq!(owner(port, Some(&[app.id()])), Owner::Stranger);
+        app.wait().unwrap();
     }
 
     #[test]
