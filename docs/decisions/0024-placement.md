@@ -53,3 +53,8 @@ of servers that apps are placed on. When is an app placed, where, and what follo
 A placement, once made, stayed until its server was drained, was busy (decision 0093) or failed (decision 0177). An app may
 now also move from a full server to an emptier one that takes its kind (decision 0246). Labels still say only where an app
 may go, and never move one that is placed.
+
+## Changed 23 December 2026: a new app goes to a server that is not at work
+
+A new app went to the server with the most free memory, however long that one was building. Decision 0247 has it go to a
+server that is not at work first, and has a claim place one new app at most. The code does not do it yet.
