@@ -94,6 +94,10 @@ pub struct AgentHello {
     /// The server can add an edge address to itself: the root unit that does it is installed (decision 0086).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub edge_ready: bool,
+    /// The edge address in the routing table the agent last wrote for its router (decision 0086): the router passes on
+    /// every app of the team. Absent while that table has no part in the edge, and from an agent that does not say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub edge_address: Option<core::net::IpAddr>,
     /// The release this server last went back from, and why: it would not start, or could not be fetched or
     /// checked. Said on every call until the server next takes a release.
     #[serde(default, skip_serializing_if = "Option::is_none")]

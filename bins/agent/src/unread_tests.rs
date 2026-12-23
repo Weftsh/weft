@@ -106,6 +106,50 @@ fn an_agent_that_cannot_write_its_table_down_asks_for_no_release() {
     assert!(took.to("/v1/agent/claim").is_empty());
 }
 
+/// What each claim to `took` said of the edge address.
+fn said_of_the_edge(took: &Took) -> Vec<Value> {
+    took.to("/v1/agent/claim").iter().map(|claim| claim["edge_address"].clone()).collect()
+}
+
+/// The control plane gives the address to a server that says it before one that does not (decision 0086).
+#[test]
+fn an_agent_says_the_edge_address_of_the_table_it_wrote_for_its_router_and_no_other() {
+    let part =
+        |address: &str| json!({ "routes": [], "edge": { "address": address, "passes": [] } }).to_string();
+    let data = TempDir::new("agent-edge-address");
+    let claims = |routes: String| {
+        let (url, took) = control_plane(routes, json!({}));
+        let agent = calling(&data, Arc::new(MemoryRuntime::default()), &url);
+        (agent, took)
+    };
+    let (agent, took) = claims(part("95.217.0.50"));
+    let before = agent.client.hello();
+    agent.turn(None, &mut || {}).unwrap();
+    assert_eq!(before.edge_address, None, "the table before had no part in the edge");
+    assert_eq!(said_of_the_edge(&took), ["95.217.0.50"], "the one it fetched just before it called");
+    let written = std::fs::read(data.path().join("routes.json")).unwrap();
+
+    let (agent, took) = claims(part("95.217.0.51"));
+    std::fs::write(data.path().join("routes.json"), written).unwrap();
+    assert_eq!(agent.client.hello().edge_address, Some([95, 217, 0, 50].into()), "after a restart");
+    let blocked = data.path().join(".routes.json.tmp");
+    std::fs::create_dir_all(&blocked).unwrap();
+    assert!(agent.turn(None, &mut || {}).is_err(), "it cannot write the table");
+    assert_eq!(
+        agent.client.hello().edge_address,
+        Some([95, 217, 0, 50].into()),
+        "its router serves by the last"
+    );
+    assert_eq!(said_of_the_edge(&took), Vec::<Value>::new());
+    std::fs::remove_dir(&blocked).unwrap();
+    agent.turn(None, &mut || {}).unwrap();
+    assert_eq!(said_of_the_edge(&took), ["95.217.0.51"]);
+
+    let (agent, took) = claims(json!({ "routes": [] }).to_string());
+    agent.turn(None, &mut || {}).unwrap();
+    assert_eq!(said_of_the_edge(&took), [Value::Null], "a table with no part in the edge");
+}
+
 #[test]
 fn an_agent_whose_control_plane_fails_asks_it_for_nothing_more() {
     let own = json!({ "code": "internal", "message": "the store is away" }).to_string();

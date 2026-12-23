@@ -1,6 +1,6 @@
 //! The first half of a look at a team's edge (decision 0086, `specs/tla/EdgeAddress.tla`): which server holds the address
 //! and which stands by. A quiet agent is not a failed server, as it may be the control plane that it cannot reach: the
-//! routers of the quiet servers that matter (`weft_domain::edge::to_ask`) are asked first, from outside, as failover asks
+//! routers of the quiet servers that matter (`weft_domain::edge_chosen::to_ask`) are asked first, from outside, as failover asks
 //! them (decision 0177). So it is taken in two steps, reading (`Edge::look`) and writing (`Edge::choose`), with nothing
 //! held while the routers are asked in between (`ask_routers`): the write is a compare-and-set, and is refused where the
 //! record changed meanwhile.
@@ -9,7 +9,8 @@ use core::future::Future;
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
 
-use weft_domain::edge::{QUIET_HOLDER_KEEPS, changed, choose, to_ask};
+use weft_domain::edge::changed;
+use weft_domain::edge_chosen::{QUIET_HOLDER_KEEPS, Weighed, choose, to_ask, told};
 use weft_domain::failover::{Unanswered, in_grace};
 use weft_domain::{Activity, EdgeRecord, ServerId, ServerRecord, TeamId, Timestamp, Unfit};
 use weft_ports::{
@@ -33,6 +34,10 @@ pub struct Look {
     ask: Vec<ServerRecord>,
     /// Whether the holder, quiet, is left alone and not asked: the control plane has just started.
     spared: bool,
+    /// Those whose agent says they have their part in the edge.
+    told: Vec<ServerId>,
+    /// Whether the holder's agent has been quiet for so long that it gives the address to one of those.
+    long_quiet: bool,
 }
 
 impl Look {
@@ -56,7 +61,9 @@ impl Look {
         let why = self.sorted.out.unfit.get(server).copied()?;
         Some(match (why, answers.get(server)) {
             (Unfit::Offline, Some(Err(Unanswered::Failed(_)))) => Unfit::NotReached,
-            (Unfit::Offline, None) if self.edge.holder.as_ref() == Some(server) => Unfit::LongQuiet,
+            (Unfit::Offline, None | Some(Ok(()))) if self.edge.holder.as_ref() == Some(server) => {
+                Unfit::LongQuiet
+            }
             _ => why,
         })
     }
@@ -82,10 +89,12 @@ where
         let now = self.clock.now();
         let holder = sorted.servers.iter().find(|s| Some(&s.id) == edge.holder.as_ref());
         let spared = in_grace(started, now) && holder.is_some_and(|h| sorted.out.quiet.contains(&h.id));
-        let long_quiet = holder.is_some_and(|h| now.since(h.last_seen) >= QUIET_HOLDER_KEEPS);
-        let ask = if spared { Vec::new() } else { to_ask(edge.holder.as_ref(), long_quiet, &sorted.out) };
+        let long_quiet = !spared && holder.is_some_and(|h| now.since(h.last_seen) >= QUIET_HOLDER_KEEPS);
+        let told = told(&sorted.servers, edge.address);
+        let ask =
+            if spared { Vec::new() } else { to_ask(edge.holder.as_ref(), long_quiet, &sorted.out, &told) };
         let ask = sorted.servers.iter().filter(|s| ask.contains(&s.id)).cloned().collect();
-        Ok(Some(Look { edge, sorted, ask, spared }))
+        Ok(Some(Look { edge, sorted, ask, spared, told, long_quiet }))
     }
 
     /// Replaces a holder or standby that `look` found can no longer hold the address, its quiet servers' routers having
@@ -95,7 +104,9 @@ where
         let (edge, out) = (&look.edge, &look.sorted.out);
         let answering: Vec<ServerId> =
             out.quiet.iter().filter(|server| look.serves(server, answers)).cloned().collect();
-        let (holder, standby) = choose(edge.holder.as_ref(), edge.standby.as_ref(), &out.fit, &answering);
+        let weighed =
+            Weighed { fit: &out.fit, answering: &answering, told: &look.told, long_quiet: look.long_quiet };
+        let (holder, standby) = choose(edge.holder.as_ref(), edge.standby.as_ref(), weighed);
         let mut told = Vec::new();
         if (holder.as_ref(), standby.as_ref()) != (edge.holder.as_ref(), edge.standby.as_ref()) {
             let written =

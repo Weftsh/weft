@@ -28,6 +28,7 @@ fn record(name: &str, quiet_for_ms: u64, memory_mb: u64) -> ServerRecord {
         updates_itself: false,
         router_down: false,
         edge_ready: false,
+        edge_address: None,
         builds_ahead: false,
         plain_processes: false,
         takes_spreads: false,

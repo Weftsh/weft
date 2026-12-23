@@ -88,3 +88,30 @@ fn a_word_of_a_later_release_costs_what_it_is_about_and_not_the_whole_message() 
     assert_eq!(claimed.job.map(|job| (job.id, job.work)), Some(("job_1".to_owned(), Work::Unknown)));
     assert_eq!(claimed.update, Some(crate::Update::Unknown));
 }
+
+/// An agent says which edge address its router passes for (decision 0086). One from before says nothing, which is read as
+/// none, and a control plane from before reads past it.
+#[test]
+fn an_agent_and_a_control_plane_a_release_apart_understand_each_other_about_the_edge_address() {
+    let before = json!({ "server": "srv_a", "version": "0.1.9", "edge_ready": true });
+    let hello: AgentHello = serde_json::from_value(before.clone()).unwrap();
+    assert_eq!(hello.edge_address, None);
+    assert_eq!(
+        serde_json::to_value(&hello).unwrap(),
+        before,
+        "one with nothing to say sends what it sent before"
+    );
+
+    let says = AgentHello { edge_address: Some("95.217.0.50".parse().unwrap()), ..hello };
+    let mut sent = serde_json::to_value(&says).unwrap();
+    assert_eq!(sent["edge_address"], "95.217.0.50");
+    assert_eq!(serde_json::from_value::<AgentHello>(sent.clone()).unwrap(), says);
+
+    // Read as a control plane that has never heard of a word reads it: past it, with all that came beside it.
+    let word = sent.as_object_mut().unwrap().remove("edge_address").unwrap();
+    sent["edge_address_of_a_later_release"] = word;
+    assert_eq!(
+        serde_json::from_value::<AgentHello>(sent).unwrap(),
+        AgentHello { edge_address: None, ..says }
+    );
+}

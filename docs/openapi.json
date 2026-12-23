@@ -276,6 +276,13 @@
               "null"
             ]
           },
+          "production_serves_preview": {
+            "description": "The deployment production serves, when that was made as a preview and promoted before a promote built it again\nas production's: it holds the previews' key, whatever was rotated, until it is promoted again.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "project": {
             "type": "string"
           },

@@ -58,16 +58,17 @@ impl ServerStore for PgStores {
         let done = sqlx::query(
             "INSERT INTO servers (id, team, agent_version, first_seen, last_seen, memory_mb, address, updates_itself, \
              router_down, edge_ready, cpus, builds_ahead, router_key, plain_processes, takes_spreads, bucket_away_since, \
-             bucket_away_why, address_held, address_since, router_key_held, router_key_since, router_version, arch) \
+             bucket_away_why, address_held, address_since, router_key_held, router_key_since, router_version, arch, \
+             edge_address) \
              VALUES ($1, $2, $3, $4, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $15, \
              CASE WHEN $14::text IS NULL THEN NULL ELSE $4 END, $14, \
              $6, CASE WHEN $6::text IS NULL THEN NULL ELSE $4 END, \
-             $12, CASE WHEN $12::text IS NULL THEN NULL ELSE $4 END, $16, $17) \
+             $12, CASE WHEN $12::text IS NULL THEN NULL ELSE $4 END, $16, $17, $18) \
              ON CONFLICT (id) DO UPDATE SET agent_version = EXCLUDED.agent_version, \
              last_seen = EXCLUDED.last_seen, memory_mb = EXCLUDED.memory_mb, cpus = EXCLUDED.cpus, \
              address = EXCLUDED.address, \
              updates_itself = EXCLUDED.updates_itself, router_down = EXCLUDED.router_down, \
-             edge_ready = EXCLUDED.edge_ready, builds_ahead = EXCLUDED.builds_ahead, \
+             edge_ready = EXCLUDED.edge_ready, edge_address = EXCLUDED.edge_address, builds_ahead = EXCLUDED.builds_ahead, \
              router_key = EXCLUDED.router_key, plain_processes = EXCLUDED.plain_processes, \
              takes_spreads = EXCLUDED.takes_spreads, \
              bucket_away_since = CASE WHEN EXCLUDED.bucket_away_why IS NULL THEN NULL \
@@ -105,6 +106,7 @@ impl ServerStore for PgStores {
         .bind(report.takes_spreads)
         .bind(&report.router_version)
         .bind(report.arch.map(Arch::as_str))
+        .bind(report.edge_address.map(|a| a.to_string()))
         .execute(&self.pool)
         .await
         .map_err(unavailable)?;

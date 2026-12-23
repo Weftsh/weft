@@ -61,6 +61,7 @@ fn record(id: &str, cpus: Option<u32>) -> ServerRecord {
         updates_itself: false,
         router_down: false,
         edge_ready: false,
+        edge_address: None,
         builds_ahead: false,
         plain_processes: false,
         takes_spreads: false,

@@ -30,6 +30,7 @@ fn record(id: &str, labelled: &str, builds_ahead: bool) -> ServerRecord {
         updates_itself: false,
         router_down: false,
         edge_ready: false,
+        edge_address: None,
         builds_ahead,
         plain_processes: false,
         takes_spreads: false,

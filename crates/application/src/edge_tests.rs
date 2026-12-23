@@ -24,6 +24,8 @@ struct World {
     routers: Routers,
     /// When the control plane started.
     started: Timestamp,
+    /// The servers whose agents say nothing of their part in the edge, by their place.
+    untold: Vec<usize>,
 }
 
 impl World {
@@ -59,6 +61,7 @@ impl World {
             cloud,
             routers: Routers::default(),
             started: Timestamp::from_millis(0),
+            untold: Vec::new(),
         };
         let edge = world.edge();
         let clouds = edge.cloud();

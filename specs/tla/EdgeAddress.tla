@@ -47,12 +47,12 @@
 (* server is retired without a look at the edge. "arriving": with a look   *)
 (* only at where the address is.                                           *)
 (*                                                                         *)
-(* The rules are decision 0086's of 22 December 2026, to which issue #299  *)
-(* brings the code: before it, it is "untold". The tests of                *)
-(* weft_domain::edge and routing_edge_tests.rs hold it to be neither       *)
-(* "pair" nor "edgefirst", edge_moves_tests.rs none of "dropped", "heard", *)
-(* "accepted" and "two", and those of weft_domain::edge::to_ask and        *)
-(* edge_quiet_tests.rs none of "unasked", "forever" and "named".           *)
+(* The rules are decision 0086's of 22 December 2026. The tests of         *)
+(* weft_domain::edge and routing_edge_tests.rs hold the code to be neither *)
+(* "pair" nor "edgefirst", edge_moves_tests.rs none of "dropped",          *)
+(* "heard", "accepted" and "two", and those of weft_domain::edge_chosen,   *)
+(* edge_quiet_tests.rs and edge_told_tests.rs none of "unasked",           *)
+(* "forever", "named" and "untold".                                        *)
 (***************************************************************************)
 EXTENDS Naturals, FiniteSets
 

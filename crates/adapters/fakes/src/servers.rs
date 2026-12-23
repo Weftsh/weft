@@ -68,6 +68,7 @@ impl ServerStore for MemoryServers {
         record.updates_itself = report.updates_itself;
         record.router_down = report.router_down;
         record.edge_ready = report.edge_ready;
+        record.edge_address = report.edge_address;
         record.builds_ahead = report.builds_ahead;
         record.plain_processes = report.plain_processes;
         record.takes_spreads = report.takes_spreads;
@@ -252,6 +253,7 @@ impl ServerStore for MemoryServers {
             updates_itself: false,
             router_down: false,
             edge_ready: false,
+            edge_address: None,
             builds_ahead: false,
             plain_processes: false,
             takes_spreads: false,

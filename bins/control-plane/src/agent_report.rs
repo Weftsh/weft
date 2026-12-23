@@ -21,6 +21,7 @@ pub(crate) fn report(hello: &AgentHello) -> AgentReport {
         updates_itself: hello.updates_itself && hello.version.is_some(),
         router_down: hello.router_down,
         edge_ready: hello.edge_ready,
+        edge_address: hello.edge_address.map(|address| address.to_canonical()),
         builds_ahead: hello.builds_ahead,
         takes_spreads: hello.spreads,
         plain_processes: hello.plain_processes,
@@ -47,6 +48,7 @@ mod tests {
         let hello: AgentHello = serde_json::from_value(serde_json::json!({
             "server": "srv_a", "version": "0.3.0", "memory_mb": 2048, "cpus": 4, "arch": "aarch64", "address": "203.0.113.7",
             "updates_itself": true, "router_down": true, "edge_ready": true, "builds_ahead": true,
+            "edge_address": "95.217.0.50",
             "plain_processes": true, "router_key": key, "spreads": true, "router_version": "0.2.9",
         }))
         .unwrap();
@@ -58,6 +60,7 @@ mod tests {
         assert_eq!(report.arch, Some(Arch::Aarch64));
         assert_eq!(report.address, Some("203.0.113.7".parse().unwrap()));
         assert!(report.updates_itself && report.router_down && report.edge_ready && report.builds_ahead);
+        assert_eq!(report.edge_address, Some("95.217.0.50".parse().unwrap()));
         assert!(report.plain_processes, "it runs apps as plain processes");
         assert!(report.takes_spreads, "it runs a production as a spread");
         assert_eq!(report.router_key, Some(key));

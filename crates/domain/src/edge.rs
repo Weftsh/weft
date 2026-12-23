@@ -1,16 +1,17 @@
 //! A team's edge address (decision 0086, `specs/tla/EdgeAddress.tla`): an address the provider can move between
 //! servers in one connected cloud account, on the holder (to which the provider routes it) and, once a second
 //! eligible server is online, the standby, which takes it when the holder stops. Which servers may hold it is the
-//! model's `May`, which can right now its `Eligible`, and which a pass chooses its `Chosen`.
+//! model's `May` and which can right now its `Eligible`; which one a pass chooses is in `edge_chosen`.
 
 use core::net::IpAddr;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::time::Duration;
 
 use crate::cloud::{CloudKind, CloudServer};
 use crate::dns::RECORD_TTL_SECONDS;
+pub use crate::edge_asked::EdgeAsked;
+use crate::edge_chosen::QUIET_HOLDER_KEEPS;
 use crate::ids::{ServerId, TeamId};
-use crate::placement::{Placement, ServerCapacity, capacities};
 use crate::server::{Connection, ServerRecord, Standing};
 use crate::time::Timestamp;
 
@@ -146,10 +147,6 @@ fn network_zone(location: &str) -> Option<&'static str> {
     ["fsn1", "nbg1", "hel1"].iter().any(|l| l.eq_ignore_ascii_case(location)).then_some("eu-central")
 }
 
-/// How long a holder whose agent does not call keeps the address while its router answers and another server could take
-/// it: it passes visitors on by the last routing table it fetched, which is as old.
-pub const QUIET_HOLDER_KEEPS: Duration = Duration::from_secs(5 * 60);
-
 /// Why a server cannot hold the edge address, or must give it up.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Unfit {
@@ -264,85 +261,6 @@ pub fn with_a_part(edge: &EdgeRecord, servers: &[ServerRecord], made: &[CloudSer
         believed || may_hold(server, made_in, edge.cloud, region).is_ok()
     };
     servers.iter().filter(may).map(|server| server.id.clone()).collect()
-}
-
-/// The fit servers in placement's order: most free memory first, then by id.
-pub fn by_headroom(mut fit: Vec<ServerCapacity>) -> Vec<ServerId> {
-    fit.sort_by(|a, b| b.free_mb().cmp(&a.free_mb()).then_with(|| a.id.cmp(&b.id)));
-    fit.into_iter().map(|server| server.id).collect()
-}
-
-/// A team's servers as edge mode sees them.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SortedOut {
-    /// Those that can hold the address, in placement's order.
-    pub fit: Vec<ServerId>,
-    /// Those that could but for their agent, which has not called for a minute, in the same order.
-    pub quiet: Vec<ServerId>,
-    /// Why each that is not fit cannot, the quiet ones too.
-    pub unfit: BTreeMap<ServerId, Unfit>,
-}
-
-/// The team's servers for an address made in `region` of an account of `cloud` in which Weft made `made`, `placements`
-/// saying what each has set aside.
-pub fn sort_out(
-    servers: &[ServerRecord],
-    placements: &[Placement],
-    made: &[CloudServer],
-    cloud: CloudKind,
-    region: Option<&str>,
-    now: Timestamp,
-) -> SortedOut {
-    let fits = |server: &ServerRecord| {
-        let row = made.iter().find(|m| m.id == server.id);
-        let made_in = row.map(|m| m.region.as_str());
-        // Before its agent and its router: one whose agent alone is quiet lacks nothing else.
-        may_hold(server, made_in, cloud, region)?;
-        if row.is_some_and(|m| m.machine.is_none()) {
-            return Err(Unfit::NotSaidYet);
-        }
-        fitness(server, made_in, cloud, region, now)
-    };
-    let unfit: BTreeMap<ServerId, Unfit> =
-        servers.iter().filter_map(|s| fits(s).err().map(|why| (s.id.clone(), why))).collect();
-    let all = by_headroom(capacities(servers, placements, None, now));
-    let which = |why: Option<Unfit>| {
-        all.iter().filter(|s| unfit.get(*s).copied() == why).cloned().collect::<Vec<ServerId>>()
-    };
-    let (fit, quiet) = (which(None), which(Some(Unfit::Offline)));
-    SortedOut { fit, quiet, unfit }
-}
-
-/// The servers whose routers a pass asks before it chooses, all of them quiet: none while the holder is fit. The
-/// holder, until its agent has been quiet for `QUIET_HOLDER_KEEPS` (`long_quiet`). With no server fit every one, however
-/// long it has been quiet, as it is most likely the control plane that no agent reaches.
-pub fn to_ask(holder: Option<&ServerId>, long_quiet: bool, sorted: &SortedOut) -> Vec<ServerId> {
-    if sorted.fit.is_empty() {
-        return sorted.quiet.clone();
-    }
-    holder.filter(|h| !long_quiet && sorted.quiet.contains(h)).cloned().into_iter().collect()
-}
-
-/// The holder and the standby a pass writes (the model's `Chosen`), `answering` being the quiet servers that were asked
-/// (`to_ask`) and whose router answered. The record's holder stays while it is fit or answers. Else a fit server takes
-/// the address, and with none fit one that answers: the record's standby if it is one, or the first. The record's standby
-/// stays while it is fit and not the holder, else the next fit server stands by. Both lists are in placement's order.
-pub fn choose(
-    holder: Option<&ServerId>,
-    standby: Option<&ServerId>,
-    fit: &[ServerId],
-    answering: &[ServerId],
-) -> (Option<ServerId>, Option<ServerId>) {
-    let kept = |server: Option<&ServerId>, among: &[ServerId]| server.filter(|s| among.contains(s)).cloned();
-    let taker = |among: &[ServerId]| kept(standby, among).or_else(|| among.first().cloned());
-    let new_holder = kept(holder, fit)
-        .or_else(|| kept(holder, answering))
-        .or_else(|| taker(fit))
-        .or_else(|| taker(answering));
-    let new_standby = kept(standby, fit)
-        .filter(|s| Some(s) != new_holder.as_ref())
-        .or_else(|| fit.iter().find(|s| Some(*s) != new_holder.as_ref()).cloned());
-    (new_holder, new_standby)
 }
 
 #[cfg(test)]
