@@ -9,7 +9,9 @@
 // The servers it "makes" never boot, so they never call in: they stay provisioning, unless an agent is started with
 // the id Weft gave one. For a flow that runs a Hetzner server's first boot by hand, it keeps the user data each was
 // made with and hands it back under the account's token (`GET /stand-in/servers/<id>/user-data`), as no provider
-// does: it holds the agent's token, so write it to a file only you can read and never print it. Floating IPs are 95.217.0.50 up, public, so a control plane publishes them. Never for
+// does: it holds the agent's token, so write it to a file only you can read and never print it. It goes wrong once when
+// told to (`POST /stand-in/next` with the account's token and `{"create": "lost"}`, a server made whose answer never
+// comes, or `{"destroy": "refused"}`, a server that stays). Floating IPs are 95.217.0.50 up, public, so a control plane publishes them. Never for
 // production: point a control plane at it with
 //   WEFT_HETZNER_API_URL=http://127.0.0.1:4702 WEFT_DIGITALOCEAN_API_URL=http://127.0.0.1:4702 \
 //   WEFT_VULTR_API_URL=http://127.0.0.1:4702
@@ -35,6 +37,14 @@ const accounts = new Map();
 /** token → id → Floating IP */
 const addresses = new Map();
 let next = 1;
+/** token → what goes wrong with its next create or destroy, whichever provider it is for. */
+const wrong = new Map();
+/** Whether `what` is to go wrong now for `token`, as `how`; it is asked for once. */
+const goesWrong = (token, what, how) => {
+  if (wrong.get(token)?.[what] !== how) return false;
+  delete wrong.get(token)[what];
+  return true;
+};
 
 const send = (res, status, body) => {
   res.writeHead(status, { "content-type": "application/json" });
@@ -74,6 +84,10 @@ const shown = (s) => ({
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, "http://stand-in");
   const token = (req.headers.authorization ?? "").replace(/^Bearer /, "");
+  if (req.method === "POST" && url.pathname === "/stand-in/next") {
+    wrong.set(token, { ...wrong.get(token), ...JSON.parse(await readBody(req)) });
+    return send(res, 200, wrong.get(token));
+  }
   if (url.pathname.startsWith("/v2/")) return elsewhere(req, res, url, token);
   if (!token || token.startsWith("bad-")) return refuse(res, 401, "unauthorized", "unable to authenticate");
   if (!accounts.has(token)) accounts.set(token, new Map());
@@ -120,6 +134,7 @@ const server = http.createServer(async (req, res) => {
     const made = { id, name: String(body.name), labels: body.labels ?? {}, location: body.location, ip: `203.0.113.${id % 250}` };
     made.userData = String(body.user_data ?? "");
     servers.set(id, made);
+    if (goesWrong(token, "create", "lost")) return req.socket.destroy();
     return send(res, 201, { server: shown(made), action: { id, command: "create_server", status: "running" } });
   }
   const booted = url.pathname.match(/^\/stand-in\/servers\/(\d+)\/user-data$/);
@@ -135,6 +150,7 @@ const server = http.createServer(async (req, res) => {
     return found ? send(res, 200, { server: shown(found) }) : refuse(res, 404, "not_found", "server not found");
   }
   if (req.method === "DELETE" && one) {
+    if (goesWrong(token, "destroy", "refused")) return refuse(res, 423, "locked", "server is locked");
     if (!servers.delete(Number(one[1]))) return refuse(res, 404, "not_found", "server not found");
     for (const ip of floating.values()) if (ip.server === Number(one[1])) ip.server = null;
     return send(res, 200, { action: { id: next++, command: "delete_server", status: "running" } });
@@ -254,10 +270,12 @@ async function elsewhere(req, res, url, token) {
     const name = String(vultr ? body.label : body.name);
     const made = { id, name, tags: body.tags ?? [], region: body.region, ip: `203.0.113.${n % 250}` };
     servers.set(String(id), made);
+    if (goesWrong(token, "create", "lost")) return req.socket.destroy();
     return send(res, 202, { [vultr ? "instance" : "droplet"]: shown(made) });
   }
   const one = url.pathname.match(new RegExp(`^/v2/${kind}/([^/]+)$`));
   if (req.method === "DELETE" && one) {
+    if (goesWrong(token, "destroy", "refused")) return no(422, vultr ? "Server is currently locked" : "Droplet already has a pending event.");
     if (!servers.delete(one[1])) return no(404, "The resource you were accessing could not be found.");
     res.writeHead(204);
     return res.end();

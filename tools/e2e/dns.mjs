@@ -6,6 +6,7 @@
 //   POST /_stand-in/records  {"name": "shop.example.com", "a": ["127.0.0.1"]}        (and "aaaa": [...])
 //   POST /_stand-in/records  {"name": "_weft.shop.example.com", "txt": ["weft-verify=..."]}   (TXT, decision 0182)
 //   POST /_stand-in/records  {"name": "down.example.com", "servfail": true}         (DNS gives no answer either way)
+//   POST /_stand-in/records  {"name": "silent.example.com", "silent": true}         (its name servers never answer)
 //   POST /_stand-in/records  {"name": "www.shop.example.com"}                         (takes the record away)
 // A name with no record is answered NXDOMAIN; a CNAME is answered with the records of where it leads, where this
 // holds them. GET /_stand-in/asked lists every question, in order. Never for production: point a control plane at it
@@ -96,6 +97,7 @@ function answers(name, type) {
 function respond(query) {
   const { name, end, type } = question(query);
   asked.push({ name: key(name), type: TYPES[type] ?? String(type) });
+  if (records.get(key(name))?.silent) return undefined;
   const { code, found } = answers(name, type);
   const header = Buffer.alloc(12);
   query.copy(header, 0, 0, 2);
@@ -108,7 +110,8 @@ function respond(query) {
 const udp = dgram.createSocket("udp4");
 udp.on("message", (query, from) => {
   if (query.length < 17) return;
-  udp.send(respond(query), from.port, from.address);
+  const answer = respond(query);
+  if (answer) udp.send(answer, from.port, from.address);
 });
 udp.bind(Number(dnsPort), "127.0.0.1");
 
@@ -116,6 +119,7 @@ udp.bind(Number(dnsPort), "127.0.0.1");
 net.createServer((socket) => {
   socket.once("data", (data) => {
     const answer = respond(data.subarray(2));
+    if (!answer) return;
     const length = Buffer.alloc(2);
     length.writeUInt16BE(answer.length);
     socket.end(Buffer.concat([length, answer]));

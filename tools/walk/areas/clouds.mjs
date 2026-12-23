@@ -1,0 +1,109 @@
+// Servers Weft makes in a cloud account, through the stand-in for the providers' APIs; and edge mode, as far as here.
+import { area, check, CP, done, equal, includes, lacks, notHere, step, until, weft, write } from "../lib.mjs";
+import { close, person, settled, shot, sideways, signIn, words } from "../browser.mjs";
+import { reveal } from "../forms.mjs";
+import { newcomer } from "../team.mjs";
+
+area("clouds", "Servers made in the team's own cloud account");
+const TOKEN = { HCLOUD_TOKEN: "walk-hetzner-token" };
+let uma;
+await step("a cloud account is connected only with a token the provider takes, in a region it has", async () => {
+  uma = await newcomer("cl-uma");
+  await uma.weft("clouds list", { code: 0 });
+  includes((await uma.weft("clouds connect hetzner --region fsn1 --max-servers 2", { env: { HCLOUD_TOKEN: "bad-token" }, code: 3 })).all, "unable to authenticate");
+  includes((await uma.weft("clouds connect hetzner --region fra1 --max-servers 2", { env: TOKEN, code: 3 })).all, "fsn1");
+  await uma.weft("clouds connect nowhere --region fsn1 --max-servers 2", { env: TOKEN });
+  await uma.weft("clouds connect hetzner --region fsn1 --max-servers 2", { env: TOKEN, code: 0 });
+  lacks((await uma.weft("--json clouds list", { code: 0 })).out, "walk-hetzner-token");
+});
+await step("a team with no server gets its first from the autoscaler, at its next look, and the log says why", async () => {
+  const got = await until("the autoscaler to add one", async () => { const list = (await uma.weft("--json servers list", { code: 0 })).json(); return (list.servers ?? list).length === 1; }, { timeout: 60_000 });
+  equal(got, true, "one server");
+  await uma.weft("servers list", { code: 0 });
+  includes((await uma.weft("activity", { code: 0 })).out, /autoscaler: added srv_\w+ in hetzner/);
+});
+await step("its scaling, limit and size are set within what the provider offers", async () => {
+  await uma.weft("clouds scaling hetzner dry-run", { code: 0 });
+  await uma.weft("clouds scaling hetzner sometimes", { code: 3 });
+  await uma.weft("clouds sizes hetzner", { code: 0 });
+  await uma.weft("clouds size hetzner cx32", { code: 0 });
+  await uma.weft("clouds size hetzner enormous", { code: 3 });
+  await uma.weft("clouds limit hetzner 3", { code: 0 });
+  await uma.weft("clouds limit hetzner 2", { code: 0 });
+  await uma.weft("clouds scaling hetzner off", { code: 0 });
+  await uma.weft("clouds list", { code: 0 });
+});
+await step("servers are made up to the limit and no further, and what each is shows while it starts", async () => {
+  await uma.weft("servers create hetzner", { code: 0 });
+  await uma.weft("servers create hetzner", { code: 6 });
+  await uma.weft("servers list", { code: 0 });
+  await uma.weft("clouds disconnect hetzner", { code: 6 });
+  await uma.weft("clouds limit hetzner 1");
+});
+await step("another team sees none of it", async () => {
+  lacks((await weft("clouds list", { code: 0 })).out, "hetzner fsn1");
+});
+await step("edge mode asks for a server that could hold the address, and says so when there is none", async () => {
+  await uma.weft("edge", { code: 0 });
+  const refused = await uma.weft("edge enable hetzner");
+  check(refused.code !== 0, "edge mode went on with servers that never started");
+  await uma.weft("edge disable");
+});
+await step("edge mode on, its address held and handed over", async () => notHere("holding an address takes `ip route` changes on this machine, and the stand-in's servers never boot"));
+await step("destroyed servers go, once, and the account can then be disconnected", async () => {
+  const list = (await uma.weft("--json servers list", { code: 0 })).json();
+  const made = (list.servers ?? list).filter((s) => s.id !== "srv_a");
+  equal(made.length, 2, "servers made");
+  for (const s of made) await uma.weft(["servers", "destroy", s.id], { code: 0 });
+  await uma.weft(["servers", "destroy", made[0].id], { code: 5 });
+  await uma.weft("clouds disconnect hetzner", { code: 0 });
+  await uma.weft("clouds disconnect hetzner", { code: 5 });
+  await uma.weft("activity", { code: 0 });
+});
+await step("connected again with a token that sees none of the servers Weft made, an account is refused, in the CLI and in the form, until a person says to leave them", async () => {
+  const vic = await newcomer("cl-vic");
+  await vic.weft("clouds connect hetzner --region fsn1 --max-servers 1", { env: { HCLOUD_TOKEN: "walk-hetzner-first" }, code: 0 });
+  await vic.weft("clouds scaling hetzner off", { code: 0 });
+  // One may have been added between the two, at the autoscaler's look.
+  if ((await vic.weft("servers create hetzner")).code !== 0) includes((await vic.weft("servers list", { code: 0 })).out, "srv_");
+  const other = { HCLOUD_TOKEN: "walk-hetzner-second" };
+  includes((await vic.weft("clouds connect hetzner --region fsn1 --max-servers 1", { env: other, code: 6 })).all, "--leave-servers");
+  const page = await person();
+  await signIn(page, "cl-vic");
+  await page.goto(`${CP}/servers/`);
+  await settled(page);
+  for (const width of [1280, 375]) {
+    await page.setViewportSize({ width, height: 900 });
+    await shot(page, `clouds-servers-${width}`);
+  }
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await reveal(page, "Add a server");
+  await page.getByText("Servers Weft makes in your cloud", { exact: true }).click();
+  const form = page.getByRole("form", { name: "Connect a cloud account" });
+  await form.getByRole("textbox", { name: "Region" }).fill("fsn1");
+  await form.getByLabel("API token").first().fill(other.HCLOUD_TOKEN);
+  await form.getByRole("button", { name: "Connect the account" }).click();
+  await page.getByRole("button", { name: /^Connect all the same/ }).waitFor();
+  write(`the form says: ${(await form.getByRole("alert").first().innerText()).trim()}`);
+  for (const width of [1280, 375]) {
+    await page.setViewportSize({ width, height: 900 });
+    await settled(page);
+    equal(await sideways(page), 0, `pixels it scrolls sideways at ${width}`);
+    await shot(page, `clouds-refused-${width}`);
+  }
+  await page.getByRole("button", { name: /^Connect all the same/ }).click();
+  const dialog = page.getByRole("alertdialog");
+  await dialog.waitFor();
+  write(`it asks once more: ${(await dialog.innerText()).trim().replace(/\s+/g, " ")}`);
+  await shot(page, "clouds-leaving-375", { fullPage: false });
+  await dialog.getByLabel("Type hetzner to confirm").fill("hetzner");
+  await dialog.getByRole("button", { name: "Connect and leave them" }).click();
+  await dialog.waitFor({ state: "hidden" });
+  await settled(page);
+  lacks(await words(page), "walk-hetzner-second", "the page");
+  await page.context().close();
+  await vic.weft("servers list", { code: 0 });
+  await vic.weft("clouds list", { code: 0 });
+});
+await close();
+done();

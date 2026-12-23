@@ -181,6 +181,9 @@ async function git(req, res, url, [, owner, name, rest]) {
       REMOTE_ADDR: "127.0.0.1",
     },
   });
+  // A git that ended before it read the body, as it may on a busy machine, answers for itself: the write it left
+  // unread is not this stand-in's end.
+  child.stdin.on("error", () => {});
   child.stdin.end(body);
   const out = [];
   child.stdout.on("data", (chunk) => out.push(chunk));

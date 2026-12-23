@@ -1,0 +1,136 @@
+// A team's own servers: connected, installed, told apart, filled, emptied, failed and removed, with the mail that says so.
+import fs from "node:fs";
+import { area, ask, check, CP, deploy, done, E, equal, hostOf, includes, lacks, notHere, quietly, repo, run, SCRATCH, sha256, sleep, step, TREE, until, weft, write } from "../lib.mjs";
+import { alone, installKey, newcomer, server, settings } from "../team.mjs";
+
+area("servers", "A team's own servers");
+const kai = await newcomer("sv-kai");
+const list = async () => {
+  const got = (await quietly(() => kai.weft("--json servers list", { code: 0 }))).json();
+  return got.servers ?? got;
+};
+const one = async (id) => (await list()).find((s) => s.id === id);
+await repo("roam", {
+  "package.json": { name: "roam", private: true, scripts: { start: "node server.js" } },
+  "server.js": `require("http").createServer((req, res) => res.end("roam from " + (process.env.WHERE || "home") + "\\n")).listen(process.env.PORT);\n`,
+});
+let [b, c, host] = [];
+await step("a server is connected by its address, and its install script, printed twice, differs in its key alone", async () => {
+  b = await server(kai, { name: "b", address: "127.0.0.2" });
+  const again = await kai.weft(["servers", "install-script", b.id], { code: 0, short: settings });
+  const but = (script) => script.replace(/^(\s*WEFT_AGENT_TOKEN=).*$/gm, "$1");
+  equal(sha256(but(again.out)), sha256(but(b.script)), "the script printed again, but for its key");
+  fs.writeFileSync(`${SCRATCH}/install.sh`, b.script);
+  equal((await quietly(() => run("bash", ["-n", `${SCRATCH}/install.sh`]))).code, 0, "bash reads it");
+  const operators = fs.readFileSync(`${E}/agent-token`, "utf8").trim();
+  lacks(b.script, operators, "the script, which holds the operator's agent token");
+});
+await step("the server comes online with its own key, and a key opens nothing for another server or with a letter changed", async () => {
+  await kai.weft("servers list", { code: 0 });
+  const seen = await one(b.id);
+  write(`online: ${seen.status}, ${seen.memory_mb} MB, address ${seen.address}`);
+  const call = (key, id) => ask(`${CP}/v1/agent/routes?server=${id}`, { headers: { authorization: `Bearer ${key}`, "x-weft-server": id }, who: "an agent" });
+  const good = await call(b.key, b.id);
+  write(`its routes with its key: ${good.status}`);
+  // Not its last letter, some of whose bits stand for nothing.
+  const [before, letter, after] = [b.key.slice(0, -9), b.key.at(-9), b.key.slice(-8)];
+  equal((await call(before + (letter === "A" ? "B" : "A") + after, b.id)).status, 401, "with one letter changed");
+  check((await call(b.key, "srv_a")).status !== 200, "its key read srv_a's routes");
+  const lines = (await quietly(() => kai.weft("servers list", { code: 0 }))).out;
+  lacks(lines, "srv_a", "the team's servers, which name the operator's");
+});
+await step("labels say what a server takes; one that is neither is refused", async () => {
+  await kai.weft(["servers", "label", b.id, "production,preview"], { });
+  await kai.weft(["servers", "label", b.id, "prod,preview"], { });
+  await kai.weft(["servers", "label", b.id, "nonsense"], { code: 3 });
+  write(`labels: ${JSON.stringify((await one(b.id)).labels)}`);
+});
+await step("a team's app is placed on its own server, served there, and nowhere else", async () => {
+  await kai.weft("projects create roam --repo acme/roam", { code: 0 });
+  await deploy("roam", [], { token: kai.token, as: "sv-kai" });
+  host = hostOf((await kai.weft("--json projects get roam", { code: 0 })).json().url);
+  await until("roam to answer on its server", async () => (await b.visit(host)).status === 200);
+  equal((await b.visit(host)).text, "roam from home\n", "on its server");
+  equal((await ask(`http://${host}/`, { to: "127.0.0.1:8080" })).status, 404, "on the operator's server");
+});
+await step("on a server whose kernel has no IPv6, apps still run each in a container", async () => {
+  // The walk gives pasta no IPv6 address (own-view.sh), so that apps run here as they do on a server; this agent is
+  // started as such a server's is, with pasta as Weft calls it.
+  if (!process.env.WALK_NO_IPV6) notHere("this machine's kernel has IPv6");
+  const data = `${E}/data-plain`;
+  fs.mkdirSync(data, { recursive: true });
+  fs.chmodSync(data, 0o711);
+  const ran = await alone(() => quietly(() => run("unshare", ["--mount", "--propagation", "private", "sh", "-c", 'umount /usr/bin/pasta; umask 022; exec timeout 12 "$0"', `${TREE}/target/debug/weft-agent`], {
+    cwd: E,
+    env: { WEFT_CONTROL_PLANE: "http://127.0.0.1:9", WEFT_SERVER_ID: "srv_plain", WEFT_AGENT_TOKEN: "x".repeat(40), WEFT_DATA_DIR: data, WEFT_GIT_BASE: "http://127.0.0.1:4701", WEFT_MEMORY_MB: "1024", WEFT_TOKEN: "" },
+  })));
+  const said = ran.all.split("\n").filter((l) => /^(apps|builds) run/.test(l));
+  write(said.join("\n"));
+  check(said.length === 2 && said.every((l) => / run in containers/.test(l)), said.join("; "));
+});
+await step("diagnose says what it finds of a server, and what it could not ask over SSH", async () => {
+  await kai.weft(["servers", "diagnose", b.id]);
+});
+await step("the servers list tells each server's hygiene: its disk, memory, agent and key", async () => {
+  const seen = await until("the server's hygiene", async () => (await one(b.id)).hygiene, { timeout: 90_000 });
+  write(`hygiene has ${JSON.stringify(shape(seen))}`);
+}, { timeout: 100_000 });
+await step("a second server joins, the first is drained, and its app moves without missing a visitor", async () => {
+  c = await server(kai, { name: "c", address: "127.0.0.3" });
+  let [sent, good, stop] = [0, 0, false];
+  const missed = [];
+  const loop = (async () => {
+    while (!stop) {
+      sent += 1;
+      // A visitor whose DNS still names the server it is leaving.
+      const got = await quietly(() => b.visit(host, "/", { timeout: 20_000 })).catch((e) => ({ status: String(e.message) }));
+      if (got.status === 200) good += 1;
+      else missed.push(got.status);
+      await sleep(50);
+    }
+  })();
+  await kai.weft(["servers", "drain", b.id], { code: 0 });
+  await until("roam to run on the second server", async () => {
+    const got = await c.visit(host);
+    return got.status === 200 && (await one(c.id)).apps?.length === 1;
+  }, { timeout: 110_000 });
+  await sleep(3000);
+  stop = true;
+  await loop;
+  equal(missed, [], `answers other than 200 of ${sent} at the server it left`);
+  check((await one(b.id)).status !== "removed", "the drained server is gone");
+  await kai.weft("activity", { code: 0 });
+  await kai.weft(["servers", "undrain", b.id], { code: 0 });
+}, { timeout: 150_000 });
+await step("a server's key is changed over SSH, or by installing it again: the agent takes the new one and the old ones open nothing", async () => {
+  includes((await kai.weft(["servers", "rotate-key", b.id], { code: 7 })).all, "SSH", "rotating with no SSH to the server");
+  const at = (key, whose) => ask(`${CP}/v1/agent/routes?server=${b.id}`, { headers: { authorization: `Bearer ${key}`, "x-weft-server": b.id }, who: whose });
+  const [spent, own] = [b.key, b.held()];
+  equal((await at(own, "someone with a copy of its own key, and not the key pair its calls are signed with")).status, 401, "its own key, sent by another");
+  check((await one(b.id)).status !== "offline", "a rotation that did not reach it cut it off");
+  equal((await at(spent, "someone with a copy of the first install's key")).status, 401, "the first install's key, spent");
+  const { key } = await installKey(kai, b.id);
+  await b.stop(["running"]);
+  fs.rmSync(`${b.data}/server-key`);
+  await b.starts(key);
+  await until("the agent to call in with a new key of its own", async () => fs.existsSync(`${b.data}/server-key`) && (await one(b.id)).status !== "offline", { timeout: 40_000 });
+  write(`installed again, its agent holds a key of its own again, the same as before: ${b.held() === own}`);
+  equal((await at(own, "someone with a copy of its own key")).status, 401, "its own key, sent by another");
+  equal((await at(key, "someone with a copy of the second install's key")).status, 401, "the second install's key, spent");
+}, { timeout: 120_000 });
+await step("edge mode: refused where a team has too few servers in a connected cloud", async () => {
+  await kai.weft("edge", { code: 0 });
+  await kai.weft("edge enable --cloud hetzner");
+});
+await step("edge mode holding one address for every app, passed on by its holder", async () => {
+  notHere("it takes the address on this machine's interface, by the helper an install puts in /usr/local/lib/weft, and routes of its own (docs/e2e.md, flow 74): changes to this machine, outside the walk's folder");
+});
+await b?.die();
+await c?.die();
+done();
+/** An object's keys and kinds, without its values. */
+function shape(value) {
+  if (Array.isArray(value)) return value.length ? [shape(value[0])] : [];
+  if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, shape(v)]));
+  return typeof value;
+}
