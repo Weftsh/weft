@@ -1,10 +1,12 @@
 //! Weft's GitHub App over GitHub's REST API (decision 0045). The App proves itself with a JWT it signs with its
 //! private key (RS256, through ring), good for nine minutes; with it, it reads an installation and asks for
 //! installation tokens: one that lists what an installation covers, one that reads a single repository's
-//! contents, and one that writes a single repository's pull requests. Tokens are asked for when needed and never
+//! contents, and one that writes a single repository's pull requests. With it, it also reads the App's own
+//! settings: the events it is subscribed to. Tokens are asked for when needed and never
 //! kept. Calls run on tokio's blocking pool, since `ureq`
 //! blocks.
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -136,8 +138,15 @@ impl GitHubAppClient {
     /// What GitHub's answer means, for a call made as the App about installation `id`.
     fn answered(id: u64, path: &str, status: u16, body: Value) -> Result<Value, GitHubError> {
         match status {
-            200 | 201 => Ok(body),
             404 => Err(GitHubError::Refused(format!("GitHub has no installation {id} of the App"))),
+            _ => Self::meant(path, status, body),
+        }
+    }
+
+    /// What GitHub's answer means, whatever the call was about.
+    fn meant(path: &str, status: u16, body: Value) -> Result<Value, GitHubError> {
+        match status {
+            200 | 201 => Ok(body),
             401 => Err(GitHubError::Unavailable(format!(
                 "GitHub refused the App's own key at {path}: check WEFT_GITHUB_APP_ID and WEFT_GITHUB_APP_KEY"
             ))),
@@ -163,6 +172,17 @@ impl GitHubAppClient {
         let kind =
             if found.account.kind == "Organization" { AccountKind::Organization } else { AccountKind::User };
         Ok(InstallationAccount { login: found.account.login.to_ascii_lowercase(), kind })
+    }
+
+    fn events_blocking(&self) -> Result<BTreeSet<String>, GitHubError> {
+        let path = "/app";
+        let (status, body) = self.call("GET", path, &self.jwt()?, None)?;
+        if status == 404 {
+            return Err(GitHubError::Refused("GitHub has no such App: check WEFT_GITHUB_APP_ID".to_owned()));
+        }
+        let subscribed: Subscribed = serde_json::from_value(Self::meant(path, status, body)?)
+            .map_err(|e| GitHubError::Unavailable(format!("GitHub sent no list of the App's events: {e}")))?;
+        Ok(subscribed.events)
     }
 
     fn repositories_blocking(&self, id: u64) -> Result<Vec<InstalledRepo>, GitHubError> {
@@ -257,6 +277,12 @@ struct Found {
     account: Account,
 }
 
+/// The App itself, as `GET /app` answers.
+#[derive(Deserialize)]
+struct Subscribed {
+    events: BTreeSet<String>,
+}
+
 #[derive(Deserialize)]
 struct Account {
     login: String,
@@ -299,6 +325,10 @@ impl GitHubApp for GitHubAppClient {
     ) -> impl std::future::Future<Output = Result<RepoToken, GitHubError>> + Send {
         let repo = repo.clone();
         self.blocking(move |app| app.comment_token_blocking(installation, &repo))
+    }
+
+    fn events(&self) -> impl std::future::Future<Output = Result<BTreeSet<String>, GitHubError>> + Send {
+        self.blocking(Self::events_blocking)
     }
 }
 

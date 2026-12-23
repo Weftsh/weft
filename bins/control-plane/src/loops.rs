@@ -45,6 +45,9 @@ impl Loops {
         if state.mails() {
             loops.start("alerts", crate::alerts::run(state.clone()));
         }
+        if state.weft_app.is_some() {
+            loops.start("GitHub App's events", crate::github_events::run(state.clone()));
+        }
         loops.start("webhooks", crate::hooks::run(state.clone()));
         loops.start("failover", crate::failover::run(state.clone(), probe.direct()));
         loops.start("uptime", crate::uptime::run(state.clone(), probe));
