@@ -195,5 +195,9 @@ mod live_tests;
 mod build_tests;
 
 #[cfg(test)]
+#[path = "deploy_scripts_look_tests.rs"]
+mod look_tests;
+
+#[cfg(test)]
 #[path = "deploy_scripts_secrets_tests.rs"]
 mod secrets_tests;
