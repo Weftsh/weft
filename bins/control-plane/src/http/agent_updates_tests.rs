@@ -133,12 +133,15 @@ async fn claim_with(app: &axum::Router, key: &str, hello: Value) -> Value {
 /// The attack: a server of one team takes a release every other team's servers already run, and says it went back.
 #[tokio::test]
 async fn one_teams_server_cannot_send_another_teams_servers_back() {
-    let state = releasing();
+    let clock = std::sync::Arc::new(weft_adapter_fakes::ManualClock::at(1_000_000));
+    let mut state = releasing();
+    state.clock = clock.clone();
     let theirs = outsiders_key(&state, &ServerId::parse("srv_9").unwrap());
     let app = router(state);
     let ours = |version: &str| json!({"server": "srv_1", "version": version, "updates_itself": true});
     assert_eq!(claim(&app, ours("1.3.0")).await["update"]["action"], "take");
     assert_eq!(claim(&app, ours("1.4.0")).await.get("update"), None, "it runs the release");
+    clock.advance(std::time::Duration::from_secs(weft_domain::SOAK_SECONDS));
     let old = json!({"server": "srv_9", "version": "0.0.1", "updates_itself": true});
     assert_eq!(claim_with(&app, &theirs, old).await["update"]["action"], "take");
     let back = json!({"server": "srv_9", "version": "0.0.1", "updates_itself": true,

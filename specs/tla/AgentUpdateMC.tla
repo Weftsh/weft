@@ -2,7 +2,7 @@
 (* Three agents of two teams, one first reached by each stage; the last may *)
 (* vanish. Two control planes hear them, each working from what it last     *)
 (* read. The release runs on every server, or on none.                      *)
-EXTENDS AgentUpdate
+EXTENDS AgentUpdateClaims
 
 MCAgents == {"a1", "a2", "a3"}
 MCPlanes == {"p1", "p2"}
