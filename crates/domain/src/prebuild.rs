@@ -2,6 +2,7 @@
 //! a deploy is built on one of them rather than on the server its app runs on, and what its deployment says when
 //! the build server's build fails.
 
+use crate::connect::known_to_differ;
 use crate::ids::ServerId;
 use crate::job::STOPPED_RESPONDING;
 use crate::placement::ServerLabel;
@@ -17,18 +18,26 @@ pub fn builds_for_others(server: &ServerRecord, now: Timestamp) -> bool {
         && server.connection(now) == Connection::Online
 }
 
-/// Whether one of `team`'s servers other than `server` builds for the others at `now`.
-pub fn build_server_online(server: &ServerId, team: &[ServerRecord], now: Timestamp) -> bool {
-    team.iter().any(|other| &other.id != server && builds_for_others(other, now))
+/// Whether `builder` builds for the apps on `apps_server` at `now`: it is another server, builds for the others, and is
+/// not known to have another kind of processor, on which the app's build may not run. Whether a prebuild is queued,
+/// who may claim it and whether the deploy's job waits for it all ask this one question, so an app's server never
+/// waits for a prebuild nobody may take.
+pub fn may_build_for(builder: &ServerRecord, apps_server: &ServerRecord, now: Timestamp) -> bool {
+    builder.id != apps_server.id
+        && builds_for_others(builder, now)
+        && !known_to_differ(builder.arch, apps_server.arch)
 }
 
 /// Whether the builds of the apps on `server` are made on one of its team's build servers at `now`: it does not
-/// carry `build`, its team has its own bucket to hand the build over in, and another of the team's servers builds
-/// for the others. A server not on record carries every label, and builds its own.
+/// carry `build`, its team has its own bucket to hand the build over in, and another of the team's servers may build
+/// for it. A server not on record carries every label, and builds its own.
 pub fn hands_builds_over(server: &ServerId, team: &[ServerRecord], bucket: bool, now: Timestamp) -> bool {
+    let record = team.iter().find(|record| &record.id == server);
     bucket
-        && team.iter().any(|record| &record.id == server && !record.labels.contains(&ServerLabel::build()))
-        && build_server_online(server, team, now)
+        && record.is_some_and(|record| {
+            !record.labels.contains(&ServerLabel::build())
+                && team.iter().any(|other| may_build_for(other, record, now))
+        })
 }
 
 /// Why a prebuild failed, as `server` reported it: what its deployment says.

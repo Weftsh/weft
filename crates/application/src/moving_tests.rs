@@ -377,6 +377,8 @@ fn a_move_whose_target_stops_calling_in_is_cancelled_before_the_switch() {
     assert!(block_on(world.servers.moving()).unwrap().is_empty(), "the drain stopped: nothing booked again");
 }
 
+#[path = "moving_kinds_tests.rs"]
+mod kinds;
 #[path = "moving_labels_tests.rs"]
 mod labels;
 #[path = "lingering_tests.rs"]

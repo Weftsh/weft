@@ -52,6 +52,15 @@ pub struct AgentHello {
     /// agent that cannot tell.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cpus: Option<u32>,
+    /// The kind of the server's processor, `x86_64` or `aarch64` (decision 0094): no build made on one kind is handed
+    /// to a server of the other. Absent from an agent from before it; a kind the control plane does not know is taken
+    /// as not said.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "weft_domain::cut_to::<16, _, _>"
+    )]
+    pub arch: Option<String>,
     /// The server's public address, which DNS points its apps' names at (decision 0050); absent from an agent
     /// that cannot tell.
     #[serde(default, skip_serializing_if = "Option::is_none")]

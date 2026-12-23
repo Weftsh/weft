@@ -16,7 +16,8 @@ use std::collections::BTreeSet;
 use std::time::Duration;
 
 use crate::autoscale_load::{ServerLoad, busy, cpu_used};
-use crate::autoscale_spread::{ending, may_end, may_spread, relief};
+use crate::autoscale_spread::{ending, made_for_nothing, may_end, may_spread, relief};
+use crate::connect::{Arch, known_to_differ};
 use crate::env::EnvTarget;
 use crate::ids::{ProjectId, ServerId};
 use crate::placement::{Need, PRODUCTION_MEMORY_MB, ServerLabel};
@@ -52,6 +53,8 @@ pub struct PoolServer {
     pub takes_spreads: bool,
     /// What its team lets it take (decision 0024): an app is moved to it only while it takes the app's kind.
     pub labels: BTreeSet<ServerLabel>,
+    /// Its processor's kind, as its agent said (decision 0094): no app goes from one kind to the other.
+    pub arch: Option<Arch>,
     pub memory_total_mb: u64,
     pub memory_reserved_mb: u64,
     pub apps: u32,
@@ -63,6 +66,11 @@ impl PoolServer {
     /// Whether it is labelled for an app of this environment, as placing one asks.
     pub(crate) fn takes(&self, environment: EnvTarget) -> bool {
         self.labels.contains(&Need::for_environment(environment).label)
+    }
+
+    /// Whether what runs on `from` may go here as far as their processors go.
+    pub(crate) fn runs_builds_of(&self, from: &Self) -> bool {
+        !known_to_differ(self.arch, from.arch)
     }
 }
 
@@ -182,6 +190,8 @@ pub fn decide(
             Scaling::Hold(HoldReason::AtMaxServers)
         } else if cooling {
             Scaling::Hold(HoldReason::CoolingDown)
+        } else if !short && busy.is_some_and(|from| made_for_nothing(policy, pool, from)) {
+            Scaling::Hold(HoldReason::Steady)
         } else {
             Scaling::ScaleOut
         };
@@ -263,16 +273,19 @@ pub fn still_valid(decision: &Scaling, pool: &Pool) -> bool {
             state_of(id).is_some_and(|s| s.state == PoolState::Draining && s.apps == 0 && s.removable)
         }
         Scaling::Relieve { from, to, project, environment } => {
-            let app = state_of(from).filter(|s| s.state == PoolState::Active).and_then(|s| {
-                s.load
-                    .apps
-                    .iter()
-                    .find(|a| &a.project == project && a.environment == *environment && a.movable)
+            let home = state_of(from).filter(|s| s.state == PoolState::Active);
+            let app = home.and_then(|s| {
+                let mut apps = s.load.apps.iter();
+                let app = apps.find(|a| &a.project == project && a.environment == *environment && a.movable);
+                app.map(|app| (s, app))
             });
             from != to
-                && app.is_some_and(|app| {
+                && app.is_some_and(|(home, app)| {
                     state_of(to).is_some_and(|s| {
-                        s.state == PoolState::Active && s.takes(*environment) && free(s) >= app.memory_mb
+                        s.state == PoolState::Active
+                            && s.takes(*environment)
+                            && s.runs_builds_of(home)
+                            && free(s) >= app.memory_mb
                     })
                 })
         }
@@ -324,6 +337,10 @@ fn lightest_active(pool: &Pool) -> Option<&PoolServer> {
 #[cfg(test)]
 #[path = "autoscale_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "autoscale_kinds_tests.rs"]
+mod kinds_tests;
 
 #[cfg(test)]
 #[path = "autoscale_signals_tests.rs"]

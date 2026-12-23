@@ -14,6 +14,12 @@ async fn a_build_server_calls_in(world: &mut Weft, server: String, memory_mb: u6
     assert_eq!(ask_for_work(world, &server).await.job, None, "it calls in before there is anything for it");
 }
 
+#[given(expr = "{word} says its processor is {word}")]
+async fn says_its_processor(world: &mut Weft, server: String, kind: String) {
+    world.processor_kinds.push((server.clone(), kind));
+    assert_eq!(ask_for_work(world, &server).await.job, None, "it says so before there is anything for it");
+}
+
 /// The build `server` was last handed, whether it builds it ahead, and for which repository.
 fn handed(world: &Weft) -> (bool, String) {
     let job = world.claimed.clone().and_then(|c| c.job).expect("it was given nothing");

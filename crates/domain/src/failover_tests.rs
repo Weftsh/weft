@@ -21,6 +21,7 @@ fn record(name: &str, quiet_for_ms: u64, memory_mb: u64) -> ServerRecord {
         last_seen: Timestamp::from_millis(NOW - quiet_for_ms),
         memory_mb: Some(memory_mb),
         cpus: None,
+        arch: None,
         address: None,
         standing: Standing::Active,
         labels: ServerLabel::every(),

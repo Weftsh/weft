@@ -34,6 +34,7 @@ fn hello() -> AgentHello {
         version: Some("1.4.0".into()),
         memory_mb: Some(4096),
         cpus: Some(2),
+        arch: Some("x86_64".into()),
         address: Some("203.0.113.7".parse().unwrap()),
         folder: Some("fld_1".into()),
         missing: vec![MissingBuild { project: "prj_1".into(), revision: "rev_1".into() }].into(),

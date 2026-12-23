@@ -33,6 +33,7 @@ async fn call_in(world: &Weft, server: &str, memory_mb: u64, says: Says) {
         version: Some("0.1.0".into()),
         memory_mb: Some(memory_mb),
         cpus: None,
+        arch: None,
         address: Some(address_of(memory_mb)),
         folder: None,
         missing: Vec::new().into(),

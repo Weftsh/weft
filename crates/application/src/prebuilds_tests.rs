@@ -253,5 +253,7 @@ fn the_apps_server_never_builds_a_revision_whose_prebuild_failed_even_before_the
     assert_eq!(found.failure.as_deref(), Some("built on srv_build: no package.json"));
 }
 
+#[path = "prebuilds_kinds_tests.rs"]
+mod kinds;
 #[path = "sealing_tests.rs"]
 mod sealing;

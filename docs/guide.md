@@ -110,7 +110,9 @@ production off it. Label one or more servers `build`, the others `prod` or `prev
 deploy is built on a build server and kept in the bucket, and the server that runs it takes it from there and is ready
 once it has it, so the servers that run apps stay calm while builds run. A build that fails there fails the deploy,
 naming the build server, and the app's server builds nothing; with no build server online, or no bucket, the app's
-server builds it itself (decision 0094). It also shows where each server is reached: its agent reports the address its route to the
+server builds it itself (decision 0094). A build may hold programs compiled for the processor it was made on, so a build
+server builds only for servers with its own kind, x86_64 or aarch64: with servers of both kinds, label a build server of
+each, or a server with none of its kind builds its own deploys. It also shows where each server is reached: its agent reports the address its route to the
 control plane leaves from, which on most servers is their public one, or `WEFT_PUBLIC_ADDRESS` on a server
 behind NAT: add `WEFT_PUBLIC_ADDRESS=<its public address>` to `/etc/weft/agent.env` there and run `systemctl restart
 weft-agent`, once, as installing Weft on it again keeps that line. That is where Weft points the names of the apps it

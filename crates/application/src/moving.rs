@@ -7,18 +7,14 @@
 //! What keeps it safe is in the store (`MoveStore`): every step is a compare-and-set on the move's phase, and the
 //! switch moves the placement in the same step, only on the leaving server's report for this very move.
 
-use weft_domain::moves::{busy, with_bookings};
-use weft_domain::spreads::with_spreads;
 use weft_domain::{
-    Activity, Connection, EnvTarget, Move, MoveCause, MoveEvent, MoveId, MovePhase, Need, Placement, Project,
-    ProjectId, ServerId, ServerRecord, Standing, TeamId, capacities, place,
+    Activity, Connection, EnvTarget, Move, MoveCause, MoveEvent, MoveId, MovePhase, Placement, Project,
+    ProjectId, ServerId, ServerRecord, Standing, TeamId,
 };
 use weft_ports::{
     ActivityStore, ActivityStoreError, Clock, DomainStore, DomainStoreError, Ids, MoveStore, ProjectStore,
     ProjectStoreError, ServerStore, ServerStoreError, SpreadStore,
 };
-
-use crate::pinned::pinned_productions;
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum MoveError {
@@ -186,54 +182,6 @@ where
         let why = self.why_booked(&booking).await?;
         self.log(by, what, why).await?;
         Ok(Some(booking))
-    }
-
-    /// The next app placed on `from` that is not moving, and the server it would move to; `None` while `from` leaves
-    /// or takes another app, or runs none.
-    async fn target_for_next(
-        &self,
-        from: &ServerId,
-        cause: MoveCause,
-    ) -> Result<Option<(Placement, ServerId)>, MoveError> {
-        let moving = self.servers.moving().await?;
-        if busy(from, &moving) {
-            return Ok(None);
-        }
-        let spreads = self.servers.spreads().await?;
-        let placements = self.servers.placements().await?;
-        let in_flight = |p: &&Placement| moving.iter().any(|m| m.phase.in_flight() && m.of(p));
-        let Some(next) = placements.iter().filter(|p| &p.server == from).find(|p| !in_flight(p)).cloned()
-        else {
-            return Ok(None);
-        };
-        if cause == MoveCause::Autoscaler && next.environment == EnvTarget::Production {
-            let its = std::slice::from_ref(&next.project);
-            let pinned = pinned_productions(self.domains, its, self.published).await?;
-            if let Some(domain) = pinned.get(&next.project).and_then(|domains| domains.first()) {
-                let app = self.app(&next.project, next.environment).await?;
-                return Err(MoveError::Pinned { server: from.to_string(), app, domain: domain.to_string() });
-            }
-        }
-        let records = self.servers.list(self.team).await?;
-        let room = with_bookings(capacities(&records, &placements, None, self.clock.now()), &moving);
-        // No move takes an app onto a server that runs a spread of it, which the store refuses (decision 0178).
-        let spread_on = |id: &ServerId| {
-            next.environment == EnvTarget::Production
-                && spreads.iter().any(|s| s.project == next.project && &s.server == id)
-        };
-        let room: Vec<_> = with_spreads(room, &spreads)
-            .into_iter()
-            .filter(|c| &c.id != from && !busy(&c.id, &moving) && !spread_on(&c.id))
-            .collect();
-        let need = Need { memory_mb: next.memory_mb, ..Need::for_environment(next.environment) };
-        match place(&need, &room) {
-            Ok(to) => Ok(Some((next, to))),
-            Err(why) => Err(MoveError::FitsNowhere {
-                server: from.to_string(),
-                app: self.app(&next.project, next.environment).await?,
-                why: why.to_string(),
-            }),
-        }
     }
 
     /// One turn of the loop over the team's moves: each that never switched in time, or whose target stopped
