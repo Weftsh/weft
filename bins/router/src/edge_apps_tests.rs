@@ -17,12 +17,13 @@ use tokio::net::TcpListener;
 use tower::ServiceExt;
 use weft_adapter_crypto::RouterKey;
 use weft_adapter_fakes::TestCa;
+use weft_ports::Http01;
 use weft_testkit::TempDir;
 
 use super::tests::{HOST, app, server, shop, visit};
 use crate::crossing::tests::{HERE, THERE, key as kept, router_at, serve_there};
 use crate::hop::HopKey;
-use crate::names::HOP_VISITOR;
+use crate::names::{CHALLENGE_SENT_ON, HOP_VISITOR};
 use crate::{Certificates, Forwarder, RouterState, router};
 
 const VISITOR: [u8; 4] = [198, 51, 100, 7];
@@ -73,6 +74,58 @@ async fn passes_on_a_plain_request_from_an_app_on_an_edge_server_as_that_servers
         (StatusCode::OK, "srv_3 | /cart | 203.0.113.20"),
         "answered where shop runs, as from the server the app is on, never from who it names"
     );
+}
+
+/// A router of an edge server that serves shop too, taking turns at it with the one at `other`, which it has the channel
+/// to: reaching the team's routers on `port`, and holding `token`'s answer when it ordered the certificate.
+fn taking_turns(
+    other: (&str, IpAddr, &RouterKey),
+    own: &RouterKey,
+    port: u16,
+    token: Option<&str>,
+) -> (Arc<RouterState>, TempDir) {
+    let (id, address, key) = other;
+    let dir = server(
+        &json!({
+            "routes": [shop()], "forwarders": [address], "routers": [listed(id, address, key)],
+            "edge": {"address": "203.0.113.10", "passes": [{"host": HOST, "to": address, "here": true}]}
+        }),
+        None,
+    );
+    let certificates = Arc::new(Certificates::load(dir.path().join("certs"), TestCa::new().unwrap()));
+    if let Some(token) = token {
+        certificates.put(token, "held.thumbprint");
+    }
+    let state = Arc::into_inner(router_at(&dir, port, Some(own))).unwrap().with_tls(certificates);
+    (Arc::new(state), dir)
+}
+
+#[tokio::test]
+async fn answers_a_challenge_another_edge_servers_router_asks_for_whosever_turn_it_is() {
+    let (holder_key, standby_key) = (key(), key());
+    let (standby, standby_dir) = taking_turns(("srv_1", HERE, &holder_key), &standby_key, 1, None);
+    let port = serve_there(&standby_dir, standby).await;
+    let (holder, _dir) = taking_turns(("srv_2", THERE, &standby_key), &holder_key, port, Some("held"));
+    // Marked by a server of the same spread production, unmarked by one an app moved from: both over plain HTTP, though
+    // the two have the channel.
+    for marked in [true, false] {
+        for turn in 1..=4 {
+            let mut request = Request::builder().uri("/.well-known/acme-challenge/held").header("host", HOST);
+            if marked {
+                request = request.header(CHALLENGE_SENT_ON, "1");
+            }
+            let mut request = request.body(Body::empty()).unwrap();
+            request.extensions_mut().insert(ConnectInfo(SocketAddr::new(THERE, 50_000)));
+            let response = router(Arc::clone(&holder)).oneshot(request).await.unwrap();
+            let status = response.status();
+            let body = response.into_body().collect().await.unwrap().to_bytes();
+            assert_eq!(
+                (status, String::from_utf8_lossy(&body).as_ref()),
+                (StatusCode::OK, "held.thumbprint"),
+                "marked: {marked}, asked {turn} times: the router that holds the answer gives it"
+            );
+        }
+    }
 }
 
 /// One of two servers whose tables each say shop runs on the other: its address, its router's key, and whether its

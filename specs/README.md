@@ -905,7 +905,10 @@ back for ever, or whose token ran out, is not in the model: the team is told ins
 - `Ends`: every request is answered. Checked in the two small models; in `EdgePassesMC`, `NeverRound` bounds it.
 
 `two_routers_whose_tables_each_name_the_other_do_not_send_a_plain_request_round` (`bins/router/src/edge_apps_tests.rs`)
-holds the routers to it. Not modelled: a server whose address the tables do not list as forwarding there.
+holds the routers to it. Not modelled: a server whose address the tables do not list as forwarding there, and an
+authority's challenge, which routers ask one another for over plain HTTP always: one from an edge server's address is
+answered, never passed on, held by
+`answers_a_challenge_another_edge_servers_router_asks_for_whosever_turn_it_is` in the same file.
 
 ## What `EdgeGivenBack` claims
 
