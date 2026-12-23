@@ -3,6 +3,8 @@
 //! is handed only builds of apps placed on it (`placing`, `specs/tla/Placement.tla`), since an app runs where
 //! it is built.
 
+use std::collections::BTreeSet;
+
 use weft_domain::{
     BuildEnd, EnvTarget, GitHubIds, Job, JobId, JobState, LeaseError, NoPlacement, Project, ProjectId,
     Revision, RevisionId, RevisionStatus, ServerId, TeamId, built_on, routed_as,
@@ -15,7 +17,8 @@ use weft_ports::{
 use crate::builds_kept::kept_message;
 use crate::deployments::{DeployError, Deployments, check};
 use crate::free_gate::PlanGate;
-use crate::placing::{Placing, app_of};
+use crate::offers::Offer;
+use crate::placing::{Placed, Placing, app_of};
 
 pub use crate::build_policy::{BuildPolicy, Claim};
 
@@ -96,12 +99,14 @@ impl<
         self.start_as(project, branch, commit, pushed, id, github, commit_message).await
     }
 
-    /// What `deploy` would do, refused for whatever `deploy` would be refused for.
+    /// What `deploy` would do, refused for whatever `deploy` would be refused for. `ours` are its team's projects, whose
+    /// jobs say which servers are at work; with none, only whether a server takes it is asked, not which.
     pub async fn plan(
         &self,
         project: &Project,
         branch: &str,
         commit: Option<&str>,
+        ours: &[ProjectId],
     ) -> Result<DeployPlan, BuildError> {
         check(branch, commit).map_err(DeployError::from)?;
         let environment = project.environment_for(branch);
@@ -110,7 +115,8 @@ impl<
             EnvTarget::Preview => None,
         };
         let placing = Placing { servers: self.servers, clock: self.clock };
-        let server = placing.server_for(&project.team, &project.id, environment).await?;
+        let at_work = self.at_work(ours).await?;
+        let server = placing.server_for(&project.team, &project.id, environment, &at_work).await?;
         Ok(DeployPlan { environment, replaces, server })
     }
 
@@ -145,8 +151,8 @@ impl<
         Ok(self.claim_for(server, team, false, projects, true).await?.job)
     }
 
-    /// The next job for `server`, if there is one: the oldest build of an app placed on it, placing waiting apps it
-    /// is the best server for on the way, among the jobs of `projects`, its team's (decision 0041): another team's builds
+    /// The next job for `server`, if there is one: the oldest build of an app placed on it, or of one new app it is the
+    /// first server for (decision 0247), among the jobs of `projects`, its team's (decision 0041): another team's builds
     /// are never read, placed on it or handed to it, and an agent from before `runs` is never handed one
     /// (decision 0083). With `bucket`, the team's own, a server without `build` hands its builds over to an online
     /// build server (decision 0094): its deploy's job waits while a prebuild is queued or running, and a build
@@ -161,47 +167,45 @@ impl<
     ) -> Result<Claim, BuildError> {
         let mut ended = self.expire().await?;
         let now = self.clock.now();
-        let ours = |job: &Job| runs || !job.kind.is_run();
         let mut waiting = self.jobs.waiting(projects, now).await?;
-        waiting.retain(ours);
+        waiting.retain(|job| runs || !job.kind.is_run());
         let waiting = self.let_on(server, waiting, &mut ended).await?;
         if waiting.is_empty() {
             return Ok(Claim { ended, ..Claim::default() });
         }
         let placing = Placing { servers: self.servers, clock: self.clock };
         // A rebuild is for the one server that asked for it, and a prebuild for any build server: neither places.
-        let deploys: Vec<Job> = waiting.iter().filter(|job| job.kind.is_deploy()).cloned().collect();
-        let mut mine = std::collections::BTreeSet::new();
+        let deploys: Vec<&Job> = waiting.iter().filter(|job| job.kind.is_deploy()).collect();
+        let mut placed = Placed::default();
         // Where every team's apps are is read for a deploy alone: another job may wait long for a server that is away.
         if !deploys.is_empty() {
-            mine = placing.apps_for(server, team, &deploys).await?;
-            self.hand_to_move_target(server, &deploys, &mut mine).await?;
+            placed = placing.placed(server, &deploys).await?;
+            self.hand_to_move_target(server, &deploys, &mut placed.here).await?;
         }
         let records = self.servers.list(team).await?;
-        let here: Vec<&Job> = deploys.iter().filter(|job| mine.contains(&app_of(job))).collect();
+        let here: Vec<&Job> =
+            deploys.iter().copied().filter(|job| placed.here.contains(&app_of(job))).collect();
         let ahead = self.ahead(server, &records, bucket, &waiting, &here).await?;
-        let eligible = |job: &Job| {
-            ours(job)
-                && ahead.allows(job)
-                && match job.kind.only_for() {
-                    Some(asked) => asked == server,
-                    None => job.kind.is_ahead() || mine.contains(&app_of(job)),
-                }
-        };
+        let closed = BTreeSet::new();
+        let mut offer = Offer { server, runs, waiting: &waiting, placed, ahead, new: None, closed };
         // A job closed with no work as it is claimed makes way for the next: at most every job that waited.
         for _ in 0..=waiting.len() {
+            self.place_new_app(&mut offer, team, projects, &records, bucket).await?;
             let Some(claimed) = crate::traced_jobs::Traced(self.jobs)
-                .claim(server, projects, now, self.policy.lease, &eligible)
+                .claim(server, projects, now, self.policy.lease, &|job| offer.allows(job))
                 .await?
             else {
                 break;
             };
-            if let Some(job) = self.settle(server, claimed, &ahead, &mut ended).await? {
-                let built_ahead = ahead.built.contains(&job.id);
-                return Ok(Claim { job: Some(job), queued_ahead: ahead.queued, built_ahead, ended });
+            offer.closed.insert(claimed.id.clone());
+            if let Some(job) = self.settle(server, claimed, &offer.ahead, &mut ended).await? {
+                let built_ahead = offer.ahead.built.contains(&job.id);
+                let new_app_waits = self.a_new_app_waits(server, projects).await;
+                let queued_ahead = offer.ahead.queued;
+                return Ok(Claim { job: Some(job), queued_ahead, new_app_waits, built_ahead, ended });
             }
         }
-        Ok(Claim { queued_ahead: ahead.queued, ended, ..Claim::default() })
+        Ok(Claim { queued_ahead: offer.ahead.queued, ended, ..Claim::default() })
     }
 
     pub async fn renew(&self, job: &JobId, server: &ServerId) -> Result<(), BuildError> {
@@ -232,8 +236,8 @@ impl<
     async fn hand_to_move_target(
         &self,
         server: &ServerId,
-        deploys: &[Job],
-        mine: &mut std::collections::BTreeSet<(ProjectId, EnvTarget)>,
+        deploys: &[&Job],
+        mine: &mut BTreeSet<(ProjectId, EnvTarget)>,
     ) -> Result<(), BuildError> {
         let moving = self.servers.moving().await?;
         let holding: Vec<_> = moving.iter().filter(|m| m.phase.holds_room()).collect();
@@ -241,7 +245,7 @@ impl<
             return Ok(());
         }
         let mut apps: Vec<(ProjectId, EnvTarget)> = Vec::new();
-        for app in deploys.iter().map(app_of) {
+        for app in deploys.iter().map(|job| app_of(job)) {
             if !apps.contains(&app) {
                 apps.push(app);
             }

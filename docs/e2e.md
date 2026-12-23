@@ -339,7 +339,9 @@ every run, the control plane really stopped (its connections closed, its port re
 ### 9. A second server
 
 Start `weft-agent` as `srv_b` with `WEFT_MEMORY_MB=8192` and a router on :8081. A new project lands on `srv_b`
-(the most free memory), answers on :8081 and is 404 on :8080; `weft servers list` shows what each server holds.
+(the most free memory, with neither server at work), answers on :8081 and is 404 on :8080; `weft servers list` shows what
+each server holds. While `srv_b` builds something slow, a new project lands on `srv_a`, as `weft deploy --dry-run` says.
+Two new projects with slow builds, deployed at once with both servers idle, get a server each (decision 0247).
 
 ### 10. An agent over MCP
 

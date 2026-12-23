@@ -69,7 +69,9 @@ async fn plan<S: Stores>(
     branch: String,
     commit: Option<String>,
 ) -> Result<DeployPlan, Failure> {
-    let plan = state.builds().plan(project, &branch, commit.as_deref()).await?;
+    let ours: Vec<ProjectId> =
+        state.projects().list(&project.team).await?.into_iter().map(|p| p.id).collect();
+    let plan = state.builds().plan(project, &branch, commit.as_deref(), &ours).await?;
     let variables = state.env_vars().list(&project.id).await?;
     let production = plan.environment == EnvTarget::Production;
     let custom = super::canonical::verified_domain(state, project).await?.filter(|_| production);
@@ -236,7 +238,7 @@ pub(super) async fn waits<S: Stores>(
     if revision.status != RevisionStatus::Building {
         return Ok(None);
     }
-    let plan = state.builds().plan(project, &revision.branch, None).await?;
+    let plan = state.builds().plan(project, &revision.branch, None, &[]).await?;
     Ok(plan.server.err().map(|why| why.to_string()))
 }
 

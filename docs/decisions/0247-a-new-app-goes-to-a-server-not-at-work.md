@@ -1,6 +1,6 @@
 # 0247: A new app goes to a server that is not at work
 
-Date: 2026-12-23. Status: accepted. It changes 0024 and adds to 0094. The code does not do it yet (#322).
+Date: 2026-12-23. Status: accepted. It changes 0024 and adds to 0094.
 
 ## Question
 

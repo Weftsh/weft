@@ -91,8 +91,11 @@ there they still reach it.
 
 ### Several servers
 
-With several servers, each app (a project's production, or its previews) is placed on the one with the most
-free memory when it is first built, and is built and served only there from then on (decision 0024).
+With several servers, each app (a project's production, or its previews) is placed on one when it is first built, and
+is built and served only there from then on (decision 0024). It goes to a server with nothing to do before one that is
+building or running a command, and of those to the one with the most free memory, so several new apps spread over the
+servers that are free. When every server that takes the app is at work, it waits for the first that is done; `weft deploy
+--dry-run` names the server it would go to now (decision 0247).
 `weft servers list` shows each server's memory, what its apps set aside, which apps it holds, how many of them run,
 are idle, frozen or waking, and how many more productions or projects' previews fit (decision 0097), as each
 server's row in the dashboard does. Agents

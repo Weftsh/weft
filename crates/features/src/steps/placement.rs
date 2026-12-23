@@ -125,6 +125,13 @@ async fn the_list_shows_an_app_on(world: &mut Weft, app: String, server: String)
     assert!(apps.split(", ").any(|placed| placed == app), "{}", outcome.stdout);
 }
 
+#[then(expr = "`weft servers list` shows {string} on no server")]
+async fn the_list_shows_an_app_nowhere(world: &mut Weft, app: String) {
+    let listed = weft(world, "weft servers list", TOKEN).await.stdout;
+    let apps = |line: &str| line.trim().split("; ").next().unwrap_or_default().to_owned();
+    assert!(!listed.lines().any(|line| apps(line).split(", ").any(|placed| placed == app)), "{listed}");
+}
+
 #[then(expr = "the server's routing table has no route for {string}")]
 async fn the_routing_table_has_no_route_for(world: &mut Weft, host: String) {
     the_routes_for_send_nothing_to(world, "srv_1".to_owned(), host).await;

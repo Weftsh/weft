@@ -57,4 +57,4 @@ may go, and never move one that is placed.
 ## Changed 23 December 2026: a new app goes to a server that is not at work
 
 A new app went to the server with the most free memory, however long that one was building. Decision 0247 has it go to a
-server that is not at work first, and has a claim place one new app at most. The code does not do it yet.
+server that is not at work first, and has a claim place one new app at most.

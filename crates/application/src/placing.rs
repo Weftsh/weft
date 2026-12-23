@@ -1,9 +1,9 @@
 //! Placing apps on servers as their agents ask for work (PRD, "Servers and placement"; decision 0024).
 //!
-//! An app is a project's production, or its previews. When a server asks for work, every app with a build
-//! waiting is either placed already, or placed now: `weft_domain::place` picks the server with the most free
-//! memory, and if that is the server asking, the placement is recorded with a compare-and-set
-//! (`ServerStore::place`). The server then builds only apps placed on it, by whichever placement won, so two
+//! An app is a project's production, or its previews. When a server asks for work, an app with a build waiting
+//! that is placed nowhere may be placed now, one for each ask: `weft_domain::place_new` picks the server with the
+//! least to do, then the most free memory (decision 0247), and if that is the server asking, the placement is
+//! recorded with a compare-and-set (`ServerStore::place`). The server then builds only apps placed on it, by whichever placement won, so two
 //! servers that both read an app as unplaced never both build it (`specs/tla/Placement.tla`). Only the app's
 //! team's servers are weighed (decision 0041): a server of another team never asks about this team's builds,
 //! so choosing it would leave the app unbuilt for ever.
@@ -13,15 +13,79 @@ use std::collections::BTreeSet;
 use weft_domain::moves::with_bookings;
 use weft_domain::spreads::with_spreads;
 use weft_domain::{
-    EnvTarget, Job, Need, NoPlacement, Placement, ProjectId, ServerCapacity, ServerId, Spread, TeamId,
-    capacities, place,
+    EnvTarget, Job, JobId, Need, NoPlacement, Placement, ProjectId, RevisionId, ServerCapacity, ServerId,
+    Spread, TeamId, Timestamp, Work, capacities, place_new,
 };
 use weft_ports::{Clock, MoveStore, ServerStore, ServerStoreError, SpreadStore};
 
+/// An app: a project's production, or its previews.
+pub type App = (ProjectId, EnvTarget);
+
 /// The app a job builds: its project, and production or previews, as its deploy was made (decision 0065).
-pub fn app_of(job: &Job) -> (ProjectId, EnvTarget) {
+pub fn app_of(job: &Job) -> App {
     let (project, environment) = job.kind.app();
     (project.clone(), environment)
+}
+
+fn is_of(placement: &Placement, app: &App) -> bool {
+    placement.project == app.0 && placement.environment == app.1
+}
+
+/// Where the apps whose deploys wait are, as one server asks for work.
+#[derive(Debug, Default)]
+pub struct Placed {
+    /// Those placed on it.
+    pub here: BTreeSet<App>,
+    /// Those placed on no server, the oldest deploy's first.
+    pub nowhere: Vec<App>,
+}
+
+/// Which of a team's servers are at work, as its jobs say (decision 0247). By default none is.
+#[derive(Debug, Default)]
+pub struct AtWork {
+    /// The servers that hold a job's live lease.
+    holding: BTreeSet<ServerId>,
+    /// The apps a deploy of which waits for its prebuild.
+    awaiting: BTreeSet<App>,
+}
+
+impl AtWork {
+    /// By the team's jobs that wait and, read after them, those under a live lease, so that one handed out in between
+    /// is among either. `held` are the deploys known to wait for a prebuild, one queued since among them.
+    pub fn of(waiting: &[Job], leased: &[Job], held: &BTreeSet<JobId>, now: Timestamp) -> Self {
+        let ahead: BTreeSet<&RevisionId> = waiting
+            .iter()
+            .chain(leased)
+            .filter(|job| job.kind.is_ahead())
+            .map(|job| job.kind.revision())
+            .collect();
+        let awaits = |job: &&Job| {
+            job.kind.is_deploy() && (held.contains(&job.id) || ahead.contains(job.kind.revision()))
+        };
+        Self {
+            holding: leased.iter().filter_map(|job| job.lease.holder(now)).cloned().collect(),
+            awaiting: waiting.iter().filter(awaits).map(app_of).collect(),
+        }
+    }
+
+    /// The same as `server` asks for work: it holds no job, whatever lease it left behind when it was started again.
+    pub fn asked_by(mut self, server: &ServerId) -> Self {
+        self.holding.remove(server);
+        self
+    }
+
+    fn of_server(&self, server: &ServerId, placements: &[Placement]) -> Work {
+        if self.holding.contains(server) {
+            Work::HoldsJob
+        } else if placements
+            .iter()
+            .any(|p| &p.server == server && self.awaiting.iter().any(|app| is_of(p, app)))
+        {
+            Work::AwaitsPrebuild
+        } else {
+            Work::Nothing
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -38,6 +102,7 @@ impl<S: ServerStore + MoveStore + SpreadStore + ?Sized, C: Clock + ?Sized> Placi
         team: &TeamId,
         project: &ProjectId,
         environment: EnvTarget,
+        at_work: &AtWork,
     ) -> Result<Result<ServerId, NoPlacement>, ServerStoreError> {
         let spreads = self.servers.spreads().await?;
         let placements = self.servers.placements().await?;
@@ -46,7 +111,9 @@ impl<S: ServerStore + MoveStore + SpreadStore + ?Sized, C: Clock + ?Sized> Placi
         {
             return Ok(Ok(placed.server.clone()));
         }
-        Ok(place(&Need::for_environment(environment), &self.room(team, &placements, &spreads).await?))
+        let room = self.room(team, &placements, &spreads).await?;
+        let doing = |id: &ServerId| at_work.of_server(id, &placements);
+        Ok(place_new(&Need::for_environment(environment), &room, doing))
     }
 
     /// The room each of `team`'s servers has beside `placements`, what booked moves hold on it and `spreads`.
@@ -62,58 +129,66 @@ impl<S: ServerStore + MoveStore + SpreadStore + ?Sized, C: Clock + ?Sized> Placi
         Ok(with_spreads(room, spreads))
     }
 
-    /// The apps among `waiting`'s (all of them `team`'s) that `server`, one of `team`'s, may build now: those
-    /// placed on it, and those it is the best of the team's servers for, which are placed on it on the way
-    /// unless another server placed them first.
-    pub async fn apps_for(
+    /// Where the apps `deploys` build are, as `server` asks: placed on it, or nowhere yet, the oldest deploy's first.
+    pub async fn placed(&self, server: &ServerId, deploys: &[&Job]) -> Result<Placed, ServerStoreError> {
+        let placements = self.servers.placements().await?;
+        let mut placed = Placed::default();
+        for app in deploys.iter().map(|job| app_of(job)) {
+            match placements.iter().find(|p| is_of(p, &app)) {
+                Some(on) if &on.server == server => {
+                    placed.here.insert(app);
+                }
+                Some(_) => {}
+                None if placed.nowhere.contains(&app) => {}
+                None => placed.nowhere.push(app),
+            }
+        }
+        Ok(placed)
+    }
+
+    /// Places on `server`, one of `team`'s, the first of `apps` that goes to it before the team's other servers, and
+    /// says which: one app at most, since it builds one at a time (`Placement.tla`'s `must-fail-all`). None when each
+    /// goes elsewhere, or another server placed it first.
+    pub async fn place_one(
         &self,
         server: &ServerId,
         team: &TeamId,
-        waiting: &[Job],
-    ) -> Result<BTreeSet<(ProjectId, EnvTarget)>, ServerStoreError> {
+        apps: &[App],
+        at_work: &AtWork,
+    ) -> Result<Option<App>, ServerStoreError> {
         let now = self.clock.now();
         let spreads = self.servers.spreads().await?;
         let mut placements = self.servers.placements().await?;
         let records = self.servers.list(team).await?;
         // The room a booked move holds on its target is not free (decision 0071), nor what a spread holds (0178).
         let moving = self.servers.moving().await?;
-        let mut apps: Vec<(ProjectId, EnvTarget)> = Vec::new();
-        for app in waiting.iter().map(app_of) {
-            if !apps.contains(&app) {
-                apps.push(app);
+        for app in apps {
+            if placements.iter().any(|p| is_of(p, app)) {
+                continue;
             }
-        }
-        let mut mine = BTreeSet::new();
-        for (project, environment) in apps {
-            let placed = placements.iter().find(|p| p.project == project && p.environment == environment);
-            let on = match placed {
-                Some(placement) => placement.server.clone(),
-                None => {
-                    let need = Need::for_environment(environment);
-                    let room = capacities(&records, &placements, Some(server), now);
-                    let room = with_spreads(with_bookings(room, &moving), &spreads);
-                    if place(&need, &room).ok().as_ref() != Some(server) {
-                        continue;
-                    }
-                    let mine = Placement {
-                        project: project.clone(),
-                        environment,
-                        server: server.clone(),
-                        memory_mb: need.memory_mb,
-                        placed_at: now,
-                    };
-                    // The compare-and-set: whichever placement is there afterwards is the one that counts.
-                    // Nothing placed: the server stopped standing active since it was read.
-                    let Some(won) = self.servers.place(mine).await? else { continue };
-                    placements.push(won.clone());
-                    won.server
-                }
+            let need = Need::for_environment(app.1);
+            let room = capacities(&records, &placements, Some(server), now);
+            let room = with_spreads(with_bookings(room, &moving), &spreads);
+            let first = place_new(&need, &room, |id| at_work.of_server(id, &placements));
+            if first.ok().as_ref() != Some(server) {
+                continue;
+            }
+            let mine = Placement {
+                project: app.0.clone(),
+                environment: app.1,
+                server: server.clone(),
+                memory_mb: need.memory_mb,
+                placed_at: now,
             };
-            if &on == server {
-                mine.insert((project, environment));
+            // The compare-and-set: whichever placement is there afterwards is the one that counts.
+            // Nothing placed: the server stopped standing active since it was read.
+            let Some(won) = self.servers.place(mine).await? else { continue };
+            if &won.server == server {
+                return Ok(Some(app.clone()));
             }
+            placements.push(won);
         }
-        Ok(mine)
+        Ok(None)
     }
 }
 
