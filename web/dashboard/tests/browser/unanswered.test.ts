@@ -5,7 +5,6 @@ import { execFileSync } from "node:child_process";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { after, before, describe, test } from "node:test";
-import { setTimeout as sleep } from "node:timers/promises";
 
 import { chromium, type Browser, type Page } from "@playwright/test";
 
@@ -27,12 +26,27 @@ after(() => {
 });
 
 /**
- * What the log says of a scenario that runs out of its time once `hang` was done to its page. Each test has a `port` of
- * its own below 4710, where the shards' begin (playwright.config.ts): it runs beside however many of them there are.
+ * A reporter that asks as soon as a scenario begins, and not by a timer: no wait here is a guess at how fast this machine
+ * is, or at which of two timers it runs first. When it would have asked is held in `later`.
  */
-async function said(port: number, hang: (page: Page) => Promise<void> | void): Promise<string> {
+function asksAtOnce(port: number, lines: string[]): Unanswered {
+  const later = (ask: () => void, ms: number) => {
+    assert.equal(ms, 28_000, "it asks two seconds before the scenario's time is up");
+    ask();
+    return undefined;
+  };
+  return new Unanswered({ port, print: (line) => lines.push(line), later });
+}
+
+/**
+ * What the log says of a scenario that runs out of its time once `hang` was done to its page. What `hang` returns undoes
+ * it, once all is said and the browser is to close. Each test has a `port` of its own below 4710, where the shards' begin
+ * (playwright.config.ts): it runs beside however many of them there are.
+ */
+async function said(port: number, hang: (page: Page) => Promise<() => void>): Promise<string> {
   const lines: string[] = [];
-  const reporter = new Unanswered({ port, print: (line) => lines.push(line) });
+  const reporter = asksAtOnce(port, lines);
+  let undo = () => {};
   const browser: Browser = await chromium.launch({
     executablePath: process.env.CHROME_PATH || undefined,
     args: ["--no-sandbox", `--remote-debugging-port=${port}`],
@@ -40,13 +54,12 @@ async function said(port: number, hang: (page: Page) => Promise<void> | void): P
   try {
     const page = await browser.newPage();
     await page.goto(address);
-    await hang(page);
-    // Two seconds are left when it asks: it does so at once.
-    reporter.onTestBegin({ timeout: 2_000 });
-    await sleep(50);
+    undo = await hang(page);
+    reporter.onTestBegin({ timeout: 30_000 });
     reporter.onTestEnd({ title: "a page made to hang" }, { status: "timedOut" });
     await reporter.onEnd();
   } finally {
+    undo();
     await browser.close();
   }
   return lines.join("\n");
@@ -60,6 +73,7 @@ const never = (script: string, begun: (page: Page) => Promise<unknown>) => async
   const began = begun(page);
   page.evaluate(script).catch(() => undefined);
   await began;
+  return () => {};
 };
 
 // CI run 51431974561: `page.setViewportSize: Test timeout of 30000ms exceeded.`, and nothing of what Chrome was doing.
@@ -92,16 +106,11 @@ describe("a scenario that runs out of its time", { concurrency: true }, () => {
   });
 
   test("a browser that stands still answers nothing, and its version is known all the same", async () => {
-    const own = () => {
+    const stop = async () => {
       const pids = execFileSync("pgrep", ["-f", "--", "--remote-debugging-port=4693"], { encoding: "utf8" });
-      return pids.trim().split("\n").map(Number);
-    };
-    let stopped: number[] = [];
-    const go = () => stopped.forEach((pid) => process.kill(pid, "SIGCONT"));
-    const stop = () => {
-      stopped = own();
-      stopped.forEach((pid) => process.kill(pid, "SIGSTOP"));
-      setTimeout(go, 1_500);
+      const own = pids.trim().split("\n").map(Number);
+      own.forEach((pid) => process.kill(pid, "SIGSTOP"));
+      return () => own.forEach((pid) => process.kill(pid, "SIGCONT"));
     };
     const log = await said(4693, stop);
     assert.match(log, /version: .*\d+\.\d+\.\d+\.\d+/);
@@ -111,11 +120,10 @@ describe("a scenario that runs out of its time", { concurrency: true }, () => {
 
   test("a browser that is gone is said to be, and a scenario that ends in time says nothing", async () => {
     const lines: string[] = [];
-    const reporter = new Unanswered({ port: 4694, print: (line) => lines.push(line) });
+    const reporter = asksAtOnce(4694, lines);
     for (const status of ["passed", "timedOut"] as const) {
       assert.deepEqual(lines, []);
-      reporter.onTestBegin({ timeout: 1 });
-      await sleep(50);
+      reporter.onTestBegin({ timeout: 30_000 });
       reporter.onTestEnd({ title: "a page made to hang" }, { status });
       await reporter.onEnd();
     }

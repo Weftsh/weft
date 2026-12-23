@@ -16,15 +16,28 @@ const ANSWER_MS = 1_000;
 /** What a process used of one processor, in percent, from which it counts as busy. */
 const BUSY = 50;
 
+/** Has `ask` run in `ms` milliseconds. The tests, which cannot tell how late a timer is, run it themselves. */
+type Later = (ask: () => void, ms: number) => NodeJS.Timeout | undefined;
+
 export default class Unanswered implements Reporter {
   readonly #port: number;
+  readonly #later: Later;
   readonly #print: (line: string) => void;
   readonly #printing: Promise<void>[] = [];
   #timer: NodeJS.Timeout | undefined;
   #heard: Promise<string[]> | undefined;
 
-  constructor({ port, print = console.log }: { port: number; print?: (line: string) => void }) {
+  constructor({
+    port,
+    print = console.log,
+    later = setTimeout,
+  }: {
+    port: number;
+    print?: (line: string) => void;
+    later?: Later;
+  }) {
     this.#port = port;
+    this.#later = later;
     this.#print = print;
   }
 
@@ -35,7 +48,7 @@ export default class Unanswered implements Reporter {
     const ask = () => {
       this.#heard = whatChromeDoes(this.#port).catch((why: unknown) => [`it could not be asked: ${String(why)}`]);
     };
-    this.#timer = setTimeout(ask, Math.max(0, test.timeout - ASKED_BEFORE_MS));
+    this.#timer = this.#later(ask, Math.max(0, test.timeout - ASKED_BEFORE_MS));
   }
 
   onTestEnd(test: Pick<TestCase, "title">, result: Pick<TestResult, "status">): void {
