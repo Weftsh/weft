@@ -33,6 +33,7 @@ stop() { echo "could not start: $1" >&2; exit 2; }
 # The throwaway Postgres of xtask/src/postgres.rs, for one command.
 with_database() {
   local bin port status as=()
+  [ $# -gt 0 ] || stop "--database needs the command to run"
   bin=${WEFT_POSTGRES_BIN:-$(find /usr/lib/postgresql/*/bin -maxdepth 0 2>/dev/null | sort -V | tail -1)}
   [ -x "$bin/initdb" ] || stop "no Postgres here: install it, or set WEFT_POSTGRES_BIN to the folder of initdb"
   if [ "$(id -u)" = 0 ]; then chown postgres "$work" && as=(runuser -u postgres --); fi
@@ -67,15 +68,16 @@ with_pip() {
     >"$work/why" 2>&1 || { echo "$1 could not be installed: $(tail -1 "$work/why")"; return 1; }
 }
 # Semgrep asks its maker for a newer release, for minutes where the network refuses it, unless it is told not to.
-# `need <program> <what the log says when it was missed> <how to install it>...`: only when it does not run yet.
+# `need <program> <its gate> <what the log says when it was missed> <how to install it>...`: only when it does not run
+# yet.
 need() {
-  local missed=$2 why
+  local gate=$2 missed=$3 why
   case $1 in
     cargo-*) cargo "${1#cargo-}" --version ;;
     semgrep) semgrep --version --disable-version-check ;;
     *) "$1" --version ;;
   esac >/dev/null 2>&1 && return
-  why=$("${@:3}") || printf '%s\t%s\n' "$missed" "$why" >>"$work/not-installed"
+  why=$("${@:4}") || printf '%s\t%s\t%s\n' "$gate" "$missed" "$why" >>"$work/not-installed"
 }
 
 case ${1:-} in
@@ -98,10 +100,10 @@ behind=$(git rev-list --count HEAD..origin/main 2>/dev/null || echo 0)
 [ "$behind" = 0 ] || echo "The branch is behind main by $behind commit(s): \`git merge origin/main\`, then run this again. Going on without."
 
 export PATH="$PATH:$HOME/.cache/weft-ast-grep/bin:$HOME/.cache/weft-semgrep/bin"
-need cargo-nextest 'cargo-nextest not installed' ready_made cargo-nextest
-need cargo-machete 'SKIPPED: cargo-machete' ready_made cargo-machete
-need ast-grep 'SKIPPED: ast-grep' with_pip ast-grep .unslop/requirements.txt
-need semgrep 'SKIPPED: semgrep' with_pip semgrep .semgrep/requirements.txt
+need cargo-nextest tests 'cargo-nextest not installed' ready_made cargo-nextest
+need cargo-machete 'unused dependencies' 'SKIPPED: cargo-machete' ready_made cargo-machete
+need ast-grep 'Rust rule pack' 'SKIPPED: ast-grep' with_pip ast-grep .unslop/requirements.txt
+need semgrep Semgrep 'SKIPPED: semgrep' with_pip semgrep .semgrep/requirements.txt
 
 log=$(mktemp "${TMPDIR:-/tmp}/weft-gates-XXXXXX") || stop "no file for its log"
 cargo xtask affected >"$log" 2>&1 </dev/null
@@ -153,8 +155,10 @@ def plain(line):
 
 def failed_tests(lines):
     """nextest's failed tests, from the list at its end, each with what it printed."""
-    end = next((at for at, line in enumerate(lines) if re.match(r"^ +Summary \[", line)), None)
-    if end is None:
+    # A gate can run nextest twice, and stops at the first run that fails: the last run is the one to read.
+    last = lambda sort: max((at for at, line in enumerate(lines) if re.match(sort, line)), default=-1)
+    end = last(r"^ +Summary \[")
+    if end <= last(r"^ +Starting \d+ tests? "):
         return []
     listed = [match.groups() for match in map(TEST.match, lines[end + 1 :]) if match]
     starts = {match.groups(): at for at, match in enumerate(map(TEST.match, lines[:end])) if match}
@@ -167,7 +171,8 @@ def nextest(binary, test):
     crate = binary.split("::")[0]
     command = f"cargo nextest run -p {crate} -E {shlex.quote(f'binary_id(={binary}) and test(={test})')}"
     if crate == "weft-adapter-postgres" and "WEFT_TEST_DATABASE_URL" not in os.environ:
-        return f"{me} --database {command}"
+        # Through bash: agents run a copy of this file that is not executable.
+        return f"bash {me} --database {command}"
     if crate == "weft-adapter-runc" and os.getuid() != 0:
         runner = f"CARGO_TARGET_{os.uname().machine.upper()}_UNKNOWN_LINUX_GNU_RUNNER"
         return f"{runner}='sudo -n --preserve-env=LLVM_PROFILE_FILE' {command}"
@@ -219,9 +224,13 @@ def again(gate, why, lines):
         pages = f"WEFT_LIGHTHOUSE_PAGES={pages[1]} " if pages and "lighthouse" in ran[1] else ""
         return f"{CHROME} {pages}pnpm --dir {folder} {ran[1].removeprefix('pnpm ')}"
     if ran and gate != "Rust rule pack":
-        # The filter at the end lost its quotes. Tests that ran are read above: what is left is a build that failed.
         command = re.sub(r"^\S*/cargo ", "cargo ", ran[1].split(" -E ")[0])
-        return command.replace("nextest run", "nextest run --no-run")
+        if command.startswith("cargo nextest run "):
+            # Tests that ran are read above: what is left is a build that failed. Of xtask's arguments only the crates
+            # stay: nextest refuses `--no-run` beside some of those on how to run the tests.
+            crates = re.findall(r" (?:--workspace|(?:-p|--exclude) \S+)", command)
+            return "cargo nextest run --no-run --locked" + "".join(crates)
+        return command
     return {
         "static checks": "cargo xtask check",
         "Rust rule pack": 'PATH="$PATH:$HOME/.cache/weft-ast-grep/bin" cargo xtask check',
@@ -296,12 +305,12 @@ def on_main(found):
 lines = read(log)
 missed = []
 for line in read(f"{work}/not-installed") if os.path.exists(f"{work}/not-installed") else []:
-    mark, why = line.split("\t", 1)
-    if any(mark in said for said in lines):
-        missed.append((mark, why))
-instead = lambda said: next((f"{said} It could not be installed: {why}." for mark, why in missed if mark in said), said)
+    missed.append(line.split("\t", 2))
+instead = lambda said: next((f"{said} It could not be installed: {why}." for _, mark, why in missed if mark in said), said)
 not_run = [instead(line.strip()) for line in lines if re.match(r"^  (SKIPPED|LEFT OUT|cargo-nextest not installed)", line)]
 not_run = list(dict.fromkeys(re.sub(r"^(SKIPPED|LEFT OUT):? ", "", line) for line in not_run))
+# A gate that needs one of them and was never reached says nothing of it itself.
+not_run += [f"{gate}: {why}" for gate, mark, why in missed if not any(mark in said for said in lines)]
 
 if status == 0 and not missed:
     print("Green: all that ran passed.", *(["Not run here: " + " | ".join(not_run)] if not_run else []), f"Next: push. The whole log: {log}")

@@ -14,6 +14,9 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 SCRIPT = HERE / "gates.sh"
+# What xtask gives nextest besides the crates and the filter, from its source: a fixture with fewer once hid a command
+# that nextest refuses.
+RUN_ARGS = " ".join(re.findall(r'"([^"]+)"', re.search(r"let run = \[(.*?)\];", (HERE / "../../xtask/src/rust_tests.rs").read_text(), re.S)[1]))
 PINNED = re.findall(r"^(cargo-\S+) +(\S+) +(\S+) +([0-9a-f]{64}) (\S+)$", SCRIPT.read_text(), re.M)
 
 # Each stand-in reads what it answers from the folder $FAKE: a file that is not there is nothing special.
@@ -21,8 +24,11 @@ CARGO = """#!/usr/bin/env bash
 echo "cargo $*" >>"$FAKE/asked"
 case "$*" in
   'nextest --version' | 'machete --version') [ -e "$FAKE/home/.cargo/bin/cargo-$1" ] ;;
+  *--no-run*--no-fail-fast* | *--no-fail-fast*--no-run*)
+    echo "error: the argument '--no-run' cannot be used with '--no-fail-fast'" >&2; exit 2 ;;
   'xtask affected') cat "$FAKE/log"; exit "$(cat "$FAKE/status")" ;;
-  *) echo "in $PWD for $CARGO_TARGET_DIR" >>"$FAKE/asked"; cat "$FAKE/on-main" 2>/dev/null; [ ! -e "$FAKE/fails-on-main" ] ;;
+  *) echo "in $PWD for $CARGO_TARGET_DIR" >>"$FAKE/asked"; echo "database: ${WEFT_TEST_DATABASE_URL:-none}" >>"$FAKE/asked"
+    cat "$FAKE/on-main" 2>/dev/null; [ ! -e "$FAKE/fails-on-main" ] ;;
 esac
 """
 CURL = """#!/usr/bin/env bash
@@ -37,6 +43,10 @@ PYTHON = """#!/usr/bin/env bash
 mkdir -p "$4/bin"; printf '#!/bin/sh\\necho "pip $*" >>"$FAKE/asked"; cp /bin/true "%s"' "$4/bin/${4##*/weft-}" >"$4/bin/pip"
 chmod +x "$4/bin/pip"
 """
+
+# initdb, pg_ctl and `id -u`: a Postgres that starts at once, for somebody who is not root.
+NOTHING = "#!/bin/sh\nexit 0\n"
+SOMEBODY = "#!/bin/sh\necho 1000\n"
 
 TESTS = """▶ static checks
 ✓ static checks (1.2s)
@@ -70,8 +80,8 @@ TESTS = """▶ static checks
      SIGABRT [   0.008s] ( 4/12) weft-adapter-postgres tests::aborts
 error: test run failed
 
-xtask: gate `tests` failed: `/root/bin/cargo nextest run --locked -p weft-domain -E not test(/with_runsc::/)` exited with exit status: 100
-"""
+xtask: gate `tests` failed: `/root/bin/cargo nextest run RUN_ARGS -p weft-domain -E not test(/with_runsc::/)` exited with exit status: 100
+""".replace("RUN_ARGS", RUN_ARGS)
 STATIC = """▶ static checks
   - docs/a.md: 401 lines, over the 400 a file may have
   - tools/factory/x.sh: bash -n failed
@@ -106,10 +116,13 @@ class Gates(unittest.TestCase):
         self.root, self.home, self.bin = self.fake / "checkout", self.fake / "home", self.fake / "bin"
         for made in (self.root / "xtask", self.home / ".cargo/bin", self.bin, self.fake / "tmp"):
             made.mkdir(parents=True)
-        for name, text in (("cargo", CARGO), ("curl", CURL), ("python3", PYTHON)):
+        for name, text in (("cargo", CARGO), ("curl", CURL), ("python3", PYTHON), ("initdb", NOTHING), ("pg_ctl", NOTHING), ("id", SOMEBODY)):
             (self.bin / name).write_text(text)
             (self.bin / name).chmod(0o755)
         self.has("cargo-nextest", "cargo-machete", "ast-grep", "semgrep")
+        # As agents have it (docs/working/factory.md): a copy that is not executable.
+        self.script = self.fake / "copy of gates.sh"
+        self.script.write_text(SCRIPT.read_text())
         (self.root / "xtask/kept").write_text("")
         git(self.root, "init", "-q", "-b", "main")
         git(self.root, "add", ".")
@@ -126,7 +139,7 @@ class Gates(unittest.TestCase):
         for name in programs:
             ((self.home / ".cargo/bin" if name.startswith("cargo-") else self.bin) / name).unlink()
 
-    def run_it(self, log, status=0, on_main=None, script=SCRIPT, args=()):
+    def run_it(self, log, status=0, on_main=None, script=None, args=()):
         (self.fake / "log").write_text(log)
         (self.fake / "status").write_text(str(status))
         if on_main is not None:
@@ -135,14 +148,22 @@ class Gates(unittest.TestCase):
         shutil.rmtree(self.fake / "tmp")
         (self.fake / "tmp").mkdir()
         real = shutil.which("python3")
-        env = {"PATH": f"{self.bin}:/usr/bin:/bin", "HOME": str(self.home), "FAKE": str(self.fake), "REAL_PYTHON": real, "TMPDIR": str(self.fake / "tmp"), "CARGO_TARGET_DIR": "/mine"}
-        ran = subprocess.run(["bash", str(script), *args], cwd=self.root, env=env, capture_output=True, text=True)
+        self.env = {"PATH": f"{self.bin}:/usr/bin:/bin", "HOME": str(self.home), "FAKE": str(self.fake), "REAL_PYTHON": real, "TMPDIR": str(self.fake / "tmp"), "CARGO_TARGET_DIR": "/mine", "WEFT_POSTGRES_BIN": str(self.bin)}
+        ran = subprocess.run(["bash", str(script or self.script), *args], cwd=self.root, env=self.env, capture_output=True, text=True)
         self.asked = (self.fake / "asked").read_text() if (self.fake / "asked").exists() else ""
         # Whatever happened: the working tree is as it was, and nothing but the log is left behind.
         state = subprocess.run("git status --short; git worktree list", shell=True, cwd=self.root, capture_output=True, text=True).stdout
         self.assertEqual(len(state.splitlines()), 1, state)
         self.assertLessEqual(len(list((self.fake / "tmp").iterdir())), 1)
         return ran.returncode, ran.stdout + ran.stderr
+
+    def as_printed(self, said):
+        """Runs each `again` command as it is printed. Answers how each ended, and what cargo was asked for."""
+        (self.fake / "asked").unlink(missing_ok=True)
+        (self.fake / "fails-on-main").touch()
+        commands = re.findall(r"^  again: (.*)$", said, re.M)
+        ended = [subprocess.run(["bash", "-c", command], cwd=self.root, env=self.env, capture_output=True).returncode for command in commands]
+        return ended, (self.fake / "asked").read_text()
 
     def test_all_green_is_one_line_that_names_what_could_not_run(self):
         skipped = "  SKIPPED: java (for TLC) is not installed here. CI will run this gate.\n  LEFT OUT: sudo asks for a password\n  skipped: no crate changed\n"
@@ -163,11 +184,27 @@ class Gates(unittest.TestCase):
             "  |      right: \"right thing\"\n",
             "  again: cargo nextest run -p weft-control-plane -E 'binary_id(=weft-control-plane::stopping) and test(=compares)'\n",
             "  |     (test aborted with signal 6: SIGABRT)\n",
-            f"  again: {SCRIPT} --database cargo nextest run -p weft-adapter-postgres -E ",
+            f"  again: bash '{self.script}' --database cargo nextest run -p weft-adapter-postgres -E ",
             "not run here: java (for TLC) is not installed here. CI will run this gate.\n",
         ):
             self.assertIn(expected, said)
         self.assertRegex(said.splitlines()[-1], r"3 failure\(s\) in the gate `tests`.* gates after it did not run\. Next: .* log: \S+$")
+        ended, asked = self.as_printed(said)
+        self.assertEqual(ended, [1, 1, 1], asked)
+        self.assertRegex(asked, r"(?s)^cargo .*-p weft-domain .*\ndatabase: none\n.*-p weft-adapter-postgres .*\ndatabase: postgres://weft@127\.0\.0\.1:\d+/postgres\n$")
+
+    def test_a_test_that_fails_in_a_gates_second_run_is_said_with_why(self):
+        # The coverage gate runs the domain's tests and then the rest, the tests gate the container tests apart.
+        first = "▶ coverage\n────────────\n     Summary [   0.025s] 9 tests run: 9 passed, 0 skipped\n    Starting 12 tests across 1 binary\n"
+        log = TESTS.replace("▶ tests\n", first).replace("gate `tests`", "gate `coverage`")
+        _, said = self.run_it(log, 1)
+        self.assertIn("FAILED coverage: weft-domain abuse::tests::errs\n", said)
+        self.assertIn('  |     Error: "no such thing"\n', said)
+        self.assertIn('  |       left: "left thing"\n', said)
+        # Killed in the second run: there is no list at its end, and the first run's is not its list.
+        _, said = self.run_it(log[: log.rindex("────────────")] + "Killed\n", 137)
+        self.assertIn("FAILED coverage\n", said)
+        self.assertIn('  |     thread \'compares\' (7263) panicked', said)
 
     def test_a_test_that_fails_on_main_too_is_marked_and_still_fails(self):
         there = "     Summary [ 0.1s] 1 test run\n        FAIL [ 0.1s] (1/1) weft-domain abuse::tests::errs\n"
@@ -236,6 +273,9 @@ class Gates(unittest.TestCase):
         _, said = self.run_it(log, 1)
         self.assertIn("  | error[E0308]: mismatched types\n", said)
         self.assertIn("  again: cargo nextest run --no-run --locked -p weft-domain\n", said)
+        self.assertEqual(self.as_printed(said)[0], [1])
+        _, said = self.run_it(log.replace("-p weft-domain", "--workspace --exclude weft-a --exclude weft-b"), 1)
+        self.assertIn("  again: cargo nextest run --no-run --locked --workspace --exclude weft-a --exclude weft-b\n", said)
 
     def test_it_says_that_the_branch_is_behind_before_it_builds(self):
         git(self.fake, "clone", "-q", "origin", "other")
@@ -282,6 +322,12 @@ class Gates(unittest.TestCase):
         self.assertIn("ast-grep could not be installed: ERROR: No matching distribution found", said)
         self.assertRegex(said, r"cargo-machete \S+ could not be downloaded: curl: \(6\)")
         self.assertRegex(said.splitlines()[-1], r"^Not green: .*2 tool\(s\)")
+        # The gates that need them were never reached: one before them is red, or none that needs them ran.
+        for log, status in (("▶ format\n\nxtask: gate `format` failed: it exited with 1\n", 1), ("✓ format (0.2s)\n", 0)):
+            code, said = self.run_it(log, status)
+            self.assertEqual(code, 1)
+            self.assertIn("not run here: Rust rule pack: ast-grep could not be installed: ERROR: No matching", said)
+            self.assertRegex(said, r"not run here: unused dependencies: cargo-machete \S+ could not be downloaded: curl: \(6\)")
 
     def test_ci_installs_the_same_releases(self):
         workflow = (HERE / "../../.github/workflows/ci.yml").read_text()
@@ -298,6 +344,7 @@ class Gates(unittest.TestCase):
         self.assertIn("The last line says", said)
         code, said = self.run_it("", args=["--fast"])
         self.assertEqual((code, said.splitlines()[-1]), (2, "could not start: it does not know --fast"))
+        self.assertEqual(self.run_it("", args=["--database"]), (2, "could not start: --database needs the command to run\n"))
         self.assertEqual(self.asked, "")
 
 
