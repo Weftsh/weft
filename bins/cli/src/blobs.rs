@@ -201,10 +201,11 @@ fn get(project: &str, signed: &SignedBlob, out: &Path, most: u64) -> Result<Move
         return Err(refusal(length));
     }
     let time = time_for(length.unwrap_or(most));
-    let body = within(answer.into_body().into_reader(), Instant::now() + time);
+    let until = Instant::now() + time;
     // Written beside the file first, so a download cut off half-way never replaces it.
     let written = whole::write_with(out, whole::SHARED, |file| {
-        copy_at_most(body, file, most).map_err(std::io::Error::other)
+        copy_at_most(within(answer.into_body().into_reader(), until), file, most)
+            .map_err(std::io::Error::other)
     });
     let size = written.map_err(|error| match error.get_ref().and_then(|why| why.downcast_ref()) {
         Some(Unread::TooLong(_)) => refusal(None),
