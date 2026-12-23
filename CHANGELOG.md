@@ -33,13 +33,6 @@ its own section, and no other change writes here: [decision 0110](docs/decisions
   edge address that is not given back yet. The dashboard keeps such a time on one line.
 - The refusal of one share link too many says what `weft access allow`, its way round, opens: every preview of the project,
   and production where it asks for sign-in, until you take them off with `weft access deny`.
-- **A deploy no longer waits behind another app's build while one of your servers has nothing to do.** With a bucket
-  connected, an idle server with the same kind of processor builds it at once, and the app's server takes the build from the
-  bucket and puts it live. The app stays where it is. The deploy's `release:` command then runs on the server that builds,
-  so a database that lets in only the app's server has to let in the team's others too. To keep a server from building for
-  others, label it without `build`: `weft servers label srv_2 prod,preview` (decision 0094).
-- **Two deploys of one app are built one after the other with several build servers too.** Two build servers could build
-  them side by side, and their `release:` commands could overlap (decision 0094).
 
 ### Apps on several servers
 
