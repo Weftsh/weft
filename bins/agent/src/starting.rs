@@ -16,6 +16,11 @@ use crate::listener::Owner;
 /// How many ports a web process is tried on, each another program took from under it, before its start fails.
 const PORTS_TO_TRY: usize = 3;
 
+/// What a process is called in its app: its service, and which replica of it.
+fn process_name(id: &str) -> &str {
+    super::split_id(id).map_or(id, |(_, _, name)| name)
+}
+
 /// Why a web process is not serving.
 #[derive(Debug)]
 pub(super) enum NotServing {
@@ -61,10 +66,14 @@ impl Apps {
             let served = match started {
                 Ok(()) => self.serving(process, port, progress),
                 Err(why) if crate::app_ports::free(port) => return Err(why),
-                Err(why) => {
-                    eprintln!(
-                        "{}: did not start on port {port}, which a program holds now: {why}",
-                        process.id
+                Err(reason) => {
+                    tracing::warn!(
+                        project = process.project,
+                        revision = process.revision,
+                        process = process_name(&process.id),
+                        port,
+                        %reason,
+                        "an app did not start on its port, which a program holds now"
                     );
                     Err(NotServing::Taken(port))
                 }
@@ -72,9 +81,12 @@ impl Apps {
             match served {
                 Ok(()) => return Ok(()),
                 Err(NotServing::Taken(port)) => {
-                    eprintln!(
-                        "{}: another program listens on port {port}; starting it on another",
-                        process.id
+                    tracing::warn!(
+                        project = process.project,
+                        revision = process.revision,
+                        process = process_name(&process.id),
+                        port,
+                        "another program listens on an app's port: starting it on another"
                     );
                     taken.insert(port);
                 }
@@ -107,10 +119,14 @@ impl Apps {
                         .map_err(|why| why.reason(&process.id));
                 }
                 Err(why) if crate::app_ports::free(port) => return Err(why),
-                Err(why) => {
-                    eprintln!(
-                        "{}: did not start on port {port}, which a program holds now: {why}",
-                        process.id
+                Err(reason) => {
+                    tracing::warn!(
+                        project = process.project,
+                        revision = process.revision,
+                        process = process_name(&process.id),
+                        port,
+                        %reason,
+                        "an app did not start on its port, which a program holds now"
                     );
                     taken.insert(port);
                 }
@@ -150,7 +166,16 @@ impl Apps {
             Ok(key) => {
                 env.insert(IDENTITY_KEY_VARIABLE.to_owned(), key.jwk());
             }
-            Err(error) => eprintln!("{} starts without {IDENTITY_KEY_VARIABLE}: {error}", process.id),
+            Err(error) => {
+                tracing::warn!(
+                    project = process.project,
+                    revision = process.revision,
+                    process = process_name(&process.id),
+                    variable = IDENTITY_KEY_VARIABLE,
+                    %error,
+                    "an app starts without a variable of Weft's"
+                );
+            }
         }
         let checkout = self.data_dir.join("builds").join(&process.project).join(&process.revision);
         let spec = self.spec(&process.project, &process.revision);
@@ -160,9 +185,15 @@ impl Apps {
         let toolchain = crate::toolchains::folders(self.toolchains(), spec.as_ref())
             .map_err(|why| format!("not starting {}: {why}", process.id))?;
         if let Some(spec) = spec.as_ref().filter(|_| process.is_web())
-            && let Err(why) = crate::preload::add(spec, &dir, &mut env)
+            && let Err(reason) = crate::preload::add(spec, &dir, &mut env)
         {
-            eprintln!("{}: {why}", process.id);
+            tracing::warn!(
+                project = process.project,
+                revision = process.revision,
+                process = process_name(&process.id),
+                %reason,
+                "an app starts without its functions in api/"
+            );
         }
         // An image app (decision 0077), web or worker (decision 0206): a runtime with no containers runs its
         // command in the image's working directory, in its filesystem. A worker still gets a port for pasta.
