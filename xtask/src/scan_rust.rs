@@ -104,6 +104,26 @@ pub(crate) fn split_rust_statements(text: &str) -> Vec<(usize, String)> {
     out
 }
 
+/// `text` with nothing inside its strings and char literals but their newlines, so what is left is code alone.
+/// Comments first: a quote in one is no string (`strip_comments_preserving_newlines`).
+pub(crate) fn blank_literals(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut i = 0usize;
+    while i < text.len() {
+        let before = i;
+        if skip_char_or_lifetime(text, &mut i)
+            || skip_raw_string(text, &mut i)
+            || skip_normal_string(text, &mut i)
+        {
+            out.extend(text.get(before..i).unwrap_or("").chars().filter(|c| *c == '\n'));
+            continue;
+        }
+        i = next_boundary(text, i);
+        out.push_str(text.get(before..i).unwrap_or(""));
+    }
+    out
+}
+
 fn next_boundary(text: &str, i: usize) -> usize {
     text.get(i..).and_then(|r| r.chars().next()).map(|c| i + c.len_utf8()).unwrap_or(text.len())
 }
