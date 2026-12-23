@@ -26,6 +26,7 @@ pub mod failover;
 mod fixtures;
 mod github;
 mod github_app;
+pub mod github_events;
 mod github_settings;
 pub mod hooks;
 mod http;

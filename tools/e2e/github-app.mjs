@@ -4,7 +4,8 @@
 // that write pull requests are taken by github-prs.mjs, decision 0092), and git over HTTP from
 // WEFT_E2E_GIT_ROOT, where a repository an installation marks private is read only with a token that covers it.
 // Its settings, all optional: WEFT_GITHUB_APP_ID (1), WEFT_GITHUB_APP_KEY, WEFT_E2E_SETUP_URL (where the install
-// page sends the browser), WEFT_E2E_ADMINS (`login:org,…`, who GitHub says is an admin of which organisation).
+// page sends the browser), WEFT_E2E_ADMINS (`login:org,…`, who GitHub says is an admin of which organisation),
+// WEFT_E2E_APP_EVENTS (push,pull_request: the events the App is subscribed to).
 
 import { execFileSync, spawn } from "node:child_process";
 import { createPublicKey, randomBytes, verify } from "node:crypto";
@@ -13,6 +14,7 @@ import { readFileSync } from "node:fs";
 const APP_ID = process.env.WEFT_GITHUB_APP_ID ?? "1";
 const KEY = process.env.WEFT_GITHUB_APP_KEY ? createPublicKey(readFileSync(process.env.WEFT_GITHUB_APP_KEY)) : null;
 const SETUP_URL = process.env.WEFT_E2E_SETUP_URL ?? "http://127.0.0.1:4700/v1/github/installed";
+const EVENTS = (process.env.WEFT_E2E_APP_EVENTS ?? "push,pull_request").split(",").filter(Boolean);
 const GIT_ROOT = process.env.WEFT_E2E_GIT_ROOT ?? null;
 const NAME = /^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,99})$/;
 
@@ -123,6 +125,10 @@ export async function app(req, res, url) {
     return send(res, 200, installPage(decodeURIComponent(m[1])), "text/html; charset=utf-8"), true;
   }
   if (req.method === "GET" && /^\/apps\/[^/]+\/installations\/create$/.test(path)) return install(res, q), true;
+  if (path === "/app" && req.method === "GET") {
+    if (!signedByTheApp(req)) return send(res, 401, { message: "A JSON web token could not be decoded" }), true;
+    return send(res, 200, { id: Number(APP_ID), events: EVENTS }), true;
+  }
   if ((m = path.match(/^\/app\/installations\/(\d+)(\/access_tokens)?$/))) {
     if (!signedByTheApp(req)) return send(res, 401, { message: "A JSON web token could not be decoded" }), true;
     const id = Number(m[1]);
