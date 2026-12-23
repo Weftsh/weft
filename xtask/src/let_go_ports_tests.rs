@@ -1,4 +1,12 @@
-use super::{bound_in, shape};
+use super::{dropped, on_a_free_port, shape, test_code};
+
+fn bound_in(file: &str, text: &str) -> Vec<usize> {
+    on_a_free_port(&test_code(file, text))
+}
+
+fn dropped_in(file: &str, text: &str) -> Vec<usize> {
+    dropped(&test_code(file, text))
+}
 
 /// As `bins/agent/src/client_tests.rs` had it five times.
 const SEEN: &str =
@@ -19,11 +27,47 @@ fn refuses_a_bind_on_a_free_port_in_test_code() {
     assert_eq!(bound_in("bins/router/src/x_tests.rs", lines), [1], "over several lines");
 }
 
+/// As `bins/agent/src/smoke_tests.rs` had it, and four other tests in their own words.
+const GONE: &str = r#"let gone = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();"#;
+
+#[test]
+fn refuses_a_listener_dropped_in_the_expression_that_reads_its_address() {
+    for gone in [
+        GONE,
+        "let free = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap().local_addr().unwrap().port();",
+        "let nobody =\n    tokio::net::TcpListener::bind(\"127.0.0.1:0\").await.unwrap().local_addr().unwrap();",
+        "ask(TcpListener::bind(\"[::1]:0\")?.local_addr()?);",
+    ] {
+        let line = 1 + gone.split("TcpListener").next().unwrap().matches('\n').count();
+        assert_eq!(dropped_in("bins/agent/src/smoke_tests.rs", gone), [line], "{gone}");
+    }
+    let lines = "let gone = TcpListener::bind(\"127.0.0.1:0\") // the kernel's; any\n    .unwrap()\n    .local_addr()\n    .unwrap();";
+    assert_eq!(dropped_in("bins/agent/src/smoke_tests.rs", lines), [1], "over several lines");
+}
+
+#[test]
+fn passes_a_listener_that_is_kept() {
+    for kept in [
+        "let listener = TcpListener::bind(\"127.0.0.1:0\").unwrap();\nlet at = listener.local_addr().unwrap();",
+        "let (a, b) = (TcpListener::bind(\"127.0.0.1:0\").unwrap(), other.local_addr().unwrap());",
+        "let at = TcpListener::bind(\"127.0.0.1:0\").map(|kept| (kept.local_addr(), kept)).unwrap();",
+        "let at = serve(TcpListener::bind(\"127.0.0.1:0\").unwrap()).local_addr();",
+        "let same = TcpListener::bind(other.local_addr().unwrap()).unwrap();",
+        "let same = TcpListener::bind(\"127.0.0.1:0\").unwrap().local_address();",
+        &format!("// {GONE}"),
+        &format!("const GONE: &str = r#\"{GONE}\"#;"),
+    ] {
+        assert_eq!(dropped_in("bins/agent/src/smoke_tests.rs", kept), [0usize; 0], "{kept}");
+    }
+}
+
 #[test]
 fn reads_a_production_file_from_its_tests_on() {
     let file = "bins/agent/src/app_ports.rs";
     assert_eq!(bound_in(file, SEEN), [0usize; 0]);
     assert_eq!(bound_in(file, &format!("fn a() {{}}\n#[cfg(test)]\nmod tests {{\n{SEEN}\n}}\n")), [4]);
+    assert_eq!(dropped_in(file, GONE), [0usize; 0]);
+    assert_eq!(dropped_in(file, &format!("fn a() {{}}\n#[cfg(test)]\nmod tests {{\n{GONE}\n}}\n")), [4]);
 }
 
 #[test]
@@ -46,10 +90,12 @@ fn says_the_file_the_line_and_what_to_take_instead() {
     let dir = std::env::temp_dir().join(format!("weft-xtask-let-go-ports-{}", std::process::id()));
     std::fs::create_dir_all(dir.join("bins/agent/src")).unwrap();
     let file = "bins/agent/src/client_tests.rs";
-    std::fs::write(dir.join(file), format!("\n{SEEN}\n")).unwrap();
+    std::fs::write(dir.join(file), format!("\n{SEEN}\n{GONE}\n")).unwrap();
     let found = shape(&dir, &[file.to_owned()]);
     std::fs::remove_dir_all(&dir).unwrap();
-    assert_eq!(found.len(), 1, "{found:?}");
-    assert!(found[0].starts_with(&format!("{file}:2: ")), "{}", found[0]);
-    assert!(found[0].contains("weft_testkit::listener()"), "{}", found[0]);
+    assert_eq!(found.len(), 2, "{found:?}");
+    for (at, said) in [(2, "weft_testkit::listener()"), (3, "weft_testkit::closed_port()")] {
+        let problem = &found[at - 2];
+        assert!(problem.starts_with(&format!("{file}:{at}: ")) && problem.contains(said), "{problem}");
+    }
 }

@@ -201,8 +201,8 @@ async fn tells_an_uptime_check_at_once_that_the_app_is_not_running() {
 
 #[tokio::test]
 async fn says_an_app_is_not_answering_when_nothing_listens_where_it_should() {
-    let free = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().to_string();
-    let dir = data(Some(&free), None);
+    let closed = weft_testkit::closed_port();
+    let dir = data(Some(&closed.address().to_string()), None);
     let (status, _, body) = send(&dir, request("GET", "/", "")).await;
     assert_eq!(status, StatusCode::BAD_GATEWAY);
     assert!(body.contains("not answering"));
