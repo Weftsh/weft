@@ -120,9 +120,9 @@ impl Agent {
     /// Lets go of a report that got no answer as the agent stops, and says so.
     pub(crate) fn leave_owed(&self) {
         if let Some(owed) = self.owed.lock().unwrap_or_else(PoisonError::into_inner).take() {
-            eprintln!(
-                "{} ended with its report not answered: the control plane ends it by itself",
-                owed.job.id
+            tracing::warn!(
+                id = %owed.job.id,
+                "a job ended with its report not answered: the control plane ends it by itself"
             );
         }
     }

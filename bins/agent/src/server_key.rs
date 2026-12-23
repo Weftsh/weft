@@ -51,7 +51,7 @@ impl ServerKey {
     /// the one it has, which the control plane counts as old and hands the new one for again on its next call.
     pub(crate) fn handed(&self, new: &str) {
         if let Err(error) = self.take(new) {
-            eprintln!("agent: a new key for this server cannot be kept in {}: {error}", self.file.display());
+            tracing::warn!(path = %self.file.display(), %error, "a new key for this server cannot be kept");
         }
     }
 

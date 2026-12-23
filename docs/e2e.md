@@ -2311,10 +2311,10 @@ curl -H 'Host: slow.weft.localhost' http://127.0.0.1:8090/     # five times
 
 Shop was built and served in its container ("shop v1 greeting=undefined path=/"), its node process among the pids in
 its cgroup's `cgroup.procs` and holding the socket on its port, so the agent took it for the app's own. For slow, the
-stranger took port 21640 and was connected to once; the agent said "prj_….web: another program listens on port 21640;
-starting it on another", and all five requests through the router were answered "slow on port 11562", by the app,
-none by the stranger. Before this change the agent took any answer on the port for the app's, and the router would
-have sent slow's requests to the stranger. Last run 5 December 2026.
+stranger took port 21640 and was connected to once; the agent said `another program listens on an app's port: starting it
+on another project="prj_…" revision="rev_…" process="web" port=21640`, and all five requests through the router were
+answered "slow on port 11562", by the app, none by the stranger. Before this change the agent took any answer on the
+port for the app's, and the router would have sent slow's requests to the stranger. Last run 5 December 2026.
 
 ### 61. An offline server is told once, and its apps keep serving
 
@@ -2625,9 +2625,10 @@ r feature-login--shop.preview.weft.localhost /_weft/screenshots/<token>.png -o s
 r feature-login--shop.preview.weft.localhost /
 ```
 
-Production was not smoke-tested. Seconds after the preview was ready, the agent logged "smoke test of rev_… at
-feature-login--shop.preview.weft.localhost: GET / answered 200 in 6 ms"; the first shot on the server built Chrome's
-image with buildah first. `weft deployments list` printed "smoke test: GET / answered 200 in 6 ms, screenshot at
+Production was not smoke-tested. Seconds after the preview was ready, the agent logged `smoke test of a preview
+project="prj_…" revision="rev_…" host="feature-login--shop.preview.weft.localhost" status=200 millis=6`; the first shot
+on the server built Chrome's image with buildah first. `weft deployments list` printed "smoke test: GET / answered 200
+in 6 ms, screenshot at
 https://feature-login--shop.preview.weft.localhost/_weft/screenshots/<token>.png", and pull request #7's one comment had
 "Smoke test: `GET /` answered 200 in 6 ms" under its table, with the screenshot linked to the preview. Through the
 router, signed out, the picture answered 200 `image/png` (1280×800: the branch's sign-in page, drawn past the preview's

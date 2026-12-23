@@ -75,8 +75,8 @@ impl Agent {
         crate::nofile_limit::reconcile_systemd_units();
         // Before anything that takes time: the agent before this one may have sent the router apps that went with it
         // (decision 0034), and until this one can ask its runtime what runs, the router holds their requests.
-        if let Err(reason) = crate::apps::leave_out_the_unanswered(&config.data_dir) {
-            eprintln!("could not tell the router what answers: {reason}");
+        if let Err(error) = crate::apps::leave_out_the_unanswered(&config.data_dir) {
+            tracing::error!(%error, "could not tell the router what answers");
         }
         let source = Box::new(GitSource::new(config.git_base.clone()));
         let (runtime, runner, contained) = runtimes::chosen(&config)?;
@@ -95,7 +95,7 @@ impl Agent {
         // Before the slower checks below: the agent before this one may have remembered apps that went with it,
         // whose requests the router would send where nothing listens (decision 0034).
         if let Err(reason) = agent.apps.publish_what_runs() {
-            eprintln!("could not tell the router what runs: {reason}");
+            tracing::error!(%reason, "could not tell the router what runs");
         }
         agent.images = runtimes::images(&agent.config.data_dir);
         let buildah = agent.images.is_some();
