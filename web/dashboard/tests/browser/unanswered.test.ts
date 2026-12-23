@@ -26,8 +26,11 @@ after(() => {
   site.close();
 });
 
-/** What the log says of a scenario that runs out of its time once `hang` was done to its page. */
-async function said(port: number, hang: (page: Page) => void): Promise<string> {
+/**
+ * What the log says of a scenario that runs out of its time once `hang` was done to its page. Each test has a `port` of
+ * its own below 4710, where the shards' begin (playwright.config.ts): it runs beside however many of them there are.
+ */
+async function said(port: number, hang: (page: Page) => Promise<void> | void): Promise<string> {
   const lines: string[] = [];
   const reporter = new Unanswered({ port, print: (line) => lines.push(line) });
   const browser: Browser = await chromium.launch({
@@ -37,7 +40,7 @@ async function said(port: number, hang: (page: Page) => void): Promise<string> {
   try {
     const page = await browser.newPage();
     await page.goto(address);
-    hang(page);
+    await hang(page);
     // Two seconds are left when it asks: it does so at once.
     reporter.onTestBegin({ timeout: 2_000 });
     await sleep(50);
@@ -49,14 +52,24 @@ async function said(port: number, hang: (page: Page) => void): Promise<string> {
   return lines.join("\n");
 }
 
-/** Runs `script` in the page, whose answer never comes: what it says once the browser is closed is of no interest. */
-const never = (script: string) => (page: Page) => void page.evaluate(script).catch(() => undefined);
+/**
+ * Runs `script` in the page, whose answer never comes, and is done once `begun` shows that the page is at it: asked any
+ * sooner, the page still answers. What the script says once the browser is closed is of no interest.
+ */
+const never = (script: string, begun: (page: Page) => Promise<unknown>) => async (page: Page) => {
+  const began = begun(page);
+  page.evaluate(script).catch(() => undefined);
+  await began;
+};
 
 // CI run 51431974561: `page.setViewportSize: Test timeout of 30000ms exceeded.`, and nothing of what Chrome was doing.
 // Side by side, as each mostly waits.
 describe("a scenario that runs out of its time", { concurrency: true }, () => {
   test("a page that runs without end is busy, and the browser still answers", async () => {
-    const log = await said(4791, never("for (;;);"));
+    const log = await said(
+      4691,
+      never("console.log('begun'); for (;;);", (page) => page.waitForEvent("console")),
+    );
     assert.match(log, /just before "a page made to hang" ran out of its time/);
     assert.match(log, /version: .*Chrom\w+ .*\d+\.\d+\.\d+\.\d+/);
     assert.match(log, /browser: answers Browser\.getVersion in \d+ ms/);
@@ -68,7 +81,10 @@ describe("a scenario that runs out of its time", { concurrency: true }, () => {
 
   test("a page that waits for what never comes answers nothing, and is not busy", async () => {
     const ask = "const r = new XMLHttpRequest(); r.open('GET', '/never', false); r.send();";
-    const log = await said(4792, never(ask));
+    const log = await said(
+      4692,
+      never(ask, (page) => page.waitForRequest("**/never")),
+    );
     assert.match(log, /browser: answers Browser\.getVersion in \d+ ms/);
     assert.match(log, /page \/hung: no answer to Runtime\.evaluate within/);
     assert.match(log, /renderer \d+ waiting/);
@@ -77,7 +93,7 @@ describe("a scenario that runs out of its time", { concurrency: true }, () => {
 
   test("a browser that stands still answers nothing, and its version is known all the same", async () => {
     const own = () => {
-      const pids = execFileSync("pgrep", ["-f", "--", "--remote-debugging-port=4793"], { encoding: "utf8" });
+      const pids = execFileSync("pgrep", ["-f", "--", "--remote-debugging-port=4693"], { encoding: "utf8" });
       return pids.trim().split("\n").map(Number);
     };
     let stopped: number[] = [];
@@ -87,7 +103,7 @@ describe("a scenario that runs out of its time", { concurrency: true }, () => {
       stopped.forEach((pid) => process.kill(pid, "SIGSTOP"));
       setTimeout(go, 1_500);
     };
-    const log = await said(4793, stop);
+    const log = await said(4693, stop);
     assert.match(log, /version: .*\d+\.\d+\.\d+\.\d+/);
     assert.match(log, /browser: no answer to Browser\.getVersion within/);
     assert.match(log, /browser \d+ waiting/);
@@ -95,7 +111,7 @@ describe("a scenario that runs out of its time", { concurrency: true }, () => {
 
   test("a browser that is gone is said to be, and a scenario that ends in time says nothing", async () => {
     const lines: string[] = [];
-    const reporter = new Unanswered({ port: 4794, print: (line) => lines.push(line) });
+    const reporter = new Unanswered({ port: 4694, print: (line) => lines.push(line) });
     for (const status of ["passed", "timedOut"] as const) {
       assert.deepEqual(lines, []);
       reporter.onTestBegin({ timeout: 1 });
