@@ -99,7 +99,10 @@ of the team's servers has nothing to do. This is the rule for that (`may_build_f
   - A prebuild whose build failed still fails the deploy, and is not built again.
 - **One deploy of an app at a time, the older one first**, whichever labels the app's server carries. A newer deploy of
   the same app and environment is not built ahead while an older one is still `building`, and not taken by the app's
-  server while an older one waits. One server built them one after the other; on two servers side by side their
+  server while an older one waits. An older one counts only as long as the queue holds its build: it waits, runs, or ended
+  with its deployment still to be told (`JobQueue::unended`). A deployment left `building` with no build in the queue, by
+  a control plane that stopped between making the two, is ended by nothing, so it holds nothing back. A server that hands
+  its builds over leaves the newer one alone meanwhile. One server built them one after the other; on two servers side by side their
   `release:` commands (migrations) would overlap, as they could with two build servers until now. A builder that went
   quiet no longer counts as building.
 - **The `release:` command runs on the server that builds**, as it does on a build server. So a team that chose no build

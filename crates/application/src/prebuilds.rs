@@ -29,6 +29,12 @@ fn left_to_the_apps_server(reason: &str, carries: bool) -> bool {
     reason == NOT_NEEDED || (carries && reason == STOPPED_RESPONDING)
 }
 
+/// The projects of `jobs`, each once.
+fn projects_of(jobs: &[&Job]) -> Vec<ProjectId> {
+    let projects: BTreeSet<ProjectId> = jobs.iter().map(|job| job.kind.app().0.clone()).collect();
+    projects.into_iter().collect()
+}
+
 /// Whether `server` carries `build`, by its team's `records`. One that is not on record carries every label.
 pub(crate) fn carries_build(server: &ServerId, records: &[ServerRecord]) -> bool {
     let on_record = records.iter().find(|record| &record.id == server);
@@ -49,6 +55,8 @@ pub(crate) struct Ahead {
     /// Those of `waiting` whose queued prebuild the asking server may take before anything else: it builds for the
     /// server their app runs on, which does not carry `build`.
     pub(crate) builds: BTreeSet<RevisionId>,
+    /// The revisions whose turn it is to be built ahead (`turns`), as it asked.
+    pub(crate) first: BTreeSet<RevisionId>,
     /// Whether the asking server hands its builds over: it builds a deploy only when nobody else can.
     pub(crate) hands_over: bool,
     /// Whether a prebuild was queued just now, which a build server's held claim should hear of.
@@ -91,8 +99,14 @@ impl<
             .filter(|job| job.kind.is_deploy())
             .map(|job| job.kind.revision().clone())
             .collect();
-        let builds = self.builds_ahead(server, records, waiting, &deploys).await?;
-        let mut ahead = Ahead { waiting: deploys, builds, ..Ahead::default() };
+        let mut first = BTreeSet::new();
+        // Without a bucket nothing is built ahead, but for what was queued while there was one.
+        if bucket || waiting.iter().any(|job| job.kind.is_ahead()) {
+            let deploys: Vec<&Job> = waiting.iter().filter(|job| job.kind.is_deploy()).collect();
+            first = self.turns(&deploys).await?;
+        }
+        let builds = self.builds_ahead(server, records, waiting, &deploys, &first).await?;
+        let mut ahead = Ahead { waiting: deploys, builds, first, ..Ahead::default() };
         for stale in
             waiting.iter().filter(|job| job.kind.is_ahead() && !ahead.waiting.contains(job.kind.revision()))
         {
@@ -117,14 +131,18 @@ impl<
         let carries = carries_build(server, records);
         let mut prebuilds = self.prebuilds_of(deploys).await?;
         for deploy in deploys {
+            let first = ahead.first.contains(deploy.kind.revision());
             let prebuild = match prebuilds.remove(deploy.kind.revision()) {
-                None if hands_over && self.comes_first(deploy).await? => {
+                None if hands_over && first => {
                     let (prebuild, new) = self.queue_ahead(deploy).await?;
                     ahead.queued |= new;
                     Prebuild::of(&prebuild, self.clock.now())
                 }
-                // Nobody takes it while an older deploy is building, so it is not waited for either.
-                Some(Prebuild::Queued) if hands_over && !self.comes_first(deploy).await? => continue,
+                // An older one comes first, and it ends: the queue holds its build. Then this one is handed over too.
+                None | Some(Prebuild::Queued) if hands_over && !first => {
+                    ahead.held.insert(deploy.id.clone());
+                    continue;
+                }
                 None => continue,
                 Some(prebuild) => prebuild,
             };
@@ -153,8 +171,7 @@ impl<
         if deploys.is_empty() {
             return Ok(BTreeMap::new());
         }
-        let projects: BTreeSet<ProjectId> = deploys.iter().map(|job| job.kind.app().0.clone()).collect();
-        let projects: Vec<ProjectId> = projects.into_iter().collect();
+        let projects = projects_of(deploys);
         let revisions: Vec<RevisionId> = deploys.iter().map(|job| job.kind.revision().clone()).collect();
         Ok(self.jobs.prebuilds(&projects, &revisions, self.clock.now()).await?)
     }
@@ -172,14 +189,20 @@ impl<
         Ok((prebuild, new))
     }
 
-    /// Whether the deployment of `job` is building, and no older one of its app is: only then is it built ahead, so that
-    /// two deploys of one app are never built at once, nor their `release:` commands run.
-    pub(crate) async fn comes_first(&self, job: &Job) -> Result<bool, BuildError> {
-        let (project, environment) = job.kind.app();
-        let revisions = self.deployments.revisions(project).await.map_err(DeployError::from)?;
-        // ast-grep-ignore: app-by-what-a-deploy-was-made-as -- one still building is not promoted yet: it is that alone.
-        let building = |r: &&Revision| r.environment == environment && r.status == RevisionStatus::Building;
-        Ok(revisions.iter().rfind(building).is_some_and(|oldest| &oldest.id == job.kind.revision()))
+    /// The revisions whose turn it is to be built ahead, one for each app of `deploys` at most: its oldest deploy that is
+    /// building and that the queue still holds, so that two deploys of one app are never built at once, nor their
+    /// `release:` commands run. One left `building` with no build in the queue is ended by nothing, and has no turn.
+    pub(crate) async fn turns(&self, deploys: &[&Job]) -> Result<BTreeSet<RevisionId>, BuildError> {
+        if deploys.is_empty() {
+            return Ok(BTreeSet::new());
+        }
+        let projects = projects_of(deploys);
+        let unended = self.jobs.unended(&projects).await?;
+        let named = unended.iter().map(|job| job.kind.revision().clone()).collect();
+        let building = self.deployments.building(&projects, &named).await.map_err(DeployError::from)?;
+        let mut apps = BTreeSet::new();
+        let first = |job: &&Job| building.contains(job.kind.revision()) && apps.insert(app_of(job));
+        Ok(unended.iter().filter(first).map(|job| job.kind.revision().clone()).collect())
     }
 
     /// The revisions among `deploys` whose prebuild waits and `server` may build: for the server their app runs on, as
@@ -191,6 +214,7 @@ impl<
         records: &[ServerRecord],
         waiting: &[Job],
         deploys: &BTreeSet<RevisionId>,
+        first: &BTreeSet<RevisionId>,
     ) -> Result<BTreeSet<RevisionId>, BuildError> {
         let now = self.clock.now();
         let mut builds = BTreeSet::new();
@@ -208,7 +232,7 @@ impl<
             let may = on.is_some_and(|on| {
                 !on.labels.contains(&ServerLabel::build()) && may_build_for(asking, on, now)
             });
-            if may && self.comes_first(prebuild).await? {
+            if may && first.contains(prebuild.kind.revision()) {
                 builds.insert(prebuild.kind.revision().clone());
             }
         }

@@ -49,6 +49,7 @@ impl<
         };
         let deploys: Vec<&Job> = deploys.into_iter().filter(may).collect();
         let prebuilds = self.prebuilds_of(&deploys).await?;
+        let first = self.turns(&deploys).await?;
         for deploy in deploys {
             // Its server was started again and went on to a newer one: this one waits for it.
             let app = app_of(deploy);
@@ -59,7 +60,7 @@ impl<
                 continue;
             }
             let goes_to = self.server_of(&app, &placements, &moving).await?;
-            if goes_to.as_ref() != on(deploy).map(|on| &on.id) || !self.comes_first(deploy).await? {
+            if goes_to.as_ref() != on(deploy).map(|on| &on.id) || !first.contains(deploy.kind.revision()) {
                 continue;
             }
             let (prebuild, _) = self.queue_ahead(deploy).await?;

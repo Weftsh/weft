@@ -28,10 +28,7 @@ impl Team {
             let job = team.asks(APP).await;
             team.reports(APP, &job).await;
         }
-        let bucket = json!({"endpoint": "https://s3.eu-central-1.amazonaws.com", "region": "eu-central-1",
-            "bucket": "acme-weft", "access_key_id": "AKIAACME", "secret_access_key": "s3cr3t-acme"});
-        let connected = call(&team.app, Method::PUT, "/v1/storage", Some(bucket), Some(TOKEN)).await;
-        assert_eq!(connected.0, StatusCode::OK, "{}", connected.1);
+        team.connects_its_bucket().await;
         let labels = weft_domain::ServerLabel::parse_set(labels).unwrap();
         let (first, server) = (TeamId::first(), ServerId::parse(APP).unwrap());
         assert!(team.state.servers.label(&first, &server, labels).await.unwrap());
@@ -39,6 +36,13 @@ impl Team {
             assert_eq!(team.asks(idle).await, json!({}));
         }
         team
+    }
+
+    async fn connects_its_bucket(&self) {
+        let bucket = json!({"endpoint": "https://s3.eu-central-1.amazonaws.com", "region": "eu-central-1",
+            "bucket": "acme-weft", "access_key_id": "AKIAACME", "secret_access_key": "s3cr3t-acme"});
+        let connected = call(&self.app, Method::PUT, "/v1/storage", Some(bucket), Some(TOKEN)).await;
+        assert_eq!(connected.0, StatusCode::OK, "{}", connected.1);
     }
 
     fn hello(server: &str) -> Value {
@@ -147,5 +151,22 @@ async fn an_idle_server_is_given_the_second_deploy_as_the_first_fails_elsewhere(
     let failed = json!({"server": "srv_2", "succeeded": false, "detail": "npm run build exited with 1"});
     let path = format!("/v1/agent/jobs/{}/report", ahead["job"]["id"].as_str().unwrap());
     assert_eq!(call(&team.app, Method::POST, &path, Some(failed), Some(&key)).await.0, StatusCode::OK);
+    assert_eq!(given(held).await, (true, "acme/shop".to_owned()));
+}
+
+/// A build made ahead is kept in the team's bucket: whether there is one is asked at each look, not once a hold.
+#[tokio::test]
+async fn a_held_claim_knows_that_the_teams_bucket_was_disconnected_or_connected_meanwhile() {
+    let team = Team::new("prod,preview,build").await;
+    team.deploy("blog").await;
+    assert_eq!(team.asks(APP).await["job"]["work"]["repo"], "acme/blog");
+    let held = team.holds("srv_2").await;
+    let gone = call(&team.app, Method::DELETE, "/v1/storage", None, Some(TOKEN)).await;
+    assert_eq!(gone.0, StatusCode::OK, "{}", gone.1);
+    team.deploy("shop").await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(!held.is_finished(), "it could not hand the build over");
+    team.connects_its_bucket().await;
+    team.deploy("shop").await;
     assert_eq!(given(held).await, (true, "acme/shop".to_owned()));
 }

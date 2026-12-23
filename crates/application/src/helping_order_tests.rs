@@ -80,3 +80,47 @@ fn a_build_made_ahead_counts_though_every_build_server_is_away_as_it_is_taken() 
     world.says("srv_1", "prod,preview", X86);
     assert_eq!(world.given_its_own("srv_1"), Some((shop, true)));
 }
+
+/// What a control plane that stopped between the two writes of a deploy left: a deployment that is `building`, and no
+/// build of it queued. Nothing ends it, so it would hold back every later deploy of the app for good.
+#[test]
+fn a_deployment_whose_build_was_never_queued_holds_no_deploy_back() {
+    for labels in [EVERY, "prod,preview"] {
+        let world = World::labelled([labels, "build", "build"]);
+        let left = block_on(world.builds().deployments().start(&project("shop"), "main", None)).unwrap();
+        let shop = world.deploy("shop");
+        assert_eq!(world.given_ahead("srv_2"), Some(shop), "{labels}: srv_1 is at work on blog");
+        assert_eq!(world.revision(&left.id).status, RevisionStatus::Building, "{labels}");
+    }
+    let world = World::labelled(["prod,preview", "build", "build"]);
+    world.comes_back();
+    block_on(world.builds().deployments().start(&project("shop"), "main", None)).unwrap();
+    let shop = world.deploy("shop");
+    assert_eq!(world.asks("srv_1").job, None, "it hands the build over, as ever");
+    assert_eq!(world.given_ahead("srv_2"), Some(shop));
+}
+
+/// The queue holds a build's end until its deployment has ended with it, and may have it built again: until then the
+/// next one waits. One it let go of long ago, its deployment `building` still, is nobody's to end.
+#[test]
+fn a_deploy_whose_end_is_not_written_yet_comes_first_until_the_queue_lets_go_of_it() {
+    let world = World::labelled(["prod,preview", "build", "build"]);
+    world.comes_back();
+    world.clock.advance(Duration::from_secs(61));
+    world.says("srv_1", "prod,preview", X86);
+    let first = world.deploy("shop");
+    assert_eq!(world.given_its_own("srv_1"), Some((first.clone(), false)), "no build server is online");
+    world.call_in();
+    let second = world.deploy("shop");
+    let job = world.held_by("srv_1").unwrap();
+    world.deployments.lose_write(1);
+    let (builds, srv_1) = (world.builds(), server("srv_1"));
+    let report = builds.report(&job.id, &srv_1, BuildEnd::Ready, Vec::new(), None, None);
+    assert!(block_on(report).is_err());
+    assert_eq!(world.revision(&first).status, RevisionStatus::Building);
+    let claim = world.asks("srv_1");
+    assert!(!claim.queued_ahead, "the first has not ended: {claim:?}");
+    block_on(world.jobs.told(&job.id)).unwrap();
+    assert_eq!(world.asks("srv_1").job, None);
+    assert_eq!(world.given_ahead("srv_2"), Some(second));
+}

@@ -43,13 +43,13 @@ pub(super) async fn claim<S: Stores>(
         return Ok(Json(Claimed { job: None, changed: false, update: Some(update) }));
     }
     rebuild_missing(&state, &agent.team, &server, &hello).await?;
-    // A team with its own bucket may build on its build servers and hand the builds over in it (decision 0094).
-    let bucket = state.storage(&agent.team).connection().await?.is_some();
     // A hold ends on the control plane's clock too, so time that passes in one step (a test's clock) ends it as soon
     // as anything wakes the claim: the server calls in again, and is seen since.
     let due = hold.map(|hold| state.clock.now().plus(hold));
     let answer = |job, changed| Ok(Json(Claimed { job, changed, update: None }));
     loop {
+        // A team with its own bucket may build on its build servers and hand the builds over in it (decision 0094).
+        let bucket = state.storage(&agent.team).connection().await?.is_some();
         if let Some(job) = claim_one(&state, &agent.team, &server, &hello, bucket).await? {
             return answer(Some(job), false);
         }
