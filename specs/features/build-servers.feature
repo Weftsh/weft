@@ -53,6 +53,33 @@ Feature: Builds on build servers
       And srv_app asks for work
       Then srv_app is given the build of shop to run
 
+    Scenario: A build server with another kind of processor does not count, and the app's server builds the deploy itself
+      Given srv_app says its processor is x86_64
+      And srv_build says its processor is aarch64
+      And a bucket "acme-weft" that the key "AKIAACME" opens with the secret "s3cr3t-acme"
+      And I ran `weft storage connect --endpoint https://s3.eu-central-1.amazonaws.com --region eu-central-1 --bucket acme-weft --access-key-id AKIAACME` with the secret "s3cr3t-acme"
+      When I run `weft deploy shop`
+      And srv_app asks for work
+      Then srv_app is given the build of shop to run
+      When srv_build asks for work
+      Then srv_build is given nothing
+
+    Scenario: Of two build servers, the one with the app's server's kind of processor builds, whichever asks first
+      Given a build server, srv_same, with 4096 MB calls in
+      And I ran `weft servers label srv_same build`
+      And srv_app says its processor is aarch64
+      And srv_build says its processor is x86_64
+      And srv_same says its processor is aarch64
+      And a bucket "acme-weft" that the key "AKIAACME" opens with the secret "s3cr3t-acme"
+      And I ran `weft storage connect --endpoint https://s3.eu-central-1.amazonaws.com --region eu-central-1 --bucket acme-weft --access-key-id AKIAACME` with the secret "s3cr3t-acme"
+      When I run `weft deploy shop`
+      And srv_app asks for work
+      Then srv_app is given nothing
+      When srv_build asks for work
+      Then srv_build is given nothing
+      When srv_same asks for work
+      Then srv_same is given the build of shop to build ahead
+
     Scenario: Without the team's bucket, a deploy is built where its app runs
       When I run `weft deploy shop`
       And srv_app asks for work

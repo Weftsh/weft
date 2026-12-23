@@ -20,6 +20,7 @@ fn server(team_id: &str, id: &str, takes_spreads: bool) -> ServerRecord {
         last_seen: Timestamp::from_millis(0),
         memory_mb: Some(4096),
         cpus: Some(2),
+        arch: None,
         address: None,
         held: weft_domain::Held::default(),
         standing: Standing::Active,

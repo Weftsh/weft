@@ -229,8 +229,9 @@ fn any_load() -> impl Strategy<Value = PoolServer> {
     let state = 0..3u8;
     let labels = prop::sample::subsequence(ServerLabel::KNOWN.to_vec(), 1..=3);
     let server = (state, 1..3u32, prop::collection::vec(0..130u64, 15), apps, 512..8192u64, any::<bool>());
-    (server, any::<bool>(), labels).prop_map(
-        |((state, cpus, percents, apps, total, edge), takes_spreads, labels)| {
+    let kinds = prop::sample::select(vec![None, Some(Arch::X86_64), Some(Arch::Aarch64)]);
+    (server, any::<bool>(), labels, kinds).prop_map(
+        |((state, cpus, percents, apps, total, edge), takes_spreads, labels, arch)| {
             let apps: Vec<_> = apps
                 .into_iter()
                 .map(|(p, cpu_ms, requests, movable, may_spread)| {
@@ -245,7 +246,14 @@ fn any_load() -> impl Strategy<Value = PoolServer> {
             server.state =
                 [PoolState::Provisioning, PoolState::Active, PoolState::Draining][usize::from(state)];
             let server = labelled(server, &labels.join(","));
-            PoolServer { memory_total_mb: total, memory_reserved_mb: reserved, edge, takes_spreads, ..server }
+            PoolServer {
+                memory_total_mb: total,
+                memory_reserved_mb: reserved,
+                edge,
+                takes_spreads,
+                arch,
+                ..server
+            }
         },
     )
 }

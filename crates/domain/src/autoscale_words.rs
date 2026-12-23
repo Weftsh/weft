@@ -4,7 +4,7 @@ use crate::autoscale::{
     HoldReason, Pool, PoolServer, PoolState, Scaling, ScalingPolicy, above, active_memory, has_spare,
 };
 use crate::autoscale_load::{Busy, busy, cpu_used};
-use crate::autoscale_spread::{production_on, servers_of};
+use crate::autoscale_spread::{busy_ones, made_for_nothing, production_on, servers_of};
 
 /// Why `decision` was made, with the figures that decided it, for the activity log.
 pub fn explain(decision: &Scaling, policy: &ScalingPolicy, pool: &Pool) -> String {
@@ -20,7 +20,10 @@ pub fn explain(decision: &Scaling, policy: &ScalingPolicy, pool: &Pool) -> Strin
         Scaling::ScaleOut | Scaling::Undrain(_) | Scaling::Hold(HoldReason::AtMaxServers) => {
             let high = above(reserved, total, policy.high_watermark);
             let pressure = if high { format!("{load}, above {}%", policy.high_watermark) } else { load };
-            let busy_server = pool.servers.iter().find_map(|s| busy(s, policy).map(|why| (s, why)));
+            // The one a server is added for: not one that a server Weft made stands beside for nothing.
+            let ones = busy_ones(policy, pool);
+            let helped = ones.iter().find(|s| !made_for_nothing(policy, pool, s)).or(ones.first());
+            let busy_server = helped.and_then(|s| busy(s, policy).map(|why| (*s, why)));
             let why = if pool.waiting_mb > 0 || high {
                 String::new()
             } else if !has_spare(policy, pool) {

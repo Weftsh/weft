@@ -73,6 +73,7 @@ pub fn pool_of(
             takes_spreads: record.takes_spreads
                 && record.labels.contains(&Need::for_environment(EnvTarget::Production).label),
             labels: c.labels.clone(),
+            arch: record.arch,
             load: ServerLoad::default(),
         })
         .collect();
@@ -91,6 +92,7 @@ pub fn pool_of(
         apps: 0,
         takes_spreads: false,
         labels: ServerLabel::every(),
+        arch: None,
         load: ServerLoad::default(),
     }));
     let fixed = servers.iter().filter(|s| !s.removable).count();

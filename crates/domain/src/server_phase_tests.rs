@@ -29,6 +29,7 @@ fn record(standing: Standing) -> ServerRecord {
         last_seen: Timestamp::from_millis(0),
         memory_mb: None,
         cpus: None,
+        arch: None,
         address: None,
         standing,
         labels: ServerLabel::every(),

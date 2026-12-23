@@ -134,3 +134,26 @@ before they claimed, so each could be given its own. Now the queue decides as it
 On Postgres the two jobs are two rows. A claim of either locks the deploy's row first and then its prebuild's, and waits
 for a lock rather than passing it by: the second of two reads what the first took, and neither waits for the other in a
 circle. A project's deletion takes the rows in the same order.
+
+## Changed 23 December 2026: a build is handed only to a server that can run it
+
+A build may hold programs compiled for the processor it was made on, such as Node's native modules. A team may have
+servers of both kinds, `x86_64` and `aarch64`, and nothing told the control plane which was which.
+
+- **Each agent says its processor's kind** every time it calls, and the control plane keeps it with the server (migration
+  0116). A kind it does not know is taken as not said.
+- **Two servers are known to differ** when both have said their kind and the kinds are not the same
+  (`known_to_differ`). A server whose agent has not said, as one of a release before this, differs from none: everything
+  works for it as before.
+- **A build server known to differ from the app's server does not count as one for that app.** Whether a prebuild is
+  queued, who may claim it and whether the deploy's job waits all ask one function (`may_build_for`), so the app's server
+  never waits for a prebuild nobody may take. With no build server left for it, it builds the deploy itself. In
+  `BuildServers.tla` the build servers are those that may build for the app's server.
+- **The autoscaler takes no app to a server known to differ** from the one it runs on: not when it relieves a busy
+  server, by a move or a spread, and not when it drains one to remove it. If the only room is on such a server, the
+  server is kept, or its drain stops, and `weft activity` says why. While a server Weft made stands quiet and its kind
+  alone keeps a busy server's apps off it, no other is added for that busy server: Weft would make one more of the same.
+  Such a server may stay busy, so the autoscaler looks at every busy server, not only the first: the others are relieved,
+  or a server is added for them, and spreads still end.
+- **Not covered**: a person's drain, a failover and a promote choose as before, and a server that lacks a build still
+  takes the one kept in the bucket, whatever made it.

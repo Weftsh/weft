@@ -21,6 +21,7 @@ fn record(id: &str, memory_mb: u64, labels: &[&str], ago_ms: u64) -> ServerRecor
         last_seen: Timestamp::from_millis(NOW.as_millis() - ago_ms),
         memory_mb: Some(memory_mb),
         cpus: None,
+        arch: None,
         address: None,
         standing: Standing::Active,
         labels: labels.iter().map(|l| ServerLabel::parse(l).unwrap()).collect::<BTreeSet<_>>(),

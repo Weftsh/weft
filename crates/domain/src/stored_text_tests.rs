@@ -117,6 +117,7 @@ fn lists_of_words_and_webhooks() -> Kept {
         MovePhase by MovePhase::parse, |v| v.as_str().to_owned(), &[];
         MoveCause by MoveCause::parse, |v| v.as_str().to_owned(), &[];
         SpreadPhase by SpreadPhase::parse, |v| v.as_str().to_owned(), &[];
+        Arch by Arch::parse, |v| v.as_str().to_owned(), &["x86_64", "aarch64"];
         Standing by Standing::parse, |v| v.as_str().to_owned(), &[];
         PlanStanding by PlanStanding::parse, |v| v.as_str().to_owned(), &[];
         ReferralStanding by ReferralStanding::parse, |v| v.as_str().to_owned(), &[];
