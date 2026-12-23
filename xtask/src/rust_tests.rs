@@ -38,11 +38,12 @@ pub(crate) enum How {
 /// The tests of `scope` as this machine can run them. A laptop leaves out, loudly, what it cannot (no Postgres,
 /// no root for the containers, no buildah, no CRIU); CI fails.
 pub(crate) fn prepare(scope: &Scope, mode: Mode) -> Result<Prepared> {
-    let (database, scope) = database_for(scope, mode)?;
+    let (database, scope, trips) = database_for(scope, mode)?;
     let scope = images::scope_for(scope, mode)?;
     let (scope, sudo) = containers_for(&scope, mode)?;
     let containers = scope.has(containers::CRATE) || sudo.is_some();
     let leave_out = [
+        trips,
         left_out(containers, mode, containers::snapshots, containers::SNAPSHOT_TESTS, "snapshot tests")?,
         left_out(containers, mode, containers::delegation, containers::DELEGATION_TESTS, DELEGATION)?,
         left_out(containers, mode, containers::gvisor, containers::GVISOR_TESTS, "tests under gVisor")?,
@@ -224,20 +225,35 @@ fn containers_for(scope: &Scope, mode: Mode) -> Result<(Scope, Option<&'static s
     }
 }
 
-/// A throwaway Postgres when the Postgres adapter's tests are in scope (unless one is given), and the scope
-/// to test. Without Postgres a laptop leaves that crate out, loudly; CI fails.
-fn database_for(scope: &Scope, mode: Mode) -> Result<(Option<Throwaway>, Scope)> {
-    if !scope.has(postgres::CRATE) || std::env::var_os(postgres::URL_VAR).is_some() {
-        return Ok((None, scope.clone()));
+/// A throwaway Postgres when tests that need one are in scope (unless one is given), the scope to test, and the module
+/// to leave out of it. Without Postgres a laptop leaves out those tests alone, loudly; CI fails.
+fn database_for(scope: &Scope, mode: Mode) -> Result<(Option<Throwaway>, Scope, Option<&'static str>)> {
+    let needed = scope.has(postgres::CRATE) || scope.has(postgres::CONTROL_PLANE);
+    if !needed || std::env::var_os(postgres::URL_VAR).is_some() {
+        return Ok((None, scope.clone(), None));
     }
     match Throwaway::start() {
-        Ok(database) => Ok((Some(database), scope.clone())),
-        Err(error) if mode == Mode::Local => {
-            eprintln!("  SKIPPED {}'s tests: {error}. CI runs them.", postgres::CRATE);
-            Ok((None, scope.without(postgres::CRATE)))
+        Ok(database) => Ok((Some(database), scope.clone(), None)),
+        Err(error) => {
+            let (scope, trips) = without_database(scope, mode, &error.to_string())?;
+            Ok((None, scope, trips))
         }
-        Err(error) => Err(format!("{} needs Postgres in CI: {error}", postgres::CRATE).into()),
     }
+}
+
+/// What of `scope` runs with no Postgres, for the reason `why`: nothing of the adapter's, and of the control plane's all
+/// but the module answered. Said on a laptop, refused in CI.
+fn without_database(scope: &Scope, mode: Mode, why: &str) -> Result<(Scope, Option<&'static str>)> {
+    let trips = scope.has(postgres::CONTROL_PLANE).then_some(postgres::TRIP_TESTS);
+    let adapters = scope.has(postgres::CRATE).then(|| format!("{}'s tests", postgres::CRATE));
+    let counts = trips.map(|_| format!("{}'s counts of trips to the database", postgres::CONTROL_PLANE));
+    let left: Vec<String> = adapters.into_iter().chain(counts).collect();
+    let left = left.join(" and ");
+    if mode == Mode::Ci {
+        return Err(format!("{left} need Postgres in CI: {why}").into());
+    }
+    eprintln!("  SKIPPED {left}: {why}. CI runs them.");
+    Ok((scope.without(postgres::CRATE), trips))
 }
 
 #[cfg(test)]
@@ -251,5 +267,51 @@ mod tests {
             leaving_out(&["with_runsc::", "delegation::on_systemd::"]).as_deref(),
             Some("not test(/with_runsc::/) and not test(/delegation::on_systemd::/)")
         );
+    }
+    fn crates(names: &[&str]) -> Scope {
+        Scope::Packages(names.iter().map(|name| (*name).to_owned()).collect())
+    }
+
+    /// A laptop without Postgres still runs every other test of the control plane.
+    #[test]
+    fn without_postgres_a_laptop_leaves_out_the_adapter_and_the_control_planes_counts_alone() {
+        let both = crates(&["weft-adapter-postgres", "weft-control-plane", "weft-domain"]);
+        let (scope, left_out) = without_database(&both, Mode::Local, "no Postgres here").unwrap();
+        assert_eq!(scope, crates(&["weft-control-plane", "weft-domain"]));
+        assert_eq!(left_out, Some("database_trips_tests::"));
+
+        let adapter = crates(&["weft-adapter-postgres"]);
+        assert_eq!(without_database(&adapter, Mode::Local, "none").unwrap(), (crates(&[]), None));
+    }
+
+    #[test]
+    fn without_postgres_ci_fails_and_says_what_needs_it() {
+        for name in ["weft-adapter-postgres", "weft-control-plane"] {
+            let refused = without_database(&crates(&[name]), Mode::Ci, "no Postgres here").unwrap_err();
+            let said = refused.to_string();
+            assert!(said.contains(name) && said.ends_with("need Postgres in CI: no Postgres here"), "{said}");
+        }
+    }
+
+    /// What decides a call's trips is the control plane, the use cases and the Postgres adapter, in the workspace as it is.
+    #[test]
+    fn a_change_to_what_decides_a_calls_trips_runs_the_counts_that_start_a_postgres() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+        let packages = crate::metadata::workspace_packages(root).unwrap();
+        for changed in ["bins/control-plane/src/state.rs", "crates/application/src/lib.rs"]
+            .into_iter()
+            .chain(["crates/adapters/postgres/src/lib.rs"])
+        {
+            let plan = crate::affected::plan_for(&[changed.to_owned()], &packages);
+            assert!(plan.rust.has(postgres::CONTROL_PLANE), "{changed}");
+        }
+    }
+
+    /// The module `TRIP_TESTS` names is one the control plane has: renamed there alone, it would be left out nowhere.
+    #[test]
+    fn the_control_planes_counts_are_in_the_module_left_out() {
+        let http = Path::new(env!("CARGO_MANIFEST_DIR")).join("../bins/control-plane/src/http/mod.rs");
+        let module = postgres::TRIP_TESTS.trim_end_matches("::");
+        assert!(std::fs::read_to_string(http).unwrap().contains(&format!("mod {module};")));
     }
 }

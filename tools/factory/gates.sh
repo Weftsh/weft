@@ -3,7 +3,7 @@ help() {
   cat <<'HELP'
 Runs every gate a change reaches (`cargo xtask affected`) and says only what failed.
 
-  gates.sh                        run it anywhere in the checkout, before you push
+  gates.sh                        run it anywhere in the checkout, to repeat CI's answer here
   gates.sh --database COMMAND...  run one command with a throwaway Postgres, as the gates run the tests that need one
 
 It first installs what is missing of cargo-nextest, cargo-machete, ast-grep and Semgrep, ready-made, at CI's releases,

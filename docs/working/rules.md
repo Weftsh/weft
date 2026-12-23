@@ -47,8 +47,9 @@ down gets paid for again.
   December 2026. For part of that day the review agent was out of usage and an agent of one's own stood in, on their
   word.)
 - CI is optimised for speed and the fewest minutes while keeping the bar high: heavy caching, and only what
-  a change affects runs (see "CI budget"). CI confirms what the local gates already proved; it should never
-  be where a failure is first found. (Said twice, 2 December 2026.)
+  a change affects runs (see "CI budget"). Before a push, `cargo xtask check` and the tests of what
+  you changed are green. CI runs every other gate the change reaches, and may be where one of those first fails:
+  decision 0250, which replaces what was said on 2 December 2026 ("CI confirms, it does not discover").
 - When CI fails on a push, it is fixed before anything else. After every push to `main`, run `tools/ci-wait.sh`
   before starting the next thing: it waits for the push's run (or the run that took it over when a later push
   cancelled it) and, when it is red, prints the failed step and the lines of the log that say why. Fix it in the
@@ -70,10 +71,11 @@ down gets paid for again.
   found, before it is re-run; a re-run that goes green does not make the red attempt something to mention later,
   and a fix to a heavy suite is run on the runner before it is called done. (A red conformance attempt was re-run
   and fixed but not told, 8 December 2026.)
-- Build in small, complete commits: each one passes the gates and leaves the docs true.
+- Build in small, complete commits: each one passes `cargo xtask check` and the tests of what it changed, and leaves
+  the docs true.
 - Push early and often: every green commit goes to the work branch and `main` straight away. Cut a step into
   commits small enough that no work sits uncommitted for long; a step that touches every layer lands layer
-  by layer, each commit green. Commit each piece the moment its gates pass; never hold finished pieces back to
+  by layer, each commit green. Commit each piece the moment those pass; never hold finished pieces back to
   land a feature as one commit, and never leave work uncommitted while starting the next thing. (Said 2 and 3
   December 2026.)
 - A team is one customer, a person or an organisation, and owns its servers, cloud accounts, projects, members

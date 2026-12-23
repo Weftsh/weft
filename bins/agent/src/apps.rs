@@ -359,8 +359,8 @@ impl Apps {
             sent: self.sent.lock().unwrap_or_else(PoisonError::into_inner).clone(),
             replicas: self.replica_states().clone(),
         };
-        if let Err(reason) = self.keeper.save(&self.data_dir, snapshot) {
-            eprintln!("{reason}");
+        if let Err(error) = self.keeper.save(&self.data_dir, snapshot) {
+            tracing::error!(%error, "what the next agent takes over was not kept");
         }
     }
 

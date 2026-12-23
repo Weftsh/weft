@@ -8,8 +8,6 @@ A new one goes at the end, under 600 characters; what takes more goes to `docs/s
 - Optional JSON request fields that used `.and_then(Value::as_str).unwrap_or("…")` (vps-size `database`,
   nextjs-dockerfile `package_manager`) accepted `123`/`null` as the default: match `object.get(...)`
   directly (`None` / `Some(Value::String)` / `_`), held by unit tests and `json-as-unwrap-or`.
-- `weft-adapter-buildah` prune tests pull Alpine: unauthenticated `docker.io` hits Hub rate limits here —
-  use `public.ecr.aws/docker/library/alpine:3.20` (ECR's Hub mirror) as the base.
 - CRIU `check` succeeds in this sandbox but `runc checkpoint` fails (`netlink: Invalid argument` dumping
   namespaces): hide `/usr/sbin/criu` so `cargo xtask` skips `snapshot::with_criu::` locally; CI still runs them.
 - Semgrep `astro-set-html` / `astro-jsonld-stringify` also match comment text that quotes `set:html=…`: keep
@@ -609,3 +607,22 @@ A new one goes at the end, under 600 characters; what takes more goes to `docs/s
   now binds and never listens, and a port nothing listens on is asked again (`specs/tla/AppPorts.tla`). Found by 32 agents
   in one process starting apps beside 12 threads starting programs and 12 busy loops: once in 1,653 starts. A scenario's
   502 now says where the router sent it, what still runs of the app, and what it printed (`steps/asking.rs`).
+- `d2glxqk2uabbnd.cloudfront.net ... Forbidden`, or `toomanyrequests` from Docker Hub, when a base image is pulled in a
+  cloud session: `public.ecr.aws` sends its layers from a host this network refuses. Use Google's mirror of Hub,
+  `mirror.gcr.io/library/<image>`, for example `mirror.gcr.io/library/alpine:3.20`.
+- `the 'cargo' binary ... is not applicable to the '1.100.1-...' toolchain`, or `could not rename downloaded file from
+  ....partial`: two first cargo calls of a fresh session installed the pinned toolchain at once, and rustup does not lock.
+  Run one cargo call alone first (`cargo --version` in the repository). If it is broken already:
+  `rustup toolchain uninstall 1.100.1-x86_64-unknown-linux-gnu`, then that call again.
+- `docker: dockerd: No such file` after `apt-get install runc`: Ubuntu's `runc` takes `docker-ce` and `containerd.io`
+  away. Leave it out: `containerd.io` brings `/usr/bin/runc`. If it is done already:
+  `apt-get install -y docker-ce docker-ce-cli containerd.io`, then `setsid /usr/bin/dockerd`.
+- Walking an upgrade, every app restarts once and visitors get 502: the older release could not run containers on this
+  machine and ran plain processes, the newer one can, so each app changes its runtime. Set `WEFT_RUNTIME=processes` on the
+  agent of both.
+- TLA+ copied from an issue does not parse at `EXCEPT [p]`: a session's write to GitHub drops an exclamation mark that
+  stands right before `[`. Put it back: `EXCEPT ![p]`. In an issue, write it with a space, `EXCEPT ! [p]`, which TLC takes
+  too, or keep the model in a file of a branch.
+- `fatal: git fetch-pack: expected shallow list`, or `expected shallow/unshallow, got NAK`, from a git host made by hand for
+  a test: each answer to a `--depth` clone starts with the shallow list, and an empty one is its end alone, `0000`. The
+  request without `done` gets only that; the one with it gets `0000`, then `0008NAK`. Do not advertise `no-done`.

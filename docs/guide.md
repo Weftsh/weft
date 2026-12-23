@@ -191,7 +191,12 @@ at least twice as slowly while asked half as often again, or when their requests
 minutes, about the time a new server takes to take its first app. Then the busiest app (the slow one, when that is
 the reason) moves to a quiet server with room, as a drain's apps do, or a server is added for it and the app moves
 there once it has called in. Some server always keeps room for one more production app (512 MB), so a deploy lands on
-headroom rather than on a booting server. Agents say how many processors they have (`WEFT_CPUS` on the agent says
+headroom rather than on a booting server. Where there is nothing else to do, and before it says that it holds at the
+limit, it evens servers out (decision 0246): while one server has 30 points more of its memory set aside than another,
+one app moves from the first to the second, as a drain's apps do, to a server labelled for it, and the next goes five
+minutes after that at the soonest, once it runs there. An app moves for this once a day at most, and one whose move was
+cancelled is left alone as long. A production that a custom domain reaches by its server's address stays, and so does an
+app with a deployment that came from a folder. Agents say how many processors they have (`WEFT_CPUS` on the agent says
 otherwise). `weft activity` says what it did and why, with the
 figures, beside every change people made, under who made it (decision 0029). `weft clouds scaling hetzner dry-run` makes it only say what it would do (`off` leaves the account to
 you). In either, a server whose agent never calls in is not removed for you: `weft activity` and a mail say that it is

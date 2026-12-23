@@ -1,6 +1,7 @@
 name: CI
 
-# CI confirms what the local gates already proved, as cheaply as it can (docs/working/gates.md, "CI budget"; decisions 0208, 0215):
+# CI runs every gate a change reaches, most of them for the first time (decision 0250), as cheaply as it can
+# (docs/working/gates.md, "CI budget"; decisions 0208, 0215):
 # - its legs run side by side (`xtask/src/legs.rs`), those a change cannot reach not at all, as `cargo xtask plan`
 #   said; then the required `gates` job, which a ruleset names, passes only when each leg did what the plan said;
 # - markdown-only changes do not start it at all, but for the copy whose words the static checks read
