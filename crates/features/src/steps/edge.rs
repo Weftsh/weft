@@ -1,8 +1,9 @@
 //! `edge.feature` (decision 0086): servers Weft made in the scenario's cloud, each played through the agent API as
 //! its agent would call it, and named by how much memory it reported, since ids come from a counter every scenario
 //! shares. In the scenario's words, "the 4096 MB server" stands for that server's id; each says it is at
-//! 198.51.100.N, N its memory in GB. The scenario's connected server is the one with the memory it was given.
+//! 198.51.100.N, N its memory in GB, where its router answers until the scenario says it does not. The scenario's connected server is the one with the memory it was given.
 
+use core::net::IpAddr;
 use std::time::Duration;
 
 use cucumber::{given, then, when};
@@ -10,6 +11,7 @@ use weft_contracts::{AgentHello, EdgePass, RoutingTable};
 use weft_domain::TeamId;
 use weft_ports::{CloudStore, SpreadStore};
 
+use super::failover::STARTED;
 use super::placement::agent_call;
 use super::projects::weft;
 use crate::world::{TOKEN, Weft};
@@ -30,7 +32,7 @@ async fn call_in(world: &Weft, server: &str, memory_mb: u64, says: Says) {
         version: Some("0.1.0".into()),
         memory_mb: Some(memory_mb),
         cpus: None,
-        address: Some(core::net::IpAddr::from([198, 51, 100, u8::try_from(memory_mb / 1024).unwrap()])),
+        address: Some(address_of(memory_mb)),
         folder: None,
         missing: Vec::new().into(),
         wait_seconds: None,
@@ -50,6 +52,11 @@ async fn call_in(world: &Weft, server: &str, memory_mb: u64, says: Says) {
         routes_unread: None,
     };
     agent_call(world, "POST", "/v1/agent/claim".to_owned(), Some(serde_json::to_value(hello).unwrap())).await;
+}
+
+/// Where the server with `memory_mb` says it is reached.
+fn address_of(memory_mb: u64) -> IpAddr {
+    IpAddr::from([198, 51, 100, u8::try_from(memory_mb / 1024).unwrap()])
 }
 
 /// The id of the server that called in with `memory_mb`, or of the scenario's connected server.
@@ -140,10 +147,7 @@ fn passes(world: &Weft, pass: &EdgePass) {
 )]
 async fn believes_from(world: &mut Weft, memory_mb: u64, one: u64, two: u64) {
     let table = table_of(world, memory_mb).await;
-    let from: Vec<core::net::IpAddr> = [one, two]
-        .iter()
-        .map(|mb| core::net::IpAddr::from([198, 51, 100, u8::try_from(mb / 1024).unwrap()]))
-        .collect();
+    let from = [one, two].map(address_of);
     assert!(from.iter().all(|a| table.forwarders.contains(a)), "{from:?} in {:?}", table.forwarders);
     assert_eq!(table.edge, None, "the {memory_mb} MB server is not an edge server");
 }
@@ -206,6 +210,7 @@ async fn made(world: &mut Weft, list: &str, says: Says) {
         world.history.push((command.to_owned(), outcome));
         let id = super::clouds::created(world);
         world.other_servers.push((id.clone(), memory_mb));
+        world.routers_answering.insert(address_of(memory_mb));
         call_in(world, &id, memory_mb, says).await;
     }
 }
@@ -232,15 +237,28 @@ async fn calls_in(world: &mut Weft, memory_mb: u64) {
     call_in(world, &of(world, memory_mb), memory_mb, WORKS).await;
 }
 
-/// Two minutes on the control plane's clock, in which every other server Weft made calls in.
-#[when(regex = r"^the (\d+) MB server's agent stops calling for two minutes$")]
-async fn stops_calling(world: &mut Weft, memory_mb: u64) {
-    world.clock.as_ref().expect("the control plane is not running").advance(Duration::from_secs(120));
+/// So long on the control plane's clock, in which every other server Weft made calls in.
+#[when(regex = r"^the (\d+) MB server's agent stops calling for (two|three) minutes$")]
+async fn stops_calling(world: &mut Weft, memory_mb: u64, minutes: String) {
+    let quiet = Duration::from_secs(if minutes == "two" { 120 } else { 180 });
+    world.clock.as_ref().expect("the control plane is not running").advance(quiet);
     let others: Vec<(String, u64)> =
         world.other_servers.iter().filter(|(_, mb)| *mb != memory_mb).cloned().collect();
     for (id, mb) in others {
         call_in(world, &id, mb, WORKS).await;
     }
+}
+
+/// As when the control plane is what no agent can reach: the servers go on serving.
+#[when("no server's agent calls for ten minutes")]
+fn nobody_calls(world: &mut Weft) {
+    world.clock.as_ref().expect("the control plane is not running").advance(Duration::from_secs(600));
+}
+
+/// The server itself has stopped, not its agent alone.
+#[when(regex = r"^the (\d+) MB server's router does not answer either$")]
+fn router_does_not_answer(world: &mut Weft, memory_mb: u64) {
+    assert!(world.routers_answering.remove(&address_of(memory_mb)), "it answered nothing before");
 }
 
 #[when(regex = r"^I drain the (\d+) MB server$")]
@@ -254,7 +272,8 @@ async fn drain(world: &mut Weft, memory_mb: u64) {
 /// its servers`.
 pub(super) async fn look_at_the_edge(world: &Weft) {
     let state = world.control_plane.as_ref().expect("the control plane is not running");
-    for (whose, outcome) in weft_control_plane::edge::edge_every_team(state).await {
+    let probe = super::failover::scenario_routers(world);
+    for (whose, outcome) in weft_control_plane::edge::edge_every_team(state, &probe, STARTED).await {
         outcome.unwrap_or_else(|error| panic!("{whose:?}'s edge: {error}"));
     }
 }

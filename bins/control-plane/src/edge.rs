@@ -1,15 +1,17 @@
 //! Edge mode's loop (decision 0086): each team's edge looked at every half minute, on every control plane that runs.
-//! A holder or standby that can no longer hold the address is replaced by compare-and-set, for every team, before any
-//! provider is asked; and each provider is brought to the record under the team's edge lock, so two control planes
+//! A holder or standby that can no longer hold the address is replaced by compare-and-set, waiting for no provider, once
+//! the routers of quiet servers were asked where the choice depends on them; and each provider is brought to the record under the team's edge lock, so two control planes
 //! looking at once agree (`specs/tla/EdgeAddress.tla`).
 
 use std::sync::Arc;
 use std::time::Duration;
 
 use tokio::sync::{Semaphore, watch};
-use weft_application::Edge;
-use weft_domain::{Activity, CloudKind, EdgeAsked, TeamId};
-use weft_ports::{Clock, EdgeStore, Ids, Sealer};
+use tokio::time::{Instant, MissedTickBehavior};
+use weft_adapter_fetch::HttpProbe;
+use weft_application::{Answers, Edge, Look, ask_routers};
+use weft_domain::{Activity, CloudKind, EdgeAsked, TeamId, Timestamp};
+use weft_ports::{Clock, EdgeStore, Ids, Sealer, UptimeProbe};
 
 use crate::autoscaler::EVERY;
 use crate::side_by_side::teams_together;
@@ -47,23 +49,55 @@ impl<S: Stores> AppState<S> {
 type Looked = (Option<TeamId>, Result<Vec<Activity>, String>);
 
 /// The first half of a look at every team's edge: what each wrote in its activity log, or why it could not look. It
-/// asks no provider, so none can keep a team waiting, and one team's failure never keeps the others from their look. A
-/// team whose holder or standby changed is announced: its servers' routing tables say who passes its requests, and its
-/// names point back at its servers while no server holds the address.
-async fn choose_every_team<S: Stores>(state: &AppState<S>) -> Vec<Looked> {
+/// asks no provider, so none can keep a team waiting, and one team's failure never keeps the others from their look. The
+/// teams whose servers can be chosen from the store alone come first. Then the routers of the others' quiet servers are
+/// asked through `probe`, side by side, and each team's servers are chosen as its own have answered. `chosen` is told
+/// once the first are chosen, and again of each change after that, so the provider half waits for no router either.
+/// The control plane started at `started`.
+async fn choose_every_team<S: Stores, U: UptimeProbe>(
+    state: &AppState<S>,
+    probe: &U,
+    started: Timestamp,
+    chosen: impl Fn(),
+) -> Vec<Looked> {
     let edges = match state.servers.edges().await {
         Ok(edges) => edges,
-        Err(error) => return vec![(None, Err(error.to_string()))],
-    };
-    let mut done = Vec::with_capacity(edges.len());
-    for edge in edges {
-        let told = state.edge(&edge.team).choose_servers().await.map_err(|e| e.to_string());
-        if told.as_ref().is_ok_and(|told| !told.is_empty()) {
-            state.changes.announce(Some(&edge.team)).await;
+        Err(error) => {
+            chosen();
+            return vec![(None, Err(error.to_string()))];
         }
-        done.push((Some(edge.team), told));
+    };
+    let (mut done, mut asking) = (Vec::with_capacity(edges.len()), Vec::new());
+    for edge in edges {
+        match state.edge(&edge.team).look(started).await {
+            Ok(Some(look)) if look.asks() => asking.push(look),
+            Ok(Some(look)) => done.push(choose_by(state, &look, Answers::new()).await),
+            Ok(None) => done.push((Some(edge.team), Ok(Vec::new()))),
+            Err(error) => done.push((Some(edge.team), Err(error.to_string()))),
+        }
     }
+    chosen();
+    let chosen = &chosen;
+    let asked = ask_routers(probe, &asking, |look, answers| async move {
+        let looked = choose_by(state, look, answers).await;
+        if looked.1.as_ref().is_ok_and(|told| !told.is_empty()) {
+            chosen();
+        }
+        looked
+    });
+    done.extend(asked.await);
     done
+}
+
+/// One team's servers chosen by what `look` read and its routers' `answers`. A team whose holder or standby changed is
+/// announced: its servers' routing tables say who passes its requests, and its names point back at its servers while no
+/// server holds the address.
+async fn choose_by<S: Stores>(state: &AppState<S>, look: &Look, answers: Answers) -> Looked {
+    let told = state.edge(look.team()).choose(look, &answers).await.map_err(|e| e.to_string());
+    if told.as_ref().is_ok_and(|told| !told.is_empty()) {
+        state.changes.announce(Some(look.team())).await;
+    }
+    (Some(look.team().clone()), told)
 }
 
 /// How many teams' addresses are seen to at once: each look holds one of the locks this control plane may hold until its
@@ -149,26 +183,37 @@ async fn settle_each<S: Stores>(state: &AppState<S>, asked: Vec<EdgeAsked>) -> V
 
 /// One look at every team's edge, both halves of it and one cloud after another, for whoever takes the loop's turn
 /// itself: what each team wrote in its activity log, and why any could not look.
-pub async fn edge_every_team<S: Stores>(state: &AppState<S>) -> Vec<Looked> {
-    let mut done = choose_every_team(state).await;
+pub async fn edge_every_team<S: Stores, U: UptimeProbe>(
+    state: &AppState<S>,
+    probe: &U,
+    started: Timestamp,
+) -> Vec<Looked> {
+    let mut done = choose_every_team(state, probe, started, || ()).await;
     for cloud in CloudKind::ALL {
         done.extend(bring_every_team_in(state, cloud).await);
     }
     done
 }
 
-/// Looks at every team's edge every `EVERY` until the process stops, saying in its log what changed. Each cloud's
+/// Looks at every team's edge every `EVERY` until the process stops, asking quiet servers' routers through `probe` at
+/// their own addresses, and saying in its log what changed. Each cloud's
 /// provider is asked in a loop of its own, which takes its turn once the servers are chosen: a provider that hangs keeps
 /// the addresses it holds where they are, and no other cloud's, and no team's servers from being chosen and announced.
-pub async fn run<S: Stores>(state: AppState<S>) {
-    run_every(EVERY, state).await;
+pub async fn run<S: Stores>(state: AppState<S>, probe: HttpProbe) {
+    let started = state.clock.now();
+    run_every(EVERY, state, probe, started).await;
 }
 
-/// `run`, a look every `pause`.
-pub(crate) async fn run_every<S: Stores>(pause: Duration, state: AppState<S>) {
+/// `run`, a look every `pause`, for a control plane that started at `started`.
+pub(crate) async fn run_every<S: Stores, U: UptimeProbe>(
+    pause: Duration,
+    state: AppState<S>,
+    probe: U,
+    started: Timestamp,
+) {
     let (chosen, turns) = watch::channel(());
     let [first, second, third] = CloudKind::ALL.map(|cloud| bring(&state, cloud, turns.clone()));
-    tokio::join!(choose(&state, pause, &chosen), first, second, third);
+    tokio::join!(choose(&state, &probe, started, pause, &chosen), first, second, third);
 }
 
 /// The lines the control plane's log keeps of one look, the team named where it was one's.
@@ -188,11 +233,19 @@ fn say(looked: Vec<Looked>) {
     }
 }
 
-async fn choose<S: Stores>(state: &AppState<S>, pause: Duration, chosen: &watch::Sender<()>) {
+async fn choose<S: Stores, U: UptimeProbe>(
+    state: &AppState<S>,
+    probe: &U,
+    started: Timestamp,
+    pause: Duration,
+    chosen: &watch::Sender<()>,
+) {
+    // One look begins `pause` after the last one did, however long that one waited for a router.
+    let mut turns = tokio::time::interval_at(Instant::now() + pause, pause);
+    turns.set_missed_tick_behavior(MissedTickBehavior::Delay);
     loop {
-        tokio::time::sleep(pause).await;
-        say(choose_every_team(state).await);
-        chosen.send_replace(());
+        turns.tick().await;
+        say(choose_every_team(state, probe, started, || chosen.send_replace(())).await);
     }
 }
 
