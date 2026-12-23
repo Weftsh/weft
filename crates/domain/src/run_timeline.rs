@@ -73,7 +73,7 @@ pub struct RunTimeline {
 }
 
 const DEPLOY: &[(&str, &str)] =
-    &[("clone", "Clone"), ("build", "Build"), ("health", "Health check"), ("cutover", "Cutover & TLS")];
+    &[("clone", "Clone"), ("build", "Build"), ("health", "Health check"), ("cutover", "Cutover")];
 
 const PROVISION: &[(&str, &str)] = &[
     ("create", "Create droplet"),

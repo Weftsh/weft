@@ -88,12 +88,14 @@ Feature: The dashboard: a project's metrics
     And the page's timers run as the scenario says
     When I open the metrics of "metrics-stale" signed in as "octocat"
     Then the figures say "10" requests
+    And the charts go from "1 hour ago" to "now"
     Given the "metrics" are slow to come
     When 21 seconds pass
     And the page asks for the "metrics"
     And 11 seconds pass
     Then I see "The control plane is slow to answer"
     And I am told "These figures are" old, and when it was last read
+    And the charts end when "These figures are" said to be last read, and begin at a time too
     When the "metrics" are refused, saying "the database did not answer"
     Then I see "the database did not answer"
     And the figures say "10" requests
@@ -101,6 +103,7 @@ Feature: The dashboard: a project's metrics
     And the "metrics" come
     Then I am not told "These figures are" old
     And I do not see "the database did not answer"
+    And the charts go from "1 hour ago" to "now"
 
   Scenario: What the servers keep stays when the control plane stops giving links to them, and says that it is old
     Given the server counted 7 requests to "metrics-kept" a minute ago
@@ -207,6 +210,7 @@ Feature: The dashboard: a project's metrics
     When 61 seconds pass
     Then I see "no server answered: srv_browser (its router did not answer)"
     And I am told "These figures are" old, and when it was last read
+    And the charts end when "These figures are" said to be last read, and begin on a day before
     And the figures say "900" requests
 
   Scenario: The metrics page reads well for everyone, on a desktop and on a phone
