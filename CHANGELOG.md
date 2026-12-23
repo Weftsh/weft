@@ -5,6 +5,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ## Unreleased
 
+## 0.1.14 (2026-12-23)
+
 ### Control plane
 
 - **Promoting a preview builds it again as production's**, with production's variables and its own `WEFT_TOKEN`, and
