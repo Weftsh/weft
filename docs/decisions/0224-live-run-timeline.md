@@ -32,6 +32,11 @@ chooses these lines too. A marker longer than 512 characters is not read (the ag
 what is read is read in time that grows with the line: a run of spaces is passed over once, where it was read again
 from each of its spaces, and a build printing a thousand lines of them froze the page that shows it for minutes.
 
+Changed 23 December 2026: the last deploy step is called Cutover, no longer "Cutover & TLS", and its id stays
+`cutover`. A step says only what the deploy itself has seen: visitors were switched to the new version. The
+certificate is the router's work and may come later, so the step said complete while a new project's visitors were
+still refused.
+
 ## Held by
 
 Domain tests of step mapping, retry collapse, failed terminal, elapsed words and `parse_progress_line`; a test on
