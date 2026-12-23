@@ -3,8 +3,18 @@
 
 use std::path::Path;
 
+#[path = "changelog_gate.rs"]
+mod gate;
 #[path = "changelog_merges.rs"]
 mod merges;
+#[cfg(test)]
+#[path = "changelog_notes_tests.rs"]
+mod notes_tests;
+#[cfg(test)]
+#[path = "changelog_repo.rs"]
+pub(crate) mod repo;
+
+pub(crate) use gate::{Change, hold};
 
 /// Where the changelog is.
 pub(crate) const FILE: &str = "CHANGELOG.md";
@@ -72,21 +82,15 @@ fn promises(path: &str) -> bool {
     scenario || operation
 }
 
-/// Why the changes in `changed` need a changelog line they lack, or `None`.
-pub(crate) fn missing(changed: &[String]) -> Option<String> {
-    if changed.iter().any(|path| path == FILE) {
-        return None;
-    }
-    let promised: Vec<&str> = changed.iter().map(String::as_str).filter(|path| promises(path)).collect();
-    let first = promised.first()?;
-    let more = match promised.len() {
+/// What the changes in `changed` do to what users are promised, which they have to say, or `None`.
+fn promised(changed: &[String]) -> Option<String> {
+    let paths: Vec<&str> = changed.iter().map(String::as_str).filter(|path| promises(path)).collect();
+    let first = paths.first()?;
+    let more = match paths.len() {
         1 => String::new(),
         n => format!(" and {} more", n - 1),
     };
-    Some(format!(
-        "{first}{more} changed what users are promised, and {FILE} did not: say what it gives them under \
-         `## Unreleased` (decision 0110)"
-    ))
+    Some(format!("{first}{more} changed what users are promised"))
 }
 
 #[cfg(test)]

@@ -62,8 +62,9 @@ fn add_answering(
     os_release: &'static str,
     root: &'static str,
     systemd: u32,
-    said: &'static str,
+    said: &str,
 ) {
+    let said = said.as_bytes().to_vec();
     let servers = world.ssh.as_ref().expect("the control plane is not running");
     servers.add(host, move |command, _stdin| {
         if command == weft_application::FACTS_COMMAND {
@@ -73,7 +74,7 @@ fn add_answering(
             );
             (0, facts.into_bytes(), Vec::new())
         } else {
-            (0, said.as_bytes().to_vec(), Vec::new())
+            (0, said.clone(), Vec::new())
         }
     });
 }
@@ -124,6 +125,17 @@ fn server_outlasting(world: &mut Weft, host: String) {
     let said = "the archive's indexes did not all download, so they are fetched again in 10 s\n";
     add_answering(world, &host, UBUNTU, "root", 255, said);
     world.ssh.as_ref().unwrap().outlasting(&host, "bash -s 2>&1");
+    let key = printed_key(world);
+    world.ssh.as_ref().unwrap().authorize(&host, "deploy", &key);
+}
+
+#[given(
+    regex = r"^the server at (\S+) runs Ubuntu 24\.04 and has Weft's key, and its install says more than Weft listens to$"
+)]
+fn server_flooding(world: &mut Weft, host: String) {
+    let line = "dpkg: error: this line comes back for ever\n";
+    let said = line.repeat(weft_ports::MOST_SAID / line.len() + 1);
+    add_answering(world, &host, UBUNTU, "root", 255, &said);
     let key = printed_key(world);
     world.ssh.as_ref().unwrap().authorize(&host, "deploy", &key);
 }

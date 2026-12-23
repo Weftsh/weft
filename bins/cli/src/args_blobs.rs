@@ -7,7 +7,8 @@ use clap::Subcommand;
 #[derive(Debug, Subcommand)]
 pub enum BlobsCommand {
     /// Put a file into the project's blobs, straight into the team's bucket: Weft signs the upload and never
-    /// carries the file. Replaces any file at that path
+    /// carries the file. Replaces any file at that path. The file may be 5 GiB at most, S3's own limit for one sent in
+    /// one piece
     Put {
         /// The project's name [default: WEFT_PROJECT, then the one `weft link` linked this folder to]
         project: Option<String>,

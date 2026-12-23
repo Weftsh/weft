@@ -1,7 +1,7 @@
 # Changelog
 
-What changed in each release of Weft Deploy, for the people who use it. The newest release is first; what has
-landed since the last one is under Unreleased. How it is kept: [decision 0110](docs/decisions/0110-changelog-roadmap-cla-openapi.md).
+What changed in each release of Weft Deploy, for the people who use it. The newest release is first. A release writes
+its own section, and no other change writes here: [decision 0110](docs/decisions/0110-changelog-roadmap-cla-openapi.md).
 
 ## Unreleased
 
@@ -15,14 +15,13 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   0248).
 - **`weft app-key rotate`, and a change to production's variables, deploy a promoted preview's code again** where that is
   what production serves, not the production branch's code from before it (decision 0248).
-- **With autoscaling on, apps move off a full server onto an almost empty one**, one at a time, until no two are 30 points
-  of their memory apart. At the account's limit this makes room before Weft says that it holds. An app moves for this
-  once a day at most; one from a folder, or pinned by a custom domain, stays. `weft activity` names each move with both
-  servers' shares, and `weft clouds scaling <cloud> dry-run` only says what would move (decision 0246).
 - **A new app goes to a server with nothing to do**, not to one that is in the middle of a build because it has more free
   memory. Several new apps deployed at once spread over the servers that are free, where one server got them all and built
   them one after the other. `weft deploy --dry-run` names the server by the same rule. An app that is placed stays where it
   is (decision 0247).
+- **An install that is stopped because it says too much shows how it ended**: the last 200 lines Weft heard, as one that runs
+  out of time does. It only said that it was stopped. If a server prints the install key its script carries, an install's
+  output shows `[redacted]` in its place.
 - **Stripe's webhook is answered at once**, also while the team's plan is being changed or Stripe is slow. Weft keeps the event
   first and does what it is for after, trying again by itself until it is done, so a payment or a cancellation is no longer
   lost to a webhook that timed out. The log names an event that has to be tried again, by its type and id (decision 0087).
@@ -46,6 +45,22 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   server that does can, and never from a quiet server whose router answers. Until your servers have this release's
   agent, the address moves as before, but a quiet server whose router answers keeps it past 0.1.13's five minutes
   (decision 0086).
+
+### Apps
+
+- An app that was just deployed no longer answers "This app is not answering" to its first visitors now and then, on a
+  server that runs apps as plain processes, without containers. The agent could take another program's answer on the
+  app's port for the app's own, and send visitors there before the app listened.
+- When an app does not answer, the router's log on the server names the address it tried.
+
+### CLI
+
+- **`weft blobs put` and `weft blobs get` say that a file is over 5 GiB before any of it is sent or downloaded**, with its
+  size, and exit with 3. An upload was refused by the bucket only once it had begun, and a download stopped after 5 GiB
+  with "cannot write". 5 GiB is S3's own limit for a file sent in one piece.
+- **A large file on a slow link is no longer cut off after 12 hours**: `weft blobs put` and `get` wait as long as the
+  file's size takes at 32 KB a second, and two minutes more. A small one is given up on after those two minutes where
+  the bucket has stopped answering, not after 12 hours.
 
 ## 0.1.13 (2026-12-23)
 
