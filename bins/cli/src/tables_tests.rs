@@ -312,6 +312,22 @@ fn says_what_production_is_served_by_until_its_server_has_the_build() {
 }
 
 #[test]
+fn names_every_server_that_has_yet_to_build_what_production_points_at() {
+    let both: DeploymentView = serde_json::from_value(serde_json::json!({
+        "id": "rev_2", "branch": "main", "status": "ready", "production": true, "url": "https://shop.test",
+        "created_at": 0, "moving_over": {"server": "srv_1", "serves": "rev_1"},
+        "also_moving_over": [{"server": "srv_2", "serves": "rev_1"}]
+    }))
+    .unwrap();
+    let line = |server| format!("{server} has yet to build it; until it has, it goes on serving rev_1");
+    let listed = deployments(std::slice::from_ref(&both));
+    assert!(listed.contains(&format!("\n    {}\n    {}\n", line("srv_1"), line("srv_2"))), "{listed}");
+    let answered = live("shop", &both);
+    let said = format!("\n  {}\n  {}: `weft deployments list shop` says when", line("srv_1"), line("srv_2"));
+    assert!(answered.ends_with(&said), "{answered}");
+}
+
+#[test]
 fn says_a_servers_router_runs_another_release_than_its_agent_only_where_it_does() {
     let row = |router: Option<&str>| {
         let server = serde_json::json!({
