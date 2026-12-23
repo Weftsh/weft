@@ -16,6 +16,7 @@ import {
   revokedKey,
   roomOn,
   rotatedKey,
+  seen,
   takes,
   undrained,
 } from "./server-words.ts";
@@ -222,4 +223,42 @@ test("an offline server says its apps keep serving while its router answers, and
   assert.match(offlineWords(offline), /start on the team's other servers if it stops/);
   assert.equal(offlineWords({ ...offline, apps: [] }), "It takes no apps until it is back.");
   assert.equal(offlineWords({ ...server(2048, 0), status: "offline" }), "It takes no apps until it is back.");
+});
+
+const MINUTE = 60_000;
+/** 06:16 UTC on Tuesday 22 December 2026. */
+const NOW = Date.UTC(2026, 11, 22, 6, 16);
+/** A server of each status, made or connected at 05:50 and last heard from at 06:01. */
+const heard = (status: string): Server => ({
+  ...server(2048, 0),
+  status,
+  first_seen: NOW - 26 * MINUTE,
+  last_seen: NOW - 15 * MINUTE,
+});
+
+test("a server on an old list says at what time it was last heard of, which no time that passes changes", () => {
+  for (const now of [NOW, NOW + 60 * MINUTE]) {
+    assert.equal(seen(heard("online"), now, "UTC"), "last called at 06:01");
+    assert.equal(seen(heard("offline"), now, "UTC"), "last called at 06:01");
+    assert.equal(seen(heard("draining"), now, "UTC"), "last called at 06:01");
+    assert.equal(seen(heard("provisioning"), now, "UTC"), "made at 05:50");
+    assert.equal(seen(heard("not installed"), now, "UTC"), "connected at 05:50");
+  }
+});
+
+test("a time from before today carries its day on an old list", () => {
+  const tomorrow = NOW + 24 * 60 * MINUTE;
+  assert.equal(seen(heard("online"), tomorrow, "UTC"), "last called at Tue 22 Dec 06:01");
+  assert.equal(seen(heard("not installed"), tomorrow, "UTC"), "connected at Tue 22 Dec 05:50");
+});
+
+test("a server on a current list says how long ago it was last heard of", () => {
+  const ago = (status: string) => ({
+    ...heard(status),
+    first_seen: Date.now() - 26 * MINUTE,
+    last_seen: Date.now() - 15 * MINUTE,
+  });
+  assert.equal(seen(ago("online"), undefined), "last called 15 minutes ago");
+  assert.equal(seen(ago("provisioning"), undefined), "made 26 minutes ago");
+  assert.equal(seen(ago("not installed"), undefined), "connected 26 minutes ago");
 });

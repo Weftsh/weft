@@ -163,9 +163,12 @@ Feature: The dashboard: a team's servers
 
   Scenario: A list that stops coming stays, and says that it is old and since when, until one comes
     Given a server "srv_stale" with 256 MB has called in
+    And the team connected the server "203.0.113.12"
     And the page's timers run as the scenario says
     When I open the servers signed in as "octocat"
     Then I am not told "This list is" old
+    And the server "srv_stale" says how long ago it "last called"
+    And that server says how long ago it "connected"
     Given the "servers list" is slow to come
     When 6 seconds pass
     And the page asks for the "servers list"
@@ -173,6 +176,8 @@ Feature: The dashboard: a team's servers
     Then I see "The control plane is slow to answer"
     And I am told "This list is" old, and when it was last read
     And the server "srv_stale" is "online"
+    And the server "srv_stale" says at what time it "last called", however long no list comes
+    And that server says at what time it "connected", however long no list comes, and its timer stands still
     When the "servers list" is refused, saying "the database did not answer"
     Then I see "the database did not answer"
     And I am told "This list is" old, and when it was last read
@@ -182,6 +187,8 @@ Feature: The dashboard: a team's servers
     Then I am not told "This list is" old
     And I do not see "the database did not answer"
     And the server "srv_stale" is "online"
+    And the server "srv_stale" says how long ago it "last called"
+    And that server says how long ago it "connected"
 
   Scenario: A list with no server in it says it is old too
     Given the team has no server
