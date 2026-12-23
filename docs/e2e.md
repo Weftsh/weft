@@ -927,6 +927,15 @@ are offered as you type. Install it on more", linking to the stand-in's install 
 390 px. The first run's refusal page led nowhere and the failure only said "this server may
 not read it"; both now say what to do. Last run 3 December 2026.
 
+As it starts, the control plane asks which events the App is subscribed to, and `grep "GitHub App is" $WEFT_E2E/cp.log`
+has "the GitHub App is sent every event Weft acts on: push, pull_request". After `WEFT_E2E_APP_EVENTS=push up.sh` it has
+"the GitHub App is not sent pull_request, which Weft acts on: turn it on under 'Permissions & events' in the App's
+settings on GitHub". `up.sh` does not wait for the GitHub stand-in, so about every other start the line is the one below,
+with "Connection refused": run `up.sh` again. With another key in `WEFT_GITHUB_APP_KEY`, or nothing listening at
+`WEFT_GITHUB_API_URL`, it has "could not check which events the GitHub App is sent, and tries again in a day: ..." with the
+reason, and `/healthz` answers 200; without the App's settings, no line. `curl http://127.0.0.1:4701/app`, not signed by
+the App, answers 401. Last run 23 December 2026.
+
 ### 24. Your own bucket, against moto
 
 moto (`pip install 'moto[server]'`, then `moto_server -p 5056`) stands in for S3; it checks no signature on a

@@ -40,6 +40,7 @@ Two kinds of specification live here, and both are executable.
 | `AuthSession.tla` | Preview sessions at a router (`crates/domain/src/session.rs`): people signing in through the control plane, being removed from the org, revocations reaching the router while the control plane goes up and down, requests decided by the router alone | **Yes**, every CI run that touches a spec: every state of `AuthSessionMC` (72 of them, two people), with every revocation arriving. Two naive routers must break: one that caches whom it let in, one that fails open during an outage |
 | `AskedAtGitHub.tla` | A yes given at GitHub to one request of a browser's session (`bins/control-plane/src/http/asked_at_github.rs`, `use_up` in `codes.rs`; held by `asked_at_github_tests.rs` for the command line, `oauth_github_tests.rs` for an MCP client and `add_member_tests.rs` for a member): signing the command line in, full access for an MCP client, adding a member. A browser that may hold a session of somebody else than who sits there, GitHub naming whoever is signed in there or nobody, a request coming back twice at the same moment with whatever answer the browser holds, its time running out, the person leaving the team while at GitHub, and the control plane crashing between taking the nonce and doing what was asked | **Yes**, every CI run that touches a spec: every state of `AskedAtGitHubMC` (22,888 of them: two requests, two people, three browsers, one crash), with every request ending. Six shortcuts must break: the session alone, not comparing whom GitHub named, looking the nonce up and keeping it in a second step, a yes that says who and not what for, not looking at the team and the time again once the nonce is taken, and one request kept for a browser |
 | `MembershipRefresh.tla` | GitHub organisation membership read again on a refresh (decision 0072; `crates/domain/src/account.rs`): a person signing in through GitHub, which says whether they are in the organisation; the control plane signing preview grants from what their session read; the router letting requests in on a grant alone; GitHub dropping them from the organisation, and taking them back, at any time and telling nobody; the clock running on | **Yes**, every CI run that touches a spec: every state of `MembershipRefreshMC` (4,410 of them: one person, a window of two ticks, sessions of five, the clock to eight), deadlock checking on. Two naive versions must break: grants that run out with the session, and grants that are short but signed from whatever the session read at sign-in |
+| `KeptAnswers.tla` | What a browser keeps of the dashboard's answers between visits (epic #398): two tabs reading the mark of the browser's sign-in, asking the control plane, drawing what is kept, keeping what comes and closing half-way; people signing out in a tab and in again, the same or another; the session ending elsewhere; its member moved to another team | **Yes**, every CI run that touches a spec: every state of `KeptAnswersMC` (167,256 of them: two people, two teams, two sign-ins, two questions, one move), and of `KeptAnswersGoneMC` with liveness (43,014, nobody moved). Six designs must break: kept by login, written without looking at the mark again, cleared only by the tab that signs out, read and written in two steps, answers that do not name their team, and an answer that puts a missing mark right |
 | `HeldClaim.tla` | The agent's held claim (decision 0043): control planes sharing one store, each holding the claims that reached it and hearing of another's changes through the store later (Postgres `NOTIFY`); writes on any of them, each a change in the store and an announcement owed; a claim that records its control plane's counter, reads the store, and waits for the counter to move or its hold to run out; and a job in its answer, which the agent works on for as long as it takes, reading its routing table meanwhile | **Yes**, every CI run that touches a spec: every state of `HeldClaimMC` (1,576 of them: two control planes, two writes), with liveness and no fairness for the hold running out or for a job ending. Four naive designs must break: reading the store before subscribing, announcing to one's own control plane only, announcing before writing, and reading no table while a job runs |
 | `AppsWhileBuilding.tla` | A server's apps while a build job runs there (decisions 0043 and 0036; `bins/agent/src/building.rs`, `unbuilt.rs`): the job building a revision, starting its processes before any routing table names them, reporting, and reading the table again; production rolled back at any moment to a revision whose build is not here, which another job builds again; the table read for the router meanwhile, and written with a revision it can serve; and the house-keeping, reading which revision is being built and then the table, starting what crashed and stopping what no table routes | **Yes**, every CI run that touches a spec: every state of `AppsWhileBuildingMC` (1,400 of them: the revision that serves, one being deployed and one rolled back to), with liveness and no fairness for the job. Six naive versions must break: keeping no house while a job runs, sparing nothing, reading the table before what is being built, saying the job is done before the table is read again, writing whatever is routed, and taking a build for here while its job runs |
 | `SignUp.tla` | Open sign-up (decision 0041; `Accounts::team_of` in `crates/application/src/accounts.rs`): a person's requests running at once (two tabs, the dashboard's reads, `weft login`), each reading which teams they are on and, finding none and nobody asking them, founding a team (`AccountStore::found_team`); a member of another team asking them onto it, and taking that back; them saying yes to it (`InvitationStore::accept`), or starting a team of their own instead; a co-member removing them from every team, meanwhile; the team named for their login founded, or not, by an account that had the login before them | **Yes**, every CI run that touches a spec: every state of `SignUpMC` (1,546 of them: two requests, each running again and again), with liveness. Five designs must break: a team with a new id for each request (two requests at once make two teams), joining them up only as they sign in (removed from every team, they stay on none), and adding whoever is on no team to the team named for their login, as it was, which put a removed founder back on it and an account that takes a login on the team its last owner left; and a member adding them outright, as it was, so they act for a stranger's team they never said yes to |
@@ -77,7 +78,7 @@ Two kinds of specification live here, and both are executable.
 | `FactoryClaims.tla` | One issue or pull request that several of the factory's agents claim and move at once, all as one GitHub account (`tools/factory/claim.py`): askers reading the item and the "eyes" reaction, removing a claim that ran out, putting on their own and reading the item again, any of them gone after any step; one that was told the wrong account; movers putting on a "rocket" as their lock, reading the item again, taking the old state label off, then the lock, and putting a new label on; the item put back into the old state | **Yes**, every CI run that touches a spec: every state of `FactoryClaimsMC` (40,580 of them: three askers, one mover), `FactoryClaimsAccountMC` (100,751: two askers, one told the wrong account, one mover, put back once) and `FactoryClaimsMovesMC` (5,573: three movers, put back once), with liveness. Ten naive versions must break: any answer to the reaction taken for a yes, whatever claim is there removed, the item not read again, claims that never run out, whose reaction it was not looked at, no lock but what GitHub says of the old label, whatever lock is there removed, the item not read again once locked, a lock that ends when the label is put on again, and the new label on before the old is off |
 | `FactoryMerge.tla` | The merger looking at a pull request and merging it while others push to it (`tools/factory/merge.py`): it reads the newest commit, then what there is to know of it, some of which is about a newer one after a push in between, then asks GitHub to merge the commit it read, which GitHub refuses once another is the newest; commits that pass some time after their push or never; `stop-all` opened and closed | **Yes**, every CI run that touches a spec: every state of `FactoryMergeMC` (560 of them: two pushes, `stop-all` opened twice), with liveness. Two naive versions must break: a merge that does not name the commit, and a merger that does not look again after GitHub refused |
 | `LiveLook.tla` | Looks at the site after each deploy (`.github/workflows/live.yml`, `.github/deploy/live-look.sh`) while others push and their deploys go out: CI passing or failing each commit, Deploy runs one at a time that let go to a newer push, succeed, or fail and put the site back, and looks that start any time later, take a while, and ask for the newer Deploy runs only once they failed | **Yes**, every CI run that touches a spec: every state of `LiveLookMC` (7,240 of them: three commits, each broken or not), with liveness. Five naive versions must break: a look with the newest `main`, one after a run that put nothing live, one whose every failure counts, one that takes a newer deploy that put the site back for one that was never there, and looks that end one another |
-| `KeptAnswers.tla` | What a browser keeps of the dashboard's answers between visits (epic #398): two tabs reading the mark of the browser's sign-in, asking the control plane, drawing what is kept, keeping what comes and closing half-way; people signing out in a tab and in again, the same or another; the session ending elsewhere; its member moved to another team | **Yes**, every CI run that touches a spec: every state of `KeptAnswersMC` (167,256 of them: two people, two teams, two sign-ins, two questions, one move), and of `KeptAnswersGoneMC` with liveness (43,014, nobody moved). Six designs must break: kept by login, written without looking at the mark again, cleared only by the tab that signs out, read and written in two steps, answers that do not name their team, and an answer that puts a missing mark right |
+| `ScenarioClouds.tla` | The cloud account a dashboard scenario connects, beside the autoscaler (`noClouds` in `web/dashboard/tests/steps/fixtures.ts`): scenarios one after another in one team, each connecting an account whose autoscaler is on and turned off a call later or left on, the test server going quiet, and passes that read the account at any time and add a server any time after, to whichever account is there by then | **Yes**, every CI run that touches a spec: every state of `ScenarioCloudsMC` (13 of them), with liveness. Two naive versions must break: turning the account off and nothing else, and an account that stays on after its scenario |
 
 ## What `Idempotency` claims
 
@@ -510,6 +511,57 @@ someone who left keeps getting in for hours. `MembershipRefreshMC.must-fail-stal
 length signed from whatever the session read: each new grant carries the organisation they left, so short grants
 alone are not enough. Checked by hand while writing it, not kept: that people do get in, and that someone who leaves
 and joins again gets back in once they sign in again.
+
+## What `KeptAnswers` claims
+
+- `OnlyThisSignIns`: no tab draws an answer that was kept under another sign-in than the one the browser has now.
+- `OnlyTheTeamTold`: once the control plane has told a tab which team its session acts for, the tab shows no answer of
+  another team, kept or fresh.
+- `NeverOlder`: an answer never takes the place of a kept one whose question was asked after its own.
+- `GoneInTheEnd`: once a sign-in was signed out of, replaced by another, or said by the control plane to be over, what
+  was kept from it goes and stays gone, as soon as a page of the dashboard is opened after the last write. That holds
+  too for what another tab wrote just after the sign-out.
+
+What the control plane has to keep:
+
+1. Each sign-in gives the browser a new mark, together with the session's cookie, also when the same person signs in
+   again. No mark is ever used twice.
+2. Signing out clears the mark, and so does the answer that the session is over. That answer may come late and clear
+   the mark of somebody who signed in since: they lose what is kept, and see nothing of anybody else's.
+3. Nothing but a sign-in sets a mark. `KeptAnswersMC.must-fail-mended.cfg` has an answer set one that is missing: it
+   comes after its person signed out, their mark is back, and the browser draws their answers. A browser without a
+   mark keeps and draws nothing until its next sign-in, which is 12 hours away at most.
+4. Every answer that may be kept names the team it was made for. Only `auth.whoami` does today.
+   `KeptAnswersMC.must-fail-guessed.cfg` takes the others to be of the team heard last: an answer on its way while its
+   member was moved passes for the other team's.
+
+What the dashboard has to keep:
+
+1. Keep an answer under the mark the tab read before it asked, with the team it names and the time it was asked, never
+   under a login. `KeptAnswersMC.must-fail-login.cfg` draws what was kept before the same person signed in again.
+2. When the answer comes, look at the mark again, and drop the answer if the mark is another or none.
+   `KeptAnswersMC.must-fail-unlooked.cfg` keeps one person's late answer as the next one's.
+3. Reading what is kept and writing it back is one step across tabs, and the write gives way to an answer to a later
+   question. `localStorage` alone does not give that step, as the HTML standard promises no lock between tabs: hold
+   one around both, a Web Lock for example. In `KeptAnswersMC.must-fail-unlocked.cfg` the older of two answers lands
+   on the newer one.
+4. Before drawing what is kept, look at the mark in the same go. Draw only what was kept under it, and only of the
+   team the tab was told, if it was told one.
+5. A tab that finds another mark than it began with begins afresh: it forgets its team and clears what it shows.
+6. Whoever reads the mark removes what is kept under another, and every page reads it first of all. The tab that signs
+   out is not enough: in `KeptAnswersGoneMC.must-fail-signer.cfg` another tab writes just after it, and that stays for
+   good.
+7. The newest question's answer says which team it is. An answer to an older question that names another team is
+   dropped.
+
+Taken as given: a tab reads the mark at once; the tabs share one clock, so the times they asked at can be compared;
+looking at the mark and at what is kept, one right after the other, is one step for drawing. Not taken as given: that
+nothing happens between looking at the mark and writing. No lock holds the mark still, and the claims hold all the
+same.
+
+Not modelled: what already stands on a page nobody touches after somebody signs out in another tab, and a page that
+has not been told its team yet, which may draw the team its member was on before. One answer is kept in the model: the
+rules look at each kept answer by itself.
 
 ## What `AskedAtGitHub` claims
 
@@ -1421,53 +1473,15 @@ answer to it.
 Taken from GitHub: Deploy runs go one at a time, and a run's number grows with its start. Taken as given: an older commit
 never goes out after a newer one (`not-older.sh`). Not modelled: a person who runs a workflow again.
 
-## What `KeptAnswers` claims
+## What `ScenarioClouds` claims
 
-- `OnlyThisSignIns`: no tab draws an answer that was kept under another sign-in than the one the browser has now.
-- `OnlyTheTeamTold`: once the control plane has told a tab which team its session acts for, the tab shows no answer of
-  another team, kept or fresh.
-- `NeverOlder`: an answer never takes the place of a kept one whose question was asked after its own.
-- `GoneInTheEnd`: once a sign-in was signed out of, replaced by another, or said by the control plane to be over, what
-  was kept from it goes and stays gone, as soon as a page of the dashboard is opened after the last write. That holds
-  too for what another tab wrote just after the sign-out.
+- `OnlyItsOwn`: a scenario's account never holds a server the autoscaler added, whenever its pass falls and however long
+  the pass takes.
+- `Ends`: a scenario does not wait for the autoscaler.
 
-What the control plane has to keep:
+`ScenarioCloudsMC.must-fail.cfg` turns the account off a call after it is connected, and a pass falls between the two.
+`ScenarioCloudsMC.must-fail-kept.cfg` has the test server call in first and leaves the account after the scenario: a pass
+reads it once the server is quiet, and adds its server to the next scenario's account.
 
-1. Each sign-in gives the browser a new mark, together with the session's cookie, also when the same person signs in
-   again. No mark is ever used twice.
-2. Signing out clears the mark, and so does the answer that the session is over. That answer may come late and clear
-   the mark of somebody who signed in since: they lose what is kept, and see nothing of anybody else's.
-3. Nothing but a sign-in sets a mark. `KeptAnswersMC.must-fail-mended.cfg` has an answer set one that is missing: it
-   comes after its person signed out, their mark is back, and the browser draws their answers. A browser without a
-   mark keeps and draws nothing until its next sign-in, which is 12 hours away at most.
-4. Every answer that may be kept names the team it was made for. Only `auth.whoami` does today.
-   `KeptAnswersMC.must-fail-guessed.cfg` takes the others to be of the team heard last: an answer on its way while its
-   member was moved passes for the other team's.
-
-What the dashboard has to keep:
-
-1. Keep an answer under the mark the tab read before it asked, with the team it names and the time it was asked, never
-   under a login. `KeptAnswersMC.must-fail-login.cfg` draws what was kept before the same person signed in again.
-2. When the answer comes, look at the mark again, and drop the answer if the mark is another or none.
-   `KeptAnswersMC.must-fail-unlooked.cfg` keeps one person's late answer as the next one's.
-3. Reading what is kept and writing it back is one step across tabs, and the write gives way to an answer to a later
-   question. `localStorage` alone does not give that step, as the HTML standard promises no lock between tabs: hold
-   one around both, a Web Lock for example. In `KeptAnswersMC.must-fail-unlocked.cfg` the older of two answers lands
-   on the newer one.
-4. Before drawing what is kept, look at the mark in the same go. Draw only what was kept under it, and only of the
-   team the tab was told, if it was told one.
-5. A tab that finds another mark than it began with begins afresh: it forgets its team and clears what it shows.
-6. Whoever reads the mark removes what is kept under another, and every page reads it first of all. The tab that signs
-   out is not enough: in `KeptAnswersGoneMC.must-fail-signer.cfg` another tab writes just after it, and that stays for
-   good.
-7. The newest question's answer says which team it is. An answer to an older question that names another team is
-   dropped.
-
-Taken as given: a tab reads the mark at once; the tabs share one clock, so the times they asked at can be compared;
-looking at the mark and at what is kept, one right after the other, is one step for drawing. Not taken as given: that
-nothing happens between looking at the mark and writing. No lock holds the mark still, and the claims hold all the
-same.
-
-Not modelled: what already stands on a page nobody touches after somebody signs out in another tab, and a page that
-has not been told its team yet, which may draw the team its member was on before. One answer is kept in the model: the
-rules look at each kept answer by itself.
+Taken as given: a pass's two reads, of the account and of the servers, are less than half a minute apart. The end of each
+scenario holds the steps to `OnlyItsOwn`: it fails if the activity log says the autoscaler did anything since it began.
