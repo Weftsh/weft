@@ -33,6 +33,9 @@ const STRIPE = port(6);
 const DNS = port(7);
 const DNS_RECORDS = port(8);
 const SMTP = port(9);
+// Chrome's debugging port, beside the pipe Playwright drives it through: tests/unanswered.ts asks it there what it was
+// doing when a scenario runs out of its time. Only this machine reaches it.
+const CHROME = port(10);
 process.env.WEFT_TEST_TOKEN ??= randomBytes(32).toString("hex");
 // The key the steps use to play a server's agent, through the agent API.
 process.env.WEFT_TEST_AGENT_TOKEN ??= randomBytes(32).toString("hex");
@@ -101,11 +104,14 @@ export default defineConfig({
   // and the run waited on the larger. Each shard still runs its own one at a time.
   fullyParallel: true,
   forbidOnly: true,
-  reporter: [["list"]],
+  reporter: [["list"], ["./tests/unanswered.ts", { port: CHROME }]],
   use: {
     baseURL: process.env.WEFT_TEST_URL,
     trace: "off",
-    launchOptions: { executablePath: process.env.CHROME_PATH || undefined, args: ["--no-sandbox"] },
+    launchOptions: {
+      executablePath: process.env.CHROME_PATH || undefined,
+      args: ["--no-sandbox", `--remote-debugging-port=${CHROME}`],
+    },
   },
   webServer: [
     {
