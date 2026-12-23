@@ -67,7 +67,7 @@ await step("on a server whose kernel has no IPv6, apps still run each in a conta
   const said = ran.all.split("\n").filter((l) => /^(apps|builds) run/.test(l));
   write(said.join("\n"));
   check(said.length === 2 && said.every((l) => / run in containers/.test(l)), said.join("; "));
-}, { known: "crates/adapters/runc/src/network.rs always gives pasta an IPv6 address, which it cannot set where the kernel has no IPv6; the agent then runs apps and builds as plain processes of its own user, isolated from nothing, and says so only in its log" });
+});
 await step("diagnose says what it finds of a server, and what it could not ask over SSH", async () => {
   await kai.weft(["servers", "diagnose", b.id]);
 });

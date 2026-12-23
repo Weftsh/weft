@@ -16,7 +16,8 @@ keeps two runners from passing the limit?
   the limit. It does nothing while agents are off (a new server would have no token to call home with).
 - **The pool** is built from what agents report and where apps are placed (decision 0024): every online
   server with its memory and what its apps set aside, and the servers Weft made in the account that have not
-  called in yet, as provisioning. Builds waiting for an app no server has room for add to `waiting_mb`. Only
+  called in yet, as provisioning. Builds waiting for an app no server has room for add to `waiting_mb` (together, see
+  the change of 23 December 2026 below). Only
   servers Weft made count against the account's limit and may be removed; a server the team connected over
   SSH only ever adds capacity (`PoolServer::removable`).
 - **One account acts**: the first connected one whose scaling is not `off`, the preferred provider. Changed 21
@@ -73,3 +74,10 @@ keeps two runners from passing the limit?
 
 Where it would hold, because the pool is steady or the account is at its limit, it may move one app from a full server to an
 almost empty one (decision 0246). When memory is short below the limit, a server is still added first.
+
+## Changed 23 December 2026: waiting apps are counted together
+
+Each waiting app was asked about alone, so three new apps that each fit into the same last gap counted as none waiting. They
+are now fitted one after the other into the room there is, each on the server placement names for it: first the apps failed
+servers hold (decision 0177), whose visitors are waiting, then new apps, the oldest deploy first. `waiting_mb` is what is left
+over. Only memory counts: that every server is at work (decision 0247) is no reason to add one.

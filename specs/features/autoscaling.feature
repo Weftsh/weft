@@ -234,6 +234,21 @@ Feature: Servers scale with load
     Then it prints "autoscaler: moving shop's production from srv_a to srv_c"
     And it does not print "to srv_b"
 
+  Scenario: Three new apps that each fit alone, and not together, add a server
+    Given a server with 1200 MB is connected
+    And the server took its next job
+    And I ran `weft clouds connect hetzner --region fsn1 --max-servers 2` with the hetzner token "provider-token"
+    And I ran `weft projects create blog --repo acme/shop`
+    And I ran `weft projects create docs --repo acme/shop`
+    And I ran `weft deploy shop`
+    And I ran `weft deploy blog`
+    And I ran `weft deploy docs`
+    When the autoscaler looks at the pool
+    And I run `weft activity`
+    Then it prints "autoscaler: added srv_"
+    And it prints "apps waiting for a server need 512 MB; apps set aside 0 of 1200 MB on active servers (0%)"
+    And the cloud holds 1 server of Weft's
+
   Scenario: A server is added so the next deploy lands on room kept spare, not on a booting server
     Given a server with 900 MB is connected
     And I ran `weft clouds connect hetzner --region fsn1 --max-servers 2` with the hetzner token "provider-token"
