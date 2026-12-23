@@ -26,6 +26,7 @@ Feature: weft.sh Marketplace landing page
     Then the page names "Self-Hosted Neon" and says beside its name that it cannot be installed yet
     And it says why to run it on your VPS, what will run there and how it will work
     And it gives no command to install it
+    And it shows how to give a project the Postgres you have, for production, and says what a preview gets
     And the plan fits without scrolling sideways at 1280, 768, 414, 390 and 375
 
   Scenario: Every catalog app has a page of its own that says it is a plan

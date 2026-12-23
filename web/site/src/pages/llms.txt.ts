@@ -1,6 +1,6 @@
 // `/llms.txt` (llmstxt.org): what Weft is, pricing, where its docs are, and keyless tool APIs, as Markdown.
 import type { APIRoute } from "astro";
-import { SITE } from "../content";
+import { SITE, STARTER_DOCS } from "../content";
 import { toolsSections } from "../tools/llms-tools.ts";
 
 export const GET: APIRoute = () =>
@@ -34,9 +34,9 @@ Human-readable pricing: ${SITE.url}/pricing
 
 ## Optional
 
-- [Nx monorepo starter](${SITE.url}/starter): MIT-licensed Vite + React, Hono API and BullMQ worker workspace wired for Weft Deploy
+- [Nx monorepo starter](${SITE.url}/starter): ${STARTER_DOCS.body}
 - [Moving from Vercel](${SITE.url}/move-from-vercel): what carries over from a Vercel project, and what to do about what does not
-- [Server hygiene & patch status](${SITE.url}/server-hygiene): seven read-only host probes (updates, unattended-upgrades, reboot-required, SSH, firewall, TLS expiry, Weft version drift); it reads and reports, and changes nothing: you own your server's security
+- [Server hygiene & patch status](${SITE.url}/server-hygiene): seven checks read from a server's own files (updates, unattended-upgrades, reboot-required, SSH, firewall, TLS expiry, Weft version drift); it reads and reports, and changes nothing: you own your server's security
 - [Pricing](${SITE.url}/pricing): self-hosting is free; what the hosted control plane costs
 - [Marketplace](${SITE.url}/marketplace): the databases, sign-in, queues and search being built to run on your own servers, Postgres first; none can be installed yet; the plan for each is at ${SITE.url}/marketplace/<slug>
 - [Tools](${SITE.url}/tools): keyless calculators and JSON APIs for people and agents

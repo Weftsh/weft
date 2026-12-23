@@ -2,7 +2,7 @@
 // agent does, and what a scenario's When gathered for its Thens to judge. Playwright runs one scenario at a time in
 // each worker, so a worker's module state is one scenario's, cleared before each.
 
-import { expect } from "@playwright/test";
+import { expect, type Locator } from "@playwright/test";
 import { createBdd } from "playwright-bdd";
 
 import { PAGES } from "../../src/content";
@@ -74,3 +74,11 @@ When("an agent reads {string}", async ({ request }, path: string) => {
   expect(answer.ok(), `${path}: ${answer.status()}`).toBe(true);
   state.read = await answer.text();
 });
+
+/** A value set without `--environment` goes to previews too: every branch's app would run on production's database. */
+export async function setsForProduction(commands: Locator) {
+  await expect(commands.first()).toBeVisible();
+  const sets = (await commands.allInnerTexts()).filter((command) => command.includes("weft env set "));
+  expect(sets.length, "it shows how a variable is set").toBeGreaterThan(0);
+  for (const set of sets) expect(set).toContain(" --environment production");
+}

@@ -44,4 +44,11 @@ export const MARKETPLACE = {
     env: "Env vars",
     finalTitle: "Put your app on the server first",
   },
+  /** On Neon's page alone: what to do today in its place, beside what the command for it printed. */
+  today: {
+    title: "The Postgres you have works today",
+    body: "Weft runs no database for you, and a project does not need it to. Give it the address of the one you have, at a provider or on a server of yours. The command reads it from a file here, so it stays out of your shell's history. Set for production alone, it reaches no preview: give those a database of their own.",
+    link: "Environment variables, in the guide →",
+    terminal: "Your own database, set for a project",
+  },
 } as const;

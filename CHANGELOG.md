@@ -162,10 +162,11 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   first, then the catalog, a line each, and says that none of it can be installed yet and what to do until then.
   A service's backups can be read again once shown, so one just asked for can be restored without loading the page anew.
 - Public SEO landing page at **weft.sh/marketplace**: every catalog app rendered from the same domain
-  catalog (held JSON, drift-checked in CI).
+  catalog (held JSON, drift-checked in CI), as an index by what an app needs.
 - Every Marketplace app has a page of its own at **weft.sh/marketplace/<slug>**, linked from its name in the list: why to
   run it on your own server, what will run there and how it will work. Each says first that it cannot be installed yet,
-  and opens on a drawing of the plan: your app, the service beside it, and what is not there yet dashed.
+  and opens on a drawing of the plan: your app, the service beside it, and what is not there yet dashed. Self-Hosted
+  Neon's also shows how to give a project's production the Postgres you have today.
 
 ### Docs
 
@@ -210,16 +211,14 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   - `/tools/cron-healthcheck` reads a cron schedule in words with its next five runs, and writes its `platform.json`.
 - The header keeps to one row on a laptop: its button dropped onto a second where the fonts arrived late. Starter and
   Server hygiene are in the footer and at /docs.
-- **/starter**, **/server-hygiene** and **/tools** open on what they are about: the starter's three apps, what a server's
-  hygiene looks like as the agent reads it and `weft servers list` prints it, and a call an agent can copy.
-  A command is copied as a shell runs it: without the `$` drawn before it, and with no empty line cutting it in two.
+- **/starter**, **/server-hygiene** and **/tools** open on what they are about: the starter's three projects as Weft lists
+  them, two servers with their updates waiting, and a call an agent can copy. The terminals on the first two show what
+  Weft really printed. A command is copied as a shell runs it: without the `$` drawn before it, and with no empty line
+  cutting it in two.
 - Marketing pages never show raw Markdown backticks in prose: content strings and the site-wide guardrails
   refuse `` `inline code` `` left in copy (use real `<code>` instead).
-- New `/starter` page for the Weft Nx monorepo starter (`Weftsh/weft-starter`): three apps (Vite + React web on
-  nginx ports 80/8080, Hono API, BullMQ `worker_only`), seven bounded packages, architecture gates,
-  variables you set yourself, a `weft login` / `projects create` / `deploy` quick start, and the GitHub Actions → Weft
-  deploy workflow. Linked from the nav, footer, docs, move-from-vercel and `llms.txt`. The starter is
-  MIT-licensed; Weft Deploy remains open-code / source-available under FSL-1.1-ALv2.
+- weft.sh/starter shows how a Vite and React site, a Hono API and a BullMQ worker in one repository deploy as three
+  projects, command by command. The starter's own repository is not public yet, and the page says so.
 - VPS sizing calculator at `/tools/vps-size`: framework, productions, previews, bandwidth and managed DB →
   recommended DigitalOcean droplet, Weft hosted cost, and a downloadable stack card. Keyless
   `POST /api/tools/vps-size` (decision 0211).

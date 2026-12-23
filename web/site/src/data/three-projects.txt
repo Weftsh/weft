@@ -1,0 +1,7 @@
+# What `weft projects list` answered once three projects were made from one repository, as /starter says to, on a control
+# plane with the hosted app domain (22 December 2026). Captured, never edited: run it again to change it.
+$ weft projects list
+NAME    REPO       URL
+api     acme/shop  https://api-ycw77j74.weft.cx
+web     acme/shop  https://web-gvnz76wd.weft.cx
+worker  acme/shop  https://worker-55qandsq.weft.cx
