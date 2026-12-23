@@ -23,6 +23,7 @@ pub mod change_feed;
 pub mod cloud_store;
 pub mod compute_provider;
 pub mod config_source;
+pub mod control_plane_log;
 mod deep;
 pub mod deployment_store;
 pub mod disk_write_store;
