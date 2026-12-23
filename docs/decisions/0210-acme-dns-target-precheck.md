@@ -1,6 +1,7 @@
 # 0210: ACME HTTP-01 waits until DNS points at this router
 
-Date: 2026-12-21. Status: accepted; changed the same day, below: DNS delays an order and never forbids it.
+Date: 2026-12-21. Status: accepted; changed the same day, below: DNS delays an order and never forbids it. Changed
+23 December 2026, at the end: a name Weft publishes itself is asked for by the control plane's word, not by a lookup.
 
 ## Question
 
@@ -130,3 +131,36 @@ them began. A name whose name servers do not answer kept each pass half a minute
 the hosts after it start in the past. Names are now looked up sixteen at a time, five seconds each at most, a name that
 takes longer being one with no record; orders still go one at a time; and each host's waits are counted from when it was
 looked at, or refused.
+
+## Changed 23 December 2026: Weft's own names go by the control plane's word
+
+The first deploy of a new project could wait up to an hour for HTTPS. The server's resolver was asked for the name before
+the control plane had published it, remembered "no such name", and the router held the certificate as for a custom domain
+whose owner has yet to make the record. For a name Weft publishes itself (decision 0050) the rule is now as follows;
+issues #421 (the record and the table) and #422 (the router) build it.
+
+- **A names pass that ends brings the store's record of a name to what it found or wrote at the provider**: the
+  addresses the name is published at. It does so also when it changed nothing there. A name the provider refused is not
+  recorded.
+- **The routing table carries those addresses, the word, or nothing.**
+- **With a word, the router goes by it and not by its own lookup.** If it leads to this router, the authority is asked at
+  once. After a refusal, it is asked again 1 minute after the first in a row, and 20 minutes after each later one.
+- **With no word it is as before**: the name is looked up, and where that finds nothing, asked for once an hour. So is a
+  name whose word leads to another server.
+
+Why:
+
+- **Weft's own names differ from custom domains** because the control plane made the record. It knows more of it than the
+  server's resolver, which may go on remembering for as long as the zone says that there was no such name.
+- **The table carries addresses and not yes or no**, so that the router judges them as it judges a lookup. The name of an
+  app that just moved here still leads to the server it left until a pass has moved it, and is not asked for before.
+- **A name with no word is looked up, and not held until it has one**: somebody may keep that name at the provider by hand, so
+  that Weft's own write is refused, and it may well lead here.
+- **A pass records also when it changed nothing**, because the control plane that published the name may have died before
+  it recorded it. Every later pass finds the name right, and would leave it without a word for good.
+- **20 minutes and not 15**, because the provider's name servers may answer later than its API, and every order made in
+  between is refused. Orders at 0, 1, 16, 31 and 46 minutes are the five failed validations Let's Encrypt forgives a name
+  in an hour. At 0, 1, 21, 41 and 61 no hour has more than four, and an hourly order made just before the word came is
+  the first of the row, so it adds none.
+
+`specs/tla/CertificateOrders.tla` holds this, with a version that breaks for each of the ways above it could go wrong.
