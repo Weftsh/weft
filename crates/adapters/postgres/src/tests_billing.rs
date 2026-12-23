@@ -1,10 +1,13 @@
 //! A team's billing lock on Postgres: held by one holder at a time, asked about from a connection of its own, and
 //! waited for with none of the pool's.
 
+use std::collections::BTreeSet;
 use std::time::Duration;
 
-use weft_domain::{TeamBilling, TeamId};
-use weft_ports::{BillingStore, BillingStoreError, MOST_WAIT_FOR_BILLING};
+use weft_domain::billing::STRIPE_EVENT_LEASE;
+use weft_domain::{TeamBilling, TeamId, Timestamp};
+use weft_ports::{BillingStore, BillingStoreError, MOST_WAIT_FOR_BILLING, StripeEventStore};
+use weft_testkit::stripe_event_store::updated;
 
 use super::{database_url, fresh, on_one_thread, reconnect, run, smallest};
 use crate::PgStores;
@@ -165,5 +168,36 @@ fn the_locks_of_many_teams_leave_connections_for_what_is_done_under_them() {
             }
         };
         assert!(tokio::time::timeout(Duration::from_secs(5), all).await.is_ok(), "they wait for one another");
+    });
+}
+
+/// Two control planes, each asking many times at once: an event handed to both would be handled twice at one moment.
+#[test]
+fn events_asked_for_at_once_by_two_control_planes_go_to_one_each() {
+    run(async {
+        let (ours, ()) = fresh().await;
+        let theirs = reconnect(&ours).await;
+        let now = Timestamp::from_millis(1_000_000_000);
+        for n in 0..20 {
+            let event = updated(&format!("evt_{n}"), &format!("sub_{n}"));
+            let (here, there) = tokio::join!(ours.keep_event(&event, now), theirs.keep_event(&event, now));
+            assert!(here.unwrap() != there.unwrap(), "delivered to both, and kept once");
+        }
+        let asked: Vec<_> = (0..40)
+            .map(|n| {
+                let stores = if n % 2 == 0 { ours.clone() } else { theirs.clone() };
+                tokio::spawn(async move { stores.take_event(now, STRIPE_EVENT_LEASE).await.unwrap() })
+            })
+            .collect();
+        let mut taken = Vec::new();
+        for one in asked {
+            taken.extend(one.await.unwrap().map(|taken| taken.event.id));
+        }
+        let each: BTreeSet<String> = taken.iter().cloned().collect();
+        assert_eq!(each.len(), taken.len(), "{taken:?}");
+        while let Some(left) = ours.take_event(now, STRIPE_EVENT_LEASE).await.unwrap() {
+            taken.push(left.event.id);
+        }
+        assert_eq!(taken.len(), 20, "and none is left out");
     });
 }

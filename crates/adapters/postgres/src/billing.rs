@@ -31,7 +31,7 @@ type BillingRow = (
     String,
 );
 
-fn unavailable(e: impl std::fmt::Display) -> BillingStoreError {
+pub(crate) fn unavailable(e: impl std::fmt::Display) -> BillingStoreError {
     BillingStoreError::Unavailable(e.to_string())
 }
 

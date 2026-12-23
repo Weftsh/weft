@@ -3,8 +3,8 @@
 //!
 //! A delivery's only credential is its signature: `Stripe-Signature` carries `t=<seconds>` and one or more
 //! `v1=<hex>`, each HMAC-SHA256 of `<t>.<body>` under the webhook secret, checked in constant time before the body is
-//! even parsed, and refused unless `t` is within five minutes. The event is then a prompt only: the plan is read
-//! from Stripe as it is now, under the team's billing lock, and stored before the answer (`specs/tla/PlanStanding.tla`).
+//! even parsed, and refused unless `t` is within five minutes. The event is then kept, and Stripe answered: it hangs up on
+//! one that takes long, so what the event is for is done after (`crate::stripe_events`, `specs/tla/PlanStanding.tla`).
 
 use axum::Json;
 use axum::body::Bytes;
@@ -12,11 +12,11 @@ use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use weft_application::{Checkout, PaidInvoice, PlanError, PlanShown, Prompt, plan_words_discounted};
+use weft_application::{Checkout, PlanError, PlanShown, plan_words_discounted};
 use weft_contracts::{BillingView, CheckoutLink, ErrorCode, PortalLink};
-use weft_domain::billing::quantity;
+use weft_domain::billing::{StripeObject, quantity};
 use weft_domain::{NeedsPlan, PlanStanding, Timestamp};
-use weft_ports::MessageAuth;
+use weft_ports::{MessageAuth, StripeEvent};
 
 use super::Team;
 use super::failure::Failure;
@@ -155,6 +155,8 @@ pub(super) async fn portal<S: Stores>(
 /// The part of an event Weft reads: what its object is, and its id. Never its standing.
 #[derive(Debug, Deserialize)]
 struct Event {
+    /// The same however often Stripe delivers it.
+    id: String,
     #[serde(rename = "type")]
     kind: String,
     data: EventData,
@@ -183,20 +185,30 @@ struct EventObject {
     amount_paid: Option<i64>,
 }
 
-impl EventObject {
-    /// What an invoice says of who paid it. Stripe writes an event in the version its endpoint was made with, not the
-    /// one Weft's own calls name, so the subscription is looked for in both places it has been.
-    fn paid(self) -> PaidInvoice {
+impl Event {
+    /// What is kept of it until it is handled, or `None` for one Weft does nothing with. Of an invoice, only one that was
+    /// paid may credit a referrer. Stripe writes an event in the version its endpoint was made with, not the one Weft's own
+    /// calls name, so an invoice's subscription is looked for in both places it has been.
+    fn kept(self) -> Option<StripeEvent> {
+        let object = self.data.object;
+        let about = StripeObject::parse(&object.object)?;
+        if about == StripeObject::Invoice && self.kind != "invoice.paid" {
+            return None;
+        }
         let subscription =
-            [self.parent.pointer("/subscription_details/subscription"), Some(&self.subscription)]
+            [object.parent.pointer("/subscription_details/subscription"), Some(&object.subscription)]
                 .into_iter()
                 .flatten()
                 .find_map(Value::as_str);
-        PaidInvoice {
+        Some(StripeEvent {
+            id: self.id,
+            kind: self.kind,
+            about,
             subscription: subscription.map(str::to_owned),
-            customer: self.customer.filter(|customer| !customer.is_empty()),
-            amount_paid: self.amount_paid.unwrap_or(0),
-        }
+            customer: object.customer.filter(|customer| !customer.is_empty()),
+            amount_paid: object.amount_paid.unwrap_or(0),
+            object: object.id,
+        })
     }
 }
 
@@ -217,65 +229,20 @@ pub(super) async fn deliver<S: Stores>(
     }
     let event: Event = serde_json::from_slice(&body)
         .map_err(|e| Failure::new(ErrorCode::InvalidInput, format!("not an event Stripe sends: {e}")))?;
-    let named = event.data.object;
-    // Only a paid invoice may credit a referrer; other invoice events are acknowledged and ignored.
-    if named.object == "invoice" {
-        if event.kind != "invoice.paid" {
-            return Ok((StatusCode::OK, Json(json!({ "ignored": event.kind }))));
-        }
-        return award_referral(&state, &named.paid(), &event.kind).await;
-    }
-    let prompt = match named.object.as_str() {
-        "checkout.session" => Prompt::Session(named.id),
-        "subscription" => Prompt::Subscription(named.id),
-        _ => return Ok((StatusCode::OK, Json(json!({ "ignored": event.kind })))),
+    let kind = event.kind.clone();
+    let Some(event) = event.kept() else {
+        return Ok((StatusCode::OK, Json(json!({ "ignored": kind }))));
     };
-    // Stripe sends it again on anything but a 2xx, so a failure here is never the delivery's.
-    let kept = plan.prompt(&prompt).await.map_err(|e| {
-        // Said here as well: what is wrong may be Stripe's answer, which only the operator can look into.
-        eprintln!("Stripe's {} was not taken, and what was stored of the plan stands: {e}", event.kind);
-        Failure::new(ErrorCode::Unavailable, e.to_string())
+    // Stripe sends it again on anything but a 2xx, and never after one: it is told so only once the event is kept.
+    plan.accept(&event).await.map_err(|e| {
+        eprintln!(
+            "billing: Stripe's {} ({}) was not kept, and Stripe sends it again: {e}",
+            event.kind, event.id
+        );
+        Failure::from(e)
     })?;
-    let Some(kept) = kept else {
-        return Ok((StatusCode::OK, Json(json!({ "ignored": event.kind }))));
-    };
-    state.capture_plan(&kept.billing.team, kept.moved);
-    Ok((StatusCode::OK, Json(json!({ "standing": kept.billing.standing.as_str() }))))
-}
-
-/// Credits the referrer when a referred team's invoice paid more than $0 (decision 0197).
-async fn award_referral<S: Stores>(
-    state: &AppState<S>,
-    invoice: &PaidInvoice,
-    kind: &str,
-) -> Result<(StatusCode, Json<Value>), Failure> {
-    let Some(rewards) = state.referral_rewards() else {
-        return Ok((StatusCode::OK, Json(json!({ "ignored": kind }))));
-    };
-    let awarded = rewards
-        .on_paid_invoice(invoice)
-        .await
-        .map_err(|e| Failure::new(ErrorCode::Unavailable, e.to_string()))?;
-    let Some(awarded) = awarded else {
-        return Ok((StatusCode::OK, Json(json!({ "ignored": kind }))));
-    };
-    state.capture(
-        &awarded.referrer_team,
-        "referral_credit_awarded",
-        std::collections::BTreeMap::from([
-            ("referred_team".to_owned(), awarded.referred_team.to_string()),
-            ("amount_cents".to_owned(), awarded.amount_cents.to_string()),
-            ("stripe_balance_tx".to_owned(), awarded.stripe_balance_tx),
-        ]),
-    );
-    Ok((
-        StatusCode::OK,
-        Json(json!({
-            "credited": true,
-            "referrer_team": awarded.referrer_team.to_string(),
-            "amount_cents": awarded.amount_cents,
-        })),
-    ))
+    billed.kept.notify_one();
+    Ok((StatusCode::OK, Json(json!({ "accepted": kind }))))
 }
 
 /// Whether `header` signs `body` under `auth`, within `TOLERANCE_SECONDS` of `now`: any of its `v1` may match.
@@ -304,3 +271,7 @@ pub(super) mod tests;
 #[cfg(test)]
 #[path = "billing_gates_tests.rs"]
 mod gates_tests;
+
+#[cfg(test)]
+#[path = "billing_events_tests.rs"]
+mod events_tests;
