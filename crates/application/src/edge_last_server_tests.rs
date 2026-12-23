@@ -14,7 +14,7 @@ impl World {
             block_on(world.servers.stand(&last.id, Standing::Active, Standing::Draining, false)).unwrap()
         );
         let refused = world.destroy(&last).unwrap_err().to_string();
-        assert!(refused.contains("takes it off this server"), "{refused}");
+        assert!(refused.contains("until the cloud has moved it to another server"), "{refused}");
         world.look(published);
         assert_eq!((world.pair(), world.routed_to()), ((None, None), Some(last.id.clone())));
         (world, last)
