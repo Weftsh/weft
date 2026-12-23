@@ -5,9 +5,9 @@ import path from "node:path";
 import { createRequire } from "node:module";
 
 export const E = process.env.WEFT_E2E ?? "/tmp/weft-e2e";
-export const TREE = process.env.WALK_TREE;
-export const OUT = process.env.WALK_OUT;
 export const HERE = path.dirname(new URL(import.meta.url).pathname);
+export const TREE = process.env.WALK_TREE ?? path.resolve(HERE, "../..");
+export const OUT = process.env.WALK_OUT;
 export const CP = "http://127.0.0.1:4700";
 /** Where the names Weft gives its apps are. */
 export const ZONE = "weft.localhost";

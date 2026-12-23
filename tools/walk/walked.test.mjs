@@ -225,10 +225,14 @@ test("on a fresh clone, with no folder for the recordings, a whole walk is writt
   }
 });
 
-test("a whole walk builds before its own tests run, since one of them needs what the build installs", () => {
+// press.test.mjs opens a browser with the dashboard's Playwright, which a fresh clone does not have, and looked for it
+// where WALK_TREE says, which is nowhere but for another checkout. It passed on a machine with a Playwright of its own.
+test("a whole walk's own tests run with the Playwright its build installs", () => {
   const t = tree();
-  // press.test.mjs opens a browser with the dashboard's Playwright, which a fresh clone does not have.
-  t.put("tools/walk/shop.test.mjs", 'import fs from "node:fs";\nfs.readFileSync(new URL("../../web/dashboard/out/index.html", import.meta.url));\n');
+  t.put(".git/info/exclude", "node_modules\n");
+  t.standIn("pnpm", `case "$*" in install*) at=dashboard/node_modules/@playwright/test; mkdir -p $at; echo 'exports.whose = "the dashboard";' > $at/index.js ;; esac\n${PNPM}`);
+  fs.copyFileSync(path.join(HERE, "stack.mjs"), path.join(t.at, "tools/walk/stack.mjs"));
+  t.put("tools/walk/shop.test.mjs", 'import { playwright } from "./stack.mjs";\nif (playwright().whose !== "the dashboard") throw new Error("another Playwright");\n');
   const { code, said } = t.walk();
   assert.equal(code, 0, said);
   assert.match(said, /as walked/);
