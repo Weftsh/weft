@@ -1,4 +1,4 @@
-# 0250: What a line of the control plane's log may carry out of the server
+# 0252: What a line of the control plane's log may carry out of the server
 
 Date: 2026-12-23. Status: accepted. Extends 0028.
 

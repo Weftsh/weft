@@ -1,4 +1,4 @@
-//! A line of the control plane's own log, and what of it may leave the server (decision 0250). The server holds every
+//! A line of the control plane's own log, and what of it may leave the server (decision 0252). The server holds every
 //! team's credentials, so a field leaves only when [`FIELDS`] names it, and text only once it is cleaned: what could be a
 //! value, an address or a key is replaced by a word that says what stood there.
 
