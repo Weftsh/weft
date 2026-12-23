@@ -1,5 +1,7 @@
 //! Static gates for MCP → internal HTTP bridging (PR #78 review):
-//! 1. Keyless `Router::oneshot` hops must forward `x-forwarded-for` / `x-real-ip` / `user-agent`.
+//! 1. A keyless `Router::oneshot` hop hands on whose call it is as a `Visitor`, and in no header: anyone may send
+//!    `x-forwarded-for`, so a rate kept by it is kept by what a caller says (decision 0211). It passes on their
+//!    `user-agent`.
 //! 2. MCP/API wrapper tests must assert on parsed error codes, not disjunctive `contains(…) || contains(…)`
 //!    that can pass against `(internal)` fallback text.
 
@@ -9,7 +11,8 @@ use crate::scan::{split_rust_statements, strip_comments_preserving_newlines};
 
 const MCP_HTTP: &str = "bins/control-plane/src/http/mcp_http.rs";
 
-const FORWARD_HEADERS: [&str; 3] = ["x-forwarded-for", "x-real-ip", "user-agent"];
+/// The headers that say whose request it is, which no hop writes or reads.
+const WHOSE: [&str; 4] = ["x-forwarded-for", "x-real-ip", "FORWARDED", "forwarded"];
 
 /// Error-code needles that must not appear together in a disjunctive `contains` assert.
 const ERROR_CODES: [&str; 6] =
@@ -18,7 +21,7 @@ const ERROR_CODES: [&str; 6] =
 /// Problems in the MCP hop module and its neighbouring HTTP tests.
 pub(crate) fn shape(root: &Path, files: &[String]) -> Vec<String> {
     let mut problems = Vec::new();
-    problems.extend(oneshot_forwards_client_headers(root));
+    problems.extend(oneshot_hands_on_the_visitor(root));
     for file in files.iter().filter(|f| error_assert_scan(f)) {
         let Ok(text) = std::fs::read_to_string(root.join(file)) else { continue };
         problems.extend(disjunctive_error_contains(file, &text));
@@ -26,25 +29,38 @@ pub(crate) fn shape(root: &Path, files: &[String]) -> Vec<String> {
     problems
 }
 
-fn oneshot_forwards_client_headers(root: &Path) -> Vec<String> {
-    let text = match std::fs::read_to_string(root.join(MCP_HTTP)) {
-        Ok(text) => text,
-        Err(error) => return vec![format!("{MCP_HTTP}: {error}")],
-    };
-    let code = strip_comments_preserving_newlines(&text);
+fn oneshot_hands_on_the_visitor(root: &Path) -> Vec<String> {
+    match std::fs::read_to_string(root.join(MCP_HTTP)) {
+        Ok(text) => hop(&text),
+        Err(error) => vec![format!("{MCP_HTTP}: {error}")],
+    }
+}
+
+fn hop(text: &str) -> Vec<String> {
+    let code = strip_comments_preserving_newlines(text);
     let mut problems = Vec::new();
     if !code.contains("oneshot") {
         problems.push(format!(
             "{MCP_HTTP}: missing Router::oneshot hop; keyless MCP tools must forward through the tools router"
         ));
     }
-    for header in FORWARD_HEADERS {
-        if !code.contains(header) {
-            problems.push(format!(
-                "{MCP_HTTP}: oneshot hop must forward `{header}` so keyless rate limits stay per client IP \
-                 (PR #78)"
-            ));
-        }
+    if !code.contains(".extension(visitor)") {
+        problems.push(format!(
+            "{MCP_HTTP}: oneshot hop must hand on whose call it is (`.extension(visitor)`), or every MCP caller shares \
+             one rate"
+        ));
+    }
+    if !["header::USER_AGENT", "\"user-agent\""].iter().any(|name| code.contains(name)) {
+        problems.push(format!("{MCP_HTTP}: oneshot hop must pass on the caller's `user-agent`"));
+    }
+    for header in WHOSE
+        .iter()
+        .filter(|header| code.contains(&format!("{header}\"")) || code.contains(&format!("header::{header}")))
+    {
+        problems.push(format!(
+            "{MCP_HTTP}: `{header}` says whose call it is, and anyone may send it: ask `visitors.rs`, and hand on the \
+             `Visitor` it names (decision 0211)"
+        ));
     }
     problems
 }

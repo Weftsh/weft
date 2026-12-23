@@ -142,10 +142,10 @@ pub fn router<S: Stores>(state: AppState<S>) -> Router {
         .route_layer(middleware::from_fn_with_state(state.clone(), auth::require_token::<S>));
     let agents = agent_routes(&state);
     // MCP's authenticated calls go to the API; keyless tools go to `/api/tools/*` (decisions 0161, 0213).
-    let tools = tools::routes::<S>().with_state(state.clone());
+    let tools = tools::routes(&state).with_state(state.clone());
     let mcp = mcp_http::routes::<S>(api.clone().with_state(state.clone()), tools);
     let strangers =
-        open::<S>().merge(pages::<S>()).layer(axum::extract::DefaultBodyLimit::max(LARGEST_OPEN_BODY));
+        open(&state).merge(pages::<S>()).layer(axum::extract::DefaultBodyLimit::max(LARGEST_OPEN_BODY));
     Router::new()
         .merge(strangers)
         .merge(api)
@@ -175,14 +175,14 @@ fn webhooks<S: Stores>() -> Router<AppState<S>> {
 }
 
 /// What anyone may read, with no credential: whether the control plane is up, and its API's OpenAPI document.
-fn open<S: Stores>() -> Router<AppState<S>> {
+fn open<S: Stores>(state: &AppState<S>) -> Router<AppState<S>> {
     Router::new()
         .route("/healthz", get(|| async { "ok" }))
         .route(weft_contracts::openapi::OPENAPI_ROUTE, get(openapi::serve))
         // How an MCP client signs in, and the page where a person lets it in (decision 0161).
         .merge(oauth::routes::<S>())
         // Keyless weft.sh tools, proxied from Caddy on the marketing host.
-        .merge(tools::routes::<S>())
+        .merge(tools::routes(state))
 }
 
 /// Pages for a browser: their credential is the session cookie they set.

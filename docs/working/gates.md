@@ -80,7 +80,10 @@ CI minutes are a cost we keep as low as possible without lowering the bar. CI co
   minutes when it runs crate tests, fourteen otherwise, and its job twenty-five, so that a green run is never killed
   for the time its caches take (run 50892613474); the check holds both floors. A laptop still runs every gate in one
   process (`cargo xtask gates` / `affected`). Linux jobs take `vars.WEFT_LINUX_RUNNER` when set, else `ubuntu-latest`.
-- Beside CI on a pull request only `cla.yml`, a two-minute job that reads no code: whether the author signed `CLA.md`
+- `factory` (`factory.yml`, decision 0242) is what a merge waits for besides: `review-pass` on, and QA's and the
+  reviewer's PASS on the newest commit, with `Architecture: sound` for a change to the rules, the checks or the pipeline.
+  Until the label is on, the check is not there. Red is no fault in the code, and does not count as CI. It takes seconds.
+- Beside CI on a pull request also `cla.yml`, a two-minute job that reads no code: whether the author signed `CLA.md`
   (decision 0110), and, for a change to what the build compiles with (a manifest, `Cargo.lock`, the toolchain,
   `.cargo/`), `build-time.yml`: two clean builds, about eight minutes (decision 0163). On `main`, `deploy-build.yml`
   builds what weft.sh runs beside CI, and `deploy.yml` ships it once CI is green (decision 0215).

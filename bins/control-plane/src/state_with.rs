@@ -67,6 +67,13 @@ impl<S: Stores> AppState<S> {
         self
     }
 
+    /// Believes the proxies at `proxies`, and nobody else, about who a visitor is (`WEFT_TRUSTED_PROXIES`).
+    #[must_use]
+    pub fn with_trusted_proxies(mut self, proxies: Vec<weft_domain::IpNet>) -> Self {
+        self.visitors = Arc::new(crate::visitors::Visitors::behind(proxies));
+        self
+    }
+
     /// Signs preview grants with `signer` instead of a key that lives as long as this process.
     #[must_use]
     pub fn with_signer(mut self, signer: impl Signer + 'static) -> Self {

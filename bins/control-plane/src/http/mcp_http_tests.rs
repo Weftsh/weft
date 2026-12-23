@@ -31,13 +31,13 @@ async fn call(app: &Router, token: &str, tool: &str, arguments: Value) -> (Strin
 }
 
 /// What the tool a call named said, and whether it was an error.
-fn said(answered: &Answer) -> (String, bool) {
+pub(super) fn said(answered: &Answer) -> (String, bool) {
     assert_eq!(answered.status, StatusCode::OK, "{}", answered.body);
     let result = &answered.json()["result"];
     (result["content"][0]["text"].as_str().unwrap_or_default().to_owned(), result["isError"] == json!(true))
 }
 
-fn hello() -> Value {
+pub(super) fn hello() -> Value {
     json!({"jsonrpc": "2.0", "id": 1, "method": "initialize",
         "params": {"protocolVersion": "2025-11-25", "capabilities": {}, "clientInfo": {"name": "t", "version": "1"}}})
 }
@@ -122,32 +122,6 @@ async fn without_a_token_slash_v1_mcp_is_401_and_keyless_path_serves_calculators
     assert_eq!(discovery.json()["transport"]["health"], "http://cp.weft.test/healthz");
 }
 
-#[tokio::test]
-async fn keyless_rate_limits_are_isolated_per_forwarded_ip() {
-    let app = router(state());
-    let savings = json!({
-        "jsonrpc": "2.0", "id": 1, "method": "tools/call",
-        "params": {"name": "vercel_savings", "arguments": {"team_seats": 1, "monthly_bandwidth_gb": 10}}
-    });
-    // Exhaust the 30/min bucket for 203.0.113.10 (vercel_savings limiter). MCP wraps 429 as isError.
-    let mut limited = false;
-    for _ in 0..40 {
-        let answered = mcp_keyless(&app, &[("x-forwarded-for", "203.0.113.10")], &savings).await;
-        assert_eq!(answered.status, StatusCode::OK, "{}", answered.body);
-        if answered.json()["result"]["isError"] == json!(true) {
-            let (said, _) = said(&answered);
-            assert!(said.starts_with("`vercel_savings` is called too often: try again in "), "{said}");
-            assert!(said.ends_with(" (rate_limited)"), "{said}");
-            limited = true;
-            break;
-        }
-    }
-    assert!(limited, "expected 203.0.113.10 to hit the keyless rate limit");
-    let other = mcp_keyless(&app, &[("x-forwarded-for", "203.0.113.20")], &savings).await;
-    assert_eq!(other.status, StatusCode::OK, "another IP must keep its own bucket: {}", other.body);
-    assert_eq!(other.json()["result"]["isError"], false, "{}", other.body);
-}
-
 /// `vercel_json_check` asked of `document`, as a client writes the call.
 fn check_of(document: &str) -> String {
     format!(
@@ -172,28 +146,6 @@ async fn keyless_mcp_refuses_a_body_larger_than_its_largest_tool_takes() {
         assert_eq!(checked.status, StatusCode::OK, "{}", checked.body);
         assert_eq!(checked.json()["result"]["isError"], false, "{}", checked.body);
     }
-}
-
-#[tokio::test]
-async fn every_keyless_message_is_counted_whatever_it_says() {
-    let app = router(state());
-    let from = |address: &'static str| [("x-forwarded-for", address)];
-    // Not a message at all, which no tool ever counted.
-    let mut answered = 0;
-    let refused = loop {
-        let said = send(&app, Method::POST, "/v1/mcp/keyless", &from("203.0.113.30"), "{").await;
-        if said.status != StatusCode::OK || answered == 2_000 {
-            break said;
-        }
-        answered += 1;
-    };
-    // A few more on a slow machine, as one comes back every fifth of a second.
-    assert!(answered >= 300, "{answered}");
-    assert_eq!(refused.status, StatusCode::TOO_MANY_REQUESTS, "after {answered}: {}", refused.body);
-    assert!(refused.body.contains("rate_limited"), "{}", refused.body);
-    assert_eq!(refused.headers[header::RETRY_AFTER], "1");
-    let other = mcp_keyless(&app, &from("203.0.113.31"), &hello()).await;
-    assert_eq!(other.status, StatusCode::OK, "another address keeps its own: {}", other.body);
 }
 
 #[tokio::test]
