@@ -158,6 +158,9 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ### Platform
 
+- **Debian 13 works again.** Since 0.1.8 installing Weft on it stopped at "pasta does not acknowledge TCP keep-alives", and
+  an agent already there could give no app a network: its pasta prints no version where a program reads it. Weft now asks
+  the package.
 - **Claude on the web can read your projects** ([decision 0241](docs/decisions/0241-mcp-from-the-web-to-read.md)). Add your
   control plane's MCP address there as a connector: a page says that claude.ai asks, and lets it read every project or
   those you tick. It sees deployments, build logs, logs, metrics and uptime, can change nothing, and is never shown a

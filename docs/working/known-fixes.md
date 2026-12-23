@@ -186,6 +186,10 @@ A new one goes at the end, under 600 characters; what takes more goes to `docs/s
   `_exit`, unflushed, so through a pipe its help is cut short before it. Ask a program whether it takes an option by how
   `<program> <option> --version` ends, never by its help. Debian's own pasta is Ubuntu 25.10's (questing): its package
   and source (`.orig.tar.xz`) come from `archive.ubuntu.com`, to unpack and read, never run.
+- The install on Debian 13 stopped at "pasta  does not acknowledge TCP keep-alives" (no version between the two spaces), and
+  an agent there said "pasta --version printed nothing": `--version` is lost through a pipe for the same reason. Its
+  version is its package's then, from `dpkg-query` (decision 0202). A change to the install runs the VM suite before it
+  merges: this one came in 30 minutes after the last run of it.
 - In the cloud sandbox, downloading a third-party server and running it (MinIO, workerd) is refused by the
   permission checker, twice each. Do not retry: use a stand-in (moto, `tools/e2e/*.mjs`) or ask the maintainer.
 - `cargo xtask check` refuses `std::net` in the domain, ports, application and contracts, even for a plain
