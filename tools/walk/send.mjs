@@ -87,7 +87,7 @@ export function ask(url, { method = "GET", headers = {}, body, host, to, from, t
   const target = to ?? at.host;
   const secure = at.protocol === "https:" || tls;
   const [hostname, port] = [target.replace(/:\d+$/, ""), Number(/:(\d+)$/.exec(target)?.[1] ?? (secure ? 443 : 80))];
-  const options = { hostname, port, path: at.pathname + at.search, method, headers: { host: named, ...headers }, agent: false, timeout: timeout * PATIENCE, ...(from ? { localAddress: from } : {}) };
+  const options = { hostname, port, path: at.pathname + at.search, method, headers: { host: named, ...headers }, agent: false, timeout: timeout * PATIENCE, ...(from ? { localAddress: from, family: from.includes(":") ? 6 : 4 } : {}) };
   if (secure) Object.assign(options, { servername: named.replace(/:\d+$/, ""), ...(tls ?? {}) });
   const asked = [
     `> ${method} ${secure ? "https" : "http"}://${named}${at.pathname}${at.search}`,
