@@ -63,6 +63,7 @@ impl From<InstallError> for Failure {
             InstallError::Remote(_)
             | InstallError::ScriptFailed { .. }
             | InstallError::TimedOut { .. }
+            | InstallError::SaidTooMuch { .. }
             | InstallError::Unsafe(_)
             | InstallError::KeyDoesNotOpen => ErrorCode::Unavailable,
         };
