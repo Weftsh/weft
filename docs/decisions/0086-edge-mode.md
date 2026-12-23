@@ -1,6 +1,6 @@
 # 0086: Edge mode: one stable address on two of a team's cloud servers, which fail over between them
 
-Date: 2026-12-05 (amended 2026-12-20: allow enabling with one online production server; standby activates automatically when a second joins). Status: accepted.
+Date: 2026-12-05 (amended 2026-12-20: allow enabling with one online production server; standby activates automatically when a second joins; 2026-12-22: which servers the address may move to, and what they are told before). Status: accepted.
 
 ## Question
 
@@ -81,6 +81,35 @@ apex needs an A record that follows it (decision 0064). How does a team get one 
   when it differs. A provider call that failed, or that crossed another control plane's, is put right on the next pass.
   One the provider answered with a refusal is said once in the team's activity log and mailed (decision 0100; 21 December
   2026): only a person can put it right.
+  Changed 22 December 2026 (`specs/tla/EdgeAddress.tla`; issues #296 to #299 build it, and until each is merged what it
+  changes is as above): the address used to go to a third server whose router had been told of no app but its own, and
+  left a holder that served because the control plane was what its agent could not reach.
+  - *Every server that may hold the address has its part in the edge ahead of time*: the address and where each app
+    runs, in its routing table, and the team's other servers believe what it passes on. Waiting to route the address
+    until the new holder has fetched its table would never end while the control plane is what fails.
+  - *Those are the servers Weft made in the edge's account, in a region the provider routes the address to, active,
+    labelled `prod`, and able to add the address where the provider needs that.* Whether one is online, or its router up,
+    does not count, so a server that comes back finds its part where it was. Preview servers and servers over SSH are
+    left out, so no router believes more servers than it has to. A server has its part too while the edge names it, and
+    while the provider may still route the address to it, whatever became of it. For that the edge's record says that
+    the address may be routed to a server before the provider is asked to move it there, not only once the provider has
+    answered, as an answer can be lost; and a table is built from the servers first and the edge's record after them.
+  - *Quiet is not failed.* A holder whose agent has not called for a minute has its router asked, as failover asks it
+    (decision 0177). While that answers, it keeps the address, as an app stays on such a server: its visitors are
+    served, and a move would break their connections to mend nothing. Its table grows old meanwhile, so once its agent
+    has been quiet for five minutes the address moves to a server whose agent calls and which has its part, if there is
+    one. An app that was moved, or a new preview, may not be reached through it until then: that is accepted. A holder
+    whose agent calls and says its router is down is replaced at once, as is one that leaves the pool.
+  - *With no server's agent calling, a server whose router answers holds the address*: the holder first, then the
+    standby, then any other that may hold it. One that has its part comes before one that has not, but a holder that
+    answers is left alone for its five minutes. When every agent is quiet it is most likely the control plane that is
+    out of reach, and taking every name off a working address then would break what works. Only when no router answers
+    do Weft's names go back to each server's own address.
+  - *A control plane that has just started moves no address for quiet in its first minute*, as for apps (decision 0177):
+    after an outage of its own every agent has been quiet, and none has had a chance to call.
+
+  Of the servers that can take the address, those that have their part come first, the standby before the others in each
+  case, then the most free memory. With none that has it, one is still taken.
 - **A server leaves the edge before it leaves the pool.** A server that starts draining, is labelled away from `prod`,
   or is removed is replaced in the edge at the next pass, and a retired server is not destroyed while the edge names it
   or the provider routes the address to it. Changed 21 December 2026: where the edge has no holder, because no server is
@@ -112,9 +141,12 @@ apex needs an A record that follows it (decision 0064). How does a team get one 
 an edge's or given back, and the address of an edge that is on never is. `specs/tla/EdgeGivenBack.tla` models letting
 the address go: no name leads to an address that was given back, nor to the last server that carried it once that one is
 destroyed, and both go in the end. `specs/tla/EdgeAddress.tla` models two control planes, the provider and servers that
-fail, recover, drain and are destroyed: the record never names a server that is gone, the address is never routed to a
-destroyed server while an active one is up, a failed holder is replaced while another server is up, and a server that
-drained is destroyed in the end, the last one too.
+are cut off, stop answering, recover, drain and are destroyed, each with the routing table it last fetched: the record
+never names a server that is gone, no server is destroyed with the address while another is to take it, the address never
+goes to a server without its part in the edge while another that has one could take it, a quiet holder that answers keeps
+it until its five minutes are over, the server the address is routed to is never told to stop passing, the address ends up
+on a server that answers and passes on while there is one, and a server that drained is destroyed in the end, the last one
+too.
 
 ## Why
 
@@ -139,6 +171,11 @@ glance. Choosing edge servers as placement does keeps them where there is headro
   from the store alone, and announces what changed, even where the call to the provider then fails. After that, each
   cloud is told in a queue of its own, one team at a time, as each call holds one of the database's connections for the
   team's edge lock: a cloud that hangs delays only the addresses it holds itself.
+  Changed 22 December 2026, with the rules above: a server that stops is asked first, and one that does not answer takes
+  up to 10 seconds to say so (`CHECK_TIMEOUT`), so its failover takes up to a minute and 40 seconds. A router that stops
+  while its agent runs is replaced as fast as before. A holder whose agent alone is quiet gives the address up after five
+  to five and a half minutes. In the first minute of a control plane, a holder that stopped keeps the address until that
+  minute and the next pass are over.
 - A production with a custom domain on an A record is still moved only by a person's drain (decision 0071), edge mode
   or not: its owner may have pointed the record at the server before edge mode was on, and Weft can see neither which
   address a domain's record holds nor when the domain was added. Its forwarding window, and the server kept for it,

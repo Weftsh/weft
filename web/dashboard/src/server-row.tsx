@@ -230,6 +230,7 @@ export function ServerRow({ server, peers, cloud, edge, onChanged, onRemoved }: 
           id={server.id}
           user={server.host?.split("@")[0]}
           addKey={server.add_key}
+          installCommand={server.install_command}
           onInstalled={(done) => {
             setInstalled(done);
             onChanged();

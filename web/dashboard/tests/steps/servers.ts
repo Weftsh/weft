@@ -4,7 +4,8 @@
 import { expect, type Page } from "@playwright/test";
 import { createBdd } from "playwright-bdd";
 
-import { advanced, asAgent, asOperator, reveal, test } from "./fixtures.ts";
+import { URL, advanced, asAgent, asOperator, reveal, test } from "./fixtures.ts";
+import { ownToken } from "./own-token.ts";
 
 const { Given, When, Then } = createBdd(test);
 
@@ -30,10 +31,16 @@ export function thatServer(): Connected {
 export const row = (page: Page, name: string) =>
   page.getByRole("list", { name: "Servers" }).getByRole("listitem", { name });
 
-export async function connect(request: Parameters<typeof asOperator>[0], host: string, port?: string): Promise<void> {
+export async function connect(
+  request: Parameters<typeof asOperator>[0],
+  host: string,
+  port?: string,
+  user?: string,
+): Promise<void> {
   connected = (await asOperator(request, "POST", "/v1/servers", {
     host,
     ...(port ? { port } : {}),
+    ...(user ? { user } : {}),
   })) as Connected;
 }
 
@@ -44,6 +51,13 @@ Given("the team connected the server {string}", async ({ request }, host: string
 Given("the team connected the server {string} on port {string}", async ({ request }, host: string, port: string) => {
   await connect(request, host, port);
 });
+
+Given(
+  "the team connected the server {string} as {string} on port {string}",
+  async ({ request }, host: string, user: string, port: string) => {
+    await connect(request, host, port, user);
+  },
+);
 
 Given("a server {string} with {int} MB has called in", async ({ request }, server: string, memory: number) => {
   // Calling for work is how an agent says it is there; with so little memory it is given none.
@@ -88,11 +102,21 @@ When("I copy the command that adds that server's key", async ({ page, context })
   await expect(server.getByText("Copied.")).toBeVisible();
 });
 
-When("I ask for that server's install script", async ({ page }) => {
+/** The command that installs `id`, once its row shows it. */
+const installCommand = (page: Page, id: string) =>
+  row(page, id)
+    .getByRole("figure")
+    .filter({ hasText: `weft servers install-script ${id}` });
+
+When("I ask for the command that installs that server", async ({ page }) => {
   const { id } = thatServer();
-  await row(page, id)
-    .getByRole("button", { name: `Show the install script for ${id}` })
-    .click();
+  const asked: string[] = [];
+  page.on("request", (request) => asked.push(new globalThis.URL(request.url()).pathname));
+  const button = row(page, id).getByRole("button", { name: `Show the install command for ${id}` });
+  await button.click();
+  await expect(installCommand(page, id)).toBeVisible();
+  await expect(button).toHaveCount(0);
+  expect(asked.filter((path) => path.includes(id))).toEqual([]);
 });
 
 // The control plane's answer to an install, held so a step can see the page while Weft tries; every step that reads
@@ -175,32 +199,42 @@ Then("the clipboard holds the command the API gives for that server", async ({ p
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(thatServer().add_key);
 });
 
-Then("the page does not show that server's install script", async ({ page }) => {
-  await expect(page.getByText("WEFT_AGENT_TOKEN")).toHaveCount(0);
+Then("the page does not show the command that installs that server", async ({ page }) => {
+  const { id } = thatServer();
+  await expect(row(page, id).getByRole("button", { name: `Show the install command for ${id}` })).toBeVisible();
+  await expect(page.getByText("weft servers install-script")).toHaveCount(0);
 });
 
-// An install key (decision 0180): wse1.<team>.<server>.<stamp>.<signature>.
-const INSTALL_KEY = /wse1\.([a-z0-9_]+)\.([a-z0-9_]+)\.(\d+)\.([0-9a-f]+)/;
-
-function installKey(script: string): { server: string; stamp: number } {
-  const found = INSTALL_KEY.exec(script);
-  if (!found) throw new Error("the script carries no install key");
-  return { server: found[2] ?? "", stamp: Number(found[3]) };
-}
-
-const withoutKey = (script: string) => script.replace(INSTALL_KEY, "wse1.<key>").replace(/\s+/g, " ").trim();
-
-Then("I see that server's install script, as the API gives it", async ({ page, request }) => {
+Then("the command installs that server over {string}", async ({ page }, ssh: string) => {
   const { id } = thatServer();
-  const shown = row(page, id).locator("pre").filter({ hasText: "WEFT_AGENT_TOKEN" });
-  await expect(shown).toBeVisible();
-  const onPage = (await shown.textContent()) ?? "";
-  const { script } = (await asOperator(request, "GET", `/v1/servers/${id}/install-script`)) as { script: string };
-  // Each script is made as it is asked for, with an install key stamped then: the page's is this server's and made
-  // before the API's, and the two are otherwise the same.
-  expect(installKey(onPage).server).toBe(id);
-  expect(installKey(onPage).stamp).toBeLessThan(installKey(script).stamp);
-  expect(withoutKey(onPage)).toBe(withoutKey(script));
+  const command = installCommand(page, id);
+  await expect(command.locator("pre")).toHaveText(`weft servers install-script ${id} | ${ssh}`);
+  await expect(command.getByRole("button", { name: `Copy the command that installs Weft on ${id}` })).toBeVisible();
+});
+
+Then("above it I read {string}, with {string} as code", async ({ page }, words: string, code: string) => {
+  const caption = installCommand(page, thatServer().id).locator("figcaption");
+  await expect(caption).toHaveText(words.replaceAll("`", ""));
+  await expect(caption.locator("code")).toHaveText(code);
+});
+
+// An install key (decision 0180): wse1.<team>.<server>.<stamp>.<signature>, which the script sets as WEFT_AGENT_TOKEN.
+Then("the page holds no install key", async ({ page }) => {
+  const html = await page.content();
+  expect(html).not.toContain("wse1.");
+  expect(html).not.toContain("WEFT_AGENT_TOKEN");
+});
+
+Then("a token of my own is given that server's install script by the API", async ({ page, request }) => {
+  const { id } = thatServer();
+  const answer = await request.get(`${URL}/v1/servers/${id}/install-script`, {
+    headers: { authorization: `Bearer ${await ownToken(page, request)}` },
+  });
+  expect(answer.status(), "GET the install script with a member's token").toBe(200);
+  const { script } = (await answer.json()) as { script: string };
+  // Whether it holds this server's key, without printing the key where it does not.
+  const itsKey = new RegExp(`WEFT_AGENT_TOKEN=wse1\\.[a-z0-9_]+\\.${id}\\.`);
+  expect(itsKey.test(script), "it holds the server's key").toBe(true);
 });
 
 Then("I am told why Weft could not install it", async ({ page }) => {
@@ -210,7 +244,7 @@ Then("I am told why Weft could not install it", async ({ page }) => {
 
 Then("I am still told why Weft could not install it", async ({ page }) => {
   const server = row(page, thatServer().id);
-  await expect(server.locator("pre").filter({ hasText: "WEFT_AGENT_TOKEN" })).toBeVisible();
+  await expect(installCommand(page, thatServer().id)).toBeVisible();
   await expect(server.getByRole("alert")).toHaveCount(1);
 });
 
