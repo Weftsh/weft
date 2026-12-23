@@ -120,6 +120,23 @@ fn a_sentence_may_start_with_a_name_code_or_a_bracket() {
 }
 
 #[test]
+fn a_line_that_ends_with_a_shortened_word_ends_no_sentence() {
+    for word in ["e.g.", "(i.e.", "next, vite etc.", "(next, vite etc.)", "next vs."] {
+        passes(&[&format!("- Set the framework in your settings, {word}\n  next or vite.\n")]);
+    }
+}
+
+#[test]
+fn a_line_in_no_entry_is_refused() {
+    let why = refused(&[CATALOG_END, NEON]);
+    assert!(
+        why.starts_with("CHANGELOG.md:7: \"catalog (held JSON, drift-checked in CI).\" is in no entry"),
+        "{why}"
+    );
+    passes(&["What this release is about.\n\n", NEON]);
+}
+
+#[test]
 fn what_was_released_is_left_as_it_is() {
     let [first, second] = LIMITS;
     let text = format!("## Unreleased\n\n## 0.1.0 (2026-12-20)\n\n{first}{second}{NEON}{CATALOG_END}");

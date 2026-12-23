@@ -14,15 +14,23 @@ type Entry<'a> = Vec<(usize, &'a str)>;
 
 /// What a merge left under `## Unreleased` in `text`.
 pub(super) fn problems(text: &str) -> Vec<String> {
-    let entries = unreleased(text);
+    let (entries, strays) = unreleased(text);
     let mut problems = said_twice(&entries);
+    problems.extend(strays.iter().map(|(at, line)| {
+        format!(
+            "{FILE}:{at}: \"{line}\" is in no entry, as when a merge keeps the end of an old one: delete it, or start the \
+             entry it belongs to with `- `"
+        )
+    }));
     problems.extend(entries.iter().flat_map(|entry| ends_left(entry)));
     problems
 }
 
-/// The entries under `## Unreleased`: each from its `- ` to the next one, or to a heading.
-fn unreleased(text: &str) -> Vec<Entry<'_>> {
+/// The entries under `## Unreleased`, each from its `- ` to the next one or to a heading, and the indented lines there
+/// that are in none.
+fn unreleased(text: &str) -> (Vec<Entry<'_>>, Entry<'_>) {
     let mut entries: Vec<Entry<'_>> = Vec::new();
+    let mut strays = Entry::new();
     let mut open = false;
     let section = text
         .lines()
@@ -36,11 +44,15 @@ fn unreleased(text: &str) -> Vec<Entry<'_>> {
             open = true;
         } else if line.starts_with('#') {
             open = false;
-        } else if let (true, Some(entry)) = (open && !line.trim().is_empty(), entries.last_mut()) {
+        } else if line.trim().is_empty() {
+            continue;
+        } else if let (true, Some(entry)) = (open, entries.last_mut()) {
             entry.push((at + 1, line.trim()));
+        } else if line.starts_with(char::is_whitespace) {
+            strays.push((at + 1, line.trim()));
         }
     }
-    entries
+    (entries, strays)
 }
 
 /// Each entry that says what one above it does: [`SAME`] words in a row of it, whatever the lines they are on.
@@ -91,9 +103,11 @@ fn ends_left(entry: &Entry<'_>) -> Vec<String> {
         .collect()
 }
 
-/// Whether a sentence ends with `line`.
+/// Whether a sentence ends with `line`. The dot of `e.g.` and its like ends none.
 fn ends(line: &str) -> bool {
-    line.trim_end_matches(')').ends_with(['.', '!', '?'])
+    let line = line.trim_end_matches(')');
+    let last = line.split_whitespace().next_back().unwrap_or_default().trim_start_matches('(');
+    line.ends_with(['.', '!', '?']) && !["e.g.", "i.e.", "etc.", "vs."].contains(&last)
 }
 
 /// Whether `line` starts in the middle of a sentence: with a plain word in small letters. A name such as `weft.sh`,
