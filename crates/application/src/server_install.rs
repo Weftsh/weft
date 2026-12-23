@@ -11,7 +11,7 @@ use weft_ports::{
 
 use crate::connect::{ConnectError, ssh_key_context};
 use crate::install::{InstallSettings, UnsafeSetting, install_script};
-use crate::logs::{SHORTEST_REDACTED, redact};
+use crate::logs::redact_cut;
 use crate::server_keys::ServerKeys;
 
 /// What the server is asked first: its processor, its system, systemd and its version, root, and memory.
@@ -36,14 +36,8 @@ const SHOWN_LINES: usize = 200;
 const SHOWN_BYTES: usize = 64 * 1024;
 
 /// The end of what an install cut short had `said`, for a person to read, without the install `key` its script carries.
-/// Where it was cut may be inside the key, so the beginning of one at the very end goes too.
 fn end_of_log(said: &[u8], key: &str) -> String {
-    let mut told = redact(&String::from_utf8_lossy(said), [key]);
-    let mut begun = (SHORTEST_REDACTED..key.len()).rev().filter_map(|most| key.get(..most));
-    if let Some(begun) = begun.find(|begun| told.ends_with(begun)) {
-        told.truncate(told.len() - begun.len());
-        told.push_str("[redacted]");
-    }
+    let told = redact_cut(&String::from_utf8_lossy(said), key);
     let told = told.trim_end();
     let line = told.rmatch_indices('\n').nth(SHOWN_LINES - 1).map_or(0, |(at, _)| at + 1);
     let byte = told.ceil_char_boundary(told.len().saturating_sub(SHOWN_BYTES));
@@ -275,7 +269,7 @@ impl<S: ServerStore, X: Sealer + ?Sized, R: RemoteShell + ?Sized> Install<'_, S,
         };
         let mut log = String::from_utf8_lossy(&ran.stdout).into_owned();
         log.push_str(&String::from_utf8_lossy(&ran.stderr));
-        let log = redact(&log, [install_key.as_str()]);
+        let log = redact_cut(&log, &install_key);
         if ran.status != Some(0) {
             return Err(InstallError::ScriptFailed { status: ran.status, log });
         }

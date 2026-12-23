@@ -273,3 +273,28 @@ fn an_install_cut_short_shows_how_it_ended_and_its_key_nowhere() {
         assert!(log(&world).last().unwrap().what.contains(why), "the log says why it ended");
     }
 }
+
+/// Whether it ran out of time, failed or worked: its output ends inside the key, and its errors come after.
+#[test]
+fn an_install_whose_output_ends_inside_its_key_shows_none_of_it() {
+    for (outlasts, status) in [(true, 0), (false, 100), (false, 0)] {
+        let world = world(true);
+        world.servers.add(HOST, move |command, stdin| {
+            if command == FACTS_COMMAND {
+                return (0, UBUNTU.as_bytes().to_vec(), Vec::new());
+            }
+            let script = String::from_utf8_lossy(stdin);
+            let line = script.lines().find(|line| line.starts_with("WEFT_AGENT_TOKEN=")).unwrap();
+            (status, format!("+ {}", &line[..line.len() - 1]).into_bytes(), END.as_bytes().to_vec())
+        });
+        world.servers.authorize(HOST, "deploy", &world.connection.key.as_ref().unwrap().public_key);
+        if outlasts {
+            world.servers.outlasting(HOST, INSTALL_COMMAND);
+        }
+        let told = match install(&world, None) {
+            Ok(installed) => installed.log,
+            Err(failed) => failed.to_string(),
+        };
+        assert!(told.ends_with(&format!("+ WEFT_AGENT_TOKEN=[redacted]{END}")), "{told}");
+    }
+}
