@@ -10,16 +10,16 @@ use axum::routing::{get, post};
 use serde::Deserialize;
 use weft_application::AccountError;
 use weft_domain::{LocalPath, Membership, SESSION_LENGTH};
-use weft_ports::GitHubError;
+use weft_ports::{GitHubError, SentFor};
 
 use super::cookies::{self, OAUTH, SESSION};
-use super::join;
 use super::pages::{escape, page};
+use super::{asked_at_github, join};
 use crate::state::{AppState, Stores};
 
 /// The page that says who is signed in, which `weft login` and the features read.
 const SIGNED_IN: &str = "/v1/auth/signed-in";
-const CALLBACK: &str = "/v1/auth/github/callback";
+pub(super) const CALLBACK: &str = "/v1/auth/github/callback";
 /// How long GitHub may keep the browser before the sign-in has to start again.
 const OAUTH_SECONDS: u64 = 600;
 
@@ -82,7 +82,7 @@ fn refused(status: StatusCode, title: &str, message: &str) -> Response {
     (status, page(title, &format!("<p>{}</p>", escape(message)))).into_response()
 }
 
-fn not_set_up() -> Response {
+pub(super) fn not_set_up() -> Response {
     refused(
         StatusCode::NOT_FOUND,
         "Sign-in is off",
@@ -117,7 +117,7 @@ async fn start<S: Stores>(
     let nonce = state.tokens.issue();
     let kept = format!("{nonce}.{}.{}.{installation}", packed(next.as_str()), packed(&attribution(&start)));
     let cookie = cookies::set(OAUTH, &kept, OAUTH_SECONDS, &state.public_url);
-    let url = github.authorize_url(&nonce, &format!("{}{CALLBACK}", state.public_url));
+    let url = github.authorize_url(&nonce, &format!("{}{CALLBACK}", state.public_url), SentFor::SigningIn);
     redirect(&url, &[cookie])
 }
 
@@ -131,6 +131,18 @@ fn landing(next: &LocalPath, on: &Result<Option<Membership>, AccountError>) -> S
     }
 }
 
+fn nobody_named(error: &GitHubError) -> Response {
+    match error {
+        GitHubError::Refused(why) => {
+            let why = format!("GitHub said {why}: start signing in again.");
+            refused(StatusCode::BAD_REQUEST, "Sign-in refused", &why)
+        }
+        GitHubError::Unavailable(_) => {
+            refused(StatusCode::SERVICE_UNAVAILABLE, "GitHub is unreachable", &error.to_string())
+        }
+    }
+}
+
 #[derive(Deserialize)]
 struct Callback {
     code: Option<String>,
@@ -138,12 +150,15 @@ struct Callback {
 }
 
 /// `GET /v1/auth/github/callback`: GitHub sends the browser back with a code; the `state` must be the one
-/// this browser started with.
+/// this browser started with. One that confirms a request signs nobody in (`asked_at_github`).
 async fn callback<S: Stores>(
     State(state): State<AppState<S>>,
     headers: HeaderMap,
     Query(back): Query<Callback>,
 ) -> Response {
+    if let Some(request) = asked_at_github::request_of(back.state.as_deref()) {
+        return asked_at_github::back(&state, &headers, request, &back.code.unwrap_or_default()).await;
+    }
     let Some(github) = &state.github else { return not_set_up() };
     let started = cookies::read(&headers, OAUTH, &state.public_url).and_then(|value| value.split_once('.'));
     let (next, from, installation) = match (started, back.state.as_deref()) {
@@ -166,18 +181,9 @@ async fn callback<S: Stores>(
         }
     };
     let code = back.code.unwrap_or_default();
-    let user = match github.identify(&code, &format!("{}{CALLBACK}", state.public_url)).await {
+    let user = match github.identify(&code, &format!("{}{CALLBACK}", state.public_url), None).await {
         Ok(user) => user,
-        Err(GitHubError::Refused(why)) => {
-            return refused(
-                StatusCode::BAD_REQUEST,
-                "Sign-in refused",
-                &format!("GitHub said {why}: start signing in again."),
-            );
-        }
-        Err(error @ GitHubError::Unavailable(_)) => {
-            return refused(StatusCode::SERVICE_UNAVAILABLE, "GitHub is unreachable", &error.to_string());
-        }
+        Err(error) => return nobody_named(&error),
     };
     let linked = match installation {
         Some(id) => super::github_app::link(&state, &user, id).await,

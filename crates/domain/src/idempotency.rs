@@ -39,6 +39,11 @@ impl IdempotencyScope {
         Self("mcp-yes".to_owned())
     }
 
+    /// What a person confirmed at GitHub (decision 0013), each request granted once in the same way.
+    pub fn asked_at_github() -> Self {
+        Self("asked-at-github".to_owned())
+    }
+
     pub fn as_str(&self) -> &str {
         &self.0
     }
@@ -71,9 +76,18 @@ mod tests {
         assert_ne!(of("team_a", &ada), of("team_b", &ada));
         assert_ne!(of("team_a", &ada), of("team_a", &bob));
         assert_ne!(of("team_a", &ada), of("team_a", &Caller::Operator));
-        assert_ne!(IdempotencyScope::used_codes(), IdempotencyScope::used_cli_codes());
-        assert_ne!(IdempotencyScope::used_codes(), IdempotencyScope::used_confirms());
-        assert_ne!(IdempotencyScope::used_cli_codes(), IdempotencyScope::used_confirms());
+    }
+
+    #[test]
+    fn what_is_used_once_is_kept_apart_by_what_it_is() {
+        let scopes = [
+            IdempotencyScope::used_codes(),
+            IdempotencyScope::used_cli_codes(),
+            IdempotencyScope::used_confirms(),
+            IdempotencyScope::asked_at_github(),
+        ];
+        let apart: std::collections::BTreeSet<&str> = scopes.iter().map(IdempotencyScope::as_str).collect();
+        assert_eq!(apart.len(), scopes.len(), "{apart:?}");
     }
 
     #[test]

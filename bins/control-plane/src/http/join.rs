@@ -12,7 +12,7 @@ use weft_contracts::SIGN_IN_PATH;
 use weft_domain::{GitHubUser, Invitation, LocalPath, Member, Membership, TeamId};
 
 use super::cli_login::session;
-use super::pages::{escape, form_field, page, query_value};
+use super::pages::{escape, form_field, going_on, page, query_value};
 use crate::audit;
 use crate::state::{AppState, Stores};
 
@@ -39,14 +39,10 @@ fn said(status: StatusCode, title: &str, message: &str, next: &LocalPath) -> Res
 /// Seconds the page that goes on to a preview waits: its server hears of its team's new member first.
 const HEARD: u8 = 2;
 
-/// On to `next` from the page's form, by a page that goes there itself. Browsers hold a form's redirects to its page's
-/// `form-action` all the way, and `next` may end at a preview's own host or at GitHub: a redirect there leaves the
-/// person where they were, told nothing.
+/// On to `next` from the page's form, by a page that goes there itself: it may end at a preview's own host or at GitHub.
 fn go_on(next: &LocalPath) -> Response {
     let wait = if next.as_str().starts_with(SIGN_IN_PATH) { HEARD } else { 0 };
-    let refresh = format!("{wait}; url={}", next.as_str());
-    let body = format!("<p>Taking you on. <a href=\"{}\">Go there now</a></p>", escape(next.as_str()));
-    ([(header::REFRESH, refresh)], page("You are on the team", &body)).into_response()
+    going_on("You are on the team", next.as_str(), wait)
 }
 
 /// The page, coming back to `next` once it is answered.
