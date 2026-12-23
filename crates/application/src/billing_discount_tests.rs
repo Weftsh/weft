@@ -85,6 +85,34 @@ fn a_checkout_with_a_forever_promo_code_keeps_its_discount_from_the_webhook() {
     assert_eq!(block_on(world.plan().show(&world.team)).unwrap().monthly.words(), "$0.00");
 }
 
+/// What the activity log says once a team with one server has paid at a link with the promotion code `code`.
+fn logged_after_paying_with(code: &str) -> Vec<String> {
+    let world = World::new();
+    world.call_in("srv_a");
+    block_on(world.plan().checkout(&world.team, Some(code))).unwrap();
+    world.pay();
+    world.logged()
+}
+
+#[test]
+fn the_activity_log_names_the_price_after_a_promotion_code() {
+    assert_eq!(logged_after_paying_with("TWOOFF"), ["plan on: 1 server, $3.00 a month ($2.00 off forever)"]);
+    assert_eq!(logged_after_paying_with("EARLY25"), ["plan on: 1 server, $1.00 a month (80% off forever)"]);
+}
+
+#[test]
+fn the_activity_log_says_nothing_of_a_discount_that_has_ended() {
+    let world = World::new();
+    world.call_in("srv_a");
+    world.checkout().unwrap();
+    let session = world.session();
+    world.stripe.pay(&session);
+    let subscription = world.stripe.subscriptions_for(&world.team).remove(0).id;
+    world.stripe.set_discounts(&subscription, vec![percent_off(5_000, "repeating", Some(999_999))]);
+    block_on(world.plan().prompt(&Prompt::Session(session))).unwrap();
+    assert_eq!(world.logged(), ["plan on: 1 server, $5.00 a month"]);
+}
+
 #[test]
 fn says_what_a_month_costs_after_discounts_in_words() {
     use crate::billing_stripe::plan_words_discounted;

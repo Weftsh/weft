@@ -48,6 +48,23 @@ fn deploy_steps_map_in_order_from_events() {
     assert!(timeline.finished_at.is_none());
 }
 
+/// A deploy ends when visitors are switched over. The certificate is the router's, and may come later.
+#[test]
+fn a_deploys_steps_name_only_what_the_deploy_has_seen() {
+    let terminal = Some(Ok(()));
+    let timeline = timeline_of(RunKind::Deploy, "main".into(), vec![], at(0), at(1_000), terminal, &[], None);
+    let steps: Vec<_> = timeline.steps.iter().map(|s| (s.id.as_str(), s.name.as_str(), s.state)).collect();
+    assert_eq!(
+        steps,
+        [
+            ("clone", "Clone", StepState::Complete),
+            ("build", "Build", StepState::Complete),
+            ("health", "Health check", StepState::Complete),
+            ("cutover", "Cutover", StepState::Complete),
+        ]
+    );
+}
+
 #[test]
 fn waiting_hint_activates_clone_before_events() {
     let timeline = timeline_of(

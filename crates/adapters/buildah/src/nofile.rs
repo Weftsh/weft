@@ -3,6 +3,7 @@
 //! unless this process is root (the runtime service), so an upgrade without rewriting the systemd unit still
 //! raises the soft limit that systemd left at 1,024.
 
+use rustix::io::Errno;
 use rustix::process::{Resource, Rlimit, getrlimit, getuid, setrlimit};
 
 /// The most files a build step or the agent may have open at once: enough for a real `npm install`.
@@ -33,16 +34,25 @@ pub(crate) fn argv() -> Option<[String; 2]> {
 /// Raises this process's open-file soft limit toward [`OPEN_FILES`] (decision 0204).
 ///
 /// Never asks for more than the current hard limit unless this process is root, in which case the hard limit is
-/// raised too when it is below the ceiling. Idempotent: already-high limits are left alone. Returns the soft
+/// raised too when it is below the ceiling. Root that may not raise it (no `CAP_SYS_RESOURCE`, as in many
+/// containers) gets all the hard limit allows, as anyone else does. Idempotent: already-high limits are left alone. Returns the soft
 /// limit in effect afterwards.
 pub fn raise() -> Result<u64, String> {
-    let before = getrlimit(Resource::Nofile);
     let root = getuid().as_raw() == 0;
+    raise_from(getrlimit(Resource::Nofile), root, |next| setrlimit(Resource::Nofile, next))
+}
+
+/// As [`raise`], from limits already read and with what sets them handed in (tests).
+fn raise_from(before: Rlimit, root: bool, set: impl Fn(Rlimit) -> Result<(), Errno>) -> Result<u64, String> {
     let Some(next) = desired(before.current, before.maximum, root) else {
         return Ok(before.current.unwrap_or(OPEN_FILES));
     };
-    setrlimit(Resource::Nofile, next).map_err(|e| format!("cannot raise open-file limit: {e}"))?;
-    Ok(next.current.unwrap_or(OPEN_FILES))
+    let soft = next.current.unwrap_or(OPEN_FILES);
+    match set(next) {
+        Ok(()) => Ok(soft),
+        Err(Errno::PERM) if root => raise_from(before, false, set),
+        Err(e) => Err(format!("cannot raise open-file limit: {e}")),
+    }
 }
 
 /// The `Rlimit` to apply, if soft (and as root, hard) need raising toward [`OPEN_FILES`].
@@ -140,5 +150,41 @@ mod tests {
         let next = desired(Some(1_024), None, false).expect("soft rises under unlimited hard");
         assert_eq!(next.current, Some(OPEN_FILES));
         assert_eq!(next.maximum, None);
+    }
+
+    /// Root in a container or on a cloud machine often lacks `CAP_SYS_RESOURCE`: it asked for a higher hard limit,
+    /// was refused, and kept the soft limit it had.
+    #[test]
+    fn root_that_may_not_raise_the_hard_limit_gets_all_it_allows() {
+        let set = std::cell::Cell::new((Some(1_024), Some(20_000)));
+        let refuses = |next: Rlimit| {
+            if next.maximum != Some(20_000) {
+                return Err(Errno::PERM);
+            }
+            set.set((next.current, next.maximum));
+            Ok(())
+        };
+        let before = Rlimit { current: Some(1_024), maximum: Some(20_000) };
+        assert_eq!(raise_from(before, true, refuses), Ok(20_000));
+        assert_eq!(set.get(), (Some(20_000), Some(20_000)));
+        // The next start finds nothing left to raise, and is refused the same.
+        let before = Rlimit { current: Some(20_000), maximum: Some(20_000) };
+        assert_eq!(raise_from(before, true, refuses), Ok(20_000));
+    }
+
+    #[test]
+    fn root_that_may_raise_the_hard_limit_ends_at_the_ceiling() {
+        let before = Rlimit { current: Some(1_024), maximum: Some(20_000) };
+        let set = |next: Rlimit| {
+            assert_eq!((next.current, next.maximum), (Some(OPEN_FILES), Some(OPEN_FILES)));
+            Ok(())
+        };
+        assert_eq!(raise_from(before, true, set), Ok(OPEN_FILES));
+    }
+
+    #[test]
+    fn a_raise_refused_within_the_hard_limit_is_said() {
+        let before = Rlimit { current: Some(1_024), maximum: Some(20_000) };
+        assert!(raise_from(before, false, |_| Err(Errno::PERM)).is_err());
     }
 }

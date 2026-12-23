@@ -17,7 +17,7 @@ import { metricsRead, type Period, PERIODS } from "./metrics-periods.ts";
 import { MissingServers, RoutesAndSlowest } from "./metrics-routes.tsx";
 import { Table } from "./metrics-table.tsx";
 import { Coming, isOld, Old, useUnanswered, type Unanswered } from "./old-answer.tsx";
-import { bars, count, cpu, latency, share, size, totals } from "./metrics-words.ts";
+import { bars, count, cpu, edges, latency, share, size, totals } from "./metrics-words.ts";
 import { useFullMetrics } from "./use-full-metrics.ts";
 import { useNow } from "./use-now.ts";
 import { useOperation } from "./use-operation.ts";
@@ -92,10 +92,12 @@ function Nothing({ text }: { text: string }) {
   );
 }
 
-/** The time the charts end at: now, or the last answer's once it is old, since what came after it is not known. */
-function useDrawnTo(read: Unanswered): number {
+/** The charts up to now, or up to the last answer once it is old, since what came after it is not known. */
+function Drawn({ minutes, period, read }: { minutes: readonly MinuteView[]; period: Period; read: Unanswered }) {
   const now = useNow(EVERY_MS);
-  return isOld(read) ? (read.at ?? now) : now;
+  const oldSince = isOld(read) ? read.at : undefined;
+  const drawn = bars(minutes, period, oldSince ?? now);
+  return <Charts bars={drawn} period={period} edges={edges(drawn, period, now, oldSince)} />;
 }
 
 /** A period the control plane keeps: its minutes, and below them what the servers kept of the same period. */
@@ -104,7 +106,6 @@ function Counted({ project, period }: { project: Project; period: Period }) {
   const servers = useFullMetrics(project.name, period.hours * 60);
   const minutes = read.last?.data.minutes;
   const going = useUnanswered(read);
-  const now = useDrawnTo(going);
   return (
     <>
       {minutes || read.error ? (
@@ -120,7 +121,7 @@ function Counted({ project, period }: { project: Project; period: Period }) {
       {minutes?.length ? (
         <>
           <Figures minutes={minutes} />
-          <Charts bars={bars(minutes, period, now)} period={period} />
+          <Drawn minutes={minutes} period={period} read={going} />
           <Old of={servers} what="The busiest routes and slowest requests are" above={[going]} />
           <MissingServers missing={servers.missing} what="the busiest routes and slowest requests" />
           <RoutesAndSlowest name={project.name} metrics={servers.metrics} />
@@ -137,7 +138,6 @@ function Kept({ project, period }: { project: Project; period: Period }) {
   const read = useFullMetrics(project.name, minutes);
   const { metrics } = read;
   const points = metrics ? asMinutes(metrics) : undefined;
-  const now = useDrawnTo(read);
   const old = <Old of={read} what="These figures are" />;
   if (read.servers === undefined) return read.error ? old : <Coming what="metrics" slow={read.slow} />;
   if (read.servers === 0) {
@@ -160,7 +160,7 @@ function Kept({ project, period }: { project: Project; period: Period }) {
       {metrics && points?.length ? (
         <>
           <Figures minutes={points} hours />
-          <Charts bars={bars(points, period, now)} period={period} />
+          <Drawn minutes={points} period={period} read={read} />
           <RoutesAndSlowest name={project.name} metrics={metrics} />
           <Table name={project.name} minutes={points} hours={metrics.step >= 3_600_000} />
         </>

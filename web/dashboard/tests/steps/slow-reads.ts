@@ -195,6 +195,28 @@ Then("I am not told {string} old", async ({ page }, what: string) => {
   await expect(readAt(page, what)).toHaveCount(0);
 });
 
+/** What stands under the charts, at their left and right ends. */
+const chartEnds = (page: Page) => page.locator("figure > div[aria-hidden] > span");
+
+Then("the charts go from {string} to {string}", async ({ page }, from: string, to: string) => {
+  await expect(chartEnds(page)).toHaveText([from, to]);
+});
+
+/** The charts of old figures end at the time the line about `what` gives, and begin at one that reads as `from`. */
+async function endAtLastRead(page: Page, what: string, from: RegExp): Promise<void> {
+  const [time = ""] = (await readAt(page, what).innerText()).match(/\d\d:\d\d/) ?? [];
+  await expect(chartEnds(page)).toHaveText([from, time]);
+}
+
+// Just after midnight the hour before began yesterday, and says so.
+Then("the charts end when {string} said to be last read, and begin at a time too", async ({ page }, what: string) =>
+  endAtLastRead(page, what, /^(\w{3} \d+ \w+ )?\d\d:\d\d$/),
+);
+
+Then("the charts end when {string} said to be last read, and begin on a day before", async ({ page }, what: string) =>
+  endAtLastRead(page, what, /^\w{3} \d+ \w+ \d\d:\d\d$/),
+);
+
 Then("{string} is on the page once", async ({ page }, text: string) => {
   // Once every read refused has been drawn: a second notice would come with the second refusal. The refusals are all in
   // by now ("is refused" waits for that), and the page never goes quiet while the reads after them are held.
