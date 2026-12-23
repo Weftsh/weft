@@ -9,7 +9,7 @@ import { createBdd } from "playwright-bdd";
 
 import { staysShutUntilTyped, startConfirming, typeAndConfirm } from "./confirm.ts";
 import { advanced, asOperator, reveal, test, URL } from "./fixtures.ts";
-import { challengeOf } from "./program.ts";
+import { challengeOf, type Program } from "./program.ts";
 
 const { Given, When, Then } = createBdd(test);
 
@@ -23,15 +23,18 @@ let made: { id: string; token: string } | undefined;
 
 const tokenForm = (page: Page) => page.getByRole("form", { name: "Make a token for an agent" });
 
-/** A token of the CLI's own for whoever `page` is signed in as: `weft login`, with nothing listening for its answer. */
-async function signedInToTheCli(page: Page, request: APIRequestContext): Promise<string> {
+/** The CLI's own token for octocat, signed in at `page`: `weft login`, confirmed at GitHub in another tab (decision 0013). */
+async function signedInToTheCli(page: Page, program: Program, request: APIRequestContext): Promise<string> {
   const verifier = randomBytes(32).toString("hex");
-  const granted = await page.request.post(`${URL}/v1/auth/cli`, {
-    form: { port: "4799", state: randomBytes(16).toString("hex"), challenge: challengeOf(verifier) },
-    headers: { origin: URL },
-    maxRedirects: 0,
-  });
-  const code = new globalThis.URL(granted.headers()["location"] ?? "", URL).searchParams.get("code");
+  const state = randomBytes(16).toString("hex");
+  const tab = await page.context().newPage();
+  await tab.goto(`${URL}/v1/auth/cli?port=${program.port}&state=${state}&challenge=${challengeOf(verifier)}`);
+  await tab.getByRole("button", { name: "Sign the CLI in" }).click();
+  await tab.getByLabel("GitHub login").fill("octocat");
+  await tab.getByRole("button", { name: "Sign in" }).click();
+  await expect.poll(() => program.heard.length, { message: "requests the CLI heard" }).toBe(1);
+  await tab.close();
+  const code = program.heard[0]?.get("code");
   // From outside the browser, as the CLI asks: with none of its cookies.
   const exchanged = await request.post(`${URL}/v1/auth/cli/token`, { data: { code, verifier } });
   expect(exchanged.status(), "the exchange").toBe(200);
@@ -177,10 +180,10 @@ When("I ask for production too", async ({ page }) => {
   await tokenForm(page).getByRole("checkbox", { name: "Production too" }).click();
 });
 
-When("I run the command the page wrote with a token of my own", async ({ page, request }) => {
+When("I run the command the page wrote with a token of my own", async ({ page, program, request }) => {
   const command = (await tokenForm(page).locator("pre").innerText()).trim();
   const answer = await request.post(`${URL}/v1/tokens`, {
-    headers: { authorization: `Bearer ${await signedInToTheCli(page, request)}` },
+    headers: { authorization: `Bearer ${await signedInToTheCli(page, program, request)}` },
     data: inputsOf(command),
   });
   expect(answer.status(), await answer.text()).toBe(201);
