@@ -7,6 +7,8 @@
 mod relay;
 #[path = "database_trips_teams_tests.rs"]
 mod teams;
+#[path = "database_trips_waits_tests.rs"]
+mod waits;
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -20,7 +22,7 @@ use super::session_tests::send;
 const CALLS: [(&str, usize, usize); 13] = [
     ("auth.whoami", 2, 2),
     ("servers.list", 16, 16),
-    ("projects.list", 16, 77),
+    ("projects.list", 16, 61),
     ("clouds.list", 4, 4),
     ("edge.show", 3, 3),
     ("storage.show", 4, 4),

@@ -5,10 +5,10 @@ Feature: The dashboard: a project's deployments
   rebuilding, read what each build printed, following it while it runs (decision 0053), and what each ready one runs,
   as its build found it (decision 0080), whether its app runs, idles and when it freezes, or sleeps until the next
   visit (decision 0097), and what its app wrote to its server's disk, which a move or the next deploy
-  loses (decision 0082). A build no server can take says why, and leads to the servers page, where a
-  server is connected or told to take it. Moving production is marked for a person: a browser agent is left to ask
-  (decision 0042). A server's agent is played by the steps, through the agent API, so builds print and finish when a
-  scenario says.
+  loses (decision 0082). A build no server can take says why, and one whose server is at work on another says on
+  what; both lead to the servers page, where a server is connected or told to take it. Moving production is marked for
+  a person: a browser agent is left to ask (decision 0042). A server's agent is played by the steps, through the agent
+  API, so builds print and finish when a scenario says.
 
   Background:
     Given octocat is a member of the team
@@ -45,6 +45,25 @@ Feature: The dashboard: a project's deployments
     Then the newest deployment is of "main" and "Waiting for a server"
     When I follow the newest deployment's link to the servers
     Then I am on the servers page
+
+  Scenario: A build whose server is building something else says what it waits behind, until it is built
+    Given the team has a project "press" from "acme/press"
+    And the team has a project "inkwell" from "acme/inkwell"
+    And "inkwell" is building "draft"
+    And a server is building a deployment of "press" that has printed "$ npm ci" then "added 12 packages"
+    And "inkwell" is building "draft"
+    When I open the dashboard
+    And I sign in with GitHub as "octocat"
+    Then the project "inkwell" says "Waiting for a server"
+    And the project "inkwell" says "is building press, and this build is next in line"
+    When I open the project "inkwell"
+    Then the newest deployment is of "draft" and "Waiting for a server"
+    And the newest deployment says "is building press, and this build is next in line"
+    And axe finds nothing wrong at desktop and phone widths
+    And nothing scrolls sideways on a phone
+    When the running build succeeds
+    And a server builds every waiting deployment
+    Then the newest deployment is of "draft" and "ready"
 
   Scenario: Rolling back moves production to the deployment before; promoting moves it on again
     Given the team has a project "till" from "acme/till"

@@ -13,8 +13,8 @@ use std::collections::BTreeSet;
 use weft_domain::moves::with_bookings;
 use weft_domain::spreads::with_spreads;
 use weft_domain::{
-    EnvTarget, Job, JobId, Need, NoPlacement, Placement, ProjectId, RevisionId, ServerCapacity, ServerId,
-    Spread, TeamId, Timestamp, Work, capacities, place_new,
+    EnvTarget, Job, JobId, Move, Need, NoPlacement, Placement, ProjectId, RevisionId, ServerCapacity,
+    ServerId, ServerRecord, Spread, TeamId, Timestamp, Work, capacities, place_new,
 };
 use weft_ports::{Clock, MoveStore, ServerStore, ServerStoreError, SpreadStore};
 
@@ -79,7 +79,7 @@ impl AtWork {
         self.holding.contains(server)
     }
 
-    fn of_server(&self, server: &ServerId, placements: &[Placement]) -> Work {
+    pub(crate) fn of_server(&self, server: &ServerId, placements: &[Placement]) -> Work {
         if self.holds(server) {
             Work::HoldsJob
         } else if placements
@@ -91,6 +91,17 @@ impl AtWork {
             Work::Nothing
         }
     }
+}
+
+/// The room each of `records` has beside `placements`, what booked moves hold on it and `spreads`.
+pub(crate) fn room_of(
+    records: &[ServerRecord],
+    placements: &[Placement],
+    moving: &[Move],
+    spreads: &[Spread],
+    now: Timestamp,
+) -> Vec<ServerCapacity> {
+    with_spreads(with_bookings(capacities(records, placements, None, now), moving), spreads)
 }
 
 #[derive(Debug)]
@@ -129,9 +140,8 @@ impl<S: ServerStore + MoveStore + SpreadStore + ?Sized, C: Clock + ?Sized> Placi
         spreads: &[Spread],
     ) -> Result<Vec<ServerCapacity>, ServerStoreError> {
         let records = self.servers.list(team).await?;
-        let room = capacities(&records, placements, None, self.clock.now());
-        let room = with_bookings(room, &self.servers.moving_in(team).await?);
-        Ok(with_spreads(room, spreads))
+        let moving = self.servers.moving_in(team).await?;
+        Ok(room_of(&records, placements, &moving, spreads, self.clock.now()))
     }
 
     /// Where the apps `deploys` build are, as `server` asks: placed on it, or nowhere yet, the oldest deploy's first.

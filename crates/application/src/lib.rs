@@ -128,6 +128,7 @@ pub mod unrouted_moves;
 pub mod uploads;
 pub mod uptime;
 mod uptime_mail;
+mod waiting;
 pub mod webhooks;
 pub mod whereabouts;
 
@@ -211,5 +212,6 @@ pub use stripe_events::{Handled, NotHandled};
 pub use unrouted_moves::Unrouted;
 pub use uploads::{FetchFrom, SendTo, Uploads, UploadsError};
 pub use uptime::{CanonicalProduction, Checked, PlatformOnly, UPTIME, Uptime, UptimeError, UptimeReport};
+pub use waiting::WhereTo;
 pub use webhooks::{DeliveryPass, ShownSecret, Webhooks, WebhooksError, secret_context};
 pub use whereabouts::Whereabouts;

@@ -8,6 +8,7 @@ use crate::client_access::{ClientGrant, Readable};
 use crate::env::EnvTarget;
 use crate::github::{GitHubAccount, GitHubLogin, GitHubUser};
 use crate::ids::TeamId;
+use crate::project::Project;
 use crate::session::SESSION_LENGTH;
 use crate::time::Timestamp;
 
@@ -183,6 +184,17 @@ impl Caller {
             Self::Agent { scope, .. } => scope.reach,
             Self::App(key) if key.environment == EnvTarget::Production => Reach::Production,
             Self::Reader { .. } | Self::App(_) => Reach::Previews,
+        }
+    }
+
+    /// Whether it may know of `project`, one of its team's: an agent token and an app's key know their own alone, and an
+    /// MCP client those its person chose.
+    pub fn sees(&self, project: &Project) -> bool {
+        match self {
+            Self::Operator | Self::Member(_) => true,
+            Self::Agent { scope, .. } => scope.project == project.name,
+            Self::Reader { reads, .. } => reads.reaches(&project.id),
+            Self::App(key) => key.project == project.name,
         }
     }
 
