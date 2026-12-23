@@ -32,6 +32,7 @@ cargo nextest run -p weft-domain    # one crate's tests
 INSTA_UPDATE=always cargo nextest run -p weft-features snapshots   # after changing what the CLI prints or the API answers: rewrite their snapshots, then read the diff (decision 0122)
 cargo nextest run -p weft-features --no-capture   # the Cucumber features in specs/features, step by step
 WEFT_FEATURE=replicas cargo nextest run -p weft-features --no-capture   # only the features whose file name holds it
+tools/warm.sh              # the cargo-nextest CI uses, ready-made, in seconds; also as a Claude cloud environment's setup script (the documentation does not say whether the repository is there before it runs: on 2026-12-23 it was, and the script does not need it)
 git config core.hooksPath .githooks # once per clone: `cargo xtask pre-commit` before each commit, no push to a red main
 tools/pin-actions.sh       # each action the workflows use at its newest release's commit, as they must name it (decision 0215)
 tools/ci-wait.sh           # after every push to main: waits for its CI run; when red, says what failed and exits 1
