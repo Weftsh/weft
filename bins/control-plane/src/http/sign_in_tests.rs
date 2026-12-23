@@ -153,9 +153,9 @@ async fn hands_no_token_to_a_form_an_app_on_the_same_site_sends() {
     let (status, location, _, _) = send(&state, forged).await;
     assert_eq!((status, location), (StatusCode::FORBIDDEN, None));
     let own = form("/v1/auth/cli", &jar, "https://cp.weft.test", asks);
-    let (status, location, _, _) = send(&state, own).await;
-    assert_eq!(status, StatusCode::SEE_OTHER, "the page's own button");
-    assert!(location.unwrap().starts_with("http://127.0.0.1:50123/callback?"));
+    let (status, location, cookies, _) = send(&state, own).await;
+    assert_eq!((status, location), (StatusCode::OK, None), "the page's own button goes on to GitHub");
+    assert!(cookies[0].starts_with("__Host-weft_asked_") && cookies[0].contains("Secure"), "{cookies:?}");
 }
 
 #[tokio::test]

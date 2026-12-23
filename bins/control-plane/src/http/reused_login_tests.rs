@@ -9,6 +9,8 @@ use axum::http::{Request, StatusCode, header};
 use weft_adapter_fakes::FakeGitHub;
 use weft_domain::TeamId;
 
+use super::asked_at_github::tests::confirmed_at_github;
+use super::oauth::tests::send as ask;
 use super::sign_in_tests::{get, send, state};
 use crate::state::{AppState, InMemory};
 
@@ -76,11 +78,21 @@ pub(super) async fn api(state: &AppState<InMemory>, cookie: &str, path: &str) ->
     (status, body)
 }
 
-/// The token `weft login` is handed for this browser.
-async fn cli_token(state: &AppState<InMemory>, cookie: &str) -> String {
+/// The token `weft login` is handed for this browser, once GitHub names `account`.
+async fn cli_token(
+    state: &AppState<InMemory>,
+    github: &FakeGitHub,
+    cookie: &str,
+    account: (u64, &str),
+) -> String {
     let fields = "port=50123&state=abcdef0123456789abcd";
-    let (_, location, _, _) = send(state, form("/v1/auth/cli", cookie, HERE, fields)).await;
-    let location = location.unwrap();
+    let app = crate::http::router(state.clone());
+    let from_here = [("cookie", cookie), ("origin", HERE)];
+    let sent = ask(&app, axum::http::Method::POST, "/v1/auth/cli", &from_here, fields).await;
+    let location = match sent.status {
+        StatusCode::SEE_OTHER => sent.location(),
+        _ => confirmed_at_github(&app, github, cookie, &sent, account).await,
+    };
     location.split("&token=").nth(1).unwrap_or_default().split('&').next().unwrap().to_owned()
 }
 
@@ -111,7 +123,11 @@ async fn another_account_that_takes_a_members_login_is_not_the_member() {
     let (taker, _) = signs_in(&state, &github, (9, "alice")).await;
     let (status, why) = api(&state, &taker, "/v1/projects").await;
     assert_eq!(status, StatusCode::FORBIDDEN, "{why}");
-    assert_eq!(cli_token(&state, &taker).await, "", "nor does `weft login` get a token");
+    assert_eq!(
+        cli_token(&state, &github, &taker, (9, "alice")).await,
+        "",
+        "nor does `weft login` get a token"
+    );
     assert_eq!(api(&state, &alice, "/v1/projects").await.0, StatusCode::OK, "alice's own session goes on");
 }
 
@@ -120,7 +136,7 @@ async fn a_member_whose_login_changed_keeps_their_team_and_their_tokens() {
     let (state, github) = signing_in(true);
     let (alice, _) = signs_in(&state, &github, (7, "alice")).await;
     assert_eq!(api(&state, &alice, "/v1/projects").await.0, StatusCode::OK);
-    let token = cli_token(&state, &alice).await;
+    let token = cli_token(&state, &github, &alice, (7, "alice")).await;
     let project = r#"{"name":"shop","repo":"acme/shop"}"#;
     assert_eq!(create_project(&state, &token, project).await, StatusCode::CREATED);
     let (renamed, _) = signs_in(&state, &github, (7, "alice-dev")).await;

@@ -8,12 +8,12 @@ use axum::routing::{delete, get, post, put};
 
 use super::{
     LARGEST_CLIENT_ERROR, abuse, access, agent, agent_caller, agent_report, agent_updates, alerts,
-    app_states, auth, billing, blobs, bypass, challenges, cli_login, cloud_sizes, clouds, dashboard,
-    deliveries, deployments, diagnose, disk, domains, drain, edge, env, feedback, firewall, github,
-    github_app, hooks, hygiene, import, jobs, join, logs, marketplace, mcp_http, members, metrics, networks,
-    oauth, openapi, page_policy, preview_sign_in, production_key, projects, referrals, report, router_links,
-    routing_table, runs, seals, secret_key, server_list, servers, share_links, sign_in, smoke, ssh_keys,
-    storage, tokens, tools, uploads, uptime,
+    app_states, asked_at_github, auth, billing, blobs, bypass, challenges, cli_login, cloud_sizes, clouds,
+    dashboard, deliveries, deployments, diagnose, disk, domains, drain, edge, env, feedback, firewall,
+    github, github_app, hooks, hygiene, import, jobs, join, logs, marketplace, mcp_http, members, metrics,
+    networks, oauth, openapi, page_policy, preview_sign_in, production_key, projects, referrals, report,
+    router_links, routing_table, runs, seals, secret_key, server_list, servers, share_links, sign_in, smoke,
+    ssh_keys, storage, tokens, tools, uploads, uptime,
 };
 use crate::state::{AppState, Stores};
 
@@ -189,6 +189,7 @@ fn open<S: Stores>(state: &AppState<S>) -> Router<AppState<S>> {
 fn pages<S: Stores>() -> Router<AppState<S>> {
     Router::new()
         .merge(sign_in::routes::<S>())
+        .merge(asked_at_github::routes::<S>())
         .merge(join::routes::<S>())
         .route(github_app::INSTALLED, get(github_app::installed::<S>))
         .route("/v1/auth/cli", get(cli_login::confirm::<S>).post(cli_login::grant::<S>))
