@@ -2853,6 +2853,14 @@ the switch the log said "autoscaler: moved hot's production from srv_own to srv_
 the names point there"; srv_own's router then answered 404 "No app is deployed at hot.weft.localhost." while the new
 server's answered `hot`. Last run 6 December 2026.
 
+Run again on 23 December 2026 for the labels (decision 0093), on Postgres with the Hetzner stand-in and plain processes:
+srv_a (2048 MB, one processor) ran the previews of shop and hot, hot keeping 90% of its processor busy, and srv_b
+(4096 MB) was labelled `prod`. Nothing moved to srv_b: "autoscaler: added srv_…", as "no quiet server that takes one of its
+apps has room for it", and, once that server called in with 200 MB, "autoscaler: held at the limit of 1 server in
+hetzner". From nothing again, with srv_c (3072 MB) labelled `preview` beside srv_b: "autoscaler: moving hot's previews from
+srv_a to srv_c", and hot's previews ran there 20 seconds later. Other work on the machine that takes hot's processor
+from it for a minute makes srv_a busy no more, and the walk then waits for nothing.
+
 ### 81. Builds on a build server, handed over in the team's bucket
 
 A control plane on :4790 with data in memory and `WEFT_STORAGE_PRIVATE_ENDPOINTS=1`, moto on :5057 with a bucket
