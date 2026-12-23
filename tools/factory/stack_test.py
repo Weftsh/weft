@@ -1,0 +1,337 @@
+"""What stack.sh installs, starts, keeps, stops and answers. The tools it calls are stand-ins, and so are up.sh and
+repos.sh; down.sh, the processes and the signals are real, in a checkout of their own. No network, no Postgres."""
+
+import os
+import re
+import shutil
+import signal
+import subprocess
+import tempfile
+import time
+import unittest
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent.parent
+APT = ["buildah", "passt", "iproute2", "nftables", "uidmap", "runc"]
+
+# Each reads what it answers from the folder $FAKE: a file that is not there is nothing special.
+BIN = {
+    # Root, except to down.sh, which looks for the apps of whoever runs it.
+    "id": """grep -qz 'down\\.sh' "/proc/$PPID/cmdline" && exec "$REAL_ID" "$@"; cat "$FAKE/uid" 2>/dev/null || echo 0""",
+    "dpkg-query": """grep -qx "${@: -1}" "$FAKE/missing" 2>/dev/null || printf installed""",
+    "apt-get": """echo "apt-get $*" >>"$FAKE/asked"; [ "$1" = update ] || rm -f "$FAKE/missing" """,
+    # A program is a shell that waits until it is stopped, under the program's name.
+    "cargo": """echo "cargo $*" >>"$FAKE/asked"; meet cargo pnpm
+[ ! -e "$FAKE/cargo-fails" ] || { seq 100; echo 'error: could not compile `weft-domain`'; exit 101; }
+mkdir -p target/debug; for n in control-plane agent router; do cp --remove-destination "$REAL_BASH" "target/debug/weft-$n"; done""",
+    "pnpm": """echo "pnpm $*" >>"$FAKE/asked"; echo "$$" >"$FAKE/pnpm-pid"; meet pnpm cargo
+[ ! -e "$FAKE/pnpm-hangs" ] || { echo 'the dashboard builds'; read -r _ <>"$FAKE/never"; }""",
+    # Moto is found by its port alone: one that a real stack beside this test has is not this test's to stop.
+    "pkill": """case "$*" in *moto_server*) exit 1 ;; esac; exec "$REAL_PKILL" "$@" """,
+    "runuser": """echo "pg_ctl $*" >>"$FAKE/asked"
+case "${@: -1}" in
+  status) [ -e "$FAKE/pg-runs" ] ;;
+  start) [ ! -e "$FAKE/pg-broken" ] || { echo 'could not start server'; exit 1; }; touch "$FAKE/pg-runs" ;;
+  stop) rm -f "$FAKE/pg-runs" ;;
+esac""",
+    "curl": """[ ! -e "$FAKE/silent" ] || exit 7
+[ -e "$FAKE/stranger" ] || grep -qa . "/proc/$(cat "$FAKE/control-plane-pid" 2>/dev/null || echo none)/cmdline" 2>/dev/null || exit 7
+case "$*" in *v1/servers*) echo "[{\\"id\\":\\"srv_a\\",\\"status\\":\\"online\\",\\"last_seen\\":$(cat "$FAKE/last-call" 2>/dev/null || date +%s%3N)}]" ;; esac""",
+}
+MEET = """#!/usr/bin/env bash
+meet() { # Fails unless the other one begins while this one runs.
+  [ -e "$FAKE/meet" ] || return 0; touch "$FAKE/$1-began"
+  for _ in $(seq 100); do [ ! -e "$FAKE/$2-began" ] || return 0; sleep 0.05; done; echo "$2 never began"; exit 1; }
+"""
+# As the real one does it: a Postgres that does not run loses its data.
+UP = """#!/bin/bash
+E=$WEFT_E2E; ROOT=$(cd "$(dirname "$0")/../.." && pwd); mkdir -p "$E"; cd "$E"
+PG=@PG@
+echo "up.sh of $ROOT" >>"$FAKE/asked"
+[ -e "$FAKE/pg-runs" ] || { rm -rf "$PG"; mkdir -p "$PG/data"; echo 16 >"$PG/data/PG_VERSION"; touch "$FAKE/pg-runs"; }
+for secret in token secret-key; do [ -f $secret ] || echo "$RANDOM$RANDOM" >$secret; done
+(exec -a node "$REAL_BASH" "$ROOT/tools/e2e/github.mjs" "$FAKE/never") >github.log 2>&1 &
+echo "$!" >"$FAKE/github-pid"
+for n in control-plane agent router; do
+  log=$n-a.log; [ $n != control-plane ] || log=cp.log
+  { echo "$n began"; cat "$FAKE/$n-says" 2>/dev/null; } >$log
+  [ ! -e "$FAKE/$n-ends" ] || continue
+  nohup "$ROOT/target/debug/weft-$n" -c 'read -r _ <>"$0"' "$FAKE/never" >>$log 2>&1 &
+  echo "$!" >"$FAKE/$n-pid"
+  # Until then it is a copy of this shell, about to become the program.
+  until grep -qa "^$ROOT/target" "/proc/$!/cmdline"; do sleep 0.02; done
+done
+"""
+
+
+class Stack(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(os.path.realpath(tempfile.mkdtemp(prefix="stack-test-")))
+        self.addCleanup(self.clean)
+        self.fake, self.e2e, self.pg = self.tmp / "fake", self.tmp / "e2e", self.tmp / "pg"
+        self.fake.mkdir()
+        os.mkfifo(self.fake / "never")
+        (self.tmp / "bin").mkdir()
+        for name, body in BIN.items():
+            self.program(self.tmp / "bin" / name, MEET + body + "\n")
+        for name in ("node", "openssl"):
+            self.program(self.tmp / "bin" / name, "#!/bin/sh\n")
+        # Run from a copy outside the checkout, as agents run main's.
+        self.script = self.tmp / "stack.sh"
+        shutil.copyfile(HERE / "stack.sh", self.script)
+        self.tree = self.checkout("weft")
+        real = {f"REAL_{name.upper()}": shutil.which(name) for name in ("id", "bash", "pkill")}
+        clean = {key: value for key, value in os.environ.items() if not key.startswith(("WEFT_", "GIT_"))}
+        self.env = {**clean, **real, "PATH": f"{self.tmp}/bin:{os.environ['PATH']}", "FAKE": str(self.fake),
+                    "WEFT_E2E": str(self.e2e), "WEFT_STACK_WAIT": "20", "TMPDIR": str(self.tmp)}
+
+    def clean(self):
+        for cmdline in Path("/proc").glob("[0-9]*/cmdline"):
+            try:
+                if str(self.tmp).encode() in cmdline.read_bytes():
+                    os.kill(int(cmdline.parent.name), signal.SIGKILL)
+            except OSError:
+                pass
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def program(self, path, text):
+        path.write_text(text)
+        path.chmod(0o755)
+
+    def checkout(self, name):
+        tree = self.tmp / name
+        (tree / "tools/e2e").mkdir(parents=True)
+        (tree / "tools/lib").mkdir()
+        shutil.copy(ROOT / "tools/lib/e2e-stop.sh", tree / "tools/lib")
+        down, places = re.subn(r"(?m)^PG=.*$", f"PG={self.pg}", (ROOT / "tools/e2e/down.sh").read_text())
+        self.assertEqual(places, 1)
+        self.program(tree / "tools/e2e/down.sh", down)
+        self.program(tree / "tools/e2e/up.sh", UP.replace("@PG@", str(self.pg)))
+        self.program(tree / "tools/e2e/repos.sh", '#!/bin/bash\necho repos.sh >>"$FAKE/asked"; mkdir -p "$WEFT_E2E/git"\n')
+        (tree / "tools/e2e/github.mjs").write_text('read -r _ <>"$1"\n')
+        subprocess.run(["git", "init", "-q", str(tree)], check=True)
+        return tree
+
+    def run_it(self, *args, code=0, tree=None):
+        ran = subprocess.run(["bash", self.script, *args], cwd=tree or self.tree, env=self.env, text=True, timeout=60,
+                             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        self.assertEqual(ran.returncode, code, ran.stdout)
+        return ran.stdout, ran.stdout.splitlines()[-1]
+
+    def given(self, name, text=""):
+        (self.fake / name).write_text(text)
+
+    def asked(self):
+        """What it asked of the stand-ins since the last look."""
+        path = self.fake / "asked"
+        said = path.read_text() if path.exists() else ""
+        path.unlink(missing_ok=True)
+        return said
+
+    def pid(self, name):
+        return int((self.fake / f"{name}-pid").read_text())
+
+    def alive(self, pid):
+        try:
+            return Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0] != "Z"
+        except OSError:
+            return False
+
+    def ends(self, pid):
+        for _ in range(100):
+            if not self.alive(pid):
+                return True
+            time.sleep(0.02)
+        return False
+
+    def test_up_installs_what_is_missing_and_starts_on_nothing(self):
+        self.given("missing", "passt\nrunc\n")
+        self.given("pg-runs")
+        (self.pg / "data").mkdir(parents=True)
+        (self.pg / "data/of-the-last-stack").touch()
+        said, last = self.run_it("up")
+        asked = self.asked()
+        self.assertRegex(asked, r"apt-get .*install -y -qq passt runc\n")
+        self.assertIn("-p weft-control-plane -p weft-agent -p weft-router -p weft-cli", asked)
+        self.assertIn("pnpm --dir web/dashboard build", asked)
+        self.assertLess(asked.index("cargo"), asked.index("repos.sh"))
+        self.assertLess(asked.index("repos.sh"), asked.index("up.sh"))
+        self.assertFalse((self.pg / "data/of-the-last-stack").exists())
+        self.assertIn("http://127.0.0.1:4700", last)
+        self.assertTrue(last.endswith(f"export WEFT_E2E={self.e2e}; source {self.tree}/tools/e2e/env.sh"), last)
+        self.assertNotIn("No containers", said)
+
+    def test_nothing_is_installed_that_is_there_and_the_builds_run_at_the_same_time(self):
+        self.given("meet")
+        self.run_it("up")
+        self.assertNotIn("apt-get", self.asked())
+
+    def test_a_build_that_fails_ends_it_with_its_own_output(self):
+        (self.pg / "data").mkdir(parents=True)
+        self.given("meet")
+        self.given("cargo-fails")
+        self.given("pnpm-hangs")
+        said, last = self.run_it("up", code=1)
+        self.assertIn("could not compile `weft-domain`", said)
+        self.assertNotIn("\n10\n", said)
+        self.assertNotIn("the dashboard builds", said)
+        self.assertIn("cargo build", last)
+        self.assertTrue(self.ends(self.pid("pnpm")))
+        self.assertNotIn("up.sh", self.asked())
+        self.assertTrue((self.pg / "data").exists())
+
+    def test_a_second_up_changes_nothing(self):
+        self.run_it("up")
+        self.asked()
+        before = self.pid("control-plane")
+        _, last = self.run_it("up")
+        self.assertTrue(last.startswith("Already up, and nothing changed"), last)
+        self.assertTrue(last.endswith(f"source {self.tree}/tools/e2e/env.sh"), last)
+        self.assertEqual(self.asked(), "")
+        self.assertTrue(self.alive(before))
+
+    def test_a_stack_that_is_partly_up_is_not_wiped(self):
+        self.run_it("up")
+        os.kill(self.pid("agent"), signal.SIGKILL)
+        self.assertTrue(self.ends(self.pid("agent")))
+        _, last = self.run_it("up", code=2)
+        self.assertIn("only partly up", last)
+        self.assertTrue(self.alive(self.pid("control-plane")))
+
+    def test_down_stops_the_stack_and_nothing_else(self):
+        self.run_it("up")
+        (self.e2e / "data-a/app").mkdir(parents=True)
+        wait = ["bash", "-c", 'read -r _ <>"$0"', str(self.fake / "never")]
+        app = subprocess.Popen(wait, cwd=self.e2e / "data-a/app")
+        # A shell in the stack's folder, and the agent of another checkout's stack in a folder of its own.
+        shell = subprocess.Popen(wait, cwd=self.e2e)
+        beside = self.beside()
+        _, last = self.run_it("down")
+        for name in ("control-plane", "agent", "router", "github"):
+            self.assertTrue(self.ends(self.pid(name)), name)
+        self.assertEqual(app.wait(5), -signal.SIGTERM)
+        self.assertIsNone(shell.poll())
+        self.assertTrue(self.alive(beside))
+        shell.kill()
+        shell.wait()
+        self.assertTrue((self.fake / "pg-runs").exists())
+        self.assertIn("Postgres goes on, with its data", last)
+
+    def beside(self):
+        """The agent of a second stack, started beside this one."""
+        fake, tree = self.tmp / "fake-2", self.checkout("other")
+        fake.mkdir()
+        os.mkfifo(fake / "never")
+        shutil.copytree(self.tree / "target/debug", tree / "target/debug")
+        env = {**self.env, "WEFT_E2E": str(self.tmp / "e2e-2"), "FAKE": str(fake)}
+        subprocess.run([tree / "tools/e2e/up.sh"], env=env, check=True, stdout=subprocess.DEVNULL)
+        return int((fake / "agent-pid").read_text())
+
+    def test_keep_data_puts_another_checkouts_programs_on_the_same_data(self):
+        self.run_it("up")
+        kept = [self.pg / "data/kept", self.e2e / "git/kept"]
+        for file in kept:
+            file.touch()
+        key, before = (self.e2e / "secret-key").read_text(), [self.pid(n) for n in ("control-plane", "agent", "github")]
+        change = self.checkout("change")
+        self.asked()
+        _, last = self.run_it("up", "--keep-data", tree=change)
+        self.assertIn(f"up.sh of {change}", self.asked())
+        self.assertTrue(all(self.ends(pid) for pid in before))
+        self.assertTrue(all(file.exists() for file in kept))
+        self.assertEqual((self.e2e / "secret-key").read_text(), key)
+        self.assertIn(f"source {change}/tools/e2e/env.sh", last)
+
+    def test_keep_data_starts_a_postgres_that_is_stopped_before_up_sh_can_remove_it(self):
+        self.run_it("up")
+        self.run_it("down")
+        (self.fake / "pg-runs").unlink()
+        (self.pg / "data/kept").touch()
+        self.given("pg-broken")
+        self.asked()
+        said, _ = self.run_it("up", "--keep-data", code=1)
+        self.assertIn("could not start server", said)
+        self.assertNotIn("up.sh", self.asked())
+        (self.fake / "pg-broken").unlink()
+        self.run_it("up", "--keep-data")
+        self.assertTrue((self.pg / "data/kept").exists())
+
+    def test_keep_data_without_data_is_refused(self):
+        _, last = self.run_it("up", "--keep-data", code=2)
+        self.assertRegex(last, r"no database to keep .* Next: bash \S+/stack\.sh up$")
+        self.assertNotIn("cargo", self.asked())
+
+    def test_a_machine_without_containers_is_named_in_one_line(self):
+        self.given("agent-says", "apps run as plain processes of the agent's user, isolated from nothing: runc cannot\n")
+        said, _ = self.run_it("up")
+        self.assertIn("No containers on this machine: apps run as plain processes (runc cannot)\n", said)
+
+    def test_programs_that_do_not_come_up_end_it_with_their_log(self):
+        self.given("control-plane-says", "migration 0099 failed\n")
+        self.given("control-plane-ends")
+        said, last = self.run_it("up", code=1)
+        self.assertIn("migration 0099 failed", said)
+        self.assertIn("the control plane ended", last)
+        self.assertTrue(self.ends(self.pid("agent")))
+        (self.fake / "control-plane-ends").unlink()
+        self.env["WEFT_STACK_WAIT"] = "1"
+        self.given("silent")
+        said, last = self.run_it("up", code=1)
+        self.assertIn("the control plane did not answer within 1 seconds", last)
+        (self.fake / "silent").unlink()
+        # Online by the call of the agent before it.
+        self.given("last-call", str(int(time.time() * 1000) - 5000))
+        said, last = self.run_it("up", "--keep-data", code=1)
+        self.assertIn("agent began", said)
+        self.assertIn("the agent did not come online within 1 seconds", last)
+        self.assertTrue(self.ends(self.pid("control-plane")))
+
+    def test_what_it_cannot_begin_with_is_refused_and_changes_nothing(self):
+        self.given("uid", "1000")
+        self.assertIn("take root", self.run_it("up", code=2)[1])
+        (self.fake / "uid").unlink()
+        self.given("stranger")
+        self.assertIn("another program answers", self.run_it("up", code=2)[1])
+        (self.fake / "stranger").unlink()
+        self.given("missing", "postgresql-16\n")
+        self.assertIn("Next: apt-get install -y postgresql-16", self.run_it("up", code=2)[1])
+        self.assertIn("no checkout", self.run_it("up", code=2, tree=self.tmp)[1])
+        self.assertIn("it does not know `start`", self.run_it("start", code=2)[1])
+        with subprocess.Popen(["flock", f"{self.pg}.lock", "sleep", "30"], start_new_session=True) as holder:
+            while subprocess.run(["flock", "-n", f"{self.pg}.lock", "true"]).returncode == 0:
+                time.sleep(0.02)
+            self.assertIn("another stack.sh is at work", self.run_it("down", code=2)[1])
+            os.killpg(holder.pid, signal.SIGKILL)
+        self.assertNotRegex(self.asked(), "cargo|up.sh")
+
+    def test_help_says_what_it_does(self):
+        said, _ = self.run_it("--help")
+        for word in ("stack.sh up ", "--keep-data", "stack.sh down", "180 seconds", "Exit code 0"):
+            self.assertIn(word, said)
+
+    def test_it_starts_postgres_as_up_sh_does(self):
+        up, script = (ROOT / "tools/e2e/up.sh").read_text(), (HERE / "stack.sh").read_text()
+        self.assertEqual(len(re.findall(r"(?m)^PG=/[^ ]*$", up)), 1)
+        for part in ('-o "-p 55432 -k $PG -c listen_addresses=127.0.0.1"', "/usr/lib/postgresql/16/bin/pg_ctl -D $PG/data"):
+            self.assertIn(part, up)
+            self.assertIn(part, script.replace('"$PG/data"', "$PG/data"))
+        self.assertIn(f"APT=({' '.join(APT)})", script)
+
+
+class SideBySide(unittest.TestSuite):
+    """Every test at the same time: each has a checkout and processes of its own, and mostly waits for them."""
+
+    def run(self, result, debug=False):
+        with ThreadPoolExecutor(8) as pool:
+            list(pool.map(lambda test: test.run(result), self))
+        return result
+
+
+def load_tests(loader, _tests, _pattern):
+    return SideBySide(loader.loadTestsFromTestCase(Stack))
+
+
+if __name__ == "__main__":
+    unittest.main()
