@@ -597,3 +597,10 @@ A new one goes at the end, under 600 characters; what takes more goes to `docs/s
   in it matched the shell itself, whose command line (`bash -c "<all of it>"`) holds the pattern. Use `pkill -x <name>` (15
   characters at most), or a pattern that starts with `^`; `cargo xtask check` refuses the rest in scripts, workflows and
   `docs/e2e.md`. `tools/lib/e2e-stop.sh` stops the test stack.
+- An app just put into service answered 502 once on CI ("Connection refused"), and answered a second later: the agent's
+  check that a port was free listened on it for a moment, and a program another thread was starting held a copy of that
+  socket until it ran. The agent, asking whether the app it had started listened, was answered there, found nothing
+  listening when it read whose socket it was, and took that for "cannot tell", which counts as serving. The check
+  now binds and never listens, and a port nothing listens on is asked again (`specs/tla/AppPorts.tla`). Found by 32 agents
+  in one process starting apps beside 12 threads starting programs and 12 busy loops: once in 1,653 starts. A scenario's
+  502 now says where the router sent it, what still runs of the app, and what it printed (`steps/asking.rs`).
