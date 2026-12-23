@@ -109,6 +109,13 @@
    own, so a reset here once took each button's background, border and size away. Tailwind's own reset (preflight) already
    strips the browser's button; a pointer over one is what it leaves out. */
 @layer base {
+  /* A word Weft did not write (an address in an error, a branch) breaks where it must, never widening the page. Not
+     `break-word`: that leaves a flex or grid column as wide as its longest word. A narrow column whose ordinary words
+     this splits takes `wrap-break-word`. */
+  body {
+    overflow-wrap: anywhere;
+  }
+
   button {
     cursor: pointer;
   }

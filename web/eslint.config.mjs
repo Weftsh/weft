@@ -9,6 +9,29 @@ import { defineConfig } from "eslint/config";
 import globals from "globals";
 import tseslint from "typescript-eslint";
 
+/** A class wherever it is written, in a string or a template, that `selector` (what stands around it) holds. */
+const written = (selector, className) =>
+  ["Literal[value=", "TemplateElement[value.raw="].map((text) => `${selector}${text}/${className}/]`);
+
+// `overflow-wrap: anywhere` stands on the page's body (dashboard/app/globals.css). A `break-words` below it switched it
+// off again: the name of a variable took Vercel's import 187 pixels past a phone's edge, and a branch was cut off.
+const KEEPS_WRAPPING = written("", "(^|[\\s:])break-words(\\s|$)").map((selector) => ({
+  selector,
+  message:
+    "This switches off the page's `overflow-wrap: anywhere` (dashboard/app/globals.css) for all that stands in it: a flex or grid column is as wide as its longest word again. Leave it out. Only a narrow column that splits our own words takes `wrap-break-word`.",
+}));
+
+// `<div className="shrink-0">` held "Put Cloudflare in front": refused, it was as wide as the refusal's whole sentence,
+// and the sentence beside it, which may break anywhere, was left one letter wide. An icon, a time or a button may stay.
+const LEAVES_ROOM = written(
+  "JSXOpeningElement[name.name='div'] > JSXAttribute[name.name='className'] ",
+  "(^|[\\s:])shrink-0(\\s|$)",
+).map((selector) => ({
+  selector,
+  message:
+    "This is as wide as all it may come to hold, such as why an action was refused, and squeezes the text beside it to one letter a line. Give it a share of the row instead, as Setting does: `sm:grid-cols-[1fr_fit-content(50%)]`.",
+}));
+
 export default defineConfig(
   {
     ignores: [
@@ -45,6 +68,27 @@ export default defineConfig(
           message:
             "The page's className joined to the control's own classes may lose to them. Write dressed(own(\"own:h-10 own:px-4\"), className), from ./cx.ts.",
         })),
+        ...KEEPS_WRAPPING,
+      ],
+    },
+  },
+  {
+    // `<main>` had `overflow-x-clip`: a long word in an error pushed Servers 1,180 pixels past a phone's edge and took
+    // "Add a server" with it, while "nothing scrolls sideways on a phone" passed, as nothing can scroll there.
+    files: ["dashboard/**/*.tsx"],
+    rules: {
+      "no-restricted-syntax": [
+        "error",
+        ...written(
+          "JSXOpeningElement[name.name=/^(main|body|html)$/] > JSXAttribute[name.name='className'] ",
+          "\\boverflow-(x-)?(clip|hidden)\\b",
+        ).map((selector) => ({
+          selector,
+          message:
+            "This hides from the scenarios what is too wide for the page, and nobody can scroll to it. Make the content fit instead: let it wrap, or scroll inside its own box.",
+        })),
+        ...KEEPS_WRAPPING,
+        ...LEAVES_ROOM,
       ],
     },
   },

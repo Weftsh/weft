@@ -20,7 +20,7 @@ export function BucketDegraded({ servers }: { servers: readonly BucketUnanswered
       <p className="font-medium text-busy">{degraded(servers.length)}</p>
       <ul className="grid gap-1">
         {servers.map((s) => (
-          <li key={s.server} className="min-w-0 break-words">
+          <li key={s.server} className="min-w-0">
             <span className="font-mono">{s.server}</span>{" "}
             <time className="text-muted-foreground" title={at(s.since)}>
               {ago(s.since, s.since + s.for_seconds * 1000)}:

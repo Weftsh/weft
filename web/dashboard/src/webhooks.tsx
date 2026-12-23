@@ -135,7 +135,7 @@ function Delivery({ delivery }: { delivery: WebhookDeliveryView }) {
           {ago(when)}
         </span>
       </p>
-      {delivery.last_error ? <p className="break-words text-muted-foreground">{delivery.last_error}</p> : null}
+      {delivery.last_error ? <p className="text-muted-foreground">{delivery.last_error}</p> : null}
     </li>
   );
 }
@@ -196,7 +196,7 @@ function Row({
             {hook.url}
             <Badge tone={hook.enabled ? "good" : "neutral"}>{hook.enabled ? "on" : "off"}</Badge>
           </p>
-          <p className="break-words font-mono text-xs text-muted-foreground">{hook.events.join(", ")}</p>
+          <p className="font-mono text-xs text-muted-foreground">{hook.events.join(", ")}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Button

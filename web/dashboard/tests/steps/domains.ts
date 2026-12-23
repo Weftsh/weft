@@ -25,6 +25,15 @@ Given("the team has a project {string} with the domain {string}", async ({ reque
   await asOperator(request, "POST", `/v1/projects/${name}/domains`, { domain }, [409]);
 });
 
+Given(
+  "putting Cloudflare in front of {string} is refused: {string}",
+  async ({ page }, name: string, message: string) => {
+    await page.route(`**/v1/projects/${name}/firewall/cloudflare`, (route) =>
+      route.fulfill({ status: 429, json: { code: "rate_limited", message } }),
+    );
+  },
+);
+
 When("I add the domain {string}", async ({ page }, domain: string) => {
   await reveal(page, "Add a domain");
   await page.getByRole("textbox", { name: "Domain", exact: true }).fill(domain);
