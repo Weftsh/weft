@@ -2,6 +2,7 @@
 //! behind object-safe traits, so `AppState` needs no type parameter for them, and handed to the use cases as
 //! ports again.
 
+use std::collections::BTreeSet;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -22,6 +23,7 @@ pub(crate) trait AppOnGitHub: Send + Sync {
     /// lifetime the port's can be.
     fn repo_token(&self, id: u64, repo: RepoRef) -> Boxed<'_, Result<RepoToken, GitHubError>>;
     fn comment_token(&self, id: u64, repo: RepoRef) -> Boxed<'_, Result<RepoToken, GitHubError>>;
+    fn events(&self) -> Boxed<'_, Result<BTreeSet<String>, GitHubError>>;
 }
 
 impl<T: GitHubApp> AppOnGitHub for T {
@@ -39,6 +41,9 @@ impl<T: GitHubApp> AppOnGitHub for T {
     }
     fn comment_token(&self, id: u64, repo: RepoRef) -> Boxed<'_, Result<RepoToken, GitHubError>> {
         Box::pin(async move { GitHubApp::comment_token(self, id, &repo).await })
+    }
+    fn events(&self) -> Boxed<'_, Result<BTreeSet<String>, GitHubError>> {
+        Box::pin(GitHubApp::events(self))
     }
 }
 
@@ -92,6 +97,9 @@ impl GitHubApp for DynApp {
     ) -> impl Future<Output = Result<RepoToken, GitHubError>> + Send {
         self.0.comment_token(id, repo.clone())
     }
+    fn events(&self) -> impl Future<Output = Result<BTreeSet<String>, GitHubError>> + Send {
+        self.0.events()
+    }
 }
 
 /// The store of which team each installation is, as a port again.
@@ -140,6 +148,11 @@ pub(crate) fn why_no_token(error: &AppError) -> String {
 impl WeftApp {
     pub(crate) fn apps(&self) -> GitHubApps<'_, DynApp, DynInstallations> {
         GitHubApps { app: &self.app, installations: &self.installations }
+    }
+
+    /// The events the App is subscribed to in its settings on GitHub.
+    pub(crate) async fn events(&self) -> Result<BTreeSet<String>, GitHubError> {
+        GitHubApp::events(&self.app).await
     }
 }
 

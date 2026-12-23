@@ -348,7 +348,9 @@ A new one goes at the end, under 600 characters; what takes more goes to `docs/s
   (`if (await button.isVisible())`) while the form's code was still on its way, and a cloud's "new server" was one its
   autoscaler had added, which it does once the test server has been quiet a minute. A step waits for what it checks
   (`await expect(a.or(b).first()).toBeVisible()` before `isVisible()` or `count()`), and a scenario's cloud account has
-  its autoscaler off. To find these here, delay every `_next/static/chunks/` request after the first three by 1.5 s
+  its autoscaler off. That is a second call, and a pass fell between the two: the test server now calls in before an
+  account is connected and the account goes with its scenario (`noClouds` in `tests/steps/fixtures.ts`), so no pass
+  finds a server to add. To find these here, delay every `_next/static/chunks/` request after the first three by 1.5 s
   with `page.route` in the auto fixture of `tests/steps/fixtures.ts`, and run the whole suite.
 - The dashboard's gate failed with "TS6053: File '.../.next/types/cache-life.d.ts' not found" after a run that had
   passed, nothing in the dashboard changed, and five runs by hand never showed it: its `tsc` ran beside `next build`,
