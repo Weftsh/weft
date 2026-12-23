@@ -118,6 +118,61 @@ test("one is refused for any path but those that never ship, also one nobody tho
   t.gone();
 });
 
+// Git took one side's id for the dashboard and the other's for the programs while each had a line of its own, and marked
+// only the commit: what nobody had ever run together passed as walked.
+test("two walks merged are no walk of what the merge ships, however their recordings are put together", () => {
+  const t = tree();
+  const recording = "tools/walk/recorded/walked";
+  t.walk();
+  t.commit("the recording");
+  const from = t.git("rev-parse", "HEAD").trim();
+  const walked = {};
+  for (const [branch, file] of [["screens", "web/d.ts"], ["programs", "bins/a.rs"]]) {
+    t.git("checkout", "-q", "-b", branch, from);
+    t.put(file, "two\n");
+    t.commit(branch);
+    assert.match(t.walk().said, /as walked/);
+    t.commit(`the recording of ${branch}`);
+    assert.equal(t.run("check").code, 0);
+    walked[branch] = t.read(recording);
+  }
+  assert.throws(() => t.git("merge", "-q", "screens"), "git joins no two recordings by itself");
+  const marked = t.read(recording);
+  const side = (kept) => { let on = "both"; return marked.split("\n").filter((line) => { const mark = /^(<{7}|={7}|>{7})/.exec(line)?.[0][0]; if (mark) on = { "<": "ours", "=": "theirs", ">": "both" }[mark]; return !mark && (on === "both" || kept.includes(on)); }).join("\n"); };
+  assert.equal(side(["ours"]), walked.programs, "one side of what git marks is that side's whole recording");
+  assert.equal(side(["theirs"]), walked.screens);
+  t.put("tools/walk/recorded/shop.txt", "either\n");
+  t.commit("the merge");
+  for (const kept of [["ours"], ["theirs"], ["ours", "theirs"]]) {
+    t.put(recording, side(kept));
+    t.commit(`the merge, keeping ${kept}`);
+    const refused = t.run("check");
+    assert.equal(refused.code, 1, `keeping ${kept}: ${refused.said}`);
+    assert.match(refused.said, /changed since the last walk \([0-9a-f]{40}\): (bins|web)\n/);
+  }
+  // Both kept are two walks, and what either was of may still be released.
+  t.git("checkout", "-q", "programs", "--", "bins", "web");
+  t.git("checkout", "-q", from, "--", "bins");
+  t.git("checkout", "-q", "screens", "--", "web");
+  t.commit("what was walked on one side");
+  assert.equal(t.run("check").code, 0);
+  assert.match(t.walk().said, /as walked/);
+  assert.equal(t.read(recording).trim().split("\n").length, 2, "the next walk takes the place of both");
+  t.gone();
+});
+
+test("a walk without what builds it on its path says how to start it, as the refusal of a release does", () => {
+  const t = tree();
+  const how = 'sudo env "PATH=$PATH" tools/walk.sh';
+  assert.ok(t.run("check").said.includes(`${how} record`));
+  // As sudo starts it, whose own path has nothing of ~/.cargo/bin.
+  const none = t.walk({ WALK_CARGO: "cargo-that-is-only-in-somebodys-home" });
+  assert.equal(none.code, 2);
+  assert.match(none.said, /nothing walked: no cargo-that-is-only-in-somebodys-home on this path/);
+  assert.ok(none.said.includes(how), none.said);
+  t.gone();
+});
+
 test("a whole walk is of what its commit builds, however old what was there, and is written down", () => {
   const t = tree();
   assert.match(t.walk().said, /as walked/);
@@ -198,6 +253,12 @@ test("what a walk under sudo builds is built as who called it, where the checkou
   const built = t.read("target/built").split("\n");
   assert.equal(built[0], `as ${me}`, "before anything is built");
   assert.ok(built.some((line) => line.startsWith("cargo build")));
+  // A folder of root's is one they cannot leave by changing branch.
+  fs.rmSync(path.join(t.at, "tools/walk/recorded"), { recursive: true });
+  t.standIn("mkdir", `[ "$*" != "-p ${t.at}/tools/walk/recorded" ] || echo "recorded made" >> "$BUILT"; exec /bin/mkdir "$@"`);
+  t.put("target/built", "");
+  t.walk({ SUDO_USER: me });
+  assert.match(t.read("target/built"), new RegExp(`^as ${me}\nrecorded made$`, "m"));
   t.put("target/built", "");
   assert.match(t.walk({ SUDO_USER: `not-${me}` }).said, /as walked/);
   assert.ok(!t.read("target/built").includes("as "), "somebody else's checkout is built as root");

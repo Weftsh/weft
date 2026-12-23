@@ -13,6 +13,11 @@ had been run on what a release ships. What makes a release wait for it, without 
 - **The walk writes down what it walked.** A whole walk with no step failing, of a tree with no uncommitted change,
   writes `tools/walk/recorded/walked`: the commit, and git's ids of what may ship of it. It is committed with the
   recordings. A walk of another checkout (`WALK_TREE`) is not written down: the recordings are of this one.
+- **What was walked is one line**, the commit and all its ids, and a commit ships what was walked when all of its ids are
+  those of one line. With a line for each id, git merged two recordings into one that no walk had made: the dashboard of
+  one branch beside the programs of the other, with only the commit marked as a conflict, and a release would have
+  passed. Git takes a line whole, so two recordings always conflict, and whichever side is kept, or both, each line is
+  still a walk there was. A merge of two walked branches is walked again before a release.
 - **Everything at the root may ship but what `never` in `tools/walk/walked.sh` names**: the documents, the specs, the
   tools and what checks the code. First it listed what ships, and forgot two files of `skills/weft` that are compiled
   into the programs, so a change to one passed as walked. A path forgotten now asks for a walk too many. `cargo xtask
@@ -41,8 +46,10 @@ had been run on what a release ships. What makes a release wait for it, without 
 
 - `tools/walk/walked.test.mjs`, which every walk runs first and xtask's tests run in CI: a commit that ships what was
   walked passes whatever else it changed; one that changes anything else, adds a path nobody thought of or takes one
-  away is refused by name until a reason is given, and the reason is in its notes; a whole walk is of the programs and
+  away is refused by name until a reason is given, and the reason is in its notes; two walked branches merged are
+  refused, whichever recording is kept; a whole walk is of the programs and
   screens its commit builds, whatever was there before; a walk of uncommitted changes, or of a tree that moved on
-  meanwhile, or of another checkout, is not written down; what is built is built as who called sudo.
+  meanwhile, or of another checkout, is not written down; what is built is built as who called sudo, and a path without
+  `cargo` or `pnpm` is answered with the command that has them.
 - `xtask/src/security/shipped_and_walked.rs`: nothing that is said never to ship is compiled into a program.
 - `xtask/src/changelog_tests.rs`: the first job asks, and the notes are written with the reason.

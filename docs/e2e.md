@@ -49,21 +49,21 @@ through the app as people, their agents, their apps' visitors and a browser do, 
 recorded for it. A difference is a change somebody should have meant.
 
 ```sh
-sudo tools/walk.sh                       # every area, compared with tools/walk/recorded; exit 0: every answer is as recorded
-sudo WALK_ONLY=shop tools/walk.sh        # one area, or some: WALK_ONLY="shop previews"
-sudo tools/walk.sh record                # after a change that means to answer otherwise: records them, to read with git diff
-tools/walk.sh calls shop | head -1       # the recorded calls as lines of JSON, each whole enough to send again
-sudo WALK_KEEP=1 WALK_ONLY=shop tools/walk.sh; sudo tools/walk.sh --stop   # leaves the stack up to look at, then stops it
-WALK_TREE=../weft-before WALK_OUT=/tmp/before tools/walk.sh; tools/walk.sh compare /tmp/before target/walk   # two trees
+sudo env "PATH=$PATH" tools/walk.sh                  # every area, compared with tools/walk/recorded; exit 0: every answer is as recorded
+sudo env "PATH=$PATH" WALK_ONLY=shop tools/walk.sh   # one area, or some: WALK_ONLY="shop previews"
+sudo env "PATH=$PATH" tools/walk.sh record           # after a change that means to answer otherwise: records them, to read with git diff
+tools/walk.sh calls shop | head -1                   # the recorded calls as lines of JSON, each whole enough to send again
+sudo env "PATH=$PATH" WALK_KEEP=1 WALK_ONLY=shop tools/walk.sh; sudo tools/walk.sh --stop   # leaves the stack up to look at, then stops it
+sudo env "PATH=$PATH" WALK_TREE=../weft-before WALK_OUT=/tmp/before tools/walk.sh; tools/walk.sh compare /tmp/before target/walk   # two trees
 ```
 
 It takes fifteen to twenty-five minutes on four processors, by what else they do, one area one to six, and needs root,
 runc, buildah, Postgres, `ip` (iproute2), a `pasta` as new as Weft's install puts on a server (on Ubuntu 24.04 an agent
 replaces its own, decision 0202, which it cannot during a walk), and what `gates` needs for the web. A whole walk first
 builds what it walks: the four debug binaries, the dashboard and the marketing site, with the `cargo` and `pnpm` on its
-path (`sudo env "PATH=$PATH" tools/walk.sh`), as you where the checkout is yours, so that it stays yours. One of some
-areas takes what is there, and builds only a marketing site that is missing; build the rest with `cargo build -p
-weft-control-plane -p weft-agent -p weft-router -p weft-cli` and `(cd web && pnpm install --frozen-lockfile && pnpm
+path (sudo's own has no `~/.cargo/bin`, so it is given yours), as you where the checkout is yours, so that it stays
+yours. One of some areas takes what is there, and builds only a marketing site that is missing; build the rest with
+`cargo build -p weft-control-plane -p weft-agent -p weft-router -p weft-cli` and `(cd web && pnpm install --frozen-lockfile && pnpm
 --dir dashboard build)`. It installs moto in `~/.cache/weft-walk` once, and makes Chrome's image for previews'
 screenshots, kept in `~/.cache/weft-walk/images` or the folder `WALK_IMAGES` names (`tools/e2e/chrome-image.sh`; without
 it, their steps say so). On a machine shared with other work, `WALK_PATIENCE=3` waits longer before it says something
@@ -99,8 +99,9 @@ without them its steps say so. Three addresses of 95.217.0.0/24 stand for public
 as a walk runs, so that nothing sent to them leaves it.
 
 A whole walk with no step failing, of a commit with nothing uncommitted beside it, writes `tools/walk/recorded/walked`:
-the commit walked, and git's ids of what may ship of it; not for another checkout's (`WALK_TREE`). The Release workflow
-refuses a commit that ships anything else (`tools/walk/walked.sh`, decision 0237), so walk `main` with `record` and merge
+the commit walked and git's ids of what may ship of it, on one line; not for another checkout's (`WALK_TREE`). Two
+branches that each wrote one conflict there: keep either, and walk what the merge ships before a release. The Release
+workflow refuses a commit that ships anything else (`tools/walk/walked.sh`, decision 0237), so walk `main` with `record` and merge
 the recordings before a release.
 
 What takes another machine, a public name or real time stays a flow run by hand: an install over SSH (11, 41, 42), an
