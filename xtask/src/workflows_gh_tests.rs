@@ -1,0 +1,137 @@
+use std::process::Command;
+
+use super::found_in;
+
+fn refused(script: &str) -> usize {
+    found_in("tools/a.sh", script).len()
+}
+
+/// `.github/workflows/factory.yml` at 1e93fff4, lines 60 to 68: two failed reads were equal, and passed for a revert.
+const PASSED_FOR_A_REVERT: &str = r#"          if jq -e '.head.ref | startswith("claude/revert-")' "$said/pull.json" > /dev/null; then
+            before=$(gh api "$repo/commits/main" --jq 'select(.parents | length == 2) | .parents[0].sha')
+            if [ -n "$before" ]; then
+              jq -n --arg head "$(gh api "$repo/commits/$commit" --jq .commit.tree.sha)" \
+                --arg before "$(gh api "$repo/commits/$before" --jq .commit.tree.sha)" \
+                '{head: $head, before: $before}' > "$said/revert.json"
+            fi
+          fi
+"#;
+
+#[test]
+fn refuses_the_two_reads_that_passed_for_an_exact_revert() {
+    let found = found_in(".github/workflows/factory.yml", PASSED_FOR_A_REVERT);
+    assert_eq!(found.len(), 2, "{found:?}");
+    for (problem, line) in found.iter().zip([4, 5]) {
+        assert!(problem.starts_with(&format!(".github/workflows/factory.yml:{line}: ")), "{problem}");
+        for said in
+            ["`set -e` does not see it fail", "on a line of its own, `answer=$(gh ...)`", "\"$answer\""]
+        {
+            assert!(problem.contains(said), "{said}: {problem}");
+        }
+    }
+}
+
+/// The script that took their place (4b2523ee) asks by commands of their own, and names `$(gh ...)` in a comment.
+#[test]
+fn passes_the_script_that_took_their_place() {
+    let script = include_str!("../../tools/factory-check.sh");
+    assert!(script.contains("a `$(gh ...)` that fails inside another command"));
+    assert_eq!(refused(script), 0);
+}
+
+#[test]
+fn refuses_what_hides_the_failure() {
+    for line in [
+        // not-older.sh and release.yml at f88cedca.
+        "case $(gh api \"repos/$R/compare/$live...$SHA\" 2> /dev/null | jq -r '.status // empty') in",
+        "passed=$(for run in $(gh api \"repos/$R/runs?per_page=100\" --jq '.workflow_runs[].id'); do",
+        "for run in $(gh api runs --jq '.[].id'); do echo \"$run\"; done",
+        "local x=$(gh api a)",
+        "export x=\"$(gh api a)\"",
+        "readonly x=$(gh api a)",
+        "declare -r x=$(gh api a)",
+        "[ -n \"$(gh api a)\" ] || exit 1",
+        "echo \"it says $(gh api a)\"",
+        "gh api b -f title=$(gh api a)",
+        "gh api b \\\n  -f \\\n  title=$(gh api a)",
+        "jq --arg=\"$(gh api a)\" .",
+        "GH_TOKEN=$(gh auth token) other",
+        "x=$(gh api a)$(gh api b)",
+        "x=\"$(gh api a) and more\"",
+        "x=$(y=$(gh api a); echo \"$y\")",
+        "x=\"${y:-$(gh api a)}\"",
+        "$(gh api a)",
+        "x=$( gh api a) other",
+        "x=$(gh api a",
+        "      - run: echo \"$(gh api a)\"",
+    ] {
+        assert!(refused(line) > 0, "{line}");
+    }
+}
+
+#[test]
+fn passes_the_whole_right_side_of_an_assignment() {
+    for line in [
+        "x=$(gh api a)",
+        "x+=\"$(gh api a)\"",
+        "  x=\"$(gh release view \"v$V\" --json assets --jq '.assets[].name')\"",
+        "x=$(gh api a 2> /dev/null) || true",
+        "x=$(gh api \"a/$(basename \"$b\")\" |\n  jq -r '.runs[]\n    | select(.n > 1 and (.b == \"main\"))\n    | \"\\(.id) (\"')\n",
+        "[ -z \"$2\" ] || x=$(gh api a)",
+        "if x=$(gh api a); then y=$(gh api b); else z=$(gh api c); fi",
+        "case $a in\n  b) x=$(gh api a) ;;\nesac",
+        "ask() { x=$(gh api a); }",
+        "(x=$(gh api a))",
+        "one \\\n  two\nx=$(gh api a) # and why",
+        "x=$(gh api a) \\\n  || exit 1",
+        "      - run: x=$(gh api a)",
+        "# never `echo \"$(gh api a)\"` here",
+        "x=$(ghost a) y=$(gh-pages b)",
+        "gh api a > \"$(mktemp)\"",
+    ] {
+        assert_eq!(refused(line), 0, "{line}");
+    }
+}
+
+/// What the step that asks for the heavy suites says, and whether it lets the release start, when GitHub answers each
+/// question as `answers` (a shell `case`) does.
+fn heavy_suites_passed(answers: &str) -> (String, bool) {
+    let text = include_str!("../../.github/workflows/release.yml");
+    let steps = super::super::steps(text);
+    let step =
+        steps.iter().filter_map(|step| step.run.as_deref()).find(|run| run.contains("$WAITS_ON")).unwrap();
+    let gh = format!(
+        "gh() {{ case \"$2\" in {answers} *) echo 'gh: Bad gateway (HTTP 502)' >&2; return 1;; esac; }}"
+    );
+    let out = Command::new("bash")
+        .args(["-eo", "pipefail", "-c", &format!("{gh}\n{step}")])
+        .env("GITHUB_REPOSITORY", "Weftsh/weft")
+        .env("GITHUB_SHA", "aaaaaaaa")
+        .env("GITHUB_REF_NAME", "main")
+        .env("WAITS_ON", "conformance-judge upgrade load")
+        .output()
+        .unwrap();
+    let said = [out.stdout, out.stderr].map(|said| String::from_utf8(said).unwrap()).concat();
+    (said, out.status.success())
+}
+
+/// "Not yet passed" sends a person to run the heavy suites again, an hour's work, for a question GitHub did not answer.
+#[test]
+fn a_release_stops_at_the_question_github_did_not_answer() {
+    let runs = "*/heavy.yml/runs*) printf '1\\n2\\n3\\n';;";
+    let (one, two) = ("*/runs/1/jobs*) echo load;;", "*/runs/2/jobs*) printf 'upgrade\\nlint\\n';;");
+    let three = "*/runs/3/jobs*) echo conformance-judge;;";
+    let (said, ok) = heavy_suites_passed(&[runs, one, two, three].concat());
+    assert!(ok, "in several runs: {said}");
+    for (lost, answers) in [("the runs", vec![one]), ("the jobs of the first", vec![runs, two, three])] {
+        let (said, ok) = heavy_suites_passed(&answers.concat());
+        assert!(!ok && said.contains("HTTP 502") && !said.contains("not yet passed"), "{lost}: {said}");
+    }
+    for none in ["*/heavy.yml/runs*) ;;".to_owned(), [runs, one, two, "*/runs/3/jobs*) ;;"].concat()] {
+        let (said, ok) = heavy_suites_passed(&none);
+        assert!(
+            !ok && said.contains("::error::not yet passed on aaaaaaaa:") && said.contains(" conformance"),
+            "{said}"
+        );
+    }
+}

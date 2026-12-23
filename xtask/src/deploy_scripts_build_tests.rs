@@ -59,6 +59,7 @@ impl GitHub {
             .env("FIND_BUILD_EVERY", "0")
             .env("FIND_BUILD_TRIES", "3")
             .env("RELEASE_PUBLISHED_EVERY", "0")
+            .env("NOT_OLDER_EVERY", "0")
             .output()
             .expect("bash")
     }
@@ -162,6 +163,29 @@ fn refuses_to_deploy_a_commit_older_than_the_one_that_is_live() {
         let out = github.run("not-older.sh", &[unknown], false);
         assert!(out.status.success(), "{unknown}: {}", said(&out));
     }
+}
+
+/// No answer is not "GitHub does not know this commit": last week's run would go out over what is live now.
+#[test]
+fn refuses_to_deploy_when_github_does_not_say_which_commit_is_older() {
+    let github = GitHub::new("no-answer");
+    let compared = format!("compare/{NEWER}...{SHA}");
+    for lost in ["", "<html>502</html>", r#"{"message":"Server Error","status":"500"}"#, "{}"] {
+        github.says(&compared, lost);
+        let out = github.run("not-older.sh", &[NEWER], false);
+        assert!(!out.status.success(), "{lost}: {}", said(&out));
+        assert!(
+            said(&out).contains("GitHub did not say") && said(&out).contains("Run this deploy again"),
+            "{lost}"
+        );
+    }
+    // It asks again before it gives up.
+    write_executable(
+        &github.0.join("bin/gh"),
+        "#!/bin/bash\necho asked >> \"$ANSWERS/asked\"\n[ \"$(wc -l < \"$ANSWERS/asked\")\" -ge 3 ] || exit 1\necho '{\"status\":\"ahead\"}'\n",
+    );
+    let out = github.run("not-older.sh", &[NEWER], false);
+    assert!(out.status.success(), "{}", said(&out));
 }
 
 /// Whether a deploy whose settings hold `line` goes on, and what it says.

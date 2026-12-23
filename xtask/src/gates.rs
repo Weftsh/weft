@@ -100,6 +100,7 @@ pub(crate) fn static_checks(root: &Path) -> Result {
     problems.extend(web_graph::violations(root, &files));
     problems.extend(crate::workflows::shape(root));
     problems.extend(crate::workflows::trusts_a_forks_run(root, &files));
+    problems.extend(crate::workflows::loses_githubs_answer(root, &files));
     problems.extend(crate::upgrade_wiring::shape(root));
     problems.extend(crate::tools_proxy::shape(root));
     problems.extend(crate::tools_schema::shape(root));
