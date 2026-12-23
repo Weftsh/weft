@@ -109,6 +109,13 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   cutting it in two.
 - weft.sh/starter shows how a Vite and React site, a Hono API and a BullMQ worker in one repository deploy as three
   projects, command by command. The starter's own repository is not public yet, and the page says so.
+- weft.sh's header keeps to one line on a wide window, and its pages keep their shape, when the site's fonts come too
+  late to be used. Between a phone and a tablet the header no longer runs past the edge.
+- "Copy" on weft.sh's tools is as wide as its word, the badge tool's page lines up with the rest, and the Dockerfile
+  tool's introduction has its two lost spaces back.
+- On a wide window, the settings' names in weft.sh's self-hosting guide stay whole in its tables.
+- On a phone, the hosted way in weft.sh's quick start no longer sits on the rule under it.
+- An address weft.sh has no page for answers with one that says so and leads on, not an empty white page.
 - The domain checker, its API and its MCP tool name the address an app answers at, `<project>-<scope>.weft.cx`, for a
   custom domain's CNAME. They named `<project>.weft.sh`, where no app answers: if you made that record, `weft domains
   list <project>` prints the right one (decision 0195).
@@ -291,6 +298,12 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ### Apps on several servers
 
+- `weft rollback` and `weft promote` say "now serves" only where production's server said so. Otherwise they say that it
+  moves over at once if it still has that deployment's build, and builds it again first if not. `weft deployments list`
+  and the dashboard say which deployment visitors get meanwhile and, where that build failed, why; the activity log has a
+  line for the first failure (decision 0222).
+- What a server says of its apps is kept up while it builds. An app's state was left out of the dashboard once a build had
+  run for three minutes (decision 0222).
 - The autoscaler counts what a production that runs a promoted preview uses as production's. It took it for the previews'
   own, so a server it kept busy looked idle, and its busiest app was never the one moved.
 - `weft servers drain` finishes where a project's production runs a promoted preview, and production stays up while the

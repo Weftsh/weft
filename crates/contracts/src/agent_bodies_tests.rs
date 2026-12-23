@@ -133,6 +133,7 @@ fn bodies() -> Vec<Body> {
         state: "running".into(),
         last_visit: Some(1),
         freeze_after_seconds: Some(1),
+        stands_in_for: Some(ReportedStandIn { revision: "rev_2".into(), failed: Some("no".into()) }),
     };
     let (project, revision) = id();
     let screenshot = ScreenshotToken::parse(&"0f".repeat(16)).ok();

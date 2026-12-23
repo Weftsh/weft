@@ -42,6 +42,23 @@ flow makes with `POST :4708/_stand-in/records`, and HTTPS on :8443, where srv_a'
 (`$WEFT_E2E/ca`, which the control plane trusts in place of the system's roots) and starts the router again to serve
 it, as its ACME client would have.
 
+## What is deployed
+
+The stack is this machine's; what a deploy put live is looked at where it is served:
+
+```sh
+pnpm --dir web/site run live              # https://weft.sh and https://app.weft.sh, read only, nobody signed in
+pnpm --dir web/site run live <site> [<dashboard>] --out <folder>   # the same look at a build served on this machine
+```
+
+It opens every page of the sitemap, an address with no page and the dashboard's first page, on a desktop and on a phone,
+and writes a picture of each and a sheet of all of them per width. It exits 1 naming each page that answers with another
+status than it should, says an error, misses something of its own, scrolls sideways, shows a button in the browser's own
+look or a stretched one, runs words together, or has its header on two lines. `.github/workflows/live.yml` runs it after
+every deploy and keeps the pictures 14 days (the run's `live-pictures`); look at them before calling a change to the site
+or the dashboard done. Nothing of it is counted: the browser cannot reach the analytics, and a tool's API is asked as
+`live-look`, which the control plane answers and does not count (decision 0211).
+
 ## The flows
 
 | # | Flow | Last run | Result |
@@ -239,6 +256,7 @@ it, as its ACME client would have.
 | 194 | The API's refusals and secret reads in the activity log (decision 0190): this build's control plane, in memory on 127.0.0.1:4790, and weft command. `weft projects create shop`, then an agent token for shop's previews (`weft tokens create --name claude --project shop`). With it, `weft env set shop API_URL ...` three times, each exit 4 with "this token reaches the previews of shop only: this changes or reads production. Make a token with `--reach production` for that", then `weft rollback shop`, exit 4, and `weft env list shop`, exit 0; then `weft mcp` with the same token, whose `set_env` answered `isError` with the same words. The operator set the variable and ran `weft env pull shop --environment production` and `weft env list shop`. `weft activity`: "the operator's token: env.pull /v1/projects/shop/env/values/production", the operator's env.set, "agent token claude (tok_…) of the operator: projects.rollback /v1/projects/shop/rollback (refused)" and "... env.set /v1/projects/shop/env/API_URL (refused)", each with the refusal's words on the line below, once each though env.set was refused four times (three from the command, one through MCP), and no `env.list`; no value of the variable anywhere in it. 61 s later the agent token's env.set was refused again and written again: two such lines. `weft activity --json` gave the refusals `done: false` and the pull `done: true` | 2026-12-13 | Pass |
 | 195 | The dashboard's activity log marks refusals and says who read a secret (decision 0190): this build's control plane, in memory on 127.0.0.1:4795, serving this tree's `web/dashboard/out`, signing in through the GitHub stand-in (`tools/e2e/github.mjs`). The operator added octocat, made shop and an agent token for its previews; with it, `weft rollback shop` and `weft env set shop API_URL ...` twice, each exit 4; the operator set the variable, ran `weft env pull shop --environment production`, connected a server (203.0.113.7) and read its install script. `weft activity` had the rollback and one env.set refused (the second within the minute not written), the pull and the install script's read. The Team page's Activity tab, octocat signed in, at 1280 and 390 px, listed in 144 and 113 ms: "the operator's token read srv_…'s install script", "... read shop's production variables", "agent token claude (tok_…) of the operator set API_URL on shop" and "... rolled shop back", each with a red "refused" badge and the refusal's words below it, and nothing scrolled sideways at either width | 2026-12-13 | Pass |
 | 196 | The hosted plan through every standing, by Stripe's webhook (decision 0125): `tools/stripe-test.sh` with its Stripe calls pointed at the stand-in (`tools/e2e/stripe.mjs` on 127.0.0.1:4782, its webhook signed with a secret of the run's own; this sandbox cannot reach Stripe), this build's control plane on Postgres (127.0.0.1:4781, a database of its own), the router on :8181 and agents srv_one (2048 MB), then srv_two and srv_three (64 MB each), apps as plain processes. Every step of `specs/features/stripe.feature` held: no plan and free to deploy; the site live, then a deploy refused with exit 8 naming `weft billing checkout` while the site served; paid at the checkout link, "on: 1 server, $5.00 a month" within a second and a deploy built; two more servers called in and the quantity at Stripe followed in 28 s, with one proration of 300 cents, and "on: 3 servers, $8.00 a month"; past_due read as "on, but the last payment failed: Stripe is trying again" and a deploy still built; paid again, active; cancelled, "lapsed: new deploys and servers wait for a card (weft billing checkout)", a deploy refused, the site serving; paid at a new link for the same customer and a deploy built; the cancelled subscription's late `customer.subscription.deleted`, signed with the run's secret, answered 200 `ignored` with the plan still on, and one signed with another secret answered 400; the activity log held "plan on: 1 server, $5.00 a month", "the last payment failed: Stripe is trying again", "plan lapsed: new deploys and servers wait for a card" and "plan on: 3 servers, $8.00 a month", once each; the portal link was the stand-in's. Against Stripe itself (the vendors workflow's `stripe` job): not yet run, as the repository has no `WEFT_STRIPE_TEST_KEY` (run 49412371067 stopped there, naming it) | 2026-12-14 | Pass against the stand-in |
+| 197 | What production is served by while its server builds the preview it was pointed at (decision 0222): `tools/e2e/promoted.sh`, this build's control plane in memory, srv_a labelled `prod` and srv_b `preview`, each with a router, apps as plain processes, shop's build held to 10 s, and a visitor asking production ten times a second. v2, built on srv_b, promoted: "srv_a serves it once it has its build" and not "now serves", and every request answered, by v1 and then by v2; `weft rollback shop`: "now serves", v1 at once, 41 of 41; v3, which srv_a could not build, promoted: "srv_a could not build it and tries again; until it can, it goes on serving rev_…" with why ("`npm run build` exited with 1: the registry refused shop's packages") in `weft deployments list`, once in the activity log and in the dashboard's Deployments tab at 1280 and 375 px, v1 served throughout, and v3 once srv_a could build it: 859 of 859; v4 promoted and shop made private 2 s later: 404 to the next request, and v4 to nobody | 2026-12-22 | Pass |
 
 ### 1. A static site
 
@@ -5832,3 +5850,21 @@ WEFT_STRIPE_TEST_KEY=sk_test_... tools/stripe-test.sh   # each step of specs/fea
 ```
 
 Last run 14 December 2026, against the stand-in only: see row 196.
+
+### 197. Production while its server builds the preview it was pointed at
+
+`weft promote` of a preview built on another server than production's points production at it at once, and production's
+server then has to build it. It goes on serving the deployment before until the new one answers, by the project's rules
+as they are now (decision 0036), and says which one visitors get meanwhile
+(decision 0222). The script starts a stack of its own on ports and in a folder that are its own, asks
+production ten times a second (`tools/e2e/ask.py`) through a promote, a rollback, a build that fails and a project made
+private meanwhile, prints what each command said and how every request was answered, and stops what it started:
+
+```sh
+BIN=target/debug W=/tmp/w-prom PORT=4830 tools/e2e/promoted.sh   # RETRY=1: and the failed build tried again
+AGENTS=<another build's folder> tools/e2e/promoted.sh             # its agents and routers beside this control plane
+```
+
+Every request but those to the private project should be answered 200, by the version before and then by the new one.
+
+Last run 22 December 2026: see row 197.

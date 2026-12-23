@@ -19,7 +19,7 @@ export interface Standing {
 }
 
 /** `branch@commit`, or the branch alone when the deploy named no commit. */
-export function source(deployment: Deployment): string {
+export function source(deployment: Pick<Deployment, "branch" | "commit">): string {
   return deployment.commit ? `${deployment.branch}@${deployment.commit.slice(0, 7)}` : deployment.branch;
 }
 

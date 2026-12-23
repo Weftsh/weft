@@ -289,8 +289,9 @@ else goes wrong, Weft itself included, is in [self-hosting](self-hosting.md#when
 A server may no longer have the build: one short of disk removes those that nothing is routed to. It then takes the build
 from the team's bucket or builds it again from the same commit, once any build already running there has ended, and
 until that is done it goes on serving the deployment it served before (decision 0036). So visitors still get the one
-you left for as long as the build takes, and while it fails, which is tried again every ten minutes; a line in the
-project's log says which deployment they get. A deployment made from a folder has no commit to build again, so only the
+you left for as long as the build takes, and while it fails, which is tried again every ten minutes.
+`weft deployments list shop` and the Deployments tab say which one they get, and why the build failed (decision 0222). A
+deployment made from a folder has no commit to build again, so only the
 server it was first deployed on runs it: where production runs on another, deploy the folder to production in place of
 promoting its preview, which that server never gets.
 

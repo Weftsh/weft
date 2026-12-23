@@ -3,7 +3,8 @@
 // A project's deployments, newest first: how each build went (its output a click away), whether each ready one's app
 // runs, idles (and when it freezes) or sleeps until the next visit (decision 0097), what it runs (and a
 // warning when its app keeps files on its server's disk, decision 0082), which one production serves, and the address
-// of each one an address serves; promote a ready one to production, or roll production back, without rebuilding.
+// of each one an address serves; promote a ready one to production, or roll production back, without rebuilding while
+// its server has its build.
 // Moving production carries `data-agent-confirm`, so a browser agent leaves it to a person (decision 0042). "Deploy a
 // branch" opens its form above the list (most deploys come from a push or `weft deploy`). The list is read again
 // every two seconds while a build is running, and every half minute while an app is idle or waking.
@@ -12,7 +13,7 @@ import { call, type Deployment, type Project } from "@weft/sdk";
 import { Badge, Button, Card, Notice, Words } from "@weft/ui";
 import { useEffect, useRef, useState, type MutableRefObject } from "react";
 
-import { APP_STATUS, appNote, runsOn } from "./app-words.ts";
+import { APP_STATUS, appNote, movingOver, runsOn } from "./app-words.ts";
 import { CommitOnRow } from "./commit-on-row.tsx";
 import { DeployRunTimeline } from "./deploy-run-timeline.tsx";
 import { later } from "./later.tsx";
@@ -29,7 +30,7 @@ import { ago, at } from "./when.ts";
 const DiskWarning = later(() => import("./disk-warning.tsx").then((m) => m.DiskWarning), true);
 const ConfigWarnings = later(() => import("./config-warnings.tsx").then((m) => m.ConfigWarnings), true);
 
-const MOVES_PRODUCTION = "Moves production to this deployment, without rebuilding";
+const MOVES_PRODUCTION = "Moves production to this deployment, without rebuilding while its server has its build";
 const ROLLS_BACK = "Moves production back to the deployment it served before, and holds it there";
 
 // A build's output is read only once someone opens it: most visits never do. Its code, and the deploy form's
@@ -110,6 +111,8 @@ interface RowProps {
   readonly isPrivate?: boolean;
   /** Open build output without a click (the project's very first deployment). */
   readonly openBuildAtFirst?: boolean;
+  /** What production's server serves until it has this deployment's build (decision 0036). */
+  readonly over?: string;
   /** The paths the app's background jobs go to, on production's row. */
   readonly jobs?: readonly string[];
   /** What moves production from this row: promoting it, or rolling back from it. */
@@ -122,14 +125,15 @@ interface RowProps {
   };
 }
 
-function Row({ name, deployment, address, isPrivate, openBuildAtFirst, jobs, move }: RowProps) {
+function Row({ name, deployment, address, isPrivate, openBuildAtFirst, over, jobs, move }: RowProps) {
   const building = deployment.status === "building";
   const finished = deployment.status === "ready" || deployment.status === "failed";
   const [runDetails, setRunDetails] = useState(false);
   const openBuildOutput = useRef<(() => void) | undefined>(undefined);
   return (
     <li className="grid min-w-0 grid-cols-1 gap-2 overflow-hidden px-4 py-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-start sm:gap-4">
-      <div className="grid min-w-0 gap-1">
+      {/* One column no wider than the row, where a word too long for it breaks: a build's reason may hold a hash. */}
+      <div className="grid min-w-0 grid-cols-1 gap-1 break-words">
         <p data-deploy-header className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <Status deployment={deployment} />
           {deployment.production ? <Badge tone="accent">Production</Badge> : null}
@@ -153,6 +157,11 @@ function Row({ name, deployment, address, isPrivate, openBuildAtFirst, jobs, mov
         ) : null}
         {deployment.runs_on && runsOn(deployment.runs_on) ? (
           <p className="text-sm text-muted-foreground">{runsOn(deployment.runs_on)}</p>
+        ) : null}
+        {over ? (
+          <p className="text-sm text-muted-foreground">
+            <Words text={over} />
+          </p>
         ) : null}
         {building && deployment.waits ? (
           <p className="text-sm text-muted-foreground">
@@ -217,8 +226,10 @@ export function Deployments({ project, onProductionMoved }: { project: Project; 
   const [error, setError] = useState<string>();
   const { data, reload } = list;
   const building = data?.some((d) => d.status === "building") ?? false;
-  // An idle app's "freezes in" counts down, and a waking one is soon running: read again while either is shown.
-  const settling = data?.some((d) => d.app?.state === "idle" || d.app?.state === "waking") ?? false;
+  // An idle app's "freezes in" counts down, a waking one is soon running, and a build production waits for ends: read
+  // again while any is shown.
+  const settling =
+    data?.some((d) => d.app?.state === "idle" || d.app?.state === "waking" || d.moving_over !== undefined) ?? false;
   useEffect(() => {
     if (!building && !settling) return;
     const next = setTimeout(reload, building ? 2000 : 30_000);
@@ -231,6 +242,10 @@ export function Deployments({ project, onProductionMoved }: { project: Project; 
     if (data && live !== shown) onProductionMoved();
   }, [data, live, shown, onProductionMoved]);
 
+  // Its server serves it at once, or builds it first and says in a moment what it serves meanwhile.
+  const pointed = (to: Deployment) => {
+    if (to.moving_over ?? to.switching) setTimeout(reload, 3000);
+  };
   const act = (work: () => Promise<unknown>) => async () => {
     setError(undefined);
     try {
@@ -246,11 +261,11 @@ export function Deployments({ project, onProductionMoved }: { project: Project; 
   const moveFrom = (deployment: Deployment): RowProps["move"] => {
     if (deployment.production) {
       if (!another) return undefined;
-      const back = act(() => call("projects.rollback", { name }));
+      const back = act(async () => pointed(await call("projects.rollback", { name })));
       return { label: "Roll back", names: "Roll back", confirm: ROLLS_BACK, act: back };
     }
     if (deployment.status !== "ready") return undefined;
-    const promote = () => call("deployments.promote", { name, id: deployment.id });
+    const promote = async () => pointed(await call("deployments.promote", { name, id: deployment.id }));
     const which = [deployment.branch, deployment.commit?.slice(0, 7), deployment.id].filter(Boolean).join(" ");
     return { label: "Promote", names: `Promote ${which}`, confirm: MOVES_PRODUCTION, act: act(promote) };
   };
@@ -319,6 +334,7 @@ export function Deployments({ project, onProductionMoved }: { project: Project; 
               openBuildAtFirst={
                 data.length === 1 && (deployment.status === "building" || deployment.status === "ready")
               }
+              over={deployment.moving_over ? movingOver(deployment.moving_over, data) : undefined}
               jobs={deployment.production ? jobPaths : undefined}
               move={moveFrom(deployment)}
             />

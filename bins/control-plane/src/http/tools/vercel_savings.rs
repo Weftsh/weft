@@ -12,7 +12,7 @@ use weft_adapter_posthog::APP;
 use weft_domain::Captured;
 
 use super::savings_calc::{NormalizedInput, SavingsResult, calculate as calc};
-use super::{json_response, source_label, tool_source};
+use super::{counted_in, json_response, source_label, tool_source};
 use crate::state::{AppState, Stores};
 
 pub(super) const LARGEST_BODY: usize = 8_192;
@@ -177,7 +177,7 @@ fn track<S: Stores>(
     source: super::ToolSource,
     user_agent: &str,
 ) {
-    let Some(analytics) = state.analytics.clone() else { return };
+    let Some(analytics) = counted_in(state, source) else { return };
     let source_label = source_label(source);
     let event = Captured {
         event: EVENT.to_owned(),

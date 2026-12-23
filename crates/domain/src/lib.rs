@@ -202,7 +202,9 @@ pub use app_key::{
     ProductionKey, Rotation,
 };
 pub use app_ports::{APP_PORTS, FIREWALL_TABLE, firewall_rules};
-pub use app_states::{Awake, IDLE_AFTER, Room, STOPPED_WHY, ServerApp, ServerApps, StateCounts, most_awake};
+pub use app_states::{
+    Awake, IDLE_AFTER, Room, STOPPED_WHY, ServerApp, ServerApps, StandsInFor, StateCounts, most_awake,
+};
 pub use autoscale::{HoldReason, Pool, PoolServer, PoolState, Scaling, ScalingPolicy, still_valid};
 pub use autoscale_load::{AppLoad, Busy, ServerLoad};
 pub use autoscale_spread::spreading;

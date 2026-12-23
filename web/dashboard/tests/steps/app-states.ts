@@ -55,6 +55,43 @@ Then(
   },
 );
 
+Given(
+  "the server says it serves the one before the newest deployment of {string}, for the build of the newest failed with a word of {int} letters",
+  async ({ request }, name: string, letters: number) => {
+    const project = (await asOperator(request, "GET", `/v1/projects/${name}`)) as { id: string };
+    const [newest, before] = (await asOperator(request, "GET", `/v1/projects/${name}/deployments`)) as { id: string }[];
+    if (!newest || !before) throw new Error(`${name} has fewer than two deployments`);
+    const stands_in_for = { revision: newest.id, failed: `the checksum is not ${"a".repeat(letters)}` };
+    const apps = [{ project: project.id, revision: before.id, state: "running", stands_in_for }];
+    await asAgent(request, "/v1/agent/apps", { server: SERVER, apps });
+  },
+);
+
+Then(
+  "the newest deployment says it could not be built, and the whole of why is inside its row at desktop and phone widths",
+  async ({ page }) => {
+    const newest = rows(page).first();
+    const why = newest.getByText("could not build it, and tries again.");
+    await expect(why).toBeVisible();
+    for (const width of [1280, 375]) {
+      await page.setViewportSize({ width, height: 844 });
+      // The row hides what runs past it, so the page never scrolls: what is cut off is measured on the row, and the
+      // button beside the words may not sit on them.
+      const cut = await newest.evaluate((row) => row.scrollWidth - row.clientWidth);
+      expect(cut, `cut off at ${width}px`).toBeLessThanOrEqual(0);
+      const words = await why.evaluate((said) => {
+        const range = document.createRange();
+        range.selectNodeContents(said);
+        const { right, bottom } = range.getBoundingClientRect();
+        return { right, bottom };
+      });
+      const button = await newest.getByRole("button", { name: "Roll back" }).boundingBox();
+      if (!button) throw new Error("the row has no Roll back");
+      expect(words.right <= button.x || words.bottom <= button.y, `under the button at ${width}px`).toBe(true);
+    }
+  },
+);
+
 Then("the server {string} says how many more productions and projects' previews fit", async ({ page }, id: string) => {
   await expect(row(page, id)).toContainText(/ · room for [\d,]+ more productions or [\d,]+ more projects' previews/);
 });
