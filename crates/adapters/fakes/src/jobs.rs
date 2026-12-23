@@ -120,6 +120,12 @@ impl JobQueue for MemoryJobs {
         Ok(lock(&self.0).iter().filter(mine).cloned().collect())
     }
 
+    async fn unended(&self, projects: &[ProjectId]) -> Result<Vec<Job>, JobQueueError> {
+        let (jobs, untold) = (lock(&self.0), lock(&self.1));
+        let mine = |j: &&Job| projects.contains(j.kind.app().0) && j.kind.is_deploy();
+        Ok(jobs.iter().filter(mine).filter(|j| pending(j) || untold.contains_key(&j.id)).cloned().collect())
+    }
+
     async fn open(&self, project: &ProjectId) -> Result<usize, JobQueueError> {
         Ok(asked_for(&lock(&self.0), project))
     }

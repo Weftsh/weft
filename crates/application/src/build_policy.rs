@@ -14,6 +14,9 @@ pub struct Claim {
     /// Whether an app with no server still waited once this job was handed out, which the team's other servers should
     /// hear of (decision 0247). Never with no job: a claim that hands out nothing wakes nobody for it.
     pub new_app_waits: bool,
+    /// Whether a deploy of an app of this server still waited once this job was handed out, which another of the team's
+    /// servers may build ahead now that this one is at work (decision 0094). They should hear of it too.
+    pub deploy_waits: bool,
     /// Whether a build server built the job's deploy already, its release command run.
     pub built_ahead: bool,
     /// The deployments it failed.

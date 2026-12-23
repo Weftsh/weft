@@ -28,6 +28,24 @@ pub fn may_build_for(builder: &ServerRecord, apps_server: &ServerRecord, now: Ti
         && !known_to_differ(builder.arch, apps_server.arch)
 }
 
+/// Whether `builder`, idle, builds a deploy of an app on `apps_server` at `now` while that server is at work on another
+/// job (`at_work`, by the leases): the team has a bucket to hand the build over in, and `builder` may build for it. An
+/// `apps_server` that carries `build` would build the deploy itself, so it is helped only by a server known to have its
+/// kind of processor: both have said theirs, and it is the same.
+pub fn may_build_for_busy(
+    builder: &ServerRecord,
+    apps_server: &ServerRecord,
+    bucket: bool,
+    at_work: bool,
+    now: Timestamp,
+) -> bool {
+    let known_the_same = apps_server.arch.is_some() && builder.arch == apps_server.arch;
+    bucket
+        && at_work
+        && may_build_for(builder, apps_server, now)
+        && (known_the_same || !apps_server.labels.contains(&ServerLabel::build()))
+}
+
 /// Whether the builds of the apps on `server` are made on one of its team's build servers at `now`: it does not
 /// carry `build`, its team has its own bucket to hand the build over in, and another of the team's servers may build
 /// for it. A server not on record carries every label, and builds its own.
