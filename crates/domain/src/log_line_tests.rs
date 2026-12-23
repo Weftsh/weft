@@ -213,6 +213,24 @@ fn what_is_shaped_like_a_key_is_replaced() {
 }
 
 #[test]
+fn a_credential_is_replaced_whatever_the_word_before_it_is_part_of() {
+    becomes(&[
+        ("GET /x?as=ada%40example.com&auth=Bearer hunter2", "GET [email] [token]"),
+        ("GET /x?as=ada@example.com&auth=Bearer hunter2", "GET [email] [token]"),
+        ("sent for ada%40example.com:Bearer hunter2", "sent for [email] [token]"),
+        ("GET https://shop.example.com/?auth=Bearer hunter2", "GET [url] [token]"),
+        ("weft_auth=Bearer hunter2", "weft_auth=[token] [token]"),
+        ("bearer: Bearer hunter2", "bearer: [token]"),
+        // What a setting holds goes on where an email cannot.
+        ("ada%40example.com&WEFT_KEY=hunt(hunter2 next", "[email] next"),
+        ("ada@example.com&WEFT_KEY=hunt(hunter2 next", "[email] next"),
+        // And an email starts before what a credential does.
+        ("ada&bearer=x@example.com", "[email]"),
+        ("ada&weft_a=x@example.com", "[email]"),
+    ]);
+}
+
+#[test]
 fn a_long_text_is_cut_once_it_is_clean_and_never_inside_a_character() {
     let long = "é ".repeat(501);
     assert_eq!(message(&long), "é ".repeat(500));
@@ -331,5 +349,13 @@ proptest! {
     ) {
         let once = message(&format!("{before} {told} {after}"));
         prop_assert!(!once.contains(&told), "{told:?} is in {once:?}");
+    }
+
+    #[test]
+    fn a_credential_after_what_names_a_person_or_a_place_is_never_in_what_comes_out(
+        before in any_text(), told in told(), between in "[&?/:;, ](auth=)?", word in "(B|b)earer[:=]{0,2} |WEFT_A=[(<]?",
+    ) {
+        let once = message(&format!("{before} {told}{between}{word}hunter2"));
+        prop_assert!(!once.contains("hunter2"), "{once:?}");
     }
 }
