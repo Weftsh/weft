@@ -5,7 +5,7 @@
 use serde_json::Value;
 use weft_domain::billing::is_over;
 use weft_domain::{Discount, PriceTiers, TeamId, Tier, Timestamp};
-use weft_ports::{BillingError, CheckoutSession, CheckoutState, Subscription};
+use weft_ports::{BillingEndpoint, BillingError, CheckoutSession, CheckoutState, Subscription};
 
 /// The metadata key a subscription carries its team under.
 pub(crate) const TEAM_KEY: &str = "weft_team";
@@ -42,6 +42,30 @@ fn cents(tier: &Value, key: &str) -> Result<u64, BillingError> {
             "a tier's {key} is {decimal} cents, not a whole number of them"
         ))),
     }
+}
+
+/// A webhook endpoint as Stripe holds it.
+pub(crate) fn endpoint(value: &Value) -> Result<BillingEndpoint, BillingError> {
+    const WHAT: &str = "a webhook endpoint";
+    let named = |events: &Vec<Value>| events.iter().map(|e| e.as_str().map(str::to_owned)).collect();
+    Ok(BillingEndpoint {
+        id: required(text(value, "id"), WHAT, "id")?,
+        url: required(text(value, "url"), WHAT, "url")?,
+        enabled: required(text(value, "status"), WHAT, "status")? == "enabled",
+        events: required(
+            value.get("enabled_events").and_then(Value::as_array).and_then(named),
+            WHAT,
+            "enabled_events",
+        )?,
+    })
+}
+
+/// A page of the account's webhook endpoints, and whether there is another after it.
+pub(crate) fn endpoints(value: &Value) -> Result<(Vec<BillingEndpoint>, bool), BillingError> {
+    const WHAT: &str = "its webhook endpoints";
+    let data = required(value.get("data").and_then(Value::as_array), WHAT, "data")?;
+    let more = required(value.get("has_more").and_then(Value::as_bool), WHAT, "has_more")?;
+    Ok((data.iter().map(endpoint).collect::<Result<_, _>>()?, more))
 }
 
 /// A price as Stripe holds it. One that lacks a field the plan has (a price paid once has no `recurring`, one at one

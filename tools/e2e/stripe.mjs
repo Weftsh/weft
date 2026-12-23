@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // A Stripe stand-in for the dashboard's browser tests and the flows in docs/e2e.md (decision 0087): the calls Weft
 // makes to Stripe's API (read a price, make and read a checkout session, read a subscription, set its quantity,
-// cancel it, open a portal session), answered in Stripe's shapes, with any key that starts `sk_test_` but not
+// cancel it, open a portal session, list the webhook endpoints, set the events of one), answered in Stripe's shapes, with any key that starts `sk_test_` but not
 // `sk_test_bad` and only the API version Weft pins. Its checkout page is a page a person pays at with one button; its
 // portal page cancels the plan or makes the card fail. Each change to a subscription is sent to Weft's webhook as
 // Stripe sends it, signed with the webhook secret the stand-in is given in STRIPE_WEBHOOK_SECRET (never on its
@@ -13,7 +13,12 @@
 //   Stripe's may arrive, so a test sees what the dashboard shows before Stripe's word does.
 //   (4704 and http://127.0.0.1:4700/v1/webhooks/stripe by default; port 0 picks one and prints it)
 // Tests move it as Stripe would: POST /_stand-in/subscriptions/<id> with status=past_due (or unpaid, canceled, ...),
-// POST /_stand-in/sessions/<id>/expire, and GET /_stand-in/subscriptions/<id> for its prorations.
+// POST /_stand-in/sessions/<id>/expire, and GET /_stand-in/subscriptions/<id> for its prorations. It has one webhook
+// endpoint, enabled, at the webhook url, that sends every event; a test has others in its place, or a key that may do
+// less with them:
+//   POST /_stand-in/webhook_endpoints  [{"url": "https://...", "status": "disabled", "enabled_events": ["invoice.paid"]}]
+//   POST /_stand-in/webhook_endpoints/key  {"may": "read"}   (or "write", as it starts, which reads too, or "none")
+// What it sends does not follow them: every event goes to the webhook url.
 
 import crypto from "node:crypto";
 import http from "node:http";
@@ -44,8 +49,13 @@ const balanceCredits = new Map();
 /** The customer made under each Idempotency-Key. */
 const customersMade = new Map();
 let next = 1;
+/** What the key may do with webhook endpoints: `write`, which reads too, `read` or `none`. */
+let endpointsKey = "write";
 let base = "";
 const id = (kind) => `${kind}_test_${next++}`;
+const endpoint = ({ url, status = "enabled", enabled_events = ["*"] }) =>
+  ({ id: id("we"), object: "webhook_endpoint", api_version: null, livemode: false, url, status, enabled_events });
+let endpoints = [endpoint({ url: WEBHOOK })];
 const now = () => Math.floor(Date.now() / 1000);
 /** What one month of `quantity` servers costs, in cents, by the price's tiers. */
 const monthly = (quantity) => 500 + 300 * Math.max(0, quantity - 2);
@@ -71,12 +81,13 @@ const redirect = (res, to) => {
   res.end();
 };
 
-const readBody = (req) =>
+const readText = (req) =>
   new Promise((resolve) => {
     let body = "";
     req.on("data", (chunk) => (body += chunk));
-    req.on("end", () => resolve(new URLSearchParams(body)));
+    req.on("end", () => resolve(body));
   });
+const readBody = async (req) => new URLSearchParams(await readText(req));
 
 /** An event sent to Weft's webhook as Stripe sends it: a JSON body and a `Stripe-Signature` over `t.body`. */
 async function deliver(type, object) {
@@ -143,6 +154,29 @@ async function setStatus(subscription, status) {
 const answered = (subscription, url) => url.searchParams.getAll("expand[]").includes("discounts")
   ? subscription
   : { ...subscription, discounts: subscription.discounts.map((d) => d.id) };
+
+/** The account's webhook endpoints: a page of them, newest last, or the events of one set to the whole list given. */
+function webhookEndpoints(req, res, asked, one) {
+  const reads = req.method === "GET";
+  if (endpointsKey === "none" || (!reads && endpointsKey !== "write")) {
+    return refuse(res, 403, "The provided key 'sk_test_********' does not have the required permissions for this endpoint.");
+  }
+  const at = (wanted) => endpoints.findIndex((e) => e.id === wanted);
+  if (reads) {
+    const after = asked.get("starting_after");
+    if (after && at(after) < 0) return refuse(res, 400, `No such webhook endpoint: '${after}'`, "resource_missing", "starting_after");
+    const from = after ? at(after) + 1 : 0;
+    const until = from + Number(asked.get("limit") ?? 10);
+    return send(res, 200, {
+      object: "list", url: "/v1/webhook_endpoints", data: endpoints.slice(from, until), has_more: until < endpoints.length,
+    });
+  }
+  const found = endpoints[at(one)];
+  if (!found) return missing(res, `webhook endpoint: '${one}'`);
+  const events = [...asked].filter(([field]) => /^enabled_events\[\d*\]$/.test(field)).map(([, event]) => event);
+  if (events.length > 0) found.enabled_events = events;
+  return send(res, 200, found);
+}
 
 const shownSession = ({ x_quantity, x_team, x_promo, ...session }) => session;
 
@@ -258,6 +292,8 @@ async function api(req, res, url) {
       description: asked.get("description") ?? null,
     });
   }
+  const hook = path.match(/^\/v1\/webhook_endpoints(?:\/(\w+))?$/);
+  if (hook && req.method === (hook[1] ? "POST" : "GET")) return webhookEndpoints(req, res, asked, hook[1]);
   return refuse(res, 404, `Unrecognized request URL (${req.method}: ${path})`);
 }
 
@@ -325,6 +361,16 @@ async function controls(req, res, url) {
   if (session && req.method === "POST") {
     Object.assign(session, { status: "expired", url: null });
     return send(res, 200, shownSession(session));
+  }
+  if (req.method === "POST" && url.pathname === "/_stand-in/webhook_endpoints") {
+    endpoints = JSON.parse(await readText(req)).map(endpoint);
+    return send(res, 200, endpoints);
+  }
+  if (req.method === "POST" && url.pathname === "/_stand-in/webhook_endpoints/key") {
+    const { may } = JSON.parse(await readText(req));
+    if (!["write", "read", "none"].includes(may)) return refuse(res, 400, "may is write, read or none");
+    endpointsKey = may;
+    return send(res, 200, { may });
   }
   if (req.method === "GET" && url.pathname === "/_stand-in/subscriptions") {
     return send(res, 200, [...subscriptions.values()].map((s) => ({ ...s, prorations: prorations.get(s.id) })));

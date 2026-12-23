@@ -11,6 +11,7 @@ pub mod analytics;
 pub mod app_key_store;
 pub mod app_state_store;
 pub mod background_jobs;
+pub mod billing_events;
 pub mod billing_provider;
 pub mod billing_store;
 pub mod blob_store;
