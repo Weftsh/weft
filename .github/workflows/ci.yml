@@ -6,7 +6,7 @@ name: CI
 # - markdown-only changes do not start it at all, but for the copy whose words the static checks read
 #   (`xtask/src/licence_words.rs`: everything under docs/, CLAUDE.md, CONTRIBUTING.md, ROADMAP.md, README.md, and .md
 #   under web/site/src and web/dashboard/src), some of which weft.sh renders at /docs (decision 0104), and CHANGELOG.md
-#   (its shape, decision 0110);
+#   (its shape, and that a release alone writes it, decision 0110);
 # - it runs only what changed since the last commit CI passed on (a pull request's base): clippy and tests on
 #   the changed crates and everything that depends on them, TLC only when a spec changed, cargo-deny only when a manifest changed,
 #   coverage only of the gated crates a change has files of (decision 0113). A change to a global input (toolchain,
@@ -114,6 +114,15 @@ jobs:
         run: |
           git fetch --no-tags --depth=1 origin "$BASE" || echo "base $BASE not fetched; every gate will run"
           echo "base=$BASE" >> "$GITHUB_OUTPUT"
+      # What a pull request gives users stands in its own commits' messages (decision 0110), those of its second parent
+      # that main, its first, does not have. Main's files come first: the history after them is commits alone. Without
+      # it the plan fails, and says so.
+      - name: Fetch main as this is merged into it, and the history's messages
+        if: github.event_name == 'pull_request'
+        run: |
+          main=$(git cat-file -p HEAD | sed -n 's/^parent //p' | sed -n 1p)
+          git fetch --no-tags --depth=1 origin "$main"
+          git fetch --no-tags --filter=tree:0 --unshallow origin "$GITHUB_SHA"
       - name: Read the pinned toolchain
         run: |
           toolchain=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
@@ -131,7 +140,7 @@ jobs:
           shared-key: ci-plan
           save-if: false
           cache-targets: "false"
-      - name: What each leg needs
+      - name: What each leg needs, and that a pull request says what it gives users
         id: want
         run: |
           cargo xtask plan --base "$BASE" > "$RUNNER_TEMP/plan"

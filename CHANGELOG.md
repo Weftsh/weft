@@ -1,7 +1,7 @@
 # Changelog
 
-What changed in each release of Weft Deploy, for the people who use it. The newest release is first; what has
-landed since the last one is under Unreleased. How it is kept: [decision 0110](docs/decisions/0110-changelog-roadmap-cla-openapi.md).
+What changed in each release of Weft Deploy, for the people who use it. The newest release is first. A release writes
+its own section, and no other change writes here: [decision 0110](docs/decisions/0110-changelog-roadmap-cla-openapi.md).
 
 ## Unreleased
 
