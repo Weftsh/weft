@@ -78,6 +78,7 @@ use it. `cargo xtask check` holds this table to what is there.
 | --- | --- | --- |
 | `claim.py` | Every agent that a label starts, except the reviewer when `needs-qa` starts it beside QA: an item has one claim, and there it is QA's. That reviewer neither claims nor moves | Before it begins, to claim the issue or pull request (`mine`, or stop), and as the last thing it does, to move it to its next label |
 | `pictures.py` | QA tester | When a change has something to look at: it makes the page of the before and after pictures, and lists the files to publish. The pictures lie in a folder outside the repository |
+| `usage.py` | A hook at the end of every run. Every agent whose session has more than one repository | There no hook runs, so it is the last command of all, after the next label: see below. It records how many tokens the run used (decision 0249) |
 
 Run them from `main`, whatever branch you are on. A branch may hold an older script, or a change to one that nobody
 reviewed, and all agents must claim by the same rules for a claim to hold. Each script is one file, so a copy is enough:
@@ -85,6 +86,14 @@ reviewed, and all agents must claim by the same rules for a claim to hold. Each 
 ```sh
 git fetch -q origin main && dir=$(mktemp -d) && git show origin/main:tools/factory/claim.py > "$dir/claim.py"
 FACTORY_ACCOUNT=<the account the factory acts as> python3 "$dir/claim.py" --help
+```
+
+Claude Code reads a repository's hooks only in a cloud session that has that one repository. With a second one beside it,
+the last command of a run is this. It needs `FACTORY_ACCOUNT` too, changes nothing on the issue or the pull request, and
+does no harm where the hook ran as well:
+
+```sh
+cd <the checkout of weft> && git fetch -q origin main && usage=$(git show origin/main:tools/factory/usage.py) && python3 -c "$usage"
 ```
 
 ## Limits
