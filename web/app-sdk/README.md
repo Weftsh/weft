@@ -1,14 +1,14 @@
-# @weft/app
+# @weftsh/app
 
 What an app running on [Weft](https://weft.sh) uses of it: the project's files in the team's own bucket, and
 background jobs. No dependencies; Node 18 or later, Bun and Deno.
 
 ```sh
-npm install @weft/app
+npm install @weftsh/app
 ```
 
 ```js
-import { blobs, jobs } from "@weft/app";
+import { blobs, jobs } from "@weftsh/app";
 
 // Files, in the team's own bucket under blobs/<project>/. The bytes go straight to the bucket by a URL the
 // control plane signs for that one file; Weft's key never goes with them.

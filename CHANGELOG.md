@@ -271,6 +271,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - The `vercel.json` checker's answer stays small however long a file's names are and however many keys it has: each list
   holds its first 200 notes and says when there are more, and the grade and the counts are still of every key. A deploy
   lists its first 49 warnings the same way.
+- The app SDK is called `@weftsh/app`, after our organisation on npm. It was never published under the name the guide gave
+  before, so no app has it to rename (decision 0105).
 
 ### Apps on several servers
 
