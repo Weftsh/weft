@@ -45,6 +45,12 @@ fn a_file(world: &mut Weft, name: String, text: String) {
     std::fs::write(folder(world).join(name), text).unwrap();
 }
 
+/// Sparse: it has the size and takes no room.
+#[given(regex = r#"^a file "([^"]+)" of (\d+) bytes$"#)]
+fn a_file_of(world: &mut Weft, name: String, bytes: u64) {
+    std::fs::File::create(folder(world).join(name)).unwrap().set_len(bytes).unwrap();
+}
+
 #[then(regex = r#"^the file "([^"]+)" holds "([^"]*)"$"#)]
 fn the_file_holds(world: &mut Weft, name: String, text: String) {
     let path = folder(world).join(&name);

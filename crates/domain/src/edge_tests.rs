@@ -336,7 +336,7 @@ fn gives_the_address_back_two_ttls_after_the_names_left_it() {
     assert_eq!(off.given_back_when().as_deref(), Some(when));
     let left = EdgeRecord { names_left: Some(Timestamp::from_millis(NOW + 5_000)), ..off };
     assert_eq!(left.given_back_at(), Some(Timestamp::from_millis(NOW + 125_000)));
-    assert_eq!(left.given_back_when().as_deref(), Some("at 1970-01-01T00:18:45.000Z"));
+    assert_eq!(left.given_back_when().as_deref(), Some("at 1970-01-01 00:19 UTC"));
 }
 
 #[test]
@@ -349,7 +349,7 @@ fn an_address_no_server_holds_leads_nobody_two_ttls_after_the_names_left_it_and_
     assert_eq!(nobody.leads_nobody_when(), "two minutes after the last of Weft's names has left it");
     let left = EdgeRecord { names_left: Some(Timestamp::from_millis(NOW + 5_000)), ..nobody };
     assert_eq!(left.leads_nobody_at(), Some(Timestamp::from_millis(NOW + 125_000)));
-    assert_eq!(left.leads_nobody_when(), "at 1970-01-01T00:18:45.000Z");
+    assert_eq!(left.leads_nobody_when(), "at 1970-01-01 00:19 UTC");
     assert_eq!((left.given_back_at(), left.given_back_when()), (None, None), "edge mode is on");
     let off = EdgeRecord { ending: Some(Timestamp::from_millis(NOW)), ..held };
     assert!(!off.has_names(), "turned off, whoever holds it");
