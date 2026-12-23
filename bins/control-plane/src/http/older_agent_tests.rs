@@ -1,10 +1,16 @@
 //! An agent a release or more behind the control plane: a build that asks what it does not know fails, saying so.
 
+use std::sync::Arc;
+
 use axum::Router;
 use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
+use weft_adapter_fakes::FakeBuckets;
+use weft_domain::{JobState, ServerId, TeamId};
+use weft_ports::JobQueue;
 
-use super::tests::{agent, authed, project_with_builds};
+use super::tests::{AGENT_TOKEN, State, agent, authed, call, project_with_builds, state};
+use crate::http::router;
 
 /// shop with `setting` made on it, and a deploy of it waiting.
 async fn deploying(setting: Value) -> Router {
@@ -59,4 +65,72 @@ async fn an_agent_that_knows_what_a_deploy_asks_or_is_asked_nothing_new_builds_i
         let (_, claimed) = agent(&app, "/v1/agent/claim", hello).await;
         assert_eq!(claimed["job"]["work"]["build"], setting, "{version}");
     }
+}
+
+/// shop's production, deployed from a folder and live on srv_1, which has lost its data folder since; the team's bucket
+/// is connected or not.
+async fn a_folder_lost(with_a_bucket: bool) -> (State, Router) {
+    let buckets = Arc::new(FakeBuckets::default());
+    buckets.make("acme-weft", "AKIAACME", "s3cr3t-acme");
+    let state = state().with_buckets(buckets);
+    let app = router(state.clone());
+    if with_a_bucket {
+        let bucket = json!({"endpoint": "https://s3.eu-central-1.amazonaws.com", "region": "eu-central-1",
+            "bucket": "acme-weft", "access_key_id": "AKIAACME", "secret_access_key": "s3cr3t-acme"});
+        assert_eq!(authed(&app, Method::PUT, "/v1/storage", Some(bucket)).await.0, StatusCode::OK);
+    }
+    authed(&app, Method::POST, "/v1/projects", Some(json!({"name": "shop", "repo": "acme/shop"}))).await;
+    authed(&app, Method::POST, "/v1/projects/shop/deployments", None).await;
+    let (_, claimed) = agent(&app, "/v1/agent/claim", json!({"server": "srv_1"})).await;
+    // No commit in its report, as for every folder's deploy.
+    let report = format!("/v1/agent/jobs/{}/report", claimed["job"]["id"].as_str().unwrap());
+    let (status, said) = agent(&app, &report, json!({"server": "srv_1", "succeeded": true})).await;
+    assert_eq!(status, StatusCode::OK, "{said}");
+    (state, app)
+}
+
+/// What srv_1 is handed as it says that it lacks shop's build, from an agent that `takes_folders` or one from before.
+async fn asks_again(app: &Router, takes_folders: bool) -> Value {
+    let shop = deployed(app).await;
+    let (_, table) = call(app, Method::GET, "/v1/agent/routes?server=srv_1", None, Some(AGENT_TOKEN)).await;
+    let route = table["routes"].as_array().unwrap().iter().find(|r| r["revision"] == shop["id"]).unwrap();
+    let missing = json!([{"project": route["project"], "revision": shop["id"]}]);
+    let mut hello = json!({"server": "srv_1", "version": "0.1.12", "folder": "fld_2", "missing": missing});
+    if takes_folders {
+        hello["takes_folders"] = json!(true);
+    }
+    agent(app, "/v1/agent/claim", hello).await.1
+}
+
+/// It would clone the branch, and run its tip as the deployment (decision 0096).
+#[tokio::test]
+async fn an_agent_that_would_clone_the_branch_is_never_handed_a_folders_build_again() {
+    let (_, app) = a_folder_lost(true).await;
+    assert_eq!(asks_again(&app, false).await, json!({}), "nothing is queued as it asks");
+    let handed = asks_again(&app, true).await;
+    let work = &handed["job"]["work"];
+    assert_eq!((&work["again"], work.get("commit")), (&json!(true), None), "{handed}");
+}
+
+/// A server that goes back to the release before (decision 0069) finds the job it had asked for.
+#[tokio::test]
+async fn a_folders_rebuild_queued_before_its_agent_went_back_a_release_is_refused() {
+    let (state, app) = a_folder_lost(true).await;
+    let project = state.projects().get(&TeamId::first(), "shop").await.unwrap();
+    let revision = state.deployments().list(&project.id).await.unwrap().production.unwrap();
+    let (ours, on) = ([project.clone()], ServerId::parse("srv_1").unwrap());
+    let queued =
+        state.builds().rebuild(&ours, &project, &revision, &on, "fld_2", true).await.unwrap().unwrap();
+    let before = json!({"server": "srv_1", "version": "0.1.12"});
+    assert_eq!(agent(&app, "/v1/agent/claim", before).await.1, json!({}), "it is given nothing to clone");
+    let job = state.jobs.get(&queued.id).await.unwrap().unwrap();
+    let JobState::Failed { reason } = &job.lease.state else { panic!("{job:?}") };
+    assert!(reason.starts_with("srv_1's agent is of a release that cannot take the build"), "{reason}");
+    assert_eq!(deployed(&app).await["status"], "ready", "the deployment is as it was");
+}
+
+#[tokio::test]
+async fn without_a_bucket_a_folders_build_is_asked_of_no_agent() {
+    let (_, app) = a_folder_lost(false).await;
+    assert_eq!(asks_again(&app, true).await, json!({}), "there is nowhere to take it from");
 }

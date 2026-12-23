@@ -53,6 +53,7 @@ async fn call_in(world: &Weft, server: &str, memory_mb: u64, says: Says) {
         moves: Vec::new().into(),
         runs: false,
         builds_ahead: false,
+        takes_folders: false,
         spreads: says.spreads,
         plain_processes: false,
         router_key: Some(router_key(memory_mb)),

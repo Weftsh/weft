@@ -20,6 +20,14 @@ Feature: Blobs
     Then the command succeeds
     And the file "copy.png" holds "a picture of ada"
 
+  Scenario: A file larger than a bucket takes in one piece is refused before any of it is sent
+    Given a file "backup.tar" of 5368709121 bytes
+    When I run `weft blobs put shop --file backup.tar --path backup.tar`
+    Then the command fails with exit code 3
+    And it says "backup.tar is 5.1 GiB, larger than the 5 GiB that `weft blobs` moves in one piece"
+    When I run `weft blobs put --help`
+    Then it prints "5 GiB at most"
+
   Scenario: Blobs are listed by path with their sizes, under a prefix
     Given I ran `weft blobs put shop --file avatar.png --path avatars/ada.png`
     And I ran `weft blobs put shop --file avatar.png --path exports/2026.csv`

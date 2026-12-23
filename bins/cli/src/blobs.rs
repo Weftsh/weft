@@ -4,12 +4,14 @@
 //! the API answers, or for `put` and `get` what was moved.
 
 use std::fs::File;
+use std::io::ErrorKind;
 use std::path::Path;
+use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use weft_contracts::{ApiError, BlobList, BlobRemoved, ErrorCode, SignedBlob, UploadBlob};
 use weft_domain::PROJECT_VARIABLE;
-use weft_ports::{MOST_REFUSAL, copy_at_most, text_at_most};
+use weft_ports::{MOST_REFUSAL, Unread, copy_at_most, text_at_most};
 
 use crate::Done;
 use crate::args::BlobsCommand;
@@ -18,6 +20,7 @@ use crate::link;
 use crate::tables::{bytes, columns};
 use crate::uptime::span;
 use crate::whole;
+use crate::within::within;
 
 /// A file moved between here and the bucket.
 #[derive(Debug, Serialize)]
@@ -53,15 +56,16 @@ pub(crate) fn execute(
     let done = match command {
         BlobsCommand::Put { project, file, path } => {
             let project = named(project)?;
+            // Before the control plane is asked. A relative path is the shell's: from the folder the command runs in.
+            let (file, size) = to_send(&folder.join(file))?;
             let signed: SignedBlob = client.post(&route(&project), &UploadBlob { path })?;
-            // A relative path is the shell's: from the folder the command runs in.
-            BlobsDone::Put(put(&project, &signed, &folder.join(file))?)
+            BlobsDone::Put(put(&project, &signed, file, size)?)
         }
         BlobsCommand::Get { project, path, out } => {
             let project = named(project)?;
             let signed: SignedBlob =
                 client.get(&format!("{}/url?path={}", route(&project), segment(&path)))?;
-            let mut got = get(&project, &signed, &folder.join(&out))?;
+            let mut got = get(&project, &signed, &folder.join(&out), LARGEST)?;
             got.out = Some(out.display().to_string()); // where it was written, as it was typed
             BlobsDone::Got(got)
         }
@@ -89,16 +93,44 @@ pub(crate) fn execute(
 /// The largest file a bucket takes in one piece, as `weft blobs put` sends it: S3's own limit.
 const LARGEST: u64 = 5 * 1024 * 1024 * 1024;
 
-/// How long one file may take: the largest, at a slow link's pace.
-const MOVED_WITHIN: std::time::Duration = std::time::Duration::from_secs(12 * 60 * 60);
+/// The slowest link worth waiting on, in bytes a second: the pace `crates/adapters/s3/src/limits.rs` names.
+const SLOWEST: u64 = 32 * 1024;
 
-/// A client for the bucket alone: it carries no token, as the signed URL is all the bucket needs.
-pub(crate) fn bucket() -> ureq::Agent {
+/// What a bucket has to be reached and to answer in, whatever the size: all that a small file may take.
+const ANSWERS_WITHIN: Duration = Duration::from_secs(2 * 60);
+
+/// How long moving `size` bytes to or from a bucket may take.
+pub(crate) fn time_for(size: u64) -> Duration {
+    ANSWERS_WITHIN.saturating_add(Duration::from_secs(size / SLOWEST))
+}
+
+/// A client for the bucket alone, for one call that moves up to `size` bytes: it carries no token, as the signed URL is
+/// all the bucket needs.
+pub(crate) fn bucket(size: u64) -> ureq::Agent {
     ureq::Agent::config_builder()
         .http_status_as_error(false)
-        .timeout_global(Some(MOVED_WITHIN))
+        .timeout_connect(Some(ANSWERS_WITHIN))
+        .timeout_global(Some(time_for(size)))
         .build()
         .into()
+}
+
+/// The refusal of `what`, larger than the `most` moved in one piece: by its size, where that is known.
+fn too_large(what: &str, size: Option<u64>, most: u64) -> ApiError {
+    let is = size.map_or_else(|| "is".to_owned(), |size| format!("is {},", over(size)));
+    let most = bytes(most);
+    let why = format!("{what} {is} larger than the {most} that `weft blobs` moves in one piece");
+    ApiError::new(ErrorCode::InvalidInput, why)
+}
+
+/// A size that is over a limit, to a tenth of a GiB and rounded up, so that it never reads as the limit itself.
+fn over(size: u64) -> String {
+    const GIB: u64 = 1024 * 1024 * 1024;
+    if size < GIB {
+        return bytes(size);
+    }
+    let tenths = size.saturating_mul(10).div_ceil(GIB);
+    format!("{}.{} GiB", tenths / 10, tenths % 10)
 }
 
 /// The scheme and host of a URL, never its path or signature: what an error may name.
@@ -121,13 +153,21 @@ pub(crate) fn refused(status: u16, body: &str) -> String {
     code.map_or_else(|| format!("{status}"), |code| format!("{status}, {code}"))
 }
 
-fn put(project: &str, signed: &SignedBlob, from: &Path) -> Result<Moved, ApiError> {
-    let file = File::open(from).map_err(|error| {
+/// The file at `from` and its size, refused when it is more than a bucket takes in one piece.
+fn to_send(from: &Path) -> Result<(File, u64), ApiError> {
+    let opened = File::open(from).and_then(|file| file.metadata().map(|meta| (file, meta.len())));
+    let (file, size) = opened.map_err(|error| {
         ApiError::new(ErrorCode::InvalidInput, format!("cannot read {}: {error}", from.display()))
     })?;
-    let size = file.metadata().map(|meta| meta.len()).unwrap_or(0);
+    if size > LARGEST {
+        return Err(too_large(&from.display().to_string(), Some(size), LARGEST));
+    }
+    Ok((file, size))
+}
+
+fn put(project: &str, signed: &SignedBlob, file: File, size: u64) -> Result<Moved, ApiError> {
     let mut answer =
-        bucket().put(&signed.url).send(file).map_err(|error| unreachable(&signed.url, &error))?;
+        bucket(size).put(&signed.url).send(file).map_err(|error| unreachable(&signed.url, &error))?;
     let status = answer.status().as_u16();
     if !(200..300).contains(&status) {
         let body = text_at_most(answer.body_mut().as_reader(), MOST_REFUSAL).unwrap_or_default();
@@ -137,8 +177,11 @@ fn put(project: &str, signed: &SignedBlob, from: &Path) -> Result<Moved, ApiErro
     Ok(Moved { project: project.to_owned(), path: signed.path.clone(), size, out: None })
 }
 
-fn get(project: &str, signed: &SignedBlob, out: &Path) -> Result<Moved, ApiError> {
-    let mut answer = bucket().get(&signed.url).call().map_err(|error| unreachable(&signed.url, &error))?;
+/// Fetches the file into `out`, refused when it is over `most` bytes (`LARGEST`, or fewer in a test).
+fn get(project: &str, signed: &SignedBlob, out: &Path, most: u64) -> Result<Moved, ApiError> {
+    // How much there is to wait for is known once the bucket has begun to answer, which is soon whatever the size.
+    let asked = bucket(most).get(&signed.url).config().timeout_recv_response(Some(ANSWERS_WITHIN)).build();
+    let mut answer = asked.call().map_err(|error| unreachable(&signed.url, &error))?;
     let status = answer.status().as_u16();
     if status == 404 {
         return Err(ApiError::new(ErrorCode::NotFound, format!("there is no blob at {}", signed.path)));
@@ -148,12 +191,30 @@ fn get(project: &str, signed: &SignedBlob, out: &Path) -> Result<Moved, ApiError
         let why = format!("the bucket would not hand over {} ({})", signed.path, refused(status, &body));
         return Err(ApiError::new(ErrorCode::Unavailable, why));
     }
+    let length = answer.body().content_length();
+    let refusal = |size| {
+        let mut refusal = too_large(&signed.path, size, most);
+        refusal.message.push_str(": fetch it with the URL that `weft blobs url` prints");
+        refusal
+    };
+    if length.is_some_and(|length| length > most) {
+        return Err(refusal(length));
+    }
+    let time = time_for(length.unwrap_or(most));
+    let until = Instant::now() + time;
     // Written beside the file first, so a download cut off half-way never replaces it.
     let written = whole::write_with(out, whole::SHARED, |file| {
-        copy_at_most(answer.body_mut().as_reader(), file, LARGEST).map_err(std::io::Error::other)
+        copy_at_most(within(answer.into_body().into_reader(), until), file, most)
+            .map_err(std::io::Error::other)
     });
-    let size = written.map_err(|error| {
-        ApiError::new(ErrorCode::Internal, format!("cannot write {}: {error}", out.display()))
+    let size = written.map_err(|error| match error.get_ref().and_then(|why| why.downcast_ref()) {
+        Some(Unread::TooLong(_)) => refusal(None),
+        Some(Unread::BrokenOff(why)) if why.kind() == ErrorKind::TimedOut => {
+            let time = span(u64::try_from(time.as_millis()).unwrap_or(u64::MAX));
+            let why = format!("the bucket did not send all of {} within {time}", signed.path);
+            ApiError::new(ErrorCode::Unavailable, why)
+        }
+        _ => ApiError::new(ErrorCode::Internal, format!("cannot write {}: {error}", out.display())),
     })?;
     // The caller says where it was written, in the words it was given.
     Ok(Moved { project: project.to_owned(), path: signed.path.clone(), size, out: None })
@@ -203,21 +264,5 @@ fn listed(list: &BlobList, now: u64) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn names_the_bucket_and_never_the_signature_when_it_cannot_be_reached() {
-        let url = "https://acme.s3.example/blobs/prj_1/a.png?X-Amz-Signature=abc";
-        assert_eq!(origin(url), "https://acme.s3.example");
-        let said = unreachable(url, &"connection refused").message;
-        assert!(!said.contains("Signature") && said.contains("acme.s3.example"), "{said}");
-    }
-
-    #[test]
-    fn says_s3s_reason_for_a_refusal() {
-        let body = "<Error><Code>AccessDenied</Code><Message>Request has expired</Message></Error>";
-        assert_eq!(refused(403, body), "403, AccessDenied");
-        assert_eq!(refused(500, "oops"), "500");
-    }
-}
+#[path = "blobs_tests.rs"]
+mod tests;

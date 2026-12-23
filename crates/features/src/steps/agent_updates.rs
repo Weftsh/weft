@@ -164,6 +164,7 @@ async fn claim(world: &Weft, server: &str, runs: &str, went_back: Option<WentBac
         moves: Vec::new().into(),
         runs: false,
         builds_ahead: false,
+        takes_folders: false,
         spreads: false,
         plain_processes: false,
         router_key: None,
