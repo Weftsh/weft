@@ -40,16 +40,26 @@ impl<
         commit_message: Option<String>,
     ) -> Result<(Revision, Job), BuildError> {
         let revision =
-            self.deployments().start_as(project, branch, commit.clone(), id, github, commit_message).await?;
+            self.deployments().start_as(project, branch, commit, id, github, commit_message).await?;
+        self.queue(project, revision, pushed).await
+    }
+
+    /// The build of `revision`, just made, queued.
+    pub(crate) async fn queue(
+        &self,
+        project: &Project,
+        revision: Revision,
+        pushed: bool,
+    ) -> Result<(Revision, Job), BuildError> {
         let id =
             JobId::parse(&self.ids.next("job")).map_err(|e| JobQueueError::Unavailable(e.to_string()))?;
         let kind = JobKind::Build {
             project: project.id.clone(),
             revision: revision.id.clone(),
             repo: project.repo.clone(),
-            branch: branch.to_owned(),
+            branch: revision.branch.clone(),
             environment: revision.environment,
-            commit,
+            commit: revision.commit.clone(),
             root: project.root.clone(),
             pushed,
             again: None,

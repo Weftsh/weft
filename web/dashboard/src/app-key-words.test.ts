@@ -23,6 +23,19 @@ test("production holding a key rotated since says its app's calls are refused un
   assert.match(keyStanding(key, NOW), /until production is deployed again\.$/);
 });
 
+test("production serving a preview says so and names the command that ends it, however often the key was rotated", () => {
+  const serves = { ...fresh, production_holds_it: false, production_serves_preview: "rev_5" };
+  const once = { ...serves, rotations: 1, rotated_by: "octocat", rotated_at: NOW };
+  for (const [key, rotated] of [
+    [serves, "Never rotated."],
+    [once, "Rotated by octocat just now."],
+  ] as const) {
+    const said = keyStanding(key, NOW);
+    assert.ok(said.startsWith(`${rotated} Production serves rev_5, made as a preview, which holds`), said);
+    assert.ok(said.endsWith("Run weft promote shop rev_5"), said);
+  }
+});
+
 test("a project whose production serves nothing says its first deploy is given the key", () => {
   const { production_holds_it: _held, ...key } = fresh;
   assert.equal(

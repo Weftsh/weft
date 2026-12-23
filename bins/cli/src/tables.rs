@@ -161,6 +161,9 @@ pub(crate) fn deployments(list: &[DeploymentView]) -> String {
         let live = if d.production { "*" } else { " " };
         let mut row =
             format!("{live} {:<id_width$}  {:<branch_width$}  {status:<8}  {}", d.id, d.branch, d.url);
+        if let Some(preview) = &d.promoted_from {
+            row.push_str(&format!("\n    production's build of {preview}, promoted"));
+        }
         if let Some(line) = d.app.as_ref().and_then(app_note) {
             row.push_str(&format!("\n    {line}"));
         }
@@ -212,6 +215,12 @@ pub(crate) fn deployments(list: &[DeploymentView]) -> String {
 /// it has its build, which it may have to make again (decision 0036).
 pub(crate) fn live(project: &str, d: &DeploymentView) -> String {
     let (id, branch, url) = (&d.id, &d.branch, &d.url);
+    if d.status == DeploymentStatus::Building {
+        return format!(
+            "building {branch} again as production's, with production's variables and key: {id}\n  url   {url}\n  \
+             {project} serves what it served until that is ready: `weft deployments list {project}` says when"
+        );
+    }
     let once = match (&d.moving_over, &d.switching) {
         (Some(over), _) => format!("{}: `weft deployments list {project}` says when", moving_over(over)),
         (None, Some(server)) => format!(

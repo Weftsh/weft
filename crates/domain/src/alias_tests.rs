@@ -102,6 +102,24 @@ fn takes_a_finished_build_live_only_when_it_is_newer_than_what_production_serves
 }
 
 #[test]
+fn goes_back_past_what_production_may_not_serve_again() {
+    let mut alias = ProductionAlias::default();
+    for n in 1..=4 {
+        alias.promote(&rev(n), RevisionStatus::Ready, alias.version()).unwrap();
+    }
+    let read = alias.version();
+    assert_eq!(alias.rollback_to(&rev(2), read), Ok(()));
+    assert_eq!(
+        (alias.current(), alias.previous(), alias.rolled_back()),
+        (Some(&rev(2)), &[rev(1)][..], true)
+    );
+    assert_eq!(alias.rollback_to(&rev(1), read), Err(AliasError::Conflict { read, now: read + 1 }));
+    let read = alias.version();
+    assert_eq!(alias.rollback_to(&rev(3), read), Err(AliasError::NothingToRollBackTo));
+    assert_eq!((alias.current(), alias.version()), (Some(&rev(2)), read));
+}
+
+#[test]
 fn holds_a_rollback_until_a_person_promotes_something() {
     let mut alias = promoted(&[1, 2]);
     assert_eq!(alias.rollback(alias.version()), Ok(rev(1)));

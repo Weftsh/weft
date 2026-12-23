@@ -14,9 +14,8 @@ const WEFT: &str = "weft";
 
 /// Puts on `view`, the answer to pointing production at `moved`, what is known of production's server, which may not
 /// serve it yet. Its own word that it serves it, or serves another in its place, says all there is. Where it said
-/// neither, it has no build of a preview the project's previews' server built (`moving_over`); and of any other
-/// deployment nobody has said whether its build is still there (`switching`): the server removes builds to keep room on
-/// its disk, and production may have moved to it since.
+/// neither, nobody has said whether its build is still there (`switching`): the server removes builds to keep room on its
+/// disk, and production may have moved to it since.
 pub(super) async fn pointed<S: Stores>(
     state: &AppState<S>,
     project: &Project,
@@ -27,17 +26,11 @@ pub(super) async fn pointed<S: Stores>(
         return Ok(());
     }
     let placed = state.servers.placements_of(std::slice::from_ref(&project.id)).await.map_err(unavailable)?;
-    let on = |side| placed.iter().find(|p| p.environment == side).map(|p| &p.server);
-    let Some(home) = on(EnvTarget::Production) else { return Ok(()) };
+    let home = placed.iter().find(|p| p.environment == EnvTarget::Production).map(|p| &p.server);
+    let Some(home) = home else { return Ok(()) };
     // Words that cannot be read are words not said: then nobody has said that it serves it.
     let words = super::app_states::fresh(state, &project.team).await.unwrap_or_default();
-    if serves(&words, home, &project.id, moved.id.as_str()) {
-        return Ok(());
-    }
-    let elsewhere = on(EnvTarget::Preview).is_some_and(|previews| previews != home);
-    if moved.environment == EnvTarget::Preview && elsewhere {
-        view.moving_over = Some(MovingOverView { server: home.to_string(), serves: None, failed: None });
-    } else {
+    if !serves(&words, home, &project.id, moved.id.as_str()) {
         view.switching = Some(home.to_string());
     }
     Ok(())

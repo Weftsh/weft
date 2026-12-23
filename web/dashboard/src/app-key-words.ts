@@ -12,6 +12,9 @@ export function keyStanding(key: AppKey, now = Date.now()): string {
     key.rotated_by !== undefined && key.rotated_at !== undefined
       ? `Rotated by ${key.rotated_by} ${ago(key.rotated_at, now)}.`
       : "Never rotated.";
+  // The dashboard promotes nothing that production serves already, so it is the command that is named.
+  if (key.production_serves_preview !== undefined)
+    return `${rotated} Production serves ${key.production_serves_preview}, made as a preview, which holds the previews' key: its app refuses its background jobs, queues none and keeps no blob until it is built as production's. Run weft promote ${key.project} ${key.production_serves_preview}`;
   switch (key.production_holds_it) {
     case true:
       return `${rotated} Production holds the key now in use.`;

@@ -321,6 +321,7 @@ or the dashboard done. Nothing of it is counted: the browser cannot reach the an
 | 195 | The dashboard's activity log marks refusals and says who read a secret (decision 0190): this build's control plane, in memory on 127.0.0.1:4795, serving this tree's `web/dashboard/out`, signing in through the GitHub stand-in (`tools/e2e/github.mjs`). The operator added octocat, made shop and an agent token for its previews; with it, `weft rollback shop` and `weft env set shop API_URL ...` twice, each exit 4; the operator set the variable, ran `weft env pull shop --environment production`, connected a server (203.0.113.7) and read its install script. `weft activity` had the rollback and one env.set refused (the second within the minute not written), the pull and the install script's read. The Team page's Activity tab, octocat signed in, at 1280 and 390 px, listed in 144 and 113 ms: "the operator's token read srv_…'s install script", "... read shop's production variables", "agent token claude (tok_…) of the operator set API_URL on shop" and "... rolled shop back", each with a red "refused" badge and the refusal's words below it, and nothing scrolled sideways at either width | 2026-12-13 | Pass |
 | 196 | The hosted plan through every standing, by Stripe's webhook (decision 0125): `tools/stripe-test.sh` with its Stripe calls pointed at the stand-in (`tools/e2e/stripe.mjs` on 127.0.0.1:4782, its webhook signed with a secret of the run's own; this sandbox cannot reach Stripe), this build's control plane on Postgres (127.0.0.1:4781, a database of its own), the router on :8181 and agents srv_one (2048 MB), then srv_two and srv_three (64 MB each), apps as plain processes. Every step of `specs/features/stripe.feature` held: no plan and free to deploy; the site live, then a deploy refused with exit 8 naming `weft billing checkout` while the site served; paid at the checkout link, "on: 1 server, $5.00 a month" within a second and a deploy built; two more servers called in and the quantity at Stripe followed in 28 s, with one proration of 300 cents, and "on: 3 servers, $8.00 a month"; past_due read as "on, but the last payment failed: Stripe is trying again" and a deploy still built; paid again, active; cancelled, "lapsed: new deploys and servers wait for a card (weft billing checkout)", a deploy refused, the site serving; paid at a new link for the same customer and a deploy built; the cancelled subscription's late `customer.subscription.deleted`, signed with the run's secret, answered 200 `ignored` with the plan still on, and one signed with another secret answered 400; the activity log held "plan on: 1 server, $5.00 a month", "the last payment failed: Stripe is trying again", "plan lapsed: new deploys and servers wait for a card" and "plan on: 3 servers, $8.00 a month", once each; the portal link was the stand-in's. Against Stripe itself (the vendors workflow's `stripe` job): not yet run, as the repository has no `WEFT_STRIPE_TEST_KEY` (run 49412371067 stopped there, naming it) | 2026-12-14 | Pass against the stand-in |
 | 197 | What production is served by while its server builds the preview it was pointed at (decision 0222): `tools/e2e/promoted.sh`, this build's control plane in memory, srv_a labelled `prod` and srv_b `preview`, each with a router, apps as plain processes, shop's build held to 10 s, and a visitor asking production ten times a second. v2, built on srv_b, promoted: "srv_a serves it once it has its build" and not "now serves", and every request answered, by v1 and then by v2; `weft rollback shop`: "now serves", v1 at once, 41 of 41; v3, which srv_a could not build, promoted: "srv_a could not build it and tries again; until it can, it goes on serving rev_…" with why ("`npm run build` exited with 1: the registry refused shop's packages") in `weft deployments list`, once in the activity log and in the dashboard's Deployments tab at 1280 and 375 px, v1 served throughout, and v3 once srv_a could build it: 859 of 859; v4 promoted and shop made private 2 s later: 404 to the next request, and v4 to nobody | 2026-12-22 | Pass |
+| 198 | A promoted preview built again as production's (decision 0248): `tools/e2e/promoted.sh` (every request answered 200 through a promote, a rollback, a promote whose build srv_a refused and one asked again, 356 of 356, and 404 once shop was private), then `up.sh`'s stack with Postgres and acme/shop. `weft promote shop <the preview>`: "building feature/login again as production's"; once live, production's GREETING, and a queued job "with its own key", where it was "another key" before. The app's own enqueue 200 with production's key, 403 with the preview's. `weft app-key rotate shop` deployed feature/login again: the old key 401, the new 200, the next job "with its own key"; after `weft rollback shop`, "holds a key rotated since". The preview kept its own address. One deployed from a folder was refused, with what to do. Production pointed at the preview itself in the database, as before: `weft app-key show` said it holds no current key, and promoting it again ended that. The Deployments tab at 1280 and 375 px, nothing sideways. Apps as plain processes | 2026-12-23 | Pass |
 | 199 | An app moves off a full server onto an empty one to even them out (decision 0246): the e2e stack on Postgres (`WEFT_RUNTIME=processes WEFT_E2E_MEMORY_MB=1024 WEFT_E2E_HTTPS=1 WEFT_PUBLIC_ADDRESS=127.0.0.1 tools/e2e/up.sh`), shop and site filling srv_a, and srv_b (2048 MB), a second real agent and router at 127.0.0.2, empty; Hetzner's stand-in connected with `--max-servers 2`. In `dry-run` the activity said "would move an app off srv_a to srv_b" and nothing moved. Turned on at 14:26:30, by 14:27:00 "moving shop's production from srv_a to srv_b", "srv_a has 100% of its memory set aside and srv_b 0%: moving an app evens them out"; by 14:27:12 it was handed over (512/1024 and 512/2048 MB). Both apps were asked every second for 7.5 minutes, at srv_a's router throughout and at whichever address Weft's DNS gave: all 456 requests each at srv_a and all 453 each by DNS were answered 200, shop's slowest in 10.2 s, held while it changed servers. Past the cooldown nothing else moved | 2026-12-23 | Pass |
 
 ### 1. A static site
@@ -376,7 +377,7 @@ $W promote shop <v2 id>; sleep 6; r shop.weft.localhost /  # v2 again
 $W domains add shop shop.example.test; sleep 6; r shop.example.test /
 ```
 
-A rollback holds (decision 0040): with v2 live, stop the agent (`pkill -f target/debug/weft-agent`), set
+A rollback holds (decision 0040): with v2 live, stop the agent (`pkill -x weft-agent`), set
 `VERSION v3`, `$W deploy shop`, then `$W rollback shop`. Start the agent again (its line in `tools/e2e/up.sh`): it
 builds v3, which stays a ready deployment while production keeps v1, and `deployments list` ends "production was
 rolled back: new deploys wait until you promote one". `$W promote shop <v3 id>` serves v3, and a v4 deploy then
@@ -547,7 +548,7 @@ phone widths, light and dark.
 
 Each row of the projects page says whether the app is up. With `blog` deployed, `docs` deployed from a branch
 that does not exist (`$W deploy docs --branch nope`), `site` live with a failed `nope` after it, and the agent
-stopped (`pkill -f target/release/weft-agent`) while `api` makes its first deploy and `shop` builds
+stopped (`pkill -x weft-agent`) while `api` makes its first deploy and `shop` builds
 `feature-chat`: api "Building · main, its first deploy" (an amber dot that pulses), blog "Live · main@e501db0 ·
 13 seconds ago" with its address, docs "Failed · nope", shop "Live" with a "Building feature-chat" chip, site
 "Live" with "nope failed", web "Not deployed yet · acme/site" and no address (an address that serves nothing earns
@@ -1232,7 +1233,7 @@ container, the agent root:
 ```sh
 $W uptime counter            # before the first check: "has not been checked yet: Weft checks ... once a minute"
 sleep 60; $W uptime counter  # "up, since 21:14 UTC"; "21:14  up  200, 2 ms"
-pkill -f target/debug/weft-agent    # nothing restarts the app now (the agent leaves once its held claim ends)
+pkill -x weft-agent    # nothing restarts the app now (the agent leaves once its held claim ends)
 runc --root $E/data-a/containers/state kill <counter's container> KILL
 r counter.weft.localhost / -o /dev/null -w '%{http_code}\n'      # 502
 sleep 60; $W uptime counter  # one failed check: still up, "21:15  DOWN  502, 0 ms"
@@ -1483,7 +1484,7 @@ signals the main process alone when `KillMode=process`, as systemd does for the 
 weft --json servers connect 127.0.0.1                     # srv_e2rp5shbmm8cvt9m
 weft servers install-script srv_e2rp5shbmm8cvt9m | PATH=$STAND_IN:$PATH bash
 weft servers list
-pkill -f "http.server 80 "; weft servers install-script srv_e2rp5shbmm8cvt9m | PATH=$STAND_IN:$PATH bash
+pkill -f "^python3 -m http.server 80 "; weft servers install-script srv_e2rp5shbmm8cvt9m | PATH=$STAND_IN:$PATH bash
 # one byte of weft-0.1.0-rc.1-x86_64-unknown-linux-musl.tar.gz changed
 weft servers install-script srv_e2rp5shbmm8cvt9m | PATH=$STAND_IN:$PATH bash
 ```
@@ -3249,7 +3250,7 @@ SIGTERM on every restart, and so does `tools/e2e/router.sh` (`pkill`).
 
 ```sh
 for i in 1 2 3 4 5; do curl -sk --connect-to shop6.weft.localhost:443:127.0.0.1:8443 https://shop6.weft.localhost/slow & done
-sleep 0.5; kill -TERM $(pgrep -f /target/debug/weft-router$)   # then wait for its /proc/<pid>/stat to read Z
+sleep 0.5; kill -TERM $(pgrep -x weft-router)   # then wait for its /proc/<pid>/stat to read Z
 python3 traffic.py 270 50,125,190    # a request every 0.2 s, counted by the minute; tools/e2e/router.sh at those seconds
 weft metrics shop6 --minutes 6       # and the router's own: the link of `--full --json`, and data-a/metrics/<project>/
 ```
@@ -5237,7 +5238,7 @@ node tools/e2e/https.mjs &                              # https://localhost:4443
 grep 'previews at' /tmp/weft-e2e/cp.log                 # whether previews share a site with the apps or the dashboard
 $W projects create shop --repo acme/shop && $W deploy shop --branch feature/login && ready shop
 tools/e2e/cert.sh feature-login--shop.preview.weft.localhost && tools/e2e/cert.sh evil.preview.weft.localhost
-pkill -f target/debug/weft-router; cd /tmp/weft-e2e && WEFT_ROUTER_TLS_LISTEN=127.0.0.1:8443 WEFT_ROUTER_SCHEME=https \
+pkill -x weft-router; cd /tmp/weft-e2e && WEFT_ROUTER_TLS_LISTEN=127.0.0.1:8443 WEFT_ROUTER_SCHEME=https \
   WEFT_ACME_DIRECTORY=http://127.0.0.1:9/directory WEFT_DATA_DIR=$PWD/data-a WEFT_ROUTER_LISTEN=127.0.0.1:8080 \
   nohup ~/weft/target/debug/weft-router >> router-a.log 2>&1 &
 ```
@@ -5989,20 +5990,33 @@ WEFT_STRIPE_TEST_KEY=sk_test_... tools/stripe-test.sh   # each step of specs/fea
 
 Last run 14 December 2026, against the stand-in only: see row 196.
 
-### 197. Production while its server builds the preview it was pointed at
+### 197. Production while its server builds the preview that was promoted
 
-`weft promote` of a preview built on another server than production's points production at it at once, and production's
-server then has to build it. It goes on serving the deployment before until the new one answers, by the project's rules
-as they are now (decision 0036), and says which one visitors get meanwhile
-(decision 0222). The script starts a stack of its own on ports and in a folder that are its own, asks
+`weft promote` of a preview builds its commit again as production's, on production's server (decision 0248). Production
+goes on serving the deployment before until the new one answers, and where its build fails, by the project's rules as they
+are now (decision 0036). The script starts a stack of its own on ports and in a folder that are its own, asks
 production ten times a second (`tools/e2e/ask.py`) through a promote, a rollback, a build that fails and a project made
 private meanwhile, prints what each command said and how every request was answered, and stops what it started:
 
 ```sh
-BIN=target/debug W=/tmp/w-prom PORT=4830 tools/e2e/promoted.sh   # RETRY=1: and the failed build tried again
+BIN=target/debug W=/tmp/w-prom PORT=4830 tools/e2e/promoted.sh
 AGENTS=<another build's folder> tools/e2e/promoted.sh             # its agents and routers beside this control plane
 ```
 
 Every request but those to the private project should be answered 200, by the version before and then by the new one.
 
-Last run 22 December 2026: see row 197.
+Last run 23 December 2026: see row 198.
+
+### 198. A promoted preview's key
+
+On `up.sh`'s stack, with acme/shop deployed to production and as a preview (decision 0248):
+
+```sh
+weft promote shop <the preview>            # "building feature/login again as production's, ..."
+weft jobs enqueue shop --path /api/job; weft logs shop    # "... with its own key"
+weft app-key show shop                     # "Production holds the key now in use."
+weft app-key rotate shop                   # deploys feature/login again, not main
+weft promote shop <a folder's preview>     # refused: "... no commit to build again as production's ..."
+```
+
+Last run 23 December 2026: see row 198.

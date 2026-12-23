@@ -171,13 +171,14 @@ pub fn routed_as<'a>(
     routed
 }
 
-/// The newest ready build of each branch (`revisions` newest first), by each label the branch answers at.
+/// The newest ready build of each branch (`revisions` newest first), by each label the branch answers at. Production's
+/// build of a promoted preview is none of its branch's: it holds production's key and variables (decision 0248).
 fn newest_of_each_branch(revisions: &[Revision]) -> impl Iterator<Item = (BranchLabel, &Revision)> {
     let mut seen = std::collections::BTreeSet::new();
     let labels = |branch: &str| {
         std::iter::once(BranchLabel::from_branch(branch)).chain(BranchLabel::given_before(branch))
     };
-    let ready = revisions.iter().filter(|r| r.status == RevisionStatus::Ready);
+    let ready = revisions.iter().filter(|r| r.status == RevisionStatus::Ready && r.promoted_from.is_none());
     ready
         .flat_map(move |revision| labels(&revision.branch).map(move |label| (label, revision)))
         .filter(move |(label, _)| seen.insert(label.clone()))
@@ -269,6 +270,7 @@ mod tests {
             running: None,
             smoke: None,
             github: None,
+            promoted_from: None,
             created_at: crate::time::Timestamp::from_millis(0),
         }
     }
@@ -306,6 +308,27 @@ mod tests {
         );
         let unlaunched = app_names(&project("shop"), &project_id, None, &revisions[..1], OURS);
         assert!(unlaunched.is_empty(), "nothing live and nothing ready: no names");
+    }
+
+    #[test]
+    fn a_branchs_name_never_reaches_productions_build_of_its_promoted_preview() {
+        let preview = built("rev_1", "feature", RevisionStatus::Ready);
+        let production = Revision {
+            environment: EnvTarget::Production,
+            promoted_from: Some(preview.id.clone()),
+            ..built("rev_2", "feature", RevisionStatus::Ready)
+        };
+        let revisions = [production, preview];
+        let served = |live: Option<&RevisionId>| {
+            let names = app_names(&project("shop"), &id("prj_1"), live, &revisions, OURS);
+            names.iter().map(|n| (n.environment, n.revision.to_string())).collect::<Vec<_>>()
+        };
+        let its = (EnvTarget::Preview, "rev_1".to_owned());
+        assert_eq!(
+            served(Some(&revisions[0].id)),
+            [(EnvTarget::Production, "rev_2".to_owned()), its.clone()]
+        );
+        assert_eq!(served(None), [its], "nor once production has left it");
     }
 
     #[test]

@@ -112,7 +112,16 @@ pub(super) async fn promote<S: Stores>(
     let project = state.projects().get(&team, &name).await?;
     let id = RevisionId::parse(&id).map_err(|_| unknown(&id))?;
     let ours = state.projects().list(&team).await?;
+    let found = state.deployments().get(&project.id, &id).await?;
+    if found.is_some_and(|revision| revision.environment == EnvTarget::Preview) {
+        // Promoting a preview is a new build (decision 0248), refused as any is.
+        super::abuse::refuse_taken_down(&state, &project).await?;
+        state.may_build(&team).await?;
+    }
     let promoted = writing(state.builds().promote(&ours, &project, &id)).await?;
+    if promoted.status == RevisionStatus::Building {
+        return Ok(Json(DeploymentView::of(&project, &promoted, false, &state.domains)));
+    }
     Ok(live(&state, &project, &promoted, false).await)
 }
 

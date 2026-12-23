@@ -214,6 +214,7 @@ impl World {
     async fn deploy_them(&mut self) {
         let mut asked = BTreeMap::new();
         for (project, branch, name) in [
+            ("shop", "main", "shop_before"),
             ("shop", "main", "shop_live"),
             ("shop", "feature", "shop_preview"),
             ("blog", "main", "blog_live"),
@@ -235,7 +236,7 @@ impl World {
                 _ => {}
             }
             let path = format!("/v1/agent/jobs/{}/report", job["id"].as_str().unwrap());
-            let report = json!({"server": "srv_acme1", "succeeded": true});
+            let report = json!({"server": "srv_acme1", "succeeded": true, "commit": "c".repeat(40)});
             assert_eq!(agent(&self.app, &path, report).await.0, StatusCode::OK);
         }
     }

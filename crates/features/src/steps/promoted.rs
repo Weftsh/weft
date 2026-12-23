@@ -4,9 +4,9 @@
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
-use cucumber::{given, then};
-use weft_domain::{EnvTarget, RevisionStatus, TeamId};
-use weft_ports::ServerStore;
+use cucumber::{given, then, when};
+use weft_domain::{EnvTarget, RevisionId, RevisionStatus, TeamId};
+use weft_ports::{DeploymentStore, ServerStore};
 
 use super::moves::ANSWER;
 use super::pool::{WITHIN, pool, server};
@@ -35,6 +35,25 @@ async fn a_preview_runs_on(world: &mut Weft, branch: String, id: String) {
     let placed = state.servers.placements().await.unwrap();
     let on = placed.iter().find(|p| p.project == project && p.environment == EnvTarget::Preview);
     assert_eq!(on.map(|p| p.server.as_str()), Some(id.as_str()), "shop's previews are placed there");
+}
+
+/// Points shop's production at the deployment `id` itself, whatever it was made as, as promoting a preview did before
+/// decision 0248: an app promoted then is served so until it is promoted or deployed again.
+pub(super) async fn points_at(world: &mut Weft, id: &RevisionId) {
+    let state = world.control_plane.as_ref().expect("the control plane is not running");
+    let project = state.projects().get(&TeamId::first(), "shop").await.unwrap().id;
+    let mut alias = state.deployments.alias(&project).await.unwrap();
+    let read = alias.version();
+    alias.promote(id, RevisionStatus::Ready, read).unwrap();
+    state.deployments.save_alias(&project, &alias, read).await.unwrap();
+    state.changes.announce(Some(&TeamId::first())).await;
+}
+
+#[given(regex = r"^production is pointed at deployment (\d+) itself, as before decision 0248$")]
+#[when(regex = r"^production is pointed at deployment (\d+) itself, as before decision 0248$")]
+async fn is_pointed_at(world: &mut Weft, n: usize) {
+    let id = super::deployments::nth(world, n).await;
+    points_at(world, &id).await;
 }
 
 /// Every request that arrived since they began to: answered by the deployment served before, then, from the first one

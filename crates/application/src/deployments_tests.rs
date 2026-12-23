@@ -253,9 +253,10 @@ fn gives_up_with_a_clear_answer_when_production_keeps_changing() {
     let store = AlwaysRacing::default();
     let (ids, clock) = (SequentialIds::default(), ManualClock::at(0));
     let deployments = Deployments { store: &store, ids: &ids, clock: &clock };
-    let revision = block_on(deployments.start(&project(), "feature", None)).unwrap();
-    block_on(deployments.finish(&project().id, &revision.id, BuildEnd::Ready, Vec::new(), None, None))
-        .unwrap();
+    let revision = block_on(deployments.start(&project(), "main", None)).unwrap();
+    let shop = project().id;
+    let built = deployments.finish(&shop, &revision.id, BuildEnd::Ready, Vec::new(), None, None);
+    assert_eq!(block_on(built), Err(DeployError::Busy), "kept ready, and not live");
     assert_eq!(block_on(deployments.promote(&project().id, &revision.id)), Err(DeployError::Busy));
 }
 

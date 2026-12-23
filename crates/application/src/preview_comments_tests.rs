@@ -39,6 +39,7 @@ fn revision(status: RevisionStatus, failure: Option<&str>) -> Revision {
         running: None,
         smoke: None,
         github: None,
+        promoted_from: None,
         created_at: Timestamp::from_millis(0),
     }
 }
