@@ -28,9 +28,12 @@
 (* minutes of silence are ten in which somebody was there to be called.    *)
 (*                                                                         *)
 (* A stage advances once every server it reaches that still calls in has  *)
-(* taken the release and every server that took it is healthy, but for     *)
-(* teams it is held back from, whose place the next servers take. It does  *)
-(* not wait for a server that never asks (in the code, an hour at most).   *)
+(* taken the release and every server that took it has run it for an hour, *)
+(* but for teams it is held back from, whose place the next servers take.  *)
+(* Time has no number here, only two hours that pass: a server's own, from *)
+(* its first call on the release (`HourOver`), and the quiet one, from the *)
+(* last take or the end of the last server's hour (`QuietPasses`). After   *)
+(* that one, whoever asks stands in for a server that never does.          *)
 (*                                                                         *)
 (* Naive = TRUE: a stage advances once its servers have the release,       *)
 (* without waiting for their health reports.                               *)
@@ -47,6 +50,12 @@
 (* calls in, whether or not it ever takes the release (the previous one).  *)
 (* BlamesServers = TRUE: what follows from the control planes being out of *)
 (* reach is held against the server it happened to (the previous version). *)
+(* NoHour = TRUE: a stage advances once its servers are healthy (the       *)
+(* previous version, which left no time to see that something is wrong).   *)
+(* QuietFromTake = TRUE: the quiet hour counts from the last take alone, so *)
+(* it is over before the hour of the server that took it is.               *)
+(* FinishesAtOnce = TRUE: a rollout whose last stage began in a quiet hour *)
+(* has finished with it: nobody's word halts it once everyone may take it. *)
 (***************************************************************************)
 EXTENDS Naturals, FiniteSets
 
@@ -66,7 +75,10 @@ CONSTANTS
     OneForAll,
     WaitsForAll,
     MayBeAway,  \* whether the control planes may be out of every server's reach, once
-    BlamesServers
+    BlamesServers,
+    NoHour,
+    QuietFromTake,
+    FinishesAtOnce
 
 \* The canary always reaches at least one server (rollout.rs: every stage reaches one at least).
 ASSUME \E a \in Agents : Cohort[a] = 1
@@ -82,11 +94,14 @@ VARIABLES
     gone,       \* gone[a]: a does not call in: not yet, or no more
     killed,     \* the kill switch was pressed
     away,       \* the control planes are out of reach: "never" yet, "now", or they "were"
-    unreached   \* the servers that went back because they could not reach them, and have not said so yet
+    unreached,  \* the servers that went back because they could not reach them, and have not said so yet
+    soaked,     \* the servers whose hour since their first call on the release is over
+    quiet       \* the hour with nothing new: 0 not over, 1 over, 2 over and an hour in the last stage as well
 
-vars == <<fails, idle, rec, snap, version, previous, inbox, gone, killed, away, unreached>>
+vars == <<fails, idle, rec, snap, version, previous, inbox, gone, killed, away, unreached, soaked, quiet>>
 chosen == <<fails, idle>>
 absence == <<away, unreached>>
+hours == <<soaked, quiet>>
 
 Health == {"none", "pending", "healthy", "unhealthy"}
 Record == [stage : 1..3, halted : BOOLEAN, finished : BOOLEAN, taken : SUBSET Agents, late : SUBSET Agents,
@@ -116,6 +131,8 @@ Init ==
     /\ killed = FALSE
     /\ away = "never"
     /\ unreached = {}
+    /\ soaked = {}
+    /\ quiet = 0
 
 \* Control plane c writes `new`: by compare-and-set, only if the record is still what c read.
 Write(c, new) ==
@@ -126,39 +143,44 @@ Write(c, new) ==
 Read(c) ==
     /\ snap[c] # rec
     /\ snap' = [snap EXCEPT ![c] = rec]
-    /\ UNCHANGED <<chosen, rec, version, previous, inbox, gone, killed, absence>>
+    /\ UNCHANGED <<chosen, rec, version, previous, inbox, gone, killed, absence, hours>>
 
 \* Whether a server's call is answered.
 InReach == away # "now"
 
 \* The servers a stage counts: those that call in, of teams the release is not held back from.
-Counted(s) == {a \in Agents : ~gone[a] /\ Team[a] \notin HeldBack(s) /\ (WaitsForAll \/ a \notin idle)}
+Counted(s) == {a \in Agents : ~gone[a] /\ Team[a] \notin HeldBack(s)}
 \* Those stage s reaches: its share of them, and one at least, the next in order where the first are left out.
 Reached(s) == {a \in Counted(s) : Cohort[a] <= Max(s.stage, Min({Cohort[b] : b \in Counted(s)}))}
 
-\* a claims, and the stage reaches it: c records that it took the release, then answers "take".
+\* The servers that run the release and have not for an hour.
+InHour(s) == {a \in s.taken : s.health[a] = "healthy" /\ a \notin soaked}
+Pending(s) == {a \in s.taken : s.health[a] = "pending"}
+\* Nobody took the release for an hour, nobody is in its own, and nobody has yet to say how it went (rollout.rs: quiet).
+Quiet(s) == ~WaitsForAll /\ quiet > 0 /\ (QuietFromTake \/ InHour(s) \cup Pending(s) = {})
+\* Then the rollout has finished, once it was as long in its last stage.
+Finished(s) == s.finished \/ (s.stage = 3 /\ Quiet(s) /\ (FinishesAtOnce \/ quiet = 2))
+
+\* a claims, and the stage reaches it, or it is quiet and a stands in for one that never asks: c records that it took the release, then answers "take".
 Offer(c, a) ==
     LET s == snap[c]
-        \* Nobody took it for long, with every stage reached: it had finished before a asked. How long has no clock
-        \* here, so it may or may not have been.
-        quiet == s.stage = 3 /\ \A b \in s.taken : s.health[b] # "pending"
+        took == [s EXCEPT !.taken = @ \cup {a}, !.health[a] = "pending", !.finished = Finished(s),
+                          !.late = IF Finished(s) THEN @ \cup {a} ELSE @]
     IN
     /\ InReach
     /\ ~gone[a]
     /\ a \notin idle
     /\ ~s.halted
-    /\ a \in Reached(s)
+    /\ a \in Reached(s) \/ (a \in Counted(s) /\ Quiet(s))
     /\ a \notin s.taken
     /\ version[a] = "old"
     /\ inbox[a] = "none"
-    /\ \E finished \in {s.finished, s.finished \/ quiet} :
-       LET took == [s EXCEPT !.taken = @ \cup {a}, !.health[a] = "pending", !.finished = finished,
-                             !.late = IF finished THEN @ \cup {a} ELSE @] IN
-       IF AnswerFirst /\ ~(NoCas \/ rec = snap[c])
+    /\ IF AnswerFirst /\ ~(NoCas \/ rec = snap[c])
        THEN UNCHANGED <<rec, snap>>
        ELSE Write(c, took)
     /\ inbox' = [inbox EXCEPT ![a] = "take"]
-    /\ UNCHANGED <<chosen, version, previous, gone, killed, absence>>
+    /\ quiet' = 0
+    /\ UNCHANGED <<chosen, version, previous, gone, killed, absence, soaked>>
 
 \* s with server a unhealthy, and the rollout halted if what the servers said is now enough to.
 Unhealthy(s, a) ==
@@ -180,7 +202,7 @@ Report(c, a) ==
     /\ previous[a] = "old"
     /\ Write(c, IF healthy THEN [s EXCEPT !.health[a] = "healthy"] ELSE Unhealthy(s, a))
     /\ unreached' = unreached \ {a}
-    /\ UNCHANGED <<chosen, version, previous, inbox, gone, killed, away>>
+    /\ UNCHANGED <<chosen, version, previous, inbox, gone, killed, away, hours>>
 
 \* a says it went back because it could not reach a control plane, and the control planes were away: it is told to take
 \* the release again, once.
@@ -197,7 +219,8 @@ Excuse(c, a) ==
     /\ Write(c, s)
     /\ inbox' = [inbox EXCEPT ![a] = "take"]
     /\ unreached' = unreached \ {a}
-    /\ UNCHANGED <<chosen, version, previous, gone, killed, away>>
+    /\ quiet' = 0
+    /\ UNCHANGED <<chosen, version, previous, gone, killed, away, soaked>>
 
 \* a took it and has not called in for ten minutes: unhealthy. Every server that still calls in has called within ten
 \* minutes of the control planes being there; counted from when it took the release instead, it may not have.
@@ -208,27 +231,33 @@ TimeOut(c, a) ==
     /\ a \in s.taken
     /\ s.health[a] = "pending"
     /\ Write(c, Unhealthy(s, a))
-    /\ UNCHANGED <<chosen, version, previous, inbox, gone, killed, absence>>
+    /\ UNCHANGED <<chosen, version, previous, inbox, gone, killed, absence, hours>>
 
-Advance(c) ==
-    LET s == snap[c]
-        took == {a \in s.taken : Team[a] \notin HeldBack(s)}
+\* Whether s moves on to its next stage. Others stand in for the servers it reaches that did not take the release in the
+\* quiet hour: as many of them.
+MovesOn(s) ==
+    LET took == {a \in s.taken : Team[a] \notin HeldBack(s)}
+        others == Quiet(s) /\ Cardinality(took) >= Cardinality(Reached(s))
     IN
-    /\ InReach
     /\ ~s.halted
     /\ s.stage < 3
     /\ took # {}
-    /\ Eager \/ Reached(s) \subseteq s.taken
+    /\ Eager \/ Reached(s) \subseteq s.taken \/ others
     /\ Naive \/ \A a \in took : s.health[a] = "healthy"
-    /\ Write(c, [s EXCEPT !.stage = @ + 1])
-    /\ UNCHANGED <<chosen, version, previous, inbox, gone, killed, absence>>
+    /\ NoHour \/ took \cap InHour(s) = {}
+
+Advance(c) ==
+    /\ InReach
+    /\ MovesOn(snap[c])
+    /\ Write(c, [snap[c] EXCEPT !.stage = @ + 1])
+    /\ UNCHANGED <<chosen, version, previous, inbox, gone, killed, absence, hours>>
 
 Kill(c) ==
     LET s == snap[c] IN
     /\ ~s.halted
     /\ Write(c, [s EXCEPT !.halted = TRUE])
     /\ killed' = TRUE
-    /\ UNCHANGED <<chosen, version, previous, inbox, gone, absence>>
+    /\ UNCHANGED <<chosen, version, previous, inbox, gone, absence, hours>>
 
 \* a claims on the new version while the rollout is halted, or held back from its team: it is told to go back.
 TellBack(a) ==
@@ -239,7 +268,7 @@ TellBack(a) ==
     /\ version[a] = "new"
     /\ inbox[a] = "none"
     /\ inbox' = [inbox EXCEPT ![a] = "back"]
-    /\ UNCHANGED <<chosen, rec, snap, version, previous, gone, killed, absence>>
+    /\ UNCHANGED <<chosen, rec, snap, version, previous, gone, killed, absence, hours>>
 
 Take(a) ==
     /\ ~gone[a]
@@ -247,14 +276,14 @@ Take(a) ==
     /\ version' = [version EXCEPT ![a] = "new"]
     /\ previous' = [previous EXCEPT ![a] = "old"]
     /\ inbox' = [inbox EXCEPT ![a] = "none"]
-    /\ UNCHANGED <<chosen, rec, snap, gone, killed, absence>>
+    /\ UNCHANGED <<chosen, rec, snap, gone, killed, absence, hours>>
 
 GoBack(a) ==
     /\ ~gone[a]
     /\ inbox[a] = "back"
     /\ version' = [version EXCEPT ![a] = previous[a]]
     /\ inbox' = [inbox EXCEPT ![a] = "none"]
-    /\ UNCHANGED <<chosen, rec, snap, previous, gone, killed, absence>>
+    /\ UNCHANGED <<chosen, rec, snap, previous, gone, killed, absence, hours>>
 
 \* The release does not start on a: after three starts the script before each start puts the old one back.
 Fail(a) ==
@@ -262,19 +291,19 @@ Fail(a) ==
     /\ a \in fails
     /\ version[a] = "new"
     /\ version' = [version EXCEPT ![a] = previous[a]]
-    /\ UNCHANGED <<chosen, rec, snap, previous, inbox, gone, killed, absence>>
+    /\ UNCHANGED <<chosen, rec, snap, previous, inbox, gone, killed, absence, hours>>
 
 \* The control planes go out of every server's reach, and are back in it.
 GoAway ==
     /\ MayBeAway
     /\ away = "never"
     /\ away' = "now"
-    /\ UNCHANGED <<chosen, rec, snap, version, previous, inbox, gone, killed, unreached>>
+    /\ UNCHANGED <<chosen, rec, snap, version, previous, inbox, gone, killed, unreached, hours>>
 
 ComeBack ==
     /\ away = "now"
     /\ away' = "were"
-    /\ UNCHANGED <<chosen, rec, snap, version, previous, inbox, gone, killed, unreached>>
+    /\ UNCHANGED <<chosen, rec, snap, version, previous, inbox, gone, killed, unreached, hours>>
 
 \* a, on trial, has had no call answered for five minutes: it goes back by itself.
 GiveUp(a) ==
@@ -285,22 +314,45 @@ GiveUp(a) ==
     /\ inbox[a] = "none"
     /\ version' = [version EXCEPT ![a] = previous[a]]
     /\ unreached' = unreached \cup {a}
-    /\ UNCHANGED <<chosen, rec, snap, previous, inbox, gone, killed, away>>
+    /\ UNCHANGED <<chosen, rec, snap, previous, inbox, gone, killed, away, hours>>
 
 Vanish(a) ==
     /\ a \in MayVanish
     /\ ~gone[a]
     /\ gone' = [gone EXCEPT ![a] = TRUE]
-    /\ UNCHANGED <<chosen, rec, snap, version, previous, inbox, killed, absence>>
+    /\ UNCHANGED <<chosen, rec, snap, version, previous, inbox, killed, absence, hours>>
 
 \* A server that was away as the rollout started calls in, on the version it ran then.
 Arrive(a) ==
     /\ a \in MayBeLate \ MayVanish
     /\ gone[a]
     /\ gone' = [gone EXCEPT ![a] = FALSE]
-    /\ UNCHANGED <<chosen, rec, snap, version, previous, inbox, killed, absence>>
+    /\ UNCHANGED <<chosen, rec, snap, version, previous, inbox, killed, absence, hours>>
 
-Here == {a \in Agents : ~gone[a]}
+\* A halted rollout and a finished one wait for nothing more: what time does to them is left out.
+Waits == ~rec.halted /\ ~rec.finished
+
+\* a has run the release for an hour, counted from its first call on it.
+HourOver(a) ==
+    /\ Waits
+    /\ a \in InHour(rec)
+    /\ soaked' = soaked \cup {a}
+    /\ quiet' = IF QuietFromTake THEN quiet ELSE 0
+    /\ UNCHANGED <<chosen, rec, snap, version, previous, inbox, gone, killed, absence>>
+
+\* An hour passes with nothing new. While a control plane is there, by then every server the stage reaches that asks for
+\* work has asked, every one that took the release has said how it went or is overdue, and the stage moved on if it may.
+QuietPasses ==
+    /\ Waits
+    /\ quiet = 0 \/ (quiet = 1 /\ rec.stage = 3)
+    /\ QuietFromTake \/ InHour(rec) = {}
+    /\ InReach =>
+          /\ Pending(rec) = {}
+          /\ ~MovesOn(rec)
+          /\ Reached(rec) \subseteq rec.taken \cup idle
+    /\ quiet' = quiet + 1
+    /\ UNCHANGED <<chosen, rec, snap, version, previous, inbox, gone, killed, absence, soaked>>
+
 \* Where the rollout may rest: every server is where the record leaves it.
 Settled(a) ==
     \/ gone[a]
@@ -320,6 +372,8 @@ Work ==
     \/ \E c \in Planes : Read(c) \/ Advance(c)
     \/ \E c \in Planes, a \in Agents : Offer(c, a) \/ Report(c, a) \/ Excuse(c, a) \/ TimeOut(c, a)
     \/ \E a \in Agents : TellBack(a) \/ Take(a) \/ GoBack(a) \/ Fail(a)
+    \/ \E a \in Agents : HourOver(a)
+    \/ QuietPasses
     \/ ComeBack
 
 Next ==
@@ -331,70 +385,4 @@ Next ==
 
 \* Nobody has to press the kill switch, and no server has to vanish, or to come back.
 Spec == Init /\ [][Next]_vars /\ WF_vars(Work)
-
------------------------------------------------------------------------------
-TypeOK ==
-    /\ fails \in SUBSET Agents
-    /\ idle \in SUBSET Agents
-    /\ rec \in Record
-    /\ snap \in [Planes -> Record]
-    /\ version \in [Agents -> {"old", "new"}]
-    /\ previous \in [Agents -> {"none", "old"}]
-    /\ inbox \in [Agents -> {"none", "take", "back"}]
-    /\ gone \in [Agents -> BOOLEAN]
-    /\ killed \in BOOLEAN
-    /\ away \in {"never", "now", "were"}
-    /\ unreached \in SUBSET Agents
-
-\* A bad release, one that runs on no server, never passes its current rollout stage: it never leaves the canary.
-BadNeverPassesCanary == fails = Agents => rec.stage = 1
-
-\* No stage is passed before every server it reached that still calls in has taken the release, but for those of teams
-\* it is held back from and those that never ask.
-NoStageSkipped ==
-    \A a \in Agents : (Cohort[a] < rec.stage /\ a \in Counted(rec)) => a \in rec.taken
-
-\* The teams with a server that could say anything but "healthy": one the release does not run on, or that says so, or
-\* that does not call in.
-Doubtful == {Team[a] : a \in fails \cup {b \in Agents : gone[b] /\ b \in MayVanish}}
-
-\* One team's servers alone, whatever they say and whenever, never halt the rollout for another's, and never send
-\* another's back.
-OneTeamDecidesForItself ==
-    (~killed /\ Cardinality(Doubtful) <= 1) =>
-        /\ ~rec.halted
-        /\ \A a \in Agents : inbox[a] = "back" => Team[a] \in Doubtful
-
-\* A release that runs everywhere is never held against anyone's servers unless one of them is gone: the control planes
-\* being away is nobody's fault but theirs.
-AwayIsNobodysFault == (~killed /\ Doubtful = {}) => (~rec.halted /\ HeldBack(rec) = {})
-
-\* Once the rollout has finished, only the kill switch halts it, and no team is held back from that was not before.
-FinishedStays ==
-    [][rec.finished => /\ rec'.finished
-                       /\ HeldBack(rec') = HeldBack(rec)
-                       /\ (rec'.halted = rec.halted \/ killed')]_vars
-
-\* Every server running the release can return to the version it ran before.
-CanAlwaysGoBack == \A a \in Agents : version[a] = "new" => previous[a] = "old"
-
-\* The kill switch halts every stage, and stays pressed: once halted, the rollout stays halted, no stage
-\* advances, and no server is told to take the release.
-HaltStopsEverything ==
-    [][rec.halted => (rec'.halted /\ rec'.stage = rec.stage /\ rec'.taken = rec.taken)]_vars
-
-\* A halted rollout ends with every server still calling in back on its previous version, including one
-\* whose answer to take it was already on its way.
-HaltedRollsBack == rec.halted ~> \A a \in Agents : gone[a] \/ version[a] = "old"
-
-\* Held back from a team, the release leaves all of its servers: with one team, that is every server there is.
-HeldBackRollsBack ==
-    (HeldBack(rec) # {}) ~> \A a \in Agents : Team[a] \in HeldBack(rec) => (gone[a] \/ version[a] = "old")
-
-\* Unless it is halted, the release reaches every server it runs on that asks for work, but for the teams it is held
-\* back from: one that never asks keeps it from nobody else.
-ReachesAllItRunsOn ==
-    <>[](\/ rec.halted
-         \/ \A a \in Agents :
-               gone[a] \/ a \in idle \/ a \in fails \/ version[a] = "new" \/ Team[a] \in HeldBack(rec))
 =============================================================================

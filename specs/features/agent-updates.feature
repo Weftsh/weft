@@ -1,7 +1,7 @@
 Feature: Agents update themselves, in stages
   A control plane's servers run the release it names (`WEFT_RELEASE_VERSION`). Servers on another version move to
-  it in stages: the canary first, then early, then all, each stage only once every server that took the release
-  runs it. One that goes back from it halts the rollout for its team, those of several teams for everyone, as does
+  it in stages: the canary first, then early, then all, each stage only once every server that took the release has
+  run it for an hour. One that goes back from it halts the rollout for its team, those of several teams for everyone, as does
   `weft agents halt`, and the servers that took it go back to the version they ran before. A server takes only a
   release signed with Weft's own key (decision 0069).
 
@@ -14,8 +14,12 @@ Feature: Agents update themselves, in stages
     Then 1 server is told to take release "1.4.0"
     And `weft agents rollout` says "1.4.0" is at the canary
     When the servers told to take it claim work on agent "1.4.0"
-    And every server claims work
-    Then `weft agents rollout` says "1.4.0" is at early
+    And 59 minutes pass, every server claiming work
+    Then no server is told to take release "1.4.0"
+    And `weft agents rollout` says it waits as "1 server(s) in this stage have not run the release for an hour yet: it moves on in 1 minute at the earliest"
+    When 1 minute passes, every server claiming work
+    Then 1 server is told to take release "1.4.0"
+    And `weft agents rollout` says "1.4.0" is at early
     And 2 servers have been told to take release "1.4.0"
 
   Scenario: A server installed on the release is not moved

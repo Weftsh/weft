@@ -16,7 +16,9 @@ fn team(id: &str) -> TeamId {
 }
 
 fn taken(of: &str, previous: &str, at: u64, health: Option<Health>, detail: Option<&str>) -> Taken {
-    Taken { team: team(of), previous: previous.to_owned(), at, health, detail: detail.map(str::to_owned) }
+    let healthy_at = (health == Some(Health::Healthy)).then_some(at + 30);
+    let (previous, detail) = (previous.to_owned(), detail.map(str::to_owned));
+    Taken { team: team(of), previous, at, health, healthy_at, detail }
 }
 
 /// A rollout part way through: early, halted by a server that went back, with one server of each kind, of two teams.
@@ -27,7 +29,10 @@ fn halted_at_early() -> Rollout {
         (server("srv_b"), taken("team_a", "1.2.9", 2_000, Some(Health::Unhealthy), Some(went_back))),
         (server("srv_c"), taken("team_b", "1.3.0", 3_000, None, None)),
     ]);
-    Rollout::from_parts("1.4.0".into(), Stage::Early, true, Some(went_back.into()), 500, None, servers)
+    let mut rollout =
+        Rollout::from_parts("1.4.0".into(), Stage::Early, true, Some(went_back.into()), 500, None, servers);
+    rollout.stage_at = Some(1_900);
+    rollout
 }
 
 pub async fn keeps_nothing_until_a_rollout_is_saved(store: &impl RolloutStore) {
@@ -54,6 +59,19 @@ pub async fn keeps_when_a_rollout_finished_until_another_starts(store: &impl Rol
     let next = Rollout::new("1.4.1", 10_000);
     let after = store.save(&next, Some(revision)).await.unwrap().unwrap();
     assert_eq!(store.current().await.unwrap(), Some((next, after)), "a new one has not");
+}
+
+/// A server's first call on the release comes after it took it, so it is written over a row that is there.
+pub async fn keeps_when_a_server_first_called_in_on_the_release(store: &impl RolloutStore) {
+    let mut rollout = Rollout::new("1.4.0", 500);
+    let srv = server("srv_a");
+    rollout.took((&srv, &team("team_a")), "1.3.0", 600);
+    let revision = store.save(&rollout, None).await.unwrap().unwrap();
+    rollout.heard(&srv, "1.4.0", None, 700);
+    store.save(&rollout, Some(revision)).await.unwrap().unwrap();
+    let (kept, _) = store.current().await.unwrap().unwrap();
+    assert_eq!(kept.taken()[&srv].healthy_at, Some(700));
+    assert_eq!(kept, rollout);
 }
 
 pub async fn refuses_a_save_from_a_stale_read(store: &impl RolloutStore) {
@@ -103,7 +121,7 @@ pub async fn takes_text_whatever_a_program_put_in_it(store: &impl RolloutStore) 
     let mut rollout = Rollout::new("1.4.0", 500);
     let (srv, of) = (server("srv_a"), team("team_a"));
     rollout.took((&srv, &of), "1.3.0", 600);
-    rollout.heard(&srv, "1.3.0", Some(("1.4.0", crate::HOSTILE)));
+    rollout.heard(&srv, "1.3.0", Some(("1.4.0", crate::HOSTILE)), 700);
     store.save(&rollout, None).await.unwrap();
     let (kept, _) = store.current().await.unwrap().unwrap();
     let why = format!("did not run 1.4.0: {}", crate::HOSTILE_KEPT);
@@ -119,7 +137,8 @@ macro_rules! rollout_store_contract {
             $crate::__contract_cases!(rollout_store; async $make, $run;
                 keeps_nothing_until_a_rollout_is_saved, saves_a_rollout_whole_and_reads_it_back,
                 takes_text_whatever_a_program_put_in_it, keeps_when_a_rollout_finished_until_another_starts,
-                refuses_a_save_from_a_stale_read, keeps_only_the_servers_the_saved_rollout_holds,
+                keeps_when_a_server_first_called_in_on_the_release, refuses_a_save_from_a_stale_read,
+                keeps_only_the_servers_the_saved_rollout_holds,
                 keeps_one_of_two_saves_from_the_same_read);
         }
     };
@@ -130,7 +149,8 @@ macro_rules! rollout_store_contract {
             $crate::__contract_cases!(rollout_store; sync $make;
                 keeps_nothing_until_a_rollout_is_saved, saves_a_rollout_whole_and_reads_it_back,
                 takes_text_whatever_a_program_put_in_it, keeps_when_a_rollout_finished_until_another_starts,
-                refuses_a_save_from_a_stale_read, keeps_only_the_servers_the_saved_rollout_holds,
+                keeps_when_a_server_first_called_in_on_the_release, refuses_a_save_from_a_stale_read,
+                keeps_only_the_servers_the_saved_rollout_holds,
                 keeps_one_of_two_saves_from_the_same_read);
         }
     };
