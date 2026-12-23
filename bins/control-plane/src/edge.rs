@@ -1,7 +1,7 @@
 //! Edge mode's loop (decision 0086): each team's edge looked at every half minute, on every control plane that runs.
-//! A holder or standby that can no longer hold the address is replaced by compare-and-set, waiting for no provider, once
-//! the routers of quiet servers were asked where the choice depends on them; and each provider is brought to the record under the team's edge lock, so two control planes
-//! looking at once agree (`specs/tla/EdgeAddress.tla`).
+//! A holder or standby that can no longer hold the address is replaced by compare-and-set, once the routers of quiet
+//! servers were asked where the choice depends on them, and before any provider is; and each provider is brought to the
+//! record under the team's edge lock, so two control planes looking at once agree (`specs/tla/EdgeAddress.tla`).
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -196,7 +196,8 @@ pub async fn edge_every_team<S: Stores, U: UptimeProbe>(
 }
 
 /// Looks at every team's edge every `EVERY` until the process stops, asking quiet servers' routers through `probe` at
-/// their own addresses, and saying in its log what changed. Each cloud's
+/// their own addresses, and saying in its log what changed.
+/// Each cloud's
 /// provider is asked in a loop of its own, which takes its turn once the servers are chosen: a provider that hangs keeps
 /// the addresses it holds where they are, and no other cloud's, and no team's servers from being chosen and announced.
 pub async fn run<S: Stores>(state: AppState<S>, probe: HttpProbe) {

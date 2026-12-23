@@ -1,7 +1,8 @@
 //! `edge.feature` (decision 0086): servers Weft made in the scenario's cloud, each played through the agent API as
 //! its agent would call it, and named by how much memory it reported, since ids come from a counter every scenario
 //! shares. In the scenario's words, "the 4096 MB server" stands for that server's id; each says it is at
-//! 198.51.100.N, N its memory in GB, where its router answers until the scenario says it does not. The scenario's connected server is the one with the memory it was given.
+//! 198.51.100.N, N its memory in GB, where its router answers until the scenario says it does not. The scenario's
+//! connected server is the one with the memory it was given.
 
 use core::net::IpAddr;
 use std::time::Duration;

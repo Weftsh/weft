@@ -287,10 +287,9 @@ pub fn to_ask(holder: Option<&ServerId>, long_quiet: bool, sorted: &SortedOut) -
 }
 
 /// The holder and the standby a pass writes (the model's `Chosen`), `answering` being the quiet servers that were asked
-/// (`to_ask`) and whose router answered. The record's holder stays while it is fit or answers. Else the first there is of
-/// the record's standby and the fit servers takes the address, then of its standby and those that answer. The record's
-/// standby stays while it is fit and not the holder, else the next fit server stands by. Both lists are in placement's
-/// order.
+/// (`to_ask`) and whose router answered. The record's holder stays while it is fit or answers. Else a fit server takes
+/// the address, and with none fit one that answers: the record's standby if it is one, or the first. The record's standby
+/// stays while it is fit and not the holder, else the next fit server stands by. Both lists are in placement's order.
 pub fn choose(
     holder: Option<&ServerId>,
     standby: Option<&ServerId>,
