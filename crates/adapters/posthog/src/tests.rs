@@ -67,8 +67,8 @@ fn sends_a_batch_with_the_key_by_team_with_its_properties_and_time() {
 #[test]
 fn says_when_posthog_is_out_of_reach() {
     run(async {
-        let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
-        let posthog = PostHog::new(&format!("http://{closed}"), "phc_test");
+        let closed = weft_testkit::closed_port();
+        let posthog = PostHog::new(&format!("http://{}", closed.address()), "phc_test");
         let refused = posthog.capture(vec![weft_testkit::analytics::event("x")]).await;
         assert!(matches!(refused, Err(AnalyticsError::Unavailable(_))), "{refused:?}");
     });
@@ -163,8 +163,8 @@ fn sends_a_batch_on_this_thread_for_a_process_about_to_die() {
         LANG_RUST,
     );
 
-    let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
-    let refused = PostHog::new(&format!("http://{closed}"), "phc_test")
+    let closed = weft_testkit::closed_port();
+    let refused = PostHog::new(&format!("http://{}", closed.address()), "phc_test")
         .send_blocking(&[weft_testkit::analytics::event("x")], Duration::from_millis(300));
     assert!(!refused);
 }

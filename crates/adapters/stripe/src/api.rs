@@ -59,6 +59,11 @@ impl Api {
     /// said is then not known. That Stripe has no record of a thing is read from its error's code, never from a bare
     /// 404, which a proxy between answers as well.
     pub(crate) fn call(&self, call: Call<'_>, path: &str, what: &str) -> Result<Value, BillingError> {
+        self.send(call, path)?.read(what)
+    }
+
+    /// What was answered, whatever it says: for a call that tells one refusal from another by its status.
+    pub(crate) fn send(&self, call: Call<'_>, path: &str) -> Result<Answer, BillingError> {
         let url = format!("{}{path}", self.base);
         let auth = format!("Bearer {}", self.key);
         let sent = match call {
@@ -93,6 +98,25 @@ impl Api {
         let status = response.status().as_u16();
         let text = text_at_most(response.body_mut().as_reader(), MOST_ANSWER).map_err(|e| e.to_string());
         let body = text.and_then(|text| serde_json::from_str::<Value>(&text).map_err(|e| e.to_string()));
+        Ok(Answer { status, body })
+    }
+}
+
+/// An answer to a call: its status, and its body or why that could not be read.
+pub(crate) struct Answer {
+    pub(crate) status: u16,
+    body: Result<Value, String>,
+}
+
+impl Answer {
+    /// Whether it is an error as Stripe words one, and not that of a proxy between.
+    pub(crate) fn is_stripes_error(&self) -> bool {
+        self.body.as_ref().is_ok_and(|body| body.pointer("/error/message").is_some())
+    }
+
+    /// The object it holds, or why there is none, as `Api::call` says.
+    pub(crate) fn read(self, what: &str) -> Result<Value, BillingError> {
+        let Self { status, body } = self;
         match status {
             200..=299 => body
                 .map_err(|why| BillingError::Unreachable(format!("its answer did not arrive whole: {why}"))),
@@ -128,8 +152,8 @@ fn message(body: Option<&Value>, status: u16) -> String {
 }
 
 /// A blocking call on tokio's blocking pool.
-pub(crate) async fn blocking<T: Send + 'static>(
-    call: impl FnOnce() -> Result<T, BillingError> + Send + 'static,
-) -> Result<T, BillingError> {
+pub(crate) async fn blocking<T: Send + 'static, E: From<BillingError> + Send + 'static>(
+    call: impl FnOnce() -> Result<T, E> + Send + 'static,
+) -> Result<T, E> {
     tokio::task::spawn_blocking(call).await.map_err(|e| BillingError::Unreachable(e.to_string()))?
 }

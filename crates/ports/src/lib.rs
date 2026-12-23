@@ -15,6 +15,7 @@ pub mod app_states;
 pub mod authorized_keys;
 pub mod background_jobs;
 pub mod billing;
+pub mod billing_events;
 pub mod blobs;
 pub mod bounded;
 pub mod build_cache;
@@ -89,6 +90,7 @@ pub use billing::{
     BillingError, BillingProvider, BillingStore, BillingStoreError, CheckoutSession, CheckoutState,
     MOST_WAIT_FOR_BILLING, NewCheckout, Subscription,
 };
+pub use billing_events::{BillingEndpoint, BillingEvents, BillingEventsError, EVERY_EVENT};
 pub use blobs::{BlobInfo, BlobStore, Listed, SignedFor, SignedUrl, signed_until};
 pub use bounded::{
     AtMost, MOST_ANSWER, MOST_PAGES, MOST_REFUSAL, Unread, at_most, copy_at_most, read_at_most, text_at_most,
