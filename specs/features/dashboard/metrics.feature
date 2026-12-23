@@ -68,6 +68,92 @@ Feature: The dashboard: a project's metrics
     When I look back over "7 days"
     Then I see "Left out of what is shown: srv_browser (its router did not answer)"
 
+  Scenario: Metrics slow to come say so, are asked for once, and are shown when they come
+    Given the server counted 10 requests to "metrics-slow" a minute ago
+    And the page's timers run as the scenario says
+    When I open the metrics of "metrics-slow" signed in as "octocat"
+    Given the "metrics" are slow to come
+    When I look back over "6 hours"
+    Then I see "Loading metrics…"
+    When 21 seconds pass
+    Then I see "The control plane is slow to answer"
+    And I see "Loading metrics…"
+    And the page has asked for the "metrics" once
+    When the "metrics" come
+    Then the figures say "10" requests
+    And I do not see "The control plane is slow to answer"
+
+  Scenario: Figures that stop coming stay, and say that they are old and since when, until some come
+    Given the server counted 10 requests to "metrics-stale" a minute ago
+    And the page's timers run as the scenario says
+    When I open the metrics of "metrics-stale" signed in as "octocat"
+    Then the figures say "10" requests
+    Given the "metrics" are slow to come
+    When 21 seconds pass
+    And the page asks for the "metrics"
+    And 11 seconds pass
+    Then I see "The control plane is slow to answer"
+    And I am told "These figures are" old, and when it was last read
+    When the "metrics" are refused, saying "the database did not answer"
+    Then I see "the database did not answer"
+    And the figures say "10" requests
+    When 21 seconds pass
+    And the "metrics" come
+    Then I am not told "These figures are" old
+    And I do not see "the database did not answer"
+
+  Scenario: What the servers keep stays when the control plane stops giving links to them, and says that it is old
+    Given the server counted 7 requests to "metrics-kept" a minute ago
+    And the server's router kept 900 requests ten days ago
+    And the page's timers run as the scenario says
+    When I open the metrics of "metrics-kept" signed in as "octocat"
+    Given the "links to the servers" are slow to come
+    When I look back over "14 days"
+    And 11 seconds pass
+    Then I see "Loading metrics…"
+    And I see "The control plane is slow to answer"
+    When the "links to the servers" come
+    Then the figures say "900" requests
+    Given the "links to the servers" are slow to come
+    When 61 seconds pass
+    And the page asks for the "links to the servers"
+    And 61 seconds pass
+    Then I am told "These figures are" old, and when it was last read
+    And the page has asked for the "links to the servers" once
+    When the "links to the servers" are refused, saying "the database did not answer"
+    Then I see "the database did not answer"
+    And the figures say "900" requests
+
+  Scenario: A server whose router never answers is named within a minute, and not the control plane
+    Given the server counted 7 requests to "metrics-silent" a minute ago
+    And the server's router kept 900 requests ten days ago
+    And the page's timers run as the scenario says
+    When I open the metrics of "metrics-silent" signed in as "octocat"
+    Given the "router's answer" is slow to come
+    When I look back over "14 days"
+    And the page asks for the "router's answer"
+    And 11 seconds pass
+    Then I see "The router of srv_browser is slow to answer"
+    And I do not see "The control plane is slow to answer"
+    When 50 seconds pass
+    Then I see "Left out of what is shown: srv_browser (its router did not answer)"
+    When 61 seconds pass
+    And the "router's answer" comes
+    Then the figures say "900" requests
+
+  Scenario: Figures from a server whose router stops answering stay, and say that they are old
+    Given the server counted 7 requests to "metrics-quiet" a minute ago
+    And the server's router kept 900 requests ten days ago
+    And the page's timers run as the scenario says
+    When I open the metrics of "metrics-quiet" signed in as "octocat"
+    And I look back over "14 days"
+    Then the figures say "900" requests
+    Given the server's router does not answer
+    When 61 seconds pass
+    Then I see "no server answered: srv_browser (its router did not answer)"
+    And I am told "These figures are" old, and when it was last read
+    And the figures say "900" requests
+
   Scenario: The metrics page reads well for everyone, on a desktop and on a phone
     Given the server counted 120 requests to "metrics-read" a minute ago, 3 answered 500 and 5 answered 404, the slowest in 42 ms
     And the server's router kept 90 requests to "/orders/:id" and 30 to "/" in the last hour, the slowest "GET /orders/1234" in 640 ms

@@ -3,27 +3,26 @@
 // The team's edge on the Servers page (decision 0086), under its cloud accounts, which it needs: where every app
 // answers now, at the one address and the servers holding it, or at their own servers'; a button per account that
 // turns it on there, and one that turns it off once the address is typed, since a custom domain pointed at it stops
-// reaching the apps when the address is given back. It is read again whenever the cloud accounts are, so the holder
-// a pass chooses shows without reloading the page.
+// reaching the apps when the address is given back. The page reads it again as it does the servers, so the holder a
+// pass chooses shows without reloading.
 
-import { call, type Cloud } from "@weft/sdk";
+import { call, type Cloud, type Outputs } from "@weft/sdk";
 import { Badge, Button, Confirm, Notice, Words } from "@weft/ui";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
 import { providerName } from "./cloud-words.ts";
 import { edgeBadge, standing, turnedOff, turnedOn } from "./edge-words.ts";
-import { asApiError, useOperation } from "./use-operation.ts";
+import { Old, useUnanswered } from "./old-answer.tsx";
+import { asApiError, type Read } from "./use-operation.ts";
 
-export function EdgeAddress({ clouds }: { clouds: readonly Cloud[] }) {
-  const read = useOperation("edge.show", {});
+export function EdgeAddress({ clouds, read }: { clouds: readonly Cloud[]; read: Read<Outputs["edge.show"]> }) {
   const { reload } = read;
+  const going = useUnanswered(read);
   const [said, setSaid] = useState<string>();
   const [error, setError] = useState<string>();
   const [turning, setTurning] = useState(false);
-  useEffect(reload, [clouds, reload]);
-  if (read.error) return <Notice tone="error">{read.error.message}</Notice>;
-  if (!read.data) return null;
-  const { edge } = read.data;
+  if (!read.last) return read.error ? <Notice tone="error">{read.error.message}</Notice> : null;
+  const { edge } = read.last.data;
   const on = edge !== undefined && edge.ending === undefined;
   const status = edgeBadge(edge);
   const turnOn = async (cloud: string) => {
@@ -50,6 +49,7 @@ export function EdgeAddress({ clouds }: { clouds: readonly Cloud[] }) {
         </h2>
         {status ? <Badge tone={status.tone}>{status.label}</Badge> : null}
       </div>
+      <Old of={going} what="The edge address is" />
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-card px-4 py-3">
         <p className="min-w-0 flex-1 basis-60 break-words text-sm">
           <Words text={standing(edge)} />

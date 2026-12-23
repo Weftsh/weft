@@ -2,28 +2,31 @@
 
 // The team's servers (decision 0016): each one's state, the apps placed on it, its memory and what it takes; the
 // cloud accounts Weft makes servers in, once there are any; "Add a server", which connects a box over SSH or a
-// cloud account; and where the servers keep their builds, on their own disks or in the team's bucket. A team's servers are its own: no other team's apps run on them. The list is read again every few
-// seconds, so a server just installed shows as online without reloading the page. A removed server leaves the list,
+// cloud account; and where the servers keep their builds, on their own disks or in the team's bucket. A team's servers are its own: no other team's apps run on them. The list is read again a few
+// seconds after each answer, so a server just installed shows as online without reloading the page; when the next is
+// late or fails, the last one stays, and says that it is old. A removed server leaves the list,
 // and what removing it said (what is left to run on it, when anything is) stays above the list. The forms (adding, installing,
 // what a server takes) load after the list, which is what most visits are for, so the page keeps to its JavaScript
 // budget (decision 0042).
 
 import type { Cloud, Edge, Server } from "@weft/sdk";
 import { Card, Notice, Words } from "@weft/ui";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 
 import { later } from "./later.tsx";
+import { Coming, Old, useUnanswered } from "./old-answer.tsx";
 import { Reveal } from "./reveal.tsx";
 import { ServerRow } from "./server-row.tsx";
 import { inTeam } from "./server-words.ts";
 import { Shell } from "./session.tsx";
-import { useOperation, type Read } from "./use-operation.ts";
-
-const EVERY_MS = 5000;
+import { useOperation } from "./use-operation.ts";
 
 const AddServer = later(() => import("./add-server.tsx").then((m) => m.AddServer));
 const Clouds = later(() => import("./clouds.tsx").then((m) => m.Clouds));
 const Storage = later(() => import("./storage.tsx").then((m) => m.Storage));
+
+/** How long after each answer the page reads again, in milliseconds. */
+const EVERY_MS = 5000;
 
 /** Which cloud account made each server, by id. */
 function madeIn(clouds: readonly Cloud[] | undefined): ReadonlyMap<string, Cloud> {
@@ -31,23 +34,14 @@ function madeIn(clouds: readonly Cloud[] | undefined): ReadonlyMap<string, Cloud
 }
 
 interface ListProps {
-  read: Read<readonly Server[]>;
+  servers: readonly Server[];
   clouds: ReadonlyMap<string, Cloud>;
   edge?: Edge | undefined;
   onChanged: () => void;
   onRemoved: (said: string) => void;
 }
 
-function ServerList({ read, clouds, edge, onChanged, onRemoved }: ListProps) {
-  if (read.error) return <Notice tone="error">{read.error.message}</Notice>;
-  if (!read.data) {
-    return (
-      <p aria-busy="true" className="text-sm text-muted-foreground">
-        Loading servers…
-      </p>
-    );
-  }
-  const servers = inTeam(read.data);
+function ServerList({ servers, clouds, edge, onChanged, onRemoved }: ListProps) {
   if (servers.length === 0) {
     return (
       <Card>
@@ -75,9 +69,9 @@ function ServerList({ read, clouds, edge, onChanged, onRemoved }: ListProps) {
 }
 
 function Servers() {
-  const servers = useOperation("servers.list", {});
-  const clouds = useOperation("clouds.list", {});
-  const edge = useOperation("edge.show", {});
+  const servers = useOperation("servers.list", {}, EVERY_MS);
+  const clouds = useOperation("clouds.list", {}, EVERY_MS);
+  const edge = useOperation("edge.show", {}, EVERY_MS);
   const storage = useOperation("storage.show", {});
   const { reload: reloadServers } = servers;
   const { reload: reloadClouds } = clouds;
@@ -88,11 +82,9 @@ function Servers() {
     reloadClouds();
     reloadEdge();
   }, [reloadServers, reloadClouds, reloadEdge]);
-  useEffect(() => {
-    const timer = setInterval(reload, EVERY_MS);
-    return () => clearInterval(timer);
-  }, [reload]);
-  const empty = servers.data !== undefined && inTeam(servers.data).length === 0 && clouds.data?.length === 0;
+  const going = useUnanswered(servers);
+  const listed = servers.last && inTeam(servers.last.data);
+  const empty = listed?.length === 0 && clouds.last?.data.length === 0;
   return (
     <div className="grid gap-6">
       {/* What removing a server said replaces what adding one did, which would point at a row that has gone. */}
@@ -119,17 +111,21 @@ function Servers() {
         )}
       </Reveal>
       {said ? <Notice>{said}</Notice> : null}
-      <ServerList
-        read={servers}
-        clouds={madeIn(clouds.data)}
-        edge={edge.data?.edge}
-        onChanged={reload}
-        onRemoved={(words) => {
-          setSaid(words);
-          reload();
-        }}
-      />
-      <Clouds read={clouds} onChanged={reload} />
+      {listed || servers.error ? <Old of={going} what="This list is" /> : null}
+      {listed ? (
+        <ServerList
+          servers={listed}
+          clouds={madeIn(clouds.last?.data)}
+          edge={edge.last?.data.edge}
+          onChanged={reload}
+          onRemoved={(words) => {
+            setSaid(words);
+            reload();
+          }}
+        />
+      ) : null}
+      {!listed && !servers.error ? <Coming what="servers" slow={going.slow} /> : null}
+      <Clouds read={clouds} edge={edge} said={going.error} onChanged={reload} />
       <Storage read={storage} onChanged={storage.reload} />
     </div>
   );

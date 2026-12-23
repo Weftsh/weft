@@ -3,7 +3,7 @@ import { test } from "node:test";
 
 import { ApiError, type FullMetrics, type MinuteTotals, type SlowRequest } from "@weft/sdk";
 
-import { asMinutes, forMinutes, plus, together, whyMissing } from "./full-metrics.ts";
+import { asMinutes, forMinutes, plus, routersSlow, together, whyMissing } from "./full-metrics.ts";
 
 const HOUR = 3_600_000;
 
@@ -128,4 +128,10 @@ test("draws points as the minutes they start, and asks a link for a period", () 
 test("says why a server's part is missing", () => {
   assert.equal(whyMissing(new ApiError(404, "router", "its router answered 404")), "its router answered 404");
   assert.equal(whyMissing(new TypeError("Failed to fetch")), "its router did not answer");
+});
+
+test("names the servers whose routers are slow, however many", () => {
+  assert.equal(routersSlow(["srv_a"]), "The router of srv_a is slow to answer.");
+  assert.equal(routersSlow(["srv_a", "srv_b"]), "The routers of srv_a and srv_b are slow to answer.");
+  assert.equal(routersSlow(["srv_a", "srv_b", "srv_c"]), "The routers of srv_a, srv_b and srv_c are slow to answer.");
 });

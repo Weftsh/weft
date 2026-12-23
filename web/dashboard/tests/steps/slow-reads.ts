@@ -1,0 +1,173 @@
+// Steps for a page whose reads are slow or fail (specs/features/dashboard, servers and metrics): the scenario holds an
+// operation's answers back, then gives or refuses them. The page's clock is the test's ("the page's timers run as the
+// scenario says"), so nothing waits the seconds that pass.
+
+import { expect, type Page, type Route } from "@playwright/test";
+import { createBdd } from "playwright-bdd";
+
+import { test } from "./fixtures.ts";
+
+const { Given, When, Then } = createBdd(test);
+
+/** What the page reads, as the scenarios name it. */
+const READS: Readonly<Record<string, RegExp>> = {
+  "servers list": /\/v1\/servers$/,
+  "cloud accounts": /\/v1\/clouds$/,
+  "edge address": /\/v1\/edge$/,
+  metrics: /\/v1\/projects\/[^/]+\/metrics(\?|$)/,
+  "links to the servers": /\/v1\/projects\/[^/]+\/metrics\/full$/,
+  "router's answer": /\/\.weft\/metrics\?/,
+};
+
+interface Held {
+  /** The reads on their way, oldest first. */
+  waiting: Route[];
+  /** The address of each asked for since the answers were held back: a link pointed at asks for its own period too. */
+  asked: string[];
+  /** The most of one address that were ever on their way at once. */
+  most: number;
+  letGo: boolean;
+}
+
+const held = new WeakMap<Page, Map<string, Held>>();
+
+function heldBack(page: Page, what: string): Held {
+  const found = held.get(page)?.get(what);
+  if (!found) throw new Error(`the scenario never held the ${what} back`);
+  return found;
+}
+
+/** The reads on their way to the address asked for last, oldest first. */
+function sameAsLast({ waiting, asked }: Held): Route[] {
+  return waiting.filter((route) => route.request().url() === asked.at(-1));
+}
+
+async function holdBack(page: Page, what: string): Promise<void> {
+  const url = READS[what];
+  if (!url) throw new Error(`no read is called "${what}"`);
+  // Held back again: what the last time still held is let go.
+  const before = held.get(page)?.get(what);
+  if (before) {
+    before.letGo = true;
+    for (const route of before.waiting.splice(0)) await route.fallback();
+  }
+  const now: Held = { waiting: [], asked: [], most: 0, letGo: false };
+  held.set(page, (held.get(page) ?? new Map<string, Held>()).set(what, now));
+  await page.route(url, async (route) => {
+    const request = route.request();
+    // The page asks before anyone has signed in too, and is refused at once; a router is asked with no cookie.
+    const signedOut = !request.headers()["cookie"] && what !== "router's answer";
+    if (now.letGo || request.method() !== "GET" || signedOut) return route.fallback();
+    now.asked.push(request.url());
+    now.waiting.push(route);
+    // One the page gave up on is on its way no more.
+    const gone = () => void (now.waiting = now.waiting.filter((other) => other !== route));
+    request.response().then((answer) => answer ?? gone(), gone);
+    now.most = Math.max(now.most, sameAsLast(now).length);
+  });
+}
+
+/** The oldest read on its way, once there is one. Those after it stay held: each takes as long as it did. */
+async function oldest(page: Page, what: string): Promise<Route> {
+  const now = heldBack(page, what);
+  await expect.poll(() => sameAsLast(now).length, `the page asks for the ${what}`).toBeGreaterThan(0);
+  const [route] = sameAsLast(now);
+  if (!route) throw new Error(`no ${what} is on its way`);
+  now.waiting = now.waiting.filter((other) => other !== route);
+  return route;
+}
+
+Given("the {string} is/are slow to come", async ({ page }, what: string) => {
+  await holdBack(page, what);
+});
+
+Given(
+  "the team has a cloud account whose edge address is {string}, both slow to come",
+  async ({ page }, address: string) => {
+    const cloud = {
+      provider: "hetzner",
+      region: "fsn1",
+      max_servers: 3,
+      servers: [],
+      scaling: "off",
+      headroom: "room",
+    };
+    await page.route(READS["cloud accounts"] ?? "", (route) => route.fulfill({ json: [cloud] }));
+    await page.route(READS["edge address"] ?? "", (route) =>
+      route.fulfill({ json: { edge: { cloud: "hetzner", address, holder: "srv_browser", since: 1 } } }),
+    );
+    await holdBack(page, "cloud accounts");
+    await holdBack(page, "edge address");
+  },
+);
+
+Given("the team has no server", async ({ page }) => {
+  await page.route(READS["servers list"] ?? "", (route) => route.fulfill({ json: [] }));
+});
+
+When("I open the servers signed in as {string}, and they are still coming", async ({ page }, login: string) => {
+  await page.goto("/servers/");
+  await page.getByRole("link", { name: "Continue with GitHub" }).click();
+  await page.getByLabel("GitHub login").fill(login);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByText("Loading servers…")).toBeVisible();
+});
+
+When("I go to the projects and back to the servers", async ({ page }) => {
+  await page.getByRole("link", { name: "Projects", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Projects", level: 1 })).toBeVisible();
+  await page.getByRole("link", { name: "Servers", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Servers", level: 1 })).toBeVisible();
+});
+
+When("{int} seconds pass", async ({ page }, seconds: number) => {
+  await page.clock.runFor(seconds * 1000);
+});
+
+When("the page asks for the {string}", async ({ page }, what: string) => {
+  await expect.poll(() => heldBack(page, what).waiting.length).toBeGreaterThan(0);
+});
+
+When("the {string} come(s)", async ({ page }, what: string) => {
+  await (await oldest(page, what)).fallback();
+});
+
+When("the {string} is/are refused, saying {string}", async ({ page }, what: string, message: string) => {
+  await (await oldest(page, what)).fulfill({ status: 500, json: { code: "internal", message } });
+});
+
+Then("the page has asked for the {string} once", ({ page }, what: string) => {
+  const { asked } = heldBack(page, what);
+  expect(asked.filter((url) => url === asked.at(-1))).toHaveLength(1);
+});
+
+Then("the page asks for the {string} afresh, beside the one on its way", async ({ page }, what: string) => {
+  await expect.poll(() => heldBack(page, what).waiting.length).toBe(2);
+});
+
+Then("the page never had two of the {string} on their way", ({ page }, what: string) => {
+  const { asked, most } = heldBack(page, what);
+  expect(asked, `the ${what} asked for`).not.toHaveLength(0);
+  expect(most).toBe(1);
+});
+
+/** The time of day a line about `what` gives, as the page's reader has it: "14:05". */
+const readAt = (page: Page, what: string) => page.getByText(new RegExp(`${what} old: last read at \\d\\d:\\d\\d\\.`));
+
+Then("I am told {string} old, and when it was last read", async ({ page }, what: string) => {
+  await expect(readAt(page, what)).toBeVisible();
+  const before = await readAt(page, what).innerText();
+  // The time is the last answer's, however long the page goes on without another.
+  await page.clock.runFor(3 * 60_000);
+  await expect(readAt(page, what)).toHaveText(before);
+});
+
+Then("I am not told {string} old", async ({ page }, what: string) => {
+  await expect(readAt(page, what)).toHaveCount(0);
+});
+
+Then("{string} is on the page once", async ({ page }, text: string) => {
+  // Once every read refused has been drawn: a second notice would come with the second refusal.
+  await page.waitForLoadState("networkidle");
+  await expect(page.getByText(text)).toHaveCount(1);
+});
