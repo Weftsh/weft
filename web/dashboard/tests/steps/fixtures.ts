@@ -28,6 +28,8 @@ export interface Fixtures {
   readonly policy: Refused;
   /** Narrows what the test server takes ("preview,build") for this scenario alone. */
   readonly narrowServer: (labels: string) => Promise<void>;
+  /** Leaves the team without a cloud account, the test server just called in: call it before connecting one. */
+  readonly noClouds: () => Promise<void>;
   /** Every server's router, as the metrics tab fetches it: keeping nothing, unless a scenario says it does. */
   readonly routers: void;
   /** A program on this computer waiting for its sign-in, closed once the scenario ends. */
@@ -59,6 +61,26 @@ export const test = base.extend<Fixtures>({
       await asOperator(request, "PUT", `/v1/servers/${SERVER}/labels`, { labels });
     });
     if (before) await asOperator(request, "PUT", `/v1/servers/${SERVER}/labels`, { labels: before });
+  },
+  // An account starts with its autoscaler on, whose pass comes every half minute and adds a server whenever none is
+  // online with room, which the test server is only for the minute after it called in. So it calls in before a
+  // scenario connects an account, and the account goes when the scenario ends, sooner than that minute (a scenario has
+  // 30 s): no pass ever reads one it would add a server to, and none is still at it when the next account comes.
+  noClouds: async ({ request }, use) => {
+    const began = Date.now();
+    const clear = async () => {
+      await buildEverything(request);
+      const clouds = (await asOperator(request, "GET", "/v1/clouds")) as { provider: string; servers: string[] }[];
+      for (const { provider, servers } of clouds) {
+        for (const id of servers) await asOperator(request, "DELETE", `/v1/servers/${id}`);
+        await asOperator(request, "DELETE", `/v1/clouds/${provider}`);
+      }
+    };
+    await use(clear);
+    await clear();
+    const log = (await asOperator(request, "GET", "/v1/activity")) as { at: number; by: string; done: boolean }[];
+    const did = log.filter((entry) => entry.by === "autoscaler" && entry.done && entry.at >= began);
+    expect(did, "what the autoscaler did while the scenario had a cloud account").toEqual([]);
   },
   routers: [
     async ({ page }, use) => {
