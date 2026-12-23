@@ -67,3 +67,16 @@ fn a_second_build_server_is_given_nothing_until_the_first_deploy_has_ended() {
     assert!(world.asks("srv_1").queued_ahead);
     assert_eq!(world.given_ahead("srv_3"), Some(second));
 }
+
+/// What it built is still in the bucket, and its `release:` command has run.
+#[test]
+fn a_build_made_ahead_counts_though_every_build_server_is_away_as_it_is_taken() {
+    let world = World::labelled(["prod,preview", "build", "build"]);
+    let shop = world.deploy("shop");
+    let ahead = world.asks("srv_2").job.unwrap();
+    world.reports(&ahead, "srv_2", BuildEnd::Ready);
+    world.comes_back();
+    world.clock.advance(Duration::from_secs(61));
+    world.says("srv_1", "prod,preview", X86);
+    assert_eq!(world.given_its_own("srv_1"), Some((shop, true)));
+}
