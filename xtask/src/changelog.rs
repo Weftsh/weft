@@ -3,11 +3,14 @@
 
 use std::path::Path;
 
+#[path = "changelog_merges.rs"]
+mod merges;
+
 /// Where the changelog is.
 pub(crate) const FILE: &str = "CHANGELOG.md";
 
 /// What is wrong with the changelog's shape: an `## Unreleased` section first, then each release as
-/// `## <version> (<YYYY-MM-DD>)`.
+/// `## <version> (<YYYY-MM-DD>)`, and nothing a merge left behind (`changelog_merges.rs`).
 pub(crate) fn shape(root: &Path) -> Vec<String> {
     match std::fs::read_to_string(root.join(FILE)) {
         Ok(text) => problems(&text),
@@ -31,6 +34,7 @@ fn problems(text: &str) -> Vec<String> {
             ));
         }
     }
+    problems.extend(merges::problems(text));
     problems
 }
 

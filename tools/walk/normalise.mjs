@@ -14,7 +14,9 @@ const RULES = [
   [/ssh-ed25519 [A-Za-z0-9+/=]+/g, "ssh-ed25519 <key>"],
   [/SHA256:[A-Za-z0-9+/=]{20,}/g, "SHA256:<fingerprint>"],
   [/-----BEGIN ([A-Z ]+)-----[\s\S]*?-----END \1-----/g, "<pem $1>"],
-  [/([?&](?:grant|link|token|state|code|challenge|code_challenge|code_verifier|X-Amz-[A-Za-z-]+|sig|nonce)=)[^&\s"'<>)]+/g, "$1<value>"],
+  [/((?:[?&]|&amp;)(?:grant|link|token|state|code|challenge|code_challenge|code_verifier|X-Amz-[A-Za-z-]+|sig|nonce)=)[^&\s"'<>)]+/g, "$1<value>"],
+  // The same in a field of a page's form.
+  [/(\bname="(?:grant|link|token|state|code|challenge|code_challenge|code_verifier|nonce)" value=")[^"]+/g, "$1<value>"],
   // The same in an address that is itself part of another.
   [/\b((?:state|code|challenge|code_challenge|code_verifier)%(?:25)*3D)[A-Za-z0-9_-]+/g, "$1<value>"],
   [/\beyJ[A-Za-z0-9_-]{10,}(\.[A-Za-z0-9_-]+){0,2}/g, "<jwt>"],
@@ -61,6 +63,10 @@ const RULES = [
   [/\b(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{12,39}\b/g, "<hex>"],
   [/((?:127\.0\.0\.\d+|localhost|::1\]?):)(?!4700|8080|8443|5353|4790|4701|4708)\d{4,5}\b/g, "$1<port>"],
 ];
+// `\b` is no start behind a sign written `%3D`, whose own last letter reads as part of the word: in an address that is
+// itself part of another, once or more, each rule that looks for a word's start starts there too.
+const START = String.raw`(?:\b|(?<=%(?:25)*[0-9A-Fa-f]{2}))`;
+const EVERYWHERE = RULES.map(([pattern, by]) => [new RegExp(pattern.source.replace(/^(\(\?:)?\\b/, (_, group = "") => group + START), pattern.flags), by]);
 const places = [["<tree>", process.env.WALK_TREE], ["<out>", process.env.WALK_OUT]].filter(([, at]) => at);
 const extra = [];
 /** One more thing to normalise, for an area that knows what it made up. */
@@ -70,7 +76,7 @@ export function normalise(text) {
   for (const [name, at] of places) said = said.replaceAll(at, name);
   // A person's referral code is ten letters and digits, told apart from a word only by the link that holds it.
   for (const code of new Set([...said.matchAll(/weft\.sh\/r\/([a-z0-9]{10})\b/g)].map((m) => m[1]))) said = said.replaceAll(code, "<referral code>");
-  for (const [pattern, by] of [...extra, ...RULES]) said = said.replace(pattern, by);
+  for (const [pattern, by] of [...extra, ...EVERYWHERE]) said = said.replace(pattern, by);
   return said;
 }
 

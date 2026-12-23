@@ -24,6 +24,8 @@ Feature: weft.sh tools: what each works out, for a person on its page and for an
     And the page links to "/tools/badge"
     And the page mentions "GET /badge.svg"
     And 4 tools have no API and say "In your browser alone"
+    And the page says "the rest work in your browser alone"
+    And its heading names two of the tools: "Size your server. Check your vercel.json."
 
   Scenario: The calculator API returns a deterministic savings breakdown
     When an agent posts to "/api/tools/vercel-savings" with:

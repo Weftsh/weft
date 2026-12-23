@@ -45,7 +45,8 @@ if [ "$mode" = check ]; then
   [ "$walked" -ne 0 ] || whole sh "$WALK/walked.sh" write
   exit "$walked"
 fi
-recorded=0; failed=0; mkdir -p "$RECORDED"
+# An area that ended before it wrote anything down is not among what is read here: the walk itself says so.
+recorded=0; failed=$walked; mkdir -p "$RECORDED"
 for norm in "$OUT"/norm/*.txt; do
   area=$(basename "$norm" .txt)
   if grep -qE '^\[[^]]*\] FAIL' "$OUT/said/$area.txt"; then echo "=== $area: not recorded, since a step of it failed"; failed=1; continue; fi

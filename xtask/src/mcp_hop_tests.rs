@@ -2,9 +2,9 @@ use super::*;
 use std::path::Path;
 
 #[test]
-fn this_tree_s_mcp_hop_forwards_client_headers() {
+fn this_tree_s_mcp_hop_hands_on_the_visitor() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
-    assert_eq!(oneshot_forwards_client_headers(root), Vec::<String>::new());
+    assert_eq!(oneshot_hands_on_the_visitor(root), Vec::<String>::new());
 }
 
 #[test]
@@ -128,79 +128,39 @@ fn commented_out_violation_is_ignored() {
     assert_eq!(disjunctive_error_contains("mcp_http_tests.rs", text), Vec::<String>::new());
 }
 
-#[test]
-fn missing_forwarded_header_is_flagged() {
-    let root = std::env::temp_dir().join(format!(
-        "xtask-mcp-hop-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
-    ));
-    let path = root.join(MCP_HTTP);
-    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    std::fs::write(
-        &path,
-        r#"
-async fn perform_keyless() {
-    for name in ["x-forwarded-for", "user-agent"] {
-        let _ = name;
-    }
-    let _ = tools.oneshot(request).await;
-}
-"#,
-    )
-    .unwrap();
-    let bad = oneshot_forwards_client_headers(&root);
-    assert!(bad.iter().any(|p| p.contains("x-real-ip")), "{bad:?}");
-    let _ = std::fs::remove_dir_all(&root);
-}
-
-#[test]
-fn header_names_only_in_a_comment_do_not_count() {
-    let root = std::env::temp_dir().join(format!(
-        "xtask-mcp-hop-comment-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
-    ));
-    let path = root.join(MCP_HTTP);
-    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    std::fs::write(
-        &path,
-        r#"
-// forward x-forwarded-for x-real-ip user-agent
-async fn perform_keyless() {
-    let _ = tools.oneshot(request).await;
-}
-"#,
-    )
-    .unwrap();
-    let bad = oneshot_forwards_client_headers(&root);
-    assert!(bad.len() >= 3, "{bad:?}");
-    let _ = std::fs::remove_dir_all(&root);
-}
-
-#[test]
-fn url_string_with_slashes_does_not_strip_a_later_header_literal() {
-    // `"https://…"` must not be treated as `//` or `/*` and erase `"x-forwarded-for"`.
-    let root = std::env::temp_dir().join(format!(
-        "xtask-mcp-hop-url-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
-    ));
-    let path = root.join(MCP_HTTP);
-    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    std::fs::write(
-        &path,
-        r#"
-async fn perform_keyless() {
+/// The hop as it stands, in short.
+const HOP: &str = r#"
+async fn perform_keyless(tools: Router, visitor: Visitor, headers: &HeaderMap) {
     let _ = "https://weft.sh/*";
-    for name in ["x-forwarded-for", "x-real-ip", "user-agent"] {
-        let _ = name;
-    }
+    let request = Request::builder().uri(path).extension(visitor);
+    let request = request.header(header::USER_AGENT, headers.get(header::USER_AGENT));
     let _ = tools.oneshot(request).await;
 }
-"#,
-    )
-    .unwrap();
-    assert_eq!(oneshot_forwards_client_headers(&root), Vec::<String>::new());
-    let _ = std::fs::remove_dir_all(&root);
+"#;
+
+#[test]
+fn a_hop_that_does_not_say_whose_call_it_is_is_flagged() {
+    // `"https://…"` must not be treated as `//` or `/*` and erase what comes after it.
+    assert_eq!(hop(HOP), Vec::<String>::new());
+    for (gone, says) in [
+        (".extension(visitor)", "hand on whose call it is"),
+        ("header::USER_AGENT", "`user-agent`"),
+        ("tools.oneshot(request).await", "missing Router::oneshot"),
+    ] {
+        let bad = hop(&HOP.replace(gone, "x"));
+        assert!(bad.len() == 1 && bad[0].contains(says), "{gone}: {bad:?}");
+        let said = hop(&format!("// it's {gone} \"\n/* {gone} */{}", HOP.replace(gone, "x")));
+        assert_eq!(said, bad, "said in a comment alone");
+    }
+}
+
+/// As the hop was: it copied the headers a caller sent, and the tool kept its rate by the first address in them.
+#[test]
+fn a_hop_that_takes_a_callers_word_for_whose_call_it_is_is_flagged() {
+    for header in ["\"x-forwarded-for\"", "\"x-real-ip\"", "header::FORWARDED", "\"forwarded\""] {
+        let bad =
+            hop(&HOP.replace("let _ = \"https", &format!("let _ = headers.get({header}); let _ = \"https")));
+        assert!(bad.len() == 1 && bad[0].contains("anyone may send it"), "{header}: {bad:?}");
+    }
+    assert_eq!(hop(&format!("// never x-forwarded-for, \"x-real-ip\"\n{HOP}")), Vec::<String>::new());
 }

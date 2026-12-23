@@ -1,29 +1,62 @@
 ---
-// One push, as Weft answers it: what it found, what it runs and where. Captured, never written: src/data/one-push.txt
-// says how. A deployment's line folds here, so the names of the columns it had are left out.
-import { HOME } from "../content";
-import captured from "../data/one-push.txt?raw";
+// What a command printed, line for line. Captured, never written: each file in src/data says in its first lines how it
+// was run. A line too long for the paper folds, so a table may leave out the names of its columns (`without`).
+import Commands from "./Commands.astro";
 
-const lines = captured
-  .split("\n")
-  .filter((line) => line !== "" && !line.startsWith("#") && !line.includes("STATUS"))
-  .map((line) => {
-    const [before, url] = line.trimStart().split(/(https:\/\/\S+)/);
-    return { before, url, indent: line.length - line.trimStart().length, prompt: line.startsWith("$ ") };
-  });
+interface Props {
+  title: string;
+  captured: string;
+  /** Lines with these words in them are left out: the names of a table's columns, once its rows fold. */
+  without?: string;
+  /** What a reader came for in it, in clay. */
+  marked?: RegExp;
+}
+
+const { title, captured, without, marked } = Astro.props;
+
+// A command goes on after a backslash, and until each quote it opened is closed. Its lines are one, so that a command
+// over several is copied as it was typed, with no empty line after a backslash.
+const goesOn = (said: string | undefined) =>
+  said?.startsWith("$ ") && (said.endsWith("\\") || (said.split("'").length - 1) % 2 === 1);
+
+const said: string[] = [];
+for (const line of captured.split("\n")) {
+  if (line === "" || line.startsWith("#") || (without && line.includes(without))) continue;
+  const last = said.at(-1);
+  if (goesOn(last)) said[said.length - 1] = `${last}\n${line}`;
+  else said.push(line);
+}
+
+const lines = said.map((line) => {
+  if (line.startsWith("$ ")) return { command: line.slice(2) };
+  const text = line.trimStart();
+  const found = marked?.exec(text);
+  const at = found ? found.index : text.length;
+  return {
+    indent: line.length - text.length,
+    before: text.slice(0, at),
+    mark: found?.[0],
+    after: text.slice(at + (found?.[0].length ?? 0)),
+  };
+});
 ---
 
 <figure class="transcript">
-  <figcaption>{HOME.terminalTitle}</figcaption>
+  <figcaption>{title}</figcaption>
   <div class="log">
-    {lines.map((line, i) => (
-      <p class={line.prompt ? "prompt" : undefined} style={`--i:${i};--indent:${line.indent}`}>
-        <code>
-          {line.before}
-          {line.url && <span class="url">{line.url}</span>}
-        </code>
-      </p>
-    ))}
+    {lines.map((line, i) =>
+      line.command === undefined ? (
+        <p style={`--i:${i};--indent:${line.indent}`}>
+          <code>
+            {line.before}
+            {line.mark && <span class="mark">{line.mark}</span>}
+            {line.after}
+          </code>
+        </p>
+      ) : (
+        <Commands commands={[line.command]} place={i} />
+      ),
+    )}
   </div>
 </figure>
 
@@ -41,14 +74,14 @@ const lines = captured
     font: inherit;
   }
 
-  .url {
+  .mark {
     color: var(--clay-ink);
     font-weight: 500;
   }
 
   @media (max-width: 560px) {
     .log p {
-      white-space: normal;
+      white-space: pre-line;
     }
   }
 </style>

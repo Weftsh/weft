@@ -12,7 +12,7 @@
 | Unit, property, contract (fakes, and Postgres on a throwaway server), conformance tests (nextest) | | Affected crates |
 | Cucumber features in `specs/features` (one nextest test in `weft-features`) | | When a scenario or anything the runner uses changed |
 | Coverage (decision 0113): each gated crate's own tests run at least 90% of its lines (domain, application) or 75% (adapters), cargo-llvm-cov, last, in place of those crates' plain test run | | The gated crates a change has files of; every one with no base |
-| Changelog (decision 0110): `CHANGELOG.md`'s shape in `cargo xtask check`; a change to a scenario or the contract's catalog with no change to it fails the run | Its shape | Yes |
+| Changelog (decision 0110): `CHANGELOG.md`'s shape in `cargo xtask check`, and nothing under `## Unreleased` that a merge left there (an entry twice, the end of an old one under a new one); a change to a scenario or the contract's catalog with no change to it fails the run | Its shape | Yes |
 | Semgrep with Weft's own rules (`.semgrep/`, decision 0119): a secret in a derived `Debug`, a blocking call in async code, TLS checks off, shell or SQL built from values, a world-writable mode, randomness not from the OS, a secret compared with `==`, a workflow running what a pull request wrote, HTML from a string; an exception is a `nosemgrep` that says why | | The files a change touches that it reads, beside clippy and the tests; every file, and each rule against its fixture, when `.semgrep/` or `.semgrepignore` changed |
 | cargo-deny: licences, advisories (cargo-audit's RustSec database, decision 0119), bans, sources | | When a manifest changed |
 | cargo-machete: no crate declares a dependency it never uses (decision 0126) | | Yes |
@@ -80,7 +80,10 @@ CI minutes are a cost we keep as low as possible without lowering the bar. CI co
   minutes when it runs crate tests, fourteen otherwise, and its job twenty-five, so that a green run is never killed
   for the time its caches take (run 50892613474); the check holds both floors. A laptop still runs every gate in one
   process (`cargo xtask gates` / `affected`). Linux jobs take `vars.WEFT_LINUX_RUNNER` when set, else `ubuntu-latest`.
-- Beside CI on a pull request only `cla.yml`, a two-minute job that reads no code: whether the author signed `CLA.md`
+- `factory` (`factory.yml`, decision 0242) is what a merge waits for besides: `review-pass` on, and QA's and the
+  reviewer's PASS on the newest commit, with `Architecture: sound` for a change to the rules, the checks or the pipeline.
+  Until the label is on, the check is not there. Red is no fault in the code, and does not count as CI. It takes seconds.
+- Beside CI on a pull request also `cla.yml`, a two-minute job that reads no code: whether the author signed `CLA.md`
   (decision 0110), and, for a change to what the build compiles with (a manifest, `Cargo.lock`, the toolchain,
   `.cargo/`), `build-time.yml`: two clean builds, about eight minutes (decision 0163). On `main`, `deploy-build.yml`
   builds what weft.sh runs beside CI, and `deploy.yml` ships it once CI is green (decision 0215).

@@ -96,6 +96,13 @@ fn limit(
     read.map(Some).ok_or(ConfigError::BadLimit(name, value))
 }
 
+/// This control plane's own counts of its callers: the calls each made, and whose refusals were written this minute.
+#[derive(Debug, Default)]
+pub(crate) struct Counted {
+    pub(crate) calls: ApiCounts,
+    pub(crate) refusals: ApiCounts,
+}
+
 /// When each caller, team and server counted may next ask, under one lock, so requests at once never share a slot.
 #[derive(Debug)]
 pub(crate) struct ApiCounts {

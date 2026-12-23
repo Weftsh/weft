@@ -124,11 +124,12 @@ fn a_release_asks_first_whether_what_it_ships_was_walked() {
     assert!(later.contains("tools/walk/walked.sh note \"$UNWALKED\" >> notes/NOTES.md"));
 }
 
-/// And what it asks says no where it should: the script's own tests, which a walk runs first and no workflow walks.
+/// And what it asks says no where it should: the walk's own tests of both, which it runs first and no workflow walks.
 #[test]
 fn what_a_release_asks_of_the_walk_passes_its_own_tests() {
-    let tests = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tools/walk/walked.test.mjs");
-    let ran = Command::new("node").arg("--test").arg(tests).output().unwrap();
+    let walk = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tools/walk");
+    let tests = ["walked.test.mjs", "record.test.mjs"].map(|tests| walk.join(tests));
+    let ran = Command::new("node").arg("--test").args(tests).output().unwrap();
     assert!(ran.status.success(), "{}", String::from_utf8_lossy(&ran.stdout));
 }
 
