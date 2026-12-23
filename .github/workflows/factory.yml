@@ -1,4 +1,5 @@
-# Whether a pull request has been through the factory: QA and the reviewer passed its newest commit (decision 0242).
+# Whether a pull request has been through the factory: QA and the reviewer passed its newest commit, or one that only
+# merges of `main` came after (decisions 0242, 0255).
 # `main` wants the check `factory`, so nobody merges early, by hand or by mistake. It runs one script that asks
 # GitHub, a few seconds a run. A job of its own for the reason cla.yml is one.
 #
@@ -36,10 +37,13 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         if: env.THROUGH == 'true'
         with:
-          sparse-checkout: tools/factory-check.sh
+          # The newest commit alone. The script fetches the history when a verdict is on an earlier one.
+          sparse-checkout: |
+            tools/factory-check.sh
+            tools/factory/merge.py
           sparse-checkout-cone-mode: false
           persist-credentials: false
-      - name: QA and the reviewer passed the newest commit
+      - name: QA and the reviewer passed what would merge
         if: env.THROUGH == 'true'
         env:
           GH_TOKEN: ${{ github.token }}

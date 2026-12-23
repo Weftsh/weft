@@ -26,8 +26,8 @@ pull request:     needs-qa -> needs-review -> review-pass -> merged -> deployed 
                       any of them can say needs-fix, and it starts at needs-qa again
 ```
 
-Every push starts at `needs-qa` again: QA's and the reviewer's verdicts each name one commit, and only the newest counts.
-One that only merges `main` gets a short check.
+Every push starts at `needs-qa` again: QA's and the reviewer's verdicts each name one commit, and count for that one. They
+still hold after merges of `main` that git makes by itself, and after nothing else ("What holds it").
 
 ## Labels: whose turn it is
 
@@ -134,9 +134,14 @@ Two kinds of change ask more of a verdict:
 ## What holds it
 
 GitHub asks every pull request to `main` for `gates`, `signed` and `factory` (decision 0242). `factory` is green when
-`review-pass` is on and both verdicts pass the newest commit, with `Architecture: sound` where that is asked. The merger
-asks for more than that: green CI and no conflict. A revert that undoes exactly the newest merge, and nothing in the
-database, needs no verdicts. Any other revert does: it starts at `needs-qa`.
+`review-pass` is on and both verdicts pass the newest commit, with `Architecture: sound` where that is asked. A verdict on
+an earlier commit counts while all that came after it are merges of a commit `main` has been at, each exactly what git
+makes of its two parents. Only `CHANGELOG.md`, `skills/weft/reference.md` and `docs/openapi.json` may differ, because CI
+compares them. `merge.py` holds that rule for the check and the merger both (decision 0255). What cannot be found out does
+not count.
+
+The merger asks for more than that: green CI and no conflict. A revert that undoes exactly the newest merge, and nothing
+in the database, needs no verdicts. Any other revert does: it starts at `needs-qa`.
 
 ## What the maintainer does
 
