@@ -2,6 +2,7 @@
 //! on the version it runs and saying it can update itself; the operator's `weft agents` against the control plane.
 
 use std::collections::BTreeSet;
+use std::time::Duration;
 
 use cucumber::{given, then, when};
 use weft_contracts::{AgentHello, Claimed, RolloutView, Update, WentBack};
@@ -63,6 +64,15 @@ async fn every_server_claims(world: &mut Weft) {
     fleet.last_round = round;
 }
 
+/// Each server claims as time goes by, as it does all along: one that was quiet for minutes would not be moved.
+#[when(regex = r"^(\d+) minutes? pass(?:es)?, every server claiming work$")]
+async fn minutes_pass(world: &mut Weft, minutes: u64) {
+    for _ in 0..minutes {
+        world.clock.as_ref().expect("the control plane has a clock").advance(Duration::from_secs(60));
+        every_server_claims(world).await;
+    }
+}
+
 #[when(expr = "the servers told to take it claim work on agent {string}")]
 async fn told_servers_claim_on(world: &mut Weft, version: String) {
     let told: Vec<String> = fleet(world).told.iter().cloned().collect();
@@ -109,6 +119,13 @@ async fn rollout_is_at(world: &mut Weft, release: String, stage: String) {
     assert!(!view.halted, "{view:?}");
     let text = weft(world, "weft agents rollout", TOKEN).await;
     assert!(text.stdout.starts_with(&format!("{release} reaches")), "{}", text.stdout);
+}
+
+#[then(expr = "`weft agents rollout` says it waits as {string}")]
+async fn rollout_waits(world: &mut Weft, waiting: String) {
+    assert_eq!(rollout(world).await.waiting.as_deref(), Some(waiting.as_str()));
+    let text = weft(world, "weft agents rollout", TOKEN).await;
+    assert!(text.stdout.contains(&format!("Waiting: {waiting}.")), "{}", text.stdout);
 }
 
 #[then(regex = r#"^`weft agents rollout` says it halted because (?:a server|it was) "(.+)"$"#)]

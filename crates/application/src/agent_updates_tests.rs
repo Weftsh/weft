@@ -75,6 +75,14 @@ impl<R: RolloutStore> World<R> {
         }
     }
 
+    /// `ran` run the release for the hour their stage waits, while `others` call in on 1.3.0.
+    fn an_hour_passes(&self, ran: &[ServerId], others: &[ServerId]) {
+        self.passes(weft_domain::SOAK_SECONDS - 60, &ran[0], "1.4.0");
+        self.called_in(others, "1.3.0");
+        self.called_in(ran, "1.4.0");
+        self.passes(60, &ran[0], "1.4.0");
+    }
+
     /// Every one of `servers` has called in on `runs`, as each did on its last claim.
     fn called_in(&self, servers: &[ServerId], runs: &str) {
         for server in servers {
@@ -103,18 +111,35 @@ fn fleet(count: usize) -> Vec<ServerId> {
 }
 
 #[test]
-fn tells_the_canary_first_and_the_early_stage_once_the_canary_runs_the_release() {
+fn tells_the_canary_first_and_each_later_stage_once_the_one_before_ran_the_release_for_an_hour() {
     let world = world();
     let servers = fleet(20);
     world.called_in(&servers, "1.3.0");
     let told = world.every_claim(&servers, "1.3.0");
     assert_eq!(told.len(), 1, "the canary is 1% of 20, at least one");
     assert_eq!(world.every_claim(&servers, "1.3.0"), told, "told again until it runs it, and nobody else");
+    let waiting = || block_on(world.updates().overview()).unwrap().waiting.unwrap_or_default();
+    let not_yet = "1 server(s) in this stage do not run the release yet, and it moves on an hour after the last of them does";
+    assert_eq!(waiting(), not_yet);
     assert_eq!(world.claim(&told[0], "1.4.0", None), None);
-    assert_eq!(world.rollout().stage, Stage::Early);
-    let early = world.every_claim(&servers, "1.3.0");
-    assert_eq!(early.len(), 1, "early is 10% of 20: the canary and one more");
-    assert_eq!(world.rollout().taken().len(), 2);
+    let rest: Vec<ServerId> = servers.into_iter().filter(|s| *s != told[0]).collect();
+    world.passes(18 * 60, &told[0], "1.4.0");
+    let left = "1 server(s) in this stage have not run the release for an hour yet: it moves on in 42 minutes at the \
+                earliest";
+    assert_eq!(waiting(), left);
+    world.passes(41 * 60, &told[0], "1.4.0");
+    world.called_in(&rest, "1.3.0");
+    assert!(world.every_claim(&rest, "1.3.0").is_empty(), "59 minutes");
+    world.passes(60, &told[0], "1.4.0");
+    let early = world.every_claim(&rest, "1.3.0");
+    assert_eq!((early.len(), world.rollout().stage), (1, Stage::Early), "10% of 20: the canary and one more");
+    assert_eq!(world.claim(&early[0], "1.4.0", None), None);
+    let last: Vec<ServerId> = rest.into_iter().filter(|s| *s != early[0]).collect();
+    world.passes(59 * 60, &early[0], "1.4.0");
+    world.called_in(&last, "1.3.0");
+    assert!(world.every_claim(&last, "1.3.0").is_empty(), "59 minutes");
+    world.passes(60, &early[0], "1.4.0");
+    assert_eq!(world.every_claim(&last, "1.3.0"), last, "the rest");
 }
 
 #[test]
@@ -216,6 +241,7 @@ fn away_for(minutes: u64) -> (World, Vec<ServerId>) {
     let canary = world.every_claim(&servers, "1.3.0");
     assert_eq!(world.claim(&canary[0], "1.4.0", None), None);
     let rest: Vec<ServerId> = servers.into_iter().filter(|s| !canary.contains(s)).collect();
+    world.an_hour_passes(&canary, &rest);
     assert_eq!(world.every_claim(&rest, "1.3.0"), rest, "the last stage reaches the rest");
     world.clock.advance(Duration::from_secs(minutes * 60));
     (world, [canary, rest].concat())
@@ -254,6 +280,8 @@ fn passes_no_stage_by_the_servers_that_call_first_after_it_was_away() {
     world.called_in(&servers, "1.3.0");
     let canary = world.every_claim(&servers, "1.3.0");
     assert_eq!(world.claim(&canary[0], "1.4.0", None), None);
+    let rest: Vec<ServerId> = servers.iter().filter(|s| !canary.contains(s)).cloned().collect();
+    world.an_hour_passes(&canary, &rest);
     assert_eq!(world.rollout().stage, Stage::Early, "4 of the 40, before the rest");
     world.clock.advance(Duration::from_secs(TAKE_WITHIN_SECONDS + 60));
     assert_eq!(world.claim(&canary[0], "1.4.0", None), None);
@@ -266,10 +294,12 @@ fn reaches_every_server_at_the_last_stage_and_leaves_a_finished_rollout_alone() 
     let world = world();
     let servers = fleet(4);
     world.called_in(&servers, "1.3.0");
-    for _ in 0..3 {
-        for s in world.every_claim(&servers, "1.3.0") {
-            assert_eq!(world.claim(&s, "1.4.0", None), None);
-        }
+    let canary = world.every_claim(&servers, "1.3.0");
+    assert_eq!(world.claim(&canary[0], "1.4.0", None), None);
+    let rest: Vec<ServerId> = servers.iter().filter(|s| !canary.contains(s)).cloned().collect();
+    world.an_hour_passes(&canary, &rest);
+    for s in world.every_claim(&rest, "1.3.0") {
+        assert_eq!(world.claim(&s, "1.4.0", None), None);
     }
     let rollout = world.rollout();
     assert_eq!(rollout.stage, Stage::All);

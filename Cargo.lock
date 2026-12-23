@@ -5202,6 +5202,7 @@ dependencies = [
 name = "weft-testkit"
 version = "0.0.0"
 dependencies = [
+ "rustix",
  "tracing",
  "tracing-subscriber",
  "weft-domain",

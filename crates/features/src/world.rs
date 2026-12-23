@@ -196,6 +196,8 @@ pub(crate) struct Weft {
     pub(crate) mcp: Option<Box<crate::steps::mcp_http::McpClient>>,
     /// How full the connected server's disk is, as its agent reads it (decision 0185).
     pub(crate) disk: crate::steps::disk_floor::Disk,
+    /// The PostHog the control plane sends its errors to, and a request that failed with the lines written for it.
+    pub(crate) errors: crate::steps::errors::Errors,
 }
 
 impl Drop for Weft {

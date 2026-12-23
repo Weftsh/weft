@@ -41,17 +41,18 @@ pub struct MovingOverView {
 }
 
 impl MovingOverView {
-    /// What `words` say of the server that serves another deployment of `project` in place of `revision`; none when
-    /// none does.
-    pub fn of(words: &[ServerApps], project: &weft_domain::ProjectId, revision: &str) -> Option<Self> {
-        words.iter().find_map(|word| {
+    /// What `words` say of each server that serves another deployment of `project` in place of `revision`. Every one of
+    /// them: what the first says does not hold for the others, nor for all of production.
+    pub fn all(words: &[ServerApps], project: &weft_domain::ProjectId, revision: &str) -> Vec<Self> {
+        let behind = words.iter().filter_map(|word| {
             let (app, stands_in) = word.apps.iter().find_map(|app| standing_in(app, project, revision))?;
             Some(Self {
                 server: word.server.to_string(),
                 serves: Some(app.revision.clone()),
                 failed: stands_in.failed.as_ref().map(ToString::to_string),
             })
-        })
+        });
+        behind.collect()
     }
 }
 
@@ -71,7 +72,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn names_the_server_that_serves_another_deployment_in_this_ones_place() {
+    fn names_every_server_that_serves_another_deployment_in_this_ones_place() {
         let app = |revision: &str, stands_in_for| ServerApp {
             project: ProjectId::parse("prj_1").unwrap(),
             revision: revision.to_owned(),
@@ -88,17 +89,23 @@ mod tests {
         };
         let held =
             StandsInFor { revision: "rev_2".to_owned(), failed: Some("npm run build exited 1".into()) };
-        let words = [word("srv_a", vec![app("rev_9", None)]), word("srv_b", vec![app("rev_1", Some(held))])];
-        let of =
-            |project, revision| MovingOverView::of(&words, &ProjectId::parse(project).unwrap(), revision);
-        let said = MovingOverView {
-            server: "srv_b".to_owned(),
-            serves: Some("rev_1".to_owned()),
-            failed: Some("npm run build exited 1".to_owned()),
+        let yet = StandsInFor { failed: None, ..held.clone() };
+        let words = [
+            word("srv_a", vec![app("rev_9", None)]),
+            word("srv_b", vec![app("rev_1", Some(held))]),
+            word("srv_c", vec![app("rev_0", Some(yet))]),
+        ];
+        let all =
+            |project, revision| MovingOverView::all(&words, &ProjectId::parse(project).unwrap(), revision);
+        let said = |server: &str, serves: &str, failed: Option<&str>| MovingOverView {
+            server: server.to_owned(),
+            serves: Some(serves.to_owned()),
+            failed: failed.map(str::to_owned),
         };
-        assert_eq!(of("prj_1", "rev_2"), Some(said));
-        assert_eq!(of("prj_1", "rev_1"), None, "the one served is not waited for");
-        assert_eq!(of("prj_2", "rev_2"), None, "another project's");
+        let both = [said("srv_b", "rev_1", Some("npm run build exited 1")), said("srv_c", "rev_0", None)];
+        assert_eq!(all("prj_1", "rev_2"), both, "each with what it serves");
+        assert_eq!(all("prj_1", "rev_1"), [], "the one served is not waited for");
+        assert_eq!(all("prj_2", "rev_2"), [], "another project's");
     }
 
     #[test]
