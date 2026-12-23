@@ -1,0 +1,47 @@
+# Whether a pull request has been through the factory: QA and the reviewer passed its newest commit (decision 0242).
+# `main` wants the check `factory`, so nobody merges early, by hand or by mistake. It runs one script that asks
+# GitHub, a few seconds a run. A job of its own for the reason cla.yml is one.
+#
+# The check is called `factory` only once a label says the pull request is through, or that label is taken off again.
+# Until then the job has another name and does nothing: GitHub holds the merge for a check that is not there as it does
+# for a red one, and whoever waits for every check to be green is not held up by one that cannot be yet.
+name: Factory
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, labeled, unlabeled]
+
+permissions:
+  contents: read
+  issues: read
+  pull-requests: read
+
+# `bash -eo pipefail`: a step fails when any part of a pipe does, not only its last (decision 0215).
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  gate:
+    name: >-
+      ${{ (contains(github.event.pull_request.labels.*.name, 'review-pass') || github.event.label.name == 'review-pass')
+      && 'factory' || 'factory (not there yet)' }}
+    # The same words as the name: a step runs only when the job is the check.
+    env:
+      THROUGH: >-
+        ${{ contains(github.event.pull_request.labels.*.name, 'review-pass') || github.event.label.name == 'review-pass' }}
+    runs-on: ${{ vars.WEFT_LINUX_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 2
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        if: env.THROUGH == 'true'
+        with:
+          sparse-checkout: tools/factory-check.sh
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: QA and the reviewer passed the newest commit
+        if: env.THROUGH == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ github.event.pull_request.number }}
+        run: sh tools/factory-check.sh "$NUMBER" "$RUNNER_TEMP/factory"
