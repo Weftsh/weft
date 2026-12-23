@@ -1,6 +1,6 @@
 // Steps for specs/features/dashboard/clouds.feature: a team's cloud accounts on the Servers page, against the
 // Hetzner stand-in (tools/e2e/cloud.mjs) the browser tests' control plane is pointed at. Each scenario starts with
-// none, so what one connects never leaks into the next.
+// none and leaves none (`noClouds`), so what one connects never leaks into the next.
 
 import { randomBytes } from "node:crypto";
 
@@ -31,28 +31,30 @@ const hetzner = async (request: APIRequestContext) => (await clouds(request)).fi
 async function connectAs(request: APIRequestContext, region: string): Promise<void> {
   token = randomBytes(16).toString("hex");
   await asOperator(request, "POST", "/v1/clouds", { provider: "hetzner", region, max_servers: "2", token });
-  // With its autoscaler off, so the account holds what the scenario makes and nothing else: on, it adds a server at
-  // its next pass whenever no server is online with room, as the test server is not once it has been quiet a minute.
+  // Its autoscaler off, as the scenarios find it. A pass between the two calls adds no server: `noClouds` sees to that.
   await asOperator(request, "PUT", "/v1/clouds/hetzner/scaling", { mode: "off" });
 }
 
-Given("the team has no cloud accounts", async ({ request }) => {
-  for (const cloud of await clouds(request)) {
-    for (const id of cloud.servers) await asOperator(request, "DELETE", `/v1/servers/${id}`);
-    await asOperator(request, "DELETE", `/v1/clouds/${cloud.provider}`);
-  }
+Given("the team has no cloud accounts", async ({ noClouds }) => {
+  await noClouds();
 });
 
-Given("the team has a Hetzner account in {string}", async ({ request }, region: string) => {
+Given("the team has a Hetzner account in {string}", async ({ request, noClouds }, region: string) => {
+  await noClouds();
   await connectAs(request, region);
 });
 
-Given("the team has a Hetzner account in {string} with a server in it", async ({ request }, region: string) => {
-  await connectAs(request, region);
-  newServer = ((await asOperator(request, "POST", "/v1/clouds/hetzner/servers", {})) as { id: string }).id;
-});
+Given(
+  "the team has a Hetzner account in {string} with a server in it",
+  async ({ request, noClouds }, region: string) => {
+    await noClouds();
+    await connectAs(request, region);
+    newServer = ((await asOperator(request, "POST", "/v1/clouds/hetzner/servers", {})) as { id: string }).id;
+  },
+);
 
-Given("the team has a DigitalOcean account in {string}", async ({ request }, region: string) => {
+Given("the team has a DigitalOcean account in {string}", async ({ request, noClouds }, region: string) => {
+  await noClouds();
   token = randomBytes(16).toString("hex");
   await asOperator(request, "POST", "/v1/clouds", {
     provider: "digitalocean",

@@ -1,6 +1,6 @@
 ---------------------------- MODULE SshKeyGivenUp ----------------------------
 (***************************************************************************)
-(* When Weft gives its SSH key to a server up by itself (decision 0250),   *)
+(* When Weft gives its SSH key to a server up by itself (decision 0251),   *)
 (* beside the rotations and revocations of SshKey.tla.                     *)
 (*                                                                         *)
 (* An install over SSH stamps itself, reads the key, begins in one step of *)

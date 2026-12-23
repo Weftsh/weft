@@ -22,7 +22,8 @@ in this order, every time. None is optional because a change feels small or urge
    what stops being used.
 5. **Build it behind the port.** Tests beside the code at the lowest level that proves each claim
    (`docs/working/testing.md`), a contract suite run over every adapter, fakes standing in for the outside world.
-6. **Run the gates.** `cargo xtask gates`. After a change to a spec or a state table, `cargo xtask specs` too.
+6. **Run the checks of what you changed.** `cargo xtask check` and the tests of what you changed, `cargo nextest run
+   -p <crate>`; CI runs the other gates (decision 0250). After a change to a spec or a state table, `cargo xtask specs` too.
    For anything a browser shows, the Playwright features as well.
 7. **Test it end to end by hand**, the way a user or an agent would meet it: the real binaries wired together
    (control plane, agent, router, CLI), through the whole flow, reading every answer. Screens get looked at, at
@@ -35,7 +36,8 @@ in this order, every time. None is optional because a change feels small or urge
    on one line: `Changelog: <what a user can now do, or what no longer goes wrong>`. Any commit of the pull request may
    carry it; to put it right, a later one has `Changelog: replaces` on a line of its own and the right note after it. The
    gates refuse the change otherwise, and nobody but a release writes in `CHANGELOG.md` (decision 0110).
-9. **Open a pull request.** Run the gates locally, push the work branch, and say in the pull request what a person will
+9. **Open a pull request.** Run `cargo xtask check` and the tests of what you changed, push the work branch
+   (CI runs every gate it reaches), and say in the pull request what a person will
    notice, what now holds it, and what was run by hand. **Its review is the one on GitHub, and it is waited for**,
    however long that takes, unless the maintainer directly says otherwise. An agent of your own, one that neither wrote
    it nor was told what to think of it, may read it first and find faults sooner; its pass does not stand in for the

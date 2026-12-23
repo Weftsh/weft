@@ -1,4 +1,4 @@
-# 0250: Weft gives up its SSH key to a server once the server's agent has called in
+# 0251: Weft gives up its SSH key to a server once the server's agent has called in
 
 Date: 2026-12-23. Status: accepted, built by #457 to #461. Once #461 is, it changes the "until a person revokes it" of
 decision 0070.
