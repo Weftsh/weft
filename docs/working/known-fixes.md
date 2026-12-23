@@ -231,7 +231,9 @@ A new one goes at the end, under 600 characters; what takes more goes to `docs/s
   listeners on kernel-picked ports, each held 10 s; two such ports asked for one after the other could even be the same.
   Ports come from below the ephemeral range, as the agent picks an app's: a test that listens itself takes
   `weft_testkit::listener` (`listeners` for several addresses), held from its pick on. `free_port` is for a port another
-  program binds, and such a test tries another when it was taken. `cargo xtask check` refuses a `bind` on a `free_port()`.
+  program binds, and such a test tries another when it was taken. An address where nothing answers is
+  `weft_testkit::closed_port`, held while it is kept. `cargo xtask check` refuses a `bind` on a `free_port()`, and a
+  `bind` whose `local_addr()` is read in the same expression.
 - `keeps_the_port_when_the_router_is_only_not_listening` failed on CI (`assert` on `port {first}` while the error named
   another): under parallel nextest something else bound the caller port between `give` and `calls`, so `calls` gave
   another port as when something takes it. The test retries until the free-port path holds (`caller_ports_tests.rs`).

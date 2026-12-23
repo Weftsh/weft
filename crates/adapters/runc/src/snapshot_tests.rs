@@ -156,19 +156,38 @@ fn holds_a_restored_app_to_its_limits_as_they_are_now() {
 
 #[test]
 fn restores_nothing_where_its_port_was_taken_meanwhile() {
+    assert!(
+        (0..5).any(|_| restores_nothing_on_a_taken_port()),
+        "every port it was on was taken when it was needed"
+    );
+}
+
+/// The test above on one port. False where another test took the port while nothing of this one listened on it, as the
+/// app was frozen or before it started afresh: then all of it is done again, with another app on another port.
+fn restores_nothing_on_a_taken_port() -> bool {
     let fixture = fixture();
     let runtime = fixture.runtime();
     let (spec, port) = counter(&fixture);
     runtime.checkpoint(&spec.id, &image(&fixture)).unwrap();
-    let taken = TcpListener::bind((Ipv4Addr::LOCALHOST, port)).unwrap();
+    let taken = match TcpListener::bind((Ipv4Addr::LOCALHOST, port)) {
+        Ok(taken) => taken,
+        Err(error) => {
+            assert_eq!(error.kind(), std::io::ErrorKind::AddrInUse, "{error}");
+            return false;
+        }
+    };
     let error = runtime.restore(&spec, &image(&fixture)).unwrap_err().to_string();
     assert!(error.starts_with("could not restore `prj_1.rev_1.web`"), "{error}");
     assert!(runtime.processes().unwrap().is_empty(), "something runs after a failed restore");
     drop(taken);
     // Started afresh instead, as the agent does.
-    runtime.start(&spec).unwrap();
+    if let Err(error) = runtime.start(&spec) {
+        assert!(error.to_string().contains("Address already in use"), "{error}");
+        return false;
+    }
     eventually(|| runtime.listening(&spec.id) == Some(true));
     assert_eq!(ask(port), "1");
+    true
 }
 
 /// Set in the second run of the test below, inside the mount namespace its first run made.
