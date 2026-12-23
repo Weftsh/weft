@@ -31,16 +31,21 @@ down gets paid for again.
 
 ## Standing instructions
 
-- Work goes up as a pull request, its review comes first, and you merge it yourself once the review has passed, its CI is
-  green on its newest commit and what it changes was used by hand ("From a feature to main", steps 7 to 11). Never merge
-  on a red or unfinished run. ("Put up the PRs and get reviews first", "Anything passed let's get it merged", "You can
-  only merge with green CI", said 21 and 22 December 2026; until then green work landed without a review.)
+- Work goes up as a pull request, and only the factory's merger merges it: a routine in claude.ai that runs a script. The
+  one who wrote a change does not merge it. Put the label `needs-qa` on the finished pull request; from there the labels
+  carry it, and `docs/working/factory.md` says whose turn each one is and what the merger asks for. The check `factory`
+  holds this in GitHub (decision 0242). No step before a merge waits for a person: what fails gets fixed, and only a pull
+  request from a stranger's fork is first let in by the maintainer.
+  (From the maintainer's design of the software factory, 22 December 2026. Until then its author merged it: "Put up
+  the PRs and get reviews first", "Anything passed let's get it merged", "You can only merge with green CI", said 21 and
+  22 December 2026; before that green work landed without a review.)
 - The review waited for is the one on GitHub. No pull request merges before it has come and passed, unless the
   maintainer directly says otherwise: a pass from an agent of your own finds faults sooner and does not stand in for it.
-  While you wait, work on what does not depend on it, and answer each point as it comes. One labelled `review-maxed` is
-  read no more: ask the maintainer instead of waiting. ("Looks like PR reviews are flowing in we just need to wait for
-  them. Maybe a rule in the Claude Md to wait for reviews unless directly told otherwise", said 22 December 2026. For
-  part of that day the review agent was out of usage and an agent of one's own stood in, on their word.)
+  While you wait, work on what does not depend on it, and answer each point as it comes. One labelled `review-maxed`
+  had three that ended in BLOCK: change the approach instead of asking. ("Looks like PR reviews are flowing in we just
+  need to wait for them. Maybe a rule in the Claude Md to wait for reviews unless directly told otherwise", said 22
+  December 2026. For part of that day the review agent was out of usage and an agent of one's own stood in, on their
+  word.)
 - CI is optimised for speed and the fewest minutes while keeping the bar high: heavy caching, and only what
   a change affects runs (see "CI budget"). CI confirms what the local gates already proved; it should never
   be where a failure is first found. (Said twice, 2 December 2026.)

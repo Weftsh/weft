@@ -82,12 +82,12 @@ impl From<ProjectError> for Failure {
             | ProjectError::InvalidRoot(_)
             | ProjectError::InvalidBranch(_)
             | ProjectError::InvalidGrantee(_)
-            | ProjectError::TooManyGrantees
             | ProjectError::InvalidFreeze(_)
             | ProjectError::InvalidBuild(_)
             | ProjectError::InvalidRange(_)
             | ProjectError::Firewall(_) => ErrorCode::InvalidInput,
-            ProjectError::NameTaken(_) => ErrorCode::Conflict,
+            // A full list is what is there already, not a word that is wrong, as `BypassError` and `ShareLinkStoreError` say.
+            ProjectError::NameTaken(_) | ProjectError::TooManyGrantees => ErrorCode::Conflict,
             ProjectError::NotFound(_) => ErrorCode::NotFound,
             ProjectError::Unavailable(_) => ErrorCode::Unavailable,
         };
@@ -212,7 +212,7 @@ impl From<BypassError> for Failure {
 impl From<ShareLinkStoreError> for Failure {
     fn from(error: ShareLinkStoreError) -> Self {
         let code = match &error {
-            ShareLinkStoreError::Full(_) => ErrorCode::Conflict,
+            ShareLinkStoreError::Full { .. } => ErrorCode::Conflict,
             ShareLinkStoreError::Unavailable(_) => ErrorCode::Unavailable,
         };
         Self::new(code, error.to_string())

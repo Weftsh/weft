@@ -7,7 +7,7 @@ use weft_domain::{BypassToken, ProjectId};
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum BypassStoreError {
     #[error(
-        "the project has {0} bypass tokens, the most it may have: `weft bypass list` says when each was made, and `weft \
+        "the project has {0} bypass tokens and may have no more: `weft bypass list` says when each was made, and `weft \
          bypass revoke` takes one back"
     )]
     Full(usize),

@@ -20,6 +20,8 @@ December, gap 20). What does each look like, and what holds it?
   leaves `CHANGELOG.md` as it was is refused by `cargo xtask affected` and CI, as any other gate: the change says
   what it gives users where they will read it. `cargo xtask check` holds the file's shape (an `## Unreleased`
   section first, each other heading a version and a date).
+  Since 22 December 2026 it also refuses what a merge leaves there when both sides are kept: two entries with sixteen
+  words in a row in common, and the end of an old wording under the entry that took its place.
 - **The roadmap** is `ROADMAP.md`: the PRD's five phases and their gates, where each stands, and the work left,
   each line linked to the decision or issue that holds it. It changes when a phase's work does. weft.sh's footer
   links both files on GitHub, so they are public where people look.

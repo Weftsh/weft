@@ -1,0 +1,37 @@
+# Starts the heavy suites on main at night (decision 0243): all but the mutants from Monday to Saturday, and every one
+# on Sunday. It only starts heavy.yml, so the night's run is one of heavy.yml's own, and a release on that commit counts
+# what passed in it (decision 0174). What fails is an issue (heavy.yml, `report`).
+#
+# At 06:23 UTC, the maintainer's night: the suites take most of the runners GitHub gives at once for about half an hour,
+# on Sunday for about an hour, and whatever is pushed meanwhile waits for one.
+name: Nightly
+
+on:
+  schedule:
+    - cron: "23 6 * * 1-6"
+    - cron: "23 6 * * 0"
+
+permissions: {}
+
+# `bash -eo pipefail`: a step fails when any part of a pipe does, not only its last (decision 0215).
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  start:
+    # A fork has no nights of its own.
+    if: github.repository == 'Weftsh/weft'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Start the heavy suites on main
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SCHEDULE: ${{ github.event.schedule }}
+        run: |
+          suites="fuzz upgrade load cost chaos timed vms zap advisories conformance pins"
+          case "$SCHEDULE" in *" 0") suites=all ;; esac
+          gh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/heavy.yml/dispatches" -f ref=main -f "inputs[suites]=$suites"
