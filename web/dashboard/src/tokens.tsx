@@ -2,10 +2,10 @@
 
 // The team's tokens, as `weft tokens list` shows them: whose each is, what it reaches and when it stops, never the
 // token. Revoking one asks for its id to be typed; whatever uses it is refused from its next request. A token for
-// an agent is made below the list.
+// an agent is made in the terminal, with the command the form above the list writes.
 
 import { call, type Token } from "@weft/sdk";
-import { Card, Confirm, Notice, Words } from "@weft/ui";
+import { Card, Confirm, Notice } from "@weft/ui";
 import { useState } from "react";
 
 import { MakeToken } from "./make-token.tsx";
@@ -69,9 +69,10 @@ export function Tokens() {
         <Card>
           <p className="mb-4 text-sm text-muted-foreground">
             For an agent: it reaches one project, for some days, and nothing else of the team&apos;s. An agent with it
-            cannot add members, make tokens or touch another project.
+            cannot add members, make tokens or touch another project. Name it and pick its project for the command that
+            makes one.
           </p>
-          <MakeToken onMade={list.reload} />
+          <MakeToken />
         </Card>
       </Reveal>
       {list.error ? <Notice tone="error">{list.error.message}</Notice> : null}
@@ -81,11 +82,7 @@ export function Tokens() {
           Loading tokens…
         </p>
       ) : null}
-      {tokens?.length === 0 ? (
-        <p className="text-sm text-muted-foreground">
-          <Words text="No tokens yet. Make one for an agent above, or with `weft tokens create --name <name> --project <project>`." />
-        </p>
-      ) : null}
+      {tokens?.length === 0 ? <p className="text-sm text-muted-foreground">No tokens yet.</p> : null}
       {tokens?.length ? (
         <ul aria-label="Tokens" className="divide-y divide-border rounded-lg border border-border bg-card">
           {tokens.map((token) => (

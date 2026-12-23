@@ -1,9 +1,9 @@
 @browser
 Feature: The dashboard: a team's members, tokens and activity
   A team is one customer, a person or an organisation, with its own servers and projects. On the Team page a member
-  adds people by GitHub login and removes them, as `weft members` does; makes a token for an agent that reaches one
-  project, sees it once, and revokes tokens, as `weft tokens` does; and reads who changed what, newest first, as
-  `weft activity` does.
+  adds people by GitHub login and removes them, as `weft members` does; gets the command that makes a token for an agent
+  that reaches one project, since a browser is refused making one, and lists and revokes tokens, as `weft tokens` does;
+  and reads who changed what, newest first, as `weft activity` does.
 
   Background:
     Given octocat is a member of the team
@@ -25,16 +25,30 @@ Feature: The dashboard: a team's members, tokens and activity
     Then I see "Removed hubot-leaves: their tokens and sessions stop working now."
     And the API does not list "hubot-leaves" as a member
 
-  Scenario: A token for an agent is shown once, and the list keeps what it reaches and when it stops
+  Scenario: The page writes the command that makes a token for an agent, and lists the token once it is run
     Given the team has a project "agentic" from "acme/agentic"
     When I open the team's tokens signed in as "octocat"
-    And I make a token "claude" for "agentic" that lasts 7 days
-    Then I see "Made claude"
-    And I see "it reaches previews of agentic, for 7 more days"
-    And the token the page showed is taken by the API as "claude"
+    And I ask for a token "claude" for "agentic"
+    And I ask for it to last 7 days
+    Then the page writes the command "weft tokens create --name claude --project agentic --days 7"
+    And I see "Run this where you ran weft login. The token is shown there, once."
+    And the page has no button that makes a token
+    When I run the command the page wrote with a token of my own
+    Then the token it made is taken by the API as "claude"
     When I reload the page
-    Then the tokens list has "claude" reaching "previews of agentic"
+    Then the tokens list has "claude" reaching "previews of agentic, for 7 more days"
     And the page does not show the token it made
+
+  Scenario: The command says only what is not the default, and reaches production only when asked
+    Given the team has a project "agentic-prod" from "acme/agentic-prod"
+    When I open the team's tokens signed in as "octocat"
+    And I ask for a token "release" for "agentic-prod"
+    Then the page writes the command "weft tokens create --name release --project agentic-prod"
+    When I ask for production too
+    Then the page writes the command "weft tokens create --name release --project agentic-prod --reach production"
+    When I run the command the page wrote with a token of my own
+    And I reload the page
+    Then the tokens list has "release" reaching "agentic-prod, production included, for 30 more days"
 
   Scenario: A token's project is picked from the team's own projects
     Given the team has a project "agentic-pick" from "acme/agentic-pick"
@@ -45,9 +59,19 @@ Feature: The dashboard: a team's members, tokens and activity
   Scenario: A token for longer than a year is refused, and says why
     Given the team has a project "agentic" from "acme/agentic"
     When I open the team's tokens signed in as "octocat"
-    And I make a token "claude" for "agentic" that lasts 400 days
+    And I ask for a token "claude" for "agentic"
+    And I ask for it to last 400 days
     Then I see "a token works for 1 to 365 days, not 400"
-    And the page shows no token
+    And the page writes no command
+
+  Scenario: A name no token may have is refused, and says what one may hold
+    Given the team has a project "agentic" from "acme/agentic"
+    When I open the team's tokens signed in as "octocat"
+    And I name the token "claude"
+    Then the page writes no command
+    When I ask for a token "two words" for "agentic"
+    Then I see "is not a token name: 1 to 40 letters, digits"
+    And the page writes no command
 
   Scenario: Revoking a token asks for its id to be typed, and then the API refuses it
     Given the team has a token "ci-bot" for the project "agentic-ci"

@@ -54,6 +54,11 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ### Dashboard
 
+- A browser's session is refused making a token (`tokens.create`) and running a command (`runs.create`), as it is refused
+  reading a project's variables: the answer is 403 and names `weft tokens create` or `weft run`, and the activity log has
+  the refusal. Nor is it given again, under an idempotency key, a token its person's CLI made. "New token" on the Team
+  page writes the command instead, to run where you ran `weft login`. Your own tokens, agents' and the operator's may do
+  what they could. A test asks for both with a session, in every form they take.
 - The red button of a dialog that asks before something goes keeps a long name inside the dialog, on as many lines as
   it takes: it ran out over the dialog's edge, on a desktop as well as a phone.
 - The heading of a running deploy or server setup lines up with the steps under it.
