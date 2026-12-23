@@ -1,6 +1,8 @@
 use std::collections::BTreeSet;
 
-use weft_domain::{CloudKind, ServerLabel, Spread, SpreadPhase, TeamId};
+use weft_domain::{
+    CloudKind, JobId, JobKind, Lease, RepoRef, RevisionId, ServerLabel, Spread, SpreadPhase, TeamId,
+};
 
 use super::*;
 
@@ -162,4 +164,109 @@ fn the_pool_says_what_each_server_is_labelled_for() {
     let pool = pool_of(LIMIT, &[], &records, &Whereabouts::default(), None, Waiting::default(), NOW);
     let labels: Vec<_> = pool.servers.iter().map(|s| s.labels.clone()).collect();
     assert_eq!(labels, records.map(|r| r.labels));
+}
+
+/// A deploy of `project`'s production, or its previews, that waits for a server.
+fn deploy(project: &str, environment: EnvTarget, revision: &str) -> Job {
+    let kind = JobKind::Build {
+        project: ProjectId::parse(project).unwrap(),
+        revision: RevisionId::parse(revision).unwrap(),
+        repo: RepoRef::parse("acme/shop").unwrap(),
+        branch: "main".to_owned(),
+        environment,
+        commit: None,
+        root: None,
+        pushed: false,
+        again: None,
+        ahead: false,
+    };
+    Job {
+        id: JobId::parse(&format!("job_{revision}")).unwrap(),
+        kind,
+        lease: Lease::new(3, 10),
+        created_at: NOW,
+    }
+}
+
+/// `count` new projects, each with a deploy of its production waiting.
+fn new_productions(count: usize) -> Vec<Job> {
+    (1..=count).map(|n| deploy(&format!("new{n}"), EnvTarget::Production, &format!("rev_{n}"))).collect()
+}
+
+/// The pool of `records` where `placements` are and `jobs` and `stranded` wait.
+fn pool_with(
+    records: &[ServerRecord],
+    placements: &[Placement],
+    jobs: &[Job],
+    stranded: &[Placement],
+) -> Pool {
+    let whereabouts = Whereabouts { placements: placements.to_vec(), ..Whereabouts::default() };
+    pool_of(LIMIT, &[], records, &whereabouts, None, Waiting { jobs, stranded }, NOW)
+}
+
+#[test]
+fn new_apps_that_fit_one_by_one_and_not_together_wait_for_a_server() {
+    let two_fit = [record("srv_a", 1200, &["prod"], 0)];
+    let pool = pool_with(&two_fit, &[], &new_productions(3), &[]);
+    assert_eq!(pool.waiting_mb, 512, "the third has no room beside the other two");
+    let reserved: Vec<u64> = pool.servers.iter().map(|s| s.memory_reserved_mb).collect();
+    assert_eq!(reserved, [0], "fitting them sets nothing aside: none is placed yet");
+}
+
+#[test]
+fn new_apps_that_fit_together_wait_for_no_server() {
+    let on_one = [record("srv_a", 1536, &["prod"], 0)];
+    let over_two = [record("srv_a", 1024, &["prod"], 0), record("srv_b", 600, &["prod"], 0)];
+    for records in [&on_one[..], &over_two[..]] {
+        assert_eq!(pool_with(records, &[], &new_productions(3), &[]).waiting_mb, 0, "{records:?}");
+    }
+}
+
+/// The app whose visitors are waiting takes the room there is. They set aside different amounts, so what is left says
+/// which of them waits.
+#[test]
+fn a_failed_servers_app_takes_the_room_before_a_new_one() {
+    let records = [record("srv_dead", 4096, &["prod"], 60_000), record("srv_a", 1000, &["prod"], 0)];
+    let stranded = [shop_on("srv_dead", 900)];
+    let pool = pool_with(&records, &stranded, &new_productions(1), &stranded);
+    assert_eq!(pool.waiting_mb, 512, "the new app waits, not shop's 900 MB");
+}
+
+/// With room for either alone, the older deploy's app has it.
+#[test]
+fn new_apps_take_the_room_oldest_deploy_first() {
+    let records = [record("srv_a", 600, &["prod", "preview"], 0)];
+    let production = deploy("blog", EnvTarget::Production, "rev_1");
+    let preview = deploy("docs", EnvTarget::Preview, "rev_2");
+    let waiting = |jobs: &[Job]| pool_with(&records, &[], jobs, &[]).waiting_mb;
+    assert_eq!(waiting(&[production.clone(), preview.clone()]), 256, "the preview came second");
+    assert_eq!(waiting(&[preview, production]), 512, "the production came second");
+}
+
+#[test]
+fn a_preview_takes_no_room_on_a_server_that_takes_only_productions() {
+    let records = [record("srv_a", 600, &["prod"], 0)];
+    let jobs = [deploy("docs", EnvTarget::Preview, "rev_1"), deploy("blog", EnvTarget::Production, "rev_2")];
+    assert_eq!(pool_with(&records, &[], &jobs, &[]).waiting_mb, 256, "the production has its room");
+}
+
+#[test]
+fn two_deploys_of_one_new_app_count_once() {
+    let twice =
+        [deploy("blog", EnvTarget::Production, "rev_1"), deploy("blog", EnvTarget::Production, "rev_2")];
+    let room_for_one = [record("srv_a", 600, &["prod"], 0)];
+    assert_eq!(pool_with(&room_for_one, &[], &twice, &[]).waiting_mb, 0, "one app, and it fits");
+    let no_room = [record("srv_a", 100, &["prod"], 0)];
+    assert_eq!(pool_with(&no_room, &[], &twice, &[]).waiting_mb, 512, "one app's memory, not two");
+}
+
+/// The next deploy of an app that has a server is built there. And what a failover pass left on a failed server may have
+/// a server by the time the autoscaler looks: it sets its memory aside there already.
+#[test]
+fn an_app_that_has_a_server_takes_no_room_from_those_that_wait() {
+    let records = [record("srv_dead", 4096, &["prod"], 60_000), record("srv_a", 1100, &["prod"], 0)];
+    let placed = [shop_on("srv_a", 512)];
+    let jobs =
+        [deploy("shop", EnvTarget::Production, "rev_1"), deploy("blog", EnvTarget::Production, "rev_2")];
+    assert_eq!(pool_with(&records, &placed, &jobs, &[shop_on("srv_dead", 512)]).waiting_mb, 0);
 }
