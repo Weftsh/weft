@@ -94,11 +94,19 @@ pub async fn stops_waiting_at_its_limit_and_keeps_what_the_command_had_said(
     assert!(started.elapsed() < Duration::from_secs(15), "waited {:?} for a limit of 2 s", started.elapsed());
 }
 
-pub async fn stops_listening_to_a_command_that_says_too_much(shell: &impl RemoteShell, server: &TestServer) {
+pub async fn stops_listening_to_a_command_that_says_too_much_and_keeps_the_start_of_it(
+    shell: &impl RemoteShell,
+    server: &TestServer,
+) {
     let started = std::time::Instant::now();
     let ran = shell.run(&remote(server), FLOODS, b"", LIMIT).await;
-    let ran = ran.map(|ran| ran.stdout.len());
-    assert_eq!(ran, Err(RemoteError::SaidTooMuch));
+    let said = match ran {
+        Err(RemoteError::SaidTooMuch { said }) => said,
+        Err(other) => panic!("{other}"),
+        Ok(ran) => panic!("listened to all {} bytes", ran.stdout.len()),
+    };
+    assert!(!said.is_empty() && said.len() <= MOST_SAID, "kept {} bytes", said.len());
+    assert!(b"y\n".repeat(MOST_SAID).starts_with(&said), "kept something the command did not begin with");
     assert!(started.elapsed() < LIMIT, "listened for {:?}", started.elapsed());
 }
 
@@ -169,7 +177,7 @@ macro_rules! remote_shell_contract {
                 feeds_standard_input_whole,
                 returns_a_failing_status_and_what_it_said,
                 stops_waiting_at_its_limit_and_keeps_what_the_command_had_said,
-                stops_listening_to_a_command_that_says_too_much,
+                stops_listening_to_a_command_that_says_too_much_and_keeps_the_start_of_it,
                 holds_to_the_host_key_it_saw_first,
                 refuses_a_key_the_server_does_not_accept,
                 signs_in_with_a_password_and_refuses_a_wrong_one,

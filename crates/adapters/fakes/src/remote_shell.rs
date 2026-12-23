@@ -192,7 +192,9 @@ impl RemoteShell for FakeServers {
         };
         let (status, stdout, stderr) = answer(command, stdin);
         if stdout.len() + stderr.len() > MOST_SAID {
-            return Err(RemoteError::SaidTooMuch);
+            let mut said = [stdout, stderr].concat();
+            said.truncate(MOST_SAID);
+            return Err(RemoteError::SaidTooMuch { said });
         }
         if outlasts {
             return Err(RemoteError::TimedOut { seconds: limit.as_secs(), said: [stdout, stderr].concat() });
