@@ -1,37 +1,56 @@
 //! What the deploy tells the hosted control plane (`.github/deploy/control-plane.public.env`, read by its unit last):
-//! public settings alone, each named here, and no name a client connects to that Caddy does not serve.
+//! public settings alone, each named here, no name a client connects to that Caddy does not serve, and no release for
+//! the servers that the changelog does not have.
 
 use std::path::Path;
+
+use crate::changelog;
 
 pub(super) const CONF: &str = ".github/deploy/control-plane.public.env";
 const CADDYFILE: &str = ".github/deploy/Caddyfile";
 
-/// The settings that may stand in a public repository. A secret is set on the server, in `/etc/weft/control-plane.env`.
-const PUBLIC: &[&str] = &["WEFT_MCP_URL"];
+/// The addresses that may stand in a public repository. A secret is set on the server, in
+/// `/etc/weft/control-plane.env`.
+const ADDRESSES: &[&str] = &["WEFT_MCP_URL"];
+/// The release the servers run, which may stand there too (decision 0245).
+const RELEASE: &str = "WEFT_RELEASE_VERSION";
 
 pub(super) fn shape(root: &Path) -> Vec<String> {
     let read =
         |rel: &str| std::fs::read_to_string(root.join(rel)).map_err(|e| format!("{rel} cannot be read: {e}"));
-    match (read(CONF), read(CADDYFILE)) {
-        (Ok(conf), Ok(caddyfile)) => problems(&conf, &caddyfile),
-        (conf, caddyfile) => conf.err().into_iter().chain(caddyfile.err()).collect(),
+    match (read(CONF), read(CADDYFILE), read(changelog::FILE)) {
+        (Ok(conf), Ok(caddyfile), Ok(changelog)) => problems(&conf, &caddyfile, &changelog),
+        (conf, caddyfile, changelog) => {
+            [conf, caddyfile, changelog].into_iter().filter_map(Result::err).collect()
+        }
     }
 }
 
-/// Every line that is not a comment or a public setting; and a URL on a host Caddy has no site for.
-pub(super) fn problems(conf: &str, caddyfile: &str) -> Vec<String> {
+/// Every line that is not a comment or a public setting; a URL on a host Caddy has no site for; and a release without
+/// a section of its own in the changelog.
+pub(super) fn problems(conf: &str, caddyfile: &str, changelog: &str) -> Vec<String> {
     let lines = (1..).zip(conf.lines().map(str::trim));
     lines
         .filter(|(_, line)| !(line.is_empty() || line.starts_with('#')))
         .filter_map(|(at, line)| {
-            let set = line.split_once('=');
-            let why = match set.filter(|(name, _)| PUBLIC.contains(name)) {
-                None => "only a public setting named in xtask/src/deploy_scripts_settings.rs may stand here: a secret goes \
-                         in /etc/weft/control-plane.env on the server",
-                Some((_, url)) if !caddyfile.lines().any(|site| site.trim() == format!("{url} {{")) => {
+            let why = match line.split_once('=') {
+                Some((RELEASE, version)) if changelog::releases(changelog).any(|known| known == version) => {
+                    return None;
+                }
+                Some((RELEASE, _)) => {
+                    "WEFT_RELEASE_VERSION has to be a version with its own section in CHANGELOG.md (`## <version> \
+                     (<date>)`), written as it is there: every server is moved to the release this line names"
+                }
+                Some((name, url)) if ADDRESSES.contains(&name) => {
+                    if caddyfile.lines().any(|site| site.trim() == format!("{url} {{")) {
+                        return None;
+                    }
                     "Caddy has no site by that address (.github/deploy/Caddyfile): a client told of it reaches nothing"
                 }
-                Some(_) => return None,
+                _ => {
+                    "only a public setting named in xtask/src/deploy_scripts_settings.rs may stand here: a secret goes \
+                     in /etc/weft/control-plane.env on the server"
+                }
             };
             Some(format!("{CONF}:{at}: {why}"))
         })
