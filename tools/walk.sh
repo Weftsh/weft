@@ -39,7 +39,7 @@ tests() { local said; said=$(node --test "$@" 2>&1) || { echo "$said"; return 1;
 # What was recorded before is not held to anything by a walk that records it anew.
 for test in "$WALK"/*.test.mjs; do [ "$mode" = record ] && [ "${test##*/}" = recorded.test.mjs ] || set -- "$@" "$test"; done
 # Built before its own tests run: one of them opens a browser with the Playwright the build installs.
-whole "$WALK/as-caller.sh" sh "$WALK/walked.sh" build || exit 2
+whole "$WALK/as-caller.sh" --over web --over target sh "$WALK/walked.sh" build || exit 2
 tests "$@" || exit 2
 "$WALK/run.sh" "$TREE" "$OUT"; walked=$?
 [ "$walked" -le 1 ] || exit "$walked"
@@ -51,7 +51,7 @@ if [ "$mode" = check ]; then
   exit "$walked"
 fi
 # An area that ended before it wrote anything down is not among what is read here: the walk itself says so.
-recorded=0; failed=$walked; (cd "$ROOT" && "$WALK/as-caller.sh" mkdir -p "$RECORDED")
+recorded=0; failed=$walked; (cd "$ROOT" && "$WALK/as-caller.sh" --over tools/walk/recorded mkdir -p "$RECORDED")
 for norm in "$OUT"/norm/*.txt; do
   area=$(basename "$norm" .txt)
   if grep -qE '^\[[^]]*\] FAIL' "$OUT/said/$area.txt"; then echo "=== $area: not recorded, since a step of it failed"; failed=1; continue; fi

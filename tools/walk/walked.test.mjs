@@ -165,6 +165,25 @@ test("two walks merged are no walk of what the merge ships, however their record
   t.gone();
 });
 
+// The runner reads a line that starts with `::` as a command, and dash's `echo` makes a line of a typed `\\n`. A path
+// is as much another's text as a reason is: git writes a new line in a name as those two characters.
+test("neither a reason nor a path puts a line of its own in the log, whatever is typed in it", () => {
+  const t = tree();
+  t.put("x\n::add-mask::a path", "one\n");
+  t.commit("a path with a new line in it");
+  const commands = (said) => said.split("\n").filter((line) => line.startsWith("::"));
+  const refused = t.run("check");
+  assert.equal(refused.code, 1);
+  assert.deepEqual(commands(refused.said).map((line) => line.slice(0, 9)), ["::error::"], refused.said);
+  for (const typed of ["cannot wait\\n::error::made by the reason", "cannot\\cwait", "cannot\n::error::wait"]) {
+    const { code, said } = t.run("check", typed);
+    assert.equal(code, 0, said);
+    assert.match(said, /^released without a walk [^\n]*\n$/, "one whole line");
+    assert.ok(said.endsWith(`: ${typed.replace("\n", " ")}\n`), said);
+  }
+  t.gone();
+});
+
 test("a walk without what builds it on its path says how to start it, as the refusal of a release does", () => {
   const t = tree();
   const how = 'sudo env "PATH=$PATH" tools/walk.sh';
@@ -329,5 +348,24 @@ test("what a walk under sudo builds is built as who called it, where the checkou
   t.put("target/built", "");
   assert.match(t.walk({ SUDO_USER: `not-${me}` }).said, /as walked/);
   assert.ok(!t.read("target/built").includes("as "), "somebody else's checkout is built as root");
+  t.gone();
+});
+
+// A walk built weft.sh as root in a checkout that is somebody's, and left it so: they could not build over it, and a
+// whole walk stopped there. `nobody` calls here, since only root could make a file that is another's than the test's.
+test("what an earlier walk left to root is the caller's again before they build over it", () => {
+  const t = tree();
+  t.standIn("id", `[ "$*" = -u ] && echo 0`);
+  t.standIn("stat", "echo nobody");
+  t.standIn("chown", `for last; do echo "$1 $2 $last" >> "$BUILT"; done`);
+  t.standIn("runuser", `echo "as $2" >> "$BUILT"; while [ "$1" != -- ]; do shift; done; shift; exec "$@"`);
+  const left = ["web/site/dist/index.html", "web/site/.astro/types.d.ts", "web/site/node_modules/.astro/deps.js", "target/debug/weft"];
+  t.put(".git/info/exclude", "node_modules\n.astro\n");
+  for (const file of [...left, "tools/walk/recorded/env.txt"]) t.put(file, "");
+  assert.match(t.walk({ SUDO_USER: "nobody" }).said, /as walked/);
+  const first = t.read("target/built").split("as nobody\n")[0].split("\n");
+  for (const file of left) for (let at = file; at !== "."; at = path.dirname(at)) assert.ok(first.includes(`-h nobody: ${at}`), `${at} in ${first.join(", ")}`);
+  assert.ok(!first.some((line) => line.includes("bins")), "and nothing it does not build into");
+  assert.match(t.read("target/built"), /^-h nobody: tools\/walk\/recorded$/m, "the folder of recordings too, to change branch over");
   t.gone();
 });

@@ -28,6 +28,8 @@ had been run on what a release ships. What makes a release wait for it, without 
   change does not reach it, so a walk of current programs was refused, and nothing says which code a folder of screens
   was made from, so a walk of old ones was accepted. A tree that moves on while it is walked is not written down. Under
   sudo they are built as who called it, where the checkout is theirs, so that it stays theirs to build in.
+  What is not theirs in `web`, `target` and the folder of recordings is made theirs first: a walk before this decision
+  built weft.sh as root, and the first one after it could not build over that.
 - **The Release workflow's first job reads it** and refuses a commit where any of those ids differs, naming which, and
   how to walk it. It compares ids, not commits: a squash, a guide or a new recording changes the commit and nothing that
   ships. It reads no history and builds nothing, so it takes no time.
@@ -50,7 +52,7 @@ had been run on what a release ships. What makes a release wait for it, without 
   of or takes one away is refused by name until a reason is given, and the reason is in its notes; two walked branches
   merged are refused, whichever recording is kept; a whole walk is of the programs and screens its commit builds,
   whatever was there before; a walk of uncommitted changes, or of a tree that moved on meanwhile, or of another
-  checkout, is not written down; what is built is built as who called sudo, and a path without `cargo` or `pnpm` is
+  checkout, is not written down; what is built is built as who called sudo, over what an earlier walk left to root, and a path without `cargo` or `pnpm` is
   answered with the command that has them. Its made-up tree starts without the folder of recordings, as a fresh clone
   does: with it, a walk that passed and was not written down went unseen.
 - `xtask/src/security/shipped_and_walked.rs`: nothing that is said never to ship is compiled into a program.
