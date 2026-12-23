@@ -5,10 +5,13 @@
 use std::time::Duration;
 
 use weft_domain::{RootAccess, ServerCheck, ServerFacts, ServerId, TeamId, check_server};
-use weft_ports::{Credential, KeyEdit, MessageAuth, Remote, RemoteError, RemoteShell, Sealer, ServerStore};
+use weft_ports::{
+    Credential, KeyEdit, MOST_SAID, MessageAuth, Remote, RemoteError, RemoteShell, Sealer, ServerStore,
+};
 
 use crate::connect::{ConnectError, ssh_key_context};
 use crate::install::{InstallSettings, UnsafeSetting, install_script};
+use crate::logs::redact_cut;
 use crate::server_keys::ServerKeys;
 
 /// What the server is asked first: its processor, its system, systemd and its version, root, and memory.
@@ -27,6 +30,19 @@ const FACTS_LIMIT: Duration = Duration::from_secs(30);
 /// Long enough for the archive's indexes, fetched again for up to two minutes while a mirror syncs, and two downloads
 /// on a slow line.
 const INSTALL_LIMIT: Duration = Duration::from_secs(600);
+
+/// The most of an install cut short that is shown: its last lines, and no more than these bytes of them.
+const SHOWN_LINES: usize = 200;
+const SHOWN_BYTES: usize = 64 * 1024;
+
+/// The end of what an install cut short had `said`, for a person to read, without the install `key` its script carries.
+fn end_of_log(said: &[u8], key: &str) -> String {
+    let told = redact_cut(&String::from_utf8_lossy(said), key);
+    let told = told.trim_end();
+    let line = told.rmatch_indices('\n').nth(SHOWN_LINES - 1).map_or(0, |(at, _)| at + 1);
+    let byte = told.ceil_char_boundary(told.len().saturating_sub(SHOWN_BYTES));
+    told.get(line.max(byte)..).unwrap_or_default().to_owned()
+}
 
 /// What `FACTS_COMMAND` printed, read back.
 pub fn read_facts(printed: &str) -> ServerFacts {
@@ -68,12 +84,17 @@ pub enum InstallError {
     Unfit(Vec<String>),
     #[error("the install script stopped (exit status {}):\n{log}", status.map_or_else(|| "none".to_owned(), |s| s.to_string()))]
     ScriptFailed { status: Option<u32>, log: String },
-    /// Weft stopped waiting for the script, which a server can go on running: `log` is what it had said by then, so
-    /// how far it got.
+    /// Weft stopped waiting for the script, which a server can go on running: `log` is the end of what it had said by
+    /// then, so how far it got.
     #[error(
         "the install script was still running after {seconds} seconds, so Weft stopped waiting for it (it may still be running on the server); it had said:\n{log}"
     )]
     TimedOut { seconds: u64, log: String },
+    /// Weft stopped listening to the script, which a server can go on running: `log` is the end of what was kept of it.
+    #[error(
+        "the install script said more than {MOST_SAID} bytes, so Weft stopped listening to it (it may still be running on the server); the last Weft heard was:\n{log}"
+    )]
+    SaidTooMuch { log: String },
     #[error(transparent)]
     Unsafe(#[from] UnsafeSetting),
     #[error("the server's key does not open: it was sealed under another WEFT_SECRET_KEY")]
@@ -143,8 +164,13 @@ impl Release<'_> {
         self.script(server, true)
     }
 
+    /// The install key `server`'s script carries: the same one each time this release is asked.
+    fn install_key(&self, server: &ServerId) -> String {
+        ServerKeys { auth: self.keys }.issue_install(self.team, server, self.stamp)
+    }
+
     fn script(&self, server: &ServerId, locked_down: bool) -> Result<String, UnsafeSetting> {
-        let key = ServerKeys { auth: self.keys }.issue_install(self.team, server, self.stamp);
+        let key = self.install_key(server);
         install_script(&InstallSettings {
             server,
             control_plane: self.control_plane,
@@ -231,17 +257,19 @@ impl<S: ServerStore, X: Sealer + ?Sized, R: RemoteShell + ?Sized> Install<'_, S,
             RootAccess::Sudo => INSTALL_WITH_SUDO,
             RootAccess::Root | RootAccess::No => INSTALL_COMMAND,
         };
+        let install_key = release.install_key(&server);
         let ran = match self.shell.run(&pinned, command, script.as_bytes(), INSTALL_LIMIT).await {
             Err(RemoteError::TimedOut { seconds, said }) => {
-                return Err(InstallError::TimedOut {
-                    seconds,
-                    log: String::from_utf8_lossy(&said).into_owned(),
-                });
+                return Err(InstallError::TimedOut { seconds, log: end_of_log(&said, &install_key) });
+            }
+            Err(RemoteError::SaidTooMuch { said }) => {
+                return Err(InstallError::SaidTooMuch { log: end_of_log(&said, &install_key) });
             }
             ran => ran?,
         };
         let mut log = String::from_utf8_lossy(&ran.stdout).into_owned();
         log.push_str(&String::from_utf8_lossy(&ran.stderr));
+        let log = redact_cut(&log, &install_key);
         if ran.status != Some(0) {
             return Err(InstallError::ScriptFailed { status: ran.status, log });
         }

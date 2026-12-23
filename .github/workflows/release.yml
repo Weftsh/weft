@@ -16,19 +16,21 @@
 # no long-lived NPM_TOKEN. Bootstrap once (first publish by hand to our npm organization, `weftsh`, then on npmjs.com
 # link a Trusted Publisher to repo Weftsh/weft, workflow release.yml). A misconfigured publisher fails that job red;
 # the GitHub release stands.
-# A version needs its own section in CHANGELOG.md, which becomes the release's notes (decision 0110): rename
-# `## Unreleased` to `## <version> (<date>)` in a commit before starting. It is started on main, or on a branch named
-# release/v<version> (main as it was, with that section opened, while main moves on), which is merged back into main
-# right after: a release refuses a changelog without the section of the one before it. And the commit must have passed
-# the heavy suites a release waits on (decision 0174): run Heavy suites on it first with
+# A version needs its own section in CHANGELOG.md, which becomes the release's notes (decision 0110): write
+# `## <version> (<date>)` in a commit before starting, from what `tools/lib/changelog.sh list <last tag> HEAD` prints,
+# with the pull request at each entry. The first job refuses one that leaves out a pull request with a note, or names one
+# that is not in this release. It is started on main, or on a branch named release/v<version> (main as it was, with that
+# section written, while main moves on), which is merged back into main right after: a release refuses a changelog
+# without the section of the one before it. And the commit must have passed the heavy suites a release waits on
+# (decision 0174): run Heavy suites on it first with
 # `-f 'inputs[suites]=conformance upgrade load'`.
 #
 # With `rehearse` ticked it makes, packs, sums and signs everything as a release would, installs the CLI from what it
 # packed, and keeps it all as the run's artifact, publishing nothing: no tag, no release, no attestation, nothing on
 # npm (whose publish it runs with --dry-run). It needs none of the secrets: it signs with Weft's key when it is set,
 # checking it as a release does (from main or a release's branch), and otherwise with a key made for the run; its notes
-# are `## Unreleased`, and the heavy suites a release waits on are not asked for. So the first release is not the first
-# time this workflow runs:
+# are that list, after what still stands under `## Unreleased`, and the heavy suites a release waits on are not asked
+# for. So the first release is not the first time this workflow runs:
 #   gh api -X POST repos/Weftsh/weft/actions/workflows/release.yml/dispatches -f ref=main \
 #     -f 'inputs[version]=0.0.0-rehearsal' -f 'inputs[rehearse]=true'
 #
@@ -106,22 +108,44 @@ jobs:
         with:
           sparse-checkout: |
             CHANGELOG.md
+            tools/lib/changelog.sh
             tools/lib/release-before.sh
             tools/release-notes.sh
           sparse-checkout-cone-mode: false
           persist-credentials: false
       - name: The changelog has the section of the release before this one (decision 0110)
-        if: ${{ !inputs.rehearse }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           released=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | select(.draft | not) | .tag_name')
           # One argument a tag: git allows no space or wildcard in one.
-          sh tools/lib/release-before.sh CHANGELOG.md $released
-      - name: The changelog has the version's section, which becomes its notes (decision 0110)
+          if [ "$REHEARSE" != true ]; then sh tools/lib/release-before.sh CHANGELOG.md $released; fi
+          before=$(sh tools/lib/release-before.sh newest $released)
+          echo "BEFORE=$before" >> "$GITHUB_ENV"
+      # The messages of the commits since then, without their files.
+      - name: The history since the release before this one
+        if: ${{ env.BEFORE != '' }}
         run: |
-          if [ "$REHEARSE" = true ]; then notes=Unreleased; else notes="$VERSION"; fi
-          sh tools/release-notes.sh "$notes" > /dev/null
+          git fetch --no-tags --filter=tree:0 --unshallow origin "$GITHUB_SHA"
+          git fetch --no-tags --filter=tree:0 origin "refs/tags/$BEFORE:refs/tags/$BEFORE"
+      - name: The version's section names each pull request that has a note, and none from another release (decision 0110)
+        if: ${{ !inputs.rehearse && env.BEFORE != '' }}
+        run: sh tools/lib/changelog.sh check "$VERSION" "$BEFORE" HEAD
+      # A rehearsal has no section yet: its notes are what the section is to be written from.
+      - name: The release's notes, its section of the changelog
+        run: |
+          mkdir -p notes
+          if [ "$REHEARSE" != true ]; then
+            sh tools/release-notes.sh "$VERSION" > notes/NOTES.md
+          else
+            sh tools/release-notes.sh Unreleased > notes/NOTES.md
+            if [ -n "$BEFORE" ]; then sh tools/lib/changelog.sh list "$BEFORE" HEAD >> notes/NOTES.md; fi
+          fi
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: notes
+          path: notes/
+          if-no-files-found: error
       # The private half is a secret of the `release` environment, which only the `sign` job may read: it refuses to
       # go on without it, before anything is published.
       - name: Weft's release key is here, the half every agent is built with
@@ -361,19 +385,10 @@ jobs:
       - name: SHA256SUMS, which the install scripts check every download against
         working-directory: dist
         run: sha256sum -- * > SHA256SUMS && cat SHA256SUMS
-      - name: The release's notes, its section of the changelog
-        run: |
-          if [ "$REHEARSE" = true ]; then notes=Unreleased; else notes="$VERSION"; fi
-          mkdir -p notes && sh tools/release-notes.sh "$notes" > notes/NOTES.md
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: dist
           path: dist/
-          if-no-files-found: error
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: notes
-          path: notes/
           if-no-files-found: error
 
   # The one job that reads the release's signing key. It runs openssl on the file it signs, and nothing it was handed.

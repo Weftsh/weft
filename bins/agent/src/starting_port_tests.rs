@@ -38,3 +38,25 @@ fn never_publishes_a_port_another_program_listens_on() {
     other.kill().unwrap();
     other.wait().unwrap();
 }
+
+/// What answered on the port let go of it before the agent read whose socket it was: often its own check that the port
+/// was free, which a program another thread was starting held open for a moment. The app is not listening yet, and a
+/// visitor sent there is refused (`specs/tla/AppPorts.tla`, `OnlyWhereItListens`): it is waited for.
+#[test]
+fn waits_for_the_app_when_what_answered_on_its_port_has_let_go_of_it() {
+    let data = TempDir::new("agent-starting-let-go");
+    let runtime = Arc::new(MemoryRuntime::default());
+    let apps =
+        Apps::new(data.path().to_path_buf(), Box::new(Arc::clone(&runtime)), Duration::from_millis(400), {
+            Box::new(ManualClock::at(0))
+        });
+    let id = "prj_1.rev_1.web";
+    runtime.set_pids(id, vec![std::process::id()]);
+    let passing = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = passing.local_addr().unwrap().port();
+    runtime.let_go_when_asked_for_pids(passing);
+    let served = apps.serving(&web(id), port, None);
+    assert!(apps.listening().is_empty(), "published at a port nothing listens on");
+    let why = served.unwrap_err().reason(id);
+    assert!(why.contains(&format!("did not listen on its PORT ({port})")), "{why}");
+}

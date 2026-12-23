@@ -2,7 +2,7 @@ use weft_adapter_fakes::{
     FakeServers, ManualClock, MemoryActivity, MemoryServers, SequentialIds, TestSealer, TestSshKeys,
 };
 use weft_domain::{ServerConnection, TeamId};
-use weft_ports::ActivityStoreError;
+use weft_ports::{ActivityStoreError, MOST_SAID};
 use weft_testkit::block_on;
 
 use super::*;
@@ -217,4 +217,84 @@ fn names_a_command_weft_does_not_know_by_its_first_line_cut_short() {
 fn puts_an_ipv6_address_in_brackets() {
     let target = SshTarget::parse("2001:db8::1", Some("root"), Some("2222")).unwrap();
     assert_eq!(signed_in_as(&target), "root@[2001:db8::1]:2222");
+}
+
+/// Has the server write the script it is handed back out, as `bash -x` would the line with its key, and then `END`:
+/// the last of what is kept when `floods`, which says more than that after it.
+fn writes_its_script_back(world: &World, floods: bool, status: u32) {
+    world.servers.add(HOST, move |command, stdin| {
+        if command == FACTS_COMMAND {
+            return (0, UBUNTU.as_bytes().to_vec(), Vec::new());
+        }
+        let script = String::from_utf8_lossy(stdin);
+        let traced = script.lines().find(|line| line.starts_with("WEFT_AGENT_TOKEN=")).unwrap();
+        let told = format!("{script}\n+ {traced}\n{END}");
+        let before = if floods { MOST_SAID - told.len() } else { 0 };
+        let after = if floods { "y\n".repeat(MOST_SAID) } else { String::new() };
+        (status, format!("{}{told}{after}", "\n".repeat(before)).into_bytes(), Vec::new())
+    });
+    world.servers.authorize(HOST, "deploy", &world.connection.key.as_ref().unwrap().public_key);
+}
+
+/// An install that ends by itself has the same log to show, whether it worked or not.
+#[test]
+fn an_install_that_ends_shows_its_key_nowhere_either() {
+    for status in [0, 100] {
+        let world = world(true);
+        writes_its_script_back(&world, false, status);
+        let told = match install(&world, None) {
+            Ok(installed) => installed.log,
+            Err(failed) => failed.to_string(),
+        };
+        assert!(told.contains("+ WEFT_AGENT_TOKEN=[redacted]\n") && told.ends_with(END), "{told}");
+        assert!(!told.contains("WEFT_AGENT_TOKEN=wse1."), "{told}");
+    }
+}
+
+const END: &str = "E: Could not get lock /var/lib/dpkg/lock-frontend";
+
+#[test]
+fn an_install_cut_short_shows_how_it_ended_and_its_key_nowhere() {
+    let too_much = format!("said more than {MOST_SAID} bytes");
+    for (floods, why) in [(false, "still running after 600 seconds"), (true, too_much.as_str())] {
+        let world = world(true);
+        writes_its_script_back(&world, floods, 0);
+        world.servers.outlasting(HOST, INSTALL_COMMAND);
+        let told = install(&world, None).unwrap_err().to_string();
+        assert!(told.contains(why) && told.ends_with(END), "{told}");
+        assert!(told.contains("+ WEFT_AGENT_TOKEN=[redacted]\n"), "{told}");
+        let script = String::from_utf8(world.servers.ran()[1].stdin.clone()).unwrap();
+        let key = script.lines().find_map(|line| line.strip_prefix("WEFT_AGENT_TOKEN=")).unwrap();
+        assert!(!told.contains(key), "{told}");
+        for entry in log(&world) {
+            let written = format!("{} {}", entry.what, entry.why);
+            assert!(!written.contains(key) && !written.contains(END), "{written}");
+        }
+        assert!(log(&world).last().unwrap().what.contains(why), "the log says why it ended");
+    }
+}
+
+/// Whether it ran out of time, failed or worked: its output ends inside the key, and its errors come after.
+#[test]
+fn an_install_whose_output_ends_inside_its_key_shows_none_of_it() {
+    for (outlasts, status) in [(true, 0), (false, 100), (false, 0)] {
+        let world = world(true);
+        world.servers.add(HOST, move |command, stdin| {
+            if command == FACTS_COMMAND {
+                return (0, UBUNTU.as_bytes().to_vec(), Vec::new());
+            }
+            let script = String::from_utf8_lossy(stdin);
+            let line = script.lines().find(|line| line.starts_with("WEFT_AGENT_TOKEN=")).unwrap();
+            (status, format!("+ {}", &line[..line.len() - 1]).into_bytes(), END.as_bytes().to_vec())
+        });
+        world.servers.authorize(HOST, "deploy", &world.connection.key.as_ref().unwrap().public_key);
+        if outlasts {
+            world.servers.outlasting(HOST, INSTALL_COMMAND);
+        }
+        let told = match install(&world, None) {
+            Ok(installed) => installed.log,
+            Err(failed) => failed.to_string(),
+        };
+        assert!(told.ends_with(&format!("+ WEFT_AGENT_TOKEN=[redacted]{END}")), "{told}");
+    }
 }

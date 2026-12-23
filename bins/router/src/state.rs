@@ -183,7 +183,7 @@ impl RouterState {
     }
 
     /// Where the agent keeps the builds, and the router its caches.
-    pub(crate) fn data_dir(&self) -> &Path {
+    pub fn data_dir(&self) -> &Path {
         &self.data_dir
     }
 
