@@ -137,6 +137,11 @@ fn emails_are_replaced() {
         ("ada@example.com's invitation", "[email] invitation"),
         ("root@box refused, (ada@bücher.example)", "[email] refused, ([email])"),
         ("5 @ 3", "5 @ 3"),
+        // As a URL writes it.
+        ("no account ada%40example.com", "no account [email]"),
+        ("GET /invites/ada%40example.com/accept failed", "GET [email] failed"),
+        ("GET /invites?email=ada%40example.com&team=a: 404", "GET [email]: 404"),
+        ("5 %40 3, 40% of 100%", "5 %40 3, 40% of 100%"),
     ]);
 }
 
@@ -227,6 +232,33 @@ fn a_text_with_a_quote_on_each_of_its_lines_is_cleaned_in_one_go() {
     assert_eq!(message(&lines).chars().count(), MOST_CHARS);
 }
 
+#[test]
+fn a_long_line_is_cleaned_in_time_that_grows_with_its_length() {
+    // Each mark a rule looks for and each word it reads, over and over. A rule that reads on to the end of the line, or to
+    // the next space, before it knows that it has to takes minutes over some of them. Side by side and not waited for, so
+    // that such a rule fails in seconds, with every line it is slow on.
+    let mut left = vec![
+        "\"a\" ", "a=a&", "'", "`", "\"", "\\\"", "bearer ", "bearer/", "aaaaaa:", "weft_a=", "a@", "a%40",
+        "1.", "a:", "://",
+    ];
+    let (done, cleaned) = std::sync::mpsc::channel();
+    for piece in left.clone() {
+        let done = done.clone();
+        std::thread::spawn(move || {
+            message(&piece.repeat(400_000 / piece.len()));
+            done.send(piece)
+        });
+    }
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while !left.is_empty() {
+        let rest = end.saturating_duration_since(std::time::Instant::now());
+        let Ok(piece) = cleaned.recv_timeout(rest) else {
+            panic!("400 KB on one line, not cleaned: {left:?}")
+        };
+        left.retain(|other| *other != piece);
+    }
+}
+
 /// Text made of what the rules look at, so that they meet: any text rarely has two of them side by side.
 fn tangled() -> impl Strategy<Value = String> {
     let piece = prop_oneof![
@@ -273,7 +305,8 @@ fn told() -> impl Strategy<Value = String> {
     let ip = prop_oneof![v4.clone(), v6.clone(), short_v6.clone(), v6.prop_map(|ip| format!("[{ip}]"))];
     prop_oneof![
         name().prop_filter("a host's name", |name| is_hostname(name)),
-        ("[a-z0-9.+_'-]{0,8}[a-z0-9]", name()).prop_map(|(who, at)| format!("{who}@{at}")),
+        ("[a-z0-9.+_'-]{0,8}[a-z0-9]", "@|%40", name())
+            .prop_map(|(who, mark, at)| format!("{who}{mark}{at}")),
         ip,
         (v4, any::<u16>()).prop_map(|(ip, port)| format!("{ip}:{port}")),
         (short_v6, any::<u16>()).prop_map(|(ip, port)| format!("[{ip}]:{port}")),

@@ -153,11 +153,12 @@ fn quote(text: &str, from: usize, last: &[(char, Option<usize>)]) -> Option<Span
 /// rest of it, and every line up to the one with the last mark that could close it: which of those between open and which
 /// close is then anyone's guess.
 fn end_of_quote(text: &str, start: usize, mark: char, last: Option<usize>) -> usize {
-    let line_end = |from: usize| from + length_of(part(text, from, text.len()), |c| c != '\n');
-    let end = line_end(start);
-    if let Some(closed) = closing(part(text, start, end), mark) {
+    // The end of the line is looked for only when nothing closes on it: a line can have as many quotes as characters.
+    if let Some(closed) = closing(part(text, start, text.len()), mark) {
         return start + closed;
     }
+    let line_end = |from: usize| from + length_of(part(text, from, text.len()), |c| c != '\n');
+    let end = line_end(start);
     last.filter(|last| *last > end).map_or(end, line_end)
 }
 
@@ -167,15 +168,16 @@ fn last_closing(text: &str, mark: char) -> Option<usize> {
     text.rmatch_indices(mark).map(|(at, _)| at).find(|at| closes(text, *at, mark))
 }
 
-/// Just past the mark that closes a quote in `line`. None when an escaped mark comes first: a program that escapes means
-/// it as text, one that does not means it as the end, and only the rest of the line is sure to hold all of it.
-fn closing(line: &str, mark: char) -> Option<usize> {
-    let mut chars = line.char_indices();
+/// Just past the mark that closes a quote on the first line of `text`. None when an escaped mark comes first: a program
+/// that escapes means it as text, one that does not means it as the end, and only the rest of the line is sure to hold
+/// all of it.
+fn closing(text: &str, mark: char) -> Option<usize> {
+    let mut chars = text.char_indices().take_while(|(_, c)| *c != '\n');
     while let Some((at, c)) = chars.next() {
         if c == '\\' && chars.next().is_some_and(|(_, escaped)| escaped == mark) {
             return None;
         }
-        if c == mark && closes(line, at, mark) {
+        if c == mark && closes(text, at, mark) {
             return Some(at + 1);
         }
     }
@@ -195,12 +197,14 @@ fn url(text: &str, from: usize) -> Option<Span> {
     Some((from + scheme.len(), mark + length_of(part(text, mark, text.len()), |c| !c.is_whitespace())))
 }
 
-/// An email address, and whatever else has an `@` with something beside it: `root@box`, `@octocat`.
+/// An email address, and whatever else has an `@` with something beside it: `root@box`, `@octocat`. A URL writes the `@`
+/// as `%40`.
 fn email(text: &str, from: usize) -> Option<Span> {
     let around = |c: char| !c.is_whitespace() && !"<>()[]{},;\"`".contains(c);
     in_runs(text, from, around, |start, run| {
         let run = run.trim_end_matches(['.', ':', '!', '?']);
-        (run.contains('@') && run.len() > 1).then_some((start, start + run.len()))
+        let marked = ["@", "%40"].iter().any(|mark| run.contains(mark) && run.len() > mark.len());
+        marked.then_some((start, start + run.len()))
     })
 }
 
@@ -209,13 +213,19 @@ fn bearer(text: &str, from: usize) -> Option<Span> {
     const WORD: &str = "bearer";
     let held = |c: char| c.is_ascii_alphanumeric();
     in_runs(text, from, held, |start, run| {
+        // Before anything after it is read: a line can have as many words as characters.
         let word = part(run, run.len().checked_sub(WORD.len())?, run.len());
+        if !word.eq_ignore_ascii_case(WORD) {
+            return None;
+        }
         let after = start + run.len();
         let rest = part(text, after, text.len());
         let between = length_of(rest, |c| c.is_whitespace() || c == ':' || c == '=');
+        if between == 0 {
+            return None;
+        }
         let value = part(rest, between, rest.len()).split(char::is_whitespace).next()?;
-        let said = word.eq_ignore_ascii_case(WORD) && between > 0;
-        said.then(|| value_of(after + between, value)).flatten()
+        value_of(after + between, value)
     })
 }
 
@@ -223,11 +233,13 @@ fn bearer(text: &str, from: usize) -> Option<Span> {
 fn cookie(text: &str, from: usize) -> Option<Span> {
     let held = |c: char| c.is_ascii_alphanumeric() || c == '_' || c == '-';
     in_runs(text, from, held, |start, name| {
+        if !(name.starts_with(crate::HOST_PREFIX) || name.to_ascii_lowercase().contains("weft_")) {
+            return None;
+        }
         let after = start + name.len();
         let set = part(text, after, text.len()).strip_prefix('=')?;
         let value = set.split(|c: char| c.is_whitespace() || c == ';' || c == ',').next()?;
-        let ours = name.starts_with(crate::HOST_PREFIX) || name.to_ascii_lowercase().contains("weft_");
-        ours.then(|| value_of(after + 1, value)).flatten()
+        value_of(after + 1, value)
     })
 }
 
