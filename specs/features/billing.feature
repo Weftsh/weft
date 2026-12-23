@@ -72,6 +72,14 @@ Feature: Hosted billing: $5 a month with two servers, $3 for each after
     And that checkout takes the promotion code "FIRSTMONTH"
     And the link given before it can no longer be paid at
 
+  Scenario: The activity log names the price a promotion code leaves
+    Given the control plane bills through Stripe
+    And 1 server is connected
+    And I ran `weft billing checkout --promo-code TWOOFF`
+    When the person pays at that link
+    Then `weft billing` says "on: 1 server, $3.00 a month ($2.00 off forever)"
+    And `weft activity` says once "plan on: 1 server, $3.00 a month ($2.00 off forever)"
+
   Scenario: A mistyped promotion code is refused, and the link given before still works
     Given the control plane bills through Stripe
     And I ran `weft billing checkout`

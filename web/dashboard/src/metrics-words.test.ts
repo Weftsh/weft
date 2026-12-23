@@ -3,8 +3,21 @@ import { test } from "node:test";
 
 import type { MinuteView } from "@weft/sdk";
 
-import { periodOf } from "./metrics-periods.ts";
-import { bars, count, cpu, latency, MINUTE_MS, per, readout, share, size, span, totals } from "./metrics-words.ts";
+import { PERIODS, periodOf } from "./metrics-periods.ts";
+import {
+  bars,
+  count,
+  cpu,
+  edges,
+  latency,
+  MINUTE_MS,
+  per,
+  readout,
+  share,
+  size,
+  span,
+  totals,
+} from "./metrics-words.ts";
 import { stamp } from "./stamp.ts";
 
 /** 14:00 UTC on some day. */
@@ -170,6 +183,32 @@ test("ends the chart at the newest minute counted when it is later than the time
     drawn.slice(-2).map((bar) => bar.requests),
     [3, 7],
   );
+});
+
+test("charts of current figures go from the period ago to now", () => {
+  for (const period of PERIODS) {
+    const over = `over ${period.phrase}`;
+    assert.deepEqual(edges(bars([], period, TWO), period, TWO), { from: `${period.label} ago`, to: "now", over });
+  }
+});
+
+test("charts of old figures go between two times, each with its day when that is not today", () => {
+  const read = TWO + 7 * MINUTE_MS;
+  const drawn = (hours: string, now: number) => {
+    const period = periodOf(hours);
+    const { from, to, over } = edges(bars([], period, read), period, now, read, "UTC");
+    assert.equal(over, `from ${from} to ${to}`);
+    return [from, to];
+  };
+  const soon = read + 10 * MINUTE_MS;
+  // The left one is where the first bar begins.
+  assert.deepEqual(drawn("1", soon), ["13:08", "14:07"]);
+  assert.deepEqual(drawn("6", soon), ["08:10", "14:07"]);
+  assert.deepEqual(drawn("24", soon), ["Wed 3 Dec 14:15", "14:07"]);
+  assert.deepEqual(drawn("168", soon), ["Thu 27 Nov 16:00", "14:07"]);
+  assert.deepEqual(drawn("336", soon), ["Thu 20 Nov 16:00", "14:07"]);
+  const nextDay = read + 24 * 60 * MINUTE_MS;
+  assert.deepEqual(drawn("1", nextDay), ["Thu 4 Dec 13:08", "Thu 4 Dec 14:07"]);
 });
 
 test("names a bar by its time of day, and what was counted in it", () => {

@@ -43,6 +43,11 @@ fn install_swaps_atomically_and_records_commit_when_healthy() {
     let recorded = std::fs::read_to_string(&box_env.record).expect("record");
     assert!(recorded.trim().ends_with(" abc12345"), "unexpected record: {recorded}");
     assert!(!box_env.stage.exists(), "staging dir should be removed after healthy deploy");
+    let said = String::from_utf8_lossy(&out.stdout);
+    let took = said.lines().find_map(|line| {
+        line.strip_prefix("the control plane answered ")?.strip_suffix(" s after its restart began")
+    });
+    assert!(took.is_some_and(|seconds| seconds.parse::<u64>().is_ok()), "how long the restart was: {said}");
 }
 
 #[test]
