@@ -37,7 +37,7 @@ export const DEPLOY_STEPS = [
   { id: "clone", name: "Clone" },
   { id: "build", name: "Build" },
   { id: "health", name: "Health check" },
-  { id: "cutover", name: "Cutover & TLS" },
+  { id: "cutover", name: "Cutover" },
 ] as const;
 
 export const PROVISION_STEPS = [
