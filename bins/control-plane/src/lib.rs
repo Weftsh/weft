@@ -65,6 +65,7 @@ mod state_with;
 pub mod stopping;
 mod stores;
 mod stranded;
+pub mod stripe_endpoint;
 pub mod stripe_events;
 mod stripe_settings;
 pub mod team_turns;
