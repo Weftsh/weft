@@ -1,0 +1,122 @@
+// The marketplace (decision 0214) while everything in it is on its way: the same catalog from the CLI, the API, an agent
+// and the dashboard, and that nothing is started, linked, backed up or restored by any of them before it is there.
+import { api, area, check, done, equal, includes, lacks, quietly, repo, step, until, write } from "../lib.mjs";
+import { close, person, settled, shot, sideways, signIn, words } from "../browser.mjs";
+import { agentWith } from "../over-mcp.mjs";
+import { database, ownControl } from "../own-control.mjs";
+import { newcomer } from "../team.mjs";
+
+area("market", "The marketplace: what there is, and that nothing on its way can be started");
+const mia = await newcomer("mk-mia");
+let templates = [];
+const SECRET = "walk-backup-word";
+/** Each app's facts, whatever order an answer gives them in. */
+const facts = (list) => list.map((one) => Object.entries(one).sort(([a], [b]) => (a < b ? -1 : 1)));
+
+await step("the catalog is the same from the CLI, the API and an agent, each app with its standing", async () => {
+  await mia.weft("marketplace catalog", { code: 0 });
+  const short = (out) => { const said = JSON.parse(out); return `${(said.templates ?? said).length} templates, the first ${JSON.stringify((said.templates ?? said)[0])}`; };
+  const said = (await mia.weft("--json marketplace catalog", { code: 0, short })).json();
+  templates = said.templates ?? said;
+  check(templates.length > 15, `${templates.length} templates`);
+  equal([...new Set(templates.map((t) => t.status ?? t.availability))], ["coming_soon"], "their standings");
+  const over = (await api("GET", "/v1/marketplace/catalog", { token: mia.token, who: "mk-mia", short })).json();
+  equal(over, said, "the API's catalog");
+  const agent = await agentWith(mia.token);
+  equal(facts((await agent.call("list_marketplace_catalog")).json()), facts(templates), "the agent's catalog");
+  agent.stop();
+  equal((await api("GET", "/v1/marketplace/catalog", { token: "" })).status, 401, "the catalog, to nobody");
+});
+await step("nothing on its way is started, by its name or by one there is not, and nothing is left behind", async () => {
+  const answers = [];
+  for (const { id } of templates) answers.push(await api("POST", "/v1/marketplace/services", { token: mia.token, who: "mk-mia", body: { template: id, name: `mk-${id}`.slice(0, 30) } }));
+  equal([...new Set(answers.map((a) => a.status))], [400], "answers to starting each");
+  for (const a of answers) includes(a.text, /coming soon|not available/i);
+  const ran = await mia.weft(["marketplace", "provision", templates[0].id, "mk-db"]);
+  check(ran.code === 3, `it ended ${ran.code}`);
+  check((await mia.weft(["marketplace", "provision", "nothing-like-it", "mk-none"])).code !== 0, "a template there is not was started");
+  check((await mia.weft(["marketplace", "provision", templates[0].id, "Not A Name"])).code !== 0, "a name that is none was taken");
+  await mia.weft("marketplace list", { code: 0 });
+  equal((await mia.weft("--json marketplace list", { code: 0 })).json(), [], "services");
+  lacks((await mia.weft("activity", { code: 0 })).out, "marketplace", "the activity log");
+});
+await step("of a service there is not, every command says so and changes nothing", async () => {
+  await repo("market", { "index.html": "<h1>market</h1>\n" });
+  await mia.weft("projects create market --repo acme/market", { code: 0 });
+  for (const words of [["show", "mk-db"], ["link", "mk-db", "market"], ["unlink", "mk-db", "market"], ["backup", "mk-db"], ["backups", "mk-db"], ["restore", "mk-db", "bak_none"]]) await mia.weft(["marketplace", ...words], { code: 5 });
+  // Taking away what is not there has nothing to do, and says so.
+  includes((await mia.weft(["marketplace", "delete", "mk-db"], { code: 0 })).out, "no marketplace service named mk-db");
+  const ran = await mia.weft(["marketplace", "backup-config", "mk-db", "https://s3.walk.example", "eu-central-1", "walk", "AKIAWALK", "--secret-stdin"], { code: 5, input: `${SECRET}\n`, env: { WEFT_BACKUP_SECRET: SECRET } });
+  lacks(ran.all, SECRET, "what it said");
+  equal((await mia.weft("--json env list market", { code: 0 })).json().length ?? 0, 0, "variables of the project");
+});
+await step("the activity log says of a service deleted that was not there that nothing was done", async () => {
+  const lines = async () => (await quietly(() => mia.weft("activity", { code: 0, max: 1e6 }))).out.split("\n").filter((l) => /marketplace.*mk-db/.test(l)).map((l) => l.trim());
+  const [line] = (await until("the log to name mk-db", async () => { const had = await lines(); return had.length > 0 && had; }).catch(() => [])) || [];
+  write(`the activity log: ${line ?? "nothing of mk-db"}`);
+  check(!line || line.includes("(nothing there, not done)"), "it reads as if a service had been deleted");
+  check(line, "it says nothing of what was asked");
+});
+await step("weft secret-key status counts a service's password and its backups' key, sealed under a key that is gone", async () => {
+  const { url, psql, gone } = await database("weft_walk_market");
+  const { start, op } = ownControl(4799);
+  const env = { WEFT_DATABASE_URL: url, WEFT_SECRET_KEY_LOST: "1" };
+  await (await start("market", env))();
+  // None can be made yet, so these are rows as one would leave them, their secrets sealed by nobody here.
+  await psql("INSERT INTO marketplace_services (id, team, name, template, status, sealed_password, created_at) VALUES ('mks_walk', 'team_default', 'db', 'neon', 'running', '\\x00', 1)");
+  await psql("INSERT INTO marketplace_backup_config (service, team, endpoint, region, bucket, access_key, sealed_secret, connected_at) VALUES ('mks_walk', 'team_default', 'https://s3.walk.example', 'eu-central-1', 'walk', 'AKIAWALK', '\\x00', 1)");
+  const stop = await start("market", env);
+  try {
+    includes((await op("secret-key status", { code: 0 })).out, "1 service password and 1 backup secret", "what it says is sealed under no key it holds");
+  } finally {
+    await stop();
+    await gone();
+  }
+});
+await step("an agent asks for each of them over MCP and is told the same, and one held to a project may not ask", async () => {
+  const agent = await agentWith(mia.token);
+  equal((await agent.call("list_marketplace_services")).json(), [], "services");
+  const asked = [
+    ["provision_marketplace_service", { template: templates[0].id, name: "mk-db" }],
+    ["get_marketplace_service", { service: "mk-db" }],
+    ["link_marketplace_service", { service: "mk-db", project: "market" }],
+    ["unlink_marketplace_service", { service: "mk-db", project: "market" }],
+    ["configure_marketplace_backup", { service: "mk-db", endpoint: "https://s3.walk.example", region: "eu-central-1", bucket: "walk", access_key: "AKIAWALK", secret: SECRET }],
+    ["backup_marketplace_service", { service: "mk-db" }],
+    ["list_marketplace_backups", { service: "mk-db" }],
+    ["restore_marketplace_service", { service: "mk-db", backup: "bak_none" }],
+  ];
+  for (const [tool, args] of asked) {
+    const said = await agent.call(tool, args);
+    check(said.error, `${tool} was done`);
+    includes(said.text, tool.startsWith("provision") ? "(invalid_input)" : "(not_found)", tool);
+    lacks(said.text, SECRET, tool);
+  }
+  equal((await agent.call("delete_marketplace_service", { service: "mk-db" })).json().deleted, false, "whether anything was deleted");
+  agent.stop();
+  const made = (await mia.weft(["--json", "tokens", "create", "--name", "held", "--project", "market"], { code: 0 })).json();
+  const held = made.token ?? made.secret;
+  check(held, `no token in ${Object.keys(made)}`);
+  for (const [method, at] of [["GET", "/v1/marketplace/services"], ["DELETE", "/v1/marketplace/services/mk-db"]]) equal((await api(method, at, { token: held, who: "an agent held to market" })).status, 403, `${method} ${at}`);
+});
+await step("from Projects a person reaches the marketplace, sees what is on its way and is offered nothing to press, at 1280 and at 375", async () => {
+  const page = await person();
+  await signIn(page, "mk-mia");
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Marketplace", exact: true }).click();
+  await page.getByRole("heading", { name: "Marketplace", level: 1 }).waitFor();
+  await settled(page);
+  const said = await words(page);
+  for (const { name } of templates) includes(said, name, "the page");
+  const main = page.locator("main");
+  write(`its buttons and links: ${JSON.stringify(await main.locator("button, a").allInnerTexts())}`);
+  equal(await main.getByRole("button", { name: /provision|start|install/i }).count(), 0, "buttons that would start one");
+  await shot(page, "market-1280");
+  await page.setViewportSize({ width: 375, height: 812 });
+  await settled(page);
+  equal(await sideways(page), 0, "pixels it scrolls sideways at 375");
+  await shot(page, "market-375");
+  equal(page.met, [], "what went wrong in the browser");
+  await page.context().close();
+});
+await close();
+done();

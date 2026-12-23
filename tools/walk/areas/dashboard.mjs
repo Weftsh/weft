@@ -1,0 +1,248 @@
+// The dashboard as people use it: every page and tab at a desktop's and a phone's width, as the owner and as someone
+// they added, and the forms. On a team of its own with a server of its own, so nothing else walked shows in it.
+import { address, also, api, area, built, check, CP, done, equal, includes, lacks, quietly, repo, step, until, write } from "../lib.mjs";
+import { close, github, person, settled, shot, sideways, signIn, words } from "../browser.mjs";
+import { asked, removing, reveal } from "../forms.mjs";
+import { furnish, pages } from "../furnished.mjs";
+
+area("dashboard", "The dashboard, page by page and form by form");
+let [own, e, gallery, easel] = [];
+let visitor;
+await step("a team with a project in production, a preview, a failed build, a domain, variables, jobs and tokens", async () => {
+  ({ own, machine: e, host: gallery, visitor } = await furnish({ login: "da-own", member: "da-mem", project: "gallery", network: "hall", name: "e", at: "127.0.0.5" }));
+}, { timeout: 200_000 });
+
+const PAGES = [...pages("gallery"), ["not-there", "/project/?name=nothing-here"]];
+/** What a person can read and press on a page: its headings, its buttons and links by name, its fields. */
+const inventory = (page) =>
+  page.evaluate(() => {
+    const seen = (el) => el.checkVisibility?.({ checkOpacity: true, checkVisibilityCSS: true }) ?? true;
+    const name = (el) => (el.getAttribute("aria-label") ?? el.innerText ?? el.value ?? "").trim().replace(/\s+/g, " ");
+    const all = (selector) => [...new Set([...document.querySelectorAll(selector)].filter(seen).map(name).filter(Boolean))];
+    return {
+      headings: all("h1,h2,h3"),
+      buttons: all("button,summary,[role=button]"),
+      links: all("a[href]"),
+      fields: [...new Set([...document.querySelectorAll("input,select,textarea")].filter(seen).map((el) => el.getAttribute("aria-label") ?? el.labels?.[0]?.innerText ?? el.placeholder ?? el.name).filter(Boolean))],
+    };
+  });
+/** Every page in one person's browser at one width; answers what was wrong. */
+async function look(login, width, height, lines) {
+  const page = await person({ width, height });
+  await quietly(() => signIn(page, login));
+  const faults = [];
+  for (const [name, at] of PAGES) {
+    page.met.length = 0;
+    await page.goto(`${CP}${at}`);
+    await settled(page);
+    if (name !== "not-there") await page.locator("h1").first().waitFor({ timeout: 10_000 }).catch(() => faults.push(`${name}: no heading`));
+    const over = await sideways(page);
+    if (over > 0) faults.push(`${name} at ${width} scrolls ${over} px sideways`);
+    const met = page.met.filter((m) => !(name === "not-there" && /404/.test(m)));
+    faults.push(...met.map((m) => `${name} at ${width}: ${m}`));
+    await shot(page, `dash-${login}-${width}-${name}`);
+    const found = await inventory(page);
+    lines.push(`${name}\n  headings: ${found.headings.join(" | ")}\n  buttons: ${found.buttons.join(" | ")}\n  links: ${found.links.join(" | ")}\n  fields: ${found.fields.join(" | ")}`);
+  }
+  await page.context().close();
+  return faults;
+}
+await step("someone asked onto the team reads who asks and who is on it, says yes, and has the team's first page", async () => {
+  const page = await person();
+  await signIn(page, "da-mem", { before: async () => {
+    // Left unanswered, the dashboard shows nothing of any team, and the way back to who asked.
+    await page.goto(`${CP}/`);
+    await page.getByRole("link", { name: "See who asked" }).waitFor();
+    lacks(await words(page), "gallery", "the page of someone who has not said yes");
+    await shot(page, "asked-unanswered");
+    await page.getByRole("link", { name: "See who asked" }).click();
+  } });
+  includes(await words(page), "gallery", "their first page");
+  await page.context().close();
+});
+await step("every page and tab, as the owner and as someone they added, at 1280 and 375: no error, no failed request, nothing sideways", async () => {
+  const looks = [["da-own", 1280, 900], ["da-own", 375, 800], ["da-mem", 1280, 900], ["da-mem", 375, 800]].map(([login, width, height]) => ({ login, width, height, lines: [] }));
+  const faults = await Promise.all(looks.map((l) => look(l.login, l.width, l.height, l.lines)));
+  for (const l of looks) write(`${l.login} at ${l.width}:\n${l.lines.join("\n")}`);
+  equal(faults.flat(), [], "faults");
+}, { timeout: 170_000 });
+
+let page;
+const go = async (at) => {
+  await page.goto(`${CP}${at}`);
+  await settled(page);
+};
+const mine = (at) => quietly(async () => (await api("GET", at, { token: own.token, who: "da-own" })).json());
+await step("a variable is set, seen in the list without its value, and removed once its name is typed", async () => {
+  page = await person();
+  await signIn(page, "da-own");
+  await go("/project/?name=gallery&tab=variables");
+  await reveal(page, "Set a variable");
+  await page.getByLabel("Name").fill("PAINT");
+  await page.getByLabel("Value").fill("ultramarine-9");
+  await page.getByRole("checkbox", { name: "Previews" }).click();
+  await page.getByRole("button", { name: "Save variable" }).click();
+  await page.getByRole("list", { name: "Variables" }).getByRole("listitem").filter({ hasText: "PAINT" }).waitFor();
+  await shot(page, "form-variable-set");
+  lacks(await words(page), "ultramarine-9", "the page");
+  const kept = (await mine("/v1/projects/gallery/env")).variables.find((v) => v.name === "PAINT");
+  equal(kept.environments, ["production"], "the environments PAINT is in");
+  await removing(page, "Remove", "PAINT");
+  await until("PAINT to be gone", async () => !(await mine("/v1/projects/gallery/env")).variables.some((v) => v.name === "PAINT"));
+});
+await step("a button, a field and a box to tick look like what they are: apart from the page around them", async () => {
+  await go("/project/?name=gallery&tab=variables");
+  await reveal(page, "Set a variable");
+  const looks = await page.evaluate(() => {
+    const seen = (style, side) => ({ filled: !/^(transparent|rgba\(.*, 0\))$/.test(style.backgroundColor), edged: parseFloat(style.borderTopWidth) > 0 && style.borderTopStyle !== "none", ...side });
+    const named = (selector, name) => [...document.querySelectorAll(selector)].find((el) => (el.getAttribute("aria-label") ?? el.labels?.[0]?.innerText ?? el.innerText ?? "").trim() === name);
+    const box = [...document.querySelectorAll("[role=checkbox]")].find((el) => el.closest("label")?.innerText.includes("Previews"));
+    return {
+      "Save variable": seen(getComputedStyle(named("button", "Save variable"))),
+      Name: seen(getComputedStyle(named("input", "Name"))),
+      Previews: box && seen(getComputedStyle(box), { shown: box.getBoundingClientRect().width >= 12 && Number(getComputedStyle(box).opacity) > 0 }),
+    };
+  });
+  write(JSON.stringify(looks, null, 1));
+  check(looks["Save variable"].filled, "Save variable has no colour of its own: it reads as a word on the page");
+  check(looks.Previews?.shown && (looks.Previews.filled || looks.Previews.edged), "the box to tick beside Previews cannot be seen");
+});
+await step("a domain is added with its record shown, and removed", async () => {
+  await go("/project/?name=gallery&tab=domains");
+  await reveal(page, "Add a domain");
+  await page.getByRole("textbox", { name: "Domain", exact: true }).fill("form.walk.example.edu");
+  await page.getByRole("button", { name: "Add domain", exact: true }).click();
+  await page.getByRole("list", { name: "Domains" }).getByRole("link", { name: "form.walk.example.edu" }).waitFor();
+  includes(await words(page), gallery, "the record to make");
+  await shot(page, "form-domain-added");
+  await removing(page, "Remove", "form.walk.example.edu");
+  await until("the domain to be gone", async () => !JSON.stringify(await mine("/v1/projects/gallery/domains")).includes("form.walk"));
+});
+await step("a branch is deployed from the page, its build followed live, then promoted and rolled back", async () => {
+  await go("/project/?name=gallery");
+  await reveal(page, "Deploy a branch");
+  await page.getByLabel("Branch").fill("second");
+  await page.getByRole("button", { name: "Deploy", exact: true }).click();
+  const newest = await until("the deploy to be made", async () => { const [d] = await mine("/v1/projects/gallery/deployments"); return d?.branch === "second" && d; });
+  await built("gallery", { id: newest.id, token: own.token });
+  // Ready, then, once its server has said so, what its app does (decision 0097).
+  const newestRow = page.getByRole("list", { name: "Deployments" }).getByRole("listitem").first();
+  await until("the page to say it is ready", async () => /Ready|Running|Idle/.test(await newestRow.innerText()), { timeout: 30_000 }).catch(async (late) => { await shot(page, "form-branch-late"); throw new Error(`${late.message}; it says: ${await newestRow.innerText()}`); });
+  await shot(page, "form-branch-deployed");
+  await page.getByRole("list", { name: "Deployments" }).getByRole("listitem").first().getByRole("button", { name: /^Promote/ }).click();
+  await until("the branch to be in production", async () => (await visitor(gallery)).text.includes("gallery v1"), { timeout: 40_000 });
+  await settled(page);
+  await page.getByRole("button", { name: "Roll back" }).first().click();
+  await until("production to be back", async () => (await visitor(gallery)).text.includes("gallery v2"), { timeout: 40_000 });
+  await settled(page);
+  await shot(page, "form-rolled-back");
+}, { timeout: 200_000 });
+await step("a member is added and removed, and an agent's token, made with the command the page writes, comes into its list and is revoked", async () => {
+  await go("/team/?tab=members");
+  await reveal(page, "Add a member");
+  const form = page.getByRole("form", { name: "Add a member" });
+  await form.getByRole("textbox", { name: "GitHub login" }).fill("da-guest");
+  await form.getByRole("button", { name: "Add" }).click();
+  // GitHub confirms who adds them, and nobody is added until it has (decision 0042).
+  await page.getByLabel("GitHub login").waitFor();
+  check(!JSON.stringify(await mine("/v1/members")).includes("da-guest"), "da-guest is added before GitHub confirms who asked");
+  await github(page, "da-own");
+  await page.getByRole("link", { name: "Back to your team" }).waitFor();
+  write(await words(page));
+  await go("/team/?tab=members");
+  await page.getByRole("list", { name: "Members" }).getByRole("listitem").filter({ hasText: "da-guest" }).waitFor();
+  await shot(page, "form-member-added");
+  await removing(page, "Remove", "da-guest");
+  await until("da-guest to be gone", async () => !JSON.stringify(await mine("/v1/members")).includes("da-guest"));
+  await go("/team/?tab=tokens");
+  await reveal(page, "New token");
+  const tokens = page.getByRole("form", { name: "Make a token for an agent" });
+  await tokens.getByRole("textbox", { name: "Name" }).fill("da-form");
+  await tokens.getByRole("combobox", { name: "Project" }).selectOption("gallery");
+  await tokens.getByText(/^weft tokens create /).waitFor();
+  const command = (await tokens.getByText(/^weft tokens create /).innerText()).trim();
+  equal(command, "weft tokens create --name da-form --project gallery", "the command that makes it");
+  const made = /\bwbt_[0-9a-f]+/.exec((await own.weft(command.replace(/^weft /, ""), { code: 0 })).out)[0];
+  equal((await api("GET", "/v1/projects/gallery", { token: made, who: "da-form" })).status, 200, "the token the terminal showed");
+  // The list, open all along, comes to have it by itself.
+  await page.getByRole("list", { name: "Tokens" }).getByRole("listitem").filter({ hasText: "da-form" }).waitFor();
+  lacks(await words(page), made, "the page");
+  const { id } = [(await mine("/v1/tokens")).tokens ?? (await mine("/v1/tokens"))].flat().find((t) => t.name === "da-form");
+  also(new RegExp(id, "g"), "tok_<id>");
+  await removing(page, "Revoke", id);
+  equal((await api("GET", "/v1/projects/gallery", { token: made, who: "da-form" })).status, 401, "the token once revoked");
+});
+await step("a project is made from the form, deployed at once, and deleted once its name is typed", async () => {
+  await repo("easel", { "index.html": "<h1>easel</h1>" });
+  await go("/");
+  await reveal(page, "New project");
+  await page.getByLabel("Name").fill("easel");
+  await page.getByLabel("GitHub repository").fill("acme/easel");
+  await shot(page, "form-new-project");
+  await page.getByRole("button", { name: "Deploy", exact: true }).click();
+  await page.waitForURL(/\/project\/\?name=easel/);
+  await built("easel", { token: own.token });
+  easel = await address("easel", { token: own.token });
+  await until("easel to answer", async () => (await e.visit(easel)).text.includes("easel"), { timeout: 40_000 });
+  await settled(page);
+  await shot(page, "form-first-deploy");
+  await own.weft("domains add easel easel.walk.example", { code: 0 });
+  await go("/project/?name=easel&tab=settings");
+  for (const width of [375, 1280]) {
+    await page.setViewportSize({ width, height: 800 });
+    await asked(page, "Delete", "easel");
+    await shot(page, `form-delete-project-${width}`, { fullPage: false });
+    if (width === 375) await page.keyboard.press("Escape");
+  }
+  await page.keyboard.press("Escape");
+  await removing(page, "Delete", "easel");
+  await until("easel to be gone", async () => !(await mine("/v1/projects")).some((p) => p.name === "easel"));
+  await until("the router to stop serving it", async () => (await e.visit(easel)).status === 404, { timeout: 40_000 });
+  await settled(page);
+  const word = await page.getByText("Deleted easel.").first().innerText();
+  write(word);
+  includes(word, "easel.walk.example pointed at it", "what it says of its domain");
+  for (const width of [375, 1280]) {
+    await page.setViewportSize({ width, height: 800 });
+    await shot(page, `form-project-deleted-${width}`);
+  }
+  await page.reload();
+  await settled(page);
+  equal(await page.getByText("Deleted easel.").count(), 0, "times it is said once more");
+}, { timeout: 170_000 });
+await step("a wrong name is refused in the form, in words, with nothing made", async () => {
+  await go("/");
+  await reveal(page, "New project");
+  await page.getByLabel("Name").fill("Not A Name!");
+  await page.getByLabel("GitHub repository").fill("acme/easel");
+  await page.getByRole("button", { name: "Deploy", exact: true }).click();
+  const alert = page.getByRole("form", { name: "New project" }).getByRole("alert").first();
+  await alert.waitFor().catch(() => {});
+  write(`(browser) the form says: ${(await alert.count()) ? (await alert.innerText()).trim() : "nothing"}`);
+  equal((await mine("/v1/projects")).map((p) => p.name), ["gallery"], "the team's projects");
+});
+await step("someone removed from the team has no page of it from their next look", async () => {
+  const theirs = await person();
+  await signIn(theirs, "da-mem");
+  includes(await words(theirs), "gallery", "their first page");
+  await own.weft("members remove da-mem", { code: 0 });
+  await theirs.goto(`${CP}/project/?name=gallery`);
+  await settled(theirs);
+  lacks(await words(theirs), "Hang two more pictures", "the project's page");
+  await shot(theirs, "removed-member");
+  await theirs.context().close();
+});
+await step("signing out ends it: the page asks to sign in, and Back shows nothing of the team", async () => {
+  equal(page.met.filter((m) => !/40[04]|422/.test(m) && !/401 (GET .*\/v1\/(me|projects)|\(Unauthorized\) \(.*\/v1\/(me|projects)\))$/.test(m)), [], "errors in the owner's browser through all of this");
+  await go("/project/?name=gallery");
+  await page.getByRole("button", { name: "Sign out" }).first().click();
+  await page.getByRole("link", { name: /Continue with GitHub/ }).first().waitFor();
+  await page.goBack().catch(() => {});
+  await settled(page);
+  lacks(await words(page), "Hang two more pictures", "the page Back leads to");
+  await page.context().close();
+});
+await close();
+await e?.die();
+
+done();

@@ -1,0 +1,54 @@
+#!/bin/bash
+# tools/walk.sh: the whole app, run on this machine and used as people, their agents and their apps' visitors use it.
+#
+#   tools/walk.sh                  walks this tree; every step says whether the app did what it says (the same as `steps`)
+#                                  exit 0: no step failed; 1: one did; 2: the walk could not start
+#   tools/walk.sh check            the same, and then what answers otherwise than recorded: a report to read, not a verdict
+#   tools/walk.sh record           walks it and records every answer in tools/walk/recorded/<area>.txt
+#   tools/walk.sh calls [area]...  every recorded call as a line of JSON, to send again or to read with a program
+#   tools/walk.sh compare <a> <b>  what differs between the walks kept in two folders
+#   tools/walk.sh --stop           stops the stack a walk with WALK_KEEP=1 left up
+#
+#   WALK_ONLY="shop env"  only these areas (tools/walk/areas/)    WALK_TREE=<checkout>  another checkout's app
+#   WALK_OUT=<folder>     where this walk is kept, target/walk unless said: its transcripts, screens and logs
+#   WALK_KEEP=1           leave the stack up afterwards           WALK_PATIENCE=3       longer waits, on a busy machine
+#
+# It needs root, runc and the four debug binaries, the dashboard and Chromium (docs/e2e.md, "The walk"), and about
+# fifteen minutes; one area takes one to four. Two walks must not run at once: the stack's ports are fixed.
+set -u
+ROOT=$(cd "$(dirname "$0")/.." && pwd); WALK=$ROOT/tools/walk; RECORDED=$WALK/recorded
+TREE=$(cd "${WALK_TREE:-$ROOT}" && pwd) || exit 2
+OUT=${WALK_OUT:-$TREE/target/walk}
+
+mode=${1:-steps}; [ $# -eq 0 ] || shift
+case $mode in
+  steps | check | record) ;;
+  calls) exec node "$WALK/calls.mjs" "$RECORDED" "$@" ;;
+  compare) exec node "$WALK/compare.mjs" "$@" ;;
+  --stop) exec "$WALK/run.sh" --stop "$TREE" ;;
+  -h | --help | help) sed -n '2,/^set/{/^set/d;s/^# \{0,1\}//;p}' "$0"; exit 0 ;;
+  *) echo "tools/walk.sh: no \`$mode\`: steps, check, record, calls, compare or --stop"; exit 2 ;;
+esac
+
+tests() { local said; said=$(node --test "$@" 2>&1) || { echo "$said"; return 1; }; }
+# What was recorded before is not held to anything by a walk that records it anew.
+for test in "$WALK"/*.test.mjs; do [ "$mode" = record ] && [ "${test##*/}" = recorded.test.mjs ] || set -- "$@" "$test"; done
+tests "$@" || exit 2
+"$WALK/run.sh" "$TREE" "$OUT"; walked=$?
+[ "$walked" -le 1 ] || exit "$walked"
+[ "$mode" != steps ] || exit "$walked"
+if [ "$mode" = check ]; then
+  node "$WALK/compare.mjs" "$RECORDED" "$OUT" || { echo "read what differs: some of it can be what else was walked at the time; if it is meant, tools/walk.sh record"; exit 1; }
+  exit "$walked"
+fi
+# An area that ended before it wrote anything down is not among what is read here: the walk itself says so.
+recorded=0; failed=$walked; mkdir -p "$RECORDED"
+for norm in "$OUT"/norm/*.txt; do
+  area=$(basename "$norm" .txt)
+  if grep -qE '^\[[^]]*\] FAIL' "$OUT/said/$area.txt"; then echo "=== $area: not recorded, since a step of it failed"; failed=1; continue; fi
+  cp "$norm" "$RECORDED/$area.txt"; recorded=$((recorded + 1))
+done
+echo "recorded $recorded areas in tools/walk/recorded; read what changed with git diff"
+# What was just written is held to hold nothing secret.
+tests "$WALK/recorded.test.mjs" || exit 1
+exit "$failed"
