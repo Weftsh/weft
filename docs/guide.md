@@ -179,8 +179,8 @@ each is built there from the commit it was deployed at, so it serves the same co
 they were.
 
 Second, a connected account is autoscaled (decision 0025): every half minute the control plane looks at the pool, and
-when apps set aside more than 80% of the memory on active servers, or a build waits for an app no server has
-room for, it adds a server there, within the limit. It weighs load as well (decision 0093): a server running two or
+when apps set aside more than 80% of the memory on active servers, or the apps waiting for a server do not all fit
+on the ones there are, it adds a server there, within the limit. It weighs load as well (decision 0093): a server running two or
 more apps is busy when they use more than 80% of its processors for three minutes running, when one of them answers
 at least twice as slowly while asked half as often again, or when their requests are rising fast enough to fill it within ten
 minutes, about the time a new server takes to take its first app. Then the busiest app (the slow one, when that is
