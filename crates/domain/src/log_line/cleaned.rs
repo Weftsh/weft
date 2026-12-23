@@ -7,7 +7,7 @@ use crate::text::kept_chars;
 const QUOTED: &str = "[quoted]";
 const URL: &str = "[url]";
 const EMAIL: &str = "[email]";
-const TOKEN: &str = "[token]";
+const KEY: &str = "[token]";
 const ADDRESS: &str = "[address]";
 const HOST: &str = "[host]";
 
@@ -78,10 +78,10 @@ fn round(text: &str) -> String {
     let text = replaced(text, QUOTED, |text, from| quote(text, from, &last));
     let text = replaced(&text, URL, url);
     let text = replaced(&text, EMAIL, email);
-    let text = replaced(&text, TOKEN, bearer);
-    let text = replaced(&text, TOKEN, cookie);
-    let text = replaced(&text, TOKEN, key);
-    let text = replaced(&text, TOKEN, long_run);
+    let text = replaced(&text, KEY, bearer);
+    let text = replaced(&text, KEY, cookie);
+    let text = replaced(&text, KEY, key);
+    let text = replaced(&text, KEY, long_run);
     let text = replaced(&text, ADDRESS, address);
     kept_chars(&replaced(&text, HOST, host), MOST_CHARS)
 }
@@ -233,7 +233,7 @@ fn cookie(text: &str, from: usize) -> Option<Span> {
 
 /// `found`, which starts at `start`, unless there is nothing left in it to replace.
 fn value_of(start: usize, found: &str) -> Option<Span> {
-    (!found.is_empty() && found != TOKEN).then_some((start, start + found.len()))
+    (!found.is_empty() && found != KEY).then_some((start, start + found.len()))
 }
 
 /// A key of a kind known by how it starts, from there to the end of what a key can hold.
