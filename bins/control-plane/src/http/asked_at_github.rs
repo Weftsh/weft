@@ -9,13 +9,14 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use serde::{Deserialize, Serialize};
 use weft_adapter_crypto::pkce_challenge;
+use weft_contracts::MemberAdded;
 use weft_domain::asked_at_github::{ASKED_SECONDS, AskedAtGitHub, AskedFor, AskedRefused};
 use weft_domain::{GitHubAccount, TeamId, Timestamp};
 use weft_ports::{GitHubError, SentFor};
 
 use super::pages::{escape, going_on, page, query_value};
 use super::sign_in::{CALLBACK, not_set_up};
-use super::{cli_login, codes, cookies, oauth_consent};
+use super::{add_member, cli_login, codes, cookies, oauth_consent};
 use crate::state::{AppState, Stores};
 
 /// Where the page that answers the button goes on to, and this goes on to GitHub. GitHub's address is never in a page: a
@@ -28,6 +29,9 @@ const CONFIRMED: &str = "/v1/auth/github/confirmed";
 const ANSWER_SECONDS: u64 = 60;
 /// What a `state` GitHub brings back starts with when it is one of these, and never a sign-in's.
 const OURS: &str = "asked.";
+/// What the nonce of a request to add a member starts with. A browser lets go of what it kept after ten minutes, and the
+/// nonce, in the address it comes back with, still says where to lead it.
+const MEMBER: &str = "member";
 
 pub(super) fn routes<S: Stores>() -> Router<AppState<S>> {
     Router::new().route(CONFIRM, get(confirm::<S>)).route(CONFIRMED, get(confirmed::<S>))
@@ -45,7 +49,10 @@ pub(super) fn send<S: Stores>(
     account: &GitHubAccount,
     team: &TeamId,
 ) -> Response {
-    let nonce = state.ids.next("asked");
+    let nonce = state.ids.next(match &what {
+        AskedFor::Member(_) => MEMBER,
+        AskedFor::Cli(_) | AskedFor::Client(_) => "asked",
+    });
     let to = format!("{CONFIRM}?request={}", query_value(&nonce));
     let cookie = cookie_of(&nonce);
     let asked = AskedAtGitHub::new(what, (account, team), state.clock.now(), state.tokens.issue(), nonce);
@@ -74,7 +81,7 @@ async fn confirm<S: Stores>(
     Query(Confirm { request }): Query<Confirm>,
 ) -> Response {
     let Some(github) = &state.github else { return not_set_up() };
-    let Some(asked) = kept(&state, &headers, &request) else { return not_this_browsers() };
+    let Some(asked) = kept(&state, &headers, &request) else { return not_this_browsers(&request) };
     if let Err(why) = asked.in_time(state.clock.now()) {
         return refused(&asked, &why);
     }
@@ -105,7 +112,7 @@ pub(super) async fn back<S: Stores>(
     let Some(asked) = kept(state, headers, nonce)
         .filter(|asked| super::same(pkce_challenge(&asked.verifier).as_bytes(), challenge.as_bytes()))
     else {
-        return not_this_browsers();
+        return not_this_browsers(nonce);
     };
     if let Err(why) = asked.in_time(state.clock.now()) {
         return refused(&asked, &why);
@@ -143,6 +150,9 @@ pub(super) async fn back<S: Stores>(
         AskedFor::Client(client) => {
             oauth_consent::confirmed(state, client, &account, &team, now).map(Answer::WithCode)
         }
+        AskedFor::Member(member) => {
+            add_member::confirmed(state, member, &account, &team).await.map(Answer::Added)
+        }
     };
     match granted {
         Ok(answer) => on_with(state, &asked, answer),
@@ -155,6 +165,7 @@ fn on_with<S: Stores>(state: &AppState<S>, asked: &AskedAtGitHub, answer: Answer
     let title = match &asked.what {
         AskedFor::Cli(_) => "Back to the command line",
         AskedFor::Client(_) => "Back to the program",
+        AskedFor::Member(_) => "Back to Weft",
     };
     let nonce = &asked.nonce;
     let sealed = codes::ANSWERED.seal(state, &Answered { request: nonce.clone(), to: answer });
@@ -183,9 +194,12 @@ enum Answer {
     /// An MCP client's, with its code, which is sealed only as it leaves: the largest, sealed in here too, would not fit
     /// the 4096 bytes of a cookie.
     WithCode(oauth_consent::Handed),
+    /// A page of ours, which says whom it added.
+    Added(MemberAdded),
 }
 
-/// `GET /v1/auth/github/confirmed?request=`: on with the answer this browser keeps, once.
+/// `GET /v1/auth/github/confirmed?request=`: on with the answer this browser keeps, once; or the page that says it, for as
+/// long as it is kept, so that loading it again says the same.
 async fn confirmed<S: Stores>(
     State(state): State<AppState<S>>,
     headers: HeaderMap,
@@ -194,13 +208,14 @@ async fn confirmed<S: Stores>(
     let answered: Option<Answered> = cookies::read(&headers, &cookie_of(&request), &state.public_url)
         .and_then(|sealed| codes::ANSWERED.open(&state, sealed));
     let Some(answered) = answered.filter(|answered| answered.request == request) else {
-        return not_this_browsers();
+        return not_this_browsers(&request);
     };
     let to = match answered.to {
         Answer::At(to) => Some(to),
         Answer::WithCode(handed) => handed.to(&state),
+        Answer::Added(added) => return add_member::done(&added),
     };
-    let Some(to) = to else { return not_this_browsers() };
+    let Some(to) = to else { return not_this_browsers(&request) };
     let goes = [
         (header::LOCATION, to),
         (header::SET_COOKIE, cleared(&state, &request)),
@@ -217,7 +232,7 @@ async fn stands<S: Stores>(
 ) -> Result<(TeamId, Timestamp), Response> {
     let now = state.clock.now();
     asked.in_time(now).map_err(|why| refused(asked, &why))?;
-    let team = TeamId::parse(&asked.team).map_err(|_| not_this_browsers())?;
+    let team = TeamId::parse(&asked.team).map_err(|_| not_this_browsers(&asked.nonce))?;
     match state.accounts().is_member(&team, account).await {
         Ok(true) => Ok((team, now)),
         Ok(false) => {
@@ -227,8 +242,8 @@ async fn stands<S: Stores>(
                 return Err(on_with(state, asked, Answer::At(told)));
             }
             let why = format!("{} is no longer on the team this was asked for.", account.login());
-            let then = "Ask a member of the team to add you, then start again.";
-            Err(said(StatusCode::FORBIDDEN, &why, then))
+            let then = format!("Ask a member of the team to add you. {}", again(&asked.what));
+            Err(said(StatusCode::FORBIDDEN, &why, &then))
         }
         Err(error) => Err(unavailable(&error)),
     }
@@ -239,6 +254,7 @@ const fn again(what: &AskedFor) -> &'static str {
     match what {
         AskedFor::Cli(_) => "Run <code>weft login</code> again.",
         AskedFor::Client(_) => "Start again from the program.",
+        AskedFor::Member(_) => add_member::AGAIN,
     }
 }
 
@@ -257,9 +273,11 @@ fn refused(asked: &AskedAtGitHub, why: &AskedRefused) -> Response {
     }
 }
 
-fn not_this_browsers() -> Response {
+fn not_this_browsers(request: &str) -> Response {
     let why = "This was finished already, took longer than ten minutes, or was started in another browser.";
-    said(StatusCode::BAD_REQUEST, why, "Start again from where you began.")
+    let then =
+        if request.starts_with(MEMBER) { add_member::AGAIN } else { "Start again from where you began." };
+    said(StatusCode::BAD_REQUEST, why, then)
 }
 
 /// Why nothing was granted, and what to do, which is HTML.

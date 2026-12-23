@@ -47,3 +47,9 @@ of servers that apps are placed on. When is an app placed, where, and what follo
 - What an app really needs (its cgroup limit), reported after its build, in place of the defaults; a static
   site sets aside nothing.
 - Pointing DNS at the server an app is placed on (managed DNS in the hosted version).
+
+## Changed 23 December 2026: a placed app may move to even servers out
+
+A placement, once made, stayed until its server was drained, was busy (decision 0093) or failed (decision 0177). An app may
+now also move from a full server to an emptier one that takes its kind (decision 0246). Labels still say only where an app
+may go, and never move one that is placed.

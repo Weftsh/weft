@@ -1,7 +1,7 @@
 // The dashboard as people use it: every page and tab at a desktop's and a phone's width, as the owner and as someone
 // they added, and the forms. On a team of its own with a server of its own, so nothing else walked shows in it.
 import { address, also, api, area, built, check, CP, done, equal, includes, lacks, quietly, repo, step, until, write } from "../lib.mjs";
-import { close, person, settled, shot, sideways, signIn, words } from "../browser.mjs";
+import { close, github, person, settled, shot, sideways, signIn, words } from "../browser.mjs";
 import { asked, removing, reveal } from "../forms.mjs";
 import { furnish, pages } from "../furnished.mjs";
 
@@ -143,6 +143,13 @@ await step("a member is added and removed, and an agent's token, made with the c
   const form = page.getByRole("form", { name: "Add a member" });
   await form.getByRole("textbox", { name: "GitHub login" }).fill("da-guest");
   await form.getByRole("button", { name: "Add" }).click();
+  // GitHub confirms who adds them, and nobody is added until it has (decision 0042).
+  await page.getByLabel("GitHub login").waitFor();
+  check(!JSON.stringify(await mine("/v1/members")).includes("da-guest"), "da-guest is added before GitHub confirms who asked");
+  await github(page, "da-own");
+  await page.getByRole("link", { name: "Back to your team" }).waitFor();
+  write(await words(page));
+  await go("/team/?tab=members");
   await page.getByRole("list", { name: "Members" }).getByRole("listitem").filter({ hasText: "da-guest" }).waitFor();
   await shot(page, "form-member-added");
   await removing(page, "Remove", "da-guest");

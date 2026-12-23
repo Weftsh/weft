@@ -126,6 +126,7 @@ fn says_what_a_session_is_refused_in_words_that_fit() {
     );
     assert_eq!(said("tokens.create"), "a browser's session may not make a token: run `weft tokens create`");
     assert_eq!(said("runs.create"), "a browser's session may not run a command: run `weft run`");
+    assert_eq!(said("members.add"), "a browser's session may not add a member: run `weft members add`");
     assert_eq!(refused_to_a_session("tokens.list"), None);
 }
 

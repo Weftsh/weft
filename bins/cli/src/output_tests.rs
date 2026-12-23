@@ -1,4 +1,4 @@
-use weft_contracts::{DeploymentStatus, DeploymentView, EnvValues, FreezeView, ProjectView};
+use weft_contracts::{DeploymentStatus, DeploymentView, EnvValues, FreezeView, MemberAdded, ProjectView};
 
 use super::*;
 use crate::done::Changed;
