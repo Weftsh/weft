@@ -38,8 +38,9 @@ esac
 tests() { local said; said=$(node --test "$@" 2>&1) || { echo "$said"; return 1; }; }
 # What was recorded before is not held to anything by a walk that records it anew.
 for test in "$WALK"/*.test.mjs; do [ "$mode" = record ] && [ "${test##*/}" = recorded.test.mjs ] || set -- "$@" "$test"; done
-tests "$@" || exit 2
+# Built before its own tests run: one of them opens a browser with the Playwright the build installs.
 whole "$WALK/as-caller.sh" sh "$WALK/walked.sh" build || exit 2
+tests "$@" || exit 2
 "$WALK/run.sh" "$TREE" "$OUT"; walked=$?
 [ "$walked" -le 1 ] || exit "$walked"
 # Its verdict is its steps', so what answers otherwise than recorded does not keep it from being written down.

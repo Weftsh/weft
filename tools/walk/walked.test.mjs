@@ -225,6 +225,16 @@ test("on a fresh clone, with no folder for the recordings, a whole walk is writt
   }
 });
 
+test("a whole walk builds before its own tests run, since one of them needs what the build installs", () => {
+  const t = tree();
+  // press.test.mjs opens a browser with the dashboard's Playwright, which a fresh clone does not have.
+  t.put("tools/walk/shop.test.mjs", 'import fs from "node:fs";\nfs.readFileSync(new URL("../../web/dashboard/out/index.html", import.meta.url));\n');
+  const { code, said } = t.walk();
+  assert.equal(code, 0, said);
+  assert.match(said, /as walked/);
+  t.gone();
+});
+
 test("a walk that could not be written down, or recorded, does not end well", () => {
   const t = tree();
   const recorded = path.join(t.at, "tools/walk/recorded");

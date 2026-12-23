@@ -166,7 +166,7 @@ fn a_release_asks_first_whether_what_it_ships_was_walked() {
     }
 }
 
-/// And what it asks says no where it should: the walk's own tests of both, which it runs first and no workflow walks.
+/// And what it asks says no where it should: the walk's own tests of both, which it runs before it starts anything and no workflow walks.
 #[test]
 fn what_a_release_asks_of_the_walk_passes_its_own_tests() {
     let walk = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tools/walk");

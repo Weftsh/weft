@@ -45,14 +45,14 @@ had been run on what a release ships. What makes a release wait for it, without 
 
 ## Tested
 
-- `tools/walk/walked.test.mjs`, which every walk runs first and xtask's tests run in CI: a commit that ships what was
-  walked passes whatever else it changed; one that changes anything else, adds a path nobody thought of or takes one
-  away is refused by name until a reason is given, and the reason is in its notes; two walked branches merged are
-  refused, whichever recording is kept; a whole walk is of the programs and
-  screens its commit builds, whatever was there before; a walk of uncommitted changes, or of a tree that moved on
-  meanwhile, or of another checkout, is not written down; what is built is built as who called sudo, and a path without
-  `cargo` or `pnpm` is answered with the command that has them. Its made-up tree starts without the folder of recordings,
-  as a fresh clone does: with it, a walk that passed and was not written down went unseen.
+- `tools/walk/walked.test.mjs`, which every walk runs before it starts anything and xtask's tests run in CI: a commit
+  that ships what was walked passes whatever else it changed; one that changes anything else, adds a path nobody thought
+  of or takes one away is refused by name until a reason is given, and the reason is in its notes; two walked branches
+  merged are refused, whichever recording is kept; a whole walk is of the programs and screens its commit builds,
+  whatever was there before; a walk of uncommitted changes, or of a tree that moved on meanwhile, or of another
+  checkout, is not written down; what is built is built as who called sudo, and a path without `cargo` or `pnpm` is
+  answered with the command that has them. Its made-up tree starts without the folder of recordings, as a fresh clone
+  does: with it, a walk that passed and was not written down went unseen.
 - `xtask/src/security/shipped_and_walked.rs`: nothing that is said never to ship is compiled into a program.
 - `xtask/src/workflows_release_tests.rs`: the first job's own steps, run on a clone one commit deep: refused unwalked,
   released with a reason that its notes hold, and a rehearsal that is not asked.
