@@ -22,7 +22,8 @@ limit is lower than Weft asks for — including on servers whose systemd unit wa
   might refuse.
 - **Never ask for more than the agent may hold** (unless root). Rootless buildah cannot raise a container above
   the process's hard limit; clamping avoids a failed build for the raise itself. The runtime service, which is
-  root, may raise a too-low hard limit toward 65,536.
+  root, may raise a too-low hard limit toward 65,536. Root that is refused it (no `CAP_SYS_RESOURCE`, as in many
+  containers) raises its soft limit to the hard one, as anyone else does.
 - **The same 65,536 ceiling runc already uses** for running app containers (`OPEN_FILES` in the runc adapter).
   Image apps still inherit that raise from runc / `ulimit -Sn` as decision 0077 describes.
 - **`weft-agent.service` and `weft-runtime.service` set `LimitNOFILE=65536` on install/reinstall.**
