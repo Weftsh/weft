@@ -9,7 +9,8 @@ use std::hash::BuildHasher;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, SocketAddrV4, TcpListener};
 use std::os::fd::OwnedFd;
 
-use rustix::net::{AddressFamily, SocketFlags, SocketType};
+use rustix::io::{FdFlags, fcntl_setfd};
+use rustix::net::{AddressFamily, SocketType};
 
 /// Where the ports come from: Weft's range for apps, which no Linux default hands out for `bind(0)` or a connection.
 const RANGE: (u16, u16) = (20_000, 29_999);
@@ -78,9 +79,9 @@ pub fn closed_port() -> ClosedPort {
         let at = SocketAddrV4::new(Ipv4Addr::LOCALHOST, port);
         // Never with `SO_REUSEADDR`: every listener the standard library binds sets it, and Linux lets two sockets that
         // both do share a port while neither listens.
-        let held =
-            rustix::net::socket_with(AddressFamily::INET, SocketType::STREAM, SocketFlags::CLOEXEC, None)
-                .unwrap();
+        let held = rustix::net::socket(AddressFamily::INET, SocketType::STREAM, None).unwrap();
+        // On its own, as macOS has no flag for it at `socket`: a child started in between only holds the port longer.
+        fcntl_setfd(&held, FdFlags::CLOEXEC).unwrap();
         rustix::net::bind(&held, &at).ok()?;
         Some(ClosedPort { address: at.into(), _held: held })
     };
