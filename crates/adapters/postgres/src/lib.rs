@@ -55,9 +55,11 @@ mod server_cap;
 mod server_rows;
 mod servers;
 mod share_links;
+mod shares;
 mod spreads;
 mod storage;
 mod tells;
+mod trouble;
 mod uploads;
 mod uptime;
 mod webhook_outbox;
@@ -66,11 +68,13 @@ mod webhooks;
 use std::time::Duration;
 
 pub use changes::PgChangeFeed;
-pub use locks::{MOST_DEPLOY_LOCKS, MOST_LOCKS, PgLock};
+pub use locks::PgLock;
 pub use project_deletion::Deletion;
 use rows::readable;
+pub use shares::Shares;
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
+pub use trouble::Trouble;
 use weft_domain::Timestamp;
 
 /// Every control-plane store, over one connection pool.
@@ -80,31 +84,53 @@ pub struct PgStores {
     locks: locks::Locks,
     /// The same, for deploys to go live under.
     deploy_locks: locks::Locks,
+    shares: Shares,
 }
 
-/// How long a call waits for a connection of the pool, and for a lock another call holds in Postgres, before it is
-/// refused: a request that cannot be answered says so while its caller still waits.
-const GIVES_UP: Duration = Duration::from_secs(10);
+/// How long the pool waits, and keeps a connection.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Times {
+    /// How long a call waits for a connection of the pool, and for a lock another call holds in Postgres, before it is
+    /// refused: a request that cannot be answered says so while its caller still waits.
+    gives_up: Duration,
+    /// How old a connection grows before another is opened in its place.
+    lives: Duration,
+}
+
+impl Default for Times {
+    fn default() -> Self {
+        Self { gives_up: Duration::from_secs(10), lives: Duration::from_secs(30 * 60) }
+    }
+}
 
 impl PgStores {
-    /// How many connections the pool opens at most when nothing says otherwise.
-    pub const DEFAULT_MAX_CONNECTIONS: u32 = 10;
-
-    /// Connects and brings the schema up to date, with a pool of at most
-    /// [`DEFAULT_MAX_CONNECTIONS`](Self::DEFAULT_MAX_CONNECTIONS) connections.
+    /// Connects and brings the schema up to date, opening as many connections as [`Shares::default`] has.
     pub async fn connect(url: &str) -> Result<Self, sqlx::Error> {
-        Self::connect_with_max_connections(url, Self::DEFAULT_MAX_CONNECTIONS).await
+        Self::connect_sharing(url, Shares::default()).await
     }
 
-    /// Connects and brings the schema up to date, with a pool of at most `max_connections` connections, and up to
-    /// [`MOST_LOCKS`] and [`MOST_DEPLOY_LOCKS`] more while teams' locks are held (`locks`).
-    pub async fn connect_with_max_connections(url: &str, max_connections: u32) -> Result<Self, sqlx::Error> {
-        let options = PgPoolOptions::new().max_connections(max_connections).acquire_timeout(GIVES_UP);
+    /// Connects and brings the schema up to date, opening no more connections than `shares` has, the ones teams' locks
+    /// are held on among them (`locks`).
+    pub async fn connect_sharing(url: &str, shares: Shares) -> Result<Self, sqlx::Error> {
+        Self::connect_timed(url, shares, Times::default()).await
+    }
+
+    /// How its connections are shared.
+    #[must_use]
+    pub fn shares(&self) -> Shares {
+        self.shares
+    }
+
+    pub(crate) async fn connect_timed(url: &str, shares: Shares, times: Times) -> Result<Self, sqlx::Error> {
+        let options = PgPoolOptions::new()
+            .max_connections(shares.all())
+            .acquire_timeout(times.gives_up)
+            .max_lifetime(times.lives);
         // Set once connected, not as it connects: poolers in front of a database refuse start-up settings.
-        let options = options.after_connect(|connection, _| {
+        let options = options.after_connect(move |connection, _| {
             Box::pin(async move {
                 sqlx::query("SELECT set_config('lock_timeout', $1, false)")
-                    .bind(GIVES_UP.as_millis().to_string())
+                    .bind(times.gives_up.as_millis().to_string())
                     .execute(connection)
                     .await
                     .map(|_| ())
@@ -112,8 +138,8 @@ impl PgStores {
         });
         let pool = options.connect(url).await?;
         migrate::migrate(&pool).await?;
-        let locks = locks::Locks::beside(&pool);
-        Ok(Self { deploy_locks: locks.for_deploys(&pool), locks, pool })
+        let (locks, deploy_locks) = locks::Locks::sharing(&pool, shares);
+        Ok(Self { pool, locks, deploy_locks, shares })
     }
 }
 
@@ -152,50 +178,5 @@ mod tests;
 mod tests_unreadable;
 
 #[cfg(test)]
-mod pool_tests {
-    use std::sync::Arc;
-    use std::time::Duration;
-
-    use weft_ports::ChangeFeed;
-
-    use super::*;
-
-    /// A fresh database's address, made on the test Postgres.
-    async fn fresh_url() -> String {
-        let (stores, ()) = tests::fresh().await;
-        tests::database_url(&stores)
-    }
-
-    #[test]
-    fn opens_ten_connections_at_most_unless_told_otherwise() {
-        tests::run(async {
-            let url = fresh_url().await;
-            let stores = PgStores::connect(&url).await.unwrap();
-            assert_eq!(stores.pool.options().get_max_connections(), 10);
-            let stores = PgStores::connect_with_max_connections(&url, 6).await.unwrap();
-            assert_eq!(stores.pool.options().get_max_connections(), 6);
-        });
-    }
-
-    /// Why the control plane refuses `WEFT_DATABASE_MAX_CONNECTIONS` below 2: listening for changes holds one
-    /// connection of the pool for the life of the process, so a pool of one never answers a query.
-    #[test]
-    fn listening_for_changes_holds_one_connection_of_the_pool() {
-        tests::run(async {
-            let url = fresh_url().await;
-            let stores = PgStores::connect_with_max_connections(&url, 2).await.unwrap();
-            let _listening = stores.change_feed().listen(Arc::new(|_| {})).await.unwrap();
-            let one: (i32,) = sqlx::query_as("SELECT 1").fetch_one(&stores.pool).await.unwrap();
-            assert_eq!(one.0, 1);
-            assert_eq!(stores.pool.size(), 2, "listening holds one connection, the query opened the other");
-
-            let stores = PgStores::connect_with_max_connections(&url, 1).await.unwrap();
-            let _listening = stores.change_feed().listen(Arc::new(|_| {})).await.unwrap();
-            let query = sqlx::query("SELECT 1").execute(&stores.pool);
-            assert!(
-                tokio::time::timeout(Duration::from_secs(2), query).await.is_err(),
-                "a pool of one answered"
-            );
-        });
-    }
-}
+#[path = "tests_connections.rs"]
+mod tests_connections;

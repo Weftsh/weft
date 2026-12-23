@@ -1,5 +1,7 @@
 //! What the loop over every team's edge says where it could not look.
 
+use weft_adapter_postgres::Shares;
+
 use super::*;
 
 #[tokio::test]
@@ -25,4 +27,19 @@ fn what_failed_for_one_team_names_it() {
     let failed = Err("the provider does not answer".to_owned());
     assert_eq!(said(Some(&team), &failed), ["edge: team_two: the provider does not answer"]);
     assert!(said(Some(&team), &Ok(Vec::new())).is_empty(), "nothing changed");
+}
+
+/// However few locks there are (`Shares`), looks that wait on slow clouds leave one for what people ask; and with
+/// places for three looks or more, a cloud that hangs leaves places for the others.
+#[test]
+fn looks_at_edges_never_take_every_lock() {
+    for connections in Shares::FEWEST..200 {
+        let locks = Shares::of(connections).unwrap().locks();
+        let places = EdgePlaces::among(locks);
+        let all = places.all.available_permits();
+        assert!(all >= 1 && all < locks as usize, "{all} of {locks}");
+        assert!(places.each >= 1 && (all < 3 || places.each * CloudKind::ALL.len() <= all));
+    }
+    let most = EdgePlaces::default();
+    assert_eq!((most.each, most.all.available_permits()), (3, 9));
 }

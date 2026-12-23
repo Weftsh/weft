@@ -1,6 +1,7 @@
-# 0105: @weft/app, the SDK an app uses for its files and its jobs
+# 0105: @weftsh/app, the SDK an app uses for its files and its jobs
 
 Date: 2026-12-07. Status: accepted; the npm publish runs in the `release` environment since decision 0215.
+The package was called `@weft/app` until 2026-12-22, and was never published under that name.
 
 ## Question
 
@@ -12,7 +13,7 @@ Weft's. What does an app import, what does it hold, and how does it reach people
 
 ## Decision
 
-- **One small package, `@weft/app`, for what an app does with its own key**: its project's files (`blobs.put`, `get`,
+- **One small package, `@weftsh/app`, for what an app does with its own key**: its project's files (`blobs.put`, `get`,
   `url`, `list`, `delete`) and its background jobs (`jobs.enqueue`, and `jobs.isFromWeft(request)` in the route a job
   is POSTed to). These are the operations an app's key may call (decisions 0057 and 0058); everything else is a
   person's or an agent's, and is the CLI's, MCP's and the dashboard's. Its source is `web/app-sdk`.
@@ -42,12 +43,16 @@ Weft's. What does an app import, what does it hold, and how does it reach people
   would get, when `web/app-sdk/` (or the generated list it is held to, or what every web package shares) changes:
   seconds, not the dashboard's browser suite. `specs/features/app-sdk.feature` runs an app built on it, as a real
   agent runs it, against the real control plane.
-- **Published by the release workflow, under FSL like the rest.** Each release publishes `@weft/app` at the release's
+- **Published by the release workflow, under FSL like the rest.** Each release publishes `@weftsh/app` at the release's
   version, with npm's provenance, via **npm Trusted Publishing** (GitHub OIDC on `release.yml`, `id-token: write`,
-  npm CLI ≥ 11.5.1). No long-lived `NPM_TOKEN`. Bootstrap once: claim the `@weft` org / first-publish `@weft/app`,
-  then on npmjs.com link a Trusted Publisher to repo `Weftsh/weft`, workflow `release.yml` (package Settings →
-  Trusted Publisher, or `npm trust`). A misconfigured publisher or any other npm failure fails that job red; the
-  GitHub release already stands. The licence is the repository's (FSL-1.1-ALv2): using it in an app is permitted use.
+  npm CLI ≥ 11.5.1). No long-lived `NPM_TOKEN`. The scope is our npm organization, `weftsh`: the scope `weft`
+  exists on npm too and is not the one we publish to, so the package's gate refuses any other than `@weftsh`.
+  Bootstrap once: npm wants the package to exist before a Trusted Publisher can be linked, so the maintainer
+  first-publishes `@weftsh/app` by hand, then links repo `Weftsh/weft`, workflow `release.yml`, on npmjs.com (package
+  Settings → Trusted Publisher, or `npm trust`). npm drops a link that publishes nothing within 2 days
+  (<https://docs.npmjs.com/trusted-publishers>), so it is made right before a release. A misconfigured publisher or
+  any other npm failure fails that job red; the GitHub release already stands. The licence is the repository's
+  (FSL-1.1-ALv2): using it in an app is permitted use.
 
 ## Consequences
 

@@ -1,8 +1,8 @@
-// What a TypeScript app sees of @weft/app: the declarations the package ships (types/, made at prepack), checked
+// What a TypeScript app sees of @weftsh/app: the declarations the package ships (types/, made at prepack), checked
 // as a project of their own with nothing of the SDK's sources in reach, so a name they use without declaring it
 // fails here rather than in someone's app. Type-checked, never run.
 
-import { blobs, jobs, weft, WeftError, type BlobList, type Body, type Job, type PutOptions } from "@weft/app";
+import { blobs, jobs, weft, WeftError, type BlobList, type Body, type Job, type PutOptions } from "@weftsh/app";
 import type { IncomingMessage } from "node:http";
 
 const body: Body = new Uint8Array([1, 2, 3]);
