@@ -39,3 +39,13 @@ test("after a roll back, production keeps its address and its branch's newest bu
     ],
   );
 });
+
+test("production's build of a promoted preview shows production's address while it is live, and its branch's never", () => {
+  const list = (live: boolean) => [
+    { ...deployment("rev_2", "login", "ready", live), promoted_from: "rev_1" },
+    deployment("rev_1", "login", "ready"),
+  ];
+  const preview = ["rev_1", "https://login--shop.preview.weft.sh"];
+  assert.deepEqual([...servesAt(list(true))], [["rev_2", "https://shop.weft.sh"], preview]);
+  assert.deepEqual([...servesAt(list(false))], [preview]);
+});

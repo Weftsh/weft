@@ -1,7 +1,7 @@
 //! What a change to a project's variables deploys again (decision 0109): each environment it touches gets a new
 //! revision of the code it runs, built with the values as they are now, as Heroku makes a new release when a
 //! config var changes. Production's is the newest deploy of its branch (so a change made while a push builds
-//! never brings older code back), or, while production is rolled back, the one it serves. Each preview's is its
+//! never brings older code back; a promoted preview's build is production's too), or, while production is rolled back, the one it serves. Each preview's is its
 //! branch's newest deploy, for previews deployed in the last [`PREVIEWS_WITHIN`]: an older one takes the new values
 //! at its next deploy. A deploy without a commit (a folder's) cannot be made again from here, and says so.
 
@@ -23,6 +23,8 @@ pub struct Redeploy {
     pub environment: EnvTarget,
     pub branch: String,
     pub commit: String,
+    /// The preview production's is a build of, where that is what it serves (decision 0248).
+    pub promoted_from: Option<RevisionId>,
 }
 
 /// Why something that runs the old values is not deployed again.
@@ -89,12 +91,14 @@ pub fn redeploys(
     let built = |r: &&Revision| r.status != RevisionStatus::Skipped;
     if targets.contains(&EnvTarget::Production) {
         let serving = production.serves.and_then(|id| revisions.iter().find(|r| &r.id == id));
-        let newest =
-            newest(revisions.iter().filter(built).filter(|r| r.environment == EnvTarget::Production));
+        // One made as a preview, promoted before decision 0248, is production's while it serves it.
+        let its = |r: &&Revision| r.environment == EnvTarget::Production || Some(&r.id) == production.serves;
+        let newest = newest(revisions.iter().filter(built).filter(its));
         let chosen = if production.rolled_back { serving } else { newest.or(serving) };
         if let Some(revision) = chosen {
-            if revision.branch == production.branch {
-                found.add(revision);
+            let promoted = revision.promoted_from.is_some() || revision.environment == EnvTarget::Preview;
+            if promoted || revision.branch == production.branch {
+                found.add(revision, EnvTarget::Production);
             } else {
                 found.kept.push(Kept {
                     environment: EnvTarget::Production,
@@ -114,7 +118,7 @@ pub fn redeploys(
             let Some(revision) = newest(deploys.into_iter()) else { continue };
             // A preview of what is production's branch now is production: its deploy would be production's.
             if branch != production.branch && revision.created_at >= since {
-                found.add(revision);
+                found.add(revision, EnvTarget::Preview);
             }
         }
     }
@@ -122,15 +126,17 @@ pub fn redeploys(
 }
 
 impl Redeploys {
-    fn add(&mut self, revision: &Revision) {
+    fn add(&mut self, revision: &Revision, environment: EnvTarget) {
+        let own = (revision.environment != environment).then(|| revision.id.clone());
         match &revision.commit {
             Some(commit) => self.deploy.push(Redeploy {
-                environment: revision.environment,
+                environment,
                 branch: revision.branch.clone(),
                 commit: commit.clone(),
+                promoted_from: revision.promoted_from.clone().or(own),
             }),
             None => self.kept.push(Kept {
-                environment: revision.environment,
+                environment,
                 branch: revision.branch.clone(),
                 because: KeptBecause::NoCommit,
             }),

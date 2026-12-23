@@ -4,7 +4,7 @@
 use std::time::{Duration, Instant};
 
 use cucumber::{given, then, when};
-use weft_domain::{EnvTarget, Move, MoveCause, MoveId, MovePhase, ProjectId, ServerId, TeamId};
+use weft_domain::{EnvTarget, Move, MoveCause, MoveId, MovePhase, ProjectId, RevisionId, ServerId, TeamId};
 use weft_ports::{Clock, MoveStore, ServerStore};
 
 use super::pool::{WITHIN, runs_a_process_of, server};
@@ -40,8 +40,7 @@ async fn runs_a_promoted_preview(world: &mut Weft, on: String, branch: String) {
         ours.is_some_and(|d| d["status"] == "ready")
     })
     .await;
-    let outcome = weft(world, &format!("weft promote shop {id}"), TOKEN).await;
-    assert_eq!(outcome.code, 0, "{outcome:?}");
+    super::promoted::points_at(world, &RevisionId::parse(&id).unwrap()).await;
     let project = shop(world).await;
     let state = world.control_plane.as_ref().expect("the control plane is not running");
     let placed = state.servers.placements().await.unwrap();

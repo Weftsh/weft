@@ -103,9 +103,11 @@ impl From<DeployError> for Failure {
             DeployError::Alias(AliasError::Conflict { .. })
             | DeployError::Busy
             | DeployError::Unavailable(_) => ErrorCode::Unavailable,
-            DeployError::Alias(_) | DeployError::Status(_) | DeployError::NotSmokeTested(_) => {
-                ErrorCode::Conflict
-            }
+            DeployError::Alias(_)
+            | DeployError::Status(_)
+            | DeployError::MadeAsPreview(_)
+            | DeployError::NoCommit(_)
+            | DeployError::NotSmokeTested(_) => ErrorCode::Conflict,
         };
         Self::new(code, error.to_string())
     }

@@ -30,7 +30,7 @@ const DiskWarning = later(() => import("./disk-warning.tsx").then((m) => m.DiskW
 const DeployRunTimeline = later(() => import("./deploy-run-timeline.tsx").then((m) => m.DeployRunTimeline), true);
 const ConfigWarnings = later(() => import("./config-warnings.tsx").then((m) => m.ConfigWarnings), true);
 
-const MOVES_PRODUCTION = "Moves production to this deployment, without rebuilding while its server has its build";
+const MOVES_PRODUCTION = "Moves production to this deployment. A preview is built again as production's first";
 const ROLLS_BACK = "Moves production back to the deployment it served before, and holds it there";
 
 // A build's output is read only once someone opens it: most visits never do. Its code, and the deploy form's

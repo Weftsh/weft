@@ -147,8 +147,11 @@ pub trait DeploymentStore: Send + Sync {
             for project in projects {
                 let mut branches = BTreeSet::new();
                 let ready = self.revisions(project).await?.into_iter();
-                let ready =
-                    ready.filter(|r| r.status == RevisionStatus::Ready && branches.insert(r.branch.clone()));
+                let ready = ready.filter(|r| {
+                    r.status == RevisionStatus::Ready
+                        && r.promoted_from.is_none()
+                        && branches.insert(r.branch.clone())
+                });
                 let ready = ready.collect();
                 let production = self.alias(project).await?.current().cloned();
                 all.push(Routed { project: project.clone(), production, ready });
