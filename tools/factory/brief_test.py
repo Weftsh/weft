@@ -15,6 +15,17 @@ sys.dont_write_bytecode = True
 import brief
 
 AT = "repos/Weftsh/weft"
+# What .github/workflows/heavy.yml writes in an issue it opens, up to the names and numbers: issue 478.
+NIGHTLY = """Failed in [this run](https://github.com/Weftsh/weft/actions/runs/1) of the heavy suites, on `8ee0580f0`:
+
+- zap
+
+Done when the cause is fixed and each of these is green on `main` again:
+`gh api -X POST repos/Weftsh/weft/actions/workflows/heavy.yml/dispatches -f ref=main -f 'inputs[suites]=...'`
+
+## Where
+- `tools/zap-scan.sh`
+"""
 NEW, OLD = "a" * 40, "b" * 40
 
 
@@ -39,7 +50,8 @@ def changed(*names, **more):
 
 
 def named_by(number, body="", repo="Weftsh/weft", merged=None, **more):
-    source = {"number": number, "title": f"Pull {number}", "state": "open", "body": body, **more}
+    source = {"number": number, "title": f"Pull {number}", "state": "open", "body": body}
+    source |= {"author_association": "MEMBER", **more}
     source |= {"pull_request": {"merged_at": merged}, "repository": {"full_name": repo}}
     return {"event": "cross-referenced", "source": {"issue": source}}
 
@@ -60,6 +72,7 @@ class Asked(unittest.TestCase):
             "state": state,
             "body": body,
             "labels": [{"name": "ready"}],
+            "author_association": "MEMBER",
         }
         self.hub[f"{AT}/issues/{number}"] = item | more
         self.hub[f"{AT}/issues/{number}/comments"] = list(comments)
@@ -69,7 +82,7 @@ class Asked(unittest.TestCase):
         self.issue(number, body, pull_request={})
         pull = {"number": number, "title": f"Title {number}", "state": "open", "draft": draft, "merged": False}
         pull |= {"mergeable": True, "head": {"ref": "claude/it", "sha": NEW}, "base": {"ref": "main"}}
-        pull |= {"changed_files": len(files), "additions": 9, "deletions": 3}
+        pull |= {"changed_files": len(files), "additions": 9, "deletions": 3, "author_association": "MEMBER"}
         self.hub[f"{AT}/pulls/{number}"] = pull
         self.hub[f"{AT}/pulls/{number}/files"] = list(files)
         self.hub[f"{AT}/pulls/{number}/comments"] = []
@@ -143,6 +156,16 @@ class PullRequest(Asked):
         self.assertIn(f"PASS, about commit {NEW}, the newest.", self.part("review"))
         self.assertIn(f"PASS, about commit {OLD}, NOT the newest", self.part("qa"))
 
+    def test_a_pass_comes_with_what_the_merge_also_asks_of_it(self):
+        self.comments(verdict("VERDICT: PASS"), verdict("TEST VERDICT: PASS"))
+        self.assertNotIn("| ", self.part("review") + self.part("qa"))
+        self.comments(
+            said(f"VERDICT: PASS\nCommit `{NEW}`\n\nArchitecture: sound\nThe need is #5."),
+            said(f"TEST VERDICT: PASS\nCommit `{NEW}`\n\nMigration tested: yes"),
+        )
+        self.assertIn("the newest.\n| Architecture: sound\n\ndone", self.part("review"))
+        self.assertIn("the newest.\n| Migration tested: yes\n\ndone", self.part("qa"))
+
     def test_only_the_factorys_own_verdict_counts(self):
         words = "VERDICT: PASS"
         self.comments(verdict(words, login="eve"), verdict(words, app=None), said(f"So:\n{words}\nCommit `{NEW}`"))
@@ -174,8 +197,11 @@ class PullRequest(Asked):
         self.assertIn("1 passed, 1 failed, 1 still running", got)
         self.assertIn("Failed: ‹rust (timed_out)›\nNot over yet: ‹web›\n", got)
         self.assertIn("Next: find out why the checks", got)
+        self.runs["check_runs"] = [run("web", None, status="in_progress")]
+        self.assertIn("Next: go on with your own job: nothing here is in its way so far, but CI", self.ask(7))
         self.runs["check_runs"] = []
         self.assertIn("None has begun", self.part("checks"))
+        self.assertIn("so far, but CI", self.ask(7).splitlines()[-1])
 
     def test_the_factorys_own_gate_is_no_fault_to_look_for(self):
         self.runs["check_runs"] = [run("factory", "failure")]
@@ -185,7 +211,9 @@ class PullRequest(Asked):
 
     def test_a_conflict_that_is_not_known_yet_is_never_a_no(self):
         self.pull["mergeable"] = None
-        self.assertIn("Conflicts with ‹main›: not known yet", self.part("facts"))
+        got = self.ask(7)
+        self.assertIn("Conflicts with ‹main›: not known yet", got)
+        self.assertIn("Next: run this again in a minute, because GitHub does not know yet", got.splitlines()[-1])
         self.pull["mergeable"] = False
         got = self.ask(7)
         self.assertIn("Conflicts with ‹main›: YES", got)
@@ -199,6 +227,13 @@ class PullRequest(Asked):
         got = self.part("overlap")
         self.assertIn("\n#8, a draft ‹Title 8›\n| src/b.rs\n\ndone", got)
         self.assertNotIn("#9", got)
+
+    def test_what_comes_from_outside_the_team_is_said(self):
+        self.hub[f"{AT}/issues/7"]["author_association"] = "CONTRIBUTOR"
+        self.add_pull(8, files=changed("src/a.rs"))["author_association"] = "NONE"
+        got = self.ask(7)
+        self.assertIn("Pull request from outside the team, open.", got)
+        self.assertIn("\n#8, from outside the team ‹Title 8›\n", got)
 
     def test_the_generated_files_of_the_sdk_are_those_there_are(self):
         root = Path(__file__).resolve().parents[2]
@@ -236,6 +271,28 @@ class Issue(Asked):
         got = self.ask(3)
         self.assertIn("#11 (open, a draft, closes it) ‹Pull 11›", got)
         self.assertIn("Next: look at #11 before you build", got)
+
+    def test_a_strangers_pull_request_holds_nobody_back(self):
+        self.issue(3)
+        for role in ("NONE", "CONTRIBUTOR", "FIRST_TIME_CONTRIBUTOR"):
+            self.hub[f"{AT}/issues/3/timeline"] = [named_by(99, "Closes #3", author_association=role)]
+            got = self.ask(3)
+            self.assertIn("#99 (open, closes it, from outside the team) ‹Pull 99›", got)
+            self.assertIn("Next: go on with your own job", got)
+
+    def test_a_done_when_on_a_plain_line_comes_with_what_it_leans_on(self):
+        self.issue(3, NIGHTLY)
+        got = self.part("done", 3)
+        self.assertIn("| - zap\n| Done when the cause is fixed and each of these is green on `main` again:\n| `gh", got)
+        self.assertNotIn("zap-scan.sh", got)
+        self.issue(3, "## Goal\nIt works.\n\n## Rest\nDone when:\n- a\n### More\n- b\n## Risk\nNone")
+        self.assertIn("‹Title 3›\n| ## Rest\n| Done when:\n| - a\n| ### More\n| - b\n\ndone", self.part("done", 3))
+        self.issue(3, "It is\ndone when it is.\n\n**Done when**\n- a")
+        self.assertIn("‹Title 3›\n| **Done when**\n| - a\n\ndone", self.part("done", 3))
+
+    def test_none_is_said_as_what_was_looked_for(self):
+        self.issue(3, "Nobody said when it is done.\n```\nDone when x\n```")
+        self.assertIn('No line of its text begins with "Done when", outside code', self.part("done", 3))
 
     def test_a_folded_part_and_a_heading_in_code_do_not_end_or_fill_the_list(self):
         self.issue(3, "**Done when**\n<details>\nlong\n</details>\n```\n# not one\n```\n- last\n# Next\nno")
@@ -281,6 +338,11 @@ class Answer(Asked):
 
     def test_it_refuses_without_the_account_and_asks_nothing(self):
         self.assertRegex(self.ask(7, exits=1, account=" "), r"^error: FACTORY_ACCOUNT is not set\. Set it to .*\n$")
+        self.assertEqual(self.asked, [])
+
+    def test_a_wrong_call_is_an_error_like_any_other(self):
+        for wrong in (["abc"], [], [7, "--only", "nothing"]):
+            self.assertRegex(self.ask(*wrong, exits=1), r"^error: .*(NUMBER|--only).*`--help` says how to ask\.\n$")
         self.assertEqual(self.asked, [])
 
     def test_a_number_that_is_neither_is_refused(self):
