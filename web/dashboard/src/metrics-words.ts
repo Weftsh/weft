@@ -4,7 +4,7 @@
 import type { MinuteView } from "@weft/sdk";
 
 import type { Period } from "./metrics-periods.ts";
-import { dayOf } from "./stamp.ts";
+import { dayOf, stamp } from "./stamp.ts";
 import { minuteOf } from "./when.ts";
 
 export const MINUTE_MS = 60_000;
@@ -140,6 +140,22 @@ export function span(bar: Bar, period: Period, timeZone?: string): string {
   if (period.perBar === 1) return start;
   const range = `${start}–${minuteOf(bar.at + period.perBar * MINUTE_MS, timeZone)}`;
   return period.perBar < 60 ? range : `${dayOf(bar.at, timeZone)} ${range}`;
+}
+
+/** What the two ends of the charts are called, and the time between them. */
+export interface Edges {
+  readonly from: string;
+  readonly to: string;
+  /** "over the last hour", or "from 13:08 to 14:07". */
+  readonly over: string;
+}
+
+/** The ends of `drawn`: counted back from now, or, for figures that are old, last read at `oldSince`, the times they are. */
+export function edges(drawn: readonly Bar[], period: Period, now: number, oldSince?: number, timeZone?: string): Edges {
+  if (oldSince === undefined) return { from: `${period.label} ago`, to: "now", over: `over ${period.phrase}` };
+  const from = stamp(drawn[0]?.at ?? oldSince, now, timeZone);
+  const to = stamp(oldSince, now, timeZone);
+  return { from, to, over: `from ${from} to ${to}` };
 }
 
 /** What a bar counted, in one line: "14:05 · 120 requests, 2 4xx, 1 5xx · p50 8 ms → p95 12 ms". */
