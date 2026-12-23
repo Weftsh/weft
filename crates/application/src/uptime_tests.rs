@@ -109,6 +109,7 @@ impl World {
                 running: None,
                 smoke: None,
                 github: None,
+                promoted_from: None,
                 created_at: self.clock.now(),
             }))
             .unwrap();

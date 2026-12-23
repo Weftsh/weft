@@ -5,9 +5,12 @@ use std::path::Path;
 
 use crate::scan::strip_comments_preserving_newlines;
 
-/// Finds bare pasta process kills in non-test production sources.
+#[path = "orphan_kills_shells.rs"]
+mod shells;
+
+/// Finds bare pasta process kills in non-test production sources, and the kills in scripts that end their own shell.
 pub(crate) fn shape(root: &Path, files: &[String]) -> Vec<String> {
-    let mut problems = Vec::new();
+    let mut problems = shells::shape(root, files);
     for file in files.iter().filter(|f| scanned(f)) {
         let Ok(text) = std::fs::read_to_string(root.join(file)) else { continue };
         if !kills_by_name(&text) {

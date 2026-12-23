@@ -276,6 +276,13 @@
               "null"
             ]
           },
+          "production_serves_preview": {
+            "description": "The deployment production serves, when that was made as a preview and promoted before a promote built it again\nas production's: it holds the previews' key, whatever was rotated, until it is promoted again.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "project": {
             "type": "string"
           },
@@ -1105,6 +1112,13 @@
           "production": {
             "description": "Whether production points at this deployment: its server serves it, or does once it has its build (`moving_over`,\n`switching`).",
             "type": "boolean"
+          },
+          "promoted_from": {
+            "description": "On production's own build of a preview that was promoted (decision 0248): that preview. It is served at\nproduction's address alone, once it is live.",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "rolled_back": {
             "description": "On the deployment production serves: a person rolled back to it, and builds of the production branch\nthat finish wait until one is promoted (decision 0040).",
@@ -10317,7 +10331,7 @@
             "description": "Refused or failed: its code, which says the HTTP status, and why in words"
           }
         },
-        "summary": "Point production at a ready deployment, without rebuilding while its server has its build",
+        "summary": "Point production at a ready deployment: one of production's without rebuilding while its server has its build; a preview built again first, with production's variables and key",
         "tags": [
           "deployments"
         ],

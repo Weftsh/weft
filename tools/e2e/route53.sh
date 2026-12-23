@@ -6,6 +6,9 @@
 #   tools/e2e/route53.sh start     starts it and makes the zone (up.sh does this with WEFT_E2E_DNS=route53)
 #   tools/e2e/route53.sh records   lists every record set in the zone, one per line
 set -u
+ROOT=$(cd "$(dirname "$0")/../.." && pwd)
+# shellcheck source=tools/lib/e2e-stop.sh
+. "$ROOT/tools/lib/e2e-stop.sh"
 boto() {
   env -u AWS_PROFILE AWS_ACCESS_KEY_ID=stand-in AWS_SECRET_ACCESS_KEY=stand-in python3 -c "
 import sys, boto3
@@ -15,7 +18,7 @@ $1"
 }
 case "${1:-}" in
   start)
-    pkill -f "moto_server -H 127.0.0.1 -p 4705" 2>/dev/null; sleep 0.3
+    weft_e2e_stop_moto; sleep 0.3
     command -v moto_server >/dev/null || { echo "moto_server is not installed: pip install 'moto[server]'" >&2; exit 1; }
     nohup env -u AWS_ACCESS_KEY_ID -u AWS_SECRET_ACCESS_KEY moto_server -H 127.0.0.1 -p 4705 > route53.log 2>&1 &
     for i in $(seq 1 100); do curl -s --noproxy '*' -o /dev/null http://127.0.0.1:4705/ && break; sleep 0.2; done

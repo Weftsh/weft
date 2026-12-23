@@ -9,11 +9,9 @@ ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 BIN=$ROOT/target/${WEFT_E2E_PROFILE:-debug}
 PG=/tmp/weft-e2e-pg
 cd $E
-pkill -f "$BIN/weft-" 2>/dev/null; pkill -f "$ROOT/tools/e2e/github.mjs" 2>/dev/null
-pkill -f "$ROOT/tools/e2e/cloud.mjs" 2>/dev/null; pkill -f "$ROOT/tools/e2e/vercel.mjs" 2>/dev/null
-pkill -f "$ROOT/tools/e2e/cloudflare.mjs" 2>/dev/null; pkill -f "moto_server -H 127.0.0.1 -p 4705" 2>/dev/null
-pkill -f "$ROOT/tools/e2e/stripe.mjs" 2>/dev/null; pkill -f "$ROOT/tools/e2e/dns.mjs" 2>/dev/null
-pkill -f "$ROOT/tools/e2e/smtp.mjs" 2>/dev/null; pkill -f "$ROOT/tools/e2e/acme.mjs" 2>/dev/null; sleep 0.5
+# shellcheck source=tools/lib/e2e-stop.sh
+. "$ROOT/tools/lib/e2e-stop.sh"
+weft_e2e_stop_programs; weft_e2e_stop_stand_ins; sleep 0.5
 umask 077
 [ -f token ] || openssl rand -hex 32 > token
 [ -f agent-token ] || openssl rand -hex 32 > agent-token

@@ -11,6 +11,7 @@ fn view(rotated: Option<(&str, u64)>, holds: Option<bool>) -> AppKeyView {
         rotated_by: rotated.map(|(by, _)| by.to_owned()),
         rotated_at: rotated.map(|(_, at)| at),
         production_holds_it: holds,
+        production_serves_preview: None,
     }
 }
 
@@ -29,6 +30,20 @@ fn says_who_rotated_the_key_last_and_whether_production_holds_it() {
     assert!(stale.contains("Production holds a key rotated since, which is refused"), "{stale}");
     assert!(stale.ends_with("(`weft deploy shop`)."), "{stale}");
     assert!(shown(view(None, None)).contains("Production serves nothing yet"));
+}
+
+#[test]
+fn says_production_serves_a_preview_and_how_to_build_it_as_productions_however_often_the_key_was_rotated() {
+    for rotated in [None, Some(("octocat", MINUTE))] {
+        let serves = Some("rev_5".to_owned());
+        let key = AppKeyView { production_serves_preview: serves, ..view(rotated, Some(false)) };
+        let said = text(&AppKeyDone::Shown(key), 3 * MINUTE);
+        assert!(
+            said.contains("Production serves rev_5, made as a preview, which holds the previews' key"),
+            "{said}"
+        );
+        assert!(said.ends_with("(`weft promote shop rev_5`)."), "{said}");
+    }
 }
 
 #[test]

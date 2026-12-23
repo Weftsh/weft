@@ -12,7 +12,7 @@ use crate::{PgStores, corrupt, millis, readable};
 macro_rules! columns {
     () => {
         "id, project, branch, commit_sha, status, failure, warnings, created_at, environment, running, smoke, github, \
-         commit_message"
+         commit_message, promoted_from"
     };
 }
 
@@ -20,7 +20,7 @@ macro_rules! columns {
 macro_rules! joined_columns {
     () => {
         "r.id, r.project, r.branch, r.commit_sha, r.status, r.failure, r.warnings, r.created_at, r.environment, r.running, \
-         r.smoke, r.github, r.commit_message"
+         r.smoke, r.github, r.commit_message, r.promoted_from"
     };
 }
 
@@ -33,7 +33,7 @@ impl DeploymentStore for PgStores {
         sqlx::query(concat!(
             "INSERT INTO revisions (",
             columns!(),
-            ") VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)"
+            ") VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)"
         ))
         .bind(r.id.as_str())
         .bind(r.project.as_str())
@@ -48,6 +48,7 @@ impl DeploymentStore for PgStores {
         .bind(r.smoke.as_ref().map(smoke_json).transpose()?)
         .bind(r.github.as_ref().map(github_json).transpose()?)
         .bind(r.commit_message.map(without_nul))
+        .bind(r.promoted_from.as_ref().map(RevisionId::as_str))
         .execute(&self.pool)
         .await
         .map_err(unavailable)?;
@@ -274,7 +275,7 @@ impl DeploymentStore for PgStores {
             "SELECT ",
             columns!(),
             " FROM (SELECT DISTINCT ON (project, branch) * FROM revisions",
-            " WHERE project = ANY($1) AND status = 'ready' ORDER BY project, branch, seq DESC) newest",
+            " WHERE project = ANY($1) AND status = 'ready' AND promoted_from IS NULL ORDER BY project, branch, seq DESC) newest",
             " ORDER BY seq DESC"
         ))
         .bind(&ids)

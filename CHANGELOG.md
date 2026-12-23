@@ -7,6 +7,14 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ### Control plane
 
+- **Promoting a preview builds it again as production's**, with production's variables and its own `WEFT_TOKEN`, and
+  production serves it once that build is ready. It ran with the preview's before, so an app that checks its background
+  jobs as the guide says refused every one. The preview stays as it was. A preview deployed from a folder cannot be
+  promoted: deploy the folder to the production branch. If production runs a preview you promoted before this, promote it
+  again: `weft app-key show <project>` says whether it does, and gives the command. A rollback passes over it (decision
+  0248).
+- **`weft app-key rotate`, and a change to production's variables, deploy a promoted preview's code again** where that is
+  what production serves, not the production branch's code from before it (decision 0248).
 - **A new app goes to a server with nothing to do**, not to one that is in the middle of a build because it has more free
   memory. Several new apps deployed at once spread over the servers that are free, where one server got them all and built
   them one after the other. `weft deploy --dry-run` names the server by the same rule. An app that is placed stays where it

@@ -72,13 +72,20 @@ fn shown(view: &AppKeyView, now_ms: u64) -> String {
         }
         _ => format!("{project}'s production key (WEFT_TOKEN) was never rotated"),
     };
-    let holds = match view.production_holds_it {
-        Some(true) => "Production holds the key now in use.".to_owned(),
-        Some(false) => format!(
+    let holds = match (view.production_holds_it, &view.production_serves_preview) {
+        (_, Some(preview)) => format!(
+            "Production serves {preview}, made as a preview, which holds the previews' key: its app refuses its \
+             background jobs, queues none and keeps no blob until it is built as production's (`weft promote \
+             {project} {preview}`)."
+        ),
+        (Some(true), None) => "Production holds the key now in use.".to_owned(),
+        (Some(false), None) => format!(
             "Production holds a key rotated since, which is refused: its app queues no job and keeps no blob until \
              production is deployed again (`weft deploy {project}`)."
         ),
-        None => "Production serves nothing yet: its first deploy is given the key now in use.".to_owned(),
+        (None, None) => {
+            "Production serves nothing yet: its first deploy is given the key now in use.".to_owned()
+        }
     };
     format!("{rotated}. {holds}")
 }

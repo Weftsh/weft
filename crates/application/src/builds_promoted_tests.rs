@@ -1,13 +1,15 @@
-//! A deployment made as a preview and pointed at by production (`specs/tla/Promotion.tla`): production's server builds
-//! it again wherever production is, and a production placed nowhere is placed as it is promoted.
+//! A deployment made as a preview and pointed at by production itself, as before decision 0248
+//! (`specs/tla/Promotion.tla`): production's server builds it again wherever production is.
 
 use weft_domain::kept::{CacheArea, KeptObject};
 use weft_domain::{
     AgentReport, BuildEnd, EnvTarget, JobKind, Move, MoveCause, MoveId, MovePhase, Placement, RevisionId,
-    ServerLabel, Spread, SpreadPhase, TeamId, Timestamp,
+    RevisionStatus, ServerLabel, Spread, SpreadPhase, TeamId, Timestamp,
 };
-use weft_ports::{MoveStore, ServerStore, SpreadStore};
+use weft_ports::{DeploymentStore, MoveStore, ServerStore, SpreadStore};
 use weft_testkit::block_on;
+
+use crate::deployments::DeployError;
 
 use super::{World, live_on_s1, project, server};
 
@@ -54,6 +56,22 @@ fn preview_of(world: &World, on: &str, commit: Option<String>) -> RevisionId {
     preview.id
 }
 
+/// Production pointed at `preview` itself, as promoting it did before decision 0248, and as it may be still.
+fn points_at(world: &World, preview: &RevisionId) {
+    let id = project().id;
+    let mut alias = block_on(world.deployments.alias(&id)).unwrap();
+    let read = alias.version();
+    alias.promote(preview, RevisionStatus::Ready, read).unwrap();
+    block_on(world.deployments.save_alias(&id, &alias, read)).unwrap();
+}
+
+/// The same, production placed first, as promoting placed it from decision 0036 on.
+fn promoted_itself(world: &World, preview: &RevisionId) {
+    let found = block_on(world.builds().deployments().find(&project().id, preview)).unwrap();
+    block_on(world.builds().place_production(&[project()], &project(), &found)).unwrap();
+    points_at(world, preview);
+}
+
 /// shop's production, placed on s1, and a preview of it built on s2 and then promoted, with s3 beside them.
 fn promoted(world: &World) -> RevisionId {
     called_in(world, "s1", 8192);
@@ -64,7 +82,7 @@ fn promoted(world: &World) -> RevisionId {
     let on_s1 =
         block_on(world.builds().rebuild(&[project()], &project(), &preview, &server("s1"), "f0")).unwrap();
     assert_eq!(on_s1, None, "a preview runs where the previews are, not on production's server");
-    block_on(world.builds().promote(&[project()], &project(), &preview)).unwrap();
+    promoted_itself(world, &preview);
     assert_eq!(placed(world, EnvTarget::Production), Some(server("s1")), "a promote moves no app");
     preview
 }
@@ -151,7 +169,7 @@ fn builds_a_promoted_preview_elsewhere_only_once_the_server_it_leaves_can_keep_i
     let world = World::new();
     called_in(&world, "s1", 8192);
     let preview = preview_on(&world, "s1");
-    block_on(world.builds().promote(&[project()], &project(), &preview)).unwrap();
+    promoted_itself(&world, &preview);
     assert_eq!(placed(&world, EnvTarget::Production), Some(server("s1")), "both run on s1");
     called_in(&world, "s3", 4096);
     moves_to_s3(&world, "s1");
@@ -208,7 +226,7 @@ fn places_a_production_that_never_built_where_its_promoted_preview_was_built() {
         "still building"
     );
     assert_eq!(placed(&world, EnvTarget::Production), None, "a promote that is refused places nothing");
-    block_on(world.builds().promote(&[project()], &project(), &preview)).unwrap();
+    promoted_itself(&world, &preview);
     assert_eq!(placed(&world, EnvTarget::Production), Some(server("s1")), "s1 has the build");
 }
 
@@ -219,7 +237,7 @@ fn places_a_promoted_preview_where_production_apps_go_when_its_own_server_takes_
     let preview = preview_on(&world, "s1");
     called_in(&world, "s2", 2048);
     takes_only_previews(&world, "s1");
-    block_on(world.builds().promote(&[project()], &project(), &preview)).unwrap();
+    promoted_itself(&world, &preview);
     assert_eq!(placed(&world, EnvTarget::Production), Some(server("s2")));
     assert_eq!(rebuilt(&world, &preview, "s2"), Some(EnvTarget::Preview), "which builds it again");
 }
@@ -229,7 +247,7 @@ fn places_a_promoted_preview_with_the_previews_when_production_fits_nowhere() {
     let world = World::new();
     called_in(&world, "s1", 300);
     let preview = preview_on(&world, "s1");
-    block_on(world.builds().promote(&[project()], &project(), &preview)).unwrap();
+    promoted_itself(&world, &preview);
     assert_eq!(placed(&world, EnvTarget::Production), Some(server("s1")), "s1 runs it already");
 }
 
@@ -239,7 +257,7 @@ fn places_a_preview_promoted_before_promotes_placed_anything_once_a_server_lacks
     called_in(&world, "s1", 4096);
     called_in(&world, "s2", 2048);
     let preview = preview_on(&world, "s1");
-    block_on(world.builds().deployments().promote(&project().id, &preview)).unwrap();
+    points_at(&world, &preview);
     assert_eq!(placed(&world, EnvTarget::Production), None);
     assert_eq!(rebuilt(&world, &preview, "s2"), None, "s2 was told to serve it, as every server was");
     assert_eq!(placed(&world, EnvTarget::Production), Some(server("s1")));
@@ -272,26 +290,28 @@ fn folder_beside_a_production_server() -> (World, RevisionId) {
 #[test]
 fn places_a_promoted_folder_where_it_was_built_since_no_other_server_can_build_it() {
     let (world, folder) = folder_beside_a_production_server();
-    block_on(world.builds().promote(&[project()], &project(), &folder)).unwrap();
+    promoted_itself(&world, &folder);
     assert_eq!(placed(&world, EnvTarget::Production), Some(server("s1")), "s2 would answer 503 for ever");
 }
 
 #[test]
-fn places_production_where_the_folder_it_goes_back_to_was_built() {
+fn never_goes_back_to_a_deployment_made_as_a_preview() {
     let (world, folder) = folder_beside_a_production_server();
     let after = preview_on(&world, "s1");
     // Promoted before promotes placed anything.
     for revision in [&folder, &after] {
-        block_on(world.builds().deployments().promote(&project().id, revision)).unwrap();
+        points_at(&world, revision);
     }
-    assert_eq!(block_on(world.builds().rollback(&[project()], &project())).unwrap().id, folder);
-    assert_eq!(placed(&world, EnvTarget::Production), Some(server("s1")));
+    let back = block_on(world.builds().rollback(&[project()], &project()));
+    assert_eq!(back, Err(DeployError::MadeAsPreview(folder).into()), "it holds the previews' key");
+    assert_eq!(world.production(), Some(after), "production serves what it served");
+    assert_eq!(placed(&world, EnvTarget::Production), None);
 }
 
 #[test]
 fn places_a_folder_promoted_before_promotes_placed_anything_once_a_server_lacks_it() {
     let (world, folder) = folder_beside_a_production_server();
-    block_on(world.builds().deployments().promote(&project().id, &folder)).unwrap();
+    points_at(&world, &folder);
     assert_eq!(rebuilt(&world, &folder, "s2"), None, "it has no commit to build again");
     assert_eq!(placed(&world, EnvTarget::Production), Some(server("s1")));
 }
