@@ -229,3 +229,24 @@ fn a_password_the_server_refuses_installs_nothing_and_is_not_repeated() {
     assert!(said.contains("refused the password") && !said.contains("guessed-wrong"), "{said}");
     assert!(commands(&world).is_empty());
 }
+
+#[test]
+fn shows_the_last_lines_of_an_install_cut_short_and_no_more_than_64_kb_of_them() {
+    let lines: Vec<String> = (1..=1_000).map(|n| format!("line {n}")).collect();
+    let shown = end_of_log(format!("{}\n", lines.join("\n")).as_bytes(), "wse1.a-key");
+    assert_eq!(shown.lines().collect::<Vec<_>>(), lines[800..]);
+    // One line without an end, of characters of three bytes each.
+    let shown = end_of_log("€".repeat(100_000).as_bytes(), "wse1.a-key");
+    assert!(shown.len() <= 64 * 1024 && shown.len() > 64 * 1024 - 3, "{} bytes", shown.len());
+    assert!(shown.chars().all(|c| c == '€'));
+}
+
+#[test]
+fn an_install_cut_short_inside_its_key_shows_none_of_it() {
+    let key = "wse1.team_a.srv_1.5.0123456789abcdef";
+    for kept in [key.len(), key.len() - 1, SHORTEST_REDACTED] {
+        let said = format!("WEFT_AGENT_TOKEN={key}\nWEFT_AGENT_TOKEN={}", &key[..kept]);
+        let shown = end_of_log(said.as_bytes(), key);
+        assert_eq!(shown, "WEFT_AGENT_TOKEN=[redacted]\nWEFT_AGENT_TOKEN=[redacted]", "{kept} bytes kept");
+    }
+}

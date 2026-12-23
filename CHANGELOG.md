@@ -37,6 +37,9 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   memory. Several new apps deployed at once spread over the servers that are free, where one server got them all and built
   them one after the other. `weft deploy --dry-run` names the server by the same rule. An app that is placed stays where it
   is (decision 0247).
+- **An install that is stopped because it says too much shows how it ended**: the last 200 lines Weft heard, as one that runs
+  out of time does. It only said that it was stopped. If a server prints the install key its script carries, an install's
+  output shows `[redacted]` in its place.
 
 ### Dashboard
 
