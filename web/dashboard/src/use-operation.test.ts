@@ -85,3 +85,21 @@ test("a read is waited for since the oldest one nothing has answered since, and 
   await settle();
   assert.equal(waitedSince("projects.get", inputs), undefined);
 });
+
+test("a read that never ends fails once its time is up, for all who share it, and the next is asked for anew", async () => {
+  let sent = 0;
+  globalThis.fetch = ((_url: string, { signal }: RequestInit) => {
+    sent += 1;
+    return new Promise((_, reject) => signal?.addEventListener("abort", () => reject(new Error("cut short"))));
+  }) as typeof fetch;
+  const inputs = { name: "hung" };
+  // A preload waits for good; the page that shares its read does not.
+  const preloaded = assert.rejects(read("projects.get", inputs, "on-its-way"), /cut short/);
+  await assert.rejects(read("projects.get", inputs, "on-its-way", 5), /cut short/);
+  await preloaded;
+  await settle();
+  assert.equal(sent, 1);
+  assert.equal(waitedSince("projects.get", inputs), undefined);
+  await assert.rejects(read("projects.get", inputs, "on-its-way", 5), /cut short/);
+  assert.equal(sent, 2);
+});

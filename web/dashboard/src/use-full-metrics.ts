@@ -4,7 +4,8 @@
 // then each server's own router, straight from the browser (it answers anyone holding the link, with no cookie), the
 // answers added up. A server that does not answer is named, and the rest are shown without it. Read again a minute
 // after each round ends, with fresh links, since each lasts five; a round that fails, or that no server answers,
-// leaves the last figures, for the page to say that they are old.
+// leaves the last figures, for the page to say that they are old. The links, and each router, have a minute to come: one
+// that never does is not waited for longer, so neither the control plane nor one silent server stops the rounds.
 
 import { call, type FullMetrics, readLink } from "@weft/sdk";
 import { useEffect, useState } from "react";
@@ -12,11 +13,10 @@ import { useEffect, useState } from "react";
 import { forMinutes, routersSlow, together, whyMissing } from "./full-metrics.ts";
 import { CONTROL_PLANE_SLOW, SLOW_MS, type Unanswered } from "./old-answer.tsx";
 import { asApiError } from "./use-operation.ts";
+import { GIVE_UP_MS, within } from "./within.ts";
 
 /** How long after a round the servers are read again, in milliseconds. */
 const EVERY_MS = 60_000;
-/** How long a server's router has to answer before it is named as missing: one silent server never stops the rounds. */
-const ROUTER_MS = 60_000;
 
 export interface Missing {
   readonly server: string;
@@ -31,17 +31,6 @@ export interface ServersRead extends Unanswered {
   readonly servers?: number;
   /** The servers that did not answer, and why. */
   readonly missing: readonly Missing[];
-}
-
-/** What the router at `url` answers within `ROUTER_MS`, unless `stop` comes first. */
-async function fromRouter(url: string, stop: AbortSignal): Promise<FullMetrics> {
-  const late = new AbortController();
-  const timer = setTimeout(() => late.abort(), ROUTER_MS);
-  try {
-    return await readLink<FullMetrics>(url, AbortSignal.any([stop, late.signal]));
-  } finally {
-    clearTimeout(timer);
-  }
 }
 
 /** What the page shows once a round has ended with these answers, given what it showed `was`. */
@@ -65,29 +54,24 @@ export function useFullMetrics(name: string, minutes: number): ServersRead {
     let next: ReturnType<typeof setTimeout> | undefined;
     let late: ReturnType<typeof setTimeout> | undefined;
     setState({ missing: [] });
-    /** Says what is slow once `SLOW_MS` have passed, or at once when the round was late already. */
-    function waitFor(what: () => string, already = false): () => boolean {
-      let said = already;
-      const say = () => {
-        said = true;
-        setState((was) => ({ ...was, slow: what() }));
-      };
+    /** Says what is slow once `SLOW_MS` have passed from now, when it is asked; until then what was said stays. */
+    function waitFor(what: () => string) {
       clearTimeout(late);
-      if (already) say();
-      else late = setTimeout(say, SLOW_MS);
-      return () => said;
+      late = setTimeout(() => setState((was) => ({ ...was, slow: what() })), SLOW_MS);
     }
     async function again() {
-      const wasLate = waitFor(() => CONTROL_PLANE_SLOW);
+      waitFor(() => CONTROL_PLANE_SLOW);
       try {
-        const { links } = await call("metrics.full", { name }, { signal: stop.signal });
+        const { links } = await within(GIVE_UP_MS, stop.signal, (signal) => call("metrics.full", { name }, { signal }));
         if (stop.signal.aborted) return;
         const names = links.map((link) => link.server);
         const waiting = new Set(names);
-        if (names.length > 0) waitFor(() => routersSlow([...waiting]), wasLate());
+        if (names.length > 0) waitFor(() => routersSlow([...waiting]));
         const answers = await Promise.allSettled(
-          links.map((link) =>
-            fromRouter(forMinutes(link.url, minutes), stop.signal).finally(() => waiting.delete(link.server)),
+          links.map(({ server, url }) =>
+            within(GIVE_UP_MS, stop.signal, (signal) =>
+              readLink<FullMetrics>(forMinutes(url, minutes), signal),
+            ).finally(() => waiting.delete(server)),
           ),
         );
         if (stop.signal.aborted) return;

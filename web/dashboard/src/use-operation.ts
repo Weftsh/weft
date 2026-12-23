@@ -10,6 +10,7 @@ import type { Outputs } from "@weft/sdk";
 import { useCallback, useEffect, useState } from "react";
 
 import { report } from "../errors/client-errors.ts";
+import { GIVE_UP_MS } from "./within.ts";
 
 /** An answer, and when it came. */
 export interface Answered<T> {
@@ -56,6 +57,10 @@ interface Latest {
   readonly at: number;
   /** When the oldest of the reads nothing has answered since was sent: this one's `at`, unless it replaced one. */
   readonly since: number;
+  /** Cuts it short, for everyone who shares it. */
+  readonly stop: AbortController;
+  /** What cuts it short, once someone will not wait for it for good. */
+  limit?: ReturnType<typeof setTimeout>;
   settled: boolean;
 }
 
@@ -96,29 +101,46 @@ function shares(latest: Latest | undefined, sharing: Sharing, now: number): late
   return sharing !== "on-its-way" && now - latest.at < sharing.startedWithinMs;
 }
 
-/** Reads `id`, or shares a read of the same inputs as `sharing` allows, and keeps the newest read's answer. */
+/** Gives a read up `ms` after it was sent, if it has not ended by then. */
+function giveUpAfter(latest: Latest, ms: number, now: number): void {
+  if (latest.settled) return;
+  latest.limit ??= setTimeout(() => latest.stop.abort(), latest.at + ms - now);
+}
+
+/**
+ * Reads `id`, or shares a read of the same inputs as `sharing` allows, and keeps the newest read's answer. With
+ * `withinMs`, a read that has not ended that long after it was sent fails, whether its page is still open or not.
+ */
 export function read<Id extends SessionOperationId>(
   id: Id,
   inputs: Inputs[Id],
   sharing: Sharing,
+  withinMs?: number,
 ): Promise<Outputs[Id]> {
   const key = keyOf(id, inputs);
   const was = kept.get(key);
   const now = Date.now();
-  if (shares(was?.latest, sharing, now)) return was.latest.answer as Promise<Outputs[Id]>;
-  const answer = call(id, inputs);
-  const latest: Latest = { answer, at: now, since: waitedSince(id, inputs) ?? now, settled: false };
+  if (shares(was?.latest, sharing, now)) {
+    if (withinMs !== undefined) giveUpAfter(was.latest, withinMs, now);
+    return was.latest.answer as Promise<Outputs[Id]>;
+  }
+  const stop = new AbortController();
+  const answer = call(id, inputs, { signal: stop.signal });
+  const latest: Latest = { answer, at: now, since: waitedSince(id, inputs) ?? now, stop, settled: false };
+  if (withinMs !== undefined) giveUpAfter(latest, withinMs, now);
   kept.set(key, { answered: was?.answered, latest });
+  const ended = () => {
+    latest.settled = true;
+    clearTimeout(latest.limit);
+  };
   answer.then(
     (data) => {
-      latest.settled = true;
+      ended();
       // An older read answering late never replaces a newer one's answer.
       if (kept.get(key)?.latest === latest) kept.set(key, { answered: { data, at: Date.now() }, latest });
     },
     // A refusal is the caller's to show; nothing is kept of it.
-    () => {
-      latest.settled = true;
-    },
+    ended,
   );
   return answer;
 }
@@ -131,7 +153,8 @@ export function preload<Id extends SessionOperationId>(id: Id, inputs: Inputs[Id
 
 /**
  * What `id` answers, read again `everyMs` after each answer or refusal when that is given. The wait starts when a read
- * ends, never when it starts: a read slower than the wait would be dropped for the next one, and never be shown.
+ * ends, never when it starts: a read slower than the wait would be dropped for the next one, and never be shown. One
+ * that has not ended after `GIVE_UP_MS` is a refusal, so a connection gone dead never stops the reads after it.
  */
 export function useOperation<Id extends SessionOperationId>(
   id: Id,
@@ -158,7 +181,7 @@ export function useOperation<Id extends SessionOperationId>(
     const asked = JSON.parse(key) as Inputs[Id];
     // A page opening shares a read still on its way (its preload's), so what it draws is never older than the
     // moment it was asked for; `reload()`, after a change, reads afresh.
-    read(id, asked, round.sharing).then(
+    read(id, asked, round.sharing, everyMs === undefined ? undefined : GIVE_UP_MS).then(
       (data) => current && ended({ data, last: { data, at: Date.now() } }),
       (error: unknown) => current && ended({ error: asApiError(error) }),
     );

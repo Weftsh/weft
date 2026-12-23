@@ -31,6 +31,7 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   plane took more than five seconds to answer, the Servers page said "Loading servers…" for good, and a page already open
   went on showing its old list as if it were live. Now a first answer that takes more than ten seconds says what is slow,
   and when a later one is late or fails, what the page had stays, with a line that says it is old and when it was read.
+  An answer that has not come after a minute is asked for again.
 - A server whose router does not answer the Metrics page within a minute is named there, and the rest are shown.
 
 ### Projects

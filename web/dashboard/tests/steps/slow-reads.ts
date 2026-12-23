@@ -67,10 +67,20 @@ async function holdBack(page: Page, what: string): Promise<void> {
   });
 }
 
-/** The oldest read on its way, once there is one. Those after it stay held: each takes as long as it did. */
+/**
+ * The oldest read on its way, once there is one. Those after it stay held: each takes as long as it did. The page's
+ * time goes on until then, in steps too short for the page to give a read up between two: it gives one up after a
+ * minute, and asks again a while after.
+ */
 async function oldest(page: Page, what: string): Promise<Route> {
   const now = heldBack(page, what);
-  await expect.poll(() => sameAsLast(now).length, `the page asks for the ${what}`).toBeGreaterThan(0);
+  const onItsWay = async () => {
+    if (sameAsLast(now).length === 0) await page.clock.runFor(5000);
+    return sameAsLast(now).length;
+  };
+  await expect
+    .poll(onItsWay, { message: `the page asks for the ${what}`, intervals: [100], timeout: 15_000 })
+    .toBeGreaterThan(0);
   const [route] = sameAsLast(now);
   if (!route) throw new Error(`no ${what} is on its way`);
   now.waiting = now.waiting.filter((other) => other !== route);
@@ -100,6 +110,13 @@ Given(
     await holdBack(page, "edge address");
   },
 );
+
+Given("my browser is older than {string}", async ({ page }, name: string) => {
+  await page.addInitScript((missing) => {
+    const [type = "", method = ""] = missing.split(".");
+    Reflect.deleteProperty((globalThis as unknown as Record<string, object>)[type] ?? {}, method);
+  }, name);
+});
 
 Given("the team has no server", async ({ page }) => {
   await page.route(READS["servers list"] ?? "", (route) => route.fulfill({ json: [] }));
@@ -133,7 +150,9 @@ When("the {string} come(s)", async ({ page }, what: string) => {
 });
 
 When("the {string} is/are refused, saying {string}", async ({ page }, what: string, message: string) => {
-  await (await oldest(page, what)).fulfill({ status: 500, json: { code: "internal", message } });
+  const route = await oldest(page, what);
+  await route.fulfill({ status: 500, json: { code: "internal", message } });
+  await (await route.request().response())?.finished();
 });
 
 Then("the page has asked for the {string} once", ({ page }, what: string) => {
@@ -162,12 +181,18 @@ Then("I am told {string} old, and when it was last read", async ({ page }, what:
   await expect(readAt(page, what)).toHaveText(before);
 });
 
+Then("I am told {string} old", async ({ page }, what: string) => {
+  await expect(readAt(page, what)).toBeVisible();
+});
+
 Then("I am not told {string} old", async ({ page }, what: string) => {
   await expect(readAt(page, what)).toHaveCount(0);
 });
 
 Then("{string} is on the page once", async ({ page }, text: string) => {
-  // Once every read refused has been drawn: a second notice would come with the second refusal.
-  await page.waitForLoadState("networkidle");
+  // Once every read refused has been drawn: a second notice would come with the second refusal. The refusals are all in
+  // by now ("is refused" waits for that), and the page never goes quiet while the reads after them are held.
+  await expect(page.getByText(text).first()).toBeVisible();
+  await page.clock.runFor(500);
   await expect(page.getByText(text)).toHaveCount(1);
 });

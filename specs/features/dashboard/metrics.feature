@@ -117,12 +117,67 @@ Feature: The dashboard: a project's metrics
     Given the "links to the servers" are slow to come
     When 61 seconds pass
     And the page asks for the "links to the servers"
-    And 61 seconds pass
-    Then I am told "These figures are" old, and when it was last read
-    And the page has asked for the "links to the servers" once
+    And 50 seconds pass
+    Then the page has asked for the "links to the servers" once
+    And I am told "These figures are" old, and when it was last read
     When the "links to the servers" are refused, saying "the database did not answer"
     Then I see "the database did not answer"
     And the figures say "900" requests
+
+  Scenario: Links to the servers that never come are given up on after a minute, and asked for again
+    Given the server counted 7 requests to "metrics-hung" a minute ago
+    And the server's router kept 900 requests ten days ago
+    And the page's timers run as the scenario says
+    When I open the metrics of "metrics-hung" signed in as "octocat"
+    Given the "links to the servers" are slow to come
+    When I look back over "14 days"
+    And the page asks for the "links to the servers"
+    And 61 seconds pass
+    Then I see "the control plane did not answer"
+    When 61 seconds pass
+    And the "links to the servers" come
+    Then the figures say "900" requests
+    And I do not see "the control plane did not answer"
+
+  Scenario: A router asked only once the links to the servers came late is not called slow at once
+    Given the server counted 7 requests to "metrics-late-links" a minute ago
+    And the server's router kept 900 requests ten days ago
+    And the page's timers run as the scenario says
+    When I open the metrics of "metrics-late-links" signed in as "octocat"
+    Given the "links to the servers" are slow to come
+    And the "router's answer" is slow to come
+    When I look back over "14 days"
+    And 12 seconds pass
+    Then I see "The control plane is slow to answer"
+    When the "links to the servers" come
+    And the page asks for the "router's answer"
+    And 5 seconds pass
+    Then I do not see "The router of srv_browser is slow to answer"
+    When 6 seconds pass
+    Then I see "The router of srv_browser is slow to answer"
+    When the "router's answer" comes
+    Then the figures say "900" requests
+
+  Scenario: One reason why neither the figures nor the routes can be read is said once
+    Given the server counted 10 requests to "metrics-once" a minute ago
+    And the page's timers run as the scenario says
+    When I open the metrics of "metrics-once" signed in as "octocat"
+    Then the figures say "10" requests
+    Given the "metrics" are slow to come
+    And the "links to the servers" are slow to come
+    When 61 seconds pass
+    And the "metrics" are refused, saying "the database did not answer"
+    And the "links to the servers" are refused, saying "the database did not answer"
+    Then "the database did not answer" is on the page once
+    And I am told "These figures are" old, and when it was last read
+
+  Scenario: What the servers keep is shown in a browser without AbortSignal.any
+    Given my browser is older than "AbortSignal.any"
+    And the server counted 7 requests to "metrics-older" a minute ago
+    And the server's router kept 900 requests ten days ago
+    When I open the metrics of "metrics-older" signed in as "octocat"
+    And I look back over "14 days"
+    Then the figures say "900" requests
 
   Scenario: A server whose router never answers is named within a minute, and not the control plane
     Given the server counted 7 requests to "metrics-silent" a minute ago

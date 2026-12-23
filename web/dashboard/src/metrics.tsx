@@ -121,7 +121,7 @@ function Counted({ project, period }: { project: Project; period: Period }) {
         <>
           <Figures minutes={minutes} />
           <Charts bars={bars(minutes, period, now)} period={period} />
-          <Old of={servers} what="The busiest routes and slowest requests are" />
+          <Old of={servers} what="The busiest routes and slowest requests are" above={[going]} />
           <MissingServers missing={servers.missing} what="the busiest routes and slowest requests" />
           <RoutesAndSlowest name={project.name} metrics={servers.metrics} />
           <Table name={project.name} minutes={minutes} />

@@ -18,7 +18,7 @@ import { DoFirewallTags } from "./do-firewall-tags.tsx";
 import { accountSize } from "./size-words.ts";
 import { EdgeAddress } from "./edge.tsx";
 import { Refused } from "./refused.tsx";
-import { Old, useUnanswered } from "./old-answer.tsx";
+import { Old, useUnanswered, type Unanswered } from "./old-answer.tsx";
 import { asApiError, type Read } from "./use-operation.ts";
 
 function Account({ cloud, onChanged }: { cloud: Cloud; onChanged: () => void }) {
@@ -128,32 +128,30 @@ function Account({ cloud, onChanged }: { cloud: Cloud; onChanged: () => void }) 
 interface Props {
   read: Read<readonly Cloud[]>;
   edge: Read<Outputs["edge.show"]>;
-  /** Why the servers above could not be read, when they could not: said there, so not again where no account is listed. */
-  said?: string | undefined;
+  /** How the reads of what is above are going: what is said there is not said again here. */
+  above: readonly Unanswered[];
   onChanged: () => void;
 }
 
-export function Clouds({ read, edge, said, onChanged }: Props) {
+export function Clouds({ read, edge, above, onChanged }: Props) {
   const going = useUnanswered(read);
   const clouds = read.last?.data;
   // With no account there is nothing on the page to be old.
-  if (!clouds?.length) {
-    return read.error && read.error.message !== said ? <Notice tone="error">{read.error.message}</Notice> : null;
-  }
+  if (!clouds?.length) return <Old of={{ error: going.error }} what="These accounts are" above={above} />;
   return (
     <>
       <section aria-labelledby="clouds-heading" className="grid gap-3">
         <h2 id="clouds-heading" className="text-base font-semibold">
           Cloud accounts
         </h2>
-        <Old of={going} what="These accounts are" />
+        <Old of={going} what="These accounts are" above={above} />
         <ul aria-label="Cloud accounts" className="divide-y divide-border rounded-lg border border-border bg-card">
           {clouds.map((cloud) => (
             <Account key={cloud.provider} cloud={cloud} onChanged={onChanged} />
           ))}
         </ul>
       </section>
-      <EdgeAddress clouds={clouds} read={edge} />
+      <EdgeAddress clouds={clouds} read={edge} above={[...above, going]} />
     </>
   );
 }

@@ -125,7 +125,7 @@ function Servers() {
         />
       ) : null}
       {!listed && !servers.error ? <Coming what="servers" slow={going.slow} /> : null}
-      <Clouds read={clouds} edge={edge} said={going.error} onChanged={reload} />
+      <Clouds read={clouds} edge={edge} above={[going]} onChanged={reload} />
       <Storage read={storage} onChanged={storage.reload} />
     </div>
   );

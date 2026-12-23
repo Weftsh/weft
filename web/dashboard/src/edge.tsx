@@ -12,16 +12,24 @@ import { useState } from "react";
 
 import { providerName } from "./cloud-words.ts";
 import { edgeBadge, standing, turnedOff, turnedOn } from "./edge-words.ts";
-import { Old, useUnanswered } from "./old-answer.tsx";
+import { Old, useUnanswered, type Unanswered } from "./old-answer.tsx";
 import { asApiError, type Read } from "./use-operation.ts";
 
-export function EdgeAddress({ clouds, read }: { clouds: readonly Cloud[]; read: Read<Outputs["edge.show"]> }) {
+interface Props {
+  clouds: readonly Cloud[];
+  read: Read<Outputs["edge.show"]>;
+  /** How the reads of what is above are going: what is said there is not said again here. */
+  above: readonly Unanswered[];
+}
+
+export function EdgeAddress({ clouds, read, above }: Props) {
   const { reload } = read;
   const going = useUnanswered(read);
   const [said, setSaid] = useState<string>();
   const [error, setError] = useState<string>();
   const [turning, setTurning] = useState(false);
-  if (!read.last) return read.error ? <Notice tone="error">{read.error.message}</Notice> : null;
+  const old = <Old of={going} what="The edge address is" above={above} />;
+  if (!read.last) return read.error ? old : null;
   const { edge } = read.last.data;
   const on = edge !== undefined && edge.ending === undefined;
   const status = edgeBadge(edge);
@@ -49,7 +57,7 @@ export function EdgeAddress({ clouds, read }: { clouds: readonly Cloud[]; read: 
         </h2>
         {status ? <Badge tone={status.tone}>{status.label}</Badge> : null}
       </div>
-      <Old of={going} what="The edge address is" />
+      {old}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-card px-4 py-3">
         <p className="min-w-0 flex-1 basis-60 break-words text-sm">
           <Words text={standing(edge)} />

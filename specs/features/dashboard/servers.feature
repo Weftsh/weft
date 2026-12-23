@@ -170,8 +170,8 @@ Feature: The dashboard: a team's servers
     When 6 seconds pass
     And the page asks for the "servers list"
     And 11 seconds pass
-    Then I am told "This list is" old, and when it was last read
-    And I see "The control plane is slow to answer"
+    Then I see "The control plane is slow to answer"
+    And I am told "This list is" old, and when it was last read
     And the server "srv_stale" is "online"
     When the "servers list" is refused, saying "the database did not answer"
     Then I see "the database did not answer"
@@ -204,6 +204,45 @@ Feature: The dashboard: a team's servers
     And the "servers list" is refused, saying "the database did not answer"
     And the "cloud accounts" are refused, saying "the database did not answer"
     Then "the database did not answer" is on the page once
+
+  Scenario: One reason why nothing on the page can be read is said once, over the servers
+    Given the page's timers run as the scenario says
+    When I open the servers signed in as "octocat"
+    Given the "servers list" is slow to come
+    And the team has a cloud account whose edge address is "203.0.113.51", both slow to come
+    When 6 seconds pass
+    And the "servers list" comes
+    And the "cloud accounts" come
+    And the "edge address" comes
+    Then the edge address is "203.0.113.51"
+    Given the "servers list" is slow to come
+    And the "cloud accounts" are slow to come
+    And the "edge address" is slow to come
+    When 6 seconds pass
+    And the "servers list" is refused, saying "the database did not answer"
+    And the "cloud accounts" are refused, saying "the database did not answer"
+    And the "edge address" is refused, saying "the database did not answer"
+    Then "the database did not answer" is on the page once
+    And I am told "This list is" old, and when it was last read
+    And the edge address is "203.0.113.51"
+
+  Scenario: A list that never comes is given up on after a minute, and asked for again
+    Given a server "srv_hung" with 256 MB has called in
+    And the page's timers run as the scenario says
+    When I open the servers signed in as "octocat"
+    Given the "servers list" is slow to come
+    When 6 seconds pass
+    And the page asks for the "servers list"
+    And 50 seconds pass
+    Then I see "The control plane is slow to answer"
+    And the page has asked for the "servers list" once
+    When 11 seconds pass
+    Then I see "the control plane did not answer"
+    And the server "srv_hung" is "online"
+    When the "servers list" comes
+    Then I am not told "This list is" old
+    And the server "srv_hung" is "online"
+    And the page never had two of the "servers list" on their way
 
   Scenario: A page opened again on the list it had says that it is old when the next is late
     Given a server "srv_kept" with 256 MB has called in
@@ -246,8 +285,11 @@ Feature: The dashboard: a team's servers
     And the "edge address" is refused, saying "the edge did not answer"
     Then I see "the accounts did not answer"
     And I see "the edge did not answer"
+    And I am told "The edge address is" old
     And I am told "These accounts are" old, and when it was last read
-    And I am told "The edge address is" old, and when it was last read
+    And "the control plane did not answer" is on the page once
+    When the "cloud accounts" come
+    Then I am told "The edge address is" old, and when it was last read
     And the edge address is "203.0.113.50"
     And axe finds nothing wrong at desktop and phone widths
     And nothing scrolls sideways on a phone

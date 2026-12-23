@@ -39,20 +39,39 @@ export function useUnanswered({ since, error, last }: Read<unknown>): Unanswered
   return { error: error?.message, slow, at: last?.at };
 }
 
+/** Why the newest read has not answered, in words. */
+const why = ({ error, slow }: Unanswered) => error ?? slow;
+
 /** Whether what is shown is not what the newest read says. */
-export function isOld({ error, slow }: Unanswered): boolean {
-  return error !== undefined || slow !== undefined;
+export function isOld(read: Unanswered): boolean {
+  return why(read) !== undefined;
 }
 
-/** The line over an answer whose newest read failed or is late; nothing while reads answer. `what`: "This list is". */
-export function Old({ of, what }: { of: Unanswered; what: string }) {
+interface OldProps {
+  of: Unanswered;
+  /** What it is the answer to: "This list is". */
+  what: string;
+  /** What the page says above this already: the same reason is not said twice, only a time that is not the same. */
+  above?: readonly Unanswered[];
+}
+
+/** The lines over an answer whose newest read failed or is late; nothing while reads answer. */
+export function Old({ of, what, above = [] }: OldProps) {
   const now = useNow(60_000);
-  if (!isOld(of)) return null;
-  const line = of.at === undefined ? undefined : `${what} old: last read at ${stamp(of.at, now)}.`;
+  const reason = why(of);
+  if (reason === undefined) return null;
+  const at = (answer: Unanswered) => (answer.at === undefined ? undefined : stamp(answer.at, now));
+  const time = at(of);
+  const line = time === undefined ? undefined : `${what} old: last read at ${time}.`;
+  const said = above.filter((other) => why(other) === reason);
+  if (said.length > 0) {
+    if (line === undefined || said.some((other) => at(other) === time)) return null;
+    return <p className="text-sm text-muted-foreground">{line}</p>;
+  }
   return (
     <Notice tone={of.error === undefined ? "note" : "error"}>
       <p>
-        <Words text={of.error ?? of.slow ?? ""} />
+        <Words text={reason} />
       </p>
       {line ? <p>{line}</p> : null}
     </Notice>
