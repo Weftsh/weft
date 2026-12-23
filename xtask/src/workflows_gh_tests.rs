@@ -73,29 +73,52 @@ fn refuses_what_hides_the_failure() {
         "(x=$(gh api a)) && y",
         "! x=$(gh api a)",
         "y && ! x=$(gh api a)",
+        // Of what an `if` or a `while` asks, only the last command decides.
+        "if x=$(gh api a); y; then z; fi",
+        "if ! x=$(gh api a); y; then z; fi",
+        "while x=$(gh api a)\n  y; do z; done",
     ] {
         assert!(refused(line) > 0, "{line}");
     }
 }
 
+/// Each form the check allows because `set -e` stops there, or because the line itself looks at the failure, is run by
+/// bash with a `gh` that fails: the list is held against bash, not against what we think of it.
 #[test]
-fn passes_the_whole_right_side_of_an_assignment() {
+fn passes_the_assignments_that_bash_stops_at() {
     for line in [
         "x=$(gh api a)",
         "x+=\"$(gh api a)\"",
         "  x=\"$(gh release view \"v$V\" --json assets --jq '.assets[].name')\"",
-        "x=$(gh api a 2> /dev/null) || true",
-        "x=$(gh api \"a/$(basename \"$b\")\" |\n  jq -r '.runs[]\n    | select(.n > 1 and (.b == \"main\"))\n    | \"\\(.id) (\"')\n",
-        "[ -z \"$2\" ] || x=$(gh api a)",
+        "x=$(gh api \"a/$(basename \"$b\")\" |\n  sed -n 's/.*(\"//p\n    s/a) b//p')\n",
+        "[ -z \"$b\" ] || x=$(gh api a)",
         "if x=$(gh api a); then y=$(gh api b); else z=$(gh api c); fi",
         "if ! x=$(gh api a); then exit 1; fi",
+        "if x=$(gh api a)\nthen y; else exit 1; fi",
+        "until x=$(gh api a); do exit 1; done",
+        "if x=$(gh api a) || exit 1; then y; fi",
         "y && x=$(gh api a)",
         "{ x=$(gh api a); } || exit 1",
-        "case $a in\n  b) x=$(gh api a) ;;\nesac",
-        "ask() { x=$(gh api a); }",
+        "case $b in\n  b) x=$(gh api a) ;;\nesac",
+        "ask() { x=$(gh api a); }\nask",
         "(x=$(gh api a))",
-        "one \\\n  two\nx=$(gh api a) # and why",
+        "echo \\\n  two\nx=$(gh api a) # and why",
         "x=$(gh api a) \\\n  || exit 1",
+    ] {
+        assert_eq!(refused(line), 0, "{line}");
+        let script = format!("gh() {{ return 1; }}; y() {{ :; }}; b=b\n{line}\necho went on");
+        let out = Command::new("bash").args(["-eo", "pipefail", "-c", &script]).output().unwrap();
+        let said = String::from_utf8([out.stdout, out.stderr].concat()).unwrap();
+        assert!(!out.status.success() && !said.contains("went on"), "{line}: {said}");
+        assert!(!said.contains("bash:"), "bash cannot read {line}: {said}");
+    }
+}
+
+#[test]
+fn passes_what_says_it_goes_on_and_what_does_not_ask() {
+    for line in [
+        "x=$(gh api a 2> /dev/null) || true",
+        "x=$(gh api a |\n  jq -r '.runs[]\n    | select(.n > 1 and (.b == \"main\"))\n    | \"\\(.id) (\"')\n",
         "      - run: x=$(gh api a)",
         "# never `echo \"$(gh api a)\"` here",
         "x=$(ghost a) y=$(gh-pages b)",
