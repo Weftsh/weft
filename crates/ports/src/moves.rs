@@ -11,10 +11,10 @@ use crate::ServerStoreError;
 /// Moves, by id.
 ///
 /// - `book` records a booked move only if its app is placed on the server it leaves, no move of that app is in
-///   flight, neither server takes part in a move in flight, its target stands active, is the move's team's and
-///   is labelled for the app (`Need::for_environment`) as its labels stand then, and no spread of the app runs on its
-///   target (`SpreadStore`). It says whether it did. A booking holds the target's
-///   room from then on (`weft_domain::moves::with_bookings`).
+///   flight, neither server takes part in a move in flight, its target stands active, is the move's team's and is
+///   labelled for the app (`Need::for_environment`) as its labels stand then, and no spread of the app runs on its
+///   target (`SpreadStore`). It says whether it did. A booking holds the target's room from then on
+///   (`weft_domain::moves::with_bookings`).
 /// - `advance` takes one step of the move's table (`weft_domain::moves::TRANSITIONS`) from the phase it is in now,
 ///   and says whether it could: a compare-and-set, so of a switch and a cancellation one wins. A switch also moves
 ///   the app's placement to the target in the same step, only while it is still placed on the server it leaves. A

@@ -9,8 +9,8 @@
 //! kept for one more production app (the warm spare), and each server's load (`crate::autoscale_load`): its CPU, and
 //! its apps' requests and how long their answers take, held for some minutes or forecast from their trend. A busy
 //! server's production spreads to a quiet server that takes spreads, and any other app moves to a quiet server
-//! labelled for it with room (`crate::autoscale_spread`); with none, a server is added for it. A production's newest spread ends once its
-//! servers are quiet (decision 0178).
+//! labelled for it with room (`crate::autoscale_spread`); with none, a server is added for it. A production's newest
+//! spread ends once its servers are quiet (decision 0178).
 
 use std::collections::BTreeSet;
 use std::time::Duration;

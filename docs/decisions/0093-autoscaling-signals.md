@@ -101,6 +101,6 @@ or for builds.
   no server is quiet. A new server takes every kind until its team labels it. The activity log says "no quiet server that
   takes one of its apps has room for it".
 - **An app already on a server stays** when the labels change (decision 0024), also one whose move there is booked.
-- **The model.** In `Autoscaler.tla` each server takes some kinds of app and a person may change which at any time; no app
-  lands on a server that does not take its kind at that moment. A version that re-checks everything but the label must
+- **The model.** In `Autoscaler.tla` each server takes some kinds of app and a person may change which at any time; no move
+  lands its app on a server that does not take its kind at that moment. A version that re-checks everything but the label must
   break.

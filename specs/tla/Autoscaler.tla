@@ -15,9 +15,10 @@
 (*                                                                         *)
 (* Each server takes some kinds of app (its labels, decision 0024), a new  *)
 (* one all of them, and a person may change which at any time. An app only *)
-(* goes to a server that takes its kind at that moment; one already there  *)
+(* moves to a server that takes its kind at that moment; one already there *)
 (* stays when the labels change. A move lands here as it is booked, which  *)
 (* is when the store reads the labels: `Moves` has the steps after that.   *)
+(* Placing a waiting app is one step here: `Placement` has its races.      *)
 (*                                                                         *)
 (* Naive = TRUE applies a decision as it was made, without the re-check.   *)
 (* UncheckedRelieve = TRUE re-checks every decision but a relief, which    *)
@@ -171,10 +172,9 @@ AlwaysAnActiveServer == Active # {}
 DestroyOnlyEmptyDraining ==
     [][\A s \in Servers : (srv[s] # "absent" /\ srv'[s] = "absent") => (srv[s] = "draining" /\ ~Hosts(s))]_vars
 
-\* Never does an app land on a server that does not take its kind at that moment, by a relief, a drain or the
-\* scheduler.
-AppsLandWhereTaken ==
-    [][\A a \in Apps : (where'[a] # where[a]) => KindOf[a] \in takes[where'[a]]]_vars
+\* Never does a move, a relief's or a drain's, land its app on a server that does not take its kind at that moment.
+MovesLandWhereTaken ==
+    [][\A a \in Apps : (where[a] # None /\ where'[a] # where[a]) => KindOf[a] \in takes[where'[a]]]_vars
 
 \* Every app waiting for a server gets one, unless a person leaves no active server that takes its kind.
 WaitingAppsArePlaced ==

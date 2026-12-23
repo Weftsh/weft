@@ -692,8 +692,8 @@ which holds room on the target from the booking, places nothing, and runs nothin
 - `AlwaysAnActiveServer`: scaling in never leaves the pool with nowhere to put an app.
 - `DestroyOnlyEmptyDraining`: a scale-in and a scale-out never act on the same server at once; a server is
   destroyed only while draining and empty, so an undrain or a move that reached it first wins.
-- `AppsLandWhereTaken`: no app lands on a server that does not take its kind at that moment, by a relief, a drain or
-  the scheduler, whoever changes the labels meanwhile. An app already there stays.
+- `MovesLandWhereTaken`: no move, a relief's or a drain's, lands its app on a server that does not take its kind at that
+  moment, whoever changes the labels meanwhile. An app already there stays.
 - `WaitingAppsArePlaced`: every app waiting for a server gets one, unless no active server takes its kind.
 
 Without the apply-time re-check (`still_valid` in code, `Valid` in the model) every one of the first four safety
