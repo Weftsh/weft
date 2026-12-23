@@ -42,6 +42,8 @@ pub struct AppLoad {
     pub memory_mb: u64,
     /// Whether it may move: not a production a custom domain reaches by this server's address (decision 0071).
     pub movable: bool,
+    /// Asked, it may not move to even servers out now (decision 0246): that alone, so a busy server may still give it up.
+    pub passed_over: bool,
     /// Whether it may spread to another server (decision 0178): only ever a production anyone may reach, not moving.
     pub may_spread: bool,
     /// Whether it runs here as a spread of a production whose home is another server: it never moves, and counts as

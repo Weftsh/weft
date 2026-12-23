@@ -805,7 +805,7 @@ but the relief's label, and its app lands on a server that a person said takes i
 For evening out, `AutoscalerMC.must-fail-even.cfg` moves an app whenever the other server is emptier: a server's only app
 goes to the empty one and, a day later, back, for ever. `AutoscalerMC.must-fail-even-unchecked.cfg` books a decision without
 looking again: two instances each move an app, and the emptiest server becomes the fullest. So the booking asks the rule again
-under the lock `MoveStore::book` holds. `AutoscalerMC.must-fail-even-again.cfg` does not let an app rest whose move was
+under the pool's lock, in `MoveStore::book_even`. `AutoscalerMC.must-fail-even-again.cfg` does not let an app rest whose move was
 cancelled: it comes first again at once, and no other ever moves.
 
 Every model the PRD lists is written: lifecycle, alias swap, auth session, agent update and autoscaler, plus

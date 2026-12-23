@@ -205,6 +205,10 @@ fn holds_at_the_accounts_limit_and_says_so_once() {
 impl World {
     /// A project of `team`'s, with a build waiting for a server.
     fn waiting_build(&self, team: &TeamId, project: &str) {
+        self.waiting_build_of(team, project, EnvTarget::Production);
+    }
+
+    fn waiting_build_of(&self, team: &TeamId, project: &str, environment: EnvTarget) {
         let created = Project {
             id: ProjectId::parse(project).unwrap(),
             team: team.clone(),
@@ -227,7 +231,7 @@ impl World {
                 revision: RevisionId::parse("rev_1").unwrap(),
                 repo: RepoRef::parse("acme/shop").unwrap(),
                 branch: "main".to_owned(),
-                environment: weft_domain::EnvTarget::Production,
+                environment,
                 commit: None,
                 root: None,
                 pushed: false,
@@ -323,6 +327,10 @@ mod accounts;
 mod alerts;
 #[path = "autoscaling_edge_tests.rs"]
 mod edge;
+#[path = "autoscaling_evens_tests.rs"]
+mod evens;
+#[path = "autoscaling_evens_model_tests.rs"]
+mod evens_model;
 #[path = "autoscaling_load_tests.rs"]
 mod load;
 #[path = "autoscaling_moves_tests.rs"]

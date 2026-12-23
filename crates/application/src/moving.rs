@@ -216,7 +216,7 @@ where
             {
                 changed = true;
                 let app = self.app(&moving.project, moving.environment).await?;
-                let what = format!("moved {app} from {} to {}", moving.from, moving.to);
+                let what = moved(&app, moving);
                 self.log(moving.cause.as_str(), what, "it runs there, and the names point there".to_owned())
                     .await?;
             }
@@ -325,6 +325,18 @@ where
         Ok(self.activity.record(entry).await?)
     }
 }
+
+/// What the log says once `moving`, of `app`, is over.
+pub(crate) fn moved(app: &str, moving: &Move) -> String {
+    format!("{MOVED}{app} from {} to {}", moving.from, moving.to)
+}
+
+/// Whether `entry` says that a move is over (`moved`): the end of what was told as it was booked, and no new action.
+pub(crate) fn says_moved(entry: &Activity) -> bool {
+    entry.what.starts_with(MOVED)
+}
+
+const MOVED: &str = "moved ";
 
 /// An app in a person's words, `shop's production` or `shop's previews`, by its project's name among `projects`, or
 /// its id where the project is gone.

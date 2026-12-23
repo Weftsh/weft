@@ -6,7 +6,6 @@ use weft_adapter_fakes::{
     MemoryProjects, MemoryServers,
 };
 use weft_adapter_github::{GitHubAppClient, GitHubOAuth};
-use weft_adapter_postgres::PgStores;
 use weft_adapter_system::{RandomIds, SystemClock};
 use weft_adapter_vercel::VercelApi;
 use weft_adapter_webrisk::WebRisk;
@@ -16,7 +15,7 @@ use weft_control_plane::names_publish::publish_names;
 use weft_control_plane::secret_keys::SecretKeys;
 use weft_control_plane::stopping::signalled;
 use weft_control_plane::telemetry::Events;
-use weft_control_plane::{AppState, Config, InMemory, Postgres, StoreSet, Stores, router};
+use weft_control_plane::{AppState, Config, InMemory, Postgres, Stores, router};
 
 /// jemalloc in place of the C library's allocator (decision 0103).
 #[global_allocator]
@@ -41,7 +40,7 @@ async fn main() -> anyhow::Result<()> {
             let stores =
                 weft_control_plane::database_settings::connect(url, |key| std::env::var(key).ok()).await?;
             eprintln!("projects, deployments, jobs and variables are kept in Postgres");
-            let stores = every_store(&stores);
+            let stores = Postgres::every_store(&stores);
             // Claims held here hear of changes made on the other control planes on this database (decision 0043).
             let changes = Changes::shared(stores.0.change_feed())
                 .await
@@ -99,42 +98,6 @@ async fn main() -> anyhow::Result<()> {
             serve(with_github(state, &config), &config, telemetry).await
         }
     }
-}
-
-/// One pool serves every store.
-fn every_store(s: &PgStores) -> StoreSet<Postgres> {
-    (
-        s.clone(),
-        s.clone(),
-        s.clone(),
-        s.clone(),
-        s.clone(),
-        s.clone(),
-        s.clone(),
-        s.clone(),
-        s.clone(),
-        s.clone(),
-        s.clone(),
-        s.clone(),
-        s.clone(),
-        s.clone(),
-        s.clone(),
-        s.clone(),
-        s.clone(),
-        s.clone(),
-        s.clone(),
-        s.clone(),
-        s.clone(),
-        s.clone(),
-        s.clone(),
-        s.clone(),
-        s.clone(),
-        s.clone(),
-        s.clone(),
-        s.clone(),
-        s.clone(),
-        s.clone(),
-    )
 }
 
 /// Seals, signs and checks under the keys the secret key derives, when the control plane was given one.

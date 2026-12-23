@@ -100,12 +100,7 @@ pub(crate) fn chrome() -> Option<String> {
 
 /// `pnpm <args>` in `dir`, with `env` set, never stopping to ask whether corepack may download pnpm.
 pub(crate) fn pnpm(dir: &Path, args: &[&str], env: &[(&str, &str)]) -> Result {
-    let status = Command::new("pnpm")
-        .args(args)
-        .current_dir(dir)
-        .envs(env.iter().copied())
-        .env("COREPACK_ENABLE_DOWNLOAD_PROMPT", "0")
-        .status()?;
+    let status = pnpm_command(dir, args, env)?.status()?;
     if status.success() {
         Ok(())
     } else {
@@ -113,9 +108,28 @@ pub(crate) fn pnpm(dir: &Path, args: &[&str], env: &[(&str, &str)]) -> Result {
     }
 }
 
+fn pnpm_command(dir: &Path, args: &[&str], env: &[(&str, &str)]) -> Result<Command> {
+    let mut command = gates::command(dir, "pnpm", args, env)?;
+    command.env("COREPACK_ENABLE_DOWNLOAD_PROMPT", "0");
+    Ok(command)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The web's tests start here, and not by `gates::run_with`: they too leave the repository a commit is made in alone.
+    #[test]
+    fn pnpm_is_not_told_which_repository_a_commit_is_made_in() {
+        let told = [("GIT_DIR", "/ours/.git"), ("GIT_INDEX_FILE", "/ours/.git/index")];
+        let command = pnpm_command(Path::new("."), &["run", "test"], &told).unwrap();
+        for (name, _) in told {
+            assert!(
+                command.get_envs().any(|(key, value)| key == name && value.is_none()),
+                "{name} reaches pnpm"
+            );
+        }
+    }
 
     fn of(changed: &[&str]) -> Pages {
         Pages::of(&changed.iter().map(|file| (*file).to_owned()).collect::<Vec<_>>())
