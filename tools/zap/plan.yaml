@@ -2,7 +2,8 @@
 # The script serves the control plane on 127.0.0.1:4780 (the operator's token added to every request to it, by ZAP's
 # own ZAP_AUTH_HEADER_* settings) and a router on :8180 with a static site, an app and a protected preview. Free hosts
 # are filled in at run time (`__SITE_HOST__`, `__SHOP_HOST__`, `__PREVIEW_HOST__`) from `weft projects get` /
-# deployments (decision 0195). ZAP reads this file from /zap/wrk, the folder the script hands it, and writes its
+# deployments (decision 0195), by tools/lib/zap_plan.py; a pattern is in single quotes, where YAML leaves its
+# backslashes alone. ZAP reads this file from /zap/wrk, the folder the script hands it, and writes its
 # reports there.
 env:
   contexts:
@@ -15,17 +16,17 @@ env:
       urls:
         - http://__SITE_HOST__:8180/
       includePaths:
-        - "http://__SITE_HOST_RE__:8180/.*"
+        - 'http://__SITE_HOST_RE__:8180/.*'
     - name: app
       urls:
         - http://__SHOP_HOST__:8180/
       includePaths:
-        - "http://__SHOP_HOST_RE__:8180/.*"
+        - 'http://__SHOP_HOST_RE__:8180/.*'
     - name: preview
       urls:
         - http://__PREVIEW_HOST__:8180/
       includePaths:
-        - "http://__PREVIEW_HOST_RE__:8180/.*"
+        - 'http://__PREVIEW_HOST_RE__:8180/.*'
   parameters:
     failOnError: true
     failOnWarning: false
