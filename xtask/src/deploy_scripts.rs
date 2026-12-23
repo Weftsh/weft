@@ -197,3 +197,7 @@ mod build_tests;
 #[cfg(test)]
 #[path = "deploy_scripts_secrets_tests.rs"]
 mod secrets_tests;
+
+#[cfg(test)]
+#[path = "deploy_scripts_caddy_tests.rs"]
+mod caddy_tests;
