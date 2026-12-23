@@ -277,8 +277,11 @@ impl ComputeProvider for FakeCloud {
         if *region != server {
             return Err(ProviderError::Rejected(format!("{id} is in {region}, and {machine} in {server}")));
         }
+        if self.begins_to_move(id, machine)? {
+            return Ok(());
+        }
         address.routed_to = Some(machine.to_owned());
-        Ok(())
+        self.answers_for_a_move()
     }
 
     async fn delete_address(&self, token: &str, id: &str) -> Result<(), ProviderError> {

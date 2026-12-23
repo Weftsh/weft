@@ -1,6 +1,7 @@
 //! Where the control plane keeps each team's edge (decision 0086, `specs/tla/EdgeAddress.tla`), beside the servers
 //! whose standings a change of it is judged against: whatever keeps servers keeps edges, under the same lock.
 
+use std::collections::BTreeSet;
 use std::future::Future;
 
 use weft_domain::{EdgeAsked, EdgeRecord, ServerId, TeamId, Timestamp};
@@ -35,7 +36,10 @@ pub enum EdgeWritten {
 ///   edge stands as `edge` was read, at its revision, and no name belongs there (`EdgeRecord::has_names`): one that
 ///   took names again meanwhile has them (`specs/tla/EdgeGivenBack.tla`). It leaves the revision, and each write that
 ///   moves that on forgets it. `edge_made_in` records, once, the region that `edge`'s address was made in, where the
-///   record keeps none. Both say whether they did.
+///   record keeps none. `edge_routes` records the servers the provider may route the address to
+///   (`EdgeRecord::routes`), only while the edge stands as `edge` was read: its address, its revision and what it said of
+///   them, so that a write that comes late never replaces a newer one. It leaves the revision, which leaves them. Each says
+///   whether it did.
 /// - `lock_edge` takes the team's edge lock, waiting while another holds it, until `unlock_edge` gives it back: a
 ///   provider call for the edge, and the destroy of a server, each read and act under it (the model's `Reconcile`
 ///   and `Destroy`). A lock that is dropped is given back too, soon after; one whose holder is gone is not kept.
@@ -82,6 +86,12 @@ pub trait EdgeStore: Send + Sync {
         &self,
         edge: &EdgeRecord,
         region: &str,
+    ) -> impl Future<Output = Result<bool, ServerStoreError>> + Send;
+
+    fn edge_routes(
+        &self,
+        edge: &EdgeRecord,
+        routes: &BTreeSet<ServerId>,
     ) -> impl Future<Output = Result<bool, ServerStoreError>> + Send;
 
     fn forget_edge(

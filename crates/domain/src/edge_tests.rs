@@ -48,6 +48,7 @@ fn record(holder: Option<&str>, standby: Option<&str>) -> EdgeRecord {
         region: Some("fsn1".into()),
         holder: holder.map(id),
         standby: standby.map(id),
+        routes: Default::default(),
         revision: 1,
         since: Timestamp::from_millis(0),
         ending: None,
@@ -172,6 +173,14 @@ fn a_server_has_a_part_in_the_edge_while_it_may_hold_the_address_or_the_edge_nam
         [&may[..], &["srv_unsaid"]].concat(),
         "the standby drains, and is named no more"
     );
+    let routes = ["srv_holder", "srv_draining", "srv_previews", "srv_ssh"].map(id).into();
+    let mut routed = [&may[..], &["srv_draining", "srv_previews", "srv_unsaid"]].concat();
+    routed.sort_unstable();
+    assert_eq!(
+        having(&EdgeRecord { routes, ..unnamed }),
+        routed,
+        "visitors arrive where the address is, whatever became of the server, while it has a machine"
+    );
     let long_ago = EdgeRecord { region: None, ..edge };
     assert_eq!(
         having(&long_ago),
@@ -180,6 +189,25 @@ fn a_server_has_a_part_in_the_edge_while_it_may_hold_the_address_or_the_edge_nam
     );
     let gone = record(Some("srv_gone"), None);
     assert!(!having(&gone).contains(&"srv_gone".to_owned()), "one the team no longer has");
+}
+
+/// The model's `Before`, and what `Reconcile` leaves of it: only a read of the address at the holder drops a server.
+#[test]
+fn an_address_may_be_routed_where_it_was_asked_for_until_it_is_read_at_the_holder() {
+    let read = |holder: Option<&str>, routes: &[&str], at: Option<&str>| {
+        let edge = EdgeRecord { routes: routes.iter().map(|s| id(s)).collect(), ..record(holder, None) };
+        let after = edge.routes_read(at.map(id).as_ref()).into_iter();
+        after.map(|id| id.to_string()).collect::<Vec<_>>()
+    };
+    let (a, b, c) = (Some("srv_a"), Some("srv_b"), Some("srv_c"));
+    assert_eq!(read(b, &["srv_a"], a), ["srv_a", "srv_b"], "it is about to be asked for");
+    assert_eq!(read(b, &["srv_a", "srv_b"], a), ["srv_a", "srv_b"], "whatever the provider said");
+    assert_eq!(read(c, &["srv_a", "srv_b"], a), ["srv_a", "srv_b", "srv_c"], "the move to b may still run");
+    assert_eq!(read(b, &["srv_a", "srv_b"], b), ["srv_b"], "it is there");
+    assert_eq!(read(b, &["srv_a"], None), ["srv_a", "srv_b"], "at no server of Weft's");
+    assert_eq!(read(a, &[], a), ["srv_a"], "an edge from before this was kept");
+    assert_eq!(read(None, &[], a), ["srv_a"], "with nobody to hold it");
+    assert!(read(None, &[], None).is_empty());
 }
 
 #[test]

@@ -356,5 +356,8 @@ mod cloud_tokens;
 #[path = "edge_last_server_tests.rs"]
 mod last_server;
 
+#[path = "edge_moves_tests.rs"]
+mod moves;
+
 #[path = "edge_routing_tests.rs"]
 mod routing;

@@ -98,6 +98,10 @@ apex needs an A record that follows it (decision 0064). How does a team get one 
     while the provider may still route the address to it, whatever became of it. For that the edge's record says that
     the address may be routed to a server before the provider is asked to move it there, not only once the provider has
     answered, as an answer can be lost; and a table is built from the servers first and the edge's record after them.
+    Nor does the provider's yes take a server off that record (23 December 2026): DigitalOcean and Hetzner say it before
+    they have moved the address, and the move may fail. Each server it was asked for stays, until a pass has read the
+    address at the holder or the server's machine is destroyed. An edge from before the record said this says nothing of
+    it until the next pass has asked the provider.
   - *Quiet is not failed.* A holder whose agent has not called for a minute has its router asked, as failover asks it
     (decision 0177). While that answers, it keeps the address, as an app stays on such a server: its visitors are
     served, and a move would break their connections to mend nothing. Its table grows old meanwhile, so once its agent
