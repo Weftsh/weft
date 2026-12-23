@@ -3,9 +3,10 @@
 //! provider is asked; and each provider is brought to the record under the team's edge lock, so two control planes
 //! looking at once agree (`specs/tla/EdgeAddress.tla`).
 
+use std::sync::Arc;
 use std::time::Duration;
 
-use tokio::sync::watch;
+use tokio::sync::{Semaphore, watch};
 use weft_application::Edge;
 use weft_domain::{Activity, CloudKind, EdgeAsked, TeamId};
 use weft_ports::{Clock, EdgeStore, Ids, Sealer};
@@ -65,24 +66,51 @@ async fn choose_every_team<S: Stores>(state: &AppState<S>) -> Vec<Looked> {
     done
 }
 
-/// The most teams of one cloud whose addresses are seen to at once: each holds one of the connections kept for locks
-/// until its provider answers, and those are few (`weft_adapter_postgres`'s `locks.rs`).
-const TOGETHER: usize = 3;
-// Every cloud is looked at beside the others. However slow all of them are, six locks are left for what people ask.
-const _: () = assert!(TOGETHER * CloudKind::ALL.len() + 6 <= weft_adapter_postgres::MOST_LOCKS as usize);
+/// How many teams' addresses are seen to at once: each look holds one of the locks this control plane may hold until its
+/// provider answers, and those are few (`weft_adapter_postgres`'s `Shares`, decision 0244).
+#[derive(Debug, Clone)]
+pub(crate) struct EdgePlaces {
+    /// Of one cloud, so that one that hangs leaves places for the others, where there are places for all of them.
+    each: usize,
+    /// Of every cloud together, so that however slow all of them are, some locks are left for what people ask.
+    all: Arc<Semaphore>,
+}
+
+impl EdgePlaces {
+    /// Nine of sixteen locks, and the same part of fewer: never the last one, and one look at least.
+    pub(crate) fn among(locks: u32) -> Self {
+        let all = usize::try_from(locks).unwrap_or(usize::MAX).saturating_mul(9) / 16;
+        let all = all.clamp(1, 9);
+        Self { each: (all / CloudKind::ALL.len()).max(1), all: Arc::new(Semaphore::new(all)) }
+    }
+
+    /// How many more looks may be taken now.
+    #[cfg(test)]
+    pub(crate) fn free(&self) -> usize {
+        self.all.available_permits()
+    }
+}
+
+impl Default for EdgePlaces {
+    fn default() -> Self {
+        Self::among(16)
+    }
+}
 
 /// The other half, for the teams whose address is in `cloud`: the provider brought to each record, then asked of every
 /// address that was asked of it and that no edge holds (`Edge::settle`). What each wrote in its team's activity log, or
-/// why it could not. `TOGETHER` teams at once, so one whose account is slow to answer for keeps the others from no look.
+/// why it could not. A few teams at once (`EdgePlaces`), so one whose account is slow to answer for keeps the others from no look.
 async fn bring_every_team_in<S: Stores>(state: &AppState<S>, cloud: CloudKind) -> Vec<Looked> {
     let edges = match state.servers.edges().await {
         Ok(edges) => edges,
         Err(error) => return vec![(None, Err(error.to_string()))],
     };
     let teams = edges.into_iter().filter(|edge| edge.cloud == cloud).map(|edge| edge.team).collect();
-    let brought = teams_together(TOGETHER, teams, |team| {
+    let brought = teams_together(state.database.edge_places.each, teams, |team| {
         let state = state.clone();
         async move {
+            let _place =
+                state.database.edge_places.all.acquire().await.map_err(|closed| closed.to_string())?;
             let provider = state
                 .provider(cloud)
                 .ok_or_else(|| format!("this control plane reaches no {} account", cloud.as_str()))?;
@@ -105,9 +133,11 @@ async fn bring_every_team_in<S: Stores>(state: &AppState<S>, cloud: CloudKind) -
 async fn settle_each<S: Stores>(state: &AppState<S>, asked: Vec<EdgeAsked>) -> Vec<Looked> {
     let teams = asked.iter().map(|asked| asked.team.clone()).collect();
     let mut asked = asked.into_iter();
-    let settled = teams_together(TOGETHER, teams, |team| {
+    let settled = teams_together(state.database.edge_places.each, teams, |team| {
         let (state, asked) = (state.clone(), asked.next());
         async move {
+            let _place =
+                state.database.edge_places.all.acquire().await.map_err(|closed| closed.to_string())?;
             let provider = asked.as_ref().and_then(|asked| state.provider(asked.cloud));
             let (Some(asked), Some(provider)) = (&asked, provider) else { return Ok(Vec::new()) };
             let settled = state.edge(&team).settle(provider, asked).await;

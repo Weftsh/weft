@@ -19,6 +19,13 @@ impl<S: Stores> AppState<S> {
         self
     }
 
+    /// Keeps to the share `stores` has of the database's connections, and names what failed in it (decision 0244).
+    #[must_use]
+    pub fn with_database(mut self, stores: &weft_adapter_postgres::PgStores) -> Self {
+        self.database = crate::database_settings::Database::of(stores);
+        self
+    }
+
     /// Seals, signs and checks under the keys `keys` holds (decision 0176), in place of keys that live as long as this
     /// process.
     #[must_use]

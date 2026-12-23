@@ -221,7 +221,7 @@ accepted before the first is live, so what a team with no card has live is now j
 - **Eight wait for a team's turn at once, and none longer than ten seconds** (`MOST_WAIT_FOR_BILLING`), for a deploy's
   end, a checkout and everything else done under that lock. The lock is held by a transaction, which keeps one of the
   database's connections, and what is done under it takes another. So under half of a control plane's connections hold
-  such a lock at once, whoever's, and the rest who want one wait in its memory (`turns.rs`): one team cannot use up what
+  such a lock at once, whoever's, and the rest who want one wait in its memory (`Shares`, decision 0244): one team cannot use up what
   every other needs. One past the eight is told `429` with `Retry-After`, and nothing of what it asked for has run.
 - **A deploy's end that is told to wait is reported again, and never lost.** Its turn is asked for before anything of
   the report is written, so the job is still its server's, with a whole lease again from that moment. The server's agent
