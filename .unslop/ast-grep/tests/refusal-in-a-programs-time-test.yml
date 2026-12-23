@@ -1,0 +1,20 @@
+id: refusal-in-a-programs-time
+valid:
+  - |
+    enum ShareLinkStoreError {
+        #[error("the next can be made from {}", .ends.plus(REVOKED_NAMED_FOR).to_the_minute())]
+        Full { ends: Timestamp },
+    }
+  # What a program reads.
+  - |
+    fn body(at: Timestamp) -> String { format!("{{\"timestamp\":\"{}\"}}", at.iso8601()) }
+invalid:
+  # The share links' refusal, as it stood.
+  - |
+    enum ShareLinkStoreError {
+        #[error(
+            "the next can be made from {}. Until then, send one it has again",
+            .ends.plus(REVOKED_NAMED_FOR).iso8601()
+        )]
+        Full { kept: usize, ends: Timestamp },
+    }

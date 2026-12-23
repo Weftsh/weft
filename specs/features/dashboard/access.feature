@@ -98,6 +98,14 @@ Feature: The dashboard: who may open a project's previews
     And I see "On: one link opens a preview for anyone who has it, until it runs out."
     And the API says the share link for "feature/login" of "gate-links" was revoked by "octocat", and not the one for "feature/cart"
 
+  Scenario: A project with all the links it may have is told when it can make the next, with the time on one line
+    Given the team has a project "gate-full" that lets in "share-links"
+    And "gate-full" has all the share links it may have
+    When I open the access of "gate-full" signed in as "octocat"
+    And I make a share link for "feature/login" lasting "3" days
+    Then the refusal says "the next can be made from" a time to the minute, on one line at every width of a phone
+    And nothing scrolls sideways on a phone
+
   Scenario: A member blocks a range, lets one in, and takes a rule away again, and the API has each
     Given the team has a project "wall" from "acme/gate"
     When I open the access of "wall" signed in as "octocat"
