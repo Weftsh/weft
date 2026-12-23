@@ -1,0 +1,65 @@
+#!/usr/bin/env python3
+"""A visitor who asks a page again and again, each time whether or not the last was answered, and what they were told.
+
+  ask.py <http://address:port/path> <host> <seconds between> <file>
+
+Asks until it is sent SIGTERM (or SIGINT), writing a line for each answer to <file>: when it asked, in milliseconds
+since 1970, how long the answer took, its status and the first line of its body. Then prints each run of the same
+answer, in the order they were asked: how many, from when to when, and what they said.
+"""
+import http.client
+import signal
+import sys
+import threading
+import time
+from urllib.parse import urlsplit
+
+url, host, every, path = sys.argv[1], sys.argv[2], float(sys.argv[3]), sys.argv[4]
+to = urlsplit(url)
+answers, held, stop = [], threading.Lock(), threading.Event()
+for sent in (signal.SIGTERM, signal.SIGINT):
+    signal.signal(sent, lambda *_: stop.set())
+
+
+def ask():
+    asked = time.time()
+    try:
+        connection = http.client.HTTPConnection(to.hostname, to.port, timeout=30)
+        connection.request("GET", to.path or "/", headers={"host": host})
+        answer = connection.getresponse()
+        said = answer.read(400).decode("utf-8", "replace").strip().split("\n")[0][:120]
+        told = f"{answer.status} {said}"
+        connection.close()
+    except OSError as error:
+        told = f"no answer: {error}"
+    except http.client.HTTPException as error:
+        told = f"no answer: {error!r}"
+    with held:
+        answers.append((asked, time.time() - asked, told))
+
+
+asking, due = [], time.time()
+while not stop.is_set():
+    thread = threading.Thread(target=ask)
+    thread.start()
+    asking.append(thread)
+    due += every
+    stop.wait(max(0, due - time.time()))
+for thread in asking:
+    thread.join()
+answers.sort()
+with open(path, "w", encoding="utf-8") as file:
+    for asked, took, told in answers:
+        file.write(f"{asked * 1000:.0f} {took * 1000:.0f} {told}\n")
+runs = []
+for asked, took, told in answers:
+    if runs and runs[-1][0] == told:
+        runs[-1][1] += 1
+        runs[-1][3] = asked
+        runs[-1][4] = max(runs[-1][4], took)
+    else:
+        runs.append([told, 1, asked, asked, took])
+start = answers[0][0] if answers else 0
+for told, count, first, last, longest in runs:
+    print(f"  {count:5} x {told}   ({first - start:.1f} s to {last - start:.1f} s, the slowest {longest * 1000:.0f} ms)")
+print(f"  {len(answers)} asked, {sum(told.startswith('200 ') for *_, told in answers)} answered 200")

@@ -6,6 +6,8 @@
 use std::fs;
 use std::path::Path;
 
+use crate::team_sql::rust::code_only;
+
 const LLMS: &str = "web/site/src/pages/llms.txt.ts";
 /// Tool API sections live here so `llms.txt.ts` stays under the line limit (decision 0211).
 const LLMS_TOOLS: &str = "web/site/src/tools/llms-tools.ts";
@@ -69,11 +71,31 @@ fn paths_in_llms(root: &Path) -> Result<Vec<String>, String> {
     Ok(paths)
 }
 
-fn caddy_matches_weft_sh(root: &Path) -> Vec<String> {
-    let text = match fs::read_to_string(root.join(CADDY)) {
-        Ok(text) => text,
-        Err(error) => return vec![format!("{CADDY}: {error}")],
+/// A Caddyfile without its comments: a rule taken out by a `#` is no rule. One starts a word, so the `#` of an address is
+/// kept.
+fn without_comments(caddyfile: &str) -> String {
+    let code = |line: &str| {
+        let comment = line
+            .match_indices('#')
+            .map(|(at, _)| line.split_at(at).0)
+            .find(|before| !before.ends_with(is_text));
+        comment.unwrap_or(line).to_owned() + "\n"
     };
+    caddyfile.lines().map(code).collect()
+}
+
+fn is_text(c: char) -> bool {
+    !c.is_whitespace()
+}
+
+fn caddy_matches_weft_sh(root: &Path) -> Vec<String> {
+    match fs::read_to_string(root.join(CADDY)) {
+        Ok(text) => caddy_rules_missing(&without_comments(&text)),
+        Err(error) => vec![format!("{CADDY}: {error}")],
+    }
+}
+
+fn caddy_rules_missing(text: &str) -> Vec<String> {
     let mut problems: Vec<String> = TOPOLOGY_NEEDLES
         .iter()
         .filter(|needle| !text.contains(*needle))
@@ -81,8 +103,20 @@ fn caddy_matches_weft_sh(root: &Path) -> Vec<String> {
             format!("{CADDY}: missing `{needle}` (weft-sh sits behind nginx SNI; Caddy must not bind 80/443)")
         })
         .collect();
-    problems.extend(referral_redirect_ok(&text));
+    problems.extend(referral_redirect_ok(text));
+    problems.extend(beyond_weft_shs_caddy(text));
     problems
+}
+
+/// weft.sh runs a Caddy older than 2.8 (its deploys' logs say so), which refuses `fallback_policy` or knows no
+/// `proxy_protocol` at all: `install.sh` would stop the deploy with them in it, and every one after it (decision 0211).
+fn beyond_weft_shs_caddy(text: &str) -> Option<String> {
+    text.split_whitespace().any(|word| word == "proxy_protocol").then(|| {
+        format!(
+            "{CADDY}: `proxy_protocol` needs a Caddy newer than weft.sh's, so no deploy would go out: the change that \
+             brings Caddy 2.8 or later there adds it, and takes this check away (decision 0211)"
+        )
+    })
 }
 
 fn referral_redirect_ok(text: &str) -> Vec<String> {
@@ -119,8 +153,22 @@ fn site_serve_mirrors_caddy(root: &Path) -> Vec<String> {
         .collect()
 }
 
-fn control_plane_serves(root: &Path, path: &str) -> Result<(), String> {
-    let text = fs::read_to_string(root.join(TOOLS_MOD)).map_err(|e| format!("{TOOLS_MOD}: {e}"))?;
+/// Every tool is behind the one limit on what a visitor may ask of it: axum puts a `route_layer` on the routes before
+/// it alone, so one added after it, by `.route(`, `.merge(` or any other way, would have none. So nothing comes after it.
+fn every_tool_is_limited(text: &str) -> Vec<String> {
+    // Only code, with no space or line's end in it, so that rustfmt may lay the call out as it likes.
+    let code: String = code_only(text).split_whitespace().collect();
+    let limit = ".route_layer(middleware::from_fn_with_state(state.clone(),within_rate::<S>))";
+    match code.split_once(limit) {
+        Some((tools, after)) if tools.contains(".route(") && after.starts_with('}') => Vec::new(),
+        _ => vec![format!(
+            "{TOOLS_MOD}: every tool comes before the one `.route_layer(` that holds visitors to a rate (`within_rate`), \
+             and nothing comes after it"
+        )],
+    }
+}
+
+fn control_plane_serves(text: &str, path: &str) -> Result<(), String> {
     // Paths are string constants in tools/mod.rs (`"/api/tools/..."`).
     if !text.contains(&format!("\"{path}\"")) {
         return Err(format!(
@@ -148,10 +196,12 @@ pub(crate) fn shape(root: &Path) -> Vec<String> {
     }
     problems.extend(caddy_matches_weft_sh(root));
     problems.extend(site_serve_mirrors_caddy(root));
+    let tools = fs::read_to_string(root.join(TOOLS_MOD)).unwrap_or_default();
+    problems.extend(every_tool_is_limited(&tools));
     match paths_in_llms(root) {
         Ok(paths) => {
             for path in paths {
-                if let Err(error) = control_plane_serves(root, &path) {
+                if let Err(error) = control_plane_serves(&tools, &path) {
                     problems.push(error);
                 }
             }
@@ -184,6 +234,62 @@ mod tests {
         assert_eq!(referral_redirect_ok(&text), Vec::<String>::new());
         assert!(!root.join(FORBIDDEN_REDIRECTS).exists(), "{FORBIDDEN_REDIRECTS} must stay gone");
         assert_eq!(site_serve_mirrors_caddy(root), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_tool_outside_the_limit_is_refused() {
+        let limit = "        .route_layer(middleware::from_fn_with_state(state.clone(), within_rate::<S>))\n";
+        let route = "        .route(VPS_SIZE, post(vps_size::size::<S>))\n";
+        let limited = |rest: &str| every_tool_is_limited(&format!("{route}{rest}}}\n"));
+        assert_eq!(limited(limit), Vec::<String>::new());
+        for after in [
+            route,
+            "        .merge(more_tools())\n",
+            "        .nest(\"/api/tools\", more_tools())\n",
+            "        .route_service(VPS_SIZE, service)\n",
+        ] {
+            assert_eq!(limited(&format!("{limit}{after}")).len(), 1, "added after it: {after}");
+        }
+        assert_eq!(limited("").len(), 1, "no limit at all");
+        let broken =
+            limit.replace("(state", "(\n            state").replace(" within", "\n            within");
+        assert_eq!(limited(&broken), Vec::<String>::new(), "over lines");
+        for said in
+            [format!("// it's off:{limit}"), format!("/* {limit} */"), format!("let x = \"{limit}\";\n")]
+        {
+            assert_eq!(limited(&said).len(), 1, "no code: {said}");
+        }
+        assert_eq!(
+            limited(&format!("{limit}        // {route}")),
+            Vec::<String>::new(),
+            "a route in a comment is none"
+        );
+    }
+
+    #[test]
+    fn a_caddyfile_rule_in_a_comment_is_no_rule() {
+        let rules: String =
+            TOPOLOGY_NEEDLES.iter().chain(REFERRAL_NEEDLES).map(|rule| format!("\t{rule}\n")).collect();
+        assert_eq!(caddy_rules_missing(&without_comments(&rules)), Vec::<String>::new());
+        for comment in ["#", "\t# ", "\ttls # the \"old\" way: "] {
+            let off = rules.replace("\thandle /api/tools/*", &format!("{comment}handle /api/tools/*"));
+            let found = caddy_rules_missing(&without_comments(&off));
+            assert!(found.len() == 1 && found[0].contains("handle /api/tools/*"), "{comment}: {found:?}");
+        }
+        assert_eq!(without_comments("redir /a#b 302 # why"), "redir /a#b 302 \n");
+    }
+
+    /// The block that would have stopped every deploy at weft.sh's Caddy, as it stood in the Caddyfile.
+    #[test]
+    fn the_caddyfile_asks_nothing_weft_shs_caddy_cannot_do() {
+        let block = "\t\tlistener_wrappers {\n\t\t\tproxy_protocol {\n\t\t\t\tallow 127.0.0.1/32\n\t\t\t\tfallback_policy \
+                     skip\n\t\t\t}\n\t\t\ttls\n\t\t}\n";
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+        let ours = fs::read_to_string(root.join(CADDY)).expect("Caddyfile");
+        assert_eq!(caddy_rules_missing(&without_comments(&ours)), Vec::<String>::new());
+        let found = caddy_rules_missing(&without_comments(&format!("{ours}{block}")));
+        assert!(found.len() == 1 && found[0].contains("`proxy_protocol`"), "{found:?}");
+        assert_eq!(caddy_rules_missing(&without_comments(&format!("{ours}# proxy_protocol\n"))).len(), 0);
     }
 
     #[test]

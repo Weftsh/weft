@@ -19,6 +19,13 @@ impl<S: Stores> AppState<S> {
         self
     }
 
+    /// Keeps to the share `stores` has of the database's connections, and names what failed in it (decision 0244).
+    #[must_use]
+    pub fn with_database(mut self, stores: &weft_adapter_postgres::PgStores) -> Self {
+        self.database = crate::database_settings::Database::of(stores);
+        self
+    }
+
     /// Seals, signs and checks under the keys `keys` holds (decision 0176), in place of keys that live as long as this
     /// process.
     #[must_use]
@@ -57,6 +64,13 @@ impl<S: Stores> AppState<S> {
     #[must_use]
     pub fn with_github(mut self, github: impl GitHubSignIn + 'static) -> Self {
         self.github = Some(Arc::new(github));
+        self
+    }
+
+    /// Believes the proxies at `proxies`, and nobody else, about who a visitor is (`WEFT_TRUSTED_PROXIES`).
+    #[must_use]
+    pub fn with_trusted_proxies(mut self, proxies: Vec<weft_domain::IpNet>) -> Self {
+        self.visitors = Arc::new(crate::visitors::Visitors::behind(proxies));
         self
     }
 

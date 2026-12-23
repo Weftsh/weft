@@ -10,7 +10,8 @@
     "test": "pnpm run test:unit && bddgen && playwright test",
     "lighthouse": "node --experimental-strip-types tests/lighthouse.mjs",
     "share-image": "node scripts/share-image.mjs",
-    "serve": "node --experimental-strip-types tests/serve.mjs"
+    "serve": "node --experimental-strip-types tests/serve.mjs",
+    "live": "node --experimental-strip-types tests/live.mjs"
   },
   "dependencies": {
     "@astrojs/sitemap": "3.7.7",

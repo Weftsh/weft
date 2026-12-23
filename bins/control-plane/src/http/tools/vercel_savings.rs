@@ -1,8 +1,6 @@
 //! `POST /api/tools/vercel-savings`: Vercel Pro vs Weft + DigitalOcean estimate.
 
 use std::collections::BTreeMap;
-use std::sync::LazyLock;
-use std::time::Instant;
 
 use axum::body::Bytes;
 use axum::extract::State;
@@ -13,14 +11,11 @@ use serde_json::{Value, json};
 use weft_adapter_posthog::APP;
 use weft_domain::Captured;
 
-use super::rate_limit::IpRateLimiter;
 use super::savings_calc::{NormalizedInput, SavingsResult, calculate as calc};
-use super::{client_ip, json_response, source_label, tool_source};
+use super::{counted_in, json_response, source_label, tool_source};
 use crate::state::{AppState, Stores};
 
 pub(super) const LARGEST_BODY: usize = 8_192;
-
-static LIMITER: LazyLock<IpRateLimiter> = LazyLock::new(IpRateLimiter::new);
 
 const EVENT: &str = "weft_tool_vercel_savings";
 
@@ -50,22 +45,6 @@ pub(super) async fn calculate<S: Stores>(
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
-    let limited = LIMITER.take(&client_ip(&headers), Instant::now());
-    if !limited.allowed {
-        return json_response(
-            StatusCode::TOO_MANY_REQUESTS,
-            json!({
-                "error": "Too many requests. Retry after the Retry-After seconds.",
-                "code": "rate_limited"
-            }),
-            &[
-                ("retry-after", &limited.retry_after_seconds.to_string()),
-                ("x-ratelimit-limit", &limited.limit.to_string()),
-                ("x-ratelimit-remaining", "0"),
-            ],
-        );
-    }
-
     let parsed: Value = match serde_json::from_slice(&body) {
         Ok(v) => v,
         Err(_) => {
@@ -87,14 +66,7 @@ pub(super) async fn calculate<S: Stores>(
     let user_agent = headers.get(axum::http::header::USER_AGENT).and_then(|v| v.to_str().ok()).unwrap_or("");
     track(&state, &result, source, user_agent);
 
-    json_response(
-        StatusCode::OK,
-        Answer { result: &result, source },
-        &[
-            ("x-ratelimit-limit", &limited.limit.to_string()),
-            ("x-ratelimit-remaining", &limited.remaining.to_string()),
-        ],
-    )
+    json_response(StatusCode::OK, Answer { result: &result, source }, &[])
 }
 
 fn schema_value() -> Value {
@@ -205,7 +177,7 @@ fn track<S: Stores>(
     source: super::ToolSource,
     user_agent: &str,
 ) {
-    let Some(analytics) = state.analytics.clone() else { return };
+    let Some(analytics) = counted_in(state, source) else { return };
     let source_label = source_label(source);
     let event = Captured {
         event: EVENT.to_owned(),

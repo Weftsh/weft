@@ -1,16 +1,25 @@
 ---
-// A vercel.json a few lines at a time, with what Weft does with each part written in the margin.
-import { HOME } from "../content";
+// A file or a few commands, a few lines at a time, with what Weft does with each part written in the margin.
+import Commands from "./Commands.astro";
 
-const { file, lines } = HOME.vercelJson;
+interface Props {
+  title: string;
+  lines: readonly { code: string; note: string }[];
+}
+
+const { title, lines } = Astro.props;
+
+/** The commands `code` is, each given with its prompt; none when it is lines of a file. */
+const commands = (code: string) =>
+  code.startsWith("$ ") ? code.split("\n").map((row) => row.replace(/^\$ /, "")) : undefined;
 ---
 
 <figure class="annotated">
-  <figcaption class="file">{file}</figcaption>
+  <figcaption class="file">{title}</figcaption>
   <ol>
     {lines.map((line) => (
       <li class={line.note ? "noted" : undefined}>
-        <pre><code>{line.code}</code></pre>
+        {commands(line.code) ? <Commands commands={commands(line.code) ?? []} /> : <pre><code>{line.code}</code></pre>}
         {line.note && <p class="margin-note">{line.note}</p>}
       </li>
     ))}

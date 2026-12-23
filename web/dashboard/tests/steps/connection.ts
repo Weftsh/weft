@@ -6,7 +6,7 @@ import { createBdd } from "playwright-bdd";
 
 import { test } from "./fixtures.ts";
 
-const { Before, When, Then } = createBdd(test);
+const { Before, Given, When, Then } = createBdd(test);
 
 const DESKTOP = { width: 1280, height: 800 };
 const PHONE = { width: 375, height: 844 };
@@ -62,6 +62,10 @@ When("every GET to whoami fails to connect", async ({ page }) => {
     state.whoamiHits += 1;
     await route.abort("connectionrefused");
   });
+});
+
+Given("a gateway answers 502, and no word, for the list of servers", async ({ page }) => {
+  await page.route("**/v1/servers", (route) => route.fulfill({ status: 502 }));
 });
 
 When("posting client errors fails", async ({ page }) => {
@@ -138,6 +142,16 @@ Then("the connection recovery fits desktop and phone widths", async ({ page }) =
     await page.setViewportSize(size);
     await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
     await expect(page.getByText("check your connection")).toHaveCount(0);
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    expect(overflow, `at ${size.width}px`).toBeLessThanOrEqual(0);
+  }
+  await page.setViewportSize(DESKTOP);
+});
+
+Then("the refusal fits desktop and phone widths", async ({ page }) => {
+  for (const size of [DESKTOP, PHONE]) {
+    await page.setViewportSize(size);
+    await expect(page.getByRole("alert").filter({ hasText: "did not answer (502)" })).toBeVisible();
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     expect(overflow, `at ${size.width}px`).toBeLessThanOrEqual(0);
   }

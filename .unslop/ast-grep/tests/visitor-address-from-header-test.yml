@@ -1,0 +1,9 @@
+id: visitor-address-from-header
+valid:
+  - 'fn f(state: &State, request: &Parts) { let who = state.visitors.address(request); }'
+  - 'mod tests { fn f() { let sent = [("x-forwarded-for", "1.2.3.4")]; } }'
+invalid:
+  - 'fn client_ip(headers: &HeaderMap) -> String { headers.get("x-forwarded-for").unwrap() }'
+  - 'fn f(headers: &HeaderMap) { let real = headers.get("X-Real-IP"); }'
+  - 'fn f(headers: &HeaderMap) { let by = headers.get(header::FORWARDED); }'
+  - 'fn f(headers: &HeaderMap) { let by = headers.get("fly-client-ip").or(headers.get("x-client-ip")); }'

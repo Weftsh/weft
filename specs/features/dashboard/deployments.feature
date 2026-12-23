@@ -131,6 +131,13 @@ Feature: The dashboard: a project's deployments
     And axe finds nothing wrong at desktop and phone widths
     And nothing scrolls sideways on a phone
 
+  Scenario: Why production's server could not build a deployment is read whole on its row, however long a word in it is
+    Given the team has a project "stuck" from "acme/stuck"
+    And "stuck" has two ready deployments of "main"
+    And the server says it serves the one before the newest deployment of "stuck", for the build of the newest failed with a word of 200 letters
+    When I open the project "stuck" signed in as "octocat"
+    Then the newest deployment says it could not be built, and the whole of why is inside its row at desktop and phone widths
+
   Scenario: A deployment says what of its configuration Weft read but does not do, folded under a count
     Given the team has a project "warned" from "acme/warned"
     And a server built "warned", warning "regions: Weft runs every app on the team's own servers"

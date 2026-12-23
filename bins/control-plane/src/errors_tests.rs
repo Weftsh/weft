@@ -1,8 +1,11 @@
 //! Error tracking: the labels on every event's side, `$exception` for panics, 5xx answers and the dashboard's
 //! browser errors posted to `/v1/client-errors`.
 
+use std::net::SocketAddr;
+
 use axum::Router;
 use axum::body::Body;
+use axum::extract::ConnectInfo;
 use axum::http::{Method, Request, StatusCode};
 use axum::routing::{get, post};
 use serde_json::{Value, json};
@@ -196,6 +199,41 @@ async fn a_5xx_on_a_matched_internal_route_keeps_the_axum_template_not_v1_star()
     }
 }
 
+/// An outage of the database showed as `503` alone, and nobody could tell from it what had failed (decision 0244).
+#[tokio::test]
+async fn a_failure_in_the_database_is_reported_by_its_kind_and_never_in_its_words() {
+    use crate::http::failure::Failure;
+    use weft_contracts::ErrorCode;
+
+    let analytics = RecordingAnalytics::default();
+    let mut state = state().with_analytics(analytics.clone());
+    state.database.trouble = Some(Arc::new(|said| match said {
+        "jobs are unavailable: pool timed out at 10.0.0.7" => Trouble::NoConnectionGiven,
+        _ => Trouble::Other,
+    }));
+    let failing = |said: String| get(move || async move { Failure::new(ErrorCode::Unavailable, said) });
+    let app = Router::new()
+        .route("/v1/agent/routes", failing("jobs are unavailable: pool timed out at 10.0.0.7".to_owned()))
+        .route("/v1/webhooks/stripe", failing(PlanError::Busy.to_string()))
+        .route("/v1/agent/claim", get(|| async { StatusCode::SERVICE_UNAVAILABLE }))
+        .route_layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            report_server_errors::<crate::InMemory>,
+        ))
+        .with_state(state);
+    for path in ["/v1/agent/routes", "/v1/webhooks/stripe", "/v1/agent/claim"] {
+        let asked = Request::builder().uri(path).body(Body::empty()).unwrap();
+        assert_eq!(status(&app, asked).await, StatusCode::SERVICE_UNAVAILABLE);
+    }
+    let events = captured(&analytics).await;
+    let errors = exceptions(&events);
+    let causes: Vec<_> = errors.iter().map(|event| event.properties["cause"].as_str()).collect();
+    assert_eq!(causes, ["no_connection_given", "lock_not_had", "other"]);
+    let message = &errors[0].properties["$exception_message"];
+    assert_eq!(message, "GET /v1/agent/routes answered 503: no_connection_given");
+    assert!(!format!("{errors:?}").contains("10.0.0.7"), "{errors:?}");
+}
+
 #[tokio::test]
 async fn an_unmatched_v1_path_still_falls_back_to_v1_star() {
     let analytics = RecordingAnalytics::default();
@@ -267,15 +305,16 @@ async fn client_errors_takes_an_origin_header_naming_this_control_plane() {
 #[tokio::test]
 async fn one_visitor_s_errors_leave_another_s_alone() {
     let app = router(state());
-    let from = |address: &str| {
+    let from = |peer: &str, says: &str| {
         let mut request = posted(r#"{"type":"TypeError","message":"boom"}"#, Some("same-origin"));
-        request.headers_mut().insert("x-forwarded-for", address.parse().unwrap());
+        request.headers_mut().insert("x-forwarded-for", says.parse().unwrap());
+        request.extensions_mut().insert(ConnectInfo(SocketAddr::new(peer.parse().unwrap(), 40_000)));
         status(&app, request)
     };
-    for _ in 0..BROWSER_ERRORS.each {
-        assert_eq!(from("203.0.113.7").await, StatusCode::NO_CONTENT);
+    for n in 0..BROWSER_ERRORS.each {
+        assert_eq!(from("203.0.113.7", &format!("198.51.100.{n}")).await, StatusCode::NO_CONTENT);
     }
-    assert_eq!(from("203.0.113.7").await, StatusCode::TOO_MANY_REQUESTS);
-    assert_eq!(from("192.0.2.1, 203.0.113.7").await, StatusCode::TOO_MANY_REQUESTS, "its own word for it");
-    assert_eq!(from("198.51.100.9").await, StatusCode::NO_CONTENT, "another visitor's was refused");
+    let refused = from("203.0.113.7", "198.51.100.200").await;
+    assert_eq!(refused, StatusCode::TOO_MANY_REQUESTS, "whatever address it makes up");
+    assert_eq!(from("203.0.113.8", "").await, StatusCode::NO_CONTENT, "another visitor's was refused");
 }

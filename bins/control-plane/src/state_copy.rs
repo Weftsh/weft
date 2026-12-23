@@ -42,9 +42,9 @@ impl<S: Stores> Clone for Parts<S> {
             webhooks: Arc::clone(&self.webhooks),
             webhook_sending: self.webhook_sending.clone(),
             abuse: self.abuse,
-            api_counts: Arc::clone(&self.api_counts),
+            counted: Arc::clone(&self.counted),
             quotas: Arc::clone(&self.quotas),
-            refusals_written: Arc::clone(&self.refusals_written),
+            visitors: Arc::clone(&self.visitors),
             stripe: self.stripe.clone(),
             buckets: self.buckets.clone(),
             providers: self.providers.clone(),
@@ -85,6 +85,7 @@ impl<S: Stores> Clone for Parts<S> {
             names_published: Arc::clone(&self.names_published),
             preview_wildcard: self.preview_wildcard,
             challenges_published: Arc::clone(&self.challenges_published),
+            database: self.database.clone(),
             stranded: Arc::clone(&self.stranded),
         }
     }

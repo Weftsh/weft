@@ -370,24 +370,20 @@
   gap: 0 12px;
 }
 
-.log .prompt,
 .log .commands {
   color: var(--muted);
-}
-
-.log .commands {
   margin: 0;
   font: inherit;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 
-.log .commands code {
+.commands code {
   font: inherit;
 }
 
 /* The prompt is drawn, so a command is copied without it. */
-.log .commands span::before {
+.commands span::before {
   content: "$ ";
 }
 

@@ -1,8 +1,9 @@
 #!/bin/bash
 # Run on weft-sh by .github/workflows/deploy.yml: installs a built control plane, its dashboard and the marketing
 # site, each swapped into place atomically, restarts the control plane, and puts the previous ones back if it does
-# not come up healthy. When deploy.tgz holds a Caddyfile, validates it, installs it to /etc/caddy/Caddyfile and
-# reloads Caddy; a rollback restores the previous Caddyfile and the deployed marker. When it holds a
+# not come up healthy. When deploy.tgz holds a Caddyfile, validates it, then installs it to /etc/caddy/Caddyfile and
+# reloads Caddy before anything else is swapped: a Caddy that does not take it keeps what it runs, and the deploy
+# stops there. A rollback restores the previous Caddyfile and the deployed marker. When it holds a
 # control-plane.public.env, the control plane's unit reads it last, and a rollback puts back what was there. Usage:
 # install.sh <dir with deploy.tgz and deploy.tgz.sha256> <commit>
 set -euo pipefail
@@ -98,6 +99,22 @@ reload_caddy() {
   run_systemctl reload caddy
 }
 
+# Caddy first, while nothing else has been swapped: one it does not take (the Caddy that runs may be older than the one
+# that validated it) leaves the site as it was, and the file on disk is put back for Caddy's next start.
+if [ "$have_caddy" -eq 1 ]; then
+  install_file "$new/Caddyfile" "$caddyfile" 0644
+  if ! reload_caddy; then
+    echo "Caddy did not take the new Caddyfile; putting the previous one back, with nothing else changed" >&2
+    if [ -e "$keep/Caddyfile" ]; then
+      install_file "$keep/Caddyfile" "$caddyfile" 0644
+      reload_caddy || echo "Caddy does not take the previous Caddyfile either: look at \`systemctl status caddy\`" >&2
+    else
+      rm -f "$caddyfile"
+    fi
+    exit 1
+  fi
+fi
+
 # A binary is replaced by renaming a new file over it, never written in place (which a running program refuses).
 install_bin "$new/weft-control-plane" "$bin"
 
@@ -116,11 +133,6 @@ swap_dir() { # new old
 }
 swap_dir "$new/dashboard" "$dash"
 swap_dir "$new/site" "$site"
-
-if [ "$have_caddy" -eq 1 ]; then
-  install_file "$new/Caddyfile" "$caddyfile" 0644
-  reload_caddy
-fi
 
 if [ -f "$new/control-plane.public.env" ]; then
   install_file "$new/control-plane.public.env" "$settings" 0644

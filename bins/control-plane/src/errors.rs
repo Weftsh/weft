@@ -1,23 +1,27 @@
 //! Error tracking (PostHog's `$exception`): the control plane's panics and its 5xx answers go to PostHog labeled
 //! `source: weft-backend`, and the dashboard's browser errors, posted to `/v1/client-errors`, labeled
 //! `source: weft-frontend` and `surface: dashboard`. Off unless the operator set a PostHog key, as product analytics
-//! are (decision 0028). What is sent names the error, where in our code it happened, and the route's pattern; never
+//! are (decision 0028). What is sent names the error, where in our code it happened, and the route's pattern, and of a
+//! failure in the database its kind (decision 0244), never its words, which can name a row or an address; nor
 //! a request's body, headers, query string, or a person's name or login.
 
 use std::collections::BTreeMap;
 use std::panic::PanicHookInfo;
+use std::sync::Arc;
 use std::time::Duration;
 
 use axum::body::Bytes;
 use axum::extract::{MatchedPath, Request, State};
-use axum::http::{HeaderMap, StatusCode, header};
+use axum::http::{Extensions, HeaderMap, StatusCode, header};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
+use weft_adapter_postgres::Trouble;
 use weft_adapter_posthog::{
     BACKEND, EXCEPTION, EXCEPTION_LIST, FRONTEND, LANG_JAVASCRIPT, LANG_RUST, PostHog, exception_list,
 };
-use weft_domain::{Captured, Timestamp};
+use weft_application::PlanError;
+use weft_domain::{Captured, Timestamp, rate_key};
 
 use crate::quotas::Quota;
 use crate::state::{AppState, Stores};
@@ -27,8 +31,8 @@ pub(crate) const CLIENT_ERRORS: &str = "/v1/client-errors";
 
 /// The largest browser error report read: a type, a message, a stack and a page, each held to its own length.
 const LARGEST_REPORT: usize = 16 * 1024;
-/// How many browser errors are forwarded a minute, so a flood of them costs PostHog little: from each address, and
-/// from all of them on one control plane, which is all that holds one sending from a new address each time.
+/// How many browser errors are forwarded a minute, so a flood of them costs PostHog little: from each visitor
+/// (`crate::visitors`), and from all of them on one control plane.
 const BROWSER_ERRORS: Quota = Quota { what: "client-errors", each: 60, together: 300 };
 /// How many 5xx answers one control plane reports a minute: of each route, so that one that fails for everybody hides
 /// no other's, and of all of them.
@@ -130,8 +134,24 @@ fn panic_captured(message: &str, place: &str, thread: &str, at: Timestamp) -> Ca
 #[derive(Clone, Copy)]
 struct ServerErrorReported;
 
+/// What a 5xx answer says went wrong, for `report_server_errors` to tell its kind by. Never sent.
+#[derive(Clone)]
+pub(crate) struct Said(pub(crate) String);
+
+/// Which kind of failure an error is, by its words.
+pub(crate) type TroubleOf = Arc<dyn Fn(&str) -> Trouble + Send + Sync>;
+
+/// The kind of what an answer `said`, `other` where it said nothing.
+fn cause(trouble: &TroubleOf, said: Option<&Said>) -> &'static str {
+    let said = said.map_or("", |Said(said)| said);
+    // The one lock whose waiting is told in the application's words.
+    let trouble = if said == PlanError::Busy.to_string() { Trouble::LockNotHad } else { trouble(said) };
+    trouble.as_str()
+}
+
 /// Wraps every route: an answer of 500 or more is an `$exception` labeled `source: weft-backend`, with the method,
-/// the route's pattern (never the path as asked, which can carry names) and the status. Sent on the side.
+/// the route's pattern (never the path as asked, which can carry names), the status and, where there is a database, the
+/// `cause`: which kind of failure it was. Sent on the side.
 pub(crate) async fn report_server_errors<S: Stores>(
     State(state): State<AppState<S>>,
     request: Request,
@@ -150,6 +170,8 @@ pub(crate) async fn report_server_errors<S: Stores>(
         return response;
     }
     let Some(analytics) = state.analytics.clone() else { return response };
+    // Read first: whether every connection is in use is asked of the pool as it is now.
+    let cause = state.database.trouble.as_ref().map(|trouble| cause(trouble, response.extensions().get()));
     let now = state.clock.now();
     // Contract template first, then Axum's matched template (internal `/v1/...` agent routes), then a coarse kind.
     let route = weft_contracts::operations::operation_for(&method, &path)
@@ -160,22 +182,22 @@ pub(crate) async fn report_server_errors<S: Stores>(
         return response;
     }
     let code = status.as_u16();
+    let because = cause.map_or_else(String::new, |cause| format!(": {cause}"));
+    let message = format!("{method} {route} answered {code}{because}");
+    let frame = format!("{method} {route}");
+    let mut properties = vec![
+        ("method", method),
+        ("route", route),
+        ("status", code.to_string()),
+        ("handled_by", "http".to_owned()),
+    ];
+    properties.extend(cause.map(|cause| ("cause", cause.to_owned())));
     let event = exception(
         BACKEND,
         BACKEND,
         &format!("HTTP {code}"),
-        &format!("{method} {route} answered {code}"),
-        &Detail {
-            handled: true,
-            lang: LANG_RUST,
-            frames: &[("route", format!("{method} {route}"))],
-            properties: &[
-                ("method", method),
-                ("route", route),
-                ("status", code.to_string()),
-                ("handled_by", "http".to_owned()),
-            ],
-        },
+        &message,
+        &Detail { handled: true, lang: LANG_RUST, frames: &[("route", frame)], properties: &properties },
         now,
     );
     response.extensions_mut().insert(ServerErrorReported);
@@ -218,19 +240,13 @@ pub(crate) fn same_origin(headers: &HeaderMap, public_url: &str) -> bool {
         || origin.trim_end_matches('/').eq_ignore_ascii_case(public_url.trim_end_matches('/'))
 }
 
-/// The address a browser's request came from, as the proxy in front of this control plane wrote it: the last of
-/// `X-Forwarded-For`, since what stands before it is what the browser itself sent.
-fn sent_from(headers: &HeaderMap) -> String {
-    let forwarded = headers.get_all("x-forwarded-for").iter().next_back().and_then(|said| said.to_str().ok());
-    forwarded.and_then(|said| said.rsplit(',').next()).unwrap_or_default().trim().to_owned()
-}
-
 /// `POST /v1/client-errors`: one unhandled error from the dashboard's browser, forwarded to PostHog as an
 /// `$exception` labeled `source: weft-frontend` and `surface: dashboard`. No credential: an error can happen on
 /// any page. Answers 204 when taken, 403 from another site, 413 when too large, 400 when not a report, and 429
 /// past the minute's count.
 pub(crate) async fn client_error<S: Stores>(
     State(state): State<AppState<S>>,
+    seen: Extensions,
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
@@ -247,7 +263,8 @@ pub(crate) async fn client_error<S: Stores>(
         return StatusCode::BAD_REQUEST.into_response();
     }
     let now = state.clock.now();
-    if state.quotas.take(&BROWSER_ERRORS, &sent_from(&headers), now).is_err() {
+    let visitor = rate_key(state.visitors.address(&seen, &headers)).to_string();
+    if state.quotas.take(&BROWSER_ERRORS, &visitor, now).is_err() {
         return StatusCode::TOO_MANY_REQUESTS.into_response();
     }
     if let Some(analytics) = state.analytics.clone() {

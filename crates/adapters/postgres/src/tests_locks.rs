@@ -6,7 +6,7 @@ use weft_domain::TeamId;
 use weft_ports::EdgeStore;
 
 use crate::PgStores;
-use crate::tests::{database_url, fresh, on_one_thread};
+use crate::tests::{database_url, fresh, on_one_thread, smallest};
 
 /// Longer than any answer here takes, and far shorter than a call waits for a connection before it is refused.
 const SOON: Duration = Duration::from_secs(3);
@@ -18,7 +18,7 @@ const SOON: Duration = Duration::from_secs(3);
 fn those_waiting_for_a_teams_lock_never_take_the_connections_its_holder_and_the_others_need() {
     on_one_thread(async {
         let (stores, ()) = fresh().await;
-        let stores = PgStores::connect_with_max_connections(&database_url(&stores), 2).await.unwrap();
+        let stores = PgStores::connect_sharing(&database_url(&stores), smallest()).await.unwrap();
         let (team, other) = (TeamId::parse("team_a").unwrap(), TeamId::parse("team_b").unwrap());
         let held = stores.lock_edge(&team).await.unwrap();
         let waiting: Vec<_> = (0..10)

@@ -48,7 +48,8 @@ async fn main() -> anyhow::Result<()> {
                 .map_err(|e| anyhow::anyhow!("listening for changes on WEFT_DATABASE_URL: {e}"))?;
             let installations = stores.0.clone();
             let state = AppState::<Postgres>::new(stores, RandomIds, SystemClock, sealer, &config)
-                .with_changes(changes);
+                .with_changes(changes)
+                .with_database(&installations);
             let state = keyed(state, keys);
             let state = with_weft_app(state, &config, installations)?;
             serve(with_github(state, &config), &config, telemetry).await
@@ -301,6 +302,9 @@ fn mail<S: Stores>(state: AppState<S>) -> anyhow::Result<(AppState<S>, Option<St
 async fn serve<S: Stores>(state: AppState<S>, config: &Config, telemetry: Events) -> anyhow::Result<()> {
     let (state, relay) = mail(check_domains(check_reputation(bill(state, config).await?, config))?)?;
     let env = |key: &str| std::env::var(key).ok();
+    let proxies = weft_control_plane::visitors::trusted_proxies(env).map_err(anyhow::Error::msg)?;
+    eprintln!("{}", weft_control_plane::visitors::said(&proxies));
+    let state = state.with_trusted_proxies(proxies);
     eprintln!("{}", weft_control_plane::egress::said(config, relay.as_deref(), &env));
     eprintln!("{}", weft_control_plane::cookie_reach::said(config));
     eprintln!("{}", weft_control_plane::release_key::said());

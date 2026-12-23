@@ -1,16 +1,15 @@
 //! MCP over Streamable HTTP (decisions 0161 and 0213): authenticated `/v1/mcp` (every contract operation;
 //! 401 on connect for OAuth 2.1 discovery) and unauthenticated `/v1/mcp/keyless` (stateless calculators).
 //! Authenticated calls go through this control plane's API in process; keyless calls POST to `/api/tools/*`
-//! with PostHog `source: mcp-keyless`, forwarding the caller's IP and User-Agent for rate limits. A client of MCP's
-//! newest revision may be asked first, or given a task, in `mcp_calls` (decision 0238).
+//! with PostHog `source: mcp-keyless`, saying whose request it is, decided here once, for the tools' rate. A client of
+//! MCP's newest revision may be asked first, or given a task, in `mcp_calls` (decision 0238).
 
 use std::collections::BTreeMap;
-use std::sync::Arc;
 
 use axum::Router;
 use axum::body::{Body, to_bytes};
 use axum::extract::{DefaultBodyLimit, FromRequest, Request, State};
-use axum::http::{HeaderMap, HeaderName, HeaderValue, Method as HttpMethod, StatusCode, header};
+use axum::http::{HeaderMap, HeaderValue, Method as HttpMethod, StatusCode, header};
 use axum::response::{IntoResponse, Json, Response};
 use axum::routing::post;
 use serde::Deserialize;
@@ -26,8 +25,9 @@ use super::auth::{bearer, by_token, from_here, unauthorized};
 use super::mcp_calls;
 use super::mcp_signed::Asker;
 use super::oauth::{MCP_KEYLESS_PATH, MCP_PATH, resource_metadata_for};
-use super::tools::{AddressRate, LARGEST_BODY, largest_body};
+use super::tools::{LARGEST_BODY, largest_body};
 use crate::state::{AppState, Stores};
+use crate::visitors::Visitor;
 
 /// The largest answer of the API a tool call reads: a project's whole log page is the longest.
 const LARGEST_ANSWER: usize = 16 << 20;
@@ -45,7 +45,7 @@ const LARGEST_MESSAGE: usize = 512 * 1024;
 /// The largest keyless message: the largest body a keyless tool takes, and the call around it. Anyone may send one, and
 /// reading it as JSON takes up to three hundred times its size in memory.
 const LARGEST_KEYLESS_MESSAGE: usize = LARGEST_BODY + 16 * 1024;
-/// How many keyless messages an address sends a minute, whatever they say: twice what its tools together answer it.
+/// How many keyless messages a visitor sends a minute, whatever they say: twice what its tools together answer it.
 const KEYLESS_A_MINUTE: u32 = 300;
 
 /// `/v1/mcp` (auth) and `/v1/mcp/keyless` (no token): authenticated calls go to `api`, keyless to `tools`.
@@ -54,10 +54,9 @@ pub(super) fn routes<S: Stores>(api: Router, tools: Router) -> Router<AppState<S
         let api = api.clone();
         async move { serve_auth(&state, api, request).await }
     };
-    let rate = Arc::new(AddressRate::a_minute(KEYLESS_A_MINUTE));
     let keyless = move |State(state): State<AppState<S>>, request: Request| {
-        let (tools, rate) = (tools.clone(), rate.clone());
-        async move { serve_keyless(&state, tools, &rate, request).await }
+        let tools = tools.clone();
+        async move { serve_keyless(&state, tools, request).await }
     };
     Router::new()
         .route(MCP_PATH, post(auth).layer(DefaultBodyLimit::max(LARGEST_MESSAGE)))
@@ -166,22 +165,18 @@ async fn serve_auth<S: Stores>(state: &AppState<S>, api: Router, request: Reques
     }
 }
 
-async fn serve_keyless<S: Stores>(
-    state: &AppState<S>,
-    tools: Router,
-    rate: &AddressRate,
-    request: Request,
-) -> Response {
+async fn serve_keyless<S: Stores>(state: &AppState<S>, tools: Router, request: Request) -> Response {
     let headers = &request.headers().clone();
     if !origin_allowed(state, headers) {
         return Failure::new(ErrorCode::Forbidden, "MCP is not served to other sites' pages").into_response();
     }
-    if let Some(wait) = rate.wait(headers) {
+    let visitor = Visitor(state.visitors.address(request.extensions(), headers));
+    if let Err(wait) = state.visitors.take(MCP_KEYLESS_PATH, visitor, KEYLESS_A_MINUTE, state.clock.now()) {
         return if said_in(headers).name_no_version_served() { unspoken() } else { too_many(wait) };
     }
     match read(state, Surface::Keyless, request).await {
         Ok(Step::Keyless(call)) => {
-            let outcome = perform_keyless(tools, headers, call.tool, &call.arguments).await;
+            let outcome = perform_keyless(tools, visitor, headers, call.tool, &call.arguments).await;
             Json(call.finish(outcome)).into_response()
         }
         Ok(_) => sign_in_first(state, headers, false),
@@ -224,9 +219,10 @@ pub(super) async fn perform(
     read_api_answer(response).await
 }
 
-/// A keyless tool: POST its `/api/tools/*` path, forwarding client IP and User-Agent for rate limits.
+/// A keyless tool: POST its `/api/tools/*` path for `visitor`, whom its rate counts, with their User-Agent.
 async fn perform_keyless(
     tools: Router,
+    visitor: Visitor,
     headers: &HeaderMap,
     tool: &KeylessTool,
     arguments: &Map<String, Value>,
@@ -238,11 +234,10 @@ async fn perform_keyless(
         .method(HttpMethod::POST)
         .uri(tool.path)
         .header(header::CONTENT_TYPE, "application/json")
-        .header("x-weft-tool-source", MCP_KEYLESS_SOURCE);
-    for name in ["x-forwarded-for", "x-real-ip", "user-agent"] {
-        if let Some(value) = headers.get(name) {
-            request = request.header(HeaderName::from_static(name), value);
-        }
+        .header("x-weft-tool-source", MCP_KEYLESS_SOURCE)
+        .extension(visitor);
+    if let Some(value) = headers.get(header::USER_AGENT) {
+        request = request.header(header::USER_AGENT, value);
     }
     let request = request
         .body(Body::from(body.to_string()))
@@ -353,3 +348,7 @@ mod tests;
 #[cfg(test)]
 #[path = "mcp_newest_http_tests.rs"]
 pub(in crate::http) mod newest_tests;
+
+#[cfg(test)]
+#[path = "mcp_rate_tests.rs"]
+mod rate_tests;

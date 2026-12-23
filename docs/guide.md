@@ -289,8 +289,9 @@ else goes wrong, Weft itself included, is in [self-hosting](self-hosting.md#when
 A server may no longer have the build: one short of disk removes those that nothing is routed to. It then takes the build
 from the team's bucket or builds it again from the same commit, once any build already running there has ended, and
 until that is done it goes on serving the deployment it served before (decision 0036). So visitors still get the one
-you left for as long as the build takes, and while it fails, which is tried again every ten minutes; a line in the
-project's log says which deployment they get. A deployment made from a folder has no commit to build again, so only the
+you left for as long as the build takes, and while it fails, which is tried again every ten minutes.
+`weft deployments list shop` and the Deployments tab say which one they get, and why the build failed (decision 0222). A
+deployment made from a folder has no commit to build again, so only the
 server it was first deployed on runs it: where production runs on another, deploy the folder to production in place of
 promoting its preview, which that server never gets.
 
@@ -776,11 +777,11 @@ with no bucket is told to connect one (decision 0058).
 
 ### From your app's code
 
-`@weft/app` does the same from the app's own code, in Node 18 or later, Bun or Deno, with the key the app already has
+`@weftsh/app` does the same from the app's own code, in Node 18 or later, Bun or Deno, with the key the app already has
 (decision 0105):
 
 ```js
-import { blobs, jobs } from "@weft/app";
+import { blobs, jobs } from "@weftsh/app";
 
 await blobs.put("avatars/ada.png", bytes, { contentType: "image/png" });
 const file = await blobs.get("avatars/ada.png"); // the bucket's Response, or null when there is no file

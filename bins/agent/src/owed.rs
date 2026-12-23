@@ -79,6 +79,7 @@ impl Agent {
         };
         let Owed { job, outcome, built, fresh, cache, .. } = owed;
         let done = said(Done { job: job.id.clone(), outcome, reported });
+        self.unbuilt.ended(&job, &done.outcome, self.apps.now());
         if reported {
             // A build made here is kept in the team's bucket, once it is live, for any server that lacks it; a
             // prebuild was kept there before it was reported (decision 0094).

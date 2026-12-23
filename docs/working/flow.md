@@ -38,10 +38,9 @@ in this order, every time. None is optional because a change feels small or urge
    however long that takes, unless the maintainer directly says otherwise. An agent of your own, one that neither wrote
    it nor was told what to think of it, may read it first and find faults sooner; its pass does not stand in for the
    other. Both read by `REVIEW.md`, "How a pull request is reviewed". Work through every point until the review passes:
-   fix it, or say why not. A change after the pass is read again. The reviewer gives three verdicts and then labels the
-   pull request `review-maxed`, and reads no more: do not wait then, but tell the maintainer what changed since and ask.
-   The questions no gate can ask are `REVIEW.md`, "Security review": answer them of your own change before you put it
-   up. **What a person sees passes a design review too**, beside the code's, before it merges: every new page or screen,
+   fix it, or say why not. A change after the pass is read again. After three that end in BLOCK
+   (`review-maxed`), stop mending one finding at a time: change the approach, and send it round again. The questions no
+   gate can ask are `REVIEW.md`, "Security review": answer them of your own change before you put it up. **What a person sees passes a design review too**, beside the code's, before it merges: every new page or screen,
    and every change to how one looks or reads (`web/site`, `web/dashboard`, `web/ui`). It is judged on screenshots at
    1280px and 375px next to the homepage, by the questions in `REVIEW.md`, "Design review". A page that would be as true
    under another company's name goes back.
@@ -50,14 +49,24 @@ in this order, every time. None is optional because a change feels small or urge
     go, each way it can be refused, and what stood beside it before. A feature that cannot be walked yet does not go out.
     Run `cargo xtask check` on that tree again right before each merge, joined with `main` as it is then: a pull request's
     CI read `main` as it was when it ran, and a check one brings may refuse what the other did.
-11. **Merge**, with the review on GitHub passed, CI green on the newest commit and `main` green: one pull request alone by squash, or
-    several together as they were walked. Together, a landing branch takes each reviewed one in as a merge commit of its
-    own, goes up as a pull request that names them, passes CI, and merges by a merge commit, so GitHub marks each merged
-    and any one can be reverted alone (`git revert -m 1`); how its conflicts were resolved is reviewed too. A merge to `main`
-    deploys the control plane, the dashboard and weft.sh once its CI passes (`deploy.yml`): `tools/ci-wait.sh` waits for
-    that run, then see that the deploy is green and its feature answers there. A red `main` is fixed or reverted before
-    anything else lands. A gate is never bypassed; the only override is a logged break-glass by two maintainers.
+11. **Merge**: not by you. Label the pull request `needs-qa`, and the factory's merger merges it once QA and the review on
+    GitHub passed its newest commit and CI is green there (`docs/working/rules.md`, "Standing instructions"). Each goes in
+    by a merge commit, so any one can be reverted alone (`git revert -m 1`). Several that must land together go up as one
+    landing branch that takes each in as a merge commit of its own; how its conflicts were resolved is reviewed too. A
+    merge to `main` deploys the control plane, the dashboard and weft.sh once its CI passes (`deploy.yml`):
+    `tools/ci-wait.sh` waits for that run, then see that the deploy is green and its feature answers there. After a deploy,
+    look at the live pages' pictures (the `live-pictures` of the `live.yml` run that follows it, or
+    `pnpm --dir web/site run live`) before calling a change to the site or the dashboard done. A red `main` is fixed or
+    reverted before anything else lands. A gate is never bypassed; the only override is a logged break-glass by two maintainers.
 12. **Release.** Servers get the agent and the router from a release and not from `main`, so what they run goes out here
     for the first time. On the commit to be released: the core flows in `docs/e2e.md` and every line under
     `## Unreleased` in `CHANGELOG.md` used by hand, the heavy suites a release waits on (decision 0174), and a rehearsal
-    of the Release workflow. Then the release, the hosted server watched first as it takes it.
+    of the Release workflow. Then the release. A release branch (`release/v<version>`) is merged back into `main` right
+    after its release, by a pull request as any other: the next release refuses to start without its section in
+    `CHANGELOG.md`. That section stays as `git show v<version>:CHANGELOG.md` has it. What `main`
+    gained meanwhile, which git may put in it, goes under `## Unreleased`.
+    Publishing moves no hosted server. Once `main` has the section, a pull request of one line does:
+    `WEFT_RELEASE_VERSION=<version>` in `.github/deploy/control-plane.public.env`. Its merge deploys, and the servers take
+    the release in stages, the hosted server watched first. Reverting that pull request takes it back, in stages too. For
+    a bad release, `weft agents halt` comes first: every server that took it goes back at once. The root runtime service
+    stays on the newer release either way (decision 0245).

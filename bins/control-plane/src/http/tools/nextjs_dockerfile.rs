@@ -1,8 +1,6 @@
 //! `POST /api/tools/nextjs-dockerfile`: emit a Next.js standalone Dockerfile for Weft.
 
 use std::collections::BTreeMap;
-use std::sync::LazyLock;
-use std::time::Instant;
 
 use axum::body::Bytes;
 use axum::extract::State;
@@ -14,13 +12,10 @@ use weft_adapter_posthog::APP;
 use weft_domain::Captured;
 
 use super::dockerfile_gen::{NormalizedInput, PackageManager, generate};
-use super::rate_limit::IpRateLimiter;
-use super::{client_ip, json_response, source_label, tool_source};
+use super::{counted_in, json_response, source_label, tool_source};
 use crate::state::{AppState, Stores};
 
 pub(super) const LARGEST_BODY: usize = 4_096;
-
-static LIMITER: LazyLock<IpRateLimiter> = LazyLock::new(IpRateLimiter::new);
 
 const EVENT: &str = "weft_tool_nextjs_dockerfile";
 
@@ -46,22 +41,6 @@ pub(super) async fn generate_handler<S: Stores>(
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
-    let limited = LIMITER.take(&client_ip(&headers), Instant::now());
-    if !limited.allowed {
-        return json_response(
-            StatusCode::TOO_MANY_REQUESTS,
-            json!({
-                "error": "Too many requests. Retry after the Retry-After seconds.",
-                "code": "rate_limited"
-            }),
-            &[
-                ("retry-after", &limited.retry_after_seconds.to_string()),
-                ("x-ratelimit-limit", &limited.limit.to_string()),
-                ("x-ratelimit-remaining", "0"),
-            ],
-        );
-    }
-
     let parsed: Value = if body.is_empty() {
         json!({})
     } else {
@@ -95,10 +74,7 @@ pub(super) async fn generate_handler<S: Stores>(
             notes: result.notes,
             source,
         },
-        &[
-            ("x-ratelimit-limit", &limited.limit.to_string()),
-            ("x-ratelimit-remaining", &limited.remaining.to_string()),
-        ],
+        &[],
     )
 }
 
@@ -162,7 +138,7 @@ fn track<S: Stores>(
     source: super::ToolSource,
     user_agent: &str,
 ) {
-    let Some(analytics) = state.analytics.clone() else { return };
+    let Some(analytics) = counted_in(state, source) else { return };
     let source_label = source_label(source);
     let pm = match input.package_manager {
         PackageManager::Npm => "npm",

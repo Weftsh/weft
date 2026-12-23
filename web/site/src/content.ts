@@ -82,7 +82,7 @@ export const PAGES = {
     path: "/server-hygiene",
     title: "Server hygiene & patch status · Weft",
     description:
-      "Seven read-only file probes on your Linux host: OS updates, unattended-upgrades, reboot-required, SSH, firewall, TLS expiry, and Weft version drift.",
+      "Seven checks read from the files on your own server: updates, automatic updates, a pending restart, SSH passwords, firewall, certificates and Weft itself.",
   },
   starter: STARTER_PAGE,
   marketplace: MARKETPLACE_PAGE,
@@ -100,7 +100,7 @@ export const NAV = [
 
 export { TOOLS } from "./content-tools";
 export { DOCS } from "./content-docs";
-export { STARTER, STARTER_DOCS, STARTER_PAGE, STARTER_REPO } from "./content-starter";
+export { STARTER, STARTER_DOCS, STARTER_PAGE, STARTER_PUBLIC, STARTER_REPO } from "./content-starter";
 export { MARKETPLACE_PAGE } from "./content-marketplace";
 
 export const HOME = {
@@ -317,6 +317,23 @@ export const MOVE = {
   ],
   final: "Try it on one project today",
   finalNote: "Your Vercel project keeps running until you switch DNS",
+};
+
+/** What an address with no page answers: a 404 of the site's own. No page of `PAGES`, so nothing lists or links it. */
+export const NOT_FOUND = {
+  page: {
+    path: "/404",
+    title: "Page not found · Weft",
+    description:
+      "There is no page at this address on weft.sh. The home page, the docs and the tools are one click away.",
+  } satisfies Page,
+  headline: "There is no page here",
+  lead: "The address may be mistyped, or the page may have moved. These are still where they were:",
+  links: [
+    { label: "Home", href: PAGES.home.path },
+    { label: "Docs", href: PAGES.docs.path },
+    { label: "Tools", href: PAGES.tools.path },
+  ],
 };
 
 /** Social proof ships empty and fills only with real logos, quotes and counts: nothing invented (PRD). */

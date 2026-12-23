@@ -42,6 +42,39 @@ export async function uaStyledButtons(page: Page): Promise<UaButtonFinding[]> {
   }, UA_BUTTON_FACE);
 }
 
+/** The buttons that fill their column on purpose: a plan's, each level with the next plan's. */
+const PLAN_BUTTONS = ".plan .cta, .plan .button-quiet";
+
+/**
+ * Visible buttons, and links drawn as buttons, that are wider than their own words and padding need: "Copy" stretched
+ * across a page. `mayFill` names the few that fill their column on purpose.
+ */
+export async function stretchedButtons(page: Page, mayFill = PLAN_BUTTONS): Promise<string[]> {
+  return page.evaluate((mayFill) => {
+    const found: string[] = [];
+    for (const el of document.querySelectorAll<HTMLElement>("button, .btn, .cta, .button-quiet")) {
+      if (!el.checkVisibility() || el.matches(mayFill)) continue;
+      const { width } = el.getBoundingClientRect();
+      const own = el.getAttribute("style");
+      for (const [name, value] of [
+        ["width", "max-content"],
+        ["min-width", "0"],
+        ["flex", "none"],
+        ["align-self", "start"],
+        ["justify-self", "start"],
+      ]) {
+        el.style.setProperty(name!, value!, "important");
+      }
+      const needs = el.getBoundingClientRect().width;
+      if (own === null) el.removeAttribute("style");
+      else el.setAttribute("style", own);
+      const words = (el.textContent ?? "").replace(/\s+/g, " ").trim();
+      if (width > needs + 2) found.push(`"${words}" is ${Math.round(width)}px wide and needs ${Math.round(needs)}px`);
+    }
+    return found;
+  }, mayFill);
+}
+
 /** What a page's controls look like: how many were there to judge, and each that is not drawn as it says. */
 export interface Drawn {
   /** Visible buttons and links whose classes give them a background. */

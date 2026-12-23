@@ -4,10 +4,12 @@ import Cta from "../../components/Cta.astro";
 import FinalCta from "../../components/FinalCta.astro";
 import MarketplaceNeon from "../../components/MarketplaceNeon.astro";
 import MarketplaceWiring from "../../components/MarketplaceWiring.astro";
-import { NO_CARD, SITE } from "../../content";
+import Transcript from "../../components/Transcript.astro";
+import { NO_CARD, PAGES, SITE } from "../../content";
 import { MARKETPLACE } from "../../content-marketplace";
 import { detailFor, marketplaceAppPage } from "../../content-marketplace-details";
 import { catalog } from "../../data/marketplace";
+import ownPostgres from "../../data/own-postgres.txt?raw";
 import "../../styles/home.css";
 import "../../styles/marketplace.css";
 
@@ -22,6 +24,7 @@ const { app } = Astro.props;
 const detail = detailFor(app.id);
 const page = marketplaceAppPage(app);
 const isNeon = app.id === "neon";
+const { today } = MARKETPLACE;
 
 const jsonLd = {
   "@context": "https://schema.org",
@@ -147,6 +150,19 @@ const jsonLd = {
       </p>
     </div>
   </section>
+
+  {isNeon && (
+    <section class="wrap section split reveal" aria-labelledby="today-title">
+      <div class="split-copy">
+        <h2 id="today-title">{today.title}</h2>
+        <p>{today.body}</p>
+        <a class="link" href={`${PAGES.guide.path}#environment-variables`}>
+          {today.link}
+        </a>
+      </div>
+      <Transcript title={today.terminal} captured={ownPostgres} />
+    </section>
+  )}
 
   <FinalCta title={MARKETPLACE.detail.finalTitle} note={NO_CARD} />
 </Base>

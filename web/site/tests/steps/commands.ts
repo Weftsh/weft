@@ -42,9 +42,17 @@ const calls = (command: string, text: string) => {
     .map((line) => line.split("\0").slice(0, -1));
 };
 
-Then("its quick start is copied as the commands themselves, a line each", async ({ page }) => {
-  const text = await copied(page, "figure.transcript", "git clone", "weft-starter-worker");
-  expect(text).toBe(STARTER.commands.join("\n"));
+Then("each block of its commands is copied as the commands themselves, a line each", async ({ page }) => {
+  for (const [i, { code }] of STARTER.commands.entries()) {
+    const commands = code.replaceAll(/^\$ /gm, "");
+    const text = await copied(
+      page,
+      `figure.annotated li:nth-child(${i + 1})`,
+      "weft",
+      commands.split(" ").at(-1) ?? "",
+    );
+    expect(text).toBe(commands);
+  }
 });
 
 Then(
@@ -62,8 +70,14 @@ Then(
 );
 
 Then("its terminal's command is copied as {string}", async ({ page }, command: string) => {
-  expect(await copied(page, ".hygiene-term", command, command)).toBe(command);
-  expect((await page.locator(".hygiene-term pre").innerText()).trim()).toBe(command);
+  expect(await copied(page, ".hero figure.transcript", command, command)).toBe(command);
+  expect((await page.locator(".hero figure.transcript pre").innerText()).trim()).toBe(command);
+});
+
+Then("its report's command is copied on one line, as {string} and what reads it", async ({ page }, command: string) => {
+  const text = await copied(page, "section[aria-labelledby=seen-title] figure.transcript", command, ")'");
+  expect(text.startsWith(`${command} | jq '`), text).toBe(true);
+  expect(text).not.toContain("\n");
 });
 
 Then("no page draws a command's prompt anywhere but on such a block", async ({ page }) => {

@@ -102,12 +102,13 @@ pub struct Parts<S: Stores> {
     pub(crate) webhook_sending: crate::hooks::Sending,
     /// What a hosted control plane holds back (decision 0088): nothing, self-hosted.
     pub abuse: crate::config::AbuseSettings,
-    /// When each caller, team and server may next call the API (decision 0184): this control plane's own count.
-    pub(crate) api_counts: Arc<crate::api_limits::ApiCounts>,
+    /// When each caller, team and server may next call the API (decision 0184), and which callers' refusals of which
+    /// operations went into the activity log in the last minute (decision 0190).
+    pub(crate) counted: Arc<crate::api_limits::Counted>,
     /// What each caller, team and visitor has had it do this minute, beside its calls (`crate::quotas`).
     pub(crate) quotas: Arc<crate::quotas::Quotas>,
-    /// Which callers' refusals of which operations went into the activity log in the last minute (decision 0190).
-    pub(crate) refusals_written: Arc<crate::api_limits::ApiCounts>,
+    /// Who sends requests that name no caller, by address, and what each may still ask.
+    pub(crate) visitors: Arc<crate::visitors::Visitors>,
     /// Stripe and its settings, when the operator bills (decision 0087); `None` charges, asks for and refuses nothing.
     pub(crate) stripe: Option<crate::billing::Billed>,
     pub buckets: crate::buckets::Opener,
@@ -186,6 +187,8 @@ pub struct Parts<S: Stores> {
     /// The values of DNS-01 challenges this control plane's publisher holds, as its last names pass left them: what
     /// an agent asking for one to be published waits on.
     pub(crate) challenges_published: Arc<tokio::sync::watch::Sender<weft_domain::Challenges>>,
+    /// What the database's connections allow, and what its failures are (decision 0244).
+    pub(crate) database: crate::database_settings::Database,
     /// The apps failed servers hold for want of a server, as the last failover pass left them (decision 0177).
     pub(crate) stranded: Arc<crate::stranded::Stranded>,
 }
@@ -233,9 +236,9 @@ impl<S: Stores> AppState<S> {
             webhooks: Arc::new(stores.29),
             webhook_sending: crate::hooks::Sending::new(),
             abuse: config.abuse,
-            api_counts: Arc::default(),
+            counted: Arc::default(),
             quotas: Arc::default(),
-            refusals_written: Arc::default(),
+            visitors: Arc::default(),
             stripe: None,
             buckets: crate::buckets::Opener::s3(config.private_buckets),
             providers: crate::cloud::providers(&config.cloud_apis),
@@ -276,6 +279,7 @@ impl<S: Stores> AppState<S> {
             names_published: Arc::default(),
             preview_wildcard: config.preview_wildcard,
             challenges_published: Arc::new(tokio::sync::watch::Sender::new(weft_domain::Challenges::new())),
+            database: crate::database_settings::Database::default(),
             stranded: Arc::default(),
         }))
     }

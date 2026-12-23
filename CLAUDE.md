@@ -16,6 +16,7 @@ that fewer changes need, which moves to `docs/working/rules.md`.
 | --- | --- |
 | Something fails and you do not see why | `tools/known.sh <word>...`: the known fixes that hold those words, then `docs/solutions/` |
 | A command or tool not below | `grep` in `docs/working/commands.md` |
+| Whose turn it is, what a label means, what your job is | `docs/working/factory.md` |
 | A new feature, a race, a new crate, a release | `docs/working/flow.md` |
 | A new crate, port, vendor, operation or migration | `docs/working/architecture.md`, `architecture.json` |
 | Which kind of test, and where it goes | `docs/working/testing.md` |
@@ -59,8 +60,8 @@ with 120,000 tokens, and half of what was written to the cache was written again
 ## Standing instructions
 
 - Work goes up as a pull request. **Wait for its review on GitHub**, however green it is, unless the maintainer directly
-  says otherwise: your own agent's pass does not stand in for it. It merges once that review passed its newest commit,
-  CI is green there, and what it changes was used by hand on the real programs. A merge to `main` deploys.
+  says otherwise: your own agent's pass does not stand in for it. **Only the factory's merger merges**: label it
+  `needs-qa` and leave it there (`docs/working/factory.md`). A merge to `main` deploys.
 - Said to you twice, or after more than two tries to get past something: write it down (`docs/working/rules.md`, the
   first two sections), in the same turn.
 - A red run of any workflow is fixed before anything else, and the maintainer is told of it at once: its cause and the

@@ -23,7 +23,10 @@ reaches the server with `WEFT_ADDRESS=<its public address>`, which its agent is 
 install (decision 0050). Running it again keeps the token, the
 key, the data, the ports and any line of your own in `/etc/weft/control-plane.env`. The control plane answers over
 plain HTTP until it is put behind HTTPS and `WEFT_PUBLIC_URL` names that address (decision 0060); from then on every
-answer tells browsers to come back to it over HTTPS alone (decision 0183).
+answer tells browsers to come back to it over HTTPS alone (decision 0183). Name the proxy in front of it too, by the
+address it calls from (`WEFT_TRUSTED_PROXIES=127.0.0.1` for one on the same server, ranges split by commas): only a
+proxy named there is believed about who a visitor is, and without it everyone who comes through it counts as one
+visitor where visitors with no account are held to a rate.
 
 ## Upgrading, and going back
 
@@ -74,11 +77,12 @@ them over plain HTTP on `127.0.0.1`. The control plane keeps its data in memory 
 `WEFT_DATABASE_URL` to a Postgres database, which it migrates at start, and `WEFT_SECRET_KEY`
 (`openssl rand -hex 32`) to seal environment variables under.
 
-The control plane opens 10 connections to its database at most, and up to 4 more for the moments it holds a team's
-lock while it asks Stripe or a cloud about it. Set `WEFT_DATABASE_MAX_CONNECTIONS` to change the 10, for a database
-shared with others or reached through a connection pooler with a small pool of its own;
-it must be 2 or more, because listening for changes other control planes announce holds one connection of the
-pool for as long as the control plane runs, and anything else stops it at start with what it takes.
+The control plane opens 10 connections to its database at most, in all. Set `WEFT_DATABASE_MAX_CONNECTIONS` to change
+that, for a database shared with others or reached through a connection pooler with a small pool of its own: to no more
+than the database or the pooler allows it. Up to half of them hold teams' locks, some while Stripe or a cloud is asked, so
+with many teams give it more: 30, say. It must be 5 or more, because listening for changes other control planes announce
+holds one for as long as the control plane runs and up to three hold locks, and anything else stops it at start with what
+it takes (decision 0244).
 
 ```sh
 export WEFT_TOKEN=$(openssl rand -hex 32) WEFT_AGENT_TOKEN=$(openssl rand -hex 32)
@@ -352,7 +356,7 @@ said last, and systemd starts each again whenever it stops.
 
 `weft rollback <project>` puts production back on the deployment it served before, and `weft promote <project> <id>` on
 any ready one, without building anything where the server still has that deployment's build. Where it does not, visitors
-go on getting the broken one until it is built again: `weft logs <project>` says so. Production then stays put until
+go on getting the broken one until it is built again: `weft deployments list <project>` says so. Production then stays put until
 someone promotes ([going back](guide.md#going-back)). `weft uptime <project>` says whether production answers from
 outside, and when it went down.
 

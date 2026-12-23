@@ -23,10 +23,7 @@ export class PageHealth {
   private readonly allow: ReadonlySet<number>;
   private readonly ignoreUrlIncludes: readonly string[];
 
-  constructor(
-    private readonly page: Page,
-    options: PageHealthOptions = {},
-  ) {
+  constructor(page: Page, options: PageHealthOptions = {}) {
     this.allow = new Set(options.allowStatuses ?? []);
     this.ignoreUrlIncludes = options.ignoreUrlIncludes ?? [];
     page.on("console", (message) => {
@@ -65,6 +62,14 @@ export class PageHealth {
     if (this.failedResponses.length) parts.push(`xhr/fetch 4xx/5xx: ${this.failedResponses.join(" | ")}`);
     if (parts.length) throw new Error(`${label}: ${parts.join("; ")}`);
   }
+}
+
+/**
+ * Waits for the page Chrome puts in place of an answer with nothing in it. `goto` fails some 60 ms before that page is
+ * there, and a picture taken between the two is refused at times ("Unable to capture screenshot").
+ */
+export async function chromesOwnPage(page: Page): Promise<void> {
+  await page.waitForURL("chrome-error://chromewebdata/", { waitUntil: "load", timeout: 5_000 });
 }
 
 /** Start collecting for `page` (same options as the constructor). */

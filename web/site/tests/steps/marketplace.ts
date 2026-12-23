@@ -6,10 +6,10 @@ import { fileURLToPath } from "node:url";
 
 import { marketplaceAppPages } from "../../src/content-marketplace-details";
 import type { MarketplaceCatalog } from "../../src/data/marketplace";
-import { DESKTOP, PHONE, Then, When } from "./common";
+import { DESKTOP, PHONE, setsForProduction, Then, When } from "./common";
 
 const catalogPath = fileURLToPath(new URL("../../src/data/marketplace-catalog.json", import.meta.url));
-const catalog = JSON.parse(readFileSync(catalogPath, "utf8")) as MarketplaceCatalog;
+export const catalog = JSON.parse(readFileSync(catalogPath, "utf8")) as MarketplaceCatalog;
 
 const WIDTHS = [1280, 768, 414, 390, 375] as const;
 
@@ -113,6 +113,15 @@ Then("it says why to run it on your VPS, what will run there and how it will wor
 Then("it gives no command to install it", async ({ page }) => {
   await expect(page.locator("main")).not.toContainText("weft marketplace provision");
 });
+
+Then(
+  "it shows how to give a project the Postgres you have, for production, and says what a preview gets",
+  async ({ page }) => {
+    const today = page.locator("section[aria-labelledby=today-title]");
+    await setsForProduction(today.locator("figure.transcript .commands span"));
+    await expect(today).toContainText(/previews?.*(a database|one) of (its|their) own/i);
+  },
+);
 
 Then("the plan fits without scrolling sideways at 1280, 768, 414, 390 and 375", async ({ page }) => fits(page));
 

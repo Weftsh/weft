@@ -55,5 +55,5 @@ MB today?
 - What a function keeps of a stream is its own to bound, or its project's with `maxBodySize`; one set near the memory
   itself is the project's own word too.
 - Functions given to Bun beside others on Node (decision 0159) run in a second process, which counts its own.
-- A file is best sent to the team's bucket by a signed URL (`weft blobs`, or `@weft/app`), past the functions
+- A file is best sent to the team's bucket by a signed URL (`weft blobs`, or `@weftsh/app`), past the functions
   altogether.
