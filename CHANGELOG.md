@@ -307,6 +307,10 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ### Projects
 
+- `weft env export`, and the same in the dashboard, mails variables only to an alert address confirmed at least 12 hours
+  ago, as long as a browser stays signed in, whoever asks. A team that names its first address waits that long for its
+  first export: until then the refusal says when the address can be used, and `weft env pull` reads the variables with a
+  token. Alerts are mailed to an address as soon as it is confirmed, as before (decision 0200).
 - Deleting a project also removes the folders `weft deploy --folder` sent to the team's own bucket for it, which had stayed
   there for good. The answer now says what does stay in the bucket: its builds, caches and files (decision 0193).
 - What a team names (a webhook, a bucket, a server, a production's own domain, a remote image) is reached only at an

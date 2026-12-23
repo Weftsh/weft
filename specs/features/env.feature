@@ -33,6 +33,22 @@ Feature: Environment variables
     Then it prints "overwritten: SHARED"
     And `weft env pull blog --environment production` prints "SHARED=from-shop"
 
+  Scenario: An encrypted export waits until its address was confirmed 12 hours ago
+    Given the control plane is running and sends mail
+    And I ran `weft projects create shop --repo acme/shop`
+    And I ran `weft env set shop API_KEY super-secret --no-redeploy`
+    And ops@example.com confirmed Weft's alerts
+    When 11 hours pass
+    And I run `weft env export shop --environment production`
+    Then the command fails with exit code 3 saying "o***@example.com can be used in 1 hour"
+    And the command fails with exit code 3 saying "`weft env pull shop --environment production` reads the variables now"
+    And ops@example.com was mailed nothing more
+    When 1 hour passes
+    And I run `weft env export shop --environment production`
+    Then it prints "Emailed encrypted .env for shop (1 variable) to o***@example.com"
+    And it does not print "super-secret"
+    And ops@example.com was mailed once "Weft encrypted env: shop-production.env.enc"
+
   Scenario: Production and previews get their own values
     When I run `weft env set shop API_URL https://api.example.com --environment production`
     And I run `weft env set shop API_URL https://staging.example.com --environment preview`
