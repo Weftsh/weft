@@ -19,7 +19,8 @@ use crate::revision::Revision;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DeployUrls {
     /// The branch's own address, which serves the branch's newest deploy: `VERCEL_BRANCH_URL`, and `VERCEL_URL`
-    /// too, since Weft gives no address to one deployment alone.
+    /// too, since Weft gives no address to one deployment alone. Production's address for its build of a promoted
+    /// preview, which its branch's never serves (decision 0248).
     pub branch: String,
     /// Production's address, `VERCEL_PROJECT_PRODUCTION_URL`: the shortest of the project's custom domains, as Vercel
     /// picks it, or else its name on the platform's domain.

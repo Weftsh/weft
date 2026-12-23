@@ -8,7 +8,7 @@ use std::sync::Arc;
 use cucumber::{given, then, when};
 use serde_json::{Value, json};
 
-use super::builds::answer;
+use super::builds::{answer, send};
 use super::crons::calls;
 use super::projects::weft;
 use crate::world::{TOKEN, Weft};
@@ -16,7 +16,7 @@ use crate::world::{TOKEN, Weft};
 /// `GET /queue?path=<hex>&payload=<hex>` queues a job with the app's own key and answers with the control
 /// plane's status. `GET /keep?path=<hex>&body=<hex>` asks for an upload URL with the same key and puts the body
 /// there, answering with the last status it was given. Every POST is written as `<path> <user agent> <whose key> <content type> <body>`, then answered
-/// 200, or 500 at `/api/fail`.
+/// 200, 401 where the key is not its own (docs/guide.md, "Background jobs"), or 500 at `/api/fail`.
 const SERVER: &str = r#"const fs = require("fs");
 const unhex = (text) => Buffer.from(text || "", "hex").toString();
 require("http")
@@ -55,7 +55,7 @@ require("http")
       const whose = req.headers.authorization === `Bearer ${process.env.WEFT_TOKEN}` ? "own key" : "another key";
       const line = [url.pathname, req.headers["user-agent"] || "-", whose, req.headers["content-type"] || "-", body];
       fs.appendFileSync("calls.txt", line.join("\t") + "\n");
-      res.statusCode = url.pathname === "/api/fail" ? 500 : 200;
+      res.statusCode = url.pathname === "/api/fail" ? 500 : whose === "own key" ? 200 : 401;
       res.end("ok");
     });
   })
@@ -98,6 +98,15 @@ fn the_app_was_sent(world: &mut Weft, payload: String, path: String, agent: Stri
     let calls = calls(world);
     let expected = vec![path, agent, "own key".to_owned(), "application/json".to_owned(), payload];
     assert!(calls.contains(&expected), "{calls:?}");
+}
+
+/// Sent as a delivery is, by someone who holds a preview's key.
+#[then("the app refuses a job sent with the previews' key")]
+async fn refuses_a_job_with_the_previews_key(world: &mut Weft) {
+    let bearer = format!("Bearer {}", key_of(world, "preview"));
+    let headers = [("authorization", bearer.as_str())];
+    let (status, _, _) = send(world, "POST", "shop.weft.test/api/forged", &headers, "{}").await;
+    assert_eq!(status, 401, "{:?}", calls(world));
 }
 
 #[then(regex = r#"^the app was sent a job at "([^"]+)" (\d+) times?$"#)]

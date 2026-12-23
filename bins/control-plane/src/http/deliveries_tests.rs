@@ -10,6 +10,7 @@ use super::app_key_tests::{claimed_env_in, key_in};
 use super::tests::{State, TOKEN, call, state};
 
 const JOBS: &str = "/v1/projects/shop/jobs";
+const DEPLOYMENTS: &str = "/v1/projects/shop/deployments";
 const CLAIM: &str = "/v1/agent/deliveries/claim";
 
 fn server_key(state: &State, server: &str) -> String {
@@ -64,21 +65,84 @@ async fn hands_a_due_job_to_the_server_production_runs_on_with_the_apps_own_key(
     );
 }
 
-#[tokio::test]
-async fn hands_out_the_jobs_of_a_project_whose_first_production_was_a_promoted_preview() {
-    let state = state();
-    let (app, _) = claimed_env_in(state.clone(), "feature").await;
-    let key = server_key(&state, "srv_1");
-    let (_, listed) = call(&app, Method::GET, "/v1/projects/shop/deployments", None, Some(TOKEN)).await;
-    let preview = listed[0]["id"].as_str().unwrap();
+/// `shop`'s preview of `feature`, promoted and built again on srv_1: the API, srv_1's key, what each build was given.
+async fn promoted(state: &State) -> (axum::Router, String, Value, Value) {
+    let (app, preview) = claimed_env_in(state.clone(), "feature").await;
+    let key = server_key(state, "srv_1");
+    let (_, listed) = call(&app, Method::GET, DEPLOYMENTS, None, Some(TOKEN)).await;
+    let id = listed[0]["id"].as_str().unwrap();
     let built = json!({"server": "srv_1", "succeeded": true, "commit": "c".repeat(40)});
-    call(&app, Method::POST, "/v1/agent/jobs/job_3/report", Some(built), Some(&key)).await;
-    let promote = format!("/v1/projects/shop/deployments/{preview}/promote");
-    let (status, live) = call(&app, Method::POST, &promote, None, Some(TOKEN)).await;
-    assert_eq!(status, StatusCode::OK, "{live}");
-    call(&app, Method::POST, JOBS, Some(json!({"path": "/api/email"})), Some(TOKEN)).await;
+    call(&app, Method::POST, "/v1/agent/jobs/job_3/report", Some(built.clone()), Some(&key)).await;
+    let promote = format!("{DEPLOYMENTS}/{id}/promote");
+    let (status, building) = call(&app, Method::POST, &promote, None, Some(TOKEN)).await;
+    assert_eq!(status, StatusCode::OK, "{building}");
+    assert_eq!((&building["status"], &building["production"]), (&json!("building"), &json!(false)));
+    assert_eq!(building["promoted_from"], id);
+    assert_eq!(building["url"], "https://shop-1757ems0.weft.test", "where it will be served");
+    let (_, claimed) =
+        call(&app, Method::POST, "/v1/agent/claim", Some(json!({"server": "srv_1"})), Some(&key)).await;
+    assert_eq!(claimed["job"]["work"]["revision"], building["id"], "{claimed}");
+    let served = "shop-1757ems0.weft.test";
+    let urls = json!({"branch": served, "production": served});
+    assert_eq!(
+        claimed["job"]["work"]["urls"], urls,
+        "its branch's address serves the preview, never this build"
+    );
+    let report = format!("/v1/agent/jobs/{}/report", claimed["job"]["id"].as_str().unwrap());
+    call(&app, Method::POST, &report, Some(built), Some(&key)).await;
+    (app, key, preview, claimed["job"]["work"]["env"].clone())
+}
+
+#[tokio::test]
+async fn hands_out_the_jobs_of_a_promoted_preview_with_the_key_production_holds_and_no_preview_does() {
+    let (app, key, preview, production) = promoted(&state()).await;
+    let (previews, own) = (key_in(&preview), key_in(&production));
+    assert!(own.starts_with("wak1.team_default.shop.production."), "{own}");
+    assert_ne!(own, previews);
+    let queued = call(&app, Method::POST, JOBS, Some(json!({"path": "/api/email"})), Some(&own)).await;
+    assert_eq!(queued.0, StatusCode::OK, "production's app queues its own: {}", queued.1);
+    let refused = call(&app, Method::POST, JOBS, Some(json!({"path": "/api/email"})), Some(&previews)).await;
+    assert_eq!(refused.0, StatusCode::FORBIDDEN, "{}", refused.1);
     let deliveries = claim(&app, "srv_1", &key).await;
     assert_eq!(deliveries[0]["path"], "/api/email", "srv_1 runs shop's production: {deliveries}");
+    assert_eq!(deliveries[0]["key"], own.as_str());
+}
+
+#[tokio::test]
+async fn a_rotated_key_is_given_to_production_that_serves_a_promoted_preview() {
+    let (app, key, _, old) = promoted(&state()).await;
+    let app_key = "/v1/projects/shop/app-key";
+    let (_, shown) = call(&app, Method::GET, app_key, None, Some(TOKEN)).await;
+    assert_eq!(shown["production_holds_it"], true, "{shown}");
+    let (_, rotated) = call(&app, Method::POST, &format!("{app_key}/rotate"), None, Some(TOKEN)).await;
+    assert_eq!(rotated["redeploys"][0]["branch"], "feature", "the code it serves: {rotated}");
+    let refused = call(&app, Method::POST, JOBS, Some(json!({"path": "/"})), Some(&key_in(&old))).await;
+    assert_eq!(refused.0, StatusCode::UNAUTHORIZED, "{}", refused.1);
+    let (_, claimed) =
+        call(&app, Method::POST, "/v1/agent/claim", Some(json!({"server": "srv_1"})), Some(&key)).await;
+    let new = key_in(&claimed["job"]["work"]["env"]);
+    assert!(new.starts_with("wak2.team_default.shop.production.1."), "{new}");
+}
+
+/// Promoted before decision 0248: whether the key was rotated before or since, it is the previews' it holds.
+#[tokio::test]
+async fn production_that_serves_a_preview_itself_is_named_with_it_whatever_was_rotated() {
+    let state = state();
+    let (app, _) = claimed_env_in(state.clone(), "feature").await;
+    let built = json!({"server": "srv_1", "succeeded": true, "commit": "c".repeat(40)});
+    let key = server_key(&state, "srv_1");
+    call(&app, Method::POST, "/v1/agent/jobs/job_3/report", Some(built), Some(&key)).await;
+    let (_, listed) = call(&app, Method::GET, DEPLOYMENTS, None, Some(TOKEN)).await;
+    let preview = &listed[0]["id"];
+    super::standing_in_tests::points_at(&state, "shop", preview.as_str().unwrap()).await;
+    let app_key = "/v1/projects/shop/app-key";
+    let (_, before) = call(&app, Method::GET, app_key, None, Some(TOKEN)).await;
+    let (_, rotated) = call(&app, Method::POST, &format!("{app_key}/rotate"), None, Some(TOKEN)).await;
+    let (_, since) = call(&app, Method::GET, app_key, None, Some(TOKEN)).await;
+    for (shown, rotations) in [(&before, 0), (&rotated["key"], 1), (&since, 1)] {
+        let said = (&shown["rotations"], &shown["production_holds_it"], &shown["production_serves_preview"]);
+        assert_eq!(said, (&json!(rotations), &json!(false), preview), "{shown}");
+    }
 }
 
 #[tokio::test]

@@ -203,7 +203,11 @@ fn runs_a_command_against_a_promoted_preview_on_the_server_that_built_it() {
     let world = World::new();
     world.deployed("main", "s1");
     let preview = world.deployed("feature", "s2");
-    block_on(world.builds().promote(&[project()], &project(), &preview)).unwrap();
+    // Pointed at itself, as promoting it did before decision 0248.
+    let mut alias = block_on(world.deployments.alias(&project().id)).unwrap();
+    let read = alias.version();
+    alias.promote(&preview, weft_domain::RevisionStatus::Ready, read).unwrap();
+    block_on(world.deployments.save_alias(&project().id, &alias, read)).unwrap();
     let run = block_on(world.runs().start(&project(), None, command("ls"))).unwrap();
     assert_eq!((run.revision, run.server), (preview, server("s2")), "s1 may not have its build yet");
 }

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Production goes on being served while its server builds the preview it was pointed at (decisions 0036 and 0222; docs/e2e.md,
+# Production goes on being served while its server builds the preview that was promoted (decision 0248; docs/e2e.md,
 # flow 197): one control plane, srv_a for production and srv_b for previews, each with a router, and shop, whose build
 # takes a while. A visitor asks production ten times a second through a promote, a rollback, a promote whose build
 # fails on srv_a, and a project made private while its build runs; each line says what was asked and answered.
@@ -8,7 +8,7 @@
 #
 # Everything it starts listens on 127.0.0.1 from PORT up, keeps its files under W and is stopped by its own pid at the
 # end, the apps with it. The control plane keeps its data in memory, or in Postgres where WEFT_DATABASE_URL and
-# WEFT_SECRET_KEY are set. RETRY=1 waits too for the build that failed to be tried again, within ten minutes.
+# WEFT_SECRET_KEY are set.
 # AGENTS=<folder> takes the agents and routers from another build, to try a release beside the one before.
 set -u
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
@@ -149,7 +149,8 @@ weft promote shop "$ID"
 echo "srv_a's build failed $(until_true 45 refused)"
 sleep $((BUILD + 5)); weft deployments list shop; weft activity | head -8
 rm refuse
-if [ "${RETRY:-0}" = 1 ]; then echo "srv_a can build it now: production says v3 $(until_true 900 says v3)"; sleep 2; fi
+weft promote shop "$ID"
+echo "srv_a can build it now, asked again: production says v3 $(until_true 120 says v3)"; sleep 2
 leave fails
 quiet promote shop "$V1" > /dev/null; until_true 30 says v1 > /dev/null
 

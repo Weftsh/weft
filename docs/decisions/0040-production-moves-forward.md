@@ -55,7 +55,8 @@ rollback. Until now every ready build of the production branch was promoted as i
   deployment they had just chosen, since a build is newer than it. The alias keeps which builds were passed over
   (`aliases.passed_over`, the newest 50): none of them goes live by itself, and a person may promote any. A build that
   finishes afterwards goes live as before.
-- **A person's promote and rollback are unchanged**: any ready deployment, older or newer, without rebuilding.
+- **A person's promote and rollback are unchanged**: any ready deployment, older or newer, without rebuilding. (Changed
+  23 December 2026: any of production's own. A preview is built again as production's first, decision 0248.)
 
 ## Why
 

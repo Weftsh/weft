@@ -30,6 +30,7 @@ fn routed(project: &Project, branches: &[&str], live: Option<&str>) -> Routed {
             running: None,
             smoke: None,
             github: None,
+            promoted_from: None,
             created_at: Timestamp::from_millis(100 - i as u64),
         })
         .collect();

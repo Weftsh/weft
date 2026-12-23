@@ -387,6 +387,8 @@ mod lease;
 mod moves;
 #[path = "builds_promoted_tests.rs"]
 mod promoted;
+#[path = "builds_promoting_tests.rs"]
+mod promoting;
 #[path = "builds_push_tests.rs"]
 mod push;
 #[path = "builds_skip_tests.rs"]

@@ -11,8 +11,10 @@ export function servesAt(deployments: readonly Deployment[]): ReadonlyMap<string
   const previewed = new Set<string>();
   for (const deployment of deployments) {
     if (deployment.status !== "ready") continue;
+    // Production's build of a promoted preview is never its branch's (decision 0248).
+    if (deployment.promoted_from !== undefined && !deployment.production) continue;
     const newestOfBranch = !previewed.has(deployment.branch);
-    previewed.add(deployment.branch);
+    if (deployment.promoted_from === undefined) previewed.add(deployment.branch);
     if (deployment.production || newestOfBranch) at.set(deployment.id, deployment.url);
   }
   return at;

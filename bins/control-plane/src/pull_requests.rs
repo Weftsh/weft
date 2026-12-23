@@ -166,7 +166,7 @@ impl<S: Stores> AppState<S> {
 
     async fn update_comment(&self, held: Held, project: &Project, branch: &str) -> Result<usize, String> {
         let list = self.deployments().list(&project.id).await.map_err(|e| e.to_string())?;
-        let latest = list.revisions.iter().find(|r| r.branch == branch);
+        let latest = list.revisions.iter().find(|r| r.branch == branch && r.promoted_from.is_none());
         // A private project's preview has no public address to link to (decision 0167).
         let url = (!project.access.private).then(|| url_of(project, branch, false, &self.domains));
         let note =
