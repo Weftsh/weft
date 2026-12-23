@@ -1,6 +1,7 @@
 //! Each reason an app stays for while its account is at the limit, in the words a team reads (decision 0254).
 
 use super::*;
+use crate::autoscale::PoolState;
 use crate::autoscale_even::tests::{app, holding, id, pool, project};
 use crate::connect::Arch;
 use crate::moves::MoveCause;
@@ -60,6 +61,94 @@ fn a_custom_domain_keeps_a_production_and_a_drain_moves_it() {
     let mut apps = many(2, pinned);
     apps.push(pinned(shop));
     says(&uneven(apps), &[DOMAIN]);
+}
+
+/// A drain takes every app off the server, so it is named only where each of them has somewhere to go, in the order a
+/// drain takes them: a later app that fits nowhere stops it once those before it have moved.
+#[test]
+fn a_drain_that_would_not_empty_the_server_is_not_named_and_what_it_lacks_is() {
+    let because =
+        "shop's production stays on srv_1, because shop.example points at that server's address, and ";
+    let lacks = |pool: &Pool, what: &str| assert_eq!(said(pool)[1..], [format!("{because}{what}")]);
+    let shop = || pinned(called("shop", Production));
+    let of = |memory_mb, app: AppLoad| AppLoad { memory_mb, ..app };
+    let to = |total, apps| pool(vec![holding("srv_1", 4096, apps), holding("srv_3", total, vec![])]);
+
+    let room = "no other server has room for everything on srv_1.";
+    lacks(&to(2048, vec![of(3000, shop())]), room);
+    let later = of(1800, over(PassedOver::Moved, called("wiki", Production)));
+    let both = to(2048, vec![shop(), later.clone()]);
+    assert!(
+        said(&both)[1..].contains(&format!("{because}{room}")),
+        "shop would move, and wiki not: {both:?}"
+    );
+    let mut two = both.clone();
+    two.servers.push(holding("srv_4", 2048, vec![]));
+    assert!(said(&two)[1..].contains(&DOMAIN.to_owned()), "one on each: {:?}", said(&two));
+    two.servers[2].state = PoolState::Draining;
+    assert_eq!(said(&two), said(&both), "one that is draining takes none");
+
+    let full = vec![of(2048, shop())];
+    lacks(&labelled(to(4096, full.clone()), "preview"), "no other server takes productions.");
+    let mut previews = full.clone();
+    previews.push(called("docs", Preview));
+    let said_of_both = said(&labelled(to(4096, previews), "prod"));
+    assert!(
+        said_of_both[1..].contains(&format!("{because}no other server takes previews.")),
+        "{said_of_both:?}"
+    );
+
+    let mut other = to(4096, full.clone());
+    other.servers[0].arch = Some(Arch::X86_64);
+    other.servers[1].arch = Some(Arch::Aarch64);
+    lacks(&other, "a drain would take apps to srv_3, which has another kind of processor.");
+
+    let folder = |app| over(PassedOver::Folder, app);
+    let its = "shop's production was deployed from a folder, so only srv_1 has its build.";
+    lacks(&to(4096, vec![of(2048, folder(shop()))]), its);
+    let mut beside = full;
+    beside.push(folder(called("docs", Preview)));
+    let said_beside = said(&to(4096, beside));
+    let docs = "docs's previews were deployed from a folder, so only srv_1 has their build.";
+    assert!(said_beside[1..].contains(&format!("{because}{docs}")), "{said_beside:?}");
+}
+
+/// What the Servers page is shown with in `dashboard/clouds.feature`: a third server that takes the apps, not far enough
+/// from the first for the rule to move one there.
+#[test]
+fn names_the_drain_beside_a_label_where_a_third_server_takes_the_apps() {
+    let docs = AppLoad { memory_mb: 1024, ..called("docs", Production) };
+    let shop = AppLoad { memory_mb: 1024, ..pinned(called("shop", Production)) };
+    let mut three = labelled(uneven(vec![docs, shop]), "preview");
+    three.servers.push(holding("srv_2", 4096, many(3, |app| app)));
+    let label =
+        "srv_3 takes only previews. `weft servers label srv_3 prod,preview` lets production go there too.";
+    says(&three, &[DOMAIN, label]);
+}
+
+/// No move takes a production to a server that runs a spread of it, and a spread on the server that drains only ends.
+#[test]
+fn a_drain_asks_of_spreads_as_it_does_when_it_is_run() {
+    let shop = AppLoad { memory_mb: 2048, ..pinned(called("shop", Production)) };
+    let mut spread =
+        uneven(vec![shop, AppLoad { spread: true, movable: false, ..called("docs", Production) }]);
+    spread.servers[1].memory_total_mb = 2600;
+    spread.servers[1].memory_reserved_mb = 256;
+    assert!(said(&spread)[1..].contains(&DOMAIN.to_owned()), "{:?}", said(&spread));
+    let mut on_the_way = uneven(vec![pinned(called("blog", Production)), pinned(called("shop", Production))]);
+    on_the_way.servers[0].load.apps[1].memory_mb = 1536;
+    on_the_way.servers[0].memory_reserved_mb = 2048;
+    on_the_way.spreads = vec![Spread {
+        project: project("blog"),
+        team: crate::ids::TeamId::first(),
+        server: id("srv_3"),
+        memory_mb: 0,
+        phase: SpreadPhase::Leaving,
+        made_at: Timestamp::from_millis(1),
+        left_at: None,
+    }];
+    let words = said(&on_the_way);
+    assert!(words[1].ends_with("and no other server has room for everything on srv_1."), "{words:?}");
 }
 
 #[test]

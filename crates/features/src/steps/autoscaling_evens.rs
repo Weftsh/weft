@@ -174,3 +174,26 @@ async fn reason_has_them(world: &mut Weft) {
     let printed = &world.last().stdout;
     assert!(printed.contains(&format!(". {said}\n")), "{printed} lacks {said}");
 }
+
+#[then("running that drain empties the server Weft made")]
+async fn the_drain_empties_it(world: &mut Weft) {
+    let made = created(world);
+    let drained = weft(world, &format!("weft servers drain {made}"), TOKEN).await;
+    assert_eq!(drained.code, 0, "{drained:?}");
+    let state = world.control_plane.clone().expect("the control plane is not running");
+    let mut moved = 0;
+    for _ in 0..6 {
+        // The next app goes once the one before it runs there and the server it left forwards no more.
+        if let Some(moving) = under_way(world).await {
+            assert_eq!(moving.from.as_str(), made);
+            arrives(world, &moving).await;
+            moved += 1;
+        }
+        cooled_down(world).await;
+        weft_control_plane::moving::step_every_team(&state).await;
+    }
+    assert_eq!(moved, 2, "both of its apps moved");
+    let listed = weft(world, "weft servers list", TOKEN).await.stdout;
+    let of_made = listed.lines().find(|line| line.starts_with(&format!("{made} ")));
+    assert!(of_made.is_some_and(|line| line.contains(" draining ") && line.contains(" 0/")), "{listed}");
+}

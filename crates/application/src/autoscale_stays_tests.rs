@@ -55,10 +55,76 @@ fn says_the_label_and_the_domain_that_keep_apps_and_reads_no_metrics() {
     assert_eq!(world.said(), [UNUSED, PREVIEWS]);
     world.domain("prj_shop", "www.shop.example");
     world.domain("prj_shop", "shop.example");
-    let shop = "shop's production stays on srv_own, because shop.example points at that server's address. `weft \
-                servers drain srv_own` moves it, and says which record to change.";
+    let shop = "shop's production stays on srv_own, because shop.example points at that server's address, and no \
+                other server has room for everything on srv_own.";
     assert_eq!(world.said(), [UNUSED, PREVIEWS, shop]);
     assert_eq!((world.metrics.reads(), world.servers.whole_reads()), (0, 0), "nor any other team's apps");
+}
+
+/// Drains `server` for a person until it runs no app: whether it did, however far it came.
+fn empties(world: &World, server: &str) -> bool {
+    let autoscaling = world.autoscaling();
+    let moving = autoscaling.moving();
+    for _ in 0..10 {
+        let Ok(drained) = block_on(moving.drain(server, "ops")) else { return false };
+        let Some(booked) = drained.moving else { return drained.apps == 0 };
+        for event in [MoveEvent::Stage, MoveEvent::Switch, MoveEvent::Start, MoveEvent::End] {
+            let step = world.servers.advance(&booked.id, event, world.clock.now(), None);
+            assert!(block_on(step).unwrap(), "{event:?}");
+        }
+    }
+    panic!("it goes on for ever");
+}
+
+/// The words and the drain are held to one another: whatever the other servers have room for and take, the drain the
+/// page names empties the server when it is run, and one that would be refused or stop partway is not named.
+#[test]
+fn names_a_drain_only_where_running_it_empties_the_server() {
+    let mut seen = [0, 0];
+    for apps in [&["shop"][..], &["docs", "shop"], &["shop", "wiki"], &["docs", "shop", "wiki"]] {
+        for (z, labels) in [(256, "prod"), (700, "prod"), (1100, "prod"), (4096, "prod"), (4096, "preview")] {
+            for y in [None, Some(600), Some(1200)] {
+                let world = World::new(512, "1", ScalingMode::On);
+                let made = world.made_and_called_in(512).id.to_string();
+                world.full(&made, &["m1"]);
+                world.full("srv_own", apps);
+                world.domain("prj_shop", "shop.example");
+                world.calling("srv_z", z);
+                world.labelled("srv_z", labels);
+                y.into_iter().for_each(|mb| world.calling("srv_y", mb));
+                let said = world.said();
+                let of_shop = said.iter().find(|s| s.starts_with("shop's production stays on srv_own"));
+                // Another app may go, or the emptiest server is another: nothing is said of shop then.
+                let Some(of_shop) = of_shop else { continue };
+                let named = of_shop.contains("`weft servers drain srv_own` moves it");
+                assert_eq!(named, empties(&world, "srv_own"), "{apps:?}, {z} MB {labels}, {y:?}: {said:?}");
+                seen[usize::from(named)] += 1;
+            }
+        }
+    }
+    assert!(seen.iter().all(|times| *times >= 3), "both answers were tried: {seen:?}");
+}
+
+/// Another server could not get the build of an app from a folder, so a drain would wait for it: the list and the log ask
+/// it of every app on the server, also of one that the rule had no need to ask.
+#[test]
+fn names_no_drain_of_a_server_with_an_app_from_a_folder() {
+    let (world, _) = one_from_a_folder();
+    world.domain("prj_shop", "shop.example");
+    world.domain("prj_docs", "docs.example");
+    let docs = "docs's production stays on srv_own, because docs.example points at that server's address, and docs's \
+                production was deployed from a folder, so only srv_own has its build.";
+    let said = world.said();
+    assert_eq!(said[1..], [docs], "every app is pinned, so the rule names none");
+    world.waiting_build_of(&world.team, "prj_waits", EnvTarget::Production);
+    world.labelled("srv_own", "preview");
+    block_on(world.servers.list(&world.team)).unwrap().iter().for_each(|s| {
+        if s.id != id("srv_own") {
+            world.labelled(s.id.as_str(), "preview");
+        }
+    });
+    let held = world.tick().expect("it says that it holds");
+    assert!(held.why.contains(docs), "{held:?}");
 }
 
 #[test]

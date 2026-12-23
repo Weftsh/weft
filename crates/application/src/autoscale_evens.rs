@@ -7,8 +7,8 @@ use weft_domain::autoscale::decide;
 use weft_domain::autoscale_even::EvenSeen;
 use weft_domain::autoscale_load::PassedOver;
 use weft_domain::{
-    EnvTarget, Move, MovePhase, Pool, ProjectId, Revision, RevisionId, Scaling, ScalingPolicy, Timestamp,
-    routed_as,
+    EnvTarget, HoldReason, Move, MovePhase, Pool, ProjectId, Revision, RevisionId, Scaling, ScalingPolicy,
+    Timestamp, routed_as,
 };
 use weft_ports::{
     ActivityStore, AlertStore, Clock, CloudStore, DeploymentStore, DomainStore, EdgeStore, Ids, JobQueue,
@@ -44,7 +44,11 @@ where
             let Some(why) = self.passed_over(&project, environment, now).await? else { break };
             pass_over(pool, &project, environment, why);
         }
-        Ok(decide(&self.policy, pool, last_action, now))
+        let decision = decide(&self.policy, pool, last_action, now);
+        if decision == Scaling::Hold(HoldReason::AtMaxServers) {
+            self.ask_what_a_drain_takes(pool).await?;
+        }
+        Ok(decision)
     }
 
     /// Why an app may not move for this now, if it may not.

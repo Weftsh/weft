@@ -23,6 +23,7 @@ pub mod app_ports;
 pub mod app_states;
 pub mod asked_at_github;
 pub mod autoscale;
+mod autoscale_drain;
 pub mod autoscale_even;
 pub mod autoscale_load;
 mod autoscale_spread;

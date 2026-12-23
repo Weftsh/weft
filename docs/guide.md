@@ -198,8 +198,8 @@ minutes after that at the soonest, once it runs there. An app moves for this onc
 cancelled is left alone as long. A production that a custom domain reaches by its server's address stays, and so does an
 app with a deployment that came from a folder. With the account at its limit, one server nearly empty and nothing that can
 move there, `weft clouds list`, the Servers page and the activity log's line that it holds say why, and what would help
-(decision 0254): a label to add, a server to drain, autoscaling to turn on. Agents say how many processors they have (`WEFT_CPUS` on the agent says
-otherwise). `weft activity` says what it did and why, with the
+(decision 0254): a label to add, a server to drain (named only where your other servers can take everything on it),
+autoscaling to turn on. Agents say how many processors they have (`WEFT_CPUS` on the agent says otherwise). `weft activity` says what it did and why, with the
 figures, beside every change people made, under who made it (decision 0029). `weft clouds scaling hetzner dry-run` makes it only say what it would do (`off` leaves the account to
 you). In either, a server whose agent never calls in is not removed for you: `weft activity` and a mail say that it is
 billed, and how to remove it. When the load is low, a server Weft made is drained and then destroyed: its apps move to your other servers

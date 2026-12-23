@@ -8,6 +8,7 @@ use std::cmp::Reverse;
 use std::collections::BTreeMap;
 
 use crate::autoscale::{Pool, PoolServer, ScalingPolicy};
+use crate::autoscale_drain::{InTheWay, in_the_way};
 use crate::autoscale_even::{KeptBy, evening_out, far_apart, kept_by, small_enough};
 use crate::autoscale_load::{AppLoad, PassedOver};
 use crate::cloud::CloudKind;
@@ -37,7 +38,7 @@ pub fn stays(policy: &ScalingPolicy, pool: &Pool, not_on: Option<CloudKind>) -> 
     let unused = format!("{} has {free}% of its memory free, and nothing can move there.", emptiest.id);
     let mut held: Vec<(Reason, Held<'_>)> = reasons(policy, pool, emptiest, &fuller).into_iter().collect();
     held.sort_by_key(|(reason, held)| (Reverse(held.memory_mb), *reason));
-    let said = held.iter().take(MOST).map(|(reason, held)| reason.words(held, emptiest));
+    let said = held.iter().take(MOST).map(|(reason, held)| reason.words(held, emptiest, pool));
     std::iter::once(unused).chain(said).collect()
 }
 
@@ -107,15 +108,16 @@ impl Reason {
         })
     }
 
-    fn words(self, Held { from, app, .. }: &Held<'_>, to: &PoolServer) -> String {
+    fn words(self, Held { from, app, .. }: &Held<'_>, to: &PoolServer, pool: &Pool) -> String {
+        let drained = || drained(pool, from);
         let (name, from, labels) = (&app.name, &from.id, all_apps(to));
         let to = &to.id;
         match self {
             Self::Domain => {
                 let domain = app.pinned_by.as_deref().unwrap_or("a custom domain");
                 format!(
-                    "{name} stays on {from}, because {domain} points at that server's address. `weft servers drain \
-                     {from}` moves it, and says which record to change."
+                    "{name} stays on {from}, because {domain} points at that server's address{}",
+                    drained()
                 )
             }
             Self::NoProductions => format!(
@@ -152,6 +154,29 @@ impl Reason {
                                 again after that."
                     .to_owned()
             }
+        }
+    }
+}
+
+/// How a sentence about an app that only a drain of `from` moves ends: with the command where that empties the server,
+/// and else with what is in its way, as a drain that is refused or stops halfway helps nobody.
+fn drained(pool: &Pool, from: &PoolServer) -> String {
+    let id = &from.id;
+    match in_the_way(pool, from) {
+        None => format!(". `weft servers drain {id}` moves it, and says which record to change."),
+        Some(InTheWay::Labels(EnvTarget::Production)) => {
+            ", and no other server takes productions.".to_owned()
+        }
+        Some(InTheWay::Labels(EnvTarget::Preview)) => ", and no other server takes previews.".to_owned(),
+        Some(InTheWay::Room) => format!(", and no other server has room for everything on {id}."),
+        Some(InTheWay::Processors(to)) => {
+            format!(", and a drain would take apps to {to}, which has another kind of processor.")
+        }
+        Some(InTheWay::Folder(AppLoad { name, environment: EnvTarget::Production, .. })) => {
+            format!(", and {name} was deployed from a folder, so only {id} has its build.")
+        }
+        Some(InTheWay::Folder(AppLoad { name, .. })) => {
+            format!(", and {name} were deployed from a folder, so only {id} has their build.")
         }
     }
 }

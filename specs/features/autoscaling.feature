@@ -289,7 +289,7 @@ Feature: Servers scale with load
     And under it, indented, it says why apps stay, where <made> is the server Weft made:
       """
       srv_c has 100% of its memory free, and nothing can move there.
-      shop's production stays on <made>, because shop.example points at that server's address. `weft servers drain <made>` moves it, and says which record to change.
+      shop's production stays on <made>, because shop.example points at that server's address, and no other server takes productions.
       srv_c takes only previews. `weft servers label srv_c prod,preview` lets production go there too.
       """
     When I run `weft clouds list --json`
@@ -303,6 +303,14 @@ Feature: Servers scale with load
     When I run `weft servers label srv_c prod,preview`
     And I run `weft clouds list`
     Then it does not print "nothing can move there"
+    When I run `weft domains add blog blog.example`
+    And I run `weft clouds list`
+    Then under it, indented, it says why apps stay, where <made> is the server Weft made:
+      """
+      srv_c has 100% of its memory free, and nothing can move there.
+      shop's production stays on <made>, because shop.example points at that server's address. `weft servers drain <made>` moves it, and says which record to change.
+      """
+    And running that drain empties the server Weft made
 
   Scenario: Only previews move to an empty server labelled for previews
     Given I ran `weft clouds connect hetzner --region fsn1 --max-servers 2` with the hetzner token "provider-token"

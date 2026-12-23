@@ -16,6 +16,11 @@ nothing that can go there, what does Weft say, and where?
   what Weft does.
 - **"No app on srv_1 is small enough"** is said only where that is so of every app there. Beside a small one that something else
   keeps, the big one gives no reason.
+- **A drain is named only where it empties the server.** A custom domain keeps an app until a person drains its server, and
+  a drain takes every app there. So they are placed first as the drain does (`weft_domain::autoscale_drain`). Where one
+  fits nowhere, the drain would be refused, or stop with half of the apps moved and a DNS record to change: the sentence then
+  says what is missing. It also names no drain where the drain is taken but an app may not run after it: one that would go to
+  another kind of processor (0094), or one deployed from a folder (0096), whose build may be on that server alone.
 - **Autoscaling that is not on** is said alone, whether or not an app could go. It names the account the autoscaler scales, the
   first that is not `off`, since turning on another changes nothing. With every account `off`, each at its limit names itself.
 - **The same words** are in `clouds.list`, in the reason of a hold in the activity log, and in its mail
