@@ -28,15 +28,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { how: alone, n: 1 }
-          - { how: alone, n: 2 }
-          - { how: alone, n: 3, port: without }
-          - { how: alone, n: 4, port: without }
-          - { how: fresh, n: 1 }
-          - { how: fresh, n: 2 }
-          - { how: suite, n: 1 }
-          - { how: suite, n: 2, port: without }
+        n: [1]
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -76,33 +68,29 @@ jobs:
           (cd web && pnpm install --frozen-lockfile --prefer-offline && pnpm --dir dashboard run build)
           wait $!
           cd web/dashboard && npx bddgen
-      - name: Run it over and over, in three shards side by side
+      - name: The scenario, its page made to hang, and one whose page shows a key
         working-directory: web/dashboard
-        env:
-          HOW: ${{ matrix.how }}
-          PORT: ${{ matrix.port }}
         run: |
-          if [ "$PORT" = without ]; then
-            # As main has it: whether the debugging port changes how often it hangs.
-            sed -i 's/args: \["--no-sandbox", .*\],/args: ["--no-sandbox"],/' playwright.config.ts
-          fi
-          grep -n 'args: ' playwright.config.ts
-          log=$RUNNER_TEMP/runs.log
-          began=$SECONDS
-          while [ $((SECONDS - began)) -lt 2100 ]; do
-            case "$HOW" in
-              # Long rounds of the scenario alone.
-              alone) node tests/shards.mjs --grep "Slowest bars" --repeat-each=300 ;;
-              # Short rounds, so that it often meets a browser just started beside others that start.
-              fresh) node tests/shards.mjs --grep "a project's metrics" --repeat-each=2 ;;
-              # The half of the suite it hung in, as CI runs it.
-              suite) WEFT_TEST_PART=2/2 node tests/shards.mjs ;;
-            esac >> "$log" 2>&1 || echo "a round failed"
-          done
-          echo "scenario passed: $(grep -c '✓.*Slowest bars' "$log" || true)"
-          echo "scenario failed: $(grep -c '✘.*Slowest bars' "$log" || true)"
-          echo "any passed: $(grep -c '✓' "$log" || true), any failed: $(grep -c '✘' "$log" || true)"
-          grep -E 'ran out of its time|timeout of 30000ms' "$log" | sort | uniq -c || true
-          grep -A8 'just before' "$log" | grep -v WebServer || true
-          grep '✘' "$log" || true
-          grep '✓.*Slowest bars' "$log" | grep -oE '\([0-9.]+m?s\)$' | sort | uniq -c | sort -k2 | tail -40
+          python3 - <<'P'
+          p = "tests/steps/full-metrics.ts"
+          t = open(p).read()
+          t = t.replace("    for (const width of widths) {\n", '    for (const width of widths) {\n      if (width === 414) void page.evaluate("for (;;);").catch(() => undefined);\n', 1)
+          open(p, "w").write(t)
+          P
+          mkdir -p test-results/shard-9
+          printf 'authorization: Bearer %s\n' "$(openssl rand -hex 32)" > test-results/shard-9/call.md
+          node tests/shards.mjs --grep "Slowest bars" | grep -v WebServer
+      # What Playwright wrote of each scenario that failed: the page as it was, and the step's error. Anyone may read an
+      # artifact of a public repository, so a file with a key in it, even one made for this run, is taken out first.
+      - name: Take out what holds a key
+        id: left
+        if: failure()
+        run: cargo xtask leave-behind web/dashboard/test-results
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: failure() && steps.left.outcome == 'success'
+        with:
+          name: dashboard-test-results-${{ strategy.job-index }}-${{ github.run_attempt }}
+          path: web/dashboard/test-results/
+          retention-days: 14
+          if-no-files-found: ignore
+
