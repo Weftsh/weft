@@ -1,7 +1,7 @@
 // Production and the preview it was promoted from: one revision, two apps of it, each moved off a server by itself, in
 // either order, with visitors of production coming all the while and its process killed in the middle.
 import fs from "node:fs";
-import { address, area, check, commit, deploy, done, equal, git, includes, lacks, push, put, quietly, repo, run, sleep, step, until, write } from "../lib.mjs";
+import { address, area, check, commit, deploy, done, equal, git, heard, includes, lacks, push, put, quietly, repo, run, sleep, step, until, write } from "../lib.mjs";
 import { newcomer, server } from "../team.mjs";
 
 area("drains", "A server drained, with production on a promoted preview");
@@ -22,6 +22,7 @@ async function promoted(login, project, [here, there]) {
   await who.weft(`projects create ${project} --repo acme/${project}`, { code: 0 });
   await deploy(project, [], mine);
   const preview = await deploy(project, ["--branch", "idea"], mine);
+  await heard(project, { id: preview.id, ...mine });
   await who.weft(["promote", project, preview.id], { code: 0 });
   // Asked at the server its name led to at first: once it has moved, it is sent on from there.
   const host = await address(project, mine);

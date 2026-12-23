@@ -120,7 +120,7 @@ const lostItsDisk = async () => {
   fs.chmodSync(d.data, 0o711);
 };
 const again = async () => {
-  d.agent((await installKey(zoe, d.id)).key).router();
+  await d.router().starts((await installKey(zoe, d.id)).key);
   await until("album to answer again", async () => (await d.visit(album)).status === 200, { timeout: 90_000 });
 };
 await step("a server that lost its disk takes the build back from the bucket, with no clone and no build", async () => {

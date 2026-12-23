@@ -1,7 +1,7 @@
 // A team's own servers: connected, installed, told apart, filled, emptied, failed and removed, with the mail that says so.
 import fs from "node:fs";
 import { area, ask, check, CP, deploy, done, E, equal, hostOf, includes, lacks, notHere, quietly, repo, run, SCRATCH, sha256, sleep, step, TREE, until, weft, write } from "../lib.mjs";
-import { installKey, newcomer, server, settings } from "../team.mjs";
+import { alone, installKey, newcomer, server, settings } from "../team.mjs";
 
 area("servers", "A team's own servers");
 const kai = await newcomer("sv-kai");
@@ -58,10 +58,10 @@ await step("on a server whose kernel has no IPv6, apps still run each in a conta
   const data = `${E}/data-plain`;
   fs.mkdirSync(data, { recursive: true });
   fs.chmodSync(data, 0o711);
-  const ran = await quietly(() => run("unshare", ["--mount", "--propagation", "private", "sh", "-c", 'umount /usr/bin/pasta; umask 022; exec timeout 12 "$0"', `${TREE}/target/debug/weft-agent`], {
+  const ran = await alone(() => quietly(() => run("unshare", ["--mount", "--propagation", "private", "sh", "-c", 'umount /usr/bin/pasta; umask 022; exec timeout 12 "$0"', `${TREE}/target/debug/weft-agent`], {
     cwd: E,
     env: { WEFT_CONTROL_PLANE: "http://127.0.0.1:9", WEFT_SERVER_ID: "srv_plain", WEFT_AGENT_TOKEN: "x".repeat(40), WEFT_DATA_DIR: data, WEFT_GIT_BASE: "http://127.0.0.1:4701", WEFT_MEMORY_MB: "1024", WEFT_TOKEN: "" },
-  }));
+  })));
   const said = ran.all.split("\n").filter((l) => /^(apps|builds) run/.test(l));
   write(said.join("\n"));
   check(said.length === 2 && said.every((l) => / run in containers/.test(l)), said.join("; "));
@@ -110,7 +110,7 @@ await step("a server's key is changed over SSH, or by installing it again: the a
   const { key } = await installKey(kai, b.id);
   await b.stop(["running"]);
   fs.rmSync(`${b.data}/server-key`);
-  b.agent(key);
+  await b.starts(key);
   await until("the agent to call in with a new key of its own", async () => fs.existsSync(`${b.data}/server-key`) && (await one(b.id)).status !== "offline", { timeout: 40_000 });
   write(`installed again, its agent holds a key of its own again, the same as before: ${b.held() === own}`);
   equal((await at(own, "someone with a copy of its own key")).status, 401, "its own key, sent by another");

@@ -100,10 +100,10 @@ await step("a server whose disk is under its floor builds nothing new and keeps 
   if (Number(free) < 52) {
     // Up again for the steps after this one.
     box.env = {};
-    box.agent(box.key);
+    await box.starts();
     notHere(`the disk is ${100 - Number(free)}% free, above any floor an agent takes`);
   }
-  box.agent(box.key);
+  await box.starts();
   await until("the agent to say its floor", async () => /keeps 50% of the space/.test(box.said()), { timeout: 20_000 });
   await repo("heavy", { "package.json": pkg(), "server.js": page, "page.txt": "built once there was room\n" });
   const full = await deploy("heavy", [], { ...mine(), status: "failed" });
@@ -117,7 +117,7 @@ await step("a server whose disk is under its floor builds nothing new and keeps 
   write(`a command, under the floor: exit ${ran.code}`);
   await quietly(() => box.stop(["running"]));
   box.env = {};
-  box.agent(box.key);
+  await box.starts();
   await deploy("heavy", [], mine());
   await answers("heavy", "built once there was room");
 }, { timeout: 300_000 });

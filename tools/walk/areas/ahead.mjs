@@ -1,7 +1,7 @@
 // Where a deployment runs that no server can build again, and one that another server built ahead: a preview made from a
 // folder and promoted, and a team whose builds are made on a server of their own and handed over in its bucket.
 import fs from "node:fs";
-import { address, area, ask, built, deploy, done, equal, includes, put, quietly, repo, SCRATCH, sleep, step, until, weft, write } from "../lib.mjs";
+import { address, area, ask, built, deploy, done, equal, heard, includes, put, quietly, repo, SCRATCH, sleep, step, until, weft, write } from "../lib.mjs";
 import { newcomer, server } from "../team.mjs";
 
 area("ahead", "Folders promoted, and builds made ahead on a server for builds");
@@ -30,6 +30,7 @@ await step("a team with a server for production and one for previews", async () 
 await step("a folder's preview promoted in a project with no production is served where it was built, though that server takes previews only", async () => {
   await ivo.weft("projects create ah-first --repo acme/ah-first", { code: 0 });
   const one = await folder("ah-first", files("first from a folder"), ["--branch", "try"]);
+  await heard("ah-first", { id: one.id, ...mine() });
   await ivo.weft(["promote", "ah-first", one.id], { code: 0 });
   await answers(tries, "ah-first", "first from a folder");
   write("production answers from the server for previews");
@@ -47,6 +48,7 @@ await step("where production runs on another server, that one goes on with what 
   equal([...seen], ["200 shop v1"], "what visitors were answered for ten seconds after");
   await folder("ah-shop", files("shop from a folder"));
   await answers(live, "ah-shop", "shop from a folder");
+  await heard("ah-shop", mine());
   await ivo.weft(["promote", "ah-shop", first.id], { code: 0 });
   await answers(live, "ah-shop", "shop v1");
 }, { timeout: 250_000 });
@@ -76,6 +78,7 @@ await step("rolled back on that server once its build is gone, a deployment come
   await repo("ah-rel", files("rel v2", { Procfile: "web: node server.js\nrelease: echo RELEASE RAN\n" }));
   await deploy("ah-rel", [], mine());
   await answers(live, "ah-rel", "rel v2");
+  await heard("ah-rel", mine());
   for (const project of fs.readdirSync(`${live.data}/builds`)) for (const f of fs.readdirSync(`${live.data}/builds/${project}`)) if (f.startsWith(before.id)) fs.rmSync(`${live.data}/builds/${project}/${f}`, { recursive: true, force: true });
   await ivo.weft("rollback ah-rel", { code: 0 });
   await answers(live, "ah-rel", "rel v1");

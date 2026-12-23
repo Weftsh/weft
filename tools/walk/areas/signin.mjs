@@ -24,6 +24,8 @@ async function through(login, program) {
   await page.goto(cli.url);
   await github(page, login);
   await page.getByRole("button", { name: "Sign the CLI in" }).click();
+  // GitHub says who pressed it, however lately this browser signed in.
+  await github(page, login);
   await page.getByText(`Signed in as ${login}`).waitFor();
   return { cli, page, been };
 }
@@ -47,6 +49,7 @@ await step("weft login hears the browser past a connection to its port that says
   await page.goto(cli.url);
   await github(page, "si-oona");
   await page.getByRole("button", { name: "Sign the CLI in" }).click();
+  await github(page, "si-oona");
   const how = await Promise.race([cli.ended, sleep(20_000).then(() => "still waiting")]);
   silent.destroy();
   cli.end();
@@ -58,6 +61,22 @@ await step("weft login hears the browser past a connection to its port that says
   left.end();
   await left.ended;
   equal(left.token(), undefined, "a token of a sign-in nobody finished");
+}, { timeout: 60_000 });
+await step("a browser left signed in gives the terminal nothing when somebody else is at GitHub, and its person can still finish", async () => {
+  const cli = await terminal("si-oona");
+  const page = await person();
+  await page.goto(cli.url);
+  await github(page, "si-oona");
+  await page.getByRole("button", { name: "Sign the CLI in" }).click();
+  await github(page, "si-piet");
+  await page.getByText("si-oona asked, and GitHub says that you are si-piet").waitFor();
+  write(`the tab says: ${(await words(page)).trim()}`);
+  equal(cli.token(), undefined, "a token, while GitHub names somebody else");
+  await page.goto(cli.url);
+  await page.getByRole("button", { name: "Sign the CLI in" }).click();
+  await github(page, "si-oona");
+  equal(await Promise.race([cli.ended, sleep(20_000).then(() => "still waiting")]), 0, "how weft login ended once si-oona confirmed");
+  cli.end();
 }, { timeout: 60_000 });
 await step("nothing the browser's history keeps of it signs anybody in", async () => {
   const last = new URL(back.been.at(-1));
@@ -110,6 +129,16 @@ async function opens(login) {
   await page.getByRole("button", { name: "Join si-ola's team" }).waitFor({ timeout: 10_000 });
   return page;
 }
+/** They land in the preview, once its server has heard that they joined: within seconds, and until then it says to reload. */
+async function lands(page, login) {
+  await page.waitForURL(/\/a\/page\?of=it$/);
+  for (let again = 0; again < 15 && /Someone just let in is let in as soon as .* reload in a moment/s.test(await words(page)); again += 1) {
+    page.met = page.met.filter((m) => !/\b403\b/.test(m));
+    await sleep(1000);
+    await page.reload();
+  }
+  includes(await words(page), `the preview, for ${login}`, "where they land");
+}
 await step("someone asked onto a team who opens its preview first is asked as they sign in, presses Join, and lands in the preview", async () => {
   const page = await opens("si-pia");
   await settled(page);
@@ -120,8 +149,7 @@ await step("someone asked onto a team who opens its preview first is asked as th
     await shot(page, `signin-asked-${width}`);
   }
   await page.getByRole("button", { name: "Join si-ola's team" }).click();
-  await page.waitForURL(/\/a\/page\?of=it$/);
-  includes(await words(page), "the preview, for si-pia", "where they land");
+  await lands(page, "si-pia");
   equal(page.met.filter((m) => !/\b401\b/.test(m)), [], "what the browser refused, or met");
   includes((await ola.weft("members list", { code: 0 })).out, "si-pia", "who is on the team");
   await page.context().close();
@@ -133,8 +161,7 @@ await step("someone who starts a team of their own there instead is still kept o
   write(`si-rex reads: ${await words(page)}`);
   equal(await page.getByRole("button", { name: "Start a team of my own" }).count(), 0, "ways to start a second team");
   await page.getByRole("button", { name: "Join si-ola's team" }).click();
-  await page.waitForURL(/\/a\/page\?of=it$/);
-  includes(await words(page), "the preview, for si-rex", "where they land");
+  await lands(page, "si-rex");
   await page.goto(`${CP}/`);
   await page.getByRole("button", { name: "Sign out" }).first().waitFor();
   await settled(page);

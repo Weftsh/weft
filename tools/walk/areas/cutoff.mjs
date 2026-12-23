@@ -169,7 +169,8 @@ await step("an app moves off a server though its next server, and then its own, 
   const visitor = (async () => { while (!end) { for (const h of hosts) { const a = await quietly(() => box.visit(h, "/", { timeout: 40_000 })).catch((e) => ({ status: String(e.message) })); if (a.status !== 200) missed.push(`${h.split("-")[0]} ${a.status} ${String(a.text ?? "").slice(0, 80).trim()}`); } await sleep(80); } })();
   try {
     blind(OTHER);
-    await op(["servers", "drain", box.id], { code: 0 });
+    // Which of the two goes first is as their projects' ids fell, made up for the run.
+    await op(["servers", "drain", box.id], { code: 0, short: (out) => out.replace(/^Moving \S+ from/, "Moving one of its apps from") });
     await sleep(20_000);
     equal(await holds(other), 0, "apps on the server that cannot read its table");
     blind(WIRE);

@@ -80,8 +80,7 @@ await step("one kept well is said to be ok, and one whose files say too little t
   check(little.unknown?.length === 2, `what it does not know: ${JSON.stringify(little.unknown)}`);
 }, { timeout: 160_000 });
 await step("weft servers list, weft servers diagnose and an agent's list_servers say the same of each", async () => {
-  const of = (one) => Number(/127\.0\.0\.(\d+)/.exec(one)?.[1] ?? 0);
-  const list = (await nora.weft("servers list", { code: 0, short: (out) => out.split(/\n(?=srv_)/).sort((a, b) => of(a) - of(b)).join("\n") })).out;
+  const list = (await nora.weft("servers list", { code: 0 })).out;
   const agent = await agentWith(nora.token);
   const theirs = (await quietly(() => agent.call("list_servers"))).json();
   write(`an agent's list_servers: ${inOrder(theirs)}`);
@@ -115,7 +114,7 @@ await step("the Servers page shows each standing and says whose the server's sec
 await step("updated and restarted, the server that was behind is said to be ok", async () => {
   await behind.stop(["running"]);
   behind.host = host("o");
-  behind.agent();
+  await behind.starts();
   const said = await until("it to be well", async () => { const now = await hygiene(behind); return now.standing === "ok" && now; }, { timeout: 90_000, every: 1500 });
   told("the one that was behind", said);
 }, { timeout: 120_000 });

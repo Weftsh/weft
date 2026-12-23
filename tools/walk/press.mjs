@@ -74,14 +74,17 @@ const dialogs = async (page) => {
   return undefined;
 };
 const flat = (text) => text.replace(/\s+/g, " ").trim();
-/** A line as a recording has it: its clock and how long ago a thing was go on by themselves, and are no news. */
-const timeless = (line) => normalise(flat(line));
+/** A line as a recording has it: its clock and how long ago a thing was go on by themselves, and are no news. How many
+ * minutes a table of them has, and what each holds, is as the clock fell while the visitors came: `metrics` asks for those. */
+export const timeless = (line) => normalise(flat(line)).replace(/^<clock>(?: [\d.,]+| <n>|(?: ms| s| %| [KMG]?B)\b| -| –){7,}$/, "<a minute's figures>");
+/** What it is about, where its name says so: `Revoke tok_…` is another button for each token. */
+const about = (b) => b.name.match(/\b[a-z]+_[a-z0-9]{16}\b/g)?.join(" ") ?? "";
 /** What tells a button from the others of its page, whatever the clock in its name says by now. */
-const named = (b) => `${timeless(b.name)} ${b.nth}`;
+export const named = (b) => `${timeless(b.name)} ${about(b)} ${b.nth}`;
 /** What the page says for a moment and takes back: that it copied is known from what it copied. */
 const passing = (line) => /^Copied\.?$/.test(line);
 /** What a page says that it did not before, a line each. */
-const news = (before, after) => after.split("\n").map(timeless).filter((line) => line && !passing(line) && !before.has(line));
+const news = (before, after) => after.split("\n").map(timeless).filter((line, i, all) => line && !passing(line) && !before.has(line) && !(line === "<a minute's figures>" && all.indexOf(line) < i));
 const lines = async (page) => (await page.locator("body").innerText()).split("\n").map(timeless);
 
 /** Opens `at` (a page of the dashboard, or a whole address) afresh, presses `button`, and answers what came of it, in lines. */
@@ -182,15 +185,33 @@ export async function every(name, at, opened, wanted = () => true) {
     await page.context().close();
     return { results, broken };
   }));
-  const [mouse, keyboard] = ways;
-  const said = [name];
-  mouse.results.forEach(({ button, said: by }) => {
-    const other = keyboard.results.find((r) => named(r.button) === named(button))?.said ?? ["is not there"];
+  return { said: [name, ...told(ways[0].results, ways[1].results)], broken: ways.flatMap((w) => w.broken) };
+}
+/** The buttons in the page's order, but for rows that each are one server's, token's or webhook's: a page lists those by
+ * ids made up for the run, so they come in the order of what they say. */
+function inOrder(results) {
+  const [out, rows] = [[], new Map()];
+  const end = () => (out.push(...[...rows.values()].map((row) => [normalise(JSON.stringify(row.map(({ button, said }) => [button.name, said]))), row]).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).flatMap(([, row]) => row)), rows.clear());
+  for (const one of results) {
+    const id = /\b(?:srv|tok|whook)_[a-z0-9]{16}\b/.exec(one.button.name)?.[0];
+    if (!id) (end(), out.push(one));
+    else if (rows.has(id)) rows.get(id).push(one);
+    else rows.set(id, [one]);
+  }
+  end();
+  return out;
+}
+/** What came of each button by mouse, and what of it was otherwise by keyboard: `{ button, said }` each. */
+export function told(mouse, keyboard) {
+  const said = [];
+  inOrder(mouse).forEach(({ button, said: by }) => {
+    const other = keyboard.find((r) => named(r.button) === named(button))?.said ?? ["is not there"];
     said.push(`  "${button.name}"${button.nth > 1 ? ` (${button.nth})` : ""}${button.agent ? ` [a person's: ${button.agent}]` : ""}`);
     said.push(...by.map((line) => `    ${line}`));
-    if (other.join("\n") === by.join("\n")) said.push("    and the same by keyboard");
+    // How long ago a thing was is another by the time it is pressed again.
+    if (normalise(other.join("\n")) === normalise(by.join("\n"))) said.push("    and the same by keyboard");
     else said.push(...other.map((line) => `    by keyboard ${line}`));
     if (!button.reachable) said.push("    Tab does not reach it");
   });
-  return { said, broken: ways.flatMap((w) => w.broken) };
+  return said;
 }

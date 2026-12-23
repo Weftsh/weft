@@ -100,6 +100,15 @@ test("ids, times and hashes are written as what they are", () => {
     ["acme/shop@1a2b3c4", "acme/shop@<commit>"],
     ["127.0.0.1:41234 answered, 127.0.0.1:8080 did not", "127.0.0.1:<port> answered, 127.0.0.1:8080 did not"],
     ['"machine": "12", "ipv4": "203.0.113.12"', '"machine": "<n>", "ipv4": "203.0.113.<n>"'],
+    ["Settled on the secret key a5d4e492: no change of it is under way.", "Settled on the secret key <key>: no change of it is under way."],
+    ["Settled on the secret key 12345678: no", "Settled on the secret key <key>: no"],
+    ['{"id":12,"event":"deploy.failed"}', '{"id":<n>,"event":"deploy.failed"}'],
+    // An answer handed on inside another's text, as a tool of MCP's is.
+    [String.raw`\"seq\": 421,`, String.raw`\"seq\": <n>,`],
+    ['"id": 4,\n    "event": "server.offline"', '"id": <n>,\n    "event": "server.offline"'],
+    ['"smoke": {"status": 200, "millis": 8}', '"smoke": {"status": 200, "millis": <n>}'],
+    ["up to date, audited 1 package in 800ms", "up to date, audited 1 package in <a while>"],
+    ["added 12 packages, and audited 13 packages in 2s", "added 12 packages, and audited 13 packages in <a while>"],
     ["Max-Age=599; retry-after: 41", "Max-Age=<n>; retry-after: <n>"],
   ]) assert.equal(normalise(said), kept);
 });

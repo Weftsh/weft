@@ -77,7 +77,7 @@ await step("the tools work in the browser: savings, a vercel.json, a server's si
   equal(own(page), [], "errors in the browser");
   await page.context().close();
 });
-await step("the marketplace page is one list, a line for each service under what it is for, and offers nothing to press that does nothing, on a desktop and a phone", async () => {
+await step("the marketplace page is one list, a line for each service under what it is for, each leading to its own page and nothing else there to press, on a desktop and a phone", async () => {
   for (const [width, height] of [[1280, 900], [375, 800]]) {
     const page = await person({ width, height });
     await page.goto(`${AT}/marketplace`);
@@ -85,7 +85,9 @@ await step("the marketplace page is one list, a line for each service under what
     for (const [need, apps] of needs) write(`${width}: ${need}: ${apps.join(" ")}`);
     const apps = needs.flatMap(([, ids]) => ids);
     check(apps.length > 10 && apps.includes("neon") && new Set(apps).size === apps.length, `the list names ${apps.length} services: ${apps}`);
-    equal(await page.locator("[data-marketplace-need] button, [data-marketplace-need] a").count(), 0, "things to press in the list");
+    const pressed = await page.locator("[data-marketplace-need]").locator("a, button, summary").evaluateAll((all) => all.map((one) => one.getAttribute("href") ?? one.innerText));
+    equal(pressed, apps.map((app) => `/marketplace/${app}`), "what there is to press in the list, and where it leads");
+    equal(apps.filter((app) => !PAGES.includes(`/marketplace/${app}`)), [], "services with no page of their own");
     includes(await words(page), "None can be installed yet");
     await page.goto(`${AT}/marketplace#neon`);
     check(await page.locator("#neon").evaluate((app) => { const { top } = app.getBoundingClientRect(); return top >= 0 && top < innerHeight; }), "a link to one service does not lead to it");

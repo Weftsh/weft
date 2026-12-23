@@ -1,6 +1,6 @@
 // Previews: who may open one and how, the pull request's comment, and which deployment production points at.
 import fs from "node:fs";
-import { area, ask, built, check, commit, deliver, deploy, deployments, done, equal, git, hostOf, includes, lacks, push, put, quietly, repo, serves, sleep, step, until, visit, weft, write } from "../lib.mjs";
+import { area, ask, built, check, commit, deliver, deploy, deployments, done, equal, git, heard, hostOf, includes, lacks, push, put, quietly, repo, serves, sleep, step, until, visit, weft, write } from "../lib.mjs";
 import { close, github, person, shot, words } from "../browser.mjs";
 
 area("previews", "Previews, and which deployment production serves");
@@ -183,6 +183,7 @@ await step("with auto deploy off a push deploys nothing, and `weft deploy` still
   await weft("projects update desk --auto-deploy on", { code: 0 });
 });
 await step("rollback serves the deployment before without a build, a new deploy then waits, and promote moves on", async () => {
+  await heard(P);
   await weft("rollback desk", { code: 0 });
   await serves(host, "/", (a) => a.text.includes("desk v2"));
   const count = (await deployments(P)).length;
@@ -195,8 +196,10 @@ await step("rollback serves the deployment before without a build, a new deploy 
   includes((await visit(host, "/")).text, "desk v2", "production while it is rolled back");
   await weft(["promote", P, v4.id], { code: 0 });
   await serves(host, "/", (a) => a.text.includes("desk v4"));
+  await heard(P);
   await weft(["promote", P, first.id], { code: 0 });
   await serves(host, "/", (a) => a.text.includes("desk v1"));
+  await heard(P);
   await weft(["promote", P, v4.id], { code: 0 });
   await serves(host, "/", (a) => a.text.includes("desk v4"));
   await weft("promote desk rev_nothing", { code: 5 });

@@ -69,7 +69,8 @@ work, `WALK_PATIENCE=3` waits longer before it says something did not happen. It
 Each area is a file in `tools/walk/areas` with projects, people and servers of its own, and its recording a file in
 `tools/walk/recorded`: what was sent (a request with its host, headers and body; a command as it is typed) and what came
 back, step by step, each step ending in `ok`, `known` (broken on main, and why), or `not-here` with what it would take.
-What a run makes up is written as what it is: `<token>`, `rev_<id>`, `<time>`, `<scope>`. No secret reaches a recording:
+What a run makes up is written as what it is: `<token>`, `rev_<id>`, `<time>`, `<scope>`; servers, webhooks and tokens,
+which are listed by ids a run makes up, in the order of what is said of each. No secret reaches a recording:
 `node --test tools/walk/*.test.mjs`, which the walk runs first, tries every kind Weft makes, and reads the recordings.
 Screens are kept in `target/walk/shots`, at 1280 and 375 wide, to be looked at.
 

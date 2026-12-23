@@ -1,7 +1,7 @@
 // Outbound webhooks (decision 0209): an address of a team's that Weft tells of its deploys and servers, from the CLI,
 // from an agent over MCP and from the Team page's Webhooks tab. Its secret is shown once, and nobody outside the team
 // sees or changes it.
-import { api, area, check, deploy, done, equal, includes, lacks, put, quietly, commit, push, repo, run, step, until, write } from "../lib.mjs";
+import { api, area, check, deploy, done, equal, includes, lacks, put, quietly, commit, push, repo, run, settledLists, step, until, write } from "../lib.mjs";
 import { close, person, settled, shot, sideways, signIn, words } from "../browser.mjs";
 import { removing, reveal } from "../forms.mjs";
 import { agentWith } from "../over-mcp.mjs";
@@ -103,7 +103,7 @@ await step("one added before an address was held to today's rules stays: it is l
     await quietly(() => run("psql", ["-qAt", "postgres://weft@127.0.0.1:55432/postgres", "-c", `UPDATE webhook_endpoints SET url = '${url}' WHERE id = '${id}'`], { code: 0 }));
     write(`a webhook at ${what}`);
     const does = async (words, holds) => {
-      const ran = await ann.weft(["--json", "webhooks", ...words], { short: (text) => text.replaceAll("a".repeat(3000), "a{3000}") });
+      const ran = await ann.weft(["--json", "webhooks", ...words], { short: (text) => settledLists(text.replaceAll("a".repeat(3000), "a{3000}")) });
       if (ran.code !== 0 || !holds(ran)) failed.push(`${what}: weft webhooks ${words.join(" ").replace(id, "<id>")}: ${ran.code} ${ran.all.slice(0, 160)}`);
     };
     await does([], (ran) => ran.json().length === 2 && ran.json().some((h) => h.id === id && h.url === url));

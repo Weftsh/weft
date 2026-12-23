@@ -1,6 +1,6 @@
 // What a deploy's address serves its visitors: nothing where it runs only workers or crons (decision 0206), the one
 // folder its configuration names, however it is spelt (0098), and a name a certificate can be had for (0195).
-import { address, area, check, commit, deploy, done, equal, hostOf, includes, lacks, push, put, repo, serves, step, until, visit, weft, write } from "../lib.mjs";
+import { address, area, check, commit, deploy, done, equal, heard, hostOf, includes, lacks, push, put, repo, serves, step, until, visit, weft, write } from "../lib.mjs";
 
 area("serves", "What a deploy's address serves");
 // A variable's value is redacted in the logs, so the worker says how long it is.
@@ -32,6 +32,7 @@ await step("a Procfile with only a worker: it runs, its logs come in, and its ad
   await working("wk", ["worker: started with 6 letters"]);
   write("weft logs wk: worker: started with 6 letters");
   await nobodyThere(await address("wk"), ["/Procfile"]);
+  await heard("wk");
   includes((await weft("deployments list wk", { code: 0 })).out, "nothing that answers visitors");
   await weft("projects get wk", { code: 0 });
 });
@@ -74,6 +75,7 @@ await step("a Procfile with only a cron runs it, and answers no visitor", async 
   await repo("wkc", { ...kept, "nightly.js": `console.log("cron: ran")\n`, Procfile: "cron-nightly: * * * * * node nightly.js\n" });
   await weft("projects create wkc --repo acme/wkc", { code: 0 });
   equal((await deploy("wkc")).running?.no_site, true, "what the API says: no_site");
+  await heard("wkc");
   await weft("deployments list wkc", { code: 0 });
   await nobodyThere(await address("wkc"), ["/Procfile", "/nightly.js"]);
   await ranIt("wkc");
@@ -116,6 +118,8 @@ await step("a Dockerfile that runs only a worker: with worker-only on it runs wi
   equal(one.running?.no_site, true, "what the API says: no_site");
   await working("wkd", ["worker: started with 8 letters"]);
   write("weft logs wkd: worker: started with 8 letters");
+  // Its server says that it runs, and a little later what it wrote to its disk.
+  await until("its server to say what it wrote", async () => (await heard("wkd")) && JSON.parse((await weft("--json deployments list wkd", { code: 0 })).out)[0].disk_writes);
   includes((await weft("deployments list wkd", { code: 0 })).out, "which answers no visitors");
   await nobodyThere(await address("wkd"), ["/Dockerfile", "/etc/passwd", "/app/worker.js"]);
 }, { timeout: 200_000 });

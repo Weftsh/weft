@@ -88,6 +88,11 @@ await step("env export mails the file encrypted and says the key once: the two t
   write(`before an address is confirmed: exit ${early.code}`);
   await weft(["alerts", "add", address], { code: 0 });
   await confirm(address);
+  const soon = await weft("env export vars --environment production", { code: 3 });
+  includes(soon.all, "confirmed at least 12 hours ago", "why an address confirmed just now is mailed no export");
+  // As one confirmed the day before.
+  await quietly(() => run("psql", ["-qAt", "postgres://weft@127.0.0.1:55432/postgres", "-c", `UPDATE alert_addresses SET confirmed_at = confirmed_at - 86400000 WHERE address = '${address}'`], { code: 0 }));
+  write("a day later:");
   const exported = (await weft("--json env export vars --environment production", { code: 0 })).json();
   equal(Object.keys(exported).sort(), ["decrypt_command", "filename", "key", "sent_to_masked_email", "variable_count"], "what it answers");
   const sent = await mail(address, (m) => /encrypted env/i.test(m.subject));

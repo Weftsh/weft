@@ -107,7 +107,9 @@ async function readsWritesRemoves(caller, project) {
   equal((await caller.call("set_env", { name: project, key: "COLOUR", value: "green", environments: "preview" })).error, false, "set_env is an error");
   includes((await caller.call("list_env", { name: project })).text, "COLOUR");
   includes((await caller.call("pull_env", { name: project, environment: "preview" })).text, "green");
-  includes((await caller.call("list_projects")).text, project);
+  // The operator's team is every area's, and what the others are at just then is theirs to say.
+  const its = (text) => JSON.stringify(JSON.parse(JSON.parse(text).result.content[0].text).find((one) => one.name === project), null, 1);
+  includes((await caller.call("list_projects", {}, { short: its })).text, project);
   equal((await caller.call("delete_project", { name: project })).error, false, "delete_project is an error");
   equal((await caller.call("get_project", { name: project })).error, true, "get_project of one deleted is an error");
 }
@@ -321,7 +323,7 @@ await step("an address that asks too much of the tools with no key waits, told f
   check(forged.filter((a) => a.status === 429).length > 20, `of sixty that say they come from elsewhere, ${forged.filter((a) => a.status === 200).length} were answered`);
   equal((await anyone(ping, { from: "127.0.0.32" })).status, 200, "another address");
   equal((await new Client(octavia.token, "cl-octavia's own token").say(ping, { from })).status, 200, "someone signed in, from the same address");
-}, { known: "a visitor of the tools that need no key is told apart by a header, not by their connection (#181)" });
+});
 
 // The hosted control plane is reached at two names, app.weft.sh and mcp.weft.sh, the second for MCP alone. Caddy, in
 // front of both, is not on this machine: what its file says of mcp.weft.sh is done here by a few lines of our own.

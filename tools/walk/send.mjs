@@ -11,8 +11,42 @@ import { Failed, quietly, write } from "./transcript.mjs";
 const HIDDEN = new Set(["date", "connection", "keep-alive", "transfer-encoding", "etag", "last-modified", "content-length", "age"]);
 const printable = (text) => !/[\u0000-\u0008\ufffd]/.test(text.slice(0, 400));
 const indented = (text) => text.replace(/\s+$/, "").split("\n").map((line) => (line ? `  ${line}` : "")).join("\n");
+// Servers, webhooks and tokens are listed in the order of their ids (`ORDER BY id`), which are made up for the run: that
+// order says nothing, so each such list is written down in the order of what it holds.
+const DRAWN = /^(srv|whook|tok)_[a-z0-9]{16}\b/;
+/** The apps on a server, in the order of their projects' ids, in the line under it. */
+const APPS = /^(\s+)([^;]+, [^;]+)(?=; \d+ (?:running|idle))/;
+const inOrder = (all) => all.map((one) => [normalise(typeof one === "string" ? one : JSON.stringify(one)), one]).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([, one]) => one);
+const settledJson = (said) => {
+  if (Array.isArray(said)) return (said.length > 1 && said.every((one) => DRAWN.test(one?.id)) ? inOrder(said) : said).map(settledJson);
+  if (said && typeof said === "object" && /^srv_/.test(said.id) && Array.isArray(said.apps)) return { ...said, apps: inOrder(said.apps) };
+  if (said && typeof said === "object") return Object.fromEntries(Object.entries(said).map(([k, v]) => [k, settledJson(v)]));
+  return said;
+};
+/** What the CLI prints, or an answer in JSON, with each list of what is `DRAWN` in the order of what it holds. */
+export function settledLists(text) {
+  if (/^\s*[[{]/.test(text)) {
+    try {
+      const [said, was] = [settledJson(JSON.parse(text)), JSON.stringify(JSON.parse(text))];
+      // One that needs no other order stays as it was sent, spaces and all; one that does keeps how it was set out.
+      if (JSON.stringify(said) === was) return text;
+      return JSON.stringify(said, null, /^\s*[[{]\n( +)/.exec(text)?.[1]) + /\s*$/.exec(text)[0];
+    } catch {}
+  }
+  // In a table, the lines under one that begins with an id, set in from it, are that one's.
+  const [out, block] = [[], []];
+  const end = () => out.push(...inOrder(block.splice(0)));
+  for (const line of text.split("\n")) {
+    if (DRAWN.test(line)) block.push(line);
+    else if (block.length && /^\s+\S/.test(line)) block.push(`${block.pop()}\n${line.replace(APPS, (_, before, apps) => before + inOrder(apps.split(", ")).join(", "))}`);
+    else (end(), out.push(line));
+  }
+  end();
+  return out.join("\n");
+}
 /** What came back, as a person reads it: JSON a field a line, and no more than `max` of it. */
 export function shownBody(text, max) {
+  text = settledLists(text);
   if (/^\s*[[{]/.test(text) && text.length > 100) {
     try {
       text = JSON.stringify(JSON.parse(text), null, 1);

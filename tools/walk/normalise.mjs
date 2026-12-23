@@ -40,6 +40,7 @@ const RULES = [
   [/\b1[789]\d{8}\b/g, "<s>"],
   [/\b(less than a minute|a minute|an hour|\d+ (second|minute|hour|day)s?) ago\b/g, "<ago>"],
   [/\b(just now|moments ago)\b/g, "<ago>"],
+  [/(\baudited \d+ packages?) in \d+(\.\d+)?m?s\b/g, "$1 in <a while>"],
   [/\bin (less than a minute|a minute|\d+ (second|minute|hour)s?)\b/g, "in <a while>"],
   // Work so far, a span a page counts up, and how long a cookie or an answer's wait still has.
   [/\b\d+[hm] \d+[ms]\b/g, "<a while>"],
@@ -50,9 +51,13 @@ const RULES = [
   [/\b\d+(\.\d+)?\s?(ms|µs)\b/g, "<n> ms"],
   [/\b\d+(\.\d+)?\s?s\b/g, "<n> s"],
   [/\b\d+(\.\d+)? seconds?\b/g, "<n> seconds"],
-  [/("(?:seq|next)": ?)\d+/g, "$1<n>"],
+  [/(\\?"(?:seq|next|millis)\\?": ?)\d+/g, "$1<n>"],
   // What an archive packs to, whose bytes hold the time of each file.
   [/\b(Packed \d+ files?) \([^)]*\)/g, "$1 (<size>)"],
+  // A webhook's deliveries are counted for every team together, and the walk's are at work side by side.
+  [/("id": ?)\d+(?=,\s*"event": ?")/g, "$1<n>"],
+  // What the control plane calls the secret key it was started with: eight characters of its hash.
+  [/\b(secret key |key before, )[0-9a-f]{8}\b/g, "$1<key>"],
   // Commits, ports, and the stand-in cloud's addresses, which it hands out in the order it is asked.
   [/\b203\.0\.113\.\d+ \(\d+\)/g, "203.0.113.<n> (<n>)"],
   [/("machine": "|"ipv4": "203\.0\.113\.)\d+"/g, '$1<n>"'],

@@ -48,8 +48,6 @@ EXPOSE 3000
 CMD ["python3", "server.py"]
 `;
 const files = { Dockerfile, "probe.py": probe, "server.py": app };
-/** Why a step here is `known`: what it walks comes with a pull request that main does not have yet. */
-const WALL = "a Dockerfile's build has its wall, and its project a store of its own, with #160";
 let ian, box;
 const buildLog = async (project, id) => (await quietly(() => ian.weft(["deployments", "logs", project, id, "--lines", "2000"], { code: 0, max: 1e6 }))).out;
 const mine = () => ({ token: ian.token, as: "wl-ian" });
@@ -74,7 +72,7 @@ await step("an ask to a cloud's metadata service, or to the server itself, reach
   const log = await buildLog("walled", one.id);
   reached(lines(log, "PROBE ").join("\n"), "a RUN step");
   equal(lines(log, "CACHED ").at(-1), "CACHED 1", "the cache mount's first use");
-}, { timeout: 300_000, known: WALL });
+}, { timeout: 300_000 });
 let host;
 await step("the same from the app it made, and from a command run once in a copy of it", async () => {
   host = await address("walled", mine());
@@ -83,7 +81,7 @@ await step("the same from the app it made, and from a command run once in a copy
   const once = await quietly(() => ian.weft(["run", "walled", "python3 /app/probe.py"], { timeout: 90_000 }));
   equal(once.code, 0, `weft run: ${once.all.slice(0, 300)}`);
   reached(lines(once.out, "PROBE ").join("\n"), "a command run once");
-}, { timeout: 200_000, known: WALL });
+}, { timeout: 200_000 });
 await step("the next build starts from what the last one kept: its steps, and its cache mount", async () => {
   await repo("walled", { ...files, "server.py": app.replace("boxed v1", "boxed v2") });
   const two = await deploy("walled", [], mine());
@@ -115,7 +113,7 @@ await step("another project's builds, and the same project's previews, find noth
     const failed = await deploy("walled2", [], { ...mine(), status: "failed" });
     write(`an image of another project's, ${what}: ${failed.status}`);
   }
-}, { timeout: 400_000, known: WALL });
+}, { timeout: 400_000 });
 await step("a Dockerfile that leads out of the project is refused, one whose name ends in .in too, and production goes on", async () => {
   await repo("walled2", { Dockerfile: { link: "/etc/passwd" }, "docker/out": { link: "/etc/passwd" }, "a.txt": "x" });
   const led = await deploy("walled2", [], { ...mine(), status: "failed" });
@@ -132,7 +130,7 @@ await step("a Dockerfile that leads out of the project is refused, one whose nam
   check(work, "no repository");
   await deploy("walled2", [], mine());
   write("a Dockerfile that is a link to another in the project is built");
-}, { timeout: 200_000, known: WALL });
+}, { timeout: 200_000 });
 const marked = async (mark) => (await quietly(() => run("pgrep", ["-f", mark]))).out.split("\n").filter(Boolean);
 await step("a build past its time is stopped whole, a step in a session of its own with it, and says so; the next one builds", async () => {
   await quietly(() => box.stop(["running"]));
@@ -153,12 +151,12 @@ await step("a build whose project is deleted, or whose agent is stopped, leaves 
   await quietly(() => box.stop(["running"], "SIGKILL"));
   await repo("walled3", files);
   box.env = {};
-  box.agent(box.key);
+  await box.starts();
   await until("what the agent left to be stopped", async () => (await marked("^sleep 7779$")).length === 0, { timeout: 90_000 });
   write("the agent killed, and started again: the build it left is stopped");
   await until("another build of walled3 to end", async () => { await quietly(() => ian.weft("deploy walled3")); return (await built("walled3", { ...mine(), status: null, timeout: 100_000 })).status === "ready"; }, { timeout: 150_000, every: 3000 });
   equal((await box.visit(host)).status, 200, "the app that ran all along");
-}, { timeout: 400_000, known: WALL });
+}, { timeout: 400_000 });
 await step("a build's processes and memory are held to a limit", async () => {
   notHere("a build is held by a cgroup of version 2, which this sandbox does not have (version 1): the agent says it runs builds at a low priority alone");
 });
