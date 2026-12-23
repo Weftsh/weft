@@ -1,5 +1,5 @@
 Feature: The app SDK
-  An app built on `@weft/app` keeps its project's files in the team's own bucket and queues its own background jobs
+  An app built on `@weftsh/app` keeps its project's files in the team's own bucket and queues its own background jobs
   with the key Weft gives every app, reading nothing it was not already given, and knows a job's delivery is Weft's
   by that same key (decision 0105). Here the app is a Node server with the package's own files beside it, run by a
   real agent behind a real router.

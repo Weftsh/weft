@@ -6,9 +6,9 @@ use std::time::Duration;
 use weft_domain::{TeamBilling, TeamId};
 use weft_ports::{BillingStore, BillingStoreError, MOST_WAIT_FOR_BILLING};
 
-use super::{database_url, fresh, on_one_thread, reconnect, run};
+use super::{database_url, fresh, on_one_thread, reconnect, run, smallest};
 use crate::PgStores;
-use crate::locks::{MOST_LOCKS, NotHad};
+use crate::locks::NotHad;
 
 /// Whether the billing lock of the team `team` is free, asked from another thread on a connection of its own while
 /// the caller's thread waits (it takes the lock and lets it go at once if so).
@@ -70,7 +70,7 @@ fn a_dropped_billing_lock_is_given_back() {
 fn so_many_waiting_for_a_teams_lock_keep_no_connection_from_others() {
     run(async {
         let (theirs, ()) = fresh().await;
-        let ours = PgStores::connect_with_max_connections(&database_url(&theirs), 3).await.unwrap();
+        let ours = PgStores::connect_sharing(&database_url(&theirs), smallest()).await.unwrap();
         let team = TeamId::parse("team_a").unwrap();
         let held = theirs.lock_billing(&team).await.unwrap();
         let ends = (0..MOST_WAIT_FOR_BILLING + 4).map(|_| {
@@ -122,7 +122,8 @@ fn a_lock_another_control_plane_keeps_is_waited_for_so_long_and_no_longer() {
 fn a_finished_deploy_waits_for_no_other_teams_checkout() {
     run(async {
         let (stores, ()) = fresh().await;
-        let teams: Vec<_> = (0..MOST_LOCKS).map(|n| TeamId::parse(&format!("team_{n}")).unwrap()).collect();
+        let teams: Vec<_> =
+            (0..stores.shares.locks()).map(|n| TeamId::parse(&format!("team_{n}")).unwrap()).collect();
         let mut held = Vec::new();
         for team in &teams {
             held.push(stores.lock_billing(team).await.unwrap());
@@ -144,7 +145,7 @@ fn a_finished_deploy_waits_for_no_other_teams_checkout() {
 fn the_locks_of_many_teams_leave_connections_for_what_is_done_under_them() {
     run(async {
         let (stores, ()) = fresh().await;
-        let ours = PgStores::connect_with_max_connections(&database_url(&stores), 4).await.unwrap();
+        let ours = PgStores::connect_sharing(&database_url(&stores), smallest()).await.unwrap();
         let teams = (0..12).map(|n| {
             let ours = ours.clone();
             tokio::spawn(async move {

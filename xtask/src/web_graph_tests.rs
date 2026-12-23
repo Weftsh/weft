@@ -115,12 +115,12 @@ fn every_listed_package_has_an_entry_and_every_entry_is_listed() {
     let listed = workspace("packages:\n  - dashboard\n  - \"site\"\n");
     assert_eq!(listed, BTreeSet::from(["web/dashboard".to_owned(), "web/site".to_owned()]));
     let found = membership(
-        &[dashboard(), Declared { name: "@weft/app".into(), path: "web/app-sdk".into(), ..dashboard() }],
+        &[dashboard(), Declared { name: "@weftsh/app".into(), path: "web/app-sdk".into(), ..dashboard() }],
         &listed,
     );
     assert_eq!(found.len(), 2, "{found:?}");
     assert!(found[0].starts_with("web/site is in web/pnpm-workspace.yaml"), "{found:?}");
-    assert!(found[1].contains("@weft/app at web/app-sdk"), "{found:?}");
+    assert!(found[1].contains("@weftsh/app at web/app-sdk"), "{found:?}");
 }
 
 #[test]

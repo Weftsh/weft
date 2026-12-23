@@ -1,7 +1,7 @@
-// @weft/app: what an app running on Weft uses of it (decision 0105). Its project's files in the team's own bucket,
+// @weftsh/app: what an app running on Weft uses of it (decision 0105). Its project's files in the team's own bucket,
 // moved by signed URLs (decision 0058), and background jobs (decision 0057), with the key Weft gives every app:
 //
-//   import { blobs, jobs } from "@weft/app";
+//   import { blobs, jobs } from "@weftsh/app";
 //   await blobs.put("avatars/ada.png", bytes, { contentType: "image/png" });
 //   await jobs.enqueue("/api/email", { to: "ada@example.com" });
 //

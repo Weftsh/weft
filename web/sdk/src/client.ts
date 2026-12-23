@@ -7,6 +7,7 @@
 import {
   GET_BACKOFF_MS,
   GET_TRIES,
+  TRANSIENT_GET_STATUSES,
   defaultSleep,
   isTransientNetworkError,
   mayRetryGet,
@@ -93,9 +94,16 @@ export function request<Id extends SessionOperationId>(id: Id, inputs: Inputs[Id
   };
 }
 
-function refusalOf(status: number, statusText: string, answer: unknown): ApiError {
+/**
+ * What a refused call throws: what the API said, or words with the status when the answer gives no reason. A gateway in
+ * front of a control plane that is restarting answers for it with a bare page, and HTTP/2 has no status text to show.
+ */
+function refusalOf(status: number, answer: unknown): ApiError {
   const refusal = (answer ?? {}) as { code?: string; message?: string };
-  return new ApiError(status, refusal.code ?? "internal", refusal.message ?? statusText);
+  const unsaid = TRANSIENT_GET_STATUSES.has(status)
+    ? `the control plane did not answer (${status}): try again in a moment`
+    : `refused with ${status}, and no reason given`;
+  return new ApiError(status, refusal.code ?? "internal", refusal.message || unsaid);
 }
 
 function parseBody(text: string): unknown {
@@ -104,7 +112,7 @@ function parseBody(text: string): unknown {
 
 type Once =
   | { readonly ok: true; readonly answer: unknown }
-  | { readonly ok: false; readonly status: number; readonly statusText: string; readonly answer: unknown };
+  | { readonly ok: false; readonly status: number; readonly answer: unknown };
 
 async function once(url: string, init: RequestInit): Promise<Once> {
   const response = await fetch(url, init);
@@ -115,7 +123,7 @@ async function once(url: string, init: RequestInit): Promise<Once> {
     } catch {
       answer = null;
     }
-    return { ok: false, status: response.status, statusText: response.statusText, answer };
+    return { ok: false, status: response.status, answer };
   }
   return { ok: true, answer: parseBody(await response.text()) };
 }
@@ -135,7 +143,7 @@ async function getWithRetries(
       await sleep(GET_BACKOFF_MS[attempt] ?? GET_BACKOFF_MS[GET_BACKOFF_MS.length - 1]!);
       return getWithRetries(url, init, sleep, signal, attempt + 1);
     }
-    throw refusalOf(result.status, result.statusText, result.answer);
+    throw refusalOf(result.status, result.answer);
   } catch (error) {
     if (error instanceof ApiError) throw error;
     if (!isTransientNetworkError(error, signal) || attempt + 1 >= GET_TRIES) throw error;
@@ -164,7 +172,7 @@ export async function call<Id extends SessionOperationId>(
     answer = await getWithRetries(url, init, sleep, options.signal, 0);
   } else {
     const result = await once(url, init);
-    if (!result.ok) throw refusalOf(result.status, result.statusText, result.answer);
+    if (!result.ok) throw refusalOf(result.status, result.answer);
     answer = result.answer;
   }
   tellSuccess();

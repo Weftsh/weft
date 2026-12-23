@@ -61,6 +61,11 @@ pub(super) fn on_one_thread<F: Future>(future: F) -> F::Output {
     tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(future)
 }
 
+/// The fewest connections a control plane may be given.
+pub(super) fn smallest() -> Shares {
+    Shares::of(Shares::FEWEST).unwrap()
+}
+
 /// A fresh, migrated database for one test.
 pub(super) async fn fresh() -> (PgStores, ()) {
     (PgStores::connect(&empty().await).await.unwrap(), ())
