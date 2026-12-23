@@ -184,6 +184,13 @@
   overflow-wrap: normal;
 }
 
+/* A name stays whole in a table with room for it: `anywhere` lets a column shrink until each name breaks. */
+@media (min-width: 861px) {
+  .prose td code {
+    overflow-wrap: break-word;
+  }
+}
+
 .prose ul,
 .prose ol {
   padding-left: 1.3em;
@@ -206,6 +213,7 @@
 
   .docs-ways article {
     padding-right: 0;
+    padding-bottom: 28px;
   }
 
   .docs-ways article + article {

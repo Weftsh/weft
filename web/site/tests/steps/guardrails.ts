@@ -1,9 +1,15 @@
 // Site UI/API/visual guardrails (specs/features/site/guardrails.feature, WEF-84).
 
 import {
-  assertNoHorizontalOverflow,
   GUARDRAIL_VIEWPORTS,
+  headerLines,
+  inStandIns,
+  inWebFonts,
   repeatedButtons,
+  roomOfWords,
+  runTogether,
+  sidewaysScroll,
+  stretchedButtons,
   uaStyledButtons,
   watchPage,
   type PageHealth,
@@ -19,11 +25,23 @@ const CALC = "/tools/vercel-calculator?team_seats=3&monthly_bandwidth_gb=200";
 const PLANS = ["/marketplace/neon", "/marketplace/logto"];
 const GUARD_PATHS = [...PATHS, ...PLANS, CALC];
 
+/** The narrowest window the header is one line in (`.site-header` in src/styles/site.css); below, it is two rows. */
+const ONE_LINE_FROM = 1180;
+
+/** Between a phone and a tablet, where the header's links went past the edge (561 to 630px). */
+const LARGE_PHONE = 600;
+
 interface Tour {
   health: PageHealth;
   uaButtons: string[];
   repeated: string[];
   proseBackticks: string[];
+  runTogether: string[];
+  stretched: string[];
+  sideways: string[];
+  wrappedHeaders: string[];
+  /** What the words of every page take together, in pixels: in the web fonts, and in their stand-ins. */
+  room: { web: Record<string, number>; standIns: Record<string, number> };
 }
 
 const tour: { current: Tour | undefined } = { current: undefined };
@@ -34,16 +52,66 @@ const CODE_OR_RAW = new Set(["PRE", "CODE", "KBD", "SAMP", "SCRIPT", "STYLE", "T
 /** Markdown inline-code span or a stray backtick in rendered prose (PR #88 Round 2). */
 const PROSE_BACKTICK = /`[^`\n]+`|`/;
 
+/** One page at every width and in both its fonts, resized rather than opened again: the tour is most of the gate. */
+async function walk(page: Page, path: string, seen: Tour) {
+  const at = (width: number) => page.setViewportSize({ width, height: 900 });
+  const sideways = async (width: number) => {
+    const past = await sidewaysScroll(page);
+    if (past > 0) seen.sideways.push(`${path}: ${past}px past the edge at ${width}px`);
+  };
+  const buttons = async (width: number) => {
+    for (const found of await stretchedButtons(page)) seen.stretched.push(`${path} at ${width}px: ${found}`);
+  };
+  const header = async (width: number, fonts: string) => {
+    const lines = await headerLines(page);
+    if (lines.length !== 1) seen.wrappedHeaders.push(`${path} at ${width}px, ${fonts}: ${lines.join(" / ")}`);
+  };
+  const add = (room: Record<string, number>, more: Record<string, number>) => {
+    for (const [family, width] of Object.entries(more)) room[family] = (room[family] ?? 0) + width;
+  };
+
+  await inWebFonts(page);
+  await header(1280, "web fonts");
+  for (const width of [...GUARDRAIL_VIEWPORTS, LARGE_PHONE]) {
+    await at(width);
+    await sideways(width);
+    if (width === 375) await buttons(width);
+  }
+  await at(ONE_LINE_FROM);
+  await header(ONE_LINE_FROM, "web fonts");
+  add(seen.room.web, await roomOfWords(page));
+  await inStandIns(page);
+  await header(ONE_LINE_FROM, "without them");
+  add(seen.room.standIns, await roomOfWords(page));
+  await at(1280);
+  await header(1280, "without them");
+  // The rest of the page's requests end meanwhile, in place of waiting for them first; then what they drew is judged.
+  await page.waitForLoadState("networkidle");
+  await buttons(1280);
+  for (const words of await runTogether(page)) seen.runTogether.push(`${path}: "${words}"`);
+}
+
 When("a visitor opens each marketing and tools page under the guardrails", async ({ page }) => {
-  const health = watchPage(page);
-  const uaButtons: string[] = [];
-  const repeated: string[] = [];
-  const proseBackticks: string[] = [];
+  const seen: Tour = {
+    health: watchPage(page),
+    uaButtons: [],
+    repeated: [],
+    proseBackticks: [],
+    runTogether: [],
+    stretched: [],
+    sideways: [],
+    wrappedHeaders: [],
+    room: { web: {}, standIns: {} },
+  };
+  await page.setViewportSize({ width: 1280, height: 900 });
   for (const path of GUARD_PATHS) {
-    await page.goto(path, { waitUntil: "networkidle" });
+    await page.goto(path);
     // Calculator restores URL state and POSTs; wait for its status line when on that page.
     if (path.startsWith("/tools/vercel-calculator")) {
       await expect(page.locator("#calc-compare")).toBeVisible({ timeout: 15_000 });
+    }
+    if (path === "/tools/vercel-json-check") {
+      await expect(page.locator("#vj-card")).toBeVisible({ timeout: 15_000 });
     }
     if (path === "/tools/vps-size") {
       await expect(page.locator("#vps-stack")).toBeVisible({ timeout: 15_000 });
@@ -51,17 +119,18 @@ When("a visitor opens each marketing and tools page under the guardrails", async
     if (path === "/tools/nextjs-dockerfile") {
       await expect(page.locator("#df-out")).toBeVisible({ timeout: 15_000 });
     }
+    await walk(page, path, seen);
     for (const finding of await uaStyledButtons(page)) {
-      uaButtons.push(`${path}: ${finding.html} (bg=${finding.backgroundColor}, border=${finding.borderTopStyle})`);
+      seen.uaButtons.push(`${path}: ${finding.html} (bg=${finding.backgroundColor}, border=${finding.borderTopStyle})`);
     }
     for (const said of await repeatedButtons(page)) {
-      repeated.push(`${path}: ${said}`);
+      seen.repeated.push(`${path}: ${said}`);
     }
     for (const finding of await proseBacktickFindings(page)) {
-      proseBackticks.push(`${path}: ${finding}`);
+      seen.proseBackticks.push(`${path}: ${finding}`);
     }
   }
-  tour.current = { health, uaButtons, repeated, proseBackticks };
+  tour.current = seen;
 });
 
 Then("no visible button uses the browser's default face", () => {
@@ -85,23 +154,35 @@ Then("the console held no error and no page threw", () => {
   expect(tour.current!.health.pageErrors, "pageerror").toEqual([]);
 });
 
-Then("no page scrolls sideways at the guardrail widths", async ({ page }) => {
+// What the tour's walk found is judged softly, so that one run names every fault and not the first kind alone.
+Then("no page scrolls sideways at the guardrail widths", () => {
   expect(tour.current, "the guardrails When ran").toBeDefined();
-  for (const path of GUARD_PATHS) {
-    await page.goto(path);
-    await assertNoHorizontalOverflow(page, GUARDRAIL_VIEWPORTS);
+  expect.soft(tour.current!.sideways, "pages that scroll sideways").toEqual([]);
+});
+
+Then("the header stands on one line, in the web fonts and in what stands in for them", () => {
+  expect(tour.current, "the guardrails When ran").toBeDefined();
+  expect.soft(tour.current!.wrappedHeaders, "headers on more than one line").toEqual([]);
+});
+
+// The stand-ins are local fonts (src/fonts.ts): Arial and Times, or Liberation, which Chrome brings on Linux.
+Then("what stands in for the web fonts takes the room they do, so no line breaks elsewhere", () => {
+  expect(tour.current, "the guardrails When ran").toBeDefined();
+  const { web, standIns } = tour.current!.room;
+  for (const family of ["Newsreader", "Schibsted Grotesk"]) {
+    const ratio = (standIns[family] ?? 0) / (web[family] ?? 0);
+    expect.soft(Math.abs(ratio - 1), `${family}'s stand-in takes ${ratio.toFixed(3)} of its room`).toBeLessThan(0.02);
   }
 });
 
-// The fallback font is wider than Weft's own, and stays where that arrives late: the button dropped to a row of its own
-// on some loads of the live site and on none here.
-Then("the header is one row on a laptop, whether or not its fonts arrived", async ({ page }) => {
-  await page.setViewportSize({ width: 1280, height: 900 });
-  for (const fonts of ["there", "blocked"]) {
-    if (fonts === "blocked") await page.route("**/*.woff2", (route) => route.abort());
-    await page.goto("/docs", { waitUntil: "networkidle" });
-    expect(await headerRows(page), `rows of the header, its fonts ${fonts}`).toBe(1);
-  }
+Then("no word runs into the code or the link beside it", () => {
+  expect(tour.current, "the guardrails When ran").toBeDefined();
+  expect.soft(tour.current!.runTogether, "words set with no space between them").toEqual([]);
+});
+
+Then("no button is stretched past its own words, but a plan's, which fills its column", () => {
+  expect(tour.current, "the guardrails When ran").toBeDefined();
+  expect.soft(tour.current!.stretched, "stretched buttons").toEqual([]);
 });
 
 Then("no hero touches what is around it, and what is laid out side by side is so on a laptop", async ({ page }) => {
@@ -132,15 +213,6 @@ Then("no visible prose holds a Markdown backtick", () => {
   expect(tour.current, "the guardrails When ran").toBeDefined();
   expect(tour.current!.proseBackticks, "Markdown backticks in prose outside code/raw").toEqual([]);
 });
-
-/** How many rows the header's parts (the name, the links, the button) take: each that starts below another ends one. */
-async function headerRows(page: Page): Promise<number> {
-  return page.locator(".site-header").evaluate((header) => {
-    const parts = [...header.children].map((part) => part.getBoundingClientRect());
-    const below = parts.filter((part) => parts.some((other) => part.top >= other.bottom));
-    return below.length > 0 ? 2 : 1;
-  });
-}
 
 /** Visible text nodes outside code/raw containers that still hold a Markdown backtick. */
 async function proseBacktickFindings(page: Page): Promise<string[]> {

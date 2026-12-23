@@ -3,3 +3,5 @@ dist/
 test-results/
 playwright-report/
 .features-gen/
+# Pictures of what is deployed (tests/live.mjs).
+live/

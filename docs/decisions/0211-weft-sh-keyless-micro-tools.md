@@ -84,3 +84,11 @@ was answered with 149 MB. A name is now shown to 200 characters and each list ho
 that there are more; the grade and the counts are still of every key. A deploy's warnings are held the same way, to the
 50 the control plane keeps (`weft_domain::ConfigWarning`), and the deploy files' fuzz target holds both to it for any
 file (decision 0117).
+
+## Changed 22 December 2026: our own look at what is deployed is not a use
+
+Four of the tools calculate as their page opens, and after every deploy each page is opened at two widths
+(`web/site/tests/live.mjs`): eight uses nobody made. The look now sends `X-Weft-Tool-Source: live-look` in place of the
+page's `web-widget`. The control plane answers it as it answers anyone, so a tool that is down is still seen, and counts
+nothing. Keeping the look's questions from the control plane would have hidden that. Whoever else sends the word is not
+counted either, which costs us a number and them nothing; the limit of requests per address holds for it too.

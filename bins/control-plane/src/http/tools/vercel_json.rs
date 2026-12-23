@@ -12,7 +12,7 @@ use weft_adapter_config_vercel::{CompatibilityReport, analyze};
 use weft_adapter_posthog::APP;
 use weft_domain::Captured;
 
-use super::{json_response, source_label, tool_source};
+use super::{counted_in, json_response, source_label, tool_source};
 use crate::state::{AppState, Stores};
 
 pub(super) const LARGEST_BODY: usize = 65_536;
@@ -110,7 +110,7 @@ fn track<S: Stores>(
     source: super::ToolSource,
     user_agent: &str,
 ) {
-    let Some(analytics) = state.analytics.clone() else { return };
+    let Some(analytics) = counted_in(state, source) else { return };
     let source_label = source_label(source);
     let ua = user_agent.chars().take(512).collect::<String>();
     let now = state.clock.now();
