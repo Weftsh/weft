@@ -1,4 +1,4 @@
-use std::io::{BufRead, BufReader};
+use std::io::{BufRead, BufReader, Read};
 
 use clap::Parser;
 
@@ -109,14 +109,21 @@ fn gives_a_program_the_same_json_and_a_file_the_value_as_it_was_set() {
     assert_eq!(reader(&["weft", "env", "pull", "shop"]), Reader::File);
 }
 
-/// Answers every request with `status` and `body`, as a control plane would, and gives its address.
+/// Answers every request with `status` and `body`, as a control plane would, and gives its address. It reads the whole
+/// request first: a connection closed with some of it unread is reset, and the answer can be lost with it.
 fn answering(status: u16, body: String) -> String {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let address = format!("http://{}", listener.local_addr().unwrap());
     std::thread::spawn(move || {
         for stream in listener.incoming().flatten() {
-            let asked = BufReader::new(&stream).lines().map_while(Result::ok);
-            let _ = asked.take_while(|line| !line.is_empty()).count();
+            let mut reader = BufReader::new(&stream);
+            let head = reader.by_ref().lines().map_while(Result::ok).take_while(|line| !line.is_empty());
+            let sized = head.filter_map(|line| {
+                let (name, value) = line.split_once(':')?;
+                name.eq_ignore_ascii_case("content-length").then(|| value.trim().parse::<u64>().unwrap())
+            });
+            let asked = sized.sum();
+            let _ = std::io::copy(&mut reader.take(asked), &mut std::io::sink());
             let length = body.len();
             let _ = write!(
                 &stream,
@@ -163,4 +170,15 @@ fn prints_no_control_an_app_a_server_or_an_answer_put_in_a_text() {
         assert!(printed.contains("52;c;"), "{argv} never printed it: {printed:?}");
         assert!(harmless(&printed), "{argv}: {printed:?}");
     }
+}
+
+/// The request is more than the sockets between them hold, so it goes out whole only if it is read whole: a stand-in that
+/// answers before that fails here every time, not now and then.
+#[test]
+fn prints_the_answer_to_a_request_that_comes_in_many_parts() {
+    let refused =
+        serde_json::json!({ "code": "invalid_input", "message": "refused after the whole request" });
+    let printed = printed(&format!("weft run shop {}", "x".repeat(16 << 20)), 400, &refused);
+    let shown: String = printed.chars().take(300).collect();
+    assert!(shown.contains("refused after the whole request"), "{shown}");
 }
