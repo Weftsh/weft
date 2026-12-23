@@ -16,8 +16,9 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - One caller can no longer take the control plane's memory or connections from the rest: an upload is read a
   piece at a time, only once its deploy is known to be the caller's team's, and a connection that sends
   nothing is closed. An upload that keeps moving works as before, however long it takes.
-- weft.sh's keyless tools hold each visitor to their own rate, thirty calls a minute of each tool, by where they are and
-  not by what a header says. Behind a proxy of your own, name it in `WEFT_TRUSTED_PROXIES` (decision 0211).
+- The keyless tools hold a visitor to thirty calls a minute of each tool by where they are, not by what a header says.
+  Behind a proxy of your own, name it in `WEFT_TRUSTED_PROXIES` for each visitor to have a rate of their own. On
+  weft.sh visitors go on sharing one for now (decision 0211).
 
 ### Deploys and previews
 

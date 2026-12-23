@@ -60,23 +60,22 @@ for everyone, so one visitor used up the rate of all.
   its /64. The rule pack's `visitor-address-from-header` refuses that header read anywhere else. A tool MCP's keyless
   path calls in process (decision 0213) is asked for the visitor that path saw, handed on as a `Visitor`, which no
   header writes.
-- **weft.sh.** Caddy reads the visitor's address from the PROXY header nginx's stream sends it and does not miss one
-  that is not there, so the Caddyfile goes out first. Until a person has then done both of these on the server, every
-  visitor of weft.sh still shares one rate, as before:
-  1. nginx, and only once this Caddyfile is live there: `proxy_protocol on;` in the `stream` server that passes to
-     `127.0.0.1:4443`. A Caddy without the file takes the header for a broken TLS handshake, and the site is down; so to
-     go back to an older Caddyfile, take the line out of nginx first. It holds for every name that server passes on, so
-     anything else behind it must read the header too, or be passed on by a server of its own.
-  2. `WEFT_TRUSTED_PROXIES=127.0.0.1` in `/etc/weft/control-plane.env`, then a restart of `weft-control-plane`. After
-     the first, not before: until nginx sends the header itself, a visitor may send one of their own in front of their
-     handshake, and Caddy believes it.
-- **Caddy 2.8 or later** on weft.sh: an older one demands the header from every connection. `install.sh` asks Caddy its
-  version, refuses an older one or one that says none, and validates the file, all before anything is swapped. Then it
-  reloads Caddy first: when Caddy does not take the file (the one that runs may be older than the one on disk), it keeps
-  what it runs, the file before it is put back, and the deploy stops with nothing else changed
-  (`xtask/src/deploy_scripts_tests.rs`). Run on 2.8.0, 2.8.4 and 2.11.9: with the header from 127.0.0.1 the control plane
-  is told the address in it, without one it is told the connection's, and from any other address the header is no
-  handshake and nothing is answered.
+- **weft.sh keeps one rate for all of its visitors, as before, for now** (22 December 2026). For Caddy there to see who a
+  visitor is, nginx's stream has to send it a PROXY header and Caddy has to read one without missing one that is not
+  there: `fallback_policy`, which is Caddy 2.8's. weft.sh's is older: its deploys log `using provided configuration`,
+  which 2.7.6 was the last to say, and 2.6.2 and 2.7.6 both refuse a Caddyfile with that block. It would have stopped
+  every deploy, so it is not in the Caddyfile, and `cargo xtask check` refuses it there. `WEFT_TRUSTED_PROXIES` stays
+  unset on that server until then: what Caddy says of a visitor is 127.0.0.1 for everyone.
+- **What gives each its own there** is a change of its own, that brings Caddy 2.8 or later to weft.sh and adds the block
+  in the same go. The block was run on 2.8.0, 2.8.4 and 2.11.9 behind a real nginx:
+  `listener_wrappers { proxy_protocol { allow 127.0.0.1/32; fallback_policy skip }; tls }` (a line each), in `servers`.
+  The order on the server is then that Caddyfile, `proxy_protocol on;` in the nginx `stream` server that passes to
+  `127.0.0.1:4443`, and last `WEFT_TRUSTED_PROXIES=127.0.0.1` with a restart of `weft-control-plane`. nginx before Caddy
+  takes the site down, as a Caddy without the block takes the header for a broken TLS handshake; the setting before nginx
+  has a visitor's own header believed. Whatever else that `stream` server passes on has to read the header too.
+- **A Caddyfile its Caddy does not take changes nothing.** `install.sh` validates it, then reloads Caddy before it swaps
+  anything else: when the reload is refused, Caddy keeps what it runs, the file before it is put back and the deploy
+  stops there (`xtask/src/deploy_scripts_tests.rs`).
 
 ## Changed 21 December 2026: an answer stays small whatever was sent
 

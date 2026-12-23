@@ -204,7 +204,7 @@ fn write_deploy_shims(shim_bin: &Path, caddy_log: &Path, systemctl_log: &Path, h
     write_executable(
         &shim_bin.join("caddy"),
         &format!(
-            "#!/bin/sh\necho \"$*\" >> '{caddy_log}'\nif [ \"$1\" = version ]; then echo 'v2.8.0 h1:made-up='; fi\nexit 0\n"
+            "#!/bin/sh\necho \"$*\" >> '{caddy_log}'\nif [ \"$1\" = validate ]; then exit 0; fi\nexit 0\n"
         ),
     );
     let systemctl_log = systemctl_log.display();

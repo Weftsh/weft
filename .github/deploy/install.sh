@@ -1,11 +1,11 @@
 #!/bin/bash
 # Run on weft-sh by .github/workflows/deploy.yml: installs a built control plane, its dashboard and the marketing
 # site, each swapped into place atomically, restarts the control plane, and puts the previous ones back if it does
-# not come up healthy. When deploy.tgz holds a Caddyfile, checks that this server's Caddy is new enough for it and
-# validates it, then installs it to /etc/caddy/Caddyfile and reloads Caddy before anything else is swapped: a Caddy that
-# does not take it keeps what it runs, and the deploy stops there. A rollback restores the previous Caddyfile and the
-# deployed marker. When it holds a control-plane.public.env, the control plane's unit reads it last, and a rollback puts
-# back what was there. Usage: install.sh <dir with deploy.tgz and deploy.tgz.sha256> <commit>
+# not come up healthy. When deploy.tgz holds a Caddyfile, validates it, then installs it to /etc/caddy/Caddyfile and
+# reloads Caddy before anything else is swapped: a Caddy that does not take it keeps what it runs, and the deploy
+# stops there. A rollback restores the previous Caddyfile and the deployed marker. When it holds a
+# control-plane.public.env, the control plane's unit reads it last, and a rollback puts back what was there. Usage:
+# install.sh <dir with deploy.tgz and deploy.tgz.sha256> <commit>
 set -euo pipefail
 
 dir=$1
@@ -37,8 +37,6 @@ dash="${WEFT_DEPLOY_DASH:-/usr/local/share/weft/dashboard}"
 site="${WEFT_DEPLOY_SITE:-/var/www/weft-site}"
 caddyfile="${WEFT_DEPLOY_CADDYFILE:-/etc/caddy/Caddyfile}"
 caddy_bin="${WEFT_DEPLOY_CADDY_BIN:-caddy}"
-# The oldest Caddy that knows all of the Caddyfile: `fallback_policy` is 2.8's (decision 0211).
-caddy_least=2.8.0
 settings="${WEFT_DEPLOY_SETTINGS:-/etc/systemd/system/weft-control-plane.service.d/deploy.env}"
 health_url="${WEFT_DEPLOY_HEALTH_URL:-http://127.0.0.1:4700/healthz}"
 health_tries="${WEFT_DEPLOY_HEALTH_TRIES:-30}"
@@ -50,18 +48,7 @@ systemctl_bin="${WEFT_DEPLOY_SYSTEMCTL-systemctl}"
 have_caddy=0
 if [ -f "$new/Caddyfile" ]; then
   have_caddy=1
-  # Refuse an old Caddy or a bad Caddyfile before swapping the binary, site, dashboard or live config.
-  caddy_says=$("$caddy_bin" version)
-  if [[ ! "$caddy_says" =~ ^v?([0-9]+\.[0-9]+\.[0-9]+) ]]; then
-    echo "\`$caddy_bin version\` says no version this can read (\"$caddy_says\")," \
-      "and the Caddyfile needs $caddy_least or later: nothing was changed" >&2
-    exit 1
-  fi
-  if [ "$(printf '%s\n' "$caddy_least" "${BASH_REMATCH[1]}" | sort -V | head -n 1)" != "$caddy_least" ]; then
-    echo "Caddy here is $caddy_says, and the Caddyfile needs $caddy_least or later: nothing was changed." \
-      "Upgrade Caddy, then deploy again" >&2
-    exit 1
-  fi
+  # Refuse a bad Caddyfile before swapping the binary, site, dashboard or live config.
   "$caddy_bin" validate --config "$new/Caddyfile" --adapter caddyfile
 fi
 

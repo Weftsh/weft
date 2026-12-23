@@ -19,7 +19,6 @@ const DEPLOY_YML: &str = ".github/workflows/deploy.yml";
 const INSTALL_NEEDLES: &[&str] = &[
     "WEFT_DEPLOY_CADDYFILE",
     "WEFT_DEPLOY_CADDY_BIN",
-    "caddy_least=",
     "validate --config",
     "--adapter caddyfile",
     "reload caddy",

@@ -125,31 +125,19 @@ fn nothing_was_swapped(box_env: &Sandbox) {
     assert_eq!(read(&box_env.record), "20200101T000000Z oldcommit\n");
 }
 
-/// Caddy 2.7 knows no `fallback_policy`, and would demand a PROXY header of every connection without it.
+/// weft.sh's own is older than 2.8: what the Caddyfile needs is for `caddy validate` to say, not for a version.
 #[test]
-fn install_refuses_a_caddy_too_old_for_the_caddyfile_and_says_so() {
-    for (said, why) in [
-        ("v2.7.6 h1:w0NymbG2m9PcvKWsrXO6EEkY9Ru4FJK8uQbYcev1p3A=", "2.8.0"),
-        ("2.6.2", "2.8.0"),
-        ("(devel)", "says no version"),
-    ] {
-        let box_env = Sandbox::with_caddy("caddy-old");
-        write_executable(
-            &box_env.shim_bin.join("caddy"),
-            &format!("#!/bin/sh\nif [ \"$1\" = version ]; then echo '{said}'; fi\nexit 0\n"),
-        );
-        let health = HealthServer::start("200 OK");
+fn install_goes_out_on_the_caddy_weft_sh_runs() {
+    let box_env = Sandbox::with_caddy("caddy-weft-sh");
+    write_executable(
+        &box_env.shim_bin.join("caddy"),
+        "#!/bin/sh\nif [ \"$1\" = version ]; then echo 'v2.7.6 h1:made-up='; fi\nexit 0\n",
+    );
+    let health = HealthServer::start("200 OK");
 
-        let out = box_env.run_install(&health.url, "oldcaddy");
-        let stderr = String::from_utf8_lossy(&out.stderr);
-        assert!(!out.status.success(), "a deploy went out on Caddy {said}");
-        assert!(
-            stderr.contains(why) && stderr.contains(said) && stderr.contains("nothing"),
-            "{said}: {stderr}"
-        );
-        nothing_was_swapped(&box_env);
-        assert!(!box_env.systemctl_log.exists(), "nothing is reloaded or restarted for {said}");
-    }
+    let out = box_env.run_install(&health.url, "caddy276");
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(std::fs::read_to_string(&box_env.caddyfile).expect("caddy"), "new-caddy\n");
 }
 
 #[test]

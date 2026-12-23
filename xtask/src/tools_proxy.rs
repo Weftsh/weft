@@ -23,10 +23,6 @@ const TOPOLOGY_NEEDLES: &[&str] = &[
     "https_port 4443",
     "auto_https disable_redirects",
     "bind 127.0.0.1",
-    // The visitor's own address, from nginx (decision 0211): with it lost, the tools' limit is one for everybody.
-    "proxy_protocol {",
-    "allow 127.0.0.1/32",
-    "fallback_policy skip",
     "https://weft.sh",
     "https://app.weft.sh",
     "handle /api/tools/*",
@@ -108,7 +104,19 @@ fn caddy_rules_missing(text: &str) -> Vec<String> {
         })
         .collect();
     problems.extend(referral_redirect_ok(text));
+    problems.extend(beyond_weft_shs_caddy(text));
     problems
+}
+
+/// weft.sh runs a Caddy older than 2.8 (its deploys' logs say so), which refuses `fallback_policy` or knows no
+/// `proxy_protocol` at all: `install.sh` would stop the deploy with them in it, and every one after it (decision 0211).
+fn beyond_weft_shs_caddy(text: &str) -> Option<String> {
+    text.split_whitespace().any(|word| word == "proxy_protocol").then(|| {
+        format!(
+            "{CADDY}: `proxy_protocol` needs a Caddy newer than weft.sh's, so no deploy would go out: the change that \
+             brings Caddy 2.8 or later there adds it, and takes this check away (decision 0211)"
+        )
+    })
 }
 
 fn referral_redirect_ok(text: &str) -> Vec<String> {
@@ -264,11 +272,24 @@ mod tests {
             TOPOLOGY_NEEDLES.iter().chain(REFERRAL_NEEDLES).map(|rule| format!("\t{rule}\n")).collect();
         assert_eq!(caddy_rules_missing(&without_comments(&rules)), Vec::<String>::new());
         for comment in ["#", "\t# ", "\ttls # the \"old\" way: "] {
-            let off = rules.replace("\tproxy_protocol {", &format!("{comment}proxy_protocol {{"));
+            let off = rules.replace("\thandle /api/tools/*", &format!("{comment}handle /api/tools/*"));
             let found = caddy_rules_missing(&without_comments(&off));
-            assert!(found.len() == 1 && found[0].contains("proxy_protocol {"), "{comment}: {found:?}");
+            assert!(found.len() == 1 && found[0].contains("handle /api/tools/*"), "{comment}: {found:?}");
         }
         assert_eq!(without_comments("redir /a#b 302 # why"), "redir /a#b 302 \n");
+    }
+
+    /// The block that would have stopped every deploy at weft.sh's Caddy, as it stood in the Caddyfile.
+    #[test]
+    fn the_caddyfile_asks_nothing_weft_shs_caddy_cannot_do() {
+        let block = "\t\tlistener_wrappers {\n\t\t\tproxy_protocol {\n\t\t\t\tallow 127.0.0.1/32\n\t\t\t\tfallback_policy \
+                     skip\n\t\t\t}\n\t\t\ttls\n\t\t}\n";
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+        let ours = fs::read_to_string(root.join(CADDY)).expect("Caddyfile");
+        assert_eq!(caddy_rules_missing(&without_comments(&ours)), Vec::<String>::new());
+        let found = caddy_rules_missing(&without_comments(&format!("{ours}{block}")));
+        assert!(found.len() == 1 && found[0].contains("`proxy_protocol`"), "{found:?}");
+        assert_eq!(caddy_rules_missing(&without_comments(&format!("{ours}# proxy_protocol\n"))).len(), 0);
     }
 
     #[test]
