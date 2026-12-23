@@ -9,12 +9,14 @@ use std::path::Path;
 use std::process::Command;
 use std::sync::OnceLock;
 
-use weft_domain::build_headroom::{cpu_quota_percent, memory_high_bytes};
+use weft_domain::AppLimits;
+use weft_domain::build_headroom::{cpu_quota_percent, memory_high_bytes, memory_max_bytes};
+use weft_os::status_within;
 
 pub(crate) use cgroup::BuildCgroup;
 
 use self::cgroup::{
-    AGENT_WEIGHT, BUILD_WEIGHT, PERIOD_US, ROOT, delegated_base, own_cgroup, shell_quote, uid,
+    AGENT_WEIGHT, BUILD_WEIGHT, PERIOD_US, ROOT, delegated_base, own_cgroup, quota_us, shell_quote, uid,
 };
 
 /// How hard a buildah build may push this server.
@@ -24,6 +26,10 @@ pub(crate) struct Caps {
     pub(crate) cpu_quota_percent: u32,
     /// Soft memory ceiling in bytes (`MemoryHigh` / `memory.high`).
     pub(crate) memory_high_bytes: u64,
+    /// The memory past which the build is stopped, in bytes (`MemoryMax` / `memory.max`).
+    pub(crate) memory_max_bytes: u64,
+    /// How many processes and threads it may have at once (`TasksMax` / `pids.max`), as any other build.
+    pub(crate) pids: u32,
 }
 
 impl Caps {
@@ -31,7 +37,12 @@ impl Caps {
     pub(crate) fn for_host() -> Self {
         let cpus = std::thread::available_parallelism().map(|n| n.get() as u32).unwrap_or(1);
         let memory = memory_bytes().unwrap_or(2 * 1024 * 1024 * 1024);
-        Self { cpu_quota_percent: cpu_quota_percent(cpus), memory_high_bytes: memory_high_bytes(memory) }
+        Self {
+            cpu_quota_percent: cpu_quota_percent(cpus),
+            memory_high_bytes: memory_high_bytes(memory),
+            memory_max_bytes: memory_max_bytes(memory),
+            pids: AppLimits::BUILD.pids,
+        }
     }
 }
 
@@ -47,18 +58,20 @@ impl Mechanism {
     fn log(&self, caps: &Caps) {
         match self {
             Self::DelegatedCgroup => {
-                let quota_us = u64::from(caps.cpu_quota_percent).saturating_mul(PERIOD_US / 100);
                 eprintln!(
                     "buildah: capping build with delegated-cgroup \
-                     (cpu.max={quota_us} {PERIOD_US}, cpu.weight={BUILD_WEIGHT}, \
-                     memory.high={}, agent cpu.weight={AGENT_WEIGHT})",
-                    caps.memory_high_bytes
+                     (cpu.max={} {PERIOD_US}, cpu.weight={BUILD_WEIGHT}, memory.high={}, memory.max={}, \
+                     pids.max={}, agent cpu.weight={AGENT_WEIGHT})",
+                    quota_us(caps),
+                    caps.memory_high_bytes,
+                    caps.memory_max_bytes,
+                    caps.pids
                 );
             }
             Self::SystemdRun => eprintln!(
                 "buildah: capping build with systemd-run --scope \
-                 (CPUQuota={}%, CPUWeight={BUILD_WEIGHT}, Nice=10, MemoryHigh={})",
-                caps.cpu_quota_percent, caps.memory_high_bytes
+                 (CPUQuota={}%, CPUWeight={BUILD_WEIGHT}, Nice=10, MemoryHigh={}, MemoryMax={}, TasksMax={})",
+                caps.cpu_quota_percent, caps.memory_high_bytes, caps.memory_max_bytes, caps.pids
             ),
             Self::NiceFallback { why } => {
                 eprintln!("buildah: capping build with nice-fallback only ({why})");
@@ -129,12 +142,23 @@ pub(crate) fn command_under(
 fn wrap_delegated(root: &Path, own: &str, uid: u32, program: &Path, caps: &Caps) -> Result<Wrapped, String> {
     let base = delegated_base(root, own, uid)?;
     let cgroup = BuildCgroup::create(root, &base, caps)?;
-    let procs = cgroup.procs();
+    let command = joining_command(program, &cgroup.procs());
+    Ok(Wrapped { command, mechanism: Mechanism::DelegatedCgroup, cgroup: Some(cgroup) })
+}
+
+/// `program`, started in the cgroup whose `cgroup.procs` is `procs`.
+fn joining_command(program: &Path, procs: &Path) -> Command {
     let script = format!("echo $$ >{} && exec nice -n 10 -- \"$@\"", shell_quote(&procs.to_string_lossy()));
     let mut command = Command::new("sh");
     command.arg("-c").arg(script).arg("--").arg(program);
-    Ok(Wrapped { command, mechanism: Mechanism::DelegatedCgroup, cgroup: Some(cgroup) })
+    command
 }
+
+/// Has a scope's processes start in a cgroup inside it, as `BUILDAH_SUBGROUP` is inside a build's: a step's
+/// container is made beside the one buildah is in, which has to be in the scope too. Where it cannot be made the build
+/// goes on: its steps are then limited by what buildah gives them alone, as they were.
+const INSIDE_THE_SCOPE: &str = "inside=/sys/fs/cgroup$(sed -n 's/^0:://p' /proc/self/cgroup)/buildah; \
+    { mkdir \"$inside\" && echo $$ >\"$inside/cgroup.procs\"; } 2>/dev/null; exec \"$@\"";
 
 fn systemd_command(program: &Path, caps: &Caps) -> Command {
     let mut command = Command::new("systemd-run");
@@ -152,6 +176,16 @@ fn systemd_command(program: &Path, caps: &Caps) -> Command {
         "IOWeight=20",
         "-p",
         &format!("MemoryHigh={}", caps.memory_high_bytes),
+        "-p",
+        &format!("MemoryMax={}", caps.memory_max_bytes),
+        "-p",
+        &format!("TasksMax={}", caps.pids),
+        "-p",
+        "Delegate=yes",
+        "--",
+        "sh",
+        "-c",
+        INSIDE_THE_SCOPE,
         "--",
     ]);
     command.arg(program);
@@ -167,40 +201,26 @@ fn nice_command(program: &Path) -> Command {
 /// The argv a wrap would run, for tests that assert the chosen mechanism without spawning.
 #[cfg(test)]
 pub(crate) fn argv(program: &Path, caps: &Caps, mechanism: &Mechanism, procs: Option<&Path>) -> Vec<String> {
-    let program = program.to_string_lossy().into_owned();
-    match mechanism {
+    let command = match mechanism {
         Mechanism::DelegatedCgroup => {
-            let procs = procs.expect("delegated wrap names its cgroup.procs");
-            vec![
-                "sh".to_owned(),
-                "-c".to_owned(),
-                format!("echo $$ >{} && exec nice -n 10 -- \"$@\"", shell_quote(&procs.to_string_lossy())),
-                "--".to_owned(),
-                program,
-            ]
+            joining_command(program, procs.expect("delegated wrap names its cgroup.procs"))
         }
-        Mechanism::SystemdRun => vec![
-            "systemd-run".to_owned(),
-            "--scope".to_owned(),
-            "--collect".to_owned(),
-            "--quiet".to_owned(),
-            "-p".to_owned(),
-            format!("CPUQuota={}%", caps.cpu_quota_percent),
-            "-p".to_owned(),
-            "CPUWeight=20".to_owned(),
-            "-p".to_owned(),
-            "Nice=10".to_owned(),
-            "-p".to_owned(),
-            "IOWeight=20".to_owned(),
-            "-p".to_owned(),
-            format!("MemoryHigh={}", caps.memory_high_bytes),
-            "--".to_owned(),
-            program,
-        ],
-        Mechanism::NiceFallback { .. } => {
-            vec!["nice".to_owned(), "-n".to_owned(), "10".to_owned(), "--".to_owned(), program]
-        }
-    }
+        Mechanism::SystemdRun => systemd_command(program, caps),
+        Mechanism::NiceFallback { .. } => nice_command(program),
+    };
+    let words = std::iter::once(command.get_program()).chain(command.get_args());
+    words.map(|word| word.to_string_lossy().into_owned()).collect()
+}
+
+/// Stops what builds of agents before this one left running in the cgroup systemd handed the agent, where it was
+/// handed one: how many were left.
+pub(crate) fn stop_leftovers() -> usize {
+    let root = Path::new(ROOT);
+    // By its program's name too: a process id is another program's once its own is gone.
+    let program = |pid: u32| std::fs::read_to_string(format!("/proc/{pid}/comm")).ok();
+    let own = program(std::process::id());
+    let running = |pid: u32| pid != std::process::id() && program(pid).is_some_and(|name| own == Some(name));
+    delegated_base(root, &own_cgroup(), uid()).map_or(0, |base| cgroup::stop_leftovers(root, &base, running))
 }
 
 /// Whether `systemd-run --scope` works here: systemd is PID 1's manager, and this user may start a transient scope.
@@ -210,10 +230,9 @@ fn use_systemd_run() -> bool {
         if !std::path::Path::new("/run/systemd/system").is_dir() {
             return false;
         }
-        Command::new("systemd-run")
-            .args(["--scope", "--collect", "--quiet", "/bin/true"])
-            .status()
-            .is_ok_and(|status| status.success())
+        let mut scope = Command::new("systemd-run");
+        scope.args(["--scope", "--collect", "--quiet", "/bin/true"]);
+        status_within(&mut scope, super::QUICK).is_ok_and(|status| status.success())
     })
 }
 

@@ -103,6 +103,10 @@ pub enum ProjectBuildError {
     )]
     Dockerfile(String),
     #[error(
+        "`{0}` ends in `.in`, the name of a template that is put through a preprocessor first: Weft builds a finished Dockerfile, such as ci_cd/Dockerfile"
+    )]
+    DockerfileTemplate(String),
+    #[error(
         "the Node version must be a Node release or range (`{DEFAULT_NODE_MAJOR}`, `22.x`, `22.14.0`, `lts/*`) or `auto` to clear it: `{0}` is not"
     )]
     Node(String),
@@ -110,7 +114,9 @@ pub enum ProjectBuildError {
 
 /// Validates a non-empty, trimmed `dockerfile_path`: either `none` (case-insensitive, normalized to `none`) or
 /// a clean relative file path inside the project with no leading/trailing slashes, empty segments, `.`, `..`,
-/// backslashes, `.git`, or control characters.
+/// backslashes, `.git`, or control characters. Not one that ends in `.in`: buildah puts such a file through the C
+/// preprocessor, whose `#include` reads any file of the server the agent can (its own token's among them) into the
+/// build's log.
 fn check_dockerfile_path(value: &str) -> Result<String, ProjectBuildError> {
     if value.eq_ignore_ascii_case(DOCKERFILE_NONE) {
         return Ok(DOCKERFILE_NONE.to_owned());
@@ -123,6 +129,9 @@ fn check_dockerfile_path(value: &str) -> Result<String, ProjectBuildError> {
         || value.chars().any(char::is_control)
     {
         return Err(bad());
+    }
+    if value.ends_with(".in") {
+        return Err(ProjectBuildError::DockerfileTemplate(value.to_owned()));
     }
     for segment in value.split('/') {
         if segment.is_empty() || segment == "." || segment == ".." || segment == ".git" {

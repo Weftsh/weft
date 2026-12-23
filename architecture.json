@@ -124,7 +124,7 @@
       ]
     },
     "support": {
-      "description": "What the adapters and bins share of the operating system, behind no port because nothing pure asks for it: waiting for another program within a limit, and a process's output file held to a size (decision 0217)",
+      "description": "What the adapters and bins share of the operating system, behind no port because nothing pure asks for it: waiting for another program within a limit, a process's output file held to a size (decision 0217), and a private folder made exclusively (decision 0220)",
       "mayUse": [],
       "external": [
         "rustix"

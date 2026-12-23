@@ -9,18 +9,23 @@ pub(crate) const PASTA_KEEPALIVE: &str = r#"# pasta-keepalive: begin
 PASTA_KEEPALIVE_SINCE=20241121
 # Ubuntu 26.04's passt on Ubuntu 24.04: libc6 (>= 2.38) as 24.04's own, and a pasta that keeps TCP alive.
 PASTA_KEEPALIVE_VERSION=0.0~git20260120.386b5f5-1
-pasta_keepalive_date() {
+# Debian 13's says nothing through a pipe (it leaves before its output is written): then its package's version.
+pasta_says() {
   local said
   # Ambient PATH: the install's, or a test's stand-in ahead of /usr/bin.
   said="$(pasta --version 2>/dev/null | head -n 1)" || true
-  printf '%s\n' "$said" | sed -n 's/.*git\([0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]\).*/\1/p'
+  if [ -z "$said" ]; then said="pasta $(dpkg-query -W -f '${Version}' passt 2>/dev/null)" || said=""; fi
+  printf '%s\n' "${said:-pasta of no known version}"
+}
+pasta_keepalive_date() {
+  pasta_says | sed -n 's/.*git\([0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]\).*/\1/p'
 }
 pasta_keeps_tcp_alive() {
   local system="$1" machine="$2" date arch mirror deb sum pasta_deb
   date="$(pasta_keepalive_date)"
   if [ -n "$date" ] && [ "$date" -ge "$PASTA_KEEPALIVE_SINCE" ]; then return 0; fi
   if [ "$system" != ubuntu:noble ]; then
-    echo "pasta $(pasta --version 2>/dev/null | head -n 1) does not acknowledge TCP keep-alives (need git$PASTA_KEEPALIVE_SINCE or later, decision 0202)" >&2
+    echo "$(pasta_says) does not acknowledge TCP keep-alives (need git$PASTA_KEEPALIVE_SINCE or later, decision 0202)" >&2
     return 1
   fi
   case "$machine" in
@@ -61,7 +66,7 @@ pasta_keeps_tcp_alive() {
   rm -rf "$pasta_deb"
   date="$(pasta_keepalive_date)"
   if [ -z "$date" ] || [ "$date" -lt "$PASTA_KEEPALIVE_SINCE" ]; then
-    echo "pasta is still too old after installing $deb ($(pasta --version 2>/dev/null | head -n 1))" >&2
+    echo "pasta is still too old after installing $deb ($(pasta_says))" >&2
     return 1
   fi
 }

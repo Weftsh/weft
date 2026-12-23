@@ -186,6 +186,10 @@ A new one goes at the end, under 600 characters; what takes more goes to `docs/s
   `_exit`, unflushed, so through a pipe its help is cut short before it. Ask a program whether it takes an option by how
   `<program> <option> --version` ends, never by its help. Debian's own pasta is Ubuntu 25.10's (questing): its package
   and source (`.orig.tar.xz`) come from `archive.ubuntu.com`, to unpack and read, never run.
+- The install on Debian 13 stopped at "pasta  does not acknowledge TCP keep-alives" (no version between the two spaces), and
+  an agent there said "pasta --version printed nothing": `--version` is lost through a pipe for the same reason. Its
+  version is its package's then, from `dpkg-query` (decision 0202). A change to the install runs the VM suite before it
+  merges: this one came in 30 minutes after the last run of it.
 - In the cloud sandbox, downloading a third-party server and running it (MinIO, workerd) is refused by the
   permission checker, twice each. Do not retry: use a stand-in (moto, `tools/e2e/*.mjs`) or ask the maintainer.
 - `cargo xtask check` refuses `std::net` in the domain, ports, application and contracts, even for a plain
@@ -578,3 +582,12 @@ A new one goes at the end, under 600 characters; what takes more goes to `docs/s
 - A dashboard scenario failed once in a full run at its first step, "hetzner refused the token: unable to authenticate", and
   passed alone: its token was random hex, the stand-in refused any that starts with `bad`, and one in 4,096 does. The
   stand-ins refuse `bad-`, which hex never holds. A word that means "refuse me" is one a made-up value cannot spell.
+- A build's wall failed for an agent that is not root, on servers and CI's runner and not here: `mount -o remount,bind,ro`
+  in a user namespace is "Operation not permitted" where it would drop a `nosuid`, `nodev` or `noexec` the server's mount
+  has, and binding `/proc/sys` alone is "wrong fs type" where binfmt_misc is mounted in it. Name the options a mount has
+  beside `ro`, and bind with what is mounted inside (`crates/adapters/buildah/src/wall.sh`). To see it here: `unshare -m`,
+  remount `/sys` and `/proc` with those options, mount binfmt_misc, then run the tests as an ordinary user.
+- Three of `weft-adapter-buildah`'s tests passed here (24.04, buildah 1.33) and failed on CI (26.04, 1.42), which keeps
+  a step's cache mounts to folders of its own and refuses a bind mount out of the build's. To run them with 26.04's here:
+  unpack its `buildah`, `libgpgme45`, `libsubid5`, `libassuan9`, `libc6` and `netavark` from `archive.ubuntu.com` into one
+  folder, sums checked, and in `unshare -m` mount an overlay of its `usr` over `/usr`. Install none of them.

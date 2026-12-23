@@ -16,11 +16,20 @@ struct Ran {
 }
 
 fn run(system: &str, machine: &str, version: &str, deb: Option<(&str, &str)>) -> Ran {
+    let says = format!("#!/bin/sh\necho 'pasta {version}'\necho 'Copyright Red Hat'\n");
+    run_with(system, machine, &says, "#!/bin/sh\nexit 1\n", deb)
+}
+
+/// [`run`] with the whole of the stand-ins for `pasta` and for `dpkg-query`.
+fn run_with(system: &str, machine: &str, says: &str, package: &str, deb: Option<(&str, &str)>) -> Ran {
     let dir = TempDir::new("install-pasta-keepalive");
     let bin = dir.path().join("bin");
     std::fs::create_dir_all(&bin).unwrap();
+    let query = bin.join("dpkg-query");
+    std::fs::write(&query, package).unwrap();
+    std::fs::set_permissions(&query, std::fs::Permissions::from_mode(0o755)).unwrap();
     let pasta = bin.join("pasta");
-    std::fs::write(&pasta, format!("#!/bin/sh\necho 'pasta {version}'\necho 'Copyright Red Hat'\n")).unwrap();
+    std::fs::write(&pasta, says).unwrap();
     std::fs::set_permissions(&pasta, std::fs::Permissions::from_mode(0o755)).unwrap();
     let noted = dir.path().join("installed");
     let dpkg = bin.join("dpkg");
@@ -118,6 +127,27 @@ fn refuses_an_old_pasta_on_a_system_that_should_already_have_a_fixed_one() {
     assert_ne!(ran.status, 0, "must not leave an old pasta");
     assert!(ran.said.contains("keep-alives"), "{}", ran.said);
     assert!(ran.installed.is_none());
+}
+
+/// Debian 13's pasta writes its version to a buffer and leaves with `_exit`, so through a pipe it says nothing (passt
+/// 2025_05_03, `conf.c`): its package says which one it is.
+#[test]
+fn asks_the_package_of_a_pasta_that_says_nothing_through_a_pipe() {
+    let silent = "#!/bin/sh\nexit 0\n";
+    let package = |version: &str| {
+        format!("#!/bin/sh\n[ \"$*\" = '-W -f ${{Version}} passt' ] || exit 2\nprintf '%s' '{version}'\n")
+    };
+    let debian = run_with("debian:trixie", "x86_64", silent, &package("0.0~git20250503.587980c-2"), None);
+    assert_eq!(debian.status, 0, "{}", debian.said);
+    assert!(debian.installed.is_none());
+
+    let old = run_with("debian:trixie", "x86_64", silent, &package("0.0~git20240220.1e6f92b-1"), None);
+    assert_ne!(old.status, 0, "an old one is refused all the same");
+    assert!(old.said.contains("0.0~git20240220.1e6f92b-1 does not acknowledge"), "names it: {}", old.said);
+
+    let unknown = run_with("debian:trixie", "x86_64", silent, "#!/bin/sh\nexit 1\n", None);
+    assert_ne!(unknown.status, 0, "one nobody knows the version of is refused");
+    assert!(unknown.said.contains("of no known version"), "{}", unknown.said);
 }
 
 #[test]
