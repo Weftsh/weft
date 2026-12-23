@@ -375,7 +375,7 @@ $W promote shop <v2 id>; sleep 6; r shop.weft.localhost /  # v2 again
 $W domains add shop shop.example.test; sleep 6; r shop.example.test /
 ```
 
-A rollback holds (decision 0040): with v2 live, stop the agent (`pkill -f target/debug/weft-agent`), set
+A rollback holds (decision 0040): with v2 live, stop the agent (`pkill -x weft-agent`), set
 `VERSION v3`, `$W deploy shop`, then `$W rollback shop`. Start the agent again (its line in `tools/e2e/up.sh`): it
 builds v3, which stays a ready deployment while production keeps v1, and `deployments list` ends "production was
 rolled back: new deploys wait until you promote one". `$W promote shop <v3 id>` serves v3, and a v4 deploy then
@@ -546,7 +546,7 @@ phone widths, light and dark.
 
 Each row of the projects page says whether the app is up. With `blog` deployed, `docs` deployed from a branch
 that does not exist (`$W deploy docs --branch nope`), `site` live with a failed `nope` after it, and the agent
-stopped (`pkill -f target/release/weft-agent`) while `api` makes its first deploy and `shop` builds
+stopped (`pkill -x weft-agent`) while `api` makes its first deploy and `shop` builds
 `feature-chat`: api "Building · main, its first deploy" (an amber dot that pulses), blog "Live · main@e501db0 ·
 13 seconds ago" with its address, docs "Failed · nope", shop "Live" with a "Building feature-chat" chip, site
 "Live" with "nope failed", web "Not deployed yet · acme/site" and no address (an address that serves nothing earns
@@ -1231,7 +1231,7 @@ container, the agent root:
 ```sh
 $W uptime counter            # before the first check: "has not been checked yet: Weft checks ... once a minute"
 sleep 60; $W uptime counter  # "up, since 21:14 UTC"; "21:14  up  200, 2 ms"
-pkill -f target/debug/weft-agent    # nothing restarts the app now (the agent leaves once its held claim ends)
+pkill -x weft-agent    # nothing restarts the app now (the agent leaves once its held claim ends)
 runc --root $E/data-a/containers/state kill <counter's container> KILL
 r counter.weft.localhost / -o /dev/null -w '%{http_code}\n'      # 502
 sleep 60; $W uptime counter  # one failed check: still up, "21:15  DOWN  502, 0 ms"
@@ -1482,7 +1482,7 @@ signals the main process alone when `KillMode=process`, as systemd does for the 
 weft --json servers connect 127.0.0.1                     # srv_e2rp5shbmm8cvt9m
 weft servers install-script srv_e2rp5shbmm8cvt9m | PATH=$STAND_IN:$PATH bash
 weft servers list
-pkill -f "http.server 80 "; weft servers install-script srv_e2rp5shbmm8cvt9m | PATH=$STAND_IN:$PATH bash
+pkill -f "^python3 -m http.server 80 "; weft servers install-script srv_e2rp5shbmm8cvt9m | PATH=$STAND_IN:$PATH bash
 # one byte of weft-0.1.0-rc.1-x86_64-unknown-linux-musl.tar.gz changed
 weft servers install-script srv_e2rp5shbmm8cvt9m | PATH=$STAND_IN:$PATH bash
 ```
@@ -3248,7 +3248,7 @@ SIGTERM on every restart, and so does `tools/e2e/router.sh` (`pkill`).
 
 ```sh
 for i in 1 2 3 4 5; do curl -sk --connect-to shop6.weft.localhost:443:127.0.0.1:8443 https://shop6.weft.localhost/slow & done
-sleep 0.5; kill -TERM $(pgrep -f /target/debug/weft-router$)   # then wait for its /proc/<pid>/stat to read Z
+sleep 0.5; kill -TERM $(pgrep -x weft-router)   # then wait for its /proc/<pid>/stat to read Z
 python3 traffic.py 270 50,125,190    # a request every 0.2 s, counted by the minute; tools/e2e/router.sh at those seconds
 weft metrics shop6 --minutes 6       # and the router's own: the link of `--full --json`, and data-a/metrics/<project>/
 ```
@@ -5236,7 +5236,7 @@ node tools/e2e/https.mjs &                              # https://localhost:4443
 grep 'previews at' /tmp/weft-e2e/cp.log                 # whether previews share a site with the apps or the dashboard
 $W projects create shop --repo acme/shop && $W deploy shop --branch feature/login && ready shop
 tools/e2e/cert.sh feature-login--shop.preview.weft.localhost && tools/e2e/cert.sh evil.preview.weft.localhost
-pkill -f target/debug/weft-router; cd /tmp/weft-e2e && WEFT_ROUTER_TLS_LISTEN=127.0.0.1:8443 WEFT_ROUTER_SCHEME=https \
+pkill -x weft-router; cd /tmp/weft-e2e && WEFT_ROUTER_TLS_LISTEN=127.0.0.1:8443 WEFT_ROUTER_SCHEME=https \
   WEFT_ACME_DIRECTORY=http://127.0.0.1:9/directory WEFT_DATA_DIR=$PWD/data-a WEFT_ROUTER_LISTEN=127.0.0.1:8080 \
   nohup ~/weft/target/debug/weft-router >> router-a.log 2>&1 &
 ```
