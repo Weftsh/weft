@@ -216,11 +216,8 @@ fn any_other_answer_is_not_taken_and_says_which() {
 #[test]
 fn says_when_nobody_answers_at_its_address() {
     run(async {
-        // Bound and not listening: it refuses, and no other test can listen there while it is held.
-        let held = tokio::net::TcpSocket::new_v4().unwrap();
-        held.bind("127.0.0.1:0".parse().unwrap()).unwrap();
-        let address = held.local_addr().unwrap();
-        let why = why_not_taken(&PostHog::new(&format!("http://{address}"), KEY)).await;
+        let closed = weft_testkit::closed_port();
+        let why = why_not_taken(&PostHog::new(&format!("http://{}", closed.address()), KEY)).await;
         assert!(why.to_ascii_lowercase().contains("refused"), "{why}");
     });
 }
