@@ -12,7 +12,7 @@ use weft_domain::{
     Awake, EnvTarget, Placement, ProjectId, ServerApps, ServerId, ServerRecord, Spread, SpreadPhase,
     Standing, TeamId, Timestamp, failover,
 };
-use weft_ports::{AppStateStore, Clock, ServerStore, SpreadStore};
+use weft_ports::{AppStateStore, Clock, SpreadStore};
 
 use super::agent::unavailable;
 use super::app_states::FRESH_MS;
@@ -26,8 +26,6 @@ pub(super) struct SpreadParts {
     from: BTreeMap<ProjectId, ServerId>,
     /// The other servers serving each production the asking server runs that spreads, the home first.
     servers: BTreeMap<ProjectId, Vec<RouteServer>>,
-    /// The team's servers, as read for the spreads; none while no spread touches the asking server.
-    pub(super) records: Vec<ServerRecord>,
 }
 
 /// The spreads of `team`'s projects that `open` names, for a table `asking` asks for; none for a table no server asks
@@ -48,14 +46,14 @@ pub(super) async fn team_spreads<S: Stores>(
 }
 
 impl SpreadParts {
-    /// What `asking` does in each of `team`'s `spreads` (`team_spreads`) that it runs, with `placements` their homes.
-    /// Nothing for a table no server asks for.
+    /// What `asking` does in each of `team`'s `spreads` (`team_spreads`) that it runs, with `placements` their homes
+    /// and `records` the team's servers. Nothing for a table no server asks for.
     pub(super) async fn of<S: Stores>(
         state: &AppState<S>,
         team: &TeamId,
         asking: Option<&ServerId>,
-        placements: &[Placement],
-        spreads: &[Spread],
+        records: &[ServerRecord],
+        (placements, spreads): (&[Placement], &[Spread]),
     ) -> Result<Self, Failure> {
         let Some(asking) = asking else { return Ok(Self::default()) };
         let homes = touched(asking, placements, spreads);
@@ -63,7 +61,6 @@ impl SpreadParts {
             return Ok(Self::default());
         }
         let now = state.clock.now();
-        let records = state.servers.list(team).await.map_err(unavailable)?;
         let since = Timestamp::from_millis(now.as_millis().saturating_sub(FRESH_MS));
         let words = state.app_states.read(team, since).await?;
         Ok(parted(asking, &homes, spreads, records, &words, now))
@@ -121,7 +118,7 @@ fn parted(
     asking: &ServerId,
     homes: &[&Placement],
     spreads: &[Spread],
-    records: Vec<ServerRecord>,
+    records: &[ServerRecord],
     words: &[ServerApps],
     now: Timestamp,
 ) -> SpreadParts {
@@ -159,7 +156,6 @@ fn parted(
             parts.servers.insert(home.project.clone(), others);
         }
     }
-    parts.records = records;
     parts
 }
 

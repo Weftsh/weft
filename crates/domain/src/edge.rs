@@ -1,7 +1,7 @@
 //! A team's edge address (decision 0086, `specs/tla/EdgeAddress.tla`): an address the provider can move between
 //! servers in one connected cloud account, on the holder (to which the provider routes it) and, once a second
 //! eligible server is online, the standby, which takes it when the holder stops. Which servers may hold it is the
-//! model's `Eligible`, and which a pass chooses its `Chosen`.
+//! model's `May`, which can right now its `Eligible`, and which a pass chooses its `Chosen`.
 
 use core::net::IpAddr;
 use std::collections::{BTreeMap, BTreeSet};
@@ -150,16 +150,15 @@ impl Unfit {
     }
 }
 
-/// Whether `server` may hold an edge address made in `region` of an account of `cloud` (`None` where that is not
-/// known), Weft having made it there in the region `made_in`, or not at all: in a region the provider routes the address
-/// to, active, labelled `prod`, online, its router answering, and able to add the address to itself where the provider
-/// needs that.
-pub fn fitness(
+/// Whether `server` may hold an edge address made in `region` of an account of `cloud` at all (the model's `May`;
+/// `None` where the region is not known), Weft having made it there in the region `made_in`, or not at all: in a region
+/// the provider routes the address to, active, labelled `prod`, and able to add the address to itself where the provider
+/// needs that. Whether it can right now is `fitness`.
+pub fn may_hold(
     server: &ServerRecord,
     made_in: Option<&str>,
     cloud: CloudKind,
     region: Option<&str>,
-    now: Timestamp,
 ) -> Result<(), Unfit> {
     let Some(made_in) = made_in else { return Err(Unfit::Elsewhere) };
     if region.is_some_and(|region| !cloud.routes_between(region, made_in)) {
@@ -168,15 +167,54 @@ pub fn fitness(
         Err(Unfit::Leaving)
     } else if !server.labels.iter().any(|label| label.as_str() == "prod") {
         Err(Unfit::NotProduction)
-    } else if server.connection(now) == Connection::Offline {
-        Err(Unfit::Offline)
-    } else if server.router_down {
-        Err(Unfit::RouterDown)
     } else if cloud.edge_on_interface() && !server.edge_ready {
         Err(Unfit::NoInterface)
     } else {
         Ok(())
     }
+}
+
+/// Whether `server` can hold the address right now: it may (`may_hold`), is online, and its router answers.
+pub fn fitness(
+    server: &ServerRecord,
+    made_in: Option<&str>,
+    cloud: CloudKind,
+    region: Option<&str>,
+    now: Timestamp,
+) -> Result<(), Unfit> {
+    may_hold(server, made_in, cloud, region)?;
+    if server.connection(now) == Connection::Offline {
+        Err(Unfit::Offline)
+    } else if server.router_down {
+        Err(Unfit::RouterDown)
+    } else {
+        Ok(())
+    }
+}
+
+/// The region an address is in: `region`, as kept with it, or where that is not known, its holder's among the servers
+/// `made` in the account.
+pub fn region_of<'a>(
+    region: Option<&'a str>,
+    holder: Option<&ServerId>,
+    made: &'a [CloudServer],
+) -> Option<&'a str> {
+    region.or_else(|| made.iter().find(|m| Some(&m.id) == holder).map(|m| m.region.as_str()))
+}
+
+/// Those of the team's `servers` that have a part in its `edge`, Weft having made `made` for the team: each that may
+/// come to hold the address, whether or not it could right now, so that it can answer for every app before the address
+/// reaches it; and each the edge names, whatever became of it. `servers` are to be read before `edge`: read after it,
+/// one that took the address in between and then left the pool would seem to have no part while the address is routed to
+/// it (`EdgeAddressToldMC.must-fail-edgefirst`).
+pub fn with_a_part(edge: &EdgeRecord, servers: &[ServerRecord], made: &[CloudServer]) -> BTreeSet<ServerId> {
+    let region = region_of(edge.region.as_deref(), edge.holder.as_ref(), made);
+    let may = |server: &&ServerRecord| {
+        let row = made.iter().find(|m| m.id == server.id && m.kind == edge.cloud);
+        let made_in = row.map(|m| m.region.as_str());
+        edge.names(&server.id) || may_hold(server, made_in, edge.cloud, region).is_ok()
+    };
+    servers.iter().filter(may).map(|server| server.id.clone()).collect()
 }
 
 /// The fit servers in placement's order: most free memory first, then by id.

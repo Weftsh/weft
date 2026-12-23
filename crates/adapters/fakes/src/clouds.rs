@@ -16,6 +16,15 @@ use crate::lock;
 pub struct MemoryClouds {
     pub(crate) accounts: Mutex<BTreeMap<(TeamId, CloudKind), CloudAccount>>,
     servers: Mutex<BTreeMap<ServerId, CloudServer>>,
+    /// How often one team's servers were read.
+    looks: crate::reads::Reads,
+}
+
+impl MemoryClouds {
+    /// How often the servers made for one team were read.
+    pub fn looks(&self) -> usize {
+        self.looks.so_far()
+    }
 }
 
 fn kept(servers: &BTreeMap<ServerId, CloudServer>, team: &TeamId, kind: CloudKind) -> u32 {
@@ -131,6 +140,7 @@ impl CloudStore for MemoryClouds {
     }
 
     async fn servers(&self, team: &TeamId) -> Result<Vec<CloudServer>, CloudStoreError> {
+        self.looks.one_more();
         Ok(lock(&self.servers).values().filter(|s| &s.team == team).cloned().collect())
     }
 
