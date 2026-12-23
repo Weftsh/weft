@@ -505,6 +505,19 @@ jobs:
         env:
           PART: ${{ matrix.part }}
         run: cargo xtask ci --base "$BASE" --leg dashboard --part "$PART"
+      # What Playwright wrote of each scenario that failed: the page as it was, and the step's error. Anyone may read an
+      # artifact of a public repository, so a file with a key in it, even one made for this run, is taken out first.
+      - name: Take out what holds a key
+        id: left
+        if: failure()
+        run: cargo xtask leave-behind web/dashboard/test-results
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: failure() && steps.left.outcome == 'success'
+        with:
+          name: dashboard-test-results-${{ strategy.job-index }}-${{ github.run_attempt }}
+          path: web/dashboard/test-results/
+          retention-days: 14
+          if-no-files-found: ignore
 
   # Required check name for ruleset 30008776 (`gates` + `signed`). Always runs, and passes only when every leg did what
   # the plan said: one the plan asked for passed, and one it did not was skipped. An answer that is neither `true` nor

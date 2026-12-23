@@ -1,3 +1,5 @@
+// Beside the shards as they start (package.json, `test`), not before them: it starts browsers of its own.
+
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createServer } from "node:http";
@@ -7,7 +9,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 import { chromium, type Browser, type Page } from "@playwright/test";
 
-import Unanswered from "./unanswered.ts";
+import Unanswered from "../unanswered.ts";
 
 // Serves an empty page, and never answers `/never`.
 const site = createServer((request, response) => {
