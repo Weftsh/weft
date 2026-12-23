@@ -110,3 +110,35 @@ async fn a_provider_that_hangs_keeps_no_team_waiting_for_a_new_holder_and_no_oth
     .await;
     looking.abort();
 }
+
+/// With two locks in all, as on a database that allows six connections, there is one place for looks, and one that hangs
+/// holds it: the other lock stays free for what people ask, and a new holder is chosen all the same.
+#[tokio::test]
+async fn looks_at_edges_take_no_more_places_than_their_share_of_the_locks() {
+    let mut plane = Plane::new();
+    plane.state.database.edge_places = crate::edge::EdgePlaces::among(2);
+    let vultr = plane.cloud(CloudKind::Vultr);
+    let (slow, _) = plane.team("team_a", CloudKind::Vultr).await;
+    let (team, [held, next]) = plane.team("team_b", CloudKind::Hetzner).await;
+    let look = || {
+        let state = plane.state.clone();
+        tokio::spawn(async move { crate::edge::edge_every_team(&state).await })
+    };
+    vultr.never_answer_for(&plane.state.edge(&slow).get().await.unwrap().unwrap().address_id);
+    let hanging = look();
+    until("the slow team's address is asked for", async || vultr.keeps_someone_waiting()).await;
+    assert_eq!(plane.state.database.edge_places.free(), 0);
+
+    plane.clock.advance(Duration::from_secs(120));
+    plane.calls_in(&team, &next).await;
+    let looking = look();
+    let next = Some(next);
+    until("a new holder, for which no place is needed", async || plane.holder(&team).await == next).await;
+    assert_eq!(plane.routed_to(&team, CloudKind::Hetzner).await, Some(held), "it waits for the place");
+    hanging.abort();
+    until("its address there, once the place is free", async || {
+        plane.routed_to(&team, CloudKind::Hetzner).await == next
+    })
+    .await;
+    looking.abort();
+}

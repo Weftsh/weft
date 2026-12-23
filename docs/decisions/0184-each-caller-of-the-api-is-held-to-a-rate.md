@@ -75,7 +75,7 @@ the write taken apart (checked by doing so).
 - **Requests with no caller are not counted** (above).
 - **The limits are per control plane, not per team's plan.** A team that needs more is given more by the operator for
   everyone, not alone.
-- **The CLI, the MCP server and `@weft/app` do not wait and send again**: they say how long to wait (the CLI exits 9),
+- **The CLI, the MCP server and `@weftsh/app` do not wait and send again**: they say how long to wait (the CLI exits 9),
   for the script, agent or app to decide.
 - **An agent's calls held back together wake together.** Each waits the whole seconds it was told, so a burst's
   waiting calls ask again at once and all but the first are held back again: in a hand run (flow 185) an agent held to

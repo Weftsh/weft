@@ -77,11 +77,12 @@ them over plain HTTP on `127.0.0.1`. The control plane keeps its data in memory 
 `WEFT_DATABASE_URL` to a Postgres database, which it migrates at start, and `WEFT_SECRET_KEY`
 (`openssl rand -hex 32`) to seal environment variables under.
 
-The control plane opens 10 connections to its database at most, and up to 4 more for the moments it holds a team's
-lock while it asks Stripe or a cloud about it. Set `WEFT_DATABASE_MAX_CONNECTIONS` to change the 10, for a database
-shared with others or reached through a connection pooler with a small pool of its own;
-it must be 2 or more, because listening for changes other control planes announce holds one connection of the
-pool for as long as the control plane runs, and anything else stops it at start with what it takes.
+The control plane opens 10 connections to its database at most, in all. Set `WEFT_DATABASE_MAX_CONNECTIONS` to change
+that, for a database shared with others or reached through a connection pooler with a small pool of its own: to no more
+than the database or the pooler allows it. Up to half of them hold teams' locks, some while Stripe or a cloud is asked, so
+with many teams give it more: 30, say. It must be 5 or more, because listening for changes other control planes announce
+holds one for as long as the control plane runs and up to three hold locks, and anything else stops it at start with what
+it takes (decision 0244).
 
 ```sh
 export WEFT_TOKEN=$(openssl rand -hex 32) WEFT_AGENT_TOKEN=$(openssl rand -hex 32)

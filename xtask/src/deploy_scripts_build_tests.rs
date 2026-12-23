@@ -1,4 +1,4 @@
-//! `find-build.sh` and `not-older.sh` as deploy.yml runs them, with a `gh` that answers from files.
+//! `find-build.sh`, `release-published.sh` and `not-older.sh` as deploy.yml runs them, with a `gh` that answers from files.
 
 use std::path::PathBuf;
 use std::process::{Command, Output};
@@ -58,6 +58,7 @@ impl GitHub {
             .env("BY_HAND", by_hand.to_string())
             .env("FIND_BUILD_EVERY", "0")
             .env("FIND_BUILD_TRIES", "3")
+            .env("RELEASE_PUBLISHED_EVERY", "0")
             .output()
             .expect("bash")
     }
@@ -161,6 +162,67 @@ fn refuses_to_deploy_a_commit_older_than_the_one_that_is_live() {
         let out = github.run("not-older.sh", &[unknown], false);
         assert!(out.status.success(), "{unknown}: {}", said(&out));
     }
+}
+
+/// Whether a deploy whose settings hold `line` goes on, and what it says.
+fn released(github: &GitHub, line: &str) -> (bool, String) {
+    let conf = github.0.join("control-plane.public.env");
+    std::fs::write(
+        &conf,
+        format!("# WEFT_RELEASE_VERSION=<version>\nWEFT_MCP_URL=https://mcp.weft.sh\n{line}\n"),
+    )
+    .expect("the settings");
+    let out = github.run("release-published.sh", &[conf.to_str().expect("a path")], false);
+    (out.status.success(), said(&out))
+}
+
+/// Every server is sent for the release the settings name: one that nobody can download is not named (decision 0245).
+#[test]
+fn deploys_only_a_release_that_github_says_is_published() {
+    let github = GitHub::new("released");
+    let tag = |draft: bool| format!(r#"{{"tag_name":"v0.1.11","draft":{draft}}}"#);
+    let named = "WEFT_RELEASE_VERSION=0.1.11";
+    let (goes, said) = released(&github, named);
+    assert!(!goes && said.contains("v0.1.11 is not a published release"), "not there: {said}");
+    github.says("releases/tags/v0.1.11", &tag(true));
+    let (goes, said) = released(&github, named);
+    assert!(!goes && said.contains("v0.1.11 is not a published release"), "a draft: {said}");
+    for lost in ["", "<html>502</html>", r#"{"message":"Server Error","status":"500"}"#, "{}"] {
+        github.says("releases/tags/v0.1.11", lost);
+        let (goes, said) = released(&github, named);
+        assert!(!goes && said.contains("GitHub did not say whether v0.1.11"), "{lost}: {said}");
+    }
+    github.says("releases/tags/v0.1.11", &tag(false));
+    let (goes, said) = released(&github, named);
+    assert!(goes, "{said}");
+    // What the service would read as something else, or as no version, is not asked about.
+    for odd in ["", "\"0.1.11\"", "0.1.11 # newest", "../latest"] {
+        let (goes, said) = released(&github, &format!("WEFT_RELEASE_VERSION={odd}"));
+        assert!(!goes && said.contains("is no version"), "{odd}: {said}");
+    }
+}
+
+/// Without the line the servers run what they ran, whatever GitHub says or does not.
+#[test]
+fn a_deploy_that_names_no_release_asks_nothing() {
+    let github = GitHub::new("no-release");
+    let (goes, said) = released(&github, "");
+    assert!(goes && said.contains("no release is named"), "{said}");
+    let out = github.run("release-published.sh", &["/nowhere/control-plane.public.env"], false);
+    assert!(!out.status.success(), "a file that cannot be read says nothing about its lines");
+}
+
+/// Asked where nothing is changed yet, in the job that has no key; `deploy` waits for that job.
+#[test]
+fn the_deploy_asks_for_the_release_before_it_changes_anything() {
+    let workflow =
+        std::fs::read_to_string(repo_root().join(".github/workflows/deploy.yml")).expect("deploy.yml");
+    let (find, deploy) = workflow.split_once("\n  deploy:\n").expect("the jobs");
+    assert!(
+        find.contains("bash .github/deploy/release-published.sh .github/deploy/control-plane.public.env"),
+        "{find}"
+    );
+    assert!(deploy.trim_start().starts_with("needs: find\n"), "{deploy}");
 }
 
 /// A link among the site's files would have Caddy serve what it leads to, and `install.sh`, root, copy through it.

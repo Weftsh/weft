@@ -156,7 +156,7 @@ or the dashboard done. Nothing of it is counted: the browser cannot reach the an
 | 91 | Cloudflare in front: `weft firewall cloudflare shop on` (and MCP's `set_cloudflare_in_front`); www.shop.example then answers only requests reaching Weft from Cloudflare's addresses (403 "served through Cloudflare" to anyone else), Cloudflare's `CF-Connecting-IP` believed for the project's blocks, ignored on shop.weft.localhost; `firewall show` and `--json` say so; off answers everyone again; `orange` refused; a domain at Cloudflare's addresses read `cloudflare` in the CLI, `--json`, MCP and the Domains tab ("Through Cloudflare"), first with production's missing certificate named, then, once the router had one, saying production serves a valid certificate for it; in the dashboard, the Domains tab offered "Put Cloudflare in front" while it was off, and the Access tab's Cloudflare row turned it on and off, the router refusing 127.0.0.1 for www.shopcf.com within half a second of each press | 2026-12-07 | Pass (decision 0102) |
 | 92 | The servers on jemalloc, with nothing blocking a request thread (decision 0103): the stack rebuilt and restarted, all three binaries linking jemalloc; 30 slow requests to shop answered 200 by four replicas, then 12 in flight held three to each; shop deployed twice under a request every 20 ms, 415 answers through the second deploy, all 200 (152 from v2, then 263 from v3); a folder holding a 4 MB file deployed with no bucket and served; `load.json` rewritten every second; flow 91 run again and read the same | 2026-12-07 | Pass (decision 0103) |
 | 93 | weft.sh's docs (decision 0104): the site built, /docs, /docs/guide and /docs/self-hosting in Chrome at 1280 and 390 px with nothing scrolling sideways and nothing failing to load; a reader's walk on a phone from the home page's Docs through the guide, a section from its list, self-hosting from its first paragraph and on to /docs#quick-start; each guide as Markdown with its links sent to the site, both listed in llms.txt; Lighthouse 100 on all three pages | 2026-12-07 | Pass (decision 0104) |
-| 94 | The app SDK, `@weft/app` (decision 0105): an app installed from the package as `pnpm pack` makes it (its types built, its licence beside it), deployed with a moto bucket; a file kept, read back, listed under a prefix with its size, opened by a link the SDK made and removed, each through the router in 10 to 54 ms, the file in the bucket under the project's id with its content type; another project's blobs refused with the API's reason; a job the app queued, and one delayed 5 s, delivered "by Weft"; a POST with a made-up key and one with none answered 401 by `jobs.isFromWeft`; with the bucket disconnected, a `WeftError` naming `weft storage connect`; no log holding a signed URL or an app key; the same under Bun | 2026-12-07 | Pass (decision 0105) |
+| 94 | The app SDK, `@weftsh/app` (decision 0105): an app installed from the package as `pnpm pack` makes it (its types built, its licence beside it), deployed with a moto bucket; a file kept, read back, listed under a prefix with its size, opened by a link the SDK made and removed, each through the router in 10 to 54 ms, the file in the bucket under the project's id with its content type; another project's blobs refused with the API's reason; a job the app queued, and one delayed 5 s, delivered "by Weft"; a POST with a made-up key and one with none answered 401 by `jobs.isFromWeft`; with the bucket disconnected, a `WeftError` naming `weft storage connect`; no log holding a signed URL or an app key; the same under Bun | 2026-12-07 | Pass (decision 0105) |
 | 95 | Image and page caches in the team's bucket (decision 0106): with a moto bucket, a Next.js 15 app's optimised image and a page it rendered again, and the router's optimised image of a static site, in the bucket a minute later, none of the build's prerendered pages with them; the server's disk wiped and the stack started again: both builds and their caches taken from the bucket before the apps started, the router's image on disk before any request, Next.js serving its image from the restored cache and, first, the page as it was last rendered before the wipe; the images Next.js then replaced gone from the bucket at the next pass, after a fix; no log holding a signed URL or an app key | 2026-12-07 | Pass, after a fix |
 | 96 | Apps and builds under gVisor (decision 0107), each in a network of its own: as root on `up.sh`'s stack, the agent restarted with `WEFT_RUNTIME=gvisor` (runsc 20261207.2, systrap) took the runc apps over and served `front` and `site` (200); inside `shop`, gVisor's kernel (4.19.0), uid 65534, its own port reached and `front`'s, the router's, the control plane's and Postgres's refused, `front.internal` and `site.internal` 200 (and `shop.internal` from `front`); `weft deploy shop` built under gVisor and ran, no build container left. As an agent not root (`wefttry`, held to no limits on cgroup v1, as it said): `shop` and `front` in one network, each 200 through its router, each reaching only its own port and the other by name, uid 0 with no capabilities, its files `wefttry`'s on the server | 2026-12-10 | Pass (decision 0107) |
 | 97 | A server Weft makes is locked down (decision 0108): `weft servers create hetzner` through a stand-in that keeps the user data; its first boot's firewall and lockdown run in a network namespace standing in for the new server: the app ports' table and `weft_lockdown` loaded, 22, 80 and 443 answering from outside and an app port, Postgres's and 9100 not, the app port answering on the server's own loopback; sshd taking the drop-in over the host's real file (no passwords, root by key, three tries), apt reading daily upgrades and no restart, the first updates started; a connected server's script with none of it but `weft-uninstall`'s line | 2026-12-07 | Pass (decision 0108) |
@@ -3335,23 +3335,23 @@ Last run 7 December 2026.
 With `up.sh`'s stack started with `WEFT_STORAGE_PRIVATE_ENDPOINTS=1` and a moto bucket `e2e-weft` on 127.0.0.1:5056
 connected, a repository `acme/appsdk` holding the package as npm would be given it (`pnpm pack` in `web/app-sdk`,
 13 files) in `vendor/`, a `package.json` that depends on it by `file:` with its lockfile, and a `server.mjs` that
-imports `blobs`, `jobs`, `weft` and `WeftError` from `@weft/app` and answers `/keep`, `/read`, `/list`, `/remove`,
+imports `blobs`, `jobs`, `weft` and `WeftError` from `@weftsh/app` and answers `/keep`, `/read`, `/list`, `/remove`,
 `/link` (opens a URL from `blobs.url` itself, so it is never printed), `/queue` and `/other` (another project's
 blobs), printing each POST it is sent with what `jobs.isFromWeft` said:
 
 ```sh
 $W projects create appsdk --repo acme/appsdk && $W deploy appsdk && ready appsdk   # `npm install`, then running
-r appsdk.weft.localhost '/keep?path=notes/hello.txt&body=hello%20from%20%40weft%2Fapp'   # kept, 54 ms
-r appsdk.weft.localhost '/read?path=notes/hello.txt'      # hello from @weft/app
+r appsdk.weft.localhost '/keep?path=notes/hello.txt&body=hello%20from%20%40weftsh%2Fapp'   # kept, 54 ms
+r appsdk.weft.localhost '/read?path=notes/hello.txt'      # hello from @weftsh/app
 r appsdk.weft.localhost '/list?prefix=reports/'           # reports/june.csv 3, reports/may.csv 5
 r appsdk.weft.localhost '/queue?path=/api/email&payload=%7B%22to%22%3A%22ada%22%7D'   # waiting, then done
 r appsdk.weft.localhost /api/email -X POST -H 'authorization: Bearer wak1.team_default.appsdk.production.Zm9yZ2Vk'   # 401
 ```
 
 Each blob call answered through the router in 10 to 54 ms: kept, read back, `reports/june.csv 3, reports/may.csv 5`
-under `reports/`, `200 hello from @weft/app` from the link the SDK made, removed, then `reports/june.csv 3` alone and
+under `reports/`, `200 hello from @weftsh/app` from the link the SDK made, removed, then `reports/june.csv 3` alone and
 "no such file" for the one removed. `weft blobs list appsdk` listed the same two files, and boto3 found them at
-`weft/blobs/prj_…/notes/hello.txt` (20 bytes, `text/plain`) and `.../reports/june.csv`. `/other` was refused: "WeftError
+`weft/blobs/prj_…/notes/hello.txt` (22 bytes, `text/plain`) and `.../reports/june.csv`. `/other` was refused: "WeftError
 403 forbidden: an app's key (WEFT_TOKEN) is appsdk's: it may not act for another project". A job the app queued for
 `/api/email` was done after one delivery ("answered 200 in 7 ms"), the app printing `job /api/email by Weft attempt 1
 {"to":"ada"}`; one queued with a 5 s delay was delivered 5 s later. A POST with a made-up app key, and one with no
@@ -3360,7 +3360,8 @@ threw "WeftError 409 conflict: blobs live in the team's own bucket, and none is 
 connect`"; reconnected, the file read back. No log of the stack, nor `weft logs appsdk`, held `X-Amz-Signature`,
 `X-Amz-Credential` or `wak1.`. Under Bun 1.4.4, the package's own sources with the operator's token in `WEFT_TOKEN`
 kept, read, listed, removed (`get` then answering `null`) and queued, and a climbing path was refused as a `WeftError`
-400 `invalid_input`. Last run 7 December 2026.
+400 `invalid_input`. Last run 7 December 2026; on 22 December 2026, with the package named `@weftsh/app`, all of it again
+but the delayed job, the disconnected bucket and Bun.
 
 ### 95. Image and page caches in the team's bucket
 

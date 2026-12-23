@@ -783,11 +783,11 @@ with no bucket is told to connect one (decision 0058).
 
 ### From your app's code
 
-`@weft/app` does the same from the app's own code, in Node 18 or later, Bun or Deno, with the key the app already has
+`@weftsh/app` does the same from the app's own code, in Node 18 or later, Bun or Deno, with the key the app already has
 (decision 0105):
 
 ```js
-import { blobs, jobs } from "@weft/app";
+import { blobs, jobs } from "@weftsh/app";
 
 await blobs.put("avatars/ada.png", bytes, { contentType: "image/png" });
 const file = await blobs.get("avatars/ada.png"); // the bucket's Response, or null when there is no file

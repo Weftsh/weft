@@ -85,6 +85,7 @@ impl<S: Stores> Clone for Parts<S> {
             names_published: Arc::clone(&self.names_published),
             preview_wildcard: self.preview_wildcard,
             challenges_published: Arc::clone(&self.challenges_published),
+            database: self.database.clone(),
             stranded: Arc::clone(&self.stranded),
         }
     }

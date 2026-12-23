@@ -7,7 +7,7 @@ Date: 2026-12-08. Status: accepted.
 The PRD's architecture says boundaries are enforced by machines: "`architecture.json` declares layers and allowed
 dependencies; CI fails on violations", for the Rust crates through `cargo metadata` and for the web packages through
 "the pnpm graph". The crates were held to it from the first commit; the five packages in `web/pnpm-workspace.yaml`
-(the marketing site, the API's TypeScript SDK, the dashboard's controls, the dashboard, and `@weft/app`) were held to
+(the marketing site, the API's TypeScript SDK, the dashboard's controls, the dashboard, and `@weftsh/app`) were held to
 nothing but their own builds. Nothing stopped the dashboard from reaching into `web/ui/src` by a relative path, the
 SDK from depending on the dashboard, or a package from importing something its package.json never declared and the
 lockfile therefore never pinned. How is the web side held to the same file?

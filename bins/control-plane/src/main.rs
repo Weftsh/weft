@@ -48,7 +48,8 @@ async fn main() -> anyhow::Result<()> {
                 .map_err(|e| anyhow::anyhow!("listening for changes on WEFT_DATABASE_URL: {e}"))?;
             let installations = stores.0.clone();
             let state = AppState::<Postgres>::new(stores, RandomIds, SystemClock, sealer, &config)
-                .with_changes(changes);
+                .with_changes(changes)
+                .with_database(&installations);
             let state = keyed(state, keys);
             let state = with_weft_app(state, &config, installations)?;
             serve(with_github(state, &config), &config, telemetry).await
