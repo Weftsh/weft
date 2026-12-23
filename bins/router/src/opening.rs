@@ -29,20 +29,33 @@ use tokio::time::Instant;
 /// queues untaken, the shortest queue a web server keeps by default.
 const AT_ONCE: usize = 4;
 /// How long a connection counts as new while the app has not answered on it: past this, another may be opened, so an
-/// app slow to answer is sent [`AT_ONCE`] more connections every 20 ms, never made to wait for its first answers. A
-/// router starved of processor time for longer than this still opens no burst its app's queue cannot hold: at 5 ms,
-/// beside six busy loops on four processors, a test of fifty requests saw the queue overflow in six runs of thirty.
+/// app slow to answer is sent [`AT_ONCE`] more connections every 20 ms, never made to wait for its first answers. An
+/// app that takes none for longer than this is sent more than a queue of five holds, and the kernel tries the rest
+/// again a second later: behind pasta nothing but an answer says a connection was taken, so the router cannot tell it
+/// from one slow to answer. At 5 ms, beside six busy loops on four processors, a test of fifty requests saw that in
+/// six runs of thirty.
 const SETTLING: Duration = Duration::from_millis(20);
 
 /// The connections to each address that are new: opened, and not yet heard back from.
-#[derive(Default)]
 pub(crate) struct Openings {
+    /// [`SETTLING`], but in a test that must not depend on how fast its machine is.
+    settling: Duration,
     addresses: Mutex<HashMap<String, Vec<(u64, Instant)>>>,
     ids: AtomicU64,
     heard: Notify,
 }
 
+impl Default for Openings {
+    fn default() -> Self {
+        Self::settling_in(SETTLING)
+    }
+}
+
 impl Openings {
+    fn settling_in(settling: Duration) -> Self {
+        Self { settling, addresses: Mutex::default(), ids: AtomicU64::default(), heard: Notify::default() }
+    }
+
     fn lock(&self) -> MutexGuard<'_, HashMap<String, Vec<(u64, Instant)>>> {
         self.addresses.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -57,13 +70,13 @@ impl Openings {
                 let mut addresses = self.lock();
                 let now = Instant::now();
                 let new = addresses.entry(address.to_owned()).or_default();
-                new.retain(|(_, since)| now.duration_since(*since) < SETTLING);
+                new.retain(|(_, since)| now.duration_since(*since) < self.settling);
                 if new.len() < AT_ONCE {
                     let id = self.ids.fetch_add(1, Ordering::Relaxed);
                     new.push((id, now));
                     return Opening { openings: Arc::clone(self), address: address.to_owned(), id };
                 }
-                new.iter().map(|(_, since)| *since + SETTLING).min().unwrap_or(now + SETTLING)
+                new.iter().map(|(_, since)| *since + self.settling).min().unwrap_or(now + self.settling)
             };
             tokio::select! {
                 () = heard => {}

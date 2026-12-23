@@ -151,3 +151,14 @@ then those apps are as reachable as they were.
 Changed 21 December 2026: a Dockerfile's build has a network of its own as well, buildah with it, made from the same
 description (`weft_domain::container_network`, decision 0220). And on a kernel without IPv6 pasta is asked for IPv4
 alone: a pasta from 2025 on, given an IPv6 address there, made no network at all, and no app started.
+
+Changed 23 December 2026: what the router promises an app with a short queue is said as far as it can be kept. While
+the app answers each connection within 20 ms, no more than four are ever untaken, and its queue of five never
+overflows. An app that takes none for longer (a server so busy that the app gets no processor time) is sent four more
+every 20 ms, so its queue overflows, and the requests on the dropped connections wait the second until the kernel tries
+again. The router's test promised that never happens, and failed once on a busy CI runner. The router cannot promise
+it: behind pasta only an answer says that a connection was taken, so an app that takes none looks the same as one that
+is slow to answer. Waiting longer would only move the limit, and every app slow to answer would pay for it: at 100 ms
+instead of 20, the last of fifty requests would be sent on after 1.2 s instead of 240 ms. Now one test holds that the
+queue never overflows while the app answers in time, one that an app which takes nothing for longer still answers every
+request, and one the four and the 20 ms, on a clock of its own. None depends on how fast its machine is.
