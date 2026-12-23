@@ -37,7 +37,7 @@ mod drain;
 mod edge;
 mod env;
 mod env_export;
-mod failure;
+pub(crate) mod failure;
 mod failure_servers;
 mod feedback;
 mod firewall;

@@ -273,7 +273,12 @@ impl IntoResponse for Failure {
         // A refusal carries its words to the audit trail (decision 0190), which writes down why.
         let refused =
             (self.0.code == ErrorCode::Forbidden).then(|| crate::audit::Refused(self.0.message.clone()));
+        // What failed here, for error tracking to name its kind: the words themselves are the client's alone.
+        let failed = status.is_server_error().then(|| crate::errors::Said(self.0.message.clone()));
         let mut response = (status, Json(self.0)).into_response();
+        if let Some(failed) = failed {
+            response.extensions_mut().insert(failed);
+        }
         if let Some(seconds) = self.1 {
             response.headers_mut().insert(RETRY_AFTER, HeaderValue::from(seconds));
         }

@@ -12,6 +12,12 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   servers to the release before (decision 0069). One control plane, restarted as usual, needs nothing.
 - Two changes to who may open a project's previews made at the same moment are both kept, as are two to when it freezes or
   how it builds. The second undid the first: of two people taken off at once, one could still open them.
+- **`WEFT_DATABASE_MAX_CONNECTIONS` is now every connection the control plane opens to its database**, 10 unless set. It
+  opened up to 20 more for teams' locks. If you set it to 2, 3 or 4, set it to 5 or more before you update: it does not
+  start with fewer (decision 0244).
+- Servers' calls are no longer refused from half an hour after the control plane starts, where its database allows about as
+  many connections as it was told to open. Edge mode, checkouts and finished deploys no longer fail before that either.
+- With PostHog set, a 5xx answer names what failed: no database connection to be had, a lock, or something else.
 - The control plane no longer copies all its settings several times for each request it answers.
 - One caller can no longer take the control plane's memory or connections from the rest: an upload is read a
   piece at a time, only once its deploy is known to be the caller's team's, and a connection that sends

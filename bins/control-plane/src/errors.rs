@@ -1,11 +1,13 @@
 //! Error tracking (PostHog's `$exception`): the control plane's panics and its 5xx answers go to PostHog labeled
 //! `source: weft-backend`, and the dashboard's browser errors, posted to `/v1/client-errors`, labeled
 //! `source: weft-frontend` and `surface: dashboard`. Off unless the operator set a PostHog key, as product analytics
-//! are (decision 0028). What is sent names the error, where in our code it happened, and the route's pattern; never
+//! are (decision 0028). What is sent names the error, where in our code it happened, and the route's pattern, and of a
+//! failure in the database its kind (decision 0244), never its words, which can name a row or an address; nor
 //! a request's body, headers, query string, or a person's name or login.
 
 use std::collections::BTreeMap;
 use std::panic::PanicHookInfo;
+use std::sync::Arc;
 use std::time::Duration;
 
 use axum::body::Bytes;
@@ -14,9 +16,11 @@ use axum::http::{HeaderMap, StatusCode, header};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
+use weft_adapter_postgres::Trouble;
 use weft_adapter_posthog::{
     BACKEND, EXCEPTION, EXCEPTION_LIST, FRONTEND, LANG_JAVASCRIPT, LANG_RUST, PostHog, exception_list,
 };
+use weft_application::PlanError;
 use weft_domain::{Captured, Timestamp};
 
 use crate::quotas::Quota;
@@ -130,8 +134,24 @@ fn panic_captured(message: &str, place: &str, thread: &str, at: Timestamp) -> Ca
 #[derive(Clone, Copy)]
 struct ServerErrorReported;
 
+/// What a 5xx answer says went wrong, for `report_server_errors` to tell its kind by. Never sent.
+#[derive(Clone)]
+pub(crate) struct Said(pub(crate) String);
+
+/// Which kind of failure an error is, by its words.
+pub(crate) type TroubleOf = Arc<dyn Fn(&str) -> Trouble + Send + Sync>;
+
+/// The kind of what an answer `said`, `other` where it said nothing.
+fn cause(trouble: &TroubleOf, said: Option<&Said>) -> &'static str {
+    let said = said.map_or("", |Said(said)| said);
+    // The one lock whose waiting is told in the application's words.
+    let trouble = if said == PlanError::Busy.to_string() { Trouble::LockNotHad } else { trouble(said) };
+    trouble.as_str()
+}
+
 /// Wraps every route: an answer of 500 or more is an `$exception` labeled `source: weft-backend`, with the method,
-/// the route's pattern (never the path as asked, which can carry names) and the status. Sent on the side.
+/// the route's pattern (never the path as asked, which can carry names), the status and, where there is a database, the
+/// `cause`: which kind of failure it was. Sent on the side.
 pub(crate) async fn report_server_errors<S: Stores>(
     State(state): State<AppState<S>>,
     request: Request,
@@ -150,6 +170,8 @@ pub(crate) async fn report_server_errors<S: Stores>(
         return response;
     }
     let Some(analytics) = state.analytics.clone() else { return response };
+    // Read first: whether every connection is in use is asked of the pool as it is now.
+    let cause = state.database.trouble.as_ref().map(|trouble| cause(trouble, response.extensions().get()));
     let now = state.clock.now();
     // Contract template first, then Axum's matched template (internal `/v1/...` agent routes), then a coarse kind.
     let route = weft_contracts::operations::operation_for(&method, &path)
@@ -160,22 +182,22 @@ pub(crate) async fn report_server_errors<S: Stores>(
         return response;
     }
     let code = status.as_u16();
+    let because = cause.map_or_else(String::new, |cause| format!(": {cause}"));
+    let message = format!("{method} {route} answered {code}{because}");
+    let frame = format!("{method} {route}");
+    let mut properties = vec![
+        ("method", method),
+        ("route", route),
+        ("status", code.to_string()),
+        ("handled_by", "http".to_owned()),
+    ];
+    properties.extend(cause.map(|cause| ("cause", cause.to_owned())));
     let event = exception(
         BACKEND,
         BACKEND,
         &format!("HTTP {code}"),
-        &format!("{method} {route} answered {code}"),
-        &Detail {
-            handled: true,
-            lang: LANG_RUST,
-            frames: &[("route", format!("{method} {route}"))],
-            properties: &[
-                ("method", method),
-                ("route", route),
-                ("status", code.to_string()),
-                ("handled_by", "http".to_owned()),
-            ],
-        },
+        &message,
+        &Detail { handled: true, lang: LANG_RUST, frames: &[("route", frame)], properties: &properties },
         now,
     );
     response.extensions_mut().insert(ServerErrorReported);
