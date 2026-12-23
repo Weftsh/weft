@@ -10,7 +10,7 @@
 
 use std::cmp::Ordering;
 
-use crate::autoscale::{Pool, PoolServer, PoolState, Scaling, ScalingPolicy, free, has_spare};
+use crate::autoscale::{Pool, PoolServer, PoolState, Scaling, ScalingPolicy, free};
 use crate::autoscale_load::{AppLoad, quiet};
 use crate::autoscale_spread::runs;
 use crate::env::EnvTarget;
@@ -106,7 +106,8 @@ fn not_too_far(from: &PoolServer, to: &PoolServer, moved: u64) -> bool {
     })
 }
 
-/// If some active server has room for one more production app, one has it still with `moved` gone from `from` to `to`.
+/// If some active server has room for one more production app, one has it still with `moved` gone from `from` to `to`:
+/// of all of them, as adding a server asks (`has_spare`), and of those that take productions, where one could be placed.
 fn keeps_spare(
     policy: &ScalingPolicy,
     pool: &Pool,
@@ -122,8 +123,11 @@ fn keeps_spare(
             free(s)
         }
     };
-    let mut active = pool.servers.iter().filter(|s| s.state == PoolState::Active);
-    !has_spare(policy, pool) || active.any(|s| after(s) >= policy.spare_mb)
+    let kept = |counted: fn(&PoolServer) -> bool| {
+        let active = || pool.servers.iter().filter(|s| s.state == PoolState::Active && counted(s));
+        !active().any(|s| free(s) >= policy.spare_mb) || active().any(|s| after(s) >= policy.spare_mb)
+    };
+    kept(|_| true) && kept(|s| s.takes(EnvTarget::Production))
 }
 
 /// Its requests over all the minutes the autoscaler reads.

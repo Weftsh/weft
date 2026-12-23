@@ -6,6 +6,7 @@ use proptest::prelude::*;
 
 use super::tests::{allowed, app, applied, asked, even, holding, pool};
 use super::*;
+use crate::autoscale::has_spare;
 use crate::connect::Arch;
 use crate::placement::ServerLabel;
 use EnvTarget::{Preview, Production};
@@ -173,6 +174,11 @@ proptest! {
     #[test]
     fn evening_any_pool_out_comes_to_rest(start in any_pool()) {
         let spare = |p: &Pool| has_spare(&ScalingPolicy::default(), p);
+        // The same of the servers that take productions alone, as one can be placed on no other.
+        let for_production = |p: &Pool| {
+            let servers = p.servers.iter().filter(|s| s.takes(EnvTarget::Production)).cloned().collect();
+            spare(&Pool { servers, ..p.clone() })
+        };
         let mut now = start;
         let mut seen = BTreeSet::from([arrangement(&now)]);
         while let Some(decision) = asked(&now) {
@@ -187,6 +193,7 @@ proptest! {
                 "{decision:?} on {now:?}"
             );
             prop_assert!(spare(&next) || !spare(&now), "{decision:?} on {now:?}");
+            prop_assert!(for_production(&next) || !for_production(&now), "{decision:?} on {now:?}");
             prop_assert!(seen.insert(arrangement(&next)), "{decision:?} brings an arrangement back: {now:?}");
             now = next;
         }

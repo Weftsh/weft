@@ -254,6 +254,37 @@ fn keeps_the_last_room_for_one_more_production_app() {
 }
 
 #[test]
+fn keeps_the_last_room_on_a_server_that_takes_productions() {
+    let previews = |names: &[&str]| names.iter().map(|name| app(name, Preview)).collect::<Vec<_>>();
+    // `full` takes only previews: the room a move leaves on it is of no use to a production.
+    let onto_the_last = |full: PoolServer, others: Vec<PoolServer>| {
+        let mut servers = vec![
+            PoolServer { labels: ServerLabel::parse_set("preview").unwrap(), ..full },
+            PoolServer {
+                labels: ServerLabel::parse_set("prod,preview").unwrap(),
+                ..holding("s2", 1024, productions(&["a1"]))
+            },
+        ];
+        servers.extend(others);
+        pool(servers)
+    };
+    let fifteen = [&EIGHT[..], &EIGHT_MORE[..7]].concat();
+    let full = holding("s1", 4096, previews(&fifteen));
+    let last = onto_the_last(full.clone(), vec![]);
+    assert_eq!(asked(&last), None, "s1 would have 512 MB free, and s2 only 256");
+    assert!(!allowed(&even("s1", "s2", "a1", Preview), &last));
+    let roomy =
+        holding("s1", 8192, vec![AppLoad { memory_mb: 7424, ..app("a1", Preview) }, app("a2", Preview)]);
+    assert_eq!(asked(&onto_the_last(roomy, vec![])), None, "s1 had the room before, too");
+    let elsewhere = holding("s3", 2048, productions(&["b1", "b2", "b3"]));
+    let spare = onto_the_last(full.clone(), vec![elsewhere]);
+    assert_eq!(asked(&spare), Some(even("s1", "s2", "a1", Preview)), "s3 has it still");
+    let mut none = onto_the_last(full, vec![]);
+    none.servers[1].memory_total_mb = 1023;
+    assert_eq!(asked(&none), Some(even("s1", "s2", "a1", Preview)), "there was no such room to keep");
+}
+
+#[test]
 fn takes_the_app_asked_least_then_the_largest_then_the_lowest_id() {
     let busy_as =
         |name: &str, requests: u64, memory_mb: u64| AppLoad { memory_mb, ..steady(name, 0, requests) };
