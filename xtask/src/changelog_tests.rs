@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use super::{missing, problems};
+use super::{FILE, problems, promised};
 
 fn changed(paths: &[&str]) -> Vec<String> {
     paths.iter().map(|p| (*p).to_owned()).collect()
@@ -32,19 +32,15 @@ fn the_repositorys_own_changelog_has_the_right_shape() {
 }
 
 #[test]
-fn a_changed_scenario_or_operation_needs_a_changelog_line() {
-    let why = missing(&changed(&["specs/features/env.feature", "bins/cli/src/main.rs"])).unwrap();
-    assert!(why.starts_with("specs/features/env.feature changed what users are promised"), "{why}");
-    let why =
-        missing(&changed(&["crates/contracts/src/catalog_tokens.rs", "specs/features/dashboard/a.feature"]));
-    assert!(why.unwrap().contains("and 1 more"));
-}
-
-#[test]
-fn a_change_with_its_changelog_line_or_that_promises_nothing_new_passes() {
-    assert_eq!(missing(&changed(&["specs/features/env.feature", "CHANGELOG.md"])), None);
-    assert_eq!(missing(&changed(&["crates/contracts/src/catalog_tests.rs", "bins/cli/src/main.rs"])), None);
-    assert_eq!(missing(&changed(&["specs/tla/Lifecycle.tla", "crates/contracts/src/env.rs"])), None);
+fn a_changed_scenario_or_operation_is_a_promise_and_nothing_else_is() {
+    let what = promised(&changed(&["specs/features/env.feature", "bins/cli/src/main.rs"])).unwrap();
+    assert_eq!(what, "specs/features/env.feature changed what users are promised");
+    let what =
+        promised(&changed(&["crates/contracts/src/catalog_tokens.rs", "specs/features/dashboard/a.feature"]));
+    assert!(what.unwrap().contains("and 1 more"));
+    let others =
+        [FILE, "crates/contracts/src/catalog_tests.rs", "specs/tla/a.tla", "crates/contracts/src/env.rs"];
+    assert_eq!(promised(&changed(&others)), None);
 }
 
 /// Runs one of `tools/`'s scripts with `args`, answering its output and whether it succeeded.
@@ -124,6 +120,15 @@ fn a_release_follows_a_changelog_that_has_the_release_before_it() {
     let final_one = "## Unreleased\n\n## 0.10.0 (2027-03-01)\n\n- Tenth.\n";
     let (said, ok) = may_follow("order", final_one, &["v0.9.0", "v0.10.0", "v0.10.0-rc.1", "v0.2.0"]);
     assert!(ok, "0.10.0 comes after 0.9.0 and after its own candidate: {said}");
+}
+
+#[test]
+fn the_newest_release_that_is_out_is_named_by_its_tag() {
+    let tags = ["newest", "v0.9.0", "v0.10.0", "v0.10.0-rc.1", "nightly"];
+    let (tag, _, ok) = tool("lib/release-before.sh", &tags);
+    assert!(ok);
+    assert_eq!(tag, "v0.10.0\n");
+    assert_eq!(tool("lib/release-before.sh", &["newest"]), (String::new(), String::new(), true));
 }
 
 #[test]
