@@ -10,7 +10,12 @@ line in the project's log said so, and nothing did where that build failed.
 
 - **The agent says it.** With what it says of its apps, an agent names on the app it serves the deployment that app stands
   in for, and why that deployment's last build there failed (`stands_in_for`). It says so of production alone. A failure is
-  said once the report of the build was answered, and forgotten once nothing waits for the build.
+  said once the report of the build was answered. Once nothing waits for the build it is forgotten, at once where the build
+  is there and otherwise ten minutes after it failed: until about then it is not tried again, so production rolled back and
+  promoted again meanwhile finds it as it was.
+- **It is not said that a build runs.** A build waits for its turn on the server, and for the next try after a failure,
+  which an agent started again has forgotten. So without a failure the list says that the server "has yet to build it",
+  which holds in each case; the project's log has the build itself.
 - **It goes on saying it while it builds.** What an agent says of its apps counts for three minutes, and it said nothing
   while a job ran. It is sent beside the job now, as the routing table is read beside it.
 - **The deployment production points at shows it** (`moving_over`): the server, the deployment it serves meanwhile and why

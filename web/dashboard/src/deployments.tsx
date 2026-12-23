@@ -132,7 +132,8 @@ function Row({ name, deployment, address, isPrivate, openBuildAtFirst, over, job
   const openBuildOutput = useRef<(() => void) | undefined>(undefined);
   return (
     <li className="grid min-w-0 grid-cols-1 gap-2 overflow-hidden px-4 py-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-start sm:gap-4">
-      <div className="grid min-w-0 gap-1">
+      {/* One column no wider than the row, where a word too long for it breaks: a build's reason may hold a hash. */}
+      <div className="grid min-w-0 grid-cols-1 gap-1 break-words">
         <p data-deploy-header className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <Status deployment={deployment} />
           {deployment.production ? <Badge tone="accent">Production</Badge> : null}

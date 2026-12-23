@@ -224,7 +224,7 @@ pub(crate) fn live(project: &str, d: &DeploymentView) -> String {
 }
 
 /// What production's server serves until it has the build of the deployment production points at, and why its last
-/// build of it failed (decision 0036).
+/// build of it failed (decision 0036). Whether a build runs this minute it does not say, for its server has not.
 fn moving_over(over: &MovingOverView) -> String {
     let (server, meanwhile) = (&over.server, over.serves.as_ref());
     match (&over.failed, meanwhile) {
@@ -233,7 +233,7 @@ fn moving_over(over: &MovingOverView) -> String {
         ),
         (Some(why), None) => format!("{server} could not build it and tries again\n    why: {why}"),
         (None, Some(serves)) => {
-            format!("{server} is building it; until it is ready, it goes on serving {serves}")
+            format!("{server} has yet to build it; until it has, it goes on serving {serves}")
         }
         (None, None) => format!("{server} serves it once it has its build"),
     }

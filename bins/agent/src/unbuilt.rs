@@ -14,7 +14,7 @@ use weft_contracts::{
     AssignedJob, HostRoute, ReportedApp, ReportedStandIn, RouteEnvironment, RouteMove, RoutingTable,
     Upstreams, Work,
 };
-use weft_domain::{SaidReason, StandsInFor};
+use weft_domain::{REBUILD_ROUND, SaidReason, StandsInFor, Timestamp};
 
 use crate::Agent;
 
@@ -25,8 +25,15 @@ pub(crate) struct Unbuilt {
     asked: Mutex<Option<RoutingTable>>,
     /// What was last served in place of what is routed, so each is said once.
     said: Mutex<BTreeSet<StandIn>>,
-    /// Why the last build here of a revision something stands in for failed, by `<project>/<revision>`.
-    failed: Mutex<BTreeMap<String, SaidReason>>,
+    /// The last builds here that failed, by project and revision.
+    failed: Mutex<BTreeMap<(String, String), Failed>>,
+}
+
+/// Why a build failed, and when.
+#[derive(Debug)]
+struct Failed {
+    why: SaidReason,
+    at: Timestamp,
 }
 
 impl Unbuilt {
@@ -35,7 +42,8 @@ impl Unbuilt {
         let failed = self.failed.lock().unwrap_or_else(PoisonError::into_inner);
         let said = self.said.lock().unwrap_or_else(PoisonError::into_inner);
         for wait in said.iter().filter(|wait| wait.production) {
-            let why = failed.get(&Upstreams::key(&wait.project, &wait.routed)).cloned();
+            let why =
+                failed.get(&(wait.project.clone(), wait.routed.clone())).map(|failed| failed.why.clone());
             let of_it = |app: &&mut ReportedApp| {
                 app.project.as_str() == wait.project && app.revision.as_str() == wait.serves
             };
@@ -48,20 +56,24 @@ impl Unbuilt {
 
     /// Keeps why `job`, a build, failed, once the control plane was told of its end: what is served meanwhile is said
     /// with it from then on.
-    pub(crate) fn ended(&self, job: &AssignedJob, outcome: &Result<(), String>) {
+    pub(crate) fn ended(&self, job: &AssignedJob, outcome: &Result<(), String>, at: Timestamp) {
         let Work::Build { project, revision, ahead: false, .. } = &job.work else { return };
         let mut failed = self.failed.lock().unwrap_or_else(PoisonError::into_inner);
-        let key = Upstreams::key(project, revision);
+        let key = (project.clone(), revision.clone());
         match outcome {
             Ok(()) => failed.remove(&key),
-            Err(why) => failed.insert(key, StandsInFor::held(why)),
+            Err(why) => failed.insert(key, Failed { why: StandsInFor::held(why), at }),
         };
     }
 
-    /// Forgets why builds failed that nothing waits for now.
-    fn forget(&self, waits: &BTreeSet<StandIn>) {
-        let waited: BTreeSet<String> = waits.iter().map(|w| Upstreams::key(&w.project, &w.routed)).collect();
-        self.failed.lock().unwrap_or_else(PoisonError::into_inner).retain(|key, _| waited.contains(key));
+    /// Forgets why builds failed that nothing waits for now: at once where the build is here, and otherwise once
+    /// `REBUILD_ROUND` has passed, by when the control plane may have it built again. Production pointed away and back
+    /// at it sooner finds it as it was.
+    fn forget(&self, waits: &BTreeSet<StandIn>, now: Timestamp, data_dir: &Path) {
+        self.failed.lock().unwrap_or_else(PoisonError::into_inner).retain(|(project, revision), failed| {
+            waits.iter().any(|wait| wait.project == *project && wait.routed == *revision)
+                || (now.since(failed.at) < REBUILD_ROUND && !has_build(data_dir, project, revision))
+        });
     }
 }
 
@@ -127,7 +139,7 @@ impl Agent {
     pub(crate) fn take_routes(&self, asked: &RoutingTable, working: bool) -> RoutingTable {
         *self.unbuilt.asked.lock().unwrap_or_else(PoisonError::into_inner) = Some(asked.clone());
         let (served, standing_in) = self.servable(asked.clone(), working);
-        self.unbuilt.forget(&standing_in);
+        self.unbuilt.forget(&standing_in, self.apps.now(), &self.config.data_dir);
         let said = std::mem::replace(
             &mut *self.unbuilt.said.lock().unwrap_or_else(PoisonError::into_inner),
             standing_in.clone(),

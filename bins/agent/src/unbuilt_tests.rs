@@ -131,30 +131,38 @@ fn a_build_whose_job_still_runs_is_not_here_yet_and_the_log_says_once_what_is_se
     assert_eq!(said, ["this server has no build of rev_0: it serves rev_1 until it has built it"]);
 }
 
+/// The job that builds `rev_0` here again, or `ahead` of a server that will want it.
+fn rebuild(ahead: bool) -> AssignedJob {
+    let work = json!({"kind": "build", "project": "prj_1", "revision": "rev_0", "repo": "acme/shop", "branch": "main",
+        "production": true, "again": true, "ahead": ahead});
+    serde_json::from_value(json!({"id": "job_1", "lease_seconds": 60, "work": work})).unwrap()
+}
+
+/// What `agent` says prj_1's `revision` stands in for, and why that one's build failed.
+fn said(agent: &Agent, revision: &str) -> Option<(String, Option<String>)> {
+    let app = json!({"project": "prj_1", "revision": revision, "state": "running"});
+    let mut apps = vec![serde_json::from_value::<ReportedApp>(app).unwrap()];
+    agent.unbuilt.say(&mut apps);
+    apps.remove(0).stands_in_for.map(|other| (other.revision.to_string(), other.failed.map(String::from)))
+}
+
 #[test]
 fn says_what_production_is_served_by_meanwhile_and_why_the_build_failed_until_it_is_here() {
     let data = TempDir::new("agent-unbuilt-word");
     let (agent, asked) = rolled_back(&data);
-    let job = |ahead: bool| -> AssignedJob {
-        let work = json!({"kind": "build", "project": "prj_1", "revision": "rev_0", "repo": "acme/shop", "branch": "main",
-            "production": true, "again": true, "ahead": ahead});
-        serde_json::from_value(json!({"id": "job_1", "lease_seconds": 60, "work": work})).unwrap()
-    };
-    let said = |revision: &str| {
-        let app = json!({"project": "prj_1", "revision": revision, "state": "running"});
-        let mut apps = vec![serde_json::from_value::<ReportedApp>(app).unwrap()];
-        agent.unbuilt.say(&mut apps);
-        apps.remove(0).stands_in_for.map(|other| (other.revision.to_string(), other.failed.map(String::from)))
-    };
     let waits = |why: Option<&str>| Some(("rev_0".to_owned(), why.map(str::to_owned)));
     agent.take_routes(&asked, false);
-    assert_eq!((said("rev_1"), said("rev_0")), (waits(None), None));
-    agent.unbuilt.ended(&job(true), &Err("a prebuild for another server".to_owned()));
-    assert_eq!(said("rev_1"), waits(None));
-    agent.unbuilt.ended(&job(false), &Err("`npm ci` exited with 1:\nmany lines\nno such package".to_owned()));
+    assert_eq!((said(&agent, "rev_1"), said(&agent, "rev_0")), (waits(None), None));
+    agent.unbuilt.ended(&rebuild(true), &Err("a prebuild for another server".to_owned()), agent.apps.now());
+    assert_eq!(said(&agent, "rev_1"), waits(None));
+    agent.unbuilt.ended(
+        &rebuild(false),
+        &Err("`npm ci` exited with 1:\nmany lines\nno such package".to_owned()),
+        agent.apps.now(),
+    );
     agent.take_routes(&asked, true);
     assert_eq!(
-        said("rev_1"),
+        said(&agent, "rev_1"),
         waits(Some("`npm ci` exited with 1: no such package")),
         "tried again, still so"
     );
@@ -162,12 +170,33 @@ fn says_what_production_is_served_by_meanwhile_and_why_the_build_failed_until_it
     let mut preview = asked.clone();
     preview.routes[0].environment = RouteEnvironment::Preview;
     agent.take_routes(&preview, false);
-    assert_eq!(said("rev_1"), None, "of production alone");
+    assert_eq!(said(&agent, "rev_1"), None, "of production alone");
     agent.take_routes(&asked, false);
     build(&data, "rev_0", &DeploySpec::empty(ConfigKind::Procfile));
     agent.take_routes(&asked, false);
-    assert_eq!(said("rev_1"), None, "its build is here");
+    assert_eq!(said(&agent, "rev_1"), None, "its build is here");
     assert!(agent.unbuilt.failed.lock().unwrap().is_empty(), "nothing waits for it");
+}
+
+#[test]
+fn a_build_that_failed_is_still_said_to_have_when_production_is_pointed_back_at_it() {
+    let data = TempDir::new("agent-unbuilt-again");
+    let (agent, asked) = rolled_back(&data);
+    let mut elsewhere = asked.clone();
+    elsewhere.routes[0].revision = "rev_1".into();
+    agent.take_routes(&asked, false);
+    agent.unbuilt.ended(&rebuild(false), &Err("no such package".to_owned()), agent.apps.now());
+    agent.take_routes(&elsewhere, false);
+    assert_eq!(said(&agent, "rev_1"), None, "production serves what it points at");
+    agent.take_routes(&asked, false);
+    assert_eq!(
+        said(&agent, "rev_1"),
+        Some(("rev_0".to_owned(), Some("no such package".to_owned()))),
+        "it is not built again before the next round, so why it is not here is still so"
+    );
+    let next_round = Timestamp::from_millis(agent.apps.now().as_millis() + 600_000);
+    agent.unbuilt.forget(&BTreeSet::new(), next_round, data.path());
+    assert_eq!(said(&agent, "rev_1"), Some(("rev_0".to_owned(), None)), "by then it is built anew");
 }
 
 #[test]

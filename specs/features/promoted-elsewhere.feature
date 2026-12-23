@@ -36,6 +36,19 @@ Feature: Production goes on being served until its server has the build
     Then srv_1 answers shop's visitors "v2 at /" from shop's new revision
     And every request for shop was answered, "hello at /" and then "v2 at /"
 
+  Scenario: One promoted again before its failed build is tried again is not said to be building
+    Given shop's preview of feature/login runs on srv_2
+    And srv_1 cannot fetch the repository
+    When I promote deployment 2
+    Then `weft deployments list shop` comes to say "srv_1 could not build it and tries again"
+    When I run `weft rollback shop`
+    Then it prints "shop now serves"
+    When srv_1 can fetch the repository again
+    And I promote deployment 2
+    Then `weft deployments list shop` comes to say "srv_1 could not build it and tries again"
+    When 10 minutes pass
+    Then srv_1 answers shop's visitors "v2 at /" from shop's new revision
+
   Scenario: What is served meanwhile keeps to the project's rules as they are now
     Given shop's preview of feature/login runs on srv_2
     And srv_1 cannot fetch the repository

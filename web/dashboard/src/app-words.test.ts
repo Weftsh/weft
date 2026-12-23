@@ -51,13 +51,13 @@ test("a deployment production's server has yet to build says what is served mean
     { id: "rev_b", branch: "feature" },
     { id: "rev_a", branch: "main", commit: "707f7f3a91" },
   ];
-  assert.equal(movingOver(over, list), "Being built on srv_1. Until it is ready, visitors get main@707f7f3.");
-  assert.equal(movingOver(over, []), "Being built on srv_1. Until it is ready, visitors get rev_a.");
+  assert.equal(movingOver(over, list), "Not built on srv_1 yet. Until it is, visitors get main@707f7f3.");
+  assert.equal(movingOver(over, []), "Not built on srv_1 yet. Until it is, visitors get rev_a.");
   assert.equal(
     movingOver({ ...over, failed: "npm run build exited 1" }, list),
     "srv_1 could not build it, and tries again. Until it can, visitors get main@707f7f3. Why: npm run build exited 1",
   );
-  assert.equal(movingOver({ server: "srv_1" }, list), "Being built on srv_1.", "before its server has said");
+  assert.equal(movingOver({ server: "srv_1" }, list), "Not built on srv_1 yet.", "before its server has said");
 });
 
 test("a production spread across servers says which, its home first, and those not serving", () => {

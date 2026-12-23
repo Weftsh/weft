@@ -75,7 +75,7 @@ export function movingOver(
   const before = row === undefined ? serves : source(row);
   const until = (end: string) => (before === undefined ? "" : ` Until it ${end}, visitors get ${before}.`);
   return failed === undefined
-    ? `Being built on ${server}.${until("is ready")}`
+    ? `Not built on ${server} yet.${until("is")}`
     : `${server} could not build it, and tries again.${until("can")} Why: ${failed}`;
 }
 

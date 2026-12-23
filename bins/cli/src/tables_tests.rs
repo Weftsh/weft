@@ -282,11 +282,11 @@ fn says_what_production_is_served_by_until_its_server_has_the_build() {
         live("shop", &pointed),
         "shop's production is now rev_2 (feature)\n  url   https://shop.test\n  srv_1 moves over to it at once if it still has its build, and builds it again first if not: `weft deployments list shop` says which"
     );
-    let building = serde_json::json!({"server": "srv_1", "serves": "rev_1"});
-    let listed = deployments(&[shown(building.clone())]);
-    let line = "srv_1 is building it; until it is ready, it goes on serving rev_1";
+    let unbuilt = serde_json::json!({"server": "srv_1", "serves": "rev_1"});
+    let listed = deployments(&[shown(unbuilt.clone())]);
+    let line = "srv_1 has yet to build it; until it has, it goes on serving rev_1";
     assert!(listed.contains(&format!("https://shop.test\n    {line}\n")), "{listed}");
-    let answered = live("shop", &shown(building));
+    let answered = live("shop", &shown(unbuilt));
     assert!(answered.ends_with(&format!("\n  {line}: `weft deployments list shop` says when")), "{answered}");
     let failed =
         serde_json::json!({"server": "srv_1", "serves": "rev_1", "failed": "`npm ci` exited with 1"});
