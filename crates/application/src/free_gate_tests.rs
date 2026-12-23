@@ -265,7 +265,7 @@ fn a_team_past_the_allowance_already_loses_nothing() {
         assert_eq!((team.status(project, id), team.production(project)), (LIVE, Some(id.clone())));
         // A server that lost its disk builds it again.
         let on = ServerId::parse(server).unwrap();
-        block_on(team.builds().rebuild(&team.projects(), project, id, &on, "folder"))
+        block_on(team.builds().rebuild(&team.projects(), project, id, &on, "folder", false))
             .unwrap()
             .expect("a rebuild is queued");
         let claim = team.asks(server);

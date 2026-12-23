@@ -179,6 +179,8 @@ pub(crate) struct Weft {
     /// plane answered the last event sent to it.
     pub(crate) stripe: Option<Arc<weft_adapter_fakes::FakeStripe>>,
     pub(crate) stripe_answer: Option<u16>,
+    /// The team's billing lock, while a scenario has another change to its plan under way.
+    pub(crate) plan_changing: Option<weft_adapter_fakes::HeldBilling>,
     /// The member's referral code from `weft referrals` (decision 0198).
     pub(crate) referral_code: Option<String>,
     /// The team attributed under that code in this scenario.

@@ -42,9 +42,9 @@ pub(super) async fn claim<S: Stores>(
     if let Some(update) = super::agent_updates::update_for(&state, &agent.team, &server, &hello).await {
         return Ok(Json(Claimed { job: None, changed: false, update: Some(update) }));
     }
-    rebuild_missing(&state, &agent.team, &server, &hello).await?;
     // A team with its own bucket may build on its build servers and hand the builds over in it (decision 0094).
     let bucket = state.storage(&agent.team).connection().await?.is_some();
+    rebuild_missing(&state, &agent.team, &server, &hello, bucket).await?;
     // A hold ends on the control plane's clock too, so time that passes in one step (a test's clock) ends it as soon
     // as anything wakes the claim: the server calls in again, and is seen since.
     let due = hold.map(|hold| state.clock.now().plus(hold));
@@ -209,20 +209,23 @@ async fn told<S: Stores>(
 }
 
 /// Queues a build, for this server alone, of each routed revision it says it has no build for (decision 0036):
-/// the claim that follows can hand it out at once. What is not a ready revision of an app placed here is left.
+/// the claim that follows can hand it out at once. What is not a ready revision of an app placed here is left, and so is
+/// one deployed from a folder, unless its team has a `bucket` and the agent takes its build from there alone.
 async fn rebuild_missing<S: Stores>(
     state: &AppState<S>,
     team: &TeamId,
     server: &ServerId,
     hello: &AgentHello,
+    bucket: bool,
 ) -> Result<(), Failure> {
+    let takes_kept = bucket && hello.takes_folders;
     let Some(folder) = hello.folder.as_deref().filter(|_| !hello.missing.is_empty()) else { return Ok(()) };
     let projects = state.projects().list(team).await?;
     for missing in hello.missing.iter().take(weft_application::rebuilds::MOST_AT_ONCE) {
         let project = projects.iter().find(|p| p.id.as_str() == missing.project.as_str());
         let revision = weft_domain::RevisionId::parse(&missing.revision);
         if let (Some(project), Ok(revision)) = (project, revision) {
-            state.builds().rebuild(&projects, project, &revision, server, folder).await?;
+            state.builds().rebuild(&projects, project, &revision, server, folder, takes_kept).await?;
         }
     }
     Ok(())

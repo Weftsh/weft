@@ -19,9 +19,24 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   memory. Several new apps deployed at once spread over the servers that are free, where one server got them all and built
   them one after the other. `weft deploy --dry-run` names the server by the same rule. An app that is placed stays where it
   is (decision 0247).
+- **Stripe's webhook is answered at once**, also while the team's plan is being changed or Stripe is slow. Weft keeps the event
+  first and does what it is for after, trying again by itself until it is done, so a payment or a cancellation is no longer
+  lost to a webhook that timed out. The log names an event that has to be tried again, by its type and id (decision 0087).
+
+### Projects
+
+- **A refusal that says from when something can be done gives a time a person can read**: `2026-12-24 22:42 UTC`, rounded
+  up to the minute, where it was `2026-12-24T22:41:42.646Z`. That is one share link more than a project's 750, and the
+  edge address that is not given back yet. The dashboard keeps such a time on one line.
+- The refusal of one share link too many says what `weft access allow`, its way round, opens: every preview of the project,
+  and production where it asks for sign-in, until you take them off with `weft access deny`.
 
 ### Apps on several servers
 
+- **An app deployed from a folder now moves, spreads and fails over**, where your team has a bucket: another server takes
+  its build from there. Before, a move or a drain waited 45 minutes and was cancelled, and when its server failed the app
+  had nothing to run. Where the bucket does not hold the build, the move stops at once and `weft activity` says why. It
+  works between servers whose agents run this release (decision 0096).
 - With edge mode on, the address moves first to a server whose agent says that its router passes on every app. A server
   that has just joined, or that cannot fetch its routing table, may not do so yet: it takes the address only when no
   server that does can, and never from a quiet server whose router answers. Until your servers have this release's
@@ -29,6 +44,15 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   (decision 0086).
 - **While one of production's servers has yet to build a deployment, the dashboard says that only that server's visitors
   get the one before.** It said so of all visitors, also where the other servers served the new one already.
+
+### CLI
+
+- **`weft blobs put` and `weft blobs get` say that a file is over 5 GiB before any of it is sent or downloaded**, with its
+  size, and exit with 3. An upload was refused by the bucket only once it had begun, and a download stopped after 5 GiB
+  with "cannot write". 5 GiB is S3's own limit for a file sent in one piece.
+- **A large file on a slow link is no longer cut off after 12 hours**: `weft blobs put` and `get` wait as long as the
+  file's size takes at 32 KB a second, and two minutes more. A small one is given up on after those two minutes where
+  the bucket has stopped answering, not after 12 hours.
 
 ## 0.1.13 (2026-12-23)
 

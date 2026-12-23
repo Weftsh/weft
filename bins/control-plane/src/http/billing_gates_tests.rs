@@ -33,16 +33,9 @@ async fn built(app: &axum::Router, state: &State, branch: &str) {
     state.deployments().finish(&project.id, &id, BuildEnd::Ready, Vec::new(), None, None).await.unwrap();
 }
 
-fn billed() -> (State, axum::Router, Arc<FakeStripe>) {
-    let stripe = Arc::new(FakeStripe::default());
-    let state = state().with_stripe(stripe.clone(), SECRET, PLAN_PRICE);
-    let app = router(state.clone());
-    (state, app, stripe)
-}
-
 #[tokio::test]
 async fn a_team_whose_first_app_is_live_needs_the_plan_for_a_new_build_and_a_dry_run_says_so() {
-    let (state, app, stripe) = billed();
+    let (state, app, stripe) = billing();
     authed(&app, Method::POST, "/v1/projects", Some(json!({"name": "shop", "repo": "acme/shop"}))).await;
     built(&app, &state, "main").await;
     for body in [json!({"branch": "feature/login"}), json!({"branch": "feature/login", "dry_run": true})] {
@@ -56,7 +49,7 @@ async fn a_team_whose_first_app_is_live_needs_the_plan_for_a_new_build_and_a_dry
     }
     let (_, listed) = authed(&app, Method::GET, "/v1/projects/shop/deployments", None).await;
     assert_eq!(listed.as_array().map(Vec::len), Some(1), "nothing was queued: {listed}");
-    assert_eq!(paid(&app, &stripe).await.0, StatusCode::OK);
+    paid(&state, &app, &stripe).await;
     built(&app, &state, "feature/login").await;
 }
 
@@ -134,7 +127,7 @@ async fn a_push_two_projects_build_puts_one_live_without_a_card() {
 /// Docs is deleted as a server asks for work: its deployment is gone and its job is not. The claim goes on without it.
 #[tokio::test]
 async fn a_deploy_held_back_is_told_though_another_is_gone_as_it_is_held_back() {
-    let (state, app, _) = billed();
+    let (state, app, _) = billing();
     let hook = json!({"url": "https://hooks.example.com/weft", "events": ["deploy.failed"]});
     let (status, hook) = authed(&app, Method::POST, "/v1/hooks", Some(hook)).await;
     assert_eq!(status, StatusCode::CREATED, "{hook}");
@@ -174,7 +167,7 @@ async fn asked(app: &axum::Router, path: &str, token: &str, body: Value) -> (Sta
 /// deploy whose end is told to wait is reported again by every agent there is.
 #[tokio::test]
 async fn a_deploys_end_and_a_checkout_are_told_when_to_ask_again_as_too_many_wait() {
-    let (state, app, _) = billed();
+    let (state, app, _) = billing();
     authed(&app, Method::POST, "/v1/projects", Some(json!({"name": "shop", "repo": "acme/shop"}))).await;
     authed(&app, Method::POST, "/v1/projects/shop/deployments", None).await;
     let (_, claimed) = agent(&app, "/v1/agent/claim", json!({"server": "srv_1"})).await;
@@ -199,7 +192,7 @@ async fn a_deploys_end_and_a_checkout_are_told_when_to_ask_again_as_too_many_wai
 
 #[tokio::test]
 async fn deleting_the_free_app_makes_room_for_another() {
-    let (_, app, _) = billed();
+    let (_, app, _) = billing();
     for name in ["shop", "blog"] {
         let made = json!({"name": name, "repo": "acme/shop"});
         authed(&app, Method::POST, "/v1/projects", Some(made)).await;
@@ -221,7 +214,7 @@ async fn deleting_the_free_app_makes_room_for_another() {
 
 #[tokio::test]
 async fn a_third_server_needs_the_plan() {
-    let (app, stripe) = billing();
+    let (state, app, stripe) = billing();
     for server in ["srv_1", "srv_2"] {
         assert_eq!(agent(&app, "/v1/agent/claim", json!({"server": server})).await.0, StatusCode::OK);
     }
@@ -232,7 +225,7 @@ async fn a_third_server_needs_the_plan() {
         refused["message"],
         "A third server needs a plan: $5 a month with 2 servers, $3 for each after (weft billing checkout)"
     );
-    assert_eq!(paid(&app, &stripe).await.0, StatusCode::OK);
+    paid(&state, &app, &stripe).await;
     let (status, connected) = call(&app, Method::POST, "/v1/servers", Some(third), Some(TOKEN)).await;
     assert_eq!(status, StatusCode::CREATED, "{connected}");
 }
