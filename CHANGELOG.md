@@ -28,6 +28,15 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   agent, the address moves as before, but a quiet server whose router answers keeps it past 0.1.13's five minutes
   (decision 0086).
 
+### CLI
+
+- **`weft blobs put` and `weft blobs get` say that a file is over 5 GiB before any of it is sent or downloaded**, with its
+  size, and exit with 3. An upload was refused by the bucket only once it had begun, and a download stopped after 5 GiB
+  with "cannot write". 5 GiB is S3's own limit for a file sent in one piece.
+- **A large file on a slow link is no longer cut off after 12 hours**: `weft blobs put` and `get` wait as long as the
+  file's size takes at 32 KB a second, and two minutes more. A small one is given up on after those two minutes where
+  the bucket has stopped answering, not after 12 hours.
+
 ## 0.1.13 (2026-12-23)
 
 ### Control plane

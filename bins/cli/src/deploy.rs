@@ -92,7 +92,7 @@ fn send(client: &Client, upload: &UploadView, archive: &[u8]) -> Result<(), ApiE
         let _taken: UploadReceived = client.put_archive(&upload.url, archive)?;
         return Ok(());
     }
-    let mut answer = bucket()
+    let mut answer = bucket(archive.len() as u64)
         .put(&upload.url)
         .header("Content-Type", "application/gzip")
         .send(archive)
