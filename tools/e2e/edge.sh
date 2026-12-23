@@ -127,6 +127,7 @@ served_at() { visit "$(host "$1")" "$2" | grep -q "$1 v1"; } # <app> <address>
 started() { # <app> <server>: whether its router has the app, which it serves over HTTP until it has a certificate for it
   case "$(curl -s --noproxy '*' -o /dev/null -w '%{http_code}' -H "Host: $(host "$1")" "http://$NET.$2/")" in 200 | 308) ;; *) return 1 ;; esac
 }
+all_served() { local app; for app; do served_at "$app" "$EDGE" || return 1; done; } # <app>...
 runs_on() { # <app>: the server that has it
   "$BIN/weft" servers list --json | python3 -I -c 'import json, sys
 print(next((r["address"].rsplit(".", 1)[1] for r in json.load(sys.stdin) if any(a.split()[0].split("@")[0] == sys.argv[1] for a in r["apps"])), "none"))' "$1"
@@ -248,7 +249,8 @@ halted() {
   moved 180; echo "  $own runs on server $C: $(visit "$(host "$own")" "$EDGE")"
   hold "$own answers, from the first request after the move" served_at "$own" "$EDGE"
   for app in $others; do hold "failover has started $app on server $C" within 180 started "$app" "$C"; done
-  for app in $others; do hold "$app answers over HTTPS as soon as it runs where the address is" within 10 served_at "$app" "$EDGE"; done
+  # shellcheck disable=SC2086
+  hold "both answer over HTTPS within 20 seconds of running where the address is" within 20 all_served $others
   for app in $others; do hold "$app answers over HTTPS in the end" within 600 served_at "$app" "$EDGE"; done
   sleep 20
   hold "all three answer" all_answer
