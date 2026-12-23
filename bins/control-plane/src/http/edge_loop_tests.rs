@@ -15,14 +15,14 @@ use crate::changes::HeldFor;
 const TOKEN: &str = "provider-token";
 
 /// A control plane whose teams keep their servers in `hetzner` and `vultr`, and its clock.
-struct Plane {
-    state: State,
-    clock: Arc<ManualClock>,
+pub(in crate::http) struct Plane {
+    pub(in crate::http) state: State,
+    pub(in crate::http) clock: Arc<ManualClock>,
     clouds: [(CloudKind, Arc<FakeCloud>); 2],
 }
 
 impl Plane {
-    fn new() -> Self {
+    pub(in crate::http) fn new() -> Self {
         let clouds =
             [CloudKind::Hetzner, CloudKind::Vultr].map(|k| (k, Arc::new(FakeCloud::for_token(TOKEN))));
         let clock = Arc::new(ManualClock::at(1_000_000));
@@ -34,17 +34,17 @@ impl Plane {
         Self { state, clock, clouds }
     }
 
-    fn cloud(&self, kind: CloudKind) -> &FakeCloud {
+    pub(in crate::http) fn cloud(&self, kind: CloudKind) -> &FakeCloud {
         &self.clouds.iter().find(|(k, _)| *k == kind).unwrap().1
     }
 
-    async fn calls_in(&self, team: &TeamId, server: &ServerId) {
+    pub(in crate::http) async fn calls_in(&self, team: &TeamId, server: &ServerId) {
         let report = AgentReport { edge_ready: true, ..AgentReport::new("0.1.0", Some(4096)) };
         self.state.servers.seen(server, team, &report, self.clock.now()).await.unwrap();
     }
 
     /// A team with edge mode on in `kind`, and its two servers there, the holder first.
-    async fn team(&self, id: &str, kind: CloudKind) -> (TeamId, [ServerId; 2]) {
+    pub(in crate::http) async fn team(&self, id: &str, kind: CloudKind) -> (TeamId, [ServerId; 2]) {
         let team = TeamId::parse(id).unwrap();
         let clouds = self.state.clouds(&team);
         let account =
@@ -141,4 +141,24 @@ async fn looks_at_edges_take_no_more_places_than_their_share_of_the_locks() {
     })
     .await;
     looking.abort();
+}
+
+#[tokio::test]
+async fn a_third_server_that_takes_the_address_was_told_what_to_pass_on_before() {
+    let plane = Plane::new();
+    let kind = CloudKind::Hetzner;
+    let (team, _) = plane.team("team_a", kind).await;
+    let release = release(&plane.state, &team);
+    let (third, _) =
+        plane.state.clouds(&team).create_server(plane.cloud(kind), kind, &release, None).await.unwrap();
+    plane.calls_in(&team, &third.id).await;
+    // What the third server's router serves by until its agent fetches another table.
+    let table = super::super::routing_table::table_for(&plane.state, &team, Some(&third.id)).await;
+    let served_by = table.ok().unwrap().edge;
+    plane.clock.advance(Duration::from_secs(120));
+    plane.calls_in(&team, &third.id).await;
+    let _ = crate::edge::edge_every_team(&plane.state).await;
+    assert_eq!(plane.holder(&team).await.as_ref(), Some(&third.id));
+    assert_eq!(plane.routed_to(&team, kind).await.as_ref(), Some(&third.id));
+    assert!(served_by.is_some(), "the address is routed to a server whose router was given no edge part");
 }

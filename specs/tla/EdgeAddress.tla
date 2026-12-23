@@ -44,9 +44,10 @@
 (* where the address is only once the provider answered. "edgefirst": a    *)
 (* table is built from the edge's record first, and the servers after it.  *)
 (*                                                                         *)
-(* The rules are decision 0086's of 22 December 2026, to which issues #296 *)
-(* to #299 bring the code: before them it is "pair", "dropped", "unasked"  *)
-(* and "untold".                                                           *)
+(* The rules are decision 0086's of 22 December 2026, to which issues #297 *)
+(* to #299 bring the code: before them it is "dropped", "unasked" and      *)
+(* "untold". That it is not "pair" nor "edgefirst" is held by the tests of *)
+(* weft_domain::edge::with_a_part and http/routing_edge_tests.rs.          *)
 (***************************************************************************)
 EXTENDS Naturals, FiniteSets
 

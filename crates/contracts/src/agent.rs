@@ -275,7 +275,8 @@ pub struct RoutingTable {
     pub keys: Vec<String>,
     /// The team's servers forwarding requests here for apps that moved here, through their forwarding windows: the
     /// visitor a request names in `X-Forwarded-For` is believed from these addresses (decision 0071).
-    /// Also the team's edge servers, which pass on every request for the team (decision 0086).
+    /// Also the team's edge servers, each server that holds the edge address or may come to: they pass on every request
+    /// for the team that reaches them (decision 0086).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub forwarders: Vec<core::net::IpAddr>,
     /// Who `forwarders` are, each by its id and its router's key: what a router believes a forwarded visitor by. Empty
@@ -289,7 +290,7 @@ pub struct RoutingTable {
     /// it has no key for here (an agent from before keys) is believed by its address, as before.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub routers: Vec<crate::CallServer>,
-    /// This server's part in its team's edge, while the edge names it.
+    /// This server's part in its team's edge, while it may come to hold the edge address or the edge names it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub edge: Option<crate::EdgeRole>,
     /// The wildcard this server's router proves by DNS-01 and serves every preview with (`*.<previews domain>`,

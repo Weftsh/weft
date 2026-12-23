@@ -109,4 +109,4 @@ mod tests;
 
 #[cfg(test)]
 #[path = "edge_loop_tests.rs"]
-mod loop_tests;
+pub(super) mod loop_tests;
