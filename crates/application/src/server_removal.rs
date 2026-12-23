@@ -81,20 +81,59 @@ pub(crate) async fn retire_empty<S: ServerStore + MoveStore>(
     if record.standing == Standing::Retired {
         return Ok(());
     }
-    let id = &record.id;
-    let drained = record.standing == Standing::Draining
-        || store.stand(id, Standing::Active, Standing::Draining, false).await?;
-    if drained && store.retire(id).await? {
+    drain(store, record).await?;
+    retire_drained(store, record).await
+}
+
+/// The first half of `retire_empty`, for a server that something else may keep: drained, and kept as `retire_empty`
+/// keeps it while apps are on it. `retire_drained` is the other half.
+pub(crate) async fn drain_empty<S: ServerStore + MoveStore>(
+    store: &S,
+    record: &ServerRecord,
+) -> Result<(), Kept> {
+    drain(store, record).await?;
+    if apps_on(store, record).await? == 0 { Ok(()) } else { Err(kept(store, record).await?) }
+}
+
+/// Retires the server of `record`, which says how it stood before it was drained.
+pub(crate) async fn retire_drained<S: ServerStore + MoveStore>(
+    store: &S,
+    record: &ServerRecord,
+) -> Result<(), Kept> {
+    if store.retire(&record.id).await? { Ok(()) } else { Err(kept(store, record).await?) }
+}
+
+/// Refused when somebody else changed how the server stands since `record` was read: theirs to finish, or to undo.
+async fn drain<S: ServerStore + MoveStore>(store: &S, record: &ServerRecord) -> Result<(), Kept> {
+    if record.standing == Standing::Draining
+        || store.stand(&record.id, Standing::Active, Standing::Draining, false).await?
+    {
         return Ok(());
     }
+    Err(Kept::RunsApps(apps_on(store, record).await?))
+}
+
+/// Puts the server back as it stood, and says what runs on it.
+async fn kept<S: ServerStore + MoveStore>(
+    store: &S,
+    record: &ServerRecord,
+) -> Result<Kept, ServerStoreError> {
     if record.standing == Standing::Active {
-        store.stand(id, Standing::Draining, Standing::Active, false).await?;
+        store.stand(&record.id, Standing::Draining, Standing::Active, false).await?;
     }
+    Ok(Kept::RunsApps(apps_on(store, record).await?))
+}
+
+async fn apps_on<S: ServerStore + MoveStore>(
+    store: &S,
+    record: &ServerRecord,
+) -> Result<usize, ServerStoreError> {
+    let id = &record.id;
     let placed = store.placements().await?.iter().filter(|p| p.server == *id).count();
     // Moved off it but still forwarded to: placed elsewhere since the switch.
     let moving = store.moving().await?;
     let forwarding = moving.iter().filter(|m| m.from == *id && !m.phase.holds_room() && m.phase.in_flight());
-    Err(Kept::RunsApps(placed + forwarding.count()))
+    Ok(placed + forwarding.count())
 }
 
 #[derive(Debug)]

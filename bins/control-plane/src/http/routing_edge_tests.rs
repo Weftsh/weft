@@ -7,12 +7,13 @@ use std::pin::pin;
 use std::task::{Context, Waker};
 use std::time::Duration;
 
+use weft_adapter_fakes::CannedProbe;
 use weft_contracts::{EdgePass, LARGE_TABLE, RoutingTable};
 use weft_domain::{
     AgentReport, CloudKind, CloudServer, EnvTarget, MachineId, Placement, ProjectId, Revision, RevisionId,
     RevisionStatus, ServerId, ServerLabel, Standing, TeamId, Timestamp,
 };
-use weft_ports::{Clock, CloudStore, DeploymentStore, EdgeStore, EdgeWritten, ServerStore};
+use weft_ports::{Clock, CloudStore, DeploymentStore, EdgeStore, EdgeWritten, ProviderError, ServerStore};
 
 use super::super::edge::loop_tests::Plane;
 use super::super::routing_table::{table_for, tagged};
@@ -204,6 +205,39 @@ async fn a_server_that_takes_the_address_and_drains_as_its_table_is_read_keeps_i
         assert!(change.poll(&mut Context::from_waker(Waker::noop())).is_ready());
     });
     assert!(plane.table(&team, &third).await.edge.is_some(), "the address is routed to it");
+}
+
+/// The holder drains and its provider does not answer: visitors arrive at it still, so its table passes them on, and every
+/// server of the team believes it, until a pass has read the address at the server that took over.
+#[tokio::test]
+async fn a_draining_holder_passes_visitors_on_until_the_provider_has_moved_the_address() {
+    let plane = Plane::new();
+    let (team, [holder, next]) = plane.edge("team_a").await;
+    let (ssh, cloud) = (id("srv_x3"), plane.cloud(KIND));
+    plane.says(&team, &ssh, &says(3)).await;
+    plane.app(&team, "shop", &ssh).await;
+    let before = plane.table(&team, &holder).await.edge;
+    assert!(before.as_ref().is_some_and(|role| role.passes.len() == 2), "{before:?}");
+    cloud.fail_routing(Some(ProviderError::Unavailable("the request timed out".to_owned())));
+    let drained = plane.state.servers.stand(&holder, Standing::Active, Standing::Draining, false).await;
+    assert!(drained.unwrap());
+    let probe = CannedProbe::default();
+    let look = || crate::edge::edge_every_team(&plane.state, &probe, Timestamp::from_millis(0));
+    for _ in 0..3 {
+        assert!(look().await.iter().any(|(_, told)| told.is_err()), "the provider does not answer");
+        for (asking, other) in [(&holder, &next), (&next, &holder)] {
+            let table = plane.table(&team, asking).await;
+            assert_eq!((&table.edge, believed(&table)), (&before, vec![other.as_str()]), "{asking}'s");
+        }
+        assert_eq!(believed(&plane.table(&team, &ssh).await), [holder.as_str(), next.as_str()]);
+    }
+    cloud.fail_routing(None);
+    look().await;
+    look().await;
+    assert_eq!(plane.table(&team, &holder).await.edge, None, "the address is at {next}");
+    assert_eq!(plane.table(&team, &next).await.edge, before);
+    assert_eq!(believed(&plane.table(&team, &next).await), Vec::<&str>::new());
+    assert_eq!(believed(&plane.table(&team, &ssh).await), [next.as_str()]);
 }
 
 /// How often a table is read from the team's servers, its edge and the servers made for it.

@@ -124,6 +124,7 @@ impl World {
             region: None,
             holder: Some(id("srv_b")),
             standby: Some(id("srv_a")),
+            routes: Default::default(),
             revision: 0,
             since: Timestamp::from_millis(0),
             ending: None,

@@ -1,7 +1,9 @@
 //! The `EdgeStore` contract: `weft_testkit::edge_store_contract!(async make(), run)`, for a store that keeps servers
 //! too. That a second holder of a team's lock waits is each adapter's own test: it needs two at once.
 
-use weft_domain::{AgentReport, CloudKind, EdgeAsked, EdgeRecord, Standing, TeamId, Timestamp};
+use std::collections::BTreeSet;
+
+use weft_domain::{AgentReport, CloudKind, EdgeAsked, EdgeRecord, ServerId, Standing, TeamId, Timestamp};
 use weft_ports::{EdgeStore, EdgeWritten, ServerStore};
 
 use crate::server_store::{ours, server, team};
@@ -24,6 +26,7 @@ fn edge(of: &TeamId, holder: &str, standby: &str) -> EdgeRecord {
         region: Some("fsn1".into()),
         holder: Some(server(holder)),
         standby: Some(server(standby)),
+        routes: Default::default(),
         revision: 0,
         since: at(10),
         ending: None,
@@ -186,6 +189,43 @@ pub async fn keeps_the_region_of_an_address_made_before_it_was_kept(store: &(imp
     assert_eq!(store.edge(&ours()).await.unwrap(), Some(kept));
 }
 
+fn servers(ids: &[&str]) -> BTreeSet<ServerId> {
+    ids.iter().map(|id| server(id)).collect()
+}
+
+pub async fn keeps_where_an_address_may_be_routed_only_as_it_was_read(
+    store: &(impl ServerStore + EdgeStore),
+) {
+    two_called_in(store).await;
+    let (first, both) = (servers(&["srv_1"]), servers(&["srv_1", "srv_2"]));
+    let unknown = edge(&ours(), "srv_1", "srv_2");
+    assert!(!store.edge_routes(&unknown, &first).await.unwrap(), "no edge");
+    let started = written(store.start_edge(&unknown).await.unwrap());
+    let another = EdgeRecord { address_id: "4712".into(), ..started.clone() };
+    assert!(!store.edge_routes(&another, &first).await.unwrap(), "another address");
+    assert!(store.edge_routes(&started, &both).await.unwrap(), "nothing was known");
+    assert!(!store.edge_routes(&started, &first).await.unwrap(), "late: it says more since");
+    let kept = EdgeRecord { routes: both, ..started };
+    assert_eq!(store.edge(&ours()).await.unwrap(), Some(kept.clone()), "at the revision it was");
+    assert_eq!(store.edges().await.unwrap(), [kept]);
+}
+
+pub async fn keeps_where_an_address_may_be_routed_as_its_edge_changes(
+    store: &(impl ServerStore + EdgeStore),
+) {
+    two_called_in(store).await;
+    let (first, second) = (servers(&["srv_1"]), servers(&["srv_2"]));
+    let known = EdgeRecord { routes: first.clone(), ..edge(&ours(), "srv_1", "srv_2") };
+    let started = written(store.start_edge(&known).await.unwrap());
+    assert_eq!(started.routes, first, "as it is turned on");
+    let chosen = written(store.choose_edge(&ours(), 1, Some(&server("srv_2")), None).await.unwrap());
+    assert_eq!(chosen.routes, first, "a holder is chosen before the address moves");
+    assert!(!store.edge_routes(&started, &second).await.unwrap(), "late: another server holds it since");
+    assert!(store.edge_routes(&chosen, &second).await.unwrap());
+    let ended = written(store.end_edge(&ours(), 2, at(50)).await.unwrap());
+    assert_eq!(ended.routes, second, "visitors arrive there until it is given back");
+}
+
 pub async fn lists_every_teams_edge(store: &(impl ServerStore + EdgeStore)) {
     for (id, of) in
         [("srv_1", ours()), ("srv_2", ours()), ("srv_8", team("team_b")), ("srv_9", team("team_b"))]
@@ -252,6 +292,8 @@ macro_rules! edge_store_contract {
                 records_once_that_the_names_left_an_address_turned_off,
                 records_that_the_names_left_an_address_no_server_holds_until_one_does,
                 keeps_the_region_of_an_address_made_before_it_was_kept,
+                keeps_where_an_address_may_be_routed_only_as_it_was_read,
+                keeps_where_an_address_may_be_routed_as_its_edge_changes,
                 lists_every_teams_edge,
                 keeps_what_a_provider_is_asked_until_it_is_settled,
                 gives_a_teams_lock_back_for_its_next_holder);

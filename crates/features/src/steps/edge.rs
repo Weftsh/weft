@@ -8,12 +8,13 @@ use core::net::IpAddr;
 use std::time::Duration;
 
 use cucumber::{given, then, when};
+use weft_application::server_keys::ServerKeys;
 use weft_contracts::{AgentHello, EdgePass, RoutingTable};
 use weft_domain::TeamId;
-use weft_ports::{CloudStore, SpreadStore};
+use weft_ports::{CloudStore, ProviderError, SpreadStore};
 
 use super::failover::STARTED;
-use super::placement::agent_call;
+use super::placement::{agent_call, agent_call_with};
 use super::projects::weft;
 use crate::world::{TOKEN, Weft};
 
@@ -69,9 +70,14 @@ fn of(world: &Weft, memory_mb: u64) -> String {
     found.map(|(id, _)| id.clone()).unwrap_or_else(|| panic!("no server called in with {memory_mb} MB"))
 }
 
+/// Asked for with the server's own key, as its agent does.
 async fn table_of(world: &Weft, memory_mb: u64) -> RoutingTable {
-    let path = format!("/v1/agent/routes?server={}", of(world, memory_mb));
-    serde_json::from_str(&agent_call(world, "GET", path, None).await).unwrap()
+    let server = of(world, memory_mb);
+    let path = format!("/v1/agent/routes?server={server}");
+    let state = world.control_plane.as_ref().expect("the control plane is not running");
+    let id = weft_domain::ServerId::parse(&server).unwrap();
+    let key = ServerKeys { auth: state.server_keys.as_ref() }.issue(&TeamId::first(), &id);
+    serde_json::from_str(&agent_call_with(world, key, "GET", path, None).await).unwrap()
 }
 
 #[when(regex = r"^the (\d+) MB server asks for its routing table$")]
@@ -83,6 +89,12 @@ async fn asks_for_its_table(world: &mut Weft, memory_mb: u64) {
 fn it_carries(world: &mut Weft, address: String) {
     let table = world.routing_table.as_ref().expect("no server asked for its routing table");
     assert_eq!(table.edge.as_ref().map(|role| role.address.to_string()), Some(address), "{table:?}");
+}
+
+#[then("it carries no edge address")]
+fn it_carries_none(world: &mut Weft) {
+    let table = world.routing_table.as_ref().expect("no server asked for its routing table");
+    assert_eq!(table.edge, None);
 }
 
 #[then(regex = r"^it passes (\S+) to (\S+)$")]
@@ -262,6 +274,12 @@ fn router_does_not_answer(world: &mut Weft, memory_mb: u64) {
     assert!(world.routers_answering.remove(&address_of(memory_mb)), "it answered nothing before");
 }
 
+#[when(regex = r"^I destroy the (\d+) MB server$")]
+async fn i_destroy(world: &mut Weft, memory_mb: u64) {
+    let server = of(world, memory_mb);
+    world.last = Some(weft(world, &format!("weft servers destroy {server}"), TOKEN).await);
+}
+
 #[when(regex = r"^I drain the (\d+) MB server$")]
 async fn drain(world: &mut Weft, memory_mb: u64) {
     let command = format!("weft servers drain {}", of(world, memory_mb));
@@ -277,6 +295,18 @@ pub(super) async fn look_at_the_edge(world: &Weft) {
     for (whose, outcome) in weft_control_plane::edge::edge_every_team(state, &probe, STARTED).await {
         outcome.unwrap_or_else(|error| panic!("{whose:?}'s edge: {error}"));
     }
+}
+
+/// The same pass while the cloud does not answer when it is asked to move the address.
+#[when("Weft looks at the edge, and the cloud does not answer when it is asked to move the address")]
+async fn the_cloud_does_not_answer(world: &mut Weft) {
+    let cloud = world.cloud.as_ref().expect("no cloud");
+    cloud.fail_routing(Some(ProviderError::Unavailable("the request timed out".to_owned())));
+    let state = world.control_plane.as_ref().expect("the control plane is not running");
+    let probe = super::failover::scenario_routers(world);
+    let looked = weft_control_plane::edge::edge_every_team(state, &probe, STARTED).await;
+    assert!(looked.iter().any(|(_, outcome)| outcome.is_err()), "it was not asked: {looked:?}");
+    cloud.fail_routing(None);
 }
 
 #[then(regex = r#"^it prints "(.+)", each server by its id$"#)]

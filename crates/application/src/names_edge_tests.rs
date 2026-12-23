@@ -14,6 +14,7 @@ pub(super) fn edge_on(servers: &MemoryServers) -> weft_domain::EdgeRecord {
         region: None,
         holder: Some(ServerId::parse("srv_a").unwrap()),
         standby: Some(ServerId::parse("srv_b").unwrap()),
+        routes: Default::default(),
         revision: 0,
         since: NOW,
         ending: None,

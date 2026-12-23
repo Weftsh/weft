@@ -321,6 +321,8 @@ fn drains_a_server_it_made_that_runs_no_apps_and_then_destroys_it() {
 mod accounts;
 #[path = "autoscaling_alerts_tests.rs"]
 mod alerts;
+#[path = "autoscaling_edge_tests.rs"]
+mod edge;
 #[path = "autoscaling_load_tests.rs"]
 mod load;
 #[path = "autoscaling_moves_tests.rs"]

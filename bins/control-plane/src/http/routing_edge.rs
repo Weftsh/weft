@@ -1,7 +1,8 @@
 //! A server's part in its team's edge, in its routing table (decision 0086). Each server that may come to hold the edge
 //! address (`weft_domain::edge::with_a_part`), and not the holder and the standby alone, is given the address, for its
 //! agent to add to the server, and each of the team's hosts whose app runs on another server, with that server's address,
-//! for its router to pass on: so it passes on every app from the first connection once the address reaches it. Every
+//! for its router to pass on: so it passes on every app from the first connection once the address reaches it, and until
+//! the provider has moved the address away from it, whatever became of it meanwhile. Every
 //! server of the team is given those servers as forwarders, so its router believes the visitor's address they pass on.
 //! A production spread across the team's servers is passed to each of them in turn (decision 0178,
 //! `routing_edge_spreads`).

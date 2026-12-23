@@ -81,6 +81,7 @@ fn refuses_a_token_that_does_not_see_the_edge_address() {
         region: None,
         holder: None,
         standby: None,
+        routes: Default::default(),
         revision: 0,
         since: world.clock.now(),
         ending: None,
