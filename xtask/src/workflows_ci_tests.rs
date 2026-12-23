@@ -5,6 +5,7 @@ use std::process::Command;
 
 use super::super::jobs;
 use super::*;
+use crate::changelog::repo::Repo;
 
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().to_path_buf()
@@ -120,4 +121,48 @@ fn refuses_a_query_that_takes_a_forks_main_for_ours() {
     }
     let files = crate::scan::repo_files(&root()).unwrap();
     assert_eq!(trusts_a_forks_run(&root(), &files), Vec::<String>::new());
+}
+
+/// #545 got no CI: its branch had merged the newest main, as every one here does, and git 2.56.1 stopped with a `BUG:`
+/// where the plan's job fetched the history without its files (`--filter`) into a clone that had main's tip alone.
+#[test]
+fn the_plan_gets_the_history_of_a_branch_that_merged_the_newest_main() {
+    let repo = Repo::new("newest-main");
+    repo.branch("a", "v0.1.0", &["One of a"]);
+    repo.branch("b", "v0.1.0", &["One of b"]);
+    repo.merge("main", 1, "a");
+    repo.git(&["checkout", "-q", "b"]);
+    repo.git(&["merge", "-q", "--no-ff", "-m", "Merge main", "main"]);
+    let base = repo.git(&["rev-parse", "main"]);
+    repo.merge("main", 2, "b");
+    let merged = repo.git(&["rev-parse", "main"]);
+    repo.git(&["config", "uploadpack.allowFilter", "true"]);
+    repo.git(&["config", "uploadpack.allowAnySHA1InWant", "true"]);
+
+    // What actions/checkout leaves: the one commit GitHub made of the two.
+    let clone = Repo { dir: repo.dir.with_extension("plan") };
+    std::fs::create_dir_all(&clone.dir).unwrap();
+    clone.git(&["init", "-q"]);
+    clone.git(&["remote", "add", "origin", &format!("file://{}", repo.dir.display())]);
+    clone.git(&["fetch", "-q", "--depth=1", "origin", &merged]);
+    clone.git(&["checkout", "-q", "FETCH_HEAD"]);
+    let text = ci();
+    let jobs = jobs(&text);
+    let plan = jobs.iter().find(|job| job.name == "plan").unwrap();
+    let steps: Vec<_> =
+        plan.steps.iter().filter_map(|s| s.run.as_deref()).filter(|run| run.contains("git fetch")).collect();
+    assert_eq!(steps.len(), 2, "{steps:?}");
+    for step in steps {
+        let ran = Command::new("bash")
+            .args(["-eo", "pipefail", "-c", step])
+            .current_dir(&clone.dir)
+            .env("BASE", &base)
+            .env("GITHUB_SHA", &merged)
+            .env("GITHUB_OUTPUT", clone.dir.join(".git/output"))
+            .output()
+            .unwrap();
+        assert!(ran.status.success(), "{step}\n{}", String::from_utf8_lossy(&ran.stderr));
+    }
+    assert_eq!(clone.git(&["log", "--format=%s", "HEAD^1..HEAD^2"]), "Merge main\nOne of b");
+    assert_eq!(clone.git(&["diff", "--name-only", "HEAD^1", "HEAD"]), "specs/features/b.feature");
 }

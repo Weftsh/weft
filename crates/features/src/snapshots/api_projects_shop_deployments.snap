@@ -34,7 +34,7 @@ GET /v1/projects/shop/deployments
         },
         {
           "id": "cutover",
-          "name": "Cutover & TLS",
+          "name": "Cutover",
           "state": "pending"
         }
       ],
@@ -73,7 +73,7 @@ GET /v1/projects/shop/deployments
         },
         {
           "id": "cutover",
-          "name": "Cutover & TLS",
+          "name": "Cutover",
           "state": "pending"
         }
       ],
