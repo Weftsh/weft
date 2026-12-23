@@ -239,6 +239,8 @@ Feature: The dashboard: a team's servers
     And I am told "These accounts are" old, and when it was last read
     And I am told "The edge address is" old, and when it was last read
     And the edge address is "203.0.113.50"
+    And axe finds nothing wrong at desktop and phone widths
+    And nothing scrolls sideways on a phone
 
   Scenario: The servers page has nothing axe finds wrong, and nothing scrolls sideways on a phone
     Given the team connected the server "203.0.113.10"
