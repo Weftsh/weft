@@ -10,8 +10,10 @@ pub enum ShareLinkStoreError {
     #[error(
         "the project has {kept} share links and may have no more. Each counts until a day after it runs out, revoked or \
          not, so revoking one makes no room: the next can be made from {}. Until then, send one it has again (`weft \
-         share-links list` says who made each), or let somebody in by their GitHub name with `weft access allow`",
-        .ends.plus(REVOKED_NAMED_FOR).iso8601()
+         share-links list` says who made each), or let somebody in by their GitHub name with `weft access allow`: that \
+         opens every preview of the project, and production where it asks for sign-in, until you take them off with \
+         `weft access deny`",
+        .ends.plus(REVOKED_NAMED_FOR).to_the_minute()
     )]
     Full { kept: usize, ends: Timestamp },
     #[error("share links are unavailable: {0}")]

@@ -77,6 +77,18 @@ Feature: Who may open a project
     When octocat opens "shop.weft.test/" and signs in with GitHub
     Then the browser shows "<h1>The login preview</h1>"
 
+  Scenario: A policy names two hundred at most
+    Given shop's access policy names 199
+    And I ran `weft access allow shop user:hubot`
+    When I run `weft access allow shop user:monalisa`
+    Then the command fails with exit code 6
+    And it says "this project's access policy names 200 already, the most it may: take one off with `weft access deny`, or let in a GitHub organisation or team, which counts as one"
+    When I run `weft access deny shop user:hubot`
+    And I run `weft access allow shop user:monalisa`
+    Then the command succeeds
+    When I run `weft access show shop`
+    Then it prints "user:monalisa"
+
   Scenario: Someone a policy cannot name is refused with what to write
     When I run `weft access allow shop group:acme`
     Then the command fails with exit code 3

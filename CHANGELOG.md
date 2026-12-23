@@ -82,6 +82,11 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   ago, as long as a browser stays signed in, whoever asks. A team that names its first address waits that long for its
   first export: until then the refusal says when the address can be used, and `weft env pull` reads the variables with a
   token. Alerts are mailed to an address as soon as it is confirmed, as before (decision 0200).
+- **A refusal that says from when something can be done gives a time a person can read**: `2026-12-24 22:42 UTC`, rounded
+  up to the minute, where it was `2026-12-24T22:41:42.646Z`. That is one share link more than a project's 750, and the
+  edge address that is not given back yet. The dashboard keeps such a time on one line.
+- The refusal of one share link too many says what `weft access allow`, its way round, opens: every preview of the project,
+  and production where it asks for sign-in, until you take them off with `weft access deny`.
 
 ### Platform
 

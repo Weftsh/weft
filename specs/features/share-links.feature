@@ -79,6 +79,19 @@ Feature: Share links
     And it prints "revoked by the operator's token"
     And `weft activity` prints "the operator's token: share_links.revoke"
 
+  Scenario: A project with all the share links it may have is told when it can make the next, and what the way round opens
+    Given I ran `weft access allow shop share-links`
+    And shop has 749 share links that last 30 days
+    And I ran `weft share shop --branch feature/login --days 3`
+    When I run `weft share shop --branch feature/login`
+    Then the command fails with exit code 6
+    And it says "the project has 750 share links and may have no more"
+    And it says "revoking one makes no room: the next can be made from 1970-01-05 00:01 UTC."
+    And it says "that opens every preview of the project, and production where it asks for sign-in, until you take them off with `weft access deny`"
+    When 4 days pass
+    And I run `weft share shop --branch feature/login`
+    Then the command succeeds
+
   Scenario: Revoking a link twice changes nothing, and a link of another project is not found
     Given I ran `weft access allow shop share-links`
     And I ran `weft projects create blog --repo acme/blog`
