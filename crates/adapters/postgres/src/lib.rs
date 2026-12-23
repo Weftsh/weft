@@ -180,3 +180,6 @@ mod tests_unreadable;
 #[cfg(test)]
 #[path = "tests_connections.rs"]
 mod tests_connections;
+#[cfg(test)]
+#[path = "tests_jobs_beside.rs"]
+mod tests_jobs_beside;

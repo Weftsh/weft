@@ -21,7 +21,7 @@ const LARGE: usize = 1 << 20;
 const SIGNED_BODIES: [&str; 2] = ["/v1/webhooks/github", "/v1/webhooks/stripe"];
 
 /// Every path `app` serves, as its `Debug` lists them, with each `{placeholder}` filled in.
-fn paths(app: &Router) -> Vec<String> {
+pub(super) fn paths(app: &Router) -> Vec<String> {
     let listed = format!("{app:?}");
     let paths = listed.split('"').filter(|text| text.starts_with('/'));
     paths.map(|path| path.replace(['{', '}'], "")).collect()

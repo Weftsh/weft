@@ -36,7 +36,8 @@ and 0175). The server's own SSH key is kept the first
 time, and a server that presents another later is sent nothing. `weft servers install-script <id> | ssh
 root@<host> bash` does the same by hand, over your own SSH; as another user, on another port, it is
 `weft servers install-script <id> | ssh -p 2222 deploy@<host> sudo -n bash`. The server's row in the dashboard writes it
-out for you, to run where you ran `weft login`: the script holds the server's own key, which a browser is not given.
+out for you, to run where you ran `weft login`: the script holds the key that enrols the
+server, which a browser is not given.
 `weft servers remove <id>` takes a server back out of the team: refused while
 an app runs on it, it takes Weft off the server over SSH with the `weft-uninstall` every install leaves there, forgets
 the server's SSH key and refuses its agent's key from then on; a server it cannot reach is removed all the same, and
@@ -919,9 +920,10 @@ it answering again.
 
 A browser signed in with GitHub uses the API with its session, as the dashboard does (decision 0042): a member's
 session acts for their team, a change it asks for must come from the control plane's own pages (another site's
-is refused with 403), it is not given variables' values and may not make a token, run a command or add a member (`weft env
-pull`, `weft tokens create`, `weft run` and `weft members add` do, with a token; the Team page adds a member once GitHub
-has confirmed who asks), and `POST /v1/auth/sign-out` ends it everywhere. Point `WEFT_DASHBOARD_DIR` at the
+is refused with 403), it is not given variables' values or a server's install script, and may not make a token, run a
+command or add a member (`weft env pull`, `weft servers install-script`, `weft tokens create`, `weft run` and `weft members
+add` do, with a token; the Team page adds a member once GitHub has confirmed who asks), and `POST /v1/auth/sign-out`
+ends it everywhere. Point `WEFT_DASHBOARD_DIR` at the
 dashboard's built files (`pnpm --dir web/dashboard build` makes `web/dashboard/out`) and the control plane serves
 them at every path the API does not answer: a member signs in with GitHub and sees and makes their team's
 projects, through the same operations as the CLI and MCP. Someone signed in but on no team is told who can add
