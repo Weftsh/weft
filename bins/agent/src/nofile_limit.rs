@@ -17,18 +17,20 @@ const UNITS: [&str; 3] = ["weft-agent.service", "weft-runtime.service", "weft-ro
 /// agent and runtime startup so a normal release upgrade fixes `EMFILE` without rewriting the main unit file.
 pub(crate) fn raise_for_this_process() {
     match weft_adapter_buildah::raise_open_files() {
-        Ok(n) => {
-            if n >= OPEN_FILES {
-                eprintln!("open-file limit is {n} (decision 0204)");
-            } else {
-                eprintln!(
-                    "open-file limit raised only to {n}: the hard limit caps it (install Weft again, or wait for \
-                     the runtime service to write LimitNOFILE)"
-                );
-            }
-        }
+        Ok(n) => eprintln!("{}", said(n)),
         Err(why) => eprintln!("could not raise open-file limit: {why}"),
     }
+}
+
+/// What the log says of a soft limit that ended at `n`.
+fn said(n: u64) -> String {
+    if n >= OPEN_FILES {
+        return format!("open-file limit is {n} (decision 0204)");
+    }
+    format!(
+        "open-file limit is {n}: the hard limit caps it (install Weft again, or wait for the runtime service to \
+         write LimitNOFILE)"
+    )
 }
 
 /// As root, writes `LimitNOFILE=65536` drop-ins for the units when missing or stale, then reloads systemd. No-op when
@@ -161,6 +163,14 @@ mod tests {
         let mut covered = UNITS;
         covered.sort_unstable();
         assert_eq!(lasting, covered, "the servers installed before get the same");
+    }
+
+    #[test]
+    fn a_limit_below_the_ceiling_is_said_to_be_capped_and_not_to_have_failed() {
+        let capped = said(20_000);
+        assert!(capped.starts_with("open-file limit is 20000: the hard limit caps it"), "{capped}");
+        assert!(!capped.contains("could not"), "{capped}");
+        assert_eq!(said(OPEN_FILES), "open-file limit is 65536 (decision 0204)");
     }
 
     #[test]
