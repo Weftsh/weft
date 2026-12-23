@@ -1,0 +1,265 @@
+//! A relay between a control plane and its Postgres that reads Postgres's own message framing and counts each time the
+//! control plane sends something and waits for the answer. It passes every byte on as it came, and adds no delay.
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+
+use tokio::io::{AsyncReadExt, AsyncWriteExt, BufReader};
+use tokio::net::tcp::{OwnedReadHalf, OwnedWriteHalf};
+use tokio::net::{TcpListener, TcpStream};
+
+/// The one start-up message each connection sends, by its protocol number; what comes before it only asks for encryption.
+const STARTUP: i32 = 3 << 16;
+
+/// What the control plane sent and waited for.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) enum Trip {
+    /// A statement prepared, by its first words: what a connection does once for each.
+    Prepared(String),
+    /// A statement run, a `BEGIN` or a `COMMIT`, by its first words.
+    Ran(String),
+    /// Something else, such as a statement the connection forgets.
+    Other,
+}
+
+/// What was counted since it was last taken.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub(super) struct Counted {
+    pub(super) trips: Vec<Trip>,
+    /// A connection asked whether it is still there: a `Sync` with nothing before it.
+    pub(super) pings: usize,
+}
+
+impl Counted {
+    pub(super) fn prepares(&self) -> bool {
+        self.trips.iter().any(|trip| matches!(trip, Trip::Prepared(_)))
+    }
+}
+
+/// What one connection sent since it last waited, and the statements it has prepared.
+#[derive(Default)]
+struct Connection {
+    statements: HashMap<Vec<u8>, String>,
+    said: Option<Trip>,
+}
+
+impl Connection {
+    /// One message of the control plane's, counted once it is the one that has Postgres answer. A `Flush` would too, and
+    /// is not counted: sqlx sends none.
+    fn hear(&mut self, kind: u8, body: &[u8], counted: &mut Counted) {
+        let mut texts = body.split(|byte| *byte == 0);
+        let mut text = || texts.next().unwrap_or_default();
+        match kind {
+            b'Q' => counted.trips.push(Trip::Ran(first_words(text()))),
+            b'P' => {
+                let (name, words) = (text().to_vec(), first_words(text()));
+                self.said = Some(Trip::Prepared(words.clone()));
+                self.statements.insert(name, words);
+            }
+            b'B' => {
+                let (_portal, statement) = (text(), text());
+                let words = self.statements.get(statement).cloned();
+                self.said = Some(Trip::Ran(words.expect("a statement run was prepared first")));
+            }
+            b'S' => match self.said.take() {
+                Some(trip) => counted.trips.push(trip),
+                None => counted.pings += 1,
+            },
+            // A password, and goodbye: no statement's.
+            b'p' | b'X' => {}
+            _ => {
+                self.said.get_or_insert(Trip::Other);
+            }
+        }
+    }
+}
+
+/// Enough of a statement to find it in the code by.
+fn first_words(sql: &[u8]) -> String {
+    let sql = String::from_utf8_lossy(sql);
+    let mut words: String = sql.split_whitespace().collect::<Vec<_>>().join(" ");
+    if let Some((end, _)) = words.char_indices().nth(90) {
+        words.truncate(end);
+        words.push_str("...");
+    }
+    words
+}
+
+/// The relay, for as long as the test's runtime lives.
+pub(super) struct Relay {
+    /// The database's address through the relay.
+    pub(super) url: String,
+    counted: Arc<Mutex<Counted>>,
+}
+
+impl Relay {
+    /// One in front of the database at `url`. Nothing is encrypted on the way, or it could not be read.
+    pub(super) async fn to(url: &str) -> Self {
+        let place = Place::of(url);
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let here = listener.local_addr().unwrap();
+        let counted = Arc::<Mutex<Counted>>::default();
+        let url = format!("postgres://{}@{here}/{}?sslmode=disable", place.user, place.database);
+        let relay = Self { url, counted: Arc::clone(&counted) };
+        tokio::spawn(async move {
+            while let Ok((theirs, _)) = listener.accept().await {
+                let postgres = TcpStream::connect(&place.server).await.unwrap();
+                for end in [&theirs, &postgres] {
+                    end.set_nodelay(true).unwrap();
+                }
+                let ((from, mut back), (mut answers, to)) = (theirs.into_split(), postgres.into_split());
+                tokio::spawn(pass_on(from, to, Arc::clone(&counted)));
+                tokio::spawn(async move { tokio::io::copy(&mut answers, &mut back).await });
+            }
+        });
+        relay
+    }
+
+    /// What was counted since this was last asked.
+    pub(super) fn take(&self) -> Counted {
+        std::mem::take(&mut *self.counted.lock().unwrap())
+    }
+}
+
+/// Passes on what the control plane sends, each message counted before Postgres has it: whoever has the answer finds it
+/// counted. Ends as either side goes.
+async fn pass_on(
+    from: OwnedReadHalf,
+    mut to: OwnedWriteHalf,
+    counted: Arc<Mutex<Counted>>,
+) -> std::io::Result<()> {
+    let mut from = BufReader::new(from);
+    loop {
+        let message = read_message(&mut from, None).await?;
+        to.write_all(&message).await?;
+        if message[4..8] == STARTUP.to_be_bytes() {
+            break;
+        }
+    }
+    let mut connection = Connection::default();
+    loop {
+        let kind = from.read_u8().await?;
+        let message = read_message(&mut from, Some(kind)).await?;
+        connection.hear(kind, &message[5..], &mut counted.lock().unwrap());
+        to.write_all(&message).await?;
+    }
+}
+
+/// One whole message: its kind where it has one, its length, which counts itself, and the rest.
+async fn read_message(from: &mut BufReader<OwnedReadHalf>, kind: Option<u8>) -> std::io::Result<Vec<u8>> {
+    let length = from.read_u32().await?;
+    let mut message: Vec<u8> = kind.into_iter().chain(length.to_be_bytes()).collect();
+    let head = message.len();
+    message.resize(head + length as usize - 4, 0);
+    from.read_exact(&mut message[head..]).await?;
+    Ok(message)
+}
+
+/// Where a database is, from `postgres://user@host:port/database`.
+struct Place {
+    user: String,
+    server: String,
+    database: String,
+}
+
+impl Place {
+    fn of(url: &str) -> Self {
+        let parts = url.split_once("://").and_then(|(_, rest)| {
+            let (user, rest) = rest.rsplit_once('@')?;
+            let (server, database) = rest.split_once('/')?;
+            Some((user, server, database.split('?').next()?))
+        });
+        let (user, server, database) =
+            parts.unwrap_or_else(|| panic!("want postgres://user@host:port/database, not {url}"));
+        Self { user: user.to_owned(), server: server.to_owned(), database: database.to_owned() }
+    }
+}
+
+/// Just enough of a Postgres client to make a database, and to send the relay messages whose number is known. sqlx is
+/// its adapter's alone.
+struct Client(TcpStream);
+
+impl Client {
+    async fn connect(url: &str) -> Self {
+        let place = Place::of(url);
+        let mut stream = TcpStream::connect(&place.server).await.unwrap();
+        let named = format!("user\0{}\0database\0{}\0\0", place.user, place.database);
+        stream.write_u32(8 + named.len() as u32).await.unwrap();
+        stream.write_i32(STARTUP).await.unwrap();
+        stream.write_all(named.as_bytes()).await.unwrap();
+        let mut client = Self(stream);
+        client.answered().await;
+        client
+    }
+
+    /// Sends `messages` together, the last of them one that has Postgres answer, and waits until it has.
+    async fn send(&mut self, messages: &[(u8, &str)]) {
+        let mut bytes = Vec::new();
+        for (kind, body) in messages {
+            bytes.push(*kind);
+            bytes.extend((4 + body.len() as u32).to_be_bytes());
+            bytes.extend(body.as_bytes());
+        }
+        self.0.write_all(&bytes).await.unwrap();
+        self.answered().await;
+    }
+
+    async fn answered(&mut self) {
+        loop {
+            let (kind, length) = (self.0.read_u8().await.unwrap(), self.0.read_u32().await.unwrap());
+            let mut body = vec![0; length as usize - 4];
+            self.0.read_exact(&mut body).await.unwrap();
+            let said = String::from_utf8_lossy(&body);
+            match kind {
+                b'Z' => return,
+                b'E' => panic!("Postgres refused: {said}"),
+                b'R' => assert_eq!(body, [0; 4], "this test's Postgres asks for no password"),
+                _ => {}
+            }
+        }
+    }
+}
+
+/// A new database named for `what`, with nothing in it, on the throwaway Postgres `cargo xtask` starts: its address.
+pub(super) async fn new_database(what: &str) -> String {
+    let admin = std::env::var("WEFT_TEST_DATABASE_URL").expect(
+        "set WEFT_TEST_DATABASE_URL to a Postgres where databases can be created without a password \
+         (`cargo xtask affected` does this for you)",
+    );
+    let name = format!("weft_trips_{what}_{}", std::process::id());
+    let mut client = Client::connect(&admin).await;
+    client.send(&[(b'Q', &format!("CREATE DATABASE {name}\0"))]).await;
+    let Place { user, server, .. } = Place::of(&admin);
+    format!("postgres://{user}@{server}/{name}")
+}
+
+/// Two statements prepared, one of them run three times, a transaction of one more, and two pings between them.
+#[tokio::test]
+async fn a_known_number_of_statements_gives_that_number() {
+    let relay = Relay::to(&new_database("relay").await).await;
+    let mut client = Client::connect(&relay.url).await;
+    assert_eq!(relay.take(), Counted::default(), "connecting runs no statement");
+
+    let run = |statement: &str| format!("\0{statement}\0\0\0\0\0\0\0");
+    let (one, two) = (run("one"), run("two"));
+    let ask = |statement| [(b'B', statement), (b'E', "\0\0\0\0\0"), (b'C', "P\0"), (b'S', "")];
+    client.send(&[(b'P', "one\0SELECT  1,\n 'one'\0\0\0"), (b'D', "Sone\0"), (b'S', "")]).await;
+    for _ in 0..3 {
+        client.send(&ask(&one)).await;
+    }
+    client.send(&[(b'S', "")]).await;
+    client.send(&[(b'Q', "BEGIN\0")]).await;
+    client.send(&[(b'P', "two\0SELECT 2\0\0\0"), (b'S', "")]).await;
+    client.send(&ask(&two)).await;
+    client.send(&[(b'Q', "COMMIT\0")]).await;
+    client.send(&[(b'S', "")]).await;
+    client.send(&[(b'C', "Sone\0"), (b'S', "")]).await;
+
+    let ran = |words: &str| Trip::Ran(words.to_owned());
+    let prepared = |words: &str| Trip::Prepared(words.to_owned());
+    let one = "SELECT 1, 'one'";
+    let mut trips = vec![prepared(one), ran(one), ran(one), ran(one), ran("BEGIN")];
+    trips.extend([prepared("SELECT 2"), ran("SELECT 2"), ran("COMMIT"), Trip::Other]);
+    assert_eq!(relay.take(), Counted { trips, pings: 2 });
+    assert_eq!(relay.take(), Counted::default(), "each trip is counted once");
+}
