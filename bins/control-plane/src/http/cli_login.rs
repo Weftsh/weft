@@ -18,7 +18,7 @@ use weft_domain::{CliCode, GitHubAccount, GitHubLogin, PERSONAL_TOKEN_DAYS, Sign
 
 use super::cookies::{self, SESSION};
 use super::failure::Failure;
-use super::pages::{escape, form_field, going_on, page, query_value};
+use super::pages::{escape, form_field, page, query_value};
 use super::{asked_at_github, codes, join, personal_tokens};
 use crate::state::{AppState, Stores};
 
@@ -141,15 +141,15 @@ pub(super) async fn grant<S: Stores>(
     asked_at_github::send(&state, AskedFor::Cli(asked), &account, &team)
 }
 
-/// `account`, whom GitHub named at `now` as who asked: their browser takes a code for `team` back to `cli`. By a page,
-/// as GitHub holds its own form's redirects to its own `form-action`.
+/// `account`, whom GitHub named at `now` as who asked: the address by which their browser takes a code for `team` back to
+/// `cli`. It is for a redirect alone, never for a page.
 pub(super) async fn confirmed<S: Stores>(
     state: &AppState<S>,
     cli: &CliAsked,
     account: &GitHubAccount,
     team: &TeamId,
     now: Timestamp,
-) -> Response {
+) -> Result<String, Response> {
     let login = account.login();
     let answer = if let Some(challenge) = &cli.challenge {
         let code = CliCode::new(challenge.clone(), account, team, now, state.ids.next("code"));
@@ -158,10 +158,10 @@ pub(super) async fn confirmed<S: Stores>(
         match personal_tokens::for_the_cli(state, team, account).await {
             Ok(issued) => token_for_an_older_cli(login, &issued),
             Err(AccountError::NotAMember(_)) => not_a_member(login),
-            Err(error) => return unavailable(&error),
+            Err(error) => return Err(unavailable(&error)),
         }
     };
-    going_on("Back to the command line", &back_to(cli, &answer), 0)
+    Ok(back_to(cli, &answer))
 }
 
 /// What a CLI from before December 2026, which sends no challenge, takes: the token in the address, where the browser's

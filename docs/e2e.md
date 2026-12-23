@@ -4708,6 +4708,11 @@ octocat then signed the CLI in. What the button is answered names neither GitHub
 `fetch` of where it goes on to is an opaque redirect. A CLI that sends no challenge went through GitHub too, and
 "stranger", on no team, was told so as before (exit 4).
 
+Walked again on 2026-12-23, once the CLI's answer left every page: a page of Weft's own origin opened the sign-in window
+and read its address, its text and its timings every millisecond. It read "Back to the command line" and neither the code
+nor, without a challenge, the token, though the CLI's `127.0.0.1` address, reached by the 303 of
+`/v1/auth/github/confirmed`, carried them. The CLI said "Signed in as octocat" both times.
+
 ### 141. MCP from the control plane, signed in in the browser
 
 An MCP client connects to `/v1/mcp` by its address and signs in with OAuth to a callback on the person's own machine

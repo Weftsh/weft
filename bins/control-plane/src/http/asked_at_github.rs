@@ -1,13 +1,13 @@
 //! What a browser's session is not enough for: GitHub names the person first, for that one request (decision 0013,
-//! `specs/tla/AskedAtGitHub.tla`). `send` seals what was asked, the browser keeps it while it is at GitHub, and `back`
-//! does it once GitHub named whoever asked.
+//! `specs/tla/AskedAtGitHub.tla`). `send` seals what was asked, the browser keeps it while it is at GitHub, `back`
+//! does it once GitHub named whoever asked, and `confirmed` sends the browser on with the answer.
 
 use axum::Router;
 use axum::extract::{Query, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use weft_adapter_crypto::pkce_challenge;
 use weft_domain::asked_at_github::{ASKED_SECONDS, AskedAtGitHub, AskedFor, AskedRefused};
 use weft_domain::{GitHubAccount, TeamId, Timestamp};
@@ -21,11 +21,16 @@ use crate::state::{AppState, Stores};
 /// Where the page that answers the button goes on to, and this goes on to GitHub. GitHub's address is never in a page: a
 /// script on one of ours could open it without the account picker, and GitHub sends whoever it knows straight back.
 const CONFIRM: &str = "/v1/auth/github/confirm";
+/// Where the page after GitHub goes on to, and this goes on with the answer. No page holds that: a script on one of ours
+/// reads any other by the window it opened it in, and nobody reads a redirect.
+const CONFIRMED: &str = "/v1/auth/github/confirmed";
+/// How long the browser keeps the answer, which it takes on at once.
+const ANSWER_SECONDS: u64 = 60;
 /// What a `state` GitHub brings back starts with when it is one of these, and never a sign-in's.
 const OURS: &str = "asked.";
 
 pub(super) fn routes<S: Stores>() -> Router<AppState<S>> {
-    Router::new().route(CONFIRM, get(confirm::<S>))
+    Router::new().route(CONFIRM, get(confirm::<S>)).route(CONFIRMED, get(confirmed::<S>))
 }
 
 /// Each request has a cookie of its own, so one asked in another tab, or a sign-in, does not take its place.
@@ -133,13 +138,51 @@ pub(super) async fn back<S: Stores>(
         Ok(stands) => stands,
         Err(no) => return no,
     };
-    let mut granted = match &asked.what {
-        AskedFor::Cli(cli) => cli_login::confirmed(state, cli, &account, &team, now).await,
+    let (title, granted) = match &asked.what {
+        AskedFor::Cli(cli) => {
+            ("Back to the command line", cli_login::confirmed(state, cli, &account, &team, now).await)
+        }
     };
-    if let Ok(cleared) = cookies::set(&cookie_of(nonce), "", 0, &state.public_url).parse() {
-        granted.headers_mut().append(header::SET_COOKIE, cleared);
-    }
-    granted
+    let to = match granted {
+        Ok(to) => to,
+        Err(no) => return ([(header::SET_COOKIE, cleared(state, nonce))], no).into_response(),
+    };
+    let sealed = codes::ANSWERED.seal(state, &Answered { request: nonce.to_owned(), to });
+    // In the place of the request, which is done.
+    let kept = cookies::set(&cookie_of(nonce), &sealed, ANSWER_SECONDS, &state.public_url);
+    let on = format!("{CONFIRMED}?request={}", query_value(nonce));
+    // GitHub's own page holds its form's redirects to its `form-action`: so a page here too.
+    ([(header::SET_COOKIE, kept)], going_on(title, &on, 0)).into_response()
+}
+
+fn cleared<S: Stores>(state: &AppState<S>, nonce: &str) -> String {
+    cookies::set(&cookie_of(nonce), "", 0, &state.public_url)
+}
+
+/// Where the browser takes the answer to `request`.
+#[derive(Serialize, Deserialize)]
+struct Answered {
+    request: String,
+    to: String,
+}
+
+/// `GET /v1/auth/github/confirmed?request=`: on with the answer this browser keeps, once.
+async fn confirmed<S: Stores>(
+    State(state): State<AppState<S>>,
+    headers: HeaderMap,
+    Query(Confirm { request }): Query<Confirm>,
+) -> Response {
+    let answered: Option<Answered> = cookies::read(&headers, &cookie_of(&request), &state.public_url)
+        .and_then(|sealed| codes::ANSWERED.open(&state, sealed));
+    let Some(answered) = answered.filter(|answered| answered.request == request) else {
+        return not_this_browsers();
+    };
+    let goes = [
+        (header::LOCATION, answered.to),
+        (header::SET_COOKIE, cleared(&state, &request)),
+        (header::CACHE_CONTROL, "no-store".to_owned()),
+    ];
+    (StatusCode::SEE_OTHER, goes).into_response()
 }
 
 /// Whether there is still time, and `account` is still on the team they asked for: that team, and the moment.

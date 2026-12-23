@@ -88,8 +88,12 @@ GitHub's number.
 - **GitHub's address is in no page of ours.** The page after the button goes on to `/v1/auth/github/confirm`, which
   redirects. A script could otherwise read the address and open it without the picker, and GitHub sends an account that
   let Weft in before straight back.
-- **By pages, not redirects**, to GitHub and back to `127.0.0.1`: browsers hold a form's redirects to its page's
-  `form-action` all the way (decision 0120).
+- **By pages, not redirects**, to GitHub and back from it: browsers hold a form's redirects to its page's `form-action`
+  all the way (decision 0120).
+- **The CLI's answer is in no page of ours either.** A script on a dashboard page can read any page of ours in a window it
+  opened. So the page after GitHub goes on to `/v1/auth/github/confirmed`, which redirects to `127.0.0.1` with the answer,
+  kept sealed until then in the request's own `HttpOnly` cookie. `Cross-Origin-Opener-Policy` would part the two windows
+  as well, but browsers heed it only over HTTPS and on the computer itself, and a control plane may be on plain HTTP.
 
 The order, and what goes wrong without each part of it, is `specs/tla/AskedAtGitHub.tla`; `asked_at_github_tests.rs` tries
 each of the model's broken versions on the code. A CLI that sends no challenge is held to the same.

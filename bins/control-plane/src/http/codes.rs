@@ -28,6 +28,10 @@ pub(super) const CLI: Codes = Codes { context: "cli-sign-in-code", used: Idempot
 pub(super) const CONFIRMS: Codes = Codes { context: "mcp-yes", used: IdempotencyScope::used_confirms };
 /// What a person confirms at GitHub, which their browser keeps while it is there (decision 0013).
 pub(super) const ASKED: Codes = Codes { context: "asked-at-github", used: IdempotencyScope::asked_at_github };
+/// What they are answered once it was, until their browser takes it on. Its own use is not kept: the request was used, and
+/// the code in it is taken once.
+pub(super) const ANSWERED: Codes =
+    Codes { context: "answered-after-github", used: IdempotencyScope::asked_at_github };
 
 impl Codes {
     /// The code as the browser carries it: what it was given for, sealed, in base64url.
