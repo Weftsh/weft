@@ -29,6 +29,9 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - **A deploy is never built on two servers at once** where a build server builds for the others. Asked for in the same
   moment, its build ahead and its own job could go to a server each, and its `release:` command ran on both. A build
   server that goes offline part way holds the deploy back until its turn runs out, half a minute (decision 0094).
+- **The autoscaler counts the memory waiting apps need together.** Three new apps that each fit into the same last gap
+  counted as none waiting, and no server was added for the two that do not fit. Apps of a failed server take the room
+  there is first, then new apps, the oldest deploy first (decision 0025).
 
 ### Dashboard
 
@@ -96,6 +99,10 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ### Apps on several servers
 
+- **With both x86_64 and aarch64 servers, a build is handed only to a server that can run it.** A build server builds for
+  servers with its own kind of processor, and a server with no such build server builds its deploys itself. The autoscaler
+  neither moves nor spreads an app to a server of the other kind: `weft activity` says when that keeps a server it would
+  have removed. It counts for a server once its agent runs this release (decision 0094).
 - The autoscaler moves an app off a busy server only to a server labelled for it: production to one that takes `prod`,
   previews to one that takes `preview`. It could move a production to a server you keep for previews or builds. With no
   such server quiet, it adds one, or holds at your limit, and the activity log says so (decision 0093).

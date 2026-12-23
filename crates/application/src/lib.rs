@@ -79,6 +79,7 @@ pub mod metrics;
 pub mod moving;
 mod moving_relief;
 mod moving_spreads;
+mod moving_target;
 mod moving_undrain;
 mod moving_words;
 pub mod names;

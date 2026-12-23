@@ -8,12 +8,13 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use weft_domain::{
     BuildEnd, Job, JobId, JobState, Lease, Revision, RevisionId, RevisionStatus, ServerId, ServerRecord,
-    Timestamp, builds_for_others, hands_builds_over, prebuild_failed,
+    Timestamp, builds_for_others, hands_builds_over, may_build_for, prebuild_failed,
 };
 use weft_ports::{Clock, DeploymentStore, Ids, JobQueue, JobQueueError, MoveStore, ServerStore, SpreadStore};
 
 use crate::builds::{BuildError, Builds};
 use crate::free_gate::PlanGate;
+use crate::placing::app_of;
 
 /// Why a prebuild nobody needs any more is closed without being built.
 const NOT_NEEDED: &str = "its app's server took the deploy's job first: nothing was built ahead";
@@ -29,18 +30,18 @@ pub(crate) struct Ahead {
     pub(crate) built: BTreeSet<JobId>,
     /// The revisions whose deploy's job waits: only their prebuilds are built.
     pub(crate) waiting: BTreeSet<RevisionId>,
-    /// Whether the asking server builds for others, so may take a prebuild.
-    pub(crate) builds_ahead: bool,
+    /// Those of `waiting` whose prebuild the asking server may take: it builds for the server their app runs on.
+    pub(crate) builds: BTreeSet<RevisionId>,
     /// Whether a prebuild was queued just now, which a build server's held claim should hear of.
     pub(crate) queued: bool,
 }
 
 impl Ahead {
-    /// Whether the asking server may take `job` as far as prebuilds go: a prebuild only if it builds for others and
-    /// the deploy's job still waits; a deploy's job unless it waits for its prebuild.
+    /// Whether the asking server may take `job` as far as prebuilds go: a prebuild only if it builds for the
+    /// app's server and the deploy's job still waits; a deploy's job unless it waits for its prebuild.
     pub(crate) fn allows(&self, job: &Job) -> bool {
         if job.kind.is_ahead() {
-            self.builds_ahead && self.waiting.contains(job.kind.revision())
+            self.builds.contains(job.kind.revision())
         } else {
             !self.held.contains(&job.id)
         }
@@ -72,9 +73,8 @@ impl<
             .filter(|job| job.kind.is_deploy())
             .map(|job| job.kind.revision().clone())
             .collect();
-        let builds_ahead =
-            records.iter().any(|record| &record.id == server && builds_for_others(record, now));
-        let mut ahead = Ahead { waiting: deploys, builds_ahead, ..Ahead::default() };
+        let builds = self.builds_ahead(server, records, waiting, &deploys).await?;
+        let mut ahead = Ahead { waiting: deploys, builds, ..Ahead::default() };
         for stale in
             waiting.iter().filter(|job| job.kind.is_ahead() && !ahead.waiting.contains(job.kind.revision()))
         {
@@ -105,6 +105,35 @@ impl<
             }
         }
         Ok(ahead)
+    }
+
+    /// The revisions among `deploys` whose prebuild waits and `server` may build: for the server their app runs on, as
+    /// that server asks whether to wait for it (`may_build_for`).
+    async fn builds_ahead(
+        &self,
+        server: &ServerId,
+        records: &[ServerRecord],
+        waiting: &[Job],
+        deploys: &BTreeSet<RevisionId>,
+    ) -> Result<BTreeSet<RevisionId>, BuildError> {
+        let now = self.clock.now();
+        let mut builds = BTreeSet::new();
+        let asking = records.iter().find(|r| &r.id == server && builds_for_others(r, now));
+        let prebuilds: Vec<&Job> = waiting
+            .iter()
+            .filter(|job| job.kind.is_ahead() && deploys.contains(job.kind.revision()))
+            .collect();
+        let Some(asking) = asking.filter(|_| !prebuilds.is_empty()) else { return Ok(builds) };
+        let moving = self.servers.moving().await?;
+        let placements = self.servers.placements().await?;
+        for prebuild in prebuilds {
+            let on = self.server_of(&app_of(prebuild), &placements, &moving).await?;
+            let on = on.and_then(|on| records.iter().find(|r| r.id == on));
+            if on.is_some_and(|on| may_build_for(asking, on, now)) {
+                builds.insert(prebuild.kind.revision().clone());
+            }
+        }
+        Ok(builds)
     }
 
     /// What a job just claimed by `server` comes to: itself to hand out, or nothing when it was closed with no work: a

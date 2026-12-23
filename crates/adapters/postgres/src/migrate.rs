@@ -123,7 +123,8 @@ const MIGRATIONS: &[Migration] = &[
     (113, "clients_that_read", include_str!("../migrations/0113_clients_that_read.sql")),
     (114, "stands_in_for", include_str!("../migrations/0114_stands_in_for.sql")),
     (115, "edge_routes", include_str!("../migrations/0115_edge_routes.sql")),
-    (116, "promoted_from", include_str!("../migrations/0116_promoted_from.sql")),
+    (116, "processor_kinds", include_str!("../migrations/0116_processor_kinds.sql")),
+    (117, "promoted_from", include_str!("../migrations/0117_promoted_from.sql")),
 ];
 
 /// An arbitrary, fixed key for `pg_advisory_xact_lock`: "weft" in ASCII.

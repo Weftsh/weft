@@ -87,6 +87,17 @@ impl Arch {
             Self::Aarch64 => "aarch64",
         }
     }
+
+    /// The kind `as_str` names; `None` for any other.
+    pub fn parse(text: &str) -> Option<Self> {
+        [Self::X86_64, Self::Aarch64].into_iter().find(|arch| arch.as_str() == text)
+    }
+}
+
+/// Whether two servers are known to differ in their processor's kind, so that a build made on one may not run on the
+/// other: both have said theirs, and they are not the same (decision 0094).
+pub fn known_to_differ(one: Option<Arch>, other: Option<Arch>) -> bool {
+    one.zip(other).is_some_and(|(one, other)| one != other)
 }
 
 /// How the connecting user becomes root.
@@ -223,6 +234,16 @@ mod tests {
 
     const UBUNTU: &str =
         "PRETTY_NAME=\"Ubuntu 24.04.1 LTS\"\nNAME=\"Ubuntu\"\nVERSION_ID=\"24.04\"\nID=ubuntu\n";
+
+    #[test]
+    fn servers_are_known_to_differ_only_when_both_said_their_kind_and_the_kinds_are_not_the_same() {
+        let (x86, arm) = (Arch::parse("x86_64"), Arch::parse("aarch64"));
+        assert_eq!((x86, arm, Arch::parse("riscv64")), (Some(Arch::X86_64), Some(Arch::Aarch64), None));
+        assert!(!known_to_differ(x86, x86) && !known_to_differ(arm, arm), "the same");
+        assert!(known_to_differ(x86, arm) && known_to_differ(arm, x86), "different");
+        assert!(!known_to_differ(x86, None) && !known_to_differ(None, arm), "one not said");
+        assert!(!known_to_differ(None, None), "neither said");
+    }
 
     #[test]
     fn reads_a_target_as_ssh_would() {

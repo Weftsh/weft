@@ -134,6 +134,7 @@ impl Client {
             version: Some(weft_contracts::VERSION.into()),
             memory_mb: self.memory_mb,
             cpus: self.cpus,
+            arch: Some(std::env::consts::ARCH.into()),
             address: self.address,
             folder: self.folder.as_deref().map(Into::into),
             missing: Vec::new().into(),
