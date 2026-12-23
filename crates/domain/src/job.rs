@@ -15,6 +15,10 @@ use crate::run::RunCommand;
 use crate::text::without_nul;
 use crate::time::Timestamp;
 
+#[path = "job_beside.rs"]
+mod beside;
+pub use beside::{Prebuild, deploy_key, prebuild_key};
+
 /// What a job asks an agent to do.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum JobKind {
@@ -98,8 +102,8 @@ impl JobKind {
     /// Enqueueing the same work twice yields one job: the key names the work, not the attempt.
     pub fn idempotency_key(&self) -> String {
         match self {
-            Self::Build { revision, again: None, ahead: true, .. } => format!("prebuild:{revision}"),
-            Self::Build { revision, again: None, ahead: false, .. } => format!("build:{revision}"),
+            Self::Build { revision, again: None, ahead: true, .. } => prebuild_key(revision),
+            Self::Build { revision, again: None, ahead: false, .. } => deploy_key(revision),
             Self::Build { revision, again: Some(again), .. } => {
                 format!("rebuild:{revision}:{}:{}:{}", again.server, again.folder, again.round)
             }
@@ -266,6 +270,17 @@ impl Lease {
         self.renewals = 0;
         self.state = JobState::Leased { server: server.clone(), until: now.plus(lease) };
         Ok(())
+    }
+
+    /// Ends a job that waits in one step, as `server` says, with nothing done for it.
+    pub fn close(
+        &mut self,
+        server: &ServerId,
+        now: Timestamp,
+        outcome: Result<(), String>,
+    ) -> Result<(), LeaseError> {
+        self.claim(server, now, Duration::from_millis(1))?;
+        self.finish(server, now, outcome)
     }
 
     /// Extends the lease of the server that holds it, while it still does and the job has time left.

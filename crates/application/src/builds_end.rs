@@ -52,9 +52,9 @@ impl<
         Ok(())
     }
 
-    /// Ends a deploy that waits with nothing of it built, failed for `why`, as one of `ended`. Whether it did: another of
-    /// the team's servers may have taken it since, or its project may be deleted. A claim that fails after it loses
-    /// nothing: the queue hands it out again (`expire`).
+    /// Ends a deploy that waits with nothing of it built, failed for `why`, as one of `ended`, also while a server holds
+    /// its prebuild. Whether it did: another of the team's servers may have taken it since, or its project may be
+    /// deleted. A claim that fails after it loses nothing: the queue hands it out again (`expire`).
     pub(crate) async fn refuse(
         &self,
         server: &ServerId,
@@ -63,12 +63,9 @@ impl<
         ended: &mut Ended,
     ) -> Result<bool, BuildError> {
         let (queue, now) = (Traced(self.jobs), self.clock.now());
-        let this = |candidate: &Job| candidate.id == job.id;
-        let of = std::slice::from_ref(job.kind.app().0);
-        let Some(held) = queue.claim(server, of, now, self.policy.lease, &this).await? else {
+        let Some(failed) = queue.close(&job.id, server, now, Err(why)).await? else {
             return Ok(false);
         };
-        let failed = queue.finish(&held.id, server, now, Err(why)).await?;
         let Some(revision) = self.ended_with(&failed).await? else { return Ok(false) };
         ended.add(&failed, revision);
         Ok(true)

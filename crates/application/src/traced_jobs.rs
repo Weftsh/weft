@@ -70,6 +70,21 @@ impl<J: JobQueue + ?Sized> Traced<'_, J> {
         Ok(job)
     }
 
+    /// Ends the job `id`, which waits, with nothing done for it, and tells how it ended, once; none if it waits no more.
+    pub(crate) async fn close(
+        &self,
+        id: &JobId,
+        server: &ServerId,
+        now: Timestamp,
+        outcome: Result<(), String>,
+    ) -> Result<Option<Job>, JobQueueError> {
+        let closed = self.0.close(id, server, now, outcome).await?;
+        if let Some(job) = &closed {
+            ended(job, now);
+        }
+        Ok(closed)
+    }
+
     /// Fails each job whose last lease ran out, and tells how each ended, once.
     pub(crate) async fn expire(&self, now: Timestamp) -> Result<Vec<Job>, JobQueueError> {
         let expired = self.0.expire(now).await?;

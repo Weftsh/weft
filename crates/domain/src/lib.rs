@@ -296,8 +296,8 @@ pub use images::{
 pub use install_key::{InstallKey, InstallStamps};
 pub use ip_net::{IpNet, IpNetError, canonical, rate_key};
 pub use job::{
-    Job, JobKind, JobState, Lease, LeaseError, MOST_WAITING_JOBS, RAN_TOO_LONG, REBUILD_ROUND, REPORT_LOST,
-    Rebuild, STOPPED_RESPONDING,
+    Job, JobKind, JobState, Lease, LeaseError, MOST_WAITING_JOBS, Prebuild, RAN_TOO_LONG, REBUILD_ROUND,
+    REPORT_LOST, Rebuild, STOPPED_RESPONDING, deploy_key, prebuild_key,
 };
 pub use lifecycle::{AppState, IllegalTransition, LifecycleEvent, RequestHandling};
 pub use limits::AppLimits;
