@@ -108,14 +108,21 @@ impl World {
 
     /// An app placed on the team's server, setting aside `memory_mb` there.
     fn place(&self, project: &str, memory_mb: u64) {
+        self.place_on(&id("srv_own"), project, memory_mb);
+    }
+
+    fn place_on(&self, server: &ServerId, project: &str, memory_mb: u64) {
         let placement = Placement {
             project: ProjectId::parse(project).unwrap(),
             environment: EnvTarget::Production,
-            server: id("srv_own"),
+            server: server.clone(),
             memory_mb,
             placed_at: self.clock.now(),
         };
-        block_on(self.servers.place(placement)).unwrap();
+        assert!(
+            block_on(self.servers.place(placement)).unwrap().is_some(),
+            "{server} has room for {project}"
+        );
     }
 
     fn machines(&self) -> usize {
@@ -191,7 +198,7 @@ fn holds_at_the_accounts_limit_and_says_so_once() {
         world.clock.now(),
     ))
     .unwrap();
-    world.place("prj_2", 900);
+    world.place_on(&made.id, "prj_2", 512);
     let held = world.tick().expect("it says it is held");
     assert_eq!(
         (held.what.as_str(), held.done),

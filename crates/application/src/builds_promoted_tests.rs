@@ -296,6 +296,40 @@ fn places_a_promoted_folder_where_it_was_built_since_no_other_server_can_build_i
     assert_eq!(placed(&world, EnvTarget::Production), Some(server("s1")), "s2 would answer 503 for ever");
 }
 
+/// Another project's previews, holding 512 MB, placed on `on` as another control plane may place it.
+fn another_app_takes(servers: &weft_adapter_fakes::MemoryServers, on: &str) {
+    let (project, environment) = (weft_domain::ProjectId::parse("prj_other").unwrap(), EnvTarget::Preview);
+    let placed_at = Timestamp::from_millis(1_000);
+    let other = Placement { project, environment, server: server(on), memory_mb: 512, placed_at };
+    assert!(block_on(servers.place(other)).unwrap().is_some());
+}
+
+#[test]
+fn places_a_promoted_folder_where_it_was_built_however_full_that_server_is() {
+    let world = World::new();
+    called_in(&world, "s1", 768);
+    let folder = folder_on(&world, "s1");
+    another_app_takes(&world.servers, "s1");
+    called_in(&world, "s2", 4096);
+    promoted_itself(&world, &folder);
+    assert_eq!(placed(&world, EnvTarget::Production), Some(server("s1")), "s2 cannot build it");
+}
+
+/// s1, with the previews, has room for production until right after the look at the team's servers.
+#[test]
+fn places_a_promoted_preview_elsewhere_when_the_room_beside_the_previews_is_taken_meanwhile() {
+    for (s2, lands_on) in [(4096, "s2"), (256, "s1")] {
+        let world = World::new();
+        called_in(&world, "s1", 1000);
+        let preview = preview_on(&world, "s1");
+        called_in(&world, "s2", s2);
+        world.servers.after_the_next_look(|servers| another_app_takes(servers, "s1"));
+        promoted_itself(&world, &preview);
+        let on = placed(&world, EnvTarget::Production);
+        assert_eq!(on, Some(server(lands_on)), "s2 has {s2} MB, and with the previews at the latest");
+    }
+}
+
 #[test]
 fn never_goes_back_to_a_deployment_made_as_a_preview() {
     let (world, folder) = folder_beside_a_production_server();
