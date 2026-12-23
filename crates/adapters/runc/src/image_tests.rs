@@ -281,6 +281,39 @@ pub(crate) fn image_of(program: &str, rootfs: &Path) -> String {
     format!("/bin/{name}")
 }
 
+/// Starts what `app_on` makes for a port, the first of `ports` no other program holds: each was let go of for pasta to
+/// bind, and another test may have taken it first. What it started, and the port.
+pub(crate) fn start_on_one_of(
+    ports: impl IntoIterator<Item = u16>,
+    runtime: &crate::RuncRuntime,
+    app_on: impl Fn(u16) -> ProcessSpec,
+) -> (ProcessSpec, u16) {
+    for port in ports.into_iter().take(5) {
+        let spec = app_on(port);
+        match runtime.start(&spec) {
+            Ok(()) => return (spec, port),
+            Err(error) => assert!(error.to_string().contains("Address already in use"), "{error}"),
+        }
+    }
+    panic!("every port the app was to be reached on was taken");
+}
+
+/// As when another test takes the port between its pick and pasta's bind.
+#[test]
+fn starts_an_app_on_another_port_where_another_program_took_the_first() {
+    let fixture = crate::runtime::tests::fixture();
+    let build = crate::runtime::tests::build(&fixture, "rev_1");
+    let another = weft_testkit::listener();
+    let taken = another.local_addr().unwrap().port();
+    let ports = std::iter::once(taken).chain(std::iter::repeat_with(weft_testkit::free_port));
+    let (_, port) = start_on_one_of(ports, fixture.runtime(), |port| {
+        let mut spec = crate::runtime::tests::spec("prj_1.rev_1.web", "exec sleep 60", &build);
+        spec.env.push(("PORT".to_owned(), port.to_string()));
+        spec
+    });
+    assert_ne!(port, taken);
+}
+
 #[test]
 fn runs_an_image_in_a_network_of_its_own_reached_on_the_servers_loopback() {
     use std::io::Write;
@@ -296,13 +329,12 @@ fn runs_an_image_in_a_network_of_its_own_reached_on_the_servers_loopback() {
         exposed_ports: vec![3000],
         ..ImageConfig::default()
     };
-    let port = weft_testkit::free_port();
     let id = "prj_1.rev_1.web";
-    let spec = ProcessSpec {
-        image: Some(ImageProcess { rootfs: rootfs.clone(), config, port }),
+    let ports = std::iter::repeat_with(weft_testkit::free_port);
+    let (_, port) = start_on_one_of(ports, runtime, |port| ProcessSpec {
+        image: Some(ImageProcess { rootfs: rootfs.clone(), config: config.clone(), port }),
         ..crate::runtime::tests::spec(id, "", &build)
-    };
-    runtime.start(&spec).unwrap();
+    });
     crate::runtime::tests::eventually(|| runtime.listening(id) == Some(true));
     assert_eq!(runtime.listening("prj_1.rev_1.other"), None, "nothing is known of a container never started");
     let mut visitor = std::net::TcpStream::connect((std::net::Ipv4Addr::LOCALHOST, port)).unwrap();

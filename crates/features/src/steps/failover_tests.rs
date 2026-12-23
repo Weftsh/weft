@@ -1,7 +1,6 @@
 //! The scenario's routers are asked as the control plane asks a server's router.
 
 use std::io::{Read, Write};
-use std::net::TcpListener;
 use std::time::Duration;
 
 use weft_domain::{CHECK_TIMEOUT, Found};
@@ -11,8 +10,8 @@ use super::ScenarioRouters;
 
 /// A router on 127.0.0.1 that answers its one request `after` it arrives: its port.
 fn slow_router(after: Duration) -> u16 {
-    let port = weft_testkit::free_port();
-    let listener = TcpListener::bind(("127.0.0.1", port)).unwrap();
+    let listener = weft_testkit::listener();
+    let port = listener.local_addr().unwrap().port();
     std::thread::spawn(move || {
         let (mut stream, _) = listener.accept().unwrap();
         let mut head = [0; 1024];

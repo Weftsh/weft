@@ -111,6 +111,7 @@ pub(crate) fn static_checks(root: &Path) -> Result {
     problems.extend(crate::agent_reading::shape(root, &files));
     problems.extend(crate::site_buttons::shape(root, &files));
     problems.extend(crate::cursor_paths::shape(root, &files));
+    problems.extend(crate::let_go_ports::shape(root, &files));
     problems.extend(crate::mcp_hop::shape(root, &files));
     problems.extend(crate::hygiene_root::shape(root));
     problems.extend(crate::team_sql::shape(root));
