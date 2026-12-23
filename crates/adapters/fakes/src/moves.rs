@@ -25,6 +25,7 @@ fn in_flight(moves: &BTreeMap<MoveId, Move>, ours: impl Fn(&Move) -> bool) -> Ve
 impl MemoryServers {
     /// Books `booking` if it may be; one that evens servers out only while the pool is as `seen` when it was decided.
     fn book_if(&self, booking: Move, seen: Option<&EvenSeen>) -> bool {
+        self.about_to_book();
         let servers = lock(&self.0);
         let placements = lock(&self.2);
         let mut moves = lock(&self.3);

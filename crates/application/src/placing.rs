@@ -186,7 +186,7 @@ impl<S: ServerStore + MoveStore + SpreadStore + ?Sized, C: Clock + ?Sized> Placi
                 placed_at: now,
             };
             // The compare-and-set: whichever placement is there afterwards is the one that counts.
-            // Nothing placed: the server stopped standing active since it was read.
+            // Nothing placed: the server stopped standing active, or its room was taken, since it was read.
             let Some(won) = self.servers.place(mine).await? else { continue };
             if &won.server == server {
                 return Ok(Some(app.clone()));
