@@ -43,9 +43,9 @@ pub struct PoolServer {
     /// Whether its apps may move to another server (decision 0071): not while one is a production whose custom
     /// domain reaches it by this server's address, which only the domain's owner can point elsewhere.
     pub movable: bool,
-    /// Named by its team's edge as the holder of the edge address or the one standing by (decision 0086): it is
-    /// kept, since removing it would leave the address with one server, or none, until a look at the edge finds
-    /// another.
+    /// Kept for its team's edge (`EdgeRecord::keeps`, decision 0086). Removing one it names, as the holder of the edge
+    /// address or the one standing by, would leave the address with one server, or none, until a look at the edge finds
+    /// another; and one the address may still be routed to passes on the visitors who arrive there.
     pub edge: bool,
     /// Whether a production may spread to it (decision 0178): labelled for production, and its agent says it takes
     /// spreads.
@@ -121,7 +121,7 @@ pub enum Scaling {
     Drain(ServerId),
     /// Put a draining server back to work instead of creating a new one.
     Undrain(ServerId),
-    /// Destroy an empty, draining server.
+    /// Destroy an empty, draining server that the edge has let go.
     Destroy(ServerId),
     /// Move one app off a busy server to a quiet one with room for it.
     Relieve {
@@ -160,9 +160,7 @@ pub fn decide(
 ) -> Scaling {
     // Only a server Weft made is its to destroy, or to put back to work: one the team connected and a person
     // drained stays as they left it.
-    if let Some(empty) =
-        pool.servers.iter().find(|s| s.state == PoolState::Draining && s.apps == 0 && s.removable)
-    {
+    if let Some(empty) = pool.servers.iter().find(|s| s.state == PoolState::Draining && may_go(s)) {
         return Scaling::Destroy(empty.id.clone());
     }
     if pool.servers.iter().any(|s| s.state == PoolState::Provisioning) {
@@ -259,9 +257,7 @@ pub fn still_valid(decision: &Scaling, pool: &Pool) -> bool {
                 && active_count(pool) > 1
         }
         Scaling::Undrain(id) => state_of(id).is_some_and(|s| s.state == PoolState::Draining && s.removable),
-        Scaling::Destroy(id) => {
-            state_of(id).is_some_and(|s| s.state == PoolState::Draining && s.apps == 0 && s.removable)
-        }
+        Scaling::Destroy(id) => state_of(id).is_some_and(|s| s.state == PoolState::Draining && may_go(s)),
         Scaling::Relieve { from, to, project, environment } => {
             let app = state_of(from).filter(|s| s.state == PoolState::Active).and_then(|s| {
                 s.load
@@ -302,6 +298,11 @@ pub(crate) fn active_memory(pool: &Pool, without: Option<&ServerId>) -> (u64, u6
 /// `part` is more than `percent` of `whole`. An empty whole is full: nothing fits in it.
 pub(crate) fn above(part: u64, whole: u64, percent: u8) -> bool {
     u128::from(part) * 100 > u128::from(whole) * u128::from(percent)
+}
+
+/// Whether a draining server may be destroyed: only one Weft made, with no apps, that the edge does not keep.
+const fn may_go(server: &PoolServer) -> bool {
+    server.removable && server.apps == 0 && !server.edge
 }
 
 /// The draining server Weft made with the lowest id.

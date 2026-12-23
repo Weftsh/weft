@@ -46,6 +46,8 @@ pub mod edge;
 mod edge_addresses;
 mod edge_asked;
 mod edge_choosing;
+mod edge_leaving;
+mod edge_moves;
 mod edge_on;
 mod edge_region;
 mod ended;

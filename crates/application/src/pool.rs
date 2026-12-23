@@ -28,7 +28,8 @@ pub struct Waiting<'a> {
 /// account's limit. An app moving off a server counts as one of its apps
 /// until its move is over, and a pinned production that moved off it for as long as it forwards its domains, so
 /// the server is not destroyed while it still forwards (decision 0071); a server running a pinned production keeps
-/// its apps. A server the team's `edge` names is kept as well (decision 0086). A spread holds its room and counts as
+/// its apps. A server the team's `edge` names, or whose address may lead visitors to it, is kept as well (decision
+/// 0086). A spread holds its room and counts as
 /// one of its server's apps until it is gone (decision 0178), and a server takes spreads where it takes productions and
 /// its agent says it takes spreads. What each server is labelled for says which apps may move to it.
 pub fn pool_of(
@@ -64,7 +65,7 @@ pub fn pool_of(
             },
             removable: made.iter().any(|m| m.id == c.id),
             movable: !keeps(&c.id),
-            edge: edge.is_some_and(|e| e.names(&c.id)),
+            edge: edge.is_some_and(|e| e.keeps(&c.id, now)),
             memory_total_mb: c.memory_total_mb,
             memory_reserved_mb: c.memory_reserved_mb,
             apps: u32::try_from(apps_on(&c.id, whereabouts)).unwrap_or(u32::MAX),

@@ -318,6 +318,7 @@ async fn turning_edge_mode_off_says_each_record_to_change_by_hand() {
         region: Some("fsn1".into()),
         holder: Some(ServerId::parse("srv_1").unwrap()),
         standby: None,
+        routes: Default::default(),
         revision: 0,
         since: weft_domain::Timestamp::from_millis(1_000),
         ending: None,
