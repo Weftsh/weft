@@ -569,7 +569,9 @@ A new one goes at the end, under 600 characters; what takes more goes to `docs/s
   is spawned (`tokio::spawn`), away from that thread (`ask` in `crates/features/src/steps/https.rs`).
 - A scenario's second server could not start: "srv_2's router cannot listen at 127.0.0.2: Address already in use" (`main`,
   run 51100211406). The pool's port was free at the first address and taken at the second. A pool holds its port at every
-  address from its first server on (`places` in `crates/features/src/steps/pool.rs`).
+  address from its first server on (`Places` in `crates/features/src/steps/places.rs`). Its HTTPS port was still picked
+  and let go of ("HTTPS at 127.0.0.1:21284: Address already in use", run 51365461412): it is held the same way now, and a
+  router is given a listener for it, never an address to bind later.
 - A scenario's step that stands in for a timer waited out the servers' held claims (20 s) and met its time limit on GitHub's
   runner: it changed what they wait for and told nobody. Such a step announces what it did, as the timer does
   (`state.changes.announce`). Told at once, `moves.feature` then failed every time, on a fault the wait had hidden.

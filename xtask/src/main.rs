@@ -18,6 +18,7 @@ mod dashboard;
 mod deploy_scripts;
 #[cfg(test)]
 mod factory_check_tests;
+mod factory_scripts;
 mod fuzz;
 mod gates;
 mod hygiene_root;

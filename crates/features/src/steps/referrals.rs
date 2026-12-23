@@ -4,10 +4,8 @@
 use std::sync::Arc;
 
 use cucumber::{given, then, when};
-use weft_adapter_crypto::HmacSha256;
 use weft_adapter_fakes::FakeStripe;
 use weft_domain::{GitHubLogin, TeamBilling, TeamId};
-use weft_ports::{Clock, MessageAuth};
 
 use super::billing::SECRET;
 use super::projects::start_control_plane;
@@ -135,28 +133,8 @@ async fn paid_invoice(world: &mut Weft, amount_paid: i64) {
             "status": "paid"
         }}
     });
-    let body = event.to_string();
-    let now = world.clock.as_ref().expect("clock").now().as_millis() / 1000;
-    let tag: String = HmacSha256::new(SECRET)
-        .sign(format!("{now}.{body}").as_bytes())
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect();
-    let url = format!("{}/v1/webhooks/stripe", world.api.clone().expect("api"));
-    let answer = tokio::task::spawn_blocking(move || {
-        let agent: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).build().into();
-        agent
-            .post(&url)
-            .header("stripe-signature", &format!("t={now},v1={tag}"))
-            .send(&body)
-            .unwrap()
-            .status()
-            .as_u16()
-    })
-    .await
-    .unwrap();
+    let answer = super::billing::deliver(world, event.to_string(), SECRET).await;
     assert_eq!(answer, 200, "invoice.paid webhook");
-    world.stripe_answer = Some(answer);
 }
 
 #[when(regex = r"^their first paid invoice clears for \$(\d+)(?: again)?$")]
