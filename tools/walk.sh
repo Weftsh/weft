@@ -13,12 +13,17 @@
 #   WALK_OUT=<folder>     where this walk is kept, target/walk unless said: its transcripts, screens and logs
 #   WALK_KEEP=1           leave the stack up afterwards           WALK_PATIENCE=3       longer waits, on a busy machine
 #
-# It needs root, runc and the four debug binaries, the dashboard and Chromium (docs/e2e.md, "The walk"), and about
-# fifteen minutes; one area takes one to four. Two walks must not run at once: the stack's ports are fixed.
+# A whole walk builds the programs and screens it walks; one of some areas takes those that are there. It needs root,
+# runc, Chromium and what builds them (docs/e2e.md, "The walk"), and about fifteen minutes; one area takes one to four.
+# Two walks must not run at once: the stack's ports are fixed.
 set -u
 ROOT=$(cd "$(dirname "$0")/.." && pwd); WALK=$ROOT/tools/walk; RECORDED=$WALK/recorded
 TREE=$(cd "${WALK_TREE:-$ROOT}" && pwd) || exit 2
 OUT=${WALK_OUT:-$TREE/target/walk}
+
+# A walk of every area builds what it walks, and with no step failing is written down, for the Release workflow to ask
+# after. It is built as who called sudo, so that their checkout stays theirs to build in.
+whole() { [ -n "${WALK_ONLY:-}" ] || (cd "$TREE" && "$@" "$TREE"); }
 
 mode=${1:-steps}; [ $# -eq 0 ] || shift
 case $mode in
@@ -34,21 +39,25 @@ tests() { local said; said=$(node --test "$@" 2>&1) || { echo "$said"; return 1;
 # What was recorded before is not held to anything by a walk that records it anew.
 for test in "$WALK"/*.test.mjs; do [ "$mode" = record ] && [ "${test##*/}" = recorded.test.mjs ] || set -- "$@" "$test"; done
 tests "$@" || exit 2
+whole "$WALK/as-caller.sh" sh "$WALK/walked.sh" build || exit 2
 "$WALK/run.sh" "$TREE" "$OUT"; walked=$?
 [ "$walked" -le 1 ] || exit "$walked"
+# Its verdict is its steps', so what answers otherwise than recorded does not keep it from being written down.
+[ "$mode" = record ] || [ "$walked" -ne 0 ] || whole sh "$WALK/walked.sh" write || exit 1
 [ "$mode" != steps ] || exit "$walked"
 if [ "$mode" = check ]; then
   node "$WALK/compare.mjs" "$RECORDED" "$OUT" || { echo "read what differs: some of it can be what else was walked at the time; if it is meant, tools/walk.sh record"; exit 1; }
   exit "$walked"
 fi
 # An area that ended before it wrote anything down is not among what is read here: the walk itself says so.
-recorded=0; failed=$walked; mkdir -p "$RECORDED"
+recorded=0; failed=$walked; (cd "$ROOT" && "$WALK/as-caller.sh" mkdir -p "$RECORDED")
 for norm in "$OUT"/norm/*.txt; do
   area=$(basename "$norm" .txt)
   if grep -qE '^\[[^]]*\] FAIL' "$OUT/said/$area.txt"; then echo "=== $area: not recorded, since a step of it failed"; failed=1; continue; fi
-  cp "$norm" "$RECORDED/$area.txt"; recorded=$((recorded + 1))
+  cp "$norm" "$RECORDED/$area.txt" || { failed=1; continue; }; recorded=$((recorded + 1))
 done
 echo "recorded $recorded areas in tools/walk/recorded; read what changed with git diff"
 # What was just written is held to hold nothing secret.
 tests "$WALK/recorded.test.mjs" || exit 1
+[ "$failed" -ne 0 ] || [ "$walked" -ne 0 ] || whole sh "$WALK/walked.sh" write || exit 1
 exit "$failed"

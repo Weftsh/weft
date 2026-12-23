@@ -13,6 +13,8 @@ function walked(mode, walks) {
   const walk = path.join(at, "tools/walk");
   fs.mkdirSync(path.join(walk, "recorded"), { recursive: true });
   fs.copyFileSync(path.join(import.meta.dirname, "../walk.sh"), path.join(at, "tools/walk.sh"));
+  fs.copyFileSync(path.join(import.meta.dirname, "as-caller.sh"), path.join(walk, "as-caller.sh"));
+  fs.writeFileSync(path.join(walk, "walked.sh"), ""); // It builds first and writes down last: walked.test.mjs.
   for (const tests of ["recorded", "shop"]) fs.writeFileSync(path.join(walk, `${tests}.test.mjs`), "");
   fs.writeFileSync(path.join(walk, "recorded/shop.txt"), "before\n");
   fs.writeFileSync(path.join(walk, "run.sh"), `#!/bin/bash\nmkdir -p "$2/norm" "$2/said"\n${walks}\n`, { mode: 0o755 });

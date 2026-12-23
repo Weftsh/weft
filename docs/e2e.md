@@ -51,23 +51,26 @@ report to read: a difference is a change somebody should have meant, or somethin
 else was walked at the time, the day), until #312 has shown that the same code reads the same.
 
 ```sh
-sudo tools/walk.sh steps                 # every area, and so without `steps`; exit 0: no step failed, 1: one did, 2: it could not start
-sudo tools/walk.sh check                 # the same, then what answers otherwise than tools/walk/recorded; 1 for that too
-sudo WALK_ONLY=shop tools/walk.sh        # one area, or some: WALK_ONLY="shop previews"
-sudo tools/walk.sh record                # after a change that means to answer otherwise: records them, to read with git diff
-tools/walk.sh calls shop | head -1       # the recorded calls as lines of JSON, each whole enough to send again
-sudo WALK_KEEP=1 WALK_ONLY=shop tools/walk.sh; sudo tools/walk.sh --stop   # leaves the stack up to look at, then stops it
-WALK_TREE=../weft-before WALK_OUT=/tmp/before tools/walk.sh; tools/walk.sh compare /tmp/before target/walk   # two trees
+sudo env "PATH=$PATH" tools/walk.sh steps            # every area, and so without `steps`; exit 0: no step failed, 1: one did, 2: it could not start
+sudo env "PATH=$PATH" tools/walk.sh check            # the same, then what answers otherwise than tools/walk/recorded; 1 for that too
+sudo env "PATH=$PATH" WALK_ONLY=shop tools/walk.sh   # one area, or some: WALK_ONLY="shop previews"
+sudo env "PATH=$PATH" tools/walk.sh record           # after a change that means to answer otherwise: records them, to read with git diff
+tools/walk.sh calls shop | head -1                   # the recorded calls as lines of JSON, each whole enough to send again
+sudo env "PATH=$PATH" WALK_KEEP=1 WALK_ONLY=shop tools/walk.sh; sudo tools/walk.sh --stop   # leaves the stack up to look at, then stops it
+sudo env "PATH=$PATH" WALK_TREE=../weft-before WALK_OUT=/tmp/before tools/walk.sh; tools/walk.sh compare /tmp/before target/walk   # two trees
 ```
 
 It takes fifteen to twenty-five minutes on four processors, by what else they do, one area one to six, and needs root,
 runc, buildah, Postgres, `ip` (iproute2), a `pasta` as new as Weft's install puts on a server (on Ubuntu 24.04 an agent
-replaces its own, decision 0202, which it cannot during a walk), and what `gates` needs for the web; built first: the four debug binaries
-(`cargo build -p weft-control-plane -p weft-agent -p weft-router -p weft-cli`) and the dashboard
-(`pnpm --dir web/dashboard build`). It builds the marketing site when `web/site/dist` is missing, installs moto in
-`~/.cache/weft-walk` once, and makes Chrome's image for previews' screenshots, kept in `~/.cache/weft-walk/images` or the
-folder `WALK_IMAGES` names (`tools/e2e/chrome-image.sh`; without it, their steps say so). On a machine shared with other
-work, `WALK_PATIENCE=3` waits longer before it says something did not happen. It stops what it started when it ends.
+replaces its own, decision 0202, which it cannot during a walk), and what `gates` needs for the web. A whole walk first
+builds what it walks: the four debug binaries, the dashboard and the marketing site, with the `cargo` and `pnpm` on its
+path (sudo's own has no `~/.cargo/bin`, so it is given yours), as you where the checkout is yours, so that it stays
+yours. One of some areas takes what is there, and builds only a marketing site that is missing; build the rest with
+`cargo build -p weft-control-plane -p weft-agent -p weft-router -p weft-cli` and
+`(cd web && pnpm install --frozen-lockfile && pnpm --dir dashboard build)`. It installs moto in `~/.cache/weft-walk` once, and makes Chrome's image for previews'
+screenshots, kept in `~/.cache/weft-walk/images` or the folder `WALK_IMAGES` names (`tools/e2e/chrome-image.sh`; without
+it, their steps say so). On a machine shared with other work, `WALK_PATIENCE=3` waits longer before it says something
+did not happen. It stops what it started when it ends.
 
 A step that wants something of the app waits for the app's own word of it (`until`): that something was sent, or that a
 second has passed, says nothing of a busy machine. A fixed `sleep` stands only where a step looks that something does not
@@ -102,6 +105,13 @@ Screens are kept in `target/walk/shots`, at 1280 and 375 wide, to be looked at.
 `tools/walk/releases.sh <tree> <folder> [<the four programs of the release before>]` and named with `WALK_RELEASES`;
 without them its steps say so. Three addresses of 95.217.0.0/24 stand for public ones: this machine's own for as long
 as a walk runs, so that nothing sent to them leaves it.
+
+A whole walk with no step failing, of a commit with nothing uncommitted beside it, writes `tools/walk/recorded/walked`:
+the commit walked and git's ids of what may ship of it, on one line; not for another checkout's (`WALK_TREE`). A walk that
+passed and could not be written down ends in 1. Two branches that each wrote one conflict there: keep either, and walk
+what the merge ships before a release. The Release workflow refuses a commit that ships anything else
+(`tools/walk/walked.sh`, decision 0237), so walk `main` with `record` and merge the recordings before a release. One that
+cannot wait for that is started with a reason in `unwalked`, which its notes then hold.
 
 What takes another machine, a public name or real time stays a flow run by hand: an install over SSH (11, 41, 42), an
 upgrade with the suites' own releases (101, 102), load (103), snapshots (31), edge mode (74).

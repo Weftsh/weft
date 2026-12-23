@@ -57,7 +57,7 @@ for b in weft-control-plane weft-agent weft-router weft; do
 done
 [ -d "$TREE/web/dashboard/out" ] || { echo "no $TREE/web/dashboard/out: (cd web && pnpm install --frozen-lockfile && pnpm --dir dashboard build)"; exit 2; }
 if [ ! -d "$TREE/web/site/dist" ]; then
-  say "building the marketing site"; (cd "$TREE/web" && pnpm --dir site build) > /tmp/walk-site-build.log 2>&1 || { tail -20 /tmp/walk-site-build.log; exit 2; }
+  say "building the marketing site"; (cd "$TREE/web" && "$HERE/as-caller.sh" pnpm --dir site build) > /tmp/walk-site-build.log 2>&1 || { tail -20 /tmp/walk-site-build.log; exit 2; }
 fi
 MOTO=${WALK_MOTO:-$HOME/.cache/weft-walk/moto}
 [ -x "$MOTO/bin/moto_server" ] || { say "installing moto in $MOTO"; mkdir -p "$(dirname "$MOTO")"; python3 -m venv "$MOTO" && "$MOTO/bin/pip" install -q 'moto[server]' || exit 2; }
