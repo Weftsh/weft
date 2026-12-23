@@ -155,8 +155,8 @@ GitHub asks every pull request to `main` for `gates`, `signed` and `factory` (de
 `review-pass` is on and both verdicts pass the newest commit, with `Architecture: sound` where that is asked. A verdict on
 an earlier commit counts while all that came after it are merges of a commit `main` has been at, each exactly what git
 makes of its two parents. Only `CHANGELOG.md`, `skills/weft/reference.md` and `docs/openapi.json` may differ, because CI
-compares them. `merge.py` holds that rule for the check and the merger both (decision 0255). What cannot be found out does
-not count.
+compares them. `merge.py` holds that rule for the check and the merger both (decision 0256). What cannot be found out does
+not count, and a pull request with a data migration needs both verdicts on its newest commit.
 
 The merger asks for more than that: green CI and no conflict. A revert that undoes exactly the newest merge, and nothing
 in the database, needs no verdicts. Any other revert does: it starts at `needs-qa`.

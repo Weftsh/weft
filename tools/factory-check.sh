@@ -1,5 +1,5 @@
 #!/bin/sh
-# Whether a pull request may merge (decisions 0242, 0255): its newest commit was used by QA and read by the reviewer, and
+# Whether a pull request may merge (decisions 0242, 0256): its newest commit was used by QA and read by the reviewer, and
 # both passed it, or passed one that only merges of `main` came after, each as git makes it by itself. A change to the
 # rules, the checks or the pipeline was also called sound by the reviewer. No person is waited for. A label alone is not
 # enough, because it stays on when somebody pushes again. A refusal here is not a fault in the code.
@@ -54,13 +54,14 @@ answer() {
       | {pass: (first_line | endswith("PASS")), commit: ([scan("Commit `([0-9a-f]{40})`")[0]][0]),
           sound: ([lines[] | select(startswith("Architecture:"))] | unique == ["Architecture: sound"])}] | last;
   $pull[0] as $pr | $pr.head.sha as $commit | [$pr.labels[].name] as $labels
-  # The commits a verdict may name: the newest, and what `still_counts` found.
-  | [$commit, ($counts | split("\n")[])] as $current
   # Every path it touches, the old one of a file that moved too. GitHub lists 3000 files and no more: a list that is
   # short of what the pull request counts may leave anything out.
   | [$files[0][][] | .filename, (.previous_filename // empty)] as $paths
   | (([$files[0][][]] | length) != $pr.changed_files) as $cut
   | def touches($pattern): $cut or any($paths[]; test($pattern));
+  # The commits a verdict may name: the newest, and what `still_counts` found. A data migration was tested on the `main` of
+  # that day, so there only the newest counts, as for the merger.
+  [$commit, (if touches("(^|/)migrations/") then empty else $counts | split("\n")[] end)] as $current |
   # What agents work by, what holds a change to it, and what CI and a deploy run. The two left out first are lists that
   # a change adds its own line to.
   touches("^(?!docs/working/known-fixes\\.md$|\\.github/cla-signatures\\.txt$)("

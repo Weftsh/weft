@@ -136,6 +136,30 @@ fn a_verdict_counts_when_only_merges_of_main_came_after_it() {
 }
 
 #[test]
+fn what_lies_more_than_eleven_merges_back_does_not_count() {
+    let history = History::new("limit");
+    for n in 0..11 {
+        history.on("main", &[("b.rs", &lines(&format!("main {n}\n")))]);
+        history.merge("main", &[]);
+    }
+    history.holds();
+    history.on("main", &[("b.rs", "main\n")]);
+    history.merge("main", &[]);
+    history.is_older();
+}
+
+#[test]
+fn a_data_migration_is_looked_at_again_after_a_merge_of_main() {
+    let mut history = History::new("migration");
+    std::fs::create_dir_all(history.dir.join("github/migrations")).unwrap();
+    history.tested = history.commit(&[("migrations/0002.sql", "ours\n")]);
+    history.holds();
+    history.on("main", &[("b.rs", "main\n")]);
+    history.merge("main", &[]);
+    history.is_older();
+}
+
+#[test]
 fn what_ci_makes_again_and_compares_may_be_settled_by_hand() {
     let mut history = History::new("compared");
     std::fs::create_dir_all(history.dir.join("github/skills/weft")).unwrap();
