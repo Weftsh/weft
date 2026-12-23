@@ -40,10 +40,8 @@ pub async fn books_no_move_that_no_longer_fits_its_target(store: &(impl ServerSt
     assert!(store.book(shop_moves(88)).await.unwrap(), "what the move holds fills srv_2 exactly");
 }
 
-/// srv_2 has 2048 MB: docs, a spread of blog, and the move of shop, each of 512, leave 512.
-pub async fn counts_placements_bookings_and_spreads_as_taken_when_it_places_and_books(
-    store: &(impl ServerStore + MoveStore + SpreadStore),
-) {
+/// srv_2 with 2048 MB, on which docs, a spread of blog and then the move of shop each hold 512. The spread.
+async fn holds_one_of_each(store: &(impl ServerStore + MoveStore + SpreadStore)) -> Spread {
     shop_beside_docs(store, Some(2048)).await;
     called_in(store, "srv_3", &ours()).await;
     placed(store, "blog", "srv_3").await;
@@ -59,6 +57,13 @@ pub async fn counts_placements_bookings_and_spreads_as_taken_when_it_places_and_
     assert!(store.spread(blog.clone(), at(0)).await.unwrap());
     assert!(!store.book(shop_moves(1025)).await.unwrap(), "docs and blog's spread leave 1024");
     assert!(store.book(shop_moves(512)).await.unwrap());
+    blog
+}
+
+pub async fn counts_placements_bookings_and_spreads_as_taken_when_it_places_and_books(
+    store: &(impl ServerStore + MoveStore + SpreadStore),
+) {
+    let blog = holds_one_of_each(store).await;
     assert!(!takes(store, "new", "srv_2", 513).await, "the move booked for shop holds 512 more");
     for event in [MoveEvent::Stage, MoveEvent::Switch] {
         assert!(store.advance(&id("mov_1"), event, at(6), None).await.unwrap());
