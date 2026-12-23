@@ -176,6 +176,35 @@ fn a_build_planted_in_the_bucket_is_never_unpacked() {
     assert_eq!(std::fs::read(workdir.join("server.py")).unwrap(), b"evil");
 }
 
+/// A folder's deployment has no commit to be built from: its build is taken, or the job fails and says why.
+#[test]
+fn a_folders_build_is_taken_sealed_or_refused_in_words() {
+    let (dir, bucket) = (TempDir::new("sealed-folder"), Sealing::default());
+    let workdir = dir.path().join("rev_1");
+    let take = |from| shelf::take_alone(from, "prj_1", "rev_1", &workdir);
+    let refused = |from| {
+        let why = take(from).unwrap_err();
+        assert!(!workdir.exists(), "{why}");
+        why.strip_prefix(
+            "it has no commit to build again (it was deployed from a folder, say), so its build can only be taken from \
+             the team's bucket, and could not be: ",
+        )
+        .unwrap_or_else(|| panic!("{why}"))
+        .to_owned()
+    };
+    assert_eq!(refused(Ok(None)), "the team has no bucket connected");
+    assert_eq!(refused(Err("the bucket is away".to_owned())), "the bucket is away");
+    assert_eq!(refused(Ok(Some(&*bucket))), "the bucket does not hold it");
+    let (files, packed) = (dir.path().join("files"), dir.path().join("files.tar.gz"));
+    std::fs::create_dir_all(&files).unwrap();
+    let built = Built { commit: None, note: None, spec: DeploySpec::empty(ConfigKind::Procfile) };
+    archive::pack(&files, &built, &packed).unwrap();
+    bucket.plant(&build("rev_1"), std::fs::read(&packed).unwrap());
+    assert_eq!(refused(Ok(Some(&*bucket))), NO_SEAL, "another server put it there");
+    bucket.keep_file(&build("rev_1"), &packed, None).unwrap();
+    assert_eq!(take(Ok(Some(&*bucket))), Ok(built));
+}
+
 /// While the control plane's secret key changes it names both keys; once the change ends, the new one alone.
 #[test]
 fn takes_what_either_key_sealed_while_the_control_planes_key_changes() {

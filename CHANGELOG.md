@@ -25,6 +25,10 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ### Apps on several servers
 
+- **An app deployed from a folder now moves, spreads and fails over**, where your team has a bucket: another server takes
+  its build from there. Before, a move or a drain waited 45 minutes and was cancelled, and when its server failed the app
+  had nothing to run. Where the bucket does not hold the build, the move stops at once and `weft activity` says why. It
+  works between servers whose agents run this release (decision 0096).
 - With edge mode on, the address moves first to a server whose agent says that its router passes on every app. A server
   that has just joined, or that cannot fetch its routing table, may not do so yet: it takes the address only when no
   server that does can, and never from a quiet server whose router answers. Until your servers have this release's
