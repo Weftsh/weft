@@ -219,7 +219,7 @@ servers.label | people | 200 | 404 | {"id":"srv_acme2","labels":"build"}
 servers.drain | people | 200 | 404 | {"id":"srv_acme2"}
 servers.undrain | people | 200 | 404 | {"id":"srv_acme2"}
 servers.install | people | 200 | 404 | {"id":"$ssh","password":"once"}
-servers.install_script | people | 200 | 404 | {"id":"$ssh"}
+servers.install_script | people, no browser | 200 | 404 | {"id":"$ssh"}
 servers.diagnose | people | 200 | 404 | {"id":"$ssh"}
 servers.rotate_key | people | 200 | 404 | {"id":"$ssh"}
 servers.revoke_key | people | 200 | 404 | {"id":"$ssh"}

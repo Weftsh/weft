@@ -40,6 +40,10 @@ pub struct ServerView {
     /// `servers.connect` said, so it can be found again.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub add_key: Option<String>,
+    /// For as long as `add_key` is there: the command that installs Weft over a person's own SSH, run where they ran
+    /// `weft login`. It holds no key: the CLI in it asks for the script that does.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub install_command: Option<String>,
     /// For a server connected over SSH: `held` while Weft holds a key for it, `revoked` once `servers.revoke_key`
     /// made it hold none. Absent for a server Weft made in a cloud.
     #[serde(default, skip_serializing_if = "Option::is_none")]

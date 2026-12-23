@@ -4081,6 +4081,13 @@
           "id": {
             "type": "string"
           },
+          "install_command": {
+            "description": "For as long as `add_key` is there: the command that installs Weft over a person's own SSH, run where they ran\n`weft login`. It holds no key: the CLI in it asks for the script that does.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "labels": {
             "description": "What it takes: `prod`, `preview`, `build`. Absent for a server whose agent has not called in.",
             "items": {
