@@ -12,20 +12,33 @@
 (* item again: the label may have come off since it looked. Any asker may  *)
 (* be gone after any step.                                                 *)
 (*                                                                         *)
-(* A mover reads the item, takes the old state label off, and puts its     *)
-(* new one on only when GitHub answers that it was this mover that took    *)
-(* it off. It may be gone in between.                                      *)
+(* A mistaken asker was told another account than the one GitHub knows it  *)
+(* as. It sees no claim, its own included, so none it held would run out.  *)
+(* GitHub's answer to its reaction names the account: it gives back what   *)
+(* it made, and stops with an error.                                       *)
+(*                                                                         *)
+(* A mover reads the item and puts on the account's "rocket" reaction,     *)
+(* which is the move's lock: GitHub answers "taken off" to several who     *)
+(* take one label off at once, so that answer says nothing. It reads the   *)
+(* item again, takes the old state label off, its lock too, and puts its   *)
+(* new label on last. It may be gone after any step, and its lock stays:   *)
+(* after ten minutes the next mover removes it, by its id.                 *)
 (*                                                                         *)
 (* Mode "right" is the script. The naive versions: "deaf" takes any answer *)
-(* to its reaction for a yes, "any" removes whatever claim is there and    *)
-(* not the one it read, "once" does not read the item again, "forever"     *)
-(* lets no claim run out, "both" adds its label whatever GitHub said of    *)
-(* the old one, and "first" adds the new label before the old is off.      *)
+(* to its reaction for a yes, "any" removes whatever claim or lock there   *)
+(* is and not the one it read, "once" does not read the item again,        *)
+(* "forever" lets no claim run out, "trusting" does not look whose         *)
+(* reaction GitHub says it made, "answer" has no lock and goes by what     *)
+(* GitHub says of the old label, "unread" does not read the item again     *)
+(* once it has the lock, "again" ends a lock when the label is put on      *)
+(* again, as a claim, and "first" adds the new label before the old is     *)
+(* off.                                                                    *)
 (***************************************************************************)
 EXTENDS Naturals, FiniteSets
 
 CONSTANTS
     Askers,
+    Mistaken,   \* the askers that were told the wrong account
     Movers,     \* each moves the item from Old to a label of its own, named as it is
     MaxPuts,    \* how often the old label is put on
     Mode
@@ -39,9 +52,14 @@ VARIABLES
     hour,       \* the reactions that are an hour old
     asker,      \* where each asker is
     read,       \* the reaction each asker read, then the one it made
-    mover       \* where each mover is
+    mover,      \* where each mover is
+    lock,       \* the mover whose lock is on the item, or "none"
+    lockPut,    \* how often Old had been put on when each mover made its lock
+    seen        \* the lock each mover read
 
-vars == <<labels, puts, eyes, ids, putOf, hour, asker, read, mover>>
+moves == <<mover, lock, lockPut, seen>>
+claims == <<eyes, ids, putOf, hour, asker, read>>
+vars == <<labels, puts, claims, moves>>
 
 Old == "old"
 MaxIds == Cardinality(Askers) + MaxPuts * Cardinality(Askers)
@@ -56,6 +74,9 @@ Init ==
     /\ asker = [a \in Askers |-> "idle"]
     /\ read = [a \in Askers |-> 0]
     /\ mover = [m \in Movers |-> "idle"]
+    /\ lock = "none"
+    /\ lockPut = [m \in Movers |-> 0]
+    /\ seen = [m \in Movers |-> "none"]
 
 RanOut(id) == id \in hour \/ putOf[id] < puts
 
@@ -67,13 +88,13 @@ LooksAtItem(a) ==
     /\ asker[a] = "idle"
     /\ Old \in labels
     /\ Goes(a, "item")
-    /\ UNCHANGED <<labels, puts, eyes, ids, putOf, hour, read, mover>>
+    /\ UNCHANGED <<labels, puts, eyes, ids, putOf, hour, read, moves>>
 
 LooksAtClaim(a) ==
     /\ asker[a] = "item"
-    /\ Reads(a, eyes)
-    /\ Goes(a, IF eyes = 0 THEN "free" ELSE "claimed")
-    /\ UNCHANGED <<labels, puts, eyes, ids, putOf, hour, mover>>
+    /\ LET found == IF a \in Mistaken THEN 0 ELSE eyes
+       IN Reads(a, found) /\ Goes(a, IF found = 0 THEN "free" ELSE "claimed")
+    /\ UNCHANGED <<labels, puts, eyes, ids, putOf, hour, moves>>
 
 (* "taken" sends the asker away: it may be started again later. *)
 Judges(a) ==
@@ -81,14 +102,16 @@ Judges(a) ==
     /\ IF RanOut(read[a]) /\ Mode # "forever"
        THEN Goes(a, "stale") /\ UNCHANGED read
        ELSE Goes(a, "idle") /\ Reads(a, 0)
-    /\ UNCHANGED <<labels, puts, eyes, ids, putOf, hour, mover>>
+    /\ UNCHANGED <<labels, puts, eyes, ids, putOf, hour, moves>>
 
 RemovesStale(a) ==
     /\ asker[a] = "stale"
     /\ eyes' = IF eyes = read[a] \/ Mode = "any" THEN 0 ELSE eyes
     /\ Goes(a, "free")
     /\ Reads(a, 0)
-    /\ UNCHANGED <<labels, puts, ids, putOf, hour, mover>>
+    /\ UNCHANGED <<labels, puts, ids, putOf, hour, moves>>
+
+Refused(a) == a \in Mistaken /\ Mode # "trusting"
 
 Reacts(a) ==
     /\ asker[a] = "free"
@@ -97,34 +120,36 @@ Reacts(a) ==
             /\ eyes' = ids'
             /\ putOf' = [putOf EXCEPT ![ids'] = puts]
             /\ Reads(a, ids')
-            /\ Goes(a, IF Mode = "once" THEN "mine" ELSE "created")
-       ELSE /\ IF Mode = "deaf" THEN Goes(a, "created") /\ Reads(a, eyes) ELSE Goes(a, "idle") /\ Reads(a, 0)
+            /\ Goes(a, IF Refused(a) THEN "undo" ELSE IF Mode = "once" THEN "mine" ELSE "created")
+       ELSE /\ IF Mode = "deaf" /\ ~Refused(a)
+               THEN Goes(a, "created") /\ Reads(a, eyes)
+               ELSE Goes(a, IF Refused(a) THEN "gone" ELSE "idle") /\ Reads(a, 0)
             /\ UNCHANGED <<ids, eyes, putOf>>
-    /\ UNCHANGED <<labels, puts, hour, mover>>
+    /\ UNCHANGED <<labels, puts, hour, moves>>
 
 LooksAgain(a) ==
     /\ asker[a] = "created"
     /\ Goes(a, IF Old \in labels THEN "mine" ELSE "undo")
-    /\ UNCHANGED <<labels, puts, eyes, ids, putOf, hour, read, mover>>
+    /\ UNCHANGED <<labels, puts, eyes, ids, putOf, hour, read, moves>>
 
 GivesBack(a) ==
     /\ asker[a] = "undo"
     /\ eyes' = IF eyes = read[a] THEN 0 ELSE eyes
-    /\ Goes(a, "idle")
+    /\ Goes(a, IF Refused(a) THEN "gone" ELSE "idle")
     /\ Reads(a, 0)
-    /\ UNCHANGED <<labels, puts, ids, putOf, hour, mover>>
+    /\ UNCHANGED <<labels, puts, ids, putOf, hour, moves>>
 
 (* Its session ends, or GitHub does not answer it: the reaction it may have made stays. *)
 IsGone(a) ==
     /\ asker[a] # "gone"
     /\ Goes(a, "gone")
     /\ Reads(a, 0)
-    /\ UNCHANGED <<labels, puts, eyes, ids, putOf, hour, mover>>
+    /\ UNCHANGED <<labels, puts, eyes, ids, putOf, hour, moves>>
 
 HourPasses ==
     /\ eyes \notin hour \cup {0}
     /\ hour' = hour \cup {eyes}
-    /\ UNCHANGED <<labels, puts, eyes, ids, putOf, asker, read, mover>>
+    /\ UNCHANGED <<labels, puts, eyes, ids, putOf, asker, read, moves>>
 
 -----------------------------------------------------------------------------
 Moves(m, to) == mover' = [mover EXCEPT ![m] = to]
@@ -132,36 +157,71 @@ Moves(m, to) == mover' = [mover EXCEPT ![m] = to]
 MoverLooks(m) ==
     /\ mover[m] = "idle"
     /\ Old \in labels
-    /\ Moves(m, IF Mode = "first" THEN "adds" ELSE "looked")
-    /\ UNCHANGED <<labels, puts, eyes, ids, putOf, hour, asker, read>>
+    /\ Moves(m, IF Mode = "answer" THEN "holds" ELSE "looked")
+    /\ UNCHANGED <<labels, puts, claims, lock, lockPut, seen>>
 
-(* GitHub answers "not found" to all but the one that took it off: they changed nothing, and add nothing. *)
+(* One that is gone may have been so for ten minutes. One at work has not: its calls with the lock end before that. *)
+Locks(m) ==
+    /\ mover[m] \in {"looked", "again"}
+    /\ IF lock = "none"
+       THEN /\ lock' = m
+            /\ lockPut' = [lockPut EXCEPT ![m] = puts]
+            /\ Moves(m, IF Mode = "unread" THEN "holds" ELSE "locked")
+            /\ UNCHANGED seen
+       ELSE /\ \/ Moves(m, "refused") /\ UNCHANGED seen
+               \/ /\ mover[m] = "looked"
+                  /\ mover[lock] = "failed" \/ (Mode = "again" /\ lockPut[lock] < puts)
+                  /\ Moves(m, "stale")
+                  /\ seen' = [seen EXCEPT ![m] = lock]
+            /\ UNCHANGED <<lock, lockPut>>
+    /\ UNCHANGED <<labels, puts, claims>>
+
+RemovesLock(m) ==
+    /\ mover[m] = "stale"
+    /\ lock' = IF lock = seen[m] \/ Mode = "any" THEN "none" ELSE lock
+    /\ Moves(m, "again")
+    /\ UNCHANGED <<labels, puts, claims, lockPut, seen>>
+
+MoverLooksAgain(m) ==
+    /\ mover[m] = "locked"
+    /\ Moves(m, IF Old \notin labels THEN "undo" ELSE IF Mode = "first" THEN "adds" ELSE "holds")
+    /\ UNCHANGED <<labels, puts, claims, lock, lockPut, seen>>
+
+(* GitHub may say "taken off" though another did it a moment before. *)
 TakesOff(m) ==
-    /\ mover[m] = "looked"
+    /\ mover[m] = "holds"
     /\ labels' = labels \ {Old}
-    /\ Moves(m, IF Mode = "first" THEN "moved" ELSE IF Old \in labels \/ Mode = "both" THEN "adds" ELSE "refused")
-    /\ UNCHANGED <<puts, eyes, ids, putOf, hour, asker, read>>
+    /\ \/ Moves(m, IF Mode = "first" THEN "moved" ELSE "off")
+       \/ Old \notin labels /\ Moves(m, "undo")
+    /\ UNCHANGED <<puts, claims, lock, lockPut, seen>>
+
+(* Before the new label goes on, which starts the next agent: that one must not find the item locked. *)
+Unlocks(m) ==
+    /\ mover[m] \in {"off", "undo"}
+    /\ lock' = IF lock = m THEN "none" ELSE lock
+    /\ Moves(m, IF mover[m] = "off" THEN "adds" ELSE "refused")
+    /\ UNCHANGED <<labels, puts, claims, lockPut, seen>>
 
 PutsOn(m) ==
     /\ mover[m] = "adds"
     /\ labels' = labels \cup {m}
-    /\ Moves(m, IF Mode = "first" THEN "looked" ELSE "moved")
-    /\ UNCHANGED <<puts, eyes, ids, putOf, hour, asker, read>>
+    /\ Moves(m, IF Mode = "first" THEN "holds" ELSE "moved")
+    /\ UNCHANGED <<puts, claims, lock, lockPut, seen>>
 
 (* It answers with the label still to be added, or its session ends. *)
 Fails(m) ==
-    /\ mover[m] = "adds"
+    /\ mover[m] \in {"locked", "holds", "off", "undo", "adds"}
     /\ Moves(m, "failed")
-    /\ UNCHANGED <<labels, puts, eyes, ids, putOf, hour, asker, read>>
+    /\ UNCHANGED <<labels, puts, claims, lock, lockPut, seen>>
 
 (* Whoever has the item sends it back to the old state, also from no label at all after a move that failed. *)
 IsPutBack ==
     /\ puts < MaxPuts
     /\ Old \notin labels
-    /\ \A m \in Movers : mover[m] # "adds"
+    /\ \A m \in Movers : mover[m] \notin {"off", "adds"}
     /\ labels' = {Old}
     /\ puts' = puts + 1
-    /\ UNCHANGED <<eyes, ids, putOf, hour, asker, read, mover>>
+    /\ UNCHANGED <<claims, moves>>
 
 Steps(a) ==
     \/ LooksAtItem(a) \/ LooksAtClaim(a) \/ Judges(a) \/ RemovesStale(a)
@@ -170,7 +230,9 @@ Steps(a) ==
 Next ==
     \/ \E a \in Askers : Steps(a) \/ IsGone(a)
     \/ HourPasses
-    \/ \E m \in Movers : MoverLooks(m) \/ TakesOff(m) \/ PutsOn(m) \/ Fails(m)
+    \/ \E m \in Movers :
+        \/ MoverLooks(m) \/ Locks(m) \/ RemovesLock(m) \/ MoverLooksAgain(m)
+        \/ TakesOff(m) \/ Unlocks(m) \/ PutsOn(m) \/ Fails(m)
     \/ IsPutBack
 
 (* An hour passes and agents are started. Nothing makes one go away, and nobody has to move the item. *)
@@ -183,10 +245,15 @@ TypeOK ==
     /\ ids \in 0..MaxIds /\ eyes \in 0..ids
     /\ hour \subseteq 1..MaxIds
     /\ asker \in [Askers -> {"idle", "item", "claimed", "stale", "free", "created", "undo", "mine", "gone"}]
-    /\ mover \in [Movers -> {"idle", "looked", "adds", "moved", "refused", "failed"}]
+    /\ mover \in [Movers -> {"idle", "looked", "stale", "again", "locked", "holds", "off", "undo", "adds", "moved",
+                             "refused", "failed"}]
+    /\ lock \in Movers \cup {"none"}
 
 (* Of all who were told "mine", at most one holds a claim that has not run out. *)
 OneMine == Cardinality({a \in Askers : asker[a] = "mine" /\ ~RanOut(read[a])}) <= 1
+
+(* Who was told the wrong account is never told "mine": it could not see that claim run out. *)
+MistakenHasNone == \A a \in Mistaken : asker[a] # "mine"
 
 (* Nobody is told "mine" of an item that had left the state by then. *)
 MineInState == [][\A a \in Askers : (asker[a] # "mine" /\ asker'[a] = "mine") => Old \in labels]_vars
@@ -194,8 +261,9 @@ MineInState == [][\A a \in Askers : (asker[a] # "mine" /\ asker'[a] = "mine") =>
 (* An item never has two state labels, so each time the old one is on, one mover at most adds its own. *)
 OneState == Cardinality(labels) <= 1
 
-(* A claimer that is gone does not hold the item: while it stays in the state and somebody asks, one has it again. *)
+(* A claimer that is gone does not hold the item: while it stays in the state and somebody asks who was told the right
+   account, one has it again. *)
 ClaimedAgain ==
     (Old \in labels /\ \A a \in Askers : asker[a] # "mine")
-        ~> (Old \notin labels \/ (\E a \in Askers : asker[a] = "mine") \/ \A a \in Askers : asker[a] = "gone")
+        ~> (Old \notin labels \/ (\E a \in Askers : asker[a] = "mine") \/ \A a \in Askers \ Mistaken : asker[a] = "gone")
 =============================================================================

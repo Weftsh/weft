@@ -28,13 +28,14 @@ class GitHub:
 
     def __init__(self):
         self.items, self.events, self.eyes = {}, {}, {}
-        self.asked, self.before, self.fails, self.made = [], {}, None, 100
+        self.asked, self.before, self.fails, self.made, self.just_off = [], {}, None, 100, set()
 
     def item(self, number, *labels, minutes=120, **more):
         names = [{"name": name} for name in labels]
         self.items[number] = {"number": number, "state": "open", "created_at": ago(minutes), "labels": names, **more}
         self.events[number] = [labeled(name, 60 * 5) for name in labels]
         self.eyes[number] = []
+        self.just_off.clear()
 
     def labels(self, number):
         return [label["name"] for label in self.items[number]["labels"]]
@@ -69,10 +70,11 @@ class GitHub:
         if (method, rest) == ("GET", "reactions"):
             return paged(list(eyes))
         if (method, rest) == ("POST", "reactions"):
-            there = [r for r in eyes if r["content"] == "eyes" and r["user"]["login"] == "duet"]
+            content = fields[0].removeprefix("content=")
+            there = [r for r in eyes if r["content"] == content and r["user"]["login"] == "duet"]
             if there:
                 return 200, there[0]
-            eyes.append(self.reaction(0))
+            eyes.append(self.reaction(0, content=content))
             return 201, eyes[-1]
         if method == "DELETE" and rest.startswith("reactions/"):
             left = [r for r in eyes if r["id"] != int(rest.removeprefix("reactions/"))]
@@ -80,8 +82,10 @@ class GitHub:
             return (204, None) if gone else (404, {"message": "Not Found"})
         if method == "DELETE" and rest.startswith("labels/"):
             name = rest.removeprefix("labels/")
-            if name not in self.labels(number):
+            if name not in self.labels(number) and name not in self.just_off:
                 return 404, {"message": "Label does not exist"}
+            # GitHub says yes to several that take one label off at once (tried on 23 December 2026: up to six of six).
+            self.just_off.add(name)
             self.items[number]["labels"] = [x for x in self.items[number]["labels"] if x["name"] != name]
             return 200, self.items[number]["labels"]
         if (method, rest) == ("POST", "labels"):
@@ -180,6 +184,27 @@ class Claiming(Asked):
         self.assertEqual(self.hub.eyes[7], [])
 
 
+class ToldTheWrongAccount(Asked):
+    """`gh` acts as "duet". What it was told is a typo, or its token is another account's."""
+
+    def setUp(self):
+        super().setUp()
+        claim.os.environ["FACTORY_ACCOUNT"] = "deut"
+
+    def test_it_is_an_error_that_names_both_and_holds_nothing(self):
+        for which in (7, "next"):
+            self.assertRegex(self.ask("building", which), "^error 7 .*FACTORY_ACCOUNT is deut.* gh acts as duet")
+            self.assertEqual(self.hub.eyes[7], [])
+        claim.os.environ["FACTORY_ACCOUNT"] = "Duet"
+        self.assertEqual(self.ask("building", 7), "mine 7")
+
+    def test_a_claim_that_is_there_stays_and_it_is_an_error_too(self):
+        there = [self.hub.reaction(600)]
+        self.hub.eyes[7] = list(there)
+        self.assertRegex(self.ask("building", 7), "^error 7 .*FACTORY_ACCOUNT is deut.* gh acts as duet")
+        self.assertEqual(self.hub.eyes[7], there)
+
+
 class ClaimingTheNext(Asked):
     def test_urgent_ones_come_first_and_then_the_oldest(self):
         self.hub.item(8, "building", minutes=300)
@@ -200,8 +225,10 @@ class Moving(Asked):
         self.hub.item(7, "building", "bug")
         self.assertEqual(self.ask("building", 7, "--to", "needs-plan"), "moved 7")
         self.assertEqual(self.hub.labels(7), ["bug", "needs-plan"])
-        path = f"repos/{REPO}/issues/7/labels"
-        self.assertEqual(self.hub.changed(), [f"DELETE {path}/building", f"POST {path}"])
+        item = f"repos/{REPO}/issues/7"
+        lock, unlock = f"POST {item}/reactions", f"DELETE {item}/reactions/101"
+        # The new label starts the next agent, so by then the lock is off too.
+        self.assertEqual(self.hub.changed(), [lock, f"DELETE {item}/labels/building", unlock, f"POST {item}/labels"])
 
     def test_it_needs_no_account(self):
         del claim.os.environ["FACTORY_ACCOUNT"]
@@ -214,15 +241,45 @@ class Moving(Asked):
         self.assertEqual(self.hub.changed(), [])
 
     def test_of_two_that_move_it_at_once_one_adds_its_label(self):
-        for place in (1, 2, 3):
-            with self.subTest(place=place):
-                self.hub.item(7, "building")
-                self.hub.asked, other = [], []
-                second = lambda other=other: other.append(self.ask("building", 7, "--to", "agent-ready"))
-                self.hub.before = {place: second}
-                answers = [self.ask("building", 7, "--to", "needs-plan"), *other]
-                self.assertEqual(sorted(answers), ["gone 7", "moved 7"])
-                self.assertEqual(self.hub.labels(7), ["needs-plan" if answers[0] == "moved 7" else "agent-ready"])
+        for locked, calls in ((), 6), ((20,), 8):
+            for place in range(1, calls + 1):
+                with self.subTest(locked=locked, place=place):
+                    self.hub.item(7, "building")
+                    self.hub.eyes[7] = [self.hub.reaction(minutes, content="rocket") for minutes in locked]
+                    self.hub.asked, other = [], []
+                    second = lambda other=other: other.append(self.ask("building", 7, "--to", "agent-ready"))
+                    self.hub.before = {place: second}
+                    answers = [self.ask("building", 7, "--to", "needs-plan"), *other]
+                    self.assertIn(sorted(answers), [["gone 7", "moved 7"], ["moved 7", "taken 7"]])
+                    self.assertEqual(self.hub.labels(7), ["needs-plan" if answers[0] == "moved 7" else "agent-ready"])
+                    self.assertEqual(self.hub.eyes[7], [])
+
+    def test_a_mover_that_is_gone_holds_it_for_ten_minutes_also_when_the_label_is_put_on_again(self):
+        self.hub.eyes[7] = [self.hub.reaction(8, content="rocket")]
+        self.hub.events[7].append(labeled("building", 1))
+        self.assertEqual(self.ask("building", 7, "--to", "needs-plan"), "taken 7")
+        self.assertEqual(self.hub.labels(7), ["building"])
+        self.hub.eyes[7] = [self.hub.reaction(12, content="rocket")]
+        self.assertEqual(self.ask("building", 7, "--to", "needs-plan"), "moved 7")
+
+    def test_a_label_somebody_took_off_by_hand_is_gone(self):
+        self.hub.before = {4: lambda: self.hub.items[7].update(labels=[])}
+        self.assertEqual(self.ask("building", 7, "--to", "needs-plan"), "gone 7")
+        self.assertEqual((self.hub.labels(7), self.hub.eyes[7]), ([], []))
+
+    def test_a_claim_does_not_stand_in_the_way(self):
+        self.assertEqual(self.ask("building", 7), "mine 7")
+        self.assertEqual(self.ask("building", 7, "--to", "needs-plan"), "moved 7")
+
+    def test_a_move_that_failed_can_be_asked_for_again(self):
+        self.hub.fails = "DELETE .*/labels"
+        self.assertRegex(self.ask("building", 7, "--to", "needs-plan"), "^error 7 building may be off")
+        self.hub.fails = None
+        self.assertEqual(self.ask("building", 7, "--to", "needs-plan"), "moved 7")
+
+    def test_a_lock_that_does_not_come_off_names_the_label_too(self):
+        self.hub.fails = "DELETE .*/reactions"
+        self.assertRegex(self.ask("building", 7, "--to", "needs-plan"), "^error 7 building is off, and needs-plan is still")
 
     def test_a_label_that_could_not_be_added_is_named(self):
         self.hub.fails = "POST .*/labels"

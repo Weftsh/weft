@@ -1,7 +1,8 @@
 ------------------------- MODULE FactoryClaimsMovesMC -------------------------
-(* Two agents move an item, which is put back once, while two claim it.    *)
+(* Three agents move an item, which is put back once.                      *)
 EXTENDS FactoryClaims
 
-MCAskers == {"a1", "a2"}
-MCMovers == {"m1", "m2"}
+MCAskers == {}
+MCMistaken == {}
+MCMovers == {"m1", "m2", "m3"}
 =============================================================================
