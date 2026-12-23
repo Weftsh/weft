@@ -5,6 +5,7 @@ use weft_testkit::block_on;
 
 use super::*;
 use crate::connect::Connect;
+use crate::logs::SHORTEST_REDACTED;
 
 const UBUNTU: &str = "x86_64\n--- os-release\nPRETTY_NAME=\"Ubuntu 24.04.1 LTS\"\nVERSION_ID=\"24.04\"\nID=ubuntu\n\
 --- weft\nsystemd=yes\nsystemd 255 (255.4-1ubuntu8.18)\n+PAM +AUDIT +SELINUX\nroot=root\nMemTotal:        2014340 kB\n";
@@ -228,4 +229,40 @@ fn a_password_the_server_refuses_installs_nothing_and_is_not_repeated() {
     let said = refused.unwrap_err().to_string();
     assert!(said.contains("refused the password") && !said.contains("guessed-wrong"), "{said}");
     assert!(commands(&world).is_empty());
+}
+
+#[test]
+fn shows_the_last_lines_of_an_install_cut_short_and_no_more_than_64_kb_of_them() {
+    let lines: Vec<String> = (1..=1_000).map(|n| format!("line {n}")).collect();
+    let shown = end_of_log(format!("{}\n", lines.join("\n")).as_bytes(), "wse1.a-key");
+    assert_eq!(shown.lines().collect::<Vec<_>>(), lines[800..]);
+    // One line without an end, of characters of three bytes each.
+    let shown = end_of_log("€".repeat(100_000).as_bytes(), "wse1.a-key");
+    assert!(shown.len() <= 64 * 1024 && shown.len() > 64 * 1024 - 3, "{} bytes", shown.len());
+    assert!(shown.chars().all(|c| c == '€'));
+}
+
+#[test]
+fn an_install_cut_short_inside_its_key_shows_none_of_it() {
+    let key = "wse1.team_a.srv_1.5.0123456789abcdef";
+    for kept in [key.len(), key.len() - 1, SHORTEST_REDACTED] {
+        let said = format!("WEFT_AGENT_TOKEN={key}\nWEFT_AGENT_TOKEN={}", &key[..kept]);
+        let shown = end_of_log(said.as_bytes(), key);
+        assert_eq!(shown, "WEFT_AGENT_TOKEN=[redacted]\nWEFT_AGENT_TOKEN=[redacted]", "{kept} bytes kept");
+    }
+}
+
+/// The server's errors come after its output, so a key cut at the end of the output is in the middle of what was said.
+#[test]
+fn a_key_cut_in_the_output_is_hidden_when_errors_follow_it() {
+    let key = "wse1.team_a.srv_1.5.0123456789abcdef";
+    let errors = "-bash: warning: setlocale: LC_ALL: cannot change locale";
+    for kept in SHORTEST_REDACTED..=key.len() {
+        let said = format!("+ WEFT_AGENT_TOKEN={}{errors}", &key[..kept]);
+        assert_eq!(
+            end_of_log(said.as_bytes(), key),
+            format!("+ WEFT_AGENT_TOKEN=[redacted]{errors}"),
+            "{kept} bytes kept"
+        );
+    }
 }

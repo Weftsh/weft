@@ -123,14 +123,18 @@ async fn forward<H: Held>(
     request: Request,
     held: H,
 ) -> Response {
-    let (whom, said) = match &via {
-        Via::App(..) => ("its app", "This app is not answering. It may be restarting: try again."),
+    let (whom, at, said) = match &via {
+        Via::App(_, upstream) => {
+            ("its app at ", *upstream, "This app is not answering. It may be restarting: try again.")
+        }
         Via::Router(_) => (
             "the router it moved to",
+            "",
             "The server this app moved to is not answering: try again in a moment.",
         ),
         Via::Crossing(_) => (
             "the router of the server it runs on",
+            "",
             "The server this app runs on did not take the call: try again.",
         ),
     };
@@ -166,13 +170,13 @@ async fn forward<H: Held>(
     };
     let mut answer = match answered {
         Ok(answer) => answer,
-        Err(error) => return not_answering(host, whom, said, &error),
+        Err(error) => return not_answering(host, (whom, at), said, &error),
     };
     held.answered();
     if answer.status() == StatusCode::SWITCHING_PROTOCOLS {
         // To nothing else, and to nobody who did not ask: what followed would be neither's.
         let Some(visitor_side) = visitor_side.filter(|_| entry::names_a_websocket(answer.headers())) else {
-            return not_answering(host, whom, said, "it switched to a protocol it was not asked for");
+            return not_answering(host, (whom, at), said, "it switched to a protocol it was not asked for");
         };
         let app_side = hyper::upgrade::on(&mut answer);
         tokio::spawn(join(visitor_side, app_side, held, let_in));
@@ -212,9 +216,10 @@ fn why(error: &dyn std::error::Error) -> String {
     said
 }
 
-/// A 502 for a visitor whose request the app, or the router it moved to, did not answer, and why in the router's log.
-fn not_answering(host: &str, whom: &str, said: &str, error: &str) -> Response {
-    eprintln!("weft router: {host} not answered by {whom}: {error}");
+/// A 502 for a visitor whose request the app, or the router it moved to, did not answer, and why in the router's log,
+/// with the address the app was asked `at`.
+fn not_answering(host: &str, (whom, at): (&str, &str), said: &str, error: &str) -> Response {
+    eprintln!("weft router: {host} not answered by {whom}{at}: {error}");
     plain(StatusCode::BAD_GATEWAY, said)
 }
 

@@ -4,6 +4,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+pub(super) use super::asking::answer_from;
 use super::projects::weft;
 use super::server_data::ServerData;
 use crate::world::{AGENT_TOKEN, TOKEN, Weft};
@@ -279,33 +280,6 @@ pub(crate) async fn answer_as(
     let state = world.router_state.clone().expect("no server is connected");
     let host_and_path = super::hosts::scoped_url(world, host_and_path).await;
     answer_from(state, Some(peer), ("GET", ""), &host_and_path, headers).await
-}
-
-pub(super) async fn answer_from(
-    state: Arc<weft_router::RouterState>,
-    peer: Option<std::net::SocketAddr>,
-    (method, body): (&str, &str),
-    host_and_path: &str,
-    headers: &[(&str, &str)],
-) -> (u16, axum::http::HeaderMap, String) {
-    use http_body_util::BodyExt;
-    use tower::ServiceExt;
-
-    let (host, path) =
-        host_and_path.split_once('/').map_or((host_and_path, "/".to_owned()), |(h, p)| (h, format!("/{p}")));
-    let app = weft_router::router(state);
-    let mut request = axum::http::Request::builder().method(method).uri(path).header("host", host);
-    for (name, value) in headers {
-        request = request.header(*name, *value);
-    }
-    let mut request = request.body(axum::body::Body::from(body.to_owned())).unwrap();
-    if let Some(peer) = peer {
-        request.extensions_mut().insert(axum::extract::ConnectInfo(peer));
-    }
-    let response = app.oneshot(request).await.unwrap();
-    let (status, headers) = (response.status().as_u16(), response.headers().clone());
-    let body = response.into_body().collect().await.unwrap().to_bytes();
-    (status, headers, String::from_utf8_lossy(&body).trim().to_owned())
 }
 
 #[then(expr = "the router on that server answers {string} with {string}")]

@@ -6,11 +6,16 @@
 //! (as the scenarios' do) rarely choose the same one; never one this agent's apps already use, and only one that
 //! is free when chosen. Rarely is not never: an app counts as serving only on a socket of its own (`listener`),
 //! and goes on another port when a program took its own first.
+//!
+//! The check itself never listens. It did once, and a program another thread was starting held a copy of its socket
+//! until it ran: the agent, asking whether the app it had just started listened, was answered by its own check.
 
 use std::collections::BTreeSet;
 use std::hash::BuildHasher;
-use std::net::{Ipv4Addr, TcpListener};
+use std::net::{Ipv4Addr, SocketAddrV4};
+use std::os::fd::OwnedFd;
 
+use rustix::net::{AddressFamily, SocketFlags, SocketType, sockopt};
 use weft_domain::APP_PORTS;
 /// How many ports to try before giving up.
 const TRIES: u64 = 200;
@@ -37,7 +42,17 @@ fn pick_from(candidates: impl IntoIterator<Item = u16>, taken: &BTreeSet<u16>) -
 
 /// Whether nothing listens on `port` on the server's loopback now.
 pub(crate) fn free(port: u16) -> bool {
-    TcpListener::bind((Ipv4Addr::LOCALHOST, port)).is_ok()
+    bound(port).is_ok()
+}
+
+/// A socket bound to `port` that does not listen, which fails where something does. With `SO_REUSEADDR`, as most
+/// servers set it, so an app may listen beside a copy of it that is still open.
+fn bound(port: u16) -> rustix::io::Result<OwnedFd> {
+    let socket =
+        rustix::net::socket_with(AddressFamily::INET, SocketType::STREAM, SocketFlags::CLOEXEC, None)?;
+    sockopt::set_socket_reuseaddr(&socket, true)?;
+    rustix::net::bind(&socket, &SocketAddrV4::new(Ipv4Addr::LOCALHOST, port))?;
+    Ok(socket)
 }
 
 /// The kernel's ephemeral range, from `/proc`; Linux's default where it cannot be read.
@@ -77,6 +92,8 @@ fn nth(ranges: &[(u16, u16)], mut n: u64) -> Option<u16> {
 
 #[cfg(test)]
 mod tests {
+    use std::net::TcpListener;
+
     use super::*;
 
     #[test]
@@ -98,6 +115,19 @@ mod tests {
         let taken = BTreeSet::from([used_by_an_app]);
         assert_eq!(pick_from([used_by_an_app, busy, free], &taken), Some(free));
         assert_eq!(pick_from([busy], &taken), None);
+    }
+
+    /// A program another thread starts holds a copy of the check's socket until it runs: nothing may be answered there
+    /// meanwhile, and the app must still be able to listen.
+    #[test]
+    fn checks_a_port_without_answering_on_it_or_keeping_the_app_from_it() {
+        let port = pick(&BTreeSet::new()).unwrap();
+        let checking = bound(port).unwrap();
+        let asked = std::net::TcpStream::connect((Ipv4Addr::LOCALHOST, port));
+        assert_eq!(asked.unwrap_err().kind(), std::io::ErrorKind::ConnectionRefused);
+        let app = TcpListener::bind((Ipv4Addr::LOCALHOST, port)).unwrap();
+        assert!(!free(port), "an app listens on it");
+        drop((checking, app));
     }
 
     #[test]
