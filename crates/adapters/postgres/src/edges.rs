@@ -54,6 +54,8 @@ fn edge(
         region,
         holder: server(holder)?,
         standby: server(standby)?,
+        // One edge's own servers, not rows: with one left out, visitors would arrive at a server that lost its part.
+        // ast-grep-ignore: list-read-fails-whole
         routes: routes.into_iter().flatten().map(named).collect::<Result<_, _>>()?,
         revision: u64::try_from(revision).map_err(|e| bad(&e))?,
         since: timestamp(since),
