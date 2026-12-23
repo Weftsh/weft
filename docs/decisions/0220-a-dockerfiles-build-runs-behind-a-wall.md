@@ -149,4 +149,5 @@ or a project's store reads it, with two prunes at it as often as they can while 
 builds left.
 
 Not tried here: AppArmor, which this sandbox has none of. On Ubuntu 26.04, where pasta has a profile, CI's run of these
-tests is the proof; on 24.04 the VM test (0124) is.
+tests is the proof. The VM test (0124) now deploys an app with a Dockerfile, a step of it on the internet, on each
+supported system: on 24.04 it is the only proof.

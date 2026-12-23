@@ -136,6 +136,8 @@ cleanup() {
       ps -eo pid,etime,time,args --sort=-time | head -n 15' 2>&1 | grep -iv token | sed 's/^/the server was busy with: /' >&2
     # How a wake went is in the project's own log, where the agent notes a snapshot it could not restore; and a restore
     # that has not ended shows on the server as CRIU still running, with its own log of how far it got.
+    [ ! -f "$LOG/deploy-dockerfile.log" ] ||
+      grep -iv token "$LOG/deploy-dockerfile.log" | tail -n 30 | sed 's/^/the Dockerfile deploy said: /' >&2
     weft logs hello --lines 30 2>&1 | grep -iv token | sed 's/^/the project logged: /' >&2
     on_vm 'ps -eo pid,etime,args | grep -E "[c]riu|[r]unc .*(restore|checkpoint)"
       find /var/lib -xdev -name restore.log -mmin -30 2>/dev/null | head -n 1 | xargs -r tail -n 15' 2>&1 |
@@ -282,6 +284,29 @@ mark() {
   curl -fsS --noproxy '*' --max-time "${1:-$((5 * slow))}" -H "Host: $HELLO_HOST" "http://127.0.0.1:$HTTP/" |
     sed -n 's/.*, started //p'
 }
+# An app with a Dockerfile, built behind buildah's wall (decision 0220) under what the system confines programs with:
+# AppArmor on Ubuntu, as nothing else tries it on 24.04. A step of it reaches the internet, and leaves what it read.
+mkdir -p "$R/boxed"
+sed "s/hello from/boxed on/" "$R/app/server.py" > "$R/boxed/boxed.py"
+cat > "$R/boxed/Dockerfile" << 'DOCKERFILE'
+FROM public.ecr.aws/docker/library/python:3.13-alpine
+COPY boxed.py /boxed.py
+RUN wget -q -O /fetched https://registry.npmjs.org/is-number && test -s /fetched
+CMD ["python3", "/boxed.py"]
+DOCKERFILE
+start=$(now)
+weft projects create boxed --repo acme/boxed > "$LOG/deploy-dockerfile.log"
+weft deploy boxed --folder "$R/boxed" 2>&1 | stamped >> "$LOG/deploy-dockerfile.log"
+holds "When an app with a Dockerfile is deployed to it"
+BOXED_HOST=$(host_of boxed)
+boxed_answers() {
+  curl -fsS --noproxy '*' --max-time $((5 * slow)) -H "Host: $BOXED_HOST" "http://127.0.0.1:$HTTP/" |
+    grep -q "boxed on $system"
+}
+wait_for "the app built from its Dockerfile answering through the router" 600 boxed_answers
+say "the app built from its Dockerfile answered through the router $(since "$start") s after the deploy began"
+holds "Then the server builds its image, a step of it on the internet, and the app answers from it"
+
 before=$(mark) || fail "the app stopped answering"
 
 weft projects update hello --freeze-production 1 > /dev/null
