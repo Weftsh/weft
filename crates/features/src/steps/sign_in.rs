@@ -34,10 +34,13 @@ fn config_dir(world: &mut Weft) -> String {
     world.config_dir.get_or_insert_with(|| TempDir::new("features-cli-config")).path().display().to_string()
 }
 
-async fn log_in(world: &mut Weft, login: String) {
+/// `weft login`, its page opened in `browser` by whoever is `login` at GitHub. Nobody waits for a command whose answer the
+/// browser was not given.
+async fn log_in(world: &mut Weft, mut browser: Browser, login: String) -> Browser {
     let (api, dir) = (world.api.clone().expect("the control plane is not running"), config_dir(world));
     let github =
         std::sync::Arc::clone(world.github.as_ref().expect("the control plane has no GitHub sign-in"));
+    let here = api.clone();
     let (sender, receiver) = mpsc::channel();
     let cli = std::thread::spawn(move || {
         let env = move |key: &str| match key {
@@ -50,7 +53,7 @@ async fn log_in(world: &mut Weft, login: String) {
         let code = weft_cli::run(argv, env, &mut std::io::empty(), &mut Streamed(sender), &mut err);
         (code, String::from_utf8_lossy(&err).into_owned())
     });
-    let page = tokio::task::spawn_blocking(move || {
+    let (page, outcome, browser) = tokio::task::spawn_blocking(move || {
         let mut printed = String::new();
         let url = loop {
             printed.push_str(&String::from_utf8_lossy(&receiver.recv().unwrap()));
@@ -59,26 +62,81 @@ async fn log_in(world: &mut Weft, login: String) {
             }
         };
         let person = AtGitHub { github: &github, id: github_id(&login), login: &login, orgs: &[] };
-        let page = Browser::new().visit(&url, Some(&person));
+        let page = browser.visit(&url, Some(&person));
+        if page.url.starts_with(&here) {
+            assert!(!cli.is_finished(), "nobody answered it: {page:?}");
+            return (page, None, browser);
+        }
         // Everything the CLI printed after the address, now that it is done.
         let (code, stderr) = cli.join().unwrap();
         printed.extend(receiver.try_iter().map(|bytes| String::from_utf8_lossy(&bytes).into_owned()));
-        (page, Outcome { code, stdout: printed, stderr })
+        (page, Some(Outcome { code, stdout: printed, stderr }), browser)
     })
     .await
     .unwrap();
-    world.page = Some(page.0);
-    world.login = Some(page.1);
+    (world.page, world.login) = (Some(page), outcome);
+    browser
+}
+
+#[given(regex = r"^(\S+) is signed in to a browser$")]
+async fn signed_in_to_a_browser(world: &mut Weft, login: String) {
+    let page =
+        open_signed_in_page(world, "/v1/auth/github?next=/v1/auth/signed-in", Some(login.clone())).await;
+    assert!(page.body.contains(&format!("<strong>{login}</strong>")), "{page:?}");
+}
+
+/// What the scenario's browser is shown at `path`, by whoever is `login` at GitHub.
+async fn open_signed_in_page(world: &mut Weft, path: &str, login: Option<String>) -> crate::browser::Page {
+    let (url, github) = (format!("{}{path}", world.api.clone().unwrap()), world.github.clone().unwrap());
+    let mut browser = world.browser.take().unwrap_or_else(Browser::new);
+    let (page, browser) = tokio::task::spawn_blocking(move || {
+        let person = login.as_deref().map(|login| AtGitHub {
+            github: &github,
+            id: github_id(login),
+            login,
+            orgs: &[],
+        });
+        (browser.visit(&url, person.as_ref()), browser)
+    })
+    .await
+    .unwrap();
+    world.browser = Some(browser);
+    page
+}
+
+#[when(regex = r"^`weft login` is confirmed in that browser and GitHub says it is (\S+)$")]
+async fn confirmed_in_that_browser(world: &mut Weft, login: String) {
+    let browser = world.browser.take().expect("nobody is signed in to a browser");
+    world.browser = Some(log_in(world, browser, login).await);
+}
+
+#[then("the browser went to GitHub, which had them choose their account")]
+fn chose_their_account(world: &mut Weft) {
+    let page = world.page.as_ref().unwrap();
+    assert!(page.via_github && world.browser.as_ref().unwrap().chose_account, "{page:?}");
+}
+
+#[then("`weft login` is still waiting, with no token")]
+async fn still_waiting(world: &mut Weft) {
+    assert!(world.login.is_none(), "{:?}", world.login);
+    let outcome = with_saved_token(world, "weft whoami").await;
+    assert_eq!(outcome.code, 4, "{outcome:?}");
+}
+
+#[then(regex = r"^(\S+) is still signed in to that browser$")]
+async fn still_signed_in(world: &mut Weft, login: String) {
+    let page = open_signed_in_page(world, "/v1/auth/signed-in", None).await;
+    assert!(page.body.contains(&format!("<strong>{login}</strong>")), "{page:?}");
 }
 
 #[when(regex = r"^(\S+) runs `weft login` and signs in with GitHub in the browser$")]
 async fn runs_weft_login(world: &mut Weft, login: String) {
-    log_in(world, login).await;
+    log_in(world, Browser::new(), login).await;
 }
 
 #[given(regex = r"^(\S+) ran `weft login` and signed in with GitHub in the browser$")]
 async fn ran_weft_login(world: &mut Weft, login: String) {
-    log_in(world, login).await;
+    log_in(world, Browser::new(), login).await;
     let outcome = world.login.as_ref().unwrap();
     assert_eq!(outcome.code, 0, "{outcome:?}");
 }

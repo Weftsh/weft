@@ -3,12 +3,14 @@
 // the API calls signing in makes (`/user`, `/user/orgs`, `/user/teams`, `/user/memberships/orgs`), and Weft's
 // GitHub App with git over HTTP (github-app.mjs, which says how to set it up), and pull requests' comments
 // (github-prs.mjs). Its sign-in page takes whatever login is typed; a login that ends in `-new` is an account made an hour
-// ago, every other one was made in 2011 (for WEFT_SIGN_UP_MIN_ACCOUNT_DAYS, decision 0088). Never for production: point
+// ago, every other one was made in 2011 (for WEFT_SIGN_UP_MIN_ACCOUNT_DAYS, decision 0088). A code asked for with a PKCE
+// challenge works only with its verifier, and `prompt=select_account` has the page say "Choose an account". Never for production: point
 // a control plane at it with
 //   WEFT_GITHUB_URL=http://127.0.0.1:4701 WEFT_GITHUB_API_URL=http://127.0.0.1:4701
 //   WEFT_GITHUB_CLIENT_ID=stand-in WEFT_GITHUB_CLIENT_SECRET=stand-in
 // Usage: node tools/e2e/github.mjs [port]   (4701 by default; 0 picks one and prints it)
 
+import { createHash } from "node:crypto";
 import http from "node:http";
 
 import { app, membershipsOf } from "./github-app.mjs";
@@ -27,13 +29,14 @@ const escape = (text) =>
 const idOf = (login) =>
   [...login.toLowerCase()].reduce((n, c) => (n * 31 + c.charCodeAt(0)) % 2_000_000_000, 7);
 
-const page = (state, redirect) => `<!doctype html><html lang="en"><head><meta charset="utf-8">
+const page = (state, redirect, challenge, picker) => `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width"><title>Sign in to GitHub (stand-in)</title></head>
-<body><main><h1>Sign in to GitHub</h1><p>A stand-in for tests: any login is accepted.</p>
+<body><main><h1>${picker ? "Choose an account" : "Sign in to GitHub"}</h1><p>A stand-in for tests: any login is accepted.</p>
 <form method="get" action="/login/oauth/approve">
 <label for="login">GitHub login</label> <input id="login" name="login" autocomplete="username" required>
 <input type="hidden" name="state" value="${escape(state)}">
 <input type="hidden" name="redirect_uri" value="${escape(redirect)}">
+<input type="hidden" name="code_challenge" value="${escape(challenge)}">
 <button type="submit">Sign in</button></form></main></body></html>`;
 
 const send = (res, status, body, type = "application/json") => {
@@ -59,22 +62,26 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, "http://stand-in");
   const q = url.searchParams;
   if (req.method === "GET" && url.pathname === "/login/oauth/authorize") {
-    return send(res, 200, page(q.get("state") ?? "", q.get("redirect_uri") ?? ""), "text/html; charset=utf-8");
+    const [state, redirect, challenge] = ["state", "redirect_uri", "code_challenge"].map((name) => q.get(name) ?? "");
+    const picker = q.get("prompt") === "select_account";
+    return send(res, 200, page(state, redirect, challenge, picker), "text/html; charset=utf-8");
   }
   if (req.method === "GET" && url.pathname === "/login/oauth/approve") {
     const login = q.get("login") ?? "";
     const back = q.get("redirect_uri") ?? "";
     if (!LOGIN.test(login) || !/^https?:\/\//.test(back)) return send(res, 400, { error: "bad_request" });
     const to = new URL(back);
-    to.searchParams.set("code", `code_${login}`);
+    const challenge = q.get("code_challenge");
+    to.searchParams.set("code", challenge ? `code_${login}.${challenge}` : `code_${login}`);
     to.searchParams.set("state", q.get("state") ?? "");
     res.writeHead(302, { location: to.toString() });
     return res.end();
   }
   if (req.method === "POST" && url.pathname === "/login/oauth/access_token") {
     const form = new URLSearchParams(await readBody(req));
-    const login = (form.get("code") ?? "").replace(/^code_/, "");
-    if (!LOGIN.test(login)) return send(res, 200, { error: "bad_verification_code" });
+    const [login, challenge] = (form.get("code") ?? "").replace(/^code_/, "").split(".");
+    const proven = createHash("sha256").update(form.get("code_verifier") ?? "").digest("base64url");
+    if (!LOGIN.test(login) || (challenge && challenge !== proven)) return send(res, 200, { error: "bad_verification_code" });
     return send(res, 200, { access_token: `gho_${login}`, token_type: "bearer", scope: "read:org" });
   }
   if (req.method === "GET" && url.pathname.startsWith("/user")) {

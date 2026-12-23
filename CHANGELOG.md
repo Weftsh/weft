@@ -13,6 +13,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - Servers' calls are no longer refused from half an hour after the control plane starts, where its database allows about as
   many connections as it was told to open. Edge mode, checkouts and finished deploys no longer fail before that either.
 - With PostHog set, a 5xx answer names what failed: no database connection to be had, a lock, or something else.
+- **`weft login` gets its token once GitHub confirms who pressed "Sign the CLI in"**, also in a browser that is signed in
+  already. GitHub asks which account you are, and only the one that asked is let through (decision 0013).
 
 ### Dashboard
 
@@ -84,6 +86,9 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   a minute, though it served its visitors, and with every agent out of reach the names left the address altogether. A
   server whose router does not answer either is replaced as before, at most 10 seconds later, and the activity log says
   which it was. A control plane that has just started waits a minute before it moves an address for quiet.
+- In edge mode, an app that calls another app of its team by its public name over plain HTTP is answered as anybody else
+  is. From one of the team's edge servers it could get "No app is deployed at" that name, where the app runs on another
+  server (decision 0086).
 
 ## 0.1.12 (2026-12-22)
 

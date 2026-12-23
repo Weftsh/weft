@@ -28,6 +28,13 @@ pub(crate) struct Connected {
     channel: bool,
 }
 
+/// The key the router at `to` must prove itself with, when requests go to it over the channel: this router has a key
+/// and serves HTTPS, and its table lists that server's.
+pub(crate) fn over_channel(state: &RouterState, to: IpAddr) -> Option<Vec<u8>> {
+    let channel = state.forwarder.hop().is_some() && state.forwarder.tls_port().is_some();
+    peers::key_at(state, to).filter(|_| channel).and_then(|key| ed25519_spki(&key))
+}
+
 /// A connection to the router at `to` for a visitor's request to `host`: over the channel when this router has a key
 /// and its table lists one for that server; else as before, over HTTPS checked for `host`, or plain HTTP where routers
 /// serve no TLS or when `plain` (an authority's challenge).
@@ -37,9 +44,7 @@ pub(crate) async fn connect(
     host: &str,
     plain: bool,
 ) -> Result<Connected, String> {
-    let pinned = peers::key_at(state, to).and_then(|key| ed25519_spki(&key));
-    let channel = state.forwarder.hop().is_some() && state.forwarder.tls_port().is_some();
-    if let Some(pinned) = pinned.filter(|_| channel) {
+    if let Some(pinned) = over_channel(state, to) {
         let sender = state.forwarder.connect_hop(to, pinned).await?;
         return Ok(Connected { sender, channel: true });
     }

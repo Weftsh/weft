@@ -58,7 +58,11 @@ apex needs an A record that follows it (decision 0064). How does a team get one 
   answered where the app runs. A router believes a PROXY header, or `X-Forwarded-For`, only from the team's own edge
   servers (its table's `forwarders`, as for moves); a PROXY header from anywhere else closes the connection. A
   connection passed to a router is never passed on again, nor is a request an edge server sent on, so two servers whose
-  tables disagree for a moment about where an app runs cannot pass it round between them. A connection has 10 seconds
+  tables disagree for a moment about where an app runs cannot pass it round between them. (Changed 22 December 2026: an
+  app on an edge server calls from its address too. A plain request from there is an app's, and is passed on, where this
+  router has a channel to that server's (decision 0167), which that router would have used; `specs/tla/EdgePasses.tla`.
+  An authority's challenge is the exception: routers ask one another for its answer over plain HTTP whatever channel
+  they have, so one from an edge server's address is a router's, and is answered here.) A connection has 10 seconds
   and 16 KiB to send its ClientHello, or a passing server its header, before it is closed.
 - **The address is on both servers where the provider needs it.** Hetzner and Vultr route the address to the server
   and leave it to the server to answer for it; DigitalOcean delivers a Reserved IP to the droplet's own anchor address,
@@ -104,10 +108,11 @@ apex needs an A record that follows it (decision 0064). How does a team get one 
     one. An app that was moved, or a new preview, may not be reached through it until then: that is accepted. A holder
     whose agent calls and says its router is down is replaced at once, as is one that leaves the pool.
   - *With no server's agent calling, a server whose router answers holds the address*: the holder first, then the
-    standby, then any other that may hold it. Nothing stands by meanwhile, as only a server whose agent calls does. One that has its part comes before one that has not, but a holder that
-    answers is left alone for its five minutes. When every agent is quiet it is most likely the control plane that is
-    out of reach, and taking every name off a working address then would break what works. Only when no router answers
-    do Weft's names go back to each server's own address.
+    standby, then any other that may hold it. Nothing stands by meanwhile, as only a server whose agent calls does. One
+    that has its part comes before one that has not, but a holder that answers is left alone for its five minutes. When
+    every agent is quiet it is most likely the control plane that is out of reach, and taking every name off a working
+    address then would break what works. Only when no router answers do Weft's names go back to each server's own
+    address.
   - *A control plane that has just started moves no address for quiet in its first minute*, as for apps (decision 0177):
     after an outage of its own every agent has been quiet, and none has had a chance to call.
 

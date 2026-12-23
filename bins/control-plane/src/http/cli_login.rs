@@ -1,7 +1,8 @@
 //! The page that signs the CLI in (`weft login`, decision 0013). The CLI listens on `127.0.0.1` and opens
-//! this page with its port, a `state` of its own and the challenge of a verifier it keeps; a signed-in member
-//! confirms, and the browser takes a one-minute code back to the CLI, which it exchanges here with the verifier for
-//! a personal token. Confirming is a POST from this page and from nowhere else
+//! this page with its port, a `state` of its own and the challenge of a verifier it keeps; a signed-in member presses
+//! the button, GitHub confirms that it is they (`asked_at_github`), and the browser takes a one-minute code back to the
+//! CLI, which it exchanges here with the verifier for a personal token. The button is a POST from this page and from
+//! nowhere else
 //! (`auth::hold_sessions_to_own_pages`): another site cannot mint a token.
 
 use axum::Json;
@@ -11,13 +12,14 @@ use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
 use weft_application::{AccountError, Issued};
 use weft_contracts::{CliCodeUse, CliSignedIn, ErrorCode};
+use weft_domain::asked_at_github::{AskedFor, CliAsked};
 use weft_domain::oauth::pkce_value;
-use weft_domain::{CliCode, GitHubAccount, GitHubLogin, PERSONAL_TOKEN_DAYS, SignedIn, TeamId};
+use weft_domain::{CliCode, GitHubAccount, GitHubLogin, PERSONAL_TOKEN_DAYS, SignedIn, TeamId, Timestamp};
 
 use super::cookies::{self, SESSION};
 use super::failure::Failure;
 use super::pages::{escape, form_field, page, query_value};
-use super::{codes, join, personal_tokens};
+use super::{asked_at_github, codes, join, personal_tokens};
 use crate::state::{AppState, Stores};
 
 #[derive(Deserialize)]
@@ -27,19 +29,10 @@ pub(super) struct Cli {
     challenge: Option<String>,
 }
 
-/// A sign-in the CLI asked for.
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct Asked {
-    port: u16,
-    state: String,
-    /// Absent from a CLI before December 2026, which takes the token itself.
-    challenge: Option<String>,
-}
-
 impl Cli {
     /// What was asked, if it is a port the CLI could listen on, and a state and a challenge it could have made. A
     /// challenge that is not one is refused, never read as none: that would hand the browser the token.
-    fn checked(self) -> Option<Asked> {
+    fn checked(self) -> Option<CliAsked> {
         let port: u16 = self.port?.parse().ok().filter(|p| *p >= 1024)?;
         let state = self.state.filter(|s| {
             (16..=128).contains(&s.len())
@@ -48,23 +41,23 @@ impl Cli {
         if self.challenge.as_deref().is_some_and(|c| !pkce_value(c)) {
             return None;
         }
-        Some(Asked { port, state, challenge: self.challenge })
+        Some(CliAsked { port, state, challenge: self.challenge })
     }
 }
 
-impl Asked {
-    /// Back to the CLI, with what to tell it beside its own state.
-    fn back(&self, answer: &str) -> Response {
-        let to = format!("http://127.0.0.1:{}/callback?state={}&{answer}", self.port, self.state);
-        let no_store = HeaderValue::from_static("no-store");
-        let mut response = (StatusCode::SEE_OTHER, [(header::LOCATION, to)]).into_response();
-        response.headers_mut().insert(header::CACHE_CONTROL, no_store);
-        response
-    }
+/// Where `cli` hears its answer: what to tell it, beside its own state.
+fn back_to(cli: &CliAsked, answer: &str) -> String {
+    format!("http://127.0.0.1:{}/callback?state={}&{answer}", cli.port, cli.state)
+}
 
-    fn not_a_member(&self, login: &GitHubLogin) -> Response {
-        self.back(&format!("login={login}&error=not_a_member"))
-    }
+/// Back to the CLI from the page's own form, with why there is no token for this person.
+fn told(cli: &CliAsked, answer: &str) -> Response {
+    let no_store = (header::CACHE_CONTROL, "no-store".to_owned());
+    (StatusCode::SEE_OTHER, [(header::LOCATION, back_to(cli, answer)), no_store]).into_response()
+}
+
+fn not_a_member(login: &GitHubLogin) -> String {
+    format!("login={login}&error=not_a_member")
 }
 
 fn bad_request() -> Response {
@@ -89,7 +82,7 @@ pub(super) async fn confirm<S: Stores>(
     let Some(asked) = cli.checked() else {
         return bad_request();
     };
-    let Asked { port, state: cli_state, challenge } = &asked;
+    let CliAsked { port, state: cli_state, challenge } = &asked;
     let with_challenge = challenge.as_ref().map(|c| format!("&challenge={c}")).unwrap_or_default();
     let here = format!("/v1/auth/cli?port={port}&state={cli_state}{with_challenge}");
     let Some(signed_in) = session(&state, &headers).await else {
@@ -113,7 +106,8 @@ pub(super) async fn confirm<S: Stores>(
     page("Sign in the CLI", &body).sending_forms_to(vec![format!("http://127.0.0.1:{port}")]).into_response()
 }
 
-/// `POST /v1/auth/cli`: a code for a member, or word that they are not one, back to the CLI.
+/// `POST /v1/auth/cli`: a member goes on to GitHub, which confirms that it is they, however lately they signed in. Word
+/// that somebody is not a member goes back to the CLI.
 pub(super) async fn grant<S: Stores>(
     State(state): State<AppState<S>>,
     headers: HeaderMap,
@@ -138,22 +132,36 @@ pub(super) async fn grant<S: Stores>(
     let team = match state.accounts().team_of(&signed_in.user).await {
         Err(no_team @ (AccountError::TooNew(_) | AccountError::Invited(_))) => {
             let why = query_value(&no_team.to_string());
-            return asked.back(&format!("login={login}&error=not_a_member&why={why}"));
+            return told(&asked, &format!("{}&why={why}", not_a_member(login)));
         }
-        Ok(None) => return asked.not_a_member(login),
+        Ok(None) => return told(&asked, &not_a_member(login)),
         Ok(Some(on)) => on.team,
         Err(error) => return unavailable(&error),
     };
-    if let Some(challenge) = &asked.challenge {
-        let (now, nonce) = (state.clock.now(), state.ids.next("code"));
-        let code = CliCode::new(challenge.clone(), &account, &team, now, nonce);
-        return asked.back(&format!("login={login}&code={}", codes::CLI.seal(&state, &code)));
-    }
-    match personal_tokens::for_the_cli(&state, &team, &account).await {
-        Ok(issued) => asked.back(&token_for_an_older_cli(login, &issued)),
-        Err(AccountError::NotAMember(_)) => asked.not_a_member(login),
-        Err(error) => unavailable(&error),
-    }
+    asked_at_github::send(&state, AskedFor::Cli(asked), &account, &team)
+}
+
+/// `account`, whom GitHub named at `now` as who asked: the address by which their browser takes a code for `team` back to
+/// `cli`. It is for a redirect alone, never for a page.
+pub(super) async fn confirmed<S: Stores>(
+    state: &AppState<S>,
+    cli: &CliAsked,
+    account: &GitHubAccount,
+    team: &TeamId,
+    now: Timestamp,
+) -> Result<String, Response> {
+    let login = account.login();
+    let answer = if let Some(challenge) = &cli.challenge {
+        let code = CliCode::new(challenge.clone(), account, team, now, state.ids.next("code"));
+        format!("login={login}&code={}", codes::CLI.seal(state, &code))
+    } else {
+        match personal_tokens::for_the_cli(state, team, account).await {
+            Ok(issued) => token_for_an_older_cli(login, &issued),
+            Err(AccountError::NotAMember(_)) => not_a_member(login),
+            Err(error) => return Err(unavailable(&error)),
+        }
+    };
+    Ok(back_to(cli, &answer))
 }
 
 /// What a CLI from before December 2026, which sends no challenge, takes: the token in the address, where the browser's
