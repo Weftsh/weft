@@ -99,13 +99,22 @@ struct Said {
 }
 
 impl Said {
-    /// Keeps `more` of one of the two outputs, unless there is no room for it under [`MOST_SAID`].
+    /// Keeps `more` of one of the two outputs, or as much of it as there is room for under [`MOST_SAID`].
     fn hear(&mut self, more: &[u8], error: bool) -> Result<(), RemoteError> {
-        if self.stdout.len() + self.stderr.len() + more.len() > MOST_SAID {
-            return Err(RemoteError::SaidTooMuch);
+        let room = MOST_SAID.saturating_sub(self.stdout.len() + self.stderr.len());
+        let kept = more.get(..room).unwrap_or(more);
+        if error { &mut self.stderr } else { &mut self.stdout }.extend_from_slice(kept);
+        if kept.len() < more.len() {
+            return Err(RemoteError::SaidTooMuch { said: self.take() });
         }
-        if error { &mut self.stderr } else { &mut self.stdout }.extend_from_slice(more);
         Ok(())
+    }
+
+    /// Its output and then its errors, moved out rather than copied: a megabyte is held once.
+    fn take(&mut self) -> Vec<u8> {
+        let mut said = std::mem::take(&mut self.stdout);
+        said.append(&mut self.stderr);
+        said
     }
 }
 
@@ -242,11 +251,11 @@ impl RemoteShell for SshShell {
         // The answer is already in hand; a server that drops the connection first loses nothing.
         let goodbye = session.disconnect(Disconnect::ByApplication, "", "en");
         let _closed = tokio::time::timeout(self.connect_limit, goodbye).await;
-        let Said { status, stdout, stderr } = said;
         let Ok(ran) = ran else {
-            return Err(RemoteError::TimedOut { seconds: limit.as_secs(), said: [stdout, stderr].concat() });
+            return Err(RemoteError::TimedOut { seconds: limit.as_secs(), said: said.take() });
         };
         ran?;
+        let Said { status, stdout, stderr } = said;
         Ok(Ran { host_key, status, stdout, stderr })
     }
 }

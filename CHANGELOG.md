@@ -19,6 +19,9 @@ its own section, and no other change writes here: [decision 0110](docs/decisions
   memory. Several new apps deployed at once spread over the servers that are free, where one server got them all and built
   them one after the other. `weft deploy --dry-run` names the server by the same rule. An app that is placed stays where it
   is (decision 0247).
+- **An install that is stopped because it says too much shows how it ended**: the last 200 lines Weft heard, as one that runs
+  out of time does. It only said that it was stopped. If a server prints the install key its script carries, an install's
+  output shows `[redacted]` in its place.
 - **Stripe's webhook is answered at once**, also while the team's plan is being changed or Stripe is slow. Weft keeps the event
   first and does what it is for after, trying again by itself until it is done, so a payment or a cancellation is no longer
   lost to a webhook that timed out. The log names an event that has to be tried again, by its type and id (decision 0087).
