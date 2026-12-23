@@ -6,14 +6,13 @@
 (* server's router was told by then.                                       *)
 (*                                                                         *)
 (* A server's agent is cut off from the control planes and comes back, its *)
-(* router stops and answers again, each apart from the other, and it       *)
-(* starts draining and once drained is destroyed. Its router serves by the *)
-(* last routing table its agent fetched, whatever became of either. With a *)
-(* part in the edge in it, it passes on the apps that run elsewhere;       *)
-(* without one it refuses them. A table has that part while the server may *)
-(* hold the address (active, and in a region the provider routes it to:    *)
-(* Near), while the record names it, and while the record says the         *)
-(* provider may route the address to it.                                   *)
+(* router stops and answers again, and it starts draining and once drained *)
+(* is retired, its agent answered no more, and then destroyed. Its router  *)
+(* serves by the last routing table its agent fetched. With a part in the  *)
+(* edge in it, it passes on the apps that run elsewhere; without one it    *)
+(* refuses them. A table has that part while the server may hold the       *)
+(* address (active, and in its region: Near), and while the record names   *)
+(* it or says the provider may route the address to it.                    *)
 (*                                                                         *)
 (* Control planes each take passes: read the record and the servers, ask   *)
 (* the quiet ones' routers, choose the holder and the standby (Chosen),    *)
@@ -23,8 +22,8 @@
 (* be lost, and the plane may stop before it asks. So the record says      *)
 (* first that the address may be routed to the new server too, and goes on *)
 (* saying so of each until a pass has read the address at the holder. A    *)
-(* destroy waits while the provider routes the address to the server going *)
-(* and the record has another to take it, or the record names it.          *)
+(* server is retired and destroyed only once the record neither names it   *)
+(* nor, while another is to take the address, says so of it.               *)
 (*                                                                         *)
 (* Mode "correct": the write is judged against the servers as they stand   *)
 (* (a server that started draining is never written in), and the provider  *)
@@ -44,14 +43,16 @@
 (* address may be only once the provider answered. "accepted": the         *)
 (* provider's yes is taken for the move. "two": the record forgets where   *)
 (* the address was asked for before. "edgefirst": a table is built from    *)
-(* the edge's record first, and the servers after it.                      *)
+(* the edge's record first, and the servers after it. "retired": a drained *)
+(* server is retired without a look at the edge. "arriving": with a look   *)
+(* only at where the address is.                                           *)
 (*                                                                         *)
 (* The rules are decision 0086's of 22 December 2026, to which issue #299  *)
 (* brings the code: before it, it is "untold". The tests of                *)
 (* weft_domain::edge and routing_edge_tests.rs hold it to be neither       *)
-(* "pair" nor "edgefirst", edge_moves_tests.rs none of "dropped",          *)
-(* "heard", "accepted" and "two", and those of weft_domain::edge::to_ask   *)
-(* and edge_quiet_tests.rs none of "unasked", "forever" and "named".       *)
+(* "pair" nor "edgefirst", edge_moves_tests.rs none of "dropped", "heard", *)
+(* "accepted" and "two", and those of weft_domain::edge::to_ask and        *)
+(* edge_quiet_tests.rs none of "unasked", "forever" and "named".           *)
 (***************************************************************************)
 EXTENDS Naturals, FiniteSets
 
@@ -68,7 +69,7 @@ VARIABLES
     agent,      \* agent[s]: "calls", "quiet", or "long" once it has been quiet for the whole wait
     answers,    \* answers[s]: its router answers
     table,      \* table[s]: the table its router serves by: "none" fetched yet, "with" a part in the edge or "without"
-    phase,      \* phase[s]: "active", "draining" or "gone"
+    phase,      \* phase[s]: "active", "draining", "retired" (the control planes answer its agent no more) or "gone"
     budget,     \* changes still to come
     holder,     \* the record: the server the address should be routed to, or None
     standby,    \* the record: the server that takes it next, or None
@@ -118,13 +119,12 @@ May(s) == phase[s] = "active" /\ (s \in Near \/ Mode = "anyregion")
 
 Changing == budget > 0 /\ budget' = budget - 1
 
-\* Its agent no longer reaches the control planes, and later does again.
-CutOff(s) ==
-    /\ Changing /\ agent[s] = "calls" /\ phase[s] # "gone" /\ agent' = [agent EXCEPT ![s] = "quiet"]
-    /\ UNCHANGED <<answers, phase, table, recordVars, routes, providerVars, planeVars, going, building, wrong>>
+\* Whether its agent is still answered. What becomes of the agent or router of one that is not changes nothing.
+Kept(s) == phase[s] \in {"active", "draining"}
 
-Back(s) ==
-    /\ Changing /\ agent[s] # "calls" /\ phase[s] # "gone" /\ agent' = [agent EXCEPT ![s] = "calls"]
+\* Its agent no longer reaches the control planes, or does again.
+Agent(s) ==
+    /\ Changing /\ Kept(s) /\ agent' = [agent EXCEPT ![s] = IF @ = "calls" THEN "quiet" ELSE "calls"]
     /\ UNCHANGED <<answers, phase, table, recordVars, routes, providerVars, planeVars, going, building, wrong>>
 
 \* The wait after which a quiet holder may be replaced is over. Only a holder's is ever looked at.
@@ -133,7 +133,7 @@ WaitEnds(s) ==
     /\ UNCHANGED <<answers, phase, table, budget, recordVars, routes, providerVars, planeVars, going, building, wrong>>
 
 Router(s) ==
-    /\ Changing /\ phase[s] # "gone" /\ answers' = [answers EXCEPT ![s] = ~@]
+    /\ Changing /\ Kept(s) /\ answers' = [answers EXCEPT ![s] = ~@]
     /\ UNCHANGED <<agent, phase, table, recordVars, routes, providerVars, planeVars, going, building, wrong>>
 
 \* A person drains it, the autoscaler scales in, or it is labelled away from production.
@@ -147,7 +147,7 @@ Recorded(s) == Named(s) \/ (s \in routes /\ Mode # "dropped")
 \* Its agent fetches a table and its router serves by it. A server that may not hold the address never may again, so
 \* one read of the servers and then of the record tells what one read of both at the second's moment would.
 Fetch(s) ==
-    /\ agent[s] = "calls" /\ phase[s] # "gone" /\ Mode # "edgefirst"
+    /\ agent[s] = "calls" /\ Kept(s) /\ Mode # "edgefirst"
     /\ LET part == IF Recorded(s) \/ (May(s) /\ Mode # "pair") THEN "with" ELSE "without" IN
         /\ table[s] # part
         /\ table' = [table EXCEPT ![s] = part]
@@ -155,7 +155,7 @@ Fetch(s) ==
 
 \* The other way round, as two steps: the record, then the servers.
 ReadsRecord(s) ==
-    /\ Mode = "edgefirst" /\ agent[s] = "calls" /\ phase[s] # "gone" /\ s \notin building
+    /\ Mode = "edgefirst" /\ agent[s] = "calls" /\ Kept(s) /\ s \notin building
     /\ IF Recorded(s)
        THEN table[s] # "with" /\ table' = [table EXCEPT ![s] = "with"] /\ UNCHANGED building
        ELSE building' = building \cup {s} /\ UNCHANGED table
@@ -167,8 +167,7 @@ ReadsServers(s) ==
     /\ table' = [table EXCEPT ![s] = IF May(s) THEN "with" ELSE "without"]
     /\ UNCHANGED <<serverVars, budget, recordVars, routes, providerVars, planeVars, going, wrong>>
 
-\* The machine is deleted at the provider; an address routed to it is routed nowhere afterwards, and a move to it ends.
-\* What it was is forgotten.
+\* The machine is deleted, and what it was forgotten: an address routed to it is routed nowhere, and a move to it ends.
 Gone(s) ==
     /\ phase' = [phase EXCEPT ![s] = "gone"]
     /\ agent' = [agent EXCEPT ![s] = "long"]
@@ -180,14 +179,21 @@ Gone(s) ==
     /\ moving' = IF moving = s THEN None ELSE moving
     /\ wrong' = IF provider = s /\ holder # None THEN wrong \cup {"lost"} ELSE wrong
 
-\* The address is routed to it no more, or no server is left to take it over from s, which then waits until no name
-\* leads there: EdgeGivenBack.tla.
-Free(s) == ~Named(s) /\ (provider # s \/ (holder = None /\ Mode # "stuck"))
+\* The address is not routed to it and no move there may run, which where it is routed now does not say; or no server is
+\* left to take it over from s, which then waits until no name leads there: EdgeGivenBack.tla.
+Free(s) ==
+    /\ ~Named(s)
+    /\ (holder = None /\ Mode # "stuck") \/ (provider # s /\ (s \notin routes \/ Mode = "arriving"))
 
-\* Under the edge lock: read where the address is routed, and delete the machine when it may go.
-Destroy(s) ==
-    /\ Mode # "unlocked" /\ phase[s] = "draining" /\ Free(s) /\ Gone(s)
-    /\ UNCHANGED <<budget, recordVars, planeVars, going>>
+\* Under the edge lock: a drained server is retired, and from then on serves by the last table it fetched.
+Retire(s) ==
+    /\ Mode # "unlocked" /\ phase[s] = "draining" /\ (Free(s) \/ Mode = "retired")
+    /\ phase' = [phase EXCEPT ![s] = "retired"] /\ building' = building \ {s}
+    /\ wrong' = IF holder # None /\ s \in {provider, moving} THEN wrong \cup {"stale"} ELSE wrong
+    /\ UNCHANGED <<agent, answers, table, budget, recordVars, routes, providerVars, planeVars, going>>
+
+\* The same, for its machine. That may fail, and is asked for again.
+Destroy(s) == phase[s] = "retired" /\ Free(s) /\ Gone(s) /\ UNCHANGED <<budget, recordVars, planeVars, going>>
 
 \* Without it: the check, then the delete, as two steps.
 DestroyChecks(s) ==
@@ -325,13 +331,13 @@ MoveFails == MoveOver /\ Changing /\ UNCHANGED provider
 
 -----------------------------------------------------------------------------
 \* What the servers do by themselves, and a pass over the edge.
-Settling(s) == WaitEnds(s) \/ Fetch(s) \/ Destroy(s)
+Settling(s) == WaitEnds(s) \/ Fetch(s) \/ Retire(s) \/ Destroy(s)
 Pass(p) == Read(p) \/ Decide(p) \/ Reconcile(p)
 
 Next ==
     \/ \E s \in Servers :
         \/ Settling(s)
-        \/ CutOff(s) \/ Back(s) \/ Router(s) \/ Drain(s)
+        \/ Agent(s) \/ Router(s) \/ Drain(s)
         \/ ReadsRecord(s) \/ ReadsServers(s) \/ DestroyChecks(s) \/ DestroyActs(s)
     \/ \E p \in Planes : Pass(p) \/ Unheard(p)
     \/ MoveEnds \/ MoveFails
@@ -347,22 +353,25 @@ Spec == Init /\ [][Next]_vars /\ Fairness
 -----------------------------------------------------------------------------
 TypeOK ==
     /\ agent \in [Servers -> {"calls", "quiet", "long"}] /\ answers \in [Servers -> BOOLEAN]
-    /\ table \in [Servers -> {"none", "with", "without"}] /\ phase \in [Servers -> {"active", "draining", "gone"}]
+    /\ table \in [Servers -> {"none", "with", "without"}]
+    /\ phase \in [Servers -> {"active", "draining", "retired", "gone"}]
     /\ holder \in Servers \cup {None} /\ standby \in Servers \cup {None}
     /\ provider \in Servers \cup {None} /\ moving \in Servers \cup {None}
     /\ budget \in 0..Changes /\ routes \subseteq Servers
     /\ pc \in [Planes -> {"idle", "read", "call"}]
-    /\ going \subseteq Servers /\ building \subseteq Servers /\ wrong \subseteq {"lost", "untold", "early"}
+    /\ going \subseteq Servers /\ building \subseteq Servers /\ wrong \subseteq {"lost", "stale", "untold", "early"}
 
-\* The holder and the standby are two servers.
 TwoServers == holder = None \/ holder # standby
 
 \* The record never names a server that has been destroyed.
 NamesNoGone == /\ holder = None \/ phase[holder] # "gone"
                /\ standby = None \/ phase[standby] # "gone"
 
-\* No server is destroyed while the provider routes the address to it and another is to take it: the address moves first.
+\* No server is destroyed with the address routed to it while another is to take it: the address moves first.
 MovedFirst == "lost" \notin wrong
+
+\* No server stops being told where the apps run while the address is routed to it or on its way there.
+ToldToTheEnd == "stale" \notin wrong
 
 \* The address is never moved to a server without its part in the edge while another that has one could take it.
 ToldFirst == "untold" \notin wrong
@@ -376,15 +385,13 @@ RoutedKeepsPart ==
     [][\A s \in Servers :
         provider = s /\ phase'[s] # "gone" /\ table[s] = "with" => table'[s] = "with"]_vars
 
-\* Once things settle, the address is routed to a server whose router answers and which has its part, while there is one
-\* that may hold it and has fetched a table since it joined.
+\* Once things settle, the address is routed to a server that answers and has its part, while one that may has a table.
 Converges == <>[]((\E s \in Answering : table[s] # "none") => provider \in Told(Answering))
 
 \* A holder whose agent never calls again loses the address to a server that calls, while there is one.
 CallingTakes == <>[](Eligible # {} => provider \in Eligible)
 
-\* Once things settle, the record says that the address may be routed to the holder alone: one that lost it is not
-\* believed about visitors for ever.
+\* Once things settle, the record says the address may be routed to the holder alone: no other is believed for ever.
 ForgetsOthers == <>[](holder # None => routes = {holder})
 
 \* A server on its way out is destroyed in the end, the last one too: until then it is billed.

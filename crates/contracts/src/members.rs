@@ -42,6 +42,23 @@ pub struct MemberAdded {
     pub join_at: Option<String>,
 }
 
+impl MemberAdded {
+    /// What came of it, as the CLI and the page after GitHub say it.
+    pub fn said(&self) -> String {
+        let Self { login, added, join_at } = self;
+        match join_at {
+            Some(at) => {
+                let asked = if *added { "is asked" } else { "has been asked, and has not said yes yet," };
+                format!("{login} {asked} onto your team: they are on it once they say yes at {at}")
+            }
+            None if *added => {
+                format!("Added {login}: they can sign in with GitHub, use the API and open previews.")
+            }
+            None => format!("{login} is a member already."),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct MemberList {
     pub members: Vec<MemberView>,

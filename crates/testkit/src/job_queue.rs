@@ -11,6 +11,9 @@ use weft_ports::{JobQueue, JobQueueError};
 #[path = "job_queue_ends.rs"]
 mod ends;
 pub use ends::*;
+#[path = "job_queue_pairs.rs"]
+mod pairs;
+pub use pairs::*;
 
 const LEASE: Duration = Duration::from_secs(30);
 
@@ -337,43 +340,26 @@ pub async fn tells_only_the_server_that_finished_a_job_that_it_is_finished(queue
 #[macro_export]
 macro_rules! job_queue_contract {
     (async $make:expr, $run:path) => {
-        mod job_queue_contract {
-            #[allow(unused_imports)]
-            use super::*;
-            $crate::__contract_cases!(job_queue; async $make, $run; keeps_everything_a_job_asks_for,
-                takes_text_whatever_a_program_put_in_it, enqueues_the_same_work_once,
-                keeps_a_rebuild_apart_from_the_deploys_build,
-                queues_a_prebuild_beside_its_deploys_build_once,
-                queues_a_rebuild_again_once_the_last_gave_up_and_never_two_at_once,
-                hands_out_the_oldest_job_and_each_job_to_one_server,
-                gives_an_expired_lease_to_another_server_and_refuses_the_first,
-                renews_only_for_the_holder, tells_only_the_server_that_finished_a_job_that_it_is_finished,
-                fails_jobs_whose_last_attempt_ran_out,
-                holds_a_builds_end_until_it_is_told,
-                hands_out_a_builds_end_until_it_is_told,
-                builds_again_what_succeeded_with_its_report_lost,
-                builds_again_nothing_but_what_succeeded,
-                holds_nothing_of_a_job_that_ends_no_deployment,
-                keeps_each_run_and_never_hands_one_out_twice,
-                hands_out_only_what_the_caller_accepts_and_lists_what_waits,
-                reads_and_hands_out_only_the_jobs_of_the_projects_asked_about,
-                holds_a_project_to_the_most_it_may_have_waiting,
-                counts_against_a_project_only_the_work_asked_for_in_it,
-                says_how_much_work_asked_for_in_a_project_is_open);
-        }
+        $crate::job_queue_contract!(@cases async $make, $run);
     };
     ($make:expr) => {
+        $crate::job_queue_contract!(@cases sync $make);
+    };
+    (@cases $($how:tt)+) => {
         mod job_queue_contract {
             #[allow(unused_imports)]
             use super::*;
-            $crate::__contract_cases!(job_queue; sync $make; keeps_everything_a_job_asks_for,
-                takes_text_whatever_a_program_put_in_it, enqueues_the_same_work_once,
+            $crate::__contract_cases!(job_queue; $($how)+;
+                keeps_everything_a_job_asks_for,
+                takes_text_whatever_a_program_put_in_it,
+                enqueues_the_same_work_once,
                 keeps_a_rebuild_apart_from_the_deploys_build,
                 queues_a_prebuild_beside_its_deploys_build_once,
                 queues_a_rebuild_again_once_the_last_gave_up_and_never_two_at_once,
                 hands_out_the_oldest_job_and_each_job_to_one_server,
                 gives_an_expired_lease_to_another_server_and_refuses_the_first,
-                renews_only_for_the_holder, tells_only_the_server_that_finished_a_job_that_it_is_finished,
+                renews_only_for_the_holder,
+                tells_only_the_server_that_finished_a_job_that_it_is_finished,
                 fails_jobs_whose_last_attempt_ran_out,
                 holds_a_builds_end_until_it_is_told,
                 hands_out_a_builds_end_until_it_is_told,
@@ -385,7 +371,16 @@ macro_rules! job_queue_contract {
                 reads_and_hands_out_only_the_jobs_of_the_projects_asked_about,
                 holds_a_project_to_the_most_it_may_have_waiting,
                 counts_against_a_project_only_the_work_asked_for_in_it,
-                says_how_much_work_asked_for_in_a_project_is_open);
+                says_how_much_work_asked_for_in_a_project_is_open,
+                hands_out_a_prebuild_only_while_its_deploys_job_waits,
+                hands_out_no_deploys_job_while_a_server_holds_its_prebuild,
+                hands_out_a_deploys_job_whose_prebuild_nobody_holds,
+                passes_by_what_it_may_not_hand_out_for_the_next,
+                closes_a_job_that_waits_whatever_stands_beside_it,
+                closes_a_deploys_job_while_a_server_holds_its_prebuild,
+                says_what_became_of_prebuilds_and_queues_none,
+                says_what_became_of_the_prebuilds_asked_for_alone,
+                hands_out_rebuilds_and_runs_whatever_becomes_of_the_prebuild);
         }
     };
 }

@@ -80,6 +80,61 @@ The control plane seals what a build server keeps for the server that runs it, b
 (decision 0227). Something else put at the build's key meanwhile is not taken: the app's server builds the revision
 itself, as when the upload failed. `BuildServers.tla` has another server write there at any time (`must-fail-unchecked`).
 
+## Changed 23 December 2026: an idle server builds for one that is at work
+
+A server works one job at a time, so a deploy waits while its app's server is at work on another job, also when another
+of the team's servers has nothing to do. This is the rule for that, and `BuildServers.tla` checks it. The code does not do
+it yet: for now only an app's server without `build` is built for, as it asks for work.
+
+- **When.** A deploy waits, its app's server is at work, and the team has a bucket. Another server that carries `build`,
+  is idle and asks for work is given a prebuild of that deploy, and hands the build over in the bucket. The app's server
+  may carry `build` itself.
+- **When the app's server is free again** and carries `build`:
+  - It leaves the deploy alone while a server holds the prebuild, and takes the build from the bucket once it is done.
+  - A prebuild that is only queued, or whose builder went quiet, it does not wait for: it takes its job, the prebuild is
+    closed, and it builds the revision itself. That holds after the prebuild's last attempt too, so the deploy does
+    not fail because a builder stopped responding.
+  - A prebuild whose build failed still fails the deploy, and is not built again.
+- **One deploy of an app at a time, the older one first.** For an app's server that carries `build`, a newer deploy of
+  the same app and environment is neither built ahead nor taken until the older one has ended. One server built them one
+  after the other; on two servers side by side their `release:` commands (migrations) would overlap. A builder that went
+  quiet no longer counts as building.
+- **An app that is not placed yet is left out.** The build has to fit the processor of the server that will run it, and
+  without a server nobody knows which that is. Such an app is placed on an idle server with room instead.
+
+**Why the build goes to the idle server, and not the app.** A move stops and starts what visitors use, only to have a build
+begin sooner. And without a bucket the new server would have to build the app once more anyway, since nothing carries over
+what the old one built.
+
+**What stays as it was.** No bucket means no hand-over: the deploy waits for its own server. A server without `build` never
+builds for others. An app's server without `build` goes on as before: it waits for a prebuild that is queued or running
+while a build server is online, builds the deploy itself when none is, fails it when the last attempt went quiet, and two
+build servers may build two deploys of its app at once.
+
+Three broken versions fail: `must-fail-both` (the app's server comes back and builds at once, though another is building
+the revision), `must-fail-queued` (it waits for a prebuild that is only queued, while every other server is at work or
+away) and `must-fail-newer` (it leaves the older deploy to its builder and builds the newer one meanwhile).
+
+## Changed 23 December 2026: the queue hands out one of the two
+
+Two servers may ask in the same moment, one for the deploy's job and the other for its prebuild. Both read what waits
+before they claimed, so each could be given its own. Now the queue decides as it hands a job out (`JobQueue::claim`):
+
+- **A prebuild** is given to build only while its deploy's own job waits: queued, or with its lease run out and attempts
+  left.
+- **A deploy's own job** is not given while a server holds a live lease on its prebuild. That is so whoever holds it, also a
+  server that is offline or builds for others no more, and whether or not the team's bucket is still connected. So "no
+  build server, no wait" above has one exception: a deploy waits for a lease that is still live, half a minute at most
+  once its holder is quiet. `BuildServers.tla` let the app's server start at once there (`must-fail-away` keeps that
+  version), and then two servers built one revision.
+- **The server that is refused** is given the next job it may take, or nothing.
+- **Ending a job that waits is apart from claiming it** (`JobQueue::close`): a prebuild nobody needs, and a deploy the
+  team's plan holds back, end at once whatever stands beside them.
+
+On Postgres the two jobs are two rows. A claim of either locks the deploy's row first and then its prebuild's, and waits
+for a lock rather than passing it by: the second of two reads what the first took, and neither waits for the other in a
+circle. A project's deletion takes the rows in the same order.
+
 ## Changed 23 December 2026: a build is handed only to a server that can run it
 
 A build may hold programs compiled for the processor it was made on, such as Node's native modules. A team may have

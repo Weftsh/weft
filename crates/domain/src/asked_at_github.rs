@@ -33,6 +33,14 @@ pub enum AskedFor {
     Cli(CliAsked),
     /// An MCP client let do everything its person can (decision 0161): a code for that client.
     Client(ClientAsked),
+    /// Somebody added to the team from the dashboard (decision 0042).
+    Member(MemberAsked),
+}
+
+/// Whom to add to the team, as a login that can exist.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MemberAsked {
+    pub login: String,
 }
 
 /// The `weft login` that waits for its answer.

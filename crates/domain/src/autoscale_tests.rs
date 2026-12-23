@@ -194,6 +194,16 @@ fn drains_no_server_whose_apps_only_their_owner_can_move() {
 }
 
 #[test]
+fn destroys_a_drained_server_only_once_the_edge_lets_it_go() {
+    let kept = PoolServer { edge: true, ..server("s1", Draining, 4096, 0, 0) };
+    let two = pool(vec![kept.clone(), server("s2", Active, 4096, 512, 1)], 0, 3);
+    assert_eq!(decide_now(&two), Scaling::Hold(HoldReason::Steady));
+    assert!(!still_valid(&Scaling::Destroy(id("s1")), &two), "re-checked as it is applied");
+    let another = pool(vec![kept, server("s3", Draining, 4096, 0, 0)], 0, 3);
+    assert_eq!(decide_now(&another), Scaling::Destroy(id("s3")), "it holds up no other");
+}
+
+#[test]
 fn drains_no_server_the_edge_names() {
     let holder = PoolServer { edge: true, ..server("s1", Active, 4096, 0, 0) };
     let standby = PoolServer { edge: true, ..server("s2", Active, 4096, 0, 0) };

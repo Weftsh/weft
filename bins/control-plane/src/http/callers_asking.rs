@@ -9,8 +9,8 @@ use weft_contracts::Operation;
 use weft_domain::TeamId;
 use weft_domain::marketplace::WorkEnd;
 
-use super::super::session_tests::{cookie, send};
-use super::super::tests::{call, method};
+use super::super::session_tests::{Sent, cookie, send};
+use super::super::tests::method;
 use super::table::{Line, Row, Who, rows};
 use super::world::World;
 
@@ -54,17 +54,23 @@ impl World {
         op: &Operation,
         says: &Map<String, Value>,
     ) -> (StatusCode, Value) {
+        let sent = self.sent(who, op, says).await;
+        (sent.status, serde_json::from_slice(&sent.body).unwrap_or(Value::Null))
+    }
+
+    /// The same, with all that is answered: its headers, and its body to the byte.
+    pub(super) async fn sent(&self, who: Who, op: &Operation, says: &Map<String, Value>) -> Sent {
         let (path, body) = request(op, says);
-        let held = self.held.get(&who).map(String::as_str);
-        match (who, held) {
-            (Who::MembersBrowser | Who::RemovedMembersBrowser, Some(session)) => {
-                let jar = cookie(session);
-                let headers = [(header::COOKIE, jar.as_str()), (header::ORIGIN, "http://cp.weft.test")];
-                let sent = send(&self.app, method(op), &path, &headers, body).await;
-                (sent.status, serde_json::from_slice(&sent.body).unwrap_or(Value::Null))
+        let held = self.held.get(&who).map(String::as_str).unwrap_or_default();
+        let (jar, bearer) = (cookie(held), format!("Bearer {held}"));
+        let headers = match who {
+            Who::Nobody => vec![],
+            Who::MembersBrowser | Who::RemovedMembersBrowser => {
+                vec![(header::COOKIE, jar.as_str()), (header::ORIGIN, "http://cp.weft.test")]
             }
-            _ => call(&self.app, method(op), &path, body, held).await,
-        }
+            _ => vec![(header::AUTHORIZATION, bearer.as_str())],
+        };
+        send(&self.app, method(op), &path, &headers, body).await
     }
 
     /// Every answer the first team's operator is given to a row that only reads: all there is to see of the team, but

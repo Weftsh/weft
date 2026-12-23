@@ -18,11 +18,28 @@
 (* about its own team's builds, and placement weighs only the app's team's *)
 (* servers. The best place for an app is what the loads say, which move   *)
 (* (a bounded number of times) as other apps come and go; a server chooses *)
-(* itself only when the loads it read point at it, so two servers can both *)
-(* choose themselves when the loads move between their reads.              *)
+(* itself only when the loads it read point at it, or at a server that is  *)
+(* at work (decision 0247), so two servers can both choose themselves when *)
+(* the loads move, or a server goes to work, between their reads.          *)
+(*                                                                         *)
+(* A server is at work from the claim of a build until it ends it, and     *)
+(* asks for nothing meanwhile. A server in Ends ends each of its jobs; any *)
+(* other may be at one for ever. A claim places one new app at most, and   *)
+(* takes that app's build: placing and claiming are one step here, so the  *)
+(* code must hand out no other job in the claim that placed an app.        *)
 (*                                                                         *)
 (* Teamless = TRUE weighs every team's servers; Unfiltered = TRUE has a    *)
-(* server ask about every team's builds.                                   *)
+(* server ask about every team's builds. Blind = TRUE chooses without      *)
+(* asking who is at work; PlacesAll = TRUE places every waiting app the    *)
+(* server that asks may take, though it builds only one of them.           *)
+(*                                                                         *)
+(* Left out: memory, which the loads stand for (every server has room), and *)
+(* a server that hands its builds over (BuildServers.tla): it holds no job *)
+(* while they are made elsewhere, so here it is a server not at work.      *)
+(* Which of the servers not at work comes first is left open: the loads may *)
+(* point at any of them, and when the one they point at is at work, any of *)
+(* the others may take the app. So a finer order in the code stays within  *)
+(* the model.                                                              *)
 (***************************************************************************)
 EXTENDS Naturals, FiniteSets
 
@@ -32,9 +49,12 @@ CONSTANTS
     Builds,     \* builds queued per app at the start
     TeamOf,     \* TeamOf[x]: the team server or app x is
     Shifts,     \* how many times the loads may move
+    Ends,       \* the servers whose jobs always end
     Naive,
     Teamless,
-    Unfiltered
+    Unfiltered,
+    Blind,
+    PlacesAll
 
 VARIABLES
     placed,     \* placed[a]: the server app a is placed on, or None
@@ -42,9 +62,10 @@ VARIABLES
     builtOn,    \* builtOn[a]: the servers that claimed a build of a
     chose,      \* chose[s]: the app s read as unplaced and chose itself for, or None
     best,       \* best[a]: the server the loads point at for unplaced app a
-    shifted     \* how many times the loads have moved
+    shifted,    \* how many times the loads have moved
+    atWork      \* the servers that hold a job
 
-vars == <<placed, queued, builtOn, chose, best, shifted>>
+vars == <<placed, queued, builtOn, chose, best, shifted, atWork>>
 
 None == "none"
 
@@ -54,6 +75,13 @@ Candidates(a) == IF Teamless THEN Servers ELSE {s \in Servers : TeamOf[s] = Team
 \* Whether server s asks about app a's builds: its own team's, or every team's when unfiltered.
 Asks(s, a) == Unfiltered \/ TeamOf[s] = TeamOf[a]
 
+\* Whether server s may take unplaced app a: the loads point at s, or at a server that is at work.
+MayTake(s, a) ==
+    /\ placed[a] = None
+    /\ Asks(s, a)
+    /\ \/ best[a] = s
+       \/ ~Blind /\ s \in Candidates(a) /\ best[a] \in atWork
+
 Init ==
     /\ placed = [a \in Apps |-> None]
     /\ queued = [a \in Apps |-> Builds]
@@ -61,20 +89,23 @@ Init ==
     /\ chose = [s \in Servers |-> None]
     /\ best \in {f \in [Apps -> Servers] : \A a \in Apps : f[a] \in Candidates(a)}
     /\ shifted = 0
+    /\ atWork = {}
 
-\* Server s reads app a's placement. Placed on s: it claims a build. Unplaced: the loads it read point at s.
+\* Server s, not at work, reads app a's placement. Placed on s: it claims a build. Unplaced: it chooses itself if
+\* it may take the app.
 Read(s, a) ==
+    /\ s \notin atWork
     /\ chose[s] = None
     /\ queued[a] > 0
     /\ Asks(s, a)
     /\ \/ /\ placed[a] = s
           /\ queued' = [queued EXCEPT ![a] = @ - 1]
           /\ builtOn' = [builtOn EXCEPT ![a] = @ \cup {s}]
+          /\ atWork' = atWork \cup {s}
           /\ UNCHANGED <<placed, chose, best, shifted>>
-       \/ /\ placed[a] = None
-          /\ best[a] = s
+       \/ /\ MayTake(s, a)
           /\ chose' = [chose EXCEPT ![s] = a]
-          /\ UNCHANGED <<placed, queued, builtOn, best, shifted>>
+          /\ UNCHANGED <<placed, queued, builtOn, best, shifted, atWork>>
 
 \* The loads move: another app came or went, so the best place for an unplaced app is another of its
 \* candidates. A server that read the loads before keeps the choice it made then.
@@ -83,20 +114,29 @@ Shift(a) ==
     /\ placed[a] = None
     /\ \E t \in Candidates(a) \ {best[a]} : best' = [best EXCEPT ![a] = t]
     /\ shifted' = shifted + 1
-    /\ UNCHANGED <<placed, queued, builtOn, chose>>
+    /\ UNCHANGED <<placed, queued, builtOn, chose, atWork>>
 
-\* s records itself as the app's server, then claims a build if the app is placed on s.
+\* s records itself as the app's server, then claims a build if the app is placed on s. When it places all, it
+\* records itself for every other app it may take as well, and claims a build of none of those.
 Record(s) ==
     /\ chose[s] # None
     /\ LET a == chose[s]
            won == IF Naive \/ placed[a] = None THEN s ELSE placed[a]
-       IN /\ placed' = [placed EXCEPT ![a] = won]
+           others == IF PlacesAll THEN {b \in Apps \ {a} : MayTake(s, b)} ELSE {}
+       IN /\ placed' = [b \in Apps |-> IF b = a THEN won ELSE IF b \in others THEN s ELSE placed[b]]
           /\ IF won = s /\ queued[a] > 0
              THEN /\ queued' = [queued EXCEPT ![a] = @ - 1]
                   /\ builtOn' = [builtOn EXCEPT ![a] = @ \cup {s}]
-             ELSE UNCHANGED <<queued, builtOn>>
+                  /\ atWork' = atWork \cup {s}
+             ELSE UNCHANGED <<queued, builtOn, atWork>>
     /\ chose' = [chose EXCEPT ![s] = None]
     /\ UNCHANGED <<best, shifted>>
+
+\* s ends its job, and asks for work again.
+End(s) ==
+    /\ s \in atWork
+    /\ atWork' = atWork \ {s}
+    /\ UNCHANGED <<placed, queued, builtOn, chose, best, shifted>>
 
 \* Every build is claimed: a place to rest.
 Done ==
@@ -105,7 +145,7 @@ Done ==
 
 Next ==
     \/ \E s \in Servers, a \in Apps : Read(s, a)
-    \/ \E s \in Servers : Record(s)
+    \/ \E s \in Servers : Record(s) \/ End(s)
     \/ \E a \in Apps : Shift(a)
     \/ Done
 
@@ -114,6 +154,7 @@ Spec ==
     /\ [][Next]_vars
     /\ \A s \in Servers : WF_vars(Record(s))
     /\ \A s \in Servers, a \in Apps : WF_vars(Read(s, a))
+    /\ \A s \in Ends : WF_vars(End(s))
 
 -----------------------------------------------------------------------------
 TypeOK ==
@@ -123,6 +164,7 @@ TypeOK ==
     /\ chose \in [Servers -> Apps \cup {None}]
     /\ best \in [Apps -> Servers]
     /\ shifted \in 0..Shifts
+    /\ atWork \subseteq Servers
 
 \* One app runs on one server: every build of an app is claimed by the same server.
 OneServerPerApp == \A a \in Apps : Cardinality(builtOn[a]) <= 1
@@ -138,6 +180,10 @@ BuiltInTeam == \A a \in Apps : \A s \in builtOn[a] : TeamOf[s] = TeamOf[a]
 \* A placement, once made, stays: moving an app is the autoscaler's drain, not a race between agents.
 PlacementStays == [][\A a \in Apps : placed[a] # None => placed'[a] = placed[a]]_vars
 
-\* Every waiting build is claimed.
+\* Every waiting build is claimed. Only where every server's jobs end: an app's second build waits for its server.
 EveryBuildClaimed == <>[](\A a \in Apps : queued[a] = 0)
+
+\* Every app has had a build claimed, whichever servers stay at work. More than being placed: an app can be placed
+\* on a server at work and never be built.
+EveryAppBuilt == \A a \in Apps : <>(builtOn[a] # {})
 =============================================================================

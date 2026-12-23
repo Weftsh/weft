@@ -78,10 +78,11 @@ pub async fn builds_again_nothing_but_what_succeeded(queue: &impl JobQueue) {
 
 pub async fn holds_nothing_of_a_job_that_ends_no_deployment(queue: &impl JobQueue) {
     let deploy = build_job("job_1", "rev_1", 1);
-    let ahead = Job { id: job("job_ahead"), kind: deploy.kind.ahead().unwrap(), ..deploy };
+    let ahead = Job { id: job("job_ahead"), kind: deploy.kind.ahead().unwrap(), ..deploy.clone() };
+    queue.enqueue(deploy).await.unwrap();
     for other in [ahead, run_job("run_1", "true", 2)] {
         let id = queue.enqueue(other).await.unwrap().id;
-        queue.claim(&server("s2"), &mine(), at(0), LEASE, &any).await.unwrap().unwrap();
+        queue.claim(&server("s2"), &mine(), at(0), LEASE, &|job| job.id == id).await.unwrap().unwrap();
         queue.finish(&id, &server("s2"), at(1), Err("no".to_owned())).await.unwrap();
         assert!(queue.is_told(&id).await.unwrap(), "{id} ends no deployment");
     }

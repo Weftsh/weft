@@ -5,9 +5,9 @@ use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::response::Response;
 use axum::{Extension, Json};
-use weft_application::JOIN_PATH;
+use weft_application::{AccountError, JOIN_PATH};
 use weft_contracts::{AddMember, ErrorCode, MemberAdded, MemberList, MemberRemoved, MemberView, WhoAmI};
-use weft_domain::Caller;
+use weft_domain::{Caller, TeamId};
 
 use super::Team;
 use super::failure::Failure;
@@ -21,11 +21,22 @@ pub(super) async fn add<S: Stores>(
     body: Result<Json<AddMember>, JsonRejection>,
 ) -> Result<(StatusCode, Json<MemberAdded>), Failure> {
     let Json(input) = body?;
-    let added = state.accounts().add_or_invite(&team, &input.login, &caller).await?;
-    let status = if added.new { StatusCode::CREATED } else { StatusCode::OK };
+    let answer = added(&state, &team, &input.login, &caller).await?;
+    let status = if answer.added { StatusCode::CREATED } else { StatusCode::OK };
+    Ok((status, Json(answer)))
+}
+
+/// Adds `login` to `team`, as `caller` asked, or asks them onto it: what came of it.
+pub(super) async fn added<S: Stores>(
+    state: &AppState<S>,
+    team: &TeamId,
+    login: &str,
+    caller: &Caller,
+) -> Result<MemberAdded, AccountError> {
+    let added = state.accounts().add_or_invite(team, login, caller).await?;
     // Where they say yes, to send them: they hear of it nowhere else.
     let join_at = added.invited.then(|| format!("{}{JOIN_PATH}", state.public_url));
-    Ok((status, Json(MemberAdded { login: added.login.to_string(), added: added.new, join_at })))
+    Ok(MemberAdded { login: added.login.to_string(), added: added.new, join_at })
 }
 
 pub(super) async fn list<S: Stores>(
