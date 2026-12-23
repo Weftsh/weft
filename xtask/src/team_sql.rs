@@ -57,7 +57,7 @@ const SWEEPS: &[(&str, &str)] = &[
         "the one rollout is every team's, and its servers are saved whole",
     ),
     (
-        "INSERT INTO agent_rollout_servers (server, team, previous, taken_at, health, detail) SELECT",
+        "INSERT INTO agent_rollout_servers (server, team, previous, taken_at, health, healthy_at, detail) SELECT",
         "the same: every team's servers in the rollout, as the control plane read them",
     ),
     (

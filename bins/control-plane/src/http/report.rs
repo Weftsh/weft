@@ -17,6 +17,7 @@ use weft_domain::abuse::{CONTACT_MAX, DETAILS_MAX, ReportReason};
 
 use super::failure::Failure;
 use super::pages::{escape, form_field, page};
+use crate::errors::because;
 use crate::state::{AppState, Stores};
 
 /// A report as a program sends it.
@@ -84,7 +85,7 @@ pub(super) async fn send<S: Stores>(
         Ok(()) => page("Thank you", THANKS).into_response(),
         Err(error @ AbuseError::Unavailable(_)) => {
             let body = format!("<p>{}. Try again in a minute.</p>", escape(&error.to_string()));
-            (StatusCode::SERVICE_UNAVAILABLE, page("Not sent", &body)).into_response()
+            because(&error, (StatusCode::SERVICE_UNAVAILABLE, page("Not sent", &body)))
         }
         Err(error) => {
             (StatusCode::BAD_REQUEST, page("Report an app", &form_body(&sent, Some(&error.to_string()))))

@@ -172,6 +172,16 @@ Feature: The dashboard: a team's servers
     Then I see "the database did not answer"
     And I do not see "Loading servers…"
 
+  Scenario: A refusal that holds a long word wraps on a phone, and leaves "Add a server" in reach
+    Given the page's timers run as the scenario says
+    When I open the servers signed in as "octocat"
+    Given the "servers list" is slow to come
+    When 6 seconds pass
+    And the "servers list" is refused, saying a word of 200 characters
+    Then I see the word of 200 characters
+    And nothing scrolls sideways on a phone
+    And the button "Add a server" is in view
+
   Scenario: A list that stops coming stays, and says that it is old and since when, until one comes
     Given a server "srv_stale" with 256 MB has called in
     And the page's timers run as the scenario says

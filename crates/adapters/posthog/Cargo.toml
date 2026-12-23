@@ -1,6 +1,6 @@
 [package]
 name = "weft-adapter-posthog"
-description = "Analytics over PostHog's capture API: the control plane's events, in batches, by team; only when its operator sets a PostHog key"
+description = "Analytics over PostHog's capture API: the control plane's events, in batches, by team, and its own log lines to PostHog Logs; only when its operator sets a PostHog key"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -11,7 +11,7 @@ publish = false
 doctest = false
 
 [features]
-# Runs the Analytics contract against a real PostHog project named by the run's settings: see
+# Runs the Analytics and ControlPlaneLog contracts against a real PostHog project named by the run's settings: see
 # `src/project_tests.rs`.
 posthog = []
 

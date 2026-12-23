@@ -33,6 +33,18 @@ Given("{string} has two ready deployments of {string}", async ({ request }, name
   }
 });
 
+Given(
+  "the newest deployment of {string}, of the branch {string}, failed",
+  async ({ request }, name: string, branch: string) => {
+    // Whatever else was waiting first, so the build it claims next is this one.
+    await buildEverything(request);
+    await asOperator(request, "POST", `/v1/projects/${name}/deployments`, { branch });
+    const job = await claim(request);
+    if (!job) throw new Error("no build was waiting");
+    await report(request, job, { succeeded: false, detail: "the build exited with 1" });
+  },
+);
+
 async function printBuild(request: Parameters<typeof asOperator>[0], job: Claimed, texts: readonly string[]) {
   const { project, revision } = job.work;
   const lines = texts.map((text) => ({ project, revision, process: "build", at: Date.now(), text }));

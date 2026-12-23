@@ -142,8 +142,11 @@ pub fn router<S: Stores>(state: AppState<S>) -> Router {
         .route_layer(middleware::from_fn_with_state(state.clone(), auth::require_token::<S>));
     let agents = agent_routes(&state);
     // MCP's authenticated calls go to the API; keyless tools go to `/api/tools/*` (decisions 0161, 0213).
-    let tools = tools::routes(&state).with_state(state.clone());
-    let mcp = mcp_http::routes::<S>(api.clone().with_state(state.clone()), tools);
+    // A failure in there is reported in there: MCP's own answer around it is a 200.
+    let reported = middleware::from_fn_with_state(state.clone(), crate::errors::report_server_errors::<S>);
+    let tools = tools::routes(&state).route_layer(reported.clone()).with_state(state.clone());
+    let asked = api.clone().route_layer(reported.clone()).with_state(state.clone());
+    let mcp = mcp_http::routes::<S>(asked, tools);
     let strangers =
         open(&state).merge(pages::<S>()).layer(axum::extract::DefaultBodyLimit::max(LARGEST_OPEN_BODY));
     Router::new()
@@ -152,18 +155,20 @@ pub fn router<S: Stores>(state: AppState<S>) -> Router {
         .merge(mcp)
         .merge(agents)
         .merge(webhooks::<S>())
-        // An answer of 500 or more is reported to error tracking (PostHog's `$exception`). As a
+        // An answer of 500 or more is logged, and reported to error tracking (PostHog's `$exception`). As a
         // `route_layer`, MatchedPath is set so internal `/v1/...` templates (e.g. `/v1/agent/routes`) are kept.
-        .route_layer(middleware::from_fn_with_state(state.clone(), crate::errors::report_server_errors::<S>))
+        .route_layer(reported.clone())
         // Everything else is the dashboard's (decision 0042), or the API's "no such operation".
         .fallback(dashboard::serve::<S>)
         // Fallback sits outside `route_layer`; the same middleware as an outer `.layer` still reports its 5xx
         // (and skips when the inner layer already did).
-        .layer(middleware::from_fn_with_state(state.clone(), crate::errors::report_server_errors::<S>))
+        .layer(reported)
         // A change made with a browser's session comes from this control plane's own pages, whatever the route.
         .layer(middleware::from_fn_with_state(state.clone(), auth::hold_sessions_to_own_pages::<S>))
         // Every answer is never sniffed, and every page runs only its own inline scripts (decision 0120).
         .layer(middleware::map_response_with_state(state.clone(), page_policy::guard::<S>))
+        // Outside all of them, so whatever any of them writes for a request has its id.
+        .layer(middleware::from_fn_with_state(state.clone(), crate::requests::in_its_span::<S>))
         .with_state(state)
 }
 

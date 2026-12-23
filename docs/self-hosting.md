@@ -117,7 +117,7 @@ signed; one built without a key checks the sums alone, and says so as it starts 
 `WEFT_RELEASES_URL` naming builds of your own, set `WEFT_RELEASE_PUBLIC_KEY` to your key for them too. The release is
 unpacked in `/var/lib/weft/releases/<version>/`, and both services start `current` there. When the control plane names
 another release, its servers' agents move to it in stages, as they claim work: the canary (1% of servers, at least one), then
-10%, then all, each stage once every server it reached runs the release. An agent takes a release only once Weft's
+10%, then all, each stage once every server it reached has run the release for an hour. An agent takes a release only once Weft's
 signature on its `SHA256SUMS` (`SHA256SUMS.sig`) checks against the key it was built with, keeps the release before
 it, and goes back to it by itself when the new one will not start three times or cannot reach the control plane. A
 server that goes back halts the rollout for its team, servers of several teams for everyone, and `weft agents halt`

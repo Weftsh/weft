@@ -7,7 +7,7 @@
     "node": ">=22"
   },
   "scripts": {
-    "lint": "eslint . && prettier --check . && unslop check .",
+    "lint": "eslint . && node --test eslint.config.test.mjs && prettier --check . && unslop check .",
     "format": "prettier --write . && eslint --fix ."
   },
   "devDependencies": {

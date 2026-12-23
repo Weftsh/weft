@@ -1038,6 +1038,13 @@
       },
       "DeploymentView": {
         "properties": {
+          "also_moving_over": {
+            "description": "The other servers production runs on, spread across several, that say they have no build of it either, each\nas `moving_over` says it of the first.",
+            "items": {
+              "$ref": "#/components/schemas/MovingOverView"
+            },
+            "type": "array"
+          },
           "app": {
             "oneOf": [
               {

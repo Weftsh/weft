@@ -1,6 +1,8 @@
 //! `Analytics` over PostHog's capture API (decision 0028): one `POST /batch/` per batch, with the project's
 //! key. The key is public by design (the site's pages carry it too); it lets a caller send events, not read
-//! them.
+//! them. The control plane's own log lines go to PostHog Logs (`logs.rs`), at the same host with the same key.
+
+mod logs;
 
 use std::time::Duration;
 
@@ -124,17 +126,21 @@ impl PostHog {
         if events.is_empty() {
             return true;
         }
-        let agent: ureq::Agent = ureq::Agent::config_builder()
-            .http_status_as_error(false)
-            .timeout_global(Some(limit))
-            .max_redirects(0)
-            .build()
-            .into();
         matches!(
-            agent.post(&format!("{}/batch/", self.host)).send_json(self.body(events)),
+            agent(limit).post(&format!("{}/batch/", self.host)).send_json(self.body(events)),
             Ok(response) if (200..=299).contains(&response.status().as_u16())
         )
     }
+}
+
+/// A client for one call of at most `limit`. Its own host alone: a redirect is never followed (decision 0111).
+fn agent(limit: Duration) -> ureq::Agent {
+    ureq::Agent::config_builder()
+        .http_status_as_error(false)
+        .timeout_global(Some(limit))
+        .max_redirects(0)
+        .build()
+        .into()
 }
 
 impl Analytics for PostHog {
@@ -144,14 +150,7 @@ impl Analytics for PostHog {
         }
         let (url, body, limit) = (format!("{}/batch/", self.host), self.body(&events), self.limit);
         let sent = tokio::task::spawn_blocking(move || {
-            let agent: ureq::Agent = ureq::Agent::config_builder()
-                .http_status_as_error(false)
-                .timeout_global(Some(limit))
-                // Its own host alone: a redirect is never followed (decision 0111).
-                .max_redirects(0)
-                .build()
-                .into();
-            agent.post(&url).send_json(&body).map(|response| response.status().as_u16())
+            agent(limit).post(&url).send_json(&body).map(|response| response.status().as_u16())
         })
         .await
         .map_err(|e| AnalyticsError::Unavailable(e.to_string()))?;

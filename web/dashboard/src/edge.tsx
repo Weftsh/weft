@@ -59,7 +59,7 @@ export function EdgeAddress({ clouds, read, above }: Props) {
       </div>
       {old}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-card px-4 py-3">
-        <p className="min-w-0 flex-1 basis-60 break-words text-sm">
+        <p className="min-w-0 flex-1 basis-60 text-sm">
           <Words text={standing(edge)} />
         </p>
         {on ? (
