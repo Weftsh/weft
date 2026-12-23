@@ -6,6 +6,7 @@ import { expect, type Page, type Route } from "@playwright/test";
 import { createBdd } from "playwright-bdd";
 
 import { forPeriodShown } from "../period-shown.ts";
+import { longWord } from "./common.ts";
 import { test } from "./fixtures.ts";
 
 const { Given, When, Then } = createBdd(test);
@@ -155,11 +156,22 @@ When("the {string} come(s)", async ({ page }, what: string) => {
   await (await oldest(page, what)).fallback();
 });
 
-When("the {string} is/are refused, saying {string}", async ({ page }, what: string, message: string) => {
+async function refuse(page: Page, what: string, message: string): Promise<void> {
   const route = await oldest(page, what);
   await route.fulfill({ status: 500, json: { code: "internal", message } });
   await (await route.request().response())?.finished();
+}
+
+When("the {string} is/are refused, saying {string}", async ({ page }, what: string, message: string) => {
+  await refuse(page, what, message);
 });
+
+When(
+  "the {string} is/are refused, saying a word of {int} characters",
+  async ({ page }, what: string, characters: number) => {
+    await refuse(page, what, longWord(characters));
+  },
+);
 
 Then("the page has asked for the {string} once", ({ page }, what: string) => {
   const { asked } = heldBack(page, what);

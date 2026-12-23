@@ -49,6 +49,21 @@ export default defineConfig(
     },
   },
   {
+    // `<main>` had `overflow-x-clip`: a long word in an error pushed Servers 1,180 pixels past a phone's edge and took
+    // "Add a server" with it, while "nothing scrolls sideways on a phone" passed, as nothing can scroll there.
+    files: ["dashboard/**/*.tsx"],
+    rules: {
+      "no-restricted-syntax": [
+        "error",
+        ...["Literal[value=", "TemplateElement[value.raw="].map((written) => ({
+          selector: `JSXOpeningElement[name.name=/^(main|body|html)$/] > JSXAttribute[name.name='className'] ${written}/\\boverflow-(x-)?(clip|hidden)\\b/]`,
+          message:
+            "This hides from the scenarios what is too wide for the page, and nobody can scroll to it. Make the content fit instead: let it wrap, or scroll inside its own box.",
+        })),
+      ],
+    },
+  },
+  {
     languageOptions: { globals: { ...globals.browser, ...globals.node } },
     rules: {
       // A step's or a callback's argument it has no use for is named with a leading `_`: Cucumber's expressions and

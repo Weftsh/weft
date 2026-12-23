@@ -25,3 +25,9 @@ Feature: Signing in a program on your own computer
     When I press "Allow"
     And I choose "octocat" at GitHub, which asks which account I am
     Then the MCP client exchanges the code it is handed for a token whose "whoami" tool says octocat
+
+  Scenario: The page that asks fits a phone when the program's name is one long word
+    Given an MCP client whose name is one word of 64 characters is waiting on this computer for its sign-in
+    When I open the MCP client's sign-in page and sign in with GitHub as "octocat"
+    Then I see the word of 64 characters
+    And nothing scrolls sideways on a phone

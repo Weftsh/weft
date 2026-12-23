@@ -102,6 +102,16 @@ Feature: The dashboard: a project's metrics
     Then I am not told "These figures are" old
     And I do not see "the database did not answer"
 
+  Scenario: A refusal that holds a long word wraps on a phone
+    Given the server counted 10 requests to "metrics-wrapped" a minute ago
+    And the page's timers run as the scenario says
+    When I open the metrics of "metrics-wrapped" signed in as "octocat"
+    Given the "metrics" are slow to come
+    When 21 seconds pass
+    And the "metrics" are refused, saying a word of 200 characters
+    Then I see the word of 200 characters
+    And nothing scrolls sideways on a phone
+
   Scenario: What the servers keep stays when the control plane stops giving links to them, and says that it is old
     Given the server counted 7 requests to "metrics-kept" a minute ago
     And the server's router kept 900 requests ten days ago
@@ -216,6 +226,8 @@ Feature: The dashboard: a project's metrics
     And I open every minute's table
     Then axe finds nothing wrong at desktop and phone widths
     And nothing scrolls sideways on a phone
+    And on a phone, "Requests" is drawn on one line
+    And on a phone, "Memory" is drawn on one line
 
   Scenario: Slowest bars, busiest share and p50 → p95 ranges stay calm on every width in light and dark
     Given the server counted 120 requests to "metrics-calm" a minute ago, 3 answered 500 and 5 answered 404, the slowest in 42 ms

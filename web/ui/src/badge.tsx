@@ -12,10 +12,18 @@ const TONES: Record<Tone, string> = {
   accent: "border-accent/30 bg-accent/10 text-accent",
 };
 
-/** A short state in words (never a colour alone): `ready`, `building`, `production`. */
+/**
+ * A short state in words (never a colour alone): `ready`, `building`, `production`. A row that is short of room splits
+ * none of them; one longer than its row, as a branch may be, breaks.
+ */
 export function Badge({ tone = "neutral", children }: { tone?: Tone; children: ReactNode }) {
   return (
-    <span className={cx("inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium", TONES[tone])}>
+    <span
+      className={cx(
+        "inline-flex max-w-full items-center rounded-full border px-2 py-0.5 text-xs font-medium wrap-break-word",
+        TONES[tone],
+      )}
+    >
       {children}
     </span>
   );

@@ -113,6 +113,31 @@ Then("nothing scrolls sideways on a phone", async ({ page }) => {
   expect(overflow).toBeLessThanOrEqual(0);
 });
 
+/** A word Weft did not write (an address, a branch, a program's name), with nowhere in it to break a line. */
+export const longWord = (characters: number) => "w".repeat(characters);
+
+Then("I see the word of {int} characters", async ({ page }, characters: number) => {
+  await expect(page.getByText(longWord(characters))).toBeVisible();
+});
+
+// Text breaks inside a word where nothing else fits (`globals.css`), which a narrow column must not do to our own words.
+Then("on a phone, {string} is drawn on one line", async ({ page }, words: string) => {
+  await page.setViewportSize(PHONE);
+  const lines = await page.getByText(words, { exact: true }).evaluateAll((drawn) =>
+    drawn.map((element) => {
+      const range = document.createRange();
+      range.selectNodeContents(element);
+      return new Set([...range.getClientRects()].map((rect) => Math.round(rect.top))).size;
+    }),
+  );
+  expect(lines, `where "${words}" is drawn`).not.toHaveLength(0);
+  expect(Math.max(...lines), `lines "${words}" is drawn on`).toBe(1);
+});
+
+Then("the button {string} is in view", async ({ page }, name: string) => {
+  await expect(page.getByRole("button", { name, exact: true })).toBeInViewport({ ratio: 1 });
+});
+
 // The tabs scroll sideways inside their row on a phone; the one that is open must not start out of sight.
 Then("opened on a phone, the open tab {string} is in view", async ({ page }, label: string) => {
   await page.setViewportSize(PHONE);

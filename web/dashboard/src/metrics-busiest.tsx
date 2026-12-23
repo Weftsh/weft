@@ -72,7 +72,7 @@ function FullTable({ name, rows }: { name: string; rows: readonly FoldedRoute[] 
       aria-label={`${name}'s busiest routes, every route`}
       className="max-h-80 overflow-auto border-t border-border"
     >
-      <table className="w-full text-right text-sm tabular-nums">
+      <table className="w-full text-right text-sm wrap-break-word tabular-nums">
         <thead className="sticky top-0 bg-card text-xs text-muted-foreground">
           <tr>
             {["Route", "Requests", "Share", "4xx", "5xx", "p95"].map((head) => (
