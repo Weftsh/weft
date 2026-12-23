@@ -260,14 +260,16 @@ fn says_what_git_had_said_when_its_time_ran_out_and_never_the_token() {
     let source = GitSource { within: std::time::Duration::from_secs(3), ..GitSource::new(base) };
     let fetched = source.fetch(&shop(), "main", None, Some(&token(TOKEN)), &dir.path().join("a"));
     let Err(SourceError::Failed(why)) = fetched else { panic!("{fetched:?}") };
-    assert!(why.starts_with("git said:\nremote: counting objects for Basic [redacted]"), "{why}");
-    assert!(why.ends_with("\ngit had not ended after 3 s, and was stopped"), "{why}");
+    let stopped = "git had not ended after 3 s, and was stopped";
+    let begins = format!("{stopped}\ngit said:\nremote: counting objects for Basic [redacted]");
+    assert!(why.starts_with(&begins), "{why}");
+    assert!(why.ends_with(&format!("\n{stopped}")), "{why}");
     let basic = STANDARD.encode(format!("x-access-token:{TOKEN}"));
     assert!(seen.lock().unwrap().iter().flatten().any(|auth| auth.ends_with(&basic)), "the host had it");
     assert!(!why.contains(&basic) && !why.contains(TOKEN), "{why}");
 }
 
-/// Git is stopped at any moment, in the middle of a word too.
+/// Git is stopped at any moment, in the middle of a word too, and puts spaces after each line of its host's.
 #[test]
 fn takes_a_token_out_of_what_git_said_also_where_it_was_cut() {
     let basic = STANDARD.encode(format!("x-access-token:{TOKEN}"));
@@ -275,6 +277,8 @@ fn takes_a_token_out_of_what_git_said_also_where_it_was_cut() {
         (format!("sent {TOKEN}, then {basic}."), "sent [redacted], then [redacted]."),
         (format!("sent {}\nstopped", &TOKEN[..TOKEN.len() - 1]), "sent [redacted]\nstopped"),
         (format!("sent {}", &basic[..basic.len() / 2]), "sent [redacted]"),
+        (format!("sent {}        \nstopped", &TOKEN[..9]), "sent [redacted]        \nstopped"),
+        (format!("sent {}        \rstopped", &basic[..30]), "sent [redacted]        \rstopped"),
         ("remote: counting".to_owned(), "remote: counting"),
     ] {
         assert_eq!(without(&token(TOKEN), &said), shown);

@@ -135,8 +135,8 @@ fn stop(child: &mut Child) {
     }
 }
 
-/// The error of a program stopped at its limit, which had `said` this by then. That it was stopped is the last line,
-/// which is all that a list of failures shows.
+/// The error of a program stopped at its limit, which had `said` this by then. That it was stopped is its first line and
+/// its last: a pull request's comment shows only the first of a failure, and a list of failures only the last.
 fn took_longer(command: &Command, limit: Duration, said: &str) -> Error {
     let program = command.get_program().to_string_lossy().into_owned();
     let limit = if limit.as_secs() == 0 {
@@ -144,8 +144,10 @@ fn took_longer(command: &Command, limit: Duration, said: &str) -> Error {
     } else {
         format!("{} s", limit.as_secs())
     };
-    let said = if said.is_empty() { String::new() } else { format!("{program} said:\n{said}\n") };
-    Error::new(ErrorKind::TimedOut, format!("{said}{program} had not ended after {limit}, and was stopped"))
+    let stopped = format!("{program} had not ended after {limit}, and was stopped");
+    let why =
+        if said.is_empty() { stopped } else { format!("{stopped}\n{program} said:\n{said}\n{stopped}") };
+    Error::new(ErrorKind::TimedOut, why)
 }
 
 /// Hands `sink` everything `child` prints until it ends, and answers how it ended; `None` past `deadline`.

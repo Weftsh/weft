@@ -64,13 +64,15 @@ fn stops_a_program_at_its_limit_with_everything_it_started() {
     eventually(|| gone(&pid));
 }
 
+/// That it was stopped is the first line, all that a pull request's comment shows of a failure, and the last, all that
+/// `weft deployments list` shows of one.
 #[test]
 fn says_how_what_a_program_said_ended_when_it_is_stopped_at_its_limit() {
     let limit = Duration::from_millis(500);
     let error = output_within(&mut sh("echo out; echo one >&2; echo two >&2; sleep 60"), limit).unwrap_err();
     assert_eq!(error.kind(), ErrorKind::TimedOut);
-    let why = "sh said:\none\ntwo\nsh had not ended after 500 ms, and was stopped";
-    assert_eq!(error.to_string(), why);
+    let stopped = "sh had not ended after 500 ms, and was stopped";
+    assert_eq!(error.to_string(), format!("{stopped}\nsh said:\none\ntwo\n{stopped}"));
 }
 
 /// The end is what says where it stood, and it is there however much came before it: more than the most is let go of

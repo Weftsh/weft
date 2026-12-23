@@ -147,18 +147,20 @@ fn basic(token: &RepoToken) -> String {
 }
 
 /// What git `said` without `token`, in either form: git says on what its host tells it, and a host can say back what it
-/// was sent. Git can be stopped in the middle of saying it, so a beginning of it at the end of a line goes too.
+/// was sent. Git can be stopped in the middle of saying it, so a beginning of it at the end of a line goes too, also
+/// before the spaces git puts after each line of its host's.
 fn without(token: &RepoToken, said: &str) -> String {
     let mut said = said.to_owned();
     for secret in [basic(token).as_str(), token.reveal()].into_iter().filter(|secret| !secret.is_empty()) {
         let line = |line: &str| {
             let line = line.replace(secret, "[redacted]");
+            let text = line.trim_end();
+            let after = line.strip_prefix(text).unwrap_or_default();
             let mut begun = (SHORTEST_BEGUN..secret.len()).rev().filter_map(|length| secret.get(..length));
-            let kept =
-                begun.find_map(|begun| line.strip_suffix(begun)).map(|kept| format!("{kept}[redacted]"));
-            kept.unwrap_or(line)
+            let kept = begun.find_map(|begun| text.strip_suffix(begun));
+            kept.map(|kept| format!("{kept}[redacted]{after}")).unwrap_or(line)
         };
-        said = said.split('\n').map(line).collect::<Vec<_>>().join("\n");
+        said = said.split_inclusive(['\n', '\r']).map(line).collect();
     }
     said
 }
