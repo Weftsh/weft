@@ -13,7 +13,7 @@ December, gap 20). What does each look like, and what holds it?
 
 - **The changelog** is `CHANGELOG.md` at the root: an `## Unreleased` section first, then one `## <version>
   (<date>)` section per release, newest first, each a list of what changed for someone using Weft, in their words.
-  A release is cut by renaming `## Unreleased` to its version and date in a commit; the Release workflow refuses a
+  A release is cut by writing its section in a commit (below); the Release workflow refuses a
   version with no section of its own and uses that section as the release's notes (`tools/release-notes.sh`).
   Since 23 December 2026 it also refuses a changelog without the section of the newest release that is out
   (`tools/lib/release-before.sh`): 0.1.10 and 0.1.11 were released from branches nobody merged back, and `main` still
@@ -25,6 +25,25 @@ December, gap 20). What does each look like, and what holds it?
   section first, each other heading a version and a date).
   Since 22 December 2026 it also refuses what a merge leaves there when both sides are kept: two entries with sixteen
   words in a row in common, and the end of an old wording under the entry that took its place.
+- **Since 23 December 2026 only a release writes the changelog**, from what each change says in its commits. Every
+  change had added its line in the same place: in one day 19 merges of `main` were settled by hand there, each a pull
+  request without CI until then, and git put lines under a release that did not have them (#362) or brought released
+  ones back (#314) without a conflict. Now:
+  - A pull request says what it gives a user in the message of one of its own commits: `Changelog: <what a user can now
+    do, or what no longer goes wrong>`, one line. `Changelog: replaces` drops the notes before it. This holds because
+    every pull request goes in by a merge commit. A file for each change was the other way: it conflicts as little, and
+    leaves files to gather and delete at each release, which a release cut from an older commit gets wrong.
+  - The gate on a changed scenario or operation asks for such a line among the commits the newest `main` does not have.
+    It fails when git cannot say. CI asks it once, in its plan job, which fetches the history's messages without their
+    files (under a second); a push to `main` is not asked, since its notes came with what it merged.
+  - `tools/lib/changelog.sh list <last tag> <commit>` prints each merged pull request with its notes, and those with
+    none. The release's own commit writes `## <version> (<date>)` from it and names the pull request at each entry
+    (`(#350)`). The Release workflow's first job refuses a section that leaves out a pull request with a note, or names
+    one from another release: the writer is free in the words and not in what is there.
+  - The way before holds until a release's section names a pull request, which is read from the file: a line under
+    `## Unreleased` still meets the gate, and the first release cut this way takes in what stands there. From then on a
+    change to `CHANGELOG.md` passes only when it adds a release's section and leaves the others as they were. The
+    heading `## Unreleased` stays, with nothing under it.
 - **The roadmap** is `ROADMAP.md`: the PRD's five phases and their gates, where each stands, and the work left,
   each line linked to the decision or issue that holds it. It changes when a phase's work does. weft.sh's footer
   links both files on GitHub, so they are public where people look.
@@ -75,7 +94,7 @@ December, gap 20). What does each look like, and what holds it?
 - `CLA.md` is plain words modelled on the usual individual contributor agreements, and has not been read by a
   lawyer: it is to be reviewed before the first external pull request is merged, and the check makes no one sign
   until then without the maintainer seeing it, since a signature is a line in a pull request they review.
-- A scenario reworded without changing what it promises still asks for a changelog line; one that says so is fine.
+- A scenario reworded without changing what it promises still asks for a note; one that says so is fine.
 - Like every workflow a pull request starts, `cla.yml` runs the pull request's own copy of itself and of
   `tools/cla-check.sh`. The check is there so the maintainer need not look for a signature by hand; a pull request
   that changes either file is one they read for that before merging. Running the base branch's copy instead would
