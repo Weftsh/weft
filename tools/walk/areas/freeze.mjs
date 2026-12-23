@@ -1,6 +1,6 @@
 // An idle app freezes, and wakes for the next visitor; replicas, and an app that asks for more than there is.
 import net from "node:net";
-import { address, area, check, deploy, deployments, done, equal, includes, repo, serves, sleep, step, together, until, visit, weft, write } from "../lib.mjs";
+import { address, area, check, deploy, deployments, done, equal, includes, PATIENCE, repo, serves, sleep, step, together, until, visit, weft, write } from "../lib.mjs";
 
 area("freeze", "Idle apps freeze and wake");
 const app = `const boot = Date.now();
@@ -38,7 +38,7 @@ await step("its next visitor wakes it and is answered, not turned away; so are t
   const answers = await together(Array.from({ length: 20 }, (_, i) => () => visit(nap, `/wake/${i}`)));
   equal([...new Set(answers.map((a) => a.status))], [200], "the statuses of twenty visitors at once");
   check(answers.every((a, i) => a.text.includes(`/wake/${i} `)), "a visitor was given another's answer");
-  check(Date.now() - from < 10_000, `waking took ${Date.now() - from} ms`);
+  check(Date.now() - from < 10_000 * PATIENCE, `waking took ${Date.now() - from} ms`);
   const list = await deployments("nap");
   equal(list[0].id, live.id, "the deployment that woke");
   await until("nap to be said awake", async () => !/frozen|asleep/i.test((await weft("deployments list nap")).out), { timeout: 60_000 });

@@ -49,7 +49,11 @@ await step("an account of each provider's is connected, with nothing made by its
   }
   // One may have been added between the two, at the autoscaler's look.
   await sleep(1000);
-  for (const cloud of CLOUDS) for (const s of (await listed(cloud))) await quietly(() => eli.weft(["servers", "destroy", s]));
+  await until("each account to be empty", async () => {
+    for (const cloud of CLOUDS) for (const s of (await listed(cloud))) await eli.weft(["servers", "destroy", s]);
+    for (const cloud of CLOUDS) if ((await machines(cloud)).length + (await listed(cloud)).length > 0) return false;
+    return true;
+  }, { timeout: 20_000, every: 1000 });
   for (const cloud of CLOUDS) await none(cloud);
 });
 for (const cloud of CLOUDS) {
@@ -158,10 +162,9 @@ await step("a dry run gives up on no server: the log says which one it would, on
   }
   await until("it to be destroyed, though the provider refused at first", async () => !(await listed(cloud)).includes(id), { timeout: 110_000, every: 2000 });
   await eli.weft(["clouds", "scaling", cloud.kind, "off"], { code: 0 });
-  await sleep(1000);
+  await until("the log to say that it gave up on it", async () => (await about()).some((line) => /gave up on/.test(line)), { timeout: 20_000 });
   const lines = await about();
   write(`the log on it: ${lines.length} lines`);
-  check(lines.some((line) => /gave up on/.test(line)), "the log does not say that it gave up on it");
   for (const s of (await listed(cloud))) await quietly(() => eli.weft(["servers", "destroy", s], { code: 0 }));
   await none(cloud);
 }, { timeout: 300_000 });
@@ -176,7 +179,8 @@ await step("the autoscaler, switched on while one is removed, ends with as many 
   if (first) await quietly(() => eli.weft(["servers", "destroy", first]));
   await sleep(35_000);
   await eli.weft(["clouds", "scaling", cloud.kind, "off"], { code: 0 });
-  await sleep(1000);
+  // One it had begun to make or to remove is finished.
+  await until("as many machines at the provider as servers Weft lists", async () => (await machines(cloud)).length === (await listed(cloud)).length, { timeout: 20_000, every: 1000 });
   const [there, here] = [(await machines(cloud)).length, (await listed(cloud)).length];
   equal(there, here, "machines at the provider, and servers Weft lists");
   for (const s of (await listed(cloud))) await quietly(() => eli.weft(["servers", "destroy", s], { code: 0 }));

@@ -3,7 +3,7 @@
 // plane of its own (:4794, its data in the stack's Postgres), whose server reaches it through a wire of the walk's
 // (:4793, and :4787 for another server) that may cut it off or say something else.
 import http from "node:http";
-import { area, built, commit, deliver, deployments, done, equal, git, hostOf, includes, push, put, quietly, repo, sleep, step, until, write } from "../lib.mjs";
+import { area, built, commit, deliver, deployments, done, equal, git, hostOf, includes, PATIENCE, push, put, quietly, repo, sleep, step, until, write } from "../lib.mjs";
 import { database, ownControl } from "../own-control.mjs";
 import { server } from "../team.mjs";
 
@@ -76,7 +76,7 @@ await step("one that stops in the moment a build is reported leaves no deploymen
       setTimeout(() => cut(stop("SIGKILL")), after);
     };
     const one = id(await quietly(() => deployed()));
-    await Promise.race([cutting, sleep(90_000).then(() => { throw new Error("no build was reported"); })]);
+    await Promise.race([cutting, sleep(90_000 * PATIENCE).then(() => { throw new Error("no build was reported"); })]);
     stop = await start("cutoff", env);
     const ended = await quietly(() => ends(one, fails ? "failed" : "ready"));
     if (fails) includes(ended.error ?? "", "9", "why it failed");

@@ -69,6 +69,10 @@ replaces its own, decision 0202, which it cannot during a walk), and what `gates
 folder `WALK_IMAGES` names (`tools/e2e/chrome-image.sh`; without it, their steps say so). On a machine shared with other
 work, `WALK_PATIENCE=3` waits longer before it says something did not happen. It stops what it started when it ends.
 
+A step that wants something of the app waits for the app's own word of it (`until`): that something was sent, or that a
+second has passed, says nothing of a busy machine. A fixed `sleep` stands only where a step looks that something does not
+happen, or where the app's own clock is what is walked. An area there is none of in `WALK_ONLY` is refused (exit 2).
+
 Each area is a file in `tools/walk/areas` with projects, people and servers of its own, and its recording a file in
 `tools/walk/recorded`: what was sent (a request with its host, headers and body; a command as it is typed) and what came
 back, step by step, each step ending in `ok`, `known` (broken on main, and why), or `not-here` with what it would take.

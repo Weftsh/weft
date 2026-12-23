@@ -148,7 +148,7 @@ await step("a rollback to a deployment whose build the server no longer has cost
   remove(three);
   await visited(two, async () => {
     await bea.weft("rollback mw-two", { code: 0 });
-    await sleep(3_000);
+    await until("its server to say that it has no build of it", async () => (await logs("mw-two")).includes(`this server has no build of ${three.id}`), { timeout: 60_000 });
     equal((await at(two.host)).text, "two v4\n", "what is served while it is built again");
     await answers(two, "two v3", { timeout: 90_000 });
   });

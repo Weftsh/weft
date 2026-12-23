@@ -2,8 +2,8 @@
 // and by an older one, and from a preview of a team that has asked the person onto it.
 import fs from "node:fs";
 import net from "node:net";
-import { area, ask, check, CP, deploy, done, equal, git, hostOf, includes, lacks, notHere, push, quietly, repo, run, sleep, step, W, weft, write } from "../lib.mjs";
-import { chromium, close, github, person, settled, shot, sideways, words } from "../browser.mjs";
+import { area, ask, check, CP, deploy, done, equal, git, hostOf, includes, lacks, notHere, PATIENCE, push, quietly, repo, run, sleep, step, W, weft, write } from "../lib.mjs";
+import { chromium, close, github, letIn, person, settled, shot, sideways, words } from "../browser.mjs";
 import { RELEASES } from "../machine.mjs";
 import { newcomer, server, terminal } from "../team.mjs";
 
@@ -50,10 +50,10 @@ await step("weft login hears the browser past a connection to its port that says
   await github(page, "si-oona");
   await page.getByRole("button", { name: "Sign the CLI in" }).click();
   await github(page, "si-oona");
-  const how = await Promise.race([cli.ended, sleep(20_000).then(() => "still waiting")]);
+  const how = await Promise.race([cli.ended, sleep(20_000 * PATIENCE).then(() => "still waiting")]);
   silent.destroy();
   cli.end();
-  equal(how, 0, "how weft login ended, or stood after twenty seconds");
+  equal(how, 0, "how weft login ended, or stood after all that time");
   check(cli.token(), "the terminal has no token");
   // Somebody closes the terminal in place of going to the page.
   const left = await terminal("si-oona");
@@ -75,7 +75,7 @@ await step("a browser left signed in gives the terminal nothing when somebody el
   await page.goto(cli.url);
   await page.getByRole("button", { name: "Sign the CLI in" }).click();
   await github(page, "si-oona");
-  equal(await Promise.race([cli.ended, sleep(20_000).then(() => "still waiting")]), 0, "how weft login ended once si-oona confirmed");
+  equal(await Promise.race([cli.ended, sleep(20_000 * PATIENCE).then(() => "still waiting")]), 0, "how weft login ended once si-oona confirmed");
   cli.end();
 }, { timeout: 60_000 });
 await step("nothing the browser's history keeps of it signs anybody in", async () => {
@@ -129,14 +129,10 @@ async function opens(login) {
   await page.getByRole("button", { name: "Join si-ola's team" }).waitFor({ timeout: 10_000 });
   return page;
 }
-/** They land in the preview, once its server has heard that they joined: within seconds, and until then it says to reload. */
+/** They land in the preview, once its server has heard that they joined. */
 async function lands(page, login) {
   await page.waitForURL(/\/a\/page\?of=it$/);
-  for (let again = 0; again < 15 && /Someone just let in is let in as soon as .* reload in a moment/s.test(await words(page)); again += 1) {
-    page.met = page.met.filter((m) => !/\b403\b/.test(m));
-    await sleep(1000);
-    await page.reload();
-  }
+  await letIn(page);
   includes(await words(page), `the preview, for ${login}`, "where they land");
 }
 await step("someone asked onto a team who opens its preview first is asked as they sign in, presses Join, and lands in the preview", async () => {

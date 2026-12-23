@@ -39,6 +39,11 @@ stop() { # <tree>: everything the walk started, and nothing else
   if [ "${2:-}" = later ]; then rm -rf "$gone" & else rm -rf "$gone"; fi
 }
 if [ "${1:-}" = --stop ]; then stop "$(cd "$2" && pwd)"; exit 0; fi
+# A name that is no area's would leave a walk of nothing, and one of nothing has no step that failed.
+read -ra only <<< "${WALK_ONLY:-}"
+for area in "${only[@]}"; do
+  [ -f "$HERE/areas/$area.mjs" ] || { echo "WALK_ONLY: no area called $area; there are: $(cd "$HERE/areas" && printf '%s\n' *.mjs | sed 's/\.mjs$//' | tr '\n' ' ')"; exit 2; }
+done
 # A view of the machine's files of its own, with a name or two more (own-view.sh says which, and why).
 [ -n "${WALK_VIEW:-}" ] || WALK_VIEW=1 exec "$HERE/own-view.sh" "$HERE/$(basename "$0")" "$@"
 TREE=$(cd "${1:?usage: walk.sh <tree> <out-dir>}" && pwd); mkdir -p "${2:?usage: walk.sh <tree> <out-dir>}"; OUT=$(cd "$2" && pwd)

@@ -139,8 +139,8 @@ await step("a build past its time is stopped whole, a step in a session of its o
   await repo("walled2", { Dockerfile: `${FROM}RUN (setsid sleep 7777 &) ; echo begun ; sleep 7778\n` });
   const late = await deploy("walled2", [], { ...mine(), status: "failed", timeout: 200_000 });
   write(`it says: ${late.error ?? late.reason ?? JSON.stringify(late).slice(0, 400)}`);
-  await sleep(1000);
-  equal([await marked("^sleep 777[78]$"), await marked("buildah.*walled2")], [[], []], "what is left running of it");
+  await until("nothing of it to be left running", async () => (await marked("^sleep 777[78]$")).length + (await marked("buildah.*walled2")).length === 0, { timeout: 10_000 });
+  write("nothing of it is left running");
 }, { timeout: 300_000 });
 await step("a build whose project is deleted, or whose agent is stopped, leaves nothing running; the agent builds again once it is back", async () => {
   await repo("walled3", { Dockerfile: `${FROM}RUN sleep 7779\n` });

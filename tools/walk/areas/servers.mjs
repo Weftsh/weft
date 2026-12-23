@@ -32,7 +32,9 @@ await step("the server comes online with its own key, and a key opens nothing fo
   const call = (key, id) => ask(`${CP}/v1/agent/routes?server=${id}`, { headers: { authorization: `Bearer ${key}`, "x-weft-server": id }, who: "an agent" });
   const good = await call(b.key, b.id);
   write(`its routes with its key: ${good.status}`);
-  equal((await call(b.key.slice(0, -1) + (b.key.endsWith("A") ? "B" : "A"), b.id)).status, 401, "with one letter changed");
+  // Not its last letter, some of whose bits stand for nothing.
+  const [before, letter, after] = [b.key.slice(0, -9), b.key.at(-9), b.key.slice(-8)];
+  equal((await call(before + (letter === "A" ? "B" : "A") + after, b.id)).status, 401, "with one letter changed");
   check((await call(b.key, "srv_a")).status !== 200, "its key read srv_a's routes");
   const lines = (await quietly(() => kai.weft("servers list", { code: 0 }))).out;
   lacks(lines, "srv_a", "the team's servers, which name the operator's");

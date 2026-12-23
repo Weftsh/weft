@@ -139,10 +139,9 @@ await step("weft logs --follow prints new lines as they come", async () => {
   const child = spawn(W, ["logs", P, "--follow"], { env: { ...process.env, WEFT_API_URL: CP, WEFT_TOKEN: operator(), WEFT_CONFIG_DIR: `${SCRATCH}/no-config` } });
   let out = "";
   child.stdout.on("data", (d) => (out += d));
-  await sleep(1500);
-  await quietly(() => visit(host, "/followed"));
   try {
-    await until("the followed line", async () => out.includes("GET /followed"), { timeout: 20_000 });
+    // It says nothing of when it began to follow, so there is a visit until one shows.
+    await until("the followed line", async () => (await visit(host, "/followed")) && out.includes("GET /followed"), { timeout: 20_000, every: 1000 });
   } finally {
     child.kill("SIGINT");
   }

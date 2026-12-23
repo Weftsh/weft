@@ -19,4 +19,5 @@ console.log(
   `${lines.length} steps in ${took} s: ${counts.ok ?? 0} ok, ${counts.FAIL ?? 0} FAIL, ${counts.known ?? 0} known broken on main, ` +
     `${counts["ok-now"] ?? 0} known broken that now work, ${counts["not-here"] ?? 0} not run here. Every step: ${out}/steps.txt`,
 );
-process.exitCode = counts.FAIL ? 1 : 0;
+if (!lines.length) console.log("nothing was walked");
+process.exitCode = counts.FAIL || !lines.length ? 1 : 0;
