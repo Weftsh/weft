@@ -101,6 +101,45 @@ When("I open the team's {word} signed in as {string}", async ({ page }, tab: str
   await openTab(page, tab);
 });
 
+// Only the first list asked for ever comes, and only after the page has had time to ask twice more. A page that lets go
+// of a read for the next one shows nothing, for good. The page's clock is the test's, so nothing waits those seconds.
+let lists: { asked: number; letTheFirstCome: () => void } | undefined;
+const LONGER_THAN_IT_WAITS_MS = 11_000;
+
+Given("the tokens list takes longer to come than the page waits before it reads it again", async ({ page }) => {
+  let letTheFirstCome = () => {};
+  const first = new Promise<void>((resolve) => (letTheFirstCome = resolve));
+  const held = { asked: 0, letTheFirstCome };
+  lists = held;
+  await page.clock.install();
+  await page.route("**/v1/tokens", async (route) => {
+    // The page asks before anyone has signed in too, and is refused at once.
+    if (!route.request().headers()["cookie"]) return route.continue();
+    held.asked += 1;
+    if (held.asked > 1) return;
+    await first;
+    await route.continue();
+  });
+});
+
+When(
+  "I open the team's tokens signed in as {string}, and the first list asked for comes",
+  async ({ page }, login: string) => {
+    await page.goto("/team/?tab=tokens");
+    await signIn(page, login);
+    await expect(page.getByText("Loading tokens…")).toBeVisible();
+    await expect.poll(() => lists?.asked).toBe(1);
+    await page.clock.runFor(LONGER_THAN_IT_WAITS_MS);
+    lists?.letTheFirstCome();
+  },
+);
+
+Then("the page asks for the tokens list again", async ({ page }) => {
+  const before = lists?.asked ?? 0;
+  await page.clock.runFor(LONGER_THAN_IT_WAITS_MS);
+  await expect.poll(() => lists?.asked).toBeGreaterThan(before);
+});
+
 When("I open the team's {word}", async ({ page }, tab: string) => {
   await page.getByRole("link", { name: tab.charAt(0).toUpperCase() + tab.slice(1), exact: true }).click();
   await openTab(page, tab);

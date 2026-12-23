@@ -40,6 +40,13 @@ Feature: The dashboard: a team's members, tokens and activity
     Then the tokens list has "claude" reaching "previews of agentic, for 7 more days"
     And the page does not show the token it made
 
+  Scenario: A tokens list slow to come is shown when it does, however often the page reads it again
+    Given the team has a token "slow-bot" for the project "agentic-slow"
+    And the tokens list takes longer to come than the page waits before it reads it again
+    When I open the team's tokens signed in as "octocat", and the first list asked for comes
+    Then the tokens list has "slow-bot" reaching "previews of agentic-slow"
+    And the page asks for the tokens list again
+
   Scenario: The command says only what is not the default, and reaches production only when asked
     Given the team has a project "agentic-prod" from "acme/agentic-prod"
     When I open the team's tokens signed in as "octocat"

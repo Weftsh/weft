@@ -204,4 +204,5 @@ marks a refused one as refused, and the SDK's `call` takes neither. A test fails
 for the API and is not refused to a session.
 
 The Team page's "New token" writes the `weft tokens create` to run where the person ran `weft login`, and the token is
-shown there. The page is not told when one is made, so its list reads itself again every five seconds.
+shown there. The page is not told when one is made, so its list reads itself again, five seconds after each answer: timed
+from the answer and not from the question, or a list slower than that would be dropped for the next and never shown.

@@ -7,7 +7,7 @@
 
 import { call, type Token } from "@weft/sdk";
 import { Card, Confirm, Notice } from "@weft/ui";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
 import { MakeToken } from "./make-token.tsx";
 import { Reveal } from "./reveal.tsx";
@@ -51,17 +51,12 @@ function Row({ token, onRevoked }: { token: Token; onRevoked: (said: string) => 
 }
 
 export function Tokens() {
-  const list = useOperation("tokens.list", {});
-  const { reload } = list;
-  useEffect(() => {
-    const timer = setInterval(reload, EVERY_MS);
-    return () => clearInterval(timer);
-  }, [reload]);
+  const list = useOperation("tokens.list", {}, EVERY_MS);
   const [said, setSaid] = useState<string>();
   const tokens = list.data;
   const revoked = (words: string) => {
     setSaid(words);
-    reload();
+    list.reload();
   };
   return (
     <section aria-labelledby="tokens-heading" className="grid gap-3">

@@ -107,26 +107,40 @@ export function preload<Id extends SessionOperationId>(id: Id, inputs: Inputs[Id
   read(id, inputs, { startedWithinMs: RECENT_MS }).catch(() => undefined);
 }
 
-export function useOperation<Id extends SessionOperationId>(id: Id, inputs: Inputs[Id]): Read<Outputs[Id]> {
+/**
+ * What `id` answers, read again `everyMs` after each answer or refusal when that is given. The wait starts when a read
+ * ends, never when it starts: a read slower than the wait would be dropped for the next one, and never be shown.
+ */
+export function useOperation<Id extends SessionOperationId>(
+  id: Id,
+  inputs: Inputs[Id],
+  everyMs?: number,
+): Read<Outputs[Id]> {
   const key = JSON.stringify(inputs);
   const [round, setRound] = useState(0);
   const [state, setState] = useState<{ data?: Outputs[Id]; error?: ApiError; loading: boolean }>(() => {
     const data = keptAnswer(id, inputs);
     return data === undefined ? { loading: true } : { data, loading: true };
   });
+  const reload = useCallback(() => setRound((n) => n + 1), []);
   useEffect(() => {
     let current = true;
+    let next: ReturnType<typeof setTimeout> | undefined;
+    const ended = (now: { data: Outputs[Id] } | { error: ApiError }) => {
+      setState({ ...now, loading: false });
+      if (everyMs !== undefined) next = setTimeout(reload, everyMs);
+    };
     setState((was) => ({ ...was, loading: true }));
     // A page opening shares a read still on its way (its preload's), so what it draws is never older than the
     // moment it was asked for; `reload()`, after a change, reads afresh.
     read(id, JSON.parse(key) as Inputs[Id], round === 0 ? "on-its-way" : "never").then(
-      (data) => current && setState({ data, loading: false }),
-      (error: unknown) => current && setState({ error: asApiError(error), loading: false }),
+      (data) => current && ended({ data }),
+      (error: unknown) => current && ended({ error: asApiError(error) }),
     );
     return () => {
       current = false;
+      clearTimeout(next);
     };
-  }, [id, key, round]);
-  const reload = useCallback(() => setRound((n) => n + 1), []);
+  }, [id, key, round, everyMs, reload]);
   return { ...state, reload };
 }
