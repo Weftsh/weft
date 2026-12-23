@@ -32,7 +32,7 @@ the same gap: the target has no build. How does a server get a build it lacks, a
   before, as long as that one's build is here (`bins/agent/src/unbuilt.rs`): the processes, the crons and the files are
   its own until the job that builds the other has ended, and a line in the project's log says so. So such a rollback
   takes effect once that build is there, and never while it cannot be made (a commit that is gone, a build that fails
-  each round, decision 0039; a folder's deploy, which has no commit): visitors keep what was rolled back from.
+  each round, decision 0039; a folder's deploy, which has no commit, where the bucket lacks its build): visitors keep what was rolled back from.
   Everything else in the table is as the control plane says at once: who may open the app, its firewall, its revoked
   links, and every app that is routed no more. What is said to the control plane (the builds it lacks, how far a move
   has got) goes by the table as it was sent. A production's spread whose next revision another of its servers runs sends
@@ -51,8 +51,12 @@ comes. While such a server (or a router on it of such a release) is the one left
 production goes on answering where it is and the move is called off at its deadline. A later release parts the two
 (decision 0071), and the move goes on.
 
+Changed 23 December 2026: a revision deployed from a folder has no commit. Where its team has a bucket, a server that
+lacks it is given the job all the same, and takes the build from the bucket or refuses it: it never clones the branch
+(decision 0096).
+
 Changed 22 December 2026: a preview deployed from a folder has no commit, so no server is asked to build it again, with
-a bucket or without one. Promoted where production is placed nowhere, it takes production to the previews' server, which
+a bucket or without one (with one, it is since 23 December). Promoted where production is placed nowhere, it takes production to the previews' server, which
 has its build, whatever that server is labelled for and however full it is; it could be placed where a production deploy
 would go, which answered 503 until a rollback. Where production is placed on another server already, a promote moves no
 app, and that server goes on serving the deployment it served before, for good: the guide says to deploy the folder to
@@ -78,7 +82,7 @@ spreads (decision 0178).
 ## What this leaves for later
 
 - Restoring a build from the bucket instead of building it again, when one is there (PRD, "Move an app
-  between servers"), which also covers a deploy from a folder that has no commit.
+  between servers"), which also covers a deploy from a folder that has no commit. Both are done: decisions 0046 and 0096.
 - Moving a live app to another server. Its builds would get there this way, but its address would have to
   move too, and that needs managed DNS or routing between servers (PRD, "Self-hosted entry points").
 - Revisions deployed before commits were kept have none: such a revision is not rebuilt, and deploying it

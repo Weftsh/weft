@@ -1,6 +1,7 @@
 //! A build job: the revision's build taken from the team's bucket when it is kept there (`shelf`), or made here
 //! from its commit; then its deploy spec saved beside it, its variables kept, and its processes started, unless
-//! it is an app moving here, which runs once it has arrived (decision 0071).
+//! it is an app moving here, which runs once it has arrived (decision 0071). One deployed from a folder is only ever
+//! taken again, never made (decision 0096).
 
 use std::io::Write;
 use std::path::Path;
@@ -81,7 +82,13 @@ impl Agent {
         if *ahead {
             return self.build_ahead(job, &workdir, log, worked);
         }
-        let spec = match self.restore(project, revision, &workdir) {
+        // Again, and with no commit: a clone would be the tip of its branch, which nobody deployed (decision 0096).
+        let restored = if job.work.is_taken_alone() {
+            Some(self.restore_alone(project, revision, &workdir)?)
+        } else {
+            self.restore(project, revision, &workdir)
+        };
+        let spec = match restored {
             Some(restored) => {
                 worked.built = restored.made();
                 // What its build found, wherever it was built: a build server's warnings are the deploy's.

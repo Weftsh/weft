@@ -315,17 +315,17 @@ fn builds_a_live_revision_again_from_its_commit_for_the_server_that_lacks_it_alo
     let world = World::new();
     let commit = "c".repeat(40);
     let revision = live_on_s1(&world, &commit);
-    let job =
-        block_on(world.builds().rebuild(&[project()], &project(), &revision, &server("s1"), "folder-2"))
+    let (ours, on) = ([project()], server("s1"));
+    let rebuild = || {
+        block_on(world.builds().rebuild(&ours, &project(), &revision, &on, "folder-2", false))
             .unwrap()
-            .unwrap();
+            .unwrap()
+    };
+    let job = rebuild();
     let JobKind::Build { commit: asked, again, .. } = &job.kind else { panic!("a build") };
     assert_eq!(asked.as_deref(), Some(commit.as_str()), "the same code, not the branch's tip today");
     assert_eq!(again.as_ref().map(|again| again.folder.as_str()), Some("folder-2"));
-    let same =
-        block_on(world.builds().rebuild(&[project()], &project(), &revision, &server("s1"), "folder-2"))
-            .unwrap()
-            .unwrap();
+    let same = rebuild();
     assert_eq!(same.id, job.id, "asked again from the same folder: the same job");
     assert_eq!(
         block_on(world.builds().claim(&server("s2"), &TeamId::first(), &shop())).unwrap(),
@@ -355,7 +355,7 @@ fn asks_for_a_rebuild_that_gave_up_again_in_the_next_round_and_never_two_at_once
     let world = World::new();
     let revision = live_on_s1(&world, &"c".repeat(40));
     let rebuild = || {
-        block_on(world.builds().rebuild(&[project()], &project(), &revision, &server("s1"), "f2"))
+        block_on(world.builds().rebuild(&[project()], &project(), &revision, &server("s1"), "f2", false))
             .unwrap()
             .unwrap()
     };

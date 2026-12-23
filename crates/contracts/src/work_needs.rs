@@ -22,6 +22,13 @@ impl Work {
     /// would build without it and say nothing. An agent that says no release, or one nobody published (a source build's
     /// `0.0.x`), is taken to know everything.
     pub fn too_new_for(&self, hello: &AgentHello) -> Option<String> {
+        if self.is_taken_alone() && !hello.takes_folders {
+            return Some(format!(
+                "{}'s agent is of a release that cannot take the build of a deployment made from a folder from the \
+                 team's bucket: install Weft on that server again",
+                hello.server
+            ));
+        }
         let version = hello.version.as_deref()?;
         let agent = release(version)?;
         let need =
@@ -33,13 +40,19 @@ impl Work {
         ))
     }
 
+    /// Whether this is a deployment with no commit, made from a folder, to be had again (decision 0096): its build is
+    /// taken from the team's bucket or not at all, for a clone of its branch is not what was deployed.
+    pub const fn is_taken_alone(&self) -> bool {
+        matches!(self, Self::Build { again: true, commit: None, .. })
+    }
+
     /// What this asks that an agent which does not know it would leave out. Every field is named, so one added to a
     /// build does not compile until somebody says what an agent from before it makes of it. One that makes another app
     /// of the repository is given an `AgentHello` flag, as `runs` is one, and refused here where the agent has not said
     /// it: which release first knows it cannot be known while it is written.
     fn needs(&self) -> Vec<Need> {
         let Self::Build {
-            // Every agent knows these.
+            // Every agent knows these; a rebuild with no commit is refused above (`is_taken_alone`).
             project: _,
             revision: _,
             repo: _,
@@ -130,6 +143,20 @@ mod tests {
         let both = json!({"build": {"dockerfile_path": "ci_cd/Dockerfile"}, "worker_only": true});
         let why = refused(Some("0.1.0"), &both).unwrap();
         assert!(why.contains("0.1.9"), "the release that does all of it: {why}");
+    }
+
+    #[test]
+    fn hands_a_folders_rebuild_only_to_an_agent_that_says_it_takes_one() {
+        let (folder, commit) = (json!({"again": true}), json!({"again": true, "commit": "abc123"}));
+        // Told by its word alone, whatever release it says: one from before would clone the branch.
+        for version in [Some("0.1.12"), Some("9.0.0"), Some("0.0.0"), None] {
+            let why = refused(version, &folder).unwrap();
+            assert!(why.starts_with("srv_1's agent is of a release that cannot take"), "{why}");
+            assert_eq!(refused(version, &commit), None, "it is built again from its commit");
+            assert_eq!(refused(version, &json!({})), None, "the deploy itself, from its folder or a branch");
+        }
+        let hello = json!({"server": "srv_1", "version": "0.1.12", "takes_folders": true});
+        assert_eq!(work(&folder).too_new_for(&serde_json::from_value(hello).unwrap()), None);
     }
 
     #[test]

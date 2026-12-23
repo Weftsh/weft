@@ -18,7 +18,8 @@ fn rebuilds_only_a_ready_revision_of_an_app_placed_on_the_server_that_asks() {
     let world = World::new();
     let revision = live_on_s1(&world, &"c".repeat(40));
     let rebuild = |revision: &RevisionId, on: &str, folder: &str| {
-        block_on(world.builds().rebuild(&[project()], &project(), revision, &server(on), folder)).unwrap()
+        block_on(world.builds().rebuild(&[project()], &project(), revision, &server(on), folder, false))
+            .unwrap()
     };
     assert_eq!(rebuild(&revision, "s2", "f1"), None, "shop is placed on s1, not s2");
     assert_eq!(rebuild(&revision, "s1", "../../etc"), None, "a folder name that is not plain");
@@ -80,7 +81,8 @@ fn promoted(world: &World) -> RevisionId {
     called_in(world, "s3", 4096);
     let preview = preview_on(world, "s2");
     let on_s1 =
-        block_on(world.builds().rebuild(&[project()], &project(), &preview, &server("s1"), "f0")).unwrap();
+        block_on(world.builds().rebuild(&[project()], &project(), &preview, &server("s1"), "f0", false))
+            .unwrap();
     assert_eq!(on_s1, None, "a preview runs where the previews are, not on production's server");
     promoted_itself(world, &preview);
     assert_eq!(placed(world, EnvTarget::Production), Some(server("s1")), "a promote moves no app");
@@ -98,8 +100,8 @@ fn placed(world: &World, environment: EnvTarget) -> Option<weft_domain::ServerId
 }
 
 fn rebuilt(world: &World, revision: &RevisionId, on: &str) -> Option<EnvTarget> {
-    let job =
-        block_on(world.builds().rebuild(&[project()], &project(), revision, &server(on), "f1")).unwrap()?;
+    let job = block_on(world.builds().rebuild(&[project()], &project(), revision, &server(on), "f1", false))
+        .unwrap()?;
     assert_eq!(job.kind.only_for(), Some(&server(on)));
     let JobKind::Build { environment, .. } = job.kind else { panic!("a build") };
     Some(environment)
@@ -310,8 +312,14 @@ fn never_goes_back_to_a_deployment_made_as_a_preview() {
 
 #[test]
 fn places_a_folder_promoted_before_promotes_placed_anything_once_a_server_lacks_it() {
-    let (world, folder) = folder_beside_a_production_server();
-    points_at(&world, &folder);
-    assert_eq!(rebuilt(&world, &folder, "s2"), None, "it has no commit to build again");
-    assert_eq!(placed(&world, EnvTarget::Production), Some(server("s1")));
+    // With a bucket another server takes its build, where it holds it: production goes where the build is for certain.
+    for takes_kept in [false, true] {
+        let (world, folder) = folder_beside_a_production_server();
+        points_at(&world, &folder);
+        let (ours, on) = ([project()], server("s2"));
+        let asked =
+            block_on(world.builds().rebuild(&ours, &project(), &folder, &on, "f0", takes_kept)).unwrap();
+        assert_eq!(asked, None, "it is s1's to run");
+        assert_eq!(placed(&world, EnvTarget::Production), Some(server("s1")));
+    }
 }

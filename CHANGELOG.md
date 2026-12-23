@@ -104,6 +104,10 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ### Apps on several servers
 
+- **An app deployed from a folder now moves, spreads and fails over**, where your team has a bucket: another server takes
+  its build from there. Before, a move or a drain waited 45 minutes and was cancelled, and when its server failed the app
+  had nothing to run. Where the bucket does not hold the build, the move stops at once and `weft activity` says why. It
+  works between servers whose agents run this release (decision 0096).
 - **With both x86_64 and aarch64 servers, a build is handed only to a server that can run it.** A build server builds for
   servers with its own kind of processor, and a server with no such build server builds its deploys itself. The autoscaler
   neither moves nor spreads an app to a server of the other kind: `weft activity` says when that keeps a server it would
