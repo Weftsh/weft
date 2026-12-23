@@ -18,6 +18,7 @@ fn revision(id: &str, branch: &str, environment: EnvTarget, commit: Option<&str>
         running: None,
         smoke: None,
         github: None,
+        promoted_from: None,
         created_at: Timestamp::from_millis(day * DAY),
     }
 }
@@ -35,7 +36,7 @@ fn serving(id: &RevisionId) -> Production<'_> {
 }
 
 fn redeploy(environment: EnvTarget, branch: &str, commit: &str) -> Redeploy {
-    Redeploy { environment, branch: branch.to_owned(), commit: commit.to_owned() }
+    Redeploy { environment, branch: branch.to_owned(), commit: commit.to_owned(), promoted_from: None }
 }
 
 const BOTH: &[EnvTarget] = &[EnvTarget::Production, EnvTarget::Preview];

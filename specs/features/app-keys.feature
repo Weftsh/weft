@@ -2,7 +2,8 @@ Feature: Production's app key
   Production's app holds a key of its own, `WEFT_TOKEN`, with which it queues its background jobs and keeps its files
   (decisions 0057 and 0058). A key that leaked is rotated alone: from the answer on, the old key is refused,
   production is deployed again so that its app is given the new one, and nothing else of the project changes
-  (decision 0187).
+  (decision 0187). A preview that is promoted is built again as production's, so production never holds the key every
+  preview holds (decision 0248).
 
   Background:
     Given the control plane is running
@@ -44,3 +45,42 @@ Feature: Production's app key
   Scenario: An app's own key cannot rotate production's key
     Then the app's production key is refused with status 403 when it rotates shop's key
     And `weft app-key show shop` shows "was never rotated"
+
+  Scenario: A promoted preview is sent its jobs with production's own key, which no preview holds
+    Given I ran `weft deploy shop --branch feature/login`
+    And the server took its next job
+    When I promote deployment 2
+    Then it prints "building feature/login again as production's"
+    And production serves deployment 1
+    When the server takes its next job
+    And the server refreshes its routes
+    Then production serves deployment 3
+    When the app queues a job for "/api/email" with {"to":"ada"}
+    And the server delivers its jobs
+    Then the app was sent {"to":"ada"} at "/api/email" as "weft-jobs/1.0" with its own key
+    And the app refuses a job sent with the previews' key
+    And the app's preview key is refused with status 403 when it queues a job for shop
+    And `weft app-key show shop` shows "holds the key now in use"
+
+  Scenario: Production that runs a promoted preview comes to hold a rotated key
+    Given I ran `weft deploy shop --branch feature/login`
+    And the server took its next job
+    And I promote deployment 2
+    And the server took its next job
+    When I run `weft app-key rotate shop`
+    Then it prints "feature/login"
+    When the server takes its next job
+    And the server refreshes its routes
+    And the app queues a job for "/api/email" with {"to":"ada"}
+    And the server delivers its jobs
+    Then the app was sent {"to":"ada"} at "/api/email" as "weft-jobs/1.0" with its own key
+    And `weft app-key show shop` shows "holds the key now in use"
+
+  Scenario: An app that served a promoted preview before this is told it holds the previews' key
+    Given I ran `weft deploy shop --branch feature/login`
+    And the server took its next job
+    When production is pointed at deployment 2 itself, as before decision 0248
+    Then `weft app-key show shop` shows "holds the previews' key"
+    When I promote deployment 2
+    And the server takes its next job
+    Then `weft app-key show shop` shows "holds the key now in use"

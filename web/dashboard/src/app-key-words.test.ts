@@ -23,6 +23,13 @@ test("production holding a key rotated since says its app's calls are refused un
   assert.match(keyStanding(key, NOW), /until production is deployed again\.$/);
 });
 
+test("production serving a deployment made as a preview is never said to hold a key rotated since", () => {
+  assert.match(
+    keyStanding({ ...fresh, production_holds_it: false }, NOW),
+    /^Never rotated\. Production serves a deployment made as a preview, .* until it is promoted again\.$/,
+  );
+});
+
 test("a project whose production serves nothing says its first deploy is given the key", () => {
   const { production_holds_it: _held, ...key } = fresh;
   assert.equal(

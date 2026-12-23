@@ -28,6 +28,7 @@ pub fn revision(id: &str, project_id: &str, status: RevisionStatus, at: u64) -> 
         running: None,
         smoke: None,
         github: None,
+        promoted_from: None,
         created_at: Timestamp::from_millis(at),
     }
 }
@@ -222,7 +223,8 @@ pub async fn says_where_many_projects_stand_at_once(store: &impl DeploymentStore
 }
 
 /// What a server's routing table reads of many projects at once (decision 0162): the revision production serves, and
-/// the newest ready build of each branch, newest first; never one that failed, still builds or is older.
+/// the newest ready build of each branch, newest first; never one that failed, still builds or is older, nor
+/// production's build of a branch's promoted preview (decision 0248).
 pub async fn routes_the_newest_ready_build_of_each_branch(store: &impl DeploymentStore) {
     let feature = |id: &str, status, at| Revision {
         branch: "feature/login".to_owned(),
@@ -235,6 +237,13 @@ pub async fn routes_the_newest_ready_build_of_each_branch(store: &impl Deploymen
     store.add_revision(feature("rev_4", RevisionStatus::Failed, 4)).await.unwrap();
     store.add_revision(revision("rev_5", "prj_a", RevisionStatus::Building, 5)).await.unwrap();
     store.add_revision(revision("rev_6", "prj_b", RevisionStatus::Ready, 6)).await.unwrap();
+    let promoted = Revision {
+        environment: weft_domain::EnvTarget::Production,
+        promoted_from: Some(rev("rev_2")),
+        ..feature("rev_7", RevisionStatus::Ready, 7)
+    };
+    store.add_revision(promoted.clone()).await.unwrap();
+    assert_eq!(store.revision(&project("prj_a"), &rev("rev_7")).await.unwrap(), Some(promoted));
     let mut alias = ProductionAlias::default();
     alias.promote(&rev("rev_1"), RevisionStatus::Ready, 0).unwrap();
     store.save_alias(&project("prj_a"), &alias, 0).await.unwrap();

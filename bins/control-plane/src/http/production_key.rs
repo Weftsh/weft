@@ -37,7 +37,12 @@ fn view(project: &Project, standing: KeyStanding) -> AppKeyView {
 /// How production's key stands, against the deployment production serves now.
 async fn standing<S: Stores>(state: &AppState<S>, project: &Project) -> Result<KeyStanding, Failure> {
     let alias = state.deployments.alias(&project.id).await.map_err(unavailable)?;
-    state.production_keys().standing(&project.id, alias.current()).await.map_err(unavailable)
+    let serves = match alias.current() {
+        Some(id) => state.deployments.revision(&project.id, id).await.map_err(unavailable)?,
+        None => None,
+    };
+    let serves = serves.as_ref().map(|revision| (&revision.id, revision.environment));
+    state.production_keys().standing(&project.id, serves).await.map_err(unavailable)
 }
 
 async fn show<S: Stores>(

@@ -83,7 +83,7 @@ async fn the_list_marks_production(world: &mut Weft) {
 }
 
 /// The `n`th deployment of `shop`, counting from the first made.
-async fn nth(world: &Weft, n: usize) -> RevisionId {
+pub(super) async fn nth(world: &Weft, n: usize) -> RevisionId {
     let all = deployments(world).await.0;
     all.into_iter().rev().nth(n.saturating_sub(1)).unwrap_or_else(|| panic!("shop has no deployment {n}"))
 }
@@ -105,6 +105,7 @@ async fn production_serves_nth(world: &mut Weft, n: usize) {
     assert_eq!(deployments(world).await.1, Some(wanted));
 }
 
+#[given(regex = r"^I promote deployment (\d+)$")]
 #[when(regex = r"^I promote deployment (\d+)$")]
 async fn i_promote_nth(world: &mut Weft, n: usize) {
     let revision = nth(world, n).await;

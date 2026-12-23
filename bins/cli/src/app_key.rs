@@ -74,6 +74,12 @@ fn shown(view: &AppKeyView, now_ms: u64) -> String {
     };
     let holds = match view.production_holds_it {
         Some(true) => "Production holds the key now in use.".to_owned(),
+        // Nothing was rotated, so it is no older key of production's: a preview's, promoted before decision 0248.
+        Some(false) if view.rotations == 0 => format!(
+            "Production serves a deployment made as a preview, which holds the previews' key: its app refuses its \
+             background jobs, queues none and keeps no blob until it is built as production's (`weft promote \
+             {project} <id>` with its id)."
+        ),
         Some(false) => format!(
             "Production holds a key rotated since, which is refused: its app queues no job and keeps no blob until \
              production is deployed again (`weft deploy {project}`)."

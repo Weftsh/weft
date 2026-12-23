@@ -16,6 +16,9 @@ export function keyStanding(key: AppKey, now = Date.now()): string {
     case true:
       return `${rotated} Production holds the key now in use.`;
     case false:
+      // Nothing was rotated, so it is no older key of production's: a preview's, promoted before decision 0248.
+      if (key.rotations === 0)
+        return `${rotated} Production serves a deployment made as a preview, which holds the previews' key: its app refuses its background jobs, queues none and keeps no blob until it is promoted again.`;
       return `${rotated} Production holds a key rotated since, which is refused: its app queues no job and keeps no blob until production is deployed again.`;
     default:
       return `${rotated} Production serves nothing yet: its first deploy is given the key now in use.`;

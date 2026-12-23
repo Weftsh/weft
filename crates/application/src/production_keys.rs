@@ -81,15 +81,19 @@ impl<K: AppKeyStore + ?Sized, C: Clock + ?Sized> ProductionKeys<'_, K, C> {
         self.store.rotate(id, by, self.clock.now()).await
     }
 
-    /// How production's key stands, with `serves` the revision production serves.
+    /// How production's key stands, with `serves` the revision production serves and what it was made as. One made as a
+    /// preview, promoted before decision 0248, holds the previews' key and never production's.
     pub async fn standing(
         &self,
         id: &ProjectId,
-        serves: Option<&RevisionId>,
+        serves: Option<(&RevisionId, EnvTarget)>,
     ) -> Result<KeyStanding, AppKeyStoreError> {
         let production = self.store.production(id).await?;
         let held = match serves {
-            Some(revision) => Some(production.held_by(self.store.given(id, revision).await?)),
+            Some((_, EnvTarget::Preview)) => Some(false),
+            Some((revision, EnvTarget::Production)) => {
+                Some(production.held_by(self.store.given(id, revision).await?))
+            }
             None => None,
         };
         Ok(KeyStanding { production, held })

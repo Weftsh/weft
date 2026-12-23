@@ -22,6 +22,16 @@ pub enum DeployError {
     Alias(#[from] AliasError),
     #[error("{0}")]
     Status(#[from] StatusChangeRefused),
+    #[error(
+        "deployment {0} was made as a preview, so its app holds the previews' key and variables: `weft promote \
+         <project> {0}` builds it again as production's"
+    )]
+    MadeAsPreview(RevisionId),
+    #[error(
+        "deployment {0} is a preview with no commit to build again as production's (it was deployed from a folder, \
+         say): deploy the same code to the production branch instead. Production goes on serving what it served"
+    )]
+    NoCommit(RevisionId),
     #[error("{0} is not a ready preview: only those are smoke-tested")]
     NotSmokeTested(RevisionId),
     #[error("production changed {ATTEMPTS} times while this was being applied: try again")]
@@ -104,6 +114,7 @@ impl<S: DeploymentStore, I: Ids + ?Sized, C: Clock + ?Sized> Deployments<'_, S, 
             running: None,
             smoke: None,
             github,
+            promoted_from: None,
             created_at: self.clock.now(),
         };
         self.store.add_revision(revision.clone()).await?;
@@ -216,11 +227,65 @@ impl<S: DeploymentStore, I: Ids + ?Sized, C: Clock + ?Sized> Deployments<'_, S, 
         })
     }
 
+    /// Production's own revision of `preview`, still to be built: the same commit, with production's variables and key
+    /// (decision 0248).
+    pub(crate) async fn start_promoted(&self, preview: &Revision) -> Result<Revision, DeployError> {
+        if preview.commit.is_none() {
+            return Err(DeployError::NoCommit(preview.id.clone()));
+        }
+        let revision = Revision {
+            id: self.next_id()?,
+            environment: EnvTarget::Production,
+            promoted_from: Some(preview.promoted_from.clone().unwrap_or_else(|| preview.id.clone())),
+            status: RevisionStatus::Building,
+            failure: None,
+            warnings: Vec::new(),
+            running: None,
+            smoke: None,
+            created_at: self.clock.now(),
+            ..preview.clone()
+        };
+        self.store.add_revision(revision.clone()).await?;
+        Ok(revision)
+    }
+
+    /// A person asked for `build`, production's of a preview: it goes live once it is ready, whatever was rolled back,
+    /// and passes over every build of production made before it. Until then production serves what it does
+    /// (`specs/tla/AppKeys.tla`).
+    pub(crate) async fn await_build(&self, build: &Revision) -> Result<(), DeployError> {
+        let project = &build.project;
+        for _ in 0..ATTEMPTS {
+            let mut alias = self.store.alias(project).await?;
+            let read = alias.version();
+            alias.await_build(read)?;
+            let made = self.store.revisions(project).await?;
+            let older = made.into_iter().skip_while(|r| r.id != build.id).skip(1);
+            let passed = older.filter(|r| r.environment == EnvTarget::Production).map(|r| r.id);
+            match self.store.save_alias(project, &alias.passing_over(passed), read).await {
+                Err(DeploymentStoreError::Conflict) => continue,
+                Err(other) => return Err(other.into()),
+                // It may have been built meanwhile, while a rollback held.
+                Ok(()) => return self.go_live_if_newest(&self.find(project, &build.id).await?).await,
+            }
+        }
+        Err(DeployError::Busy)
+    }
+
+    /// Whether production may be pointed at `revision`: never at one made as a preview, whose key every preview of the
+    /// project holds (decision 0248).
+    pub(crate) fn may_serve(revision: &Revision) -> Result<(), DeployError> {
+        match revision.environment {
+            EnvTarget::Production => Ok(()),
+            EnvTarget::Preview => Err(DeployError::MadeAsPreview(revision.id.clone())),
+        }
+    }
+
     /// Points production at `revision`, and returns it. Nothing is rebuilt. The builds of production that stand ready
     /// and are newer are passed over: one whose promotion is still to be made, its report or its control plane lost on
     /// the way, does not take production from it later.
     pub async fn promote(&self, project: &ProjectId, revision: &RevisionId) -> Result<Revision, DeployError> {
         let found = self.find(project, revision).await?;
+        Self::may_serve(&found)?;
         for _ in 0..ATTEMPTS {
             let mut alias = self.store.alias(project).await?;
             let read = alias.version();
@@ -234,16 +299,19 @@ impl<S: DeploymentStore, I: Ids + ?Sized, C: Clock + ?Sized> Deployments<'_, S, 
         Err(DeployError::Busy)
     }
 
-    /// The builds of production that stand ready and were deployed after `revision`, newest first.
+    /// The builds of production that stand ready and were deployed after `revision`, newest first, with those made of
+    /// a promoted preview, still building too: what a person chose since holds.
     async fn ready_after(
         &self,
         project: &ProjectId,
         revision: &RevisionId,
     ) -> Result<Vec<RevisionId>, DeployError> {
         let newer = self.store.revisions(project).await?.into_iter().take_while(|r| &r.id != revision);
-        let ready =
-            |r: &Revision| r.status == RevisionStatus::Ready && r.environment == EnvTarget::Production;
-        Ok(newer.filter(ready).map(|r| r.id).collect())
+        let passed = |r: &Revision| {
+            r.environment == EnvTarget::Production
+                && (r.status == RevisionStatus::Ready || r.promoted_from.is_some())
+        };
+        Ok(newer.filter(passed).map(|r| r.id).collect())
     }
 
     /// Moves production back to the revision it served before, and returns it, read before the move: once production
@@ -254,6 +322,7 @@ impl<S: DeploymentStore, I: Ids + ?Sized, C: Clock + ?Sized> Deployments<'_, S, 
             let read = alias.version();
             let target = alias.rollback(read)?;
             let target = self.find(project, &target).await?;
+            Self::may_serve(&target)?;
             match self.store.save_alias(project, &alias, read).await {
                 Err(DeploymentStoreError::Conflict) => continue,
                 other => return other.map(|()| target).map_err(Into::into),

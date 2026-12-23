@@ -69,6 +69,10 @@ impl From<RevisionStatus> for DeploymentStatus {
 pub struct DeploymentView {
     pub id: String,
     pub branch: String,
+    /// On production's own build of a preview that was promoted (decision 0248): that preview. It is served at
+    /// production's address alone, once it is live.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub promoted_from: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub commit: Option<String>,
     /// The commit's subject line (first line of its message), when known (decision 0199).
@@ -169,6 +173,7 @@ impl DeploymentView {
         let mut view = Self {
             id: revision.id.to_string(),
             branch: revision.branch.clone(),
+            promoted_from: revision.promoted_from.as_ref().map(ToString::to_string),
             commit: revision.commit.clone(),
             commit_title,
             commit_body,
@@ -180,7 +185,7 @@ impl DeploymentView {
             smoke: revision.smoke.clone(),
             production,
             rolled_back: false,
-            url: url_of(project, &revision.branch, production, domains),
+            url: url_of(project, &revision.branch, production || revision.promoted_from.is_some(), domains),
             created_at: revision.created_at.as_millis(),
             waits: None,
             disk_writes: None,

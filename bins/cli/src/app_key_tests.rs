@@ -28,6 +28,11 @@ fn says_who_rotated_the_key_last_and_whether_production_holds_it() {
     let stale = shown(view(Some(("octocat", MINUTE)), Some(false)));
     assert!(stale.contains("Production holds a key rotated since, which is refused"), "{stale}");
     assert!(stale.ends_with("(`weft deploy shop`)."), "{stale}");
+    let previews = shown(view(None, Some(false)));
+    assert!(
+        previews.contains("was never rotated. Production serves a deployment made as a preview"),
+        "{previews}"
+    );
     assert!(shown(view(None, None)).contains("Production serves nothing yet"));
 }
 

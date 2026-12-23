@@ -157,6 +157,17 @@ impl ProductionAlias {
         Ok(())
     }
 
+    /// A person asked for a build that is still to be made, production's of a preview (decision 0248). Production goes on
+    /// serving what it serves; a rollback stops holding, and what was passed over before is forgotten: `passing_over`
+    /// says what this passes over.
+    pub fn await_build(&mut self, read_at: u64) -> Result<(), AliasError> {
+        self.check_version(read_at)?;
+        self.rolled_back = false;
+        self.passed_over.clear();
+        self.version += 1;
+        Ok(())
+    }
+
     /// A build of the production branch finished ready: it goes live if it was deployed after the revision
     /// production serves (`newer`, judged against this alias as read), production was not rolled back, and no person
     /// passed over it.

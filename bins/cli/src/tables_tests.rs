@@ -1,7 +1,7 @@
 //! `weft servers list` as people read it: each server's state, memory and apps, and under it what moves onto or off
 //! it and what it still forwards; and `weft deployments list`'s failed builds.
 
-use weft_contracts::{DeploymentView, DomainRecord, DomainView, MoveView, ServerView};
+use weft_contracts::{DeploymentStatus, DeploymentView, DomainRecord, DomainView, MoveView, ServerView};
 
 use super::{deployments, live, servers};
 
@@ -285,6 +285,17 @@ fn says_what_production_is_served_by_until_its_server_has_the_build() {
         live("shop", &pointed),
         "shop's production is now rev_2 (feature)\n  url   https://shop.test\n  srv_1 moves over to it at once if it still has its build, and builds it again first if not: `weft deployments list shop` says which"
     );
+    let building = DeploymentView {
+        status: DeploymentStatus::Building,
+        production: false,
+        promoted_from: Some("rev_1".to_owned()),
+        ..shown(serde_json::Value::Null)
+    };
+    assert_eq!(
+        live("shop", &building),
+        "building feature again as production's, with production's variables and key: rev_2\n  url   https://shop.test\n  shop serves what it served until that is ready: `weft deployments list shop` says when"
+    );
+    assert!(deployments(&[building]).contains("\n    production's build of rev_1, promoted"));
     let unbuilt = serde_json::json!({"server": "srv_1", "serves": "rev_1"});
     let listed = deployments(&[shown(unbuilt.clone())]);
     let line = "srv_1 has yet to build it; until it has, it goes on serving rev_1";
