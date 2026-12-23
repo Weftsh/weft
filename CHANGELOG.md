@@ -19,6 +19,13 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - While the control plane restarts, a page that cannot read from it says that it did not answer, and to try again in a
   moment. It showed an empty red box.
 
+### Projects
+
+- `weft env export`, and the same in the dashboard, mails variables only to an alert address confirmed at least 12 hours
+  ago, as long as a browser stays signed in, whoever asks. A team that names its first address waits that long for its
+  first export: until then the refusal says when the address can be used, and `weft env pull` reads the variables with a
+  token. Alerts are mailed to an address as soon as it is confirmed, as before (decision 0200).
+
 ### Platform
 
 - The app SDK is called `@weftsh/app`, after our organisation on npm. It was never published under the name the guide gave

@@ -172,3 +172,32 @@ fn an_address_is_confirmed_once_it_has_a_time() {
     assert!(!waiting.confirmed());
     assert!(AlertAddress { confirmed_at: Some(Timestamp::from_millis(5)), ..waiting }.confirmed());
 }
+
+/// `text` named, and confirmed at so many milliseconds.
+fn confirmed(text: &str, at: Option<u64>) -> AlertAddress {
+    AlertAddress {
+        address: address(text),
+        added_at: Timestamp::from_millis(0),
+        confirmed_at: at.map(Timestamp::from_millis),
+    }
+}
+
+#[test]
+fn an_export_goes_to_the_first_address_confirmed_a_session_s_length_ago() {
+    let now = Timestamp::from_millis(1_000).plus(SESSION_LENGTH);
+    let (waiting, new) = (confirmed("waiting@b.co", None), confirmed("new@b.co", Some(1_001)));
+    let (exactly, older) = (confirmed("exactly@b.co", Some(1_000)), confirmed("older@b.co", Some(999)));
+    let named = [waiting, new, exactly, older];
+    assert_eq!(export_address(&named, now), Ok(&address("exactly@b.co")));
+}
+
+#[test]
+fn with_no_address_old_enough_an_export_says_which_will_be_first_and_when() {
+    let now = Timestamp::from_millis(5_000);
+    let named =
+        [confirmed("a@b.co", None), confirmed("b@b.co", Some(4_000)), confirmed("c@b.co", Some(3_000))];
+    let wait = SESSION_LENGTH - Duration::from_secs(2);
+    assert_eq!(export_address(&named, now), Err(NoExportAddress::TooNew { first: address("c@b.co"), wait }));
+    assert_eq!(export_address(&named[..1], now), Err(NoExportAddress::NoneConfirmed));
+    assert_eq!(export_address(&[], now), Err(NoExportAddress::NoneConfirmed));
+}

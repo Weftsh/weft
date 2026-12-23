@@ -20,10 +20,11 @@ variables on the same team, and take a local `.env` without putting plaintext on
   target project's AAD. Another team's project as source or target is not found.
 - **Split-channel encrypted export.** `env.export` (`POST …/env/export`) decrypts one environment in
   memory, formats a `.env`, encrypts it as OpenSSL `Salted__` AES-256-CBC with PBKDF2-HMAC-SHA256
-  (600 000 iterations), and **emails** the ciphertext to a confirmed team alert address. The HTTP answer
-  is only `{ key, decrypt_command, sent_to_masked_email, variable_count, filename }` — never the blob,
+  (600 000 iterations), and **emails** the ciphertext to a team alert address confirmed at least 12 hours
+  ago (changed below). The HTTP answer is only
+  `{ key, decrypt_command, sent_to_masked_email, variable_count, filename }` — never the blob,
   never plaintext. The one-time passphrase is never stored, never logged, and never emailed. No mailer
-  or no confirmed address is a clear 400/503. Export is rate-limited (twenty a minute for
+  or no such address is a clear 400/503. Export is rate-limited (twenty a minute for
   each team) and audit-logged.
 
 ## Why
@@ -90,3 +91,27 @@ to a token held to previews, one request had production's value copied to where 
   that counts is refused by the Rust rule pack (`count-for-everybody`).
 - "A stolen session cookie alone does not yield both halves" is true since a session is no longer given `env.pull`
   (decision 0042).
+
+## Changed 22 December 2026: an export waits until its address is as old as a session can be
+
+An export went to any address the team had confirmed, and whoever holds a browser's session can name an address and
+confirm it. So the mail was a second channel only while the address was somebody else's: an export could give a session
+both halves, whatever the last line above says.
+
+- **An export is mailed only to an address confirmed at least 12 hours ago**, the length of a browser's session
+  (`SESSION_LENGTH`; the rule is `export_address` in `crates/domain/src/alerts.rs`). A session is never made longer, so
+  the one an address was named with has ended before that address is mailed anything. If a session's length changes, the
+  wait changes with it.
+- **It goes to the first of the team's addresses that is old enough**, also when a newer one stands before it. An
+  address removed and named again counts from its new confirmation; naming a confirmed one again changes nothing.
+- **The rule is the same for every caller**: a session, a member's token, an agent's and the operator's. A token that
+  may export may read the same variables at once with `weft env pull`, so the wait takes nothing from it, and one rule
+  leaves no caller to go round it by.
+- **With none old enough it is refused** (`400`), before a value is opened, a mail sent or the team's twenty a minute
+  counted. The refusal names the address that will be first, when that is, and `weft env pull`. The address is masked, as
+  in the answer to an export: an agent's token may export and may not list the team's addresses.
+- **Alerts do not wait.** They are mailed to an address from the moment it is confirmed: they carry no variable, and a
+  team that has just named an address wants to hear of the next outage.
+
+What it costs: a team that names its first address waits 12 hours for its first export. An address confirmed longer ago
+works as before, since `confirmed_at` was stored already.

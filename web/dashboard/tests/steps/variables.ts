@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { expect, type Page } from "@playwright/test";
+import type { EnvExported } from "@weft/sdk";
 import { createBdd } from "playwright-bdd";
 
 import { asOperator, buildEverything, reveal, test } from "./fixtures.ts";
@@ -136,6 +137,21 @@ When("I copy variables from {string} for production with overwrite", async ({ pa
   await form.getByRole("button", { name: "Copy variables" }).click();
 });
 
+/** The control plane runs on the real clock, and an address is exported to 12 hours after it is confirmed at the
+ * soonest, so the answer is the test's: what `env.export` says once one is old enough. */
+Given("an export of {string} is mailed to an address confirmed long enough ago", async ({ page }, name: string) => {
+  const filename = `${name}-production.env.enc`;
+  const key = "made-up-one-time-key-for-the-test-0123456789";
+  const exported: EnvExported = {
+    key,
+    decrypt_command: `openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -in ${filename} -out .env -pass pass:${key}`,
+    sent_to_masked_email: "o***@example.test",
+    variable_count: 1,
+    filename,
+  };
+  await page.route(`**/v1/projects/${name}/env/export`, (route) => route.fulfill({ json: exported }));
+});
+
 When("I export encrypted env for production", async ({ page }) => {
   await reveal(page, "Export encrypted .env");
   const form = page.getByRole("form", { name: "Export encrypted environment variables" });
@@ -149,6 +165,10 @@ Then("I see the one-time export key panel", async ({ page }) => {
   await expect(panel).toBeVisible();
   await expect(panel.getByRole("button", { name: "Copy the one-time key" })).toBeVisible();
   await expect(panel.getByRole("button", { name: "Copy the decrypt command" })).toBeVisible();
+});
+
+Then("I see no one-time export key panel", async ({ page }) => {
+  await expect(page.getByRole("region", { name: "One-time export key" })).toHaveCount(0);
 });
 
 Then("I see the variable {string} set for {string} only", async ({ page }, key: string, place: string) => {
