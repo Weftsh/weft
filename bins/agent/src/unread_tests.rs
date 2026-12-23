@@ -1,5 +1,4 @@
 use std::io::{BufRead as _, BufReader, Read as _, Write as _};
-use std::net::{Ipv4Addr, TcpListener};
 use std::sync::{Arc, Mutex};
 
 use serde_json::{Value, json};
@@ -29,7 +28,7 @@ fn control_plane(routes: String, rest: Value) -> (String, Took) {
 
 /// As `control_plane`, its answer about the routing table with this status.
 fn answering(status: &'static str, routes: String, rest: Value) -> (String, Took) {
-    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, weft_testkit::free_port())).unwrap();
+    let listener = weft_testkit::listener();
     let url = format!("http://{}", listener.local_addr().unwrap());
     let took = Took::default();
     let calls = took.clone();

@@ -4,7 +4,8 @@
 //! runs the very build that was deployed. Which bucket, and its key, come from the control plane with each job,
 //! so a bucket connected, changed or disconnected counts from the next one. A revision's variables come with its
 //! job, never from the bucket. A bucket that cannot be read is passed over, and so is a build there the control plane
-//! did not seal (`sealed`), and the revision is built here.
+//! did not seal (`sealed`), and the revision is built here; one deployed from a folder, which has no commit to be built
+//! from, fails instead (`take_alone`).
 
 use std::path::Path;
 use std::sync::{Arc, PoisonError};
@@ -108,6 +109,29 @@ pub(crate) fn take(
     }
 }
 
+/// As `take`, for a revision deployed from a folder (decision 0096), which has no commit to be built from: `Err` says
+/// why its build could not be had, and nothing else is to be made in its place.
+pub(crate) fn take_alone(
+    bucket: Result<Option<&TeamBucket>, String>,
+    project: &str,
+    revision: &str,
+    workdir: &Path,
+) -> Result<Built, String> {
+    let why = match bucket {
+        Ok(Some(bucket)) => match take(bucket, project, revision, workdir) {
+            Ok(Some(built)) => return Ok(built),
+            Ok(None) => "the bucket does not hold it".to_owned(),
+            Err(why) => why,
+        },
+        Ok(None) => "the team has no bucket connected".to_owned(),
+        Err(why) => why,
+    };
+    Err(format!(
+        "it has no commit to build again (it was deployed from a folder, say), so its build can only be taken from the \
+         team's bucket, and could not be: {why}"
+    ))
+}
+
 impl Agent {
     /// The team's bucket, if one is connected and the control plane can be asked.
     pub(crate) fn bucket(&self) -> Option<TeamBucket> {
@@ -140,17 +164,38 @@ impl Agent {
     pub(crate) fn restore(&self, project: &str, revision: &str, workdir: &Path) -> Option<Built> {
         let bucket = self.bucket()?;
         let taken = take(&bucket, project, revision, workdir).transpose()?;
-        let text = match &taken {
-            Ok(_) => "took the build from the team's bucket: nothing was cloned or built".to_owned(),
+        match &taken {
+            Ok(_) => self.took(&bucket, project, revision),
             Err(why) => {
-                format!("could not take the build from the team's bucket, so it is built here: {why}")
+                let text =
+                    format!("could not take the build from the team's bucket, so it is built here: {why}");
+                self.note(project, revision, &text);
             }
-        };
-        self.note(project, revision, &text);
-        if taken.is_ok() {
-            keeping::kept(&self.config.data_dir, project, revision, bucket.only_key());
         }
         taken.ok()
+    }
+
+    /// The build of a revision deployed from a folder, unpacked into `workdir` from the team's bucket as `restore` does,
+    /// or why it could not be: there is nothing to build it from here.
+    pub(crate) fn restore_alone(
+        &self,
+        project: &str,
+        revision: &str,
+        workdir: &Path,
+    ) -> Result<Built, String> {
+        let bucket = self.bucket_now();
+        let asked = bucket.as_ref().map(Option::as_ref).map_err(String::clone);
+        let built = take_alone(asked, project, revision, workdir)?;
+        if let Ok(Some(bucket)) = &bucket {
+            self.took(bucket, project, revision);
+        }
+        Ok(built)
+    }
+
+    /// Says that the revision's build came from `bucket`, which holds it sealed.
+    fn took(&self, bucket: &TeamBucket, project: &str, revision: &str) {
+        self.note(project, revision, "took the build from the team's bucket: nothing was cloned or built");
+        keeping::kept(&self.config.data_dir, project, revision, bucket.only_key());
     }
 
     /// Packs the job's build, made here, and sends it to the team's bucket on a thread of its own. A build the bucket

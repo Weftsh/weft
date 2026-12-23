@@ -126,7 +126,7 @@ impl Client {
 
     /// Who is calling, with the memory placement weighs (decision 0024), and whether its server may hold its team's
     /// edge address and which one its router passes for (decision 0086); that it builds ahead for the team's other servers when labelled `build`
-    /// (decision 0094); whether it runs apps as plain processes (decision 0167); and why the team's bucket does not
+    /// (decision 0094); that it takes a folder's build from the bucket alone (decision 0096); whether it runs apps as plain processes (decision 0167); and why the team's bucket does not
     /// answer it, while it does not (decision 0169).
     pub(crate) fn hello(&self) -> AgentHello {
         AgentHello {
@@ -149,6 +149,7 @@ impl Client {
             moves: Vec::new().into(),
             runs: true,
             builds_ahead: true,
+            takes_folders: true,
             // It runs a production's web processes as a spread, its router sending on to the app's other servers
             // what its own replicas cannot serve yet (decision 0178).
             spreads: true,

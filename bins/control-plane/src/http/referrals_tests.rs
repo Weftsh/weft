@@ -2,27 +2,20 @@
 
 use std::sync::Arc;
 
-use axum::Router;
-use axum::body::Body;
-use axum::http::{Method, Request, StatusCode};
-use http_body_util::BodyExt;
+use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
-use tower::ServiceExt;
-use weft_adapter_crypto::HmacSha256;
 use weft_adapter_fakes::{FakeStripe, PLAN_PRICE};
 use weft_domain::{GitHubLogin, TeamBilling, TeamId};
-use weft_ports::{BillingStore, MessageAuth};
+use weft_ports::BillingStore;
 
-use super::billing::tests::SECRET;
+use super::billing::tests::{SECRET, told};
 use super::router;
 use super::scope_attack_tests::agent_token;
 use super::tests::{TOKEN, call, state};
 
-const NOW: u64 = 1;
-
 fn invoice_paid(customer: &str, amount_paid: i64) -> String {
     json!({
-        "id": "evt_invoice",
+        "id": format!("evt_invoice_{amount_paid}"),
         "type": "invoice.paid",
         "data": {"object": {
             "id": "in_1",
@@ -33,22 +26,6 @@ fn invoice_paid(customer: &str, amount_paid: i64) -> String {
         }}
     })
     .to_string()
-}
-
-fn signature(secret: &str, at: u64, body: &str) -> String {
-    let tag = HmacSha256::new(secret).sign(format!("{at}.{body}").as_bytes());
-    format!("t={at},v1={}", tag.iter().map(|b| format!("{b:02x}")).collect::<String>())
-}
-
-async fn deliver(app: &Router, signature: Option<String>, body: &str) -> (StatusCode, Value) {
-    let mut request = Request::builder().method(Method::POST).uri("/v1/webhooks/stripe");
-    if let Some(signature) = signature {
-        request = request.header("stripe-signature", signature);
-    }
-    let response = app.clone().oneshot(request.body(Body::from(body.to_owned())).unwrap()).await.unwrap();
-    let status = response.status();
-    let bytes = response.into_body().collect().await.unwrap().to_bytes();
-    (status, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
 }
 
 async fn member_token(state: &super::tests::State, login: &str) -> String {
@@ -97,19 +74,14 @@ async fn invoice_paid_credits_the_referrer_once_and_ignores_zero() {
     state.billing.unlock_billing(lock).await;
 
     let zero = invoice_paid("cus_referred", 0);
-    let (status, answer) = deliver(&app, Some(signature(SECRET, NOW, &zero)), &zero).await;
-    assert_eq!((status, answer), (StatusCode::OK, json!({"ignored": "invoice.paid"})));
+    told(&state, &app, &zero).await;
     assert!(stripe.balance_credits().is_empty());
 
     let paid = invoice_paid("cus_referred", 500);
-    let (status, answer) = deliver(&app, Some(signature(SECRET, NOW, &paid)), &paid).await;
-    assert_eq!(status, StatusCode::OK, "{answer}");
-    assert_eq!(answer["credited"], true, "{answer}");
-    assert_eq!(answer["amount_cents"], 500);
-    assert_eq!(stripe.balance_credits().len(), 1);
+    told(&state, &app, &paid).await;
+    assert_eq!(stripe.credited().iter().map(|credited| credited.cents).collect::<Vec<_>>(), [500]);
 
-    let (status, answer) = deliver(&app, Some(signature(SECRET, NOW, &paid)), &paid).await;
-    assert_eq!((status, answer), (StatusCode::OK, json!({"ignored": "invoice.paid"})));
+    told(&state, &app, &paid).await;
     assert_eq!(stripe.balance_credits().len(), 1);
 
     let listed = state.referrals().show(&referrer).await.unwrap();
@@ -124,7 +96,7 @@ fn first_payment(stripe: &FakeStripe, basil: bool) -> [String; 3] {
     let session = stripe.sessions_for(&TeamId::first()).remove(0);
     let subscription = stripe.subscriptions_for(&TeamId::first()).remove(0);
     let event = |kind: &str, object: Value| {
-        json!({"id": "evt_1", "type": kind, "data": {"object": object}}).to_string()
+        json!({"id": format!("evt_{kind}"), "type": kind, "data": {"object": object}}).to_string()
     };
     let mut invoice = json!({
         "id": "in_1", "object": "invoice", "customer": subscription.customer, "amount_paid": 500, "status": "paid"
@@ -169,8 +141,7 @@ async fn a_first_payments_events_credit_the_referrer_once_in_whatever_order_they
 
         let events = first_payment(&stripe, basil);
         for event in order.map(|nth: usize| &events[nth]) {
-            let (status, answer) = deliver(&app, Some(signature(SECRET, NOW, event)), event).await;
-            assert_eq!(status, StatusCode::OK, "{order:?}: {answer}");
+            told(&state, &app, event).await;
         }
         assert_eq!(stripe.balance_credits().len(), 1, "{order:?} credits once");
         assert_eq!(state.referrals().show(&referrer).await.unwrap().stats.converted, 1, "{order:?}");

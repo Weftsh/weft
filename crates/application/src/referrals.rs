@@ -18,13 +18,15 @@ pub enum ReferralError {
     Billing(#[from] BillingError),
     #[error("billing is unavailable: {0}")]
     BillingStore(String),
+    #[error("too much is changing this team's plan at once: try again in a moment")]
+    Busy,
 }
 
 impl From<weft_ports::BillingStoreError> for ReferralError {
     fn from(error: weft_ports::BillingStoreError) -> Self {
         match error {
             weft_ports::BillingStoreError::Unavailable(detail) => Self::BillingStore(detail),
-            busy @ weft_ports::BillingStoreError::Busy => Self::BillingStore(busy.to_string()),
+            weft_ports::BillingStoreError::Busy => Self::Busy,
         }
     }
 }

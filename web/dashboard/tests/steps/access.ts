@@ -101,6 +101,40 @@ Given("{string} has a share link for {string}", async ({ request }, name: string
   await asOperator(request, "POST", `/v1/projects/${name}/share`, { branch });
 });
 
+const MOST_SHARE_LINKS = 750;
+
+Given("{string} has all the share links it may have", async ({ request }, name: string) => {
+  const one = () => asOperator(request, "POST", `/v1/projects/${name}/share`, { branch: "feature/cart" }, [409]);
+  for (let made = 0; made < MOST_SHARE_LINKS; made += 50) await Promise.all(Array.from({ length: 50 }, one));
+});
+
+/** On how many lines the first time in the page's refusals is drawn; 0 while there is none. */
+const linesOfTime = (page: Page) =>
+  page.getByRole("alert").evaluateAll((alerts) => {
+    const texts = document.createTreeWalker(alerts[0] ?? document.createElement("p"), NodeFilter.SHOW_TEXT);
+    while (texts.nextNode()) {
+      const found = /\d{4}-\d{2}-\d{2}[T ]\S+( UTC)?/.exec(texts.currentNode.textContent ?? "");
+      if (!found) continue;
+      const range = document.createRange();
+      range.setStart(texts.currentNode, found.index);
+      range.setEnd(texts.currentNode, found.index + found[0].length);
+      return new Set([...range.getClientRects()].map((rect) => Math.round(rect.top))).size;
+    }
+    return 0;
+  });
+
+Then(
+  "the refusal says {string} a time to the minute, on one line at every width of a phone",
+  async ({ page }, words: string) => {
+    const refusal = page.getByRole("alert").filter({ hasText: words });
+    await expect(refusal).toContainText(new RegExp(`${words} \\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2} UTC\\.`));
+    for (let width = 320; width <= 430; width += 5) {
+      await page.setViewportSize({ width, height: 844 });
+      expect(await linesOfTime(page), `lines of the time at ${width}px`).toBe(1);
+    }
+  },
+);
+
 const linkRow = (page: Page, branch: string) =>
   page
     .getByRole("list", { name: "Share links" })

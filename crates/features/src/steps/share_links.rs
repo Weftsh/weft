@@ -1,6 +1,9 @@
 //! Steps for revoking one share link and listing a project's links (decision 0186).
 
+use std::time::Duration;
+
 use cucumber::{given, then, when};
+use weft_domain::TeamId;
 
 use super::access_policy::{share_link_of, share_links_made};
 use super::logs::the_logs_show;
@@ -21,6 +24,17 @@ async fn revoke_first(world: &mut Weft, project: &str) {
     let outcome = weft(world, &command, TOKEN).await;
     world.history.push((command, outcome.clone()));
     world.last = Some(outcome);
+}
+
+/// Written to the store: each is one `weft share`, and the scenario is about the ones after them.
+#[given(regex = r"^(\S+) has (\d+) share links that last (\d+) days$")]
+async fn has_share_links(world: &mut Weft, project: String, count: usize, days: u64) {
+    let state = world.control_plane.as_ref().expect("the control plane is not running");
+    let project = state.projects().get(&TeamId::first(), &project).await.unwrap().id;
+    let lasts = Duration::from_secs(days * 24 * 3600);
+    for _ in 0..count {
+        state.share_links().make(&project, "feature/login", "octocat", lasts).await.unwrap();
+    }
 }
 
 #[given("I revoked the first share link")]

@@ -112,6 +112,11 @@ pub struct AgentHello {
     /// handed a prebuild.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub builds_ahead: bool,
+    /// The agent takes the build of a deployment with no commit, one made from a folder, from the team's bucket alone,
+    /// and refuses the job where it cannot (decision 0096): only such an agent is handed one to build again. One from
+    /// before would clone the branch in its place.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub takes_folders: bool,
     /// The agent runs a production as a spread of its home (decision 0178): only such a server is spread to, and only
     /// such a server's one app makes it busy enough to spread from.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]

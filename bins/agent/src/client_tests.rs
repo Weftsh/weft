@@ -26,7 +26,7 @@ fn says_no_key_where_it_cannot_keep_one() {
 #[test]
 fn signs_every_call_with_its_method_path_body_and_key() {
     let dir = weft_testkit::TempDir::new("agent-signed-calls");
-    let listener = std::net::TcpListener::bind(("127.0.0.1", weft_testkit::free_port())).unwrap();
+    let listener = weft_testkit::listener();
     let base = format!("http://{}", listener.local_addr().unwrap());
     let caught = std::thread::spawn(move || one_request(&listener));
     let client = Client::new(&base, "wsa1.key", "srv_1", (None, None), None, dir.path());
@@ -73,7 +73,7 @@ fn one_request(
 /// What `client` sends as its minute and its line of `ours`, this server's time, when it was last told it was `theirs`.
 fn sent(ours: u64, theirs: u64) -> (u64, u64) {
     let dir = weft_testkit::TempDir::new("agent-dated");
-    let listener = std::net::TcpListener::bind(("127.0.0.1", weft_testkit::free_port())).unwrap();
+    let listener = weft_testkit::listener();
     let base = format!("http://{}", listener.local_addr().unwrap());
     let caught = std::thread::spawn(move || [one_request(&listener).2, one_request(&listener).2]);
     let client = Client::new(&base, "wsa1.key", "srv_1", (None, None), None, dir.path());
@@ -115,7 +115,7 @@ fn says_when_a_minute_was_by_the_control_planes_clock() {
 #[test]
 fn sends_a_call_the_control_plane_held_back_again_once_its_wait_is_over() {
     let dir = weft_testkit::TempDir::new("agent-held-back");
-    let listener = std::net::TcpListener::bind(("127.0.0.1", weft_testkit::free_port())).unwrap();
+    let listener = weft_testkit::listener();
     let base = format!("http://{}", listener.local_addr().unwrap());
     let caught =
         std::thread::spawn(move || answering(&listener, &[held_back(0), held_back(0), ANSWERED.to_owned()]));
@@ -130,7 +130,7 @@ fn sends_a_call_the_control_plane_held_back_again_once_its_wait_is_over() {
 #[test]
 fn reports_a_build_again_that_the_control_plane_told_to_wait_its_turn() {
     let dir = weft_testkit::TempDir::new("agent-turn");
-    let listener = std::net::TcpListener::bind(("127.0.0.1", weft_testkit::free_port())).unwrap();
+    let listener = weft_testkit::listener();
     let base = format!("http://{}", listener.local_addr().unwrap());
     let caught = std::thread::spawn(move || answering(&listener, &[held_back(0), ANSWERED.to_owned()]));
     let client = Client::new(&base, "wsa1.key", "srv_1", (None, None), None, dir.path());
@@ -141,7 +141,7 @@ fn reports_a_build_again_that_the_control_plane_told_to_wait_its_turn() {
 #[test]
 fn gives_up_on_a_call_whose_wait_is_longer_than_it_waits() {
     let dir = weft_testkit::TempDir::new("agent-held-back-long");
-    let listener = std::net::TcpListener::bind(("127.0.0.1", weft_testkit::free_port())).unwrap();
+    let listener = weft_testkit::listener();
     let base = format!("http://{}", listener.local_addr().unwrap());
     let longer = again::MOST_WAITED.as_secs() + 1;
     let caught = std::thread::spawn(move || answering(&listener, &[held_back(longer)]));

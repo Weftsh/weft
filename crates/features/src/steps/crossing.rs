@@ -20,6 +20,7 @@ use weft_domain::{EnvTarget, ServerId, TeamId};
 use weft_ports::MoveStore as _;
 
 use super::networks::revision;
+use super::places::channel_at;
 use super::pool::{WITHIN, join_at, server};
 use super::projects::weft;
 use crate::world::{TOKEN, Weft};
@@ -50,10 +51,10 @@ fn data_of<'a>(world: &'a Weft, id: &str) -> &'a Path {
 
 /// Its router at 127.0.0.2, its HTTPS on the port the first server's router serves it on, as every router does.
 #[given("a second server whose apps have networks of their own is connected")]
-async fn a_second_server(world: &mut Weft) {
-    let port = world.https.expect("the first server serves no HTTPS").port();
+pub(super) async fn a_second_server(world: &mut Weft) {
     let address = IpAddr::V4(Ipv4Addr::new(127, 0, 0, 2));
-    join_at(world, SECOND, 4096, address, Some(SocketAddr::new(address, port))).await;
+    let channel = channel_at(world, address);
+    join_at(world, SECOND, 4096, address, Some(channel)).await;
 }
 
 /// Its agent's runtime gives no app a network of its own, as an agent with no runc does (decision 0167).

@@ -15,6 +15,17 @@ test("draws what the API wrote between backticks as code", () => {
   assert.deepEqual(spans("run `a` then `b`."), [plain("run "), code("a"), plain(" then "), code("b"), plain(".")]);
 });
 
+test("keeps a time together, as the API tells a person one", () => {
+  assert.deepEqual(spans("made from 2026-12-24 22:42 UTC. Until then, `weft access allow`"), [
+    plain("made from "),
+    { text: "2026-12-24 22:42 UTC", code: false, time: true },
+    plain(". Until then, "),
+    code("weft access allow"),
+  ]);
+  assert.deepEqual(spans("`2026-12-24 22:42 UTC`"), [code("2026-12-24 22:42 UTC")], "code is as it was written");
+  assert.deepEqual(spans("on 2026-12-24"), [plain("on 2026-12-24")]);
+});
+
 test("leaves text without backticks whole", () => {
   assert.deepEqual(spans("No variables yet."), [plain("No variables yet.")]);
   assert.deepEqual(spans(""), []);

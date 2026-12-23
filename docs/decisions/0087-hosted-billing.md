@@ -64,8 +64,8 @@ does not?
   GitHub's (and `invoice.paid`, for whoever referred the team: decision 0198). The control plane checks the `Stripe-Signature` header (HMAC-SHA256 of `<t>.<body>` with the webhook
   secret, compared in constant time, `t` within five minutes, any of its `v1` signatures may match) and refuses a
   bad one with `400`. Then it takes the event as a prompt only: under the team's billing lock (a Postgres advisory
-  lock on the team) it reads the subscription from Stripe as it is now, stores that, and answers `200` once it is
-  stored. Stripe delivers each event at least once and in no set order, so storing the event's own copy would let a
+  lock on the team) it reads the subscription from Stripe as it is now and stores that. The `200` came once that was
+  stored; since 23 December 2026 it comes once the event is (the last section below). Stripe delivers each event at least once and in no set order, so storing the event's own copy would let a
   late `past_due` overwrite the `active` that followed it; reading without the lock lets an older read be stored
   after a newer one; and answering before storing loses a change when the control plane stops between the two
   (`specs/tla/PlanStanding.tla`, which checks all three). The team is read from Stripe too: a checkout session's
@@ -156,7 +156,7 @@ of those defaults decide money.
   one at `WEFT_STRIPE_PRICE`. It was whichever came first.
 - **A team's subscription or session that comes without what Weft acts on** (its status, customer, item, quantity or
   whether it ends) is refused by the field's name, and so is a status Weft does not know. What was stored stands, the
-  control plane's log says why, and the webhook answers `503`, so Stripe sends it again. A status Stripe adds later was
+  control plane's log says why, and the event is tried again (the last section below). A status Stripe adds later was
   read as lapsed, which stopped a team that pays and let it pay for a second plan.
 - **Whose it is comes first.** What the operator sells besides Weft in the same account has no `weft_team`, and is still
   answered `200` whatever it looks like: Stripe turns off an endpoint that keeps failing.
@@ -241,3 +241,37 @@ accepted before the first is live, so what a team with no card has live is now j
 `specs/tla/FreeGate.tla` holds it, with the gate as it was, one that is not asked as a build ends, and one that is asked
 then with no turn as the versions that must break. In code `Builds` holds a `PlanGate`, so handing out a deploy without
 one does not compile.
+
+## Changed 23 December 2026: Stripe is answered once its event is kept
+
+On 22 December one `customer.subscription.updated` failed three times: Stripe heard nothing for about twenty seconds and
+hung up. The webhook asked Stripe whose subscription it was, waited for the team's billing lock, asked Stripe again,
+stored the plan, and answered then. Each call to Stripe may take thirty seconds, and the lock is waited for up to ten.
+
+- **The `200` says that the event is kept**, and nothing else. It is kept in `stripe_events` by Stripe's own id, so one
+  delivered twice, or to two control planes, is kept once. Nothing is asked of Stripe and no billing lock is waited for
+  before the answer. An event that cannot be kept is answered `503`, and Stripe sends it again. What is refused (`400`, and
+  `404` with billing off) and what Weft ignores (`200`) is as it was, and none of it is kept.
+- **What an event is for is done after**, by a loop that the webhook wakes (`bins/control-plane/src/stripe_events.rs`), and
+  as before: read from Stripe as it is now and stored under the team's lock, or a referral credited. This holds for every
+  event Weft acts on, `invoice.paid` too.
+- **Stripe sends an event no more once it had its `200`, so Weft tries it again until it is handled**: after 5, 10, 20 …
+  seconds, and at least every hour. That is so for a lock that is busy, for Stripe out of reach, and for a status Weft does
+  not know, which was answered `503` before. What was stored stands meanwhile.
+- **A control plane has an event for three minutes**, and gives up on it itself after two and a half. One that stops leaves
+  it to the next, which finds it when those are over. Handling one twice does no more than once: the plan is compared
+  with what is stored, and a referral has one key at Stripe.
+- **Four events are handled at once, and one at a time about the same subscription, session or invoice**, so what hangs for
+  one team keeps no other team's waiting. Four, because each may hold one of the locks' connections (decision 0244).
+- **The log names an event that was not handled by its type and Stripe's id of it**, with why in Weft's words. Stripe's own
+  words are left out, as they can name a customer: the operator finds the event in Stripe's dashboard by its id.
+- **An event is kept for thirty days after it was handled**, as long as the operator may have Stripe send it again: its
+  type, the ids of what it is about, and an invoice's amount. No name, card or address.
+
+Handling it in the request and answering early when that took long was the other way. A control plane that stops then
+loses the event for good, since Stripe has been told that it arrived (`must-fail-early`), and so does one that takes it
+out of the store before it is handled (`must-fail-dropped`). `specs/tla/PlanStanding.tla` holds that every event answered
+is handled in the end, and that the activity log tells of a change once.
+
+A request that is dropped while it holds the billing lock, or waits for it, gave the lock back already. A test of every
+billing store holds it now.

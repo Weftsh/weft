@@ -231,8 +231,9 @@ A new one goes at the end, under 600 characters; what takes more goes to `docs/s
   it took its port with `bind(0)`, let it go and had the router bind it, and another test's `bind(0)` (which the kernel
   hands odd ports of its ephemeral range) took it between the two and held it. 8 runs of 25 failed beside 10,000
   listeners on kernel-picked ports, each held 10 s; two such ports asked for one after the other could even be the same.
-  A test's own listener takes its port from `weft_testkit::free_port` or `free_ports`, below the ephemeral range, as the
-  agent picks an app's.
+  Ports come from below the ephemeral range, as the agent picks an app's: a test that listens itself takes
+  `weft_testkit::listener` (`listeners` for several addresses), held from its pick on. `free_port` is for a port another
+  program binds, and such a test tries another when it was taken. `cargo xtask check` refuses a `bind` on a `free_port()`.
 - `keeps_the_port_when_the_router_is_only_not_listening` failed on CI (`assert` on `port {first}` while the error named
   another): under parallel nextest something else bound the caller port between `give` and `calls`, so `calls` gave
   another port as when something takes it. The test retries until the free-port path holds (`caller_ports_tests.rs`).
@@ -569,7 +570,9 @@ A new one goes at the end, under 600 characters; what takes more goes to `docs/s
   is spawned (`tokio::spawn`), away from that thread (`ask` in `crates/features/src/steps/https.rs`).
 - A scenario's second server could not start: "srv_2's router cannot listen at 127.0.0.2: Address already in use" (`main`,
   run 51100211406). The pool's port was free at the first address and taken at the second. A pool holds its port at every
-  address from its first server on (`places` in `crates/features/src/steps/pool.rs`).
+  address from its first server on (`Places` in `crates/features/src/steps/places.rs`). Its HTTPS port was still picked
+  and let go of ("HTTPS at 127.0.0.1:21284: Address already in use", run 51365461412): it is held the same way now, and a
+  router is given a listener for it, never an address to bind later.
 - A scenario's step that stands in for a timer waited out the servers' held claims (20 s) and met its time limit on GitHub's
   runner: it changed what they wait for and told nobody. Such a step announces what it did, as the timer does
   (`state.changes.announce`). Told at once, `moves.feature` then failed every time, on a fault the wait had hidden.

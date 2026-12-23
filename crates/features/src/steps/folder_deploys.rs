@@ -94,6 +94,23 @@ async fn i_run_in_the_folder(world: &mut Weft, command: String) {
     world.last = Some(outcome);
 }
 
+/// What deploys the scenario's folder, as every `weft` command runs in it.
+const FROM_THE_FOLDER: &str = "weft deploy shop --folder .";
+
+#[given(regex = r"^(srv_\d+) with (\d+) MB runs shop's production, deployed from the folder$")]
+async fn runs_the_folder(world: &mut Weft, id: String, memory_mb: u64) {
+    super::pool::join(world, &id, memory_mb).await;
+    super::moves::deploy_shop_by(world, FROM_THE_FOLDER, &id).await;
+}
+
+#[given(
+    regex = r"^(srv_\d+) with (\d+) MB and (\d+) processors runs shop's production, deployed from the folder, taking spreads$"
+)]
+async fn runs_the_folder_taking_spreads(world: &mut Weft, id: String, memory_mb: u64, cpus: u32) {
+    super::spreads::joins(world, &id, memory_mb, cpus).await;
+    super::moves::deploy_shop_by(world, FROM_THE_FOLDER, &id).await;
+}
+
 /// The uploads whose archive the control plane holds itself.
 async fn held(world: &Weft) -> usize {
     let state = world.control_plane.as_ref().expect("the control plane is not running");

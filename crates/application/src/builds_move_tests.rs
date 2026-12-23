@@ -2,8 +2,8 @@
 //! the app before the switch places it there.
 
 use weft_domain::{
-    AgentReport, BuildEnd, EnvTarget, JobId, Move, MoveCause, MoveEvent, MoveId, MovePhase, RevisionId,
-    RevisionStatus, Standing, TeamId, Timestamp,
+    AgentReport, BuildEnd, EnvTarget, JobId, JobKind, Move, MoveCause, MoveEvent, MoveId, MovePhase,
+    REBUILD_ROUND, RevisionId, RevisionStatus, Standing, TeamId, Timestamp,
 };
 use weft_ports::{MoveStore, ServerStore};
 use weft_testkit::block_on;
@@ -40,7 +40,8 @@ fn builds_an_app_again_for_the_server_it_moves_to_while_the_move_holds_room_ther
     called_in(&world, "s2");
     let revision = live_on_s1(&world, &"c".repeat(40));
     let rebuild = |on: &str| {
-        block_on(world.builds().rebuild(&[project()], &project(), &revision, &server(on), "f1")).unwrap()
+        block_on(world.builds().rebuild(&[project()], &project(), &revision, &server(on), "f1", false))
+            .unwrap()
     };
     assert_eq!(rebuild("s2"), None, "nothing moves shop to s2 yet");
     assert!(
@@ -55,8 +56,40 @@ fn builds_an_app_again_for_the_server_it_moves_to_while_the_move_holds_room_ther
     let now = Timestamp::from_millis(1);
     assert!(block_on(world.servers.advance(&id, MoveEvent::Cancel, now, Some("stopped"))).unwrap());
     let cancelled =
-        block_on(world.builds().rebuild(&[project()], &project(), &revision, &server("s2"), "f2")).unwrap();
+        block_on(world.builds().rebuild(&[project()], &project(), &revision, &server("s2"), "f2", false))
+            .unwrap();
     assert_eq!(cancelled, None, "a cancelled move holds no room: shop stays on s1 alone");
+}
+
+/// One deployed from a folder has no commit (decision 0096): its build is only ever taken from the team's bucket, and
+/// one that no copy was there for is asked for again in the next round (`RebuildFolderMC` in `specs/tla`).
+#[test]
+fn asks_for_a_folders_build_only_where_it_can_be_taken_and_again_in_a_later_round() {
+    let world = World::new();
+    called_in(&world, "s1");
+    called_in(&world, "s2");
+    let (revision, _) = block_on(world.builds().deploy(&project(), "main", None)).unwrap();
+    let claim = |on: &str| block_on(world.builds().claim(&server(on), &TeamId::first(), &shop())).unwrap();
+    let report = |id: &JobId, on: &str, end| {
+        block_on(world.builds().report(id, &server(on), end, Vec::new(), None, None)).unwrap()
+    };
+    report(&claim("s1").unwrap().id, "s1", BuildEnd::Ready);
+    assert!(block_on(world.servers.book(booking(EnvTarget::Production))).unwrap());
+    let rebuild = |takes_kept| {
+        let (ours, on) = ([project()], server("s2"));
+        block_on(world.builds().rebuild(&ours, &project(), &revision.id, &on, "f1", takes_kept)).unwrap()
+    };
+    assert_eq!(rebuild(false), None, "no bucket, or an agent that would clone the branch");
+    let job = rebuild(true).expect("s2 may take it from the team's bucket");
+    let JobKind::Build { commit, again, .. } = &job.kind else { panic!("a build") };
+    assert_eq!((commit, again.is_some()), (&None, true), "nothing to build it from");
+    assert_eq!(rebuild(true).map(|same| same.id), Some(job.id.clone()), "one at a time");
+    assert_eq!(claim("s2").map(|taken| taken.id), Some(job.id.clone()));
+    report(&job.id, "s2", BuildEnd::Failed("the bucket does not hold it".to_owned()));
+    assert_eq!(world.status(&revision.id), RevisionStatus::Ready, "the deployment is as it was");
+    assert_eq!(rebuild(true).map(|gave_up| gave_up.id), Some(job.id.clone()), "not again in this round");
+    world.clock.advance(REBUILD_ROUND);
+    assert!(rebuild(true).is_some_and(|next| next.id != job.id), "its copy may have come since");
 }
 
 /// Places shop's production on s1 by s1 claiming its first deploy, which then fails there, as a Node build does on a
@@ -139,7 +172,8 @@ fn rebuilds_only_a_ready_revision_of_an_app_placed_on_the_server_that_asks() {
     let world = World::new();
     let revision = live_on_s1(&world, &"c".repeat(40));
     let rebuild = |revision: &RevisionId, on: &str, folder: &str| {
-        block_on(world.builds().rebuild(&[project()], &project(), revision, &server(on), folder)).unwrap()
+        block_on(world.builds().rebuild(&[project()], &project(), revision, &server(on), folder, false))
+            .unwrap()
     };
     assert_eq!(rebuild(&revision, "s2", "f1"), None, "shop is placed on s1, not s2");
     assert_eq!(rebuild(&revision, "s1", "../../etc"), None, "a folder name that is not plain");

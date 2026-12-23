@@ -109,16 +109,8 @@ status_of() { # <host>: what the router answers a browser on it
 }
 answers() { [ "$(status_of "$1")" = "$2" ]; }
 agent_online() { weft --json servers list | python3 -c 'import json,sys; sys.exit(0 if any(s["id"] == "srv_zap" and s["status"] == "online" for s in json.load(sys.stdin)) else 1)'; }
-# Fill free hosts into the ZAP plan (decision 0195); escape dots for includePaths regexes.
-write_plan() { # <out>
-  python3 - "$ROOT/tools/zap/plan.yaml" "$1" "$SITE_HOST" "$SHOP_HOST" "$PREVIEW_HOST" << 'PY'
-import re, sys
-src, dst, site, shop, preview = sys.argv[1:]
-text = open(src).read()
-for key, host in (("SITE", site), ("SHOP", shop), ("PREVIEW", preview)):
-    text = text.replace(f"__{key}_HOST__", host).replace(f"__{key}_HOST_RE__", re.escape(host))
-open(dst, "w").write(text)
-PY
+write_plan() { # <out> <the folder as ZAP sees it>
+  python3 "$ROOT/tools/lib/zap_plan.py" "$ROOT/tools/zap/plan.yaml" "$1" "$2" "$SITE_HOST" "$SHOP_HOST" "$PREVIEW_HOST"
 }
 
 DASHBOARD=()
@@ -159,7 +151,7 @@ say "✓ the control plane, an agent and a router, with a static site, an app an
 
 W=$U/work
 mkdir -p "$W" && chmod 0777 "$W"
-write_plan "$W/plan.yaml"
+if [ "$DOCKER" = yes ]; then write_plan "$W/plan.yaml" /zap/wrk; else write_plan "$W/plan.yaml" "$W"; fi
 export ZAP_AUTH_HEADER_VALUE="Bearer $(cat "$R/token")" ZAP_AUTH_HEADER_SITE=127.0.0.1:$CP
 zap=0
 if [ "$DOCKER" = yes ]; then
@@ -169,7 +161,6 @@ if [ "$DOCKER" = yes ]; then
   docker run --rm --network host "${ADD_HOSTS[@]}" -e ZAP_AUTH_HEADER_VALUE -e ZAP_AUTH_HEADER_SITE -v "$W:/zap/wrk:rw" \
     "$ZAP_IMAGE" zap.sh -cmd -autorun /zap/wrk/plan.yaml > "$LOG/zap.log" 2>&1 || zap=$?
 else
-  sed -i "s#/zap/wrk#$W#g" "$W/plan.yaml"
   say "ZAP ($ZAP_COMMAND): the API, the dashboard and what the router serves"
   "$ZAP_COMMAND" -cmd -autorun "$W/plan.yaml" > "$LOG/zap.log" 2>&1 || zap=$?
 fi

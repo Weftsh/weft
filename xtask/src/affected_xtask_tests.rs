@@ -57,9 +57,11 @@ fn tests_only_xtask_for_a_static_rule_which_every_run_checks_every_file_against(
 }
 
 #[test]
-fn tests_xtask_for_the_script_a_merge_waits_for() {
-    let plan = plan_for(&files(&["tools/factory-check.sh"]), &workspace());
-    assert_eq!(plan.rust, crates(&["xtask"]));
+fn tests_xtask_for_the_script_a_merge_waits_for_and_for_the_factorys_own() {
+    for script in ["tools/factory-check.sh", "tools/factory/claim.py"] {
+        let plan = plan_for(&files(&[script]), &workspace());
+        assert_eq!(plan.rust, crates(&["xtask"]), "{script}");
+    }
 }
 
 #[test]

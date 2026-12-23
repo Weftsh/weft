@@ -1,6 +1,6 @@
 //! Stripe's objects read into the port's types: a price's tiers, a checkout session, a subscription. A newer API's extra
 //! fields change nothing. What Weft acts on is never made up: an answer without it is refused by the field's name, so
-//! what was stored before stands and the webhook is sent again. A default would decide money (decision 0087).
+//! what was stored before stands and the event is tried again. A default would decide money (decision 0087).
 
 use serde_json::Value;
 use weft_domain::billing::is_over;

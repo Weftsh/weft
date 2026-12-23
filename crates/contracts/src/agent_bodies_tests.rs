@@ -54,6 +54,7 @@ fn hello() -> AgentHello {
         moves: vec![MoveReport { id: "mov_1".into(), reached: MoveReached::Staged }].into(),
         runs: true,
         builds_ahead: true,
+        takes_folders: true,
         spreads: true,
         plain_processes: true,
         router_key: Some("ed25519:0f".into()),

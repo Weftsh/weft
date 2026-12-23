@@ -86,6 +86,9 @@ pub(crate) struct Weft {
     pub(crate) router_state: Option<Arc<weft_router::RouterState>>,
     /// Where that router serves HTTPS, when it does, and the test authority its certificates come from.
     pub(crate) https: Option<std::net::SocketAddr>,
+    /// The port every router that takes the channel from the team's others serves HTTPS on, held at each server's
+    /// address until its router listens there.
+    pub(crate) channel: Option<crate::steps::places::Places>,
     pub(crate) authority: Option<Arc<weft_adapter_fakes::TestCa>>,
     /// Whether the server's router asks for names a public authority would not issue for (decision 0101).
     pub(crate) any_name: bool,
@@ -176,6 +179,8 @@ pub(crate) struct Weft {
     /// plane answered the last event sent to it.
     pub(crate) stripe: Option<Arc<weft_adapter_fakes::FakeStripe>>,
     pub(crate) stripe_answer: Option<u16>,
+    /// The team's billing lock, while a scenario has another change to its plan under way.
+    pub(crate) plan_changing: Option<weft_adapter_fakes::HeldBilling>,
     /// The member's referral code from `weft referrals` (decision 0198).
     pub(crate) referral_code: Option<String>,
     /// The team attributed under that code in this scenario.
