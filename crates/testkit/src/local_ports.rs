@@ -1,12 +1,16 @@
-//! Ports for a test's own listeners. Each comes from Weft's range for apps (20000–29999), below the kernel's ephemeral
-//! range (32768–60999 by default), as the agent picks an app's (`bins/agent/src/app_ports.rs`). A port the kernel
-//! handed out for `bind(0)` and was given back is the kernel's again: in a busy run another test's `bind(0)` takes it
-//! before the listener it was meant for binds it, and may hold it for minutes (and two such ports, one asked for after
-//! the other was given back, can be the same).
+//! Ports for a test's own listeners, and one where nobody listens. Each comes from Weft's range for apps
+//! (20000–29999), below the kernel's ephemeral range (32768–60999 by default), as the agent picks an app's
+//! (`bins/agent/src/app_ports.rs`). A port the kernel handed out for `bind(0)` and was given back is the kernel's
+//! again: in a busy run another test's `bind(0)` takes it before the listener it was meant for binds it, and may hold
+//! it for minutes (and two such ports, one asked for after the other was given back, can be the same).
 
 use std::collections::hash_map::RandomState;
 use std::hash::BuildHasher;
-use std::net::{IpAddr, Ipv4Addr, TcpListener};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr, SocketAddrV4, TcpListener};
+use std::os::fd::OwnedFd;
+
+use rustix::io::{FdFlags, fcntl_setfd};
+use rustix::net::{AddressFamily, SocketType};
 
 /// Where the ports come from: Weft's range for apps, which no Linux default hands out for `bind(0)` or a connection.
 const RANGE: (u16, u16) = (20_000, 29_999);
@@ -54,6 +58,36 @@ pub fn free_ports<const N: usize>() -> [u16; N] {
     std::array::from_fn(|n| held[n].local_addr().unwrap().port())
 }
 
+/// An address on the loopback that refuses every connection, and that nobody else can listen on, for as long as this is
+/// kept. A port let go of refuses too, but only until another test listens there.
+#[derive(Debug)]
+pub struct ClosedPort {
+    address: SocketAddr,
+    _held: OwnedFd,
+}
+
+impl ClosedPort {
+    /// The address that refuses.
+    pub fn address(&self) -> SocketAddr {
+        self.address
+    }
+}
+
+/// Holds a port of Weft's range, chosen at random, by a socket that is bound to it and does not listen.
+pub fn closed_port() -> ClosedPort {
+    let hold = |port| {
+        let at = SocketAddrV4::new(Ipv4Addr::LOCALHOST, port);
+        // Never with `SO_REUSEADDR`: every listener the standard library binds sets it, and Linux lets two sockets that
+        // both do share a port while neither listens.
+        let held = rustix::net::socket(AddressFamily::INET, SocketType::STREAM, None).unwrap();
+        // On its own, as macOS has no flag for it at `socket`: a child started in between only holds the port longer.
+        fcntl_setfd(&held, FdFlags::CLOEXEC).unwrap();
+        rustix::net::bind(&held, &at).ok()?;
+        Some(ClosedPort { address: at.into(), _held: held })
+    };
+    at_random().find_map(hold).unwrap_or_else(|| panic!("no port in {RANGE:?} is free after {TRIES} tries"))
+}
+
 /// The ports a test tries: of Weft's range, at random.
 fn at_random() -> impl Iterator<Item = u16> {
     let (low, high) = RANGE;
@@ -95,6 +129,17 @@ mod tests {
         }
         let alone = listener().local_addr().unwrap();
         assert_eq!(alone.ip(), PLACES[0]);
+    }
+
+    #[test]
+    fn a_closed_port_refuses_every_connection_and_everyone_who_would_listen_there() {
+        let closed = closed_port();
+        for _ in 0..3 {
+            let asked = std::net::TcpStream::connect(closed.address()).unwrap_err();
+            assert_eq!(asked.kind(), std::io::ErrorKind::ConnectionRefused);
+            let taken = TcpListener::bind(closed.address()).unwrap_err();
+            assert_eq!(taken.kind(), std::io::ErrorKind::AddrInUse);
+        }
     }
 
     /// Free at the first address, a port may be taken at the second, where a router's test once bound it unasked.

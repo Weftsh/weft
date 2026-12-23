@@ -77,9 +77,10 @@ async fn an_answer_without_the_expected_text_or_none_at_all_is_counted_as_such()
     let (address, _, _) = server("another app", Duration::ZERO).await;
     let answers = latency(&ask(&address, Some("shop")), 3, 1, 0).await;
     assert!(answers.iter().all(|a| a.status == 200 && !a.expected));
-    let nobody =
-        tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap().local_addr().unwrap().to_string();
-    let answers = storm(&ask(&nobody, None), 2).await;
+    // Bound and not listening, so it refuses, and no other test can listen there while it is held.
+    let nobody = tokio::net::TcpSocket::new_v4().unwrap();
+    nobody.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+    let answers = storm(&ask(&nobody.local_addr().unwrap().to_string(), None), 2).await;
     assert!(answers.iter().all(|a| a.status == 0));
 }
 

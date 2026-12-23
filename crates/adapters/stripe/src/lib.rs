@@ -2,6 +2,7 @@
 //! and a pinned API version, no SDK. The key is never shown: not in `Debug`, not in an error.
 
 mod api;
+mod events;
 mod read;
 
 use std::sync::Arc;
@@ -34,10 +35,10 @@ impl Stripe {
         Self { api: Arc::new(Api::at(base, key, plan_price)) }
     }
 
-    async fn call<T: Send + 'static>(
+    async fn call<T: Send + 'static, E: From<BillingError> + Send + 'static>(
         &self,
-        call: impl FnOnce(&Api) -> Result<T, BillingError> + Send + 'static,
-    ) -> Result<T, BillingError> {
+        call: impl FnOnce(&Api) -> Result<T, E> + Send + 'static,
+    ) -> Result<T, E> {
         let api = Arc::clone(&self.api);
         blocking(move || call(&api)).await
     }
@@ -252,6 +253,9 @@ mod account_tests;
 #[cfg(test)]
 #[path = "adapter_tests.rs"]
 mod adapter_tests;
+#[cfg(test)]
+#[path = "events_tests.rs"]
+mod events_tests;
 #[cfg(test)]
 #[path = "tests.rs"]
 mod tests;
