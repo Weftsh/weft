@@ -79,5 +79,6 @@ When("I copy my referral link", async ({ page }) => {
 });
 
 Then("the referrals copied request was sent", async () => {
-  expect(copiedRequest).toBe(true);
+  // The page does not wait for this request, so the button may say "Copied" before it leaves.
+  await expect.poll(() => copiedRequest).toBe(true);
 });

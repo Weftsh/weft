@@ -167,6 +167,11 @@ export interface Deployment {
   readonly app?: AppView;
   /** On production spread across the team's servers: its home first, then each spread (decision 0178). */
   readonly runs_on?: readonly RunsOn[];
+  /** While production's server has no build of it: what it goes on serving, and why its last build failed (decision 0222). */
+  readonly moving_over?: { readonly server: string; readonly serves?: string; readonly failed?: string };
+  /** In the answer to a promote or a rollback: production's server, which has not said yet that it serves it: it builds
+   * it again first where its build is gone (decision 0222). */
+  readonly switching?: string;
   /** A live multi-step timeline of this deploy (decision 0224). */
   readonly timeline?: Timeline;
 }
@@ -175,8 +180,8 @@ export interface Deployment {
 export interface RunsOn {
   readonly server: string;
   /** `home` builds it and runs its crons, workers and jobs; a spread runs its web processes alone, and is `sending on`
-   * while its names point at it but it runs none of this deployment yet. */
-  readonly runs_as: "home" | "starting" | "serving" | "sending on" | "leaving";
+   * while its names point at it but it runs none of this deployment yet, or `catching up` while it serves the one before. */
+  readonly runs_as: "home" | "starting" | "serving" | "sending on" | "catching up" | "leaving";
 }
 
 /** `AppView`: what a deployment's app is doing, as the server serving it last said (decision 0097). */

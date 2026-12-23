@@ -9,6 +9,7 @@ fn app(awake: Awake, idle_minutes: u64, freeze_after_minutes: Option<u64>) -> Se
         awake,
         last_visit: Some(NOW.minus(Duration::from_secs(idle_minutes * 60))),
         freeze_after: freeze_after_minutes.map(|minutes| Duration::from_secs(minutes * 60)),
+        stands_in_for: None,
     }
 }
 
@@ -102,4 +103,18 @@ fn counts_the_room_left_by_what_placement_sets_aside() {
     assert!(!Room::left(2048, 1792).full(), "a project's previews still fit");
     assert!(Room::left(2048, 1793).full());
     assert_eq!(Room::left(512, 768), Room { productions: 0, previews: 0 }, "more set aside than it has");
+}
+
+#[test]
+fn why_a_build_failed_is_held_to_a_line_of_what_the_command_said_last() {
+    let held = |why: &str| StandsInFor::held(why).to_string();
+    assert_eq!(
+        held("`npm ci` exited with 1:\n\nnpm ERR! code E404\nnpm ERR! no such package\n"),
+        "`npm ci` exited with 1: npm ERR! no such package"
+    );
+    assert_eq!(held("\n  no space left on the server\nmore of it"), "no space left on the server");
+    assert_eq!(
+        (held("`npm ci` exited with 1:"), held(" \n")),
+        ("`npm ci` exited with 1".to_owned(), "its build failed".to_owned())
+    );
 }

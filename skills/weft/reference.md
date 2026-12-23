@@ -1008,7 +1008,7 @@ Read what a deployment's build printed, with secrets redacted: the newest 2,000 
 
 ## `weft promote`
 
-Point production at a ready deployment, without rebuilding.
+Point production at a ready deployment, without rebuilding while its server has its build.
 
 - HTTP: `POST /v1/projects/{name}/deployments/{id}/promote`
 - MCP tool: `promote_deployment`
@@ -1021,7 +1021,7 @@ Point production at a ready deployment, without rebuilding.
 
 ## `weft rollback`
 
-Move production back to the deployment it served before, without rebuilding; it stays there until a deployment is promoted.
+Move production back to the deployment it served before, without rebuilding while its server has its build; it stays there until a deployment is promoted.
 
 - HTTP: `POST /v1/projects/{name}/rollback`
 - MCP tool: `rollback`
