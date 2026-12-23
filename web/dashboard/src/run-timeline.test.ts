@@ -231,6 +231,11 @@ test("ready snaps every step to complete with no live sub-status", () => {
   assert.equal(view.state, "ready");
   assert.ok(view.steps.every((s) => s.state === "complete" && s.subStatus === undefined));
   assert.equal(view.stepOf, 4);
+  // Only what the deploy has seen: the certificate is the router's, and may come later.
+  assert.deepEqual(
+    view.steps.map((s) => s.name),
+    ["Clone", "Build", "Health check", "Cutover"],
+  );
 });
 
 test("API timeline is used when no log events refine it", () => {
@@ -250,7 +255,7 @@ test("API timeline is used when no log events refine it", () => {
         { id: "clone", name: "Clone", state: "active", sub_status: "Starting" },
         { id: "build", name: "Build", state: "pending" },
         { id: "health", name: "Health check", state: "pending" },
-        { id: "cutover", name: "Cutover & TLS", state: "pending" },
+        { id: "cutover", name: "Cutover", state: "pending" },
       ],
     },
   });
@@ -278,7 +283,7 @@ test("API production chip is stripped; finished_at is kept for a frozen terminal
         { id: "clone", name: "Clone", state: "complete" },
         { id: "build", name: "Build", state: "complete" },
         { id: "health", name: "Health check", state: "complete" },
-        { id: "cutover", name: "Cutover & TLS", state: "complete" },
+        { id: "cutover", name: "Cutover", state: "complete" },
       ],
     },
   });
@@ -303,7 +308,7 @@ test("terminal API timeline without finished_at omits a ticking elapsed", () => 
         { id: "clone", name: "Clone", state: "complete" },
         { id: "build", name: "Build", state: "complete" },
         { id: "health", name: "Health check", state: "complete" },
-        { id: "cutover", name: "Cutover & TLS", state: "complete" },
+        { id: "cutover", name: "Cutover", state: "complete" },
       ],
     },
   });
