@@ -12,14 +12,16 @@ export const sends = [
   () => call("runs.create", { name: "shop", command: "env" }),
   // @ts-expect-error a project's variables, whole
   () => call("env.pull", { name: "shop", environment: "production" }),
+  // @ts-expect-error GitHub confirms who adds a member first
+  () => call("members.add", { login: "monalisa" }),
   () => call("tokens.list", {}),
 ];
 
 test("no page has a route to what a session is refused", () => {
-  const refused = ["tokens.create", "runs.create", "env.pull"];
+  const refused = ["tokens.create", "runs.create", "env.pull", "members.add"];
   assert.deepEqual(
     refused.filter((id) => id in ROUTES),
     [],
   );
-  assert.ok("tokens.list" in ROUTES && "tokens.revoke" in ROUTES && "runs.get" in ROUTES);
+  assert.ok("tokens.list" in ROUTES && "tokens.revoke" in ROUTES && "runs.get" in ROUTES && "members.list" in ROUTES);
 });

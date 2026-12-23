@@ -641,8 +641,8 @@ header `acme/shop · apps/web`, and `$W projects get shop` agrees; clear it and 
 root" again and the API has no root directory. At 390 px each line stacks its label, state and button. Last run 3
 December 2026.
 
-Then the Team page (`/team/`), with a second browser. Members lists hubot ("you"). Add `monalisa`: "Added monalisa:
-they can sign in with GitHub, use the API and open previews.", and monalisa, signing in elsewhere, sees the team's
+Then the Team page (`/team/`), with a second browser. Members lists hubot ("you"). Add `monalisa`, and choose hubot at
+the stand-in: "Added monalisa: they can sign in with GitHub, use the API and open previews.", and monalisa, signing in elsewhere, sees the team's
 projects; remove monalisa, typing that login, and on reload monalisa sees "You are not on a team yet". On Tokens, run
 the command the page writes for `claude` on `shop` for 3 days: "Made claude (tok_…): it reaches previews of shop, for
 3 more days.", and the token given to the real CLI as `WEFT_TOKEN` answers `weft whoami` as that agent and lists shop's variables, but `weft
@@ -654,7 +654,11 @@ Team link; it now shows from the small breakpoint up. Nothing scrolls sideways a
 December 2026.
 
 The Team page as redesigned, signed in as octocat. Members leads with its list; "Add a member" opens the form in
-place: add `hubot` and both are listed. Tokens, with none, shows its form open at first under "New token", with
+place: add `hubot`, choose octocat at the stand-in, which asks for an account, and "Back to your team" lists both. (Last
+run 23 December 2026, once GitHub confirmed who adds: loading the page after it again added nobody; choosing hubot at the
+stand-in gave "octocat asked, and GitHub says that you are hubot"; `two words` stayed in the form; the page's own session,
+asked in its console for `POST /v1/members`, answered 403 naming `weft members add`; with `WEFT_OPEN_SIGN_UP=1` the page
+said that hubot is asked, and then has been asked, with the link to say yes.) Tokens, with none, shows its form open at first under "New token", with
 what a token reaches above it; "two words" as the name is refused under the field, and `claude` for `shop` for 7 days
 writes `weft tokens create --name claude --project shop --days 7`. Run where octocat ran `$W login`, it prints the
 token; within seconds, without a reload, the list reads "Reaches previews of shop, for 7 more days ·
