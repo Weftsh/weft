@@ -605,3 +605,10 @@ A new one goes at the end, under 600 characters; what takes more goes to `docs/s
   now binds and never listens, and a port nothing listens on is asked again (`specs/tla/AppPorts.tla`). Found by 32 agents
   in one process starting apps beside 12 threads starting programs and 12 busy loops: once in 1,653 starts. A scenario's
   502 now says where the router sent it, what still runs of the app, and what it printed (`steps/asking.rs`).
+- `invalid peer certificate: UnknownIssuer` from the CLI or the agent behind a local Caddy with `local_certs`: both
+  trust Mozilla's roots alone to reach the control plane, and read neither the system's store nor `SSL_CERT_FILE` (the
+  agent reads that one only to fetch Node). Give the test's Caddyfile one more block, `http://127.0.0.1:<port>`, with
+  the same lines as the site being tried, and point `WEFT_CONTROL_PLANE` there.
+- `net::ERR_CONNECTION_REFUSED` or "Connection refused" straight after `setsid bash tools/e2e/up.sh`: where `setsid`
+  leads its process group, as the first command of a tool call may, it goes on in a child and returns at once, before
+  the stack is up. `setsid -w bash tools/e2e/up.sh < /dev/null` waits for it, and ends with its exit code.
