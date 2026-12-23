@@ -520,7 +520,7 @@ and joins again gets back in once they sign in again.
 - `OnlyTheTeamTold`: once the control plane has told a tab which team its session acts for, or that it is on none, the
   tab shows no answer of another team, kept or fresh. That holds for what already showed when it was told.
 - `OnlyTheTeamSaid`: once a tab has dealt with an answer that names the team, or says there is none, nothing that was
-  asked for before it is kept of another team, however late it comes and in whichever tab.
+  asked for before it is kept of another team under the browser's mark, however late it comes and in whichever tab.
 - `NeverOlder`: an answer never takes the place of a kept one whose question was asked after its own.
 - `GoneInTheEnd`: once a sign-in was signed out of, replaced by another, or said by the control plane to be over, what
   was kept from it goes and stays gone, the word on its team too, as soon as a page of the dashboard is opened after

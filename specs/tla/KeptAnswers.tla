@@ -284,9 +284,10 @@ OnlyThisSignIns == ~stray
 OnlyTheTeamTold == \A t \in Tabs : told[t].at # 0 /\ screen[t] # "none" => screen[t] = told[t].team
 
 (* Once a tab is done with an answer that names the team of the browser's sign-in, or says there is none, nothing *)
-(* asked for before it is kept of another team, whatever comes late.                                             *)
+(* asked for before it is kept of another team, whatever comes late. What is kept under a mark that is gone is   *)
+(* never drawn, and GoneInTheEnd says that it goes.                                                              *)
 OnlyTheTeamSaid ==
-    kept.at # 0 /\ kept.by = cookie /\ heard.at > kept.at => kept.team = heard.team
+    kept.at # 0 /\ kept.by = mark /\ heard.at > kept.at => kept.team = heard.team
 
 (* An older answer never takes the place of a newer one that is kept. *)
 NeverOlder == [][kept.at # 0 /\ kept'.at # 0 => kept'.at >= kept.at]_vars
