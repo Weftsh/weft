@@ -110,7 +110,7 @@ impl Agent {
             if let Some(error) = &failed
                 && !failing
             {
-                eprintln!("the routing table was not read while a job runs, trying again: {}", error.message);
+                tracing::warn!(error = %error.message, "the routing table was not read while a job runs, trying again");
             }
             failing = failed.is_some();
         });

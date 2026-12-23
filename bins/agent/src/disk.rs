@@ -97,7 +97,7 @@ impl Agent {
         match self.client.disk(&report.apps) {
             Ok(()) => self.disk.sent(&report, now),
             Err(error) => {
-                eprintln!("what apps wrote to disk not sent, trying again next turn: {}", error.message);
+                tracing::warn!(error = %error.message, "what apps wrote to disk not sent, trying again next turn");
             }
         }
     }

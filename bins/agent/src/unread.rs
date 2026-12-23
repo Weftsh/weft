@@ -38,11 +38,18 @@ pub(crate) fn known(mut table: RoutingTable, last: impl FnOnce() -> Option<Routi
                 return Some(route);
             }
             let before = last.iter().find(|before| before.host == route.host).cloned();
-            let what = if before.is_some() { "goes on as it was" } else { "is not served" };
-            eprintln!(
-                "{}: this agent does not know its environment, so it {what}: update the agent",
-                route.host
-            );
+            let host = route.host;
+            if before.is_some() {
+                tracing::warn!(
+                    host,
+                    "this agent does not know a host's environment, so it goes on as it was: update the agent"
+                );
+            } else {
+                tracing::warn!(
+                    host,
+                    "this agent does not know a host's environment, so it is not served: update the agent"
+                );
+            }
             before
         };
         routes.into_iter().filter_map(as_before).collect()

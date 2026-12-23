@@ -1,0 +1,18 @@
+id: cli-says-a-programs-time
+language: Rust
+severity: error
+message: The CLI tells a person a time as programs write it, to the millisecond
+note: |
+  `weft edge disable` said the address "is given back to hetzner at 2026-12-23T17:47:25.908Z" (issue 544). A person is
+  told a time with `Timestamp::to_the_minute`, rounded up so it is never early; `iso8601` is for what a program reads.
+  Left out: `billing.rs`, which says the day only, and `full_metrics.rs`, whose table is cut to seconds.
+files:
+  - bins/cli/src/**/*.rs
+ignores:
+  - bins/cli/src/**/*_tests.rs
+  - bins/cli/src/billing.rs
+  - bins/cli/src/full_metrics.rs
+rule:
+  any:
+    - { kind: field_identifier, regex: "^iso8601$" }
+    - { kind: identifier, regex: "^iso8601$" }

@@ -26,7 +26,13 @@ impl Repo {
         std::fs::create_dir_all(&dir).unwrap();
         let repo = Self { dir };
         repo.git(&["init", "-q", "-b", "main"]);
-        for script in ["tools/lib/changelog.sh", "tools/lib/release-before.sh", "tools/release-notes.sh"] {
+        let scripts = [
+            "tools/lib/changelog.sh",
+            "tools/lib/release-before.sh",
+            "tools/release-notes.sh",
+            "tools/walk/walked.sh",
+        ];
+        for script in scripts {
             let own = Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join(script);
             repo.write(script, &std::fs::read_to_string(own).unwrap());
         }

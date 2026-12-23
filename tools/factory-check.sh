@@ -61,7 +61,8 @@ said=$(jq -rn --slurpfile pull "$dir/pull.json" --slurpfile comments "$dir/comme
   touches("^(?!docs/working/known-fixes\\.md$|\\.github/cla-signatures\\.txt$)("
     + "(CLAUDE|AGENTS|REVIEW)\\.md$|architecture\\.json$|(rustfmt|rust-toolchain)\\.toml$|\\.semgrepignore$"
     + "|web/(eslint\\.config\\.mjs|[^/]+/playwright\\.config\\.ts)$"
-    + "|(docs/working|\\.claude|\\.cargo|\\.config|\\.githooks|\\.github|\\.semgrep|\\.unslop|xtask|tools/(lib|factory))/|tools/[^/]+\\.sh$)") as $rules
+    + "|(docs/working|\\.claude|\\.cargo|\\.config|\\.githooks|\\.github|\\.semgrep|\\.unslop|xtask|tools/(lib|factory))/|tools/[^/]+\\.sh$"
+    + "|tools/walk/[^/]+$)") as $rules
   # Whether it is a revert whose tree is what `main` held before its newest merge. What is not known for sure is not one,
   # and goes the way of any other change: this only ever adds a way in, and never takes the one by the verdicts away.
   | [$head[0], $before[0] | .commit.tree.sha? // "" | select(test("^[0-9a-f]{40}$"))] as $trees
