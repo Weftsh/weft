@@ -2,7 +2,7 @@
 Feature: Signing in a program on your own computer
   `weft login` listens on your own computer and opens a page of the control plane's in your browser; you confirm
   there and at GitHub, and the browser takes a one-minute code back to the CLI, which exchanges it for its token (decision 0013). An
-  MCP client does the same by OAuth (decision 0161). Each page's policy lets its one form send the browser on to the
+  MCP client that may do everything you can does the same by OAuth (decision 0161). Each page's policy lets its one form send the browser on to the
   program on your computer, and nowhere else (decision 0120).
 
   Background:
@@ -23,4 +23,5 @@ Feature: Signing in a program on your own computer
     And axe finds nothing wrong at desktop and phone widths
     And nothing scrolls sideways on a phone
     When I press "Allow"
+    And I choose "octocat" at GitHub, which asks which account I am
     Then the MCP client exchanges the code it is handed for a token whose "whoami" tool says octocat

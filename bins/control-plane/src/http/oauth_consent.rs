@@ -2,21 +2,26 @@
 //! browser; once signed in, they see who asks and where its code goes, and choose what it may do (`oauth_consent_page`,
 //! decision 0241). Allowing it is a POST from this page (its `Origin` must be this control plane's:
 //! `auth::hold_sessions_to_own_pages`), after which their browser takes a one-minute code back to that client. A client or
-//! redirect that does not check out is refused on this page, and nothing is sent anywhere.
+//! redirect that does not check out is refused on this page, and nothing is sent anywhere. To let one do everything they can,
+//! the person is confirmed at GitHub first (`asked_at_github`): a browser's session is not enough for that.
 
 use axum::extract::{RawQuery, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
+use serde::{Deserialize, Serialize};
 use weft_application::AccountError;
-use weft_domain::oauth::{self, Allowed, Authorization, AuthorizationAsk, AuthorizeRefused, IssuedCode};
-use weft_domain::{Project, READ_SCOPE, SignedIn};
+use weft_domain::asked_at_github::AskedFor;
+use weft_domain::oauth::{
+    self, Allowed, Authorization, AuthorizationAsk, AuthorizeRefused, ClientAsked, IssuedCode, Redirect,
+};
+use weft_domain::{ClientAccess, GitHubAccount, Project, READ_SCOPE, SignedIn, TeamId, Timestamp};
 
 use super::cli_login::session;
-use super::codes;
 use super::join;
 use super::oauth::{AUTHORIZE_PATH, resource};
 use super::oauth_consent_page::{Asked, Unsaid, chosen};
 use super::pages::{escape, form_field, page, query_value};
+use super::{asked_at_github, codes};
 use crate::state::{AppState, Stores};
 
 /// The fields an authorization is asked with, each named as OAuth names it, in the order the form repeats them.
@@ -129,9 +134,9 @@ fn consent<S: Stores>(
     (status, shown).into_response()
 }
 
-/// `POST /oauth/authorize`: the person's answer, from this control plane's own page. Allowed, the browser takes a
-/// code for the member and the team they act for back to the client; denied, or not a member, OAuth's
-/// `access_denied`.
+/// `POST /oauth/authorize`: the person's answer, from this control plane's own page. Allowed to read, the browser takes a
+/// code for the member and the team they act for back to the client; allowed everything, it goes on to GitHub first;
+/// denied, or not a member, OAuth's `access_denied`.
 pub(super) async fn answer<S: Stores>(
     State(state): State<AppState<S>>,
     headers: HeaderMap,
@@ -169,12 +174,68 @@ pub(super) async fn answer<S: Stores>(
         Ok(access) => access,
         Err(unsaid) => return consent(&state, &authorization, &signed_in, &projects, Some(unsaid)),
     };
-    let nonce = state.ids.next("code");
-    let by = Allowed { person: &user.account(), team: team.as_str(), access: &access };
-    let code = IssuedCode::new(&authorization, by, state.clock.now(), nonce);
+    let account = user.account();
+    if access == ClientAccess::Full {
+        let asked = ClientAsked::new(&authorization, resource(&state), &access);
+        return asked_at_github::send(&state, AskedFor::Client(asked), &account, &team);
+    }
+    let by = Allowed { person: &account, team: team.as_str(), access: &access };
+    let code = IssuedCode::new(&authorization, by, state.clock.now(), state.ids.next("code"));
     let mut answer = see_other(&authorization.code_back(&codes::MCP.seal(&state, &code)));
     answer.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     answer
+}
+
+/// `asked` as it was on the page, checked again as it was there.
+fn again<S: Stores>(state: &AppState<S>, asked: &ClientAsked) -> Option<(Authorization, ClientAccess)> {
+    let allowed = super::oauth::resources(state);
+    asked.again(&allowed.iter().map(String::as_str).collect::<Vec<_>>())
+}
+
+/// What a client is handed once GitHub confirmed who let it in: its code, and its own `state`.
+#[derive(Serialize, Deserialize)]
+pub(super) struct Handed {
+    code: IssuedCode,
+    state: Option<String>,
+}
+
+impl Handed {
+    /// The address that hands it over. It is for a redirect alone, never for a page.
+    pub(super) fn to<S: Stores>(&self, state: &AppState<S>) -> Option<String> {
+        let code = codes::MCP.seal(state, &self.code);
+        let own = self.state.as_deref().map(|own| ("state", own));
+        let params: Vec<_> = std::iter::once(("code", code.as_str())).chain(own).collect();
+        Some(Redirect::parse(&self.code.redirect)?.with(&params))
+    }
+}
+
+/// `account`, whom GitHub named at `now` as who let the client in: what the client is handed, for `team`.
+pub(super) fn confirmed<S: Stores>(
+    state: &AppState<S>,
+    asked: &ClientAsked,
+    account: &GitHubAccount,
+    team: &TeamId,
+    now: Timestamp,
+) -> Result<Handed, Response> {
+    let Some((authorization, access)) = again(state, asked) else {
+        let why =
+            "<p>This control plane no longer lets that program in.</p><p>Start again from the program.</p>";
+        return Err((StatusCode::BAD_REQUEST, page("This sign-in cannot go on", why)).into_response());
+    };
+    let by = Allowed { person: account, team: team.as_str(), access: &access };
+    let code = IssuedCode::new(&authorization, by, now, state.ids.next("code"));
+    Ok(Handed { code, state: authorization.state })
+}
+
+/// Where the browser tells the client that `account`, who let it in, has left the team since.
+pub(super) fn no_longer_a_member<S: Stores>(
+    state: &AppState<S>,
+    asked: &ClientAsked,
+    account: &GitHubAccount,
+) -> Option<String> {
+    let (authorization, _) = again(state, asked)?;
+    let why = format!("{} is no longer a member of this team", account.login());
+    Some(authorization.error_back("access_denied", &why))
 }
 
 fn failed(error: &impl std::fmt::Display) -> Response {

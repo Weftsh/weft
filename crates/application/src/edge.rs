@@ -3,17 +3,16 @@
 //! standby. Turning it on (`crate::edge_on`) asks the provider for the address and records it with the server (or two
 //! servers) chosen as placement chooses; turning it off points every name back at its server, and the address is given
 //! back once resolvers have let it go. Every half minute each team's edge is looked at: a holder or standby that can no
-//! longer hold it is replaced by compare-and-set, judged against the servers as they stand (`Edge::choose_servers`), and
+//! longer hold it is replaced by compare-and-set, judged against the servers as they stand (`crate::edge_choosing`), and
 //! the provider is brought to the record under the team's edge lock (`Edge::bring_provider`), as a server's destroy
 //! reads and acts under it (`guarded`).
 
 // `core::net` holds addresses alone, no sockets.
 use core::net::IpAddr;
-use std::collections::BTreeMap;
 use std::future::Future;
 
-use weft_domain::edge::{changed, choose, not_routed, region_of, sort_out, turned_off};
-use weft_domain::{Activity, CloudKind, CloudServer, EdgeRecord, ServerId, TeamId, Timestamp, Unfit};
+use weft_domain::edge::{SortedOut, not_routed, region_of, sort_out, turned_off};
+use weft_domain::{Activity, CloudKind, CloudServer, EdgeRecord, ServerId, ServerRecord, TeamId, Timestamp};
 use weft_ports::{
     ActivityStore, ActivityStoreError, AlertStore, Clock, CloudStore, ComputeProvider, EdgeStore,
     EdgeWritten, Ids, ProviderError, Sealer, ServerStore, ServerStoreError,
@@ -94,18 +93,18 @@ pub struct Edge<'a, S, Cl, A, X: ?Sized, I: ?Sized, C: ?Sized> {
     pub published: bool,
 }
 
-/// The team's servers in one account as edge mode sees them: those that may hold the address in placement's order,
-/// why each other may not, and the servers Weft made there.
+/// The team's servers as edge mode sees them for one account, and those Weft made there.
+#[derive(Debug)]
 pub(crate) struct Sorted {
-    pub fit: Vec<ServerId>,
-    pub unfit: BTreeMap<ServerId, Unfit>,
+    pub out: SortedOut,
+    pub servers: Vec<ServerRecord>,
     pub made: Vec<CloudServer>,
 }
 
 impl Sorted {
     /// That no server of `kind`'s account may hold the address, and why each of them may not.
     pub(crate) fn too_few(&self, kind: CloudKind) -> EdgeError {
-        let why = |made: &CloudServer| self.unfit.get(&made.id).map(|unfit| unfit.why(&made.id));
+        let why = |made: &CloudServer| self.out.unfit.get(&made.id).map(|unfit| unfit.why(&made.id));
         let why: Vec<String> = self.made.iter().filter_map(why).collect();
         let why = if why.is_empty() { String::new() } else { format!(": {}", why.join("; ")) };
         EdgeError::TooFew { kind: kind.as_str(), why }
@@ -145,11 +144,11 @@ where
             .into_iter()
             .filter(|s| s.kind == kind)
             .collect();
-        let records = self.servers.list(self.team).await?;
+        let servers = self.servers.list(self.team).await?;
         let placements = self.servers.placements().await?;
         let region = region_of(region, holder, &made);
-        let (fit, unfit) = sort_out(&records, &placements, &made, kind, region, self.clock.now());
-        Ok(Sorted { fit, unfit, made })
+        let out = sort_out(&servers, &placements, &made, kind, region, self.clock.now());
+        Ok(Sorted { out, servers, made })
     }
 
     /// Turns edge mode off: the next pass over the team's names points each at its server again, and the address is given
@@ -208,30 +207,7 @@ where
         outcome
     }
 
-    /// The first half of a look at the team's edge, while it is on: a holder or standby that can no longer hold the
-    /// address is replaced. What it wrote in the activity log. It reads and writes the store alone, so it waits on no
-    /// provider, and on no other team's; the region of an address made before Weft kept it is its holder's until the
-    /// other half has asked the provider (`made_in`).
-    pub async fn choose_servers(&self) -> Result<Vec<Activity>, EdgeError> {
-        let edge = self.servers.edge(self.team).await?;
-        let Some(edge) = edge.filter(EdgeRecord::on) else { return Ok(Vec::new()) };
-        let sorted = self.sorted(edge.cloud, edge.region.as_deref(), edge.holder.as_ref()).await?;
-        let (holder, standby) = choose(edge.holder.as_ref(), edge.standby.as_ref(), &sorted.fit);
-        let mut told = Vec::new();
-        if (holder.as_ref(), standby.as_ref()) != (edge.holder.as_ref(), edge.standby.as_ref()) {
-            let written =
-                self.servers.choose_edge(self.team, edge.revision, holder.as_ref(), standby.as_ref()).await?;
-            let unfit = |server: &ServerId| sorted.unfit.get(server).copied();
-            if let (EdgeWritten::Done(_), Some((what, why))) =
-                (written, changed(&edge, holder.as_ref(), standby.as_ref(), &unfit))
-            {
-                told.push(self.log(what, why).await?);
-            }
-        }
-        Ok(told)
-    }
-
-    /// The other half: the provider is brought to the record, and the address of an edge turned off is given back once
+    /// The second half of a look at the team's edge, after its servers are chosen (`crate::edge_choosing`): the provider is brought to the record, and the address of an edge turned off is given back once
     /// its time comes. What it wrote in the activity log. It holds the team's edge lock for as long as the provider
     /// takes to answer.
     pub async fn bring_provider(

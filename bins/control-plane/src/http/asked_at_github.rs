@@ -15,7 +15,7 @@ use weft_ports::{GitHubError, SentFor};
 
 use super::pages::{escape, going_on, page, query_value};
 use super::sign_in::{CALLBACK, not_set_up};
-use super::{cli_login, codes, cookies};
+use super::{cli_login, codes, cookies, oauth_consent};
 use crate::state::{AppState, Stores};
 
 /// Where the page that answers the button goes on to, and this goes on to GitHub. GitHub's address is never in a page: a
@@ -138,17 +138,26 @@ pub(super) async fn back<S: Stores>(
         Ok(stands) => stands,
         Err(no) => return no,
     };
-    let (title, granted) = match &asked.what {
-        AskedFor::Cli(cli) => {
-            ("Back to the command line", cli_login::confirmed(state, cli, &account, &team, now).await)
+    let granted = match &asked.what {
+        AskedFor::Cli(cli) => cli_login::confirmed(state, cli, &account, &team, now).await.map(Answer::At),
+        AskedFor::Client(client) => {
+            oauth_consent::confirmed(state, client, &account, &team, now).map(Answer::WithCode)
         }
     };
-    let to = match granted {
-        Ok(to) => to,
-        Err(no) => return ([(header::SET_COOKIE, cleared(state, nonce))], no).into_response(),
+    match granted {
+        Ok(answer) => on_with(state, &asked, answer),
+        Err(no) => ([(header::SET_COOKIE, cleared(state, nonce))], no).into_response(),
+    }
+}
+
+/// The page that takes the browser on with `answer`, which it keeps in the place of the request: that one is done.
+fn on_with<S: Stores>(state: &AppState<S>, asked: &AskedAtGitHub, answer: Answer) -> Response {
+    let title = match &asked.what {
+        AskedFor::Cli(_) => "Back to the command line",
+        AskedFor::Client(_) => "Back to the program",
     };
-    let sealed = codes::ANSWERED.seal(state, &Answered { request: nonce.to_owned(), to });
-    // In the place of the request, which is done.
+    let nonce = &asked.nonce;
+    let sealed = codes::ANSWERED.seal(state, &Answered { request: nonce.clone(), to: answer });
     let kept = cookies::set(&cookie_of(nonce), &sealed, ANSWER_SECONDS, &state.public_url);
     let on = format!("{CONFIRMED}?request={}", query_value(nonce));
     // GitHub's own page holds its form's redirects to its `form-action`: so a page here too.
@@ -163,7 +172,17 @@ fn cleared<S: Stores>(state: &AppState<S>, nonce: &str) -> String {
 #[derive(Serialize, Deserialize)]
 struct Answered {
     request: String,
-    to: String,
+    to: Answer,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(untagged)]
+enum Answer {
+    /// This very address.
+    At(String),
+    /// An MCP client's, with its code, which is sealed only as it leaves: the largest, sealed in here too, would not fit
+    /// the 4096 bytes of a cookie.
+    WithCode(oauth_consent::Handed),
 }
 
 /// `GET /v1/auth/github/confirmed?request=`: on with the answer this browser keeps, once.
@@ -177,8 +196,13 @@ async fn confirmed<S: Stores>(
     let Some(answered) = answered.filter(|answered| answered.request == request) else {
         return not_this_browsers();
     };
+    let to = match answered.to {
+        Answer::At(to) => Some(to),
+        Answer::WithCode(handed) => handed.to(&state),
+    };
+    let Some(to) = to else { return not_this_browsers() };
     let goes = [
-        (header::LOCATION, answered.to),
+        (header::LOCATION, to),
         (header::SET_COOKIE, cleared(&state, &request)),
         (header::CACHE_CONTROL, "no-store".to_owned()),
     ];
@@ -197,6 +221,11 @@ async fn stands<S: Stores>(
     match state.accounts().is_member(&team, account).await {
         Ok(true) => Ok((team, now)),
         Ok(false) => {
+            if let AskedFor::Client(client) = &asked.what
+                && let Some(told) = oauth_consent::no_longer_a_member(state, client, account)
+            {
+                return Err(on_with(state, asked, Answer::At(told)));
+            }
             let why = format!("{} is no longer on the team this was asked for.", account.login());
             let then = "Ask a member of the team to add you, then start again.";
             Err(said(StatusCode::FORBIDDEN, &why, then))
@@ -209,6 +238,7 @@ async fn stands<S: Stores>(
 const fn again(what: &AskedFor) -> &'static str {
     match what {
         AskedFor::Cli(_) => "Run <code>weft login</code> again.",
+        AskedFor::Client(_) => "Start again from the program.",
     }
 }
 

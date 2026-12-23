@@ -2,14 +2,17 @@
 //! with its choice left out or another team's project in it, a code asked for more than was allowed, and a project made
 //! with the name of one it was let read. What it may call at all is in `callers.txt`, asked of every operation there is.
 
+use std::sync::Arc;
+
 use axum::Router;
 use axum::http::{Method, StatusCode, header};
 use serde_json::{Value, json};
+use weft_adapter_fakes::FakeGitHub;
 use weft_domain::oauth::McpClient;
 use weft_domain::{ClientAccess, ProjectId, TeamId};
 
 use super::oauth::tests::{
-    Answer, REDIRECT, VERIFIER, asking, browser, choose, code_in, exchange, register, send,
+    Answer, REDIRECT, VERIFIER, allowed, asking, browser, choose, code_in, exchange, register, send,
 };
 use super::router;
 use super::tests::{State, authed, call, state};
@@ -28,19 +31,21 @@ pub(super) async fn let_in_as(state: &State, team: &TeamId, login: &str, access:
 struct Web {
     state: State,
     app: Router,
+    github: Arc<FakeGitHub>,
     jar: String,
     client: String,
 }
 
 async fn web() -> Web {
-    let state = state();
+    let github = Arc::new(FakeGitHub::default());
+    let state = state().with_github(Arc::clone(&github));
     let jar = browser(&state, "octocat", true).await;
     let app = router(state.clone());
     for name in ["shop", "blog"] {
         make(&app, name).await;
     }
     let client = register(&app, "Claude", &[WEB]).await;
-    Web { state, app, jar, client }
+    Web { state, app, github, jar, client }
 }
 
 async fn make(app: &Router, name: &str) {
@@ -67,9 +72,13 @@ impl Web {
     async fn given(&self, fields: &str) -> Value {
         let back = choose(&self.app, &self.jar, &self.asks(), &format!("{fields}&decision=allow")).await;
         assert_eq!(back.status, StatusCode::SEE_OTHER, "{}", back.body);
-        let to = back.location();
+        self.token(&back.location()).await
+    }
+
+    /// The same, once their browser was sent on `to` claude.ai.
+    async fn token(&self, to: &str) -> Value {
         assert!(to.starts_with(&format!("{WEB}?code=")) && to.ends_with("&state=claudes-state"), "{to}");
-        let token = exchange(&self.app, &code_in(&to), &self.client, WEB, VERIFIER).await;
+        let token = exchange(&self.app, &code_in(to), &self.client, WEB, VERIFIER).await;
         assert_eq!(token.status, StatusCode::OK, "{}", token.body);
         token.json()
     }
@@ -218,7 +227,7 @@ async fn a_team_sees_what_each_client_was_let_do_and_can_end_it() {
     let web = web().await;
     let some = web.given(&format!("access=some&project={}", web.id("shop").await)).await;
     web.given("access=read").await;
-    web.given("access=full").await;
+    web.token(&allowed(&web.app, &web.github, ("octocat", &web.jar), &web.asks()).await).await;
     let (_, listed) = authed(&web.app, Method::GET, "/v1/tokens", None).await;
     let mut seen: Vec<_> =
         listed.as_array().unwrap().iter().map(|t| (t["access"].clone(), t["reads"].clone())).collect();

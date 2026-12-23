@@ -15,6 +15,9 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - With PostHog set, a 5xx answer names what failed: no database connection to be had, a lock, or something else.
 - **`weft login` gets its token once GitHub confirms who pressed "Sign the CLI in"**, also in a browser that is signed in
   already. GitHub asks which account you are, and only the one that asked is let through (decision 0013).
+- **An MCP client that may do everything you can is let in once GitHub confirms who pressed "Allow"**, also in a browser
+  that is signed in already. The client gets its code only when GitHub names the account that asked. Letting one in to
+  read stays one click. Tests hold each way this could go wrong, from a model of it (decision 0161).
 
 ### Dashboard
 
@@ -90,6 +93,11 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   line for the first failure (decision 0222).
 - What a server says of its apps is kept up while it builds. An app's state was left out of the dashboard once a build had
   run for three minutes (decision 0222).
+- With edge mode on, a server whose agent cannot reach Weft keeps the edge address while its router answers: for five
+  minutes where another server can take it, and for as long as no server's agent reaches Weft. It lost the address after
+  a minute, though it served its visitors, and with every agent out of reach the names left the address altogether. A
+  server whose router does not answer either is replaced as before, at most 10 seconds later, and the activity log says
+  which it was. A control plane that has just started waits a minute before it moves an address for quiet.
 - In edge mode, an app that calls another app of its team by its public name over plain HTTP is answered as anybody else
   is. From one of the team's edge servers it could get "No app is deployed at" that name, where the app runs on another
   server (decision 0086).
