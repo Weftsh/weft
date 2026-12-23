@@ -643,9 +643,9 @@ December 2026.
 
 Then the Team page (`/team/`), with a second browser. Members lists hubot ("you"). Add `monalisa`: "Added monalisa:
 they can sign in with GitHub, use the API and open previews.", and monalisa, signing in elsewhere, sees the team's
-projects; remove monalisa, typing that login, and on reload monalisa sees "You are not on a team yet". On Tokens, make
-`claude` for `shop` for 3 days: "Made claude (tok_…): it reaches previews of shop, for 3 more days.", and the token
-given to the real CLI as `WEFT_TOKEN` answers `weft whoami` as that agent and lists shop's variables, but `weft
+projects; remove monalisa, typing that login, and on reload monalisa sees "You are not on a team yet". On Tokens, run
+the command the page writes for `claude` on `shop` for 3 days: "Made claude (tok_…): it reaches previews of shop, for
+3 more days.", and the token given to the real CLI as `WEFT_TOKEN` answers `weft whoami` as that agent and lists shop's variables, but `weft
 members list` is refused ("an agent token cannot do this") and so is `weft projects get mono` ("this token reaches
 shop only"). After a reload the row says "Reaches previews of shop, for 3 more days · hubot's" and the token is
 gone from the page; revoke it, typing its id, and `weft whoami` with it is refused. Activity lists those four
@@ -655,8 +655,11 @@ December 2026.
 
 The Team page as redesigned, signed in as octocat. Members leads with its list; "Add a member" opens the form in
 place: add `hubot` and both are listed. Tokens, with none, shows its form open at first under "New token", with
-what a token reaches above it; make `claude` for `shop` for 7 days: the list reads "Reaches previews of shop, for 7
-more days · octocat's, made just now", as `$W tokens list` does. Activity reads as sentences, newest first: "octocat
+what a token reaches above it; "two words" as the name is refused under the field, and `claude` for `shop` for 7 days
+writes `weft tokens create --name claude --project shop --days 7`. Run where octocat ran `$W login`, it prints the
+token; within seconds, without a reload, the list reads "Reaches previews of shop, for 7 more days ·
+octocat's, made just now", as `$W tokens list` does. Closing "Advanced" over 400 days leaves it open, with its reason. The page's own session, asked in its console for `POST /v1/tokens` or a project's `/runs`, answers 403 and
+names the command, and Activity marks both refused (last run 23 December 2026). Activity reads as sentences, newest first: "octocat
 made a token", "octocat added a member", "the operator's token disconnected hetzner", "octocat rolled shop back",
 "the operator's token made a project (4 times)" for four in a row; hovering one shows what the log keeps
 (`tokens.create /v1/tokens`). At 390 px each time sits under its sentence. Last run 3 December 2026.

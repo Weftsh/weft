@@ -4,8 +4,8 @@
 //! from its operation's `Guard` in the contract, read with the request's own project and the one input that decides it;
 //! whether the token reaches that is the domain's rule (`weft_domain::allows`). People's and the operator's
 //! tokens pass straight through, but for the control plane's own operations (`Guard::Operator`), which only the
-//! operator's token reaches, and a browser's session is refused the secrets the contract says no session is given
-//! (`weft_contracts::secrets`).
+//! operator's token reaches, and a browser's session is refused the secrets and the changes the contract says are
+//! no session's (`weft_contracts::secrets`).
 
 use axum::extract::{MatchedPath, Request, State};
 use axum::middleware::Next;
@@ -37,10 +37,7 @@ pub(crate) async fn hold_agents_to_their_scope<S: Stores>(
     if guard == Some(Guard::Operator) && !matches!(caller, Some(Caller::Operator)) {
         return Failure::new(ErrorCode::Forbidden, ONLY_THE_OPERATOR).into_response();
     }
-    if request.extensions().get::<BySession>().is_some()
-        && let Some((out, instead)) = operation.and_then(|op| refused_to_a_session(op.id))
-    {
-        let why = format!("a browser's session is not given {}: run `{instead}`", out.what);
+    if let Some(why) = refused_to_its_session(&request) {
         return Failure::new(ErrorCode::Forbidden, why).into_response();
     }
     let held = match caller {
@@ -104,6 +101,13 @@ pub(crate) async fn hold_agents_to_their_scope<S: Stores>(
         return Failure::new(ErrorCode::Forbidden, why).into_response();
     }
     next.run(request).await
+}
+
+/// Why `request` is refused, when a browser's session asks for what the contract says is no session's.
+pub(crate) fn refused_to_its_session(request: &Request) -> Option<String> {
+    request.extensions().get::<BySession>()?;
+    let path = request.extensions().get::<MatchedPath>()?;
+    refused_to_a_session(operation_at(request.method().as_str(), path.as_str())?.id)
 }
 
 /// The guard of the route a folder's archive is sent to (decision 0096), which is no operation of its own: the

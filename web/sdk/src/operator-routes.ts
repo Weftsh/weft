@@ -14,8 +14,10 @@ export const OPERATOR_ROUTES: { readonly [Id in OperatorOperationId]: readonly [
   "secret_key.status": ["GET", "/v1/secret-key"],
 };
 
-/** The routes of what hands out a secret no browser's session is given, so no page sends it. */
+/** The routes of what is refused to every browser's session, so no page sends it. */
 export const TOKEN_ROUTES: { readonly [Id in TokenOperationId]: readonly [Method, string, ...string[]] } = {
   "env.pull": ["GET", "/v1/projects/{name}/env/values/{environment}"],
+  "runs.create": ["POST", "/v1/projects/{name}/runs", "command", "deployment?"],
   "servers.install_script": ["GET", "/v1/servers/{id}/install-script"],
+  "tokens.create": ["POST", "/v1/tokens", "name", "project", "reach?", "days?"],
 };

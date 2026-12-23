@@ -5,8 +5,8 @@
 // already and pass through.
 
 // `ROUTES`, not `OPERATIONS`: the log needs each route, not each summary. And `OPERATOR_ROUTES` and `TOKEN_ROUTES`,
-// read only here: what the operator's token did, and the secrets a token read, are logged too, though no page ever
-// sends either.
+// read only here: what the operator's token did, and what a token did that no session may, are logged too, though no
+// page ever sends either.
 import { decoded, OPERATOR_ROUTES, ROUTES, TOKEN_ROUTES, type OperationId } from "@weft/sdk";
 
 type Named = Readonly<Record<string, string>>;

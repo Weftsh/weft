@@ -71,14 +71,7 @@ test("a button that changes something is left to a person, or named with why an 
 });
 
 test("a secret shown once is out of an agent's sight", () => {
-  for (const id of [
-    "tokens.create",
-    "bypass.create",
-    "share.create",
-    "env.export",
-    "webhooks.create",
-    "webhooks.rotate",
-  ]) {
+  for (const id of ["bypass.create", "share.create", "env.export", "webhooks.create", "webhooks.rotate"]) {
     const from = sources.filter(({ text }) => text.includes(`"${id}"`));
     assert.ok(from.length > 0, `nothing sends ${id}`);
     for (const { file, text } of from) {

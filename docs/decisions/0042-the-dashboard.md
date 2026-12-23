@@ -66,7 +66,7 @@ and what makes it safe and easy for an agent in a browser to drive?
   reads words on the page that anyone can write, a commit's message or a line of an app's log, and undoing one
   of the five does not take back what was done with it meanwhile; the API holds an agent's token back for the
   same reason (decision 0030). So beside what moved production or removed something, the buttons that add a
-  member, make a token, a bypass token or a share link, let someone into previews, mail the alerts or the
+  member, make a bypass token or a share link, let someone into previews, mail the alerts or the
   encrypted variables, copy variables to another project, connect or install a server, a cloud account or a
   bucket, make a server, choose its size, raise an account's limit, set its autoscaling, hold an edge address,
   change a server's key, add a domain, save the build settings, the root directory or the production branch,
@@ -140,9 +140,9 @@ and what makes it safe and easy for an agent in a browser to drive?
   server's own key), and set what each takes. The list reads itself again every five seconds, so a server just
   installed comes online without a reload; its forms load after the list (`later`), as tabs do.
 - **A team has a page of its own** (`/team/`): its members (add by GitHub login, remove after typing it), its
-  tokens (an agent's made for one project and some days, shown once; any revoked after typing its id) and the
-  activity log, each a tab that loads when opened. A team is one customer with its own servers (decision 0041),
-  so nothing on it reaches another team.
+  tokens (the command that makes an agent's, for one project and some days, since a session is refused making one;
+  any revoked after typing its id) and the activity log, each a tab that loads when opened. A team is one customer
+  with its own servers (decision 0041), so nothing on it reaches another team.
 - **A secret Weft makes is shown once** (a bypass token, a share link): in a `Command` with a Copy button, in
   the CLI's words, and never again; after a reload the page lists only what `bypass.list` lists, ids and scopes.
 - **A team's cloud accounts are on its Servers page**, under the servers they make: connect one (its API token in
@@ -186,3 +186,23 @@ that hand out a secret Weft keeps and whether a session is given each (`weft_con
 The activity log writes down each operation on that list (decision 0190), and the TypeScript SDK's `call` does not take
 one a session is refused, so a page that asks for it does not compile. A test reads the schema of every answer for a
 field that reads like a secret, and fails until the operation is listed, or said to hand out none.
+
+## Changed 22 December 2026: a browser's session makes no token and runs no command
+
+Refusing `env.pull` left two ways around it. A session could make a token, which goes on working for days after its
+browser is signed out, and could run a command, which reads the variables it runs with. So a script on the page, or
+whoever sat at a browser left signed in, could still take away more than the session. The contract now also lists the
+changes no session may ask for (`NO_SESSION` in `weft_contracts::secrets`):
+
+- `tokens.create` is refused to a session (`403`), for every reach, and says to run `weft tokens create`.
+- `runs.create` is refused to a session (`403`), with or without a deployment, and says to run `weft run`.
+- A request refused so takes no part in idempotency keys (decision 0031): a member's keys are shared by their token and
+  their browser, and the answer kept under one may hold a token.
+
+A person's own token, the operator's and an agent's do what they could. Both stay changes to the activity log, which
+marks a refused one as refused, and the SDK's `call` takes neither. A test fails for any operation that answers a token
+for the API and is not refused to a session.
+
+The Team page's "New token" writes the `weft tokens create` to run where the person ran `weft login`, and the token is
+shown there. The page is not told when one is made, so its list reads itself again, five seconds after each answer: timed
+from the answer and not from the question, or a list slower than that would be dropped for the next and never shown.

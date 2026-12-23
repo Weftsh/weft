@@ -104,10 +104,10 @@ metrics.get | previews, a reader | 200 | 404 | {"name":"acme-shop"}
 metrics.get | previews, a reader | 404 | 404 | {"name":"acme-shop","deployment":"$blog_live"}
 metrics.full | previews | 200 | 404 | {"name":"acme-shop"}
 uptime.get | previews, a reader | 200 | 404 | {"name":"acme-shop"}
-runs.create | production | 200 | 404 | {"name":"acme-shop","command":"ls"}
-runs.create | production | 200 | 404 | {"name":"acme-shop","command":"ls","deployment":"$shop_live"}
-runs.create | previews | 200 | 404 | {"name":"acme-shop","command":"ls","deployment":"$shop_preview"}
-runs.create | production | 404 | 404 | {"name":"acme-shop","command":"ls","deployment":"$blog_preview"}
+runs.create | production, no browser | 200 | 404 | {"name":"acme-shop","command":"ls"}
+runs.create | production, no browser | 200 | 404 | {"name":"acme-shop","command":"ls","deployment":"$shop_live"}
+runs.create | previews, no browser | 200 | 404 | {"name":"acme-shop","command":"ls","deployment":"$shop_preview"}
+runs.create | production, no browser | 404 | 404 | {"name":"acme-shop","command":"ls","deployment":"$blog_preview"}
 runs.get | previews | 200 | 404 | {"name":"acme-shop","id":"$shop_run"}
 runs.get | previews | 404 | 404 | {"name":"acme-shop","id":"$blog_run"}
 jobs.list | previews | 200 | 404 | {"name":"acme-shop"}
@@ -228,7 +228,7 @@ servers.remove | people | 200, then 409 | 404 | {"id":"srv_acme2"}
 
 # Tokens, and what ends the walk: blog's key and blog itself
 tokens.list | people | 200 | own 200 | {}
-tokens.create | people | 201 | 404 | {"name":"ci","project":"acme-shop"}
+tokens.create | people, no browser | 201 | 404 | {"name":"ci","project":"acme-shop"}
 tokens.revoke | people | 200 revoked=true, then 200 revoked=false | 200 revoked=false | {"id":"$token"}
 app_key.get | previews | 200 | 404 | {"name":"acme-shop"}
 app_key.rotate | blog's production | 200 | 404 | {"name":"acme-blog"}
