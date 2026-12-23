@@ -1,6 +1,6 @@
 # 0242: A merge waits for the factory's own check
 
-Date: 2026-12-22. Status: accepted. It adds to 0110 and 0215.
+Date: 2026-12-22. Status: accepted. It adds to 0110 and 0215; see 0256.
 
 ## Question
 
