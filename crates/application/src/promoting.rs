@@ -7,8 +7,8 @@
 use std::slice::from_ref;
 
 use weft_domain::{
-    AliasError, EnvTarget, Need, Placement, Project, Revision, RevisionId, RevisionStatus, ServerCapacity,
-    place,
+    AliasError, EnvTarget, Need, Placement, ProductionAlias, Project, ProjectId, Revision, RevisionId,
+    RevisionStatus, ServerCapacity, place,
 };
 use weft_ports::{
     Clock, DeploymentStore, Ids, JobQueue, MoveStore, ServerStore, ServerStoreError, SpreadStore,
@@ -48,18 +48,21 @@ impl<
     }
 
     /// Builds `preview`'s commit as production's, to go live once it is ready. Asked again while that build is under way,
-    /// it is that build.
+    /// it is that build, unless production was deployed since: an older build never goes live over a newer one, so the
+    /// commit is built anew (`must-fail-reuse` in `specs/tla`).
     async fn promote_preview(&self, project: &Project, preview: &Revision) -> Result<Revision, BuildError> {
         if preview.status != RevisionStatus::Ready {
             return Err(DeployError::from(AliasError::NotReady(preview.id.clone())).into());
         }
         let list = self.deployments().list(&project.id).await?;
-        let mut its = list.revisions.into_iter().filter(|r| r.promoted_from.as_ref() == Some(&preview.id));
-        let live = |r: &Revision| Some(&r.id) == list.production.as_ref();
-        let build = match its.find(|r| r.status == RevisionStatus::Building || live(r)) {
-            Some(serving) if live(&serving) => {
-                return Err(DeployError::from(AliasError::AlreadyCurrent(serving.id)).into());
-            }
+        let its = |r: &Revision| r.promoted_from.as_ref() == Some(&preview.id);
+        let serves = list.production.as_ref();
+        if let Some(live) = list.revisions.iter().find(|r| its(r) && Some(&r.id) == serves) {
+            return Err(DeployError::from(AliasError::AlreadyCurrent(live.id.clone())).into());
+        }
+        let stands = |r: &Revision| matches!(r.status, RevisionStatus::Building | RevisionStatus::Ready);
+        let newest = list.revisions.into_iter().find(|r| r.environment == EnvTarget::Production && stands(r));
+        let build = match newest.filter(|r| its(r) && r.status == RevisionStatus::Building) {
             Some(under_way) => under_way,
             None => {
                 self.room_for(project).await?;
@@ -71,15 +74,12 @@ impl<
         Ok(build)
     }
 
-    /// Points `project`'s production back at the deployment it served before, and returns it, placed first as above.
-    /// A project with nothing to go back to is not placed for asking.
+    /// Points `project`'s production back at the deployment it served before (`goes_back_to`), and returns it, placed
+    /// first as above. A project with nothing to go back to is not placed for asking.
     pub async fn rollback(&self, ours: &[Project], project: &Project) -> Result<Revision, BuildError> {
         let alias = self.deployments.alias(&project.id).await.map_err(DeployError::from)?;
-        if let Some(target) = alias.rollback_target() {
-            let target = self.deployments().find(&project.id, target).await?;
-            Deployments::<D, I, C>::may_serve(&target)?;
-            self.place_production(ours, project, &target).await?;
-        }
+        let target = self.deployments().goes_back_to(&project.id, &alias).await?;
+        self.place_production(ours, project, &target).await?;
         Ok(self.deployments().rollback(&project.id).await?)
     }
 
@@ -91,6 +91,26 @@ impl<
     ) -> Result<(), BuildError> {
         let placing = Placing { servers: self.servers, clock: self.clock };
         Ok(placing.place_production(ours, project, serves).await?)
+    }
+}
+
+impl<D: DeploymentStore, I: Ids + ?Sized, C: Clock + ?Sized> Deployments<'_, D, I, C> {
+    /// What a rollback of production, standing as `alias`, goes back to: the newest it served before that it may serve
+    /// again. One made as a preview, promoted before decision 0248, is passed over, and is the refusal where production
+    /// served nothing else.
+    pub(crate) async fn goes_back_to(
+        &self,
+        project: &ProjectId,
+        alias: &ProductionAlias,
+    ) -> Result<Revision, DeployError> {
+        for id in alias.previous().iter().rev() {
+            let before = self.find(project, id).await?;
+            if Self::may_serve(&before).is_ok() {
+                return Ok(before);
+            }
+        }
+        let newest = alias.rollback_target().cloned();
+        Err(newest.map_or_else(|| AliasError::NothingToRollBackTo.into(), DeployError::MadeAsPreview))
     }
 }
 

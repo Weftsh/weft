@@ -88,6 +88,7 @@ pub(super) async fn nth(world: &Weft, n: usize) -> RevisionId {
     all.into_iter().rev().nth(n.saturating_sub(1)).unwrap_or_else(|| panic!("shop has no deployment {n}"))
 }
 
+#[given(regex = r"^a server reports deployment (\d+)'s build succeeded$")]
 #[when(regex = r"^a server reports deployment (\d+)'s build succeeded$")]
 async fn nth_build_succeeded(world: &mut Weft, n: usize) {
     let state = world.control_plane.as_ref().expect("the control plane is not running");

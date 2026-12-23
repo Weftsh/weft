@@ -105,6 +105,65 @@ fn refuses_to_promote_a_preview_with_no_commit_and_says_what_to_do() {
     assert_eq!(world.production(), Some(second));
 }
 
+/// A push made since is newer than the build under way, which would never take production from it.
+#[test]
+fn a_preview_promoted_again_after_a_newer_push_is_built_anew_and_goes_live() {
+    for pushed_is_live in [true, false] {
+        let (world, [_, _, preview]) = with_a_preview();
+        let under_way = promote(&world, &preview).unwrap();
+        let (pushed, _) =
+            block_on(world.builds().deploy(&project(), "main", Some(PUSHED.to_owned()))).unwrap();
+        if pushed_is_live {
+            block_on(world.builds().deployments().finish(
+                &project().id,
+                &pushed.id,
+                BuildEnd::Ready,
+                Vec::new(),
+                None,
+                None,
+            ))
+            .unwrap();
+            assert_eq!(world.production(), Some(pushed.id));
+        }
+        let again = promote(&world, &preview).unwrap();
+        assert_ne!(again.id, under_way.id, "older than the push, it would never go live");
+        assert_eq!(
+            promote(&world, &preview).unwrap().id,
+            again.id,
+            "the build under way, newer than the push"
+        );
+        while world.production().as_ref() != Some(&again.id) {
+            builds(&world, BuildEnd::Ready);
+        }
+    }
+}
+
+#[test]
+fn a_push_that_failed_since_leaves_the_build_under_way_the_one_that_goes_live() {
+    let (world, [_, _, preview]) = with_a_preview();
+    let under_way = promote(&world, &preview).unwrap();
+    let (pushed, _) = block_on(world.builds().deploy(&project(), "main", Some(PUSHED.to_owned()))).unwrap();
+    let failed = BuildEnd::Failed("exit 1".to_owned());
+    block_on(world.builds().deployments().finish(&project().id, &pushed.id, failed, Vec::new(), None, None))
+        .unwrap();
+    assert_eq!(promote(&world, &preview).unwrap().id, under_way.id);
+}
+
+/// One promoted before decision 0248 is in the history, and is never served again.
+#[test]
+fn a_rollback_passes_over_a_deployment_made_as_a_preview() {
+    let (world, [first, second, preview]) = with_a_preview();
+    let mut alias = block_on(world.deployments.alias(&project().id)).unwrap();
+    let read = alias.version();
+    alias.promote(&preview, RevisionStatus::Ready, read).unwrap();
+    block_on(world.deployments.save_alias(&project().id, &alias, read)).unwrap();
+    deployed(&world, "main", Some(PUSHED));
+    rollback(&world);
+    assert_eq!(world.production(), Some(second), "what it served before the preview");
+    rollback(&world);
+    assert_eq!(world.production(), Some(first));
+}
+
 /// What a rotation or a changed variable deploys again: the code that was promoted, never the branch's before it.
 #[test]
 fn production_that_serves_a_promoted_preview_is_deployed_again_as_that() {

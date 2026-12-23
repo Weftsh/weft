@@ -196,11 +196,21 @@ impl ProductionAlias {
     /// finish wait until a person promotes one.
     pub fn rollback(&mut self, read_at: u64) -> Result<RevisionId, AliasError> {
         self.check_version(read_at)?;
-        let target = self.previous.pop().ok_or(AliasError::NothingToRollBackTo)?;
+        let target = self.previous.last().cloned().ok_or(AliasError::NothingToRollBackTo)?;
+        self.rollback_to(&target, read_at)?;
+        Ok(target)
+    }
+
+    /// Moves production back to `target`, one it served before, as `rollback` does. Those it served since are
+    /// forgotten: production may serve none of them again (decision 0248).
+    pub fn rollback_to(&mut self, target: &RevisionId, read_at: u64) -> Result<(), AliasError> {
+        self.check_version(read_at)?;
+        let at = self.previous.iter().rposition(|r| r == target).ok_or(AliasError::NothingToRollBackTo)?;
+        self.previous.truncate(at);
         self.current = Some(target.clone());
         self.rolled_back = true;
         self.version += 1;
-        Ok(target)
+        Ok(())
     }
 
     fn move_to(&mut self, revision: &RevisionId) {

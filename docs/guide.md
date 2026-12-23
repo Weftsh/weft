@@ -301,10 +301,10 @@ production's variables and production's own `WEFT_TOKEN`, and production serves 
 and if the build fails, it goes on serving what it did. The preview stays as it was, at its own address, with a preview's
 variables and key. One deployed from a folder has no commit to build again, so promoting it is refused: deploy the folder
 to the production branch instead. An app that was promoted before Weft did this still runs with the preview's variables
-and key: `weft app-key show shop` says so, and promoting it again ends it (decision 0248).
+and key: `weft app-key show shop` says so, and promoting it again ends it. A rollback passes over it, to the deployment
+production served before (decision 0248).
 
-After a rollback, production stays put: builds
-of the production branch that finish wait, and none goes live until someone promotes a deployment, which lets the next
+After a rollback, production stays put: builds of the production branch that finish wait, and none goes live until someone promotes a deployment, which lets the next
 ones go live by themselves again (decision 0040). Both need a token that reaches production. What to do when something
 else goes wrong, Weft itself included, is in [self-hosting](self-hosting.md#when-something-goes-wrong).
 
@@ -584,8 +584,8 @@ Every build also sees the variables Vercel gives its builds, which frameworks ma
 folder). A variable the project or its deploy file sets wins, so `weft env set shop CI 0` builds with `CI=0`
 (decision 0138). A Nitro or Nuxt build sees all but `VERCEL` and `VERCEL_ENV`, so it builds the server Weft runs. With `CI=1` a lockfile out of step with `package.json` fails pnpm's and Yarn's install, as it does on
 Vercel. Builds also see where the deploy is reached and which it is: `VERCEL_URL` and `VERCEL_BRANCH_URL` (the
-branch's own address, `<branch>--<project>.<previews domain>`), `VERCEL_PROJECT_PRODUCTION_URL` (the shortest of the
-project's custom domains, or else its name on the platform's domain), `VERCEL_PROJECT_ID` and `VERCEL_DEPLOYMENT_ID`;
+branch's own address, `<branch>--<project>.<previews domain>`; both production's for a preview you promoted),
+`VERCEL_PROJECT_PRODUCTION_URL` (the shortest of the project's custom domains, or else its name on the platform's domain), `VERCEL_PROJECT_ID` and `VERCEL_DEPLOYMENT_ID`;
 the `ignoreCommand` also gets `VERCEL_GIT_PREVIOUS_SHA`, the commit the branch last went live with. The running app,
 its crons' commands and `weft run` see all of these but `CI` and the previous commit, so Next.js names the deploy's
 own address in its Open Graph images and Auth.js trusts the host it is reached at; an app from a Dockerfile sees none

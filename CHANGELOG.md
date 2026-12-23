@@ -11,7 +11,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   production serves it once that build is ready. It ran with the preview's before, so an app that checks its background
   jobs as the guide says refused every one. The preview stays as it was. A preview deployed from a folder cannot be
   promoted: deploy the folder to the production branch. If production runs a preview you promoted before this, promote it
-  again: `weft app-key show <project>` says whether it does (decision 0248).
+  again: `weft app-key show <project>` says whether it does, and gives the command. A rollback passes over it (decision
+  0248).
 - **`weft app-key rotate`, and a change to production's variables, deploy a promoted preview's code again** where that is
   what production serves, not the production branch's code from before it (decision 0248).
 - **`WEFT_DATABASE_MAX_CONNECTIONS` is now every connection the control plane opens to its database**, 10 unless set. It

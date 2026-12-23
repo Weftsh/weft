@@ -21,19 +21,24 @@
 (* rolled back, or a person passed over it (decision 0040).                 *)
 (*                                                                          *)
 (* Preview is ready from the start, and at most MaxActs times a person      *)
-(* promotes it, promotes a revision of production, or rolls back. Promoting *)
-(* a preview deploys its commit as production's: a new revision, asked for, *)
-(* which passes over every one made before it. Mode "alias" points          *)
+(* promotes it, promotes a revision of production, rolls back, or pushes    *)
+(* to the production branch. Promoting a preview deploys its commit as      *)
+(* production's: a new revision, asked for, which passes over every one     *)
+(* made before it. Promoted again while that is still being built, it is    *)
+(* the same revision, if nothing newer was made. Mode "alias" points        *)
 (* production at the preview itself, whose copies hold the previews' key    *)
 (* (the code before 0248). Mode "late" lets a build asked for go live after *)
-(* a person chose something else since.                                     *)
+(* a person chose something else since. Mode "reuse" answers a promote with *)
+(* the build under way though something newer was made, which it never      *)
+(* takes production from.                                                   *)
 (***************************************************************************)
 EXTENDS Naturals
 
 CONSTANTS
     Servers,
     MaxGen,     \* how many rotations
-    MaxActs,    \* how many promotes and rollbacks
+    MaxActs,    \* how many promotes, rollbacks and pushes
+    Pushes,     \* whether anyone pushes
     Mode
 
 None == MaxGen + 1
@@ -56,10 +61,12 @@ VARIABLES
     passed,     \* the revisions a person passed over
     asked,      \* the revisions made by promoting a preview
     left,       \* of those, the ones a person has chosen something else since
+    answer,     \* what the last promote of the preview answered, and the newest revision made then, or NoAnswer
     acts
 
 alias == <<serving, before, waits, passed>>
-person == <<asked, left, acts>>
+person == <<asked, left, answer, acts>>
+NoAnswer == <<0, 0>>
 vars == <<gen, made, given, read, held, alias, person>>
 
 Built(r) == \E s \in Servers : held[<<r, s>>] # None
@@ -73,6 +80,7 @@ TypeOK ==
     /\ serving \in 1..made /\ before \in 1..made
     /\ waits \in BOOLEAN
     /\ passed \subseteq Revs /\ asked \subseteq Revs /\ left \subseteq asked
+    /\ answer \in {NoAnswer} \cup (Revs \X Revs)
     /\ acts \in 0..MaxActs
 
 \* The preview and production's first revision, each built on one server before any rotation.
@@ -86,6 +94,7 @@ Init ==
     /\ serving = First /\ before = First
     /\ waits = FALSE
     /\ passed = {} /\ asked = {} /\ left = {}
+    /\ answer = NoAnswer
     /\ acts = 0
 
 \* Production is deployed again: its newest revision, or the one it serves while rolled back. One made of a revision
@@ -99,7 +108,7 @@ Rotate ==
             IN /\ made' = made + 1
                /\ asked' = asked \cup (IF from \in asked THEN {made + 1} ELSE {})
                /\ UNCHANGED left
-    /\ UNCHANGED <<given, read, held, alias, acts>>
+    /\ UNCHANGED <<given, read, held, alias, answer, acts>>
 
 \* A server claims a build of r: it reads the project's generation.
 ClaimRead(r, s) ==
@@ -127,19 +136,33 @@ Live(r) ==
     /\ serving' = r /\ before' = serving
     /\ UNCHANGED <<gen, made, given, read, held, waits, passed, person>>
 
+\* A push to the production branch: a newer revision of production, which nobody asked for.
+Push ==
+    /\ Pushes
+    /\ acts < MaxActs
+    /\ acts' = acts + 1
+    /\ made' = made + 1
+    /\ UNCHANGED <<gen, given, read, held, alias, asked, left, answer>>
+
+\* The builds of the preview still being made that a promote of it is answered with.
+UnderWay == {r \in asked : ~Built(r) /\ (r = made \/ Mode = "reuse")}
+
 \* A person promotes the preview.
 PromotePreview ==
     /\ acts < MaxActs
     /\ acts' = acts + 1
     /\ waits' = FALSE
-    /\ left' = asked
     /\ IF Mode = "alias"
        THEN /\ serving # Preview
             /\ serving' = Preview /\ before' = serving
-            /\ UNCHANGED <<made, asked, passed>>
-       ELSE /\ made' = made + 1
-            /\ asked' = asked \cup {made + 1}
-            /\ passed' = 1..made
+            /\ left' = asked
+            /\ UNCHANGED <<made, asked, passed, answer>>
+       ELSE \E r \in IF UnderWay = {} THEN {made + 1} ELSE UnderWay :
+            /\ made' = IF r > made THEN r ELSE made
+            /\ asked' = asked \cup {r}
+            /\ left' = asked \ {r}
+            /\ passed' = 1..(r - 1)
+            /\ answer' = <<r, made'>>
             /\ UNCHANGED <<serving, before>>
     /\ UNCHANGED <<gen, given, read, held>>
 
@@ -152,6 +175,7 @@ Choose(r) ==
     /\ waits' = FALSE
     /\ passed' = {q \in (r + 1)..made : Built(q) \/ (q \in asked /\ Mode # "late")}
     /\ left' = asked \ {r}
+    /\ answer' = NoAnswer
     /\ UNCHANGED <<gen, made, given, read, held, asked>>
 
 Rollback ==
@@ -161,12 +185,14 @@ Rollback ==
     /\ serving' = before
     /\ waits' = TRUE
     /\ left' = asked
+    /\ answer' = NoAnswer
     /\ UNCHANGED <<gen, made, given, read, held, before, passed, asked>>
 
 Next ==
     \/ Rotate
     \/ \E r \in Revs, s \in Servers : ClaimRead(r, s) \/ ClaimRecord(r, s)
     \/ \E r \in Revs : Live(r) \/ Choose(r)
+    \/ Push
     \/ PromotePreview
     \/ Rollback
 
@@ -202,4 +228,13 @@ ProductionTakesTheNewKey ==
 (* A preview promoted comes to serve production, as the revision made of    *)
 (* it, unless a person chose something else or a newer one went live.       *)
 PromotedGoesLive == \A r \in Revs : (r \in asked) ~> (serving >= r \/ r \in left \/ waits)
+
+(* Once everything made is built and nothing is left to go live, production *)
+(* serves the revision the last promote of the preview was answered with,   *)
+(* whatever was made before that promote, or one made since. It is a claim  *)
+(* about where fairness leads, said as an invariant, which is checked far   *)
+(* sooner.                                                                  *)
+Settled == \A r \in First..made : Built(r) /\ ~(r > serving /\ ~waits /\ r \notin passed)
+AnsweredIsServed ==
+    (Settled /\ answer # NoAnswer) => (serving = answer[1] \/ serving > answer[2])
 =============================================================================

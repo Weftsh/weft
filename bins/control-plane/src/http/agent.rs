@@ -196,9 +196,14 @@ async fn told<S: Stores>(
 ) -> Result<Told, Failure> {
     let domains = state.custom_domains().list(project).await?;
     let ours = OurDomains { platform: &state.domains.platform, previews: &state.domains.previews };
-    let urls = DeployUrls::of(&project.name, &project.id, branch, &domains, ours);
+    let mut urls = DeployUrls::of(&project.name, &project.id, branch, &domains, ours);
     let revisions = state.deployments().list(&project.id).await?;
-    let github = revisions.revisions.iter().find(|r| &r.id == revision).and_then(|r| r.github.clone());
+    let this = revisions.revisions.iter().find(|r| &r.id == revision);
+    if this.is_some_and(|r| r.promoted_from.is_some()) {
+        // Its branch's address serves the preview it was made of, never this build (decision 0248).
+        urls.branch.clone_from(&urls.production);
+    }
+    let github = this.and_then(|r| r.github.clone());
     Ok(Told { urls: Some(urls), previous: previous_commit(&revisions.revisions, branch, revision), github })
 }
 

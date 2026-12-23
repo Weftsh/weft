@@ -80,7 +80,16 @@ Feature: Production's app key
     Given I ran `weft deploy shop --branch feature/login`
     And the server took its next job
     When production is pointed at deployment 2 itself, as before decision 0248
-    Then `weft app-key show shop` shows "holds the previews' key"
+    Then `weft app-key show shop` shows "made as a preview, which holds the previews' key"
+    And `weft app-key show shop` shows "weft promote shop"
     When I promote deployment 2
     And the server takes its next job
     Then `weft app-key show shop` shows "holds the key now in use"
+
+  Scenario: It is told so too where production's key was rotated before
+    Given I ran `weft deploy shop --branch feature/login`
+    And the server took its next job
+    And I ran `weft app-key rotate shop`
+    When production is pointed at deployment 2 itself, as before decision 0248
+    Then `weft app-key show shop` shows "made as a preview, which holds the previews' key"
+    And `weft app-key show shop` shows "weft promote shop"

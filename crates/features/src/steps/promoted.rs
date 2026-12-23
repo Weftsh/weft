@@ -49,6 +49,7 @@ pub(super) async fn points_at(world: &mut Weft, id: &RevisionId) {
     state.changes.announce(Some(&TeamId::first())).await;
 }
 
+#[given(regex = r"^production is pointed at deployment (\d+) itself, as before decision 0248$")]
 #[when(regex = r"^production is pointed at deployment (\d+) itself, as before decision 0248$")]
 async fn is_pointed_at(world: &mut Weft, n: usize) {
     let id = super::deployments::nth(world, n).await;

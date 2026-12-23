@@ -314,15 +314,14 @@ impl<S: DeploymentStore, I: Ids + ?Sized, C: Clock + ?Sized> Deployments<'_, S, 
         Ok(newer.filter(passed).map(|r| r.id).collect())
     }
 
-    /// Moves production back to the revision it served before, and returns it, read before the move: once production
-    /// has moved, nothing is left to fail.
+    /// Moves production back to the revision it served before (`goes_back_to`), and returns it, read before the move:
+    /// once production has moved, nothing is left to fail.
     pub async fn rollback(&self, project: &ProjectId) -> Result<Revision, DeployError> {
         for _ in 0..ATTEMPTS {
             let mut alias = self.store.alias(project).await?;
             let read = alias.version();
-            let target = alias.rollback(read)?;
-            let target = self.find(project, &target).await?;
-            Self::may_serve(&target)?;
+            let target = self.goes_back_to(project, &alias).await?;
+            alias.rollback_to(&target.id, read)?;
             match self.store.save_alias(project, &alias, read).await {
                 Err(DeploymentStoreError::Conflict) => continue,
                 other => return other.map(|()| target).map_err(Into::into),

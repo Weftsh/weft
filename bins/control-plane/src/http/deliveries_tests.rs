@@ -82,6 +82,12 @@ async fn promoted(state: &State) -> (axum::Router, String, Value, Value) {
     let (_, claimed) =
         call(&app, Method::POST, "/v1/agent/claim", Some(json!({"server": "srv_1"})), Some(&key)).await;
     assert_eq!(claimed["job"]["work"]["revision"], building["id"], "{claimed}");
+    let served = "shop-1757ems0.weft.test";
+    let urls = json!({"branch": served, "production": served});
+    assert_eq!(
+        claimed["job"]["work"]["urls"], urls,
+        "its branch's address serves the preview, never this build"
+    );
     let report = format!("/v1/agent/jobs/{}/report", claimed["job"]["id"].as_str().unwrap());
     call(&app, Method::POST, &report, Some(built), Some(&key)).await;
     (app, key, preview, claimed["job"]["work"]["env"].clone())
@@ -116,6 +122,27 @@ async fn a_rotated_key_is_given_to_production_that_serves_a_promoted_preview() {
         call(&app, Method::POST, "/v1/agent/claim", Some(json!({"server": "srv_1"})), Some(&key)).await;
     let new = key_in(&claimed["job"]["work"]["env"]);
     assert!(new.starts_with("wak2.team_default.shop.production.1."), "{new}");
+}
+
+/// Promoted before decision 0248: whether the key was rotated before or since, it is the previews' it holds.
+#[tokio::test]
+async fn production_that_serves_a_preview_itself_is_named_with_it_whatever_was_rotated() {
+    let state = state();
+    let (app, _) = claimed_env_in(state.clone(), "feature").await;
+    let built = json!({"server": "srv_1", "succeeded": true, "commit": "c".repeat(40)});
+    let key = server_key(&state, "srv_1");
+    call(&app, Method::POST, "/v1/agent/jobs/job_3/report", Some(built), Some(&key)).await;
+    let (_, listed) = call(&app, Method::GET, DEPLOYMENTS, None, Some(TOKEN)).await;
+    let preview = &listed[0]["id"];
+    super::standing_in_tests::points_at(&state, "shop", preview.as_str().unwrap()).await;
+    let app_key = "/v1/projects/shop/app-key";
+    let (_, before) = call(&app, Method::GET, app_key, None, Some(TOKEN)).await;
+    let (_, rotated) = call(&app, Method::POST, &format!("{app_key}/rotate"), None, Some(TOKEN)).await;
+    let (_, since) = call(&app, Method::GET, app_key, None, Some(TOKEN)).await;
+    for (shown, rotations) in [(&before, 0), (&rotated["key"], 1), (&since, 1)] {
+        let said = (&shown["rotations"], &shown["production_holds_it"], &shown["production_serves_preview"]);
+        assert_eq!(said, (&json!(rotations), &json!(false), preview), "{shown}");
+    }
 }
 
 #[tokio::test]

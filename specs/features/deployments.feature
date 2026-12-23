@@ -62,6 +62,31 @@ Feature: Deployments
     And a server reports deployment 4's build succeeded
     Then production serves deployment 4
 
+  Scenario: A preview promoted again after a newer deploy of production goes live all the same
+    Given a deploy of main whose build succeeded
+    And I ran `weft deploy shop --branch feature/login --commit 1a2b3c4`
+    And a server reports deployment 2's build succeeded
+    And I promote deployment 2
+    And I ran `weft deploy shop`
+    When I promote deployment 2
+    Then it prints "building feature/login again as production's"
+    And the project has 5 deployments
+    When a server reports deployment 3's build succeeded
+    And a server reports deployment 4's build succeeded
+    And a server reports deployment 5's build succeeded
+    Then production serves deployment 5
+
+  Scenario: Rollback passes over a preview that production served before decision 0248
+    Given a deploy of main whose build succeeded
+    And I ran `weft deploy shop --branch feature/login --commit 1a2b3c4`
+    And a server reports deployment 2's build succeeded
+    And production is pointed at deployment 2 itself, as before decision 0248
+    And I promote deployment 2
+    And a server reports deployment 3's build succeeded
+    When I run `weft rollback shop`
+    Then the command succeeds
+    And production serves the first deployment
+
   Scenario: A failed deployment cannot be promoted
     Given I ran `weft deploy shop`
     And a server reports the latest build failed
