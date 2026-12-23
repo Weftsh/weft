@@ -67,7 +67,6 @@ impl<
         waiting: &[Job],
         mine: &[&Job],
     ) -> Result<Ahead, BuildError> {
-        let now = self.clock.now();
         let deploys: BTreeSet<RevisionId> = waiting
             .iter()
             .filter(|job| job.kind.is_deploy())
@@ -80,10 +79,25 @@ impl<
         {
             self.close(server, stale, Err(NOT_NEEDED.to_owned())).await?;
         }
+        self.hand_over(server, records, bucket, mine, &mut ahead).await?;
+        Ok(ahead)
+    }
+
+    /// Queues the prebuild of each of `deploys`, whose apps are on `server`, once, if `server` hands its builds over, and
+    /// says in `ahead` what became of each.
+    pub(crate) async fn hand_over(
+        &self,
+        server: &ServerId,
+        records: &[ServerRecord],
+        bucket: bool,
+        deploys: &[&Job],
+        ahead: &mut Ahead,
+    ) -> Result<(), BuildError> {
+        let now = self.clock.now();
         if !hands_builds_over(server, records, bucket, now) {
-            return Ok(ahead);
+            return Ok(());
         }
-        for deploy in mine {
+        for deploy in deploys {
             let Some(kind) = deploy.kind.ahead() else { continue };
             let id =
                 JobId::parse(&self.ids.next("job")).map_err(|e| JobQueueError::Unavailable(e.to_string()))?;
@@ -104,7 +118,7 @@ impl<
                 }
             }
         }
-        Ok(ahead)
+        Ok(())
     }
 
     /// The revisions among `deploys` whose prebuild waits and `server` may build: for the server their app runs on, as

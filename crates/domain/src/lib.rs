@@ -321,7 +321,7 @@ pub use output_directory::{OutputDirectory, OutputDirectoryError};
 pub use output_within::OutputWithin;
 pub use placement::{
     LabelError, Need, NoPlacement, PREVIEW_MEMORY_MB, PRODUCTION_MEMORY_MB, Placement, ServerCapacity,
-    ServerLabel, capacities, place,
+    ServerLabel, Work, capacities, place, place_new,
 };
 pub use prebuild::{builds_for_others, built_on, hands_builds_over, may_build_for, prebuild_failed};
 pub use prerender::{BYPASS_COOKIE, Freshness, Prerender, REVALIDATE_HEADER, kept_header, kept_status};

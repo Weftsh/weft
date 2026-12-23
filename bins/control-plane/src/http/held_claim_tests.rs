@@ -23,14 +23,22 @@ fn team(id: &str) -> TeamId {
 }
 
 fn key_for(state: &State, team_id: &str) -> String {
+    key_of(state, team_id, "srv_1")
+}
+
+fn key_of(state: &State, team_id: &str, server: &str) -> String {
     let keys = ServerKeys { auth: state.server_keys.as_ref() };
-    keys.issue(&team(team_id), &ServerId::parse("srv_1").unwrap())
+    keys.issue(&team(team_id), &ServerId::parse(server).unwrap())
 }
 
 /// The `ETag` and body of the routing table srv_1 is sent.
 async fn routes(app: &axum::Router, key: &str) -> (String, Value) {
+    routes_of(app, key, "srv_1").await
+}
+
+async fn routes_of(app: &axum::Router, key: &str, server: &str) -> (String, Value) {
     let request = Request::builder()
-        .uri("/v1/agent/routes?server=srv_1")
+        .uri(format!("/v1/agent/routes?server={server}"))
         .header(header::AUTHORIZATION, format!("Bearer {key}"))
         .body(Body::empty())
         .unwrap();
@@ -49,8 +57,11 @@ fn claim(
     seconds: u64,
     etag: &str,
 ) -> tokio::task::JoinHandle<(Value, Duration)> {
+    claim_as(app, key, json!({"server": "srv_1", "wait_seconds": seconds, "routes": etag}))
+}
+
+fn claim_as(app: &axum::Router, key: &str, hello: Value) -> tokio::task::JoinHandle<(Value, Duration)> {
     let (app, key) = (app.clone(), key.to_owned());
-    let hello = json!({"server": "srv_1", "wait_seconds": seconds, "routes": etag});
     tokio::spawn(async move {
         let started = Instant::now();
         let (status, answer) = call(&app, Method::POST, "/v1/agent/claim", Some(hello), Some(&key)).await;
@@ -160,6 +171,66 @@ async fn keeps_waiting_through_changes_that_give_it_no_work_and_leave_its_table_
     let (answer, took) = held.await.unwrap();
     assert_eq!(answer, json!({}));
     assert!(took >= Duration::from_secs(1), "{took:?}");
+}
+
+/// srv_big, with the most free memory, and srv_2, held, both idle; and two new apps, `blog` and `shop`, whose deploys
+/// were queued before srv_2 asked.
+async fn two_new_apps_and_srv_2_held(
+    state: &State,
+    seconds: u64,
+) -> (axum::Router, tokio::task::JoinHandle<(Value, Duration)>) {
+    let app = router(state.clone());
+    let hello = json!({"server": "srv_big", "memory_mb": 8192});
+    let big = key_of(state, "team_default", "srv_big");
+    call(&app, Method::POST, "/v1/agent/claim", Some(hello), Some(&big)).await;
+    for name in ["blog", "shop"] {
+        let project = json!({"name": name, "repo": format!("acme/{name}")});
+        call(&app, Method::POST, "/v1/projects", Some(project), Some(TOKEN)).await;
+        call(&app, Method::POST, &format!("/v1/projects/{name}/deployments"), None, Some(TOKEN)).await;
+    }
+    let key = key_of(state, "team_default", "srv_2");
+    let (etag, _) = routes_of(&app, &key, "srv_2").await;
+    let hello = json!({"server": "srv_2", "memory_mb": 1024, "wait_seconds": seconds, "routes": etag});
+    let held = claim_as(&app, &key, hello);
+    subscribed(state, "team_default").await;
+    (app, held)
+}
+
+/// Decision 0247: srv_2 leaves both apps to srv_big, which takes one. The other is srv_2's from then on, and it hears so.
+#[tokio::test]
+async fn an_idle_server_is_given_a_new_app_as_soon_as_a_bigger_one_goes_to_work() {
+    let state = state();
+    let (app, held) = two_new_apps_and_srv_2_held(&state, 20).await;
+    // srv_2 has looked once and waits: it has called in, and its hold is all that is left of its claim.
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(!held.is_finished(), "both apps are srv_big's to take");
+    let big = key_of(&state, "team_default", "srv_big");
+    let hello = json!({"server": "srv_big", "memory_mb": 8192});
+    let (_, given) = call(&app, Method::POST, "/v1/agent/claim", Some(hello), Some(&big)).await;
+    assert_eq!(given["job"]["work"]["repo"], "acme/blog", "{given}");
+    let (answer, took) = held.await.unwrap();
+    assert_eq!(answer["job"]["work"]["repo"], "acme/shop", "{answer}");
+    assert!(took < Duration::from_secs(5), "given by srv_big's claim, not its hold running out: {took:?}");
+}
+
+/// Two held servers wake each other only while there is something to hand out: a look that hands out nothing and queues
+/// nothing is heard by nobody, though an app no server has room for waits all along.
+#[tokio::test]
+async fn a_look_that_hands_out_nothing_wakes_nobody_while_a_new_app_waits() {
+    let state = state();
+    let (app, held) = two_new_apps_and_srv_2_held(&state, 2).await;
+    let heard = state.changes.hold(
+        &team("team_default"),
+        &ServerId::parse("srv_listens").unwrap(),
+        crate::changes::HeldFor::Work,
+        Duration::from_secs(1),
+    );
+    let hello = json!({"server": "srv_small", "memory_mb": 128});
+    let small = key_of(&state, "team_default", "srv_small");
+    let (_, given) = call(&app, Method::POST, "/v1/agent/claim", Some(hello), Some(&small)).await;
+    assert_eq!(given, json!({}));
+    assert!(heard.again(None).await.is_none(), "nothing was heard until its hold ran out");
+    assert_eq!(held.await.unwrap().0, json!({}));
 }
 
 /// The hold is measured on the control plane's clock as well as by the timer: time passed in one step (a test's clock,

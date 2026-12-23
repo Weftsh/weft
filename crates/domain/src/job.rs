@@ -253,6 +253,14 @@ impl Lease {
         Self { state: JobState::Queued, attempts: 0, max_attempts, renewals: 0, max_renewals, ended_by: None }
     }
 
+    /// The server that holds the lease, while it lives at `now`.
+    pub fn holder(&self, now: Timestamp) -> Option<&ServerId> {
+        match &self.state {
+            JobState::Leased { server, until } if now < *until => Some(server),
+            _ => None,
+        }
+    }
+
     /// Whether `claim` would succeed at `now`: queued, or leased to someone whose lease has run out.
     pub fn claimable(&self, now: Timestamp) -> bool {
         match &self.state {

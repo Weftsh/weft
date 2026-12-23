@@ -84,6 +84,7 @@ mod moving_undrain;
 mod moving_words;
 pub mod names;
 pub mod networks;
+mod offers;
 pub mod offline;
 pub mod pinned;
 pub mod placing;
