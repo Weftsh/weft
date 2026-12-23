@@ -82,3 +82,32 @@ requests alone, so a team's pull requests get the comment with no token of the o
     And octocat linked the App on "acme" to their team
     When the App delivers that it was uninstalled from "acme"
     Then octocat's team has no repositories from the App
+
+  Scenario: The log says that the App is sent every event Weft acts on
+    Given the App is subscribed to the events "push, pull_request"
+    When the control plane checks which events the App is sent
+    Then the line for its log is "the GitHub App is sent every event Weft acts on: push, pull_request"
+
+  Scenario Outline: The log names each event the App is not sent, and says where to turn it on
+    Given the App is subscribed to the events "<subscribed>"
+    When the control plane checks which events the App is sent
+    Then the line for its log is "the GitHub App is not sent <missing>, which Weft acts on: turn <it> on under 'Permissions & events' in the App's settings on GitHub"
+
+    Examples:
+      | subscribed   | missing               | it   |
+      | push, issues | pull_request          | it   |
+      | pull_request | push                  | it   |
+      | issues       | push and pull_request | both |
+
+  Scenario Outline: The log says when the App's events could not be checked, and the App works on
+    Given octocat is an admin of the GitHub organisation "acme"
+    And octocat linked the App on "acme" to their team
+    And GitHub <fails> when asked for the App's events
+    When the control plane checks which events the App is sent
+    Then the line for its log is "could not check which events the GitHub App is sent, and tries again in a day: <why>"
+    And `weft github repos` lists "acme/shop" and "acme/secret"
+
+    Examples:
+      | fails                 | why                              |
+      | refuses the App's key | GitHub refused the App's own key |
+      | does not answer       | timeout: global                  |

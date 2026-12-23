@@ -51,6 +51,10 @@ struct Hub {
     revoked: Vec<String>,
     /// Each repository's default branch, by full name, where a test named one other than `main`.
     default_branches: BTreeMap<String, String>,
+    /// The events the App is subscribed to, as its answer has them; null leaves them out of it.
+    events: Value,
+    /// The `authorization` of every call that asked for the App itself.
+    asked_as: Vec<String>,
 }
 
 type Shared = Arc<Mutex<Hub>>;
@@ -72,6 +76,18 @@ fn as_the_app(hub: &Hub, headers: &HeaderMap) -> Result<(), StatusCode> {
     let fine =
         header["alg"] == "RS256" && claims["iss"] == APP_ID && iat <= now && now < exp && exp - iat <= 600;
     fine.then_some(()).ok_or(StatusCode::UNAUTHORIZED)
+}
+
+/// The App itself, with much else GitHub says of it.
+async fn the_app(State(hub): State<Shared>, headers: HeaderMap) -> Result<Json<Value>, StatusCode> {
+    let mut hub = hub.lock().unwrap();
+    hub.asked_as.push(headers["authorization"].to_str().unwrap().to_owned());
+    as_the_app(&hub, &headers)?;
+    let mut answer = json!({ "id": 1234, "slug": "weft-test", "permissions": { "contents": "read" } });
+    if !hub.events.is_null() {
+        answer["events"] = hub.events.clone();
+    }
+    Ok(Json(answer))
 }
 
 async fn installation(
@@ -194,6 +210,12 @@ impl GitHubApp for Hosted {
     ) -> impl std::future::Future<Output = Result<RepoToken, GitHubError>> + Send {
         self.client.comment_token(id, repo)
     }
+    fn events(
+        &self,
+    ) -> impl std::future::Future<Output = Result<std::collections::BTreeSet<String>, GitHubError>> + Send
+    {
+        self.client.events()
+    }
 }
 
 impl AppHost for Hosted {
@@ -204,12 +226,16 @@ impl AppHost for Hosted {
     fn name_default_branch(&self, repo: &str, branch: &str) {
         self.hub.lock().unwrap().default_branches.insert(repo.to_owned(), branch.to_owned());
     }
+    fn subscribe(&self, events: &[&str]) {
+        self.hub.lock().unwrap().events = json!(events);
+    }
 }
 
 async fn make_with(key: &str) -> (Hosted, ()) {
     let public = key_of(the_apps_key()).unwrap().public_key().as_ref().to_vec();
     let hub: Shared = Arc::new(Mutex::new(Hub { public, ..Hub::default() }));
     let app = Router::new()
+        .route("/app", get(the_app))
         .route("/app/installations/{id}", get(installation))
         .route("/app/installations/{id}/access_tokens", post(access_token))
         .route("/installation/repositories", get(repositories))
@@ -351,3 +377,6 @@ fn reads_no_more_of_an_answer_without_end_than_its_most() {
         vendor.assert_cut_off_at(weft_ports::MOST_ANSWER);
     });
 }
+
+#[path = "app_events_tests.rs"]
+mod events;

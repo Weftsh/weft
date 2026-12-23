@@ -3,7 +3,7 @@
 //! comment was written with. Installations'
 //! links to teams are kept in `MemoryInstallations`.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Mutex;
 
 use weft_domain::{AccountKind, Installation, InstallationAccount, RepoRef, RepoToken, TeamId, Timestamp};
@@ -23,6 +23,12 @@ pub struct FakeGitHubApp {
     given: Mutex<Vec<(u64, RepoRef)>>,
     /// Every token given that writes a repository's pull requests: the installation and the repository.
     comment_tokens: Mutex<Vec<(u64, RepoRef)>>,
+    /// The events the App is subscribed to: none until a test says otherwise.
+    events: Mutex<BTreeSet<String>>,
+    /// Why GitHub does not say which, while a test has it so.
+    events_withheld: Mutex<Option<GitHubError>>,
+    /// How often it was asked for them.
+    events_asked: Mutex<usize>,
 }
 
 impl FakeGitHubApp {
@@ -45,6 +51,21 @@ impl FakeGitHubApp {
     /// Names `repo`'s default branch on GitHub; every repository's is `main` until a test says otherwise.
     pub fn name_default_branch(&self, repo: &str, branch: &str) {
         lock(&self.default_branches).insert(repo.to_ascii_lowercase(), branch.to_owned());
+    }
+
+    /// Subscribes the App to exactly `events`, as its settings on GitHub do.
+    pub fn subscribe(&self, events: &[&str]) {
+        *lock(&self.events) = events.iter().map(|event| (*event).to_owned()).collect();
+    }
+
+    /// Has GitHub answer `why` from now on when asked for the App's events.
+    pub fn withhold_events(&self, why: GitHubError) {
+        *lock(&self.events_withheld) = Some(why);
+    }
+
+    /// How often GitHub was asked for the App's events.
+    pub fn times_asked_for_events(&self) -> usize {
+        *lock(&self.events_asked)
     }
 
     pub fn uninstall(&self, id: u64) {
@@ -127,6 +148,14 @@ impl GitHubApp for FakeGitHubApp {
         lock(&self.comment_tokens).push((installation, repo.clone()));
         Ok(RepoToken::new(Self::comment_token_for(repo), EXPIRES))
     }
+
+    async fn events(&self) -> Result<BTreeSet<String>, GitHubError> {
+        *lock(&self.events_asked) += 1;
+        match lock(&self.events_withheld).clone() {
+            Some(why) => Err(why),
+            None => Ok(lock(&self.events).clone()),
+        }
+    }
 }
 
 /// Which team each installation is linked to, in memory.
@@ -173,6 +202,9 @@ mod tests {
         }
         fn name_default_branch(&self, repo: &str, branch: &str) {
             FakeGitHubApp::name_default_branch(self, repo, branch);
+        }
+        fn subscribe(&self, events: &[&str]) {
+            FakeGitHubApp::subscribe(self, events);
         }
     }
 
