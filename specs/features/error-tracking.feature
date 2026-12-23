@@ -7,3 +7,24 @@ Feature: Errors are tracked in PostHog, labeled by where they came from
   `surface: dashboard`; the marketing site captures its own with `product: weft`, `source: weft-frontend` and `surface: site`.
   What is sent names the error and the route's pattern, never a request's body, headers or query string, and never
   a person's name or login. A self-hosted control plane with no key sends nothing.
+  Each request has an id of its own. An answer of 500 or more writes one line in the control plane's own log, with that
+  id and why it failed, whether there is a key or not; the `$exception` has the id, and never why.
+
+  Scenario: From an error in PostHog to the line that says why
+    Given the control plane is running
+    And I ran `weft projects create shop --repo acme/shop`
+    And the control plane sends its errors to PostHog
+    And the database no longer answers for domains
+    When a program asks for the domains of shop, calling its request "mine"
+    Then the program is answered 503
+    And the log has one line for it, which says why
+    And PostHog has the error with the same request id, and not why
+    And the request id is not "mine"
+
+  Scenario: Without a PostHog key, the log says why all the same
+    Given the control plane is running
+    And I ran `weft projects create shop --repo acme/shop`
+    And the database no longer answers for domains
+    When a program asks for the domains of shop, calling its request "mine"
+    Then the program is answered 503
+    And the log has one line for it, which says why

@@ -51,23 +51,26 @@ report to read: a difference is a change somebody should have meant, or somethin
 else was walked at the time, the day), until #312 has shown that the same code reads the same.
 
 ```sh
-sudo tools/walk.sh steps                 # every area, and so without `steps`; exit 0: no step failed, 1: one did, 2: it could not start
-sudo tools/walk.sh check                 # the same, then what answers otherwise than tools/walk/recorded; 1 for that too
-sudo WALK_ONLY=shop tools/walk.sh        # one area, or some: WALK_ONLY="shop previews"
-sudo tools/walk.sh record                # after a change that means to answer otherwise: records them, to read with git diff
-tools/walk.sh calls shop | head -1       # the recorded calls as lines of JSON, each whole enough to send again
-sudo WALK_KEEP=1 WALK_ONLY=shop tools/walk.sh; sudo tools/walk.sh --stop   # leaves the stack up to look at, then stops it
-WALK_TREE=../weft-before WALK_OUT=/tmp/before tools/walk.sh; tools/walk.sh compare /tmp/before target/walk   # two trees
+sudo env "PATH=$PATH" tools/walk.sh steps            # every area, and so without `steps`; exit 0: no step failed, 1: one did, 2: it could not start
+sudo env "PATH=$PATH" tools/walk.sh check            # the same, then what answers otherwise than tools/walk/recorded; 1 for that too
+sudo env "PATH=$PATH" WALK_ONLY=shop tools/walk.sh   # one area, or some: WALK_ONLY="shop previews"
+sudo env "PATH=$PATH" tools/walk.sh record           # after a change that means to answer otherwise: records them, to read with git diff
+tools/walk.sh calls shop | head -1                   # the recorded calls as lines of JSON, each whole enough to send again
+sudo env "PATH=$PATH" WALK_KEEP=1 WALK_ONLY=shop tools/walk.sh; sudo tools/walk.sh --stop   # leaves the stack up to look at, then stops it
+sudo env "PATH=$PATH" WALK_TREE=../weft-before WALK_OUT=/tmp/before tools/walk.sh; tools/walk.sh compare /tmp/before target/walk   # two trees
 ```
 
 It takes fifteen to twenty-five minutes on four processors, by what else they do, one area one to six, and needs root,
 runc, buildah, Postgres, `ip` (iproute2), a `pasta` as new as Weft's install puts on a server (on Ubuntu 24.04 an agent
-replaces its own, decision 0202, which it cannot during a walk), and what `gates` needs for the web; built first: the four debug binaries
-(`cargo build -p weft-control-plane -p weft-agent -p weft-router -p weft-cli`) and the dashboard
-(`pnpm --dir web/dashboard build`). It builds the marketing site when `web/site/dist` is missing, installs moto in
-`~/.cache/weft-walk` once, and makes Chrome's image for previews' screenshots, kept in `~/.cache/weft-walk/images` or the
-folder `WALK_IMAGES` names (`tools/e2e/chrome-image.sh`; without it, their steps say so). On a machine shared with other
-work, `WALK_PATIENCE=3` waits longer before it says something did not happen. It stops what it started when it ends.
+replaces its own, decision 0202, which it cannot during a walk), and what `gates` needs for the web. A whole walk first
+builds what it walks: the four debug binaries, the dashboard and the marketing site, with the `cargo` and `pnpm` on its
+path (sudo's own has no `~/.cargo/bin`, so it is given yours), as you where the checkout is yours, so that it stays
+yours. One of some areas takes what is there, and builds only a marketing site that is missing; build the rest with
+`cargo build -p weft-control-plane -p weft-agent -p weft-router -p weft-cli` and
+`(cd web && pnpm install --frozen-lockfile && pnpm --dir dashboard build)`. It installs moto in `~/.cache/weft-walk` once, and makes Chrome's image for previews'
+screenshots, kept in `~/.cache/weft-walk/images` or the folder `WALK_IMAGES` names (`tools/e2e/chrome-image.sh`; without
+it, their steps say so). On a machine shared with other work, `WALK_PATIENCE=3` waits longer before it says something
+did not happen. It stops what it started when it ends.
 
 A step that wants something of the app waits for the app's own word of it (`until`): that something was sent, or that a
 second has passed, says nothing of a busy machine. A fixed `sleep` stands only where a step looks that something does not
@@ -102,6 +105,13 @@ Screens are kept in `target/walk/shots`, at 1280 and 375 wide, to be looked at.
 `tools/walk/releases.sh <tree> <folder> [<the four programs of the release before>]` and named with `WALK_RELEASES`;
 without them its steps say so. Three addresses of 95.217.0.0/24 stand for public ones: this machine's own for as long
 as a walk runs, so that nothing sent to them leaves it.
+
+A whole walk with no step failing, of a commit with nothing uncommitted beside it, writes `tools/walk/recorded/walked`:
+the commit walked and git's ids of what may ship of it, on one line; not for another checkout's (`WALK_TREE`). A walk that
+passed and could not be written down ends in 1. Two branches that each wrote one conflict there: keep either, and walk
+what the merge ships before a release. The Release workflow refuses a commit that ships anything else
+(`tools/walk/walked.sh`, decision 0237), so walk `main` with `record` and merge the recordings before a release. One that
+cannot wait for that is started with a reason in `unwalked`, which its notes then hold.
 
 What takes another machine, a public name or real time stays a flow run by hand: an install over SSH (11, 41, 42), an
 upgrade with the suites' own releases (101, 102), load (103), snapshots (31), edge mode (74).
@@ -322,6 +332,7 @@ or the dashboard done. Nothing of it is counted: the browser cannot reach the an
 | 196 | The hosted plan through every standing, by Stripe's webhook (decision 0125): `tools/stripe-test.sh` with its Stripe calls pointed at the stand-in (`tools/e2e/stripe.mjs` on 127.0.0.1:4782, its webhook signed with a secret of the run's own; this sandbox cannot reach Stripe), this build's control plane on Postgres (127.0.0.1:4781, a database of its own), the router on :8181 and agents srv_one (2048 MB), then srv_two and srv_three (64 MB each), apps as plain processes. Every step of `specs/features/stripe.feature` held: no plan and free to deploy; the site live, then a deploy refused with exit 8 naming `weft billing checkout` while the site served; paid at the checkout link, "on: 1 server, $5.00 a month" within a second and a deploy built; two more servers called in and the quantity at Stripe followed in 28 s, with one proration of 300 cents, and "on: 3 servers, $8.00 a month"; past_due read as "on, but the last payment failed: Stripe is trying again" and a deploy still built; paid again, active; cancelled, "lapsed: new deploys and servers wait for a card (weft billing checkout)", a deploy refused, the site serving; paid at a new link for the same customer and a deploy built; the cancelled subscription's late `customer.subscription.deleted`, signed with the run's secret, answered 200 `ignored` with the plan still on, and one signed with another secret answered 400; the activity log held "plan on: 1 server, $5.00 a month", "the last payment failed: Stripe is trying again", "plan lapsed: new deploys and servers wait for a card" and "plan on: 3 servers, $8.00 a month", once each; the portal link was the stand-in's. Against Stripe itself (the vendors workflow's `stripe` job): not yet run, as the repository has no `WEFT_STRIPE_TEST_KEY` (run 49412371067 stopped there, naming it) | 2026-12-14 | Pass against the stand-in |
 | 197 | What production is served by while its server builds the preview it was pointed at (decision 0222): `tools/e2e/promoted.sh`, this build's control plane in memory, srv_a labelled `prod` and srv_b `preview`, each with a router, apps as plain processes, shop's build held to 10 s, and a visitor asking production ten times a second. v2, built on srv_b, promoted: "srv_a serves it once it has its build" and not "now serves", and every request answered, by v1 and then by v2; `weft rollback shop`: "now serves", v1 at once, 41 of 41; v3, which srv_a could not build, promoted: "srv_a could not build it and tries again; until it can, it goes on serving rev_…" with why ("`npm run build` exited with 1: the registry refused shop's packages") in `weft deployments list`, once in the activity log and in the dashboard's Deployments tab at 1280 and 375 px, v1 served throughout, and v3 once srv_a could build it: 859 of 859; v4 promoted and shop made private 2 s later: 404 to the next request, and v4 to nobody | 2026-12-22 | Pass |
 | 198 | A promoted preview built again as production's (decision 0248): `tools/e2e/promoted.sh` (every request answered 200 through a promote, a rollback, a promote whose build srv_a refused and one asked again, 356 of 356, and 404 once shop was private), then `up.sh`'s stack with Postgres and acme/shop. `weft promote shop <the preview>`: "building feature/login again as production's"; once live, production's GREETING, and a queued job "with its own key", where it was "another key" before. The app's own enqueue 200 with production's key, 403 with the preview's. `weft app-key rotate shop` deployed feature/login again: the old key 401, the new 200, the next job "with its own key"; after `weft rollback shop`, "holds a key rotated since". The preview kept its own address. One deployed from a folder was refused, with what to do. Production pointed at the preview itself in the database, as before: `weft app-key show` said it holds no current key, and promoting it again ended that. The Deployments tab at 1280 and 375 px, nothing sideways. Apps as plain processes | 2026-12-23 | Pass |
+| 199 | An app moves off a full server onto an empty one to even them out (decision 0246): the e2e stack on Postgres (`WEFT_RUNTIME=processes WEFT_E2E_MEMORY_MB=1024 WEFT_E2E_HTTPS=1 WEFT_PUBLIC_ADDRESS=127.0.0.1 tools/e2e/up.sh`), shop and site filling srv_a, and srv_b (2048 MB), a second real agent and router at 127.0.0.2, empty; Hetzner's stand-in connected with `--max-servers 2`. In `dry-run` the activity said "would move an app off srv_a to srv_b" and nothing moved. Turned on at 14:26:30, by 14:27:00 "moving shop's production from srv_a to srv_b", "srv_a has 100% of its memory set aside and srv_b 0%: moving an app evens them out"; by 14:27:12 it was handed over (512/1024 and 512/2048 MB). Both apps were asked every second for 7.5 minutes, at srv_a's router throughout and at whichever address Weft's DNS gave: all 456 requests each at srv_a and all 453 each by DNS were answered 200, shop's slowest in 10.2 s, held while it changed servers. Past the cooldown nothing else moved | 2026-12-23 | Pass |
 | 201 | An app deployed from a folder moves and fails over (decision 0096): this build's control plane in memory, a moto bucket, srv_a at 127.0.0.1 and srv_b at 127.0.0.2, each a real agent and router, apps as plain processes, each project's branch holding another app than the folder. shop, from a folder, on srv_a; `weft servers drain srv_a` with a visitor there ten times a second: 132 of 132 answered 200 "shop, from my folder", srv_b's log "took the build from the team's bucket: nothing was cloned or built". Deployed anew on srv_b, whose agent, router and apps were then killed: srv_a answered the new one 43 s later. blog, its build deleted from the bucket, then srv_a drained: within a second `weft activity` said "stopped moving blog's production to srv_b: it stays on srv_a", as "the bucket does not hold it", and srv_a went on answering. Neither agent cloned anything | 2026-12-23 | Pass |
 
 ### 1. A static site
@@ -926,6 +937,15 @@ and `acme/site` (each "private") as you type, and the line under it reads "The r
 are offered as you type. Install it on more", linking to the stand-in's install page; nothing scrolls sideways at
 390 px. The first run's refusal page led nowhere and the failure only said "this server may
 not read it"; both now say what to do. Last run 3 December 2026.
+
+As it starts, the control plane asks which events the App is subscribed to, and `grep "GitHub App is" $WEFT_E2E/cp.log`
+has "the GitHub App is sent every event Weft acts on: push, pull_request". After `WEFT_E2E_APP_EVENTS=push up.sh` it has
+"the GitHub App is not sent pull_request, which Weft acts on: turn it on under 'Permissions & events' in the App's
+settings on GitHub". `up.sh` does not wait for the GitHub stand-in, so about every other start the line is the one below,
+with "Connection refused": run `up.sh` again. With another key in `WEFT_GITHUB_APP_KEY`, or nothing listening at
+`WEFT_GITHUB_API_URL`, it has "could not check which events the GitHub App is sent, and tries again in a day: ..." with the
+reason, and `/healthz` answers 200; without the App's settings, no line. `curl http://127.0.0.1:4701/app`, not signed by
+the App, answers 401. Last run 23 December 2026.
 
 ### 24. Your own bucket, against moto
 
@@ -2291,10 +2311,10 @@ curl -H 'Host: slow.weft.localhost' http://127.0.0.1:8090/     # five times
 
 Shop was built and served in its container ("shop v1 greeting=undefined path=/"), its node process among the pids in
 its cgroup's `cgroup.procs` and holding the socket on its port, so the agent took it for the app's own. For slow, the
-stranger took port 21640 and was connected to once; the agent said "prj_….web: another program listens on port 21640;
-starting it on another", and all five requests through the router were answered "slow on port 11562", by the app,
-none by the stranger. Before this change the agent took any answer on the port for the app's, and the router would
-have sent slow's requests to the stranger. Last run 5 December 2026.
+stranger took port 21640 and was connected to once; the agent said `another program listens on an app's port: starting it
+on another project="prj_…" revision="rev_…" process="web" port=21640`, and all five requests through the router were
+answered "slow on port 11562", by the app, none by the stranger. Before this change the agent took any answer on the
+port for the app's, and the router would have sent slow's requests to the stranger. Last run 5 December 2026.
 
 ### 61. An offline server is told once, and its apps keep serving
 
@@ -2605,9 +2625,10 @@ r feature-login--shop.preview.weft.localhost /_weft/screenshots/<token>.png -o s
 r feature-login--shop.preview.weft.localhost /
 ```
 
-Production was not smoke-tested. Seconds after the preview was ready, the agent logged "smoke test of rev_… at
-feature-login--shop.preview.weft.localhost: GET / answered 200 in 6 ms"; the first shot on the server built Chrome's
-image with buildah first. `weft deployments list` printed "smoke test: GET / answered 200 in 6 ms, screenshot at
+Production was not smoke-tested. Seconds after the preview was ready, the agent logged `smoke test of a preview
+project="prj_…" revision="rev_…" host="feature-login--shop.preview.weft.localhost" status=200 millis=6`; the first shot
+on the server built Chrome's image with buildah first. `weft deployments list` printed "smoke test: GET / answered 200
+in 6 ms, screenshot at
 https://feature-login--shop.preview.weft.localhost/_weft/screenshots/<token>.png", and pull request #7's one comment had
 "Smoke test: `GET /` answered 200 in 6 ms" under its table, with the screenshot linked to the preview. Through the
 router, signed out, the picture answered 200 `image/png` (1280×800: the branch's sign-in page, drawn past the preview's

@@ -196,9 +196,8 @@ fn refuses_a_name_outside_its_domains_and_the_domain_itself() {
 #[test]
 fn is_unavailable_when_cloudflare_cannot_be_reached() {
     run(async {
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let closed = format!("http://{}/client/v4", listener.local_addr().unwrap());
-        drop(listener);
+        let held = weft_testkit::closed_port();
+        let closed = format!("http://{}/client/v4", held.address());
         let dns = Cloudflare::at(&closed, TOKEN, &["weft.test"]);
         assert!(matches!(dns.published().await, Err(DnsError::Unavailable(_))));
     });

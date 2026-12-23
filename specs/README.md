@@ -34,9 +34,10 @@ Two kinds of specification live here, and both are executable.
 | `JobLease.tla` | One job handed to agents under leases (`crates/domain/src/job.rs`): agents claiming, renewing, finishing, crashing, and losing the network and coming back after their lease ran out; leases ticking down; the last attempt expiring | **Yes**, every CI run that touches a spec: every state of `JobLeaseMC` (991 of them: two agents, three attempts, two renewals per attempt), with every job settling. Accepting a report from any agent that was working on the job must break, and so must a finished job taking one of the same outcome from any of them |
 | `RunOnceMC` (of `JobLease.tla`) | A one-off command's job (decision 0083): the job lease with one attempt, as `JobKind::Run` is queued | **Yes**, every CI run that touches a spec: every state of `RunOnceMC` (163 of them: two agents, one attempt, two renewals), with every run settling and never two servers at work on it. A run tried as often as a build must break |
 | `BackgroundJobs.tla` | One background job delivered to its app (decision 0057; `crates/domain/src/background_job.rs`): agents claiming it once it is due, POSTing it to the app and reporting the answer; failures and leases that run out putting it back to wait out a backoff; the last attempt's failure making it dead; agents crashing, losing the network and answering long after; production moving between servers; a slow app answering a delivery its successor already replaced | **Yes**, every CI run that touches a spec: every state of `BackgroundJobsMC` (881 of them: two agents, three attempts), with every job settling. Three naive control planes must break: one that takes a report from any delivery still under way, one that retries for ever, and one that hands a job out before its backoff has passed |
-| `AgentUpdate.tla` | A staged agent update (decision 0069; `crates/domain/src/rollout.rs`): two control planes keeping the rollout in one record, each working from what it last read and writing by compare-and-set; servers told to take the release in the answer to a claim and acting on it later, reporting healthy or not, failing to start, vanishing, calling in late or never asking for work; an unhealthy report, or silence after taking it, holding the release back from that server's own team, whose servers go back, and unhealthy servers of two teams or the kill switch halting it for everyone, until it has finished, when only the kill switch does. A good release, a bad one, and one that fails on one team's servers or some of each are explored, and control planes out of every server's reach for a while | **Yes**, every CI run that touches a spec: every state of `AgentUpdateMC` (9,350 of them: three servers of two teams, one first reached by each stage, the last free to vanish, and two control planes), of `AgentUpdateAwayMC` (2,162: the same servers and one control plane that is out of their reach once) and of `AgentUpdateTeamsMC` (20,991: four servers of two teams, one that may never ask for work, one free to vanish, one that may call in late), with halted and held-back servers rolling back and the release reaching every other server it runs on. Advancing without waiting for health reports, advancing before the servers a stage reaches have taken the release, writing a stale read over the record, answering "take it" before the record says so, halting for everyone at one unhealthy server, waiting for one that never asks, and holding the control planes' absence against the servers must each break |
+| `AgentUpdate.tla` | A staged agent update, whose claims are in `AgentUpdateClaims.tla` (decision 0069; `crates/domain/src/rollout.rs`): two control planes keeping the rollout in one record, each working from what it last read and writing by compare-and-set; servers told to take the release in the answer to a claim and acting on it later, reporting healthy or not, failing to start, vanishing, calling in late or never asking for work; the hour each server runs the release before more take it, and the quiet hour after which others stand in for one that never asks; an unhealthy report, or silence after taking it, holding the release back from that server's own team, whose servers go back, and unhealthy servers of two teams or the kill switch halting it for everyone, until it has finished, when only the kill switch does. A good release, a bad one, and one that fails on one team's servers or some of each are explored, and control planes out of every server's reach for a while | **Yes**, every CI run that touches a spec: every state of `AgentUpdateMC` (10,645 of them: three servers of two teams, one first reached by each stage, the last free to vanish, and two control planes), of `AgentUpdateAwayMC` (6,858: the same servers and one control plane that is out of their reach once) and of `AgentUpdateTeamsMC` (32,198: four servers of two teams, one that may never ask for work, one free to vanish, one that may call in late), with halted and held-back servers rolling back and the release reaching every other server it runs on. Advancing without waiting for health reports, advancing before the servers a stage reaches have taken the release, or before they have run it for an hour, counting the quiet hour from the last take, finishing as the last stage begins, writing a stale read over the record, answering "take it" before the record says so, halting for everyone at one unhealthy server, waiting for one that never asks, and holding the control planes' absence against the servers must each break |
 | `AgentRelease.tla` | Which release the agents' rollout is of (decision 0069; `crates/application/src/agent_updates.rs`): control planes that name one each, in any order and at once, as when one replaces another or is started again, each reading the one record and then putting its own release's rollout there or going on with the one it finds, by compare-and-set; the kill switch pressed on any of them at any moment | **Yes**, every CI run that touches a spec: every state of `AgentReleaseMC` (4,168 of them: three control planes, two naming one release and one the release before it). Leaving the record as it is when no server has to move to the release named, and putting a control plane's own release back whatever took its place, must each break |
 | `SshKey.tla` | A server's SSH key rotated and revoked (decision 0070; `crates/application/src/ssh_key.rs`): the control plane's store, changed by compare-and-set, and the lines the server's sshd honours, the owner's own among them; two rotations and a revocation at once, each SSH run signing in at one step and changing the file at a later one; a server that may not honour a line added; a revoked key replaced by one for the owner to add by hand | **Yes**, every CI run that touches a spec: every state of `SshKeyMC` (2,108 of them: two rotations and a revocation), with every run ending. Five naive versions must break: tidying every line marked as Weft's, swapping without signing in with the new key, removing the old key signing in with the new one, a rotation that lost leaving its key, and a revocation that removes the key before forgetting it |
+| `SshKeyGivenUp.tla` | When Weft gives its SSH key to a server up by itself (decision 0251), beside the rotations and revocations of `SshKey.tla`, which it extends: installs over SSH (stamped, begun in one step of the store while the key they read is still held, signing in twice, ending well or badly or cut off), installs by the script, made at one time and run later or never, the agent's calls with an install's key and with the server's own, the team's choice to keep the key, the stamp a rotation takes when it finds no key, and a turn on each of two control planes that forgets a key that is due and then takes its line off, or does not come to it | **Yes**, every CI run that touches a spec: every state of `SshKeyGivenUpMC` (85,437 of them: an install over SSH, one by the script, a rotation and a revocation) and of `SshKeyGivenUpTwoMC` (35,240: two installs over SSH and one by the script) and of `SshKeyGivenUpRotatedMC` (9,695: an install over SSH, one by the script and a rotation that nobody follows with a revocation), all with liveness. Ten broken versions must break: giving up while an install runs, reading that the key is due and forgetting it in two steps, an install that begins without asking whether its key is still held, counting an install as failed while it can still sign in, not looking at the mark, taking `install_keys.used` as the mark, giving up after an install that failed, a rotation that forgets the choice to keep the key, one that moves the mark of the key it replaces, and an install cut off that counts as running for ever |
 | `AuthSession.tla` | Preview sessions at a router (`crates/domain/src/session.rs`): people signing in through the control plane, being removed from the org, revocations reaching the router while the control plane goes up and down, requests decided by the router alone | **Yes**, every CI run that touches a spec: every state of `AuthSessionMC` (72 of them, two people), with every revocation arriving. Two naive routers must break: one that caches whom it let in, one that fails open during an outage |
 | `AskedAtGitHub.tla` | A yes given at GitHub to one request of a browser's session (`bins/control-plane/src/http/asked_at_github.rs`, `use_up` in `codes.rs`; held by `asked_at_github_tests.rs` for the command line, `oauth_github_tests.rs` for an MCP client and `add_member_tests.rs` for a member): signing the command line in, full access for an MCP client, adding a member. A browser that may hold a session of somebody else than who sits there, GitHub naming whoever is signed in there or nobody, a request coming back twice at the same moment with whatever answer the browser holds, its time running out, the person leaving the team while at GitHub, and the control plane crashing between taking the nonce and doing what was asked | **Yes**, every CI run that touches a spec: every state of `AskedAtGitHubMC` (22,888 of them: two requests, two people, three browsers, one crash), with every request ending. Six shortcuts must break: the session alone, not comparing whom GitHub named, looking the nonce up and keeping it in a second step, a yes that says who and not what for, not looking at the team and the time again once the nonce is taken, and one request kept for a browser |
 | `MembershipRefresh.tla` | GitHub organisation membership read again on a refresh (decision 0072; `crates/domain/src/account.rs`): a person signing in through GitHub, which says whether they are in the organisation; the control plane signing preview grants from what their session read; the router letting requests in on a grant alone; GitHub dropping them from the organisation, and taking them back, at any time and telling nobody; the clock running on | **Yes**, every CI run that touches a spec: every state of `MembershipRefreshMC` (4,410 of them: one person, a window of two ticks, sessions of five, the clock to eight), deadlock checking on. Two naive versions must break: grants that run out with the session, and grants that are short but signed from whatever the session read at sign-in |
@@ -76,7 +77,9 @@ Two kinds of specification live here, and both are executable.
 | `AppKeys.tla` | Production's own key, rotated alone and never one a preview holds (decisions 0187 and 0248; `crates/domain/src/app_key.rs`, `crates/application/src/{promoting,production_keys}.rs`, `bins/control-plane/src/http/app_key.rs`): a person rotating the key at any time, which deploys production again, servers claiming a build of any deployed revision at any time, the first time or again, each reading the project's generation and then recording it for the revision unless one is recorded, a revision going live once a copy is built unless production serves a newer one, and a person promoting a preview, promoting one of production's own or rolling back at any time | **Yes**, every CI run that touches a spec: every state of `AppKeysMC` (8,966 of them: two servers, two rotations) and of `AppKeysPromotedMC` (3,486: one server, one rotation, three promotes or rollbacks) and of `AppKeysPushedMC` (609: a person's own deploys among three promotes or rollbacks), with liveness: production never serves an app holding the previews' key, a promoted preview comes to be served unless a person chose something else since, a promote answers with a build that will go live, every built copy of a revision holds the key its revision records, so a job delivered with that key is taken wherever it lands, no revision records a generation ahead of the project's, and after each rotation production comes to serve an app holding a key the control plane takes. Five shortcuts must break: each claim recording what it read over what was recorded (a revision rebuilt after a rotation holds the new key beside a copy holding the old), a rotation that deploys nothing (production keeps the refused key), production pointed at the preview itself, a promoted preview's build going live over a later choice, and a promote answered with a build that a later deploy passed over |
 | `FactoryClaims.tla` | One issue or pull request that several of the factory's agents claim and move at once, all as one GitHub account (`tools/factory/claim.py`): askers reading the item and the "eyes" reaction, removing a claim that ran out, putting on their own and reading the item again, any of them gone after any step; one that was told the wrong account; movers putting on a "rocket" as their lock, reading the item again, taking the old state label off, then the lock, and putting a new label on; the item put back into the old state | **Yes**, every CI run that touches a spec: every state of `FactoryClaimsMC` (40,580 of them: three askers, one mover), `FactoryClaimsAccountMC` (100,751: two askers, one told the wrong account, one mover, put back once) and `FactoryClaimsMovesMC` (5,573: three movers, put back once), with liveness. Ten naive versions must break: any answer to the reaction taken for a yes, whatever claim is there removed, the item not read again, claims that never run out, whose reaction it was not looked at, no lock but what GitHub says of the old label, whatever lock is there removed, the item not read again once locked, a lock that ends when the label is put on again, and the new label on before the old is off |
 | `FactoryMerge.tla` | The merger looking at a pull request and merging it while others push to it (`tools/factory/merge.py`): it reads the newest commit, then what there is to know of it, some of which is about a newer one after a push in between, then asks GitHub to merge the commit it read, which GitHub refuses once another is the newest; commits that pass some time after their push or never; `stop-all` opened and closed | **Yes**, every CI run that touches a spec: every state of `FactoryMergeMC` (560 of them: two pushes, `stop-all` opened twice), with liveness. Two naive versions must break: a merge that does not name the commit, and a merger that does not look again after GitHub refused |
+| `WarmDependencies.tla` | `main`'s compiled dependencies, kept as files of one GitHub release for cloud sessions (decision 0253; `tools/lib/warm-name.sh` names a file): pushes that change the toolchain and the manifests, go back to an earlier state of them or leave them, each starting a run; one run at a time asking whether its file is there, building it, clearing away one whose sending broke off, sending its own and removing the old ones, cut off at any step; and a session looking for a file, downloading it while it may go, and unpacking it or building without it | **Yes**, every CI run that touches a spec: every state of `WarmDependenciesMC` (63,214 of them: four pushes, up to three names, two files kept), with liveness, deadlock checking on. Four naive versions must break: runs that put up at the same time, a broken-off file that counts as there, a session that unpacks what it got without looking, and a run that asks before its turn |
 | `LiveLook.tla` | Looks at the site after each deploy (`.github/workflows/live.yml`, `.github/deploy/live-look.sh`) while others push and their deploys go out: CI passing or failing each commit, Deploy runs one at a time that let go to a newer push, succeed, or fail and put the site back, and looks that start any time later, take a while, and ask for the newer Deploy runs only once they failed | **Yes**, every CI run that touches a spec: every state of `LiveLookMC` (7,240 of them: three commits, each broken or not), with liveness. Five naive versions must break: a look with the newest `main`, one after a run that put nothing live, one whose every failure counts, one that takes a newer deploy that put the site back for one that was never there, and looks that end one another |
+| `ScenarioClouds.tla` | The cloud account a dashboard scenario connects, beside the autoscaler (`noClouds` in `web/dashboard/tests/steps/fixtures.ts`): scenarios one after another in one team, each connecting an account whose autoscaler is on and turned off a call later or left on, the test server going quiet, and passes that read the account at any time and add a server any time after, to whichever account is there by then | **Yes**, every CI run that touches a spec: every state of `ScenarioCloudsMC` (13 of them), with liveness. Two naive versions must break: turning the account off and nothing else, and an account that stays on after its scenario |
 
 ## What `Idempotency` claims
 
@@ -301,8 +304,13 @@ notice a repeat.
 ## What `AgentUpdate` claims
 
 - `BadNeverPassesCanary`: a bad release never passes its current rollout stage.
-- `NoStageSkipped`: no stage is passed before every server it reached that still calls in and asks for work has taken
-  the release, but for those of a team it is held back from.
+- `NoStageSkipped`: no stage is passed before as many servers run the release as it reaches, but for those of a team it
+  is held back from. They are the very ones it reaches, unless one of those never asks for work or the control planes
+  were out of reach: others may stand in then.
+- `EachStageLastsItsHour`: no stage is passed while a server it waited for has not run the release for an hour.
+- `NobodyBeyondInTheHour`: no server beyond the stage takes the release while one that runs it is in its hour.
+- `NotFinishedInTheHour`, `LastStageLastsAnHour`: the rollout has not finished while a server that took the release before
+  that is in its hour, nor within an hour of its last stage's beginning.
 - `OneTeamDecidesForItself`: one team's servers alone, whatever they say of the release, however many they are and
   whenever they say it, never halt the rollout for another team's servers and never send one back.
 - `FinishedStays`: once the rollout has finished, only the kill switch halts it, and a server that then takes the
@@ -321,15 +329,19 @@ notice a repeat.
 What it does not claim: that no server takes the release once it is halted. An answer to take it may be on its
 way as the kill switch is pressed; that server takes it, and is told to go back at its next claim. Nor that a bad
 release is caught when the agent's own checks pass it: "bad" is a release that fails them or does not start. Nor how
-long anything takes: the hour a stage waits for a server that never asks, and the hour with nobody taking the release
-that says a rollout has finished, are the code's (`QUIET_SECONDS`). Nor that two teams whose servers both lie are not
+long anything takes: that a server's hour and the quiet one pass is a step here, and how long they are is the
+code's (`SOAK_SECONDS`, `QUIET_SECONDS`). It takes for granted that a server that asks for work does so within an hour of
+its stage's beginning while a control plane is there. Nor that two teams whose servers both lie are not
 one person: they halt a rollout that has not finished, when they are a quarter of the teams that took it.
 
 `AgentUpdateMC.must-fail.cfg` advances a stage once its servers have the release, without waiting for their
 health reports: a bad release gets past the canary. `Rollout::advance` waits for every updated server to
 report healthy. `AgentUpdateMC.must-fail-eager.cfg` is the first version of `advance`, which waited only for the
 servers that had taken the release: once the canary was healthy, the early stage was passed before any early
-server had tried it. `advance` now waits for every server the stage reaches. `AgentUpdateMC.must-fail-lost.cfg` writes back what a control plane read, changed, over whatever
+server had tried it. `advance` now waits for every server the stage reaches. `AgentUpdateMC.must-fail-no-hour.cfg`
+is `advance` before 23 December 2026: a stage moved on as its servers called in. `AgentUpdateMC.must-fail-quiet-from-take.cfg`
+adds the hour alone: the quiet hour, counted from the last take, is over before it, so whoever asks takes the release beyond
+the stage. `AgentUpdateMC.must-fail-lost.cfg` writes back what a control plane read, changed, over whatever
 another wrote since: an advance read before the kill switch is written after it, and the rollout runs on. The
 store changes a rollout by compare-and-set. `AgentUpdateMC.must-fail-answer.cfg` tells a server to take the
 release whether or not the record took it: the kill switch pressed in between leaves a server on the release that
@@ -339,7 +351,9 @@ answered it, or that had no one to call, halts a release that runs everywhere.
 `AgentUpdateTeamsMC.must-fail.cfg` is the rule before 21 December 2026: one unhealthy server halted the rollout for
 every team's, whenever it took the release, so any team's server could send every other's back from a release they had
 long run. `AgentUpdateTeamsMC.must-fail-idle.cfg` waits for a server a stage reaches as long as it calls in: one that
-never asks for work keeps the release from everyone.
+never asks for work keeps the release from everyone. `AgentUpdateTeamsMC.must-fail-finishes-at-once.cfg` lets the quiet
+hour in which others stood in for such a server count for the last stage it opens: the first server to take the release
+there finishes the rollout, and no failure after it halts anything.
 
 ## What `AgentRelease` claims
 
@@ -804,7 +818,7 @@ but the relief's label, and its app lands on a server that a person said takes i
 For evening out, `AutoscalerMC.must-fail-even.cfg` moves an app whenever the other server is emptier: a server's only app
 goes to the empty one and, a day later, back, for ever. `AutoscalerMC.must-fail-even-unchecked.cfg` books a decision without
 looking again: two instances each move an app, and the emptiest server becomes the fullest. So the booking asks the rule again
-under the lock `MoveStore::book` holds. `AutoscalerMC.must-fail-even-again.cfg` does not let an app rest whose move was
+under the pool's lock, in `MoveStore::book_even`. `AutoscalerMC.must-fail-even-again.cfg` does not let an app rest whose move was
 cancelled: it comes first again at once, and no other ever moves.
 
 Every model the PRD lists is written: lifecycle, alias swap, auth session, agent update and autoscaler, plus
@@ -862,6 +876,47 @@ file is left with a store key it does not honour. `SshKeyMC.must-fail-dropwithne
 in with the new one: a revocation or a later rotation can remove the new key first, and the old one stays.
 `SshKeyMC.must-fail-noundo.cfg` leaves a losing rotation's key on the server. `SshKeyMC.must-fail-removefirst.cfg`
 removes a revoked key from the server before forgetting it, so the store holds a key the server no longer honours.
+
+Not modelled: a one-time password. An install with one adds the line of the key it read, so a person who revokes or
+rotates in that moment can be left with a line on the server whose private half Weft no longer holds. A turn that gives
+the key up (`SshKeyGivenUp`, below) cannot cause that: it gives nothing up while an install runs.
+
+## What `SshKeyGivenUp` claims
+
+Weft gives a key up by itself, in one step of the store, when it is due: the team has not said to keep it,
+`install_keys.sealed` is past the key's mark, no install over SSH runs, and the newest one does not stand against it
+(decision 0251). What must never happen is said in what the model remembers for itself (which installs' agents have
+called, which installs were made before a revocation), not in the stamps the rule goes by.
+
+- `InstallKeepsItsKey`: Weft itself never gives up a key an install over SSH has still to sign in with. A person's
+  revocation or rotation may end an install, as before. `must-fail-while-running`, `must-fail-two-steps` (an install
+  begins between the look and the forgetting), `must-fail-begin-blind` and `must-fail-overdue-early` break it.
+- `KeptStays`: nor one the team said to keep, from the moment the install that said so begins. The choice stays when one
+  held key replaces another, and ends when the key is revoked. `must-fail-keep-lost` breaks it.
+- `NewKeyWaits`: nor one `rotate-key` made after a revocation, until the agent of an install made after that revocation
+  has called with the server's own key. `must-fail-no-mark` breaks it, and so does `must-fail-mark-used`: an install made
+  before the revocation, whose agent first calls after `rotate-key`, costs the server its new key.
+- `ProvenFirst`: nor one while the newest install over SSH has failed, or has worked and its agent has not called with
+  the server's own key, and no newer install's agent has either. `must-fail-after-failed` breaks it.
+- `NeverLockedOut` and `OthersKept`, as in `SshKey`. `TidyBeside` is its `Tidy` beside the turns: a key given up is off
+  the server too, unless Weft could not reach the server or the control plane stopped before it took the line off.
+- `AllEnd`: every run ends. `DueGoes`: a key that goes on being due is forgotten. `OrdinaryGoes`: the rule shuts out no
+  ordinary install. One made after the key was stored, the newest there is, which worked if it was over SSH and whose
+  agent then calls with the server's own key, ends with no key held, unless the team said to keep it.
+  `SshKeyGivenUpTwoMC.must-fail-never-overdue.cfg` breaks it: an install cut off counts as running for ever.
+  `SshKeyGivenUpRotatedMC.must-fail-mark-moved.cfg` does too: replacing a held key moves its mark, so the install before
+  it counts no more and the new key stays. Only a configuration without a revocation can show that.
+
+There is no clock: an install that never said how it ended counts as failed at any moment after it can no longer sign in.
+Not modelled: a one-time password (above); control planes whose clocks differ (decision 0251); and a call the old agent
+sent before the server was installed again, which can count for the new agent once that one's install key is accepted
+(`InstallKey` has it). "That revocation" is the one the rotation saw. In the moment between the stamp a rotation takes and
+its storing the key, another rotation, an install made and another revocation can all fit: that install then counts as
+later than the key. No configuration has more than one rotation, so none reaches it; TLC finds it with two rotations
+and two revocations.
+
+Nor is it claimed that the agent on the server can still call when the key goes: an older install over SSH whose script
+runs last, after a newer install's agent has called, leaves one that is refused (decision 0251 says why the rule stays).
 
 ## What `Moves` claims
 
@@ -1404,6 +1459,27 @@ Taken from GitHub: it refuses a merge that names another commit than the newest.
 arrives after the look, which GitHub does not hold a merge to, and a force-push away and back within one look, which only
 somebody who may write to the branch can make.
 
+## What `WarmDependencies` claims
+
+- `OnlyWholeUnpacked`: a session never unpacks a file that is not whole.
+- `NeverReplaced`: a whole file is never replaced by another under the same name. One goes only as old, removed by a run
+  that put up a file with another name.
+- `SendsUndisturbed`: no run removes a file that another is still sending.
+- `KeepsItsOwn`: no run removes the file it has just put up.
+- `NewestIsThere`: once `main` rests and its last run is not cut off, a whole file for `main`'s newest state is there and
+  stays, also when an earlier run was cut off while sending.
+- `SessionGoesOn`: a session unpacks a file or builds without one. It never waits for a run.
+
+`WarmDependenciesMC.must-fail-together.cfg` lets runs put up at the same time: one takes the file another is still sending
+for a broken-off one, and removes it. `WarmDependenciesMC.must-fail-halves.cfg` takes a broken-off file for one that is
+there, and the whole one is never made. `WarmDependenciesMC.must-fail-unchecked.cfg` has the session unpack what it got
+without looking. In `WarmDependenciesMC.must-fail-asks-early.cfg` a run asks before its turn: an older push's run that was
+slower to ask takes the newest one's place, or the file a run found is removed as old by the run before it.
+
+Taken as given, though GitHub does not promise it: runs begin to wait in the order of their pushes. Taken from GitHub: of
+the runs that wait in a `concurrency` group only the newest stays, and a release refuses a name it has. Not modelled: an
+old run started again by hand, and what is inside a file. What is attested is a whole file, so being whole stands for both.
+
 ## What `LiveLook` claims
 
 - `RedMeansBroken`: a look is red only over pages that are not as their own commit says.
@@ -1419,3 +1495,16 @@ answer to it.
 
 Taken from GitHub: Deploy runs go one at a time, and a run's number grows with its start. Taken as given: an older commit
 never goes out after a newer one (`not-older.sh`). Not modelled: a person who runs a workflow again.
+
+## What `ScenarioClouds` claims
+
+- `OnlyItsOwn`: a scenario's account never holds a server the autoscaler added, whenever its pass falls and however long
+  the pass takes.
+- `Ends`: a scenario does not wait for the autoscaler.
+
+`ScenarioCloudsMC.must-fail.cfg` turns the account off a call after it is connected, and a pass falls between the two.
+`ScenarioCloudsMC.must-fail-kept.cfg` has the test server call in first and leaves the account after the scenario: a pass
+reads it once the server is quiet, and adds its server to the next scenario's account.
+
+Taken as given: a pass's two reads, of the account and of the servers, are less than half a minute apart. The end of each
+scenario holds the steps to `OnlyItsOwn`: it fails if the activity log says the autoscaler did anything since it began.

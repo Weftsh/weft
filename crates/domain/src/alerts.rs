@@ -156,7 +156,7 @@ pub fn alert_mail(entry: &Activity, to: &EmailAddress, dashboard: &str) -> Mail 
          `weft alerts remove {to}`, or remove it on {dashboard}/team/?tab=alerts\n",
         what = entry.what,
         why = entry.why,
-        when = entry.at.iso8601(),
+        when = entry.at.to_the_minute(),
     );
     Mail { to: to.clone(), subject: subject(&entry.what), text }
 }

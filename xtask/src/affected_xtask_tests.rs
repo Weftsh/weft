@@ -64,6 +64,15 @@ fn tests_xtask_for_the_script_a_merge_waits_for_and_for_the_factorys_own() {
     }
 }
 
+/// `record.test.mjs` runs the real `run.sh`, and no workflow ran it when that alone changed.
+#[test]
+fn tests_xtask_for_every_script_of_the_walk() {
+    for script in ["tools/walk.sh", "tools/walk/walked.sh", "tools/walk/run.sh", "tools/walk/compare.mjs"] {
+        let plan = plan_for(&files(&[script]), &workspace());
+        assert_eq!(plan.rust, crates(&["xtask"]), "{script}");
+    }
+}
+
 #[test]
 fn every_rule_left_out_of_a_full_run_is_a_file_there_is() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");

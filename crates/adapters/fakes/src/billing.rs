@@ -35,7 +35,7 @@ fn promos() -> [(&'static str, weft_domain::Discount); 4] {
 }
 
 #[derive(Debug, Default)]
-struct Held {
+pub(crate) struct Held {
     price: Option<PriceTiers>,
     sessions: BTreeMap<String, (NewCheckout, CheckoutSession)>,
     subscriptions: BTreeMap<String, Subscription>,
@@ -46,6 +46,7 @@ struct Held {
     slow: bool,
     /// Idempotency key → what was credited under it, and the balance transaction's id (decision 0198).
     balance_credits: BTreeMap<String, (Credited, String)>,
+    pub(crate) endpoints: crate::billing_events::Endpoints,
     next: u64,
 }
 
@@ -73,7 +74,7 @@ pub struct Credited {
 /// Stripe as a test sets it up: the plan's price under `PLAN_PRICE`, checkout sessions paid with `pay`,
 /// subscriptions moved with `set_status`.
 #[derive(Debug, Default)]
-pub struct FakeStripe(Mutex<Held>);
+pub struct FakeStripe(pub(crate) Mutex<Held>);
 
 impl FakeStripe {
     /// The price under `PLAN_PRICE` is `tiers` from now on, as an operator who made it wrong.

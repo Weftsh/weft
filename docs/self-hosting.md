@@ -117,7 +117,7 @@ signed; one built without a key checks the sums alone, and says so as it starts 
 `WEFT_RELEASES_URL` naming builds of your own, set `WEFT_RELEASE_PUBLIC_KEY` to your key for them too. The release is
 unpacked in `/var/lib/weft/releases/<version>/`, and both services start `current` there. When the control plane names
 another release, its servers' agents move to it in stages, as they claim work: the canary (1% of servers, at least one), then
-10%, then all, each stage once every server it reached runs the release. An agent takes a release only once Weft's
+10%, then all, each stage once every server it reached has run the release for an hour. An agent takes a release only once Weft's
 signature on its `SHA256SUMS` (`SHA256SUMS.sig`) checks against the key it was built with, keeps the release before
 it, and goes back to it by itself when the new one will not start three times or cannot reach the control plane. A
 server that goes back halts the rollout for its team, servers of several teams for everyone, and `weft agents halt`
@@ -150,10 +150,14 @@ members at once. With it, `WEFT_GITHUB_TOKEN` comments on the pull requests of t
 team's comments come from its own installation of the GitHub App (decision 0092).
 
 Private repositories are read through Weft's GitHub App (decision 0045). Register a GitHub App with "Contents:
-read", "Metadata: read" and "Pull requests: Read and write" (decision 0092), the push, pull request and installation events sent to the same webhook URL with the
-same secret, and its Setup URL at `<WEFT_PUBLIC_URL>/v1/github/installed` ("Redirect on update" on). Give the
-control plane `WEFT_GITHUB_APP_ID`, `WEFT_GITHUB_APP_SLUG` (the name in its address) and `WEFT_GITHUB_APP_KEY` (the
-path of its private key's PEM file), with GitHub sign-in set up as above. Someone who installs it on their own
+read", "Metadata: read" and "Pull requests: Read and write" (decision 0092), its webhook at the same URL with the same
+secret, subscribed to the push and pull request events (GitHub sends every App its installation events), and its Setup
+URL at `<WEFT_PUBLIC_URL>/v1/github/installed` ("Redirect on update" on). As the control plane starts, and once a day
+after, it asks GitHub which events the App is subscribed to, and says in its log what it found. Without push, nothing
+deploys through the App; without pull request, Weft does not hear of pull requests: turn on what the log names under
+"Permissions & events" in the App's settings on GitHub. Give the control plane `WEFT_GITHUB_APP_ID`,
+`WEFT_GITHUB_APP_SLUG` (the name in its address) and `WEFT_GITHUB_APP_KEY` (the path of its private key's PEM file),
+with GitHub sign-in set up as above. Someone who installs it on their own
 account, or on an organisation they are an admin of, comes back through sign-in, and the installation becomes
 their team's alone: `weft github repos` lists what it covers. Each build then clones with a token GitHub gives for
 that one repository, read-only, for an hour, a push the App delivers deploys only that team's projects, and each
@@ -260,7 +264,7 @@ host its settings make it reach, with the port and what for, so the list to allo
 | --- | --- | --- |
 | The database in `WEFT_DATABASE_URL` | Set | What it keeps |
 | `github.com:443` (or `WEFT_GITHUB_URL`) | Sign-in is on | People signing in with GitHub |
-| `api.github.com:443` (or `WEFT_GITHUB_API_URL`) | Sign-in, Weft's GitHub App or `WEFT_GITHUB_TOKEN` | Who signed in, private repositories, pull request comments |
+| `api.github.com:443` (or `WEFT_GITHUB_API_URL`) | Sign-in, Weft's GitHub App or `WEFT_GITHUB_TOKEN` | Who signed in, private repositories, pull request comments, which events the App is sent |
 | `api.digitalocean.com:443`, `api.hetzner.cloud:443`, `api.vultr.com:443` | Always | Servers in a team's own cloud account |
 | `api.vercel.com:443` | Always | Projects imported from Vercel |
 | `api.cloudflare.com:443` or `route53.amazonaws.com:443` | Names published there | Weft's names in DNS |

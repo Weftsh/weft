@@ -107,7 +107,7 @@ fn an_alert_mail_says_what_why_when_where_it_shows_and_how_to_stop() {
     assert_eq!(
         mail.text,
         "srv_1 went offline: its apps keep serving as they were, and deploys to it wait until it is back\n\n\
-         Why: its agent has not called for 2 minutes\nWhen: 2026-12-02T14:03:05.123Z\nTeam: team_gh_acme\n\n\
+         Why: its agent has not called for 2 minutes\nWhen: 2026-12-02 14:04 UTC\nTeam: team_gh_acme\n\n\
          It is in the team's activity log: https://weft.example/team/?tab=activity\n\n\
          ops@example.com gets these because it confirmed Weft's alerts for team_gh_acme. To stop them, run \
          `weft alerts remove ops@example.com`, or remove it on https://weft.example/team/?tab=alerts\n"

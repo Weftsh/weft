@@ -16,6 +16,9 @@ use crate::world::{TOKEN, Weft};
 /// The CPU each request takes where a step says only how an app answered: little, so the server is not busy by it.
 const CPU_PER_REQUEST_MS: u64 = 5;
 
+/// The commit a played server says it built.
+pub(super) const COMMIT: &str = "c0ffeec0ffeec0ffeec0ffeec0ffeec0ffeec0ff";
+
 /// A scenario's clock starts with the epoch, and the control plane keeps no minute that has yet to come: the first
 /// server whose load a scenario tells joins once there have been as many minutes as the autoscaler reads.
 pub(super) fn enough_minutes_have_been(world: &Weft) {
@@ -60,12 +63,23 @@ async fn runs_on(world: &mut Weft, project: &str, server: &str) {
         let made = weft(world, &format!("weft projects create {project} --repo acme/{project}"), TOKEN).await;
         assert_eq!(made.code, 0, "{made:?}");
     }
-    let deployed = weft(world, &format!("weft deploy {project}"), TOKEN).await;
+    deployed_on(world, &format!("weft deploy {project}"), project, server, Some(COMMIT)).await;
+}
+
+/// `command` deploys `project`, and `server` is given the build and says it succeeded: of `commit`, or of a folder.
+pub(super) async fn deployed_on(
+    world: &mut Weft,
+    command: &str,
+    project: &str,
+    server: &str,
+    commit: Option<&str>,
+) {
+    let deployed = weft(world, command, TOKEN).await;
     assert_eq!(deployed.code, 0, "{deployed:?}");
     let job = ask_for_work(world, server).await.job.expect("it is given the build");
     let Work::Build { repo, .. } = &job.work else { panic!("a build, not {:?}", job.work) };
     assert_eq!(repo, &format!("acme/{project}"));
-    let done = serde_json::json!({ "server": server, "succeeded": true });
+    let done = serde_json::json!({ "server": server, "succeeded": true, "commit": commit });
     agent_call(world, "POST", format!("/v1/agent/jobs/{}/report", job.id), Some(done)).await;
 }
 

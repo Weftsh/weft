@@ -21,6 +21,7 @@ use super::Team;
 use super::failure::Failure;
 use super::pages::{Page, escape, form_field, page};
 use crate::analytics::removal;
+use crate::errors::because;
 use crate::state::{AppState, Stores};
 
 /// The team's addresses and settings, behind the token check with the rest of the API.
@@ -179,7 +180,7 @@ pub(super) async fn confirm<S: Stores>(State(state): State<AppState<S>>, body: S
 
 fn unavailable(error: &AlertsError) -> Response {
     let body = format!("<p>{}. Try again in a minute.</p>", escape(&error.to_string()));
-    (StatusCode::SERVICE_UNAVAILABLE, private(page("Not now", &body))).into_response()
+    because(error, (StatusCode::SERVICE_UNAVAILABLE, private(page("Not now", &body))))
 }
 
 /// A page nobody keeps and that sends its address, which holds the link's token, nowhere.

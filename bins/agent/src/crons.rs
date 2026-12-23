@@ -110,7 +110,13 @@ impl Crons {
         // Without it, a project that lets in only the addresses it names would refuse its own crons.
         match self.local_key() {
             Ok(key) => request = request.header(LOCAL_KEY_HEADER, key),
-            Err(error) => eprintln!("cannot read or make {LOCAL_KEY_FILE}: {error}"),
+            Err(error) => {
+                tracing::warn!(
+                    path = LOCAL_KEY_FILE,
+                    %error,
+                    "cannot read or make the key of this server's own requests"
+                );
+            }
         }
         match request.call() {
             Ok(response) => {
@@ -196,8 +202,8 @@ impl crate::Agent {
         let set_right = self.crons.set_right(&table, now);
         let due = match self.crons.take(&table, window) {
             Ok(due) => due,
-            Err(reason) => {
-                eprintln!("{reason}");
+            Err(error) => {
+                tracing::error!(%error, "no cron runs this time");
                 return Vec::new();
             }
         };

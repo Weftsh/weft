@@ -20,7 +20,8 @@ taken back?
   built (decision 0175 is about taking that back too), and the root runtime service stays on the newer release, since it
   never goes back to an older one (decision 0132).
 - **A bad release is halted first, then reverted.** `weft agents halt` tells every server that took it to go back at
-  once, where a revert alone moves them stage by stage, the canary first. The revert then keeps the repository true.
+  once, where a revert alone moves them stage by stage, the canary first and each stage an hour after the one before
+  (decision 0069): hours, until the last server is back. The revert then keeps the repository true.
 - **Without the line nothing changes**: the machine's own setting holds, as before. Reverting the pull request that
   first adds the line comes back to that.
 - **What is not there is not named.** `cargo xtask check` refuses a version without its own section in `CHANGELOG.md`.

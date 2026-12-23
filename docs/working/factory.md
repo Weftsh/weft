@@ -78,7 +78,7 @@ use it. `cargo xtask check` holds this table to what is there.
 | --- | --- | --- |
 | `brief.py` | Every agent that works on one issue or pull request, and anybody who wants to know how one stands | First, in place of asking GitHub for its labels, "Done when", verdicts, findings, checks, conflicts and who else changes the same files |
 | `claim.py` | Every agent that a label starts, except the reviewer when `needs-qa` starts it beside QA: an item has one claim, and there it is QA's. That reviewer neither claims nor moves | Before it begins, to claim the issue or pull request (`mine`, or stop), and as the last thing it does, to move it to its next label |
-| `gates.sh` | Builder, fixer | Before each push, in the background: it installs the tools the gates need, runs every gate the change reaches (`cargo xtask affected`), and says only what failed, why, and what repeats it |
+| `gates.sh` | Builder, fixer | When CI's answer has to be repeated here, in the background, and not before each push (decision 0250): it installs the tools the gates need, runs every gate the change reaches (`cargo xtask affected`), and says only what failed, why, and what repeats it |
 | `merge.py` | The merger | On each pull request it claimed: `--act` to merge the commit it looked at or hand it on, `--to-fixer "why"` when it cannot repair it. Its last line says what to do next |
 | `pictures.py` | QA tester | When a change has something to look at: it makes the page of the before and after pictures, and lists the files to publish. The pictures lie in a folder outside the repository |
 | `usage.py` | A hook at the end of every run. Every agent whose session has more than one repository | There no hook runs, so it is the last command of all, after the next label: see below. It records how many tokens the run used (decision 0249) |
@@ -128,7 +128,8 @@ Two kinds of change ask more of a verdict:
 - A change to the rules, the checks or the pipeline needs the reviewer's `Architecture: sound`: what made it necessary, what
   it lets through that was refused before, whether it keeps the layers, and whether we would still want it in two years.
   `tools/factory-check.sh` holds the list: `CLAUDE.md`, `REVIEW.md`, `docs/working/`, `architecture.json`, `xtask/`, `.github/`, the
-  scripts in `tools/`, `tools/lib/` and `tools/factory/`, and what configures a linter, a test run or the toolchain.
+  scripts in `tools/`, `tools/lib/`, `tools/factory/` and `tools/walk/` (not its areas and recordings), and what configures a
+  linter, a test run or the toolchain.
 
 ## What holds it
 

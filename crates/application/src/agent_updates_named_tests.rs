@@ -96,6 +96,9 @@ fn a_control_plane_gives_way_to_the_release_another_named_after_it() {
     assert_eq!((overview.release.as_str(), overview.stopped), ("1.5.0", None));
     let took = overview.rollout.unwrap().taken().keys().next().unwrap().clone();
     world.claim(&took, "1.5.0", None);
+    world.passes(weft_domain::SOAK_SECONDS - 60, &took, "1.5.0");
+    world.called_in(&servers, "1.3.0");
+    world.passes(60, &took, "1.5.0");
     assert_eq!(world.names("1.5.0").overview().rollout.unwrap().stage, Stage::Early, "and it counts");
     // And so does the kill switch.
     assert_eq!(block_on(old.halt()).unwrap().release, "1.5.0");

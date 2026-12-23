@@ -12,12 +12,12 @@ use weft_ports::ActivityStore;
 
 use super::router;
 use super::tests::{TOKEN, agent, call, state};
-use crate::state::{AppState, InMemory};
+use crate::state::{AppState, Stores};
 
 const HERE: &str = "http://cp.weft.test";
 
 /// A browser signed in with GitHub as `login`: its session cookie.
-pub(super) async fn signed_in(state: &AppState<InMemory>, login: &str) -> String {
+pub(super) async fn signed_in<S: Stores>(state: &AppState<S>, login: &str) -> String {
     let login = GitHubLogin::parse(login).unwrap();
     let user = GitHubUser {
         id: weft_testkit::github_account(&login).id(),

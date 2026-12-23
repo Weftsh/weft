@@ -17,6 +17,8 @@ Each kind of test has one job. Prove a thing at the lowest level that can prove 
 - **No vendor in a test.** Use the fakes. Real S3, SSH and cloud APIs run only in the on-demand contract job.
   Postgres is the one exception (decision 0004): its adapter runs the same contracts on a throwaway local
   server, because the guarantees the models need are its locks.
+- **Each dashboard call has a number of trips to the database** (`CALLS` in `bins/control-plane/src/http/database_trips_tests.rs`),
+  counted on that Postgres. Above it: ask in fewer statements, or raise it and say why. Below it: lower it.
 - **A new adapter passes the port's contract unchanged**: one line, `weft_testkit::object_store_contract!(make())`,
   generates a `#[test]` per case. If the contract must change, it changes for every
   adapter in the same commit.

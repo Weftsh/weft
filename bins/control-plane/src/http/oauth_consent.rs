@@ -22,6 +22,7 @@ use super::oauth::{AUTHORIZE_PATH, resource};
 use super::oauth_consent_page::{Asked, Unsaid, chosen};
 use super::pages::{escape, form_field, page, query_value};
 use super::{asked_at_github, codes};
+use crate::errors::because;
 use crate::state::{AppState, Stores};
 
 /// The fields an authorization is asked with, each named as OAuth names it, in the order the form repeats them.
@@ -240,5 +241,5 @@ pub(super) fn no_longer_a_member<S: Stores>(
 
 fn failed(error: &impl std::fmt::Display) -> Response {
     let why = format!("<p>{}</p>", escape(&error.to_string()));
-    (StatusCode::SERVICE_UNAVAILABLE, page("Sign-in failed", &why)).into_response()
+    because(error, (StatusCode::SERVICE_UNAVAILABLE, page("Sign-in failed", &why)))
 }

@@ -164,3 +164,14 @@ fn says_under_connects_help_what_token_each_provider_takes() {
         assert!(help.contains(&format!("{}: {}", kind.as_str(), kind.token_needs())), "{help}");
     }
 }
+
+/// `weft promote --help` still said "without rebuilding" of every deployment after a preview was built again as
+/// production's (decision 0248): it says what the operation's summary does.
+#[test]
+fn says_of_promote_what_the_contract_says_a_preview_built_again_first() {
+    let root = Cli::command();
+    let about = command_for(&root, &["promote"]).unwrap().get_about().map(ToString::to_string);
+    let promote = OPERATIONS.iter().find(|op| op.id == "deployments.promote").unwrap();
+    assert_eq!(about.as_deref(), Some(promote.summary));
+    assert!(promote.summary.contains("a preview built again first, with production's variables and key"));
+}

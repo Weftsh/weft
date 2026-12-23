@@ -30,9 +30,9 @@ that fewer changes need, which moves to `docs/working/rules.md`.
 ## Commands
 
 ```sh
-cargo xtask check                     # static checks, seconds
-cargo nextest run -p <crate> <name>   # the tests of what you changed
-cargo xtask affected                  # every gate a change reaches, as CI runs them: green before you push
+cargo xtask check                     # static checks, seconds: green before you push
+cargo nextest run -p <crate> <name>   # the tests of what you changed: green before you push
+cargo xtask affected                  # every gate a change reaches: CI runs them on the pull request, you need not
 WEFT_FEATURE=<file> cargo nextest run -p weft-features   # one feature file
 cargo xtask map --write               # after a crate or its description changed
 cargo run -p weft-cli -- reference > skills/weft/reference.md   # after an operation changed, with the next line

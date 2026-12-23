@@ -6,6 +6,7 @@ use std::fmt::Debug;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use tracing::field::{Field, Visit};
+use tracing::instrument::WithSubscriber;
 use tracing::span::{Attributes, Id};
 use tracing::{Event, Subscriber};
 use tracing_subscriber::layer::{Context, SubscriberExt};
@@ -48,6 +49,24 @@ pub fn traced<T>(code: impl FnOnce() -> T) -> (T, Vec<TracedEvent>) {
     let given = tracing::subscriber::with_default(subscriber, code);
     let recorded = std::mem::take(&mut *events.lock().unwrap_or_else(PoisonError::into_inner));
     (given, recorded)
+}
+
+/// Runs `work` as [`traced`] runs code, whichever thread carries it on: the recorder goes with the future. What `work`
+/// starts as a task of its own is not recorded. In a process where other threads trace too, after
+/// [`heard_on_every_thread`].
+pub async fn traced_through<T>(work: impl Future<Output = T>) -> (T, Vec<TracedEvent>) {
+    let events = Arc::new(Mutex::new(Vec::new()));
+    let subscriber = Registry::default().with(Recorder { events: Arc::clone(&events) });
+    let given = work.with_subscriber(subscriber).await;
+    let recorded = std::mem::take(&mut *events.lock().unwrap_or_else(PoisonError::into_inner));
+    (given, recorded)
+}
+
+/// Gives every thread a subscriber, which keeps nothing. `tracing` asks once for the whole process whether a line is
+/// wanted, on the thread that comes to it first: one with no subscriber says no, and then nobody else records it either.
+pub fn heard_on_every_thread() {
+    // A process that has one already is as it should be.
+    let _ = tracing::subscriber::set_global_default(Registry::default());
 }
 
 struct Recorder {
@@ -127,5 +146,25 @@ mod tests {
         assert_eq!(finished.target, "weft::telemetry");
         assert_eq!(finished.fields.get("event").map(String::as_str), Some("job.finished"));
         assert!(outside.spans.is_empty());
+    }
+
+    #[test]
+    fn records_a_line_another_thread_came_to_first() {
+        fn says() {
+            tracing::info!("said");
+        }
+        heard_on_every_thread();
+        let ((), events) = crate::block_on(traced_through(async {
+            std::thread::spawn(says).join().unwrap();
+            says();
+        }));
+        assert_eq!(events.iter().map(TracedEvent::message).collect::<Vec<_>>(), ["said"]);
+    }
+
+    #[test]
+    fn records_what_a_future_traces_and_nothing_after_it() {
+        let ((), events) = crate::block_on(traced_through(async { tracing::info!("inside") }));
+        tracing::info!("after");
+        assert_eq!(events.iter().map(TracedEvent::message).collect::<Vec<_>>(), ["inside"]);
     }
 }

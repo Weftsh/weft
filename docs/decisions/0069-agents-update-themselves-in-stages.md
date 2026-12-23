@@ -1,6 +1,6 @@
 # 0069. Agents update themselves, in stages, with a kill switch
 
-Date: 2026-12-04. Status: accepted; where the signing key is kept, and how the hosted control plane is built, changed by decision 0215.
+Date: 2026-12-04. Status: accepted; a stage lasts an hour since 23 December 2026 (below); where the signing key is kept, and how the hosted control plane is built, changed by decision 0215.
 
 ## Question
 
@@ -148,6 +148,33 @@ number, though the one that was halted may have been good.
 between any two steps: `NamedLastWins`, `NamedAgainStartsAfresh` and `HaltStands`, with the rule before and a control plane
 that does not give way as its must-fails.
 
+## Changed 23 December 2026: a stage lasts an hour
+
+A stage moved on the moment its servers called in, so a release was on every server minutes after the canary took it, and
+nobody had time to see that something was wrong.
+
+- **Each server runs the release for an hour before more do** (`SOAK_SECONDS`), counted from its first call on it
+  (`Taken.healthy_at`). A stage moves on once that hour is over for every server it waits for. With 20 servers the
+  second takes the release an hour after the first called in, and the rest an hour after the second did; with up to ten,
+  all the others go an hour after the first. While any server is in its hour, none beyond the stage takes the release.
+- **The quiet hour begins as the last of those ends** (`QUIET_SECONDS`), where it counted from the last take: that one
+  would be over first, since a server calls in after it took the release. So a server that never asks for work gives its
+  place up an hour after the others' hours are over, or an hour after the start where nobody took the release.
+- **The last stage lasts an hour too before the rollout has finished** (`Rollout.stage_at`). It can begin in a quiet hour:
+  when the control planes were away, or others stood in for a server that never asks. The first server to take the
+  release there would otherwise have finished the rollout, and those that failed after it would have halted nothing. Nor
+  has a rollout finished while a server that took the release has yet to say how it went.
+- **Going back waits for nothing**: a halt, or one unhealthy server for its own team, holds in the middle of the hour.
+- **`weft agents rollout` says what a stage waits for**: servers that do not run the release yet, or the hour of those that
+  do, with the minutes left. There is no way to skip the hour.
+- **A rollout under way as this came** goes on: a healthy server with no time kept, or one from the rollout before, counts
+  from when it took the release.
+
+A server that goes silent after its first call on the release still counts as healthy, as before, and its hour ends like
+any other. `specs/tla/AgentUpdateClaims.tla` holds the rule: `EachStageLastsItsHour`, `NobodyBeyondInTheHour`,
+`NotFinishedInTheHour` and `LastStageLastsAnHour`, with a stage that does not wait, a quiet hour that counts from the last
+take, and a rollout that finishes as its last stage begins as the must-fails.
+
 ## Consequences
 
 - Servers installed before this release start `/usr/local/bin/weft-agent`, which the agent cannot replace (it runs
@@ -157,9 +184,9 @@ that does not give way as its must-fails.
   (`StartLimitIntervalSec=0`), so a release that dies at once is gone back from rather than left stopped.
 - The router's binary is moved with the agent's, and the running router follows it within seconds, handing its
   listening sockets to the new release's router so nobody is refused (decision 0115).
-- A stage moves on as soon as its servers are healthy, with no time to soak. A release that breaks something the
-  agent does not notice by calling in (an app that no longer starts, say) gets past the canary; the agent's own
-  checks can grow.
+- A stage moves on once its servers have run the release for an hour (changed 23 December 2026, below). What the agent
+  does not notice by calling in (an app that no longer starts, say) still gets past the canary unless somebody sees it
+  in that hour and halts the rollout; the agent's own checks can grow.
 - Until the release workflow has the signing key, releases cannot be published: the maintainer adds
   `WEFT_RELEASE_SIGNING_KEY` (an Ed25519 private key, PEM) as a secret and `WEFT_RELEASE_PUBLIC_KEY` (its raw public
   key, hex) as a variable.
