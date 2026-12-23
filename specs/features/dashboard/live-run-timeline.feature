@@ -17,7 +17,7 @@ Feature: The dashboard: live run timeline
     And the live deploy timeline says "Step 2 of 4"
     And the live deploy timeline's header lines up with the steps under it
     When I expand the live deploy timeline on the newest deployment
-    Then the live deploy timeline lists the steps "Clone", "Build", "Health check", "Cutover & TLS"
+    Then the live deploy timeline lists the steps "Clone", "Build", "Health check", "Cutover"
     And the live deploy timeline shows the step "Build" as active with "npm-ci"
     When the build prints the progress "weft:progress step=build retry=2 reason=registry-timeout"
     Then the live deploy timeline shows a retry "Retry 2: registry-timeout"
@@ -42,7 +42,7 @@ Feature: The dashboard: live run timeline
     When I open the project "polish" signed in as "octocat"
     And I open Run details on the newest deployment
     Then the live deploy timeline is on the newest deployment
-    And the live deploy timeline lists the steps "Clone", "Build", "Health check", "Cutover & TLS"
+    And the live deploy timeline lists the steps "Clone", "Build", "Health check", "Cutover"
     And the live deploy timeline has no nested Details toggle
     And the live deploy timeline has no production chip
     And the live deploy timeline omits a ticking elapsed timer
