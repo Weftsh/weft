@@ -7,14 +7,18 @@ import path from "node:path";
 import { test } from "node:test";
 
 const HERE = import.meta.dirname;
+// What passed unwalked while the script listed what ships: compiled into the programs, or what they are built with.
+const ONCE_FORGOTTEN = ["skills/weft/platform.schema.json", "skills/weft/vercel-json-keys.json", "Cargo.toml", "rust-toolchain.toml", ".cargo/config.toml"];
 const PROGRAMS = ["weft", "weft-agent", "weft-router", "weft-control-plane"];
 // Stand-ins for the two that build: what they make holds what it was made from, so a walk of old programs or screens
 // shows. As cargo does, this one leaves a program alone whose code is the same, with the time it was linked at.
 const CARGO = `echo "cargo $*" >> "$BUILT"; mkdir -p target/debug
 for p in ${PROGRAMS.join(" ")}; do cmp -s bins/a.rs target/debug/$p || cp bins/a.rs target/debug/$p; touch -d 2020-01-01 target/debug/$p; done`;
-const PNPM = `echo "pnpm $*" >> "$BUILT"; [ ! -e web/broken ] || { echo "the screens do not build"; exit 1; }
-case "$*" in *dashboard*build) out=web/dashboard/out ;; *site*build) out=web/site/dist ;; *) exit 0 ;; esac
-mkdir -p $out && cp web/d.ts $out/index.html`;
+// And as corepack does, this one takes the version the folder it is started in names, and is another's anywhere else.
+const PNPM = `echo "pnpm $*" >> "$BUILT"; grep -qs packageManager package.json || { echo "ERR_PNPM_BAD_PM_VERSION in $PWD"; exit 1; }
+[ ! -e broken ] || { echo "the screens do not build"; exit 1; }
+case "$*" in *dashboard*build) out=dashboard/out ;; *site*build) out=site/dist ;; *) exit 0 ;; esac
+mkdir -p $out && cp d.ts $out/index.html`;
 // And for the walk itself: one area, whose recording says which programs and screens it was served.
 const RUN = `cd "$1" && mkdir -p "$2/norm" "$2/said" && : > "$2/said/shop.txt" && [ ! -e during.sh ] || sh ./during.sh
 cat target/debug/weft-agent web/dashboard/out/index.html web/site/dist/index.html > "$2/norm/shop.txt"`;
@@ -26,22 +30,25 @@ function tree() {
   const put = (file, text) => { fs.mkdirSync(path.dirname(path.join(at, file)), { recursive: true }); fs.writeFileSync(path.join(at, file), text); };
   const commit = (say) => { git("add", "-A"); git("commit", "-q", "-m", say); };
   const read = (file) => fs.readFileSync(path.join(at, file), "utf8");
-  const { NODE_TEST_CONTEXT, WALK_ONLY, WALK_TREE, WALK_OUT, WALK_CARGO, ...own } = process.env;
+  const { NODE_TEST_CONTEXT, SUDO_USER, WALK_ONLY, WALK_TREE, WALK_OUT, WALK_CARGO, ...own } = process.env;
   const env = { ...own, PATH: `${at}/stand-ins:${process.env.PATH}`, BUILT: path.join(at, "target/built") };
   const start = (shell, script, args, more) => { const ran = spawnSync(shell, [path.join(at, script), ...args], { cwd: at, encoding: "utf8", env: { ...env, ...more } }); return { code: ran.status, said: ran.stdout + ran.stderr }; };
   const run = (...args) => start("sh", "tools/walk/walked.sh", args);
   const walk = (more = {}) => start("bash", "tools/walk.sh", ["record"], more);
   git("init", "-q");
-  for (const file of ["bins/a.rs", "crates/b.rs", "install/c.sh", "web/d.ts", "Cargo.lock", "docs/e.md", "tools/walk/recorded/shop.txt"]) put(file, "one\n");
+  for (const file of ["bins/a.rs", "crates/b.rs", "install/c.sh", "web/d.ts", "Cargo.lock", ...ONCE_FORGOTTEN, "README.md", "docs/README.md", "docs/e.md", "tools/walk/recorded/shop.txt"]) put(file, "one\n");
+  put("web/package.json", '{ "packageManager": "pnpm@10.28.0" }\n');
   put(".gitignore", "target\nout\ndist\nstand-ins\nduring.sh\nbroken\n");
-  for (const [name, does] of [["cargo", CARGO], ["pnpm", PNPM]]) { put(`stand-ins/${name}`, `#!/bin/sh\nset -e\n${does}\n`); fs.chmodSync(path.join(at, "stand-ins", name), 0o755); }
+  const standIn = (name, does) => { put(`stand-ins/${name}`, `#!/bin/sh\nset -e\n${does}\n`); fs.chmodSync(path.join(at, "stand-ins", name), 0o755); };
+  standIn("cargo", CARGO);
+  standIn("pnpm", PNPM);
   put("tools/walk/run.sh", `#!/bin/bash\nset -e\n${RUN}\n`);
   fs.chmodSync(path.join(at, "tools/walk/run.sh"), 0o755);
   for (const tests of ["recorded", "shop"]) put(`tools/walk/${tests}.test.mjs`, "");
-  for (const file of ["walk.sh", "walk/walked.sh"]) fs.copyFileSync(path.join(HERE, "..", file), path.join(at, "tools", file));
+  for (const file of ["walk.sh", "walk/walked.sh", "walk/as-caller.sh"]) fs.copyFileSync(path.join(HERE, "..", file), path.join(at, "tools", file));
   commit("one");
   put("target/built", "");
-  return { at, put, commit, read, run, walk, git, gone: () => fs.rmSync(at, { recursive: true, force: true }) };
+  return { at, put, commit, read, run, walk, git, standIn, gone: () => fs.rmSync(at, { recursive: true, force: true }) };
 }
 
 test("a commit that ships what was walked may be released, whatever else it changed", () => {
@@ -76,6 +83,38 @@ test("one that ships anything else is refused, by name, until somebody says why 
   assert.equal(t.run("note", reason).said, `\n**Released before it was walked by hand:** ${reason}\n`);
   assert.ok(!/^::/m.test(t.run("check", `${reason}\n::set-output name=x::y`).said), "a line of its own is a command to the runner");
   assert.equal(fs.existsSync(path.join(t.at, "told")), false);
+  t.gone();
+});
+
+test("one is refused for any path but those that never ship, also one nobody thought of, or that went", () => {
+  const t = tree();
+  t.walk();
+  t.commit("the recording");
+  const refusedFor = (name) => {
+    const refused = t.run("check");
+    assert.equal(refused.code, 1, name);
+    assert.ok(refused.said.includes(`: ${name}\n`), refused.said);
+    t.git("reset", "-q", "--hard", "HEAD~1");
+    assert.equal(t.run("check").code, 0);
+  };
+  for (const file of [...ONCE_FORGOTTEN, "new/thing.rs"]) {
+    t.put(file, "two\n");
+    t.commit("what the programs hold");
+    refusedFor(file.split("/")[0]);
+  }
+  t.git("rm", "-qr", "install");
+  t.commit("without the install");
+  refusedFor("install");
+  t.put("README.md", "two\n");
+  t.put("docs/README.md", "two\n");
+  t.commit("guides");
+  assert.equal(t.run("check").code, 0);
+  t.put("web/README.md", "in a folder that ships\n");
+  t.commit("another");
+  refusedFor("web");
+  // Git that cannot say what the commit holds is no walk of it.
+  fs.renameSync(path.join(t.at, ".git"), path.join(t.at, "away"));
+  assert.notEqual(t.run("check").code, 0);
   t.gone();
 });
 
@@ -118,6 +157,10 @@ test("a walk of what does not build walks nothing, and one of some areas builds 
 test("a walk of changes no commit holds, or of a tree that moved on meanwhile, is not written down", () => {
   const t = tree();
   const written = () => fs.existsSync(path.join(t.at, "tools/walk/recorded/walked"));
+  t.put("docs/e.md", "a guide being written\n");
+  t.put("new.toml", "");
+  assert.match(t.walk().said, /changes no commit has: \?\? new.toml\n/);
+  fs.rmSync(path.join(t.at, "new.toml"));
   t.put("bins/a.rs", "two\n");
   assert.match(t.walk().said, /changes no commit has/);
   // Put away before the walk ends: what was walked is still what no commit has.
@@ -127,5 +170,36 @@ test("a walk of changes no commit holds, or of a tree that moved on meanwhile, i
   t.put("during.sh", "echo three > bins/a.rs; git -c user.name=walk -c user.email=walk@example.com -c commit.gpgsign=false commit -qam three\n");
   assert.match(t.walk().said, /not written down as walked: .* moved on/);
   assert.equal(written(), false);
+  t.gone();
+});
+
+test("a walk of another checkout leaves what was written down of this one", () => {
+  const t = tree();
+  const other = fs.mkdtempSync(path.join(os.tmpdir(), "weft-walked-other-"));
+  t.git("clone", "-q", t.at, other);
+  t.put("bins/a.rs", "two\n");
+  t.commit("the change");
+  t.walk();
+  const before = t.read("tools/walk/recorded/walked");
+  const said = t.walk({ WALK_TREE: other }).said;
+  assert.match(said, /not written down as walked: .* is not the checkout/);
+  assert.equal(t.read("tools/walk/recorded/walked"), before);
+  assert.equal(t.run("check").code, 0);
+  fs.rmSync(other, { recursive: true, force: true });
+  t.gone();
+});
+
+test("what a walk under sudo builds is built as who called it, where the checkout is theirs", () => {
+  const t = tree();
+  const me = os.userInfo().username;
+  t.standIn("id", `[ "$*" = -u ] && echo 0`);
+  t.standIn("runuser", `echo "as $2" >> "$BUILT"; while [ "$1" != -- ]; do shift; done; shift; exec "$@"`);
+  assert.match(t.walk({ SUDO_USER: me }).said, /as walked/);
+  const built = t.read("target/built").split("\n");
+  assert.equal(built[0], `as ${me}`, "before anything is built");
+  assert.ok(built.some((line) => line.startsWith("cargo build")));
+  t.put("target/built", "");
+  assert.match(t.walk({ SUDO_USER: `not-${me}` }).said, /as walked/);
+  assert.ok(!t.read("target/built").includes("as "), "somebody else's checkout is built as root");
   t.gone();
 });

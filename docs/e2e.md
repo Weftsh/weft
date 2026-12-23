@@ -60,10 +60,11 @@ WALK_TREE=../weft-before WALK_OUT=/tmp/before tools/walk.sh; tools/walk.sh compa
 It takes fifteen to twenty-five minutes on four processors, by what else they do, one area one to six, and needs root,
 runc, buildah, Postgres, `ip` (iproute2), a `pasta` as new as Weft's install puts on a server (on Ubuntu 24.04 an agent
 replaces its own, decision 0202, which it cannot during a walk), and what `gates` needs for the web. A whole walk first
-builds what it walks: the four debug binaries, the dashboard and the marketing site, so root needs `cargo` and `pnpm`
-too (`sudo env "PATH=$PATH" tools/walk.sh`). One of some areas takes what is there, and builds only a marketing site
-that is missing; build the rest with `cargo build -p weft-control-plane -p weft-agent -p weft-router -p weft-cli` and
-`pnpm --dir web/dashboard build`. It installs moto in `~/.cache/weft-walk` once, and makes Chrome's image for previews'
+builds what it walks: the four debug binaries, the dashboard and the marketing site, with the `cargo` and `pnpm` on its
+path (`sudo env "PATH=$PATH" tools/walk.sh`), as you where the checkout is yours, so that it stays yours. One of some
+areas takes what is there, and builds only a marketing site that is missing; build the rest with `cargo build -p
+weft-control-plane -p weft-agent -p weft-router -p weft-cli` and `(cd web && pnpm install --frozen-lockfile && pnpm
+--dir dashboard build)`. It installs moto in `~/.cache/weft-walk` once, and makes Chrome's image for previews'
 screenshots, kept in `~/.cache/weft-walk/images` or the folder `WALK_IMAGES` names (`tools/e2e/chrome-image.sh`; without
 it, their steps say so). On a machine shared with other work, `WALK_PATIENCE=3` waits longer before it says something
 did not happen. It stops what it started when it ends.
@@ -98,9 +99,9 @@ without them its steps say so. Three addresses of 95.217.0.0/24 stand for public
 as a walk runs, so that nothing sent to them leaves it.
 
 A whole walk with no step failing, of a commit with nothing uncommitted beside it, writes `tools/walk/recorded/walked`:
-the commit walked, and what it ships. The Release
-workflow refuses a commit that ships anything else (`tools/walk/walked.sh`, decision 0237), so walk `main` with `record`
-and merge the recordings before a release.
+the commit walked, and git's ids of what may ship of it; not for another checkout's (`WALK_TREE`). The Release workflow
+refuses a commit that ships anything else (`tools/walk/walked.sh`, decision 0237), so walk `main` with `record` and merge
+the recordings before a release.
 
 What takes another machine, a public name or real time stays a flow run by hand: an install over SSH (11, 41, 42), an
 upgrade with the suites' own releases (101, 102), load (103), snapshots (31), edge mode (74).

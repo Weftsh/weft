@@ -20,8 +20,8 @@ TREE=$(cd "${WALK_TREE:-$ROOT}" && pwd) || exit 2
 OUT=${WALK_OUT:-$TREE/target/walk}
 
 # A walk of every area builds what it walks, and with no step failing is written down, for the Release workflow to ask
-# after.
-whole() { [ -n "${WALK_ONLY:-}" ] || sh "$WALK/walked.sh" "$1" "$TREE"; }
+# after. It is built as who called sudo, so that their checkout stays theirs to build in.
+whole() { [ -n "${WALK_ONLY:-}" ] || (cd "$TREE" && "$@" "$TREE"); }
 
 mode=${1:-check}; [ $# -eq 0 ] || shift
 case $mode in
@@ -37,12 +37,12 @@ tests() { local said; said=$(node --test "$@" 2>&1) || { echo "$said"; exit 1; }
 # What was recorded before is not held to anything by a walk that records it anew.
 for test in "$WALK"/*.test.mjs; do [ "$mode" = record ] && [ "${test##*/}" = recorded.test.mjs ] || set -- "$@" "$test"; done
 tests "$@"
-whole build || exit 2
+whole "$WALK/as-caller.sh" sh "$WALK/walked.sh" build || exit 2
 "$WALK/run.sh" "$TREE" "$OUT"; walked=$?
 [ "$walked" -le 1 ] || exit "$walked"
 if [ "$mode" = check ]; then
   node "$WALK/compare.mjs" "$RECORDED" "$OUT" || { echo "read what differs; if it is meant, tools/walk.sh record"; exit 1; }
-  [ "$walked" -ne 0 ] || whole write
+  [ "$walked" -ne 0 ] || whole sh "$WALK/walked.sh" write
   exit "$walked"
 fi
 recorded=0; failed=0; mkdir -p "$RECORDED"
@@ -54,5 +54,5 @@ done
 echo "recorded $recorded areas in tools/walk/recorded; read what changed with git diff"
 # What was just written is held to hold nothing secret.
 tests "$WALK/recorded.test.mjs"
-[ "$failed" -ne 0 ] || [ "$walked" -ne 0 ] || whole write
+[ "$failed" -ne 0 ] || [ "$walked" -ne 0 ] || whole sh "$WALK/walked.sh" write
 exit "$failed"

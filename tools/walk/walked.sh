@@ -6,34 +6,48 @@
 #   tools/walk/walked.sh check [<reason>]    whether HEAD ships what was walked; with a reason it goes on, saying so
 #   tools/walk/walked.sh note [<reason>]     what a release's notes say of it: nothing where HEAD's was walked
 #
-# What ships is known by git's own names for it (the ids of its folders), not by the commit's: a squash, a merge of a
-# guide or a new recording changes the commit and nothing a person runs. It reads no history and no file's contents,
-# so the Release workflow's first job does it on a checkout of this folder alone.
+# A commit is held by git's ids of all that is at its root but what is named here as never reaching a program or a
+# screen, so a path nobody thought of asks for a walk and is not released unwalked. The commit's own id would not do: a
+# squash, a merge of a guide or a new recording changes it and nothing a person runs. It reads no history and no file's
+# contents, so the Release workflow's first job does it on a checkout of this folder alone.
 #
 # A whole walk builds what it walks because only the builders know what is current: cargo leaves a program's time as it
 # was when a change does not reach it, and nothing says which code a folder of screens was made from.
-set -eu
+set -euf
 here=$(cd "$(dirname "$0")" && pwd)
 last=$here/recorded/walked
-ships="bins crates install web Cargo.lock"
+# `cargo xtask check` holds this to the code: nothing under one of these is compiled into a program.
+never="docs specs tools xtask fuzz .claude .githooks .github .semgrep .semgrepignore .unslop .gitignore *.md architecture.json rustfmt.toml"
 
-# Each shipped path of $1's HEAD and git's id for it.
-ids() { for path in $ships; do printf '%s %s\n' "$path" "$(git -C "$1" rev-parse "HEAD:$path")"; done; }
+# What is at the root of $1's HEAD and may ship, each with git's id for it.
+ids() {
+  tree=$(git -C "$1" ls-tree --full-tree HEAD) || return 1
+  echo "$tree" | while read -r _ _ id path; do
+    # shellcheck disable=SC2254
+    for left in $never; do case $path in $left) continue 2 ;; esac; done
+    echo "$path $id"
+  done
+}
 
-# The shipped paths of this script's HEAD that differ from the last walked, or that nobody has walked.
-differing() { ids "$here" | while read -r path id; do grep -qxF "$path $id" "$last" 2>/dev/null || printf ' %s' "$path"; done; }
+# What differs between this script's HEAD and the last walked, by name: all of it where nobody has walked.
+differing() {
+  now=$(ids "$here") || return 1
+  { echo "$now"; grep -Ev '^(#|commit )' "$last" 2>/dev/null || true; } | sort | uniq -u | cut -d ' ' -f 1 | sort -u | sed 's/^/ /' | tr -d '\n'
+}
 walked() { sed -n 's/^commit //p' "$last" 2>/dev/null || true; }
 # A reason is one line, whatever it was given as: a new line of a log may be a command to the runner. Spaces alone are
 # none.
 reason=$(printf '%s' "${2:-}" | tr '[:space:]' ' ' | sed 's/^ *//; s/ *$//')
-# What of $1 that ships no commit has.
-# shellcheck disable=SC2086
-uncommitted() { git -C "$1" status --porcelain -- $ships; }
+# What of $1 that may ship no commit has.
+uncommitted() (
+  cd "$1"; for left in $never; do set -- "$@" ":(exclude,glob)$left"; done
+  shift; git status --porcelain -- . "$@"
+)
 
 case ${1:-} in
   build)
     tree=$(cd "${2:?usage: walked.sh build <tree>}" && pwd); cd "$tree"
-    mkdir -p target; rm -f target/walk-built
+    mkdir -p target; rm -f target/walk-built target/walk-build.log
     commit=$(git rev-parse HEAD); changed=$(uncommitted "$tree")
     [ -z "$changed" ] || echo "this walk will not be written down for a release: $tree holds changes no commit has: $changed"
     made() { # <what> <command>...
@@ -43,21 +57,26 @@ case ${1:-} in
     # Where run.sh starts them from, whatever folder this shell has cargo build in.
     made "the four programs" "${WALK_CARGO:-cargo}" build --locked --target-dir "$tree/target" -p weft-control-plane -p weft-agent -p weft-router -p weft-cli
     export CI=true # pnpm asks nothing
-    made "what the screens are built with" pnpm --dir web install --frozen-lockfile
-    made "the dashboard" pnpm --dir web/dashboard build
-    made "weft.sh" pnpm --dir web/site build
+    # From web/, whose package.json names pnpm's version: corepack takes another one anywhere above it.
+    in_web() { (cd "$tree/web" && "$@"); }
+    made "what the screens are built with" in_web pnpm install --frozen-lockfile
+    made "the dashboard" in_web pnpm --dir dashboard build
+    made "weft.sh" in_web pnpm --dir site build
     [ -n "$changed" ] || echo "$commit" > target/walk-built ;;
   write)
     tree=$(cd "${2:?usage: walked.sh write <tree>}" && pwd)
+    # The recordings here are this checkout's: another's commit beside them would have its release refused.
+    [ "$(git -C "$tree" rev-parse --show-toplevel)" = "$(git -C "$here" rev-parse --show-toplevel)" ] || { echo "not written down as walked: $tree is not the checkout these recordings are in"; exit 0; }
     changed=$(uncommitted "$tree")
     [ -z "$changed" ] && [ -s "$tree/target/walk-built" ] || { echo "not written down as walked: $tree holds, or held when it was built, changes no commit has: $changed"; exit 0; }
     built=$(cat "$tree/target/walk-built"); now=$(git -C "$tree" rev-parse HEAD)
     [ "$built" = "$now" ] || { echo "not written down as walked: $built was, and $tree moved on to $now meanwhile"; exit 0; }
-    { echo "# The last commit walked whole with no step failing, and git's ids of what it ships (tools/walk/walked.sh)."
-      echo "commit $now"; ids "$tree"; } > "$last"
+    what=$(ids "$tree")
+    { echo "# The last commit walked whole with no step failing, and git's ids of what may ship of it (tools/walk/walked.sh)."
+      echo "commit $now"; echo "$what"; } > "$last"
     echo "wrote down $(git -C "$tree" rev-parse --short HEAD) as walked in tools/walk/recorded/walked" ;;
   check)
-    differs=$(differing)
+    differs=$(differing) || exit 1
     [ -n "$differs" ] || { echo "what this commit ships was walked at $(walked)"; exit 0; }
     since=$(walked)
     [ -z "$reason" ] || { echo "released without a walk (changed since ${since:-ever}:$differs): $reason"; exit 0; }
@@ -66,7 +85,8 @@ case ${1:-} in
     echo "merge tools/walk/recorded. Or start the release again with a reason in \`unwalked\`, which goes in its notes."
     exit 1 ;;
   note)
-    [ -n "$reason" ] && [ -n "$(differing)" ] || exit 0
+    differs=$(differing) || exit 1
+    [ -n "$reason" ] && [ -n "$differs" ] || exit 0
     printf '\n**Released before it was walked by hand:** %s\n' "$reason" ;;
   *) sed -n '2,/^set/{/^set/d;s/^# \{0,1\}//;p}' "$0"; exit 2 ;;
 esac
