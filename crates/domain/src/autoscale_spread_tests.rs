@@ -50,7 +50,7 @@ fn spread_of(app: &str, on: &str, phase: SpreadPhase, made_at: u64) -> Spread {
 }
 
 fn pool(servers: Vec<PoolServer>, spreads: Vec<Spread>) -> Pool {
-    Pool { servers, waiting_mb: 0, max_servers: 3, spreads }
+    Pool { servers, waiting_mb: 0, max_servers: 3, spreads, under_way: vec![] }
 }
 
 fn decide_now(pool: &Pool, last_action: Option<Timestamp>) -> Scaling {

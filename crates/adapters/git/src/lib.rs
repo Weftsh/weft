@@ -21,6 +21,10 @@ const WITHIN: Duration = Duration::from_secs(20 * 60);
 /// The most kept of what git prints: a commit's message is as long as whoever wrote it liked.
 const MOST_PRINTED: u64 = 1024 * 1024;
 
+/// The fewest characters at the end of a line git said that are taken for the beginning of a token: fewer give nothing of
+/// it away, and end many a word.
+const SHORTEST_BEGUN: usize = 5;
+
 /// Clones `<base>/<owner>/<name>.git`. `base` is `https://github.com` in production.
 #[derive(Debug, Clone)]
 pub struct GitSource {
@@ -81,7 +85,10 @@ impl Source for GitSource {
             SourceError::NotFound(_) => {
                 SourceError::NotFound(format!("{repo} at {}", commit.unwrap_or(branch)))
             }
-            other => other,
+            SourceError::Failed(why) => SourceError::Failed(match token {
+                Some(token) => without(token, &why),
+                None => why,
+            }),
         })?;
         let head = self.git(&["-C", &into_text, "rev-parse", "HEAD"], &[])?;
         Ok(Fetched { commit: head.trim().to_owned(), note: self.note(&into_text) })
@@ -100,7 +107,7 @@ impl GitSource {
     /// Git's settings, as environment variables, that send `token` to this source's host and nowhere else: the
     /// header is scoped to the host's URL, and redirects, which could lead elsewhere, are not followed.
     fn with_token(&self, token: &RepoToken) -> Vec<(String, String)> {
-        let basic = STANDARD.encode(format!("x-access-token:{}", token.reveal()));
+        let basic = basic(token);
         [
             ("GIT_CONFIG_COUNT", "2".to_owned()),
             ("GIT_CONFIG_KEY_0", format!("http.{}/.extraheader", self.base)),
@@ -132,6 +139,30 @@ impl GitSource {
         })?;
         said(&output)
     }
+}
+
+/// `token` as git sends it.
+fn basic(token: &RepoToken) -> String {
+    STANDARD.encode(format!("x-access-token:{}", token.reveal()))
+}
+
+/// What git `said` without `token`, in either form: git says on what its host tells it, and a host can say back what it
+/// was sent. Git can be stopped in the middle of saying it, so a beginning of it at the end of a line goes too, also
+/// before the spaces git puts after each line of its host's.
+fn without(token: &RepoToken, said: &str) -> String {
+    let mut said = said.to_owned();
+    for secret in [basic(token).as_str(), token.reveal()].into_iter().filter(|secret| !secret.is_empty()) {
+        let line = |line: &str| {
+            let line = line.replace(secret, "[redacted]");
+            let text = line.trim_end();
+            let after = line.strip_prefix(text).unwrap_or_default();
+            let mut begun = (SHORTEST_BEGUN..secret.len()).rev().filter_map(|length| secret.get(..length));
+            let kept = begun.find_map(|begun| text.strip_suffix(begun));
+            kept.map(|kept| format!("{kept}[redacted]{after}")).unwrap_or(line)
+        };
+        said = said.split_inclusive(['\n', '\r']).map(line).collect();
+    }
+    said
 }
 
 /// What git printed, or why it failed.

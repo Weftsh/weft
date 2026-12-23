@@ -1,7 +1,9 @@
 //! The autoscaler moves one app off a busy server to a quiet one (decision 0093), as a drain moves its apps (decision
 //! 0071): booked by compare-and-set, then staged, handed over and switched as the agents report. The server it leaves
-//! keeps taking apps; nothing more is booked off it.
+//! keeps taking apps; nothing more is booked off it. One app off a full server onto an emptier one, to even them out
+//! (decision 0246), goes the same way, but is booked only while the pool is as it was when that was decided.
 
+use weft_domain::autoscale_even::EvenSeen;
 use weft_domain::{EnvTarget, Move, MoveCause, MoveId, MovePhase, ProjectId, ServerId};
 use weft_ports::{ActivityStore, Clock, DomainStore, Ids, MoveStore, ProjectStore, ServerStore, SpreadStore};
 
@@ -26,12 +28,37 @@ where
         project: &ProjectId,
         environment: EnvTarget,
     ) -> Result<Option<Move>, MoveError> {
+        let Some(booking) = self.off(from, to, project, environment).await? else { return Ok(None) };
+        Ok(self.servers.book(booking.clone()).await?.then_some(booking))
+    }
+
+    /// Books the same move to even the two servers out, unless anything `relieve` asks has changed, or anything else of the
+    /// pool as it was `seen`: the store checks all of it in one step (`specs/tla/Autoscaler.tla`).
+    pub async fn even(
+        &self,
+        from: &ServerId,
+        to: &ServerId,
+        (project, environment): (&ProjectId, EnvTarget),
+        seen: &EvenSeen,
+    ) -> Result<Option<Move>, MoveError> {
+        let Some(booking) = self.off(from, to, project, environment).await? else { return Ok(None) };
+        Ok(self.servers.book_even(booking.clone(), seen).await?.then_some(booking))
+    }
+
+    /// The autoscaler's move of `project`'s `environment` off `from`, to book; `None` if it is placed there no longer.
+    async fn off(
+        &self,
+        from: &ServerId,
+        to: &ServerId,
+        project: &ProjectId,
+        environment: EnvTarget,
+    ) -> Result<Option<Move>, MoveError> {
         let placements = self.servers.placements().await?;
         let placed = placements.iter().find(|p| &p.project == project && p.environment == environment);
         let Some(placement) = placed.filter(|p| &p.server == from) else { return Ok(None) };
         let now = self.clock.now();
         let id = MoveId::parse(&self.ids.next("mov")).map_err(|e| MoveError::Unavailable(e.to_string()))?;
-        let booking = Move {
+        Ok(Some(Move {
             id,
             team: self.team.clone(),
             project: project.clone(),
@@ -45,7 +72,6 @@ where
             changed_at: now,
             names_at: None,
             why: None,
-        };
-        Ok(self.servers.book(booking.clone()).await?.then_some(booking))
+        }))
     }
 }

@@ -91,7 +91,7 @@ impl TeamId {
     }
 }
 
-fn is_id(value: &str) -> bool {
+pub(crate) fn is_id(value: &str) -> bool {
     !value.is_empty()
         && value.len() <= 64
         && value.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '-')

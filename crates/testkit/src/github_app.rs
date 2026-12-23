@@ -1,6 +1,7 @@
 //! The `GitHubApp` contract: `weft_testkit::github_app_contract!((app, guard))`, where `app` can also install
 //! itself on an account (`AppHost`), as a test sets up GitHub. A token reads one repository the installation
 //! covers, and nothing it does not (decision 0045); another writes one repository's pull requests (decision 0092).
+//! The events are exactly those the App is subscribed to.
 
 use weft_domain::{AccountKind, InstallationAccount, RepoRef};
 use weft_ports::{GitHubApp, GitHubError, InstalledRepo};
@@ -11,6 +12,8 @@ pub trait AppHost: GitHubApp {
     fn install(&self, id: u64, account: &str, kind: AccountKind, repos: &[(&str, bool)]);
     /// Names `repo`'s default branch; every repository's is `main`, as GitHub makes them, until then.
     fn name_default_branch(&self, repo: &str, branch: &str);
+    /// Subscribes the App to exactly `events`, in its settings.
+    fn subscribe(&self, events: &[&str]);
 }
 
 fn repo(name: &str) -> RepoRef {
@@ -86,6 +89,14 @@ pub async fn gives_a_token_that_writes_the_pull_requests_of_a_covered_repository
     assert!(matches!(app.comment_token(404, &repo("acme/shop")).await, Err(GitHubError::Refused(_))));
 }
 
+pub async fn says_exactly_the_events_the_app_is_subscribed_to(app: &impl AppHost) {
+    for subscribed in [&["push", "pull_request"][..], &["issues", "push"], &[]] {
+        app.subscribe(subscribed);
+        let events = app.events().await.unwrap();
+        assert_eq!(events, subscribed.iter().map(|event| (*event).to_owned()).collect());
+    }
+}
+
 #[macro_export]
 macro_rules! github_app_contract {
     (async $make:expr, $run:path) => {
@@ -95,7 +106,8 @@ macro_rules! github_app_contract {
             $crate::__contract_cases!(github_app; async $make, $run;
                 says_which_account_an_installation_is_on, lists_the_repositories_an_installation_covers,
                 says_each_repositorys_default_branch, gives_a_token_for_a_covered_repository, refuses_a_token_for_a_repository_it_does_not_cover,
-                gives_a_token_that_writes_the_pull_requests_of_a_covered_repository_alone);
+                gives_a_token_that_writes_the_pull_requests_of_a_covered_repository_alone,
+                says_exactly_the_events_the_app_is_subscribed_to);
         }
     };
     ($make:expr) => {
@@ -105,7 +117,8 @@ macro_rules! github_app_contract {
             $crate::__contract_cases!(github_app; sync $make;
                 says_which_account_an_installation_is_on, lists_the_repositories_an_installation_covers,
                 says_each_repositorys_default_branch, gives_a_token_for_a_covered_repository, refuses_a_token_for_a_repository_it_does_not_cover,
-                gives_a_token_that_writes_the_pull_requests_of_a_covered_repository_alone);
+                gives_a_token_that_writes_the_pull_requests_of_a_covered_repository_alone,
+                says_exactly_the_events_the_app_is_subscribed_to);
         }
     };
 }

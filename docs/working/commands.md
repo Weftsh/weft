@@ -4,7 +4,7 @@ Every command and tool of this repo. `CLAUDE.md` has the few a change needs; fin
 
 ```sh
 cargo xtask gates          # every gate on every crate: green here means green in CI
-cargo xtask affected       # the gates on what changed since origin/main, as CI runs them: the quick loop
+cargo xtask affected       # the gates on what changed since origin/main, as CI runs them: to repeat its answer here, not before each push
 cargo xtask check          # static checks only, no compiling (seconds): architecture, file sizes, crate map, secrets, the Rust rule pack
 cargo xtask plan --base origin/main   # which of CI's legs a change starts, as ci.yml asks it (decision 0215)
 cargo xtask pre-commit     # formatting, static checks, clippy, and the web lint when a web file is staged: what the git hook runs

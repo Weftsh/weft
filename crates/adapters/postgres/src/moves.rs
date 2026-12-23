@@ -3,13 +3,14 @@
 //! transaction; and a failed server's apps placed elsewhere under the same lock (decision 0177), a serving spread of
 //! the app on the server it lands on becoming its home in the same transaction (decision 0178).
 
+use weft_domain::autoscale_even::EvenSeen;
 use weft_domain::{
-    EnvTarget, Move, MoveCause, MoveEvent, MoveId, MovePhase, Need, Placement, ProjectId, ServerId,
-    SpreadPhase, TeamId, Timestamp, without_nul,
+    EnvTarget, Move, MoveCause, MoveEvent, MoveId, MovePhase, Placement, ProjectId, ServerId, SpreadPhase,
+    TeamId, Timestamp, without_nul,
 };
 use weft_ports::{MoveStore, ServerStoreError};
 
-use crate::pool::{locked, megabytes};
+use crate::pool::locked;
 use crate::servers::unavailable;
 use crate::{PgStores, corrupt, millis, readable, timestamp};
 
@@ -53,6 +54,8 @@ macro_rules! move_columns {
     };
 }
 
+#[path = "moves_booking.rs"]
+mod booking;
 #[path = "moves_of_team.rs"]
 mod of_team;
 
@@ -103,49 +106,6 @@ async fn exists(
     query: sqlx::query::QueryScalar<'_, sqlx::Postgres, bool, sqlx::postgres::PgArguments>,
 ) -> Result<bool, ServerStoreError> {
     query.fetch_one(&mut **tx).await.map_err(unavailable)
-}
-
-/// Whether `booking` may be booked, read under the pool's lock.
-async fn may_book(tx: &mut Tx, booking: &Move) -> Result<bool, ServerStoreError> {
-    let placed_there = exists(
-        tx,
-        sqlx::query_scalar(
-            "SELECT EXISTS (SELECT 1 FROM placements WHERE project = $1 AND environment = $2 AND server = $3)",
-        )
-        .bind(booking.project.as_str())
-        .bind(booking.environment.as_str())
-        .bind(booking.from.as_str()),
-    )
-    .await?;
-    let target_takes_it = exists(
-        tx,
-        sqlx::query_scalar(
-            "SELECT EXISTS (SELECT 1 FROM servers WHERE id = $1 AND standing = 'active' AND team = $2 \
-             AND (labels IS NULL OR $3 = ANY (string_to_array(labels, ','))))",
-        )
-        .bind(booking.to.as_str())
-        .bind(booking.team.as_str())
-        .bind(Need::for_environment(booking.environment).label.as_str()),
-    )
-    .await?;
-    let in_the_way = exists(
-        tx,
-        sqlx::query_scalar(concat!(
-            "SELECT EXISTS (SELECT 1 FROM moves WHERE (",
-            in_flight!(),
-            " AND project = $1 AND environment = $2) OR (",
-            under_way!(),
-            " AND (from_server IN ($3, $4) OR to_server IN ($3, $4))))"
-        ))
-        .bind(booking.project.as_str())
-        .bind(booking.environment.as_str())
-        .bind(booking.from.as_str())
-        .bind(booking.to.as_str()),
-    )
-    .await?;
-    let spread_there =
-        crate::spreads::spread_there(tx, &booking.project, booking.environment, &booking.to).await?.is_some();
-    Ok(placed_there && target_takes_it && !in_the_way && !spread_there)
 }
 
 /// Places `app` on `to`, only while it is still placed on the server it names.
@@ -238,33 +198,19 @@ async fn end_caught(tx: &mut Tx, app: &Placement, now: Timestamp, why: &str) -> 
 
 impl MoveStore for PgStores {
     async fn book(&self, booking: Move) -> Result<bool, ServerStoreError> {
-        let mut tx = locked(self).await?;
-        if !may_book(&mut tx, &booking).await? {
-            tx.rollback().await.map_err(unavailable)?;
-            return Ok(false);
-        }
-        let done = sqlx::query(concat!(
-            "INSERT INTO moves (",
-            move_columns!(),
-            ") VALUES ($1, $2, $3, $4, $5, $6, $7, 'booked', $8, $9, $10, $11, $12) ON CONFLICT (id) DO NOTHING"
-        ))
-        .bind(booking.id.as_str())
-        .bind(booking.team.as_str())
-        .bind(booking.project.as_str())
-        .bind(booking.environment.as_str())
-        .bind(booking.from.as_str())
-        .bind(booking.to.as_str())
-        .bind(megabytes(booking.memory_mb))
-        .bind(booking.cause.as_str())
-        .bind(millis(booking.booked_at))
-        .bind(millis(booking.changed_at))
-        .bind(booking.names_at.map(millis))
-        .bind(&booking.why)
-        .execute(&mut *tx)
-        .await
-        .map_err(unavailable)?;
-        tx.commit().await.map_err(unavailable)?;
-        Ok(done.rows_affected() == 1)
+        booking::book(self, booking, None).await
+    }
+
+    async fn book_even(&self, booking: Move, seen: &EvenSeen) -> Result<bool, ServerStoreError> {
+        booking::book(self, booking, Some(seen)).await
+    }
+
+    async fn last_move(
+        &self,
+        project: &ProjectId,
+        environment: EnvTarget,
+    ) -> Result<Option<Move>, ServerStoreError> {
+        booking::last_move(self, project, environment).await
     }
 
     async fn advance(

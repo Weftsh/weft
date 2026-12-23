@@ -170,9 +170,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           WAITS_ON: conformance-judge upgrade load
         run: |
-          passed=$(for run in $(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/heavy.yml/runs?head_sha=$GITHUB_SHA&per_page=100" --jq '.workflow_runs[].id'); do
-            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs?per_page=100" --jq '.jobs[] | select(.conclusion == "success") | .name'
-          done)
+          # Each question on a line of its own: inside `$(for ...)` a failed one would read as "not yet passed".
+          runs=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/heavy.yml/runs?head_sha=$GITHUB_SHA&per_page=100" --jq '.workflow_runs[].id')
+          passed=""
+          for run in $runs; do
+            jobs=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs?per_page=100" --jq '.jobs[] | select(.conclusion == "success") | .name')
+            passed+="$jobs"$'\n'
+          done
           missing=""
           for job in $WAITS_ON; do
             grep -qxF "$job" <<< "$passed" || missing="$missing ${job%-judge}"
