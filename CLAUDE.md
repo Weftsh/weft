@@ -17,6 +17,7 @@ that fewer changes need, which moves to `docs/working/rules.md`.
 | Something fails and you do not see why | `tools/known.sh <word>...`: the known fixes that hold those words, then `docs/solutions/` |
 | A command or tool not below | `grep` in `docs/working/commands.md` |
 | Whose turn it is, what a label means, what your job is | `docs/working/factory.md` |
+| Claiming work, changing a state label | "The scripts" in `docs/working/factory.md` (`tools/factory/`) |
 | A new feature, a race, a new crate, a release | `docs/working/flow.md` |
 | A new crate, port, vendor, operation or migration | `docs/working/architecture.md`, `architecture.json` |
 | Which kind of test, and where it goes | `docs/working/testing.md` |

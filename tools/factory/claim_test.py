@@ -1,0 +1,280 @@
+"""What claim.py answers, over a made-up GitHub in place of the `gh` program. No network.
+
+Two that ask at the same moment are run as every order of their calls that matters (specs/tla/FactoryClaims.tla): the
+second runs whole between two calls of the first, once for each place between them."""
+
+import contextlib
+import io
+import json
+import re
+import subprocess
+import sys
+import unittest
+from datetime import datetime, timedelta, timezone
+from unittest import mock
+
+sys.dont_write_bytecode = True
+import claim
+
+REPO = "x/y"
+
+
+def ago(minutes):
+    return (datetime.now(timezone.utc) - timedelta(minutes=minutes)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+class GitHub:
+    """Items with their labels, events and reactions, asked as `gh api -i -X <method> <path>` asks."""
+
+    def __init__(self):
+        self.items, self.events, self.eyes = {}, {}, {}
+        self.asked, self.before, self.fails, self.made = [], {}, None, 100
+
+    def item(self, number, *labels, minutes=120, **more):
+        names = [{"name": name} for name in labels]
+        self.items[number] = {"number": number, "state": "open", "created_at": ago(minutes), "labels": names, **more}
+        self.events[number] = [labeled(name, 60 * 5) for name in labels]
+        self.eyes[number] = []
+
+    def labels(self, number):
+        return [label["name"] for label in self.items[number]["labels"]]
+
+    def run(self, argv, **_):
+        assert argv[:4] == ["gh", "api", "-i", "-X"], argv
+        method, path, fields = argv[4], argv[5], argv[7::2]
+        self.asked.append(f"{method} {path}")
+        # What somebody else does just before this call, once.
+        self.before.pop(len(self.asked), lambda: None)()
+        if self.fails and re.search(self.fails, self.asked[-1]):
+            return subprocess.CompletedProcess(argv, 1, "", "error connecting to api.github.com")
+        code, body = self.answer(method, path, fields)
+        printed = f"HTTP/2.0 {code} Said\r\nContent-Type: application/json\r\n\r\n"
+        printed += "" if body is None else json.dumps(body)
+        return subprocess.CompletedProcess(argv, 0 if code < 300 else 1, printed, "")
+
+    def answer(self, method, path, fields):
+        path, _, query = path.partition("?")
+        page = int((re.search(r"\bpage=(\d+)", query) or [0, 1])[1]) - 1
+        paged = lambda rows: (200, rows[page * 100 : page * 100 + 100])
+        if path == f"repos/{REPO}/issues":
+            label = re.search(r"labels=([^&]+)", query)[1]
+            return paged([i for n, i in self.items.items() if i["state"] == "open" and label in self.labels(n)])
+        number, _, rest = path.removeprefix(f"repos/{REPO}/issues/").partition("/")
+        number = int(number)
+        eyes = self.eyes[number]
+        if (method, rest) == ("GET", ""):
+            return 200, self.items[number]
+        if (method, rest) == ("GET", "events"):
+            return paged(self.events[number])
+        if (method, rest) == ("GET", "reactions"):
+            return paged(list(eyes))
+        if (method, rest) == ("POST", "reactions"):
+            there = [r for r in eyes if r["content"] == "eyes" and r["user"]["login"] == "duet"]
+            if there:
+                return 200, there[0]
+            eyes.append(self.reaction(0))
+            return 201, eyes[-1]
+        if method == "DELETE" and rest.startswith("reactions/"):
+            left = [r for r in eyes if r["id"] != int(rest.removeprefix("reactions/"))]
+            gone, self.eyes[number] = len(left) < len(eyes), left
+            return (204, None) if gone else (404, {"message": "Not Found"})
+        if method == "DELETE" and rest.startswith("labels/"):
+            name = rest.removeprefix("labels/")
+            if name not in self.labels(number):
+                return 404, {"message": "Label does not exist"}
+            self.items[number]["labels"] = [x for x in self.items[number]["labels"] if x["name"] != name]
+            return 200, self.items[number]["labels"]
+        if (method, rest) == ("POST", "labels"):
+            for name in (field.removeprefix("labels[]=") for field in fields):
+                self.items[number]["labels"].append({"name": name})
+                self.events[number].append(labeled(name, 0))
+            return 200, self.items[number]["labels"]
+        raise AssertionError(f"nobody expected {method} {path}")
+
+    def reaction(self, minutes, login="duet", content="eyes"):
+        self.made += 1
+        return {"id": self.made, "content": content, "user": {"login": login}, "created_at": ago(minutes)}
+
+    def changed(self):
+        return [asked for asked in self.asked if not asked.startswith("GET ")]
+
+
+def labeled(name, minutes):
+    return {"event": "labeled", "label": {"name": name}, "created_at": ago(minutes)}
+
+
+class Asked(unittest.TestCase):
+    def setUp(self):
+        self.hub = GitHub()
+        self.hub.item(7, "building")
+        for patch in (
+            mock.patch.object(claim.subprocess, "run", self.hub.run),
+            mock.patch.dict(claim.os.environ, {"FACTORY_ACCOUNT": "duet"}),
+        ):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def ask(self, *args):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = claim.main([REPO, *(str(arg) for arg in args)])
+        self.assertEqual(code, 1 if out.getvalue().startswith("error") else 0)
+        return out.getvalue().strip()
+
+
+class Claiming(Asked):
+    def test_the_first_gets_an_item_and_the_next_does_not(self):
+        self.assertEqual(self.ask("building", 7), "mine 7")
+        self.assertEqual(self.ask("building", 7), "taken 7")
+
+    def test_of_two_that_ask_at_once_one_gets_it_whatever_the_order_of_their_calls(self):
+        for claimed, calls in (("never", 4), ("two hours ago", 6)):
+            for place in range(1, calls + 1):
+                with self.subTest(claimed=claimed, place=place):
+                    self.hub.item(7, "building")
+                    self.hub.eyes[7] = [] if claimed == "never" else [self.hub.reaction(120)]
+                    self.hub.asked, other = [], []
+                    self.hub.before = {place: lambda other=other: other.append(self.ask("building", 7))}
+                    answers = [self.ask("building", 7), *other]
+                    self.assertEqual(sorted(answers), ["mine 7", "taken 7"])
+
+    def test_a_claim_lasts_an_hour(self):
+        self.hub.eyes[7] = [self.hub.reaction(55)]
+        self.assertEqual(self.ask("building", 7), "taken 7")
+        self.hub.eyes[7] = [self.hub.reaction(65)]
+        self.assertEqual(self.ask("building", 7), "mine 7")
+
+    def test_a_claim_ends_when_the_label_is_put_on_again_also_after_a_hundred_events(self):
+        self.hub.eyes[7] = [self.hub.reaction(20)]
+        self.hub.events[7] += [labeled("needs-plan", 10)] * 120
+        self.assertEqual(self.ask("building", 7), "taken 7")
+        self.hub.events[7].append(labeled("building", 5))
+        self.assertEqual(self.ask("building", 7), "mine 7")
+
+    def test_what_others_reacted_with_is_no_claim_and_stays(self):
+        others = [self.hub.reaction(1, login="someone"), self.hub.reaction(1, content="rocket")]
+        self.hub.eyes[7] = list(others)
+        self.assertEqual(self.ask("building", 7), "mine 7")
+        self.assertEqual(self.hub.eyes[7][:2], others)
+
+    def test_an_item_that_is_not_there_to_be_claimed_is_gone_and_is_left_as_it_is(self):
+        pull = {"pull_request": {"merged_at": None}}
+        self.hub.item(1, "building", state="closed")
+        self.hub.item(2, "needs-qa", state="closed", pull_request={"merged_at": ago(1)})
+        self.hub.item(3, "agent-ready")
+        self.hub.item(4, "building", "epic")
+        self.hub.item(5, "needs-qa", draft=True, **pull)
+        for label, number in [("building", 1), ("needs-qa", 2), ("building", 3), ("building", 4), ("needs-qa", 5)]:
+            self.assertEqual(self.ask(label, number), f"gone {number}")
+        self.assertEqual(self.hub.changed(), [])
+
+    def test_a_pull_request_is_claimed_like_an_issue(self):
+        self.hub.item(8, "needs-qa", draft=False, pull_request={"merged_at": None})
+        self.assertEqual(self.ask("needs-qa", "next"), "mine 8")
+        self.assertEqual(self.ask("needs-qa", 8), "taken 8")
+
+    def test_an_item_that_was_moved_on_while_it_was_claimed_is_gone_and_not_held(self):
+        # The third call is the one that puts the reaction on.
+        self.hub.before = {3: lambda: self.ask("building", 7, "--to", "needs-plan")}
+        self.assertEqual(self.ask("building", 7), "gone 7")
+        self.assertEqual(self.hub.eyes[7], [])
+
+
+class ClaimingTheNext(Asked):
+    def test_urgent_ones_come_first_and_then_the_oldest(self):
+        self.hub.item(8, "building", minutes=300)
+        self.hub.item(9, "building", "urgent", minutes=10)
+        self.hub.item(10, "building", "urgent", minutes=20)
+        self.hub.item(11, "building", "epic", "urgent", minutes=900)
+        answers = [self.ask("building", "next") for _ in range(5)]
+        self.assertEqual(answers, ["mine 10", "mine 9", "mine 8", "mine 7", "none"])
+
+    def test_the_oldest_is_found_past_a_hundred(self):
+        for number in range(200, 320):
+            self.hub.item(number, "building", minutes=number)
+        self.assertEqual(self.ask("building", "next"), "mine 319")
+
+
+class Moving(Asked):
+    def test_the_old_label_comes_off_before_the_new_one_goes_on(self):
+        self.hub.item(7, "building", "bug")
+        self.assertEqual(self.ask("building", 7, "--to", "needs-plan"), "moved 7")
+        self.assertEqual(self.hub.labels(7), ["bug", "needs-plan"])
+        path = f"repos/{REPO}/issues/7/labels"
+        self.assertEqual(self.hub.changed(), [f"DELETE {path}/building", f"POST {path}"])
+
+    def test_it_needs_no_account(self):
+        del claim.os.environ["FACTORY_ACCOUNT"]
+        self.assertEqual(self.ask("building", 7, "--to", "needs-plan"), "moved 7")
+
+    def test_an_item_that_left_the_state_is_refused_and_nothing_is_changed(self):
+        self.hub.item(8, "building", state="closed")
+        self.assertEqual(self.ask("building", 8, "--to", "needs-plan"), "gone 8")
+        self.assertEqual(self.ask("needs-check", 7, "--to", "needs-plan"), "gone 7")
+        self.assertEqual(self.hub.changed(), [])
+
+    def test_of_two_that_move_it_at_once_one_adds_its_label(self):
+        for place in (1, 2, 3):
+            with self.subTest(place=place):
+                self.hub.item(7, "building")
+                self.hub.asked, other = [], []
+                second = lambda other=other: other.append(self.ask("building", 7, "--to", "agent-ready"))
+                self.hub.before = {place: second}
+                answers = [self.ask("building", 7, "--to", "needs-plan"), *other]
+                self.assertEqual(sorted(answers), ["gone 7", "moved 7"])
+                self.assertEqual(self.hub.labels(7), ["needs-plan" if answers[0] == "moved 7" else "agent-ready"])
+
+    def test_a_label_that_could_not_be_added_is_named(self):
+        self.hub.fails = "POST .*/labels"
+        self.assertRegex(self.ask("building", 7, "--to", "needs-plan"), "^error 7 .*needs-plan is still to be added")
+        self.assertEqual(self.hub.labels(7), [])
+
+
+class WithoutAnAnswer(Asked):
+    def test_no_account_is_an_error_and_asks_nothing(self):
+        for account in ({}, {"FACTORY_ACCOUNT": ""}, {"FACTORY_ACCOUNT": " "}):
+            with mock.patch.dict(claim.os.environ, account, clear=True):
+                self.assertRegex(self.ask("building", 7), "^error 7 FACTORY_ACCOUNT")
+                self.assertRegex(self.ask("building", "next"), "^error next FACTORY_ACCOUNT")
+        self.assertEqual(self.hub.asked, [])
+
+    def test_any_call_that_is_not_answered_is_an_error(self):
+        for fails in ("GET .*/issues/7$", "GET .*/reactions", "GET .*/events", "DELETE", "POST"):
+            with self.subTest(fails=fails):
+                self.hub.eyes[7] = [self.hub.reaction(120)]
+                self.hub.fails = fails
+                self.assertRegex(self.ask("building", 7), "^error 7 GitHub did not answer")
+                self.assertRegex(self.ask("building", "next"), "^error 7 GitHub did not answer")
+        self.hub.fails = r"GET .*/issues\?"
+        self.assertRegex(self.ask("building", "next"), "^error next GitHub did not answer")
+        self.hub.fails = "DELETE"
+        self.assertRegex(self.ask("building", 7, "--to", "needs-plan"), "^error 7 .*needs-plan")
+
+    def test_nor_is_the_last_look_after_the_reaction(self):
+        self.hub.before = {4: lambda: setattr(self.hub, "fails", "GET")}
+        self.assertRegex(self.ask("building", 7), "^error 7 GitHub did not answer")
+
+    def test_an_answer_that_is_cut_off_or_no_answer_of_githubs_is_none(self):
+        ok = "HTTP/2.0 200 OK\r\n\r\n"
+        for printed, code in [("", 0), ("{}", 0), (ok + '{"state": "op', 0), (ok + "[]", 1), (ok, 0), (ok + "3", 0)]:
+            ran = subprocess.CompletedProcess([], code, printed, "")
+            with self.subTest(printed=printed), mock.patch.object(claim.subprocess, "run", return_value=ran):
+                self.assertRegex(self.ask("building", 7), "^error 7 GitHub did not answer")
+
+    def test_no_gh_and_one_that_hangs_are_no_answer(self):
+        for raised in (FileNotFoundError("gh"), subprocess.TimeoutExpired("gh", 60)):
+            with mock.patch.object(claim.subprocess, "run", side_effect=raised):
+                self.assertRegex(self.ask("building", 7), "^error 7 GitHub did not answer")
+
+
+class Help(unittest.TestCase):
+    def test_it_names_every_answer(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), self.assertRaises(SystemExit):
+            claim.main(["--help"])
+        for answer in ("mine", "taken", "gone", "none", "moved", "error", "FACTORY_ACCOUNT"):
+            self.assertIn(answer, out.getvalue())
+
+
+if __name__ == "__main__":
+    unittest.main()

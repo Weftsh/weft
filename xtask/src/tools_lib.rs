@@ -1,28 +1,30 @@
-//! Static checks for shared shell helpers under `tools/lib/`: `bash -n` on every `*.sh`, and every
-//! `*_test.sh` must pass (decision 0208). Nothing else ran those smoke tests, so a regression in
+//! Static checks for the shared helpers under `tools/lib/` and the factory's scripts under `tools/factory/`: `bash -n` on
+//! every `*.sh`, and every `*_test.sh` and `*_test.py` must pass (decision 0208). Nothing else ran those smoke tests, so a regression in
 //! `prebuilt-bins.sh` could sit green in CI while the helper itself was broken.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-/// Where the shared shell helpers live.
-pub(crate) const DIR: &str = "tools/lib";
+/// Where scripts with tests beside them live.
+const DIRS: [&str; 2] = ["tools/lib", "tools/factory"];
 
-/// What is wrong with the scripts in `DIR`: syntax errors, or a failing `*_test.sh`.
+/// What is wrong with the scripts in `DIRS`: syntax errors, or a failing test.
 pub(crate) fn shape(root: &Path) -> Vec<String> {
     let mut problems = bash_syntax(root);
     problems.extend(run_tests(root));
     problems
 }
 
-fn list_scripts(root: &Path) -> Result<Vec<PathBuf>, String> {
-    let dir = root.join(DIR);
-    let entries = std::fs::read_dir(&dir).map_err(|error| format!("{DIR} cannot be read: {error}"))?;
+fn list_scripts(root: &Path, extensions: &[&str]) -> Result<Vec<PathBuf>, String> {
     let mut scripts = Vec::new();
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if path.extension().and_then(|ext| ext.to_str()) == Some("sh") {
-            scripts.push(path);
+    for dir in DIRS {
+        let entries =
+            std::fs::read_dir(root.join(dir)).map_err(|error| format!("{dir} cannot be read: {error}"))?;
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.extension().and_then(|ext| ext.to_str()).is_some_and(|ext| extensions.contains(&ext)) {
+                scripts.push(path);
+            }
         }
     }
     scripts.sort();
@@ -30,7 +32,7 @@ fn list_scripts(root: &Path) -> Result<Vec<PathBuf>, String> {
 }
 
 fn bash_syntax(root: &Path) -> Vec<String> {
-    let scripts = match list_scripts(root) {
+    let scripts = match list_scripts(root, &["sh"]) {
         Ok(scripts) => scripts,
         Err(error) => return vec![error],
     };
@@ -50,18 +52,23 @@ fn bash_syntax(root: &Path) -> Vec<String> {
 }
 
 fn run_tests(root: &Path) -> Vec<String> {
-    let scripts = match list_scripts(root) {
+    let scripts = match list_scripts(root, &["sh", "py"]) {
         Ok(scripts) => scripts,
         Err(error) => return vec![error],
     };
     let mut problems = Vec::new();
     for script in scripts {
         let name = script.file_name().and_then(|n| n.to_str()).unwrap_or("");
-        if !name.ends_with("_test.sh") {
+        // `-B`: no `__pycache__` beside the scripts, which other checks would read.
+        let with: &[&str] = if name.ends_with("_test.sh") {
+            &["bash"]
+        } else if name.ends_with("_test.py") {
+            &["python3", "-B"]
+        } else {
             continue;
-        }
+        };
         let rel = script.strip_prefix(root).unwrap_or(&script).display();
-        match Command::new("bash").arg(&script).current_dir(root).output() {
+        match Command::new("env").args(with).arg(&script).current_dir(root).output() {
             Ok(output) if output.status.success() => {}
             Ok(output) => {
                 let stdout = String::from_utf8_lossy(&output.stdout).trim().to_owned();
