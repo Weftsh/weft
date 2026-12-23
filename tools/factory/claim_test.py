@@ -29,6 +29,8 @@ class GitHub:
     def __init__(self):
         self.items, self.events, self.eyes = {}, {}, {}
         self.asked, self.before, self.fails, self.made, self.just_off = [], {}, None, 100, set()
+        # The account that asks, and how many minutes ago what it reacts with was made.
+        self.me, self.since = "duet", 0
 
     def item(self, number, *labels, minutes=120, **more):
         names = [{"name": name} for name in labels]
@@ -71,10 +73,10 @@ class GitHub:
             return paged(list(eyes))
         if (method, rest) == ("POST", "reactions"):
             content = fields[0].removeprefix("content=")
-            there = [r for r in eyes if r["content"] == content and r["user"]["login"] == "duet"]
+            there = [r for r in eyes if r["content"] == content and r["user"]["login"] == self.me]
             if there:
                 return 200, there[0]
-            eyes.append(self.reaction(0, content=content))
+            eyes.append(self.reaction(self.since, login=self.me, content=content))
             return 201, eyes[-1]
         if method == "DELETE" and rest.startswith("reactions/"):
             left = [r for r in eyes if r["id"] != int(rest.removeprefix("reactions/"))]
@@ -87,11 +89,12 @@ class GitHub:
             # GitHub says yes to several that take one label off at once (tried on 23 December 2026: up to six of six).
             self.just_off.add(name)
             self.items[number]["labels"] = [x for x in self.items[number]["labels"] if x["name"] != name]
+            self.events[number].append(labeled(name, 0, by=self.me, event="unlabeled"))
             return 200, self.items[number]["labels"]
         if (method, rest) == ("POST", "labels"):
             for name in (field.removeprefix("labels[]=") for field in fields):
                 self.items[number]["labels"].append({"name": name})
-                self.events[number].append(labeled(name, 0))
+                self.events[number].append(labeled(name, 0, by=self.me))
             return 200, self.items[number]["labels"]
         raise AssertionError(f"nobody expected {method} {path}")
 
@@ -103,8 +106,8 @@ class GitHub:
         return [asked for asked in self.asked if not asked.startswith("GET ")]
 
 
-def labeled(name, minutes):
-    return {"event": "labeled", "label": {"name": name}, "created_at": ago(minutes)}
+def labeled(name, minutes, by="duet", event="labeled"):
+    return {"event": event, "label": {"name": name}, "created_at": ago(minutes), "actor": {"login": by}}
 
 
 class Asked(unittest.TestCase):
@@ -132,7 +135,7 @@ class Claiming(Asked):
         self.assertEqual(self.ask("building", 7), "taken 7")
 
     def test_of_two_that_ask_at_once_one_gets_it_whatever_the_order_of_their_calls(self):
-        for claimed, calls in (("never", 4), ("two hours ago", 6)):
+        for claimed, calls in (("never", 6), ("two hours ago", 8)):
             for place in range(1, calls + 1):
                 with self.subTest(claimed=claimed, place=place):
                     self.hub.item(7, "building")
@@ -156,7 +159,7 @@ class Claiming(Asked):
         self.assertEqual(self.ask("building", 7), "mine 7")
 
     def test_what_others_reacted_with_is_no_claim_and_stays(self):
-        others = [self.hub.reaction(1, login="someone"), self.hub.reaction(1, content="rocket")]
+        others = [self.hub.reaction(1, login="someone"), self.hub.reaction(1, login="someone", content="rocket")]
         self.hub.eyes[7] = list(others)
         self.assertEqual(self.ask("building", 7), "mine 7")
         self.assertEqual(self.hub.eyes[7][:2], others)
@@ -182,6 +185,87 @@ class Claiming(Asked):
         self.hub.before = {3: lambda: self.ask("building", 7, "--to", "needs-plan")}
         self.assertEqual(self.ask("building", 7), "gone 7")
         self.assertEqual(self.hub.eyes[7], [])
+
+
+class PutOnAgain(Asked):
+    """Its start was lost or is late, and the label is put on again (specs/tla/FactoryRestarts.tla)."""
+
+    ACTIONS = "github-actions[bot]"
+
+    def again(self):
+        self.assertEqual(self.ask("building", 7, "--to", "building"), "moved 7")
+
+    def test_the_agent_that_waited_for_its_machine_gets_it_and_the_second_is_told_taken(self):
+        self.again()
+        # Both starts arrive now: the one of the first label, which is late, and the one of the second.
+        self.assertEqual([self.ask("building", 7) for _ in range(2)], ["mine 7", "taken 7"])
+
+    def test_wherever_a_late_agent_claims_meanwhile_the_next_one_and_it_are_never_both_told_mine(self):
+        for place in range(1, 11):
+            with self.subTest(place=place):
+                self.hub.item(7, "building")
+                self.hub.asked, late = [], []
+                self.hub.before = {place: lambda late=late: late.append(self.ask("building", 7))}
+                moved = self.ask("building", 7, "--to", "building")
+                self.hub.before = {}
+                answers = [*late, self.ask("building", 7)]
+                self.assertEqual(len(answers), 2)
+                self.assertLessEqual(answers.count("mine 7"), 1, (moved, answers))
+                self.assertEqual(self.hub.labels(7), ["building"])
+
+    def test_wherever_it_is_put_on_meanwhile_the_late_agent_and_the_next_are_never_both_told_mine(self):
+        for place in range(1, 7):
+            with self.subTest(place=place):
+                self.hub.item(7, "building")
+                # The late agent's claim is two seconds old by the time the label is on again.
+                self.hub.asked, self.hub.since = [], 1 / 30
+                self.hub.before = {place: self.put_on_again}
+                answers = [self.ask("building", 7), self.ask("building", 7)]
+                self.assertEqual(sorted(answers), ["mine 7", "taken 7"])
+
+    def put_on_again(self):
+        self.hub.since = 0
+        self.hub.events[7].append(labeled("building", 0))
+
+    def test_a_claim_gives_way_to_a_lock_of_either_account_and_not_to_a_strangers_or_an_old_one(self):
+        for login, minutes, answer in (
+            ("duet", 3, "taken 7"),
+            (self.ACTIONS, 3, "taken 7"),
+            ("someone", 3, "mine 7"),
+            (self.ACTIONS, 12, "mine 7"),
+        ):
+            with self.subTest(login=login, minutes=minutes):
+                there = self.hub.reaction(minutes, login=login, content="rocket")
+                self.hub.eyes[7] = [there]
+                self.assertEqual(self.ask("building", 7), answer)
+                self.assertEqual(len(self.hub.eyes[7]), 1 if answer == "taken 7" else 2)
+
+    def test_a_lock_from_before_the_label_was_put_on_holds_nobody_up(self):
+        self.hub.events[7].append(labeled("building", 2))
+        self.hub.eyes[7] = [self.hub.reaction(5, login=self.ACTIONS, content="rocket")]
+        self.assertEqual(self.ask("building", 7), "mine 7")
+
+    def test_a_move_gives_way_to_the_lock_of_the_script_on_github_and_leaves_none(self):
+        there = self.hub.reaction(3, login=self.ACTIONS, content="rocket")
+        self.hub.eyes[7] = [there]
+        for new in ("building", "needs-plan"):
+            self.assertEqual(self.ask("building", 7, "--to", new), "taken 7")
+        self.assertEqual((self.hub.labels(7), self.hub.eyes[7]), (["building"], [there]))
+        self.hub.eyes[7] = [self.hub.reaction(12, login=self.ACTIONS, content="rocket")]
+        self.assertEqual(self.ask("building", 7, "--to", "needs-plan"), "moved 7")
+
+    def test_it_is_not_put_on_again_within_ten_minutes_of_the_last_time_or_of_a_claim(self):
+        self.hub.events[7].append(labeled("building", 8))
+        self.assertEqual(self.ask("building", 7, "--to", "building"), "taken 7")
+        self.hub.item(7, "building")
+        self.hub.eyes[7] = [self.hub.reaction(8)]
+        self.assertEqual(self.ask("building", 7, "--to", "building"), "taken 7")
+        self.assertEqual([r["content"] for r in self.hub.eyes[7]], ["eyes"])
+        # An agent that ended without moving it, and one that has it and moves it on.
+        self.hub.eyes[7] = [self.hub.reaction(12)]
+        self.again()
+        self.hub.eyes[7] = [self.hub.reaction(1)]
+        self.assertEqual(self.ask("building", 7, "--to", "needs-plan"), "moved 7")
 
 
 class ToldTheWrongAccount(Asked):
@@ -241,7 +325,7 @@ class Moving(Asked):
         self.assertEqual(self.hub.changed(), [])
 
     def test_of_two_that_move_it_at_once_one_adds_its_label(self):
-        for locked, calls in ((), 6), ((20,), 8):
+        for locked, calls in ((), 7), ((20,), 9):
             for place in range(1, calls + 1):
                 with self.subTest(locked=locked, place=place):
                     self.hub.item(7, "building")
@@ -310,6 +394,36 @@ class WithoutAnAnswer(Asked):
     def test_nor_is_the_last_look_after_the_reaction(self):
         self.hub.before = {4: lambda: setattr(self.hub, "fails", "GET")}
         self.assertRegex(self.ask("building", 7), "^error 7 GitHub did not answer")
+
+    def test_a_claim_that_fails_after_its_reaction_leaves_none_and_can_be_asked_for_again(self):
+        # Its calls after the reaction, which is the third: the locks, the item, when the label was put on.
+        for place in (4, 5, 6):
+            with self.subTest(place=place):
+                self.hub.item(7, "building")
+                self.hub.asked = []
+                self.not_answered(place)
+                self.assertRegex(self.ask("building", 7), "^error 7 GitHub did not answer GET ")
+                self.assertEqual(self.hub.eyes[7], [])
+                self.assertEqual(self.ask("building", 7), "mine 7")
+
+    def test_a_claim_that_gives_way_and_does_not_come_off_at_first_is_none(self):
+        self.hub.before = {4: lambda: self.hub.items[7].update(labels=[])}
+        self.not_answered(6)
+        self.assertRegex(self.ask("building", 7), "^error 7 GitHub did not answer DELETE ")
+        self.assertEqual(self.hub.eyes[7], [])
+
+    def test_a_claim_that_cannot_be_taken_back_is_named(self):
+        self.hub.before = {4: lambda: setattr(self.hub, "fails", ".")}
+        said = self.ask("building", 7)
+        self.assertRegex(said, "^error 7 GitHub did not answer GET .*reaction 101 of repos/x/y/issues/7, may still be on it")
+        self.assertEqual([r["id"] for r in self.hub.eyes[7]], [101])
+
+    def not_answered(self, place):
+        """GitHub does not answer that one call, and answers the next."""
+        self.hub.before |= {
+            place: lambda: setattr(self.hub, "fails", "."),
+            place + 1: lambda: setattr(self.hub, "fails", None),
+        }
 
     def test_an_answer_that_is_cut_off_or_no_answer_of_githubs_is_none(self):
         ok = "HTTP/2.0 200 OK\r\n\r\n"

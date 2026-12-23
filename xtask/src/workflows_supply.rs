@@ -32,6 +32,10 @@ const WRITES: &[(&str, &str, &str)] = &[
     // it (decision 0243).
     ("nightly.yml", "start", "actions"),
     ("heavy.yml", "report", "issues"),
+    // Puts a label on again whose agent did not start, and says in an issue when that does not help. It runs one script
+    // of main, over what GitHub's API answers, and no pull request's code (decision 0255).
+    ("factory-restarts.yml", "again", "issues"),
+    ("factory-restarts.yml", "again", "pull-requests"),
 ];
 
 /// Secrets by name only: the marketing site carries this one in every page.
