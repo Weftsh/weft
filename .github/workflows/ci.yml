@@ -277,6 +277,17 @@ jobs:
             { sudo apt-get update -qq && sudo apt-get install -y -qq buildah passt; }
           buildah --version
           command -v pasta
+      # The version weft.sh runs, which production's Caddyfile is tried on (#328): not whatever Ubuntu has by now.
+      - name: Caddy
+        env:
+          CADDY: 2.6.2
+          CADDY_SHA256: 5af0ee65a0220108b7b96322b0418abcda526d5f7fec5afaea029f1aebcca62a
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/caddy.tar.gz" \
+            "https://github.com/caddyserver/caddy/releases/download/v$CADDY/caddy_${CADDY}_linux_amd64.tar.gz"
+          echo "$CADDY_SHA256  $RUNNER_TEMP/caddy.tar.gz" | sha256sum -c -
+          sudo tar -xzf "$RUNNER_TEMP/caddy.tar.gz" -C /usr/local/bin caddy
+          caddy version
       - name: The Rust tests, on what changed
         timeout-minutes: ${{ fromJSON(needs.plan.outputs.rust_minutes) }}
         env:
