@@ -17,11 +17,17 @@ pays for goes unused. When may Weft move an app only because of memory, and what
 - **Rest.** An app that moved in the last 24 hours, for any reason, or whose move was cancelled in them, is passed over, and
   the next one is taken.
 - **One at a time**, and none while another move of the team is under way.
+- **An app from a folder stays** (2026-12-23), if any deployment routed as it has no commit: no other server can get its
+  build yet.
+- **No hold at the limit is told** (2026-12-23) while an app is left to move, or while a move the autoscaler booked is under
+  way, which may make the room that is short.
 - **A server is still added first** when memory is short below the limit (0025, 0093). Weft evens out where it would
   otherwise hold.
 - **The warm spare stays** (0093): evening out never takes away the last room for one more production app.
 - **Asked again as it is booked**, all but the choice of the app, under the pool's lock. `MoveStore::book` does not ask today
   about room, how full both servers are, rest, or the team's moves between other servers. For these moves it must.
+  `MoveStore::book_even` does (2026-12-23): it books only while every active server holds, has and takes what it did when the
+  move was decided, so the rule still allows it. The next look decides again what that refuses.
 
 ## Why these numbers
 

@@ -5,17 +5,19 @@
 //! never moves where its new server would then be the fuller of the two, which is what ends the moves, nor where the last
 //! room for one more production app would go (decision 0093).
 //!
-//! What the pool does not hold is for who looks at it to ask: that no other move of the team is under way, and that the
-//! app has rested. One that has not is given as one that may not move.
+//! What the pool does not hold is for who looks at it to ask of the app that is named: whether it has rested, and whether
+//! another server could get its build. One that may not go is given back as passed over, and the next is named.
 
 use std::cmp::Ordering;
 
-use crate::autoscale::{Pool, PoolServer, PoolState, Scaling, ScalingPolicy, free};
+use crate::autoscale::{HoldReason, Pool, PoolServer, PoolState, Scaling, ScalingPolicy, free};
 use crate::autoscale_load::{AppLoad, quiet};
 use crate::autoscale_spread::runs;
 use crate::env::EnvTarget;
 use crate::ids::{ProjectId, ServerId};
+use crate::moves::MoveCause;
 use crate::placement::UNKNOWN_MEMORY_MB;
+use crate::time::Timestamp;
 
 /// The move that evens two servers out, or `None` where there is none. The fullest server and the emptiest come first,
 /// then the next two far enough apart, the fullest first. Of the apps that may go, it is the one asked least, then the one
@@ -43,6 +45,54 @@ pub fn evening_out(policy: &ScalingPolicy, pool: &Pool) -> Option<Scaling> {
     })
 }
 
+/// `held`, or the move that evens servers out in its place. While there is one to make, nothing is held at the limit: it
+/// waits for the cooldown, and for every move of the team that is on its way. One the autoscaler began may yet make the
+/// room that is short, so nothing is held for want of it before it is there either.
+pub(crate) fn or_even(held: Scaling, policy: &ScalingPolicy, pool: &Pool, cooling: bool) -> Scaling {
+    let next = evening_out(policy, pool);
+    if pool.under_way.contains(&MoveCause::Autoscaler) || (next.is_some() && !pool.under_way.is_empty()) {
+        return Scaling::Hold(HoldReason::Moving);
+    }
+    match next {
+        Some(_) if cooling => Scaling::Hold(HoldReason::CoolingDown),
+        Some(even) => even,
+        None => held,
+    }
+}
+
+/// What such a move was decided on, for the store to hold against what it has as it books it: while they are the same, the
+/// rule still allows the move.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EvenSeen {
+    /// Every active server of the pool.
+    pub servers: Vec<ServerSeen>,
+    /// The app rests if its newest move changed after this.
+    pub rested_since: Timestamp,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ServerSeen {
+    pub id: ServerId,
+    /// `None` where its agent has not said it.
+    pub memory_total_mb: Option<u64>,
+    /// What its apps, the moves booked to it and its spreads set aside.
+    pub memory_reserved_mb: u64,
+    pub takes_productions: bool,
+}
+
+impl EvenSeen {
+    pub fn of(policy: &ScalingPolicy, pool: &Pool, now: Timestamp) -> Self {
+        let active = pool.servers.iter().filter(|s| s.state == PoolState::Active);
+        let seen = |s: &PoolServer| ServerSeen {
+            id: s.id.clone(),
+            memory_total_mb: (s.memory_total_mb != UNKNOWN_MEMORY_MB).then_some(s.memory_total_mb),
+            memory_reserved_mb: s.memory_reserved_mb,
+            takes_productions: s.takes(EnvTarget::Production),
+        };
+        Self { servers: active.map(seen).collect(), rested_since: now.minus(policy.rest) }
+    }
+}
+
 /// The re-check of such a move at apply time: all of the rule but which app and which servers come first.
 pub(crate) fn may_even(
     policy: &ScalingPolicy,
@@ -65,6 +115,7 @@ fn evens(policy: &ScalingPolicy, pool: &Pool, (from, to): (&PoolServer, &PoolSer
     // One that sets nothing aside evens nothing out, and fits anywhere, also on a server past its memory.
     app.memory_mb > 0
         && app.movable
+        && !app.passed_over
         && !app.spread
         && apart(policy, from, to)
         && to.takes(app.environment)
@@ -142,3 +193,7 @@ mod tests;
 #[cfg(test)]
 #[path = "autoscale_even_model_tests.rs"]
 mod model_tests;
+
+#[cfg(test)]
+#[path = "autoscale_even_decide_tests.rs"]
+mod decide_tests;

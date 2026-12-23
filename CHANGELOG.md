@@ -25,6 +25,10 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - **The autoscaler counts the memory waiting apps need together.** Three new apps that each fit into the same last gap
   counted as none waiting, and no server was added for the two that do not fit. Apps of a failed server take the room
   there is first, then new apps, the oldest deploy first (decision 0025).
+- **With autoscaling on, apps move off a full server onto an almost empty one**, one at a time, until no two are 30 points
+  of their memory apart. At the account's limit this makes room before Weft says that it holds. An app moves for this
+  once a day at most; one from a folder, or pinned by a custom domain, stays. `weft activity` names each move with both
+  servers' shares, and `weft clouds scaling <cloud> dry-run` only says what would move (decision 0246).
 - **A new app goes to a server with nothing to do**, not to one that is in the middle of a build because it has more free
   memory. Several new apps deployed at once spread over the servers that are free, where one server got them all and built
   them one after the other. `weft deploy --dry-run` names the server by the same rule. An app that is placed stays where it

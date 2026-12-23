@@ -13,6 +13,7 @@ mod app_sdk;
 mod app_states;
 pub(crate) mod apps;
 mod autoscaling;
+mod autoscaling_evens;
 mod autoscaling_load;
 mod billing;
 mod blobs;

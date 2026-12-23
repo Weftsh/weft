@@ -9,8 +9,11 @@ use weft_ports::{MoveStore, ServerStore};
 
 use crate::server_store::{ours, server, team};
 
+#[path = "move_store_even.rs"]
+mod even;
 #[path = "move_store_failover.rs"]
 mod failover;
+pub use even::*;
 pub use failover::*;
 
 fn at(ms: u64) -> Timestamp {
@@ -333,14 +336,19 @@ macro_rules! move_store_contract {
                 books_the_next_move_once_the_last_app_runs_on_its_target,
                 books_onto_an_active_server_of_the_moves_team_alone,
                 books_onto_a_server_labelled_for_the_app_alone,
-                advances_only_as_the_table_allows,
-                takes_text_whatever_a_program_put_in_it, records_why_a_move_was_cancelled,
-                switches_the_placement_with_the_move_in_one_step,
-                records_when_the_names_moved_once,
-                retires_no_server_a_move_in_flight_leaves_or_takes,
+                advances_only_as_the_table_allows, takes_text_whatever_a_program_put_in_it,
+                records_why_a_move_was_cancelled, switches_the_placement_with_the_move_in_one_step,
+                records_when_the_names_moved_once, retires_no_server_a_move_in_flight_leaves_or_takes,
                 lists_the_moves_off_a_server_over_or_not_newest_first,
                 lists_a_teams_moves_in_flight_and_no_other_teams,
                 finds_the_last_move_of_each_production_off_a_server,
+                books_a_move_that_evens_out_while_the_pool_is_as_seen,
+                books_no_move_that_evens_out_once_a_server_changed,
+                books_a_move_that_evens_out_beside_what_spreads_set_aside,
+                books_no_move_that_evens_out_while_the_team_has_one_under_way,
+                books_no_move_that_evens_out_of_an_app_that_rests,
+                of_two_control_planes_that_even_out_at_once_one_books,
+                finds_the_last_move_of_an_app_over_or_not,
                 fails_an_app_over_from_a_quiet_server_once,
                 fails_over_only_from_a_server_whose_agent_is_quiet,
                 fails_over_onto_a_calling_active_server_of_the_same_team_alone,
@@ -363,14 +371,19 @@ macro_rules! move_store_contract {
                 books_the_next_move_once_the_last_app_runs_on_its_target,
                 books_onto_an_active_server_of_the_moves_team_alone,
                 books_onto_a_server_labelled_for_the_app_alone,
-                advances_only_as_the_table_allows,
-                takes_text_whatever_a_program_put_in_it, records_why_a_move_was_cancelled,
-                switches_the_placement_with_the_move_in_one_step,
-                records_when_the_names_moved_once,
-                retires_no_server_a_move_in_flight_leaves_or_takes,
+                advances_only_as_the_table_allows, takes_text_whatever_a_program_put_in_it,
+                records_why_a_move_was_cancelled, switches_the_placement_with_the_move_in_one_step,
+                records_when_the_names_moved_once, retires_no_server_a_move_in_flight_leaves_or_takes,
                 lists_the_moves_off_a_server_over_or_not_newest_first,
                 lists_a_teams_moves_in_flight_and_no_other_teams,
                 finds_the_last_move_of_each_production_off_a_server,
+                books_a_move_that_evens_out_while_the_pool_is_as_seen,
+                books_no_move_that_evens_out_once_a_server_changed,
+                books_a_move_that_evens_out_beside_what_spreads_set_aside,
+                books_no_move_that_evens_out_while_the_team_has_one_under_way,
+                books_no_move_that_evens_out_of_an_app_that_rests,
+                of_two_control_planes_that_even_out_at_once_one_books,
+                finds_the_last_move_of_an_app_over_or_not,
                 fails_an_app_over_from_a_quiet_server_once,
                 fails_over_only_from_a_server_whose_agent_is_quiet,
                 fails_over_onto_a_calling_active_server_of_the_same_team_alone,

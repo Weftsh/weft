@@ -10,19 +10,20 @@
 //! its apps' requests and how long their answers take, held for some minutes or forecast from their trend. A busy
 //! server's production spreads to a quiet server that takes spreads, and any other app moves to a quiet server
 //! labelled for it with room (`crate::autoscale_spread`); with none, a server is added for it. A production's newest
-//! spread ends once its servers are quiet (decision 0178). What evens a full and an empty server out is
-//! `crate::autoscale_even` (decision 0246), which `decide` does not ask yet.
+//! spread ends once its servers are quiet (decision 0178). Where it would hold for any of this, steady or at the limit, an
+//! app may still move to even a full and an empty server out (`crate::autoscale_even`, decision 0246).
 
 use std::collections::BTreeSet;
 use std::time::Duration;
 
-use crate::autoscale_even::may_even;
+use crate::autoscale_even::{may_even, or_even};
 use crate::autoscale_load::{ServerLoad, cpu_used};
 pub use crate::autoscale_spread::spreading;
 use crate::autoscale_spread::{busy_ones, ending, made_for_nothing, may_end, may_spread, relief};
 use crate::connect::{Arch, known_to_differ};
 use crate::env::EnvTarget;
 use crate::ids::{ProjectId, ServerId};
+use crate::moves::MoveCause;
 use crate::placement::{Need, PRODUCTION_MEMORY_MB, ServerLabel};
 use crate::spreads::Spread;
 use crate::time::Timestamp;
@@ -86,6 +87,8 @@ pub struct Pool {
     pub max_servers: u32,
     /// The productions' spreads on these servers, in every phase (decision 0178).
     pub spreads: Vec<Spread>,
+    /// Who asked for each move of the team's that has not reached its new server yet: nothing is evened out meanwhile.
+    pub under_way: Vec<MoveCause>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -110,6 +113,8 @@ pub struct ScalingPolicy {
     /// How much fuller one server must be than another before an app moves to even them out, in percentage points of
     /// their memory (decision 0246).
     pub apart_points: u8,
+    /// How long an app that moved, or whose move was cancelled, is not moved to even servers out (decision 0246).
+    pub rest: Duration,
 }
 
 impl Default for ScalingPolicy {
@@ -124,6 +129,7 @@ impl Default for ScalingPolicy {
             forecast_minutes: 10,
             slow_us: 200_000,
             apart_points: 30,
+            rest: Duration::from_secs(24 * 60 * 60),
         }
     }
 }
@@ -170,6 +176,8 @@ pub enum HoldReason {
     Steady,
     CoolingDown,
     ServerBooting,
+    /// An app is on its way to another server: what evens servers out, and whether anything is left to, waits for it.
+    Moving,
     /// Under pressure at the limit: keep serving on what exists, alert, offer a one-click raise.
     AtMaxServers,
 }
@@ -180,6 +188,17 @@ pub fn decide(
     last_action: Option<Timestamp>,
     now: Timestamp,
 ) -> Scaling {
+    let cooling = last_action.is_some_and(|at| now.since(at) < policy.cooldown);
+    match scaling(policy, pool, cooling) {
+        held @ Scaling::Hold(HoldReason::Steady | HoldReason::AtMaxServers) => {
+            or_even(held, policy, pool, cooling)
+        }
+        decision => decision,
+    }
+}
+
+/// What `decide` says before anything is evened out.
+fn scaling(policy: &ScalingPolicy, pool: &Pool, cooling: bool) -> Scaling {
     // Only a server Weft made is its to destroy, or to put back to work: one the team connected and a person
     // drained stays as they left it.
     if let Some(empty) = pool.servers.iter().find(|s| s.state == PoolState::Draining && may_go(s)) {
@@ -188,7 +207,6 @@ pub fn decide(
     if pool.servers.iter().any(|s| s.state == PoolState::Provisioning) {
         return Scaling::Hold(HoldReason::ServerBooting);
     }
-    let cooling = last_action.is_some_and(|at| now.since(at) < policy.cooldown);
     let short = short_of_memory(policy, pool);
     let busy = busy_ones(policy, pool);
     // Every busy server is looked at: one that nothing here relieves may stay busy, and keeps no other from relief.
