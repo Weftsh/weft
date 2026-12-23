@@ -3,7 +3,8 @@ Feature: MCP from the control plane, signed in in the browser
   0213). `/v1/mcp` requires OAuth or a bearer (401 on connect for OAuth 2.1 discovery). Keyless calculators live at
   `/v1/mcp/keyless` without a token. The first time a client needs to act as a person, it opens their browser: they
   sign in with GitHub, allow it on the control plane's own page, and their browser hands the client a code on their
-  own machine, which the client exchanges for a token of its own. A client given a token by hand sends it as a bearer.
+  own machine, which the client exchanges for a token of its own. To let it do everything they can, GitHub confirms that
+  it is they, also in a browser that is signed in already (decision 0013). A client given a token by hand sends it as a bearer.
 
   Background:
     Given the control plane is running with GitHub sign-in
@@ -18,6 +19,21 @@ Feature: MCP from the control plane, signed in in the browser
     And the MCP client's "whoami" tool says "octocat"
     When the MCP client calls its "create_project" tool for "shop" from "acme/shop"
     Then `weft projects list` shows "shop"
+
+  Scenario: A client may do everything once GitHub confirms who allows it
+    Given octocat is signed in to a browser
+    When the MCP client is let do everything from that browser and GitHub says it is octocat
+    Then the browser went to GitHub, which had them choose their account
+    When the MCP client exchanges its code
+    Then the MCP client is handed a token that works for 90 days
+    When the MCP client calls its "create_project" tool for "shop" from "acme/shop"
+    Then `weft projects list` shows "shop"
+
+  Scenario: Somebody else at a browser left signed in lets no client do everything
+    Given octocat is signed in to a browser
+    When the MCP client is let do everything from that browser and GitHub says it is monalisa
+    Then the browser says "octocat asked, and GitHub says that you are monalisa", and the MCP client was sent nothing
+    And octocat is still signed in to that browser
 
   Scenario: Keyless tools answer without a token
     When an MCP client lists keyless tools with no token

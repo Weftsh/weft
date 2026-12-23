@@ -18,7 +18,7 @@ impl World {
         (world, servers)
     }
 
-    fn drain(&self, server: &ServerId) {
+    fn drains(&self, server: &ServerId) {
         assert!(block_on(self.servers.stand(server, Standing::Active, Standing::Draining, false)).unwrap());
     }
 
@@ -31,7 +31,7 @@ impl World {
 
     /// A pass whatever its provider answers.
     fn tries(&self) {
-        block_on(self.edge().choose_servers()).unwrap();
+        self.choose();
         let _ = block_on(self.edge().bring_provider(&self.cloud));
     }
 
@@ -49,7 +49,7 @@ fn a_draining_holder_keeps_its_part_until_the_provider_has_moved_the_address() {
         let (world, servers) = World::on(&[8192, 4096]);
         let (old, new) = (&servers[0], &servers[1]);
         world.cloud.fail_routing(Some(error.clone()));
-        world.drain(old);
+        world.drains(old);
         for _ in 0..3 {
             world.tries();
             assert_eq!((world.pair().0.as_ref(), world.routed_to().as_ref()), (Some(new), Some(old)));
@@ -83,12 +83,12 @@ fn both_servers_keep_their_part_where_the_answer_to_a_move_is_lost_until_a_pass_
 #[test]
 fn a_new_holder_that_drains_before_its_move_was_heard_of_keeps_its_part() {
     let (world, servers) = World::on(&[8192, 4096, 2048]);
-    world.drain(&servers[0]);
+    world.drains(&servers[0]);
     world.cloud.lose_next_move();
     world.tries();
     assert_eq!(world.routed_to().as_ref(), Some(&servers[1]));
-    world.drain(&servers[1]);
-    block_on(world.edge().choose_servers()).unwrap();
+    world.drains(&servers[1]);
+    world.choose();
     assert_eq!(world.pair().0.as_ref(), Some(&servers[2]));
     assert_eq!(world.having(), servers, "visitors arrive at {}", servers[1]);
     world.does_not_answer();
@@ -106,7 +106,7 @@ fn a_holder_keeps_its_part_while_the_move_the_provider_said_yes_to_runs_and_once
     let (world, servers) = World::on(&[8192, 4096]);
     let (old, new) = (&servers[0], &servers[1]);
     world.cloud.take_time_to_move();
-    world.drain(old);
+    world.drains(old);
     world.pass();
     assert_eq!((world.routed_to().as_ref(), world.having()), (Some(old), servers.clone()));
     world.cloud.end_move(false);
@@ -123,9 +123,9 @@ fn a_holder_keeps_its_part_while_the_move_the_provider_said_yes_to_runs_and_once
 fn the_server_a_running_move_ends_at_has_its_part_once_a_third_is_named() {
     let (world, servers) = World::on(&[8192, 4096, 2048]);
     world.cloud.take_time_to_move();
-    world.drain(&servers[0]);
+    world.drains(&servers[0]);
     world.pass();
-    world.drain(&servers[1]);
+    world.drains(&servers[1]);
     world.tries();
     assert_eq!(world.pair().0.as_ref(), Some(&servers[2]));
     world.cloud.end_move(true);
@@ -140,7 +140,7 @@ fn the_server_a_running_move_ends_at_has_its_part_once_a_third_is_named() {
 #[test]
 fn the_server_an_address_no_server_can_hold_is_routed_to_keeps_its_part_until_it_is_destroyed() {
     let (world, servers) = World::on(&[8192, 4096]);
-    servers.iter().for_each(|server| world.drain(server));
+    servers.iter().for_each(|server| world.drains(server));
     for _ in 0..3 {
         world.pass();
         assert_eq!((world.pair(), world.having()), ((None, None), vec![servers[0].clone()]));
@@ -160,8 +160,8 @@ fn an_edge_from_before_this_was_kept_works_as_before_until_a_pass_has_asked_the_
         let edge = block_on(world.edge().get()).unwrap().unwrap();
         assert_eq!(edge.routes, [servers[0].clone()].into(), "as it is turned on");
         assert!(block_on(world.servers.edge_routes(&edge, &BTreeSet::new())).unwrap());
-        world.drain(&servers[0]);
-        block_on(world.edge().choose_servers()).unwrap();
+        world.drains(&servers[0]);
+        world.choose();
         assert_eq!(world.having(), servers[1..], "nothing says that the address is at {}", servers[0]);
         world.does_not_answer();
         world.tries();
@@ -173,9 +173,9 @@ fn an_edge_from_before_this_was_kept_works_as_before_until_a_pass_has_asked_the_
 #[test]
 fn a_move_is_asked_for_only_once_the_record_says_so() {
     let (world, servers) = World::on(&[8192, 4096, 2048]);
-    world.drain(&servers[0]);
-    block_on(world.edge().choose_servers()).unwrap();
-    world.drain(&servers[1]);
+    world.drains(&servers[0]);
+    world.choose();
+    world.drains(&servers[1]);
     let (team, third) = (world.team.clone(), servers[2].clone());
     world.servers.after_the_next_look(move |store| {
         let chosen = block_on(store.choose_edge(&team, 2, Some(&third), None)).unwrap();

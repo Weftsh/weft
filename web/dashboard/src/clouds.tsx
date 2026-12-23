@@ -8,7 +8,7 @@
 // (add-server.tsx). The team's edge address follows them (edge.tsx): it needs one of them. What the account bills the
 // team for is left to a person (`data-agent-confirm`).
 
-import { call, type Cloud } from "@weft/sdk";
+import { call, type Cloud, type Outputs } from "@weft/sdk";
 import { Button, Confirm, Notice, RadioField } from "@weft/ui";
 import { useState } from "react";
 
@@ -18,6 +18,7 @@ import { DoFirewallTags } from "./do-firewall-tags.tsx";
 import { accountSize } from "./size-words.ts";
 import { EdgeAddress } from "./edge.tsx";
 import { Refused } from "./refused.tsx";
+import { Old, useUnanswered, type Unanswered } from "./old-answer.tsx";
 import { asApiError, type Read } from "./use-operation.ts";
 
 function Account({ cloud, onChanged }: { cloud: Cloud; onChanged: () => void }) {
@@ -124,23 +125,33 @@ function Account({ cloud, onChanged }: { cloud: Cloud; onChanged: () => void }) 
   );
 }
 
-export function Clouds({ read, onChanged }: { read: Read<readonly Cloud[]>; onChanged: () => void }) {
-  const clouds = read.data;
-  if (read.error) return <Notice tone="error">{read.error.message}</Notice>;
-  if (!clouds?.length) return null;
+interface Props {
+  read: Read<readonly Cloud[]>;
+  edge: Read<Outputs["edge.show"]>;
+  /** How the reads of what is above are going: what is said there is not said again here. */
+  above: readonly Unanswered[];
+  onChanged: () => void;
+}
+
+export function Clouds({ read, edge, above, onChanged }: Props) {
+  const going = useUnanswered(read);
+  const clouds = read.last?.data;
+  // With no account there is nothing on the page to be old.
+  if (!clouds?.length) return <Old of={{ error: going.error }} what="These accounts are" above={above} />;
   return (
     <>
       <section aria-labelledby="clouds-heading" className="grid gap-3">
         <h2 id="clouds-heading" className="text-base font-semibold">
           Cloud accounts
         </h2>
+        <Old of={going} what="These accounts are" above={above} />
         <ul aria-label="Cloud accounts" className="divide-y divide-border rounded-lg border border-border bg-card">
           {clouds.map((cloud) => (
             <Account key={cloud.provider} cloud={cloud} onChanged={onChanged} />
           ))}
         </ul>
       </section>
-      <EdgeAddress clouds={clouds} />
+      <EdgeAddress clouds={clouds} read={edge} above={[...above, going]} />
     </>
   );
 }

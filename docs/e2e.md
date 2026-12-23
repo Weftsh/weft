@@ -2853,6 +2853,14 @@ the switch the log said "autoscaler: moved hot's production from srv_own to srv_
 the names point there"; srv_own's router then answered 404 "No app is deployed at hot.weft.localhost." while the new
 server's answered `hot`. Last run 6 December 2026.
 
+Run again on 23 December 2026 for the labels (decision 0093), on Postgres with the Hetzner stand-in and plain processes:
+srv_a (2048 MB, one processor) ran the previews of shop and hot, hot keeping 90% of its processor busy, and srv_b
+(4096 MB) was labelled `prod`. Nothing moved to srv_b: "autoscaler: added srv_…", as "no quiet server that takes one of its
+apps has room for it", and, once that server called in with 200 MB, "autoscaler: held at the limit of 1 server in
+hetzner". From nothing again, with srv_c (3072 MB) labelled `preview` beside srv_b: "autoscaler: moving hot's previews from
+srv_a to srv_c", and hot's previews ran there 20 seconds later. Other work on the machine that takes hot's processor
+from it for a minute makes srv_a busy no more, and the walk then waits for nothing.
+
 ### 81. Builds on a build server, handed over in the team's bucket
 
 A control plane on :4790 with data in memory and `WEFT_STORAGE_PRIVATE_ENDPOINTS=1`, moto on :5057 with a bucket
@@ -4762,6 +4770,15 @@ team's seven projects, and the same `initialize` with `Origin: https://evil.exam
 address with no token, listed it as "! Needs authentication"; it refuses to read a server's JSON from stdin inside a
 Claude Code session, so the token was not handed to it, and never went on a command line. With octocat removed, a
 `ping` with the token answered 401. The control plane's log held nothing of the code or the token.
+
+Run again on 2026-12-23, once full access went through GitHub. Chrome, signed out, signed in as octocat and pressed "Allow"
+with "Do everything you can": the stand-in asked which account it was, and the listener had heard nothing yet. As octocat,
+the listener got the code with its own state; it was exchanged once (`scope` `team`), and `whoami` and `create_project`
+worked. As "monalisa", Chrome stayed on "Not confirmed: octocat asked, and GitHub says that you are monalisa" and the
+listener heard nothing. "Read every project" went from the button straight to the listener (`scope` `read`, and
+`create_project` refused), and "Deny" with everything chosen gave `access_denied` at once. A client at claude.ai's address,
+let do everything, was sent its code there after GitHub (Chrome had no internet, so the address was read and not opened).
+The page and the refusal scroll sideways at neither 1280 nor 375 px, and the logs held no code and no token.
 
 ### 142. Every app in a network of its own
 

@@ -2,6 +2,7 @@
 //! router stopped, or only cut off, its loop stopped while its apps and router run on; and the control plane's
 //! failover pass run once, asking each quiet server's router at its own address with the real probe.
 
+use std::collections::BTreeSet;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::time::Duration;
 
@@ -15,19 +16,24 @@ use crate::world::Weft;
 
 /// When the scenario's control plane started, by its clock (`ManualClock::at(1_000)`): a pass a minute after it
 /// judges servers, where one in its first minute leaves them be.
-const STARTED: Timestamp = Timestamp::from_millis(1_000);
+pub(super) const STARTED: Timestamp = Timestamp::from_millis(1_000);
 
 /// The scenario's routers, asked as the control plane asks a server's router: at the address its agent gave, which
 /// here is on the loopback, on the one port the scenario's routers share where a server's router takes port 80. A
-/// server played through the agent API, at an address no router of the scenario's has, answers nothing.
+/// server played through the agent API, at an address no router of the scenario's has, answers nothing, but for those
+/// `edge.feature` plays, whose routers answer until it says that they do not.
 pub(super) struct ScenarioRouters {
     probe: HttpProbe,
     port: Option<u16>,
+    played: BTreeSet<IpAddr>,
 }
 
 impl UptimeProbe for ScenarioRouters {
     async fn check(&self, url: &str) -> Found {
         let Some(at) = url.strip_suffix('/') else { panic!("the control plane asked a router at {url}") };
+        if self.played.iter().any(|address| at == format!("http://{address}")) {
+            return Found::Answered { status: 404, took_ms: 0 };
+        }
         match self.port {
             Some(port) if at.starts_with("http://127.") => {
                 let found = self.probe.check(&format!("{at}:{port}/")).await;
@@ -47,7 +53,7 @@ pub(super) fn scenario_routers(world: &Weft) -> ScenarioRouters {
     let pool = world.pool.as_ref().and_then(|pool| pool.port);
     let one =
         world.router.as_ref().and_then(|at| at.rsplit_once(':')).and_then(|(_, port)| port.parse().ok());
-    ScenarioRouters::on(pool.or(one))
+    ScenarioRouters { played: world.routers_answering.clone(), ..ScenarioRouters::on(pool.or(one)) }
 }
 
 impl ScenarioRouters {
@@ -56,7 +62,7 @@ impl ScenarioRouters {
         let routers: Vec<IpAddr> = (1..=u8::MAX).map(|n| IpAddr::V4(Ipv4Addr::new(127, 0, 0, n))).collect();
         // The control plane's own limit: every scenario's router shares one runtime, and a full run beside another at
         // a load of 67 had one answer later than half of it.
-        Self { probe: HttpProbe::trusting(routers, CHECK_TIMEOUT).unwrap(), port }
+        Self { probe: HttpProbe::trusting(routers, CHECK_TIMEOUT).unwrap(), port, played: BTreeSet::new() }
     }
 }
 

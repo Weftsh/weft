@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { keptAnswer, preload, read } from "./use-operation.ts";
+import { keptAnswer, preload, read, waitedSince } from "./use-operation.ts";
 
 /** A control plane whose answers the test gives, one request at a time, in the order they were sent. */
 function controlPlane() {
@@ -64,4 +64,42 @@ test("an older read answering late never replaces a newer one's answer", async (
   await older;
   await settle();
   assert.deepEqual(keptAnswer("projects.get", { name: "late" }), { name: "late", revision: 2 });
+});
+
+test("a read is waited for since the oldest one nothing has answered since, and no more once one answers", async () => {
+  const sent = controlPlane();
+  const inputs = { name: "waited-for" };
+  assert.equal(waitedSince("projects.get", inputs), undefined, "nothing was asked");
+  const before = Date.now();
+  const first = read("projects.get", inputs, "on-its-way");
+  const since = waitedSince("projects.get", inputs);
+  assert.ok(since !== undefined && since >= before);
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  const second = read("projects.get", inputs, "never");
+  assert.equal(waitedSince("projects.get", inputs), since, "asking again does not start the wait again");
+  sent[0]?.answer({ name: "waited-for" });
+  await first;
+  assert.equal(waitedSince("projects.get", inputs), since, "the newer read is still on its way");
+  sent[1]?.answer({ name: "waited-for" });
+  await second;
+  await settle();
+  assert.equal(waitedSince("projects.get", inputs), undefined);
+});
+
+test("a read that never ends fails once its time is up, for all who share it, and the next is asked for anew", async () => {
+  let sent = 0;
+  globalThis.fetch = ((_url: string, { signal }: RequestInit) => {
+    sent += 1;
+    return new Promise((_, reject) => signal?.addEventListener("abort", () => reject(new Error("cut short"))));
+  }) as typeof fetch;
+  const inputs = { name: "hung" };
+  // A preload waits for good; the page that shares its read does not.
+  const preloaded = assert.rejects(read("projects.get", inputs, "on-its-way"), /cut short/);
+  await assert.rejects(read("projects.get", inputs, "on-its-way", 5), /cut short/);
+  await preloaded;
+  await settle();
+  assert.equal(sent, 1);
+  assert.equal(waitedSince("projects.get", inputs), undefined);
+  await assert.rejects(read("projects.get", inputs, "on-its-way", 5), /cut short/);
+  assert.equal(sent, 2);
 });

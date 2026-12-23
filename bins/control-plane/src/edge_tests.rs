@@ -1,19 +1,21 @@
 //! What the loop over every team's edge says where it could not look.
 
+use weft_adapter_fakes::CannedProbe;
 use weft_adapter_postgres::Shares;
 
 use super::*;
 
 #[tokio::test]
 async fn a_store_that_cannot_be_read_is_no_teams_failure() {
-    let state = crate::http::tests::state();
+    let (state, probe) = (crate::http::tests::state(), CannedProbe::default());
     state.servers.fail_edges(true);
-    let looked = edge_every_team(&state).await;
+    let look = || edge_every_team(&state, &probe, Timestamp::from_millis(0));
+    let looked = look().await;
     // Once by the look that chooses the servers, and once by each cloud's of its own.
     assert_eq!(looked.len(), 1 + CloudKind::ALL.len(), "{looked:?}");
     state.servers.fail_edges(false);
     state.servers.fail_addresses(true);
-    let settled = edge_every_team(&state).await;
+    let settled = look().await;
     assert_eq!(settled.len(), CloudKind::ALL.len(), "{settled:?}");
     for (whose, outcome) in looked.into_iter().chain(settled) {
         let lines = said(whose.as_ref(), &outcome);

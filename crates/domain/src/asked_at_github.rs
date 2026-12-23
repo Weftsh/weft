@@ -4,6 +4,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::oauth::ClientAsked;
 use crate::{GitHubAccount, TeamId, Timestamp};
 
 /// How long GitHub may keep the browser before the person has to ask again.
@@ -30,6 +31,8 @@ pub struct AskedAtGitHub {
 pub enum AskedFor {
     /// `weft login`: a code for the command that waits.
     Cli(CliAsked),
+    /// An MCP client let do everything its person can (decision 0161): a code for that client.
+    Client(ClientAsked),
 }
 
 /// The `weft login` that waits for its answer.

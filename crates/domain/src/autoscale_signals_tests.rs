@@ -64,7 +64,7 @@ fn adds_a_server_for_a_busy_one_when_no_quiet_server_has_room_then_moves_an_app_
     assert_eq!(
         explain(&Scaling::ScaleOut, &ScalingPolicy::default(), &pool),
         "apps set aside 1536 of 8192 MB on active servers (18%); s1's apps used 85%, 90% and 95% of its 2 processors \
-         in the last 3 minutes, above 80%, and no quiet server has room for one of its apps"
+         in the last 3 minutes, above 80%, and no quiet server that takes one of its apps has room for it"
     );
     assert_eq!(decide_now(servers.clone(), 2), Scaling::Hold(HoldReason::AtMaxServers), "at the limit");
     let booting = PoolServer { state: PoolState::Provisioning, ..loaded("s3", 2, &[], vec![]) };
@@ -165,26 +165,89 @@ fn rejects_a_stale_move_once_its_target_drains_or_its_app_has_gone() {
     assert!(!still_valid(&decided, &Pool { servers: vec![busy_one(), full], ..valid }));
 }
 
+/// `server`, taking only what `labels` name.
+fn labelled(server: PoolServer, labels: &str) -> PoolServer {
+    PoolServer { labels: ServerLabel::parse_set(labels).unwrap(), ..server }
+}
+
+#[test]
+fn moves_a_production_only_to_a_server_labelled_for_productions() {
+    for other in ["preview", "build", "preview,build"] {
+        let roomy = labelled(loaded("s2", 2, &[], vec![]), other);
+        let servers = vec![busy_one(), roomy];
+        assert_eq!(decide_now(servers.clone(), 3), Scaling::ScaleOut, "{other}");
+        assert_eq!(decide_now(servers.clone(), 2), Scaling::Hold(HoldReason::AtMaxServers), "{other}");
+        let smaller = labelled(PoolServer { memory_total_mb: 2048, ..loaded("s3", 2, &[], vec![]) }, "prod");
+        assert_eq!(decide_now([servers, vec![smaller]].concat(), 3), relieve("s3", "prj_a"), "{other}");
+    }
+}
+
+#[test]
+fn moves_previews_only_to_a_server_labelled_for_previews() {
+    let mut busy = busy_one();
+    for app in &mut busy.load.apps {
+        app.environment = EnvTarget::Preview;
+    }
+    let productions = labelled(loaded("s2", 2, &[], vec![]), "prod,build");
+    assert_eq!(decide_now(vec![busy.clone(), productions.clone()], 3), Scaling::ScaleOut);
+    let smaller = labelled(PoolServer { memory_total_mb: 2048, ..loaded("s3", 2, &[], vec![]) }, "preview");
+    let (from, project) = (id("s1"), project("prj_a"));
+    let moved = Scaling::Relieve { from, to: id("s3"), project, environment: EnvTarget::Preview };
+    assert_eq!(decide_now(vec![busy, productions, smaller], 3), moved);
+}
+
+/// `Valid` of a relief in `specs/tla/Autoscaler.tla`, for every set of labels a person may give the target after the
+/// relief was decided, and every state it may be in by then: the target is active and takes the app's kind.
+#[test]
+fn a_relief_stays_valid_only_while_its_target_takes_the_app_as_the_model_has_it() {
+    let target = loaded("s2", 2, &[], vec![]);
+    for environment in EnvTarget::ALL {
+        let mut busy = busy_one();
+        for app in &mut busy.load.apps {
+            app.environment = environment;
+        }
+        let (from, to) = (id("s1"), id("s2"));
+        let decided = Scaling::Relieve { from, to, project: project("prj_a"), environment };
+        let kind = if environment == EnvTarget::Production { "prod" } else { "preview" };
+        for labels in
+            ["prod", "preview", "build", "prod,preview", "prod,build", "preview,build", "prod,preview,build"]
+        {
+            for state in [PoolState::Provisioning, PoolState::Active, PoolState::Draining] {
+                let now = PoolServer { state, ..labelled(target.clone(), labels) };
+                let servers = vec![busy.clone(), now];
+                let pool = Pool { servers, waiting_mb: 0, max_servers: 3, spreads: vec![] };
+                let valid = state == PoolState::Active && labels.split(',').any(|label| label == kind);
+                assert_eq!(still_valid(&decided, &pool), valid, "{kind} onto {state:?} {labels}");
+            }
+        }
+    }
+}
+
 fn any_load() -> impl Strategy<Value = PoolServer> {
     let one = (0..3u8, 0..400_000u64, prop::collection::vec(0..2_000u64, 15), any::<bool>(), any::<bool>());
     let apps = prop::collection::vec(one, 0..4);
     let state = 0..3u8;
+    let labels = prop::sample::subsequence(ServerLabel::KNOWN.to_vec(), 1..=3);
     let server = (state, 1..3u32, prop::collection::vec(0..130u64, 15), apps, 512..8192u64, any::<bool>());
-    (server, any::<bool>()).prop_map(|((state, cpus, percents, apps, total, edge), takes_spreads)| {
-        let apps: Vec<_> = apps
-            .into_iter()
-            .map(|(p, cpu_ms, requests, movable, may_spread)| {
-                let mut app = app(&format!("prj_{p}"), cpu_ms, requests.clone(), requests);
-                app.movable = movable;
-                app.may_spread = may_spread;
-                app
-            })
-            .collect();
-        let reserved = (512 * u64::try_from(apps.len()).unwrap()).min(total);
-        let mut server = loaded("s0", cpus, &percents, apps);
-        server.state = [PoolState::Provisioning, PoolState::Active, PoolState::Draining][usize::from(state)];
-        PoolServer { memory_total_mb: total, memory_reserved_mb: reserved, edge, takes_spreads, ..server }
-    })
+    (server, any::<bool>(), labels).prop_map(
+        |((state, cpus, percents, apps, total, edge), takes_spreads, labels)| {
+            let apps: Vec<_> = apps
+                .into_iter()
+                .map(|(p, cpu_ms, requests, movable, may_spread)| {
+                    let mut app = app(&format!("prj_{p}"), cpu_ms, requests.clone(), requests);
+                    app.movable = movable;
+                    app.may_spread = may_spread;
+                    app
+                })
+                .collect();
+            let reserved = (512 * u64::try_from(apps.len()).unwrap()).min(total);
+            let mut server = loaded("s0", cpus, &percents, apps);
+            server.state =
+                [PoolState::Provisioning, PoolState::Active, PoolState::Draining][usize::from(state)];
+            let server = labelled(server, &labels.join(","));
+            PoolServer { memory_total_mb: total, memory_reserved_mb: reserved, edge, takes_spreads, ..server }
+        },
+    )
 }
 
 proptest! {

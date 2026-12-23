@@ -281,13 +281,16 @@ impl ServerStore for PgStores {
         labels: BTreeSet<ServerLabel>,
     ) -> Result<bool, ServerStoreError> {
         let text: Vec<&str> = labels.iter().map(ServerLabel::as_str).collect();
+        // Under the pool's lock: a move is booked wholly before the labels change, or reads them changed.
+        let mut tx = crate::pool::locked(self).await?;
         let changed = sqlx::query("UPDATE servers SET labels = $2 WHERE id = $1 AND team = $3")
             .bind(server.as_str())
             .bind(text.join(","))
             .bind(team.as_str())
-            .execute(&self.pool)
+            .execute(&mut *tx)
             .await
             .map_err(unavailable)?;
+        tx.commit().await.map_err(unavailable)?;
         Ok(changed.rows_affected() > 0)
     }
 

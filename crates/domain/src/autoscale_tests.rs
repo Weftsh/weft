@@ -14,6 +14,7 @@ fn server(id: &str, state: PoolState, total: u64, reserved: u64, apps: u32) -> P
         memory_reserved_mb: reserved,
         apps,
         takes_spreads: false,
+        labels: ServerLabel::every(),
         load: ServerLoad::default(),
     }
 }

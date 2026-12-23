@@ -46,11 +46,12 @@
 (* the address was asked for before. "edgefirst": a table is built from    *)
 (* the edge's record first, and the servers after it.                      *)
 (*                                                                         *)
-(* The rules are decision 0086's, to which issues #298 and #299 bring the  *)
-(* code: before them it is "unasked" and "untold". The tests of            *)
+(* The rules are decision 0086's of 22 December 2026, to which issue #299  *)
+(* brings the code: before it, it is "untold". The tests of                *)
 (* weft_domain::edge and routing_edge_tests.rs hold it to be neither       *)
-(* "pair" nor "edgefirst", and edge_moves_tests.rs none of "dropped",      *)
-(* "heard", "accepted" and "two".                                          *)
+(* "pair" nor "edgefirst", edge_moves_tests.rs none of "dropped",          *)
+(* "heard", "accepted" and "two", and those of weft_domain::edge::to_ask   *)
+(* and edge_quiet_tests.rs none of "unasked", "forever" and "named".       *)
 (***************************************************************************)
 EXTENDS Naturals, FiniteSets
 
@@ -232,9 +233,10 @@ Keeps ==
           \/ Eligible = {} /\ table[holder] = "with"
     \/ Mode = "sticky" /\ holder # None
 
+\* The standby is one whose agent calls, or none: with no agent calling, every one that may hold the address is asked.
 Chosen ==
     LET h == IF Keeps THEN holder ELSE Taker(Able)
-        b == IF standby \in Able \ {h} THEN standby ELSE Taker(Able \ {h})
+        b == IF standby \in Eligible \ {h} THEN standby ELSE Taker(Eligible \ {h})
     IN <<h, b>>
 
 \* What must never happen, that moving the address to h would do, by what the pass read and was answered.

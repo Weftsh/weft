@@ -234,6 +234,8 @@ mod metrics_tests;
 #[cfg(test)]
 mod moves_tests;
 #[cfg(test)]
+mod oauth_github_tests;
+#[cfg(test)]
 mod oauth_web_tests;
 #[cfg(test)]
 mod older_agent_tests;

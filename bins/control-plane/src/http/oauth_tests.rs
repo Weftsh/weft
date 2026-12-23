@@ -13,6 +13,7 @@ use tower::ServiceExt;
 use weft_adapter_fakes::{FakeGitHub, ManualClock};
 use weft_domain::{GitHubLogin, GitHubUser, TeamId};
 
+use crate::http::asked_at_github::tests::{confirmed_at_github, person};
 use crate::http::router;
 use crate::http::tests::{State, state};
 
@@ -97,8 +98,8 @@ pub(in crate::http) fn asking(client: &str, redirect: &str, state: &str) -> Stri
     )
 }
 
-/// The person's answer to `asked` from this control plane's page, letting the client do all they can: where their browser
-/// is sent.
+/// The person's answer to `asked` from this control plane's page, letting the client do all they can: allowed, their
+/// browser is sent on to GitHub first (`allowed`).
 pub(in crate::http) async fn answer(app: &Router, jar: &str, asked: &str, decision: &str) -> Answer {
     choose(app, jar, asked, &format!("access=full&decision={decision}")).await
 }
@@ -107,6 +108,17 @@ pub(in crate::http) async fn answer(app: &Router, jar: &str, asked: &str, decisi
 pub(in crate::http) async fn choose(app: &Router, jar: &str, asked: &str, fields: &str) -> Answer {
     let headers = [("cookie", jar), ("origin", HERE)];
     send(app, Method::POST, "/oauth/authorize", &headers, &format!("{asked}&{fields}")).await
+}
+
+/// Where `login`'s browser, holding `jar`, is sent once they let the client do all they can, and GitHub says it is they.
+pub(in crate::http) async fn allowed(
+    app: &Router,
+    github: &FakeGitHub,
+    (login, jar): (&str, &str),
+    asked: &str,
+) -> String {
+    let sent = answer(app, jar, asked, "allow").await;
+    confirmed_at_github(app, github, jar, &sent, person(login)).await
 }
 
 /// The code in where the browser was sent.
@@ -134,12 +146,14 @@ pub(in crate::http) async fn exchange(
     send(app, Method::POST, "/oauth/token", &[], &body).await
 }
 
-/// `login`, a member, letting a client in from their browser: the token the client is handed.
+/// `login`, a member, letting a client do all they can, with a GitHub of its own: the token the client is handed.
 pub(in crate::http) async fn let_in(state: &State, app: &Router, login: &str) -> String {
+    let github = Arc::new(FakeGitHub::default());
+    let signing_in = router(state.clone().with_github(Arc::clone(&github)));
     let jar = browser(state, login, true).await;
     let client = register(app, "Claude Code", &[REDIRECT]).await;
     let asked = asking(&client, REDIRECT, "s");
-    let code = code_in(&answer(app, &jar, &asked, "allow").await.location());
+    let code = code_in(&allowed(&signing_in, &github, (login, &jar), &asked).await);
     let token = exchange(app, &code, &client, REDIRECT, VERIFIER).await.json();
     token["access_token"].as_str().unwrap().to_owned()
 }
@@ -189,7 +203,8 @@ async fn registers_only_the_redirects_on_the_persons_own_machine_and_keeps_nothi
 
 #[tokio::test]
 async fn a_member_lets_a_client_in_and_its_code_is_exchanged_once_for_a_token_that_works() {
-    let state = state();
+    let github = Arc::new(FakeGitHub::default());
+    let state = state().with_github(Arc::clone(&github));
     let jar = browser(&state, "octocat", true).await;
     let app = router(state);
     let client = register(&app, "Claude Code", &["http://127.0.0.1/callback"]).await;
@@ -208,10 +223,7 @@ async fn a_member_lets_a_client_in_and_its_code_is_exchanged_once_for_a_token_th
     assert!(page.body.contains("Claude Code") && page.body.contains("octocat"), "{}", page.body);
     let policy = page.headers[header::CONTENT_SECURITY_POLICY].to_str().unwrap();
     assert!(policy.contains("form-action 'self' http://127.0.0.1:50123;"), "{policy}");
-    let allowed = answer(&app, &jar, &asked, "allow").await;
-    assert_eq!(allowed.status, StatusCode::SEE_OTHER);
-    assert_eq!(allowed.headers[header::CACHE_CONTROL], "no-store");
-    let back = allowed.location();
+    let back = allowed(&app, &github, ("octocat", &jar), &asked).await;
     assert!(back.starts_with("http://127.0.0.1:50123/callback?code="), "{back}");
     assert!(back.ends_with("&state=the-clients-state"), "{back}");
     let code = code_in(&back);
@@ -246,7 +258,8 @@ async fn a_code_is_worth_nothing_without_its_verifier_to_another_client_or_after
     let client =
         register(&app, "Claude Code", &["http://127.0.0.1/callback", "http://localhost/other"]).await;
     let other = register(&app, "Another", &["http://127.0.0.1/callback"]).await;
-    let code = code_in(&answer(&app, &jar, &asking(&client, REDIRECT, "s"), "allow").await.location());
+    let asked = asking(&client, REDIRECT, "s");
+    let code = code_in(&choose(&app, &jar, &asked, "access=read&decision=allow").await.location());
     for (client, redirect, verifier) in [
         (client.as_str(), REDIRECT, "another-verifier-of-forty-three-characters-0"),
         (other.as_str(), REDIRECT, VERIFIER),
@@ -367,7 +380,8 @@ async fn the_largest_sign_in_a_client_may_ask_for_comes_back_after_github() {
     let consent = send(&app, Method::GET, &consent_at, &[("cookie", &jar)], "").await;
     assert_eq!(consent.status, StatusCode::OK, "{}", consent.body);
     assert!(consent.body.contains(&name));
-    let allowed = answer(&app, &jar, consent_at.trim_start_matches("/oauth/authorize?"), "allow").await;
-    assert!(allowed.location().starts_with(redirects.last().unwrap()), "{}", allowed.location());
-    assert!(allowed.location().ends_with(&format!("&state={sent_state}")), "{}", allowed.location());
+    let asked = consent_at.trim_start_matches("/oauth/authorize?");
+    let back = choose(&app, &jar, asked, "access=read&decision=allow").await.location();
+    assert!(back.starts_with(redirects.last().unwrap()), "{back}");
+    assert!(back.ends_with(&format!("&state={sent_state}")), "{back}");
 }

@@ -7,6 +7,7 @@ use std::pin::pin;
 use std::task::{Context, Waker};
 use std::time::Duration;
 
+use weft_adapter_fakes::CannedProbe;
 use weft_contracts::{EdgePass, LARGE_TABLE, RoutingTable};
 use weft_domain::{
     AgentReport, CloudKind, CloudServer, EnvTarget, MachineId, Placement, ProjectId, Revision, RevisionId,
@@ -220,7 +221,8 @@ async fn a_draining_holder_passes_visitors_on_until_the_provider_has_moved_the_a
     cloud.fail_routing(Some(ProviderError::Unavailable("the request timed out".to_owned())));
     let drained = plane.state.servers.stand(&holder, Standing::Active, Standing::Draining, false).await;
     assert!(drained.unwrap());
-    let look = async || crate::edge::edge_every_team(&plane.state).await;
+    let probe = CannedProbe::default();
+    let look = || crate::edge::edge_every_team(&plane.state, &probe, Timestamp::from_millis(0));
     for _ in 0..3 {
         assert!(look().await.iter().any(|(_, told)| told.is_err()), "the provider does not answer");
         for (asking, other) in [(&holder, &next), (&next, &holder)] {

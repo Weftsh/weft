@@ -8,7 +8,7 @@ Feature: Servers scale with load
   whose creation went unanswered is found by asking the cloud, so none is billed unseen or made twice
   (decision 0038). It reads load as well as memory (decision 0093): a server whose apps keep its processors busy for
   three minutes, whose app answers slower as it is asked more, or whose apps' rising requests would fill it within ten
-  minutes, has its busiest app moved to a quiet server with room, or a server added for it; a short spike is not
+  minutes, has its busiest app moved to a quiet server labelled for it with room, or a server added for it; a short spike is not
   pressure; and some server always keeps room for one more production app, so a deploy lands on headroom.
 
   Background:
@@ -137,7 +137,7 @@ Feature: Servers scale with load
     And I run `weft activity`
     Then it prints "autoscaler: added srv_"
     And it prints "in <provider>"
-    And it prints "srv_a's apps used 90%, 90% and 90% of its 2 processors in the last 3 minutes, above 80%, and no quiet server has room for one of its apps"
+    And it prints "srv_a's apps used 90%, 90% and 90% of its 2 processors in the last 3 minutes, above 80%, and no quiet server that takes one of its apps has room for it"
     And the cloud holds 1 server of Weft's
     When 5 minutes pass
     And the server Weft made calls in with 4096 MB and 2 processors
@@ -176,7 +176,7 @@ Feature: Servers scale with load
     When the autoscaler looks at the pool
     And I run `weft activity`
     Then it prints "autoscaler: added srv_"
-    And it prints "srv_a's apps are asked more each minute: at the CPU each request takes now, they would use 86% of its 2 processors in 10 minutes, up from 51%, above 80%, and no quiet server has room for one of its apps"
+    And it prints "srv_a's apps are asked more each minute: at the CPU each request takes now, they would use 86% of its 2 processors in 10 minutes, up from 51%, above 80%, and no quiet server that takes one of its apps has room for it"
 
   Scenario: An app answering slower as it is asked more moves to a quiet server
     Given another server, srv_a, with 4096 MB and 2 processors calls in
@@ -190,6 +190,49 @@ Feature: Servers scale with load
     And I run `weft activity`
     Then it prints "autoscaler: moving shop's production from srv_a to srv_b"
     And it prints "shop's production on srv_a took up to 400 ms to answer 95 in 100 requests in each of the last 3 minutes, against 40 ms before, asked at least 600 times a minute against 300; srv_b is quiet and has room for it"
+
+  Scenario Outline: No production moves to a quiet server labelled only <label>
+    Given another server, srv_a, with 4096 MB and 2 processors calls in
+    And I ran `weft clouds connect hetzner --region fsn1 --max-servers 1` with the hetzner token "provider-token"
+    And shop and blog run on srv_a
+    And another server, srv_b, with 4096 MB and 2 processors calls in
+    And I ran `weft servers label srv_b <label>`
+    And shop used 60% of srv_a's processors in each of the last 15 minutes
+    And blog used 30% of srv_a's processors in each of the last 15 minutes
+    When the autoscaler looks at the pool
+    And I run `weft activity`
+    Then it prints "autoscaler: added srv_"
+    And it prints "and no quiet server that takes one of its apps has room for it"
+    And it does not print "to srv_b"
+    When 5 minutes pass
+    And srv_b asks for work
+    And the server Weft made calls in with 256 MB and 2 processors
+    And shop used 60% of srv_a's processors in each of the last 15 minutes
+    And blog used 30% of srv_a's processors in each of the last 15 minutes
+    And the autoscaler looks at the pool
+    And I run `weft activity`
+    Then it prints "autoscaler: held at the limit of 1 server in hetzner"
+    And it does not print "to srv_b"
+
+    Examples:
+      | label   |
+      | preview |
+      | build   |
+
+  Scenario: A production moves to a quiet server labelled for productions, past one with more room labelled for previews
+    Given another server, srv_a, with 4096 MB and 2 processors calls in
+    And I ran `weft clouds connect hetzner --region fsn1 --max-servers 3` with the hetzner token "provider-token"
+    And shop and blog run on srv_a
+    And another server, srv_b, with 4096 MB and 2 processors calls in
+    And another server, srv_c, with 2048 MB and 2 processors calls in
+    And I ran `weft servers label srv_b preview`
+    And I ran `weft servers label srv_c prod`
+    And shop used 60% of srv_a's processors in each of the last 15 minutes
+    And blog used 30% of srv_a's processors in each of the last 15 minutes
+    When the autoscaler looks at the pool
+    And I run `weft activity`
+    Then it prints "autoscaler: moving shop's production from srv_a to srv_c"
+    And it does not print "to srv_b"
 
   Scenario: A server is added so the next deploy lands on room kept spare, not on a booting server
     Given a server with 900 MB is connected

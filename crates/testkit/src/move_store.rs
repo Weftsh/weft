@@ -2,8 +2,8 @@
 //! and placements too.
 
 use weft_domain::{
-    AgentReport, EnvTarget, Move, MoveCause, MoveEvent, MoveId, MovePhase, Placement, ProjectId, Standing,
-    TeamId, Timestamp,
+    AgentReport, EnvTarget, Move, MoveCause, MoveEvent, MoveId, MovePhase, Placement, ProjectId, ServerLabel,
+    Standing, TeamId, Timestamp,
 };
 use weft_ports::{MoveStore, ServerStore};
 
@@ -141,6 +141,37 @@ pub async fn books_onto_an_active_server_of_the_moves_team_alone(store: &(impl S
     store.stand(&server("srv_2"), Standing::Active, Standing::Draining, true).await.unwrap();
     assert!(!store.book(booking("mov_1", "shop", "srv_1", "srv_2", 5)).await.unwrap(), "draining");
     assert!(store.moving().await.unwrap().is_empty());
+}
+
+/// Never onto a server that is not labelled for the app, as its labels stand when the move is booked: they may have
+/// changed since whoever books it looked (`specs/tla/Autoscaler.tla`).
+pub async fn books_onto_a_server_labelled_for_the_app_alone(store: &(impl ServerStore + MoveStore)) {
+    pool(store).await;
+    let previews = Placement {
+        project: ProjectId::parse("shop").unwrap(),
+        environment: EnvTarget::Preview,
+        server: server("srv_1"),
+        memory_mb: 256,
+        placed_at: at(2),
+    };
+    store.place(previews).await.unwrap();
+    let taken = [
+        ("build", [false, false]),
+        ("preview", [false, true]),
+        ("prod", [true, false]),
+        ("prod,preview,build", [true, true]),
+    ];
+    for (labels, takes) in taken {
+        let labelled = ServerLabel::parse_set(labels).unwrap();
+        assert!(store.label(&ours(), &server("srv_2"), labelled).await.unwrap());
+        for (environment, takes) in [EnvTarget::Production, EnvTarget::Preview].into_iter().zip(takes) {
+            let name = format!("mov_{}_{}", labels.replace(',', "_"), environment.as_str());
+            let moving = Move { environment, ..booking(&name, "shop", "srv_1", "srv_2", 5) };
+            assert_eq!(store.book(moving).await.unwrap(), takes, "{environment:?} onto {labels}");
+            // Out of the next one's way.
+            assert_eq!(store.advance(&id(&name), MoveEvent::Cancel, at(6), None).await.unwrap(), takes);
+        }
+    }
 }
 
 pub async fn advances_only_as_the_table_allows(store: &(impl ServerStore + MoveStore)) {
@@ -301,6 +332,7 @@ macro_rules! move_store_contract {
                 books_one_move_of_an_app_and_one_per_server_at_a_time,
                 books_the_next_move_once_the_last_app_runs_on_its_target,
                 books_onto_an_active_server_of_the_moves_team_alone,
+                books_onto_a_server_labelled_for_the_app_alone,
                 advances_only_as_the_table_allows,
                 takes_text_whatever_a_program_put_in_it, records_why_a_move_was_cancelled,
                 switches_the_placement_with_the_move_in_one_step,
@@ -330,6 +362,7 @@ macro_rules! move_store_contract {
                 books_one_move_of_an_app_and_one_per_server_at_a_time,
                 books_the_next_move_once_the_last_app_runs_on_its_target,
                 books_onto_an_active_server_of_the_moves_team_alone,
+                books_onto_a_server_labelled_for_the_app_alone,
                 advances_only_as_the_table_allows,
                 takes_text_whatever_a_program_put_in_it, records_why_a_move_was_cancelled,
                 switches_the_placement_with_the_move_in_one_step,

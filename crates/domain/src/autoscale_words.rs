@@ -27,7 +27,7 @@ pub fn explain(decision: &Scaling, policy: &ScalingPolicy, pool: &Pool) -> Strin
                 format!("; no active server has room for another production app ({} MB)", policy.spare_mb)
             } else if let Some((server, why)) = busy_server {
                 format!(
-                    "; {}, and no quiet server has room for one of its apps",
+                    "; {}, and no quiet server that takes one of its apps has room for it",
                     busy_words(server, &why, policy)
                 )
             } else {

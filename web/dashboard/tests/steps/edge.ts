@@ -52,3 +52,7 @@ Then("the API says the team has no edge", async ({ request }) => {
   const shown = (await asOperator(request, "GET", "/v1/edge")) as { edge?: unknown };
   expect(shown.edge).toBeUndefined();
 });
+
+Then("the edge address is {string}", async ({ page }, address: string) => {
+  await expect(edge(page)).toContainText(address);
+});

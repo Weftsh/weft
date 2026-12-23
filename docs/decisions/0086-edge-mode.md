@@ -87,7 +87,11 @@ apex needs an A record that follows it (decision 0064). How does a team get one 
   2026): only a person can put it right.
   Changed 22 December 2026 (`specs/tla/EdgeAddress.tla`; issues #296 to #299 build it, and until each is merged what it
   changes is as above): the address used to go to a third server whose router had been told of no app but its own, and
-  left a holder that served because the control plane was what its agent could not reach.
+  left a holder that served because the control plane was what its agent could not reach. Built so far: the parts told
+  ahead (#296), and since 23 December 2026 the part a server keeps until the address has left it (#297), and what
+  becomes of a quiet holder, of the address while no agent calls, and in a control plane's first minute (#298). Until
+  #299, which server has its part is not looked at when one is chosen, so with no server fit a holder that answers keeps
+  the address however long it is quiet.
   - *Every server that may hold the address has its part in the edge ahead of time*: the address and where each app
     runs, in its routing table, and the team's other servers believe what it passes on. Waiting to route the address
     until the new holder has fetched its table would never end while the control plane is what fails.
@@ -109,10 +113,11 @@ apex needs an A record that follows it (decision 0064). How does a team get one 
     one. An app that was moved, or a new preview, may not be reached through it until then: that is accepted. A holder
     whose agent calls and says its router is down is replaced at once, as is one that leaves the pool.
   - *With no server's agent calling, a server whose router answers holds the address*: the holder first, then the
-    standby, then any other that may hold it. One that has its part comes before one that has not, but a holder that
-    answers is left alone for its five minutes. When every agent is quiet it is most likely the control plane that is
-    out of reach, and taking every name off a working address then would break what works. Only when no router answers
-    do Weft's names go back to each server's own address.
+    standby, then any other that may hold it. Nothing stands by meanwhile, as only a server whose agent calls does. One
+    that has its part comes before one that has not, but a holder that answers is left alone for its five minutes. When
+    every agent is quiet it is most likely the control plane that is out of reach, and taking every name off a working
+    address then would break what works. Only when no router answers do Weft's names go back to each server's own
+    address.
   - *A control plane that has just started moves no address for quiet in its first minute*, as for apps (decision 0177):
     after an outage of its own every agent has been quiet, and none has had a chance to call.
 
@@ -184,6 +189,9 @@ glance. Choosing edge servers as placement does keeps them where there is headro
   while its agent runs is replaced as fast as before. A holder whose agent alone is quiet gives the address up after five
   to five and a half minutes. In the first minute of a control plane, a holder that stopped keeps the address until that
   minute and the next pass are over.
+  Changed 23 December 2026: a router that is asked and never answers holds up its own team alone. The teams whose servers
+  can be chosen from the store come first, as before; the routers of the others' quiet servers are asked side by side,
+  with nothing locked, and each team's servers are chosen, announced and told to the provider as its own have answered.
 - A production with a custom domain on an A record is still moved only by a person's drain (decision 0071), edge mode
   or not: its owner may have pointed the record at the server before edge mode was on, and Weft can see neither which
   address a domain's record holds nor when the domain was added. Its forwarding window, and the server kept for it,
