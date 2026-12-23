@@ -11,11 +11,14 @@ export function CheckboxField({
   value,
   label,
   defaultChecked,
+  onCheckedChange,
 }: {
   name: string;
   value: string;
   label: string;
   defaultChecked?: boolean;
+  /** Told each time it is ticked or unticked. */
+  onCheckedChange?: (checked: boolean) => void;
 }) {
   return (
     <label className="inline-flex cursor-pointer items-center gap-2 text-sm">
@@ -23,6 +26,7 @@ export function CheckboxField({
         name={name}
         value={value}
         defaultChecked={defaultChecked ?? false}
+        onCheckedChange={(checked) => onCheckedChange?.(checked === true)}
         className={cx(
           "inline-flex size-4 shrink-0 items-center justify-center rounded-[4px] border border-input bg-card",
           "data-checked:border-primary data-checked:bg-primary",

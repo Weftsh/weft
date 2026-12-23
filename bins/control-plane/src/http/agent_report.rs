@@ -75,7 +75,8 @@ pub(crate) async fn deploy_over<S: Stores>(
 }
 
 /// A rebuild of `revision` that failed on a server an app it runs as was moving to is that move's stage failing
-/// (decision 0071): the move is cancelled and the app stays where it was.
+/// (decision 0071): the move is cancelled and the app stays where it was. Where production was pointed at it, the
+/// activity log says what it goes on serving (decision 0036).
 pub(super) async fn move_failed<S: Stores>(
     state: &AppState<S>,
     team: &TeamId,
@@ -89,6 +90,9 @@ pub(super) async fn move_failed<S: Stores>(
     let apps = state.deployments().runs_as(revision).await?;
     if &again.server == server && state.moving(team).stage_failed(server, project, &apps, why).await? {
         state.changes.announce(Some(team)).await;
+    }
+    if apps.contains(&EnvTarget::Production) {
+        super::standing_in::failed(state, team, server, revision, why).await?;
     }
     Ok(())
 }

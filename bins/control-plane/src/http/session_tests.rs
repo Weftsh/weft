@@ -8,9 +8,10 @@ use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use tower::ServiceExt;
 use weft_domain::{GitHubLogin, GitHubUser, TeamId};
+use weft_ports::ActivityStore;
 
 use super::router;
-use super::tests::{TOKEN, call, state};
+use super::tests::{TOKEN, agent, call, state};
 use crate::state::{AppState, InMemory};
 
 const HERE: &str = "http://cp.weft.test";
@@ -307,4 +308,88 @@ async fn a_browser_s_session_is_not_answered_a_project_s_variables() {
         let theirs = send(&app, Method::GET, &path, &[(header::AUTHORIZATION, &bearer)], None).await;
         assert_eq!(theirs.json()["values"]["API_KEY"], "super-secret", "the CLI's own token still pulls");
     }
+}
+
+/// Nor what outlives the page: a token goes on working once the browser is closed, and a command reads the variables it
+/// runs with (decision 0042). Each is refused whatever it says, does nothing, and is in the activity log as refused.
+#[tokio::test]
+async fn a_browser_s_session_makes_no_token_and_runs_no_command() {
+    let state = state();
+    let (login, _) = state.accounts().add_member(&TeamId::first(), "octocat").await.unwrap();
+    let jar = cookie(&signed_in(&state, "octocat").await);
+    let person = weft_testkit::github_account(&login);
+    let own = state.accounts().issue_token(&TeamId::first(), &person).await.unwrap().token;
+    let app = router(state.clone());
+    let shop = json!({"name": "shop", "repo": "acme/shop"});
+    call(&app, Method::POST, "/v1/projects", Some(shop), Some(TOKEN)).await;
+    let (_, live) = call(&app, Method::POST, "/v1/projects/shop/deployments", None, Some(TOKEN)).await;
+    let (_, build) = agent(&app, "/v1/agent/claim", json!({"server": "srv_1"})).await;
+    let built = format!("/v1/agent/jobs/{}/report", build["job"]["id"].as_str().unwrap());
+    agent(&app, &built, json!({"server": "srv_1", "succeeded": true})).await;
+
+    let (tokens, runs) = ("/v1/tokens", "/v1/projects/shop/runs");
+    let asked = [
+        (tokens, json!({"name": "claude", "project": "shop"})),
+        (tokens, json!({"name": "claude", "project": "shop", "reach": "previews"})),
+        (tokens, json!({"name": "claude", "project": "shop", "reach": "production"})),
+        (runs, json!({"command": "env"})),
+        (runs, json!({"command": "env", "deployment": live["id"]})),
+    ];
+    let (_, before) = call(&app, Method::GET, tokens, None, Some(TOKEN)).await;
+    let headers = [(header::COOKIE, jar.as_str()), (header::ORIGIN, HERE)];
+    for (path, body) in &asked {
+        let refused = send(&app, Method::POST, path, &headers, Some(body.clone())).await;
+        assert_eq!(refused.status, StatusCode::FORBIDDEN, "{body}: {}", refused.json());
+        let instead = if *path == tokens { "run `weft tokens create`" } else { "run `weft run`" };
+        assert!(refused.json()["message"].as_str().unwrap().contains(instead), "{}", refused.json());
+    }
+    let (_, after) = call(&app, Method::GET, tokens, None, Some(TOKEN)).await;
+    assert_eq!(after, before, "no token is made");
+    let next = json!({"server": "srv_1", "runs": true});
+    let (_, claimed) = agent(&app, "/v1/agent/claim", next.clone()).await;
+    assert_eq!(claimed["job"], Value::Null, "no run is queued");
+    let entries = state.activity.recent(&TeamId::first(), 50).await.unwrap();
+    for refused in [format!("tokens.create {tokens} (refused)"), format!("runs.create {runs} (refused)")] {
+        let entry = entries.iter().find(|entry| entry.what == refused);
+        assert!(entry.is_some_and(|e| e.by == "octocat" && !e.done), "{refused}: {entries:?}");
+    }
+
+    for bearer in [own.as_str(), TOKEN] {
+        for (path, body) in &asked {
+            let (status, answer) = call(&app, Method::POST, path, Some(body.clone()), Some(bearer)).await;
+            assert!(status.is_success(), "a token still may: {body}: {answer}");
+        }
+    }
+    let (_, claimed) = agent(&app, "/v1/agent/claim", next).await;
+    assert_eq!(claimed["job"]["work"]["kind"], "run", "{claimed}");
+}
+
+/// The attack: a page sends again, under the same idempotency key, what the member's own token asked for. The answer kept
+/// under that key has the token in it (decision 0031), and the member's keys are theirs by token and browser alike.
+#[tokio::test]
+async fn a_browser_s_session_is_not_given_again_what_the_member_s_token_made() {
+    let state = state();
+    let (login, _) = state.accounts().add_member(&TeamId::first(), "octocat").await.unwrap();
+    let jar = cookie(&signed_in(&state, "octocat").await);
+    let person = weft_testkit::github_account(&login);
+    let own = state.accounts().issue_token(&TeamId::first(), &person).await.unwrap().token;
+    let app = router(state.clone());
+    let shop = json!({"name": "shop", "repo": "acme/shop"});
+    call(&app, Method::POST, "/v1/projects", Some(shop), Some(TOKEN)).await;
+    let key = header::HeaderName::from_static(weft_contracts::IDEMPOTENCY_KEY_HEADER);
+    let bearer = format!("Bearer {own}");
+    let by_token = [(header::AUTHORIZATION, bearer.as_str()), (key.clone(), "token-1")];
+    let by_page = [(header::COOKIE, jar.as_str()), (header::ORIGIN, HERE), (key, "token-1")];
+    let asked = json!({"name": "claude", "project": "shop"});
+    let made = send(&app, Method::POST, "/v1/tokens", &by_token, Some(asked.clone())).await;
+    let token = made.json()["token"].as_str().unwrap().to_owned();
+    for body in [asked.clone(), json!({"name": "another", "project": "shop"})] {
+        let refused = send(&app, Method::POST, "/v1/tokens", &by_page, Some(body)).await;
+        assert!(!String::from_utf8_lossy(&refused.body).contains(&token), "the token, given again");
+        assert_eq!(refused.status, StatusCode::FORBIDDEN, "{}", refused.json());
+    }
+    let entries = state.activity.recent(&TeamId::first(), 50).await.unwrap();
+    assert!(entries.iter().any(|e| e.what == "tokens.create /v1/tokens (refused)"), "{entries:?}");
+    let again = send(&app, Method::POST, "/v1/tokens", &by_token, Some(asked)).await;
+    assert_eq!(again.json()["token"], token, "the CLI, sending it again, still is");
 }

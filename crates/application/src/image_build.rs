@@ -7,6 +7,7 @@
 
 use std::path::Path;
 
+use weft_domain::build_cache::{CacheKind, ImageCache};
 use weft_domain::{DeploySpec, ImageConfig, Service, ServiceKind};
 use weft_ports::{ImageBuild, ImageBuilder};
 
@@ -34,6 +35,7 @@ pub(crate) fn build_image(
         context: dir,
         dockerfile: &dockerfile,
         tag: request.image,
+        cache: ImageCache::Project(request.deployment.project, CacheKind::of(request.production)),
         args,
         rootfs: &rootfs,
         timeout: request.timeout,

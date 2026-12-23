@@ -50,6 +50,7 @@ pub mod commit_note;
 mod condition_check;
 pub mod config_warning;
 pub mod connect;
+pub mod container_network;
 pub mod cookie_site;
 pub mod cron;
 pub mod custom_domain;
@@ -201,7 +202,9 @@ pub use app_key::{
     ProductionKey, Rotation,
 };
 pub use app_ports::{APP_PORTS, FIREWALL_TABLE, firewall_rules};
-pub use app_states::{Awake, IDLE_AFTER, Room, STOPPED_WHY, ServerApp, ServerApps, StateCounts, most_awake};
+pub use app_states::{
+    Awake, IDLE_AFTER, Room, STOPPED_WHY, ServerApp, ServerApps, StandsInFor, StateCounts, most_awake,
+};
 pub use autoscale::{HoldReason, Pool, PoolServer, PoolState, Scaling, ScalingPolicy, still_valid};
 pub use autoscale_load::{AppLoad, Busy, ServerLoad};
 pub use autoscale_spread::spreading;
@@ -218,7 +221,7 @@ pub use blob::{
 pub use bucket::{BucketError, BucketPlace, DEFAULT_PREFIX, StorageConnection, check_bucket_keys};
 pub use bucket_away::BucketAway;
 pub use bucket_policy::BucketPolicy;
-pub use build_headroom::{cpu_quota_percent, memory_high_bytes};
+pub use build_headroom::{cpu_quota_percent, memory_high_bytes, memory_max_bytes};
 pub use build_output::{
     BuildOutput, FileOverride, OutputOutcome, OutputResolution, OutputRoute, OutputRoutes, OutputStep,
     RouteEntry, Walk,

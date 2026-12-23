@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { appNote, fits, inStates, runsOn } from "./app-words.ts";
+import { appNote, fits, inStates, movingOver, runsOn } from "./app-words.ts";
 
 const idle = (freezesIn: number) =>
   ({ state: "idle", server: "srv_1", freeze_after_seconds: 900, freezes_in_seconds: freezesIn }) as const;
@@ -43,6 +43,21 @@ test("a server says how many more fit, or that none do, as `weft servers list` d
   assert.equal(fits({ productions: 0, previews: 1 }), "room for 1 more project's previews, and no production");
   assert.equal(fits({ productions: 2, previews: 0 }), "room for 2 more productions");
   assert.equal(fits({ productions: 0, previews: 0 }), "full: new apps wait for another server");
+});
+
+test("a deployment production's server has yet to build says what is served meanwhile, and why a build failed", () => {
+  const over = { server: "srv_1", serves: "rev_a" };
+  const list = [
+    { id: "rev_b", branch: "feature" },
+    { id: "rev_a", branch: "main", commit: "707f7f3a91" },
+  ];
+  assert.equal(movingOver(over, list), "Not built on srv_1 yet. Until it is, visitors get main@707f7f3.");
+  assert.equal(movingOver(over, []), "Not built on srv_1 yet. Until it is, visitors get rev_a.");
+  assert.equal(
+    movingOver({ ...over, failed: "npm run build exited 1" }, list),
+    "srv_1 could not build it, and tries again. Until it can, visitors get main@707f7f3. Why: npm run build exited 1",
+  );
+  assert.equal(movingOver({ server: "srv_1" }, list), "Not built on srv_1 yet.", "before its server has said");
 });
 
 test("a production spread across servers says which, its home first, and those not serving", () => {

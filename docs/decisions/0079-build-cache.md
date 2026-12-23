@@ -60,6 +60,10 @@ does it reach a server that has not built the project before?
   of it is a cache a build may start from, so the last one sent wins and nothing needs ordering; on one server, a lock
   keeps a build and the packing of the last one's cache apart. No model is needed for that.
 
+Changed 21 December 2026: the cache mounts of a Dockerfile's `RUN --mount=type=cache` are kept apart the same way, by
+project and by environment, on the server that builds (decision 0220). They were one folder for every project on the
+server.
+
 ## Changed 21 December 2026: production's cache is only what production's builds kept
 
 A cache is taken only where the control plane sealed it, which it does for a server that runs or built that project's

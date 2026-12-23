@@ -77,11 +77,12 @@ them over plain HTTP on `127.0.0.1`. The control plane keeps its data in memory 
 `WEFT_DATABASE_URL` to a Postgres database, which it migrates at start, and `WEFT_SECRET_KEY`
 (`openssl rand -hex 32`) to seal environment variables under.
 
-The control plane opens 10 connections to its database at most, and up to 4 more for the moments it holds a team's
-lock while it asks Stripe or a cloud about it. Set `WEFT_DATABASE_MAX_CONNECTIONS` to change the 10, for a database
-shared with others or reached through a connection pooler with a small pool of its own;
-it must be 2 or more, because listening for changes other control planes announce holds one connection of the
-pool for as long as the control plane runs, and anything else stops it at start with what it takes.
+The control plane opens 10 connections to its database at most, in all. Set `WEFT_DATABASE_MAX_CONNECTIONS` to change
+that, for a database shared with others or reached through a connection pooler with a small pool of its own: to no more
+than the database or the pooler allows it. Up to half of them hold teams' locks, some while Stripe or a cloud is asked, so
+with many teams give it more: 30, say. It must be 5 or more, because listening for changes other control planes announce
+holds one for as long as the control plane runs and up to three hold locks, and anything else stops it at start with what
+it takes (decision 0244).
 
 ```sh
 export WEFT_TOKEN=$(openssl rand -hex 32) WEFT_AGENT_TOKEN=$(openssl rand -hex 32)
@@ -355,7 +356,7 @@ said last, and systemd starts each again whenever it stops.
 
 `weft rollback <project>` puts production back on the deployment it served before, and `weft promote <project> <id>` on
 any ready one, without building anything where the server still has that deployment's build. Where it does not, visitors
-go on getting the broken one until it is built again: `weft logs <project>` says so. Production then stays put until
+go on getting the broken one until it is built again: `weft deployments list <project>` says so. Production then stays put until
 someone promotes ([going back](guide.md#going-back)). `weft uptime <project>` says whether production answers from
 outside, and when it went down.
 
@@ -432,8 +433,11 @@ writes afresh (all but `WEFT_PUBLIC_ADDRESS`), and `systemctl restart weft-agent
 setting. It holds 1 MiB of the disk in `disk-reserve` in its data folder, let go of so that what it records as it stops
 an app is written even on a full disk.
 
-Under the floor, the agent first prunes buildah's store of the images earlier Dockerfile builds left unused, keeping each project's latest image and its base images (decision 0192), then removes the builds over an hour old that nothing routes or runs, oldest first, each with its
-variables and its log, and then, if the disk is still short, stops the app that wrote most since it last looked:
+Under the floor, the agent first prunes buildah's stores (`image-builds` in its data folder) of the images earlier
+Dockerfile builds left unused, keeping each project's latest image and the base images those are made from (decision
+0192), and removes the other base images, the one unused longest first, until there is room (decision 0220). Then it
+removes the builds over an hour old that nothing routes or runs, oldest first, each with its variables and its log, and
+then, if the disk is still short, stops the app that wrote most since it last looked:
 `journalctl -u weft-agent` says which, `weft logs <project>` and its deployment say why, and its visitors are answered
 503. What it wrote stays in its build's folder, `/var/lib/weft/builds/<project id>/<revision>` as the journal names
 them. Until there is room again
@@ -441,6 +445,10 @@ nothing builds or starts on the server, and each deploy to it fails saying how m
 running go on serving. Once there is room, a deploy starts the project's new deployment; the stopped one stays stopped,
 across restarts of the agent, and is forgotten once nothing routes it. A build, `weft run` or cron already running when
 the disk crosses the floor runs on to its time limit.
+
+An agent that Weft's script did not install, run as root or from a home outside its data folder, leaves the one store
+all Dockerfile builds shared before decision 0220 where it is: clear it once, as that agent's user, with
+`buildah rmi --all`, which takes what anyone built there by hand too.
 
 ### A certificate is not issued
 

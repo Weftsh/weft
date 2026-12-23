@@ -12,7 +12,8 @@
 #
 # The agent, router and runtime on weft-sh take their releases themselves, checking Weft's signature on each
 # (decisions 0069 and 0132), so this workflow leaves them alone: it deploys the control plane, the dashboard it serves
-# (WEFT_DASHBOARD_DIR) and the marketing site.
+# (WEFT_DASHBOARD_DIR) and the marketing site. Which release they take, the control plane is told in
+# .github/deploy/control-plane.public.env (decision 0245).
 name: Deploy
 
 on:
@@ -66,6 +67,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           BY_HAND: ${{ github.event_name == 'workflow_dispatch' }}
         run: bash .github/deploy/find-build.sh >> "$GITHUB_OUTPUT"
+      # The servers move to the release the settings name (decision 0245).
+      - name: The release it names is published
+        if: steps.build.outputs.run != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/deploy/release-published.sh .github/deploy/control-plane.public.env
 
   # Puts it on weft-sh with a key that is root there. It runs this repository's own deploy scripts and nothing a
   # dependency brought.

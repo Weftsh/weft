@@ -5,6 +5,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use weft_domain::ImageConfig;
+use weft_domain::build_cache::{CacheKind, ImageCache};
 use weft_ports::{ImageBuild, ImageBuildError, ImageBuilder};
 
 use crate::TempDir;
@@ -41,6 +42,7 @@ fn build<'a>(
         context: context.path(),
         dockerfile: "Dockerfile",
         tag,
+        cache: ImageCache::Project("prj_contract", CacheKind::Production),
         args,
         rootfs: rootfs.path(),
         timeout: Duration::from_secs(120),
@@ -116,6 +118,7 @@ pub fn writes_through_no_link_at_the_folder_of_the_filesystem(builder: &impl Ima
         context: &checkout,
         dockerfile: "Dockerfile",
         tag: "localhost/weft-contract-link:latest",
+        cache: ImageCache::Project("prj_contract", CacheKind::Production),
         args: &[],
         rootfs: &rootfs,
         timeout: Duration::from_secs(120),
@@ -136,6 +139,41 @@ fn names(folder: &Path) -> Vec<String> {
         entries.map(|entry| entry.unwrap().file_name().into_string().unwrap()).collect();
     names.sort();
     names
+}
+
+/// Production's image is out of the reach of a preview's build, whose Dockerfile any branch may hold, and of another
+/// project's: neither can name it to copy what is in it, build arguments and all, nor take its name from it.
+pub fn reads_nothing_another_projects_or_kinds_builds_left(builder: &impl ImageBuilder) {
+    let tag = "localhost/weft-contract-apart:latest";
+    let (production, rootfs) = context(&[("Dockerfile", DOCKERFILE), ("hello.txt", "production's\n")]);
+    builder.build(&build(tag, &production, &rootfs, &[])).unwrap();
+    // By the store alone: a name not there would be asked of a registry, again and again.
+    let copying = format!("FROM scratch\nCOPY --from=containers-storage:{tag} /srv/hello.txt /got.txt\n");
+    for cache in [
+        ImageCache::Project("prj_contract", CacheKind::Previews),
+        ImageCache::Project("prj_other", CacheKind::Production),
+    ] {
+        let (preview, rootfs) = context(&[("Dockerfile", &copying)]);
+        let built = builder.build(&ImageBuild { cache, ..build(tag, &preview, &rootfs, &[]) });
+        assert!(matches!(built, Err(ImageBuildError::Failed(_))), "{cache:?}: {built:?}");
+        assert!(!rootfs.path().join("got.txt").exists(), "{cache:?}");
+    }
+}
+
+/// What a Dockerfile names, the builder itself fetches: never from the loopback of the server it builds on, where the
+/// team's apps and the agent listen for the server's own programs alone.
+pub fn fetches_nothing_from_the_loopback_of_the_server(builder: &impl ImageBuilder) {
+    let listener = std::net::TcpListener::bind(("127.0.0.1", crate::free_port())).unwrap();
+    let page = format!("http://{}/latest/meta-data", listener.local_addr().unwrap());
+    let (context, rootfs) = context(&[("Dockerfile", &format!("FROM scratch\nADD {page} /got\n"))]);
+    let short = ImageBuild {
+        timeout: Duration::from_secs(20),
+        ..build("localhost/weft-contract-loopback:latest", &context, &rootfs, &[])
+    };
+    let built = builder.build(&short);
+    assert!(matches!(built, Err(ImageBuildError::Failed(_))), "{built:?}");
+    listener.set_nonblocking(true).unwrap();
+    assert!(listener.accept().is_err(), "it asked for {page}");
 }
 
 #[macro_export]
@@ -168,6 +206,16 @@ macro_rules! image_builder_contract {
             #[test]
             fn writes_through_no_link_at_the_folder_of_the_filesystem() {
                 $crate::image_builder::writes_through_no_link_at_the_folder_of_the_filesystem(&$make);
+            }
+
+            #[test]
+            fn fetches_nothing_from_the_loopback_of_the_server() {
+                $crate::image_builder::fetches_nothing_from_the_loopback_of_the_server(&$make);
+            }
+
+            #[test]
+            fn reads_nothing_another_projects_or_kinds_builds_left() {
+                $crate::image_builder::reads_nothing_another_projects_or_kinds_builds_left(&$make);
             }
         }
     };

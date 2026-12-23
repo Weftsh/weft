@@ -1,6 +1,7 @@
 // Serves the built site (`dist/`) as Caddy does on weft.sh: static files, with `/api/tools/*`
 // proxied to weft-control-plane (the same Rust handlers production uses), and the referral short-link
-// redirect taken from `.github/deploy/Caddyfile` (never from a Netlify `_redirects` file).
+// redirect, the page an unknown address answers and what is never served taken from
+// `.github/deploy/Caddyfile` (never from a Netlify `_redirects` file).
 //
 // `WEFT_TOOLS_ORIGIN` (default `http://127.0.0.1:4790`) is the control plane Playwright starts.
 //
@@ -45,7 +46,24 @@ export function referralFromCaddy(text = readFileSync(CADDYFILE, "utf8")) {
   };
 }
 
+/**
+ * What weft.sh answers an address with no page, from the production Caddyfile: the page it rewrites a 404 to, which
+ * `file_server` then serves with the 404. As with `redir`, only `rewrite * /…` says it: `rewrite /404.html` alone is a
+ * path matcher, and the visitor gets an empty page.
+ */
+export function notFoundFromCaddy(text = readFileSync(CADDYFILE, "utf8")) {
+  const rule = text.match(
+    /handle_errors\s*\{\s*@missing\s+expression\s+\{err\.status_code\}\s*==\s*404\s+handle\s+@missing\s*\{[^}]*?\brewrite\s+\*\s+(\S+)[^}]*?\bfile_server\b/,
+  );
+  if (!rule) throw new Error(`${CADDYFILE}: no \`handle_errors\` that serves \`rewrite * <page>\` for a 404`);
+  if (!/@dotfiles\s+path\s+\/\.\*\s+\*\/\.\*\s+respond\s+@dotfiles\s+404\b/.test(text)) {
+    throw new Error(`${CADDYFILE}: dotfiles are no longer answered 404`);
+  }
+  return { page: rule[1], hidden: /\/\./ };
+}
+
 const REFERRAL = referralFromCaddy();
+const NOT_FOUND = notFoundFromCaddy();
 
 async function resolve(urlPath) {
   const path = normalize(join(ROOT, decodeURIComponent(urlPath)));
@@ -108,6 +126,12 @@ export function serve(port, { split = false } = {}) {
       return;
     }
 
+    if (NOT_FOUND.hidden.test(url.pathname)) {
+      response.writeHead(404);
+      response.end();
+      return;
+    }
+
     const path = await resolve(url.pathname);
     try {
       if (!path) throw new Error("not found");
@@ -124,8 +148,8 @@ export function serve(port, { split = false } = {}) {
       }
       response.end(at > 0 ? body.subarray(at) : body);
     } catch {
-      response.writeHead(404, { "content-type": "text/plain; charset=utf-8" });
-      response.end("Not found.\n");
+      response.writeHead(404, { "content-type": TYPES[".html"] });
+      response.end(await readFile(join(ROOT, NOT_FOUND.page)));
     }
   });
   return new Promise((done) => server.listen(port, "127.0.0.1", () => done(server)));

@@ -37,7 +37,7 @@ mod drain;
 mod edge;
 mod env;
 mod env_export;
-mod failure;
+pub(crate) mod failure;
 mod failure_servers;
 mod feedback;
 mod firewall;
@@ -88,6 +88,7 @@ mod share_links;
 mod sign_in;
 mod smoke;
 mod ssh_keys;
+mod standing_in;
 mod storage;
 mod team;
 mod tokens;
@@ -159,7 +160,12 @@ mod reused_login_tests;
 mod referrals_tests;
 
 #[cfg(test)]
+mod env_export_age_tests;
+#[cfg(test)]
 mod env_security_tests;
+
+#[cfg(test)]
+mod session_server_tests;
 
 #[cfg(test)]
 mod session_tests;
@@ -246,6 +252,8 @@ mod server_list_tests;
 mod smoke_tests;
 #[cfg(test)]
 mod spreads_tests;
+#[cfg(test)]
+mod standing_in_tests;
 #[cfg(test)]
 mod uploads_tests;
 #[cfg(test)]

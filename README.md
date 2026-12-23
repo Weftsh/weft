@@ -97,7 +97,7 @@ weft deploy shop --branch feature/login       # a preview of a branch
 - [OpenAPI document](docs/openapi.json): the HTTP API, for generating a client; every control plane serves it at
   `/v1/openapi.json`.
 - [For coding agents](skills/weft/SKILL.md): a skill that teaches an agent to deploy, read failures and fix them.
-- [`@weft/app`](web/app-sdk/README.md): files in your bucket and background jobs, from your app's own code.
+- [`@weftsh/app`](web/app-sdk/README.md): files in your bucket and background jobs, from your app's own code.
 - [Decisions](docs/decisions/): why Weft works the way it does, one short record per choice.
 - [End-to-end runs](docs/e2e.md): each core flow, run by hand with the real programs, and what it showed.
 

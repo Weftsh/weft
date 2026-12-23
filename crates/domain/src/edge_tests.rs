@@ -132,6 +132,56 @@ fn a_server_that_cannot_add_the_address_holds_one_only_where_the_provider_needs_
     assert_eq!(fit(&unready, true, CloudKind::DigitalOcean), Ok(()));
 }
 
+/// The model's `May`, held for every reason a server cannot hold the address: only those that pass by themselves, its
+/// agent out of reach, its router down and the cloud not having said which machine it is, take no part away.
+#[test]
+fn a_server_has_a_part_in_the_edge_while_it_may_hold_the_address_or_the_edge_names_it() {
+    let quiet = |server| ServerRecord { last_seen: Timestamp::from_millis(0), ..server };
+    let servers = [
+        server("srv_holder"),
+        ServerRecord { standing: Standing::Draining, ..server("srv_standby") },
+        server("srv_fit"),
+        quiet(server("srv_offline")),
+        ServerRecord { router_down: true, ..server("srv_routerless") },
+        server("srv_unsaid"),
+        ServerRecord { standing: Standing::Draining, ..server("srv_draining") },
+        ServerRecord { standing: Standing::Retired, ..server("srv_retired") },
+        ServerRecord { labels: [ServerLabel::parse("preview").unwrap()].into(), ..server("srv_previews") },
+        ServerRecord { edge_ready: false, ..server("srv_unready") },
+        server("srv_ssh"),
+        server("srv_ash"),
+        server("srv_vultr"),
+    ];
+    let in_ash = ["srv_ash"].map(|name| made_in(name, "ash"));
+    let unsaid = CloudServer { machine: None, ..made_in("srv_unsaid", "fsn1") };
+    let vultr = CloudServer { kind: CloudKind::Vultr, ..made_in("srv_vultr", "fsn1") };
+    let elsewhere = ["srv_ssh", "srv_ash", "srv_vultr", "srv_unsaid"].map(id);
+    let here = servers.iter().filter(|s| !elsewhere.contains(&s.id));
+    let made: Vec<CloudServer> =
+        here.map(|s| made_in(s.id.as_str(), "nbg1")).chain(in_ash).chain([unsaid, vultr]).collect();
+    let having = |edge: &EdgeRecord| {
+        let having = with_a_part(edge, &servers, &made).into_iter();
+        having.map(|id| id.to_string()).collect::<Vec<_>>()
+    };
+    let edge = record(Some("srv_holder"), Some("srv_standby"));
+    let may = ["srv_fit", "srv_holder", "srv_offline", "srv_routerless"];
+    assert_eq!(having(&edge), [&may[..], &["srv_standby", "srv_unsaid"]].concat());
+    let unnamed = record(None, None);
+    assert_eq!(
+        having(&unnamed),
+        [&may[..], &["srv_unsaid"]].concat(),
+        "the standby drains, and is named no more"
+    );
+    let long_ago = EdgeRecord { region: None, ..edge };
+    assert_eq!(
+        having(&long_ago),
+        having(&record(Some("srv_holder"), Some("srv_standby"))),
+        "in its holder's region"
+    );
+    let gone = record(Some("srv_gone"), None);
+    assert!(!having(&gone).contains(&"srv_gone".to_owned()), "one the team no longer has");
+}
+
 #[test]
 fn orders_fit_servers_by_free_memory_then_id() {
     let capacity = |name: &str, total: u64, reserved: u64| ServerCapacity {

@@ -1,8 +1,9 @@
 "use client";
 
 // Installing Weft on a server connected over SSH: by the control plane over SSH (`weft servers install`), which
-// checks the server first and installs nothing on one that cannot run it; or by a script a person runs there as
-// root (`weft servers install-script`), shown only when asked for, since it holds the server's own key. A server
+// checks the server first and installs nothing on one that cannot run it; or by a command a person runs where they ran
+// `weft login`, shown only when asked for, which sends the install script over their own SSH. The page is never given the
+// script: it holds the server's own key, and a browser's session is given none (`weft_contracts::secrets`). A server
 // that lets its user in by password is installed with a one-time password in place of adding the key by hand
 // (decision 0070): the field is emptied the moment it is sent, and nothing here keeps it.
 
@@ -36,18 +37,19 @@ export function InstallServer({
   id,
   user,
   addKey,
+  installCommand,
   onInstalled,
 }: {
   id: string;
   /** Who Weft signs in as, to name whose password it asks for. */
   user?: string | undefined;
   addKey: string;
+  /** The command that installs Weft over the person's own SSH, as the API gives it. */
+  installCommand?: string | undefined;
   onInstalled: (installed: ServerInstalled) => void;
 }) {
-  // Kept apart, so asking for the script after an install was refused still shows why it was.
   const [refused, setRefused] = useState<string>();
-  const [scriptError, setScriptError] = useState<string>();
-  const [script, setScript] = useState<string>();
+  const [byHand, setByHand] = useState(false);
   const [withPassword, setWithPassword] = useState(false);
   const [pending, setPending] = useState(false);
 
@@ -73,15 +75,6 @@ export function InstallServer({
     }
   }
 
-  async function showScript() {
-    setScriptError(undefined);
-    try {
-      setScript((await call("servers.install_script", { id })).script.trimEnd());
-    } catch (thrown) {
-      setScriptError(asApiError(thrown).message);
-    }
-  }
-
   return (
     <div className="grid gap-3 rounded-md border border-dashed border-border p-3">
       <Command
@@ -100,11 +93,11 @@ export function InstallServer({
         >
           {(state) => (state.pending ? "Installing…" : "Install over SSH")}
         </Button>
-        {script ? null : (
-          <Button onClick={showScript} aria-label={`Show the install script for ${id}`}>
-            Show the install script
+        {installCommand && !byHand ? (
+          <Button onClick={() => setByHand(true)} aria-label={`Show the install command for ${id}`}>
+            Show the install command
           </Button>
-        )}
+        ) : null}
         <Button
           variant="link"
           aria-expanded={withPassword}
@@ -140,19 +133,16 @@ export function InstallServer({
         </form>
       ) : null}
       {/* The API's reasons can run to several lines: a list of what the server lacks, or the script's output. */}
-      {[refused, scriptError].map((error) =>
-        error ? (
-          <div key={error} className="whitespace-pre-line">
-            <Notice tone="error">{error}</Notice>
-          </div>
-        ) : null,
-      )}
-      {script ? (
+      {refused ? (
+        <div className="whitespace-pre-line">
+          <Notice tone="error">{refused}</Notice>
+        </div>
+      ) : null}
+      {installCommand && byHand ? (
         <Command
-          caption="Or run this on the server as root. It holds the server's own key: run it there and nowhere else."
-          secret
-          text={script}
-          what={`the install script for ${id}`}
+          caption="Or run this where you ran `weft login`. It installs Weft over your own SSH."
+          text={installCommand}
+          what={`the command that installs Weft on ${id}`}
         />
       ) : null}
     </div>

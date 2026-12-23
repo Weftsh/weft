@@ -95,11 +95,13 @@ impl Agent {
     }
 
     /// Reads the routing table for the router every few seconds until the work is done, and says how far this server
-    /// has got with each move the table shows it: the router holds a leaving app's visitors until then.
+    /// has got with each move the table shows it: the router holds a leaving app's visitors until then. What the apps
+    /// are doing goes on being said too, and with it what is served until the work is done.
     fn follow_routes(&self, job: &AssignedJob, finished: &AtomicBool) {
         let mut failing = false;
         until(finished, self.config.poll.clamp(FOLLOWED_AT_MOST_EVERY, FOLLOWED_EVERY), || {
             let followed = self.refresh_routes(true).and_then(|table| {
+                self.ship_states();
                 let reached = moves::reports(&table, &*self.apps);
                 if reached.is_empty() { Ok(()) } else { self.client.renew(&job.id, reached) }
             });

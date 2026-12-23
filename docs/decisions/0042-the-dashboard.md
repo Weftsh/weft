@@ -66,7 +66,7 @@ and what makes it safe and easy for an agent in a browser to drive?
   reads words on the page that anyone can write, a commit's message or a line of an app's log, and undoing one
   of the five does not take back what was done with it meanwhile; the API holds an agent's token back for the
   same reason (decision 0030). So beside what moved production or removed something, the buttons that add a
-  member, make a token, a bypass token or a share link, let someone into previews, mail the alerts or the
+  member, make a bypass token or a share link, let someone into previews, mail the alerts or the
   encrypted variables, copy variables to another project, connect or install a server, a cloud account or a
   bucket, make a server, choose its size, raise an account's limit, set its autoscaling, hold an edge address,
   change a server's key, add a domain, save the build settings, the root directory or the production branch,
@@ -136,13 +136,14 @@ and what makes it safe and easy for an agent in a browser to drive?
   commands and values that way (`weft members add monalisa`, `9LIVES`), and every `Notice` reads them so.
 - **A team's servers have a page of their own** (`/servers/`), since they belong to the team, not to a project:
   connect one over SSH, add the key Weft made for it (shown again on its row until it is installed, from
-  `servers.list`'s `add_key`), install over SSH or copy the install script (asked for, since it holds the
-  server's own key), and set what each takes. The list reads itself again every five seconds, so a server just
-  installed comes online without a reload; its forms load after the list (`later`), as tabs do.
+  `servers.list`'s `add_key`), install over SSH or copy the command that installs it over one's own SSH
+  (`install_command`, shown when asked for; it holds no key), and set what each takes. The list reads itself again
+  every five seconds, so a server just installed comes online without a reload; its forms load after the list
+  (`later`), as tabs do.
 - **A team has a page of its own** (`/team/`): its members (add by GitHub login, remove after typing it), its
-  tokens (an agent's made for one project and some days, shown once; any revoked after typing its id) and the
-  activity log, each a tab that loads when opened. A team is one customer with its own servers (decision 0041),
-  so nothing on it reaches another team.
+  tokens (the command that makes an agent's, for one project and some days, since a session is refused making one;
+  any revoked after typing its id) and the activity log, each a tab that loads when opened. A team is one customer
+  with its own servers (decision 0041), so nothing on it reaches another team.
 - **A secret Weft makes is shown once** (a bypass token, a share link): in a `Command` with a Copy button, in
   the CLI's words, and never again; after a reload the page lists only what `bypass.list` lists, ids and scopes.
 - **A team's cloud accounts are on its Servers page**, under the servers they make: connect one (its API token in
@@ -180,9 +181,46 @@ that hand out a secret Weft keeps and whether a session is given each (`weft_con
 
 - `env.pull` is refused to a session (`403`), which says to run `weft env pull`. A person's own token, the operator's
   and an agent's in its scope read them as before.
-- `servers.install_script` is given: the Servers page shows it to copy, and the key it holds enrols that one server.
+- `servers.install_script` was given, for the Servers page to show. It is refused since 22 December (below).
 - `env.export` is given: its key opens only the file mailed to an address the team confirmed (decision 0200).
 
 The activity log writes down each operation on that list (decision 0190), and the TypeScript SDK's `call` does not take
 one a session is refused, so a page that asks for it does not compile. A test reads the schema of every answer for a
 field that reads like a secret, and fails until the operation is listed, or said to hand out none.
+
+## Changed 22 December 2026: a browser's session makes no token and runs no command
+
+Refusing `env.pull` left two ways around it. A session could make a token, which goes on working for days after its
+browser is signed out, and could run a command, which reads the variables it runs with. So a script on the page, or
+whoever sat at a browser left signed in, could still take away more than the session. The contract now also lists the
+changes no session may ask for (`NO_SESSION` in `weft_contracts::secrets`):
+
+- `tokens.create` is refused to a session (`403`), for every reach, and says to run `weft tokens create`.
+- `runs.create` is refused to a session (`403`), with or without a deployment, and says to run `weft run`.
+- A request refused so takes no part in idempotency keys (decision 0031): a member's keys are shared by their token and
+  their browser, and the answer kept under one may hold a token.
+
+A person's own token, the operator's and an agent's do what they could. Both stay changes to the activity log, which
+marks a refused one as refused, and the SDK's `call` takes neither. A test fails for any operation that answers a token
+for the API and is not refused to a session.
+
+The Team page's "New token" writes the `weft tokens create` to run where the person ran `weft login`, and the token is
+shown there. The page is not told when one is made, so its list reads itself again, five seconds after each answer: timed
+from the answer and not from the question, or a list slower than that would be dropped for the next and never shown.
+
+## Changed 22 December 2026: a browser's session is not given a server's install script
+
+A server's install script holds the key that enrols the server. A script on the page, or whoever sat at a browser left
+signed in, could read it and enrol a machine of its own as that server, one the team's builds and variables are sent to.
+
+- `servers.install_script` is refused to a session (`403`), before the server is installed and after, and says to run
+  `weft servers install-script`. It stays on the list of what hands out a secret, so the activity log says who was given
+  a script, and who was refused one (decision 0190). A person's own token and the operator's are given it as before, and
+  an agent's token is refused it as before.
+- The server's row shows the command to run instead: `weft servers install-script <id> | ssh root@<host> bash`, or with
+  `sudo -n bash` for another user, and `ssh -p` for another port. The API gives it whole as `install_command`, for as
+  long as it gives `add_key`, because the server's address in the list has no port. It holds no key: the CLI fetches the
+  script with the token `weft login` left where the command is run.
+
+What this keeps from a session is reading the key. A session may still connect a server and have Weft install it over
+SSH, as a member does from the page.

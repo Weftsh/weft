@@ -9,7 +9,7 @@ import type { MarketplaceCatalog } from "../../src/data/marketplace";
 import { DESKTOP, PHONE, setsForProduction, Then, When } from "./common";
 
 const catalogPath = fileURLToPath(new URL("../../src/data/marketplace-catalog.json", import.meta.url));
-const catalog = JSON.parse(readFileSync(catalogPath, "utf8")) as MarketplaceCatalog;
+export const catalog = JSON.parse(readFileSync(catalogPath, "utf8")) as MarketplaceCatalog;
 
 const WIDTHS = [1280, 768, 414, 390, 375] as const;
 

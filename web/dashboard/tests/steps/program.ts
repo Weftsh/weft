@@ -2,6 +2,7 @@
 // 0013 and 0161): it listens on 127.0.0.1, on a port the system picks, and keeps the query of every request the
 // browser is sent on to it.
 
+import { createHash } from "node:crypto";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 
@@ -12,6 +13,9 @@ export interface Program {
   readonly heard: URLSearchParams[];
   readonly close: () => Promise<void>;
 }
+
+/** The challenge of a verifier the program keeps, which proves the code it is handed is its own. */
+export const challengeOf = (verifier: string) => createHash("sha256").update(verifier).digest("base64url");
 
 export async function listening(): Promise<Program> {
   const heard: URLSearchParams[] = [];

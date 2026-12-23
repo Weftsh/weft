@@ -20,6 +20,7 @@ async fn said(stores: &PgStores, id: &str) -> ServerId {
         awake: Awake::Frozen,
         last_visit: None,
         freeze_after: None,
+        stands_in_for: None,
     };
     let word = ServerApps { server: server.clone(), at: AT, apps: vec![app], tls: ServerTls::default() };
     AppStateStore::record(stores, &team, word).await.unwrap();

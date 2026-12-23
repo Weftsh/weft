@@ -31,6 +31,15 @@ pub const fn memory_high_bytes(total_ram_bytes: u64) -> u64 {
     total_ram_bytes - reserve
 }
 
+/// The most memory a buildah build may ever hold (`memory.max`), in bytes: half of what [`memory_high_bytes`] keeps
+/// back. Past the soft ceiling a build is slowed and its memory reclaimed, which one that takes memory faster than
+/// that outruns; at this one the build is what is stopped, never an app or the agent.
+#[must_use]
+pub const fn memory_max_bytes(total_ram_bytes: u64) -> u64 {
+    let high = memory_high_bytes(total_ram_bytes);
+    high + (total_ram_bytes - high) / 2
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -70,6 +79,16 @@ mod tests {
             assert!(high > 0, "{total}: MemoryHigh must not be zero");
             assert!(reserved >= total / 4 || reserved >= 512 * MIB, "{total}: reserved {reserved}");
             assert!(high < total, "{total}: build must not take every byte");
+        }
+    }
+
+    #[test]
+    fn memory_max_is_past_the_soft_ceiling_and_leaves_the_server_some() {
+        assert_eq!(memory_max_bytes(8 * GIB), 7 * GIB);
+        assert_eq!(memory_max_bytes(0), 0);
+        for &total in &[512 * MIB, GIB, 2 * GIB, 4 * GIB, 16 * GIB] {
+            let max = memory_max_bytes(total);
+            assert!(max > memory_high_bytes(total) && total - max >= 128 * MIB, "{total}: {max}");
         }
     }
 }

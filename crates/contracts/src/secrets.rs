@@ -1,7 +1,8 @@
-//! The operations that hand out a secret Weft keeps, and whether a browser's session is given it (decision 0042). The
-//! control plane refuses a session what this list says, the activity log writes each of them down (decision 0190), and
-//! the TypeScript SDK gives the dashboard no route to what a session is refused. A test reads every answer's schema for
-//! a field that reads like a secret, so an operation that hands one out is either here or said there to hand out none.
+//! The operations that hand out a secret Weft keeps, and whether a browser's session is given it (decision 0042); and the
+//! changes no session may ask for. The control plane refuses a session what these lists say, the activity log writes each
+//! secret handed out down (decision 0190), and the TypeScript SDK gives the dashboard no route to what a session is
+//! refused. A test reads every answer's schema for a field that reads like a secret, so an operation that hands one out is
+//! either here or said there to hand out none; and one that answers a token for the API is refused to a session.
 
 /// An operation that hands out a secret Weft keeps.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -38,9 +39,7 @@ pub const HANDS_OUT: &[HandsOut] = &[
     HandsOut {
         operation: "servers.install_script",
         what: "a server's install script, with the key that enrols it",
-        to_a_session: ToASession::Given(
-            "a person connecting a server copies it from the dashboard, and the key it holds is that server's alone",
-        ),
+        to_a_session: ToASession::Refused { instead: "weft servers install-script" },
     },
 ];
 
@@ -49,10 +48,33 @@ pub fn handed_out_by(id: &str) -> Option<&'static HandsOut> {
     HANDS_OUT.iter().find(|out| out.operation == id)
 }
 
-/// Whether the operation `id` is refused to a browser's session, and what to run instead.
-pub fn refused_to_a_session(id: &str) -> Option<(&'static HandsOut, &'static str)> {
+/// A change no browser's session may ask for: what it makes goes on once the browser is closed, or reaches what a session
+/// is never given. It is a change like any other to the activity log and to an MCP client, so it is not in `HANDS_OUT`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NoSession {
+    pub operation: &'static str,
+    /// What a session may not do, in a sentence's words.
+    pub what: &'static str,
+    /// What to run instead, with a token of one's own.
+    pub instead: &'static str,
+}
+
+pub const NO_SESSION: &[NoSession] = &[
+    // The token works for days after the session has ended, whoever holds it.
+    NoSession { operation: "tokens.create", what: "make a token", instead: "weft tokens create" },
+    // A command reads the variables it runs with, which `env.pull` keeps from a session.
+    NoSession { operation: "runs.create", what: "run a command", instead: "weft run" },
+];
+
+/// Why the operation `id` is refused to a browser's session, with what to run instead; `None` when it is not.
+pub fn refused_to_a_session(id: &str) -> Option<String> {
+    if let Some(NoSession { what, instead, .. }) = NO_SESSION.iter().find(|no| no.operation == id) {
+        return Some(format!("a browser's session may not {what}: run `{instead}`"));
+    }
     handed_out_by(id).and_then(|out| match out.to_a_session {
-        ToASession::Refused { instead } => Some((out, instead)),
+        ToASession::Refused { instead } => {
+            Some(format!("a browser's session is not given {}: run `{instead}`", out.what))
+        }
         ToASession::Given(_) => None,
     })
 }

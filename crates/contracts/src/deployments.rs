@@ -96,7 +96,8 @@ pub struct DeploymentView {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(value_type = Option<crate::schemas::SmokeTestShape>)]
     pub smoke: Option<weft_domain::SmokeTest>,
-    /// Whether production serves this deployment now.
+    /// Whether production points at this deployment: its server serves it, or does once it has its build (`moving_over`,
+    /// `switching`).
     pub production: bool,
     /// On the deployment production serves: a person rolled back to it, and builds of the production branch
     /// that finish wait until one is promoted (decision 0040).
@@ -122,6 +123,15 @@ pub struct DeploymentView {
     /// web processes besides, oldest first. Empty while it runs on its home alone.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub runs_on: Vec<RunsOnView>,
+    /// On the deployment production points at, while the server production runs on has no build of it (decision 0222):
+    /// what that server goes on serving until it has.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub moving_over: Option<crate::MovingOverView>,
+    /// In the answer to a promote or a rollback: production's server, which has not said yet that it serves this
+    /// deployment. It does within seconds where it still has its build, and where it has not, it builds it again first
+    /// and serves the one before until then, as `moving_over` says in the list of deployments (decision 0222).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub switching: Option<String>,
     /// A live multi-step timeline of this deploy (decision 0224): coarse from status and waits; fine events later.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub timeline: Option<TimelineView>,
@@ -134,7 +144,8 @@ pub struct RunsOnView {
     /// `home`, the server it is placed on, which builds it and runs its crons, workers and jobs; or, for a spread
     /// running its web processes alone, `starting` (its names do not point at it yet), `serving`, `sending on` (its
     /// names point at it, but it runs none of this deployment yet, so its router sends this deployment's visitors on to
-    /// a server running it), or `leaving` (its names have left it, and it stops once nothing can still send to it).
+    /// a server running it), `catching up` (it serves the deployment before until it has this one's build, decision
+    /// 0036), or `leaving` (its names have left it, and it stops once nothing can still send to it).
     pub runs_as: String,
 }
 
@@ -175,6 +186,8 @@ impl DeploymentView {
             disk_writes: None,
             app: None,
             runs_on: Vec::new(),
+            moving_over: None,
+            switching: None,
             timeline: None,
         };
         view.refresh_timeline(revision.created_at);

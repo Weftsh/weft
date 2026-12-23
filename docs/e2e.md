@@ -98,6 +98,23 @@ as a walk runs, so that nothing sent to them leaves it.
 What takes another machine, a public name or real time stays a flow run by hand: an install over SSH (11, 41, 42), an
 upgrade with the suites' own releases (101, 102), load (103), snapshots (31), edge mode (74).
 
+## What is deployed
+
+The stack is this machine's; what a deploy put live is looked at where it is served:
+
+```sh
+pnpm --dir web/site run live              # https://weft.sh and https://app.weft.sh, read only, nobody signed in
+pnpm --dir web/site run live <site> [<dashboard>] --out <folder>   # the same look at a build served on this machine
+```
+
+It opens every page of the sitemap, an address with no page and the dashboard's first page, on a desktop and on a phone,
+and writes a picture of each and a sheet of all of them per width. It exits 1 naming each page that answers with another
+status than it should, says an error, misses something of its own, scrolls sideways, shows a button in the browser's own
+look or a stretched one, runs words together, or has its header on two lines. `.github/workflows/live.yml` runs it after
+every deploy and keeps the pictures 14 days (the run's `live-pictures`); look at them before calling a change to the site
+or the dashboard done. Nothing of it is counted: the browser cannot reach the analytics, and a tool's API is asked as
+`live-look`, which the control plane answers and does not count (decision 0211).
+
 ## The flows
 
 | # | Flow | Last run | Result |
@@ -165,7 +182,7 @@ upgrade with the suites' own releases (101, 102), load (103), snapshots (31), ed
 | 61 | An offline server is told once: two control planes on one Postgres (migration 44), srv_p's agent stopped with SIGSTOP; the team told once in the activity log that it went offline, its app still served through the router, a deploy waiting, the Servers page saying what offline means at desktop and phone widths; the agent resumed, the team told once it is back, the waiting deploy built | 2026-12-05 | Pass (decision 0074) |
 | 62 | A Next.js app: the real Next.js 15.5 with no deploy config, built in a container and served through the router: a page, a route handler, an ISR page rendered again in its container, `/_next/image` answering WebP from its cache, then frozen after a minute idle and woken by the next request | 2026-12-05 | Pass (decision 0075) |
 | 63 | An app's port closed to all but its server: this tree's agent and router as release 0.3.0 installed by the real install script under the systemd stand-in, `weft-firewall` loaded before the agent; a Node app listening on every address answered on the server's own address only while the rules were off, the router and `127.0.0.1` always; a reinstall left one set of rules and the app serving; `weft-uninstall` took the rules off | 2026-12-05 | Pass (decision 0076) |
-| 64 | An app built from its Dockerfile: acme/box (node:22-alpine, an `ARG`, a `RUN chown`, `EXPOSE 3000`) built with buildah and run in runc behind pasta, by an agent run as an ordinary user, then as root, then installed by the real install script as `weft`; the build argument baked in, port 3000 reached through the router, no agent token or server folder inside, the control plane out of reach, redeploys with every request answered, frozen and woken, and `weft-uninstall` taking the user and its subordinate ids | 2026-12-05 | Pass (decision 0077) |
+| 64 | An app built from its Dockerfile: acme/box (node:22-alpine, an `ARG`, a `RUN chown`, `EXPOSE 3000`) built with buildah and run in runc behind pasta, by an agent run as an ordinary user, then as root, then installed by the real install script as `weft`; the build argument baked in, port 3000 reached through the router, no agent token or server folder inside, the control plane out of reach, redeploys with every request answered, frozen and woken, and `weft-uninstall` taking the user and its subordinate ids | 2026-12-22 | Pass (decisions 0077, 0220) |
 | 65 | Apps held to their limits by an agent that is not root: as `wefttry` on this sandbox's cgroup v1, the agent saying why its apps and builds hold no limits and still serving acme/box from its container (200); as root, each held to its limits; the cgroup systemd hands an installed agent checked by the runc adapter's tests on CI | 2026-12-05 | Pass (decision 0078) |
 | 66 | The build cache, with the real Next.js app of flow 62: the first build started from nothing and kept npm's downloads (168 MB) and `.next/cache` (48 MB); the next put `.next/cache` back and installed in 6 s against 8; a preview started from a copy of production's, a build with `VERCEL_FORCE_NO_BUILD_CACHE=1` from nothing; with a moto bucket, what each build kept reached it a second after the build, and a server with no cache took production's from it for a production build and for a preview | 2026-12-05 | Pass (decision 0079) |
 | 67 | What's running: acme/jobsy's web process, worker and cron, from its `platform.json`, listed under its build by the CLI, `--json` and MCP's `list_deployments`, and on the dashboard's production row with its background jobs; a branch whose `platform.json` gives `processes.web` a number failing its build in words | 2026-12-05 | Pass, after a fix found by looking (a cron's schedule broke across two lines on a phone) |
@@ -195,7 +212,7 @@ upgrade with the suites' own releases (101, 102), load (103), snapshots (31), ed
 | 91 | Cloudflare in front: `weft firewall cloudflare shop on` (and MCP's `set_cloudflare_in_front`); www.shop.example then answers only requests reaching Weft from Cloudflare's addresses (403 "served through Cloudflare" to anyone else), Cloudflare's `CF-Connecting-IP` believed for the project's blocks, ignored on shop.weft.localhost; `firewall show` and `--json` say so; off answers everyone again; `orange` refused; a domain at Cloudflare's addresses read `cloudflare` in the CLI, `--json`, MCP and the Domains tab ("Through Cloudflare"), first with production's missing certificate named, then, once the router had one, saying production serves a valid certificate for it; in the dashboard, the Domains tab offered "Put Cloudflare in front" while it was off, and the Access tab's Cloudflare row turned it on and off, the router refusing 127.0.0.1 for www.shopcf.com within half a second of each press | 2026-12-07 | Pass (decision 0102) |
 | 92 | The servers on jemalloc, with nothing blocking a request thread (decision 0103): the stack rebuilt and restarted, all three binaries linking jemalloc; 30 slow requests to shop answered 200 by four replicas, then 12 in flight held three to each; shop deployed twice under a request every 20 ms, 415 answers through the second deploy, all 200 (152 from v2, then 263 from v3); a folder holding a 4 MB file deployed with no bucket and served; `load.json` rewritten every second; flow 91 run again and read the same | 2026-12-07 | Pass (decision 0103) |
 | 93 | weft.sh's docs (decision 0104): the site built, /docs, /docs/guide and /docs/self-hosting in Chrome at 1280 and 390 px with nothing scrolling sideways and nothing failing to load; a reader's walk on a phone from the home page's Docs through the guide, a section from its list, self-hosting from its first paragraph and on to /docs#quick-start; each guide as Markdown with its links sent to the site, both listed in llms.txt; Lighthouse 100 on all three pages | 2026-12-07 | Pass (decision 0104) |
-| 94 | The app SDK, `@weft/app` (decision 0105): an app installed from the package as `pnpm pack` makes it (its types built, its licence beside it), deployed with a moto bucket; a file kept, read back, listed under a prefix with its size, opened by a link the SDK made and removed, each through the router in 10 to 54 ms, the file in the bucket under the project's id with its content type; another project's blobs refused with the API's reason; a job the app queued, and one delayed 5 s, delivered "by Weft"; a POST with a made-up key and one with none answered 401 by `jobs.isFromWeft`; with the bucket disconnected, a `WeftError` naming `weft storage connect`; no log holding a signed URL or an app key; the same under Bun | 2026-12-07 | Pass (decision 0105) |
+| 94 | The app SDK, `@weftsh/app` (decision 0105): an app installed from the package as `pnpm pack` makes it (its types built, its licence beside it), deployed with a moto bucket; a file kept, read back, listed under a prefix with its size, opened by a link the SDK made and removed, each through the router in 10 to 54 ms, the file in the bucket under the project's id with its content type; another project's blobs refused with the API's reason; a job the app queued, and one delayed 5 s, delivered "by Weft"; a POST with a made-up key and one with none answered 401 by `jobs.isFromWeft`; with the bucket disconnected, a `WeftError` naming `weft storage connect`; no log holding a signed URL or an app key; the same under Bun | 2026-12-07 | Pass (decision 0105) |
 | 95 | Image and page caches in the team's bucket (decision 0106): with a moto bucket, a Next.js 15 app's optimised image and a page it rendered again, and the router's optimised image of a static site, in the bucket a minute later, none of the build's prerendered pages with them; the server's disk wiped and the stack started again: both builds and their caches taken from the bucket before the apps started, the router's image on disk before any request, Next.js serving its image from the restored cache and, first, the page as it was last rendered before the wipe; the images Next.js then replaced gone from the bucket at the next pass, after a fix; no log holding a signed URL or an app key | 2026-12-07 | Pass, after a fix |
 | 96 | Apps and builds under gVisor (decision 0107), each in a network of its own: as root on `up.sh`'s stack, the agent restarted with `WEFT_RUNTIME=gvisor` (runsc 20261207.2, systrap) took the runc apps over and served `front` and `site` (200); inside `shop`, gVisor's kernel (4.19.0), uid 65534, its own port reached and `front`'s, the router's, the control plane's and Postgres's refused, `front.internal` and `site.internal` 200 (and `shop.internal` from `front`); `weft deploy shop` built under gVisor and ran, no build container left. As an agent not root (`wefttry`, held to no limits on cgroup v1, as it said): `shop` and `front` in one network, each 200 through its router, each reaching only its own port and the other by name, uid 0 with no capabilities, its files `wefttry`'s on the server | 2026-12-10 | Pass (decision 0107) |
 | 97 | A server Weft makes is locked down (decision 0108): `weft servers create hetzner` through a stand-in that keeps the user data; its first boot's firewall and lockdown run in a network namespace standing in for the new server: the app ports' table and `weft_lockdown` loaded, 22, 80 and 443 answering from outside and an app port, Postgres's and 9100 not, the app port answering on the server's own loopback; sshd taking the drop-in over the host's real file (no passwords, root by key, three tries), apt reading daily upgrades and no restart, the first updates started; a connected server's script with none of it but `weft-uninstall`'s line | 2026-12-07 | Pass (decision 0108) |
@@ -295,6 +312,7 @@ upgrade with the suites' own releases (101, 102), load (103), snapshots (31), ed
 | 194 | The API's refusals and secret reads in the activity log (decision 0190): this build's control plane, in memory on 127.0.0.1:4790, and weft command. `weft projects create shop`, then an agent token for shop's previews (`weft tokens create --name claude --project shop`). With it, `weft env set shop API_URL ...` three times, each exit 4 with "this token reaches the previews of shop only: this changes or reads production. Make a token with `--reach production` for that", then `weft rollback shop`, exit 4, and `weft env list shop`, exit 0; then `weft mcp` with the same token, whose `set_env` answered `isError` with the same words. The operator set the variable and ran `weft env pull shop --environment production` and `weft env list shop`. `weft activity`: "the operator's token: env.pull /v1/projects/shop/env/values/production", the operator's env.set, "agent token claude (tok_…) of the operator: projects.rollback /v1/projects/shop/rollback (refused)" and "... env.set /v1/projects/shop/env/API_URL (refused)", each with the refusal's words on the line below, once each though env.set was refused four times (three from the command, one through MCP), and no `env.list`; no value of the variable anywhere in it. 61 s later the agent token's env.set was refused again and written again: two such lines. `weft activity --json` gave the refusals `done: false` and the pull `done: true` | 2026-12-13 | Pass |
 | 195 | The dashboard's activity log marks refusals and says who read a secret (decision 0190): this build's control plane, in memory on 127.0.0.1:4795, serving this tree's `web/dashboard/out`, signing in through the GitHub stand-in (`tools/e2e/github.mjs`). The operator added octocat, made shop and an agent token for its previews; with it, `weft rollback shop` and `weft env set shop API_URL ...` twice, each exit 4; the operator set the variable, ran `weft env pull shop --environment production`, connected a server (203.0.113.7) and read its install script. `weft activity` had the rollback and one env.set refused (the second within the minute not written), the pull and the install script's read. The Team page's Activity tab, octocat signed in, at 1280 and 390 px, listed in 144 and 113 ms: "the operator's token read srv_…'s install script", "... read shop's production variables", "agent token claude (tok_…) of the operator set API_URL on shop" and "... rolled shop back", each with a red "refused" badge and the refusal's words below it, and nothing scrolled sideways at either width | 2026-12-13 | Pass |
 | 196 | The hosted plan through every standing, by Stripe's webhook (decision 0125): `tools/stripe-test.sh` with its Stripe calls pointed at the stand-in (`tools/e2e/stripe.mjs` on 127.0.0.1:4782, its webhook signed with a secret of the run's own; this sandbox cannot reach Stripe), this build's control plane on Postgres (127.0.0.1:4781, a database of its own), the router on :8181 and agents srv_one (2048 MB), then srv_two and srv_three (64 MB each), apps as plain processes. Every step of `specs/features/stripe.feature` held: no plan and free to deploy; the site live, then a deploy refused with exit 8 naming `weft billing checkout` while the site served; paid at the checkout link, "on: 1 server, $5.00 a month" within a second and a deploy built; two more servers called in and the quantity at Stripe followed in 28 s, with one proration of 300 cents, and "on: 3 servers, $8.00 a month"; past_due read as "on, but the last payment failed: Stripe is trying again" and a deploy still built; paid again, active; cancelled, "lapsed: new deploys and servers wait for a card (weft billing checkout)", a deploy refused, the site serving; paid at a new link for the same customer and a deploy built; the cancelled subscription's late `customer.subscription.deleted`, signed with the run's secret, answered 200 `ignored` with the plan still on, and one signed with another secret answered 400; the activity log held "plan on: 1 server, $5.00 a month", "the last payment failed: Stripe is trying again", "plan lapsed: new deploys and servers wait for a card" and "plan on: 3 servers, $8.00 a month", once each; the portal link was the stand-in's. Against Stripe itself (the vendors workflow's `stripe` job): not yet run, as the repository has no `WEFT_STRIPE_TEST_KEY` (run 49412371067 stopped there, naming it) | 2026-12-14 | Pass against the stand-in |
+| 197 | What production is served by while its server builds the preview it was pointed at (decision 0222): `tools/e2e/promoted.sh`, this build's control plane in memory, srv_a labelled `prod` and srv_b `preview`, each with a router, apps as plain processes, shop's build held to 10 s, and a visitor asking production ten times a second. v2, built on srv_b, promoted: "srv_a serves it once it has its build" and not "now serves", and every request answered, by v1 and then by v2; `weft rollback shop`: "now serves", v1 at once, 41 of 41; v3, which srv_a could not build, promoted: "srv_a could not build it and tries again; until it can, it goes on serving rev_…" with why ("`npm run build` exited with 1: the registry refused shop's packages") in `weft deployments list`, once in the activity log and in the dashboard's Deployments tab at 1280 and 375 px, v1 served throughout, and v3 once srv_a could build it: 859 of 859; v4 promoted and shop made private 2 s later: 404 to the next request, and v4 to nobody | 2026-12-22 | Pass |
 
 ### 1. A static site
 
@@ -607,11 +625,29 @@ Weft made it a key of its own", with the command that adds it (`ssh -p 2222 depl
 echo 'ssh-ed25519 … weft@srv_…' >> ~/.ssh/authorized_keys"`) and a Copy button; the new row says "not installed"
 and carries the same command. Add the key as it says, then press Install over SSH: Weft reaches the server with
 that key and refuses, in a container without systemd, with "this server cannot run Weft yet:" and a line for each
-thing to change (systemd; root or passwordless sudo, with the sudoers line drawn as code). Show the install script:
-74 lines, the server's own key in `WEFT_AGENT_TOKEN`, the refusal still above it. Untick Previews on `srv_a` and
+thing to change (systemd; root or passwordless sudo, with the sudoers line drawn as code). Show the install command:
+`weft servers install-script srv_… | ssh -p 2222 deploy@127.0.0.1 sudo -n bash`, the refusal still above it, and no
+`wse1.` key in the page. Untick Previews on `srv_a` and
 Save: "Saved: srv_a takes production apps and builds.", and `$W servers list` says it takes prod, build; tick it
 again. The first run lost the refusal once the script was asked for (the two had one error between them); the
 feature holds that now. Nothing scrolls sideways at 390 px. Last run 3 December 2026.
+
+The install command, copied from the page and run as it is (a browser's session is given no install script): `up.sh`
+given a release of this tree's agent and router (`WEFT_RELEASES_URL=http://127.0.0.1:4799`, packed as in flow 40), an
+`sshd` on :2222 and :22 that lets `deploy` (passwordless sudo) and root in with the person's own key, never Weft's, and
+`tools/e2e/systemctl` first on both their `PATH`s. As octocat, two servers connected on the page, `weft login`, then
+each row's command:
+
+```sh
+weft servers install-script srv_rqbr87sq2k2xknne | ssh -p 2222 deploy@127.0.0.1 sudo -n bash   # 11 s
+ssh -p 2222 deploy@127.0.0.1 sudo -n weft-uninstall                                            # one machine, two servers
+weft servers install-script srv_kvaddqm1pyfw7b3f | ssh root@127.0.0.1 bash
+```
+
+Each ended "Weft is installed: this server's agent calls http://127.0.0.1:4700 as srv_…", and each server came online,
+about a minute and a half later here, where the agent first waits for a runtime service that cannot start. The press sent
+nothing to the API. The page's own session, asking for the script before the install and after it, got 403 naming
+`weft servers install-script`, and `weft activity` has both as octocat's, refused. Last run 23 December 2026.
 
 Then a project's Access tab (`/project/?name=shop&tab=access`), checking each change at the router. It lists "Your
 team's members" (`team-members`) and says "Production is public." Let in `user:octocat`: `$W access show shop`
@@ -663,9 +699,9 @@ December 2026.
 
 Then the Team page (`/team/`), with a second browser. Members lists hubot ("you"). Add `monalisa`: "Added monalisa:
 they can sign in with GitHub, use the API and open previews.", and monalisa, signing in elsewhere, sees the team's
-projects; remove monalisa, typing that login, and on reload monalisa sees "You are not on a team yet". On Tokens, make
-`claude` for `shop` for 3 days: "Made claude (tok_…): it reaches previews of shop, for 3 more days.", and the token
-given to the real CLI as `WEFT_TOKEN` answers `weft whoami` as that agent and lists shop's variables, but `weft
+projects; remove monalisa, typing that login, and on reload monalisa sees "You are not on a team yet". On Tokens, run
+the command the page writes for `claude` on `shop` for 3 days: "Made claude (tok_…): it reaches previews of shop, for
+3 more days.", and the token given to the real CLI as `WEFT_TOKEN` answers `weft whoami` as that agent and lists shop's variables, but `weft
 members list` is refused ("an agent token cannot do this") and so is `weft projects get mono` ("this token reaches
 shop only"). After a reload the row says "Reaches previews of shop, for 3 more days · hubot's" and the token is
 gone from the page; revoke it, typing its id, and `weft whoami` with it is refused. Activity lists those four
@@ -675,8 +711,11 @@ December 2026.
 
 The Team page as redesigned, signed in as octocat. Members leads with its list; "Add a member" opens the form in
 place: add `hubot` and both are listed. Tokens, with none, shows its form open at first under "New token", with
-what a token reaches above it; make `claude` for `shop` for 7 days: the list reads "Reaches previews of shop, for 7
-more days · octocat's, made just now", as `$W tokens list` does. Activity reads as sentences, newest first: "octocat
+what a token reaches above it; "two words" as the name is refused under the field, and `claude` for `shop` for 7 days
+writes `weft tokens create --name claude --project shop --days 7`. Run where octocat ran `$W login`, it prints the
+token; within seconds, without a reload, the list reads "Reaches previews of shop, for 7 more days ·
+octocat's, made just now", as `$W tokens list` does. Closing "Advanced" over 400 days leaves it open, with its reason. The page's own session, asked in its console for `POST /v1/tokens` or a project's `/runs`, answers 403 and
+names the command, and Activity marks both refused (last run 23 December 2026). Activity reads as sentences, newest first: "octocat
 made a token", "octocat added a member", "the operator's token disconnected hetzner", "octocat rolled shop back",
 "the operator's token made a project (4 times)" for four in a row; hovering one shows what the log keeps
 (`tokens.create /v1/tokens`). At 390 px each time sits under its sentence. Last run 3 December 2026.
@@ -1577,6 +1616,16 @@ ready within a minute, through the router on port 80: "built with GREETING=hello
 PORT=3000; os Alpine Linux v3.25; agent token not seen", with pasta, the holder and `node` running as `weft`.
 `weft-uninstall` stopped them all and took the user, its subordinate ids, `/var/lib/weft` and its image store with it,
 leaving the control plane's own files in `/etc/weft` as they were. Last run 5 December 2026.
+
+Run again on 22 December 2026 with decision 0220's wall, as an ordinary user and then as root, the Dockerfile given two
+more steps: one adding a line to a file in `RUN --mount=type=cache,target=/cache`, one asking with `wget` for the
+control plane at 127.0.0.1, for `169.254.169.254` and for `100.100.100.200`, listing the agent's data folder and
+counting the variables named `WEFT_`. Both runs answered alike: ready after 8.8 s and 10.1 s; the control plane
+"Connection refused", the other two "Permission denied", the data folder "No such file or directory", no such variable.
+A second commit was ready in 4.6 s and 4.8 s on cached layers, the cache folder holding the first build's line; all 390
+and 400 requests during it were 200; the app answered with its agent stopped, and once it was back. The same script on
+`main` ran the apps as plain processes: its pasta could not give a network an IPv6 address on this kernel, which has no
+IPv6, and the build step reached the control plane.
 
 ### 65. Apps held to their limits by an agent that is not root
 
@@ -3363,23 +3412,23 @@ Last run 7 December 2026.
 With `up.sh`'s stack started with `WEFT_STORAGE_PRIVATE_ENDPOINTS=1` and a moto bucket `e2e-weft` on 127.0.0.1:5056
 connected, a repository `acme/appsdk` holding the package as npm would be given it (`pnpm pack` in `web/app-sdk`,
 13 files) in `vendor/`, a `package.json` that depends on it by `file:` with its lockfile, and a `server.mjs` that
-imports `blobs`, `jobs`, `weft` and `WeftError` from `@weft/app` and answers `/keep`, `/read`, `/list`, `/remove`,
+imports `blobs`, `jobs`, `weft` and `WeftError` from `@weftsh/app` and answers `/keep`, `/read`, `/list`, `/remove`,
 `/link` (opens a URL from `blobs.url` itself, so it is never printed), `/queue` and `/other` (another project's
 blobs), printing each POST it is sent with what `jobs.isFromWeft` said:
 
 ```sh
 $W projects create appsdk --repo acme/appsdk && $W deploy appsdk && ready appsdk   # `npm install`, then running
-r appsdk.weft.localhost '/keep?path=notes/hello.txt&body=hello%20from%20%40weft%2Fapp'   # kept, 54 ms
-r appsdk.weft.localhost '/read?path=notes/hello.txt'      # hello from @weft/app
+r appsdk.weft.localhost '/keep?path=notes/hello.txt&body=hello%20from%20%40weftsh%2Fapp'   # kept, 54 ms
+r appsdk.weft.localhost '/read?path=notes/hello.txt'      # hello from @weftsh/app
 r appsdk.weft.localhost '/list?prefix=reports/'           # reports/june.csv 3, reports/may.csv 5
 r appsdk.weft.localhost '/queue?path=/api/email&payload=%7B%22to%22%3A%22ada%22%7D'   # waiting, then done
 r appsdk.weft.localhost /api/email -X POST -H 'authorization: Bearer wak1.team_default.appsdk.production.Zm9yZ2Vk'   # 401
 ```
 
 Each blob call answered through the router in 10 to 54 ms: kept, read back, `reports/june.csv 3, reports/may.csv 5`
-under `reports/`, `200 hello from @weft/app` from the link the SDK made, removed, then `reports/june.csv 3` alone and
+under `reports/`, `200 hello from @weftsh/app` from the link the SDK made, removed, then `reports/june.csv 3` alone and
 "no such file" for the one removed. `weft blobs list appsdk` listed the same two files, and boto3 found them at
-`weft/blobs/prj_…/notes/hello.txt` (20 bytes, `text/plain`) and `.../reports/june.csv`. `/other` was refused: "WeftError
+`weft/blobs/prj_…/notes/hello.txt` (22 bytes, `text/plain`) and `.../reports/june.csv`. `/other` was refused: "WeftError
 403 forbidden: an app's key (WEFT_TOKEN) is appsdk's: it may not act for another project". A job the app queued for
 `/api/email` was done after one delivery ("answered 200 in 7 ms"), the app printing `job /api/email by Weft attempt 1
 {"to":"ada"}`; one queued with a 5 s delay was delivered 5 s later. A POST with a made-up app key, and one with no
@@ -3388,7 +3437,8 @@ threw "WeftError 409 conflict: blobs live in the team's own bucket, and none is 
 connect`"; reconnected, the file read back. No log of the stack, nor `weft logs appsdk`, held `X-Amz-Signature`,
 `X-Amz-Credential` or `wak1.`. Under Bun 1.4.4, the package's own sources with the operator's token in `WEFT_TOKEN`
 kept, read, listed, removed (`get` then answering `null`) and queued, and a climbing path was refused as a `WeftError`
-400 `invalid_input`. Last run 7 December 2026.
+400 `invalid_input`. Last run 7 December 2026; on 22 December 2026, with the package named `@weftsh/app`, all of it again
+but the delayed job, the disconnected bucket and Bun.
 
 ### 95. Image and page caches in the team's bucket
 
@@ -5878,3 +5928,21 @@ WEFT_STRIPE_TEST_KEY=sk_test_... tools/stripe-test.sh   # each step of specs/fea
 ```
 
 Last run 14 December 2026, against the stand-in only: see row 196.
+
+### 197. Production while its server builds the preview it was pointed at
+
+`weft promote` of a preview built on another server than production's points production at it at once, and production's
+server then has to build it. It goes on serving the deployment before until the new one answers, by the project's rules
+as they are now (decision 0036), and says which one visitors get meanwhile
+(decision 0222). The script starts a stack of its own on ports and in a folder that are its own, asks
+production ten times a second (`tools/e2e/ask.py`) through a promote, a rollback, a build that fails and a project made
+private meanwhile, prints what each command said and how every request was answered, and stops what it started:
+
+```sh
+BIN=target/debug W=/tmp/w-prom PORT=4830 tools/e2e/promoted.sh   # RETRY=1: and the failed build tried again
+AGENTS=<another build's folder> tools/e2e/promoted.sh             # its agents and routers beside this control plane
+```
+
+Every request but those to the private project should be answered 200, by the version before and then by the new one.
+
+Last run 22 December 2026: see row 197.
