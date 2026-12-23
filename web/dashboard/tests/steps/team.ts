@@ -133,7 +133,12 @@ When("I add {string} to the team", async ({ page }, login: string) => {
   const form = page.getByRole("form", { name: "Add a member" });
   await form.getByRole("textbox", { name: "GitHub login" }).fill(login);
   await form.getByRole("button", { name: "Add" }).click();
-  await expect(form.getByRole("status").or(form.getByRole("alert"))).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Choose an account" })).toBeVisible();
+});
+
+When("I go back to my team", async ({ page }) => {
+  await page.getByRole("link", { name: /^(Back to )?your team$/i }).click();
+  await openTab(page, "members");
 });
 
 When("I ask for a token {string} for {string}", async ({ page }, name: string, project: string) => {

@@ -155,7 +155,7 @@ export type OperationId = keyof Inputs;
 export type OperatorOperationId = "abuse.list" | "abuse.takedown" | "abuse.restore" | "abuse.dismiss" | "agents.rollout" | "agents.halt" | "secret_key.status";
 
 /** What is refused to every browser's session: a token's alone. */
-export type TokenOperationId = "env.pull" | "runs.create" | "servers.install_script" | "tokens.create";
+export type TokenOperationId = "env.pull" | "runs.create" | "members.add" | "servers.install_script" | "tokens.create";
 
 /** What a browser's session may be allowed, as a member of a team. */
 export type SessionOperationId = Exclude<OperationId, OperatorOperationId | TokenOperationId>;
@@ -246,7 +246,6 @@ export const ROUTES: { readonly [Id in SessionOperationId]: readonly [Method, st
   "metrics.full": ["GET", "/v1/projects/{name}/metrics/full"],
   "uptime.get": ["GET", "/v1/projects/{name}/uptime"],
   "auth.whoami": ["GET", "/v1/me"],
-  "members.add": ["POST", "/v1/members", "login"],
   "members.list": ["GET", "/v1/members"],
   "members.remove": ["DELETE", "/v1/members/{login}"],
   "servers.connect": ["POST", "/v1/servers", "host", "user?", "port?"],

@@ -31,7 +31,9 @@ while the app's names still point at the server it is leaving?
   app may already be stopped there, and nothing more moves off it; the apps already moved stay moved. The autoscaler's
   drain stops the same way, though the autoscaler may drain the server again while its load stays low. A drained
   server is then destroyed by the autoscaler, or removed by a person (decision 0063). Nothing else moves apps;
-  placement itself still never changes a placement (`specs/tla/Placement.tla`).
+  placement itself still never changes a placement (`specs/tla/Placement.tla`). Changed 23 December 2026: the autoscaler
+  also moves an app off a busy server (decision 0093) and from a full server to an emptier one, to even them out
+  (decision 0246), and a failover starts a failed server's apps elsewhere (decision 0177).
 - **How a move goes** (`specs/tla/Moves.tla`):
   1. **Booked.** The control plane books the move with a compare-and-set on the app's placement: still on the server
      it leaves, the target still active and with room. The booking counts against the target's memory at once, so

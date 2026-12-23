@@ -4,6 +4,7 @@
 
 mod abuse;
 mod access;
+mod add_member;
 mod agent;
 mod agent_caller;
 mod agent_report;
@@ -205,6 +206,8 @@ mod production_branch_tests;
 mod abuse_tests;
 #[cfg(test)]
 mod access_tests;
+#[cfg(test)]
+mod add_member_tests;
 #[cfg(test)]
 mod agent_updates_tests;
 #[cfg(test)]
