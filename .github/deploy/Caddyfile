@@ -14,6 +14,26 @@ http://weft.sh, http://app.weft.sh, http://mcp.weft.sh {
 	redir https://{host}{uri} 308
 }
 
+# Before a request is passed on to the control plane, wait until it is there (#328). A deploy restarts it, and while nothing
+# listens on its port each request would be answered 502 at once. So Caddy asks /healthz first, again and again while the
+# connection is refused, and only then sends the request itself: once, as it came. A write that arrived is never sent a
+# second time, whatever becomes of it, and an upload of any size waits as well, as Caddy holds nobody's body.
+#
+# 30s: a restart took 6 to 10 seconds in the deploys of December 23, 2026 (install.sh prints how long each one was), and 30
+# is about as long as install.sh itself waits before it puts the previous deploy back. With the control plane down for good
+# a caller is answered 502 after it, within the 50 seconds an agent waits for an answer. A stop first answers what is in
+# flight, so one long request can make a restart outlast the 30 seconds: that is a 502 again.
+#
+# Never `lb_try_duration` on the request itself with `buffer_requests`, which would seem to do the same: Caddy 2.6.2 gives a
+# held body's memory to the next request once a connection was refused, and sends one caller's body as another's.
+(once_it_is_up) {
+	forward_auth 127.0.0.1:4700 {
+		uri /healthz?
+		lb_try_duration 30s
+		lb_try_interval 250ms
+	}
+}
+
 # The Astro marketing site (web/site dist/): directory format, URLs without trailing slashes.
 https://weft.sh {
 	bind 127.0.0.1
@@ -24,6 +44,7 @@ https://weft.sh {
 
 	# Keyless marketing tools: served by weft-control-plane (Rust/Axum), not by static files.
 	handle /api/tools/* {
+		import once_it_is_up
 		reverse_proxy 127.0.0.1:4700
 	}
 
@@ -64,6 +85,7 @@ https://weft.sh {
 https://app.weft.sh {
 	bind 127.0.0.1
 	header Strict-Transport-Security "max-age=63072000"
+	import once_it_is_up
 	reverse_proxy 127.0.0.1:4700
 }
 
@@ -76,6 +98,7 @@ https://mcp.weft.sh {
 	# API, the agents' calls and the dashboard are app.weft.sh's alone.
 	@mcp path /v1/mcp /v1/mcp/keyless /.well-known/* /healthz
 	handle @mcp {
+		import once_it_is_up
 		reverse_proxy 127.0.0.1:4700
 	}
 

@@ -142,9 +142,14 @@ if [ -f "$new/control-plane.public.env" ]; then
   run_systemctl daemon-reload
 fi
 
+# Asks the control plane itself, never through Caddy, which waits for one that is not there. Says how long the restart was:
+# the wait in the Caddyfile has to be longer.
 healthy() {
   for _ in $(seq 1 "$health_tries"); do
-    if [ "$(curl -s -o /dev/null -w '%{http_code}' "$health_url")" = 200 ]; then return 0; fi
+    if [ "$(curl -s -o /dev/null -w '%{http_code}' "$health_url")" = 200 ]; then
+      echo "the control plane answered $((SECONDS - restarted)) s after its restart began"
+      return 0
+    fi
     sleep "$health_sleep"
   done
   return 1
@@ -162,6 +167,7 @@ source "$script_dir/etc-weft.sh"
 
 heal_etc_weft
 verify_etc_weft
+restarted=$SECONDS
 run_systemctl restart weft-control-plane
 if healthy && { [ -z "$systemctl_bin" ] || "$systemctl_bin" is-active --quiet weft-control-plane; }; then
   printf '%s %s\n' "$stamp" "$commit" > "$deployed_file"
@@ -194,6 +200,7 @@ elif [ -e "$deployed_file" ]; then
 fi
 heal_etc_weft
 verify_etc_weft
+restarted=$SECONDS
 run_systemctl restart weft-control-plane
 healthy || echo "the previous deploy is not healthy either" >&2
 exit 1

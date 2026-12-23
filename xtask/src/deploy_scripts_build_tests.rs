@@ -11,10 +11,10 @@ const KEPT: &str =
     r#"{"artifacts":[{"name":"web","expired":false},{"name":"control-plane","expired":false}]}"#;
 
 /// GitHub, as a folder of answers: `gh api <path>` prints the file named by the path's last word before `?`.
-struct GitHub(PathBuf);
+pub(super) struct GitHub(PathBuf);
 
 impl GitHub {
-    fn new(label: &str) -> Self {
+    pub(super) fn new(label: &str) -> Self {
         let dir = temp_dir(label);
         write_executable(
             &dir.join("bin/gh"),
@@ -26,7 +26,7 @@ impl GitHub {
         answers
     }
 
-    fn says(&self, path: &str, json: &str) {
+    pub(super) fn says(&self, path: &str, json: &str) {
         std::fs::write(self.0.join(path.replace('/', "_")), json).expect("an answer");
     }
 
@@ -46,7 +46,7 @@ impl GitHub {
         );
     }
 
-    fn run(&self, script: &str, args: &[&str], by_hand: bool) -> Output {
+    pub(super) fn run(&self, script: &str, args: &[&str], by_hand: bool) -> Output {
         let path = std::env::var("PATH").unwrap_or_default();
         Command::new("bash")
             .arg(repo_root().join(".github/deploy").join(script))
@@ -74,7 +74,7 @@ impl Drop for GitHub {
     }
 }
 
-fn said(out: &Output) -> String {
+pub(super) fn said(out: &Output) -> String {
     format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr))
 }
 
