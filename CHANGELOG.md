@@ -7,17 +7,68 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ### Control plane
 
-- **If you run more than one control plane on one database**, stop the old ones before the first of this release starts, or
-  restart the new ones once the last old one is gone. Beside an older one, a new control plane may otherwise go on moving
-  servers to the release before (decision 0069). One control plane, restarted as usual, needs nothing.
-- Two changes to who may open a project's previews made at the same moment are both kept, as are two to when it freezes or
-  how it builds. The second undid the first: of two people taken off at once, one could still open them.
 - **`WEFT_DATABASE_MAX_CONNECTIONS` is now every connection the control plane opens to its database**, 10 unless set. It
   opened up to 20 more for teams' locks. If you set it to 2, 3 or 4, set it to 5 or more before you update: it does not
   start with fewer (decision 0244).
 - Servers' calls are no longer refused from half an hour after the control plane starts, where its database allows about as
   many connections as it was told to open. Edge mode, checkouts and finished deploys no longer fail before that either.
 - With PostHog set, a 5xx answer names what failed: no database connection to be had, a lock, or something else.
+
+### Dashboard
+
+- While the control plane restarts, a page that cannot read from it says that it did not answer, and to try again in a
+  moment. It showed an empty red box.
+
+### Platform
+
+- **Debian 13 works again.** Since 0.1.8 installing Weft on it stopped at "pasta does not acknowledge TCP keep-alives", and
+  an agent already there could give no app a network: its pasta prints no version where a program reads it. Weft now asks
+  the package.
+- A Dockerfile's build has a network and a view of the disk of its own (decision 0220): like an app, it reaches the
+  internet and not the server's own loopback, its other apps or its cloud's metadata service, and it finds the server's
+  programs, read-only, and its own project's files, and no sign-in to a registry. A project's production and its
+  previews each keep their own layers and `RUN --mount=type=cache` folders on the server. A base image is still pulled
+  once for the server, and a build is given those its own project's Dockerfiles name: by no name does it find one that
+  another project's brought there, nor production's build one that a preview's did. So a branch cannot change what
+  production's next build starts from. An image a private registry keeps still builds as before, but for one for another
+  platform than the server's or named in a way Weft does not read (decision 0220). Each project's first build after the
+  upgrade starts with nothing cached, once. On a server whose agent Weft's script did not install, clear the store every
+  project shared, once, as that agent's user: `buildah rmi --all` (docs/self-hosting.md). A base image no project is
+  built from any more goes a month after its last build, or sooner where the disk is short.
+- A project's Dockerfile path may not end in `.in`, a name buildah puts through a preprocessor first; the setting says so
+  when it is refused.
+- A Dockerfile or an ignore file larger than 32 MB fails the deploy, which says so.
+- A Dockerfile's build can no longer take a server down: it is stopped past a hard memory limit or 4,096 processes, its
+  `RUN` steps are held to the CPU and memory limits buildah already was, and at its time limit, or when the agent
+  restarts, all of it stops, background processes too (decision 0194).
+- No app, build or one-off command reaches the metadata service of any cloud Weft knows: Azure's, Alibaba Cloud's, and
+  the IPv6 ones of Oracle Cloud, Akamai, Scaleway, Hetzner and OpenStack are refused as AWS's and Google's were (decision
+  0179). A firewall in each app's and build's own network refuses them all, not its routes alone, which a program could
+  step around. Running apps are held to it as the agent upgrades, with no restart. And on a server whose kernel has no
+  IPv6, a pasta from 2025 or later makes an app's network, where it refused to.
+- The newer pasta an agent installs on a server (decision 0202) is downloaded to a folder made for it alone, closed to
+  the server's other users.
+- The app SDK is called `@weftsh/app`, after our organisation on npm. It was never published under the name the guide gave
+  before, so no app has it to rename (decision 0105).
+
+### Apps on several servers
+
+- `weft rollback` and `weft promote` say "now serves" only where production's server said so. Otherwise they say that it
+  moves over at once if it still has that deployment's build, and builds it again first if not. `weft deployments list`
+  and the dashboard say which deployment visitors get meanwhile and, where that build failed, why; the activity log has a
+  line for the first failure (decision 0222).
+- What a server says of its apps is kept up while it builds. An app's state was left out of the dashboard once a build had
+  run for three minutes (decision 0222).
+
+## 0.1.12 (2026-12-22)
+
+### Control plane
+
+- **If you run more than one control plane on one database**, stop the old ones before the first of this release starts, or
+  restart the new ones once the last old one is gone. Beside an older one, a new control plane may otherwise go on moving
+  servers to the release before (decision 0069). One control plane, restarted as usual, needs nothing.
+- Two changes to who may open a project's previews made at the same moment are both kept, as are two to when it freezes or
+  how it builds. The second undid the first: of two people taken off at once, one could still open them.
 - The control plane no longer copies all its settings several times for each request it answers.
 - The keyless tools hold a visitor to thirty calls a minute of each tool by where they are, not by what a header says.
   Behind a proxy of your own, name it in `WEFT_TRUSTED_PROXIES` for each visitor to have a rate of their own. On
@@ -63,8 +114,6 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - The red button of a dialog that asks before something goes keeps a long name inside the dialog, on as many lines as
   it takes: it ran out over the dialog's edge, on a desktop as well as a phone.
 - The heading of a running deploy or server setup lines up with the steps under it.
-- While the control plane restarts, a page that cannot read from it says that it did not answer, and to try again in a
-  moment. It showed an empty red box.
 
 ### Marketplace
 
@@ -158,9 +207,6 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ### Platform
 
-- **Debian 13 works again.** Since 0.1.8 installing Weft on it stopped at "pasta does not acknowledge TCP keep-alives", and
-  an agent already there could give no app a network: its pasta prints no version where a program reads it. Weft now asks
-  the package.
 - **Claude on the web can read your projects** ([decision 0241](docs/decisions/0241-mcp-from-the-web-to-read.md)). Add your
   control plane's MCP address there as a connector: a page says that claude.ai asks, and lets it read every project or
   those you tick. It sees deployments, build logs, logs, metrics and uptime, can change nothing, and is never shown a
@@ -282,41 +328,9 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - The `vercel.json` checker's answer stays small however long a file's names are and however many keys it has: each list
   holds its first 200 notes and says when there are more, and the grade and the counts are still of every key. A deploy
   lists its first 49 warnings the same way.
-- A Dockerfile's build has a network and a view of the disk of its own (decision 0220): like an app, it reaches the
-  internet and not the server's own loopback, its other apps or its cloud's metadata service, and it finds the server's
-  programs, read-only, and its own project's files, and no sign-in to a registry. A project's production and its
-  previews each keep their own layers and `RUN --mount=type=cache` folders on the server. A base image is still pulled
-  once for the server, and a build is given those its own project's Dockerfiles name: by no name does it find one that
-  another project's brought there, nor production's build one that a preview's did. So a branch cannot change what
-  production's next build starts from. An image a private registry keeps still builds as before, but for one for another
-  platform than the server's or named in a way Weft does not read (decision 0220). Each project's first build after the
-  upgrade starts with nothing cached, once. On a server whose agent Weft's script did not install, clear the store every
-  project shared, once, as that agent's user: `buildah rmi --all` (docs/self-hosting.md). A base image no project is
-  built from any more goes a month after its last build, or sooner where the disk is short.
-- A project's Dockerfile path may not end in `.in`, a name buildah puts through a preprocessor first; the setting says so
-  when it is refused.
-- A Dockerfile or an ignore file larger than 32 MB fails the deploy, which says so.
-- A Dockerfile's build can no longer take a server down: it is stopped past a hard memory limit or 4,096 processes, its
-  `RUN` steps are held to the CPU and memory limits buildah already was, and at its time limit, or when the agent
-  restarts, all of it stops, background processes too (decision 0194).
-- No app, build or one-off command reaches the metadata service of any cloud Weft knows: Azure's, Alibaba Cloud's, and
-  the IPv6 ones of Oracle Cloud, Akamai, Scaleway, Hetzner and OpenStack are refused as AWS's and Google's were (decision
-  0179). A firewall in each app's and build's own network refuses them all, not its routes alone, which a program could
-  step around. Running apps are held to it as the agent upgrades, with no restart. And on a server whose kernel has no
-  IPv6, a pasta from 2025 or later makes an app's network, where it refused to.
-- The newer pasta an agent installs on a server (decision 0202) is downloaded to a folder made for it alone, closed to
-  the server's other users.
-- The app SDK is called `@weftsh/app`, after our organisation on npm. It was never published under the name the guide gave
-  before, so no app has it to rename (decision 0105).
 
 ### Apps on several servers
 
-- `weft rollback` and `weft promote` say "now serves" only where production's server said so. Otherwise they say that it
-  moves over at once if it still has that deployment's build, and builds it again first if not. `weft deployments list`
-  and the dashboard say which deployment visitors get meanwhile and, where that build failed, why; the activity log has a
-  line for the first failure (decision 0222).
-- What a server says of its apps is kept up while it builds. An app's state was left out of the dashboard once a build had
-  run for three minutes (decision 0222).
 - The autoscaler counts what a production that runs a promoted preview uses as production's. It took it for the previews'
   own, so a server it kept busy looked idle, and its busiest app was never the one moved.
 - `weft servers drain` finishes where a project's production runs a promoted preview, and production stays up while the
