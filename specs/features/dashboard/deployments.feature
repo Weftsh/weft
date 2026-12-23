@@ -58,7 +58,7 @@ Feature: The dashboard: a project's deployments
     And the project "inkwell" says "is building press, and this build is next in line"
     When I open the project "inkwell"
     Then the newest deployment is of "draft" and "Waiting for a server"
-    And the newest deployment says "is building press, and this build is next in line"
+    And the newest deployment waits, for its server "is building press, and this build is next in line"
     And axe finds nothing wrong at desktop and phone widths
     And nothing scrolls sideways on a phone
     When the running build succeeds
