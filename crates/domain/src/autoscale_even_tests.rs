@@ -36,7 +36,7 @@ pub(super) fn holding(name: &str, total: u64, apps: Vec<AppLoad>) -> PoolServer 
 }
 
 pub(super) fn pool(servers: Vec<PoolServer>) -> Pool {
-    Pool { servers, waiting_mb: 0, max_servers: 3, spreads: vec![] }
+    Pool { servers, waiting_mb: 0, max_servers: 3, spreads: vec![], under_way: vec![] }
 }
 
 pub(super) fn asked(pool: &Pool) -> Option<Scaling> {

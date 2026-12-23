@@ -8,7 +8,6 @@
 //! autoscaler and a person, never pass the limit (`specs/tla/Autoscaler.tla`).
 
 use std::future::Future;
-use weft_domain::autoscale::decide;
 use weft_domain::{
     Activity, CloudAccount, CloudKind, CloudServer, EnvTarget, Headroom, HoldReason, Job, MoveCause,
     NeedsPlan, Placement, Pool, Project, ProjectId, Scaling, ScalingMode, ScalingPolicy, ServerCap, ServerId,
@@ -23,7 +22,7 @@ use weft_ports::{
 
 use crate::clouds::{CloudError, Clouds};
 use crate::edge_leaving::guarded;
-use crate::moving::{MoveError, Moving};
+use crate::moving::{MoveError, Moving, says_moved};
 use crate::pool::{Waiting, pool_of};
 use crate::pool_load::{Minutes, add_loads};
 use crate::server_install::Release;
@@ -170,7 +169,7 @@ where
                 .await?;
         add_loads(&mut pool, records, &whereabouts, &minutes, &self.policy, now);
         let last_action = recent.iter().find(|e| e.by == AUTOSCALER && e.done).map(|e| e.at);
-        let decision = decide(&self.policy, &pool, last_action, now);
+        let decision = self.decided(&mut pool, last_action, now).await?;
         let why = explain(&decision, &self.policy, &pool);
         let what = match account.scaling {
             ScalingMode::On => self.act(&decision, account, &pool, made, provider, release).await?,
@@ -206,8 +205,8 @@ where
         let kind = account.kind.as_str();
         Ok(match decision {
             Scaling::Hold(HoldReason::AtMaxServers) => Some((account.held(), false)),
-            // `decide` never says to even out yet: nothing is booked for it before the booking asks the rule again.
-            Scaling::Hold(_) | Scaling::Even { .. } => None,
+            Scaling::Hold(_) => None,
+            Scaling::Even { .. } => self.even(decision, pool).await?,
             Scaling::Spread { .. } | Scaling::EndSpread { .. } => self.spread_act(decision, pool).await?,
             Scaling::ScaleOut => match self.scale_out(account.kind, provider, release).await {
                 Ok((server, _)) => {
@@ -315,14 +314,14 @@ where
         Ok(self.jobs.waiting(&ours, now).await?)
     }
 
-    /// Writes an entry, unless it is a hold or a dry run that says what the newest entry says already.
+    /// Writes an entry, unless it is a hold or a dry run that says what the newest entry but a move's end says already.
     pub(crate) async fn write(
         &self,
         recent: &[Activity],
         (what, why, done): (String, String, bool),
         alert: bool,
     ) -> Result<Option<Activity>, AutoscaleError> {
-        let newest = recent.iter().find(|e| e.by == AUTOSCALER);
+        let newest = recent.iter().find(|e| e.by == AUTOSCALER && !says_moved(e));
         if !done && newest.is_some_and(|e| !e.done && e.what == what) {
             return Ok(None);
         }

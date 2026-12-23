@@ -70,11 +70,11 @@ impl State {
         evens && held_t < room_t && apart && not_too_far && !self.rested[a]
     }
 
-    /// The same state as the code sees it: productions of 512 MB, one that rests as one that may not move.
+    /// The same state as the code sees it: productions of 512 MB, one that rests as one passed over.
     fn pool(&self) -> Pool {
         let on = |s: usize| {
             let here = (0..3).filter(|a| self.place[*a] == s);
-            here.map(|a| AppLoad { movable: !self.rested[a], ..app(APPS[a], Production) }).collect()
+            here.map(|a| AppLoad { passed_over: self.rested[a], ..app(APPS[a], Production) }).collect()
         };
         let server = |s: usize| PoolServer {
             state: if self.active[s] { PoolState::Active } else { PoolState::Draining },
@@ -119,7 +119,7 @@ fn decides_and_applies_what_the_model_does_in_every_state() {
     assert!(decided > 1_000, "{decided} states had something to even out");
 }
 
-fn any_pool() -> impl Strategy<Value = Pool> {
+pub(super) fn any_pool() -> impl Strategy<Value = Pool> {
     let memory = prop_oneof![3 => Just(256_u64), 3 => Just(512), 1 => 0..3_000_u64];
     let one = (memory, any::<bool>(), 0..10u8, 0..3u64);
     let apps = prop::collection::vec(one, 0..8);

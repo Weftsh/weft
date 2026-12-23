@@ -102,7 +102,10 @@ pub fn pool_of(
     let waiting_mb = left_over_mb(waiting, placements, room);
     let in_pool = |server: &ServerId| servers.iter().any(|s| &s.id == server);
     let spreads = spreads.iter().filter(|s| in_pool(&s.server)).cloned().collect();
-    Pool { servers, waiting_mb, max_servers: u32::try_from(limit).unwrap_or(u32::MAX), spreads }
+    // Only the team's: `moving` has every team's moves.
+    let ours = |server: &ServerId| records.iter().any(|r| &r.id == server);
+    let under_way = moving.iter().filter(|m| m.phase.under_way() && ours(&m.from)).map(|m| m.cause).collect();
+    Pool { servers, waiting_mb, max_servers: u32::try_from(limit).unwrap_or(u32::MAX), spreads, under_way }
 }
 
 /// The memory of the waiting apps that find no room in `room`, each that fits taking its memory where placement would put
