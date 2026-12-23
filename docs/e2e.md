@@ -45,11 +45,14 @@ it, as its ACME client would have.
 ## The walk
 
 `tools/walk.sh` is the way to run the flows below that a machine alone can run: it starts the stack from nothing, goes
-through the app as people, their agents, their apps' visitors and a browser do, and compares every answer with the one
-recorded for it. A difference is a change somebody should have meant.
+through the app as people, their agents, their apps' visitors and a browser do. Its verdict is its steps: each says
+whether the app did what the step names. `check` then compares every answer with the one recorded for it, which is a
+report to read: a difference is a change somebody should have meant, or something of the walk's own that varies (what
+else was walked at the time, the day), until #312 has shown that the same code reads the same.
 
 ```sh
-sudo tools/walk.sh                       # every area, compared with tools/walk/recorded; exit 0: every answer is as recorded
+sudo tools/walk.sh steps                 # every area, and so without `steps`; exit 0: no step failed, 1: one did, 2: it could not start
+sudo tools/walk.sh check                 # the same, then what answers otherwise than tools/walk/recorded; 1 for that too
 sudo WALK_ONLY=shop tools/walk.sh        # one area, or some: WALK_ONLY="shop previews"
 sudo tools/walk.sh record                # after a change that means to answer otherwise: records them, to read with git diff
 tools/walk.sh calls shop | head -1       # the recorded calls as lines of JSON, each whole enough to send again

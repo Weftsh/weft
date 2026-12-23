@@ -45,6 +45,10 @@ if (process.argv[1] === new URL(import.meta.url).pathname) {
   const [before, after] = [transcripts(from), transcripts(to)];
   // A walk of some areas is compared in those alone.
   const areas = wanted.length ? wanted : Object.keys(after).sort();
+  if (!areas.length) {
+    console.log(`nothing to compare: no walk in ${to}`);
+    process.exit(1);
+  }
   let [differ, same] = [0, 0];
   for (const area of areas) {
     if (!before[area] || !after[area]) {
@@ -60,5 +64,5 @@ if (process.argv[1] === new URL(import.meta.url).pathname) {
     else same += steps(pair.after).steps.length;
   }
   console.log(differ ? `${differ} of ${areas.length} areas answer otherwise` : `the same: ${same} steps of ${areas.length} areas`);
-  process.exit(differ || !areas.length ? 1 : 0);
+  process.exit(differ ? 1 : 0);
 }

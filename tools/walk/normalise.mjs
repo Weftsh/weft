@@ -51,7 +51,11 @@ const RULES = [
   [/\b\d+(\.\d+)?\s?(ms|µs)\b/g, "<n> ms"],
   [/\b\d+(\.\d+)?\s?s\b/g, "<n> s"],
   [/\b\d+(\.\d+)? seconds?\b/g, "<n> seconds"],
-  [/(\\?"(?:seq|next|millis)\\?": ?)\d+/g, "$1<n>"],
+  [/(\\?"(?:seq|next|millis|expires_in|freezes_in_seconds)\\?": ?)\d+/g, "$1<n>"],
+  // What a build runs on: whether its server had it already is by who built there before, srv_a being every area's, and
+  // which Node of a major is the newest is by the day.
+  [/\bNode (\d+)\.\d+\.\d+(?=, (?:fetched from [a-z.]+|kept on this server)(?:$|["\\\s]))/gm, "Node $1.<n>"],
+  [/(\bNode \d+\.<n>|\b[A-Z]?[a-z]+ \d+\.\d+\.\d+|'s system, \S+), (?:fetched from [a-z.]+[a-z]|kept on this server|pulled)(?=$|["\\\s])/gm, "$1, <fetched or kept>"],
   // What an archive packs to, whose bytes hold the time of each file.
   [/\b(Packed \d+ files?) \([^)]*\)/g, "$1 (<size>)"],
   // A webhook's deliveries are counted for every team together, and the walk's are at work side by side.

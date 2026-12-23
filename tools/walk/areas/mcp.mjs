@@ -2,6 +2,7 @@
 // over HTTP is the `clients` area's.
 import { area, built, check, done, equal, includes, lacks, repo, step, weft, write } from "../lib.mjs";
 import { Agent } from "../over-mcp.mjs";
+import { activityOf } from "../reports.mjs";
 
 area("mcp", "An agent over weft mcp");
 let agent;
@@ -66,7 +67,7 @@ await step("a tool that is not there, an input it does not take, and a line that
   agent.stop();
 });
 await step("the team's log names the agent, not a person", async () => {
-  includes((await weft("activity", { code: 0, short: (log) => `what walk-claude did\n${log.split("\n").filter((l) => /walk-claude/.test(l)).join("\n")}` })).out, "walk-claude");
+  includes((await weft("activity", { code: 0, short: activityOf(/agent token walk-claude/, /./) })).out, "walk-claude");
 });
 
 done();

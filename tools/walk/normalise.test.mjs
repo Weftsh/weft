@@ -113,11 +113,20 @@ test("ids, times and hashes are written as what they are", () => {
     ["up to date, audited 1 package in 800ms", "up to date, audited 1 package in <a while>"],
     ["added 12 packages, and audited 13 packages in 2s", "added 12 packages, and audited 13 packages in <a while>"],
     ["Max-Age=599; retry-after: 41", "Max-Age=<n>; retry-after: <n>"],
+    // What is left of a token's life, asked just before or just after a second had gone.
+    ['"expires_in": 7775999,', '"expires_in": <n>,'],
+    ['{"expires_in":7776000}', '{"expires_in":<n>}'],
+    // By who built on that server before, and by what Node released last.
+    ["  Node 22.24.0, fetched from nodejs.org\n  npm", "  Node 22.<n>, <fetched or kept>\n  npm"],
+    ["  Node 22.24.0, kept on this server\n  npm", "  Node 22.<n>, <fetched or kept>\n  npm"],
+    [String.raw`"Node 20.18.1, kept on this server\npnpm 9.15.0, fetched from registry.npmjs.org\n"`, String.raw`"Node 20.<n>, <fetched or kept>\npnpm 9.15.0, <fetched or kept>\n"`],
+    ["Ruby's system, docker.io/library/ruby:3.3.14-bookworm, pulled", "Ruby's system, docker.io/library/ruby:3.3.14-bookworm, <fetched or kept>"],
   ]) assert.equal(normalise(said), kept);
 });
 test("what an app and its author say is left as it is", () => {
   for (const said of [
     "shop v1 GET /items/42?page=3 200", "error: no project `srv_browser`", "repo    acme/shop", "exit 7, 512 MB, 3 replicas",
     "x-vercel-cache: PRERENDER", "GREETING=hello", "content-type: text/html; charset=utf-8", "20 of 100 requests", "node:22-alpine",
+    "what production's last build kept on this server", "Node 22.24.0 is what it asks for", "the lever, pulled twice",
   ]) assert.equal(normalise(said), said);
 });
