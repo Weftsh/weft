@@ -32,6 +32,7 @@ mod metadata;
 mod migrations;
 mod mutants;
 mod orphan_kills;
+mod other_tree;
 mod postgres;
 mod posthog;
 mod public_leaks;
@@ -86,6 +87,12 @@ cargo xtask <command>
 pub(crate) type Result<T = ()> = std::result::Result<T, Box<dyn std::error::Error>>;
 
 fn main() -> ExitCode {
+    let run_in = std::env::var_os("CARGO_MANIFEST_DIR").map(PathBuf::from);
+    let built_in = [env!("CARGO_MANIFEST_DIR"), env!("WEFT_XTASK_CHECKS_OF")].map(Path::new);
+    if let Err(error) = other_tree::refuse(&built_in, run_in.as_deref()) {
+        eprintln!("xtask: {error}");
+        return ExitCode::FAILURE;
+    }
     let args: Vec<String> = std::env::args().skip(1).collect();
     let root = workspace_root();
     let outcome = match args.first().map(String::as_str) {

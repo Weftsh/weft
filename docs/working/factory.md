@@ -128,7 +128,8 @@ Two kinds of change ask more of a verdict:
 - A change to the rules, the checks or the pipeline needs the reviewer's `Architecture: sound`: what made it necessary, what
   it lets through that was refused before, whether it keeps the layers, and whether we would still want it in two years.
   `tools/factory-check.sh` holds the list: `CLAUDE.md`, `REVIEW.md`, `docs/working/`, `architecture.json`, `xtask/`, `.github/`, the
-  scripts in `tools/`, `tools/lib/` and `tools/factory/`, and what configures a linter, a test run or the toolchain.
+  scripts in `tools/`, `tools/lib/`, `tools/factory/` and `tools/walk/` (not its areas and recordings), and what configures a
+  linter, a test run or the toolchain.
 
 ## What holds it
 

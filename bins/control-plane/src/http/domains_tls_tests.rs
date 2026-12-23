@@ -36,7 +36,7 @@ fn a_certificate_that_ran_out_does_not_say_that_all_is_well() {
     let waiting = said("waiting_dns", Some("still pointing elsewhere"), None);
     assert_eq!(
         why(&[ran_out.clone(), waiting]).as_deref(),
-        Some("api.example.com: its certificate ran out on 1970-04-15T04:00:00.000Z")
+        Some("api.example.com: its certificate ran out on 1970-04-15 04:00 UTC")
     );
     let refused = said("active", Some("rateLimited"), Some(NOW.as_millis()));
     assert_eq!(why(&[refused, ran_out]).as_deref(), Some("rateLimited"));
