@@ -36,6 +36,10 @@ const SERVERS: [&str; 9] = ["/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64",
 /// Of those, what is Weft's own: the agent's token is in its settings.
 const WEFTS: &str = "/etc/weft";
 
+/// Of the server's settings, the folder buildah makes there for root before its first build on a server, and stops
+/// without: behind the wall it only reads them. Any other user's is among what its store holds.
+const NETWORKS: &str = "containers/networks";
+
 /// The devices every program may use, and the one a container's files may be served through.
 const DEVICES: [&str; 7] =
     ["/dev/null", "/dev/zero", "/dev/full", "/dev/random", "/dev/urandom", "/dev/tty", "/dev/fuse"];
@@ -66,6 +70,11 @@ impl Behind<'_> {
     /// a user who is not root, and for root mounts apart from the server's.
     pub(crate) fn entry(root: bool, buildah: &Path) -> (&Path, [&'static str; 2]) {
         if root { (Path::new("unshare"), ["--mount", "--"]) } else { (buildah, ["unshare", "--"]) }
+    }
+
+    /// Makes in the server's settings, `etc`, what buildah finds there or makes itself, before the wall stands.
+    pub(crate) fn settle(root: bool, etc: &Path) -> std::io::Result<()> {
+        if root { std::fs::create_dir_all(etc.join(NETWORKS)) } else { Ok(()) }
     }
 
     /// Adds to `command`, which starts [`Behind::entry`]'s program, all that comes after that program: the wall, then

@@ -63,6 +63,19 @@ fn a_step_that_asks_for_the_hosts_network_reaches_neither_its_loopback_nor_its_m
     assert!(routes.contains("169.254.128.0") && routes.contains("PROHIBIT"), "{routes}");
 }
 
+/// buildah stopped at `mkdir /etc/containers/networks: read-only file system` for an agent run as root, on a server where
+/// it had built nothing yet. As root, every build of these tests shows the same; CI's are not.
+#[test]
+fn root_finds_the_folder_buildah_would_make_in_the_servers_settings() {
+    let etc = TempDir::new("wall-settings");
+    Behind::settle(false, etc.path()).unwrap();
+    assert_eq!(std::fs::read_dir(etc.path()).unwrap().count(), 0, "another user may write nothing there");
+    for _ in ["the first build", "the next"] {
+        Behind::settle(true, etc.path()).unwrap();
+        assert!(etc.path().join("containers/networks").is_dir());
+    }
+}
+
 /// buildah itself pulls a base image, not a step, as it fetches an `ADD` (the contract's case).
 #[test]
 fn no_base_image_is_pulled_from_the_servers_loopback() {

@@ -155,6 +155,7 @@ impl Buildah {
         wall.writes.push(task.cwd.to_owned());
         let args: Vec<OsString> = store.args().into_iter().chain(task.args).collect();
         let root = super::is_root();
+        Behind::settle(root, Path::new("/etc")).map_err(unavailable("buildah's settings"))?;
         let (program, entry) = Behind::entry(root, &self.program);
         let capped::Wrapped { mut command, cgroup, .. } = capped::command(program, &capped::Caps::for_host());
         command.env_clear().envs(super::environment());

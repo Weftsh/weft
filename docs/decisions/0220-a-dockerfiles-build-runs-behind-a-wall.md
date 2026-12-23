@@ -42,9 +42,10 @@ and buildah that hands a step the network it asks for. The wall is raised around
 What it reads is mounted read-only, each mount inside too. Not there at all: any other project's store or this one's of
 the other kind, a store's lock and what Weft notes of it, other builds' folders in `/tmp`, the agent's data folder and
 settings, homes, `/var`, `/run`, other users' processes. Two things stay as wide as the agent's user has them. An agent
-run as root, which Weft's install does not make, shows a step what root reads in `/etc`. And where the agent has no
-cgroup v2 of its own to make a build's in (cgroup v1, or a unit with no `Delegate`), a step finds the server's cgroups,
-to change those its user may.
+run as root, which Weft's install does not make, shows a step what root reads in `/etc`. For it
+`/etc/containers/networks` is made first, as buildah did for itself: behind the wall it cannot. And where the agent has
+no cgroup v2 of its own to make a build's in (cgroup v1, or a unit with no `Delegate`), a step finds the server's
+cgroups, to change those its user may.
 
 What buildah is asked of a store after a build (`inspect`, the prune) runs in such a root too, with no network: the
 store's files are the steps' to write, and buildah does as they say.
