@@ -138,6 +138,24 @@ Feature: The dashboard: a project's deployments
     When I open the project "stuck" signed in as "octocat"
     Then the newest deployment says it could not be built, and the whole of why is inside its row at desktop and phone widths
 
+  Scenario: Where production runs on two servers and one has yet to build it, only that server's visitors get the one before
+    Given the team has a project "twofold" from "acme/twofold"
+    And "twofold" has two ready deployments of "main"
+    And production of "twofold" runs on "srv_home" and the test server, which says it has yet to build the newest and serves the one before
+    When I open the project "twofold" signed in as "octocat"
+    Then the newest deployment says that until the test server has built it, only its visitors get the one before
+    And axe finds nothing wrong at desktop and phone widths
+    And nothing scrolls sideways on a phone
+
+  Scenario: Where every server production runs on has yet to build it, all of them are named and all visitors get the one before
+    Given the team has a project "bothbehind" from "acme/bothbehind"
+    And "bothbehind" has two ready deployments of "main"
+    And production of "bothbehind" runs on "srv_home" and the test server, which both say they have yet to build the newest and serve the one before
+    When I open the project "bothbehind" signed in as "octocat"
+    Then the newest deployment says that until "srv_home" and the test server have built it, visitors get the one before
+    And axe finds nothing wrong at desktop and phone widths
+    And nothing scrolls sideways on a phone
+
   Scenario: A deployment says what of its configuration Weft read but does not do, folded under a count
     Given the team has a project "warned" from "acme/warned"
     And a server built "warned", warning "regions: Weft runs every app on the team's own servers"

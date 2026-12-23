@@ -17,6 +17,7 @@ use weft_ports::{GitHubError, SentFor};
 use super::pages::{escape, going_on, page, query_value};
 use super::sign_in::{CALLBACK, not_set_up};
 use super::{add_member, cli_login, codes, cookies, oauth_consent};
+use crate::errors::because;
 use crate::state::{AppState, Stores};
 
 /// Where the page that answers the button goes on to, and this goes on to GitHub. GitHub's address is never in a page: a
@@ -287,7 +288,7 @@ fn said(status: StatusCode, why: &str, then: &str) -> Response {
 }
 
 fn unavailable(error: &impl std::fmt::Display) -> Response {
-    said(StatusCode::SERVICE_UNAVAILABLE, &format!("{error}."), "Start again in a moment.")
+    because(error, said(StatusCode::SERVICE_UNAVAILABLE, &format!("{error}."), "Start again in a moment."))
 }
 
 #[cfg(test)]

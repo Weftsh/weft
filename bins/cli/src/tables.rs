@@ -170,7 +170,7 @@ pub(crate) fn deployments(list: &[DeploymentView]) -> String {
         if let Some(line) = runs_on(&d.runs_on) {
             row.push_str(&format!("\n    {line}"));
         }
-        if let Some(over) = &d.moving_over {
+        for over in behind(d) {
             row.push_str(&format!("\n    {}", moving_over(over)));
         }
         if let Some(reason) = d.error.as_deref().and_then(failure) {
@@ -221,15 +221,21 @@ pub(crate) fn live(project: &str, d: &DeploymentView) -> String {
              {project} serves what it served until that is ready: `weft deployments list {project}` says when"
         );
     }
-    let once = match (&d.moving_over, &d.switching) {
-        (Some(over), _) => format!("{}: `weft deployments list {project}` says when", moving_over(over)),
-        (None, Some(server)) => format!(
+    let behind: Vec<String> = behind(d).map(moving_over).collect();
+    let once = match (behind.as_slice(), &d.switching) {
+        ([_, ..], _) => format!("{}: `weft deployments list {project}` says when", behind.join("\n  ")),
+        ([], Some(server)) => format!(
             "{server} moves over to it at once if it still has its build, and builds it again first if not: `weft \
              deployments list {project}` says which"
         ),
-        (None, None) => return format!("{project} now serves {id} ({branch})\n  url   {url}"),
+        ([], None) => return format!("{project} now serves {id} ({branch})\n  url   {url}"),
     };
     format!("{project}'s production is now {id} ({branch})\n  url   {url}\n  {once}")
+}
+
+/// Each of production's servers that has no build of `d` yet.
+fn behind(d: &DeploymentView) -> impl Iterator<Item = &MovingOverView> {
+    d.moving_over.iter().chain(&d.also_moving_over)
 }
 
 /// What production's server serves until it has the build of the deployment production points at, and why its last

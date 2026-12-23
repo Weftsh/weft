@@ -40,6 +40,7 @@ pub(crate) mod down;
 mod edge;
 mod env;
 mod equipped;
+pub(crate) mod errors;
 mod failover;
 mod firewall;
 mod folder_deploys;

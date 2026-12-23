@@ -27,6 +27,7 @@ use serde::Serialize;
 use serde_json::json;
 
 use crate::analytics::Capture;
+use crate::errors::because;
 use crate::state::{AppState, Stores};
 use crate::visitors::Visitor;
 
@@ -147,8 +148,10 @@ fn json_response(status: StatusCode, body: impl Serialize, extra: &[(&str, &str)
     }
     match serde_json::to_vec(&body) {
         Ok(bytes) => (status, headers, bytes).into_response(),
-        Err(_) => (StatusCode::INTERNAL_SERVER_ERROR, headers, b"{\"error\":\"encode failed\"}".to_vec())
-            .into_response(),
+        Err(error) => because(
+            &error,
+            (StatusCode::INTERNAL_SERVER_ERROR, headers, b"{\"error\":\"encode failed\"}".to_vec()),
+        ),
     }
 }
 
