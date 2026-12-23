@@ -2,14 +2,12 @@
 // back from the API. A token the scenario made (with the command the page wrote, or as the operator) waits here for the
 // steps after it: scenarios run one at a time (workers: 1).
 
-import { randomBytes } from "node:crypto";
-
 import { expect, type APIRequestContext, type Page } from "@playwright/test";
 import { createBdd } from "playwright-bdd";
 
 import { staysShutUntilTyped, startConfirming, typeAndConfirm } from "./confirm.ts";
 import { advanced, asOperator, reveal, test, URL } from "./fixtures.ts";
-import { challengeOf, type Program } from "./program.ts";
+import { ownToken } from "./own-token.ts";
 
 const { Given, When, Then } = createBdd(test);
 
@@ -22,24 +20,6 @@ interface Token {
 let made: { id: string; token: string } | undefined;
 
 const tokenForm = (page: Page) => page.getByRole("form", { name: "Make a token for an agent" });
-
-/** The CLI's own token for octocat, signed in at `page`: `weft login`, confirmed at GitHub in another tab (decision 0013). */
-async function signedInToTheCli(page: Page, program: Program, request: APIRequestContext): Promise<string> {
-  const verifier = randomBytes(32).toString("hex");
-  const state = randomBytes(16).toString("hex");
-  const tab = await page.context().newPage();
-  await tab.goto(`${URL}/v1/auth/cli?port=${program.port}&state=${state}&challenge=${challengeOf(verifier)}`);
-  await tab.getByRole("button", { name: "Sign the CLI in" }).click();
-  await tab.getByLabel("GitHub login").fill("octocat");
-  await tab.getByRole("button", { name: "Sign in" }).click();
-  await expect.poll(() => program.heard.length, { message: "requests the CLI heard" }).toBe(1);
-  await tab.close();
-  const code = program.heard[0]?.get("code");
-  // From outside the browser, as the CLI asks: with none of its cookies.
-  const exchanged = await request.post(`${URL}/v1/auth/cli/token`, { data: { code, verifier } });
-  expect(exchanged.status(), "the exchange").toBe(200);
-  return ((await exchanged.json()) as { token: string }).token;
-}
 
 /** What `weft tokens create` sends for the flags of `command`, each by its operation's own input. */
 function inputsOf(command: string): Record<string, string> {
@@ -180,10 +160,10 @@ When("I ask for production too", async ({ page }) => {
   await tokenForm(page).getByRole("checkbox", { name: "Production too" }).click();
 });
 
-When("I run the command the page wrote with a token of my own", async ({ page, program, request }) => {
+When("I run the command the page wrote with a token of my own", async ({ page, request }) => {
   const command = (await tokenForm(page).locator("pre").innerText()).trim();
   const answer = await request.post(`${URL}/v1/tokens`, {
-    headers: { authorization: `Bearer ${await signedInToTheCli(page, program, request)}` },
+    headers: { authorization: `Bearer ${await ownToken(page, request)}` },
     data: inputsOf(command),
   });
   expect(answer.status(), await answer.text()).toBe(201);

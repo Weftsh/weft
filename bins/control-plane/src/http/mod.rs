@@ -166,6 +166,9 @@ mod env_export_age_tests;
 mod env_security_tests;
 
 #[cfg(test)]
+mod session_server_tests;
+
+#[cfg(test)]
 mod session_tests;
 
 #[cfg(test)]
