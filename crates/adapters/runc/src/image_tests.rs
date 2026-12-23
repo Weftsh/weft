@@ -330,11 +330,14 @@ fn runs_an_image_in_a_network_of_its_own_reached_on_the_servers_loopback() {
         ..ImageConfig::default()
     };
     let id = "prj_1.rev_1.web";
-    let ports = std::iter::repeat_with(weft_testkit::free_port);
-    let (_, port) = start_on_one_of(ports, runtime, |port| ProcessSpec {
-        image: Some(ImageProcess { rootfs: rootfs.clone(), config: config.clone(), port }),
-        ..crate::runtime::tests::spec(id, "", &build)
-    });
+    let start = || {
+        let ports = std::iter::repeat_with(weft_testkit::free_port);
+        start_on_one_of(ports, runtime, |port| ProcessSpec {
+            image: Some(ImageProcess { rootfs: rootfs.clone(), config: config.clone(), port }),
+            ..crate::runtime::tests::spec(id, "", &build)
+        })
+    };
+    let (_, port) = start();
     crate::runtime::tests::eventually(|| runtime.listening(id) == Some(true));
     assert_eq!(runtime.listening("prj_1.rev_1.other"), None, "nothing is known of a container never started");
     let mut visitor = std::net::TcpStream::connect((std::net::Ipv4Addr::LOCALHOST, port)).unwrap();
@@ -384,8 +387,13 @@ fn runs_an_image_in_a_network_of_its_own_reached_on_the_servers_loopback() {
     crate::runtime::tests::eventually(|| runtime.listening(id).is_none());
     assert!(!pasta.runs_as(&crate::network::PASTAS), "pasta ends with the app");
     assert!(!holder.runs_as(&["sleep"]), "and so does what held its namespaces");
-    assert!(
-        std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, port)).is_ok(),
-        "its port is free again"
-    );
+    let free = |port| std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, port)).is_ok();
+    // Another test may listen there first: then the app is run and stopped again on another port.
+    let free_on_another = || {
+        let (_, port) = start();
+        runtime.stop(id).unwrap();
+        crate::runtime::tests::eventually(|| runtime.listening(id).is_none());
+        free(port)
+    };
+    assert!(free(port) || (1..5).any(|_| free_on_another()), "its port is free again");
 }

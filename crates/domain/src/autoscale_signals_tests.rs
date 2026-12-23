@@ -21,7 +21,7 @@ const NOW: Timestamp = Timestamp::from_millis(10_000_000);
 fn decide_now(servers: Vec<PoolServer>, max_servers: u32) -> Scaling {
     decide(
         &ScalingPolicy::default(),
-        &Pool { servers, waiting_mb: 0, max_servers, spreads: vec![] },
+        &Pool { servers, waiting_mb: 0, max_servers, spreads: vec![], under_way: vec![] },
         None,
         NOW,
     )
@@ -60,7 +60,8 @@ fn adds_a_server_for_a_busy_one_when_no_quiet_server_has_room_then_moves_an_app_
     let warm = loaded("s2", 2, &[50, 50, 50], vec![steady("prj_c", cpu(150, 2), 100)]);
     let servers = vec![busy_one(), warm];
     assert_eq!(decide_now(servers.clone(), 3), Scaling::ScaleOut);
-    let pool = Pool { servers: servers.clone(), waiting_mb: 0, max_servers: 3, spreads: vec![] };
+    let pool =
+        Pool { servers: servers.clone(), waiting_mb: 0, max_servers: 3, spreads: vec![], under_way: vec![] };
     assert_eq!(
         explain(&Scaling::ScaleOut, &ScalingPolicy::default(), &pool),
         "apps set aside 1536 of 8192 MB on active servers (18%); s1's apps used 85%, 90% and 95% of its 2 processors \
@@ -83,6 +84,7 @@ fn cools_down_before_moving_another_app() {
         waiting_mb: 0,
         max_servers: 3,
         spreads: vec![],
+        under_way: vec![],
     };
     let decided = decide(&ScalingPolicy::default(), &pool, Some(NOW), NOW);
     assert_eq!(decided, Scaling::Hold(HoldReason::CoolingDown));
@@ -95,6 +97,7 @@ fn says_which_server_is_busy_and_where_its_app_goes() {
         waiting_mb: 0,
         max_servers: 3,
         spreads: vec![],
+        under_way: vec![],
     };
     assert_eq!(
         explain(&relieve("s2", "prj_a"), &ScalingPolicy::default(), &pool),
@@ -153,8 +156,13 @@ fn keeps_a_quiet_server_whose_processors_the_rest_still_need() {
 fn rejects_a_stale_move_once_its_target_drains_or_its_app_has_gone() {
     let decided = relieve("s2", "prj_a");
     let target = loaded("s2", 2, &[], vec![]);
-    let valid =
-        Pool { servers: vec![busy_one(), target.clone()], waiting_mb: 0, max_servers: 3, spreads: vec![] };
+    let valid = Pool {
+        servers: vec![busy_one(), target.clone()],
+        waiting_mb: 0,
+        max_servers: 3,
+        spreads: vec![],
+        under_way: vec![],
+    };
     assert!(still_valid(&decided, &ScalingPolicy::default(), &valid));
     let draining = PoolServer { state: PoolState::Draining, ..target.clone() };
     assert!(!still_valid(
@@ -227,7 +235,8 @@ fn a_relief_stays_valid_only_while_its_target_takes_the_app_as_the_model_has_it(
             for state in [PoolState::Provisioning, PoolState::Active, PoolState::Draining] {
                 let now = PoolServer { state, ..labelled(target.clone(), labels) };
                 let servers = vec![busy.clone(), now];
-                let pool = Pool { servers, waiting_mb: 0, max_servers: 3, spreads: vec![] };
+                let pool =
+                    Pool { servers, waiting_mb: 0, max_servers: 3, spreads: vec![], under_way: vec![] };
                 let valid = state == PoolState::Active && labels.split(',').any(|label| label == kind);
                 assert_eq!(
                     still_valid(&decided, &ScalingPolicy::default(), &pool),
@@ -287,7 +296,7 @@ proptest! {
             .enumerate()
             .map(|(i, s)| PoolServer { id: id(&format!("s{i}")), ..s })
             .collect();
-        let pool = Pool { servers, waiting_mb: 0, max_servers, spreads: vec![] };
+        let pool = Pool { servers, waiting_mb: 0, max_servers, spreads: vec![], under_way: vec![] };
         let last = if cooled { None } else { Some(NOW) };
         let decision = decide(&ScalingPolicy::default(), &pool, last, NOW);
         prop_assert!(still_valid(&decision, &ScalingPolicy::default(), &pool), "{decision:?} on {pool:?}");

@@ -219,6 +219,7 @@ fn a_change_to_the_rules_the_checks_or_the_pipeline_also_needs_the_reviewer_to_c
         "tools/factory-check.sh",
         "tools/lib/main-runs.sh",
         "tools/factory/claim.py",
+        "tools/walk/walked.sh",
     ] {
         let said = |name, reviewer| Said {
             name,
@@ -259,6 +260,13 @@ fn a_rule_moved_away_or_a_list_that_is_cut_short_counts_as_a_changed_rule() {
 fn what_a_pull_request_only_adds_a_line_to_is_no_rule() {
     let files = vec![file("docs/working/known-fixes.md"), file(".github/cla-signatures.txt")];
     let (printed, ok) = check(&Said { name: "no-rule", files, changed: 2, ..Said::default() });
+    assert!(ok, "{printed}");
+}
+
+#[test]
+fn what_the_walk_goes_through_and_what_it_recorded_are_no_rule() {
+    let files = vec![file("tools/walk/areas/shop.mjs"), file("tools/walk/recorded/shop.txt")];
+    let (printed, ok) = check(&Said { name: "walked", files, changed: 2, ..Said::default() });
     assert!(ok, "{printed}");
 }
 

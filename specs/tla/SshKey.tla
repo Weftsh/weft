@@ -19,6 +19,7 @@
 (* compare-and-set (reading again when it lost, three times at most), and  *)
 (* then removes it from the server signing in with it. A step that cannot  *)
 (* sign in ends its run, as an unreachable server ends a request.          *)
+(* SshKeyGivenUp.tla has Weft giving a key up by itself beside them.       *)
 (*                                                                         *)
 (* KeepOnly = TRUE: removing leaves only the new key among Weft's lines,   *)
 (* as a tidy-up would (a revocation leaves none).                          *)

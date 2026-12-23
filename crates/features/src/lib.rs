@@ -56,6 +56,8 @@ mod run {
         // `WEFT_FEATURE=replicas` runs only the features whose file name holds it: the quick loop on one.
         let only = Only::named(&std::env::var("WEFT_FEATURE").unwrap_or_default());
         let asked = only.clone();
+        // Scenarios run side by side, and one of them reads what the control plane logs.
+        weft_testkit::heard_on_every_thread();
         let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build().unwrap();
         let summary = runtime.block_on(Weft::cucumber().with_default_cli().fail_on_skipped().filter_run(
             features,

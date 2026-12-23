@@ -12,6 +12,9 @@
 (*                                                                         *)
 (* Mode "looks": a port nothing listens on by the time the agent reads is  *)
 (* asked again. "trusting": it counts as the app's, as it did until #303.  *)
+(* "refused": an agent that is not root is refused what an app that ended  *)
+(* had open, cannot tell whose socket it is, and takes another program's   *)
+(* for the app's, as it did until #582.                                    *)
 (***************************************************************************)
 EXTENDS Naturals
 
@@ -82,16 +85,18 @@ Asks ==
 \* Then it reads whose socket listens there now.
 Reads ==
     /\ agent = "answered"
-    /\ \/ /\ app = "listening" \/ (~other /\ Mode = "trusting")
+    /\ \/ /\ \/ app = "listening"
+             \/ ~other /\ Mode = "trusting"
+             \/ app = "ended" /\ other /\ Mode = "refused"
           /\ agent' = "serving"
           /\ table' = TRUE
           /\ unseen' = (unseen \/ app /= "listening")
           /\ UNCHANGED <<app, other>>
-       \/ /\ app /= "listening" /\ ~other /\ Mode = "looks"
+       \/ /\ app /= "listening" /\ ~other /\ Mode /= "trusting"
           /\ agent' = "asking"
           /\ UNCHANGED <<app, other, table, unseen>>
        \* Another program's: the app is stopped, and started on a port that is free.
-       \/ /\ app /= "listening" /\ other
+       \/ /\ app /= "listening" /\ other /\ ~(app = "ended" /\ Mode = "refused")
           /\ agent' = "asking"
           /\ app' = "starting"
           /\ other' = FALSE

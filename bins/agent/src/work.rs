@@ -132,8 +132,8 @@ impl Agent {
         // A preview is smoke-tested once it is routed to the server that runs it (decision 0084).
         if crate::smoke::due(*production, worked.fresh, *again) {
             let noted = crate::smoke::later(&self.config.data_dir, project, revision, self.apps.now());
-            if let Err(why) = noted {
-                tracing::warn!("{why}");
+            if let Err(error) = noted {
+                tracing::warn!(%error, "a preview will not be smoke-tested");
             }
         }
         Ok(())

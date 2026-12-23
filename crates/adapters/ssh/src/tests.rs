@@ -179,9 +179,8 @@ weft_testkit::remote_shell_contract!(async make(), run);
 #[test]
 fn says_when_nothing_answers_at_the_address() {
     run(async {
-        let free = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let port = free.local_addr().unwrap().port().to_string();
-        drop(free);
+        let closed = weft_testkit::closed_port();
+        let port = closed.address().port().to_string();
         let target = SshTarget::parse("127.0.0.1", Some("deploy"), Some(&port)).unwrap();
         let remote = Remote { target: &target, credential: Credential::Key(OURS), host_key: None };
         let refused = SshShell::default().run(&remote, "echo hello", b"", Duration::from_secs(5)).await;

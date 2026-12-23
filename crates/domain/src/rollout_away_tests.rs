@@ -14,7 +14,7 @@ fn rollout() -> Rollout {
     for n in 0..3 {
         rollout.took((&server(n), &TeamId::first()), "1.3.0", TOOK_AT);
     }
-    rollout.heard(&server(0), "1.4.0", None);
+    rollout.heard(&server(0), "1.4.0", None, TOOK_AT);
     rollout
 }
 
@@ -88,7 +88,7 @@ fn a_server_that_went_back_as_the_control_plane_was_away_is_offered_the_release_
         !rollout.excuse(&s, "1.4.0", again, again),
         "once, or a release that cannot call in is tried for ever"
     );
-    rollout.heard(&s, "1.4.0", None);
+    rollout.heard(&s, "1.4.0", None, again);
     assert_eq!(rollout.taken()[&s].detail, None);
 }
 
@@ -98,7 +98,7 @@ fn a_stopped_release_is_offered_to_nobody_again() {
     halted.kill();
     assert!(!halted.excuse(&server(1), "1.4.0", 2_000, 2_000));
     let mut held_back = rollout();
-    held_back.heard(&server(2), "1.3.0", Some(("1.4.0", "it did not start")));
+    held_back.heard(&server(2), "1.3.0", Some(("1.4.0", "it did not start")), 2_000);
     assert!(!held_back.excuse(&server(1), "1.4.0", 2_000, 2_000));
     assert_eq!(held_back.stage, Stage::Canary);
 }

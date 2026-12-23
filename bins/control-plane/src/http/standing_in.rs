@@ -1,7 +1,7 @@
 //! Production pointed at a deployment its server has no build of (decision 0222): what the deployment and the answer to
 //! a promote show of it meanwhile, and the line of the activity log when the server could not build it.
 
-use weft_contracts::{DeploymentView, MovingOverView};
+use weft_contracts::{DeploymentView, MovingOverView, RunsOnView};
 use weft_domain::{Activity, EnvTarget, Project, ProjectId, Revision, ServerApps, ServerId, TeamId};
 use weft_ports::{ActivityStore, Clock, ServerStore};
 
@@ -11,6 +11,19 @@ use crate::state::{AppState, Stores};
 
 /// Who the activity log says built a deployment again.
 const WEFT: &str = "weft";
+
+/// The first of the servers `behind`, and the others: those production `runs_on` while it is spread across several, for
+/// the last word of a server it has left counts for minutes. On its home alone there are no others.
+pub(super) fn of_production(
+    behind: Vec<MovingOverView>,
+    runs_on: &[RunsOnView],
+) -> (Option<MovingOverView>, Vec<MovingOverView>) {
+    let alone = runs_on.is_empty();
+    let ours = |over: &MovingOverView| alone || runs_on.iter().any(|on| on.server == over.server);
+    let mut behind = behind.into_iter().filter(ours);
+    let first = behind.next();
+    (first, if alone { Vec::new() } else { behind.collect() })
+}
 
 /// Puts on `view`, the answer to pointing production at `moved`, what is known of production's server, which may not
 /// serve it yet. Its own word that it serves it, or serves another in its place, says all there is. Where it said
@@ -53,9 +66,8 @@ pub(super) async fn failed<S: Stores>(
 ) -> Result<(), Failure> {
     let mut words = super::app_states::fresh(state, team).await?;
     words.retain(|word| word.server == *server);
-    let Some(over) = MovingOverView::of(&words, &revision.project, revision.id.as_str()) else {
-        return Ok(());
-    };
+    let behind = MovingOverView::all(&words, &revision.project, revision.id.as_str());
+    let Some(over) = behind.into_iter().next() else { return Ok(()) };
     let (Some(serves), None) = (over.serves, over.failed) else { return Ok(()) };
     let ours = state.projects().list(team).await?;
     let Some(project) = ours.into_iter().find(|project| project.id == revision.project) else {

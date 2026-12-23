@@ -19,3 +19,11 @@ Feature: The dashboard: outbound webhooks
     And I add the webhook "https://hooks.example.com/wh_0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ" for "deploy.succeeded"
     Then I see a signing secret shown once
     And the one-time secret and Remove confirm do not scroll sideways at 375px or 390px
+
+  Scenario: A long word in why a delivery failed is read whole
+    Given every delivery failed, saying "refused by gateway_for_outbound_requests_of_the_staging_environment_in_frankfurt"
+    When I open the team's webhooks signed in as "octocat"
+    And I add the webhook "https://hooks.example.com/long-reason" for "deploy.succeeded"
+    And I open the deliveries of "https://hooks.example.com/long-reason"
+    Then all of "gateway_for_outbound_requests_of_the_staging_environment_in_frankfurt" can be read at desktop and phone widths
+    And nothing scrolls sideways on a phone

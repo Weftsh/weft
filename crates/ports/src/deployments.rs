@@ -102,6 +102,13 @@ pub trait DeploymentStore: Send + Sync {
         }
     }
 
+    /// Which of the revisions `named`, each of one of `projects`, are still building.
+    fn building(
+        &self,
+        projects: &[ProjectId],
+        named: &BTreeSet<RevisionId>,
+    ) -> impl Future<Output = Result<BTreeSet<RevisionId>, DeploymentStoreError>> + Send;
+
     fn alias(
         &self,
         project: &ProjectId,

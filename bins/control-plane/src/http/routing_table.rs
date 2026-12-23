@@ -136,6 +136,8 @@ pub(super) async fn table_for<S: Stores>(
         forwarders: forwarders.into_iter().collect(),
         forwarding,
         edge,
+        // Not said yet: what fills it reads the provider again after a move (decision 0210).
+        edge_at: None,
         wildcard,
         addresses,
         private,

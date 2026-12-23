@@ -1,6 +1,7 @@
 name: CI
 
-# CI confirms what the local gates already proved, as cheaply as it can (docs/working/gates.md, "CI budget"; decisions 0208, 0215):
+# CI runs every gate a change reaches, most of them for the first time (decision 0250), as cheaply as it can
+# (docs/working/gates.md, "CI budget"; decisions 0208, 0215):
 # - its legs run side by side (`xtask/src/legs.rs`), those a change cannot reach not at all, as `cargo xtask plan`
 #   said; then the required `gates` job, which a ruleset names, passes only when each leg did what the plan said;
 # - markdown-only changes do not start it at all, but for the copy whose words the static checks read
@@ -183,7 +184,7 @@ jobs:
           cache-directories: ~/.cache/weft
       - uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
         with:
-          tool: cargo-deny,cargo-machete
+          tool: cargo-deny,cargo-machete@0.10.1
       # The web lint and the app SDK's gate need Node; the browser legs install their own.
       - if: needs.plan.outputs.node == 'true'
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
@@ -273,7 +274,7 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' && startsWith(matrix.part, '1/') }}
       - uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
         with:
-          tool: cargo-nextest
+          tool: cargo-nextest@0.9.154
       - name: buildah
         run: |
           { command -v buildah && command -v pasta; } || sudo apt-get install -y -qq buildah passt ||
@@ -330,7 +331,7 @@ jobs:
           save-if: false
       - uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
         with:
-          tool: cargo-nextest
+          tool: cargo-nextest@0.9.154
       - name: CRIU, nftables, pasta, runsc and sshd
         env:
           RUNSC: 20261207.2
@@ -383,7 +384,7 @@ jobs:
           save-if: false
       - uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
         with:
-          tool: cargo-nextest,cargo-llvm-cov
+          tool: cargo-nextest@0.9.154,cargo-llvm-cov
       - if: needs.plan.outputs.coverage_containers == 'true'
         name: CRIU, nftables, pasta, runsc and sshd
         env:

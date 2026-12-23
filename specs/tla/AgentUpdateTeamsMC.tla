@@ -4,7 +4,7 @@
 (* release may fail on servers of one or of both, the first may never ask   *)
 (* for work, one may vanish and one may call in late. One control plane     *)
 (* hears them (`AgentUpdateMC` has two).                                    *)
-EXTENDS AgentUpdate
+EXTENDS AgentUpdateClaims
 
 MCAgents == {"a1", "a2", "a3", "a4"}
 MCPlanes == {"p1"}

@@ -49,10 +49,25 @@ pub(super) async fn agent_call_with(
 }
 
 pub(super) async fn ask_for_work(world: &mut Weft, server: &str) -> Claimed {
+    ask_as(world, server, false).await
+}
+
+/// `server`'s agent asks for work, as one that takes one-off commands when it `runs` them.
+pub(super) async fn ask_as(world: &mut Weft, server: &str, runs: bool) -> Claimed {
+    let hello = AgentHello { runs, ..hello_of(world, server) };
+    let claimed = claim(world, hello).await;
+    if let Some(job) = &claimed.job {
+        world.given.insert(server.to_owned(), job.clone());
+    }
+    claimed
+}
+
+/// What `server`'s agent says of itself as it asks for work.
+pub(super) fn hello_of(world: &Weft, server: &str) -> AgentHello {
     let memory_mb = world.other_servers.iter().find(|(id, _)| id == server).map(|(_, mb)| *mb);
     let cpus = world.processors.iter().find(|(id, _)| id == server).map(|(_, cpus)| *cpus);
     let arch = world.processor_kinds.iter().find(|(id, _)| id == server).map(|(_, kind)| kind.clone());
-    let hello = AgentHello {
+    AgentHello {
         server: server.into(),
         version: Some("0.1.0".into()),
         memory_mb,
@@ -78,7 +93,10 @@ pub(super) async fn ask_for_work(world: &mut Weft, server: &str) -> Claimed {
         bucket_away: None,
         router_version: None,
         routes_unread: None,
-    };
+    }
+}
+
+pub(super) async fn claim(world: &Weft, hello: AgentHello) -> Claimed {
     let body =
         agent_call(world, "POST", "/v1/agent/claim".to_owned(), Some(serde_json::to_value(hello).unwrap()));
     serde_json::from_str(&body.await).unwrap()

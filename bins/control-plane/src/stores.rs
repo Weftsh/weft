@@ -223,3 +223,42 @@ pub type StoreSet<S> = (
     <S as Stores>::Hygiene,
     <S as Stores>::Webhooks,
 );
+
+impl Postgres {
+    /// One pool serves every store.
+    #[must_use]
+    pub fn every_store(s: &PgStores) -> StoreSet<Self> {
+        (
+            s.clone(),
+            s.clone(),
+            s.clone(),
+            s.clone(),
+            s.clone(),
+            s.clone(),
+            s.clone(),
+            s.clone(),
+            s.clone(),
+            s.clone(),
+            s.clone(),
+            s.clone(),
+            s.clone(),
+            s.clone(),
+            s.clone(),
+            s.clone(),
+            s.clone(),
+            s.clone(),
+            s.clone(),
+            s.clone(),
+            s.clone(),
+            s.clone(),
+            s.clone(),
+            s.clone(),
+            s.clone(),
+            s.clone(),
+            s.clone(),
+            s.clone(),
+            s.clone(),
+            s.clone(),
+        )
+    }
+}
