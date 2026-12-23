@@ -7,7 +7,7 @@ import { createBdd } from "playwright-bdd";
 import { onScreen, startConfirming } from "./confirm.ts";
 import { asOperator, reveal, test } from "./fixtures.ts";
 
-const { When, Then } = createBdd(test);
+const { Given, When, Then } = createBdd(test);
 
 interface Hook {
   readonly url: string;
@@ -42,6 +42,26 @@ Then("the API lists {string} for {string} with no secret", async ({ request }, u
   const found = hooks.find((hook) => hook.url === url);
   expect(found?.events).toContain(event);
   expect(JSON.stringify(found)).not.toMatch(/secret|whsec_/);
+});
+
+// What an endpoint answered is what it chose to say; a scenario's delivery never leaves for one, so the page is told.
+Given("every delivery failed, saying {string}", async ({ page }, reason: string) => {
+  const at = Date.now();
+  const failed = {
+    id: 1,
+    event: "deploy.succeeded",
+    msg_id: "msg_1",
+    status: "failed",
+    tries: 1,
+    last_error: reason,
+    created_at: at,
+    due: at,
+  };
+  await page.route(/\/v1\/hooks\/[^/]+\/deliveries$/, (route) => route.fulfill({ json: [failed] }));
+});
+
+When("I open the deliveries of {string}", async ({ page }, url: string) => {
+  await page.getByRole("button", { name: `Show deliveries for ${url}`, exact: true }).click();
 });
 
 /** An address with nowhere to break it, but anywhere; as webhooks.feature adds it. */

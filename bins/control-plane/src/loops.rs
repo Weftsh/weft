@@ -10,6 +10,7 @@ use std::collections::HashMap;
 use std::future::Future;
 
 use tokio::task::{Id, JoinError, JoinSet};
+use tracing::Instrument;
 use weft_adapter_fetch::HttpProbe;
 use weft_application::key_ring::KeyPhase;
 
@@ -83,12 +84,13 @@ impl Loops {
 }
 
 /// Runs `work` on the side of the request that asked for it: something that ends by itself in moments (an event sent, a
-/// comment written), which nobody waits for and whose failure is its own. What is meant to last is one of the `Loops`:
-/// this is the one place the control plane starts a task nobody holds (`.unslop/ast-grep/rules/task-nobody-holds.yml`).
+/// comment written), which nobody waits for and whose failure is its own. Its lines are still the request's, with its
+/// id. What is meant to last is one of the `Loops`: this is the one place the control plane starts a task nobody holds
+/// (`.unslop/ast-grep/rules/task-nobody-holds.yml`).
 pub(crate) fn aside(work: impl Future<Output = ()> + Send + 'static) {
     // Held by nobody, as said above.
     // ast-grep-ignore: task-nobody-holds
-    tokio::spawn(work);
+    tokio::spawn(work.in_current_span());
 }
 
 fn failed(error: JoinError) -> String {

@@ -1,0 +1,45 @@
+# Puts a pull request's label on again when the agent it should start did not come within an hour (decision 0255). The
+# script says what it leaves alone. It goes by what GitHub says at that moment and keeps nothing, so a run that is late,
+# skipped or cut off costs only time.
+#
+# It may write labels, so it runs `main`'s copy of the script and checks out no pull request. The script asks GitHub's
+# API, and hands `gh` what it was told as arguments of their own, never through a shell.
+name: Factory restarts
+
+on:
+  schedule:
+    # Not at the full hour, when GitHub starts everybody's.
+    - cron: "4-59/10 * * * *"
+
+permissions: {}
+
+# One at a time: specs/tla/FactoryRestarts.tla takes that as given.
+concurrency:
+  group: factory-restarts
+
+# `bash -eo pipefail`: a step fails when any part of a pipe does, not only its last (decision 0215).
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  again:
+    # A fork has no factory.
+    if: github.repository == 'Weftsh/weft'
+    runs-on: ubuntu-latest
+    # Shorter than the ten minutes a lock of the script counts.
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: main
+          sparse-checkout: tools/factory
+          persist-credentials: false
+      - name: Start again what did not start
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/factory/restart.py "$GITHUB_REPOSITORY" --act

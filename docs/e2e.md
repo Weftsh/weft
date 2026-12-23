@@ -338,6 +338,7 @@ or the dashboard done. Nothing of it is counted: the browser cannot reach the an
 | 197 | What production is served by while its server builds the preview it was pointed at (decision 0222): `tools/e2e/promoted.sh`, this build's control plane in memory, srv_a labelled `prod` and srv_b `preview`, each with a router, apps as plain processes, shop's build held to 10 s, and a visitor asking production ten times a second. v2, built on srv_b, promoted: "srv_a serves it once it has its build" and not "now serves", and every request answered, by v1 and then by v2; `weft rollback shop`: "now serves", v1 at once, 41 of 41; v3, which srv_a could not build, promoted: "srv_a could not build it and tries again; until it can, it goes on serving rev_…" with why ("`npm run build` exited with 1: the registry refused shop's packages") in `weft deployments list`, once in the activity log and in the dashboard's Deployments tab at 1280 and 375 px, v1 served throughout, and v3 once srv_a could build it: 859 of 859; v4 promoted and shop made private 2 s later: 404 to the next request, and v4 to nobody | 2026-12-22 | Pass |
 | 198 | A promoted preview built again as production's (decision 0248): `tools/e2e/promoted.sh` (every request answered 200 through a promote, a rollback, a promote whose build srv_a refused and one asked again, 356 of 356, and 404 once shop was private), then `up.sh`'s stack with Postgres and acme/shop. `weft promote shop <the preview>`: "building feature/login again as production's"; once live, production's GREETING, and a queued job "with its own key", where it was "another key" before. The app's own enqueue 200 with production's key, 403 with the preview's. `weft app-key rotate shop` deployed feature/login again: the old key 401, the new 200, the next job "with its own key"; after `weft rollback shop`, "holds a key rotated since". The preview kept its own address. One deployed from a folder was refused, with what to do. Production pointed at the preview itself in the database, as before: `weft app-key show` said it holds no current key, and promoting it again ended that. The Deployments tab at 1280 and 375 px, nothing sideways. Apps as plain processes | 2026-12-23 | Pass |
 | 199 | An app moves off a full server onto an empty one to even them out (decision 0246): the e2e stack on Postgres (`WEFT_RUNTIME=processes WEFT_E2E_MEMORY_MB=1024 WEFT_E2E_HTTPS=1 WEFT_PUBLIC_ADDRESS=127.0.0.1 tools/e2e/up.sh`), shop and site filling srv_a, and srv_b (2048 MB), a second real agent and router at 127.0.0.2, empty; Hetzner's stand-in connected with `--max-servers 2`. In `dry-run` the activity said "would move an app off srv_a to srv_b" and nothing moved. Turned on at 14:26:30, by 14:27:00 "moving shop's production from srv_a to srv_b", "srv_a has 100% of its memory set aside and srv_b 0%: moving an app evens them out"; by 14:27:12 it was handed over (512/1024 and 512/2048 MB). Both apps were asked every second for 7.5 minutes, at srv_a's router throughout and at whichever address Weft's DNS gave: all 456 requests each at srv_a and all 453 each by DNS were answered 200, shop's slowest in 10.2 s, held while it changed servers. Past the cooldown nothing else moved | 2026-12-23 | Pass |
+| 200 | Every app answers at the edge address while agents are cut off (decision 0086): `tools/e2e/edge.sh`, this build's control plane on Postgres, three servers in the Hetzner stand-in, each a real agent and router in a network of its own, one app on each, asked over HTTPS every second. The holder's and the standby's agents cut off for four minutes: nothing moved. For longer than five: the third server took the address and, its own agent cut off at once, passed on for the other two. All agents back: nothing moved. 828 of 828 requests for each app answered, and the access logs name the visitor. The holder and the standby stopped altogether, run five times: the third took the address after 85 s and its own app answered at once; the other two, started there after 35 s, had no certificate until 48 s after the move (#477) | 2026-12-23 | Pass but for the last, a fault that is open as #477 |
 | 201 | An app deployed from a folder moves and fails over (decision 0096): this build's control plane in memory, a moto bucket, srv_a at 127.0.0.1 and srv_b at 127.0.0.2, each a real agent and router, apps as plain processes, each project's branch holding another app than the folder. shop, from a folder, on srv_a; `weft servers drain srv_a` with a visitor there ten times a second: 132 of 132 answered 200 "shop, from my folder", srv_b's log "took the build from the team's bucket: nothing was cloned or built". Deployed anew on srv_b, whose agent, router and apps were then killed: srv_a answered the new one 43 s later. blog, its build deleted from the bucket, then srv_a drained: within a second `weft activity` said "stopped moving blog's production to srv_b: it stays on srv_a", as "the bucket does not hold it", and srv_a went on answering. Neither agent cloned anything | 2026-12-23 | Pass |
 
 ### 1. A static site
@@ -817,8 +818,8 @@ December 2026.
 
 `tools/e2e/up.sh` starts `tools/e2e/vercel.mjs` on :4703, which answers the three calls an import makes to
 Vercel's API (the project, its variables decrypted, its domains) and points the control plane at it with
-`WEFT_VERCEL_API_URL`. Every token but one starting `bad-` sees two projects: `storefront`, linked to `acme/shop`,
-and `loose`, linked to nothing.
+`WEFT_VERCEL_API_URL`. Every token but one starting `bad-` sees three projects: `storefront`, linked to `acme/shop`,
+`long-names`, whose one variable has a name wider than a phone, and `loose`, linked to nothing.
 
 ```sh
 umask 077; [ -f $E/vercel-token ] || openssl rand -hex 16 > $E/vercel-token
@@ -2737,6 +2738,8 @@ through the GitHub stand-in and made servers in the same Hetzner stand-in.
 The section off, on and turned off, and both refusals to disconnect, were looked at at 1280 and 390 px, the on state
 in dark as well; nothing scrolled sideways. Last run 6 December 2026.
 
+Three servers, with agents cut off from the control plane or whole servers gone: flow 200.
+
 ### 75. The hosted plan
 
 The stack with Stripe's stand-in (`tools/e2e/stripe.mjs`): `WEFT_E2E_STRIPE=1 tools/e2e/up.sh`. It makes a webhook
@@ -3015,6 +3018,14 @@ said `riscv64`, or no kind, as an agent of a release before, it was given the bu
 the Hetzner stand-in: the server Weft made (x86_64) ran shop, and the only other with room was aarch64: "autoscaler: kept
 srv_…: shop's production fits on no other server (srv_own has room, but another kind of processor than srv_…)". When that one
 said x86_64, the next look drained the server and booked shop onto it.
+
+Run on 23 December 2026 with nothing labelled by hand, on `up.sh`'s stack with moto: srv_a runs quick and slow, srv_b beside
+it has nothing to do. slow's `release:` command takes 25 seconds. slow was deployed again, and quick 3 seconds later.
+Before an idle server built for a busy one, quick's build began 22.4 s after its deploy, on srv_a, once slow's was over. With
+it, 0.1 s after its deploy, on srv_b, its `release:` command there too; when srv_a was done with slow, `weft logs quick` said
+"took the build from the team's bucket: nothing was cloned or built", and `weft servers list` showed both apps on srv_a
+still. Then srv_b's agent was killed in the middle of a build of quick, with srv_a at work on slow: once srv_b's lease had run
+out, srv_a built quick itself, and it went live.
 
 ### 82. Crons that run a command
 
@@ -6056,3 +6067,57 @@ weft promote shop <a folder's preview>     # refused: "... no commit to build ag
 ```
 
 Last run 23 December 2026: see row 198.
+
+### 200. Every app answers at the edge address while agents are cut off
+
+The team's edge address with three servers, an app on each, while the agents of two of them cannot reach the control plane,
+and while two of them are gone (decision 0086, and flow 74 for the rest of edge mode). `tools/e2e/edge.sh` starts from
+nothing, on `up.sh`'s stack without srv_a (`WEFT_E2E_SRV_A=0`):
+
+```sh
+cargo build -p weft-control-plane -p weft-agent -p weft-router -p weft-cli
+sudo env "PATH=$PATH" tools/e2e/edge.sh cut    # steps 1 to 4, about fourteen minutes
+sudo env "PATH=$PATH" tools/e2e/edge.sh stop   # steps 1 and 5, about four
+```
+
+It needs root, `ip` (iproute2) and Postgres, wipes `$WEFT_E2E` first, prints each command and what came back, says `ok` or
+`WRONG` of each thing that must hold, and exits 1 if one did not. `KEEP=1` leaves it all up, `tools/e2e/edge.sh down` stops
+it.
+
+- **The servers** are made with `weft servers create hetzner` in the stand-in, and each boots by the user data it was made
+  with: its id, its install key and the unit's program that adds the edge address (`/usr/local/lib/weft/edge-addresses`,
+  put on this machine for as long as the run lasts). Each is this build's agent and router in a network namespace of its
+  own, with its own interface and address, 95.217.0.1 to 95.217.0.3, the router on 80 and 443. The addresses look public
+  because Weft asks no router at one that is not (decision 0177); nothing sent to 95.217.0.0/24 leaves the machine
+  meanwhile. `WEFT_E2E_CLOUD_NET=95.217.0` has the stand-in give them.
+- **The edge address** is on every server's interface, and this machine routes it to one: with `WEFT_E2E_CLOUD_ROUTES=1` the
+  stand-in sets that route as it is asked to assign the address, so a request goes where the stand-in says.
+- **Certificates** are each router's own, from the ACME stand-in (`WEFT_E2E_ACME=1`), which with
+  `WEFT_E2E_ACME_ROUTER=dns:80` asks for the proof where Weft's name server says the name is, as Let's Encrypt does. With a
+  test authority's root (`WEFT_ACME_ROOT`) a router does not look a name up before it asks, so that check is not walked here.
+- **Cutting an agent off** stops the relay (`tools/e2e/relay.mjs`) its server reaches the control plane through. **Stopping a
+  server** kills its agent, its router and its apps.
+- **The visitor** is 95.217.0.251, and asks each app over HTTPS once a second all the while (`tools/e2e/ask.py`). At the end
+  `tools/lib/edge_requests.py` prints how each app was answered in each step. One request outside step 5 that did not get
+  the app's own page is a `WRONG`, and so is a step in which an app was not asked at all. Step 5 stops two servers, so there
+  the walk holds when each app must be back instead.
+
+What each step shows, and what came back:
+
+| Step | What came back | How long an app was not answered, and why |
+| --- | --- | --- |
+| 1. Edge mode on, all three agents calling | "every app answers at 95.217.0.54", held by server 2, server 1 standing by. All three servers have the address on their interface and have said that they pass for it; each has its own app's certificate and the previews' wildcard, and no other app's | Never: 21 of 21 requests for each app |
+| 2. The agents of the holder and the standby cut off for four minutes, their routers running | The stand-in had the address at the holder, and the names pointed at it, at each look a second apart | Never: 240 of 240 |
+| 3. They stay cut off | The third server took the address 5 minutes and 25 seconds after they were cut off: "agent has not called for 5 minutes". Its own agent was cut off at once. All three apps answered from the first request, and the address stayed for six minutes more in which no agent called | Never: 446 of 446 |
+| 4. All three agents back | All online within a second. The address stayed at the third server for the two minutes looked at; another server stood by | Never: 121 of 121 |
+| 5. From the start again: the holder and the standby stop | 35 seconds later failover started their apps on the third server, and 85 seconds after the stop that took the address: "went offline and its router was not reached" | The third's own app: 85 s, until the address had moved. The other two: 133 s. **48 s of that is a fault, #477**: the address was there and the apps ran, but the router had no certificate for them, as it had asked while the address still led to the dead holder, was refused twice, and waited |
+
+In step 3 each app's own preview was asked too, without signing in, and must say 401. Once the agents are back,
+`weft logs <app>` must have it for all three, two of them passed on by the third server: "refused a request with no session
+or token from 95.217.0.251", the visitor's own address.
+
+`edge.sh cut` must end with "everything held". `edge.sh stop` fails for #477 today, and must until that is fixed: it says
+`WRONG` once, of "both answer over HTTPS within 20 seconds of running where the address is (issue 477)", and exits 1. Any
+other `WRONG` is something new.
+
+Last run 23 December 2026: see row 200.

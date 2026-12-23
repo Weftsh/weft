@@ -110,6 +110,16 @@ Feature: The dashboard: a project's deployments
     And axe finds nothing wrong at desktop and phone widths
     And nothing scrolls sideways on a phone
 
+  Scenario: A long branch, and a long path of a cron job, are read whole on their rows
+    Given the team has a project "long-names" from "acme/long-names"
+    And the newest deployment of "long-names", of the branch "fix_update_express_and_all_of_its_middleware_packages_to_latest_major", failed
+    And a server built "long-names" and said it runs a web process, the worker "emails" and a cron calling "/api/send_every_reminder_that_is_due_to_customers_who_asked_for_one"
+    When I open the project "long-names" signed in as "octocat"
+    Then all of "fix_update_express_and_all_of_its_middleware_packages_to_latest_major" can be read at desktop and phone widths
+    When I open what the newest deployment runs
+    Then all of "send_every_reminder_that_is_due_to_customers_who_asked_for_one" can be read at desktop and phone widths
+    And nothing scrolls sideways on a phone
+
   Scenario: A deployment whose app keeps files on its server's disk is warned of, with where they are
     Given the team has a project "ledger" from "acme/ledger"
     And "ledger" has two ready deployments of "main"
@@ -137,6 +147,24 @@ Feature: The dashboard: a project's deployments
     And the server says it serves the one before the newest deployment of "stuck", for the build of the newest failed with a word of 200 letters
     When I open the project "stuck" signed in as "octocat"
     Then the newest deployment says it could not be built, and the whole of why is inside its row at desktop and phone widths
+
+  Scenario: Where production runs on two servers and one has yet to build it, only that server's visitors get the one before
+    Given the team has a project "twofold" from "acme/twofold"
+    And "twofold" has two ready deployments of "main"
+    And production of "twofold" runs on "srv_home" and the test server, which says it has yet to build the newest and serves the one before
+    When I open the project "twofold" signed in as "octocat"
+    Then the newest deployment says that until the test server has built it, only its visitors get the one before
+    And axe finds nothing wrong at desktop and phone widths
+    And nothing scrolls sideways on a phone
+
+  Scenario: Where every server production runs on has yet to build it, all of them are named and all visitors get the one before
+    Given the team has a project "bothbehind" from "acme/bothbehind"
+    And "bothbehind" has two ready deployments of "main"
+    And production of "bothbehind" runs on "srv_home" and the test server, which both say they have yet to build the newest and serve the one before
+    When I open the project "bothbehind" signed in as "octocat"
+    Then the newest deployment says that until "srv_home" and the test server have built it, visitors get the one before
+    And axe finds nothing wrong at desktop and phone widths
+    And nothing scrolls sideways on a phone
 
   Scenario: A deployment says what of its configuration Weft read but does not do, folded under a count
     Given the team has a project "warned" from "acme/warned"

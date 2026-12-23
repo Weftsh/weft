@@ -626,3 +626,8 @@ A new one goes at the end, under 600 characters; what takes more goes to `docs/s
 - `fatal: git fetch-pack: expected shallow list`, or `expected shallow/unshallow, got NAK`, from a git host made by hand for
   a test: each answer to a `--depth` clone starts with the shallow list, and an empty one is its end alone, `0000`. The
   request without `done` gets only that; the one with it gets `0000`, then `0008NAK`. Do not advertise `no-done`.
+- `'TargetConditionals.h' file not found`, or `unrecognized command-line option '-arch'`, from `ring` in a `cargo check
+  --target aarch64-apple-darwin` on Linux: no Apple SDK. In a folder D put `TargetConditionals.h` (empty), `assert.h`
+  (`#define assert(x) ((void)0)`) and `string.h` (`stddef.h`, then `memcpy`, `memmove`, `memset`, `memcmp` declared). Set
+  `CC_aarch64_apple_darwin=clang` and `CFLAGS_aarch64_apple_darwin="--target=arm64-apple-darwin -ffreestanding -nostdlibinc
+  -isystem $(clang -print-resource-dir)/include -isystem D"`. To check only, not to link.

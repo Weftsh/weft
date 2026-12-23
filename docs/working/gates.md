@@ -115,6 +115,6 @@ not before the push (decision 0250).
   dependencies are saved only from `main`. Tools come as prebuilt binaries (`taiki-e/install-action`), never
   `cargo install` in CI. Never build with the runner's floating stable: see "Known fixes".
 - No scheduled workflow without the maintainer's agreement, which the heavy suites have (decision 0243). A new one goes
-  to `workflow_dispatch` first.
+  to `workflow_dispatch` first. `factory-restarts.yml` has a schedule at once: decision 0255 says why.
 - GitHub bills each job rounded up to a whole minute, so the target is every run under one minute. A change
   that adds more than 30 seconds to a warm run says why in its commit message.

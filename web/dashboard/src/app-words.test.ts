@@ -51,13 +51,85 @@ test("a deployment production's server has yet to build says what is served mean
     { id: "rev_b", branch: "feature" },
     { id: "rev_a", branch: "main", commit: "707f7f3a91" },
   ];
-  assert.equal(movingOver(over, list), "Not built on srv_1 yet. Until it is, visitors get main@707f7f3.");
-  assert.equal(movingOver(over, []), "Not built on srv_1 yet. Until it is, visitors get rev_a.");
+  assert.equal(movingOver([over], list), "Not built on srv_1 yet. Until it is, visitors get main@707f7f3.");
+  assert.equal(movingOver([over], []), "Not built on srv_1 yet. Until it is, visitors get rev_a.");
   assert.equal(
-    movingOver({ ...over, failed: "npm run build exited 1" }, list),
+    movingOver([{ ...over, failed: "npm run build exited 1" }], list),
     "srv_1 could not build it, and tries again. Until it can, visitors get main@707f7f3. Why: npm run build exited 1",
   );
-  assert.equal(movingOver({ server: "srv_1" }, list), "Not built on srv_1 yet.", "before its server has said");
+  assert.equal(movingOver([{ server: "srv_1" }], list), "Not built on srv_1 yet.", "before its server has said");
+});
+
+test("where production runs on several servers, only the visitors of the one behind get the deployment before", () => {
+  const behind = { server: "srv_b", serves: "rev_a" };
+  const list = [{ id: "rev_a", branch: "main", commit: "707f7f3a91" }];
+  const servers = [
+    { server: "srv_a", runs_as: "home" },
+    { server: "srv_b", runs_as: "catching up" },
+  ] as const;
+  assert.equal(
+    movingOver([behind], list, servers),
+    "Not built on srv_b yet. Until it is, srv_b's visitors get main@707f7f3.",
+  );
+  assert.equal(
+    movingOver([{ ...behind, failed: "npm run build exited 1" }], list, servers),
+    "srv_b could not build it, and tries again. Until it can, srv_b's visitors get main@707f7f3. " +
+      "Why: npm run build exited 1",
+  );
+  assert.equal(movingOver([{ server: "srv_b" }], list, servers), "Not built on srv_b yet.");
+  const alone = "Not built on srv_b yet. Until it is, visitors get main@707f7f3.";
+  assert.equal(movingOver([behind], list, []), alone, "on its home alone, all visitors are that server's");
+});
+
+test("where more than one of production's servers is behind, each is named, and with none left all visitors are", () => {
+  const list = [
+    { id: "rev_a", branch: "main", commit: "707f7f3a91" },
+    { id: "rev_b", branch: "main", commit: "2fc4c41d00" },
+  ];
+  const home = { server: "srv_a", serves: "rev_a" };
+  const spread = { server: "srv_b", serves: "rev_a" };
+  const on = (server: string, runs_as: "home" | "serving" | "sending on" | "catching up" | "starting") => ({
+    server,
+    runs_as,
+  });
+  const both = [on("srv_a", "home"), on("srv_b", "catching up")];
+  assert.equal(
+    movingOver([home, spread], list, both),
+    "Not built on srv_a and srv_b yet. Until it is, visitors get main@707f7f3.",
+  );
+  assert.equal(
+    movingOver([home, spread], list, [...both, on("srv_c", "serving")]),
+    "Not built on srv_a and srv_b yet. Until it is, srv_a's and srv_b's visitors get main@707f7f3.",
+  );
+  assert.equal(
+    movingOver([home], list, [on("srv_a", "home"), on("srv_b", "starting")]),
+    "Not built on srv_a yet. Until it is, visitors get main@707f7f3.",
+    "nobody is sent to one that starts",
+  );
+  assert.equal(
+    movingOver(
+      [
+        { ...home, failed: "no network" },
+        { ...spread, serves: "rev_b" },
+      ],
+      list,
+      both,
+    ),
+    "srv_a could not build it, and tries again. Until it can, srv_a's visitors get main@707f7f3. Why: no network. " +
+      "Not built on srv_b yet. Until it is, srv_b's visitors get main@2fc4c41.",
+    "each with what it serves and why",
+  );
+  assert.equal(
+    movingOver(
+      [
+        { ...home, failed: "no network" },
+        { ...spread, failed: "no network" },
+      ],
+      list,
+      both,
+    ),
+    "srv_a and srv_b could not build it, and try again. Until they can, visitors get main@707f7f3. Why: no network",
+  );
 });
 
 test("a production spread across servers says which, its home first, and those not serving", () => {

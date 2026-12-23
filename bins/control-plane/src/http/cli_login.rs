@@ -20,6 +20,7 @@ use super::cookies::{self, SESSION};
 use super::failure::Failure;
 use super::pages::{escape, form_field, page, query_value};
 use super::{asked_at_github, codes, join, personal_tokens};
+use crate::errors::because;
 use crate::state::{AppState, Stores};
 
 #[derive(Deserialize)]
@@ -173,7 +174,7 @@ fn token_for_an_older_cli(login: &GitHubLogin, issued: &Issued) -> String {
 }
 
 fn unavailable(error: &AccountError) -> Response {
-    (StatusCode::SERVICE_UNAVAILABLE, page("Sign-in failed", &escape(&error.to_string()))).into_response()
+    because(error, (StatusCode::SERVICE_UNAVAILABLE, page("Sign-in failed", &escape(&error.to_string()))))
 }
 
 /// `POST /v1/auth/cli/token`: a personal token for the member who confirmed, for the code their browser took back to the

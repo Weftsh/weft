@@ -141,7 +141,7 @@ export function Shell({ children, page = "Projects" }: { children: (me: WhoAmI) 
       <AgentBridge />
       <Navigation />
       <Header login={session.state === "member" ? session.me.login : undefined} signedIn={signedIn} page={page} />
-      <main className="mx-auto max-w-5xl overflow-x-clip px-4 py-8">
+      <main className="mx-auto max-w-5xl px-4 py-8">
         {session.state === "loading" ? (
           <p aria-busy="true" className="text-sm text-muted-foreground">
             Loading…

@@ -22,8 +22,9 @@
 #   each a variable, WEFT_CLOUDFLARE_DOMAIN or WEFT_ROUTE53_DOMAIN, naming a domain in the zone the run may publish
 #   under (`weft-contract.example.com`). Each case publishes under `c<random>.<domain>` alone and removes what it
 #   published when it ends, however it ended; what it could not remove it names in the log. Costs nothing.
-# - posthog: the Analytics contract in a real project. Secret: WEFT_POSTHOG_KEY (the project's API key); variable:
-#   WEFT_POSTHOG_HOST when it is not PostHog's US instance. Sends two events by `weft-contract`, dated 1970.
+# - posthog: the Analytics and ControlPlaneLog contracts in a real project. Secret: WEFT_POSTHOG_KEY (the project's
+#   API key); variable: WEFT_POSTHOG_HOST when it is not PostHog's US instance. Sends two events by `weft-contract` and
+#   two log lines of the module `weft-contract`, dated 1970.
 # - stripe: the BillingProvider contract in a Stripe account's test mode, each checkout paid at Stripe's own page in
 #   Chrome with Stripe's test card; then tools/stripe-test.sh, the real control plane, agents and router billing a team
 #   through Stripe with its webhook forwarded by Stripe's CLI, through every standing a plan has: paid, its quantity

@@ -60,3 +60,20 @@ fn holds_the_decisions_made_from_here_on_and_none_before() {
     assert!(found("docs/decisions/0221-folders-someone-else-wrote.md", &long).is_empty());
     assert_eq!(found("docs/decisions/0241-x.md", &long).len(), 1);
 }
+
+#[test]
+fn refuses_two_decisions_with_one_number() {
+    let files = [
+        "docs/decisions/0253-main-keeps-its-compiled-dependencies.md",
+        "docs/decisions/0254-a-lost-start-is-made-up-for.md",
+        "docs/decisions/0254-why-apps-stay-at-the-limit.md",
+        "docs/decisions/README.md",
+    ]
+    .map(str::to_owned);
+    let shared = share_a_number(&files);
+    assert!(
+        matches!(shared.as_slice(), [one] if one.contains("0254-why-apps") && one.contains("0254-a-lost")),
+        "{shared:?}"
+    );
+    assert!(share_a_number(&files[..2]).is_empty());
+}

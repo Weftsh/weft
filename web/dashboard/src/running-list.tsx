@@ -19,7 +19,7 @@ interface Props {
 
 export function RunningList({ name, running, jobs }: Props) {
   return (
-    <ul aria-label="What it runs" className="mt-1 grid list-disc gap-0.5 break-words pl-5 text-muted-foreground">
+    <ul aria-label="What it runs" className="mt-1 grid list-disc gap-0.5 pl-5 text-muted-foreground">
       {runningLines(running).map((line) => (
         <li key={line}>
           <Words text={line} />
