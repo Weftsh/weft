@@ -21,6 +21,17 @@ const KEEPS_WRAPPING = written("", "(^|[\\s:])break-words(\\s|$)").map((selector
     "This switches off the page's `overflow-wrap: anywhere` (dashboard/app/globals.css) for all that stands in it: a flex or grid column is as wide as its longest word again. Leave it out. Only a narrow column that splits our own words takes `wrap-break-word`.",
 }));
 
+// `<div className="shrink-0">` held "Put Cloudflare in front": refused, it was as wide as the refusal's whole sentence,
+// and the sentence beside it, which may break anywhere, was left one letter wide. An icon, a time or a button may stay.
+const LEAVES_ROOM = written(
+  "JSXOpeningElement[name.name='div'] > JSXAttribute[name.name='className'] ",
+  "(^|[\\s:])shrink-0(\\s|$)",
+).map((selector) => ({
+  selector,
+  message:
+    "This is as wide as all it may come to hold, such as why an action was refused, and squeezes the text beside it to one letter a line. Give it a share of the row instead, as Setting does: `sm:grid-cols-[1fr_fit-content(50%)]`.",
+}));
+
 export default defineConfig(
   {
     ignores: [
@@ -77,6 +88,7 @@ export default defineConfig(
             "This hides from the scenarios what is too wide for the page, and nobody can scroll to it. Make the content fit instead: let it wrap, or scroll inside its own box.",
         })),
         ...KEEPS_WRAPPING,
+        ...LEAVES_ROOM,
       ],
     },
   },

@@ -1,5 +1,5 @@
-// The lints that keep the page's frame from hiding what is too wide for it, and a long word from being told not to
-// wrap (eslint.config.mjs): on the text that made each necessary, and on what they must leave alone.
+// The lints that keep the page's frame from hiding what is too wide for it, a long word from being told not to wrap,
+// and a refusal from squeezing the text beside it (eslint.config.mjs): on the text that made each necessary, and on what they must leave alone.
 
 import assert from "node:assert/strict";
 import { join } from "node:path";
@@ -63,6 +63,28 @@ test("a narrow column may keep its ordinary words whole", async () => {
     '<table className="wrap-break-word">{wide}</table>',
     '<p className="break-all">{wide}</p>',
     '<p className="wrap-anywhere">{wide}</p>',
+  ]) {
+    assert.deepEqual(await said(element), [], element);
+  }
+});
+
+test("a box beside text may not refuse to give way to it", async () => {
+  for (const element of [
+    '<div className="shrink-0"><CloudflareInFront name={wide} on={false} onChanged={reload} /></div>',
+    '<div className="grid sm:shrink-0">{wide}</div>',
+    "<div className={`shrink-0 ${wide}`}>{wide}</div>",
+  ]) {
+    const [message, ...more] = await said(element, "dashboard/src/domains.tsx");
+    assert.match(message ?? "", /squeezes the text beside it.*fit-content/i, element);
+    assert.deepEqual(more, [], element);
+  }
+});
+
+test("what is always short may keep its width", async () => {
+  for (const element of [
+    '<span className="size-2.5 shrink-0 rounded-full" />',
+    '<time className="shrink-0 text-xs">{wide}</time>',
+    '<div className="min-w-0 shrink">{wide}</div>',
   ]) {
     assert.deepEqual(await said(element), [], element);
   }

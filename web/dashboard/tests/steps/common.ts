@@ -134,9 +134,9 @@ Then("on a phone, {string} is drawn on one line", async ({ page }, words: string
   expect(Math.max(...lines), `lines "${words}" is drawn on`).toBe(1);
 });
 
-Then("on a desktop, no word of {string} is split", async ({ page }, words: string) => {
-  await page.setViewportSize(DESKTOP);
-  const split = await page.getByText(words).evaluate((element) => {
+/** The words of `words`, where it is drawn, that stand on more than one line. */
+const splitWords = (page: Page, words: string) =>
+  page.getByText(words).evaluate((element) => {
     const found: string[] = [];
     const texts = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
     while (texts.nextNode()) {
@@ -149,8 +149,24 @@ Then("on a desktop, no word of {string} is split", async ({ page }, words: strin
     }
     return found;
   });
-  expect(split, `words of "${words}" on more than one line`).toEqual([]);
+
+Then("on a desktop, no word of {string} is split", async ({ page }, words: string) => {
+  await page.setViewportSize(DESKTOP);
+  expect(await splitWords(page, words), `words of "${words}" on more than one line`).toEqual([]);
 });
+
+// The widths between are where a row that is stacked on a phone first stands side by side, with the least room for it.
+Then(
+  "from desktop to phone widths, no word of {string} is split and nothing scrolls sideways",
+  async ({ page }, words: string) => {
+    for (const size of [DESKTOP, { width: 800, height: 800 }, { width: 640, height: 800 }, PHONE]) {
+      await page.setViewportSize(size);
+      expect(await splitWords(page, words), `words of "${words}" on more than one line at ${size.width}px`).toEqual([]);
+      const past = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+      expect(past, `pixels past the page's edge at ${size.width}px`).toBeLessThanOrEqual(0);
+    }
+  },
+);
 
 // What runs out of its own box is cut off by a row that hides it, where no sideways scroll tells of it: a branch did, on
 // Deployments and in its badge on Projects. So every line of the words is held against every box they stand in.
