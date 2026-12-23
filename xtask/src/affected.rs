@@ -149,7 +149,7 @@ const READ_BY: [(&str, &str); 13] = [
 ];
 
 /// Files only a crate's own tests read: that crate is tested, and nothing that depends on it.
-const READ_BY_TESTS: [(&str, &str); 8] = [
+const READ_BY_TESTS: [(&str, &str); 10] = [
     // `weft install`'s tests hold the script to what a release publishes, and to the heavy suites that try it.
     (".github/workflows/release.yml", "weft-cli"),
     (".github/workflows/heavy.yml", "weft-cli"),
@@ -161,6 +161,9 @@ const READ_BY_TESTS: [(&str, &str); 8] = [
     ("tools/factory-check.sh", "xtask"),
     ("tools/lib/", "xtask"),
     ("tools/factory/", "xtask"),
+    // They run what a release asks of the walk (decision 0237), which no workflow walks.
+    ("tools/walk.sh", "xtask"),
+    ("tools/walk/", "xtask"),
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq)]

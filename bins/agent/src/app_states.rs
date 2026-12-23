@@ -141,7 +141,7 @@ impl Agent {
         match self.client.app_states(apps.clone(), tls.clone()) {
             Ok(()) => self.states.took(&apps, &tls, now),
             Err(error) => {
-                eprintln!("what the apps are doing was not sent, trying again next turn: {}", error.message);
+                tracing::warn!(error = %error.message, "what the apps are doing was not sent, trying again next turn");
             }
         }
     }

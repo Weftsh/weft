@@ -101,7 +101,7 @@ fn tls_lines(tls: &[TlsHostStatus]) -> Vec<String> {
     }
     let mut lines = vec!["TLS/ACME by host:".to_owned()];
     for host in tls {
-        let until = host.not_after.map(|at| Timestamp::from_millis(at).iso8601());
+        let until = host.not_after.map(|at| Timestamp::from_millis(at).to_the_minute());
         let why = host.detail.as_ref().map(|d| format!(" — {d}")).unwrap_or_default();
         let standing = match (host.state.as_str(), until) {
             ("active", Some(until)) => format!("active (certificate until {until}){why}"),
@@ -151,15 +151,15 @@ mod tests {
         let until = Some(1_796_220_185_123);
         assert_eq!(
             said(host("active", None, until)),
-            "  shop.example.com: active (certificate until 2026-12-02T14:03:05.123Z)"
+            "  shop.example.com: active (certificate until 2026-12-02 14:04 UTC)"
         );
         assert_eq!(
             said(host("active", Some("rateLimited"), until)),
-            "  shop.example.com: active (certificate until 2026-12-02T14:03:05.123Z) — rateLimited"
+            "  shop.example.com: active (certificate until 2026-12-02 14:04 UTC) — rateLimited"
         );
         assert_eq!(
             said(host("expired", None, until)),
-            "  shop.example.com: its certificate ran out on 2026-12-02T14:03:05.123Z"
+            "  shop.example.com: its certificate ran out on 2026-12-02 14:04 UTC"
         );
         assert_eq!(
             said(host("refused", Some("rateLimited"), until)),

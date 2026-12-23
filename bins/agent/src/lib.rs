@@ -294,7 +294,7 @@ impl Agent {
     fn sync(&self) -> Result<(), ApiError> {
         let fetched = self.refresh_routes(false);
         for problem in self.apps.keep_routed(fetched.is_ok() && !self.owes_what_no_table_routes()) {
-            eprintln!("{problem}");
+            tracing::error!(reason = %problem, "an app here is not run as its route says");
         }
         fetched?;
         self.ship_logs();
@@ -318,7 +318,9 @@ impl Agent {
         }
         match self.client.metrics(&minutes) {
             Ok(()) => self.apps.minutes_sent(&minutes),
-            Err(error) => eprintln!("metrics not sent, trying again next turn: {}", error.message),
+            Err(error) => {
+                tracing::warn!(error = %error.message, "metrics not sent, trying again next turn");
+            }
         }
     }
 

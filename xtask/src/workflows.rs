@@ -10,6 +10,8 @@
 
 use std::path::Path;
 
+#[path = "workflows_gh.rs"]
+mod gh;
 #[path = "workflows_jobs.rs"]
 mod jobs;
 #[path = "workflows_sh.rs"]
@@ -18,6 +20,8 @@ mod sh_scripts;
 /// Where the workflows are.
 pub(crate) const DIR: &str = ".github/workflows";
 
+/// What goes on when GitHub does not answer.
+pub(crate) use gh::loses_githubs_answer;
 /// What asks GitHub for main's runs and would take a fork's for one.
 pub(crate) use jobs::trusts_a_forks_run;
 

@@ -77,3 +77,14 @@ fn never_clones_the_branch_of_a_folders_deployment_it_is_asked_for_again() {
     let (_, ran) = built_again(true);
     assert!(!ran.is_empty(), "one with a commit is built again from it");
 }
+
+/// Why the code could not be fetched holds what git said, which is kept on the deployment as the build's log is.
+#[test]
+fn takes_the_apps_variables_out_of_why_its_code_was_not_fetched() {
+    let data = TempDir::new("agent-work-unfetched");
+    let mut agent = crate::tests::stranded(&data, std::sync::Arc::new(MemoryRuntime::default()));
+    agent.source = Box::new(FixtureSource::new("acme/other", &SHOP));
+    let done = agent.work(&job(r#", "env": {"STORE": "acme/shop"}"#), &mut Worked::default());
+    let why = done.unwrap_err();
+    assert!(why.starts_with("[redacted] at main was not found"), "{why}");
+}

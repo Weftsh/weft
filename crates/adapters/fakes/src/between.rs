@@ -24,6 +24,8 @@ impl fmt::Debug for Between {
 pub(crate) struct Looks {
     reads: Reads,
     between: Between,
+    /// How often an app's newest move was read.
+    pub(crate) last_moves: Reads,
 }
 
 impl MemoryServers {
@@ -35,6 +37,11 @@ impl MemoryServers {
     /// How often one team's servers or its edge were read.
     pub fn looks(&self) -> usize {
         self.11.reads.so_far()
+    }
+
+    /// How often an app's newest move was read: how many apps were asked whether they may move.
+    pub fn apps_asked(&self) -> usize {
+        self.11.last_moves.so_far()
     }
 
     /// `read`, of a team's servers or its edge, counted, once whatever a test has happen after it has happened.

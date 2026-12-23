@@ -92,6 +92,20 @@ impl MoveStore for ReadBeforeAnotherPlaced {
     async fn book(&self, booking: Move) -> Result<bool, ServerStoreError> {
         self.0.book(booking).await
     }
+    async fn book_even(
+        &self,
+        booking: Move,
+        seen: &weft_domain::autoscale_even::EvenSeen,
+    ) -> Result<bool, ServerStoreError> {
+        self.0.book_even(booking, seen).await
+    }
+    async fn last_move(
+        &self,
+        p: &ProjectId,
+        e: weft_domain::EnvTarget,
+    ) -> Result<Option<Move>, ServerStoreError> {
+        self.0.last_move(p, e).await
+    }
     async fn advance(
         &self,
         id: &MoveId,

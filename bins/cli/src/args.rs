@@ -62,7 +62,8 @@ pub enum Command {
     /// List a project's deployments
     #[command(subcommand)]
     Deployments(DeploymentsCommand),
-    /// Point production at a ready deployment, without rebuilding while its server has its build
+    /// Point production at a ready deployment: one of production's without rebuilding while its server has its build; a
+    /// preview built again first, with production's variables and key
     Promote {
         /// The project's name
         project: String,

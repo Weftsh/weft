@@ -5,6 +5,8 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use crate::gates::command;
+
 /// Where scripts with tests beside them live.
 const DIRS: [&str; 2] = ["tools/lib", "tools/factory"];
 
@@ -68,7 +70,9 @@ fn run_tests(root: &Path) -> Vec<String> {
             continue;
         };
         let rel = script.strip_prefix(root).unwrap_or(&script).display();
-        match Command::new("env").args(with).arg(&script).current_dir(root).output() {
+        let path = script.to_string_lossy();
+        let args = [with, &[path.as_ref()]].concat();
+        match command(root, "env", &args, &[]).and_then(|mut test| Ok(test.output()?)) {
             Ok(output) if output.status.success() => {}
             Ok(output) => {
                 let stdout = String::from_utf8_lossy(&output.stdout).trim().to_owned();

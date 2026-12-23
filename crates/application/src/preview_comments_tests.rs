@@ -74,6 +74,13 @@ fn says_where_the_preview_is_and_how_its_build_stands() {
     assert!(
         comment_body(&note(&project, Some(&failed), &url)).contains("| Failed: `npm run build exited 1` |")
     );
+    // As `weft_os::child` words a program stopped at its limit, whose own tests hold that this line comes first.
+    let stopped = "git had not ended after 1200 s, and was stopped";
+    let why =
+        format!("fetching the code failed: {stopped}\ngit said:\nremote: waiting for storage\n{stopped}");
+    let failed = revision(RevisionStatus::Failed, Some(&why));
+    let body = comment_body(&note(&project, Some(&failed), &url));
+    assert!(body.contains(&format!("| Failed: `fetching the code failed: {stopped}` |")), "{body}");
     let skipped = revision(RevisionStatus::Skipped, Some("`git diff --quiet HEAD^ HEAD` exited 0"));
     let body = comment_body(&note(&project, Some(&skipped), &url));
     assert!(body.contains("| Skipped: `` `git diff --quiet HEAD^ HEAD` exited 0 `` |"), "{body}");

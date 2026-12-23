@@ -293,6 +293,7 @@ Feature: Edge mode: one address for every app of a team, which survives a server
     And I run `weft clouds disconnect hetzner`
     Then the command fails with exit code 6
     And it says "hetzner holds the edge address 95.217.0.50, which only its token gives back: it is given back at 1970-01-01 00:03 UTC, and the account can be disconnected then"
+    And `weft edge` shows "95.217.0.50 is given back to hetzner at 1970-01-01 00:03 UTC"
 
   Scenario: Turning edge mode off points every name back at its server, then gives the address back
     Given the servers Weft made in hetzner have called in with 4096 and 2048 MB

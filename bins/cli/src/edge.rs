@@ -87,7 +87,7 @@ fn held(view: &EdgeView) -> String {
 fn when(at: Option<u64>) -> String {
     at.map_or_else(
         || "two minutes after the last of Weft's names has left it".to_owned(),
-        |at| format!("at {}, once resolvers have let it go", Timestamp::from_millis(at).iso8601()),
+        |at| format!("at {}, once resolvers have let it go", Timestamp::from_millis(at).to_the_minute()),
     )
 }
 
@@ -153,7 +153,7 @@ mod tests {
     #[test]
     fn says_when_an_address_turned_off_is_given_back() {
         let off = text(&EdgeDone::Off(view(Some("srv_1"), Some("srv_2"), Some(0))));
-        assert!(off.contains("95.217.0.50 is given back to hetzner at 1970-01-01T00:02:00.000Z"), "{off}");
+        assert!(off.contains("95.217.0.50 is given back to hetzner at 1970-01-01 00:02 UTC, "), "{off}");
         let shown = EdgeDone::Shown(EdgeShown { edge: Some(view(Some("srv_1"), None, Some(0))) });
         assert_eq!(text(&shown), off);
         let waits = EdgeView { given_back_at: None, ..view(Some("srv_1"), None, Some(0)) };

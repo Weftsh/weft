@@ -98,7 +98,7 @@ fn access_minutes(data_dir: &Path) -> Vec<(PathBuf, Vec<AgentLogLine>)> {
     let lines = |file: &Path| {
         let read = std::fs::read(file).ok();
         let Some(minute) = read.and_then(|b| serde_json::from_slice::<Vec<AgentLogLine>>(&b).ok()) else {
-            tracing::warn!("{} is not a minute of the access log: it is removed unsent", file.display());
+            tracing::warn!(path = %file.display(), "a file is not a minute of the access log: it is removed unsent");
             return Vec::new();
         };
         minute.into_iter().map(|line| AgentLogLine { process: ACCESS_PROCESS.to_owned(), ..line }).collect()
@@ -167,7 +167,8 @@ impl Apps {
         let lines = collected.lines.get(collected.taken..count).unwrap_or_default();
         if let Err(error) = super::whole_log::keep(&self.data_dir, lines, self.now()) {
             tracing::warn!(
-                "a project's whole log on this server lacks lines the control plane took: {error}"
+                %error,
+                "a project's whole log on this server lacks lines the control plane took"
             );
         }
         collected.taken = count.max(collected.taken);
@@ -181,7 +182,7 @@ impl Apps {
                 Mark::BuildDone(key) => builds.push(key),
                 Mark::Access(file) => {
                     if let Err(error) = std::fs::remove_file(&file) {
-                        tracing::warn!("{} was sent but stays: {error}", file.display());
+                        tracing::warn!(path = %file.display(), %error, "a minute of the access log was sent but stays");
                     }
                 }
             }
@@ -223,7 +224,13 @@ impl Apps {
             let said = format!(
                 "{REFUSED} some lines printed here ({count} of them: {why}); this server's whole log has them"
             );
-            tracing::warn!("{project}/{revision}: {said}");
+            tracing::warn!(
+                project,
+                revision,
+                lines = count,
+                reason = why,
+                "the control plane does not take some lines printed here; this server's whole log has them"
+            );
             self.note(project, revision, "weft", said);
         }
     }
@@ -275,7 +282,8 @@ impl crate::Agent {
                     self.apps.say_refused(collected.lines.get(batch).unwrap_or_default(), &refused.message);
                 }
                 Err(error) => {
-                    tracing::warn!("logs not sent, trying again next turn: {}", error.message);
+                    // Of a call that holds what the apps printed.
+                    tracing::warn!(reason = %error.message, "logs not sent, trying again next turn");
                     return;
                 }
             }

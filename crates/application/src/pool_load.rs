@@ -214,6 +214,7 @@ fn apps_on(
             name: name(minutes, project, environment),
             memory_mb,
             movable: false,
+            passed_over: false,
             may_spread: may_spread(project, environment, minutes, whereabouts),
             spread: false,
             requests,
