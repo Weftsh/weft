@@ -331,3 +331,7 @@ fn parse_needs(value: &str, at: &mut usize, lines: &[&str], key_indent: usize) -
 #[cfg(test)]
 #[path = "workflows_jobs_tests.rs"]
 mod unit;
+
+#[cfg(test)]
+#[path = "workflows_nightly_tests.rs"]
+mod nightly;

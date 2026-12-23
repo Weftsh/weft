@@ -4,8 +4,8 @@
 //! does. The score is the share of the changes that build which the tests catch, a timeout counting as caught; the
 //! PRD holds it at 70% or more.
 //!
-//! About three thousand mutants, each a build and a test run, take hours: this runs by hand or in the on-demand
-//! workflow (`.github/workflows/heavy.yml`), never on a push. `--shard k/n` runs one part of them, so several
+//! About three thousand mutants, each a build and a test run, take hours: this runs by hand or in the heavy
+//! suites (`.github/workflows/heavy.yml`), never on a push. `--shard k/n` runs one part of them, so several
 //! machines share a run, and `--judge` reads the parts back and judges them together.
 
 use std::path::{Path, PathBuf};

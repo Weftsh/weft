@@ -102,7 +102,7 @@ await step("an agent asks for each of them over MCP and is told the same, and on
 await step("from Projects a person reaches the marketplace, sees what is on its way and is offered nothing to press, at 1280 and at 375", async () => {
   const page = await person();
   await signIn(page, "mk-mia");
-  await page.getByRole("link", { name: "Marketplace", exact: true }).click();
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Marketplace", exact: true }).click();
   await page.getByRole("heading", { name: "Marketplace", level: 1 }).waitFor();
   await settled(page);
   const said = await words(page);
