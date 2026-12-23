@@ -706,8 +706,8 @@ no server is added, drained, put back or destroyed. Without it a drain and an un
 ever, under any rule. Evening out itself goes on under it, and so may a person's changes of the labels.
 `AutoscalerEvenMC` checks the two from every state such a pool can be in: any app on either server or on none, a move booked,
 decisions made and not yet applied, apps resting. `AutoscalerMC` checks what never happens in the whole pool, where two
-instances do all the rest at once. They are two models because the endings over the whole pool took minutes; the
-rule and its steps are the same definitions in `Autoscaler.tla`. In `AutoscalerMC` no app rests, which only allows more
+instances do all the rest at once. They are two models because the endings are too slow to check over the whole
+pool; the rule and its steps are the same definitions in `Autoscaler.tla`. In `AutoscalerMC` no app rests, which only allows more
 moves: what never happens there never happens with the 24 hours either.
 
 How far the model goes: an app is of size one and a server has room for two or three, so one app is always at least 30 points.
