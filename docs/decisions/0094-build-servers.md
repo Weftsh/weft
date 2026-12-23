@@ -79,3 +79,38 @@ after it failed, waiting for it with no build server online, and claiming it lat
 The control plane seals what a build server keeps for the server that runs it, by the prebuild job it holds
 (decision 0227). Something else put at the build's key meanwhile is not taken: the app's server builds the revision
 itself, as when the upload failed. `BuildServers.tla` has another server write there at any time (`must-fail-unchecked`).
+
+## Changed 23 December 2026: an idle server builds for one that is at work
+
+A server works one job at a time, so a deploy waits while its app's server is at work on another job, also when another
+of the team's servers has nothing to do. This is the rule for that, and `BuildServers.tla` checks it. The code does not do
+it yet: for now only an app's server without `build` is built for, as it asks for work.
+
+- **When.** A deploy waits, its app's server is at work, and the team has a bucket. Another server that carries `build`,
+  is idle and asks for work is given a prebuild of that deploy, and hands the build over in the bucket. The app's server
+  may carry `build` itself.
+- **When the app's server is free again** and carries `build`:
+  - It leaves the deploy alone while a server holds the prebuild, and takes the build from the bucket once it is done.
+  - A prebuild that is only queued, or whose builder went quiet, it does not wait for: it takes its job, the prebuild is
+    closed, and it builds the revision itself. That holds after the prebuild's last attempt too, so the deploy does
+    not fail because a builder stopped responding.
+  - A prebuild whose build failed still fails the deploy, and is not built again.
+- **One deploy of an app at a time, the older one first.** For an app's server that carries `build`, a newer deploy of
+  the same app and environment is neither built ahead nor taken until the older one has ended. One server built them one
+  after the other; on two servers side by side their `release:` commands (migrations) would overlap. A builder that went
+  quiet no longer counts as building.
+- **An app that is not placed yet is left out.** The build has to fit the processor of the server that will run it, and
+  without a server nobody knows which that is. Such an app is placed on an idle server with room instead.
+
+**Why the build goes to the idle server, and not the app.** A move stops and starts what visitors use, only to have a build
+begin sooner. And without a bucket the new server would have to build the app once more anyway, since nothing carries over
+what the old one built.
+
+**What stays as it was.** No bucket means no hand-over: the deploy waits for its own server. A server without `build` never
+builds for others. An app's server without `build` goes on as before: it waits for a prebuild that is queued or running
+while a build server is online, builds the deploy itself when none is, fails it when the last attempt went quiet, and two
+build servers may build two deploys of its app at once.
+
+Three broken versions fail: `must-fail-both` (the app's server comes back and builds at once, though another is building
+the revision), `must-fail-queued` (it waits for a prebuild that is only queued, while every other server is at work or
+away) and `must-fail-newer` (it leaves the older deploy to its builder and builds the newer one meanwhile).
