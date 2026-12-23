@@ -32,10 +32,18 @@ for people and coding agents alike, and [docs/working](docs/working) the whole o
 
 ## The changelog
 
-A change to what a user can do adds a line under `## Unreleased` in [CHANGELOG.md](CHANGELOG.md), written for the
-people who use Weft. The gates refuse a change to a scenario in `specs/features` or to an operation in the contract
-(`crates/contracts/src/catalog*.rs`) that leaves the changelog alone. A release renames `## Unreleased` to its
-version, and that section becomes the release's notes.
+A change to what a user can do says so in the message of one of its commits, written for the people who use Weft, on
+one line that starts at the line's beginning:
+
+```
+Changelog: <what a user can now do, or what no longer goes wrong>
+```
+
+One more commit is enough (`git commit --allow-empty -m 'Changelog: ...'`). To put a note right, a later commit has
+`Changelog: replaces` on a line of its own, which drops the notes before it, and the right one after it. The gates
+refuse a change to a scenario in `specs/features` or to an operation in the contract
+(`crates/contracts/src/catalog*.rs`) without a note. Leave [CHANGELOG.md](CHANGELOG.md) alone: a release writes its
+section there from these notes, and that section becomes the release's notes.
 
 ## Decisions
 

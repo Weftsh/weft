@@ -1,7 +1,7 @@
 # Changelog
 
-What changed in each release of Weft Deploy, for the people who use it. The newest release is first; what has
-landed since the last one is under Unreleased. How it is kept: [decision 0110](docs/decisions/0110-changelog-roadmap-cla-openapi.md).
+What changed in each release of Weft Deploy, for the people who use it. The newest release is first. A release writes
+its own section, and no other change writes here: [decision 0110](docs/decisions/0110-changelog-roadmap-cla-openapi.md).
 
 ## Unreleased
 
@@ -19,6 +19,9 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   memory. Several new apps deployed at once spread over the servers that are free, where one server got them all and built
   them one after the other. `weft deploy --dry-run` names the server by the same rule. An app that is placed stays where it
   is (decision 0247).
+- **An install that is stopped because it says too much shows how it ended**: the last 200 lines Weft heard, as one that runs
+  out of time does. It only said that it was stopped. If a server prints the install key its script carries, an install's
+  output shows `[redacted]` in its place.
 - **Stripe's webhook is answered at once**, also while the team's plan is being changed or Stripe is slow. Weft keeps the event
   first and does what it is for after, trying again by itself until it is done, so a payment or a cancellation is no longer
   lost to a webhook that timed out. The log names an event that has to be tried again, by its type and id (decision 0087).
@@ -30,8 +33,6 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   edge address that is not given back yet. The dashboard keeps such a time on one line.
 - The refusal of one share link too many says what `weft access allow`, its way round, opens: every preview of the project,
   and production where it asks for sign-in, until you take them off with `weft access deny`.
-- **A deploy whose `git` ran out of time says what `git` had said by then**, not only that it was stopped after 20
-  minutes. The token Weft reads your repository with is taken out of it.
 
 ### Apps on several servers
 
@@ -44,6 +45,13 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   server that does can, and never from a quiet server whose router answers. Until your servers have this release's
   agent, the address moves as before, but a quiet server whose router answers keeps it past 0.1.13's five minutes
   (decision 0086).
+
+### Apps
+
+- An app that was just deployed no longer answers "This app is not answering" to its first visitors now and then, on a
+  server that runs apps as plain processes, without containers. The agent could take another program's answer on the
+  app's port for the app's own, and send visitors there before the app listened.
+- When an app does not answer, the router's log on the server names the address it tried.
 
 ### CLI
 

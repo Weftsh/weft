@@ -71,6 +71,13 @@ Feature: Installing Weft on a connected server
     And it says "still running after 600 seconds"
     And it says "the archive's indexes did not all download"
 
+  Scenario: An install that says too much is stopped, and says how it ended
+    Given the server at 203.0.113.10 runs Ubuntu 24.04 and has Weft's key, and its install says more than Weft listens to
+    When I run `weft servers install srv_1`
+    Then the command fails with exit code 7
+    And it says "said more than 1048576 bytes"
+    And it says "dpkg: error: this line comes back for ever"
+
   Scenario: A server that presents another key later is sent nothing
     Given the server at 203.0.113.10 runs Ubuntu 24.04 and has Weft's key
     And I ran `weft servers install srv_1`

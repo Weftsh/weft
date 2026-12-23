@@ -20,15 +20,42 @@ pub const MAX_LINES_PER_READ: usize = 1_000;
 /// logs are sent line by line, so a private key or a certificate is never whole in what is redacted. Where two overlap,
 /// one `[redacted]` stands for both, so neither is left half shown.
 pub fn redact<'a>(text: &str, values: impl IntoIterator<Item = &'a str>) -> String {
-    let mut found: Vec<(usize, usize)> = Vec::new();
-    for word in values.into_iter().flat_map(told_by) {
-        let next = word.chars().next().map_or(1, char::len_utf8);
-        let mut from = 0;
-        while let Some(at) = text.get(from..).and_then(|rest| rest.find(word)) {
-            found.push((from + at, from + at + word.len()));
-            from += at + next;
-        }
+    let words = values.into_iter().flat_map(told_by);
+    hide(text, words.flat_map(|word| starts_of(text, word).map(|at| (at, at + word.len()))).collect())
+}
+
+/// `text` with `value` replaced by `[redacted]` wherever it begins, by as much of it as is there: for what was cut short,
+/// which can end inside the value and have something else after it. Fewer than [`SHORTEST_REDACTED`] bytes of it stay.
+pub fn redact_cut(text: &str, value: &str) -> String {
+    let begins = value.get(..value.ceil_char_boundary(SHORTEST_REDACTED)).unwrap_or(value);
+    if begins.len() < SHORTEST_REDACTED {
+        return text.to_owned();
     }
+    let there = |at: usize| {
+        let same = text
+            .get(at..)
+            .unwrap_or_default()
+            .chars()
+            .zip(value.chars())
+            .take_while(|(said, own)| said == own);
+        (at, at + same.map(|(said, _)| said.len_utf8()).sum::<usize>())
+    };
+    hide(text, starts_of(text, begins).map(there).collect())
+}
+
+/// Where `word`, which is not empty, stands in `text`, also where one begins inside another.
+fn starts_of<'t>(text: &'t str, word: &'t str) -> impl Iterator<Item = usize> + 't {
+    let next = word.chars().next().map_or(1, char::len_utf8);
+    let mut from = 0;
+    std::iter::from_fn(move || {
+        let at = from + text.get(from..)?.find(word)?;
+        from = at + next;
+        Some(at)
+    })
+}
+
+/// `text` with one `[redacted]` for each of the stretches `found`, from a byte up to another, that overlap or stand alone.
+fn hide(text: &str, mut found: Vec<(usize, usize)>) -> String {
     found.sort_unstable();
     let (mut said, mut end) = (String::with_capacity(text.len()), 0);
     for (starts, ends) in found {
@@ -209,6 +236,22 @@ mod tests {
         assert_eq!(redact("abcabcabcd", ["abcabc"]), "[redacted]d");
         assert_eq!(redact("secretsecret", ["secret"]), "[redacted][redacted]");
         assert_eq!(redact("é: pässwörd é", ["pässwörd"]), "é: [redacted] é");
+    }
+
+    #[test]
+    fn hides_as_much_of_a_cut_value_as_is_there_whatever_follows_it() {
+        let hidden = |text: &str| redact_cut(text, "abcdefab-0123");
+        assert_eq!(hidden("abcdefab-0123, abcdefab-01! abcdef"), "[redacted], [redacted]! [redacted]");
+        assert_eq!(hidden("abcde and 0123"), "abcde and 0123", "too little of it to know it by");
+        // Cut after `abcdef`, and followed by the whole of it: the `ab` they share is part of both.
+        assert_eq!(hidden("abcdefabcdefab-0123."), "[redacted].");
+        assert_eq!(redact_cut("pässwörd-é-1", "pässwörd-é-2"), "[redacted]1");
+        assert_eq!(
+            redact_cut("a: abcdeé-secret", "abcdeé-secret"),
+            "a: [redacted]",
+            "a character over the sixth byte"
+        );
+        assert_eq!(redact_cut("abc", "abc"), "abc", "too short to hide, as for `redact`");
     }
 
     proptest::proptest! {
