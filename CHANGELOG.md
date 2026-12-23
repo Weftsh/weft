@@ -43,6 +43,13 @@ its own section, and no other change writes here: [decision 0110](docs/decisions
   agent, the address moves as before, but a quiet server whose router answers keeps it past 0.1.13's five minutes
   (decision 0086).
 
+### Apps
+
+- An app that was just deployed no longer answers "This app is not answering" to its first visitors now and then, on a
+  server that runs apps as plain processes, without containers. The agent could take another program's answer on the
+  app's port for the app's own, and send visitors there before the app listened.
+- When an app does not answer, the router's log on the server names the address it tried.
+
 ### CLI
 
 - **`weft blobs put` and `weft blobs get` say that a file is over 5 GiB before any of it is sent or downloaded**, with its

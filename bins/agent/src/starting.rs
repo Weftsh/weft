@@ -268,10 +268,12 @@ impl Apps {
             match self.runtime.listening(id) {
                 Some(true) => return Ok(()),
                 None if TcpStream::connect_timeout(&address, Duration::from_millis(200)).is_ok() => {
-                    return match crate::listener::owner(port, self.runtime.pids(id).as_deref()) {
-                        Owner::Ours | Owner::Unknown => Ok(()),
-                        Owner::Stranger => Err(NotServing::Taken(port)),
-                    };
+                    match crate::listener::owner(port, self.runtime.pids(id).as_deref()) {
+                        Owner::Ours | Owner::Unknown => return Ok(()),
+                        Owner::Stranger => return Err(NotServing::Taken(port)),
+                        // Not the app, and gone: the app is waited for (`specs/tla/AppPorts.tla`).
+                        Owner::Nobody => {}
+                    }
                 }
                 Some(false) | None => {}
             }

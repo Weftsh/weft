@@ -30,6 +30,8 @@ pub struct MemoryRuntime {
     usage: Mutex<BTreeMap<String, Usage>>,
     /// The pids tests say each process runs as.
     pids: Mutex<BTreeMap<String, Vec<u32>>>,
+    /// Listeners tests have let go of the next time the runtime is asked for a process's pids.
+    let_go: Mutex<Vec<std::net::TcpListener>>,
     /// Whether it takes apps' calls to each other, as a runtime with networks of their own does.
     calls: Mutex<bool>,
     /// Exit code and output for a process that must die as soon as `start` records it (decision 0206).
@@ -63,6 +65,12 @@ impl MemoryRuntime {
     /// Says process `id` runs as `pids`: until then the runtime cannot tell.
     pub fn set_pids(&self, id: &str, pids: Vec<u32>) {
         lock(&self.pids).insert(id.to_owned(), pids);
+    }
+
+    /// Closes `listener` once the runtime is next asked what a process runs as: a program that let go of a port right
+    /// after it answered there.
+    pub fn let_go_when_asked_for_pids(&self, listener: std::net::TcpListener) {
+        lock(&self.let_go).push(listener);
     }
 
     /// Makes it a runtime that takes apps' calls to each other (decision 0167), as runc does.
@@ -173,6 +181,7 @@ impl Runtime for MemoryRuntime {
     }
 
     fn pids(&self, id: &str) -> Option<Vec<u32>> {
+        lock(&self.let_go).clear();
         lock(&self.pids).get(id).cloned()
     }
 
