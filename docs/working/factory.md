@@ -92,10 +92,11 @@ FACTORY_ACCOUNT=<the account the factory acts as> python3 "$dir/claim.py" --help
 Claude Code reads a repository's hooks only in a cloud session that has that one repository. With a second one beside it,
 the last command of a run is this. With one, its documentation says the hook runs, but no run here has shown it yet: until
 one has, run it there too. It needs `FACTORY_ACCOUNT`, changes nothing on the issue or the pull request, and does no harm
-where the hook ran as well:
+where the hook ran as well. No file of the branch you are on runs in it (`-I`, and no git hooks):
 
 ```sh
-cd <the checkout of weft> && git fetch -q origin main && usage=$(git show origin/main:tools/factory/usage.py) && python3 -c "$usage"
+cd <the checkout of weft> && git -c core.hooksPath=/dev/null fetch -q origin +refs/heads/main:refs/remotes/origin/main
+usage=$(git show origin/main:tools/factory/usage.py) && python3 -I -c "$usage"
 ```
 
 ## Limits

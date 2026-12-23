@@ -17,6 +17,7 @@ sys.dont_write_bytecode = True
 import usage
 
 ROOT = pathlib.Path(__file__).parents[2]
+HOOKS = json.loads((ROOT / ".claude/settings.json").read_text())["hooks"]
 SECRET = "made-up-secret-7f3a"
 FIRST = (
     f"You are the builder for Weft. {SECRET}\n<github-trigger-context>\n  Repository: x/y\n"
@@ -64,7 +65,8 @@ class GitHub:
         name = path.removeprefix("repos/o/kept/contents/")
         old = self.files.get(name)
         if method == "GET":
-            return (200, {"sha": str(len(old))}) if old else (404, {})
+            there = {"sha": str(len(old or "")), "content": base64.encodebytes((old or "").encode()).decode()}
+            return (200, there) if old else (404, {})
         sent = json.loads(input)
         if sent.get("sha") != (str(len(old)) if old else None):
             return 409, {}
@@ -257,11 +259,10 @@ class OnlyInTheFactory(Case):
         self.assertEqual(self.hub.asked, [])
 
     def test_the_hooks_run_mains_script_there_and_start_nothing_elsewhere(self):
-        hooks = json.loads((ROOT / ".claude/settings.json").read_text())["hooks"]
         for event in ("Stop", "StopFailure"):
-            [[hook]] = [group["hooks"] for group in hooks[event]]
-            self.assertGreater(hook["timeout"], usage.LIMIT + 5)
-            for name, prints in [("git", "echo \"print('asked')\""), ("sleep", "")]:
+            [[hook]] = [group["hooks"] for group in HOOKS[event]]
+            self.assertGreater(hook["timeout"], 1 + 10 + usage.LIMIT + 3)  # The sleep, the fetch, GitHub.
+            for name, prints in [("git", "[ \"$1\" != show ] || echo \"print('asked')\""), ("sleep", "")]:
                 fake = self.home / name
                 fake.write_text(f"#!/bin/sh\necho {name} \"$@\" >> '{self.home}/asked'\n{prints}\n")
                 fake.chmod(0o755)
@@ -276,6 +277,68 @@ class OnlyInTheFactory(Case):
                     self.assertEqual(done.stderr, "asked\n" if starts else "")
                     asked = (self.home / "asked").read_text()
                     self.assertEqual("git show origin/main:tools/factory/usage.py" in asked, starts)
+
+    def test_the_hooks_and_the_guides_command_run_mains_script_and_no_file_of_the_checkout(self):
+        guide = (ROOT / "docs/working/factory.md").read_text()
+        [last] = [block for block in re.findall(r"```sh\n(.*?)```", guide, re.S) if "usage.py" in block]
+        commands = {"the guide": last.replace("<the checkout of weft>", '"$CLAUDE_PROJECT_DIR"')}
+        for event in ("Stop", "StopFailure"):
+            [[hook]] = [group["hooks"] for group in HOOKS[event]]
+            commands[event] = hook["command"]
+        env = {"PATH": os.environ["PATH"], "HOME": str(self.home), "GIT_CONFIG_NOSYSTEM": "1"}
+        env |= {"CLAUDE_CODE_REMOTE": "true", "FACTORY_ACCOUNT": "a"}
+        for name, command in commands.items():
+            # A run may start in a checkout that has only its branch, or an old main, and may be unable to fetch.
+            for start in ("only its branch", "an old main", "no way to fetch"):
+                with self.subTest(command=name, start=start):
+                    checkout = self.checkout(start)
+                    done = self.end_a_turn(command, checkout, env)
+                    self.assertEqual(done.returncode, 0)
+                    expected = "old main ran" if start == "no way to fetch" else "new main ran"
+                    self.assertIn(expected, done.stderr + done.stdout)
+                    self.assertFalse((checkout / "ran").exists(), "a file of the branch ran")
+                    if name != "the guide":  # What a hook prints would be read as its answer.
+                        self.assertEqual(done.stdout, "")
+
+    def end_a_turn(self, command, checkout, env):
+        command = command.replace("sleep 1;", "")
+        env = env | {"CLAUDE_PROJECT_DIR": str(checkout)}
+        return subprocess.run(["sh", "-c", command], env=env, cwd=self.home, capture_output=True, text=True)
+
+    def checkout(self, start):
+        """A checkout of a branch that has its own `json.py` and git hook, beside an origin whose main has the script."""
+        there = pathlib.Path(tempfile.mkdtemp(dir=self.home))
+        origin, checkout = there / "origin", there / "checkout"
+
+        def git(*args, at=origin):
+            who = ["-c", "user.name=a", "-c", "user.email=a@example.com", "-c", "commit.gpgsign=false"]
+            subprocess.run(["git", *who, *args], cwd=at, check=True, capture_output=True)
+
+        def main_says(words):
+            (origin / "tools/factory").mkdir(parents=True, exist_ok=True)
+            (origin / "tools/factory/usage.py").write_text(f"import json\nprint(json.dumps('{words}'))\n")
+            git("add", ".")
+            git("commit", "-qm", words)
+
+        origin.mkdir()
+        git("init", "-qb", "main")
+        main_says("old main ran")
+        git("branch", "topic")
+        git("clone", "-q", "--branch", "topic", str(origin), str(checkout), at=there)
+        main_says("new main ran")
+        if start == "only its branch":
+            git("config", "remote.origin.fetch", "+refs/heads/topic:refs/remotes/origin/topic", at=checkout)
+            git("update-ref", "-d", "refs/remotes/origin/main", at=checkout)
+        if start == "no way to fetch":
+            git("remote", "set-url", "origin", str(there / "gone"), at=checkout)
+        ran = f"open({str(checkout / 'ran')!r}, 'w')"
+        (checkout / "json.py").write_text(f"{ran}\ndumps = str\n")
+        hook = checkout / ".hooks/reference-transaction"
+        hook.parent.mkdir()
+        hook.write_text(f"#!/bin/sh\ntouch '{checkout}/ran'\n")
+        hook.chmod(0o755)
+        git("config", "core.hooksPath", ".hooks", at=checkout)
+        return checkout
 
 
 class Kept(Case):
@@ -299,6 +362,27 @@ class Kept(Case):
         second, _ = self.run_it()
         self.assertEqual(self.hub.files, {"usage/cse_1.json": second})
         self.assertIn('"turns": 2', second)
+
+    def test_a_record_of_more_than_this_transcript_holds_is_left_as_it_is(self):
+        """A session woken on another machine may not get its whole transcript back."""
+        whole = [user(FIRST), answer("m1"), answer("m2")]
+        later = "2026-12-23T12:00:00.000Z"
+        self.write(whole)
+        first, _ = self.run_it()
+        for lines in ([user(FIRST), answer("m1")], [answer(f"m{n}", at=later) for n in range(3, 9)]):
+            with self.subTest(lines=len(lines)):
+                self.write(lines)
+                printed, said = self.run_it()
+                self.assertNotEqual(printed, first)
+                self.assertIn("holds more", said)
+                self.assertEqual(self.hub.files, {"usage/cse_1.json": first})
+
+    def test_what_is_there_and_is_no_record_is_replaced(self):
+        for there in ("damaged", "[]", '{"start": 3, "turns": "x"}', '{"start": "not known", "turns": "not known"}'):
+            with self.subTest(there=there):
+                self.hub.files = {"usage/cse_1.json": there}
+                printed, said = self.run_it()
+                self.assertEqual((self.hub.files, said), ({"usage/cse_1.json": printed}, ""))
 
     def test_a_repository_others_can_read_or_that_does_not_say_is_refused(self):
         for visibility in ("public", "internal", None):

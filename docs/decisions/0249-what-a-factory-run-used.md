@@ -27,10 +27,14 @@ broken off by an error of the API (`StopFailure`).
 - **Where**: `FACTORY_USAGE_REPO=owner/name`, one file for each session, `usage/<session>.json`. Without it the line is
   only printed. GitHub is asked before each write whether the repository is private. If it is not, or GitHub does not
   say, nothing is written.
-- **The session is the cloud's** (`CLAUDE_CODE_REMOTE_SESSION_ID`), so one that is woken replaces its record. Without any
-  turn to count nothing is written, so that a lost transcript does not wipe a record.
+- **The session is the cloud's** (`CLAUDE_CODE_REMOTE_SESSION_ID`), so one that is woken replaces its record. A lost
+  transcript does not wipe one: without any turn to count nothing is written, and a record that starts earlier or has
+  more turns is left as it is. The turns since are then missing from it, which the script says.
 - **It never fails a run.** It ends with 0 whatever happens, and stops trying to write after 28 seconds.
-- **From `main`**, as every script of the factory: a branch may hold an older one.
+- **From `main`**, as every script of the factory: a branch may hold an older one. The hook fetches `main` first, for 10
+  seconds at most, because the checkout of a run can lack it. If that fails, the `main` that is there is used.
+- **No file of the branch runs in it.** `python3 -I` does not look for modules in the checkout, and the fetch runs no git
+  hooks. Otherwise a `json.py` at the root of a branch would run by itself at the end of a turn.
 
 ## With a second repository no hook runs
 

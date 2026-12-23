@@ -4,7 +4,8 @@
   usage.py
 
 A hook runs it whenever a run ends (.claude/settings.json). In a session with more than one repository no hook runs:
-there the agent runs it, last of all (docs/working/factory.md). Again is no harm: a session has one record, the newest.
+there the agent runs it, last of all (docs/working/factory.md). Again is no harm: a session has one record, the newest,
+unless that one lost a part of the transcript.
 
 It prints one line of JSON:
   session        the cloud session
@@ -218,17 +219,31 @@ def github(path, until, body=None):
         return 0, {}
 
 
-def write(repo, name, printed, until):
+def holds_more(old, record):
+    """Whether the file GitHub has is of more than this transcript: a session woken elsewhere may have lost a part."""
+    try:
+        kept = typed(json.loads(base64.b64decode(typed(old.get("content"), str))), dict)
+    except (ValueError, RecursionError):
+        return False
+    start, turns = typed(kept.get("start"), str), typed(kept.get("turns"), int)
+    # A time begins with a digit, so "not known" sorts after every one.
+    return start[:1].isdigit() and start < record["start"] or turns > record["turns"]
+
+
+def write(repo, record, printed, until):
     """What went wrong, or nothing. The file is read each time: another write may have come first."""
     status, about = github(f"repos/{repo}", until)
     if status != 200:
         return f"GitHub did not say whether the repository is private (status {status})"
     if about.get("visibility") != "private":
         raise NotKept("the repository in FACTORY_USAGE_REPO is not private")
+    name = record["session"]
     file = f"repos/{repo}/contents/usage/{name}.json"
     status, old = github(file, until)
     if status not in (200, 404):
         return f"GitHub did not say what is there now (status {status})"
+    if status == 200 and holds_more(old, record):
+        raise NotKept("the one that is there holds more than this transcript")
     body = {"message": f"Usage of {name}", "content": base64.b64encode(printed.encode()).decode()}
     status, _ = github(file, until, body | ({"sha": old.get("sha")} if status == 200 else {}))
     return None if status in (200, 201) else f"GitHub did not take it (status {status})"
@@ -246,7 +261,7 @@ def keep(record, printed):
         raise NotKept("the session has no id")
     until = time.monotonic() + LIMIT
     for pause in (1, 2, 4, 8, None):
-        why = write(repo, record["session"], printed, until)
+        why = write(repo, record, printed, until)
         if why is None:
             return
         if pause is None or time.monotonic() + pause >= until:
