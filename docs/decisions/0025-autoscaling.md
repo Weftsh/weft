@@ -68,3 +68,8 @@ keeps two runners from passing the limit?
   set aside and apps waiting are the signals today. Thresholds and cooldowns are tuned from load tests. Built in
   decision 0093.
 - An alert near the limit, the estimated monthly cost shown with it, and a one-click raise. Built in decision 0073.
+
+## Changed 23 December 2026: the autoscaler also evens servers out
+
+Where it would hold, because the pool is steady or the account is at its limit, it may move one app from a full server to an
+almost empty one (decision 0246). When memory is short below the limit, a server is still added first.

@@ -32,7 +32,7 @@ secret_key.status | operator | 200 | 403 | {}
 
 # The team's: its members, and what it pays
 members.list | people | 200 | own 200 | {}
-members.add | people | 201 | own 201 | {"login":"$new"}
+members.add | people, no browser | 201 | own 201 | {"login":"$new"}
 members.remove | people | 200 removed=true, then 200 removed=false | 200 removed=false | {"login":"acme-bea"}
 referrals.show | members | 200 | own 200 | {}
 referrals.copied | members | 200 | own 200 | {}

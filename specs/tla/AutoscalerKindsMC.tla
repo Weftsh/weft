@@ -9,4 +9,7 @@ MCApps == {"a1", "a2"}
 MCScalers == {1}
 MCKinds == {"prod", "preview"}
 MCKindOf == [a \in MCApps |-> IF a = "a1" THEN "prod" ELSE "preview"]
+MCRoom == [s \in MCServers |-> 3]
+MCOrder == [a \in MCApps |-> IF a = "a1" THEN 1 ELSE 2]
+MCStuck == {"a1"}
 =============================================================================

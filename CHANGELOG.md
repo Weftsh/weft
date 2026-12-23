@@ -21,6 +21,11 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ### Dashboard
 
+- **A member is added from the Team page once GitHub confirms who adds them**, also in a browser that is signed in already.
+  "Add" goes to GitHub, which asks which account you are, and only the one that asked adds anybody. A browser's session is
+  refused `members.add`: the answer is 403 and names `weft members add`, which works as before with your own token, as MCP
+  does. A page that was open before the update shows that message until you reload it. Tests hold each way this could go
+  wrong, from a model of it (decision 0042).
 - A browser's session is refused making a token (`tokens.create`) and running a command (`runs.create`), as it is
   refused reading a project's variables: the answer is 403 and names `weft tokens create` or `weft run`, and the
   activity log has the refusal. Nor is it given again, under an idempotency key, a token its person's CLI made. "New
