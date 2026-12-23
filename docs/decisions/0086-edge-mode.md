@@ -58,7 +58,9 @@ apex needs an A record that follows it (decision 0064). How does a team get one 
   answered where the app runs. A router believes a PROXY header, or `X-Forwarded-For`, only from the team's own edge
   servers (its table's `forwarders`, as for moves); a PROXY header from anywhere else closes the connection. A
   connection passed to a router is never passed on again, nor is a request an edge server sent on, so two servers whose
-  tables disagree for a moment about where an app runs cannot pass it round between them. A connection has 10 seconds
+  tables disagree for a moment about where an app runs cannot pass it round between them. (Changed 22 December 2026: an
+  app on an edge server calls from its address too. A plain request from there is an app's, and is passed on, where this
+  router has a channel to that server's (decision 0167), which that router would have used; `specs/tla/EdgePasses.tla`.) A connection has 10 seconds
   and 16 KiB to send its ClientHello, or a passing server its header, before it is closed.
 - **The address is on both servers where the provider needs it.** Hetzner and Vultr route the address to the server
   and leave it to the server to answer for it; DigitalOcean delivers a Reserved IP to the droplet's own anchor address,
