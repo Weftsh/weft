@@ -15,6 +15,11 @@ use crate::ids::{ProjectId, ServerId};
 use crate::spreads::{Spread, SpreadPhase};
 use crate::time::Timestamp;
 
+/// The busy servers, in the pool's order.
+pub(crate) fn busy_ones<'a>(policy: &ScalingPolicy, pool: &'a Pool) -> Vec<&'a PoolServer> {
+    pool.servers.iter().filter(|s| busy(s, policy).is_some()).collect()
+}
+
 /// What relieves busy `from`: a spread of its busiest production that may spread, or a move of its busiest app that
 /// may move; with `moves` false, only a spread.
 pub(crate) fn relief(policy: &ScalingPolicy, pool: &Pool, from: &PoolServer, moves: bool) -> Option<Scaling> {
@@ -36,14 +41,17 @@ pub(crate) fn relief(policy: &ScalingPolicy, pool: &Pool, from: &PoolServer, mov
             .then_with(|| b.cpu_ms.cmp(&a.cpu_ms))
             .then_with(|| a.project.cmp(&b.project))
     });
-    let mut quiet_ones: Vec<&PoolServer> =
-        pool.servers.iter().filter(|s| s.id != from.id && quiet(s, policy)).collect();
+    let mut quiet_ones: Vec<&PoolServer> = pool
+        .servers
+        .iter()
+        .filter(|s| s.id != from.id && quiet(s, policy) && s.runs_builds_of(from))
+        .collect();
     quiet_ones.sort_by(|a, b| free(b).cmp(&free(a)).then_with(|| a.id.cmp(&b.id)));
     apps.iter().find_map(|(_, app)| {
         let spread_to = (from.takes_spreads && app.spreads()).then(|| {
             quiet_ones
                 .iter()
-                .find(|s| s.takes_spreads && free(s) >= app.memory_mb && !runs(pool, &app.project, &s.id))
+                .find(|s| s.takes_spreads && free(s) >= app.memory_mb && may_join(pool, &app.project, s))
         });
         if let Some(to) = spread_to.flatten() {
             return Some(Scaling::Spread {
@@ -63,6 +71,12 @@ pub(crate) fn relief(policy: &ScalingPolicy, pool: &Pool, from: &PoolServer, mov
             environment: app.environment,
         })
     })
+}
+
+/// Whether a server Weft made stands quiet already and only its kind of processor keeps busy `from`'s apps off it: one
+/// more would relieve nothing either, and be followed by another until the account's limit.
+pub(crate) fn made_for_nothing(policy: &ScalingPolicy, pool: &Pool, from: &PoolServer) -> bool {
+    pool.servers.iter().any(|s| s.removable && !s.runs_builds_of(from) && quiet(s, policy))
 }
 
 /// The spread to end: the newest one starting or serving of a production whose servers are all quiet and whose
@@ -85,9 +99,8 @@ pub fn spreading(
     now: Timestamp,
 ) -> Scaling {
     let cooling = last_action.is_some_and(|at| now.since(at) < policy.cooldown);
-    let busy_one = pool.servers.iter().find(|s| busy(s, policy).is_some());
-    let decision =
-        busy_one.and_then(|from| relief(policy, pool, from, false)).or_else(|| ending(policy, pool));
+    let relieved = busy_ones(policy, pool).into_iter().find_map(|from| relief(policy, pool, from, false));
+    let decision = relieved.or_else(|| ending(policy, pool));
     match decision {
         Some(_) if cooling => Scaling::Hold(HoldReason::CoolingDown),
         Some(decision) => decision,
@@ -111,6 +124,13 @@ fn runs(pool: &Pool, project: &ProjectId, server: &ServerId) -> bool {
         || pool.servers.iter().any(|s| &s.id == server && production_on(s, project).is_some())
 }
 
+/// Whether `server` may run a spread of `project`'s production beside the servers that run it: it runs no part of it,
+/// and its processor is not known to differ from any of theirs, whose build it would take.
+fn may_join(pool: &Pool, project: &ProjectId, server: &PoolServer) -> bool {
+    !runs(pool, project, &server.id)
+        && pool.servers.iter().filter(|s| runs(pool, project, &s.id)).all(|s| server.runs_builds_of(s))
+}
+
 /// Every server running `project`'s production has been quiet for the sustained window, and its requests are not
 /// forecast to rise.
 fn settled(policy: &ScalingPolicy, pool: &Pool, project: &ProjectId) -> bool {
@@ -124,15 +144,16 @@ fn settled(policy: &ScalingPolicy, pool: &Pool, project: &ProjectId) -> bool {
 }
 
 /// The re-check of a spread at apply time: `from` is active, takes spreads and runs `project`'s production, which may
-/// spread, and `to` is another active server that takes spreads, has room for it and runs no part of it.
+/// spread, and `to` is another active server that takes spreads, has room for it, runs no part of it and may
+/// run its build.
 pub(crate) fn may_spread(pool: &Pool, from: &ServerId, to: &ServerId, project: &ProjectId) -> bool {
     let active = |id: &ServerId| pool.servers.iter().find(|s| &s.id == id && s.state == PoolState::Active);
     let home = active(from).filter(|s| s.takes_spreads);
     let app = home.and_then(|s| s.load.apps.iter().find(|a| &a.project == project && a.spreads()));
     from != to
         && app.is_some_and(|app| {
-            active(to).is_some_and(|s| s.takes_spreads && free(s) >= app.memory_mb)
-                && !runs(pool, project, to)
+            active(to)
+                .is_some_and(|s| s.takes_spreads && free(s) >= app.memory_mb && may_join(pool, project, s))
         })
 }
 

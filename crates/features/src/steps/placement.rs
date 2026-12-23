@@ -51,11 +51,13 @@ pub(super) async fn agent_call_with(
 pub(super) async fn ask_for_work(world: &mut Weft, server: &str) -> Claimed {
     let memory_mb = world.other_servers.iter().find(|(id, _)| id == server).map(|(_, mb)| *mb);
     let cpus = world.processors.iter().find(|(id, _)| id == server).map(|(_, cpus)| *cpus);
+    let arch = world.processor_kinds.iter().find(|(id, _)| id == server).map(|(_, kind)| kind.clone());
     let hello = AgentHello {
         server: server.into(),
         version: Some("0.1.0".into()),
         memory_mb,
         cpus,
+        arch,
         address: None,
         folder: None,
         missing: Vec::new().into(),

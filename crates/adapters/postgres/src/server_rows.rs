@@ -1,6 +1,6 @@
 //! A server's row as the server store reads it.
 
-use weft_domain::{BucketAway, Held, ServerId, ServerLabel, ServerRecord, Standing, TeamId};
+use weft_domain::{Arch, BucketAway, Held, ServerId, ServerLabel, ServerRecord, Standing, TeamId};
 use weft_ports::ServerStoreError;
 
 use crate::servers::unavailable;
@@ -9,7 +9,7 @@ use crate::{corrupt, timestamp};
 /// The columns a server is read from, in `ServerRow`'s order.
 macro_rules! server_columns {
     () => {
-        "id, team, ARRAY[agent_version, router_version], first_seen, last_seen, memory_mb, standing, labels, address, \
+        "id, team, ARRAY[agent_version, router_version, arch], first_seen, last_seen, memory_mb, standing, labels, address, \
          ARRAY[updates_itself, router_down, edge_ready, builds_ahead, plain_processes, takes_spreads], offline_since, \
          cpus, router_key, bucket_away_since, bucket_away_why, \
          ARRAY[address_held, address_since::text, router_key_held, router_key_since::text]"
@@ -17,7 +17,8 @@ macro_rules! server_columns {
 }
 pub(crate) use server_columns;
 
-/// A server as `list` reads it: id, team, its agent's version and its router's (one array), first and last call, memory,
+/// A server as `list` reads it: id, team, its agent's version, its router's and its
+/// processor's kind (one array), first and last call, memory,
 /// standing, labels, address, what its agent said yes or no to (`Said`'s order, one array: a row of sqlx's holds at most
 /// sixteen columns), when its team was told it went offline, its processors, its router's key (decision 0167), when its
 /// bucket stopped answering it and why (decision 0169), and the address and key it holds, each with since when, as text
@@ -117,6 +118,7 @@ pub(crate) fn record(
         first_seen: timestamp(first_seen),
         last_seen: timestamp(last_seen),
         memory_mb: memory_mb.and_then(|mb| u64::try_from(mb).ok()),
+        arch: versions.get(2).and_then(Option::as_deref).and_then(Arch::parse),
         cpus: cpus.and_then(|cpus| u32::try_from(cpus).ok()),
         address: address.and_then(|a| a.parse().ok()),
         standing,

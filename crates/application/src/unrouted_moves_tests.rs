@@ -5,6 +5,7 @@ use std::time::Duration;
 use weft_adapter_fakes::{MemoryAbuse, MemoryDeployments};
 use weft_domain::BuildEnd;
 use weft_domain::abuse::{Takedown, TakenDownBy};
+use weft_domain::moves::busy;
 use weft_ports::AbuseStore;
 
 use super::*;

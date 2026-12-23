@@ -4,8 +4,8 @@
 //! it is built.
 
 use weft_domain::{
-    BuildEnd, EnvTarget, GitHubIds, Job, JobId, JobState, LeaseError, NoPlacement, Project, ProjectId,
-    Revision, RevisionId, RevisionStatus, ServerId, TeamId, built_on, routed_as,
+    BuildEnd, EnvTarget, GitHubIds, Job, JobId, JobState, LeaseError, Move, NoPlacement, Placement, Project,
+    ProjectId, Revision, RevisionId, RevisionStatus, ServerId, TeamId, built_on, routed_as,
 };
 use weft_ports::{
     Clock, DeploymentStore, Ids, JobQueue, JobQueueError, MoveStore, ServerStore, ServerStoreError,
@@ -246,32 +246,37 @@ impl<
                 apps.push(app);
             }
         }
-        for (project, environment) in apps {
-            let Some(moving) = holding
-                .iter()
-                .find(|m| m.project == project && m.environment == environment)
-                .filter(|m| &m.from == server || &m.to == server)
-            else {
+        for app in apps {
+            let relevant = |m: &&&Move| m.project == app.0 && m.environment == app.1;
+            if !holding.iter().find(relevant).is_some_and(|m| &m.from == server || &m.to == server) {
                 continue;
+            }
+            // Read again for each app: one switched meanwhile is where its placement says, and no move's to hand over.
+            let placements = self.servers.placements().await?;
+            match self.server_of(&app, &placements, &moving).await? {
+                Some(on) if on == *server => mine.insert(app),
+                _ => mine.remove(&app),
             };
-            // Placed on the server it leaves: otherwise it is not that move's app to hand over.
-            let placed_on_from = self
-                .servers
-                .placements()
-                .await?
-                .iter()
-                .any(|p| p.project == project && p.environment == environment && p.server == moving.from);
-            if !placed_on_from || !self.nothing_routed(&project, environment).await? {
-                continue;
-            }
-            if moving.from == *server {
-                mine.remove(&(project.clone(), environment));
-            }
-            if moving.to == *server {
-                mine.insert((project, environment));
-            }
         }
         Ok(())
+    }
+
+    /// The server `app`'s deploys are for, by `placements` and `moving`: where it is placed, or, while nothing of it is
+    /// routed, where a booked move takes it. `None` while it is placed nowhere.
+    pub(crate) async fn server_of(
+        &self,
+        app: &(ProjectId, EnvTarget),
+        placements: &[Placement],
+        moving: &[Move],
+    ) -> Result<Option<ServerId>, BuildError> {
+        let Some(placed) = placements.iter().find(|p| p.project == app.0 && p.environment == app.1) else {
+            return Ok(None);
+        };
+        let leaving = moving.iter().find(|m| m.phase.holds_room() && m.of(placed) && m.from == placed.server);
+        Ok(Some(match leaving {
+            Some(leaving) if self.nothing_routed(&app.0, app.1).await? => leaving.to.clone(),
+            _ => placed.server.clone(),
+        }))
     }
 
     /// Whether nothing of `project`'s `environment` is routed: no server's routing table names it, and a move of it is
