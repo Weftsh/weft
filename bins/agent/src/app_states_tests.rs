@@ -149,6 +149,7 @@ fn sends_again_when_anything_it_says_changes_or_a_minute_has_passed() {
             state: state.into(),
             last_visit: Some(NOW),
             freeze_after_seconds: Some(900),
+            stands_in_for: None,
         }]
     };
     let sent = StatesSent::default();
@@ -164,6 +165,9 @@ fn sends_again_when_anything_it_says_changes_or_a_minute_has_passed() {
     let mut longer = report("running");
     longer[0].freeze_after_seconds = Some(3_600);
     assert!(sent.due(&longer, none, at(NOW + 1)), "it may go unvisited longer");
+    let mut held = report("running");
+    held[0].stands_in_for = Some(ReportedStandIn { revision: "rev_2".into(), failed: None });
+    assert!(sent.due(&held, none, at(NOW + 1)), "it is served in place of another");
     assert!(sent.due(&[], none, at(NOW + 1)), "it is served here no more");
     assert!(sent.due(&report("running"), none, at(NOW + MINUTE)), "a minute has passed");
     let waiting = vec![TlsHostStatus {

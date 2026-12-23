@@ -62,14 +62,14 @@ pub enum Command {
     /// List a project's deployments
     #[command(subcommand)]
     Deployments(DeploymentsCommand),
-    /// Point production at a ready deployment, without rebuilding
+    /// Point production at a ready deployment, without rebuilding while its server has its build
     Promote {
         /// The project's name
         project: String,
         /// The deployment's id, from `weft deployments list`
         deployment: String,
     },
-    /// Move production back to the deployment it served before, without rebuilding
+    /// Move production back to the deployment it served before, without rebuilding while its server has its build
     Rollback {
         /// The project's name [default: the one `weft link` linked this folder to]
         project: Option<String>,

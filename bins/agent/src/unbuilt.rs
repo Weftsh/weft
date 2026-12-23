@@ -3,12 +3,18 @@
 //! hour away. Until its build is here the router and the apps are given the route with the revision it named before, so
 //! visitors keep what they had; all else of the route, and every other part of the table, is as the control plane says
 //! now. A build whose job still runs counts as not here: its processes may not be up (`specs/tla/AppsWhileBuilding.tla`).
+//! Of a production, what it says of its apps (`app_states`) says so to the control plane, with why the build failed once
+//! one has, for the deployment production points at to show.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::sync::{Mutex, PoisonError};
 
-use weft_contracts::{HostRoute, RouteEnvironment, RouteMove, RoutingTable, Upstreams};
+use weft_contracts::{
+    AssignedJob, HostRoute, ReportedApp, ReportedStandIn, RouteEnvironment, RouteMove, RoutingTable,
+    Upstreams, Work,
+};
+use weft_domain::{REBUILD_ROUND, SaidReason, StandsInFor, Timestamp};
 
 use crate::Agent;
 
@@ -19,6 +25,56 @@ pub(crate) struct Unbuilt {
     asked: Mutex<Option<RoutingTable>>,
     /// What was last served in place of what is routed, so each is said once.
     said: Mutex<BTreeSet<StandIn>>,
+    /// The last builds here that failed, by project and revision.
+    failed: Mutex<BTreeMap<(String, String), Failed>>,
+}
+
+/// Why a build failed, and when.
+#[derive(Debug)]
+struct Failed {
+    why: SaidReason,
+    at: Timestamp,
+}
+
+impl Unbuilt {
+    /// Puts on each of `apps` that is production's in place of another which one that is, and why its build failed.
+    pub(crate) fn say(&self, apps: &mut [ReportedApp]) {
+        let failed = self.failed.lock().unwrap_or_else(PoisonError::into_inner);
+        let said = self.said.lock().unwrap_or_else(PoisonError::into_inner);
+        for wait in said.iter().filter(|wait| wait.production) {
+            let why =
+                failed.get(&(wait.project.clone(), wait.routed.clone())).map(|failed| failed.why.clone());
+            let of_it = |app: &&mut ReportedApp| {
+                app.project.as_str() == wait.project && app.revision.as_str() == wait.serves
+            };
+            for app in apps.iter_mut().filter(of_it) {
+                let revision = wait.routed.as_str().into();
+                app.stands_in_for = Some(ReportedStandIn { revision, failed: why.clone() });
+            }
+        }
+    }
+
+    /// Keeps why `job`, a build, failed, once the control plane was told of its end: what is served meanwhile is said
+    /// with it from then on.
+    pub(crate) fn ended(&self, job: &AssignedJob, outcome: &Result<(), String>, at: Timestamp) {
+        let Work::Build { project, revision, ahead: false, .. } = &job.work else { return };
+        let mut failed = self.failed.lock().unwrap_or_else(PoisonError::into_inner);
+        let key = (project.clone(), revision.clone());
+        match outcome {
+            Ok(()) => failed.remove(&key),
+            Err(why) => failed.insert(key, Failed { why: StandsInFor::held(why), at }),
+        };
+    }
+
+    /// Forgets why builds failed that nothing waits for now: at once where the build is here, and otherwise once
+    /// `REBUILD_ROUND` has passed, by when the control plane may have it built again. Production pointed away and back
+    /// at it sooner finds it as it was.
+    fn forget(&self, waits: &BTreeSet<StandIn>, now: Timestamp, data_dir: &Path) {
+        self.failed.lock().unwrap_or_else(PoisonError::into_inner).retain(|(project, revision), failed| {
+            waits.iter().any(|wait| wait.project == *project && wait.routed == *revision)
+                || (now.since(failed.at) < REBUILD_ROUND && !has_build(data_dir, project, revision))
+        });
+    }
 }
 
 /// The revision `serves` standing in for `routed`, whose build is not here.
@@ -27,6 +83,8 @@ struct StandIn {
     project: String,
     routed: String,
     serves: String,
+    /// Production's, not a preview's.
+    production: bool,
 }
 
 /// Whether `data_dir` holds the build of `project`'s `revision`: its deploy spec is written once all of it is there.
@@ -54,7 +112,8 @@ fn servable(
         if let Some(was) = before.every_route().find(|was| same_app(was, route) && built(was)) {
             let routed = std::mem::replace(&mut route.revision, was.revision.clone());
             let (project, serves) = (route.project.clone(), was.revision.clone());
-            standing_in.insert(StandIn { project, routed, serves });
+            let production = route.environment == RouteEnvironment::Production;
+            standing_in.insert(StandIn { project, routed, serves, production });
         }
     }
     (asked, standing_in)
@@ -80,6 +139,7 @@ impl Agent {
     pub(crate) fn take_routes(&self, asked: &RoutingTable, working: bool) -> RoutingTable {
         *self.unbuilt.asked.lock().unwrap_or_else(PoisonError::into_inner) = Some(asked.clone());
         let (served, standing_in) = self.servable(asked.clone(), working);
+        self.unbuilt.forget(&standing_in, self.apps.now(), &self.config.data_dir);
         let said = std::mem::replace(
             &mut *self.unbuilt.said.lock().unwrap_or_else(PoisonError::into_inner),
             standing_in.clone(),

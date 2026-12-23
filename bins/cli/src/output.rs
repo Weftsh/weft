@@ -5,7 +5,7 @@ use weft_contracts::{
 };
 
 use crate::Done;
-use crate::tables::{deployments, servers, table};
+use crate::tables::{deployments, live, servers, table};
 
 /// Signing in, tokens, and the team's members.
 fn people(done: &Done) -> String {
@@ -135,7 +135,7 @@ pub(crate) fn text(done: &Done) -> String {
             "No deployments yet. Start one with `weft deploy <project>`.".to_owned()
         }
         Done::Deployments(list) => deployments(list),
-        Done::Live(project, d) => format!("{project} now serves {} ({})\n  url   {}", d.id, d.branch, d.url),
+        Done::Live(project, d) => live(project, d),
         Done::Servers(list, _) if list.is_empty() => {
             "No servers yet. Start `weft-agent` on a server with this control plane's address and agent token.".to_owned()
         }

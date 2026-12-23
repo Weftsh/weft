@@ -5,7 +5,9 @@
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-use weft_domain::{Awake, ProjectId, ServerApp, ServerApps, ServerId, ServerTls, TeamId, Timestamp};
+use weft_domain::{
+    Awake, ProjectId, ServerApp, ServerApps, ServerId, ServerTls, StandsInFor, TeamId, Timestamp,
+};
 use weft_ports::{AppStateStore, AppStateStoreError};
 
 use crate::{PgStores, corrupt, readable};
@@ -24,8 +26,18 @@ fn unsigned(value: i64) -> u64 {
 
 /// A server's word and one of its apps, which a server that serves nothing has none of. What it says of its hosts'
 /// certificates is on one of its rows alone.
-type Row =
-    (String, i64, Option<String>, Option<String>, Option<String>, Option<String>, Option<i64>, Option<i64>);
+type Row = (
+    String,
+    i64,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    Option<i64>,
+    Option<i64>,
+    Option<String>,
+    Option<String>,
+);
 
 impl PgStores {
     /// The rows of `team`'s words said since `since`, in one query, so each server's apps are those of the word it
@@ -36,7 +48,8 @@ impl PgStores {
             "SELECT w.server, w.at, \
                     CASE WHEN row_number() OVER (PARTITION BY w.server ORDER BY s.project, s.revision) = 1 \
                          THEN w.tls END, \
-                    s.project, s.revision, s.awake, s.last_visit, s.freeze_after_seconds \
+                    s.project, s.revision, s.awake, s.last_visit, s.freeze_after_seconds, \
+                    s.stands_in_for, s.stands_in_failed \
              FROM app_state_words w LEFT JOIN app_states s ON s.server = w.server \
              WHERE w.team = $1 AND w.at >= $2 \
              ORDER BY w.server COLLATE \"C\", s.project COLLATE \"C\", s.revision COLLATE \"C\"",
@@ -75,17 +88,23 @@ impl AppStateStore for PgStores {
             .execute(&mut *tx)
             .await
             .map_err(unavailable)?;
-        let mut columns = (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
+        let mut columns =
+            (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
         for app in &said.apps {
             columns.0.push(app.project.as_str().to_owned());
             columns.1.push(app.revision.clone());
             columns.2.push(app.awake.as_str().to_owned());
             columns.3.push(app.last_visit.map(|at| signed(at.as_millis())));
             columns.4.push(app.freeze_after.map(|after| signed(after.as_secs())));
+            let stands_in = app.stands_in_for.as_ref();
+            columns.5.push(stands_in.map(|other| other.revision.clone()));
+            columns.6.push(stands_in.and_then(|other| other.failed.clone().map(String::from)));
         }
         sqlx::query(
-            "INSERT INTO app_states (server, project, revision, awake, last_visit, freeze_after_seconds) \
-             SELECT $1, * FROM UNNEST($2::text[], $3::text[], $4::text[], $5::bigint[], $6::bigint[]) \
+            "INSERT INTO app_states (server, project, revision, awake, last_visit, freeze_after_seconds, \
+                                     stands_in_for, stands_in_failed) \
+             SELECT $1, * FROM UNNEST($2::text[], $3::text[], $4::text[], $5::bigint[], $6::bigint[], \
+                                      $7::text[], $8::text[]) \
              ON CONFLICT (server, project, revision) DO NOTHING",
         )
         .bind(said.server.as_str())
@@ -94,6 +113,8 @@ impl AppStateStore for PgStores {
         .bind(columns.2)
         .bind(columns.3)
         .bind(columns.4)
+        .bind(columns.5)
+        .bind(columns.6)
         .execute(&mut *tx)
         .await
         .map_err(unavailable)?;
@@ -105,7 +126,8 @@ impl AppStateStore for PgStores {
             ServerId::parse(&row.0).map(|server| (server, row)).map_err(|e| corrupt("app_state_words", e))
         });
         let mut read: BTreeMap<ServerId, ServerApps> = BTreeMap::new();
-        for (server, (_, at, tls, project, revision, awake, last_visit, freeze_after)) in rows {
+        for (server, row) in rows {
+            let (_, at, tls, project, revision, awake, last_visit, freeze_after, stands_in_for, failed) = row;
             let word = read.entry(server.clone()).or_insert_with(|| ServerApps {
                 server: server.clone(),
                 at: Timestamp::from_millis(unsigned(at)),
@@ -127,6 +149,9 @@ impl AppStateStore for PgStores {
                         .ok_or_else(|| corrupt("app_states", format!("`{awake}` is not a state")))?,
                     last_visit: last_visit.map(|at| Timestamp::from_millis(unsigned(at))),
                     freeze_after: freeze_after.map(|seconds| Duration::from_secs(unsigned(seconds))),
+                    stands_in_for: stands_in_for
+                        .clone()
+                        .map(|revision| StandsInFor { revision, failed: failed.clone().map(Into::into) }),
                 })
             }));
         }

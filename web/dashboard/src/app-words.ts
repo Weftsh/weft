@@ -3,7 +3,9 @@
 // (decision 0185), in the words `weft deployments list` uses; how many of a server's apps are in each state, and how many more fit on it; and the servers a production spread
 // across them runs on (decision 0178).
 
-import type { AppView, RoomLeft, RunsOn, States } from "@weft/sdk";
+import type { AppView, Deployment, RoomLeft, RunsOn, States } from "@weft/sdk";
+
+import { source } from "./standing.ts";
 
 /** The word a ready deployment's status shows for its app, and how its dot looks. */
 export interface AppStatus {
@@ -61,6 +63,20 @@ export function fits(room: RoomLeft): string {
   if (room.productions === 0) return `room for ${previews}, and no production`;
   if (room.previews === 0) return `room for ${productions}`;
   return `room for ${productions} or ${previews}`;
+}
+
+/** What visitors get until production's server has the build of the deployment production points at (decision 0036),
+ * named by its branch and commit, as its row is, for no row shows its id; and why the server's last build failed. */
+export function movingOver(
+  { server, serves, failed }: NonNullable<Deployment["moving_over"]>,
+  deployments: readonly Pick<Deployment, "id" | "branch" | "commit">[],
+): string {
+  const row = deployments.find((d) => d.id === serves);
+  const before = row === undefined ? serves : source(row);
+  const until = (end: string) => (before === undefined ? "" : ` Until it ${end}, visitors get ${before}.`);
+  return failed === undefined
+    ? `Not built on ${server} yet.${until("is")}`
+    : `${server} could not build it, and tries again.${until("can")} Why: ${failed}`;
 }
 
 /** "Running on srv_1 and srv_2; srv_3 starting.", its home first, as `weft deployments list` says it; nothing for a

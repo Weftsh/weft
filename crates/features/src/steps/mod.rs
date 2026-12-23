@@ -71,6 +71,7 @@ pub(crate) mod preview_sign_in;
 pub(crate) mod programs;
 mod project_deletion;
 pub(crate) mod projects;
+mod promoted;
 mod pull_requests;
 mod push;
 mod rebuild;

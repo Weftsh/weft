@@ -274,6 +274,12 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ### Apps on several servers
 
+- `weft rollback` and `weft promote` say "now serves" only where production's server said so. Otherwise they say that it
+  moves over at once if it still has that deployment's build, and builds it again first if not. `weft deployments list`
+  and the dashboard say which deployment visitors get meanwhile and, where that build failed, why; the activity log has a
+  line for the first failure (decision 0222).
+- What a server says of its apps is kept up while it builds. An app's state was left out of the dashboard once a build had
+  run for three minutes (decision 0222).
 - The autoscaler counts what a production that runs a promoted preview uses as production's. It took it for the previews'
   own, so a server it kept busy looked idle, and its busiest app was never the one moved.
 - `weft servers drain` finishes where a project's production runs a promoted preview, and production stays up while the
