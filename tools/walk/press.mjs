@@ -165,7 +165,10 @@ export async function pressed(page, writes, at, button, how) {
     await wait();
     const asks = await dialogs(page);
     said.push(`  in it, "${next.name}" ${writes.length ? `sends ${writes.join("; ")}` : asks ? `opens a dialog: ${flat(await asks.innerText())}` : "sends nothing"}`);
-    if (asks) await page.keyboard.press("Escape");
+    if (!asks) continue;
+    // Until it has closed, a click on the next button only dismisses it.
+    await page.keyboard.press("Escape");
+    await wait();
   }
   return said.length ? said : ["changes nothing a person reads"];
 }

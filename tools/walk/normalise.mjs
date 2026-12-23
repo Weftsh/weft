@@ -7,7 +7,7 @@ const RULES = [
   [/\bwbt_[A-Za-z0-9]{12,}/g, "wbt_<token>"],
   [/\b(w(?:ak|se|sa|mc)\d)\.[A-Za-z0-9_.-]{12,}/g, "$1.<key>"],
   [/\bwhsec_[A-Za-z0-9+/=]{8,}/g, "whsec_<secret>"],
-  [/\b((?:__Host-)?weft_[a-z_]+)=(?!<)[^;\s"',]+/g, "$1=<value>"],
+  [/\b((?:__Host-)?weft_[a-z0-9_]+)=(?!<)[^;\s"',]+/g, "$1=<value>"],
   [/\bU2FsdGVkX1[A-Za-z0-9+/=]+(?:\s+[A-Za-z0-9+/=]{20,})*/g, "<sealed>"],
   [/weft-verify=[0-9a-f]+/g, "weft-verify=<value>"],
   [/\bgh[os]_[A-Za-z0-9]{20,}/g, "gh_<token>"],
@@ -23,7 +23,7 @@ const RULES = [
   // Hashes, before a time is looked for: one may end in what reads as one (`...5s=`).
   [/\b[0-9a-f]{40,64}\b/g, "<hash>"],
   // Ids: a prefix, then what is made up for each; one may be within another's name, as in a webhook's message id.
-  [/(?:\b|(?<=\bmsg_[a-z_]{1,40}_))(dep|rev|prj|job|bgj|srv|run|shl|byp|tok|bpt|up|upl|upd|req|net|usr|ses|evt|mov|rpt|rep|acc|cld|del|crn|img|abr|abuse|key|team|ins|msg|wmc|req|ntw|dom|cert|fbk|fb|pat|agt|atk|apt|whook)_(?!(?:default|browser|dev|a|b|c)\b)(?:[a-z0-9]{16}|(?=[a-z0-9]*\d)[a-z0-9]{8,})(?![a-z0-9])/g, "$1_<id>"],
+  [/(?:\b|(?<=\bmsg_[a-z_]{1,40}_)|(?<=\bweft_asked_))(asked|dep|rev|prj|job|bgj|srv|run|shl|byp|tok|bpt|up|upl|upd|req|net|usr|ses|evt|mov|rpt|rep|acc|cld|del|crn|img|abr|abuse|key|team|ins|msg|wmc|req|ntw|dom|cert|fbk|fb|pat|agt|atk|apt|whook)_(?!(?:default|browser|dev|a|b|c)\b)(?:[a-z0-9]{16}|(?=[a-z0-9]*\d)[a-z0-9]{8,})(?![a-z0-9])/g, "$1_<id>"],
   [/(_<id>)_\d{13}\b/g, "$1_<ms>"],
   // Stripe's stand-in counts what it makes, an event's among them.
   [/\b(cs|cus|sub|evt|bps|in|si|di|cbt)_test_\d+\b/g, "$1_test_<n>"],

@@ -194,6 +194,7 @@ await step("rollback serves the deployment before without a build, a new deploy 
   equal((await deployments(P)).length, count + 1, "deployments");
   await sleep(2000);
   includes((await visit(host, "/")).text, "desk v2", "production while it is rolled back");
+  await heard(P, { id: v4.id });
   await weft(["promote", P, v4.id], { code: 0 });
   await serves(host, "/", (a) => a.text.includes("desk v4"));
   await heard(P);

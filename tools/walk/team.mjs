@@ -74,6 +74,21 @@ export class Person {
     const { fields } = form(page.text);
     return this.open(`${GITHUB}/login/oauth/approve?${new URLSearchParams({ ...fields, login: this.login })}`, options.short ? { short: options.short } : {});
   }
+  /** On a page that goes on to GitHub to ask who they are (`asked`, not followed), they say so: where that leads outside the control plane. */
+  confirms(asked) {
+    const next = (page) => page.headers.location ?? /url=(.+)$/i.exec(page.headers.refresh ?? "")?.[1];
+    check(next(asked), `${this.login} is sent nowhere from ${asked.url}: ${asked.status}`);
+    return quietly(async () => {
+      const { fields } = form((await this.open(new URL(next(asked), asked.url).href)).text);
+      let to = `${GITHUB}/login/oauth/approve?${new URLSearchParams({ ...fields, login: this.login })}`;
+      do {
+        const page = await this.open(to, { follow: false });
+        check(next(page), `${this.login} is sent nowhere from ${new URL(to).pathname}: ${page.status} ${page.text.slice(0, 300)}`);
+        to = new URL(next(page), to).href;
+      } while (new URL(to).origin === new URL(asked.url).origin);
+      return to;
+    });
+  }
   signIn = () => quietly(() => this.through(`${CP}/v1/auth/github?next=%2F`));
   /** A call of the dashboard's: with their session, from the control plane's own pages. */
   api(method, at, body, options = {}) {

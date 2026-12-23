@@ -49,7 +49,11 @@ await step("a person allows it in their browser, and its code, once, is a token 
     equal(await sideways(page), 0, "pixels the page scrolls sideways at 375");
     await shot(page, "mcp-consent-phone");
     await page.getByRole("button", { name: /Allow/ }).click();
-    await page.waitForURL(/\/callback/);
+    // It may do all they can, so GitHub says who pressed it before the client hears anything.
+    await page.getByLabel("GitHub login").waitFor();
+    equal(landed, undefined, "what the client heard before GitHub said who it was");
+    await github(page, "cl-octavia");
+    await page.waitForURL(/^http:\/\/127\.0\.0\.1:50123\/callback/);
     equal(page.met, [], "errors in the browser");
     await page.context().close();
   } finally {

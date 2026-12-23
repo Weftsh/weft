@@ -140,7 +140,7 @@ const remove = (one) => {
 await step("a rollback to a deployment whose build the server no longer has costs no visitor an answer, and takes effect once it is built again", async () => {
   const three = await next(two, files("two v3", "sleep 8"));
   // Rolled back, production waits for a promote before what is deployed next goes live by itself again.
-  await heard("mw-two", mine());
+  await heard("mw-two", { id: three.id, ...mine() });
   await bea.weft(["promote", "mw-two", three.id]);
   const four = await next(two, files("two v4"));
   await answers(two, "two v4");
@@ -157,7 +157,7 @@ await step("a rollback to a deployment whose build the server no longer has cost
 }, { timeout: 250_000 });
 await step("and while it cannot be built again, visitors go on getting the deployment rolled back from", async () => {
   const five = await next(two, files("two v5"));
-  await heard("mw-two", mine());
+  await heard("mw-two", { id: five.id, ...mine() });
   await bea.weft(["promote", "mw-two", five.id]);
   const six = await next(two, files("two v6"));
   await answers(two, "two v6");

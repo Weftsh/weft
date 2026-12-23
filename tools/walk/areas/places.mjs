@@ -48,6 +48,7 @@ await step("a preview promoted is built where production runs, with visitors com
   await deploy("pl-shop", [], mine());
   await answers(live, "pl-shop", "shop v1");
   const preview = await deploy("pl-shop", ["--branch", "next"], mine());
+  await heard("pl-shop", { id: preview.id, ...mine() });
   for (const n of [1, 2, 3]) await ora.weft(["jobs", "enqueue", "pl-shop", "--path", `/api/late/${n}`, "--delay", "6"], { code: 0 });
   let [stop, sent] = [false, 0];
   const missed = [];
@@ -108,6 +109,7 @@ await step("promoted in a project that never deployed production, it is placed: 
   await branch("pl-first", { main: { "a.txt": "x" }, branch: { "package.json": pkg, "server.js": app("first v1"), "vercel.json": crons } }, "idea");
   await ora.weft("projects create pl-first --repo acme/pl-first", { code: 0 });
   const preview = await deploy("pl-first", ["--branch", "idea"], mine());
+  await heard("pl-first", { id: preview.id, ...mine() });
   try {
     await ora.weft(["promote", "pl-first", preview.id], { code: 0 });
     await answers(live, "pl-first", "first v1");
