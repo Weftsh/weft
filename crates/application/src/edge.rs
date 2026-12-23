@@ -12,7 +12,7 @@ use core::net::IpAddr;
 use std::collections::BTreeMap;
 use std::future::Future;
 
-use weft_domain::edge::{changed, choose, not_routed, sort_out, turned_off};
+use weft_domain::edge::{changed, choose, not_routed, region_of, sort_out, turned_off};
 use weft_domain::{Activity, CloudKind, CloudServer, EdgeRecord, ServerId, TeamId, Timestamp, Unfit};
 use weft_ports::{
     ActivityStore, ActivityStoreError, AlertStore, Clock, CloudStore, ComputeProvider, EdgeStore,
@@ -147,8 +147,7 @@ where
             .collect();
         let records = self.servers.list(self.team).await?;
         let placements = self.servers.placements().await?;
-        let held_in = || made.iter().find(|m| Some(&m.id) == holder).map(|m| m.region.as_str());
-        let region = region.or_else(held_in);
+        let region = region_of(region, holder, &made);
         let (fit, unfit) = sort_out(&records, &placements, &made, kind, region, self.clock.now());
         Ok(Sorted { fit, unfit, made })
     }

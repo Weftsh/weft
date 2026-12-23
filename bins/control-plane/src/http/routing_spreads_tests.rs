@@ -85,12 +85,7 @@ fn team() -> Vec<ServerRecord> {
     vec![record("srv_a", 1, NOW), record("srv_b", 2, NOW), record("srv_c", 3, NOW), record("srv_d", 4, NOW)]
 }
 
-fn parts_of(
-    asking: &str,
-    spreads: &[Spread],
-    records: Vec<ServerRecord>,
-    words: &[ServerApps],
-) -> SpreadParts {
+fn parts_of(asking: &str, spreads: &[Spread], records: &[ServerRecord], words: &[ServerApps]) -> SpreadParts {
     let placements = [home("srv_a")];
     let homes = touched(&id(asking), &placements, spreads);
     parted(&id(asking), &homes, spreads, records, words, Timestamp::from_millis(NOW))
@@ -109,7 +104,7 @@ fn a_spread_runs_its_production_from_its_home_and_names_the_home_first_then_each
         spread("srv_d", SpreadPhase::Starting, 3),
     ];
     let words = [said("srv_a", &["rev_2", "rev_1"]), said("srv_c", &["rev_1"])];
-    let parts = parts_of("srv_b", &spreads, team(), &words);
+    let parts = parts_of("srv_b", &spreads, &team(), &words);
     assert!(parts.runs(&shop(), EnvTarget::Production));
     assert!(!parts.runs(&shop(), EnvTarget::Preview), "a preview never spreads");
     assert_eq!(parts.from.get(&shop()), Some(&id("srv_a")));
@@ -124,7 +119,7 @@ fn a_spread_runs_its_production_from_its_home_and_names_the_home_first_then_each
 #[test]
 fn the_home_runs_its_own_production_and_names_its_spreads() {
     let spreads = [spread("srv_b", SpreadPhase::Serving, 1), spread("srv_c", SpreadPhase::Leaving, 2)];
-    let parts = parts_of("srv_a", &spreads, team(), &[]);
+    let parts = parts_of("srv_a", &spreads, &team(), &[]);
     assert!(!parts.runs(&shop(), EnvTarget::Production), "it is the placement's, not a spread's");
     assert!(parts.from.is_empty());
     assert_eq!(named(&parts), ["srv_b", "srv_c"]);
@@ -139,13 +134,13 @@ fn names_a_spread_starting_or_leaving_as_running_nothing_whatever_its_agent_says
         let spreads = [spread("srv_b", SpreadPhase::Serving, 1), spread("srv_c", phase, 2)];
         let words = [said("srv_b", &["rev_1"]), said("srv_c", &["rev_1"])];
         for asking in ["srv_a", "srv_b"] {
-            let parts = parts_of(asking, &spreads, team(), &words);
+            let parts = parts_of(asking, &spreads, &team(), &words);
             let others = &parts.servers[&shop()];
             let srv_c = others.iter().find(|server| server.id == "srv_c").expect("srv_c named");
             assert!(srv_c.runs.is_empty(), "{phase:?} on {asking}'s table: {others:?}");
         }
         let gone = [spread("srv_b", SpreadPhase::Serving, 1), spread("srv_c", SpreadPhase::None, 2)];
-        assert_eq!(named(&parts_of("srv_a", &gone, team(), &words)), ["srv_b"], "one gone is named nowhere");
+        assert_eq!(named(&parts_of("srv_a", &gone, &team(), &words)), ["srv_b"], "one gone is named nowhere");
     }
 }
 
@@ -153,7 +148,7 @@ fn names_a_spread_starting_or_leaving_as_running_nothing_whatever_its_agent_says
 fn a_leaving_or_starting_spread_still_runs_its_production_and_knows_where_it_is_served() {
     for phase in [SpreadPhase::Starting, SpreadPhase::Leaving] {
         let spreads = [spread("srv_b", phase, 1)];
-        let parts = parts_of("srv_b", &spreads, team(), &[]);
+        let parts = parts_of("srv_b", &spreads, &team(), &[]);
         assert!(parts.runs(&shop(), EnvTarget::Production), "{phase:?}");
         assert_eq!(named(&parts), ["srv_a"], "{phase:?}");
     }
@@ -173,7 +168,7 @@ fn leaves_out_a_server_quiet_as_long_as_a_failover_waits_or_with_no_address() {
     let quiet = NOW - weft_domain::failover::FAIL_AFTER.as_millis() as u64;
     let mut records = vec![record("srv_a", 1, quiet), record("srv_b", 2, NOW), record("srv_c", 3, NOW)];
     records[2].address = None;
-    let parts = parts_of("srv_b", &spreads, records, &[]);
+    let parts = parts_of("srv_b", &spreads, &records, &[]);
     assert!(named(&parts).is_empty(), "{:?}", parts.servers);
     assert!(
         parts.runs(&shop(), EnvTarget::Production),
@@ -184,7 +179,7 @@ fn leaves_out_a_server_quiet_as_long_as_a_failover_waits_or_with_no_address() {
 #[test]
 fn marks_each_route_of_the_live_build_but_not_another_branchs_preview_nor_one_forwarded_on() {
     let spreads = [spread("srv_b", SpreadPhase::Serving, 1)];
-    let parts = parts_of("srv_b", &spreads, team(), &[]);
+    let parts = parts_of("srv_b", &spreads, &team(), &[]);
     let mut forwarded = route("shop.example.com", "rev_live", RouteEnvironment::Production);
     forwarded.moving =
         Some(RouteMove::Forwarding { id: "mov_1".to_owned(), to: IpAddr::from([203, 0, 113, 9]) });
