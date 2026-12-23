@@ -27,6 +27,8 @@ export interface Server {
   readonly labels?: readonly string[];
   /** For a server connected over SSH and not installed yet: the command that adds Weft's key to it. */
   readonly add_key?: string;
+  /** For as long as `add_key` is there: the command that installs Weft over a person's own SSH. It holds no key. */
+  readonly install_command?: string;
   /** For a server connected over SSH: whether Weft holds a key for it (decision 0070). Absent for one made in a cloud. */
   readonly ssh_key?: "held" | "revoked";
   /** The moves under way onto it or off it, oldest first (decision 0071); a booked one's room is in `reserved_mb`. */

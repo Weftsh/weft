@@ -22,7 +22,6 @@ const AN_AGENTS_TOO: Record<string, string> = {
   "marketplace.backup": "one more backup, in the bucket a person chose",
   "networks.create": "a network with no project in it; putting one in is a person's",
   "referrals.copied": "counts a copy",
-  "servers.install_script": "shown for a person to copy, and left out of what an agent is told",
   "servers.label": "which of the team's own apps a server of its own takes next",
   "servers.undrain": "a server of the team's own takes its apps again",
   "uptime-alerts.tsx projects.update": "when the team is told that production is down",
@@ -72,14 +71,7 @@ test("a button that changes something is left to a person, or named with why an 
 });
 
 test("a secret shown once is out of an agent's sight", () => {
-  for (const id of [
-    "bypass.create",
-    "share.create",
-    "env.export",
-    "servers.install_script",
-    "webhooks.create",
-    "webhooks.rotate",
-  ]) {
+  for (const id of ["bypass.create", "share.create", "env.export", "webhooks.create", "webhooks.rotate"]) {
     const from = sources.filter(({ text }) => text.includes(`"${id}"`));
     assert.ok(from.length > 0, `nothing sends ${id}`);
     for (const { file, text } of from) {

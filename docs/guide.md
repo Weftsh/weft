@@ -34,7 +34,10 @@ program and what to forward to it; a reinstall keeps the ports chosen and puts i
 restarts, its apps serving on, and the router hands its sockets to the new release's, refusing nobody (decisions 0060
 and 0175). The server's own SSH key is kept the first
 time, and a server that presents another later is sent nothing. `weft servers install-script <id> | ssh
-root@<host> bash` does the same by hand. `weft servers remove <id>` takes a server back out of the team: refused while
+root@<host> bash` does the same by hand, over your own SSH; as another user, on another port, it is
+`weft servers install-script <id> | ssh -p 2222 deploy@<host> sudo -n bash`. The server's row in the dashboard writes it
+out for you, to run where you ran `weft login`: the script holds the server's own key, which a browser is not given.
+`weft servers remove <id>` takes a server back out of the team: refused while
 an app runs on it, it takes Weft off the server over SSH with the `weft-uninstall` every install leaves there, forgets
 the server's SSH key and refuses its agent's key from then on; a server it cannot reach is removed all the same, and
 the answer says to run `sudo weft-uninstall` there (decision 0063). Where the team has a bucket, the answer also names

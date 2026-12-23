@@ -569,11 +569,29 @@ Weft made it a key of its own", with the command that adds it (`ssh -p 2222 depl
 echo 'ssh-ed25519 … weft@srv_…' >> ~/.ssh/authorized_keys"`) and a Copy button; the new row says "not installed"
 and carries the same command. Add the key as it says, then press Install over SSH: Weft reaches the server with
 that key and refuses, in a container without systemd, with "this server cannot run Weft yet:" and a line for each
-thing to change (systemd; root or passwordless sudo, with the sudoers line drawn as code). Show the install script:
-74 lines, the server's own key in `WEFT_AGENT_TOKEN`, the refusal still above it. Untick Previews on `srv_a` and
+thing to change (systemd; root or passwordless sudo, with the sudoers line drawn as code). Show the install command:
+`weft servers install-script srv_… | ssh -p 2222 deploy@127.0.0.1 sudo -n bash`, the refusal still above it, and no
+`wse1.` key in the page. Untick Previews on `srv_a` and
 Save: "Saved: srv_a takes production apps and builds.", and `$W servers list` says it takes prod, build; tick it
 again. The first run lost the refusal once the script was asked for (the two had one error between them); the
 feature holds that now. Nothing scrolls sideways at 390 px. Last run 3 December 2026.
+
+The install command, copied from the page and run as it is (a browser's session is given no install script): `up.sh`
+given a release of this tree's agent and router (`WEFT_RELEASES_URL=http://127.0.0.1:4799`, packed as in flow 40), an
+`sshd` on :2222 and :22 that lets `deploy` (passwordless sudo) and root in with the person's own key, never Weft's, and
+`tools/e2e/systemctl` first on both their `PATH`s. As octocat, two servers connected on the page, `weft login`, then
+each row's command:
+
+```sh
+weft servers install-script srv_rqbr87sq2k2xknne | ssh -p 2222 deploy@127.0.0.1 sudo -n bash   # 11 s
+ssh -p 2222 deploy@127.0.0.1 sudo -n weft-uninstall                                            # one machine, two servers
+weft servers install-script srv_kvaddqm1pyfw7b3f | ssh root@127.0.0.1 bash
+```
+
+Each ended "Weft is installed: this server's agent calls http://127.0.0.1:4700 as srv_…", and each server came online,
+about a minute and a half later here, where the agent first waits for a runtime service that cannot start. The press sent
+nothing to the API. The page's own session, asking for the script before the install and after it, got 403 naming
+`weft servers install-script`, and `weft activity` has both as octocat's, refused. Last run 23 December 2026.
 
 Then a project's Access tab (`/project/?name=shop&tab=access`), checking each change at the router. It lists "Your
 team's members" (`team-members`) and says "Production is public." Let in `user:octocat`: `$W access show shop`

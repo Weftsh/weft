@@ -31,6 +31,7 @@ async fn a_server_not_installed_yet_is_diagnosed_without_the_key_its_install_car
     assert!(!text.contains(&agent_key), "the server's own key");
     assert!(!text.contains(&add_key), "the command that adds Weft's key");
     assert!(diagnosis["server"].get("add_key").is_none());
+    assert!(diagnosis["server"].get("install_command").is_none(), "nor the one that installs it");
     assert!(!text.contains(TOKEN));
 }
 
