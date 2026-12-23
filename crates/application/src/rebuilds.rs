@@ -1,11 +1,12 @@
-//! A revision built again on a server that lacks its build (decision 0036): a server whose data folder is new,
-//! or a server an app moves to (decision 0071), or one a production spreads to (decision 0178). The server says
-//! which routed revisions it has no build for; each is built again there from the commit it was first built from,
-//! so it is the same code, and the deployment is left as it is. Only a ready revision of an app placed on that
-//! server, moving to it with room held there, or of a production whose spread runs there, is rebuilt, and only that
-//! server may take the job, so `specs/tla/Placement.tla`'s "built where placed" still holds: the move places it
-//! there once it switches, and a spread runs only what its home was built from. A revision production serves is
-//! production's app whatever it was made as, so a promoted preview is built again wherever production runs
+//! A revision built again on a server that lacks its build (decision 0036): a server whose data folder is new, or a
+//! server an app moves to (decision 0071), or one a production spreads to (decision 0178). The server says which
+//! routed revisions it has no build for; each is built again there from the commit it was first built from, so it is
+//! the same code, and the deployment is left as it is. One deployed from a folder has no commit: its build is taken
+//! from the team's bucket or not at all (decision 0096, `specs/tla/Rebuild.tla`). Only a ready revision of an app
+//! placed on that server, moving to it with room held there, or of a production whose spread runs there, is rebuilt,
+//! and only that server may take the job, so `specs/tla/Placement.tla`'s "built where placed" still holds: the move
+//! places it there once it switches, and a spread runs only what its home was built from. A revision production serves
+//! is production's app whatever it was made as, so a promoted preview is built again wherever production runs
 //! (`specs/tla/Promotion.tla`), with the variables it was made with (decision 0065).
 
 use weft_domain::{
@@ -32,8 +33,9 @@ impl<
 {
     /// A build of `revision` again, for `server` alone, which lacks it in the data folder `folder`. None when
     /// it is not a ready revision of an app placed on `server`, moving to it with room held there or, for production,
-    /// spread to it, its commit is not known (a deploy from a folder, or from before
-    /// commits were kept: deploy again), or `folder` is not a plain name. Asking again from the same folder
+    /// spread to it, `folder` is not a plain name, or its commit is not known (a deploy from a folder, or from before
+    /// commits were kept) and `takes_kept` is false: only a server whose team has a bucket to take the build from, and
+    /// whose agent takes it from there alone, may be asked for one. Asking again from the same folder
     /// yields the same job while it is queued or running, and in the round it gave up in; a rebuild that gave
     /// up is queued again in the next round (decision 0039). `ours` are its team's projects: an agent asks every few
     /// seconds, so nothing here reads another team's rows (decision 0162).
@@ -44,6 +46,7 @@ impl<
         revision: &RevisionId,
         server: &ServerId,
         folder: &str,
+        takes_kept: bool,
     ) -> Result<Option<Job>, BuildError> {
         if !plain(folder) {
             return Ok(None);
@@ -53,7 +56,9 @@ impl<
         if !self.runs_there(ours, project, &found, server).await? {
             return Ok(None);
         }
-        let Some(commit) = found.commit else { return Ok(None) };
+        if found.commit.is_none() && !takes_kept {
+            return Ok(None);
+        }
         let id =
             JobId::parse(&self.ids.next("job")).map_err(|e| JobQueueError::Unavailable(e.to_string()))?;
         let kind = JobKind::Build {
@@ -62,7 +67,7 @@ impl<
             repo: project.repo.clone(),
             branch: found.branch,
             environment: found.environment,
-            commit: Some(commit),
+            commit: found.commit,
             root: project.root.clone(),
             pushed: false,
             again: Some(Rebuild {

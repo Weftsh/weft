@@ -76,6 +76,7 @@ pub(super) async fn ask_as(world: &mut Weft, server: &str, runs: bool) -> Claime
         moves: Vec::new().into(),
         runs,
         builds_ahead: world.build_servers.iter().any(|id| id == server),
+        takes_folders: false,
         spreads: false,
         plain_processes: false,
         router_key: None,

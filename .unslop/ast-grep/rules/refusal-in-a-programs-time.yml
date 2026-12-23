@@ -1,0 +1,10 @@
+id: refusal-in-a-programs-time
+language: Rust
+severity: error
+message: An error's words give a time as programs write it, to the millisecond
+note: |
+  The refusal of one share link too many said "from 2026-12-24T22:41:42.646Z" (issue 273). A person is told a time with
+  `Timestamp::to_the_minute`, rounded up so it is never early; `iso8601` is for what a program reads.
+rule:
+  kind: attribute_item
+  regex: ^#\[error\([\s\S]*iso8601

@@ -69,6 +69,17 @@ async fn comes_to_hold_the_build(world: &mut Weft, _name: String, project: Strin
     panic!("no build of {project} reached the bucket under {prefix}");
 }
 
+/// Its owner removes it, or a rule of the bucket's does.
+#[given(regex = r#"^the bucket "(.+)" loses (\S+)'s build$"#)]
+async fn loses_the_build(world: &mut Weft, _name: String, project: String) {
+    let state = world.control_plane.as_ref().expect("the control plane is not running");
+    let id = state.projects().get(&weft_domain::TeamId::first(), &project).await.unwrap().id;
+    let bucket = world.bucket.as_ref().expect("no bucket in this scenario");
+    for key in bucket.list(&format!("images/{id}/")).await.unwrap() {
+        bucket.delete(&key).await.unwrap();
+    }
+}
+
 #[when("the bucket's policy allows everything again")]
 fn the_policy_allows_everything(world: &mut Weft) {
     let bucket = world.bucket.as_ref().expect("no bucket in this scenario");

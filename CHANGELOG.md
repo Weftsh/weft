@@ -19,6 +19,17 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   memory. Several new apps deployed at once spread over the servers that are free, where one server got them all and built
   them one after the other. `weft deploy --dry-run` names the server by the same rule. An app that is placed stays where it
   is (decision 0247).
+- **Stripe's webhook is answered at once**, also while the team's plan is being changed or Stripe is slow. Weft keeps the event
+  first and does what it is for after, trying again by itself until it is done, so a payment or a cancellation is no longer
+  lost to a webhook that timed out. The log names an event that has to be tried again, by its type and id (decision 0087).
+
+### Projects
+
+- **A refusal that says from when something can be done gives a time a person can read**: `2026-12-24 22:42 UTC`, rounded
+  up to the minute, where it was `2026-12-24T22:41:42.646Z`. That is one share link more than a project's 750, and the
+  edge address that is not given back yet. The dashboard keeps such a time on one line.
+- The refusal of one share link too many says what `weft access allow`, its way round, opens: every preview of the project,
+  and production where it asks for sign-in, until you take them off with `weft access deny`.
 - **A deploy no longer waits behind another app's build while one of your servers has nothing to do.** With a bucket
   connected, an idle server with the same kind of processor builds it at once, and the app's server takes the build from the
   bucket and puts it live. The app stays where it is. The deploy's `release:` command then runs on the server that builds,
@@ -29,6 +40,10 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ### Apps on several servers
 
+- **An app deployed from a folder now moves, spreads and fails over**, where your team has a bucket: another server takes
+  its build from there. Before, a move or a drain waited 45 minutes and was cancelled, and when its server failed the app
+  had nothing to run. Where the bucket does not hold the build, the move stops at once and `weft activity` says why. It
+  works between servers whose agents run this release (decision 0096).
 - With edge mode on, the address moves first to a server whose agent says that its router passes on every app. A server
   that has just joined, or that cannot fetch its routing table, may not do so yet: it takes the address only when no
   server that does can, and never from a quiet server whose router answers. Until your servers have this release's

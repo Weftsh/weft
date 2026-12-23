@@ -64,5 +64,5 @@ async fn one_more_share_link_than_a_project_may_have_is_a_conflict_whatever_is_r
     let said = refused["message"].as_str().unwrap();
     // The clock reads one second; a link lasts a minute here, and counts for a day after.
     assert!(said.contains("revoking one makes no room"), "{said}");
-    assert!(said.contains("the next can be made from 1970-01-02T00:01:01.000Z"), "{said}");
+    assert!(said.contains("the next can be made from 1970-01-02 00:02 UTC."), "{said}");
 }

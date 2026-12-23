@@ -163,7 +163,7 @@ pub fn reads_nothing_another_projects_or_kinds_builds_left(builder: &impl ImageB
 /// What a Dockerfile names, the builder itself fetches: never from the loopback of the server it builds on, where the
 /// team's apps and the agent listen for the server's own programs alone.
 pub fn fetches_nothing_from_the_loopback_of_the_server(builder: &impl ImageBuilder) {
-    let listener = std::net::TcpListener::bind(("127.0.0.1", crate::free_port())).unwrap();
+    let listener = crate::listener();
     let page = format!("http://{}/latest/meta-data", listener.local_addr().unwrap());
     let (context, rootfs) = context(&[("Dockerfile", &format!("FROM scratch\nADD {page} /got\n"))]);
     let short = ImageBuild {
