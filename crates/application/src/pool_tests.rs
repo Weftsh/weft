@@ -153,3 +153,13 @@ fn a_server_takes_spreads_where_its_agent_does_and_it_takes_productions() {
     let spreads: Vec<&str> = pool.spreads.iter().map(|s| s.server.as_str()).collect();
     assert_eq!(spreads, ["srv_a"], "srv_quiet is out of the pool, and its spread with it");
 }
+
+/// An app moves only to a server its labels let take it (decision 0093): the pool says each server's, as its team set
+/// them.
+#[test]
+fn the_pool_says_what_each_server_is_labelled_for() {
+    let records = [record("srv_a", 2048, &["prod", "build"], 0), record("srv_b", 2048, &["preview"], 0)];
+    let pool = pool_of(LIMIT, &[], &records, &Whereabouts::default(), None, Waiting::default(), NOW);
+    let labels: Vec<_> = pool.servers.iter().map(|s| s.labels.clone()).collect();
+    assert_eq!(labels, records.map(|r| r.labels));
+}

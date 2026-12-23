@@ -85,3 +85,22 @@ does it do about it, and how does scaling in stay quiet?
 - A pool that was steady with little room to spare now adds a server for the warm spare.
 - Replicas across servers (Phase 4) will let one app that fills a server spread out. Until then such an app is left to
   its server's replicas.
+
+## Changed 22 December 2026: an app moves only to a server labelled for it
+
+The quiet server an app moves to off a busy one must take the app's kind, as placing a new app asks (decision 0024):
+production goes to a server labelled `prod`, previews to one labelled `preview`, and nothing to one labelled `build`
+alone. Before, any quiet server with room was chosen, so a production could land on a server its team keeps for previews
+or for builds.
+
+- **Who is asked.** The policy chooses among the quiet servers that take the app, and its re-check when a decision is
+  applied reads the labels again. The store's booking of a move does too, a drain's as well as the autoscaler's, and a
+  person's change of the labels takes the same lock. So a label changed between the look and the booking counts: nothing
+  is booked, and the next look chooses again.
+- **With no such server quiet and with room**, a server is added, or the autoscaler holds at the account's limit, as when
+  no server is quiet. A new server takes every kind until its team labels it. The activity log says "no quiet server that
+  takes one of its apps has room for it".
+- **An app already on a server stays** when the labels change (decision 0024), also one whose move there is booked.
+- **The model.** In `Autoscaler.tla` each server takes some kinds of app and a person may change which at any time; no move
+  lands its app on a server that does not take its kind at that moment. A version that re-checks everything but the label must
+  break.

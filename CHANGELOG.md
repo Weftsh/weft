@@ -71,6 +71,9 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ### Apps on several servers
 
+- The autoscaler moves an app off a busy server only to a server labelled for it: production to one that takes `prod`,
+  previews to one that takes `preview`. It could move a production to a server you keep for previews or builds. With no
+  such server quiet, it adds one, or holds at your limit, and the activity log says so (decision 0093).
 - With edge mode on, a third server that takes the edge address answers for every app from the first connection. It
   answered only for the apps it ran itself, over HTTPS, until its agent had read where the others run, which it could not
   while the control plane was out of reach. Each server that may come to hold the address is now told ahead of time, and

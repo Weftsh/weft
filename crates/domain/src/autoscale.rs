@@ -8,17 +8,18 @@
 //! The signals (decision 0093): memory the apps set aside and apps waiting for a server, as decision 0025 had, room
 //! kept for one more production app (the warm spare), and each server's load (`crate::autoscale_load`): its CPU, and
 //! its apps' requests and how long their answers take, held for some minutes or forecast from their trend. A busy
-//! server's production spreads to a quiet server that takes spreads, and any other app moves to a quiet server with
-//! room (`crate::autoscale_spread`); with none, a server is added for it. A production's newest spread ends once its
-//! servers are quiet (decision 0178).
+//! server's production spreads to a quiet server that takes spreads, and any other app moves to a quiet server
+//! labelled for it with room (`crate::autoscale_spread`); with none, a server is added for it. A production's newest
+//! spread ends once its servers are quiet (decision 0178).
 
+use std::collections::BTreeSet;
 use std::time::Duration;
 
 use crate::autoscale_load::{ServerLoad, busy, cpu_used};
 use crate::autoscale_spread::{ending, may_end, may_spread, relief};
 use crate::env::EnvTarget;
 use crate::ids::{ProjectId, ServerId};
-use crate::placement::PRODUCTION_MEMORY_MB;
+use crate::placement::{Need, PRODUCTION_MEMORY_MB, ServerLabel};
 use crate::spreads::Spread;
 use crate::time::Timestamp;
 
@@ -49,11 +50,20 @@ pub struct PoolServer {
     /// Whether a production may spread to it (decision 0178): labelled for production, and its agent says it takes
     /// spreads.
     pub takes_spreads: bool,
+    /// What its team lets it take (decision 0024): an app is moved to it only while it takes the app's kind.
+    pub labels: BTreeSet<ServerLabel>,
     pub memory_total_mb: u64,
     pub memory_reserved_mb: u64,
     pub apps: u32,
     /// What its apps did lately; empty where nothing was told.
     pub load: ServerLoad,
+}
+
+impl PoolServer {
+    /// Whether it is labelled for an app of this environment, as placing one asks.
+    pub(crate) fn takes(&self, environment: EnvTarget) -> bool {
+        self.labels.contains(&Need::for_environment(environment).label)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -261,7 +271,9 @@ pub fn still_valid(decision: &Scaling, pool: &Pool) -> bool {
             });
             from != to
                 && app.is_some_and(|app| {
-                    state_of(to).is_some_and(|s| s.state == PoolState::Active && free(s) >= app.memory_mb)
+                    state_of(to).is_some_and(|s| {
+                        s.state == PoolState::Active && s.takes(*environment) && free(s) >= app.memory_mb
+                    })
                 })
         }
         Scaling::Spread { from, to, project } => may_spread(pool, from, to, project),

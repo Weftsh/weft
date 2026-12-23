@@ -84,6 +84,7 @@ fn pool(ids: &[&str]) -> Pool {
             memory_reserved_mb: 0,
             apps: 0,
             takes_spreads: false,
+            labels: weft_domain::ServerLabel::every(),
             load: ServerLoad::default(),
         })
         .collect();

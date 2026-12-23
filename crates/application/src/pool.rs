@@ -7,7 +7,8 @@ use weft_domain::moves::with_bookings;
 use weft_domain::spreads::with_spreads;
 use weft_domain::{
     BOOT_DEADLINE, CloudServer, Connection, EdgeRecord, EnvTarget, Job, Need, Placement, Pool, PoolServer,
-    PoolState, ProjectId, ServerId, ServerLoad, ServerRecord, Standing, Timestamp, capacities, place,
+    PoolState, ProjectId, ServerId, ServerLabel, ServerLoad, ServerRecord, Standing, Timestamp, capacities,
+    place,
 };
 
 use crate::placing::app_of;
@@ -29,7 +30,7 @@ pub struct Waiting<'a> {
 /// the server is not destroyed while it still forwards (decision 0071); a server running a pinned production keeps
 /// its apps. A server the team's `edge` names is kept as well (decision 0086). A spread holds its room and counts as
 /// one of its server's apps until it is gone (decision 0178), and a server takes spreads where it takes productions and
-/// its agent says it takes spreads.
+/// its agent says it takes spreads. What each server is labelled for says which apps may move to it.
 pub fn pool_of(
     max_servers: u32,
     made: &[CloudServer],
@@ -69,6 +70,7 @@ pub fn pool_of(
             apps: u32::try_from(apps_on(&c.id, whereabouts)).unwrap_or(u32::MAX),
             takes_spreads: record.takes_spreads
                 && record.labels.contains(&Need::for_environment(EnvTarget::Production).label),
+            labels: c.labels.clone(),
             load: ServerLoad::default(),
         })
         .collect();
@@ -86,6 +88,7 @@ pub fn pool_of(
         memory_reserved_mb: 0,
         apps: 0,
         takes_spreads: false,
+        labels: ServerLabel::every(),
         load: ServerLoad::default(),
     }));
     let fixed = servers.iter().filter(|s| !s.removable).count();
