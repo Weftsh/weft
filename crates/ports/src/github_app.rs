@@ -1,6 +1,7 @@
 //! Weft's GitHub App (decision 0045): what an installation is on, the repositories it covers and a token for one
 //! of them (`GitHubApp`), and which team each installation is linked to (`InstallationStore`).
 
+use std::collections::BTreeSet;
 use std::future::Future;
 
 use weft_domain::{Installation, InstallationAccount, RepoRef, RepoToken, TeamId};
@@ -25,6 +26,8 @@ pub struct InstalledRepo {
 ///   repository the installation does not cover is `Refused`: GitHub never widens a token to fit.
 /// - `comment_token` gives a token that writes one repository's pull requests (their comments) and nothing else,
 ///   for about an hour, refused alike (decision 0092).
+/// - `events` says which events the App is subscribed to, by GitHub's names for them, exactly as its settings have
+///   them. An answer that does not say is an error, never none.
 pub trait GitHubApp: Send + Sync {
     fn install_url(&self) -> String;
 
@@ -49,6 +52,8 @@ pub trait GitHubApp: Send + Sync {
         installation: u64,
         repo: &RepoRef,
     ) -> impl Future<Output = Result<RepoToken, GitHubError>> + Send;
+
+    fn events(&self) -> impl Future<Output = Result<BTreeSet<String>, GitHubError>> + Send;
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -125,5 +130,9 @@ impl<T: GitHubApp + ?Sized> GitHubApp for std::sync::Arc<T> {
         repo: &RepoRef,
     ) -> impl Future<Output = Result<RepoToken, GitHubError>> + Send {
         (**self).comment_token(installation, repo)
+    }
+
+    fn events(&self) -> impl Future<Output = Result<BTreeSet<String>, GitHubError>> + Send {
+        (**self).events()
     }
 }
