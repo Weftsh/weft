@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use crate::activity::Activity;
 use crate::ids::TeamId;
+use crate::session::SESSION_LENGTH;
 use crate::time::Timestamp;
 
 /// The most addresses a team may name.
@@ -97,6 +98,30 @@ pub struct AlertAddress {
 impl AlertAddress {
     pub fn confirmed(&self) -> bool {
         self.confirmed_at.is_some()
+    }
+}
+
+/// Why no address of a team's may be mailed an encrypted export yet.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NoExportAddress {
+    /// It has confirmed none.
+    NoneConfirmed,
+    /// Each it has confirmed is too new: the one that may be mailed first, and how long until then.
+    TooNew { first: EmailAddress, wait: Duration },
+}
+
+/// Where a team's encrypted export is mailed at `now` (decision 0200): the first of its addresses confirmed at least
+/// [`SESSION_LENGTH`] ago. Whoever came by a browser's session can name an address of their own and confirm it, but the
+/// session has ended by the time the address may be mailed the team's variables.
+pub fn export_address(addresses: &[AlertAddress], now: Timestamp) -> Result<&EmailAddress, NoExportAddress> {
+    let from = |named: &AlertAddress| named.confirmed_at.map(|at| at.plus(SESSION_LENGTH));
+    if let Some(named) = addresses.iter().find(|named| from(named).is_some_and(|from| from <= now)) {
+        return Ok(&named.address);
+    }
+    let next = addresses.iter().filter_map(|named| Some((from(named)?, &named.address)));
+    match next.min_by_key(|(from, _)| *from) {
+        Some((from, first)) => Err(NoExportAddress::TooNew { first: first.clone(), wait: from.since(now) }),
+        None => Err(NoExportAddress::NoneConfirmed),
     }
 }
 

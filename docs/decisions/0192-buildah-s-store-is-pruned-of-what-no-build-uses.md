@@ -37,3 +37,7 @@ working container a stopped build left goes once no build is under way, a build 
 leaves nothing, and buildah missing or failing breaks neither a prune nor a build. The agent's `image_prune_tests`:
 under the floor the store is pruned before any build kept here goes, nothing is pruned above it, and it is pruned once
 an hour while idle.
+
+Changed 21 December 2026: there is a store for each project's production and one for its previews (decision 0220), so a
+build under way holds up the pruning of its own store alone, by a lock in the agent's data folder, no longer in `/tmp`.
+A store is pruned only when a build has used it since it last was, and removed when none has for 30 days.

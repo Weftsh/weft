@@ -28,8 +28,42 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - While the control plane restarts, a page that cannot read from it says that it did not answer, and to try again in a
   moment. It showed an empty red box.
 
+### Projects
+
+- `weft env export`, and the same in the dashboard, mails variables only to an alert address confirmed at least 12 hours
+  ago, as long as a browser stays signed in, whoever asks. A team that names its first address waits that long for its
+  first export: until then the refusal says when the address can be used, and `weft env pull` reads the variables with a
+  token. Alerts are mailed to an address as soon as it is confirmed, as before (decision 0200).
+
 ### Platform
 
+- **Debian 13 works again.** Since 0.1.8 installing Weft on it stopped at "pasta does not acknowledge TCP keep-alives", and
+  an agent already there could give no app a network: its pasta prints no version where a program reads it. Weft now asks
+  the package.
+- A Dockerfile's build has a network and a view of the disk of its own (decision 0220): like an app, it reaches the
+  internet and not the server's own loopback, its other apps or its cloud's metadata service, and it finds the server's
+  programs, read-only, and its own project's files, and no sign-in to a registry. A project's production and its
+  previews each keep their own layers and `RUN --mount=type=cache` folders on the server. A base image is still pulled
+  once for the server, and a build is given those its own project's Dockerfiles name: by no name does it find one that
+  another project's brought there, nor production's build one that a preview's did. So a branch cannot change what
+  production's next build starts from. An image a private registry keeps still builds as before, but for one for another
+  platform than the server's or named in a way Weft does not read (decision 0220). Each project's first build after the
+  upgrade starts with nothing cached, once. On a server whose agent Weft's script did not install, clear the store every
+  project shared, once, as that agent's user: `buildah rmi --all` (docs/self-hosting.md). A base image no project is
+  built from any more goes a month after its last build, or sooner where the disk is short.
+- A project's Dockerfile path may not end in `.in`, a name buildah puts through a preprocessor first; the setting says so
+  when it is refused.
+- A Dockerfile or an ignore file larger than 32 MB fails the deploy, which says so.
+- A Dockerfile's build can no longer take a server down: it is stopped past a hard memory limit or 4,096 processes, its
+  `RUN` steps are held to the CPU and memory limits buildah already was, and at its time limit, or when the agent
+  restarts, all of it stops, background processes too (decision 0194).
+- No app, build or one-off command reaches the metadata service of any cloud Weft knows: Azure's, Alibaba Cloud's, and
+  the IPv6 ones of Oracle Cloud, Akamai, Scaleway, Hetzner and OpenStack are refused as AWS's and Google's were (decision
+  0179). A firewall in each app's and build's own network refuses them all, not its routes alone, which a program could
+  step around. Running apps are held to it as the agent upgrades, with no restart. And on a server whose kernel has no
+  IPv6, a pasta from 2025 or later makes an app's network, where it refused to.
+- The newer pasta an agent installs on a server (decision 0202) is downloaded to a folder made for it alone, closed to
+  the server's other users.
 - The app SDK is called `@weftsh/app`, after our organisation on npm. It was never published under the name the guide gave
   before, so no app has it to rename (decision 0105).
 

@@ -160,6 +160,8 @@ mod reused_login_tests;
 mod referrals_tests;
 
 #[cfg(test)]
+mod env_export_age_tests;
+#[cfg(test)]
 mod env_security_tests;
 
 #[cfg(test)]

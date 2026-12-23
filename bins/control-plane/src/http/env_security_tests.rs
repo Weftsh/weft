@@ -1,12 +1,14 @@
 //! List and copy-from never carry plaintext; export emails ciphertext and returns only the one-time
 //! key; cross-team copy and export are impossible (decision 0200).
 
+use std::sync::Arc;
+
 use axum::Router;
 use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 use weft_adapter_crypto::{decode_blob_base64, decrypt_aes256_cbc_pbkdf2};
-use weft_adapter_fakes::MemoryMailer;
-use weft_domain::TeamId;
+use weft_adapter_fakes::{ManualClock, MemoryMailer};
+use weft_domain::{SESSION_LENGTH, TeamId};
 use weft_ports::ActivityStore;
 
 use super::app_key_tests::claimed_env_with;
@@ -14,13 +16,13 @@ use super::router;
 use super::tests::{TOKEN, call, state};
 use crate::state::{AppState, InMemory};
 
-async fn member_of(state: &AppState<InMemory>, team: &str, login: &str) -> String {
+pub(super) async fn member_of(state: &AppState<InMemory>, team: &str, login: &str) -> String {
     let team = TeamId::parse(team).unwrap();
     let (login, _) = state.accounts().add_member(&team, login).await.unwrap();
     state.accounts().issue_token(&team, &weft_testkit::github_account(&login)).await.unwrap().token
 }
 
-fn plaintext_in(value: &Value) -> bool {
+pub(super) fn plaintext_in(value: &Value) -> bool {
     match value {
         Value::String(s) => {
             s.contains("super-secret")
@@ -48,13 +50,13 @@ fn blob_in(value: &Value) -> bool {
     }
 }
 
-async fn create_project(app: &Router, token: &str, name: &str, repo: &str) {
+pub(super) async fn create_project(app: &Router, token: &str, name: &str, repo: &str) {
     let (status, _) =
         call(app, Method::POST, "/v1/projects", Some(json!({"name": name, "repo": repo})), Some(token)).await;
     assert_eq!(status, StatusCode::CREATED);
 }
 
-async fn set_env(app: &Router, token: &str, project: &str, key: &str, value: &str) {
+pub(super) async fn set_env(app: &Router, token: &str, project: &str, key: &str, value: &str) {
     let path = format!("/v1/projects/{project}/env/{key}");
     let (status, _) = call(
         app,
@@ -156,11 +158,29 @@ async fn copy_from_cross_team_is_not_found() {
     assert!(!plaintext_in(&refused), "{refused}");
 }
 
-async fn confirm_alert(app: &Router, state: &AppState<InMemory>, mailer: &MemoryMailer, address: &str) {
+/// A control plane that sends mail, on a clock the test moves, with the project `shop` and its variable.
+pub(super) async fn mailing_shop() -> (Router, AppState<InMemory>, MemoryMailer, Arc<ManualClock>) {
+    let (mailer, clock) = (MemoryMailer::default(), Arc::new(ManualClock::at(1_000_000)));
+    let mut state = state().with_mailer(mailer.clone());
+    state.clock = clock.clone();
+    let app = router(state.clone());
+    create_project(&app, TOKEN, "shop", "acme/shop").await;
+    set_env(&app, TOKEN, "shop", "API_KEY", "super-secret").await;
+    (app, state, mailer, clock)
+}
+
+/// `address` named by the first team and confirmed, now.
+pub(super) async fn confirm_alert(
+    app: &Router,
+    state: &AppState<InMemory>,
+    mailer: &MemoryMailer,
+    address: &str,
+) {
     let (status, added) =
         call(app, Method::POST, "/v1/alerts", Some(json!({"address": address})), Some(TOKEN)).await;
     assert_eq!(status, StatusCode::CREATED, "{added}");
-    let confirm_mail = mailer.sent().into_iter().find(|m| m.text.contains("/alerts/confirm?token=")).unwrap();
+    let asks = |m: &weft_domain::Mail| m.to.as_str() == address && m.text.contains("/alerts/confirm?token=");
+    let confirm_mail = mailer.sent().into_iter().rev().find(asks).unwrap();
     let confirm_token =
         confirm_mail.text.split_once("/alerts/confirm?token=").unwrap().1.split_whitespace().next().unwrap();
     state.alerts().confirm(confirm_token).await.unwrap();
@@ -168,12 +188,9 @@ async fn confirm_alert(app: &Router, state: &AppState<InMemory>, mailer: &Memory
 
 #[tokio::test]
 async fn export_emails_ciphertext_returns_key_only_and_openssl_round_trips() {
-    let mailer = MemoryMailer::default();
-    let state = state().with_mailer(mailer.clone());
-    let app = router(state.clone());
-    create_project(&app, TOKEN, "shop", "acme/shop").await;
-    set_env(&app, TOKEN, "shop", "API_KEY", "super-secret").await;
+    let (app, state, mailer, clock) = mailing_shop().await;
     confirm_alert(&app, &state, &mailer, "ops@example.com").await;
+    clock.advance(SESSION_LENGTH);
 
     let before = mailer.sent().len();
     let (status, exported) = call(
@@ -215,12 +232,9 @@ async fn export_emails_ciphertext_returns_key_only_and_openssl_round_trips() {
 
 #[tokio::test]
 async fn export_is_rate_limited_and_audit_logged() {
-    let mailer = MemoryMailer::default();
-    let state = state().with_mailer(mailer.clone());
-    let app = router(state.clone());
-    create_project(&app, TOKEN, "shop", "acme/shop").await;
-    set_env(&app, TOKEN, "shop", "API_KEY", "super-secret").await;
+    let (app, state, mailer, clock) = mailing_shop().await;
     confirm_alert(&app, &state, &mailer, "ops@example.com").await;
+    clock.advance(SESSION_LENGTH);
     for n in 0..20 {
         let (status, body) = call(
             &app,
@@ -276,10 +290,7 @@ async fn export_cross_team_is_not_found() {
 /// nothing.
 #[tokio::test]
 async fn one_team_s_exports_leave_another_s_alone_and_a_refused_one_is_not_counted() {
-    let mailer = MemoryMailer::default();
-    let state = state().with_mailer(mailer.clone());
-    let app = router(state.clone());
-    create_project(&app, TOKEN, "shop", "acme/shop").await;
+    let (app, state, mailer, clock) = mailing_shop().await;
     let theirs = member_of(&state, "team_other", "intruder").await;
     create_project(&app, &theirs, "their-shop", "other/shop").await;
     let asked = || Some(json!({"environment": "production"}));
@@ -291,6 +302,7 @@ async fn one_team_s_exports_leave_another_s_alone_and_a_refused_one_is_not_count
         assert_eq!(call(&app, Method::POST, path, asked(), Some(TOKEN)).await.0, StatusCode::BAD_REQUEST);
     }
     confirm_alert(&app, &state, &mailer, "ops@example.com").await;
+    clock.advance(SESSION_LENGTH);
     let path = "/v1/projects/shop/env/export";
     let (status, exported) = call(&app, Method::POST, path, asked(), Some(TOKEN)).await;
     assert_eq!(status, StatusCode::OK, "{exported}");

@@ -1,0 +1,48 @@
+id: shared-temp-folder
+valid:
+  - 'fn f() -> io::Result<()> { let dir = weft_os::PrivateDir::new("weft-pasta")?; fs::write(dir.join("a"), b"x") }'
+  - 'fn f() -> io::Result<PrivateDir> { PrivateDir::in_folder(Path::new("/tmp"), "weft-pasta") }'
+  - 'fn f() -> io::Result<PrivateDir> { weft_os::PrivateDir::in_folder(Path::new("/var/tmp"), "weft-pasta") }'
+  # What a program is told of a container's own `/tmp`, which is nobody else's.
+  - 'fn f() -> Vec<(&str, &str)> { vec![("HOME", "/tmp"), ("TMPDIR", "/tmp")] }'
+  - 'fn f() -> Value { json!({"destination": "/tmp", "type": "tmpfs"}) }'
+  # A folder of the crate's own that happens to be called so.
+  - 'fn f(&self) -> PathBuf { temp_dir().join("weft") } fn temp_dir() -> PathBuf { data_dir().join("tmp") }'
+  - |
+    #[cfg(test)]
+    mod tests {
+        fn root() -> PathBuf { std::env::temp_dir().join("weft-test") }
+    }
+  - |
+    #[test]
+    fn t() { let dir = std::env::temp_dir().join("weft-test"); }
+invalid:
+  # The runtime's pasta upgrade, as root.
+  - |
+    fn tempfile_dir() -> std::io::Result<PathBuf> {
+        let mut dir = std::env::temp_dir();
+        dir.push(format!("weft-pasta-keepalive-{}", std::process::id()));
+        fs::create_dir_all(&dir)?;
+        Ok(dir)
+    }
+  # buildah's lock file, one name for every user who can write in `/tmp`.
+  - |
+    fn lock_file() -> Option<File> {
+        std::fs::OpenOptions::new()
+            .create(true)
+            .write(true)
+            .open(std::env::temp_dir().join(format!("weft-buildah-{user}.lock")))
+            .ok()
+    }
+  - 'fn f() -> io::Result<()> { fs::create_dir_all(format!("/tmp/weft-{id}")) }'
+  - 'fn f() -> io::Result<File> { File::create("/var/tmp/weft.log") }'
+  # A name joined to the folder, not spelled out under it.
+  - 'fn f() -> io::Result<File> { File::create(Path::new("/tmp").join("weft.lock")) }'
+  - 'fn f() -> io::Result<()> { let mut dir = PathBuf::from("/var/tmp/"); dir.push("weft"); fs::create_dir_all(dir) }'
+  - 'const TMP: &str = "/tmp"; fn f() -> PathBuf { Path::new(TMP).join("weft.lock") }'
+  - 'fn f() -> io::Result<File> { let tmp = "/tmp"; File::create(format!("{tmp}/weft.lock")) }'
+  # A private folder in one that is not.
+  - 'fn f() -> io::Result<PrivateDir> { PrivateDir::in_folder(&Path::new("/tmp").join("weft"), "pasta") }'
+  - 'use std::env::{temp_dir, var}; fn f() -> PathBuf { temp_dir().join("weft") }'
+  - 'use std::env::temp_dir; fn f() -> PathBuf { temp_dir().join("weft") }'
+  - 'fn f(set: Option<PathBuf>) -> PathBuf { set.unwrap_or_else(std::env::temp_dir).join("weft") }'

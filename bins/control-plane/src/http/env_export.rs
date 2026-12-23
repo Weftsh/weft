@@ -1,4 +1,5 @@
-//! Split-channel encrypted `.env` export (decision 0200): email ciphertext, HTTP returns only the one-time key.
+//! Split-channel encrypted `.env` export (decision 0200): email ciphertext to an address confirmed long enough ago,
+//! HTTP returns only the one-time key.
 
 use std::collections::BTreeMap;
 
@@ -9,7 +10,9 @@ use weft_adapter_crypto::{
     decrypt_command, encode_blob_base64, encrypt_aes256_cbc_pbkdf2, one_time_passphrase,
 };
 use weft_contracts::{EnvExported, ErrorCode, ExportEnv};
-use weft_domain::{EnvTarget, Mail, dotenv_line};
+use weft_domain::alerts::{NoExportAddress, export_address};
+use weft_domain::allowance::wait_words;
+use weft_domain::{EnvTarget, Mail, SESSION_LENGTH, dotenv_line};
 use weft_ports::Mailer;
 
 use super::Team;
@@ -41,12 +44,7 @@ pub(super) async fn export<S: Stores>(
 
     let addresses =
         state.alerts().list(&team).await.map_err(|e| Failure::new(ErrorCode::Unavailable, e.to_string()))?;
-    let Some(to) = addresses.into_iter().find(|a| a.confirmed()) else {
-        return Err(Failure::new(
-            ErrorCode::InvalidInput,
-            "add and confirm a team alert address first (`weft alerts add`): export emails the encrypted file there",
-        ));
-    };
+    let to = export_address(&addresses, state.clock.now()).map_err(|why| refused(why, &name, target))?;
 
     let values = state.env_vars().values_for_build(&project.id, target).await?;
     // Once nothing but the relay can refuse it.
@@ -69,7 +67,7 @@ pub(super) async fn export<S: Stores>(
     let filename = format!("{project_name}-{target}.env.enc");
     let b64 = encode_blob_base64(&blob);
     let mail = Mail {
-        to: to.address.clone(),
+        to: to.clone(),
         subject: format!("Weft encrypted env: {filename}"),
         text: format!(
             "Encrypted environment variables for project {project_name} ({target}).\n\n\
@@ -84,9 +82,28 @@ pub(super) async fn export<S: Stores>(
         .await
         .map_err(|e| Failure::new(ErrorCode::Unavailable, e.to_string()))?;
 
-    let sent_to_masked_email = mask_email(to.address.as_str());
+    let sent_to_masked_email = mask_email(to.as_str());
     let decrypt_command = decrypt_command(&filename, &key);
     Ok(Json(EnvExported { key, decrypt_command, sent_to_masked_email, variable_count, filename }))
+}
+
+/// Why the export has nowhere to go, and what to do meanwhile. The address is masked, as in the answer: an agent's
+/// token may export, and may not list the team's addresses.
+fn refused(why: NoExportAddress, project: &str, target: EnvTarget) -> Failure {
+    let why = match why {
+        NoExportAddress::NoneConfirmed => {
+            "add and confirm a team alert address first (`weft alerts add`): export emails the encrypted file there"
+                .to_owned()
+        }
+        NoExportAddress::TooNew { first, wait } => format!(
+            "an export is mailed only to a team alert address confirmed at least {} hours ago: {} can be used {}. \
+             `weft env pull {project} --environment {target}` reads the variables now, with a token",
+            SESSION_LENGTH.as_secs() / 3600,
+            mask_email(first.as_str()),
+            wait_words(wait),
+        ),
+    };
+    Failure::new(ErrorCode::InvalidInput, why)
 }
 
 fn format_dotenv(project: &str, target: EnvTarget, values: &BTreeMap<String, String>) -> String {

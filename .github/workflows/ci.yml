@@ -264,9 +264,10 @@ jobs:
           tool: cargo-nextest
       - name: buildah
         run: |
-          command -v buildah || sudo apt-get install -y -qq buildah ||
-            { sudo apt-get update -qq && sudo apt-get install -y -qq buildah; }
+          { command -v buildah && command -v pasta; } || sudo apt-get install -y -qq buildah passt ||
+            { sudo apt-get update -qq && sudo apt-get install -y -qq buildah passt; }
           buildah --version
+          command -v pasta
       - name: The Rust tests, on what changed
         timeout-minutes: ${{ fromJSON(needs.plan.outputs.rust_minutes) }}
         env:
@@ -379,9 +380,10 @@ jobs:
           command -v sshd
       - name: buildah
         run: |
-          command -v buildah || sudo apt-get install -y -qq buildah ||
-            { sudo apt-get update -qq && sudo apt-get install -y -qq buildah; }
+          { command -v buildah && command -v pasta; } || sudo apt-get install -y -qq buildah passt ||
+            { sudo apt-get update -qq && sudo apt-get install -y -qq buildah passt; }
           buildah --version
+          command -v pasta
       - name: Coverage, of the gated crates that changed
         run: cargo xtask ci --base "$BASE" --leg coverage
 

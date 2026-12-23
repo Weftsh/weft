@@ -5,9 +5,9 @@ Feature: The dashboard: a project's variables
   values: each row shows the name, environments, when it was set, and a stale badge when production has not taken
   it yet. Edit pre-fills the name and scopes: with the value left empty each environment ticked keeps its own, and
   one unticked loses it. Values stay encrypted and are never revealed in the browser. Copy from another project on
-  the same team previews names only. Export encrypted .env emails the ciphertext and shows the one-time key once
-  (decision 0200). Removing a variable cannot be undone, so it asks for the variable's name to be typed, and a
-  browser agent leaves it to a person (decision 0042).
+  the same team previews names only. Export encrypted .env emails the ciphertext and shows the one-time key once, to
+  an address confirmed 12 hours ago or longer (decision 0200). Removing a variable cannot be undone, so it asks for
+  the variable's name to be typed, and a browser agent leaves it to a person (decision 0042).
 
   Background:
     Given octocat is a member of the team
@@ -49,15 +49,25 @@ Feature: The dashboard: a project's variables
     And the API has "SHARED" on "vars-dst"
     And the page does not show "from-source"
 
-  Scenario: Export encrypted .env shows the one-time key panel once
+  Scenario: Export encrypted .env to an address just confirmed is refused, and says when it can be used
     Given the team has a project "vars-export" with a variable "API_URL" valued "https://api.example.com"
     And "export@example.test" is named for the team's alerts
     When I open the link mailed to "export@example.test" and press Confirm
     And I open the variables of "vars-export" signed in as "octocat"
     And I export encrypted env for production
+    Then I see "e***@example.test can be used in 12 hours"
+    And the refusal shows "weft env pull vars-export --environment production" as code, as the API wrote it between backticks
+    And I see no one-time export key panel
+    And the page does not show "https://api.example.com"
+
+  Scenario: Export encrypted .env shows the one-time key panel once
+    Given the team has a project "vars-key" with a variable "API_URL" valued "https://api.example.com"
+    And an export of "vars-key" is mailed to an address confirmed long enough ago
+    When I open the variables of "vars-key" signed in as "octocat"
+    And I export encrypted env for production
     Then I see the one-time export key panel
     And I see "Shown once — not stored or emailed"
-    And I see "vars-export-production.env.enc"
+    And I see "vars-key-production.env.enc"
     And the page does not show "https://api.example.com"
 
   Scenario: A variable set since production's deploy says production does not have it yet
@@ -103,9 +113,8 @@ Feature: The dashboard: a project's variables
   Scenario: Inline edit, copy preview and export key panels are captured at desktop and phone widths
     Given the team has a project "vars-shots-src" with a variable "SHARED" valued "from-source"
     And the team has a project "vars-shots" with a variable "SHARED" valued "already-here"
-    And "shots@example.test" is named for the team's alerts
-    When I open the link mailed to "shots@example.test" and press Confirm
-    And I open the variables of "vars-shots" signed in as "octocat"
+    And an export of "vars-shots" is mailed to an address confirmed long enough ago
+    When I open the variables of "vars-shots" signed in as "octocat"
     And I edit the variable "SHARED"
     And I capture the variables screen as "env-inline-edit"
     And I open copy from project

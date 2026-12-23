@@ -486,7 +486,9 @@ when the agent is root, and beside the agent in the cgroup systemd hands its uni
 systemd 254 or later: Ubuntu 24.04, Debian 13). A preview
 promoted to production is raised to production's limits without a restart. Its disk is the server's, less a floor the
 agent keeps free, a tenth of the space and a twentieth of the files (`WEFT_DISK_FLOOR`, decision 0185): under it, the
-agent first prunes buildah's store of images earlier Dockerfile builds left unused (decision 0192), then removes builds over an hour old that nothing routes or runs, then stops the app that wrote most since it
+agent first prunes buildah's stores of the images earlier Dockerfile builds left unused and of base images no project
+is built from any more (decisions 0192, 0220), then removes builds over an hour old that nothing routes or runs, then
+stops the app that wrote most since it
 last looked, keeping its files. Its visitors are answered 503, its deployment reads failed, saying why, and it stays
 stopped, across a restart of the agent, until another deployment of it is served. Until there is room again nothing
 builds or starts there, and a deploy to the server fails saying how much of its disk is free.
@@ -503,7 +505,11 @@ reached only through the router, with its sign-in, firewall and rate limits.
 A repository with a Dockerfile, and no `platform.json`, `vercel.json` or Procfile, is built into an image on its
 server and runs as that image says (decision 0077). The agent builds it with buildah, as the `weft` user with no
 daemon, with the project's build variables as build arguments (only the `ARG`s it declares see them), keeping the
-layers for the next build; the build log shows each step. The image runs in runc on its own filesystem, with its own
+layers and cache mounts (`RUN --mount=type=cache`) for the next build, production's and previews' apart and no other
+project's; the build log shows each step. The build has a network of its own: it reaches the internet and your DNS, and
+neither the server's own loopback nor its cloud's metadata service, whatever `ADD` or `RUN --network=host` asks for. Of
+the server's files it finds the programs, read-only, whatever a mount asks for. It is stopped past its time, its memory
+or 4,096 processes. The image runs in runc on its own filesystem, with its own
 entrypoint, command, variables and working directory, in a network of its own that pasta joins to the server's: the
 router reaches it on its Weft port, forwarded to the lowest port the image exposes (else 8080), which `PORT` says
 too, so an app that listens on a port of its own works. It sees none of the server's folders and none of the agent's
