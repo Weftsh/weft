@@ -95,20 +95,12 @@ fn says_whether_production_holds_the_key_in_use_and_who_rotated_it() {
     run(async {
         let world = World::new();
         let keys = world.keys();
-        let rev_1 = revision("rev_1");
-        let made = |id| Some((id, EnvTarget::Production));
         let before = keys.standing(&world.id, None).await.unwrap();
         assert_eq!(before, KeyStanding { production: ProductionKey::default(), held: None });
         keys.for_build(world.project(), &revision("rev_1"), EnvTarget::Production).await.unwrap();
-        assert_eq!(keys.standing(&world.id, made(&rev_1)).await.unwrap().held, Some(true));
-        let preview = keys.standing(&world.id, Some((&rev_1, EnvTarget::Preview))).await.unwrap();
-        assert_eq!(
-            preview.held,
-            Some(false),
-            "one made as a preview holds the previews' key, whatever is recorded"
-        );
+        assert_eq!(keys.standing(&world.id, Some(&revision("rev_1"))).await.unwrap().held, Some(true));
         keys.rotate(&world.id, "octocat").await.unwrap();
-        let after = keys.standing(&world.id, made(&rev_1)).await.unwrap();
+        let after = keys.standing(&world.id, Some(&revision("rev_1"))).await.unwrap();
         let rotated = Rotation { by: "octocat".to_owned(), at: Timestamp::from_millis(1_000) };
         assert_eq!(
             after,

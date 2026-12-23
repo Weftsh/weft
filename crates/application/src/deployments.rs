@@ -274,10 +274,10 @@ impl<S: DeploymentStore, I: Ids + ?Sized, C: Clock + ?Sized> Deployments<'_, S, 
     /// Whether production may be pointed at `revision`: never at one made as a preview, whose key every preview of the
     /// project holds (decision 0248).
     pub(crate) fn may_serve(revision: &Revision) -> Result<(), DeployError> {
-        match revision.environment {
-            EnvTarget::Production => Ok(()),
-            EnvTarget::Preview => Err(DeployError::MadeAsPreview(revision.id.clone())),
+        if revision.environment == EnvTarget::Preview {
+            return Err(DeployError::MadeAsPreview(revision.id.clone()));
         }
+        Ok(())
     }
 
     /// Points production at `revision`, and returns it. Nothing is rebuilt. The builds of production that stand ready

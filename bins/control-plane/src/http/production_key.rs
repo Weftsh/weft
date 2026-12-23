@@ -34,15 +34,19 @@ fn view(project: &Project, standing: KeyStanding) -> AppKeyView {
     }
 }
 
-/// How production's key stands, against the deployment production serves now.
+/// How production's key stands, against the deployment production serves now. One made as a preview, promoted before
+/// decision 0248, holds the previews' key and never production's, whatever is recorded for it.
 async fn standing<S: Stores>(state: &AppState<S>, project: &Project) -> Result<KeyStanding, Failure> {
     let alias = state.deployments.alias(&project.id).await.map_err(unavailable)?;
-    let serves = match alias.current() {
-        Some(id) => state.deployments.revision(&project.id, id).await.map_err(unavailable)?,
-        None => None,
-    };
-    let serves = serves.as_ref().map(|revision| (&revision.id, revision.environment));
-    state.production_keys().standing(&project.id, serves).await.map_err(unavailable)
+    let mut standing =
+        state.production_keys().standing(&project.id, alias.current()).await.map_err(unavailable)?;
+    if let Some(id) = alias.current() {
+        let serves = state.deployments.revision(&project.id, id).await.map_err(unavailable)?;
+        if serves.is_some_and(|revision| revision.environment == EnvTarget::Preview) {
+            standing.held = Some(false);
+        }
+    }
+    Ok(standing)
 }
 
 async fn show<S: Stores>(
