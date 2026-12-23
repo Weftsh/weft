@@ -53,6 +53,7 @@ pub(super) async fn ask_for_work(world: &mut Weft, server: &str) -> Claimed {
         updates_itself: false,
         router_down: false,
         edge_ready: false,
+        edge_address: None,
         went_back: None,
         moves: Vec::new().into(),
         runs: false,

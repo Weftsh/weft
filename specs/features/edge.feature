@@ -133,6 +133,15 @@ Feature: Edge mode: one address for every app of a team, which survives a server
     And Weft looks at its servers
     Then `weft edge` says "held by the 2048 MB server, with the 1024 MB server standing by", each server by its id
 
+  Scenario: A server that has not fetched its routing table takes the address after one that has
+    Given the servers Weft made in hetzner have called in with 4096, 2048 and 1024 MB
+    And I ran `weft edge enable --cloud hetzner`
+    When another server Weft made in hetzner calls in with 3072 MB and cannot fetch its routing table
+    And the 4096 and 2048 MB servers stop
+    And Weft looks at its servers
+    Then the cloud routes 95.217.0.50 to the 1024 MB server
+    And `weft edge` says "held by the 1024 MB server, with the 3072 MB server standing by", each server by its id
+
   Scenario: A draining holder hands the address on before it is removed
     Given the servers Weft made in hetzner have called in with 4096, 2048 and 1024 MB
     And I ran `weft edge enable --cloud hetzner`

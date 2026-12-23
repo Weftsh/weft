@@ -2,12 +2,13 @@
 //! and `Eligible`).
 
 use super::*;
+use crate::edge_chosen::to_ask;
 
-fn ids(names: &[&str]) -> Vec<ServerId> {
+pub(super) fn ids(names: &[&str]) -> Vec<ServerId> {
     names.iter().map(|name| id(name)).collect()
 }
 
-fn sorted(fit: &[&str], quiet: &[&str]) -> SortedOut {
+pub(super) fn sorted(fit: &[&str], quiet: &[&str]) -> SortedOut {
     let unfit = ids(quiet).into_iter().map(|server| (server, Unfit::Offline)).collect();
     SortedOut { fit: ids(fit), quiet: ids(quiet), unfit }
 }
@@ -60,8 +61,9 @@ fn counts_as_quiet_only_a_server_that_lacks_nothing_but_its_agents_calls() {
 #[test]
 fn asks_a_quiet_holder_until_it_was_quiet_too_long_and_every_quiet_server_when_none_is_fit() {
     let holder = id("srv_a");
-    let ask =
-        |long_quiet, fit: &[&str], quiet: &[&str]| to_ask(Some(&holder), long_quiet, &sorted(fit, quiet));
+    let ask = |long_quiet, fit: &[&str], quiet: &[&str]| {
+        to_ask(Some(&holder), long_quiet, &sorted(fit, quiet), &ids(&["srv_b"]))
+    };
     assert_eq!(ask(false, &["srv_a"], &["srv_b"]), [], "the holder is fit");
     assert_eq!(ask(false, &["srv_b"], &["srv_c", "srv_a"]), ids(&["srv_a"]));
     assert_eq!(ask(true, &["srv_b"], &["srv_c", "srv_a"]), [], "its table is too old, whatever it answers");
@@ -69,8 +71,8 @@ fn asks_a_quiet_holder_until_it_was_quiet_too_long_and_every_quiet_server_when_n
     for long_quiet in [false, true] {
         assert_eq!(ask(long_quiet, &[], &["srv_c", "srv_a"]), ids(&["srv_c", "srv_a"]));
     }
-    assert_eq!(to_ask(None, false, &sorted(&["srv_b"], &["srv_c"])), []);
-    assert_eq!(to_ask(None, false, &sorted(&[], &["srv_c"])), ids(&["srv_c"]));
+    assert_eq!(to_ask(None, false, &sorted(&["srv_b"], &["srv_c"]), &[]), []);
+    assert_eq!(to_ask(None, false, &sorted(&[], &["srv_c"]), &[]), ids(&["srv_c"]));
 }
 
 /// The rules in their order, each with what comes before it out of the way.

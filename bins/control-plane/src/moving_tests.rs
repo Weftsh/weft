@@ -24,6 +24,7 @@ fn server(team_id: &str, id: &str, standing: Standing) -> ServerRecord {
         updates_itself: false,
         router_down: false,
         edge_ready: false,
+        edge_address: None,
         builds_ahead: false,
         plain_processes: false,
         takes_spreads: true,

@@ -1,9 +1,10 @@
 //! The server's part in its team's edge (decision 0086). The agent is not root, so it cannot add the edge address to
 //! the server: it writes the address its routing table gives it to `<data>/edge/addresses`, and a unit the install
 //! script made as root (`weft-edge.path`, which starts `weft-edge.service`) adds it to the server and takes away any
-//! address it added that the file no longer lists. In every call the agent says whether that unit is installed, and
-//! whether the router beside it still answers.
+//! address it added that the file no longer lists. In every call the agent says whether that unit is installed,
+//! whether the router beside it still answers, and which edge address that router passes for.
 
+use core::net::IpAddr;
 use std::path::Path;
 
 use weft_contracts::{EdgeRole, RouterLoad};
@@ -37,6 +38,13 @@ fn last_report(data_dir: &Path) -> Option<RouterLoad> {
 /// Whether the unit that adds an edge address to the server is installed, its program at `tool`.
 pub(crate) fn ready(tool: &Path) -> bool {
     tool.is_file()
+}
+
+/// The edge address in the routing table last written for the router beside the agent in `data_dir`: none while that has
+/// no part in the edge. It is read from the file the router serves by, so it is right after a restart, and never of a
+/// table that could not be written.
+pub(crate) fn passes_for(data_dir: &Path) -> Option<IpAddr> {
+    Some(crate::last_routes(data_dir)?.edge?.address)
 }
 
 /// Writes `<data>/edge/addresses` for `role`, its address on a line or nothing, when that is not what it holds. It

@@ -4,7 +4,8 @@
 //! provider bills the address from the moment it makes it, so what it is asked is kept first, and what becomes of it is
 //! settled whatever happens in between (`crate::edge_asked`, `specs/tla/EdgeAsked.tla`).
 
-use weft_domain::edge::{choose, turned_on};
+use weft_domain::edge::turned_on;
+use weft_domain::edge_chosen::{Weighed, choose};
 use weft_domain::{CloudKind, EdgeAsked, EdgeRecord};
 use weft_ports::{
     ActivityStore, AlertStore, Clock, CloudStore, ComputeProvider, EdgeStore, EdgeWritten, FloatingAddress,
@@ -54,7 +55,9 @@ where
         let (account, token) = self.cloud().account(kind).await?;
         let region = account.region.as_str();
         let sorted = self.sorted(kind, Some(region), None).await?;
-        let (Some(holder), standby) = choose(None, None, &sorted.out.fit, &[]) else {
+        // No server can have been told of an address that is not made yet.
+        let fit = Weighed { fit: &sorted.out.fit, ..Weighed::default() };
+        let (Some(holder), standby) = choose(None, None, fit) else {
             return Err(sorted.too_few(kind));
         };
         let refused = |error| EdgeError::Provider { kind: kind.as_str(), error };

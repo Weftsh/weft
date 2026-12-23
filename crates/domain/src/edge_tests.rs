@@ -4,8 +4,10 @@
 use std::collections::BTreeSet;
 
 use super::*;
+use crate::edge_chosen::{SortedOut, Weighed, by_headroom, sort_out};
 use crate::machine_id::MachineId;
 use crate::placement::ServerLabel;
+use crate::placement::{Placement, ServerCapacity};
 
 const NOW: u64 = 1_000_000;
 
@@ -28,6 +30,7 @@ fn server(name: &str) -> ServerRecord {
         updates_itself: false,
         router_down: false,
         edge_ready: true,
+        edge_address: None,
         builds_ahead: false,
         plain_processes: false,
         takes_spreads: false,
@@ -53,6 +56,16 @@ fn record(holder: Option<&str>, standby: Option<&str>) -> EdgeRecord {
         ending: None,
         names_left: None,
     }
+}
+
+/// The model's `Chosen` where no server has said that it has its part, as before any agent said so.
+fn choose(
+    holder: Option<&ServerId>,
+    standby: Option<&ServerId>,
+    fit: &[ServerId],
+    answering: &[ServerId],
+) -> (Option<ServerId>, Option<ServerId>) {
+    crate::edge_chosen::choose(holder, standby, Weighed { fit, answering, ..Weighed::default() })
 }
 
 fn fit(server: &ServerRecord, in_account: bool, cloud: CloudKind) -> Result<(), Unfit> {
@@ -373,3 +386,5 @@ fn says_when_edge_mode_is_turned_on_and_off() {
 
 #[path = "edge_quiet_tests.rs"]
 mod quiet;
+#[path = "edge_told_tests.rs"]
+mod told;

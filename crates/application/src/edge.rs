@@ -11,7 +11,8 @@
 use core::net::IpAddr;
 use std::future::Future;
 
-use weft_domain::edge::{SortedOut, not_routed, region_of, sort_out, turned_off};
+use weft_domain::edge::{not_routed, region_of, turned_off};
+use weft_domain::edge_chosen::{SortedOut, sort_out};
 use weft_domain::{Activity, CloudKind, CloudServer, EdgeRecord, ServerId, ServerRecord, TeamId, Timestamp};
 use weft_ports::{
     ActivityStore, ActivityStoreError, AlertStore, Clock, CloudStore, ComputeProvider, EdgeStore,

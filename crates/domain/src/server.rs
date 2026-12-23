@@ -44,6 +44,8 @@ pub struct ServerRecord {
     /// Whether its agent said, when it last called, that its server can add an edge address to itself (decision
     /// 0086): the root unit that does it is installed.
     pub edge_ready: bool,
+    /// The edge address its router passes for, as its agent last said (decision 0086); `None` when it said none.
+    pub edge_address: Option<IpAddr>,
     /// Whether its agent said, when it last called, that it builds for other servers (decision 0094): it takes a
     /// prebuild, keeps the build in the team's bucket and runs nothing of it.
     pub builds_ahead: bool,
@@ -89,6 +91,8 @@ pub struct AgentReport {
     pub router_down: bool,
     /// Whether the server can add an edge address to itself (decision 0086).
     pub edge_ready: bool,
+    /// The edge address in its router's table; `None` with no part in the edge, or from an agent that does not say.
+    pub edge_address: Option<IpAddr>,
     /// Whether the agent builds for other servers (decision 0094).
     pub builds_ahead: bool,
     /// Whether the agent runs apps as plain processes (decision 0167). An agent that does not say is taken to run
@@ -117,6 +121,7 @@ impl AgentReport {
             updates_itself: false,
             router_down: false,
             edge_ready: false,
+            edge_address: None,
             builds_ahead: false,
             plain_processes: false,
             takes_spreads: false,
@@ -178,6 +183,7 @@ impl ServerRecord {
             updates_itself: report.updates_itself,
             router_down: report.router_down,
             edge_ready: report.edge_ready,
+            edge_address: report.edge_address,
             builds_ahead: report.builds_ahead,
             plain_processes: report.plain_processes,
             takes_spreads: report.takes_spreads,

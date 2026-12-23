@@ -44,6 +44,7 @@ fn hello() -> AgentHello {
         router_version: Some("1.4.0".into()),
         routes_unread: Some("an unknown variant".into()),
         edge_ready: true,
+        edge_address: Some("95.217.0.50".parse().unwrap()),
         went_back: Some(agent::WentBack {
             version: "1.4.1".into(),
             why: "it did not start".into(),

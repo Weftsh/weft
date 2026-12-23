@@ -121,6 +121,8 @@ pub(crate) struct Weft {
     pub(crate) other_servers: Vec<(String, u64)>,
     /// Where the routers of those `edge.feature` plays answer the control plane (decision 0086).
     pub(crate) routers_answering: std::collections::BTreeSet<core::net::IpAddr>,
+    /// Those of them whose requests for their routing table fail, while their other calls get through.
+    pub(crate) without_a_table: std::collections::BTreeSet<String>,
     /// The processors those that say them have, for the autoscaler (decision 0093).
     pub(crate) processors: Vec<(String, u32)>,
     /// Those whose agent says it builds for other servers (decision 0094).

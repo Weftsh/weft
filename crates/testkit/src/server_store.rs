@@ -88,21 +88,20 @@ const ROUTER_KEY: &str = "ed25519:0f0e0d0c0b0a09080706050403020100f0e0d0c0b0a090
 
 /// Where a server is reached is what its agent said last: an agent that moved says so, and one that cannot
 /// tell any more leaves none (DNS then points nothing at it, decision 0050).
+/// The same for the edge address its router passes for (decision 0086): a server that says it no more is not taken to.
 pub async fn keeps_the_address_its_agent_said_last(store: &impl ServerStore) {
-    let at = |address: Option<&str>| AgentReport {
-        address: address.map(|a| a.parse().unwrap()),
-        ..AgentReport::new("0.1.0", None)
-    };
-    store.seen(&server("srv_1"), &ours(), &at(Some("203.0.113.7")), Timestamp::from_millis(5)).await.unwrap();
-    assert_eq!(store_address(store).await.as_deref(), Some("203.0.113.7"));
-    store.seen(&server("srv_1"), &ours(), &at(Some("2001:db8::7")), Timestamp::from_millis(6)).await.unwrap();
-    assert_eq!(store_address(store).await.as_deref(), Some("2001:db8::7"));
-    store.seen(&server("srv_1"), &ours(), &at(None), Timestamp::from_millis(7)).await.unwrap();
-    assert_eq!(store_address(store).await, None);
-}
-
-async fn store_address(store: &impl ServerStore) -> Option<String> {
-    store.list(&ours()).await.unwrap().remove(0).address.map(|a| a.to_string())
+    for (at, own, edge) in [
+        (5, Some("203.0.113.7"), None),
+        (6, Some("2001:db8::7"), Some("95.217.0.50")),
+        (7, Some("2001:db8::7"), Some("2001:db8::50")),
+        (8, None, None),
+    ] {
+        let [address, edge_address] = [own, edge].map(|said| said.map(|a| a.parse().unwrap()));
+        let report = AgentReport { address, edge_address, ..AgentReport::new("0.1.0", None) };
+        store.seen(&server("srv_1"), &ours(), &report, Timestamp::from_millis(at)).await.unwrap();
+        let kept = store.list(&ours()).await.unwrap().remove(0);
+        assert_eq!((kept.address, kept.edge_address), (address, edge_address));
+    }
 }
 
 pub async fn lists_servers_by_id(store: &impl ServerStore) {

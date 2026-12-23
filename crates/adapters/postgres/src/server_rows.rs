@@ -9,7 +9,7 @@ use crate::{corrupt, timestamp};
 /// The columns a server is read from, in `ServerRow`'s order.
 macro_rules! server_columns {
     () => {
-        "id, team, ARRAY[agent_version, router_version], first_seen, last_seen, memory_mb, standing, labels, address, \
+        "id, team, ARRAY[agent_version, router_version, edge_address], first_seen, last_seen, memory_mb, standing, labels, address, \
          ARRAY[updates_itself, router_down, edge_ready, builds_ahead, plain_processes, takes_spreads], offline_since, \
          cpus, router_key, bucket_away_since, bucket_away_why, \
          ARRAY[address_held, address_since::text, router_key_held, router_key_since::text]"
@@ -17,7 +17,8 @@ macro_rules! server_columns {
 }
 pub(crate) use server_columns;
 
-/// A server as `list` reads it: id, team, its agent's version and its router's (one array), first and last call, memory,
+/// A server as `list` reads it: id, team, its agent's version, its router's and the edge address its router passes for
+/// (one array), first and last call, memory,
 /// standing, labels, address, what its agent said yes or no to (`Said`'s order, one array: a row of sqlx's holds at most
 /// sixteen columns), when its team was told it went offline, its processors, its router's key (decision 0167), when its
 /// bucket stopped answering it and why (decision 0169), and the address and key it holds, each with since when, as text
@@ -85,7 +86,7 @@ pub(crate) fn record(
     (
         id,
         team,
-        versions,
+        texts,
         first_seen,
         last_seen,
         memory_mb,
@@ -112,8 +113,8 @@ pub(crate) fn record(
     Ok(ServerRecord {
         id: ServerId::parse(&id).map_err(|e| unavailable(corrupt("servers", e)))?,
         team: TeamId::parse(&team).map_err(|e| unavailable(corrupt("servers", e)))?,
-        agent_version: versions.first().cloned().flatten().unwrap_or_default(),
-        router_version: versions.get(1).cloned().flatten(),
+        agent_version: texts.first().cloned().flatten().unwrap_or_default(),
+        router_version: texts.get(1).cloned().flatten(),
         first_seen: timestamp(first_seen),
         last_seen: timestamp(last_seen),
         memory_mb: memory_mb.and_then(|mb| u64::try_from(mb).ok()),
@@ -124,6 +125,7 @@ pub(crate) fn record(
         updates_itself: said.updates_itself,
         router_down: said.router_down,
         edge_ready: said.edge_ready,
+        edge_address: texts.get(2).cloned().flatten().and_then(|a| a.parse().ok()),
         builds_ahead: said.builds_ahead,
         plain_processes: said.plain_processes,
         takes_spreads: said.takes_spreads,

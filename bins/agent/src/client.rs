@@ -125,10 +125,10 @@ impl Client {
     }
 
     /// Who is calling, with the memory placement weighs (decision 0024), and whether its server may hold its team's
-    /// edge address (decision 0086); that it builds ahead for the team's other servers when labelled `build`
+    /// edge address and which one its router passes for (decision 0086); that it builds ahead for the team's other servers when labelled `build`
     /// (decision 0094); whether it runs apps as plain processes (decision 0167); and why the team's bucket does not
     /// answer it, while it does not (decision 0169).
-    fn hello(&self) -> AgentHello {
+    pub(crate) fn hello(&self) -> AgentHello {
         AgentHello {
             server: self.server.as_str().into(),
             version: Some(weft_contracts::VERSION.into()),
@@ -143,6 +143,7 @@ impl Client {
             router_down: crate::edge::router_down(&self.data_dir, self.started_ms, now_ms()),
             router_version: crate::edge::router_version(&self.data_dir),
             edge_ready: crate::edge::ready(std::path::Path::new(crate::edge::TOOL)),
+            edge_address: crate::edge::passes_for(&self.data_dir),
             went_back: None,
             moves: Vec::new().into(),
             runs: true,

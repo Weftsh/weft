@@ -69,6 +69,7 @@ pub mod domain_status;
 mod dotenv;
 pub mod edge;
 pub mod edge_asked;
+pub mod edge_chosen;
 pub mod env;
 pub mod failover;
 mod filled;
@@ -263,8 +264,7 @@ pub use dns_challenge::{
 pub use domain_record::{DnsRecord, Production, RecordType, name_in_zone, points_by_address, records_for};
 pub use domain_status::{DomainStatus, Pointing, Resolved, can_have_public_certificate, pointing, to_ask};
 pub use dotenv::dotenv_line;
-pub use edge::{EdgeRecord, Unfit};
-pub use edge_asked::EdgeAsked;
+pub use edge::{EdgeAsked, EdgeRecord, Unfit};
 pub use env::{EnvError, EnvName, EnvTarget, MAX_ENV_VALUE_LEN, check_env_value};
 pub use firewall::{
     Firewall, FirewallChange, FirewallError, IpAction, IpRule, MAX_IP_RULES, MAX_LIMIT_REQUESTS,

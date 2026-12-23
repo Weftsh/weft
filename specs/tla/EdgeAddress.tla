@@ -44,12 +44,12 @@
 (* where the address is only once the provider answered. "edgefirst": a    *)
 (* table is built from the edge's record first, and the servers after it.  *)
 (*                                                                         *)
-(* The rules are decision 0086's of 22 December 2026, to which issues #297 *)
-(* and #299 bring the code: before them it is "dropped" and "untold". That *)
-(* it is not "pair" nor "edgefirst" is held by the tests of                *)
-(* weft_domain::edge::with_a_part and http/routing_edge_tests.rs, and that *)
-(* it is not "unasked", "forever" nor "named" by those of                  *)
-(* weft_domain::edge::to_ask and weft_application's edge_quiet_tests.rs.   *)
+(* The rules are decision 0086's of 22 December 2026, to which issue #297  *)
+(* brings the code: before it, it is "dropped". That it is not "pair" nor  *)
+(* "edgefirst" is held by the tests of weft_domain::edge::with_a_part and  *)
+(* http/routing_edge_tests.rs, and that it is not "unasked", "forever",    *)
+(* "named" nor "untold" by those of weft_domain::edge_chosen and           *)
+(* weft_application's edge_quiet_tests.rs and edge_told_tests.rs.          *)
 (***************************************************************************)
 EXTENDS Naturals, FiniteSets
 
