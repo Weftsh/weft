@@ -45,7 +45,7 @@ GET /v1/projects/shop
         },
         {
           "id": "cutover",
-          "name": "Cutover & TLS",
+          "name": "Cutover",
           "state": "pending"
         }
       ],

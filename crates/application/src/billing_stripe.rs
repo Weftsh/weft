@@ -6,8 +6,7 @@
 use std::ops::ControlFlow;
 
 use weft_domain::billing::{is_over, monthly, quantity};
-use weft_domain::discounted;
-use weft_domain::{Activity, PlanStanding, TeamBilling, TeamId};
+use weft_domain::{Activity, PlanStanding, TeamBilling, TeamId, discounted, running};
 use weft_ports::{
     ActivityStore, BillingError, BillingProvider, BillingStore, CheckoutSession, CheckoutState, Clock,
     CloudStore, DeploymentStore, NewCheckout, ProjectStore, ServerStore, Subscription,
@@ -15,7 +14,7 @@ use weft_ports::{
 
 use crate::billing::{Billing, PlanError, PlanMoved, STRIPE, unavailable};
 
-/// `1 server, $5.00 a month`.
+/// `1 server, $5.00 a month`: the list price. What a team pays is [`plan_words_discounted`].
 pub fn plan_words(servers: u64) -> String {
     plan_words_discounted(servers, &[])
 }
@@ -319,7 +318,10 @@ where
         let moved = PlanMoved::between(before.standing, standing);
         if let Some(moved) = moved {
             let what = match moved {
-                PlanMoved::Started => format!("plan on: {}", plan_words(read.quantity)),
+                PlanMoved::Started => {
+                    let discounts = running(&read.discounts, self.now());
+                    format!("plan on: {}", plan_words_discounted(read.quantity, &discounts))
+                }
                 PlanMoved::Lapsed => "plan lapsed: new deploys and servers wait for a card".to_owned(),
                 PlanMoved::Declined => "the last payment failed: Stripe is trying again".to_owned(),
             };
