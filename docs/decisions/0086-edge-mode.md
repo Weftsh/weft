@@ -88,9 +88,10 @@ apex needs an A record that follows it (decision 0064). How does a team get one 
   Changed 22 December 2026 (`specs/tla/EdgeAddress.tla`; issues #296 to #299 build it, and until each is merged what it
   changes is as above): the address used to go to a third server whose router had been told of no app but its own, and
   left a holder that served because the control plane was what its agent could not reach. Built so far: the parts told
-  ahead (#296), and since 23 December 2026 what becomes of a quiet holder, of the address while no agent calls, and in a
-  control plane's first minute (#298). Until #299, which server has its part is not looked at when one is chosen, so
-  with no server fit a holder that answers keeps the address however long it is quiet.
+  ahead (#296), and since 23 December 2026 the part a server keeps until the address has left it (#297), and what
+  becomes of a quiet holder, of the address while no agent calls, and in a control plane's first minute (#298). Until
+  #299, which server has its part is not looked at when one is chosen, so with no server fit a holder that answers keeps
+  the address however long it is quiet.
   - *Every server that may hold the address has its part in the edge ahead of time*: the address and where each app
     runs, in its routing table, and the team's other servers believe what it passes on. Waiting to route the address
     until the new holder has fetched its table would never end while the control plane is what fails.
@@ -101,6 +102,10 @@ apex needs an A record that follows it (decision 0064). How does a team get one 
     while the provider may still route the address to it, whatever became of it. For that the edge's record says that
     the address may be routed to a server before the provider is asked to move it there, not only once the provider has
     answered, as an answer can be lost; and a table is built from the servers first and the edge's record after them.
+    Nor does the provider's yes take a server off that record (23 December 2026): DigitalOcean and Hetzner say it before
+    they have moved the address, and the move may fail. Each server it was asked for stays, until a pass has read the
+    address at the holder or the server's machine is destroyed. An edge from before the record said this says nothing of
+    it until the next pass has asked the provider.
   - *Quiet is not failed.* A holder whose agent has not called for a minute has its router asked, as failover asks it
     (decision 0177). While that answers, it keeps the address, as an app stays on such a server: its visitors are
     served, and a move would break their connections to mend nothing. Its table grows old meanwhile, so once its agent

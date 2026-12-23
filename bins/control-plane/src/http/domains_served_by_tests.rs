@@ -134,6 +134,7 @@ async fn a_server_that_only_passes_the_domain_on_as_the_edge_says_nothing_of_its
         region: None,
         holder: Some(server("srv_1")),
         standby: None,
+        routes: Default::default(),
         revision: 1,
         since: plane.state.clock.now(),
         ending: None,

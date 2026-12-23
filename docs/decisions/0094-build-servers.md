@@ -86,7 +86,7 @@ A build may hold programs compiled for the processor it was made on, such as Nod
 servers of both kinds, `x86_64` and `aarch64`, and nothing told the control plane which was which.
 
 - **Each agent says its processor's kind** every time it calls, and the control plane keeps it with the server (migration
-  0115). A kind it does not know is taken as not said.
+  0116). A kind it does not know is taken as not said.
 - **Two servers are known to differ** when both have said their kind and the kinds are not the same
   (`known_to_differ`). A server whose agent has not said, as one of a release before this, differs from none: everything
   works for it as before.

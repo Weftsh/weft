@@ -91,6 +91,9 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   answered only for the apps it ran itself, over HTTPS, until its agent had read where the others run, which it could not
   while the control plane was out of reach. Each server that may come to hold the address is now told ahead of time, and
   your other servers believe it about who a visitor is (decision 0086).
+- With edge mode on, a server that hands the edge address on goes on answering for every app until your cloud provider has
+  moved the address. While the provider was slow, out of reach or refused, visitors still arrived at a server that drained
+  or lost its `prod` label, and it refused HTTPS for every app it does not run (decision 0086).
 - `weft rollback` and `weft promote` say "now serves" only where production's server said so. Otherwise they say that it
   moves over at once if it still has that deployment's build, and builds it again first if not. `weft deployments list`
   and the dashboard say which deployment visitors get meanwhile and, where that build failed, why; the activity log has a

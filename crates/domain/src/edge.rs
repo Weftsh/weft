@@ -14,6 +14,10 @@ use crate::placement::{Placement, ServerCapacity, capacities};
 use crate::server::{Connection, ServerRecord, Standing};
 use crate::time::Timestamp;
 
+#[path = "edge_words.rs"]
+mod words;
+pub use words::{changed, not_routed, turned_off, turned_on};
+
 /// A team's edge, as the control plane keeps it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EdgeRecord {
@@ -29,6 +33,10 @@ pub struct EdgeRecord {
     pub holder: Option<ServerId>,
     /// The server that takes it next.
     pub standby: Option<ServerId>,
+    /// The servers the provider may route the address to (the model's `routes`), whatever became of them: the one a pass
+    /// last read it at, and each it was asked to move it to since. The holder alone once a pass has read it there, and
+    /// none while nothing is known, as for an edge from before Weft kept them.
+    pub routes: BTreeSet<ServerId>,
     /// Moves on with each change of the holder or the standby, and as it is turned off: what the store's
     /// compare-and-set compares.
     pub revision: u64,
@@ -47,6 +55,20 @@ impl EdgeRecord {
     /// destroyed.
     pub fn names(&self, server: &ServerId) -> bool {
         self.holder.as_ref() == Some(server) || self.standby.as_ref() == Some(server)
+    }
+
+    /// Whether the address may be routed to `server`, so that visitors arrive there.
+    pub fn may_be_routed_to(&self, server: &ServerId) -> bool {
+        self.routes.contains(server)
+    }
+
+    /// `routes`, once a pass has read the address at `at` (`None` for no server of Weft's): the holder alone where it is
+    /// there, and otherwise the holder too, to which the provider is then asked to move it. None that it was asked for
+    /// before is dropped until then, as the provider says yes before it has moved the address, and may fail to, and its
+    /// answer can be lost (`EdgeAddressToldMC.must-fail-accepted`, `must-fail-two` and `must-fail-heard`).
+    pub fn routes_read(&self, at: Option<&ServerId>) -> BTreeSet<ServerId> {
+        let before = if at.is_some() && at == self.holder.as_ref() { None } else { Some(&self.routes) };
+        before.into_iter().flatten().chain(at).chain(self.holder.as_ref()).cloned().collect()
     }
 
     /// Whether every name of the team points at the address: from when it is turned on until it is turned off.
@@ -216,15 +238,17 @@ pub fn region_of<'a>(
 
 /// Those of the team's `servers` that have a part in its `edge`, Weft having made `made` for the team: each that may
 /// come to hold the address, whether or not it could right now, so that it can answer for every app before the address
-/// reaches it; and each the edge names, whatever became of it. `servers` are to be read before `edge`: read after it,
-/// one that took the address in between and then left the pool would seem to have no part while the address is routed to
-/// it (`EdgeAddressToldMC.must-fail-edgefirst`).
+/// reaches it; each the edge names; and each the address may still be routed to, whatever became of it, until its machine
+/// is destroyed, whose own address the provider then gives to somebody else. `servers` are to be read before `edge`: read
+/// after it, one that took the address in between and then left the pool would seem to have no part while the address is
+/// routed to it (`EdgeAddressToldMC.must-fail-edgefirst`).
 pub fn with_a_part(edge: &EdgeRecord, servers: &[ServerRecord], made: &[CloudServer]) -> BTreeSet<ServerId> {
     let region = region_of(edge.region.as_deref(), edge.holder.as_ref(), made);
     let may = |server: &&ServerRecord| {
         let row = made.iter().find(|m| m.id == server.id && m.kind == edge.cloud);
         let made_in = row.map(|m| m.region.as_str());
-        edge.names(&server.id) || may_hold(server, made_in, edge.cloud, region).is_ok()
+        let believed = edge.names(&server.id) || row.is_some() && edge.may_be_routed_to(&server.id);
+        believed || may_hold(server, made_in, edge.cloud, region).is_ok()
     };
     servers.iter().filter(may).map(|server| server.id.clone()).collect()
 }
@@ -306,77 +330,6 @@ pub fn choose(
         .filter(|s| Some(s) != new_holder.as_ref())
         .or_else(|| fit.iter().find(|s| Some(*s) != new_holder.as_ref()).cloned());
     (new_holder, new_standby)
-}
-
-/// The activity log's words for edge mode turned on at `address`.
-pub fn turned_on(address: IpAddr, holder: &ServerId, standby: Option<&ServerId>) -> (String, String) {
-    (
-        format!("edge mode is on: every app answers at {address}, held by {holder}"),
-        standby.map_or_else(
-            || "nothing stands by yet".to_owned(),
-            |standby| format!("{standby} stands by to take it"),
-        ),
-    )
-}
-
-/// The activity log's words for a pass that changed the holder or the standby, from `before` to the new pair, with
-/// why each server left (`unfit`, by server). None when nothing changed.
-pub fn changed(
-    before: &EdgeRecord,
-    holder: Option<&ServerId>,
-    standby: Option<&ServerId>,
-    unfit: &dyn Fn(&ServerId) -> Option<Unfit>,
-) -> Option<(String, String)> {
-    let address = before.address;
-    let left = |server: &ServerId| {
-        unfit(server).map_or_else(|| format!("{server} left the edge"), |u| u.why(server))
-    };
-    if before.holder.as_ref() != holder {
-        let what = match (holder, before.holder.as_ref()) {
-            (Some(new), Some(old)) => {
-                format!("{new} took the edge address {address} from {old}: {}", left(old))
-            }
-            (Some(new), None) => format!("{new} took the edge address {address}"),
-            (None, Some(old)) => format!("no server can take the edge address {address}: {}", left(old)),
-            (None, None) => return None,
-        };
-        let why = match (holder, standby) {
-            (None, _) => "each name points at its own server until one can".to_owned(),
-            (Some(_), None) => "nothing stands by".to_owned(),
-            (Some(_), Some(s)) => format!("{s} stands by"),
-        };
-        return Some((what, why));
-    }
-    if before.standby.as_ref() == standby {
-        return None;
-    }
-    let why = before.standby.as_ref().map_or_else(|| "nothing stood by".to_owned(), left);
-    let what = standby.map_or_else(
-        || format!("nothing stands by for the edge address {address}"),
-        |s| format!("{s} stands by for the edge address {address}"),
-    );
-    Some((what, why))
-}
-
-/// The activity log's words for a provider that answered that it does not route the address to the server that holds it.
-/// `what` is the same each time it says so, whatever `error` does.
-pub fn not_routed(edge: &EdgeRecord, holder: &ServerId, error: &dyn std::fmt::Display) -> (String, String) {
-    let (kind, address) = (edge.cloud.as_str(), edge.address);
-    (
-        format!("{kind} refuses to route the edge address {address} to {holder}"),
-        format!(
-            "{error}. Every app's name points at that address: put it right in {kind}, or turn edge mode off with \
-             `weft edge disable`, and each app answers at its own server's address"
-        ),
-    )
-}
-
-/// The activity log's words for edge mode turned off.
-pub fn turned_off(address: IpAddr) -> (String, String) {
-    (
-        format!("edge mode is off: {address} is given back"),
-        "each app answers at its own server's address again".to_owned(),
-    )
 }
 
 #[cfg(test)]

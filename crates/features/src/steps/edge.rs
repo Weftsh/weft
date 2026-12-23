@@ -10,7 +10,7 @@ use std::time::Duration;
 use cucumber::{given, then, when};
 use weft_contracts::{AgentHello, EdgePass, RoutingTable};
 use weft_domain::TeamId;
-use weft_ports::{CloudStore, SpreadStore};
+use weft_ports::{CloudStore, ProviderError, SpreadStore};
 
 use super::failover::STARTED;
 use super::placement::agent_call;
@@ -84,6 +84,12 @@ async fn asks_for_its_table(world: &mut Weft, memory_mb: u64) {
 fn it_carries(world: &mut Weft, address: String) {
     let table = world.routing_table.as_ref().expect("no server asked for its routing table");
     assert_eq!(table.edge.as_ref().map(|role| role.address.to_string()), Some(address), "{table:?}");
+}
+
+#[then("it carries no edge address")]
+fn it_carries_none(world: &mut Weft) {
+    let table = world.routing_table.as_ref().expect("no server asked for its routing table");
+    assert_eq!(table.edge, None);
 }
 
 #[then(regex = r"^it passes (\S+) to (\S+)$")]
@@ -278,6 +284,18 @@ pub(super) async fn look_at_the_edge(world: &Weft) {
     for (whose, outcome) in weft_control_plane::edge::edge_every_team(state, &probe, STARTED).await {
         outcome.unwrap_or_else(|error| panic!("{whose:?}'s edge: {error}"));
     }
+}
+
+/// The same pass while the cloud does not answer when it is asked to move the address.
+#[when("Weft looks at the edge, and the cloud does not answer when it is asked to move the address")]
+async fn the_cloud_does_not_answer(world: &mut Weft) {
+    let cloud = world.cloud.as_ref().expect("no cloud");
+    cloud.fail_routing(Some(ProviderError::Unavailable("the request timed out".to_owned())));
+    let state = world.control_plane.as_ref().expect("the control plane is not running");
+    let probe = super::failover::scenario_routers(world);
+    let looked = weft_control_plane::edge::edge_every_team(state, &probe, STARTED).await;
+    assert!(looked.iter().any(|(_, outcome)| outcome.is_err()), "it was not asked: {looked:?}");
+    cloud.fail_routing(None);
 }
 
 #[then(regex = r#"^it prints "(.+)", each server by its id$"#)]
