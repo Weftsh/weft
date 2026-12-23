@@ -38,7 +38,7 @@ function Report({ from, report }: { from: string; report: ImportReport }) {
           <h3 className="text-sm font-semibold">Not carried over</h3>
           <ul aria-label="Not carried over" className="grid list-disc gap-1 pl-5 text-sm">
             {report.not_carried_over.map((line) => (
-              <li key={line} className="break-words">
+              <li key={line}>
                 <Words text={line} />
               </li>
             ))}
@@ -50,7 +50,7 @@ function Report({ from, report }: { from: string; report: ImportReport }) {
           <h3 className="text-sm font-semibold">The switch from Vercel</h3>
           <ol aria-label="The switch from Vercel" className="grid list-decimal gap-1 pl-5 text-sm">
             {steps.map((step) => (
-              <li key={step} className="break-words">
+              <li key={step}>
                 <Words text={step} />
               </li>
             ))}

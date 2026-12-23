@@ -813,8 +813,8 @@ December 2026.
 
 `tools/e2e/up.sh` starts `tools/e2e/vercel.mjs` on :4703, which answers the three calls an import makes to
 Vercel's API (the project, its variables decrypted, its domains) and points the control plane at it with
-`WEFT_VERCEL_API_URL`. Every token but one starting `bad-` sees two projects: `storefront`, linked to `acme/shop`,
-and `loose`, linked to nothing.
+`WEFT_VERCEL_API_URL`. Every token but one starting `bad-` sees three projects: `storefront`, linked to `acme/shop`,
+`long-names`, whose one variable has a name wider than a phone, and `loose`, linked to nothing.
 
 ```sh
 umask 077; [ -f $E/vercel-token ] || openssl rand -hex 16 > $E/vercel-token
