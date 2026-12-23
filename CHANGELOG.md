@@ -15,6 +15,27 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   0248).
 - **`weft app-key rotate`, and a change to production's variables, deploy a promoted preview's code again** where that is
   what production serves, not the production branch's code from before it (decision 0248).
+- **With autoscaling on, apps move off a full server onto an almost empty one**, one at a time, until no two are 30 points
+  of their memory apart. At the account's limit this makes room before Weft says that it holds. An app moves for this
+  once a day at most; one from a folder, or pinned by a custom domain, stays. `weft activity` names each move with both
+  servers' shares, and `weft clouds scaling <cloud> dry-run` only says what would move (decision 0246).
+- **A new app goes to a server with nothing to do**, not to one that is in the middle of a build because it has more free
+  memory. Several new apps deployed at once spread over the servers that are free, where one server got them all and built
+  them one after the other. `weft deploy --dry-run` names the server by the same rule. An app that is placed stays where it
+  is (decision 0247).
+
+### Apps on several servers
+
+- With edge mode on, the address moves first to a server whose agent says that its router passes on every app. A server
+  that has just joined, or that cannot fetch its routing table, may not do so yet: it takes the address only when no
+  server that does can, and never from a quiet server whose router answers. Until your servers have this release's
+  agent, the address moves as before, but a quiet server whose router answers keeps it past 0.1.13's five minutes
+  (decision 0086).
+
+## 0.1.13 (2026-12-23)
+
+### Control plane
+
 - **`WEFT_DATABASE_MAX_CONNECTIONS` is now every connection the control plane opens to its database**, 10 unless set. It
   opened up to 20 more for teams' locks. If you set it to 2, 3 or 4, set it to 5 or more before you update: it does not
   start with fewer (decision 0244).
@@ -33,14 +54,6 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - **The autoscaler counts the memory waiting apps need together.** Three new apps that each fit into the same last gap
   counted as none waiting, and no server was added for the two that do not fit. Apps of a failed server take the room
   there is first, then new apps, the oldest deploy first (decision 0025).
-- **With autoscaling on, apps move off a full server onto an almost empty one**, one at a time, until no two are 30 points
-  of their memory apart. At the account's limit this makes room before Weft says that it holds. An app moves for this
-  once a day at most; one from a folder, or pinned by a custom domain, stays. `weft activity` names each move with both
-  servers' shares, and `weft clouds scaling <cloud> dry-run` only says what would move (decision 0246).
-- **A new app goes to a server with nothing to do**, not to one that is in the middle of a build because it has more free
-  memory. Several new apps deployed at once spread over the servers that are free, where one server got them all and built
-  them one after the other. `weft deploy --dry-run` names the server by the same rule. An app that is placed stays where it
-  is (decision 0247).
 
 ### Dashboard
 
@@ -136,11 +149,6 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   a minute, though it served its visitors, and with every agent out of reach the names left the address altogether. A
   server whose router does not answer either is replaced as before, at most 10 seconds later, and the activity log says
   which it was. A control plane that has just started waits a minute before it moves an address for quiet.
-- With edge mode on, the address moves first to a server whose agent says that its router passes on every app. A server
-  that has just joined, or that cannot fetch its routing table, may not do so yet: it takes the address only when no
-  server that does can, and never from a quiet server whose router answers. Until your servers have this release's
-  agent, the address moves as before, but a quiet server whose router answers keeps it past the five minutes above
-  (decision 0086).
 - In edge mode, an app that calls another app of its team by its public name over plain HTTP is answered as anybody else
   is. From one of the team's edge servers it could get "No app is deployed at" that name, where the app runs on another
   server (decision 0086).
