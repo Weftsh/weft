@@ -591,3 +591,7 @@ A new one goes at the end, under 600 characters; what takes more goes to `docs/s
   a step's cache mounts to folders of its own and refuses a bind mount out of the build's. To run them with 26.04's here:
   unpack its `buildah`, `libgpgme45`, `libsubid5`, `libassuan9`, `libc6` and `netavark` from `archive.ubuntu.com` into one
   folder, sums checked, and in `unshare -m` mount an overlay of its `usr` over `/usr`. Install none of them.
+- A command ends half way with exit code 143 or 144 and no message, or `up.sh` or `down.sh` "kills the shell": a `pkill -f`
+  in it matched the shell itself, whose command line (`bash -c "<all of it>"`) holds the pattern. Use `pkill -x <name>` (15
+  characters at most), or a pattern that starts with `^`; `cargo xtask check` refuses the rest in scripts, workflows and
+  `docs/e2e.md`. `tools/lib/e2e-stop.sh` stops the test stack.

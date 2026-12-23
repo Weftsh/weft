@@ -141,6 +141,8 @@ export interface SmokeTest {
 export interface Deployment {
   readonly id: string;
   readonly branch: string;
+  /** On production's own build of a preview that was promoted (decision 0248): that preview. */
+  readonly promoted_from?: string;
   readonly commit?: string;
   /** The commit's subject line (first line of its message), when known. */
   readonly commit_title?: string;

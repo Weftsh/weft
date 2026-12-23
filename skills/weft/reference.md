@@ -1008,7 +1008,7 @@ Read what a deployment's build printed, with secrets redacted: the newest 2,000 
 
 ## `weft promote`
 
-Point production at a ready deployment, without rebuilding while its server has its build.
+Point production at a ready deployment: one of production's without rebuilding while its server has its build; a preview built again first, with production's variables and key.
 
 - HTTP: `POST /v1/projects/{name}/deployments/{id}/promote`
 - MCP tool: `promote_deployment`

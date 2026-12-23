@@ -1,5 +1,5 @@
 #!/bin/bash
-# Every app stays reachable while the edge address moves (decision 0086; docs/e2e.md, flow 198): tools/e2e/up.sh's stack
+# Every app stays reachable while the edge address moves (decision 0086; docs/e2e.md, flow 199): tools/e2e/up.sh's stack
 # without srv_a, and three servers made in the Hetzner stand-in, each this build's agent and router in a network of its
 # own, with one app on each and its certificate from the ACME stand-in. A visitor asks each app every second at the edge
 # address, which this machine routes to the server the stand-in says holds it.

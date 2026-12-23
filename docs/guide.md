@@ -79,7 +79,7 @@ variables does, so its app is given the new one once that deploy is live. Visito
 app's own calls to Weft (its jobs and files) are refused until then, and a job already queued is still delivered to
 the app that holds the old key. `weft app-key show shop` says when the key was last rotated, by whom, and whether
 production holds the key now in use: production rolled back to a deploy from before the rotation does not, until it is
-deployed again. Rotating needs a token that reaches production, and an app's own key cannot rotate it (decision 0187).
+deployed again. Production that serves a promoted preview is deployed again as that. Rotating needs a token that reaches production, and an app's own key cannot rotate it (decision 0187).
 The project's Settings tab in the dashboard says the same on its "Production key" line, and rotates the key once the
 project's name is typed.
 
@@ -297,8 +297,17 @@ was first deployed on runs it, with a bucket or without.
 `weft deployments list shop` lists a project's deployments, production's marked. `weft rollback shop` puts production
 back on the deployment it served before, and `weft promote shop <id>` on any that is ready; the project's
 Deployments tab in the dashboard does both. Neither builds anything where the server still has that deployment's build:
-production serves it within seconds, with the variables it was built with. After a rollback, production stays put: builds
-of the production branch that finish wait, and none goes live until someone promotes a deployment, which lets the next
+production serves it within seconds, with the variables it was built with.
+
+A preview is the exception. `weft promote shop <a preview's id>` builds its commit again as production's, with
+production's variables and production's own `WEFT_TOKEN`, and production serves that build once it is ready. Until then,
+and if the build fails, it goes on serving what it did. The preview stays as it was, at its own address, with a preview's
+variables and key. One deployed from a folder has no commit to build again, so promoting it is refused: deploy the folder
+to the production branch instead. An app that was promoted before Weft did this still runs with the preview's variables
+and key: `weft app-key show shop` says so, and promoting it again ends it. A rollback passes over it, to the deployment
+production served before (decision 0248).
+
+After a rollback, production stays put: builds of the production branch that finish wait, and none goes live until someone promotes a deployment, which lets the next
 ones go live by themselves again (decision 0040). Both need a token that reaches production. What to do when something
 else goes wrong, Weft itself included, is in [self-hosting](self-hosting.md#when-something-goes-wrong).
 
@@ -307,9 +316,7 @@ from the team's bucket or builds it again from the same commit, once any build a
 until that is done it goes on serving the deployment it served before (decision 0036). So visitors still get the one
 you left for as long as the build takes, and while it fails, which is tried again every ten minutes.
 `weft deployments list shop` and the Deployments tab say which one they get, and why the build failed (decision 0222). A
-deployment made from a folder has no commit to build again, so only the
-server it was first deployed on runs it: where production runs on another, deploy the folder to production in place of
-promoting its preview, which that server never gets.
+deployment made from a folder has no commit to build again, so only the server it was first deployed on runs it.
 
 ### Builds: frameworks, Node and the build cache
 
@@ -580,8 +587,8 @@ Every build also sees the variables Vercel gives its builds, which frameworks ma
 folder). A variable the project or its deploy file sets wins, so `weft env set shop CI 0` builds with `CI=0`
 (decision 0138). A Nitro or Nuxt build sees all but `VERCEL` and `VERCEL_ENV`, so it builds the server Weft runs. With `CI=1` a lockfile out of step with `package.json` fails pnpm's and Yarn's install, as it does on
 Vercel. Builds also see where the deploy is reached and which it is: `VERCEL_URL` and `VERCEL_BRANCH_URL` (the
-branch's own address, `<branch>--<project>.<previews domain>`), `VERCEL_PROJECT_PRODUCTION_URL` (the shortest of the
-project's custom domains, or else its name on the platform's domain), `VERCEL_PROJECT_ID` and `VERCEL_DEPLOYMENT_ID`;
+branch's own address, `<branch>--<project>.<previews domain>`; both production's for a preview you promoted),
+`VERCEL_PROJECT_PRODUCTION_URL` (the shortest of the project's custom domains, or else its name on the platform's domain), `VERCEL_PROJECT_ID` and `VERCEL_DEPLOYMENT_ID`;
 the `ignoreCommand` also gets `VERCEL_GIT_PREVIOUS_SHA`, the commit the branch last went live with. The running app,
 its crons' commands and `weft run` see all of these but `CI` and the previous commit, so Next.js names the deploy's
 own address in its Open Graph images and Auth.js trusts the host it is reached at; an app from a Dockerfile sees none

@@ -240,9 +240,7 @@ async fn a_promoted_preview_that_fails_to_build_on_the_target_cancels_production
     let job = claimed["job"]["id"].as_str().expect("srv_2 has more room, and takes the previews");
     let built = json!({"server": "srv_2", "succeeded": true, "commit": "d".repeat(40)});
     agent(&plane.app, &format!("/v1/agent/jobs/{job}/report"), built).await;
-    let promote = format!("/v1/projects/shop/deployments/{preview}/promote");
-    let (status, live) = authed(&plane.app, Method::POST, &promote, None).await;
-    assert_eq!(status, StatusCode::OK, "{live}");
+    super::standing_in_tests::points_at(&plane.state, "shop", preview).await;
     let id = plane.drain().await;
     let missing = json!({"server": "srv_2", "folder": "a-new-folder",
         "missing": [{"project": "prj_1", "revision": preview}]});

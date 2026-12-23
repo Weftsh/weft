@@ -209,7 +209,7 @@ pub const OPERATIONS: &[Operation] = &[
         cli: &["promote"],
         mcp_tool: "promote_deployment",
         effect: Effect::OVERWRITES.outside().strangers(),
-        summary: "Point production at a ready deployment, without rebuilding while its server has its build",
+        summary: "Point production at a ready deployment: one of production's without rebuilding while its server has its build; a preview built again first, with production's variables and key",
         inputs: &[PROJECT, Input { name: "id", summary: "The deployment's id", required: true, flag: false }],
     },
     Operation {
