@@ -17,6 +17,7 @@ use weft_domain::{Caller, IdempotencyScope};
 
 use crate::analytics::DryRun;
 use crate::http::{Failure, Team};
+use crate::scopes::refused_to_its_session;
 use crate::state::{AppState, Stores};
 use crate::writing::{ONCE, watched};
 
@@ -32,7 +33,10 @@ pub(crate) async fn once_per_key<S: Stores>(
     // A folder's archive (decision 0096) is taken once whatever is sent again, and is far too large to keep.
     let archive = request.extensions().get::<MatchedPath>().map(MatchedPath::as_str)
         == Some(weft_contracts::uploads::SEND_ROUTE.1);
-    let Some(key) = key.filter(|_| request.method() != Method::GET && !archive) else {
+    // A member's keys are theirs by token and browser alike, and the answer kept under one may hold a token: what their
+    // session is refused is refused further in, never answered from here.
+    let refused = refused_to_its_session(&request).is_some();
+    let Some(key) = key.filter(|_| request.method() != Method::GET && !archive && !refused) else {
         return run(request, next).await.0;
     };
     let Ok(key) = key else {

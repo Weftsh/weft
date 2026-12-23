@@ -16,6 +16,12 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ### Dashboard
 
+- A browser's session is refused making a token (`tokens.create`) and running a command (`runs.create`), as it is
+  refused reading a project's variables: the answer is 403 and names `weft tokens create` or `weft run`, and the
+  activity log has the refusal. Nor is it given again, under an idempotency key, a token its person's CLI made. "New
+  token" on the Team page writes the command instead, to run where you ran `weft login`, and the list shows the token
+  within seconds. Your own tokens, agents' and the operator's may do what they could. A test asks for both with a
+  session, in every form they take.
 - While the control plane restarts, a page that cannot read from it says that it did not answer, and to try again in a
   moment. It showed an empty red box.
 

@@ -154,8 +154,8 @@ export type OperationId = keyof Inputs;
 /** What only the operator's token may do: no browser's session is ever allowed it. */
 export type OperatorOperationId = "abuse.list" | "abuse.takedown" | "abuse.restore" | "abuse.dismiss" | "agents.rollout" | "agents.halt" | "secret_key.status";
 
-/** What hands out a secret no browser's session is given: a token's alone. */
-export type TokenOperationId = "env.pull";
+/** What is refused to every browser's session: a token's alone. */
+export type TokenOperationId = "env.pull" | "runs.create" | "tokens.create";
 
 /** What a browser's session may be allowed, as a member of a team. */
 export type SessionOperationId = Exclude<OperationId, OperatorOperationId | TokenOperationId>;
@@ -241,7 +241,6 @@ export const ROUTES: { readonly [Id in SessionOperationId]: readonly [Method, st
   "bypass.revoke": ["DELETE", "/v1/projects/{name}/bypass-tokens/{id}"],
   "logs.get": ["GET", "/v1/projects/{name}/logs", "after?", "lines?"],
   "logs.whole": ["GET", "/v1/projects/{name}/logs/whole"],
-  "runs.create": ["POST", "/v1/projects/{name}/runs", "command", "deployment?"],
   "runs.get": ["GET", "/v1/projects/{name}/runs/{id}", "after?"],
   "metrics.get": ["GET", "/v1/projects/{name}/metrics", "deployment?", "minutes?"],
   "metrics.full": ["GET", "/v1/projects/{name}/metrics/full"],
@@ -260,7 +259,6 @@ export const ROUTES: { readonly [Id in SessionOperationId]: readonly [Method, st
   "servers.undrain": ["POST", "/v1/servers/{id}/undrain"],
   "servers.rotate_key": ["POST", "/v1/servers/{id}/rotate-key"],
   "servers.revoke_key": ["POST", "/v1/servers/{id}/revoke-key"],
-  "tokens.create": ["POST", "/v1/tokens", "name", "project", "reach?", "days?"],
   "tokens.list": ["GET", "/v1/tokens"],
   "tokens.revoke": ["DELETE", "/v1/tokens/{id}"],
   "alerts.list": ["GET", "/v1/alerts"],

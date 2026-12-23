@@ -8,6 +8,7 @@
 import { useState } from "react";
 
 import { Button } from "./button.tsx";
+import { Words } from "./words.tsx";
 
 export function Command({
   caption,
@@ -31,7 +32,9 @@ export function Command({
   }
   return (
     <figure className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2">
-      <figcaption className="min-w-0 wrap-anywhere text-sm">{caption}</figcaption>
+      <figcaption className="min-w-0 wrap-anywhere text-sm">
+        <Words text={caption} />
+      </figcaption>
       {/* Focusable, so a keyboard can scroll a long script. */}
       <pre
         {...(secret ? { "data-agent-hidden": "" } : {})}

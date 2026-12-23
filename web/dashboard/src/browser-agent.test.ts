@@ -73,7 +73,6 @@ test("a button that changes something is left to a person, or named with why an 
 
 test("a secret shown once is out of an agent's sight", () => {
   for (const id of [
-    "tokens.create",
     "bypass.create",
     "share.create",
     "env.export",
