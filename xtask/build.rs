@@ -11,7 +11,10 @@ const GIVEN: [(&str, &str); 3] = [("root", "root"), ("files", "files"), ("code",
 
 fn main() -> Result<(), Box<dyn Error>> {
     println!("cargo::rerun-if-changed=src/security");
-    let folder = Path::new(&std::env::var("CARGO_MANIFEST_DIR")?).join("src/security");
+    let here = std::env::var("CARGO_MANIFEST_DIR")?;
+    // The files written below are named by their whole path: `src/other_tree.rs` asks whose they are.
+    println!("cargo::rustc-env=WEFT_XTASK_CHECKS_OF={here}");
+    let folder = Path::new(&here).join("src/security");
     let mut files = std::fs::read_dir(&folder)?
         .map(|entry| Ok(entry?.path()))
         .collect::<Result<Vec<_>, std::io::Error>>()?;
