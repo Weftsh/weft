@@ -186,31 +186,13 @@ one() { # everything as it should be, and a visitor who asks every second from h
   for n in 1 2 3; do echo "  server $n has the certificates of: $(cd "$E/data-$n/certs" && echo *.json | sed 's/\.json//g')"; done
   sleep 20
 }
-summary() { # how each app was answered, step by step
+summary() { # how each app was answered, step by step: a request missed outside step 5 is WRONG
   local app
   for app in $APPS; do kill "$(cat "$E/pids/visitor-$app")"; done
   wait_for_visitors
   echo; say "== a request for each app every second, by step"
-  python3 -I - "$E" $APPS <<'P'
-import sys
-folder, *apps = sys.argv[1:]
-steps = [(int(at), title.strip()) for at, title in (line.split(" ", 1) for line in open(f"{folder}/steps"))]
-for i, (begun, title) in enumerate(steps):
-    ended = steps[i + 1][0] if i + 1 < len(steps) else float("inf")
-    print(f"  {title}")
-    for app in apps:
-        rows = [line.rstrip("\n").split(" ", 2) for line in open(f"{folder}/asked-{app}")]
-        rows = [(int(at), int(took), said) for at, took, said in rows if begun <= int(at) < ended]
-        missed = [row for row in rows if not row[2].startswith("200 ")]
-        line = f"    {app}: {len(rows) - len(missed)} of {len(rows)} answered 200"
-        if rows:
-            line += f", the slowest in {max(took for _, took, _ in rows)} ms"
-        if missed:
-            after = [at for at, _, said in rows if at > missed[-1][0]]
-            until = f"to {(after[0] - begun) / 1000:.0f} s" if after else "to its end"
-            line += f"; not from {(missed[0][0] - begun) / 1000:.0f} s {until}: " + "; ".join(sorted({said for _, _, said in missed}))
-        print(line)
-P
+  # shellcheck disable=SC2086
+  python3 -I "$ROOT/tools/lib/edge_requests.py" "$E" $APPS || WRONG=1
 }
 wait_for_visitors() { local app; for app in $APPS; do tail --pid="$(cat "$E/pids/visitor-$app")" -f /dev/null; done; }
 moved() { # as soon as the third has it: the first request for each app
@@ -227,7 +209,7 @@ cut() {
   moved 180; cut_off "$C"
   hold "all three answer, from the first request after the move" all_answer
   weft edge
-  for app in $APPS; do echo "  $(preview "$app"): $(visit "$(preview "$app")" "$EDGE" -o /dev/null -w '%{http_code}')"; done
+  for app in $APPS; do hold "$app's preview refuses a visitor who is not signed in, 401" refused "$app"; done
   hold "for six minutes, all three agents cut off, the address stays there and the names point at it" throughout 360 as_it_was "$C"
   hold "all three answer" all_answer
   step "4. all three agents are back"
@@ -235,10 +217,14 @@ cut() {
   hold "all three are online" within 60 online 3
   hold "for two minutes nothing moves" throughout 120 as_it_was "$C"
   hold "all three answer" all_answer
-  for app in $APPS; do hold "$app's access log shows the visitor, $VISITOR" seen "$app"; done
+  for app in $APPS; do hold "$app's access log shows that refusal, and the visitor's own address" seen "$app"; done
   weft edge; weft activity
 }
-seen() { "$BIN/weft" logs "$1" --lines 1000 | grep "$VISITOR"; }
+refused() { # <app>: whether its preview, asked at the edge address, says 401
+  local code; code=$(visit "$(preview "$1")" "$EDGE" -o /dev/null -w '%{http_code}')
+  echo "  $(preview "$1"): $code"; [ "$code" = 401 ]
+}
+seen() { "$BIN/weft" logs "$1" --lines 1000 | grep -F "refused a request with no session or token from $VISITOR at "; } # <app>
 
 halted() {
   one
@@ -262,6 +248,7 @@ case "${1:-}" in
   down) down; exit ;;
   *) sed -n '2,17s/^# \{0,1\}//p' "$0"; exit 2 ;;
 esac
+[ "$(id -u)" = 0 ] || { echo "tools/e2e/edge.sh needs root: it makes networks for the servers"; exit 2; }
 [ "${KEEP:-0}" = 1 ] || trap down EXIT
 trap 'exit 143' INT TERM
 start
