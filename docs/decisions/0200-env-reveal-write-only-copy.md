@@ -89,14 +89,14 @@ to a token held to previews, one request had production's value copied to where 
   teams' worth for the control plane behind it (`crate::quotas`). It was one count for every team, which any one of them
   could spend. In-app feedback and browser errors had the same, and are counted by person and by address. A `static`
   that counts is refused by the Rust rule pack (`count-for-everybody`).
-- "A stolen session cookie alone does not yield both halves" is true since a session is no longer given `env.pull`
-  (decision 0042).
+- "A stolen session cookie alone does not yield both halves" takes two rules: a session is not given `env.pull`
+  (decision 0042), and an export waits until its address is as old as a session can be (the next section).
 
 ## Changed 22 December 2026: an export waits until its address is as old as a session can be
 
 An export went to any address the team had confirmed, and whoever holds a browser's session can name an address and
 confirm it. So the mail was a second channel only while the address was somebody else's: an export could give a session
-both halves, whatever the last line above says.
+both halves.
 
 - **An export is mailed only to an address confirmed at least 12 hours ago**, the length of a browser's session
   (`SESSION_LENGTH`; the rule is `export_address` in `crates/domain/src/alerts.rs`). A session is never made longer, so
@@ -115,3 +115,39 @@ both halves, whatever the last line above says.
 
 What it costs: a team that names its first address waits 12 hours for its first export. An address confirmed longer ago
 works as before, since `confirmed_at` was stored already.
+
+## Changed 23 December 2026: the rule for a browser's session, and what is accepted
+
+**A browser's session is given no token that acts on the API, no key a server calls in with, and no variable's value.** A
+session is a cookie. A script on a dashboard page, or whoever sits at a browser left signed in, can use it, so what a
+session is given is what they can take away.
+
+- **A token that acts on the API** is one that changes something or reads a variable's value. Letting an MCP client in to
+  read stays one click for a session (decision 0241): its token does neither.
+- **An encrypted export goes to an address confirmed for 12 hours or longer.** It is that long because a session lasts 12
+  hours and is never made longer: the session that named an address has ended before that address is mailed anything.
+
+Decision 0042, "what a session is given and refused, in one place", lists the operations and what needs a yes at GitHub.
+
+The rule is about what Weft answers. Two ways round it are open, and both are accepted:
+
+- **Whoever may deploy can have the app give its values away.** A session may deploy, and code that is deployed reads its
+  environment's variables, the app's own key (`WEFT_TOKEN`) among them. So a session can deploy code that prints them or
+  sends them somewhere.
+- **Whoever may connect a server can read the variables there.** A session may connect a server or a cloud account to the
+  team, and a server is given the variables of what it builds and runs. So whoever has root on a server they connected, or
+  holds the cloud account, can read them on it. This is accepted as deploying is, for the same reason.
+
+The reason: a trip to GitHub for each deploy, promote and server move would cost everybody more than it protects. These are
+what people do all day, and a session that may do none of them is no use. What holds instead is that the activity log says
+who did it and when, that another site cannot make a signed-in browser do either (decision 0042), and that a session ends
+after 12 hours.
+
+The log does not always say what it was done with:
+
+- **A deploy** names the project, and not the branch or the commit.
+- **A server connected** is not named by that entry. Once Weft installs it over SSH, the log has its id and its address.
+- **A cloud account connected** is not named, nor its provider. A server made in one is told by the provider alone.
+
+One test asks a session for everything it may ask for: `callers_session_tests.rs`, described in decision 0042. Another there
+holds what the log says of these.
