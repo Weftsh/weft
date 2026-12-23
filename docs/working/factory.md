@@ -26,8 +26,8 @@ pull request:     needs-qa -> needs-review -> review-pass -> merged -> deployed 
                       any of them can say needs-fix, and it starts at needs-qa again
 ```
 
-Every push starts at `needs-qa` again: QA's and the reviewer's verdicts each name one commit, and only the newest counts.
-One that only merges `main` gets a short check.
+Every push starts at `needs-qa` again: QA's and the reviewer's verdicts each name one commit, and count for that one. They
+still hold after merges of `main` that git makes by itself, and after nothing else ("What holds it").
 
 ## Labels: whose turn it is
 
@@ -81,6 +81,7 @@ use it. `cargo xtask check` holds this table to what is there.
 | `gates.sh` | Builder, fixer | When CI's answer has to be repeated here, in the background, and not before each push (decision 0250): it installs the tools the gates need, runs every gate the change reaches (`cargo xtask affected`), and says only what failed, why, and what repeats it |
 | `merge.py` | The merger | On each pull request it claimed: `--act` to merge the commit it looked at or hand it on, `--to-fixer "why"` when it cannot repair it. Its last line says what to do next |
 | `pictures.py` | QA tester | When a change has something to look at: it makes the page of the before and after pictures, and lists the files to publish. The pictures lie in a folder outside the repository |
+| `restart.py` | A workflow, `factory-restarts.yml`, every ten minutes. No agent | An agent did not come: see below. By hand without `--act` it only says what it would do. It needs `claim.py` beside it |
 | `usage.py` | A hook at the end of every run. Every agent whose session has more than one repository | There no hook runs, so it is the last command of all, after the next label: see below. It records how many tokens the run used (decision 0249) |
 
 Run them from `main`, whatever branch you are on. A branch may hold an older script, or a change to one that nobody
@@ -100,6 +101,23 @@ where the hook ran as well. No file of the branch you are on runs in it (`-I`, a
 cd <the checkout of weft> && git -c core.hooksPath=/dev/null fetch -q origin +refs/heads/main:refs/remotes/origin/main
 usage=$(git show origin/main:tools/factory/usage.py) && python3 -I -c "$usage"
 ```
+
+## When a start is lost
+
+A label starts its agent once, and that start can be lost, or late: agents have waited 35 minutes for their machine. So
+every ten minutes `restart.py` looks at every open pull request as it is. One that has `needs-qa`, `needs-fix` or
+`review-pass` for an hour, and that no agent claimed since, gets that label taken off and put on again, and so every hour
+until one comes (decision 0255).
+
+- **It leaves alone**: a draft, a pull request from a fork or with `hold`, one with a line that begins `Waits for #N` (in its
+  text, or in a comment by one of us) while #N is open, a label somebody else took off, and everything during `stop-all`.
+- **After three tries in a row** that started nobody, the open issue "Pull requests whose next agent does not start" names
+  it, with `needs-lundin`. There is one such issue for all of them. The tries go on.
+- **To start an agent again yourself**, or from the coordinator: `claim.py REPO LABEL NUMBER --to LABEL`, the same label
+  twice. It holds the lock the script looks for, and says `taken` when the label was put on or claimed in the last ten
+  minutes. Taking a label off and putting it on by hand holds no lock.
+- **A second start does no harm**: `claim.py` tells the agent that comes second `taken`. The reviewer that `needs-qa` starts
+  beside QA claims nothing, so a second one of those reads the change once more.
 
 ## Limits
 
@@ -134,9 +152,14 @@ Two kinds of change ask more of a verdict:
 ## What holds it
 
 GitHub asks every pull request to `main` for `gates`, `signed` and `factory` (decision 0242). `factory` is green when
-`review-pass` is on and both verdicts pass the newest commit, with `Architecture: sound` where that is asked. The merger
-asks for more than that: green CI and no conflict. A revert that undoes exactly the newest merge, and nothing in the
-database, needs no verdicts. Any other revert does: it starts at `needs-qa`.
+`review-pass` is on and both verdicts pass the newest commit, with `Architecture: sound` where that is asked. A verdict on
+an earlier commit counts while all that came after it are merges of a commit `main` has been at, each exactly what git
+makes of its two parents. Only `CHANGELOG.md`, `skills/weft/reference.md` and `docs/openapi.json` may differ, because CI
+compares them. `merge.py` holds that rule for the check and the merger both (decision 0256). What cannot be found out does
+not count, and a pull request with a data migration needs both verdicts on its newest commit.
+
+The merger asks for more than that: green CI and no conflict. A revert that undoes exactly the newest merge, and nothing
+in the database, needs no verdicts. Any other revert does: it starts at `needs-qa`.
 
 ## What the maintainer does
 

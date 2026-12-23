@@ -69,6 +69,7 @@ Feature: The dashboard: who may open a project's previews
     When I open the access of "gate-domain" signed in as "octocat"
     And I press "Make private"
     Then I see "gate-domain answers on gate-domain.example: remove its custom domains first"
+    And on a desktop, no word of "Public: visitors reach gate-domain at its own address" is split
     And the API says "gate-domain" is public
 
   Scenario: Share links are off until a member turns them on, a link lasts the days asked, and off stops them all

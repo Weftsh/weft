@@ -311,6 +311,10 @@ pub struct RoutingTable {
     /// This server's part in its team's edge, while it may come to hold the edge address or the edge names it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub edge: Option<crate::EdgeRole>,
+    /// Where the team's edge address is, for every server of the team; absent while the team has no edge, and from a
+    /// control plane that does not say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub edge_at: Option<crate::EdgeAt>,
     /// The wildcard this server's router proves by DNS-01 and serves every preview with (`*.<previews domain>`,
     /// decision 0101), while the control plane offers it to the server's team; absent, each preview gets a
     /// certificate of its own by HTTP-01.

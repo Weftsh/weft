@@ -75,6 +75,7 @@ mod tests {
             routers: Vec::new(),
             forwarding: Vec::new(),
             edge: None,
+            edge_at: None,
             wildcard: None,
             addresses: Vec::new(),
             calls: None,

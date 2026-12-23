@@ -48,7 +48,7 @@ function Ranked({ rows }: { rows: readonly FoldedRoute[] }) {
       {rows.map((row, index) => (
         <li key={row.folded ? "other" : row.route} className="grid gap-0.5 border-t border-border px-4 py-2">
           <div className="flex min-w-0 items-baseline justify-between gap-3 text-sm">
-            <p className="min-w-0 font-mono text-xs break-words">
+            <p className="min-w-0 font-mono text-xs">
               <span className="mr-2 tabular-nums text-muted-foreground">{index + 1}.</span>
               {row.folded ? row.route : <Path text={row.route} />}
             </p>
@@ -72,7 +72,7 @@ function FullTable({ name, rows }: { name: string; rows: readonly FoldedRoute[] 
       aria-label={`${name}'s busiest routes, every route`}
       className="max-h-80 overflow-auto border-t border-border"
     >
-      <table className="w-full text-right text-sm tabular-nums">
+      <table className="w-full text-right text-sm wrap-break-word tabular-nums">
         <thead className="sticky top-0 bg-card text-xs text-muted-foreground">
           <tr>
             {["Route", "Requests", "Share", "4xx", "5xx", "p95"].map((head) => (
@@ -85,7 +85,7 @@ function FullTable({ name, rows }: { name: string; rows: readonly FoldedRoute[] 
         <tbody>
           {rows.map((row) => (
             <tr key={row.folded ? `other:${row.route}` : row.route} className="border-t border-border">
-              <th scope="row" className="px-3 py-1 text-left font-mono text-xs font-normal break-words">
+              <th scope="row" className="px-3 py-1 text-left font-mono text-xs font-normal">
                 {row.folded ? row.route : <Path text={row.route} />}
               </th>
               <td className="whitespace-nowrap px-3 py-1">{count(row.requests)}</td>

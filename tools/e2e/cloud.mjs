@@ -12,11 +12,15 @@
 // does: it holds the agent's token, so write it to a file only you can read and never print it. It goes wrong once when
 // told to (`POST /stand-in/next` with the account's token and `{"create": "lost"}`, a server made whose answer never
 // comes, or `{"destroy": "refused"}`, a server that stays). Floating IPs are 95.217.0.50 up, public, so a control plane publishes them. Never for
-// production: point a control plane at it with
+// production. WEFT_E2E_CLOUD_NET=95.217.0 gives Hetzner's servers addresses there, their number last, in place of
+// 203.0.113's, and WEFT_E2E_CLOUD_ROUTES=1 routes a Floating IP on this machine to the server it is assigned to, before
+// the assignment is answered (`ip route`, so as root): for a flow whose servers are on this machine, each in a network
+// of its own (tools/e2e/edge.sh). Point a control plane at it with
 //   WEFT_HETZNER_API_URL=http://127.0.0.1:4702 WEFT_DIGITALOCEAN_API_URL=http://127.0.0.1:4702 \
 //   WEFT_VULTR_API_URL=http://127.0.0.1:4702
 // Usage: node tools/e2e/cloud.mjs [port]   (4702 by default; 0 picks one and prints it)
 
+import { execFileSync } from "node:child_process";
 import http from "node:http";
 
 const LOCATIONS = new Set(["fsn1", "nbg1", "hel1", "ash", "hil", "sin"]);
@@ -31,6 +35,9 @@ const SERVER_TYPES = [
   { name: "cax11", cores: 2, memory: 4, disk: 40, architecture: "arm", gross: "3.7900000000" },
   { name: "cx21", cores: 2, memory: 4, disk: 40, architecture: "x86", deprecated: true, gross: "5.0000000000" },
 ];
+
+/** The first three numbers of the address each of Hetzner's servers gets. */
+const NET = process.env.WEFT_E2E_CLOUD_NET || "203.0.113";
 
 /** token → id → server */
 const accounts = new Map();
@@ -131,7 +138,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (!LOCATIONS.has(body.location)) return refuse(res, 422, "invalid_input", `location '${body.location}' not found`);
     const id = next++;
-    const made = { id, name: String(body.name), labels: body.labels ?? {}, location: body.location, ip: `203.0.113.${id % 250}` };
+    const made = { id, name: String(body.name), labels: body.labels ?? {}, location: body.location, ip: `${NET}.${id % 250}` };
     made.userData = String(body.user_data ?? "");
     servers.set(id, made);
     if (goesWrong(token, "create", "lost")) return req.socket.destroy();
@@ -186,6 +193,9 @@ const server = http.createServer(async (req, res) => {
   if (req.method === "POST" && ip?.[2]) {
     const body = JSON.parse((await readBody(req)) || "{}");
     if (!servers.has(Number(body.server))) return refuse(res, 404, "not_found", "server not found");
+    if (process.env.WEFT_E2E_CLOUD_ROUTES === "1") {
+      execFileSync("ip", ["route", "replace", `${address.ip}/32`, "via", servers.get(Number(body.server)).ip]);
+    }
     address.server = Number(body.server);
     return send(res, 201, { action: { id: next++, command: "assign_floating_ip", status: "running" } });
   }

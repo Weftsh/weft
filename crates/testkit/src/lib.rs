@@ -23,6 +23,7 @@ pub mod change_feed;
 pub mod cloud_store;
 pub mod compute_provider;
 pub mod config_source;
+pub mod control_plane_log;
 mod deep;
 pub mod deployment_store;
 pub mod disk_write_store;
@@ -100,4 +101,4 @@ pub use local_ports::{ClosedPort, closed_port, free_port, free_ports, listener, 
 pub use project_settings::with_access;
 pub use run::{all_at_once, block_on};
 pub use temp_dir::TempDir;
-pub use traced::{TracedEvent, TracedSpan, traced};
+pub use traced::{TracedEvent, TracedSpan, heard_on_every_thread, traced, traced_through};

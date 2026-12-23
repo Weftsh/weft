@@ -22,6 +22,7 @@ impl InvitationStore for MemoryAccounts {
     }
 
     async fn invited(&self, account: &GitHubAccount) -> Result<Vec<Invitation>, AccountStoreError> {
+        self.reached()?;
         let members = lock(&self.members);
         let open =
             |i: &&Invitation| i.is_for(account) && !lists(&members, &i.team, &i.login, Some(account.id()));

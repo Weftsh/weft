@@ -65,28 +65,60 @@ export function fits(room: RoomLeft): string {
   return `room for ${productions} or ${previews}`;
 }
 
-/** What visitors get until production's server has the build of the deployment production points at (decision 0036),
- * named by its branch and commit, as its row is, for no row shows its id; and why the server's last build failed. */
+type Behind = NonNullable<Deployment["moving_over"]>;
+
+/** Whether visitors are answered by the server itself with the deployment production points at, unless it is behind. */
+const serves = (on: RunsOn) => on.runs_as === "home" || on.runs_as === "serving";
+
+/** "srv_1", "srv_1 and srv_2", "srv_1, srv_2 and srv_3". */
+const listed = (names: readonly string[]) =>
+  names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+
+/** What visitors get until each of production's servers that is `behind` has the build of the deployment production
+ * points at (decision 0036), named by its branch and commit, as its row is, for no row shows its id; and why a server's
+ * last build failed. Servers that say the same are told of together. It is only those servers' visitors where another of
+ * the `servers` production runs on serves the new one, or where the servers behind say different things. */
 export function movingOver(
-  { server, serves, failed }: NonNullable<Deployment["moving_over"]>,
+  behind: readonly Behind[],
   deployments: readonly Pick<Deployment, "id" | "branch" | "commit">[],
+  servers: readonly RunsOn[] = [],
 ): string {
-  const row = deployments.find((d) => d.id === serves);
-  const before = row === undefined ? serves : source(row);
-  const until = (end: string) => (before === undefined ? "" : ` Until it ${end}, visitors get ${before}.`);
-  return failed === undefined
-    ? `Not built on ${server} yet.${until("is")}`
-    : `${server} could not build it, and tries again.${until("can")} Why: ${failed}`;
+  const alike = new Map<string, Behind[]>();
+  for (const over of behind) {
+    const said = JSON.stringify([over.serves, over.failed]);
+    alike.set(said, [...(alike.get(said) ?? []), over]);
+  }
+  const elsewhere = servers.some((on) => serves(on) && !behind.some((over) => over.server === on.server));
+  const everyone = alike.size === 1 && !elsewhere;
+  return [...alike.values()]
+    .map((group) => stillOnTheOneBefore(group, deployments, everyone))
+    .map((said, at, all) => (at < all.length - 1 && !said.endsWith(".") ? `${said}.` : said))
+    .join(" ");
+}
+
+/** The words for servers that serve the same deployment meanwhile, and whose last build failed for the same reason. */
+function stillOnTheOneBefore(
+  group: readonly Behind[],
+  deployments: readonly Pick<Deployment, "id" | "branch" | "commit">[],
+  everyone: boolean,
+): string {
+  const names = group.map((over) => over.server);
+  const { serves: id, failed } = group[0] ?? {};
+  const row = deployments.find((d) => d.id === id);
+  const before = row === undefined ? id : source(row);
+  const visitors = everyone ? "visitors" : `${listed(names.map((name) => `${name}'s`))} visitors`;
+  const until = (end: string) => (before === undefined ? "" : ` Until ${end}, ${visitors} get ${before}.`);
+  if (failed === undefined) return `Not built on ${listed(names)} yet.${until("it is")}`;
+  const [tries, can] = names.length === 1 ? ["tries", "it can"] : ["try", "they can"];
+  return `${listed(names)} could not build it, and ${tries} again.${until(can)} Why: ${failed}`;
 }
 
 /** "Running on srv_1 and srv_2; srv_3 starting.", its home first, as `weft deployments list` says it; nothing for a
  * production on its home alone. */
 export function runsOn(servers: readonly RunsOn[]): string | undefined {
-  const serves = (on: RunsOn) => on.runs_as === "home" || on.runs_as === "serving";
   const serving = servers.filter(serves).map((on) => on.server);
   const others = servers.filter((on) => !serves(on)).map((on) => `${on.server} ${on.runs_as}`);
-  const last = serving.at(-1);
-  if (last === undefined || servers.length < 2) return undefined;
-  const running = serving.length === 1 ? last : `${serving.slice(0, -1).join(", ")} and ${last}`;
+  if (serving.length === 0 || servers.length < 2) return undefined;
+  const running = listed(serving);
   return others.length === 0 ? `Running on ${running}.` : `Running on ${running}; ${others.join(", ")}.`;
 }

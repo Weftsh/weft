@@ -113,6 +113,89 @@ Then("nothing scrolls sideways on a phone", async ({ page }) => {
   expect(overflow).toBeLessThanOrEqual(0);
 });
 
+/** A word Weft did not write (an address, a branch, a program's name), with nowhere in it to break a line. */
+export const longWord = (characters: number) => "w".repeat(characters);
+
+Then("I see the word of {int} characters", async ({ page }, characters: number) => {
+  await expect(page.getByText(longWord(characters))).toBeVisible();
+});
+
+// Text breaks inside a word where nothing else fits (`globals.css`), which a narrow column must not do to our own words.
+Then("on a phone, {string} is drawn on one line", async ({ page }, words: string) => {
+  await page.setViewportSize(PHONE);
+  const lines = await page.getByText(words, { exact: true }).evaluateAll((drawn) =>
+    drawn.map((element) => {
+      const range = document.createRange();
+      range.selectNodeContents(element);
+      return new Set([...range.getClientRects()].map((rect) => Math.round(rect.top))).size;
+    }),
+  );
+  expect(lines, `where "${words}" is drawn`).not.toHaveLength(0);
+  expect(Math.max(...lines), `lines "${words}" is drawn on`).toBe(1);
+});
+
+/** The words of `words`, where it is drawn, that stand on more than one line. */
+const splitWords = (page: Page, words: string) =>
+  page.getByText(words).evaluate((element) => {
+    const found: string[] = [];
+    const texts = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+    while (texts.nextNode()) {
+      const range = document.createRange();
+      for (const word of (texts.currentNode.textContent ?? "").matchAll(/[\p{L}\d]+/gu)) {
+        range.setStart(texts.currentNode, word.index);
+        range.setEnd(texts.currentNode, word.index + word[0].length);
+        if (range.getClientRects().length > 1) found.push(word[0]);
+      }
+    }
+    return found;
+  });
+
+Then("on a desktop, no word of {string} is split", async ({ page }, words: string) => {
+  await page.setViewportSize(DESKTOP);
+  expect(await splitWords(page, words), `words of "${words}" on more than one line`).toEqual([]);
+});
+
+// The widths between are where a row that is stacked on a phone first stands side by side, with the least room for it.
+Then(
+  "from desktop to phone widths, no word of {string} is split and nothing scrolls sideways",
+  async ({ page }, words: string) => {
+    for (const size of [DESKTOP, { width: 800, height: 800 }, { width: 640, height: 800 }, PHONE]) {
+      await page.setViewportSize(size);
+      expect(await splitWords(page, words), `words of "${words}" on more than one line at ${size.width}px`).toEqual([]);
+      const past = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+      expect(past, `pixels past the page's edge at ${size.width}px`).toBeLessThanOrEqual(0);
+    }
+  },
+);
+
+// What runs out of its own box is cut off by a row that hides it, where no sideways scroll tells of it: a branch did, on
+// Deployments and in its badge on Projects. So every line of the words is held against every box they stand in.
+Then("all of {string} can be read at desktop and phone widths", async ({ page }, words: string) => {
+  const drawn = page.getByText(words);
+  await expect(drawn.first()).toBeVisible();
+  for (const size of [DESKTOP, PHONE]) {
+    await page.setViewportSize(size);
+    const past = await drawn.evaluateAll((elements) =>
+      elements.map((element) => {
+        const range = document.createRange();
+        range.selectNodeContents(element);
+        const right = Math.max(...[...range.getClientRects()].map((line) => line.right));
+        const boxes: number[] = [];
+        for (let box: Element | null = element; box; box = box.parentElement)
+          boxes.push(box.getBoundingClientRect().right);
+        return Math.round(right - Math.min(...boxes));
+      }),
+    );
+    expect(Math.max(...past), `pixels of "${words}" past the box it stands in at ${size.width}px`).toBeLessThanOrEqual(
+      0,
+    );
+  }
+});
+
+Then("the button {string} is in view", async ({ page }, name: string) => {
+  await expect(page.getByRole("button", { name, exact: true })).toBeInViewport({ ratio: 1 });
+});
+
 // The tabs scroll sideways inside their row on a phone; the one that is open must not start out of sight.
 Then("opened on a phone, the open tab {string} is in view", async ({ page }, label: string) => {
   await page.setViewportSize(PHONE);

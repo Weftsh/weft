@@ -34,6 +34,15 @@ Feature: The dashboard: signing in and projects
     When a server builds every waiting deployment
     Then the project "up-live" no longer says "Building feature/login"
 
+  Scenario: A long branch that failed is read whole in the list
+    Given octocat is a member of the team
+    And the team has a project "long-branch" from "acme/long-branch"
+    And "long-branch" has two ready deployments of "main"
+    And the newest deployment of "long-branch", of the branch "fix_update_express_and_all_of_its_middleware_packages_to_latest_major", failed
+    When I open the dashboard
+    And I sign in with GitHub as "octocat"
+    Then all of "fix_update_express_and_all_of_its_middleware_packages_to_latest_major failed" can be read at desktop and phone widths
+
   Scenario: A project taken down says so and why, in the list and on its page, and offers no dead address or deploy
     Given octocat is a member of the team
     And the team has a project "down-shop" from "acme/down-shop"
