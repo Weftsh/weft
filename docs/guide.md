@@ -193,7 +193,8 @@ billed, and how to remove it. When the load is low, a server Weft made is draine
 first, one at a time (decision 0071), unless one fits nowhere or is a production that a custom domain reaches by
 that server's address, which only you can point elsewhere; then it is kept, and `weft activity` says why. `weft
 servers drain <server>` moves a server's apps off by hand (`weft servers undrain` stops it, letting the move under
-way finish), and `weft servers destroy` refuses a server that still runs any. Servers you connected yourself are never removed. A server whose agent has not called in 15 minutes after it was made
+way finish), and `weft servers destroy` refuses a server that still runs any. With edge mode on, one that visitors still reach by the
+edge address is left draining until your provider has moved the address: destroy it again then. Servers you connected yourself are never removed. A server whose agent has not called in 15 minutes after it was made
 is given up on and destroyed, and a server whose creation went unanswered keeps its place under the limit until
 the provider is asked what it holds, within ten minutes, so nothing is billed unseen or made twice (decision 0038);
 until then `weft servers destroy` says it cannot tell yet, and asks you to try again.

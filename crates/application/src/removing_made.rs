@@ -2,7 +2,7 @@
 //! phase it is in, the machine is destroyed only once the server's record says it is retired, so an app is never left
 //! on one that is gone, and a machine that may exist is never forgotten.
 
-use weft_domain::{CloudServer, Connection, ServerRecord, unsettled};
+use weft_domain::{CloudServer, Connection, ServerRecord, Standing, unsettled};
 use weft_ports::{
     ActivityStore, AlertStore, Clock, CloudStore, ComputeProvider, DeploymentStore, DomainStore, EdgeStore,
     Ids, JobQueue, MetricStore, MoveStore, ProjectStore, Sealer, ServerStore, SpreadStore,
@@ -10,7 +10,7 @@ use weft_ports::{
 
 use crate::autoscaling::{AutoscaleError, Autoscaling};
 use crate::clouds::CloudError;
-use crate::server_removal::{Kept, retire_empty};
+use crate::server_removal::{Kept, drain_empty, retire_drained, retire_empty};
 
 impl<Sv, Cl, Q, A, Pr, D, Me, Dp, X, I, C> Autoscaling<'_, Sv, Cl, Q, A, Pr, D, Me, Dp, X, I, C>
 where
@@ -31,6 +31,9 @@ where
     /// agent calling in at that moment either keeps its server, which is then drained as any is, or finds it retired
     /// and is never placed on. And one whose provider never said whether it made it is settled first: it is asked what
     /// it holds, once no answer can still be on its way.
+    ///
+    /// One the team's edge keeps is left draining, so that the edge hands its part on, and is retired by whoever asks
+    /// once the address has left it: until then its agent goes on being told where the apps run (decision 0086).
     pub async fn remove<P: ComputeProvider>(
         &self,
         provider: &P,
@@ -47,11 +50,16 @@ where
             // It called in just now.
             record = self.record_of(&made).await?;
         }
-        if let Some(record) = record {
-            self.retire(&record).await?;
-        }
-        self.destroy_server(provider, &made).await?;
-        Ok(())
+        let Some(record) = record.filter(|r| r.standing != Standing::Retired) else {
+            return Ok(self.destroy_server(provider, &made).await?);
+        };
+        drain_empty(self.servers, &record).await.map_err(|kept| still_on(&record, kept))?;
+        let cloud = self.cloud();
+        let leave = async {
+            retire_drained(self.servers, &record).await.map_err(|kept| still_on(&record, kept))?;
+            Ok(cloud.destroy_server(provider, &made).await?)
+        };
+        self.leaving(provider, &made, leave).await
     }
 
     /// Retires `made`, a reservation settling kept, so that settling frees it. Its agent called in, so its machine was
@@ -73,10 +81,7 @@ where
     }
 
     async fn retire(&self, record: &ServerRecord) -> Result<(), AutoscaleError> {
-        retire_empty(self.servers, record).await.map_err(|kept| match kept {
-            Kept::RunsApps(apps) => AutoscaleError::RunsApps { server: record.id.to_string(), apps },
-            Kept::Store(error) => AutoscaleError::Servers(error),
-        })
+        retire_empty(self.servers, record).await.map_err(|kept| still_on(record, kept))
     }
 
     /// `server` with its machine's id, asked of the provider when its answer never came; nothing when it has no such
@@ -99,5 +104,13 @@ where
 
     async fn record_of(&self, server: &CloudServer) -> Result<Option<ServerRecord>, AutoscaleError> {
         Ok(self.servers.list(self.team).await?.into_iter().find(|record| record.id == server.id))
+    }
+}
+
+/// Why the server of `record` was kept, as the answer to who asked for its removal.
+fn still_on(record: &ServerRecord, kept: Kept) -> AutoscaleError {
+    match kept {
+        Kept::RunsApps(apps) => AutoscaleError::RunsApps { server: record.id.to_string(), apps },
+        Kept::Store(error) => AutoscaleError::Servers(error),
     }
 }

@@ -348,6 +348,29 @@ fn names_its_holder_and_standby_and_no_other_server() {
     assert!(!edge.names(&id("srv_3")));
 }
 
+/// `EdgeAddressToldMC.must-fail-retired` and `must-fail-arriving`: one that left would be told no more where the apps run.
+#[test]
+fn keeps_a_server_until_nobody_is_led_to_it() {
+    let now = Timestamp::from_millis(NOW);
+    let routes: BTreeSet<ServerId> = ["srv_1", "srv_2", "srv_3"].map(id).into();
+    let moving = EdgeRecord { routes, ..record(Some("srv_1"), Some("srv_4")) };
+    let kept = |edge: &EdgeRecord| {
+        let all = ["srv_1", "srv_2", "srv_3", "srv_4", "srv_5"];
+        all.into_iter().filter(|s| edge.keeps(&id(s), now)).collect::<Vec<_>>()
+    };
+    assert_eq!(kept(&moving), ["srv_1", "srv_2", "srv_3", "srv_4"]);
+    let arrived = EdgeRecord { routes: [id("srv_1")].into(), ..moving.clone() };
+    assert_eq!(kept(&arrived), ["srv_1", "srv_4"]);
+    let nobody = EdgeRecord { holder: None, standby: None, ..moving };
+    assert_eq!(kept(&nobody), ["srv_1", "srv_2", "srv_3"], "the names lead there still");
+    let left_at = |seconds: u64| EdgeRecord {
+        names_left: Some(Timestamp::from_millis(NOW - seconds * 1_000)),
+        ..nobody.clone()
+    };
+    assert_eq!(kept(&left_at(119)).len(), 3, "resolvers may still hold it");
+    assert!(kept(&left_at(120)).is_empty());
+}
+
 #[path = "edge_quiet_tests.rs"]
 mod quiet;
 

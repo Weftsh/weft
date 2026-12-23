@@ -8,12 +8,13 @@ use core::net::IpAddr;
 use std::time::Duration;
 
 use cucumber::{given, then, when};
+use weft_application::server_keys::ServerKeys;
 use weft_contracts::{AgentHello, EdgePass, RoutingTable};
 use weft_domain::TeamId;
 use weft_ports::{CloudStore, ProviderError, SpreadStore};
 
 use super::failover::STARTED;
-use super::placement::agent_call;
+use super::placement::{agent_call, agent_call_with};
 use super::projects::weft;
 use crate::world::{TOKEN, Weft};
 
@@ -69,9 +70,14 @@ fn of(world: &Weft, memory_mb: u64) -> String {
     found.map(|(id, _)| id.clone()).unwrap_or_else(|| panic!("no server called in with {memory_mb} MB"))
 }
 
+/// Asked for with the server's own key, as its agent does.
 async fn table_of(world: &Weft, memory_mb: u64) -> RoutingTable {
-    let path = format!("/v1/agent/routes?server={}", of(world, memory_mb));
-    serde_json::from_str(&agent_call(world, "GET", path, None).await).unwrap()
+    let server = of(world, memory_mb);
+    let path = format!("/v1/agent/routes?server={server}");
+    let state = world.control_plane.as_ref().expect("the control plane is not running");
+    let id = weft_domain::ServerId::parse(&server).unwrap();
+    let key = ServerKeys { auth: state.server_keys.as_ref() }.issue(&TeamId::first(), &id);
+    serde_json::from_str(&agent_call_with(world, key, "GET", path, None).await).unwrap()
 }
 
 #[when(regex = r"^the (\d+) MB server asks for its routing table$")]
@@ -266,6 +272,12 @@ fn nobody_calls(world: &mut Weft) {
 #[when(regex = r"^the (\d+) MB server's router does not answer either$")]
 fn router_does_not_answer(world: &mut Weft, memory_mb: u64) {
     assert!(world.routers_answering.remove(&address_of(memory_mb)), "it answered nothing before");
+}
+
+#[when(regex = r"^I destroy the (\d+) MB server$")]
+async fn i_destroy(world: &mut Weft, memory_mb: u64) {
+    let server = of(world, memory_mb);
+    world.last = Some(weft(world, &format!("weft servers destroy {server}"), TOKEN).await);
 }
 
 #[when(regex = r"^I drain the (\d+) MB server$")]

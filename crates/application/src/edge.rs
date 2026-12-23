@@ -5,20 +5,18 @@
 //! back once resolvers have let it go. Every half minute each team's edge is looked at: a holder or standby that can no
 //! longer hold it is replaced by compare-and-set, judged against the servers as they stand (`crate::edge_choosing`), and
 //! the provider is brought to the record under the team's edge lock (`Edge::bring_provider`, `crate::edge_moves`), as a
-//! server's destroy reads and acts under it (`guarded`).
+//! server's leaving reads and acts under it (`crate::edge_leaving`).
 
 // `core::net` holds addresses alone, no sockets.
 use core::net::IpAddr;
-use std::future::Future;
 
 use weft_domain::edge::{SortedOut, not_routed, region_of, sort_out, turned_off};
-use weft_domain::{Activity, CloudKind, CloudServer, EdgeRecord, ServerId, ServerRecord, TeamId, Timestamp};
+use weft_domain::{Activity, CloudKind, CloudServer, EdgeRecord, ServerId, ServerRecord, TeamId};
 use weft_ports::{
     ActivityStore, ActivityStoreError, AlertStore, Clock, CloudStore, ComputeProvider, EdgeStore,
     EdgeWritten, Ids, ProviderError, Sealer, ServerStore, ServerStoreError,
 };
 
-use crate::cloud_errors::lets_go;
 use crate::clouds::{CloudError, Clouds};
 
 /// Who an edge's entries in the activity log are from.
@@ -183,7 +181,7 @@ where
     /// Disconnects `kind`'s account, unless the team's edge address is there, on or not yet given back: only the
     /// account's token gives it back, and an address never given back is billed for ever and keeps edge mode from
     /// being turned on again. An address asked for that no edge holds is given back with the token as it goes. Read and
-    /// acted on under the team's edge lock, as a destroy is (`guarded`).
+    /// acted on under the team's edge lock, as a server's leaving is (`guarded`).
     pub async fn disconnect(
         &self,
         provider: &impl ComputeProvider,
@@ -290,47 +288,6 @@ pub(crate) fn on_already(edge: &EdgeRecord) -> EdgeError {
         Some(when) => EdgeError::TurningOff { address: edge.address, when },
         None => EdgeError::AlreadyOn(edge.address),
     }
-}
-
-/// Whether `server`, about to be destroyed at `now`, may go: not while the team's edge names it, nor while its address
-/// is routed to it and another server is to take it, or anybody is led there. With no holder there is none to wait for:
-/// the names point at the servers themselves, and once resolvers know it the provider takes the address off the machine
-/// it deletes, and the next holder is given it by the next pass. Read and acted on under the team's edge lock, with
-/// `destroy`, as the models' `Destroy` (`specs/tla/EdgeAddress.tla`, `specs/tla/EdgeGivenBack.tla`).
-pub(crate) async fn guarded<S, P, T>(
-    servers: &S,
-    provider: &P,
-    token: &str,
-    server: &CloudServer,
-    now: Timestamp,
-    destroy: impl Future<Output = Result<T, CloudError>>,
-) -> Result<T, CloudError>
-where
-    S: EdgeStore,
-    P: ComputeProvider,
-{
-    let held = servers.lock_edge(&server.team).await.map_err(|e| CloudError::Unavailable(e.to_string()))?;
-    let outcome = async {
-        let edge = servers.edge(&server.team).await.map_err(|e| CloudError::Unavailable(e.to_string()))?;
-        if let Some(edge) = edge.filter(|e| e.cloud == server.kind) {
-            let routed_here = match provider.address(token, &edge.address_id).await {
-                Ok(address) => address
-                    .routed_to
-                    .is_some_and(|to| server.machine.as_ref().is_some_and(|m| m.as_str() == to)),
-                Err(ProviderError::NotFound(_)) => false,
-                Err(error) => return Err(error.into()),
-            };
-            let led_here = edge.holder.is_some() || edge.leads_nobody_at().is_none_or(|at| now < at);
-            if edge.names(&server.id) || (routed_here && led_here) {
-                let (server, address) = (server.id.to_string(), edge.address);
-                return Err(CloudError::InEdge { server, address, when: lets_go(&edge) });
-            }
-        }
-        destroy.await
-    }
-    .await;
-    servers.unlock_edge(held).await;
-    outcome
 }
 
 #[cfg(test)]

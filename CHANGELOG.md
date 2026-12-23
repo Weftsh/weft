@@ -95,6 +95,9 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - With edge mode on, a server that hands the edge address on goes on answering for every app until your cloud provider has
   moved the address. While the provider was slow, out of reach or refused, visitors still arrived at a server that drained
   or lost its `prod` label, and it refused HTTPS for every app it does not run (decision 0086).
+- With edge mode on, a server is removed only once your cloud provider has moved the edge address away from it. The
+  autoscaler waits for that, and `weft servers destroy` leaves the server draining and says to ask again. Such a server
+  was no longer told of new deployments, and refused them to the visitors who still arrived there (decision 0086).
 - `weft rollback` and `weft promote` say "now serves" only where production's server said so. Otherwise they say that it
   moves over at once if it still has that deployment's build, and builds it again first if not. `weft deployments list`
   and the dashboard say which deployment visitors get meanwhile and, where that build failed, why; the activity log has a
