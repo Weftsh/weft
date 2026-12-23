@@ -5,7 +5,7 @@
 use cucumber::{then, when};
 use serde_json::{Value, json};
 
-use crate::browser::{AtGitHub, Browser, Page};
+use crate::browser::{AtGitHub, Browser, Lets, Page};
 use crate::world::Weft;
 
 const REDIRECT: &str = "http://localhost:1455/callback";
@@ -128,27 +128,58 @@ async fn registers(world: &mut Weft, name: &str, redirect: &str) {
     client(world).client_id = registered.2["client_id"].as_str().map(str::to_owned);
 }
 
-async fn answers(world: &mut Weft, login: String, mut browser: Browser, redirect: &'static str) {
-    let url = authorize_url(&api(world), client(world).client_id.as_deref().unwrap(), redirect);
-    let github =
-        std::sync::Arc::clone(world.github.as_ref().expect("the control plane has no GitHub sign-in"));
-    let (page, asked_on) = tokio::task::spawn_blocking(move || {
-        let person =
-            AtGitHub { github: &github, id: super::sign_in::github_id(&login), login: &login, orgs: &[] };
-        let page = browser.visit_until(&url, Some(&person), |at| at.starts_with(redirect));
-        (page, browser.asked_on)
-    })
-    .await
-    .unwrap();
+async fn answers(world: &mut Weft, login: String, browser: Browser, redirect: &'static str) {
+    let (page, browser) = opens(world, login, browser, redirect).await;
     assert!(page.url.starts_with(redirect), "the browser was not sent to the client: {page:?}");
+    hears(client(world), &page, &browser);
+}
+
+/// The client's listener, at the address `page` was sent to.
+fn hears(client: &mut McpClient, page: &Page, browser: &Browser) {
     let field = |name: &str| {
         let query = page.url.split_once('?').map(|(_, q)| q).unwrap_or_default();
         query.split('&').find_map(|pair| pair.strip_prefix(&format!("{name}="))).map(str::to_owned)
     };
     assert_eq!(field("state").as_deref(), Some("scenario-state"), "{}", page.url);
-    let (code, error) = (field("code"), field("error"));
-    let client = client(world);
-    (client.code, client.error, client.asked_on) = (code, error, asked_on);
+    (client.code, client.error) = (field("code"), field("error"));
+    client.asked_on.clone_from(&browser.asked_on);
+}
+
+/// Where the client's sign-in leads `browser`, with `login` at GitHub: to the client, or to a page it stays on.
+async fn opens(
+    world: &mut Weft,
+    login: String,
+    mut browser: Browser,
+    redirect: &'static str,
+) -> (Page, Browser) {
+    let url = authorize_url(&api(world), client(world).client_id.as_deref().unwrap(), redirect);
+    let github =
+        std::sync::Arc::clone(world.github.as_ref().expect("the control plane has no GitHub sign-in"));
+    tokio::task::spawn_blocking(move || {
+        let person =
+            AtGitHub { github: &github, id: super::sign_in::github_id(&login), login: &login, orgs: &[] };
+        (browser.visit_until(&url, Some(&person), |at| at.starts_with(redirect)), browser)
+    })
+    .await
+    .unwrap()
+}
+
+#[when(regex = r"^the MCP client is let do everything from that browser and GitHub says it is (\S+)$")]
+async fn let_do_everything_from_that_browser(world: &mut Weft, login: String) {
+    registers(world, "A scenario's client", "http://localhost/callback").await;
+    let browser = world.browser.take().expect("nobody is signed in to a browser").letting(Lets::Everything);
+    let (page, browser) = opens(world, login, browser, REDIRECT).await;
+    if page.url.starts_with(REDIRECT) {
+        hears(client(world), &page, &browser);
+    }
+    (world.page, world.browser) = (Some(page), Some(browser));
+}
+
+#[then(expr = "the browser says {string}, and the MCP client was sent nothing")]
+fn says_and_sent_nothing(world: &mut Weft, text: String) {
+    let page = world.page.as_ref().expect("no browser was used");
+    assert!(page.status == 403 && page.body.contains(&text) && page.via_github, "{page:?}");
+    assert!(!page.url.starts_with(REDIRECT), "{page:?}");
 }
 
 #[when("an MCP client connects with no token")]

@@ -12,7 +12,7 @@ use weft_contracts::CLI_TOKEN_PATH;
 
 use super::*;
 use crate::http::asked_at_github::tests::{confirmed_at_github, person};
-use crate::http::oauth::tests::{Answer, answer, asking, browser, code_in, register, send};
+use crate::http::oauth::tests::{Answer, allowed, asking, browser, code_in, register, send};
 use crate::http::router;
 use crate::http::tests::{State, state};
 
@@ -142,7 +142,7 @@ async fn an_mcp_clients_code_is_no_cli_code_and_the_clis_is_no_mcp_code() {
     let jar = browser(&state, "octocat", true).await;
     let redirect = "http://127.0.0.1:50123/callback";
     let client = register(&app, "Claude Code", &[redirect]).await;
-    let theirs = answer(&app, &jar, &asking(&client, redirect, "s"), "allow").await.location();
+    let theirs = allowed(&app, &github, ("octocat", &jar), &asking(&client, redirect, "s")).await;
     let mcp_verifier = "a-verifier-of-forty-three-characters-0123456";
     refused(&exchanging(&app, &code_in(&theirs), mcp_verifier).await);
     let as_mcp = crate::http::oauth::tests::exchange(&app, &code, &client, redirect, VERIFIER).await;

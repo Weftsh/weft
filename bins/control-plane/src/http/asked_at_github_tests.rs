@@ -30,8 +30,8 @@ pub(in crate::http) fn goes_on_to(page: &Answer) -> String {
 /// A browser that is at GitHub with one request.
 pub(in crate::http) struct Away {
     /// Its cookies, with the request's own.
-    jar: String,
-    state: String,
+    pub(in crate::http) jar: String,
+    pub(in crate::http) state: String,
     challenge: String,
 }
 
@@ -97,15 +97,15 @@ pub(in crate::http) fn person(login: &str) -> (u64, &str) {
 }
 
 /// A control plane, its GitHub, and the browser octocat, a member, is signed in to.
-struct World {
-    state: App,
-    app: Router,
-    github: Arc<FakeGitHub>,
-    jar: String,
+pub(in crate::http) struct World {
+    pub(in crate::http) state: App,
+    pub(in crate::http) app: Router,
+    pub(in crate::http) github: Arc<FakeGitHub>,
+    pub(in crate::http) jar: String,
 }
 
 impl World {
-    async fn at(clock: impl Clock + 'static) -> Self {
+    pub(in crate::http) async fn at(clock: impl Clock + 'static) -> Self {
         let github = Arc::new(FakeGitHub::default());
         let mut state = state().with_github(Arc::clone(&github));
         state.clock = Arc::new(clock);
@@ -114,7 +114,7 @@ impl World {
         Self { app: router(state.clone()), state, github, jar }
     }
 
-    async fn new() -> Self {
+    pub(in crate::http) async fn new() -> Self {
         Self::at(ManualClock::at(1_000_000)).await
     }
 
@@ -130,7 +130,7 @@ impl World {
 }
 
 /// Nothing was granted, and the page says why and what to do.
-fn assert_refused(answer: &Answer, status: StatusCode, why: &str) {
+pub(in crate::http) fn assert_refused(answer: &Answer, status: StatusCode, why: &str) {
     assert_eq!(answer.status, status, "{}", answer.body);
     assert!(answer.body.contains(why) && answer.body.contains("again"), "{}", answer.body);
     assert_eq!((goes_on_to(answer), answer.location()), Default::default());
@@ -315,14 +315,14 @@ async fn after_ten_minutes_it_has_run_out() {
     assert_refused(&on, StatusCode::GONE, "longer than ten minutes");
 }
 
-type Happens = Box<dyn FnOnce(&ManualClock) + Send>;
+pub(in crate::http) type Happens = Box<dyn FnOnce(&ManualClock) + Send>;
 
 /// A clock during whose `n`th reading something happens, so it happens at each moment the control plane could notice.
 #[derive(Default)]
-struct Meanwhile {
-    read: AtomicUsize,
-    then: Mutex<Option<(usize, Happens)>>,
-    clock: Option<ManualClock>,
+pub(in crate::http) struct Meanwhile {
+    pub(in crate::http) read: AtomicUsize,
+    pub(in crate::http) then: Mutex<Option<(usize, Happens)>>,
+    pub(in crate::http) clock: Option<ManualClock>,
 }
 
 impl Clock for Meanwhile {

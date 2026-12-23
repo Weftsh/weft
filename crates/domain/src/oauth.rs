@@ -7,9 +7,12 @@ use crate::client_access::READ_SCOPE;
 use crate::one_line::OneLine;
 use crate::time::Timestamp;
 
+pub use self::asked::ClientAsked;
 pub use self::code::{Allowed, IssuedCode};
 pub use self::redirect::{LoopbackRedirect, Redirect, WEB_REDIRECTS, WebRedirect};
 
+#[path = "oauth_asked.rs"]
+mod asked;
 #[path = "oauth_code.rs"]
 mod code;
 #[path = "oauth_redirect.rs"]
