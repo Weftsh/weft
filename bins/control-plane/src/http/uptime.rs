@@ -36,7 +36,8 @@ pub(super) async fn get<S: Stores>(
             outages: Vec::new(),
         }));
     }
-    let report = state.uptime().read(&project).await.map_err(|UptimeError::Unavailable(why)| {
+    let shown = super::canonical::LastKnown(&state);
+    let report = state.uptime_at(&shown).read(&project).await.map_err(|UptimeError::Unavailable(why)| {
         Failure::new(
             weft_contracts::ErrorCode::Unavailable,
             format!("uptime cannot be read right now: {why}"),

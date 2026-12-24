@@ -1494,7 +1494,7 @@ List the addresses the team's alerts are mailed to, each confirmed or waiting fo
 
 ## `weft alerts add`
 
-Mail the team's alerts (a server offline or back, production down or back up, the servers limit near, a takedown) to an address, once someone opens the link mailed to it and confirms.
+Mail the team's alerts (a server offline or back, production down or back up, a Weft release that broke apps, the servers limit near, a takedown) to an address, once someone opens the link mailed to it and confirms.
 
 - HTTP: `POST /v1/alerts`
 - MCP tool: `add_alert_address`

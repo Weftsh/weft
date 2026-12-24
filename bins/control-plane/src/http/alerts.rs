@@ -147,7 +147,8 @@ pub(super) async fn confirming<S: Stores>(
             "Confirm Weft alerts",
             &format!(
                 "<p>Mail the alerts of the Weft team <strong>{team}</strong> to <strong>{address}</strong>: a server \
-                 gone offline or back, production down or back up, the servers limit near, and a takedown.</p>\
+                 gone offline or back, production down or back up, a Weft release that broke apps, the servers limit \
+                 near, and a takedown.</p>\
                  <form method=\"post\" action=\"/alerts/confirm\"><input type=\"hidden\" name=\"token\" \
                  value=\"{token}\"><button type=\"submit\">Confirm</button></form>",
                 team = escape(team.as_str()),

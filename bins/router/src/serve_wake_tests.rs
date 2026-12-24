@@ -13,6 +13,7 @@ use axum::http::StatusCode;
 use axum::response::Response;
 use http_body_util::BodyExt;
 use serde_json::json;
+use tokio::sync::Notify;
 use tower::ServiceExt;
 use weft_adapter_fakes::ManualClock;
 use weft_contracts::{AgentAnswer, AgentCommand};
@@ -28,7 +29,8 @@ struct Agent {
     upstream: String,
     frozen: Vec<String>,
     said: Arc<Mutex<Vec<String>>>,
-    wake_takes: Duration,
+    /// Tells it the app it wakes is up; without one, the app is up at once.
+    up: Option<Arc<Notify>>,
     wake_fails: bool,
     /// It restarted: no router has said hello to it since, so it does nothing a router asks until one does.
     unheard: Arc<Mutex<bool>>,
@@ -44,6 +46,11 @@ impl Agent {
 
     fn said(&self) -> Vec<String> {
         self.said.lock().unwrap().clone()
+    }
+
+    /// From now on an app it wakes is up only once the test says so, by the signal this gives.
+    fn wakes_when_told(&mut self) -> Arc<Notify> {
+        Arc::clone(self.up.insert(Arc::default()))
     }
 
     /// Restarts, as an upgrade does: the apps keep running, and it has heard no hello.
@@ -79,7 +86,9 @@ impl AgentLink for Agent {
                 }
                 AgentCommand::Publish { .. } | AgentCommand::TakeBack { .. } => Ok(AgentAnswer::Done),
                 AgentCommand::Wake { .. } => {
-                    tokio::time::sleep(self.wake_takes).await;
+                    if let Some(up) = &self.up {
+                        up.notified().await;
+                    }
                     if self.wake_fails {
                         return Ok(AgentAnswer::Failed { reason: "the web process exited".to_owned() });
                     }
@@ -128,7 +137,7 @@ async fn server(frozen: &[&str]) -> (TempDir, Agent) {
         upstream: app().await,
         frozen: frozen.iter().map(|app| (*app).to_owned()).collect(),
         said: Arc::default(),
-        wake_takes: Duration::ZERO,
+        up: None,
         wake_fails: false,
         unheard: Arc::default(),
     };
@@ -228,7 +237,7 @@ async fn never_freezes_an_app_whose_answer_is_still_going_back() {
 #[tokio::test]
 async fn freezes_an_app_again_after_a_visitor_left_while_it_was_waking() {
     let (dir, mut agent) = server(&["prj_1/rev_1"]).await;
-    agent.wake_takes = Duration::from_millis(30);
+    let up = agent.wakes_when_told();
     let clock = Arc::new(ManualClock::at(0));
     let state = state(&dir, &agent, &clock);
     state.say_hello().await;
@@ -236,7 +245,12 @@ async fn freezes_an_app_again_after_a_visitor_left_while_it_was_waking() {
     let leaves = || tokio::time::timeout(Duration::from_millis(5), ask());
     assert!(leaves().await.is_err(), "it left before the app was up");
     // One that stays is served all the same, and one that leaves beside it takes nothing of its with it.
-    let (gone, stayed) = tokio::join!(leaves(), ask());
+    let leaves_and_then_it_is_up = async {
+        let gone = leaves().await;
+        up.notify_one();
+        gone
+    };
+    let (gone, stayed) = tokio::join!(leaves_and_then_it_is_up, ask());
     assert!(gone.is_err());
     assert_eq!(text(stayed.unwrap()).await, (StatusCode::OK, "hello from the app".to_owned()));
     clock.advance(Duration::from_secs(60));
@@ -247,7 +261,7 @@ async fn freezes_an_app_again_after_a_visitor_left_while_it_was_waking() {
 #[tokio::test]
 async fn shows_a_browser_the_waking_page_while_the_app_starts() {
     let (dir, mut agent) = server(&["prj_1/rev_1"]).await;
-    agent.wake_takes = Duration::from_millis(400);
+    let up = agent.wakes_when_told();
     let state = state(&dir, &agent, &Arc::new(ManualClock::at(0)));
     state.say_hello().await;
     let page = router(Arc::clone(&state)).oneshot(get("feature--shop.weft.test", true)).await.unwrap();
@@ -271,7 +285,7 @@ async fn shows_a_browser_the_waking_page_while_the_app_starts() {
     // The wake goes on without the browser; its reload finds the app, and nothing woke it twice.
     let again = router(Arc::clone(&state)).oneshot(get("feature--shop.weft.test", true)).await.unwrap();
     assert_eq!(text(again).await.0, StatusCode::SERVICE_UNAVAILABLE, "still starting");
-    tokio::time::sleep(Duration::from_millis(400)).await;
+    up.notify_one();
     let later = router(Arc::clone(&state)).oneshot(get("feature--shop.weft.test", true)).await.unwrap();
     assert_eq!(text(later).await, (StatusCode::OK, "hello from the app".to_owned()));
     assert_eq!(agent.said(), ["hello", "wake prj_1/rev_1"]);
