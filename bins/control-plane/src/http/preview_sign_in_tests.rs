@@ -1,11 +1,17 @@
 //! Signing in to a preview: where a grant is sent, and what it says of whoever it is for (decision 0014).
 
+use http_body_util::BodyExt;
+use tower::ServiceExt;
+use weft_adapter_fakes::AccountRead;
 use weft_application::NewProject;
-use weft_domain::TeamId;
+use weft_domain::{GitHubLogin, Invitation, TeamId};
+use weft_ports::InvitationStore;
 
 use super::*;
-use crate::http::reused_login_tests::{signing_in, signs_in_with, with_cookie};
+use crate::errors::Said;
+use crate::http::reused_login_tests::{signing_in, signs_in, signs_in_with, with_cookie};
 use crate::http::sign_in_tests::{get, send};
+use crate::state::InMemory;
 
 const HTTPS: &str = "https://cp.weft.test";
 /// A control plane someone runs on their own network, with nothing in front of it.
@@ -108,4 +114,129 @@ async fn a_grant_goes_over_https_and_says_only_the_organisations_the_policy_name
     let grant = PreviewGrant::decode(grant.split('&').next().unwrap(), |_, _| true).unwrap();
     assert_eq!(grant.groups.orgs().into_iter().collect::<Vec<_>>(), ["acme"]);
     assert!(grant.groups.teams().is_empty(), "{grant:?}");
+}
+
+/// Octocat's browser, signed in and on no team, and a project of the first team's whose previews are for its members.
+struct Asking {
+    state: AppState<InMemory>,
+    project: Project,
+    cookie: String,
+}
+
+/// What it is answered: the status, where it is sent, the page, and why, for the control plane's log.
+struct Answered {
+    status: StatusCode,
+    to: String,
+    page: String,
+    why: String,
+}
+
+impl Asking {
+    async fn new() -> Self {
+        let (state, github) = signing_in(false);
+        let shop = NewProject {
+            name: "shop".to_owned(),
+            repo: "acme/shop".to_owned(),
+            root_directory: None,
+            production_branch: None,
+            dockerfile_path: None,
+            node_version: None,
+        };
+        let project = state.projects().create(&TeamId::first(), &shop).await.unwrap();
+        let (cookie, _) = signs_in(&state, &github, (7, "octocat")).await;
+        Self { state, project, cookie }
+    }
+
+    fn preview(&self) -> String {
+        format!("main--shop-{}.preview.test", project_scope(&self.project.id))
+    }
+
+    async fn asks(&self, host: &str) -> Answered {
+        let at = address(host, "/", "sha256:abcdef0123", &format!("https://{host}"));
+        let request = with_cookie(get(&at), &self.cookie);
+        let answer = crate::http::router(self.state.clone()).oneshot(request).await.unwrap();
+        let (status, to) = (answer.status(), answer.headers().get(header::LOCATION));
+        let to = to.map(|to| to.to_str().unwrap().to_owned()).unwrap_or_default();
+        let why = answer.extensions().get::<Said>().map(|Said(why)| why.clone()).unwrap_or_default();
+        let page = answer.into_body().collect().await.unwrap().to_bytes();
+        Answered { status, to, page: String::from_utf8(page.to_vec()).unwrap(), why }
+    }
+
+    /// Asked for `host` while a read fails: no yes and no no, and `why` is for the log alone.
+    async fn is_told_to_try_again(&self, host: &str, why: &str) {
+        let answer = self.asks(host).await;
+        assert_eq!(answer.status, StatusCode::SERVICE_UNAVAILABLE, "{host}: {}", answer.page);
+        assert_eq!(answer.to, "", "no grant is made, and nobody is sent on");
+        assert!(answer.page.contains("Try again"), "{}", answer.page);
+        assert!(answer.why.contains(why), "{:?}", answer.why);
+        assert!(!answer.page.contains(why), "{}", answer.page);
+        assert_eq!(self.refusals().await, 0, "the policy kept nobody out");
+    }
+
+    /// How many refusals the project's logs hold.
+    async fn refusals(&self) -> usize {
+        let lines = self.state.logs().read(&self.project.id, None, 100).await.unwrap();
+        lines.iter().filter(|line| line.text.contains("the project's policy keeps them out")).count()
+    }
+}
+
+#[tokio::test]
+async fn a_project_that_cannot_be_read_is_not_said_to_be_none() {
+    let asking = Asking::new().await;
+    let production = format!("shop-{}.weft.test", project_scope(&asking.project.id));
+    let own = CustomDomain::parse("www.shop.example", &[]).unwrap();
+    asking.state.custom_domains.add(&asking.project.id, &own).await.unwrap();
+    asking.state.projects.fail(true);
+    for host in [&asking.preview(), &production, own.as_str()] {
+        asking.is_told_to_try_again(host, "the fake projects were told to fail").await;
+    }
+    asking.state.projects.fail(false);
+    asking.state.custom_domains.fail(true);
+    asking.is_told_to_try_again(own.as_str(), "the fake domains were told to fail").await;
+    asking.state.custom_domains.fail(false);
+    for nobodys in ["main--blog-1757ems0.preview.test", "www.other.example"] {
+        let answer = asking.asks(nobodys).await;
+        assert_eq!(answer.status, StatusCode::NOT_FOUND, "{nobodys}: {}", answer.page);
+    }
+}
+
+#[tokio::test]
+async fn a_member_is_not_refused_while_the_members_cannot_be_read() {
+    let asking = Asking::new().await;
+    asking.state.accounts().add_member(&TeamId::first(), "octocat").await.unwrap();
+    asking.state.accounts.fail_read(AccountRead::Members);
+    asking.is_told_to_try_again(&asking.preview(), "told to fail Members").await;
+    asking.state.accounts.fail_read(None);
+    let answer = asking.asks(&asking.preview()).await;
+    assert!(answer.to.contains("grant="), "{} {}", answer.to, answer.page);
+}
+
+#[tokio::test]
+async fn somebody_the_policy_names_is_not_refused_while_it_cannot_be_read_whom_it_means() {
+    let asking = Asking::new().await;
+    let named = |policy: &mut AccessPolicy| {
+        policy.github_users.insert("octocat".to_owned());
+    };
+    asking.state.projects().change_access(&TeamId::first(), "shop", named).await.unwrap();
+    asking.state.accounts.fail_read(AccountRead::Named);
+    asking.is_told_to_try_again(&asking.preview(), "told to fail Named").await;
+    asking.state.accounts.fail_read(None);
+    let answer = asking.asks(&asking.preview()).await;
+    assert!(answer.to.contains("grant="), "{} {}", answer.to, answer.page);
+}
+
+#[tokio::test]
+async fn somebody_asked_onto_the_team_is_not_refused_while_that_cannot_be_read() {
+    let asking = Asking::new().await;
+    asking.state.accounts.fail_read(AccountRead::Invited);
+    asking.is_told_to_try_again(&asking.preview(), "told to fail Invited").await;
+    asking.state.accounts.fail_read(None);
+    // Nobody asked them: refused, and the project's logs say so.
+    let answer = asking.asks(&asking.preview()).await;
+    assert_eq!((answer.status, asking.refusals().await), (StatusCode::FORBIDDEN, 1), "{}", answer.page);
+    let login = GitHubLogin::parse("octocat").unwrap();
+    let (team, by, at) = (TeamId::first(), "alice".to_owned(), asking.state.clock.now());
+    asking.state.accounts.invite(Invitation { team, login, github_id: None, by, at }).await.unwrap();
+    let answer = asking.asks(&asking.preview()).await;
+    assert!(answer.to.starts_with("/v1/auth/join?next="), "{} {}", answer.to, answer.page);
 }

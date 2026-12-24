@@ -32,9 +32,14 @@ pub(super) fn routes<S: Stores>() -> Router<AppState<S>> {
 /// `POST /v1/auth/members`, from this control plane's own page (`auth::hold_sessions_to_own_pages`): a member goes on to
 /// GitHub, which confirms that it is they. Nobody is added yet.
 async fn ask<S: Stores>(State(state): State<AppState<S>>, headers: HeaderMap, body: String) -> Response {
-    let Some(signed_in) = session(&state, &headers).await else {
-        let again = "<a href=\"/v1/auth/github?next=/team/%3Ftab=members\">Sign in with GitHub</a> again.";
-        return not_added(StatusCode::UNAUTHORIZED, "This browser is no longer signed in", again);
+    let signed_in = match session(&state, &headers).await {
+        Ok(Some(signed_in)) => signed_in,
+        Ok(None) => {
+            let again =
+                "<a href=\"/v1/auth/github?next=/team/%3Ftab=members\">Sign in with GitHub</a> again.";
+            return not_added(StatusCode::UNAUTHORIZED, "This browser is no longer signed in", again);
+        }
+        Err(error) => return unavailable(&error),
     };
     let login = match GitHubLogin::parse(&form_field(&body, "login").unwrap_or_default()) {
         Ok(login) => login.to_string(),
