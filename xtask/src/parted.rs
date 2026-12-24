@@ -89,8 +89,12 @@ fn others(selected: &[String], part: Part, skip: &[&str]) -> Vec<String> {
 }
 
 /// `cargo`'s arguments for the scenarios. Finding no such test fails: renamed, it would run nowhere and CI stay green.
+/// Without the colours CI asks for, in which `tells` would not find its lines.
 fn scenarios(selected: &[String]) -> Vec<String> {
-    nextest(selected, &["--no-tests=fail", "--success-output", "final", "-E", &scenarios_filter()])
+    nextest(
+        selected,
+        &["--no-tests=fail", "--color=never", "--success-output", "final", "-E", &scenarios_filter()],
+    )
 }
 
 fn nextest(selected: &[String], args: &[&str]) -> Vec<String> {
@@ -127,6 +131,8 @@ mod tests {
             );
             assert!(!scenarios.iter().any(|arg| arg == "--partition"), "{scenarios:?}");
             assert!(scenarios.contains(&"--no-tests=fail".to_owned()), "{scenarios:?}");
+            // CI sets CARGO_TERM_COLOR, and the line that says how long the scenarios took was not shown there.
+            assert!(scenarios.contains(&"--color=never".to_owned()), "{scenarios:?}");
             for args in [others, scenarios] {
                 assert!(
                     args.contains(&selected[0]) && args.contains(&"--no-fail-fast".to_owned()),

@@ -75,7 +75,8 @@ CI minutes are a cost we keep as low as possible without lowering the bar. What 
 not before the push (decision 0250).
 
 - Legs side by side, each a runner of its own (`xtask/src/legs.rs`, decisions 0208 and 0215): `lint` (every gate that
-  runs no Rust test and no browser), `rust` (the crates' tests, in two parts), `containers`, `coverage`, `site`, and
+  runs no Rust test and no browser), `rust` (the crates' tests, in two parts, each with its share of the
+  scenarios beside its other tests, `xtask/src/parted.rs`), `containers`, `coverage`, `site`, and
   `dashboard` (two runners of three shards each, split scenario by scenario, `web/dashboard/tests/shards.mjs`). `cargo
   xtask plan --base <commit>` says once which of them the change reaches, and the rest do not start. The required job
   is still named `gates`, for the ruleset that requires `gates` and `signed`: it always runs, and passes a skipped leg
@@ -83,6 +84,9 @@ not before the push (decision 0250).
   minutes when it runs crate tests, fourteen otherwise, and its job twenty-five, so that a green run is never killed
   for the time its caches take (run 50892613474); the check holds both floors. A laptop still runs every gate in one
   process (`cargo xtask gates` / `affected`). Linux jobs take `vars.WEFT_LINUX_RUNNER` when set, else `ubuntu-latest`.
+- The rust leg's two parts, on runs that test every crate: with all scenarios in the second (run 51537379887) their tests
+  took 106 and 219 s and their jobs 304 and 441 s; with the scenarios divided (run 51543043073), 143 and 161 s, and 365
+  and 376 s.
 - `factory` (`factory.yml`, decision 0242) is what a merge waits for besides: `review-pass` on, and QA's and the
   reviewer's PASS on the newest commit, or on one that only merges of `main` came after, with `Architecture: sound` for a
   change to the rules, the checks or the pipeline. Until the label is on, the check is not there. Red is no fault in the
