@@ -127,6 +127,22 @@ async fn someone_asked_starts_a_team_of_their_own_and_joins_the_other_later() {
     assert_eq!(team_of(&state, &browser).await.as_deref(), Some("team_gh_bob"), "acting for their own still");
 }
 
+/// A second click while the store does not answer: whether they are on a team already is not known, so nobody joined.
+#[tokio::test]
+async fn a_team_of_ones_own_is_not_joined_while_the_teams_cannot_be_read() {
+    let (state, github, _) = alice_asked_bob().await;
+    let (browser, _) = signs_in(&state, &github, BOB).await;
+    says(&state, &browser, "own=yes").await;
+    let own = TeamId::parse("team_gh_bob").unwrap();
+    let told = state.activity.recent(&own, 5).await.unwrap();
+    state.accounts.fail_once();
+    let (status, _, _, page) = send(&state, form("/v1/auth/join", &browser, HERE, "own=yes")).await;
+    assert_eq!(state.activity.recent(&own, 5).await.unwrap(), told, "nobody is said to have joined");
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{page}");
+    assert!(page.contains("Not joined"), "{page}");
+    assert_eq!(says(&state, &browser, "own=yes").await.0, StatusCode::OK, "and the next click goes on");
+}
+
 /// The attacks: a team nobody asked them onto, and a page of another site that answers for them.
 #[tokio::test]
 async fn nobody_joins_a_team_that_did_not_ask_them_nor_by_another_sites_form() {

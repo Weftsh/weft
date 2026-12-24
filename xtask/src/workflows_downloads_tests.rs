@@ -27,6 +27,16 @@ const CADDY: &str = "      - name: Caddy
           curl -fsSL --retry 3 -o \"$RUNNER_TEMP/caddy.tar.gz\" \\
             \"https://github.com/caddyserver/caddy/releases/download/v$CADDY/caddy_${CADDY}_linux_amd64.tar.gz\"
 ";
+/// vendors.yml's `stripe` as it was until #631.
+const STRIPE: &str = "      - name: Stripe's CLI
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p \"$RUNNER_TEMP/stripe-cli\" && cd \"$RUNNER_TEMP/stripe-cli\"
+          gh release download --repo stripe/stripe-cli --pattern '*_linux_x86_64.tar.gz' --pattern '*checksums*'
+          archive=$(ls *_linux_x86_64.tar.gz)
+          grep -h \" \\*\\?$archive\\$\" *checksums* | sha256sum -c -
+";
 
 fn said(name: &str, steps: &str) -> String {
     let text = format!("jobs:\n  lint:\n    runs-on: ubuntu-latest\n    steps:\n{steps}");
@@ -38,7 +48,7 @@ fn said(name: &str, steps: &str) -> String {
 
 #[test]
 fn refuses_a_tool_or_an_archive_with_no_cached_copy() {
-    for steps in [REFUSED, CADDY] {
+    for steps in [REFUSED, CADDY, STRIPE] {
         let found = said("ci.yml", steps);
         assert!(found.starts_with("5: downloads a release with no cached copy"), "{found}");
     }
@@ -54,17 +64,40 @@ fn refuses_a_tool_or_an_archive_with_no_cached_copy() {
 #[test]
 fn takes_a_download_that_runs_only_when_the_cache_before_it_had_nothing() {
     assert_eq!(said("ci.yml", CACHED), "");
-    let caddy = CADDY.replace(
-        "      - name: Caddy",
-        "      - if: steps.caddy.outputs.cache-hit != 'true'\n        name: Caddy",
-    );
     let cache = "      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
-        id: caddy
+        id: kept
         with:
-          path: caddy.tar.gz
-          key: caddy-2.6.2
+          path: archive.tar.gz
+          key: archive-2.6.2
 ";
-    assert_eq!(said("ci.yml", &format!("{cache}{caddy}")), "");
+    for step in [CADDY, STRIPE] {
+        let missed = "      - if: steps.kept.outputs.cache-hit != 'true'\n        name:";
+        let step = step.replacen("      - name:", missed, 1);
+        assert_eq!(said("vendors.yml", &format!("{cache}{step}")), "");
+    }
+}
+
+#[test]
+fn knows_another_projects_release_from_wefts_own() {
+    let asks = |command: &str| said("heavy.yml", &format!("      - run: |\n          {command}\n"));
+    for own in [
+        "gh release download \"v$VERSION\" --repo \"$GITHUB_REPOSITORY\" --dir out",
+        "gh release download v1 -R ${{ github.repository }}",
+        "gh release download v1 --repo=Weftsh/weft",
+        "gh release download v1",
+        "gh release view v1 --repo stripe/stripe-cli",
+    ] {
+        assert_eq!(asks(own), "", "{own}");
+    }
+    for other in [
+        "gh release download v1 --repo=stripe/stripe-cli",
+        "gh release download v1 -R \"stripe/stripe-cli\"",
+        "gh release download v1 --repo Weftsh/weft-tools",
+        "gh release download v1 \\\n            --repo stripe/stripe-cli",
+        "gh release download v1 && gh release download v2 --repo stripe/stripe-cli",
+    ] {
+        assert!(asks(other).contains("no cached copy"), "{other}");
+    }
 }
 
 #[test]
@@ -91,9 +124,9 @@ fn refuses_a_cache_that_may_hold_another_version_or_not_every_tool() {
 }
 
 #[test]
-fn leaves_what_is_shipped_without_a_cache_and_what_is_started_by_hand_as_it_is() {
-    for name in ["release.yml", "vendors.yml", "pebble.yml"] {
-        assert_eq!(said(name, REFUSED), "", "{name}");
+fn leaves_what_is_shipped_without_a_cache_and_holds_every_other_workflow() {
+    assert_eq!(said("release.yml", REFUSED), "");
+    for name in ["heavy.yml", "vendors.yml", "pebble.yml"] {
+        assert_ne!(said(name, REFUSED), "", "{name}");
     }
-    assert_ne!(said("heavy.yml", REFUSED), "");
 }
