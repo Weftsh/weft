@@ -8,10 +8,11 @@ use axum::extract::{Query, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
+use weft_application::AccountError;
 use weft_contracts::{ACCESS_PROCESS, NamedGroups, PREVIEW_AUTH_PATH, PreviewGrant, SIGN_IN_PATH};
 use weft_domain::{
     AccessPolicy, CustomDomain, Decision, Environment, GitHubAccount, LocalPath, PreviewLabel,
-    ProductionLabel, Project, Visitor, decide, production_host, project_scope,
+    ProductionLabel, Project, SignedIn, Timestamp, Visitor, decide, production_host, project_scope,
 };
 
 use weft_ports::{DomainStore, NewLogLine};
@@ -19,6 +20,7 @@ use weft_ports::{DomainStore, NewLogLine};
 use super::cli_login::session;
 use super::join;
 use super::pages::{escape, page, query_value};
+use crate::errors::because;
 use crate::state::{AppState, Stores};
 
 #[derive(Deserialize)]
@@ -31,6 +33,12 @@ pub(super) struct Ask {
 
 fn refused(status: StatusCode, title: &str, message: &str) -> Response {
     (status, page(title, &format!("<p>{}</p>", escape(message)))).into_response()
+}
+
+/// Something this page decides by could not be read, which is neither a yes nor a no: why is for the control plane's log.
+fn unread(error: &impl std::fmt::Display) -> Response {
+    let message = "Weft could not look up whether you may open this. Try again in a moment.";
+    because(error, refused(StatusCode::SERVICE_UNAVAILABLE, "Could not sign you in", message))
 }
 
 /// Why nobody is signed in to a host.
@@ -107,27 +115,32 @@ fn over_plain_http(ask: &Ask) -> Response {
 /// The project `host` belongs to, whichever team's it is, and which deployment: a preview on the previews domain, or production
 /// on its own host or one of its custom domains. Anything else is none of this control plane's. Scoped hosts are
 /// found by their scope (decision 0195), so two teams' projects of the same name stay apart. Anyone may ask, signed in
-/// or not, so each host is looked up by itself, never among every team's.
-async fn project_of<S: Stores>(state: &AppState<S>, host: &str) -> Option<(Project, Environment)> {
+/// or not, so each host is looked up by itself, never among every team's. `Err` is the answer when it could not be read
+/// whose it is, which is not that it is nobody's.
+async fn project_of<S: Stores>(
+    state: &AppState<S>,
+    host: &str,
+) -> Result<Option<(Project, Environment)>, Response> {
     let projects = state.projects();
     if let Some(label) = PreviewLabel::from_host(host, &state.domains.previews) {
-        let project = projects.at_scope(&label.scope).await.ok()??;
-        if project.name != label.project {
-            return None;
-        }
-        return Some((project, Environment::Preview));
+        let project = projects.at_scope(&label.scope).await.map_err(|error| unread(&error))?;
+        let project = project.filter(|project| project.name == label.project);
+        return Ok(project.map(|project| (project, Environment::Preview)));
     }
     if let Some(label) = ProductionLabel::from_host(host, &state.domains.platform) {
-        let project = projects.at_scope(&label.scope).await.ok()??;
-        if project.name == label.project
-            && production_host(&project.name, &project_scope(&project.id), &state.domains.platform) == host
-        {
-            return Some((project, Environment::Production));
-        }
-        return None;
+        let project = projects.at_scope(&label.scope).await.map_err(|error| unread(&error))?;
+        let project = project.filter(|project| {
+            project.name == label.project
+                && production_host(&project.name, &project_scope(&project.id), &state.domains.platform)
+                    == host
+        });
+        return Ok(project.map(|project| (project, Environment::Production)));
     }
-    let id = state.custom_domains.holder(&CustomDomain::parse(host, &[]).ok()?).await.ok()??;
-    projects.by_id(&id).await.ok()?.map(|p| (p, Environment::Production))
+    let Ok(domain) = CustomDomain::parse(host, &[]) else { return Ok(None) };
+    let holder = state.custom_domains.holder(&domain).await.map_err(|error| unread(&error))?;
+    let Some(id) = holder else { return Ok(None) };
+    let project = projects.by_id(&id).await.map_err(|error| unread(&error))?;
+    Ok(project.map(|project| (project, Environment::Production)))
 }
 
 /// What to tell someone the policy keeps out, and how they could be let in.
@@ -157,14 +170,14 @@ async fn policy_for<S: Stores>(
     state: &AppState<S>,
     project: &Project,
     account: &GitHubAccount,
-) -> AccessPolicy {
+) -> Result<AccessPolicy, AccountError> {
     let mut policy = project.access.clone();
     if policy.github_users.contains(account.login().as_str())
-        && !state.accounts().is_named(&project.id, account).await.unwrap_or(false)
+        && !state.accounts().is_named(&project.id, account).await?
     {
         policy.github_users.remove(account.login().as_str());
     }
-    policy
+    Ok(policy)
 }
 
 pub(super) async fn sign_in<S: Stores>(
@@ -190,12 +203,16 @@ pub(super) async fn sign_in<S: Stores>(
         }
         Err(NotSent::PlainHttp) => return over_plain_http(&ask),
     };
-    let Some((project, environment)) = project_of(&state, &host).await else {
-        return refused(
-            StatusCode::NOT_FOUND,
-            "No such preview",
-            &format!("{host} is not a preview of this team's projects."),
-        );
+    let (project, environment) = match project_of(&state, &host).await {
+        Ok(Some(found)) => found,
+        Ok(None) => {
+            return refused(
+                StatusCode::NOT_FOUND,
+                "No such preview",
+                &format!("{host} is not a preview of this team's projects."),
+            );
+        }
+        Err(unread) => return unread,
     };
     if environment == Environment::Production && !project.access.protect_production {
         return refused(
@@ -205,7 +222,10 @@ pub(super) async fn sign_in<S: Stores>(
         );
     }
     let now = state.clock.now();
-    let session = session(&state, &headers).await;
+    let session = match session(&state, &headers).await {
+        Ok(session) => session,
+        Err(error) => return unread(&error),
+    };
     // What GitHub said of their organisations and teams counts for one refresh window (decision 0072): past it, the
     // browser goes through GitHub again, which says it afresh, before a grant is signed.
     let here = address(&host, path.as_str(), &challenge, &origin.0);
@@ -213,14 +233,38 @@ pub(super) async fn sign_in<S: Stores>(
         let to = format!("/v1/auth/github?next={}", query_value(&here));
         return (StatusCode::SEE_OTHER, [(header::LOCATION, to)]).into_response();
     };
+    let asked = Asked { host, path, challenge, origin, here };
+    decided(&state, asked, (&project, environment), &session, now)
+        .await
+        .unwrap_or_else(|error| unread(&error))
+}
+
+/// A grant asked for, checked, and the address of this page that asks for it.
+struct Asked {
+    host: String,
+    path: LocalPath,
+    challenge: String,
+    origin: HostOrigin,
+    here: String,
+}
+
+/// What the project's policy answers whoever is signed in. `Err` when something it goes by could not be read: then it
+/// has answered nothing, and nothing is written of a refusal.
+async fn decided<S: Stores>(
+    state: &AppState<S>,
+    Asked { host, path, challenge, origin, here }: Asked,
+    (project, environment): (&Project, Environment),
+    session: &SignedIn,
+    now: Timestamp,
+) -> Result<Response, AccountError> {
     let account = session.user.account();
     let login = account.login().clone();
-    let member = state.accounts().is_member(&project.team, &account).await.unwrap_or(false);
-    let policy = policy_for(&state, &project, &account).await;
+    let member = state.accounts().is_member(&project.team, &account).await?;
+    let policy = policy_for(state, project, &account).await?;
     let person = session.user.identity(member);
     let groups = NamedGroups::by(&policy, &person);
     let visitor = Visitor::GitHub(person);
-    match decide(&policy, &project.id, environment, &visitor, now) {
+    Ok(match decide(&policy, &project.id, environment, &visitor, now) {
         Decision::Allow(_) => {
             let grant = PreviewGrant {
                 host,
@@ -243,14 +287,14 @@ pub(super) async fn sign_in<S: Stores>(
         }
         Decision::Deny(_) | Decision::SignIn => {
             // Its team has asked them: once they say yes they are on it, and back here.
-            let asked = state.accounts().invited(&account).await.unwrap_or_default();
+            let asked = state.accounts().invited(&account).await?;
             if asked.iter().any(|invitation| invitation.team == project.team) {
-                return (StatusCode::SEE_OTHER, [(header::LOCATION, join::before(&here))]).into_response();
+                return Ok((StatusCode::SEE_OTHER, [(header::LOCATION, join::before(&here))]).into_response());
             }
-            log_refusal(&state, &project, &host, login.as_str()).await;
-            not_allowed(login.as_str(), &host, &project, environment)
+            log_refusal(state, project, &host, login.as_str()).await;
+            not_allowed(login.as_str(), &host, project, environment)
         }
-    }
+    })
 }
 
 /// Puts a refusal at sign-in in the project's logs, as a router puts its own (decision 0059): this one never

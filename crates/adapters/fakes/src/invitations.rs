@@ -1,7 +1,7 @@
 use weft_domain::{GitHubAccount, Invitation, Member, Membership, TeamId, Timestamp};
 use weft_ports::{AccountStoreError, InvitationStore};
 
-use super::{MemoryAccounts, lists};
+use super::{AccountRead, MemoryAccounts, lists};
 use crate::lock;
 
 impl InvitationStore for MemoryAccounts {
@@ -23,6 +23,7 @@ impl InvitationStore for MemoryAccounts {
 
     async fn invited(&self, account: &GitHubAccount) -> Result<Vec<Invitation>, AccountStoreError> {
         self.reached()?;
+        self.read(AccountRead::Invited)?;
         let members = lock(&self.members);
         let open =
             |i: &&Invitation| i.is_for(account) && !lists(&members, &i.team, &i.login, Some(account.id()));
