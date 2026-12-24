@@ -233,7 +233,7 @@ impl Lost {
         };
         self.told = Some(Instant::now());
         let lines = full.saturating_add(u64::try_from(refused).unwrap_or(u64::MAX));
-        tracing::warn!(target: STAYS, lines, "log lines were dropped, not sent to PostHog: {why}");
+        tracing::warn!(target: STAYS, lines, %why, "log lines were dropped, not sent to PostHog");
     }
 }
 

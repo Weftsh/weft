@@ -323,7 +323,7 @@ fn github_does_not_answer(world: &mut Weft) {
 async fn checks_the_events(world: &mut Weft) {
     let state = world.control_plane.as_ref().expect("the control plane is not running");
     let said = weft_control_plane::github_events::pass(state).await;
-    app(world).said = said;
+    app(world).said = said.map(|said| said.unwrap_or_else(|to_see_to| to_see_to));
 }
 
 #[then(expr = "the line for its log is {string}")]
