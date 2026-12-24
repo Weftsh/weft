@@ -178,15 +178,17 @@ async fn views<S: Stores>(
     );
     let read = read.map_err(unavailable)?;
     let project = project_list::named(state, team, &read, name).await?;
-    let ProjectDeployments { revisions, alias, mut writes, words } = own.map_err(unavailable)?;
+    let ProjectDeployments { revisions, alias, mut writes, waiting, words } = own.map_err(unavailable)?;
     let words = super::app_states::fresh_among(words, &read.servers, now);
     let mut apps = super::app_states::apps_of(&words, &project.id, now);
     let mut waits = project_list::waits(&read, caller, revisions.iter(), now);
+    let going = weft_domain::going(&waiting, &revisions, alias.current(), &project.production_branch);
     let mut views = Vec::with_capacity(revisions.len());
     for r in &revisions {
         let production = alias.current() == Some(&r.id);
         let mut view = DeploymentView::of(project, r, production, &state.domains);
         view.rolled_back = production && alias.rolled_back();
+        view.goes_at = going.get(&r.id).map(|due| due.as_millis());
         view.waits = waits.remove(&r.id);
         view.refresh_timeline(now);
         view.disk_writes = writes.remove(r.id.as_str()).filter(|w| !w.is_empty());

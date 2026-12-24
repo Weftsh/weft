@@ -22,7 +22,7 @@ import { later } from "./later.tsx";
 import { LiveUrl } from "./live-url.tsx";
 import { Coming, isOld, Old, useUnanswered } from "./old-answer.tsx";
 import { PrivateAddress } from "./private-address.tsx";
-import { RemovedLine, RemovePreview, useRemovePreview } from "./remove-preview.tsx";
+import { GoesLine, RemovedLine, RemovePreview, useRemovePreview } from "./remove-preview.tsx";
 import { isRemoved } from "./removed.ts";
 import { Reveal } from "./reveal.tsx";
 import { servesAt } from "./serves-at.ts";
@@ -119,6 +119,7 @@ function Row({ name, deployment, oldSince, address, isPrivate, openAtFirst = fal
             label={deployment.production ? `${deployment.branch} production` : deployment.branch}
           />
         ) : null}
+        {deployment.goes_at === undefined ? null : <GoesLine when={deployment.goes_at} />}
         {deployment.status === "ready" && !removed && deployment.app && appNote(deployment.app) ? (
           <p className="text-sm text-muted-foreground">{appNote(deployment.app)}</p>
         ) : null}

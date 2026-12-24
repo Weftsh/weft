@@ -41,6 +41,7 @@ impl<
             branch: &project.production_branch,
         };
         let deleted = self.deployments.waiting_removals(&project.id).await.map_err(DeployError::from)?;
+        let deleted = deleted.into_keys().collect();
         Ok(redeploys(&list.revisions, production, targets, self.clock.now()).but_of(&deleted))
     }
 

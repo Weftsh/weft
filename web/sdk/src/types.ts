@@ -165,6 +165,8 @@ export interface Deployment {
   /** When its preview was removed and by whom (decision 0258): `url` leads to it no more, unless it is production's. */
   readonly removed_at?: number;
   readonly removed_by?: string;
+  /** When its preview goes, as its branch was deleted on GitHub: a push of the branch before then keeps it. */
+  readonly goes_at?: number;
   readonly waits?: string;
   /** What its app wrote to its server's disk lately; absent when nothing, or no server said in ten minutes. */
   readonly disk_writes?: DiskWrites;
@@ -174,11 +176,9 @@ export interface Deployment {
   readonly runs_on?: readonly RunsOn[];
   /** While production's server has no build of it: what it goes on serving, and why its last build failed (decision 0222). */
   readonly moving_over?: MovingOver;
-  /** The other servers a production spread across several runs on that have no build of it either, each as
-   * `moving_over` says it of the first. */
+  /** The same of each other server a spread production runs on that has no build of it either. */
   readonly also_moving_over?: readonly MovingOver[];
-  /** In the answer to a promote or a rollback: production's server, which has not said yet that it serves it: it builds
-   * it again first where its build is gone (decision 0222). */
+  /** In the answer to a promote or a rollback: production's server, which has yet to say it serves it (decision 0222). */
   readonly switching?: string;
   /** A live multi-step timeline of this deploy (decision 0224). */
   readonly timeline?: Timeline;

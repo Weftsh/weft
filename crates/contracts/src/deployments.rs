@@ -119,6 +119,10 @@ pub struct DeploymentView {
     /// Who removed it, as the team's activity names them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub removed_by: Option<String>,
+    /// In the list of deployments, on the one its branch's address serves: when its preview goes, as the branch was
+    /// deleted on GitHub (decision 0258). A push of the branch before then keeps it. Absent on what production serves.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub goes_at: Option<u64>,
     /// On a build nobody has begun, why it waits: no server has the room, or takes its kind, or is online, or the one
     /// that could take it is at work on another job, and which. A project the caller may not see is `another app`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -202,6 +206,7 @@ impl DeploymentView {
             created_at: revision.created_at.as_millis(),
             removed_at: revision.removed.as_ref().map(|removed| removed.at.as_millis()),
             removed_by: revision.removed.as_ref().map(|removed| removed.by.clone()),
+            goes_at: None,
             waits: None,
             disk_writes: None,
             app: None,
