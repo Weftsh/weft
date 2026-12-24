@@ -75,6 +75,8 @@ jobs:
           crates=$(cargo metadata --no-deps --format-version 1 --locked | jq -r '.packages[].name')
           for crate in $crates; do
             echo "::group::$crate"
+            # Only our own crates use it, and it is most of what this fills: a runner promises 14 GB of disk.
+            rm -rf target/debug/incremental
             cargo test -p "$crate" --no-run --locked
             echo "::endgroup::"
           done
