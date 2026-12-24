@@ -57,18 +57,26 @@ export function DrainServer({
 
 export function UndrainServer({ id, onUndrained }: { id: string; onUndrained: (said: string) => void }) {
   const [refused, setRefused] = useState<string>();
+  const [pending, setPending] = useState(false);
   const undrain = async () => {
     setRefused(undefined);
+    setPending(true);
     try {
       onUndrained(undrained(await call("servers.undrain", { id })));
     } catch (thrown) {
       setRefused(asApiError(thrown).message);
+    } finally {
+      setPending(false);
     }
   };
   return (
     <div className="grid gap-2">
-      <Button variant="secondary" onClick={undrain} aria-label={`Stop draining ${id}`}>
-        {(state) => (state.pending ? "Stopping…" : "Stop draining")}
+      <Button
+        variant="secondary"
+        onClick={undrain}
+        aria-label={pending ? `Stopping… the drain of ${id}` : `Stop draining ${id}`}
+      >
+        {pending ? "Stopping…" : "Stop draining"}
       </Button>
       {refused ? <Notice tone="error">{refused}</Notice> : null}
     </div>

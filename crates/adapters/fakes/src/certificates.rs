@@ -4,7 +4,7 @@
 
 use std::future::Future;
 use std::pin::Pin;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use rcgen::{BasicConstraints, CertificateParams, CertifiedIssuer, DnType, IsCa, KeyPair};
@@ -15,6 +15,9 @@ use crate::lock;
 
 /// The TXT values DNS answers at a name.
 type Lookup = Arc<dyn Fn(String) -> Pin<Box<dyn Future<Output = Vec<String>> + Send>> + Send + Sync>;
+
+/// What an order waits for before it is answered.
+type Wait = Arc<dyn Fn() -> Pin<Box<dyn Future<Output = ()> + Send>> + Send + Sync>;
 
 pub struct TestCa {
     root: CertifiedIssuer<'static, KeyPair>,
@@ -30,6 +33,26 @@ pub struct TestCa {
     no_wildcards: AtomicBool,
     /// Whether it finds nobody at the address a host leads to, as when that is still at a server that stopped.
     finds_nobody: AtomicBool,
+    /// How long it takes over an order: none, and it answers at once.
+    wait: Option<Wait>,
+    /// How many orders wait for that now.
+    under_way: AtomicUsize,
+}
+
+/// An order the authority takes its time over, counted until it is answered or whoever made it is gone.
+struct Order<'a>(&'a AtomicUsize);
+
+impl<'a> Order<'a> {
+    fn counted(orders: &'a AtomicUsize) -> Self {
+        orders.fetch_add(1, Ordering::SeqCst);
+        Self(orders)
+    }
+}
+
+impl Drop for Order<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
 }
 
 impl std::fmt::Debug for TestCa {
@@ -57,6 +80,8 @@ impl TestCa {
             found: Mutex::default(),
             no_wildcards: AtomicBool::new(false),
             finds_nobody: AtomicBool::new(false),
+            wait: None,
+            under_way: AtomicUsize::new(0),
         })
     }
 
@@ -69,6 +94,28 @@ impl TestCa {
     {
         self.dns = Some(Arc::new(move |name| Box::pin(lookup(name))));
         self
+    }
+
+    /// Answers each order, with a certificate or a refusal, only once what `wait` gives for it has ended.
+    #[must_use]
+    pub fn taking_its_time<F, A>(mut self, wait: F) -> Self
+    where
+        F: Fn() -> A + Send + Sync + 'static,
+        A: Future<Output = ()> + Send + 'static,
+    {
+        self.wait = Some(Arc::new(move || Box::pin(wait())));
+        self
+    }
+
+    /// How many orders it is taking its time over now.
+    pub fn under_way(&self) -> usize {
+        self.under_way.load(Ordering::SeqCst)
+    }
+
+    async fn take_its_time(&self) {
+        let Some(wait) = &self.wait else { return };
+        let _order = Order::counted(&self.under_way);
+        wait().await;
     }
 
     /// From now on, it refuses every wildcard, whatever DNS says.
@@ -132,6 +179,7 @@ impl CertificateAuthority for TestCa {
         let value = weft_domain::base64url::encode(&digest);
         let name = weft_domain::challenge_name(domain);
         dns01.publish(&name, &value).await?;
+        self.take_its_time().await;
         let answered = match &self.dns {
             Some(lookup) => lookup(name.clone()).await,
             None => Vec::new(),
@@ -154,6 +202,7 @@ impl CertificateAuthority for TestCa {
         let token = format!("token-{}", self.orders.fetch_add(1, Ordering::Relaxed));
         let key_authorization = format!("{token}.test-thumbprint");
         http01.put(&token, &key_authorization);
+        self.take_its_time().await;
         let answered = http01.answer(&token).filter(|_| !self.finds_nobody.load(Ordering::SeqCst));
         http01.remove(&token);
         if answered.as_deref() != Some(key_authorization.as_str()) {
@@ -178,4 +227,25 @@ mod tests {
     }
 
     weft_testkit::certificate_authority_contract!(async make(), weft_testkit::block_on);
+
+    #[test]
+    fn answers_an_order_only_once_it_has_taken_its_time() {
+        let board = ChallengeBoard::for_host("shop.example.com");
+        let (let_go, waits) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicBool::new(false)));
+        let (go, waiting) = (Arc::clone(&let_go), Arc::clone(&waits));
+        let authority = TestCa::new().unwrap().taking_its_time(move || {
+            let (go, waiting) = (Arc::clone(&go), Arc::clone(&waiting));
+            std::future::poll_fn(move |_| {
+                waiting.store(true, Ordering::SeqCst);
+                if go.load(Ordering::SeqCst) { std::task::Poll::Ready(()) } else { std::task::Poll::Pending }
+            })
+        });
+        let mut order = std::pin::pin!(authority.issue("shop.example.com", &board));
+        let mut looked = std::task::Context::from_waker(std::task::Waker::noop());
+        assert!(order.as_mut().poll(&mut looked).is_pending() && waits.load(Ordering::SeqCst));
+        assert_eq!((authority.under_way(), authority.issued()), (1, Vec::new()));
+        let_go.store(true, Ordering::SeqCst);
+        assert!(matches!(order.as_mut().poll(&mut looked), std::task::Poll::Ready(Ok(_))));
+        assert_eq!(authority.under_way(), 0);
+    }
 }

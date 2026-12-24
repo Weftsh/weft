@@ -27,6 +27,10 @@ Each kind of test has one job. Prove a thing at the lowest level that can prove 
 - **Time and ids are injected** (a `Clock` port, an id generator). No sleeps; wait on a condition.
 - **A Rust test you add or edit holds on a busy machine**: run `cargo xtask shake` before you push it. One that fails there
   waits for a time; let it wait for what the code itself says, or hold the clock (`ManualClock`). A wider limit is no fix.
+- **A step you change is tried in scenarios that use it**: `cargo xtask scenarios` names them after those the change adds
+  or edits, at most 12 of `weft-features` and 4 of the dashboard. A step is its words, its function and the comments
+  right above it; those come first. A change elsewhere in its file, such as in a helper, counts for every step there.
+  What was left out is said on stderr, and so is a file the steps use that holds none (`world.rs`): run some by hand.
 - **Never skip, delete, `#[ignore]` or loosen a test to get green.** `@pending` marks a scenario whose surface
   does not exist yet, and nothing else.
 - **A security claim needs a test that tries the attack**: the forged header, the other tenant's token, the

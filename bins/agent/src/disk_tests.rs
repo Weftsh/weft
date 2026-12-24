@@ -42,6 +42,7 @@ fn routes(revisions: &[&str]) -> RoutingTable {
         moving: None,
         spread_from: None,
         servers: Vec::new(),
+        published: Vec::new(),
     });
     RoutingTable { routes: routes.collect(), ..RoutingTable::default() }
 }

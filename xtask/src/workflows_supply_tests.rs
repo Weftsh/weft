@@ -1,6 +1,7 @@
 //! Each rule against the lines that broke it, as they stood in this repository's workflows.
 
 use super::problems;
+use crate::test_programs::program;
 
 const CHECKOUT: &str = "      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -245,7 +246,7 @@ fn the_pin_script_reads_the_actions_an_action_of_ours_uses() {
         std::fs::write(path, text).unwrap();
     }
     let script = "chmod +x \"$1/bin/git\" && PATH=\"$1/bin:$PATH\" bash \"$1/tools/pin-actions.sh\"";
-    let out = std::process::Command::new("bash").args(["-c", script, "_"]).arg(&root).output().unwrap();
+    let out = program("bash").args(["-c", script, "_"]).arg(&root).output().unwrap();
     std::fs::remove_dir_all(&root).unwrap();
     let said = String::from_utf8(out.stdout).unwrap();
     for name in ["workflow", "action"] {

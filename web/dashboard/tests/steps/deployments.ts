@@ -7,6 +7,7 @@ import { expect, type Page } from "@playwright/test";
 import { createBdd } from "playwright-bdd";
 
 import { asAgent, asOperator, buildEverything, claim, type Claimed, report, reveal, SERVER, test } from "./fixtures.ts";
+import { detailsOf } from "./deployment-details.ts";
 import { getRunningBuild, setRunningBuild } from "./live-run-timeline-job.ts";
 
 const { Given, When, Then } = createBdd(test);
@@ -31,6 +32,19 @@ Given("{string} has two ready deployments of {string}", async ({ request }, name
     await asOperator(request, "POST", `/v1/projects/${name}/deployments`, { branch });
     await buildEverything(request);
   }
+});
+
+Given("{string} has a ready deployment of {string}", async ({ request }, name: string, branch: string) => {
+  await asOperator(request, "POST", `/v1/projects/${name}/deployments`, { branch });
+  await buildEverything(request);
+});
+
+When("the preview of {string} in {string} is removed", async ({ request }, branch: string, name: string) => {
+  await asOperator(request, "POST", `/v1/projects/${name}/previews/remove`, { branch });
+});
+
+When("I load the page again", async ({ page }) => {
+  await page.reload();
 });
 
 Given(
@@ -94,10 +108,9 @@ Then("the newest deployment waits, for its server {string}", async ({ page }, wo
 });
 
 When("I open the newest deployment's build output", async ({ page }) => {
-  // First deploy opens the log by itself; only click when it is still closed.
-  if ((await buildOutput(page).count()) === 0) {
-    await newest(page).getByText("Build output", { exact: true }).click();
-  }
+  // First deploy opens its line by itself; only click when it is still closed.
+  const details = detailsOf(newest(page));
+  if ((await details.getAttribute("open")) === null) await details.locator("summary").click();
   await expect(newest(page).locator('[aria-busy="true"]')).toHaveCount(0);
 });
 
@@ -212,8 +225,20 @@ Then("the newest deployment shows production's address", async ({ page }) => {
   await expect(newest(page).getByRole("link", { name: /Open · .+ production/ })).toBeVisible();
 });
 
+Then("the newest deployment shows the address of its preview", async ({ page }) => {
+  await expect(
+    newest(page)
+      .getByRole("link")
+      .filter({ hasText: /--.+ ↗/ }),
+  ).toHaveCount(1);
+});
+
 Then("the newest deployment shows no address", async ({ page }) => {
   await expect(newest(page).getByRole("link").filter({ hasText: "↗" })).toHaveCount(0);
+});
+
+Then("the deployment before the newest shows production's address", async ({ page }) => {
+  await expect(beforeNewest(page).getByRole("link", { name: /Open · .+ production/ })).toBeVisible();
 });
 
 Then("the deployment before the newest shows no address", async ({ page }) => {

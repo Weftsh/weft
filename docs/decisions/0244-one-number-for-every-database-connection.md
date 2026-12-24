@@ -4,39 +4,40 @@ Date: 2026-12-22. Status: accepted. It amends 0086 and 0087 on which connections
 
 ## Question
 
-`WEFT_DATABASE_MAX_CONNECTIONS` sized the stores' pool alone. Teams' locks had two pools beside it, of 16 and 4, so a
-control plane told to open 10 could want 30. Where the database, or its pooler, allows about 10, the pools fight over
-them: in production, half an hour after every start, the stores had none and calls were answered 503. How are the
-connections shared, and how does the next such failure say what it is?
+`WEFT_DATABASE_MAX_CONNECTIONS` sized the stores' pool alone. Teams' locks had two more, of 16 and 4, so a control plane
+told to open 10 could want 30. Where the database allows about 10, the pools fight over them: in production, half an
+hour after every start, the stores had none and calls got 503. How are they shared, and how does the next failure
+say what it is?
 
 ## Decision
 
-- **There is one pool, and the setting is its size**, with no connection outside it. `Shares`
-  (`crates/adapters/postgres/src/shares.rs`) says how many of its connections locks may hold at once; whoever wants one
-  past that waits in memory, holding none. What no lock holds is the stores'.
+- **There is one pool, and the setting is its size**. `Shares` (`crates/adapters/postgres/src/shares.rs`) says
+  how many of its connections locks may hold at once; whoever wants one past that waits in memory, holding none. What no
+  lock holds is the stores'.
 - **The shares.** For deploys to go live under: one in seven, one at least and four at most. For the locks held while
   Stripe or a cloud is asked: half of the rest, two at least and sixteen at most.
 
   | Connections | Teams' locks | Deploys' locks | Always left to the stores | Looks at edges at once |
   | --- | --- | --- | --- | --- |
   | 5 | 2 | 1 | 2 | 1 |
-  | 6 | 2 | 1 | 3 | 1 |
   | 10 (the default) | 4 | 1 | 5 | 2 |
   | 30 | 13 | 4 | 13 | 7 |
   | 40 | 16 | 4 | 20 | 9 |
 
-- **Five is the fewest.** One listens for changes for as long as the control plane runs, three are for locks, and one has
-  to be left to answer with. Fewer is refused at start.
-- **Looks at edges take nine sixteenths of the teams' locks** (`EdgePlaces` in `bins/control-plane/src/edge.rs`), as they
-  did of sixteen, and never the last. Where there are places for all three clouds, one that hangs leaves the others
-  theirs. Below about fifteen connections a look may wait for the one that hangs, thirty seconds for each call to a
-  provider. Choosing a new holder waits for no place.
+- **Five is the fewest**: one always listens for changes, three are for locks, and one is left to answer with. Fewer is
+  refused at start.
+- **Looks at edges take nine sixteenths of the teams' locks** (`EdgePlaces` in `bins/control-plane/src/edge.rs`), and
+  never the last. Where all three clouds have places, one that hangs leaves the others theirs. Below about fifteen
+  connections a look may wait for it, thirty seconds for each call. Choosing a new holder waits for no place.
 - **A connection is pinged before use only after 30 seconds without any** (#400), so most reads are one trip, not two. A
   dead or silent one is then replaced, and its caller sees no error. One that dies or falls silent sooner may fail one
   call, never two: each is pinged as it is given back, for 2.5 seconds at most, then closed.
 - **Its first answer has a limit**: `Connections` (`connections.rs`), the stores' only way to the pool, gives a `BEGIN` 10
   seconds and a lone statement 12.5, past the 10 a lock may take; one refused so may still be done. What the listener
   is given is always pinged first, since it waits without a limit.
+- **A statement that carries much has time for its size too** (#869), as its answer comes after all of it: a second more
+  for each 512 KB, 200 for the largest folder. Only the two that write and read a folder's archive are such
+  (`Connections::carrying`). One gone silent ends only then.
 - **sqlx's own passes over idle connections are off**, or each starts the 30 seconds again. One over 30 minutes old is
   closed as it is given back.
 - **A quiet pool keeps open** what is always left to the stores, up to four.
@@ -48,12 +49,11 @@ connections shared, and how does the next such failure say what it is?
 
 - **A pool for each use** would keep the locks' connections from the stores while no lock is held.
 - A lock's holder asks the stores for a connection while it holds the lock, so locks may never hold them all.
-- The kind is read from the error's words, because a store's error keeps nothing else of its cause. A test makes each
-  kind happen on a real Postgres, so words that change are found there.
+- The kind is read from the error's words, all a store's error keeps of its cause. A test makes each kind happen on a
+  real Postgres, so changed words are found there.
 - `no_connection_given` is read as the call fails, when another may have the place: look at `no_connection_free` too.
 
 ## Consequences
 
-- While one control plane is replaced by another, both are open: the database has to allow twice the number then, or
-  the new one waits.
-- A control plane with many teams paying or in edge mode wants more than ten: thirty gives the locks about what they had.
+- While one control plane replaces another, the database must allow twice the number, or the new one waits.
+- One with many teams paying or in edge mode wants more: thirty gives the locks about what they had.

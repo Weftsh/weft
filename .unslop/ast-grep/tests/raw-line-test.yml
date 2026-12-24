@@ -15,6 +15,7 @@ valid:
         }
     }
 invalid:
+  - 'fn f() { eprintln!("weft router: {host} not answered by {whom}{at}: {error}"); }'
   - 'fn f() { eprintln!("went back from release {version}: {why}"); }'
   - 'fn f() { eprintln!("names: {error}; asked again in {} s", wait.as_secs()); }'
   - 'fn f() { match looked { Ok(()) => {} Err(error) => eprintln!("servers: {error}"), } }'

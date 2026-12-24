@@ -1031,6 +1031,19 @@ Move production back to the deployment it served before, without rebuilding whil
 | --- | --- | --- |
 | `name` | required | The project's name |
 
+## `weft previews remove`
+
+Remove a branch's preview at once: its address stops answering and its app stops, until the branch is deployed again; what production serves or can be rolled back to stays.
+
+- HTTP: `POST /v1/projects/{name}/previews/remove`
+- MCP tool: `remove_preview`
+- Token: one that reaches the project; production's for the production branch
+
+| Input | | What it is |
+| --- | --- | --- |
+| `name` | required | The project's name |
+| `branch` | required | The branch whose preview goes, never the production branch |
+
 ## `weft env list`
 
 List a project's environment variables and the environments each is set for, never their values.

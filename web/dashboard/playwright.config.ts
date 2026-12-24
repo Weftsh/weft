@@ -2,7 +2,8 @@
 // control plane, which serves the built dashboard from out/, with the GitHub stand-in to sign in through (and to
 // play Weft's GitHub App), the Hetzner stand-in to make servers in, the Vercel stand-in to import projects from
 // and the S3 stand-in to connect a bucket at, the DNS stand-in to check custom domains against, and the SMTP stand-in
-// to mail alerts through (decision 0100). A second control
+// to mail alerts through (decision 0100). That control plane is started anew before each scenario (tests/anew.mjs), so
+// each finds one that holds nothing; the stand-ins go on. A second control
 // plane bills through the Stripe stand-in (decision 0087), at another loopback address so its sign-in cookie is its
 // own, with open sign-up: each scenario there signs in as someone new, whose team, and plan, start from nothing.
 // `cargo build -p weft-control-plane` and `pnpm build` first (`cargo xtask gates` does both); `pnpm test` runs the
@@ -36,10 +37,13 @@ const SMTP = port(9);
 // Chrome's debugging port, beside the pipe Playwright drives it through: tests/unanswered.ts asks it there what it was
 // doing when a scenario runs out of its time. Only this machine reaches it.
 const CHROME = port(10);
+const ANEW = port(11);
 process.env.WEFT_TEST_TOKEN ??= randomBytes(32).toString("hex");
 // The key the steps use to play a server's agent, through the agent API.
 process.env.WEFT_TEST_AGENT_TOKEN ??= randomBytes(32).toString("hex");
 process.env.WEFT_TEST_URL = `http://127.0.0.1:${CONTROL_PLANE}`;
+// Where the fixture `anew` asks for a new control plane.
+process.env.WEFT_TEST_ANEW ??= `http://127.0.0.1:${ANEW}/`;
 process.env.WEFT_TEST_S3 = `http://127.0.0.1:${S3}`;
 process.env.WEFT_TEST_DNS = `http://127.0.0.1:${DNS_RECORDS}`;
 process.env.WEFT_TEST_BILLED_URL = `http://127.0.0.2:${BILLED}`;
@@ -72,6 +76,8 @@ process.env.WEFT_TEST_SMTP_DIR ??= (() => {
 })();
 const smtpDir = process.env.WEFT_TEST_SMTP_DIR;
 process.env.WEFT_TEST_MAIL = join(smtpDir, "mail");
+
+const controlPlane = process.env.WEFT_CONTROL_PLANE_BIN ?? "../../target/debug/weft-control-plane";
 
 const testDir = defineBddConfig({
   featuresRoot: "../../specs/features/dashboard",
@@ -151,8 +157,9 @@ export default defineConfig({
       env: { SMTP_PASSWORD: process.env.WEFT_TEST_SMTP_PASSWORD },
     },
     {
-      command: process.env.WEFT_CONTROL_PLANE_BIN ?? "../../target/debug/weft-control-plane",
-      url: `${process.env.WEFT_TEST_URL}/`,
+      // It has five seconds to answer each time it is started.
+      command: `node tests/anew.mjs ${ANEW} ${process.env.WEFT_TEST_URL}/ 5 ${controlPlane}`,
+      url: `http://127.0.0.1:${ANEW}/`,
       reuseExistingServer: false,
       env: {
         WEFT_TOKEN: process.env.WEFT_TEST_TOKEN,
@@ -185,7 +192,7 @@ export default defineConfig({
       env: { STRIPE_WEBHOOK_SECRET: process.env.WEFT_TEST_STRIPE_WEBHOOK, STRIPE_EVENTS_AFTER_MS: "3000" },
     },
     {
-      command: process.env.WEFT_CONTROL_PLANE_BIN ?? "../../target/debug/weft-control-plane",
+      command: controlPlane,
       url: `${process.env.WEFT_TEST_BILLED_URL}/`,
       reuseExistingServer: false,
       env: {

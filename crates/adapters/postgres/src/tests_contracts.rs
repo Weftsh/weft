@@ -32,6 +32,7 @@ weft_testkit::move_store_contract!(async fresh(), run);
 weft_testkit::spread_store_contract!(async fresh(), run);
 weft_testkit::edge_store_contract!(async fresh(), run);
 weft_testkit::challenge_store_contract!(async fresh(), run);
+weft_testkit::published_name_store_contract!(async fresh(), run);
 weft_testkit::billing_store_contract!(async fresh(), run);
 weft_testkit::stripe_event_store_contract!(async fresh(), run);
 weft_testkit::allowance_store_contract!(async fresh(), run);

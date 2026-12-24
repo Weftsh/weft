@@ -1,6 +1,7 @@
 export { assertListboxRowsLeftAligned } from "./alignment.ts";
 export {
   drawnAsTheySay,
+  smallTicks,
   stretchedButtons,
   UA_BUTTON_FACE,
   uaStyledButtons,

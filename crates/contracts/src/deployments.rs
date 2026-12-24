@@ -112,6 +112,13 @@ pub struct DeploymentView {
     /// custom domain when the project has one, else `https://<project>-<scope>.<platform domain>`.
     pub url: String,
     pub created_at: u64,
+    /// When its preview was removed (decision 0258): `status` is as it was, and `url` leads to it no more unless
+    /// `production` is true.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub removed_at: Option<u64>,
+    /// Who removed it, as the team's activity names them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub removed_by: Option<String>,
     /// On a build nobody has begun, why it waits: no server has the room, or takes its kind, or is online, or the one
     /// that could take it is at work on another job, and which. A project the caller may not see is `another app`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -193,6 +200,8 @@ impl DeploymentView {
             rolled_back: false,
             url: url_of(project, &revision.branch, production || revision.promoted_from.is_some(), domains),
             created_at: revision.created_at.as_millis(),
+            removed_at: revision.removed.as_ref().map(|removed| removed.at.as_millis()),
+            removed_by: revision.removed.as_ref().map(|removed| removed.by.clone()),
             waits: None,
             disk_writes: None,
             app: None,

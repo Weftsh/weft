@@ -98,7 +98,7 @@ impl From<ProjectError> for Failure {
 impl From<DeployError> for Failure {
     fn from(error: DeployError) -> Self {
         let code = match &error {
-            DeployError::UnknownRevision(_) => ErrorCode::NotFound,
+            DeployError::UnknownRevision(_) | DeployError::NeverDeployed(_) => ErrorCode::NotFound,
             DeployError::Ref(_) => ErrorCode::InvalidInput,
             DeployError::Alias(AliasError::Conflict { .. })
             | DeployError::Busy
@@ -108,6 +108,7 @@ impl From<DeployError> for Failure {
             | DeployError::MadeAsPreview(_)
             | DeployError::NoCommit(_)
             | DeployError::Gone(_)
+            | DeployError::ProductionBranch(_)
             | DeployError::NotSmokeTested(_) => ErrorCode::Conflict,
         };
         Self::new(code, error.to_string())

@@ -75,6 +75,9 @@ export async function stretchedButtons(page: Page, mayFill = PLAN_BUTTONS): Prom
   }, mayFill);
 }
 
+/** Everything a person ticks or picks: ours, drawn by @weft/ui, and the browser's own. */
+const TICKS = '[role="checkbox"], [role="radio"], input[type="checkbox"], input[type="radio"]';
+
 /** What a page's controls look like: how many were there to judge, and each that is not drawn as it says. */
 export interface Drawn {
   /** Visible buttons and links whose classes give them a background. */
@@ -86,8 +89,7 @@ export interface Drawn {
 
 /** Holds each visible control to its own look: one with a `bg-` class has a background, and a box to tick is seen. */
 export async function drawnAsTheySay(page: Page): Promise<Drawn> {
-  return page.evaluate(() => {
-    const TICKS = '[role="checkbox"], [role="radio"], input[type="checkbox"], input[type="radio"]';
+  return page.evaluate((boxes) => {
     const seen = (el: Element) => {
       const box = el.getBoundingClientRect();
       const { visibility, opacity } = getComputedStyle(el);
@@ -104,7 +106,7 @@ export async function drawnAsTheySay(page: Page): Promise<Drawn> {
     const filled = [...document.querySelectorAll("button, a, [role=button]")].filter(
       (el) => seen(el) && [...el.classList].some((name) => /^(own:)?bg-(?!transparent$)/.test(name)),
     );
-    const ticks = [...document.querySelectorAll(TICKS)].filter(seen);
+    const ticks = [...document.querySelectorAll(boxes)].filter(seen);
     const lost = filled
       .filter((el) => clear(getComputedStyle(el)))
       .map((el) => `${words(el)} has no background, and its classes give it one`);
@@ -115,5 +117,29 @@ export async function drawnAsTheySay(page: Page): Promise<Drawn> {
       if (!native && !outlined && clear(style)) lost.push(`${words(el)} cannot be seen`);
     }
     return { filled: filled.length, ticks: ticks.length, lost };
-  });
+  }, TICKS);
+}
+
+/** The least a thumb needs, in pixels, each way (REVIEW.md, "Design review"). */
+const THUMB = 24;
+
+/** Visible checkboxes and radio buttons hard to tap: the box and its label, which ticks it too, are under 24 by 24. */
+export async function smallTicks(page: Page): Promise<string[]> {
+  return page.evaluate(
+    ({ least, boxes }) => {
+      const found: string[] = [];
+      for (const el of document.querySelectorAll(boxes)) {
+        const own = el.getBoundingClientRect();
+        // A box a pixel wide is one kept for the form, behind the one people see.
+        if (own.width <= 1 || own.height <= 1 || !el.checkVisibility()) continue;
+        const target = el.closest("label") ?? el;
+        const { width, height } = target.getBoundingClientRect();
+        if (width >= least && height >= least) continue;
+        const words = (el.getAttribute("aria-label") ?? target.textContent ?? "").trim();
+        found.push(`"${words}" is ${Math.round(width)} by ${Math.round(height)}px to tap`);
+      }
+      return found;
+    },
+    { least: THUMB, boxes: TICKS },
+  );
 }

@@ -37,6 +37,7 @@ mod catalog_logs;
 mod catalog_marketplace;
 mod catalog_members;
 mod catalog_networks;
+mod catalog_previews;
 mod catalog_projects;
 mod catalog_referrals;
 mod catalog_runs;
@@ -87,6 +88,7 @@ pub mod networks;
 pub mod openapi;
 pub mod operations;
 pub mod preview;
+mod previews;
 pub mod projects;
 pub mod read_only;
 pub mod referrals;
@@ -198,6 +200,7 @@ pub use operations::{Guard, Input, Method, Operation, operation_at};
 pub use preview::{
     NamedGroups, PENDING_COOKIE, PREVIEW_AUTH_PATH, PREVIEW_COOKIE, PreviewGrant, PreviewSignIn, SIGN_IN_PATH,
 };
+pub use previews::{PreviewRemoved, RemovePreview};
 pub use projects::{CreateProject, FreezeView, ProjectDeleted, ProjectView, UpdateProject};
 pub use referrals::ReferralView;
 pub use router_grant::{Kept, ROUTER_GRANT_MS, RouterGrant, RouterLink, RouterLinks};

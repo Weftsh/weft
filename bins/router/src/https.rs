@@ -62,7 +62,7 @@ pub async fn serve_until(
     mut stop: Stop,
 ) {
     let Some(visitors) = for_visitors(certificates) else {
-        eprintln!("HTTPS is off: rustls has no protocol versions to offer");
+        tracing::error!("HTTPS is off: rustls has no protocol versions to offer");
         return;
     };
     let app = crate::router(Arc::clone(&state));

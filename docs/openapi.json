@@ -1134,6 +1134,22 @@
               "null"
             ]
           },
+          "removed_at": {
+            "description": "When its preview was removed (decision 0258): `status` is as it was, and `url` leads to it no more unless\n`production` is true.",
+            "format": "int64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "removed_by": {
+            "description": "Who removed it, as the team's activity names them.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "rolled_back": {
             "description": "On the deployment production serves: a person rolled back to it, and builds of the production branch\nthat finish wait until one is promoted (decision 0040).",
             "type": "boolean"
@@ -3002,6 +3018,34 @@
         },
         "required": [
           "url"
+        ],
+        "type": "object"
+      },
+      "PreviewRemoved": {
+        "description": "What `previews.remove` did.",
+        "properties": {
+          "branch": {
+            "type": "string"
+          },
+          "kept_for_production": {
+            "description": "Those of `removed` that stay for production, which serves them or can be rolled back to them. They left the\nbranch's address all the same.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "removed": {
+            "description": "The deployments it removed, by id, newest first: none when the preview was removed already.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "branch",
+          "removed",
+          "kept_for_production"
         ],
         "type": "object"
       },
@@ -11840,6 +11884,80 @@
         "x-weft-cli": "weft metrics --full",
         "x-weft-mcp-tool": "get_full_metrics",
         "x-weft-token": "any that reaches the project, an agent token for its previews included"
+      }
+    },
+    "/v1/projects/{name}/previews/remove": {
+      "post": {
+        "operationId": "previews.remove",
+        "parameters": [
+          {
+            "description": "The project's name",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The same key on a retry gets the first answer back, and the write happens once",
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "branch": {
+                    "description": "The branch whose preview goes, never the production branch",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "branch"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreviewRemoved"
+                }
+              }
+            },
+            "description": "Done"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Refused or failed: its code, which says the HTTP status, and why in words"
+          }
+        },
+        "summary": "Remove a branch's preview at once: its address stops answering and its app stops, until the branch is deployed again; what production serves or can be rolled back to stays",
+        "tags": [
+          "previews"
+        ],
+        "x-weft-cli": "weft previews remove",
+        "x-weft-mcp-tool": "remove_preview",
+        "x-weft-token": "one that reaches the project; production's for the production branch"
       }
     },
     "/v1/projects/{name}/rollback": {

@@ -29,6 +29,11 @@ impl ZoneChange {
     }
 }
 
+/// `name` as a zone holds it: in lower case, with no dot at its end.
+pub fn zone_name(name: &str) -> String {
+    name.trim_end_matches('.').to_ascii_lowercase()
+}
+
 /// The zone to publish from each name and the addresses of the servers that route it: names outside `ours`
 /// left out, and every address not on the public internet unless `private` allows it, so that our domains
 /// never point into someone's own network. A name given twice points at both lists; a name left with no
@@ -44,7 +49,7 @@ pub fn wanted_zone(
             continue;
         }
         let kept = addresses.into_iter().filter(|address| private || is_public(*address));
-        zone.entry(name.trim_end_matches('.').to_ascii_lowercase()).or_default().extend(kept);
+        zone.entry(zone_name(&name)).or_default().extend(kept);
     }
     zone.retain(|_, addresses| !addresses.is_empty());
     zone

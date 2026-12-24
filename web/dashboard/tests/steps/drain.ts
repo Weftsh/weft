@@ -34,8 +34,7 @@ async function runsOn(
   server: string,
   deploy: () => Promise<{ commit?: string }>,
 ): Promise<void> {
-  // The test server must already be online so the drain has somewhere to move the app; earlier scenarios in a full
-  // run leave it, but a scenario run alone still needs it.
+  // The test server must already be online so the drain has somewhere to move the app: a scenario starts without any.
   await asAgent(request, "/v1/agent/claim", {
     server: SERVER,
     memory_mb: MEMORY_MB,
