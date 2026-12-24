@@ -66,4 +66,21 @@ mod tests {
         let live = |by| crate::tables::deployments(&[made(by, true)]);
         assert_eq!(live(Some("ada")), live(None), "production's row is as it was");
     }
+
+    /// Its day in UTC, whatever the hour (decision 0258).
+    #[test]
+    fn a_deployment_whose_branch_was_deleted_is_listed_with_the_day_it_goes() {
+        for at in [1_798_502_400_000_u64, 1_798_588_799_999] {
+            let goes: weft_contracts::DeploymentView = serde_json::from_value(serde_json::json!({
+                "id": "rev_1", "branch": "feature", "status": "ready", "production": false, "created_at": 0,
+                "url": "https://feature--shop.test", "goes_at": at
+            }))
+            .unwrap();
+            assert_eq!(
+                crate::tables::deployments(&[goes]),
+                "  ID     BRANCH   STATUS    URL\n  rev_1  feature  ready     https://feature--shop.test\n    \
+                 goes on 2026-12-29: its branch was deleted on GitHub"
+            );
+        }
+    }
 }

@@ -13,6 +13,10 @@ pub use connections::*;
 mod bucket;
 pub use bucket::*;
 
+#[path = "server_store_lines.rs"]
+mod lines;
+pub use lines::*;
+
 #[path = "server_store_room.rs"]
 mod room;
 pub use room::*;
@@ -330,6 +334,9 @@ macro_rules! server_store_contract {
                 says_which_servers_are_retired,
                 says_whose_each_server_is,
                 keeps_a_servers_labels_through_its_agents_calls,
+                takes_lines_from_no_server_until_its_team_switches_it_on,
+                switches_lines_for_a_servers_own_team_alone,
+                takes_no_lines_from_a_retired_server, takes_no_lines_from_a_buried_server,
                 keeps_when_the_bucket_stopped_answering_a_server_until_its_agent_stops_saying_so,
                 takes_text_whatever_a_program_put_in_it, keeps_since_when_a_server_says_where_it_is,
                 keeps_whether_its_agent_takes_memory_figures_as_it_said_last,
@@ -363,6 +370,9 @@ macro_rules! server_store_contract {
                 says_which_servers_are_retired,
                 says_whose_each_server_is,
                 keeps_a_servers_labels_through_its_agents_calls,
+                takes_lines_from_no_server_until_its_team_switches_it_on,
+                switches_lines_for_a_servers_own_team_alone,
+                takes_no_lines_from_a_retired_server, takes_no_lines_from_a_buried_server,
                 keeps_when_the_bucket_stopped_answering_a_server_until_its_agent_stops_saying_so,
                 takes_text_whatever_a_program_put_in_it, keeps_since_when_a_server_says_where_it_is,
                 keeps_whether_its_agent_takes_memory_figures_as_it_said_last,

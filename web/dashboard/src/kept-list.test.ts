@@ -70,6 +70,7 @@ const quiet = {
   created_at: 1,
   removed_at: 2,
   removed_by: "ada",
+  goes_at: 3,
   waits: "no server is online",
   disk_writes: { files: 1, bytes: 2, places: ["data/"] },
   app: { state: "running", server: "srv_1" },

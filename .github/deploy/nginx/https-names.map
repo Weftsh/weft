@@ -1,0 +1,6 @@
+# The names the front door passes on by TLS: nginx on weft-sh includes this file in the `map` on
+# $ssl_preread_server_name of its `stream` block, and sends each name to Caddy on 127.0.0.1 unopened. Caddy, not nginx,
+# holds the certificates. `cargo xtask check` holds these names to the sites in ../Caddyfile (decision 0269).
+weft.sh 127.0.0.1:4443;
+app.weft.sh 127.0.0.1:4443;
+mcp.weft.sh 127.0.0.1:4443;

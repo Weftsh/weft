@@ -28,6 +28,11 @@ export function at(millis: number): string {
   return new Date(millis).toLocaleString("en", { dateStyle: "medium", timeStyle: "short" });
 }
 
+/** The day of a time to come, as it is said in a sentence: "29 December". `timeZone` is the browser's unless given. */
+export function dayOf(millis: number, timeZone?: string): string {
+  return new Date(millis).toLocaleDateString("en-GB", { day: "numeric", month: "long", timeZone });
+}
+
 /**
  * The time as a program reads it, for a `<time>`'s `dateTime`, or nothing for one no `Date` holds. Only here may
  * `toISOString` be called, which throws for such a time: a server says its lines' times, and one no `Date` held kept
