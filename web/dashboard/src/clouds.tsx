@@ -96,7 +96,7 @@ function Account({ cloud, onChanged }: { cloud: Cloud; onChanged: () => void }) 
       </div>
       {next ? (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-muted px-3 py-2 sm:flex-nowrap sm:gap-4">
-          <div className="grid min-w-0 gap-1 break-words text-sm">
+          <div className="grid min-w-0 gap-1 text-sm">
             <p>{next}</p>
             {cloud.stays?.map((sentence) => (
               <p key={sentence} className="min-w-0 text-muted-foreground">
