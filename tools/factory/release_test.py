@@ -30,9 +30,10 @@ from claim_test import REPO, ago
 
 RUN = subprocess.run
 ME = {f"GIT_{who}_{what}": "x@example.com" for who in ("AUTHOR", "COMMITTER") for what in ("NAME", "EMAIL")}
-# Without GIT_DIR and the like: a hook that runs this sets them, for another repository.
-ENV = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
-ENV |= ME | {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull}
+# Of the caller's environment only what is named here: a hook that runs this has GIT_DIR set, for another repository, and
+# under LANG=sv_SE.UTF-8 git says in Swedish why it refuses a tag.
+ENV = {name: os.environ[name] for name in ("PATH", "HOME", "TMPDIR") if name in os.environ}
+ENV |= ME | {"LC_ALL": "C", "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull}
 SECTION = "# Changelog\n\n## Unreleased\n\n## 0.1.15 (2026-12-23)\n\n- That.\n"
 # What main-runs.sh asks: `gh api <path> --jq .workflow_runs`, answered as GitHub filters it.
 GH = """#!/bin/sh
