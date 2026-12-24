@@ -40,9 +40,11 @@
 (* asks at the home, whose router passes the question on to it, and it     *)
 (* answers. A server whose router does not say that it can (one from       *)
 (* before it could) is not modelled, nor is a name that DNS leads to       *)
-(* neither server: the code holds no spread up for either. Left out too: a *)
-(* home that gets a certificate only once the spread serves. Its server    *)
-(* asks for that one then, as for a custom domain added later.             *)
+(* neither server: the code holds no spread up for either, but for the two *)
+(* minutes it gives a name with no address, as its lookup may have failed. *)
+(* Left out too: a home that gets a certificate only once the spread       *)
+(* serves. Its server asks for that one then, as for a custom domain added *)
+(* later.                                                                  *)
 (***************************************************************************)
 EXTENDS Naturals, FiniteSets
 

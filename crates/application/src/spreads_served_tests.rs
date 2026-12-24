@@ -229,6 +229,28 @@ fn a_name_that_dns_leads_to_other_addresses_holds_no_spread_up() {
     assert!(world.serves_with(vec![active(DOMAINS[0]), elsewhere]));
 }
 
+/// A domain whose record was removed: its home serves the certificate it has until that runs out, and the spread's
+/// server finds no address to ask for one at. A lookup that failed says the same, so it is given time to be another.
+#[test]
+fn a_name_with_no_address_in_dns_holds_a_spread_up_for_two_minutes_and_no_longer() {
+    let world = World::certified();
+    let nowhere =
+        || SaidTls { host: DOMAINS[1].to_owned(), state: "waiting_dns".to_owned(), ..SaidTls::default() };
+    let serves_after = |seconds: u64, tls: Vec<SaidTls>| {
+        let now = NOW.plus(Duration::from_secs(seconds));
+        let (team, report) = (TeamId::first(), AgentReport::new("0.1.0", Some(4096)));
+        block_on(world.servers.seen(&server("srv_a"), &team, &report, now)).unwrap();
+        world.says("srv_a", now, RUNNING, DOMAINS.map(active).to_vec(), true);
+        world.says("srv_b", now, RUNNING, tls, true) == [id("shop")]
+    };
+    assert!(!serves_after(0, vec![active(DOMAINS[0]), nowhere()]), "the lookup may have failed");
+    assert!(!serves_after(119, vec![active(DOMAINS[0]), nowhere()]), "and still may");
+    assert!(!serves_after(120, vec![nowhere()]), "visitors reach the other name, which has no certificate");
+    assert!(!serves_after(120, vec![active(DOMAINS[0]), refused(DOMAINS[1])]), "it has an address");
+    assert!(!serves_after(120, vec![active(DOMAINS[0])]), "nothing is said of it");
+    assert!(serves_after(120, vec![active(DOMAINS[0]), nowhere()]));
+}
+
 /// The branch's preview name shows a newer build that is not live, and `fix` a preview: no spread answers for either.
 #[test]
 fn a_name_that_does_not_show_the_live_build_holds_no_spread_up() {

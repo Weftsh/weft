@@ -7,6 +7,7 @@
 //! (`AppsReport::answers_sent_on_challenges`), and only while the home speaks: a home that is quiet needs the spread.
 
 use std::collections::BTreeSet;
+use std::time::Duration;
 
 use weft_domain::host_tls::MAX_TLS_HOSTS;
 use weft_domain::moves::led::lacking;
@@ -20,6 +21,10 @@ use weft_ports::{
 
 use crate::moves_led::names_of;
 use crate::moving::MoveError;
+
+/// How long a starting spread waits for a name that its server finds no address for. A lookup that failed says the same
+/// as a name with no record, and the router looks again every 20 seconds: one that still finds none has no visitors.
+const NO_ADDRESS_WAIT: Duration = Duration::from_secs(2 * 60);
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum ServedError {
@@ -94,7 +99,7 @@ where
                     && app.awake == Awake::Running
             });
             if runs
-                && !self.lacks_a_certificate(said, &spread.project, current).await?
+                && !self.lacks_a_certificate(said, spread, current).await?
                 && self.servers.advance_spread(&spread.project, &spread.server, SpreadEvent::Serve).await?
             {
                 served.push(spread.project.clone());
@@ -103,18 +108,18 @@ where
         Ok(served)
     }
 
-    /// Whether the server that `said` this lacks a certificate that `project`'s home says it has, for a name that shows
-    /// its live build, `current`. No other name counts: a spread answers for that build alone.
+    /// Whether the server that `said` this lacks a certificate that the home of `spread`'s app says it has, for a name
+    /// that shows its live build, `current`. No other name counts: a spread answers for that build alone.
     async fn lacks_a_certificate(
         &self,
         said: Said<'_>,
-        project: &ProjectId,
+        spread: &Spread,
         current: &RevisionId,
     ) -> Result<bool, ServedError> {
         if !said.answers_sent_on {
             return Ok(false);
         }
-        let Some(project) = said.projects.iter().find(|p| &p.id == project) else { return Ok(false) };
+        let Some(project) = said.projects.iter().find(|p| p.id == spread.project) else { return Ok(false) };
         let placed = self.servers.placements_of(std::slice::from_ref(&project.id)).await?;
         let home = placed.iter().find(|p| p.environment == EnvTarget::Production).map(|p| &p.server);
         let Some(home) = said.words.iter().find(|word| Some(&word.server) == home) else {
@@ -125,7 +130,10 @@ where
         let live = names.iter().filter(|(_, shows)| shows.as_ref() == Some(current));
         let live = live.map(|(name, _)| name.as_str());
         let lacks = lacking(&home.tls, &said.word.tls, live, said.word.at);
-        Ok(lacks.into_iter().any(|name| !left_out(&said.word.tls, name)))
+        let waited = said.word.at.since(spread.made_at) >= NO_ADDRESS_WAIT;
+        let excused =
+            |name: &str| left_out(&said.word.tls, name) || (waited && said.word.tls.finds_no_address(name));
+        Ok(!lacks.into_iter().all(excused))
     }
 }
 

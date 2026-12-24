@@ -198,7 +198,9 @@ no certificate holds it up, and it serves as soon as the app runs, as before:
 3. The spread's server does not say that it answers a challenge another router sent on to it
    (`answers_sent_on_challenges`). In edge mode its router may get no certificate until the spread serves, so waiting
    could last for good.
-4. DNS gives the name other addresses, so its visitors come to neither server.
+4. DNS gives the name other addresses, so its visitors come to neither server. The same goes for a name DNS gives no
+   address, a custom domain whose record was removed, once the spread is two minutes old: a lookup that failed says the
+   same as a name with no record, and the router looks again every 20 seconds.
 
 A server's word keeps 1,000 hosts (decision 0210). One that is full holds no spread up for a name it leaves out.
 A spread that waits holds its room on the server until the autoscaler or a drain ends it, as one whose app never starts
