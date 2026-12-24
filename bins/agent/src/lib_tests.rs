@@ -33,6 +33,15 @@ pub(crate) fn calling<R: Runtime + Send + Sync + 'static>(
         kind: weft_domain::ServiceKind::Worker,
     });
     std::fs::write(builds.join("rev_1.deploy.json"), serde_json::to_vec(&spec).unwrap()).unwrap();
+    started_on(data, runtime, control_plane)
+}
+
+/// An agent started on what `data` holds already, as the one before it left it.
+pub(crate) fn started_on<R: Runtime + Send + Sync + 'static>(
+    data: &TempDir,
+    runtime: Arc<R>,
+    control_plane: &str,
+) -> Agent {
     let config = Config {
         control_plane: control_plane.to_owned(),
         token: "t".to_owned(),
