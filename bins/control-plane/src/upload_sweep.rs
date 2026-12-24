@@ -32,13 +32,10 @@ pub async fn sweep<S: Stores>(state: &AppState<S>) -> usize {
 
 /// One pass, waiting no longer than `each` on any one team's bucket.
 async fn sweep_within<S: Stores>(state: &AppState<S>, each: Duration) -> usize {
-    let stale = match state.uploads().stale().await {
-        Ok(stale) => stale,
-        Err(error) => {
-            eprintln!("uploads: could not look for stale ones: {error}");
-            return 0;
-        }
-    };
+    let stale = state.uploads().stale().await.unwrap_or_else(|error| {
+        tracing::error!(%error, "could not look for stale uploads");
+        Vec::new()
+    });
     let mut removed = 0;
     let mut in_buckets: BTreeMap<TeamId, Vec<Upload>> = BTreeMap::new();
     for upload in stale {
@@ -46,7 +43,7 @@ async fn sweep_within<S: Stores>(state: &AppState<S>, each: Duration) -> usize {
         if upload.place == UploadPlace::Bucket {
             in_buckets.entry(upload.team.clone()).or_default().push(upload);
         } else if let Err(error) = state.uploads().remove(&upload, None::<&crate::buckets::Opened>).await {
-            eprintln!("uploads: {} is left for the next pass: {error}", upload.id);
+            tracing::warn!(id = %upload.id, %error, "a stale upload is left for the next pass");
         } else {
             removed += 1;
         }
@@ -67,11 +64,15 @@ async fn sweep_within<S: Stores>(state: &AppState<S>, each: Duration) -> usize {
     for (team, swept) in swept.await {
         let (went, left) = swept.unwrap_or_else(|error| (0, Some(error)));
         removed += went;
-        if let Some(why) = left {
-            eprintln!("uploads: {team}'s stale ones are left for the next pass: {why}");
+        if let Some(error) = left {
+            say_left(&team, &error);
         }
     }
     removed
+}
+
+fn say_left(team: &TeamId, error: &str) {
+    tracing::warn!(%team, error, "a team's stale uploads are left for the next pass");
 }
 
 /// Removes `team`'s `uploads` from its bucket, counting in `went` as each goes. One its bucket does not let go of holds

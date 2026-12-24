@@ -1,7 +1,17 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { type Answer, ApiError, DROPPED, GET_TRIES, call, onCallSuccess, request, watchCalls } from "./client.ts";
+import {
+  type Answer,
+  ApiError,
+  DROPPED,
+  GET_TRIES,
+  call,
+  onCallSuccess,
+  request,
+  watchCalls,
+  watchChanges,
+} from "./client.ts";
 
 const noSleep = async () => undefined;
 
@@ -285,4 +295,22 @@ test("a write whose answer is dropped is never sent a second time, and says that
   );
   watchCalls(undefined);
   assert.equal(sent, 1);
+});
+
+test("hears of a change as it is sent and once it has ended, answered, refused or lost, and never of a read", async () => {
+  const heard: string[] = [];
+  watchChanges(() => {
+    heard.push("sent");
+    return () => heard.push("ended");
+  });
+  const answers = [() => new Response("{}"), () => new Response("{}", { status: 409 }), () => assert.fail("lost")];
+  globalThis.fetch = (async () => {
+    heard.push("asked");
+    return answers.shift()?.() ?? new Response("[]");
+  }) as typeof fetch;
+  for (let i = 0; i < 3; i += 1) await call("projects.rollback", { name: "shop" }).catch(() => undefined);
+  assert.deepEqual(heard.splice(0), Array.from({ length: 3 }, () => ["sent", "asked", "ended"]).flat());
+  await call("projects.list", {});
+  watchChanges(undefined);
+  assert.deepEqual(heard, ["asked"]);
 });

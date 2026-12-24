@@ -15,7 +15,7 @@ pub async fn run<S: Stores>(state: AppState<S>) {
     loop {
         tokio::time::sleep(LOOK_EVERY).await;
         if let Err(error) = <S as DeleteProject>::clear_left_behind(&state).await {
-            eprintln!("deleted projects: what was written for them since is left for the next pass: {error}");
+            tracing::error!(%error, "what was written for deleted projects since is left for the next pass");
         }
     }
 }

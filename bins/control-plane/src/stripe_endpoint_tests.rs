@@ -113,10 +113,10 @@ async fn nothing_is_asked_or_said_on_a_control_plane_that_does_not_bill() {
 #[tokio::test]
 async fn no_part_of_the_key_reaches_the_log() {
     for error in refusals("Invalid API Key provided: rk_live_madeup****9x7Q") {
-        let read = pass(&billing(Some(Err(error.clone())), Ok(())).0).await.unwrap().line;
+        let read = pass(&billing(Some(Err(error.clone())), Ok(())).0).await.unwrap().line.unwrap_err();
         assert!(read.starts_with("could not check which events Stripe sends"), "{read}");
         let (state, stand) = billing(Some(Ok(vec![lacking()])), Err(error));
-        let written = pass(&state).await.unwrap().line;
+        let written = pass(&state).await.unwrap().line.unwrap_err();
         assert_eq!(stand.writes.load(Ordering::SeqCst), 1);
         assert!(written.contains("invoice.paid, which Weft acts on"), "{written}");
         for part in ["rk_live", "madeup", "9x7Q", "Invalid API Key"] {

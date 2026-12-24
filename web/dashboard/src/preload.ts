@@ -24,6 +24,7 @@ import {
   Variables,
   Webhooks,
 } from "./tab-code.ts";
+import { firstLines } from "./log-read.ts";
 import { metricsRead } from "./metrics-periods.ts";
 import { preload } from "./use-operation.ts";
 
@@ -38,6 +39,8 @@ function project(name: string, { tab, period }: Asked): void {
       break;
     case "variables":
       preload("env.list", { name });
+      // Those it can copy variables from.
+      preload("projects.list", {});
       Variables.preload();
       break;
     case "domains":
@@ -45,6 +48,7 @@ function project(name: string, { tab, period }: Asked): void {
       Domains.preload();
       break;
     case "logs":
+      preload("logs.get", firstLines(name));
       Logs.preload();
       break;
     case "metrics":
@@ -57,10 +61,13 @@ function project(name: string, { tab, period }: Asked): void {
     case "access":
       preload("access.show", { name });
       preload("bypass.list", { name });
+      preload("firewall.show", { name });
+      preload("share_links.list", { name });
       preload("networks.list", {});
       Access.preload();
       break;
     case "settings":
+      preload("app_key.get", { name });
       Settings.preload();
       break;
   }
@@ -135,6 +142,7 @@ export function preloadFor(url: URL): void {
   switch (url.pathname) {
     case "/":
       preload("projects.list", {});
+      preload("servers.list", {});
       break;
     case "/project/": {
       if (asked.name) project(asked.name, asked);
@@ -143,6 +151,8 @@ export function preloadFor(url: URL): void {
     case "/servers/":
       preload("servers.list", {});
       preload("clouds.list", {});
+      preload("edge.show", {});
+      preload("storage.show", {});
       break;
     case "/networks/":
       preload("networks.list", {});

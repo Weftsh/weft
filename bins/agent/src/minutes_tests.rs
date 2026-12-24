@@ -103,6 +103,39 @@ fn joins_the_routers_counts_with_what_each_apps_processes_used() {
 }
 
 #[test]
+fn sends_the_process_nearest_its_own_limit_without_its_file_cache() {
+    let server = server();
+    let limit = AppLimits::for_environment(EnvTarget::Preview).memory_mb;
+    run(&server, "prj_1.rev_1.web", 0, 240);
+    run(&server, "prj_1.rev_1.web-2", 0, 30);
+    run(&server, "prj_2.rev_9.web", 0, 25);
+    let held = |id: &str, used_mb, memory_mb| {
+        server.runtime.set_used_mb(id, used_mb);
+        server
+            .runtime
+            .limit(id, AppLimits { memory_mb, ..AppLimits::for_environment(EnvTarget::Preview) })
+            .unwrap();
+    };
+    let fullest = || {
+        let sent = server.apps.minutes_to_send(Some(&RouterLoad::default()));
+        assert_eq!(
+            sent[0].totals.memory_mb,
+            Some(270),
+            "what they held together, its file cache too, as before"
+        );
+        sent.iter().map(|m| m.totals.fullest.map(|f| (f.used_mb, f.limit_mb))).collect::<Vec<_>>()
+    };
+    held("prj_1.rev_1.web", 60, 512);
+    held("prj_1.rev_1.web-2", 50, limit);
+    held("prj_2.rev_9.web", 9, limit);
+    assert_eq!(fullest(), [Some((50, limit)), Some((9, limit))], "not the one that holds the most");
+    held("prj_1.rev_1.web-2", 10, limit);
+    assert_eq!(fullest()[0], Some((50, limit)), "the fullest it was in the minute");
+    held("prj_1.rev_1.web", 500, 512);
+    assert_eq!(fullest()[0], Some((500, 512)));
+}
+
+#[test]
 fn sends_a_minute_again_only_when_it_changed() {
     let server = server();
     run(&server, "prj_1.rev_1.web", 1_000, 40);

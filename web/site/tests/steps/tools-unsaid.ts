@@ -21,19 +21,29 @@ Before(() => {
 
 const fieldsOf = (page: Page) => page.locator("main :is(input, textarea)");
 
-/** Every element with `word` in a text, an attribute or a field of its own, and whether analytics leaves it out. */
-const showing = (page: Page, word: string) =>
-  page.evaluate((sought) => {
-    const has = (text: string | null) => text?.toLowerCase().includes(sought) ?? false;
-    const holds = (el: Element) =>
-      [...el.childNodes].some((node) => node.nodeType === Node.TEXT_NODE && has(node.textContent)) ||
-      [...el.attributes].some(({ value }) => has(value)) ||
-      ((el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) && has(el.value));
-    return [...document.querySelectorAll("*")].filter(holds).map((el) => ({
-      element: `${el.tagName.toLowerCase()}${el.id && `#${el.id}`}`,
-      kept: el.closest(".ph-no-capture") !== null,
-    }));
-  }, word.toLowerCase());
+/** What each picture on the page draws. The name at its end has threads at most numbers up to 192, 113 among them. */
+const drawings = (page: Page) =>
+  page.locator("path").evaluateAll((paths) => paths.map((path) => path.getAttribute("d") ?? ""));
+
+/**
+ * Every element with `word` in a text, an attribute or a field of its own, and whether analytics leaves it out. Only a
+ * picture that is still one of `drawn`, those there before anything was typed, is passed over.
+ */
+const showing = (page: Page, word: string, drawn: string[]) =>
+  page.evaluate(
+    ([sought, before]) => {
+      const has = (text: string | null) => text?.toLowerCase().includes(sought) ?? false;
+      const holds = (el: Element) =>
+        [...el.childNodes].some((node) => node.nodeType === Node.TEXT_NODE && has(node.textContent)) ||
+        [...el.attributes].some(({ name, value }) => has(value) && !(name === "d" && before.includes(value))) ||
+        ((el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) && has(el.value));
+      return [...document.querySelectorAll("*")].filter(holds).map((el) => ({
+        element: `${el.tagName.toLowerCase()}${el.id && `#${el.id}`}`,
+        kept: el.closest(".ph-no-capture") !== null,
+      }));
+    },
+    [word.toLowerCase(), drawn] as const,
+  );
 
 When("a visitor types into every field of {string}:", async ({ page }, path: string, table: DataTable) => {
   const rows = table.hashes() as { field: string; typed: string; "looked for": string }[];
@@ -47,11 +57,12 @@ When("a visitor types into every field of {string}:", async ({ page }, path: str
     // By way of another page: an address that differs in its fragment alone loads nothing.
     await page.goto("about:blank");
     await page.goto(path);
-    expect(await showing(page, word), `"${word}" is on ${path} before it is typed`).toEqual([]);
+    const drawn = await drawings(page);
+    expect(await showing(page, word, drawn), `"${word}" is on ${path} before it is typed`).toEqual([]);
     await fieldsOf(page).nth(at).fill(row.typed);
     // As the page has it now: `page.url()` hears of a `replaceState` a moment later.
     const address = await page.evaluate(() => location.href);
-    typed.push({ field: row.field, word, address, shown: await showing(page, word) });
+    typed.push({ field: row.field, word, address, shown: await showing(page, word, drawn) });
   }
 });
 

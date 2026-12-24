@@ -4,7 +4,7 @@
 // deploys pause those mails. Lives on the Alerts tab below the address list; projects may override each.
 
 import { call, type AlertSettingsView } from "@weft/sdk";
-import { Button, CheckboxField, Notice, RadioField, TextField, Words } from "@weft/ui";
+import { Button, CheckboxField, Notice, RadioField, TextField } from "@weft/ui";
 import { useState, type FormEvent } from "react";
 
 import { asApiError, useOperation } from "./use-operation.ts";
@@ -74,10 +74,6 @@ function Form({ settings, onSaved }: { settings: AlertSettingsView; onSaved: (ne
 
   return (
     <form onSubmit={submit} aria-label="Uptime alert defaults" className="grid gap-4">
-      <p className="text-sm text-muted-foreground">
-        How long production must stay down before a mail, and whether deploys pause those mails. Projects may override
-        each.
-      </p>
       <RadioField
         name="downtime_delay"
         label="Downtime before mail"
@@ -135,7 +131,8 @@ export function AlertSettings() {
           Uptime mail
         </h2>
         <p className="text-sm text-muted-foreground">
-          {list.data ? <Words text={standing(list.data)} /> : "Defaults for production down and back-up mail."}
+          Sent when production has been down for a while, and when it is back up. A project&apos;s Settings can say
+          otherwise.
         </p>
       </div>
       {list.error ? <Notice tone="error">{list.error.message}</Notice> : null}

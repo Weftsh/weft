@@ -7,9 +7,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use core::net::IpAddr;
 
 use weft_domain::{
-    Connection, EdgeRecord, EnvTarget, MoveId, MovePhase, OurDomains, Placement, ProjectId, ServerId,
-    ServerRecord, Spread, SpreadPhase, Standing, TeamId, Timestamp, Zone, ZoneChange, app_names, failover,
-    spreads, wanted_zone, zone_changes,
+    Connection, EdgeRecord, EnvTarget, MoveId, OurDomains, Placement, ProjectId, ServerId, ServerRecord,
+    Spread, SpreadPhase, Standing, TeamId, Timestamp, Zone, ZoneChange, app_names, failover,
+    moves::led::as_led, spreads, wanted_zone, zone_changes,
 };
 use weft_ports::{
     AbuseStore, AbuseStoreError, ChallengeStore, DeploymentStore, DeploymentStoreError, Dns, DnsError,
@@ -68,7 +68,7 @@ pub struct Pass {
 /// as pointing where they should.
 #[derive(Debug, Default, PartialEq, Eq)]
 struct Unrecorded {
-    switched: Vec<MoveId>,
+    led: Vec<MoveId>,
     leaving: Vec<(ProjectId, ServerId)>,
     edges: Vec<EdgeRecord>,
 }
@@ -102,10 +102,11 @@ where
     /// reads what is published again rather than trusting what it did (`specs/tla/Names.tla`): another
     /// control plane may have changed it since.
     ///
-    /// A pass that finishes records, for each move that had switched before it read where apps run, that the app's
-    /// names point at its new server from `now`: the leaving router's forwarding window runs from then (decision
-    /// 0071). A move that switches during the pass waits for the next. A name the publisher refuses is one its owner
-    /// holds, which no pass will move, so it holds back no move's end.
+    /// A pass that finishes records, for each move that was led before it read where apps run, that the app's names
+    /// point at its new server from `now`: the leaving router's forwarding window runs from then (decision 0071). A
+    /// move led during the pass waits for the next, as this one may have read it before and published the old server
+    /// (`specs/tla/MovedCertificates.tla`). A name the publisher refuses is one its owner holds, which no pass will
+    /// move, so it holds back no move's end.
     ///
     /// It records the same for each spread that was leaving before it read where apps run (decision 0178): its
     /// server is out of the names from `now`, and the spread may go once a leaving window has run from then. And for each
@@ -132,7 +133,7 @@ where
                 Err(down @ (DnsError::Unavailable(_) | DnsError::Limited { .. })) => return Err(down.into()),
             }
         }
-        for id in &unrecorded.switched {
+        for id in &unrecorded.led {
             self.servers.names_moved(id, now).await?;
         }
         for (project, server) in &unrecorded.leaving {
@@ -157,12 +158,12 @@ where
     }
 
     async fn to_record(&self) -> Result<Unrecorded, NamesError> {
-        let switched: Vec<MoveId> = self
+        let led: Vec<MoveId> = self
             .servers
             .moving()
             .await?
             .into_iter()
-            .filter(|m| matches!(m.phase, MovePhase::Switched | MovePhase::Started) && m.names_at.is_none())
+            .filter(|m| m.led_at.is_some() && m.names_at.is_none())
             .map(|m| m.id)
             .collect();
         let leaving: Vec<(ProjectId, ServerId)> = self
@@ -175,18 +176,20 @@ where
             .collect();
         let edges = self.servers.edges().await?.into_iter();
         let edges = edges.filter(|edge| !edge.has_names() && edge.names_left.is_none()).collect();
-        Ok(Unrecorded { switched, leaving, edges })
+        Ok(Unrecorded { led, leaving, edges })
     }
 
-    /// The zone as it should be: every project's names on our domains (production while something is live,
-    /// each branch's newest ready build), each pointing where the routing table sends it: where the app whose
-    /// process serves it is placed (a build of the production branch is production's). An app placed on a
-    /// server points at that server; one placed nowhere yet is routed by every server of its team, and points
-    /// at each of them that is online. A production spread across servers points at its home and each spread serving
-    /// it (decision 0178), but for any whose agent has been quiet as long as a failover waits, and at its home alone
-    /// when every one of them is. A retired server, or one that never said where it is, is pointed at by nothing. While a team's edge mode is on, every name of the team points at its edge address alone (decision
-    /// 0086), which its edge servers pass on to wherever the app runs; but while no server can hold the address, it
-    /// leads nowhere, and each name points at its server again until one can.
+    /// The zone as it should be: every project's names on our domains (production while something is live, each
+    /// branch's newest ready build), each pointing where the routing table sends it: where the app whose process
+    /// serves it is placed (a build of the production branch is production's). An app placed on a server points at
+    /// that server, or, until its move there is led, at the one it leaves (decision 0071); one placed nowhere yet is
+    /// routed by every server of its team, and points at each of them that is online. A production spread across
+    /// servers points at its home and each spread serving it (decision 0178), but for any whose agent has been quiet
+    /// as long as a failover waits, and at its home alone when every one of them is. A retired server, or one that
+    /// never said where it is, is pointed at by nothing. While a team's edge mode is on, every name of the team
+    /// points at its edge address alone (decision 0086), which its edge servers pass on to wherever the app runs; but
+    /// while no server can hold the address, it leads nowhere, and each name points at its server again until one
+    /// can.
     ///
     /// A project taken down has no names at all (decision 0089): worked out afresh on every pass, so a pass that read
     /// before the takedown and published after it is put right by the next (`specs/tla/Takedown.tla`). Nor has a
@@ -207,7 +210,9 @@ where
         // In this order, as a routing table reads them: a failover between the two names the app's one live server twice,
         // where the other way round it would name none but the server that failed (`specs/tla/SpreadTable.tla`).
         let spreads = self.servers.spreads().await?;
+        // The moves last: an app read on its new server then always comes with a move that has switched.
         let placements = self.servers.placements().await?;
+        let placements = as_led(placements, &self.servers.moving().await?);
         let mut names = Vec::new();
         for project in &projects {
             let revisions = self.deployments.revisions(&project.id).await?;

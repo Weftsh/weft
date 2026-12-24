@@ -20,15 +20,24 @@ interface Counts {
   readonly serverErrors?: number;
   readonly clientErrors?: number;
   readonly p95Ms?: number;
+  /** The fullest instance and what it was held to, in megabytes: none from an agent of the release before. */
+  readonly fullest?: { readonly used_mb: number; readonly limit_mb: number };
+  /** The branch whose newest deployment did it: main, which production serves, unless said. */
+  readonly branch?: string;
 }
 
-/** The project `name`, with a ready deployment, as the server's agent sending `counts` for the minute `at`. */
+/** The project `name`, with a ready deployment of the branch, as the server's agent sending `counts` for the minute `at`. */
 async function count(request: APIRequestContext, name: string, at: number, counts: Counts): Promise<void> {
   await asOperator(request, "POST", "/v1/projects", { name, repo: "acme/metrics" }, [409]);
   const project = (await asOperator(request, "GET", `/v1/projects/${name}`)) as { id: string };
-  let [newest] = (await asOperator(request, "GET", `/v1/projects/${name}/deployments`)) as { id: string }[];
+  const { branch = "main" } = counts;
+  const listed = (await asOperator(request, "GET", `/v1/projects/${name}/deployments`)) as {
+    id: string;
+    branch: string;
+  }[];
+  let newest: { id: string } | undefined = listed.find((deployment) => deployment.branch === branch);
   if (!newest) {
-    newest = (await asOperator(request, "POST", `/v1/projects/${name}/deployments`, { branch: "main" })) as {
+    newest = (await asOperator(request, "POST", `/v1/projects/${name}/deployments`, { branch })) as {
       id: string;
     };
     await buildEverything(request);
@@ -45,6 +54,7 @@ async function count(request: APIRequestContext, name: string, at: number, count
     bytes_out: counts.requests * 2_048,
     cpu_ms: 120,
     memory_mb: 84,
+    ...(counts.fullest ? { fullest: counts.fullest } : {}),
   };
   await asAgent(request, "/v1/agent/metrics", {
     server: SERVER,
@@ -54,6 +64,9 @@ async function count(request: APIRequestContext, name: string, at: number, count
 
 /** The figure under `label`. */
 const figure = (page: Page, label: string) => page.locator(`dt:text-is("${label}") + dd`);
+
+/** What stands under the figure of `label`. */
+const noteUnder = (page: Page, label: string) => page.locator(`dt:text-is("${label}") + dd + dd`);
 
 Given(
   "the server counted {int} requests to {string} a minute ago, {int} answered 500 and {int} answered 404, the slowest in {int} ms",
@@ -75,6 +88,34 @@ Given(
     await count(request, name, minutesAgo(180), { requests });
   },
 );
+
+Given(
+  "the server found {string}'s fullest production instance at {int} of {int} MB a minute ago",
+  async ({ request }, name: string, used_mb: number, limit_mb: number) => {
+    await count(request, name, minutesAgo(1), { requests: 5, fullest: { used_mb, limit_mb } });
+  },
+);
+
+Given(
+  "the server found {string}'s fullest preview at {int} of {int} MB a minute ago",
+  async ({ request }, name: string, used_mb: number, limit_mb: number) => {
+    await count(request, name, minutesAgo(1), { requests: 5, fullest: { used_mb, limit_mb }, branch: "login" });
+  },
+);
+
+Then("under {string} the figures note {string}", async ({ page }, label: string, note: string) => {
+  await expect(noteUnder(page, label)).toHaveText(note);
+  await expect(noteUnder(page, label)).not.toHaveClass(/text-busy/);
+});
+
+Then("under {string} the figures warn {string}", async ({ page }, label: string, note: string) => {
+  await expect(noteUnder(page, label)).toHaveText(note);
+  await expect(noteUnder(page, label)).toHaveClass(/text-busy/);
+});
+
+Then("the figures say {string} of CPU", async ({ page }, used: string) => {
+  await expect(figure(page, "CPU")).toHaveText(used);
+});
 
 Given("the page's timers run as the scenario says", async ({ page }) => {
   await page.clock.install();

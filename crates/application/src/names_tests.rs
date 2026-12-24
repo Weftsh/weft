@@ -1,7 +1,7 @@
 use weft_adapter_fakes::{MemoryAbuse, MemoryDeployments, MemoryDns, MemoryProjects, MemoryServers};
 use weft_domain::{
-    AccessPolicy, AgentReport, BranchLabel, ProductionAlias, Project, ProjectSlug, RepoRef, Revision,
-    RevisionId, RevisionStatus, preview_host, production_host, project_scope,
+    AccessPolicy, AgentReport, BranchLabel, MovePhase, ProductionAlias, Project, ProjectSlug, RepoRef,
+    Revision, RevisionId, RevisionStatus, preview_host, production_host, project_scope,
 };
 use weft_testkit::block_on;
 
@@ -264,7 +264,7 @@ fn a_name_the_publisher_refuses_holds_back_no_other_and_is_tried_again() {
     assert_eq!(again.refused.len(), 1, "the next pass tries the refused name again");
 }
 
-/// Once a pass has published where a moved app runs, its move records that its names point there (decision 0071).
+/// Once a pass has published where a moved app's visitors are led, its move records that its names point there (decision 0071).
 #[test]
 fn a_pass_records_that_a_moved_apps_names_point_at_its_new_server() {
     let world = World::default();
@@ -296,6 +296,9 @@ fn a_pass_records_that_a_moved_apps_names_point_at_its_new_server() {
     for event in [weft_domain::MoveEvent::Stage, weft_domain::MoveEvent::Switch] {
         assert!(block_on(world.servers.advance(&id, event, NOW, None)).unwrap());
     }
+    block_on(world.names(false).reconcile(NOW)).unwrap();
+    assert_eq!(names_at(), None, "switched: its visitors are led to srv_a until srv_b has its certificates");
+    assert!(block_on(world.servers.lead(&id, NOW)).unwrap());
     let later = Timestamp::from_millis(NOW.as_millis() + 30_000);
     block_on(world.names(false).reconcile(later)).unwrap();
     assert_eq!(world.dns.addresses(&prod("prj_shop", "shop")), ["95.217.0.2".parse::<IpAddr>().unwrap()]);
@@ -309,6 +312,9 @@ mod access;
 
 #[path = "names_edge_tests.rs"]
 mod edge;
+
+#[path = "names_moves_tests.rs"]
+mod moves;
 
 #[path = "names_spreads_tests.rs"]
 mod spreads;

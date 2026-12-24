@@ -12,7 +12,9 @@ Feature: The dashboard: new-user onboarding
     And I see "Sign in"
     And I see "Your app, live on your own servers"
     And I see "First deploy in about 5 minutes"
-    And I see "acme/web-app → web-app.weft.cx"
+    And I see "acme/web-app → a URL of its own"
+    And I see "at a URL of its own"
+    And I see "Your app answers on your own servers, at an address Weft gives it or at a domain of yours."
     And the sign-in screen fits without sideways scroll at 375 and 1280 in light and dark
 
   Scenario: The sign-in screen works without its picture when the picture's code does not load
@@ -68,7 +70,7 @@ Feature: The dashboard: new-user onboarding
     When I reload the dashboard
     Then I do not see "Get your first app live"
     And I see "Worth doing next"
-    And I see "First deploy"
+    And I see "Add a custom domain"
     When I dismiss worth doing next
     Then I do not see "Worth doing next"
 
@@ -81,9 +83,29 @@ Feature: The dashboard: new-user onboarding
     And I pick the repository "octocat/notes" on the new project form
     Then the project name is "notes"
     And I see "Will live at"
-    And I see "notes-…….weft.cx"
+    And I see "notes-…….weft.localhost"
     And axe finds nothing wrong at desktop and phone widths
     And nothing scrolls sideways on a phone
+
+  Scenario: The new project form says no address where the control plane does not say its domain
+    Given octocat is a member of the team
+    And a server is connected
+    And the control plane does not say the domain apps answer under
+    When I open the dashboard
+    And I sign in with GitHub as "octocat"
+    And I name the new project "notes"
+    Then I do not see "Will live at"
+    And the onboarding surfaces fit without sideways scroll at 375 and 1280 in light and dark
+
+  Scenario: The new project form holds the longest name under a long domain
+    Given octocat is a member of the team
+    And a server is connected
+    And the control plane says apps answer under "apps.platform.a-company-name.example.com"
+    When I open the dashboard
+    And I sign in with GitHub as "octocat"
+    And I name the new project "a-name-of-thirty-characters-ok"
+    Then I see "a-name-of-thirty-characters-ok-…….apps.platform.a-company-name.example.com"
+    And the onboarding surfaces fit without sideways scroll at 375 and 1280 in light and dark
 
   Scenario: Repository picker rows span the listbox left-to-right at every width
     Given octocat is a member of the team

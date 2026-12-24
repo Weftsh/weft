@@ -16,7 +16,6 @@ export const MOVING_LABEL = "Moving from Vercel?";
 export const SITE = {
   name: "Weft",
   url: "https://weft.sh",
-  footer: "Weft · FSL licensed · weft.sh",
 } as const;
 
 /** The picture a shared link shows, drawn from these words by `pnpm share-image` (scripts/share-image.mjs). */
@@ -32,6 +31,7 @@ export const LINKS = {
   /** PRD: "a public changelog and roadmap" (decision 0110), kept in the repository. */
   changelog: "https://github.com/weftsh/weft/blob/main/CHANGELOG.md",
   roadmap: "https://github.com/weftsh/weft/blob/main/ROADMAP.md",
+  license: "https://github.com/weftsh/weft/blob/main/LICENSE.md",
 } as const;
 
 export interface Page {
@@ -97,6 +97,38 @@ export const NAV = [
   { label: "Docs", href: LINKS.docs },
   { label: "GitHub", href: LINKS.repo },
 ] as const;
+
+/** The end of every page. A new link goes under the heading a visitor would look for it. */
+export const FOOTER = {
+  line: "Your apps, woven across servers you own.",
+  columns: [
+    {
+      title: "Product",
+      links: [
+        { label: "Pricing", href: PAGES.pricing.path },
+        { label: "Marketplace", href: PAGES.marketplace.path },
+        { label: "Starter", href: PAGES.starter.path },
+        { label: "Move from Vercel", href: PAGES.move.path },
+      ],
+    },
+    {
+      title: "Learn",
+      links: [
+        { label: "Docs", href: LINKS.docs },
+        { label: "Tools", href: PAGES.tools.path },
+        { label: "Server hygiene", href: PAGES.hygiene.path },
+      ],
+    },
+    {
+      title: "Open code",
+      links: [
+        { label: "Source on GitHub", href: LINKS.repo },
+        { label: "Changelog", href: LINKS.changelog },
+        { label: "Roadmap", href: LINKS.roadmap },
+      ],
+    },
+  ],
+} as const;
 
 export { TOOLS } from "./content-tools";
 export { DOCS } from "./content-docs";
