@@ -296,31 +296,6 @@ fn with_no_names_published_the_window_runs_from_the_switch() {
     assert_eq!(world.phase(&docs), MovePhase::Done);
 }
 
-#[test]
-fn a_report_counts_only_from_the_server_its_step_is_for() {
-    let world = pool();
-    let docs = world.drain("srv_1").unwrap().moving.unwrap().id;
-    assert!(!world.report("srv_1", &docs, MoveStep::Staged), "the target stages it");
-    assert!(!world.report("srv_3", &docs, MoveStep::Staged), "srv_3 has nothing to do with it");
-    assert!(!world.report("srv_2", &MoveId::parse("mov_9").unwrap(), MoveStep::Staged), "no such move");
-    assert!(world.report("srv_2", &docs, MoveStep::Staged));
-    assert!(!world.report("srv_2", &docs, MoveStep::Stopped), "the server it leaves hands it over");
-    assert!(!world.report("srv_3", &docs, MoveStep::Failed("no".to_owned())));
-    assert_eq!(world.where_is("docs"), "srv_1");
-    assert!(world.report("srv_1", &docs, MoveStep::Stopped));
-    assert!(!world.report("srv_1", &docs, MoveStep::Stopped), "once");
-}
-
-#[test]
-fn a_move_of_another_team_is_not_this_teams_to_take() {
-    let world = pool();
-    let docs = world.drain("srv_1").unwrap().moving.unwrap().id;
-    let theirs = TeamId::parse("team_b").unwrap();
-    let elsewhere = Moving { team: &theirs, ..world.moving() };
-    assert!(!block_on(elsewhere.report(&server("srv_2"), &docs, MoveStep::Staged)).unwrap());
-    assert_eq!(world.phase(&docs), MovePhase::Booked);
-}
-
 /// A failed stage cancels the move, the app stays, and the drain stops there: the server takes apps again.
 #[test]
 fn a_stage_that_fails_leaves_the_app_where_it_was_and_stops_the_drain() {
@@ -388,6 +363,8 @@ mod kinds;
 mod labels;
 #[path = "lingering_tests.rs"]
 mod lingering_forwards;
+#[path = "moving_reports_tests.rs"]
+mod reports;
 #[path = "moving_room_tests.rs"]
 mod room;
 #[path = "moving_spreads_tests.rs"]
