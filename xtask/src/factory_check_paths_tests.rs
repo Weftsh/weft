@@ -184,7 +184,8 @@ fn the_check_and_the_merger_read_the_reviewers_line_the_same_way() {
     assert_eq!(merger, table.map(|(_, sound)| sound), "the merger: {printed}");
     for ((line, sound), review) in table.into_iter().zip(reviews) {
         let comments = vec![comment("TEST VERDICT: PASS", NEW), review];
-        let (printed, ok) = check(&Said { name: "line", comments, files: vec![file("CLAUDE.md")], ..Said::default() });
+        let (printed, ok) =
+            check(&Said { name: "line", comments, files: vec![file("CLAUDE.md")], ..Said::default() });
         assert!(ok == sound && (ok || printed.contains(NOT_SOUND)), "the check, for {line:?}: {printed}");
     }
 }
