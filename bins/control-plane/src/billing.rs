@@ -12,7 +12,7 @@ use weft_application::{Billing, Passed, PlanError, PlanMoved, Rereads};
 use weft_domain::{Activity, NeedsPlan, PriceTiers, Project, ServerCap, TeamId};
 use weft_ports::{
     ActivityStore, BalanceCredit, BillingError, BillingEvents, BillingProvider, CheckoutSession, Clock,
-    MessageAuth, NewCheckout, Subscription,
+    CollectedInvoice, MessageAuth, NewCheckout, Subscription,
 };
 
 use crate::autoscaler::EVERY;
@@ -55,6 +55,7 @@ trait RunBilling: Send + Sync {
         description: String,
     ) -> Pending<'_, String>;
     fn credits_owned(&self, customer: String) -> Pending<'_, Vec<BalanceCredit>>;
+    fn paid_invoices_owned(&self, customer: String) -> Pending<'_, Vec<CollectedInvoice>>;
 }
 
 impl<T: BillingProvider> RunBilling for T {
@@ -115,6 +116,10 @@ impl<T: BillingProvider> RunBilling for T {
 
     fn credits_owned(&self, customer: String) -> Pending<'_, Vec<BalanceCredit>> {
         Box::pin(async move { self.credits(&customer).await })
+    }
+
+    fn paid_invoices_owned(&self, customer: String) -> Pending<'_, Vec<CollectedInvoice>> {
+        Box::pin(async move { self.paid_invoices(&customer).await })
     }
 }
 
@@ -208,6 +213,13 @@ impl BillingProvider for Stripe {
         customer: &str,
     ) -> impl Future<Output = Result<Vec<BalanceCredit>, BillingError>> + Send {
         self.0.credits_owned(customer.to_owned())
+    }
+
+    fn paid_invoices(
+        &self,
+        customer: &str,
+    ) -> impl Future<Output = Result<Vec<CollectedInvoice>, BillingError>> + Send {
+        self.0.paid_invoices_owned(customer.to_owned())
     }
 }
 

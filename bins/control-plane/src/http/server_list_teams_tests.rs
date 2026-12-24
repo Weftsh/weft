@@ -122,6 +122,7 @@ impl<'a> Team<'a> {
             booked_at: NOW,
             changed_at: NOW,
             names_at: None,
+            led_at: None,
             why: None,
         };
         assert!(self.state.servers.book(booking).await.unwrap());

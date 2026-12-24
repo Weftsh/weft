@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // A Stripe stand-in for the dashboard's browser tests and the flows in docs/e2e.md (decision 0087): the calls Weft
 // makes to Stripe's API (read a price, make and read a checkout session, read a subscription, set its quantity,
-// cancel it, open a portal session, make a customer, credit its balance, list its balance's transactions, list the
-// webhook endpoints, set the events of one), answered in Stripe's shapes, with any key that starts `sk_test_` but not
+// cancel it, open a portal session, make a customer, credit its balance, list its balance's transactions, list its
+// invoices, list the webhook endpoints, set the events of one), answered in Stripe's shapes, with any key that starts `sk_test_` but not
 // `sk_test_bad` and only the API version Weft pins. Its checkout page is a page a person pays at with one button; its
 // portal page cancels the plan or makes the card fail. Each change to a subscription is sent to Weft's webhook as
 // Stripe sends it, signed with the webhook secret the stand-in is given in STRIPE_WEBHOOK_SECRET (never on its
@@ -19,23 +19,16 @@
 // less with them:
 //   POST /_stand-in/webhook_endpoints  [{"url": "https://...", "status": "disabled", "enabled_events": ["invoice.paid"]}]
 //   POST /_stand-in/webhook_endpoints/key  {"may": "read"}   (or "write", as it starts, which reads too, or "none")
-// What it sends does not follow them: every event goes to the webhook url.
+// What it sends does not follow them: every event goes to the webhook url, but those of a kind it was told not to send.
+// They are lost; once told to send that kind again, it sends those that come after:
+//   POST /_stand-in/events  {"type": "invoice.paid", "sent": false}   (or true)
 
 import crypto from "node:crypto";
 import http from "node:http";
 
+import { PRICE, PROMOS, invoices, monthly, paidInvoice } from "./stripe-invoices.mjs";
+
 const VERSION = "2025-03-31.basil";
-const PROMOS = [
-  { id: "promo_forever_100", code: "ADMINREMIX", active: true, coupon: { id: "c_forever_100", valid: true, percent_off: 100, duration: "forever" } },
-  { id: "promo_once_100", code: "FIRSTMONTH", active: true, coupon: { id: "c_once_100", valid: true, percent_off: 100, duration: "once" } },
-  { id: "promo_early25", code: "EARLY25", active: true, coupon: { id: "oOtLgvyz", name: "Early 25 (80% off forever)", valid: true, percent_off: 80, duration: "forever" } },
-  { id: "promo_two_off", code: "TWOOFF", active: true, coupon: { id: "c_two_off", valid: true, amount_off: 200, currency: "usd", percent_off: null, duration: "forever" } },
-];
-const PRICE = {
-  id: "price_weft_plan", object: "price", currency: "usd", billing_scheme: "tiered", tiers_mode: "graduated",
-  recurring: { interval: "month", interval_count: 1, usage_type: "licensed" },
-  tiers: [{ up_to: 2, flat_amount: 500, unit_amount: 0 }, { up_to: null, flat_amount: null, unit_amount: 300 }],
-};
 const SECRET = process.env.STRIPE_WEBHOOK_SECRET ?? "";
 const EVENTS_AFTER_MS = Number(process.env.STRIPE_EVENTS_AFTER_MS ?? 0);
 const WEBHOOK = process.argv[3] ?? "http://127.0.0.1:4700/v1/webhooks/stripe";
@@ -54,14 +47,14 @@ const customersMade = new Map();
 let next = 1;
 /** What the key may do with webhook endpoints: `write`, which reads too, `read` or `none`. */
 let endpointsKey = "write";
+/** The kinds of event it sends none of. */
+const unsent = new Set();
 let base = "";
 const id = (kind) => `${kind}_test_${next++}`;
 const endpoint = ({ url, status = "enabled", enabled_events = ["*"] }) =>
   ({ id: id("we"), object: "webhook_endpoint", api_version: null, livemode: false, url, status, enabled_events });
 let endpoints = [endpoint({ url: WEBHOOK })];
 const now = () => Math.floor(Date.now() / 1000);
-/** What one month of `quantity` servers costs, in cents, by the price's tiers. */
-const monthly = (quantity) => 500 + 300 * Math.max(0, quantity - 2);
 
 const send = (res, status, body) => {
   res.writeHead(status, { "content-type": "application/json" });
@@ -94,6 +87,7 @@ const readBody = async (req) => new URLSearchParams(await readText(req));
 
 /** An event sent to Weft's webhook as Stripe sends it: a JSON body and a `Stripe-Signature` over `t.body`. */
 async function deliver(type, object) {
+  if (unsent.has(type)) return console.log(`${type} ${object.id} → not sent, as told`);
   const body = JSON.stringify({ id: id("evt"), object: "event", type, api_version: VERSION, data: { object } });
   const t = now();
   const v1 = crypto.createHmac("sha256", SECRET).update(`${t}.${body}`).digest("hex");
@@ -130,14 +124,7 @@ async function pay(session) {
   subscriptions.set(subscription.id, subscription);
   prorations.set(subscription.id, []);
   Object.assign(session, { status: "complete", url: null, subscription: subscription.id, customer });
-  const amountPaid = session.x_promo?.coupon?.percent_off === 100 && session.x_promo?.coupon?.duration === "forever"
-    ? 0
-    : monthly(session.x_quantity);
-  const invoice = {
-    id: id("in"), object: "invoice", customer, amount_paid: amountPaid,
-    parent: { type: "subscription_details", quote_details: null,
-      subscription_details: { subscription: subscription.id, metadata: subscription.metadata } },
-  };
+  const invoice = paidInvoice(id("in"), now(), subscription, session.x_promo);
   // Stripe promises no order: the invoice first is the one that names a customer nobody has stored yet.
   const events = async () => {
     await deliver("invoice.paid", invoice);
@@ -296,6 +283,12 @@ async function api(req, res, url) {
     if (key) balanceCredits.set(key, made);
     return send(res, 200, made);
   }
+  if (req.method === "GET" && path === "/v1/invoices") {
+    const [customer, status] = [asked.get("customer"), asked.get("status")];
+    if (customer && !customers.has(customer)) return noCustomer(res, customer);
+    const wanted = invoices.filter((i) => (!customer || i.customer === customer) && (!status || i.status === status));
+    return list(res, asked, path, wanted, "invoice");
+  }
   const hook = path.match(/^\/v1\/webhook_endpoints(?:\/(\w+))?$/);
   if (hook && req.method === (hook[1] ? "POST" : "GET")) return webhookEndpoints(req, res, asked, hook[1]);
   return refuse(res, 404, `Unrecognized request URL (${req.method}: ${path})`);
@@ -375,6 +368,13 @@ async function controls(req, res, url) {
     if (!["write", "read", "none"].includes(may)) return refuse(res, 400, "may is write, read or none");
     endpointsKey = may;
     return send(res, 200, { may });
+  }
+  if (req.method === "POST" && url.pathname === "/_stand-in/events") {
+    const { type, sent } = JSON.parse(await readText(req));
+    if (typeof type !== "string" || typeof sent !== "boolean") return refuse(res, 400, "type is an event's, sent is true or false");
+    if (sent) unsent.delete(type);
+    else unsent.add(type);
+    return send(res, 200, { unsent: [...unsent] });
   }
   if (req.method === "GET" && url.pathname === "/_stand-in/subscriptions") {
     return send(res, 200, [...subscriptions.values()].map((s) => ({ ...s, prorations: prorations.get(s.id) })));

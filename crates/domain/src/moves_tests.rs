@@ -29,6 +29,7 @@ fn a_move(phase: MovePhase) -> Move {
         booked_at: Timestamp::from_millis(0),
         changed_at: Timestamp::from_millis(0),
         names_at: None,
+        led_at: None,
         why: None,
     }
 }
@@ -149,11 +150,27 @@ fn the_window_runs_from_when_the_names_point_at_the_target() {
     let mut started = a_move(MovePhase::Started);
     assert!(!started.window_over(Timestamp::from_millis(3_600_000)), "the names never moved");
     started.names_at = Some(Timestamp::from_millis(60_000));
+    started.led_at = Some(Timestamp::from_millis(60_000));
     assert!(!started.window_over(Timestamp::from_millis(60_000 + 599_999)));
     assert!(started.window_over(Timestamp::from_millis(60_000 + 600_000)));
     let mut switched = started;
     switched.phase = MovePhase::Switched;
     assert!(!switched.window_over(Timestamp::from_millis(3_600_000)), "not running on the target yet");
+}
+
+/// It runs from the later of the two, whichever that is, and never while visitors are not led there.
+#[test]
+fn the_window_runs_from_when_visitors_are_led_to_the_target_too() {
+    let at = |ms| Some(Timestamp::from_millis(ms));
+    let over = |names_at, led_at, now| {
+        Move { names_at, led_at, ..a_move(MovePhase::Started) }.window_over(Timestamp::from_millis(now))
+    };
+    assert!(!over(at(0), None, 24 * 3_600_000), "nobody is led there");
+    assert!(!over(None, at(0), 24 * 3_600_000), "the names never moved");
+    for (names_at, led_at) in [(at(0), at(60_000)), (at(60_000), at(0))] {
+        assert!(!over(names_at, led_at, 60_000 + 599_999));
+        assert!(over(names_at, led_at, 60_000 + 600_000));
+    }
 }
 
 #[test]
@@ -171,7 +188,8 @@ fn a_move_that_never_switches_is_overdue_after_the_deadline() {
 fn every_move_under_way_goes_on_with_no_word_from_an_agent() {
     let later = Timestamp::from_millis(24 * 3_600_000);
     for phase in MovePhase::ALL.into_iter().filter(|phase| phase.in_flight()) {
-        let moving = Move { names_at: Some(Timestamp::from_millis(0)), ..a_move(phase) };
+        let since = Some(Timestamp::from_millis(0));
+        let moving = Move { names_at: since, led_at: since, ..a_move(phase) };
         assert!(
             moving.overdue(later) || moving.start_overdue(later) || moving.window_over(later),
             "{phase:?}"

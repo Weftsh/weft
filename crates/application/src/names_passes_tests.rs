@@ -114,6 +114,7 @@ fn a_pass_is_due_while_a_moves_names_are_not_recorded_as_pointing_at_its_new_ser
         booked_at: NOW,
         changed_at: NOW,
         names_at: None,
+        led_at: None,
         why: None,
     }))
     .unwrap();
