@@ -141,7 +141,8 @@ async fn never_sends_what_an_app_a_build_a_command_or_an_agent_said() {
         authed(&app, Method::POST, "/v1/projects/shop/deployments", None).await;
         ends(claim().await, failed).await;
 
-        let unread = json!({"server": "srv_1", "routes_unread": format!("it cannot read {MARKER}")});
+        let unread = json!({"server": "srv_1", "version": MARKER,
+            "routes_unread": format!("it cannot read {MARKER}")});
         assert_eq!(agent(&app, "/v1/agent/claim", unread).await.0, StatusCode::OK);
     })
     .await;
