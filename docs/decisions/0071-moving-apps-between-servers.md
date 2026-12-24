@@ -82,7 +82,8 @@ while the app's names still point at the server it is leaving?
   its phase: `arriving` (booked or staged: get the build, run nothing), `leaving` (staged: hold, stop, report),
   `arrived` (switched: run it, holding what comes first) or `forwarding` with the target's address (from the switch
   until the move is done). A target's table also names the servers forwarding to it (`forwarders`) through their
-  windows. An agent says how far it got (`staged`, `stopped`, `running`) with every claim until its table moves on,
+  windows, and from the booking on (since 24 December 2026), as the old server may read the switch first and a router
+  refuses the channel to a key its table does not list. An agent says how far it got (`staged`, `stopped`, `running`) with every claim until its table moves on,
   and with the renewals of a job's lease while one runs (decision 0043, changed 21 December 2026);
   the control plane takes each step once, from the one server it is for. A stage fails when the target's build of the
   app again fails. Every control plane takes a turn over the moves each half minute: it cancels,
