@@ -31,11 +31,33 @@ proptest! {
         }
     }
 
+    /// Nor does one that runs, and breaks the apps of every server that takes it, however late in its hour each says so.
+    #[test]
+    fn a_release_that_breaks_every_servers_apps_never_passes_its_canary_stage(
+        teams in 1u32..6,
+        said_after in prop::collection::vec(0..SOAK_SECONDS, 40),
+    ) {
+        let mut rollout = Rollout::new("1.4.0", 0);
+        let moved = fleet_of(&rollout, 40, teams);
+        for now in (0..12 * SOAK_SECONDS).step_by(60) {
+            for (m, after) in moved.iter().zip(&said_after) {
+                let called = rollout.taken().get(&m.server).and_then(|t| t.healthy_at);
+                if called.is_some_and(|called| now + 60 > called + after) {
+                    rollout.silent(&m.server, "1.4.0", ("1.4.0", 1), now);
+                }
+            }
+            rollout.settle(&moved, now);
+            take_and_run(&mut rollout, &moved, now);
+            prop_assert_eq!(rollout.stage, Stage::Canary);
+            prop_assert!(rollout.taken().len() <= 2, "{} servers tried it", rollout.taken().len());
+        }
+    }
+
     /// Whatever one team's servers say and do, in any order and at any time, no other team's server that runs the
     /// release is told to go back, and every one of theirs gets it.
     #[test]
     fn one_teams_servers_never_decide_for_anothers(
-        steps in prop::collection::vec((0u32..4, 0u8..5, 0u64..900), 0..60),
+        steps in prop::collection::vec((0u32..4, 0u8..6, 0u64..900), 0..60),
     ) {
         let mut rollout = Rollout::new("1.4.0", 0);
         let moved = fleet_of(&rollout, 12, 3);
@@ -63,6 +85,7 @@ proptest! {
                 }
                 2 => rollout.heard(&s, "0.0.1", Some(("1.4.0", "no")), now),
                 3 => rollout.heard(&s, "1.4.0", None, now),
+                4 => rollout.silent(&s, "1.4.0", ("1.4.0", 1), now),
                 _ => others_ask(&mut rollout, now),
             }
             rollout.overdue(now, &all_along(now));

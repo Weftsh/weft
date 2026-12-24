@@ -51,6 +51,10 @@ fn hello() -> AgentHello {
             why: "it did not start".into(),
             unanswered: true,
         }),
+        apps_silent: Some(agent::AppsSilent {
+            version: "1.4.0".into(),
+            projects: vec!["prj_1".into()].into(),
+        }),
         moves: vec![MoveReport { id: "mov_1".into(), reached: MoveReached::Staged }].into(),
         runs: true,
         builds_ahead: true,

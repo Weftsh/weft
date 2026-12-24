@@ -255,6 +255,7 @@ fn moves_no_production_a_custom_domain_pins_nor_an_app_already_moving() {
         booked_at: now(),
         changed_at: now(),
         names_at: None,
+        led_at: None,
         why: None,
     }];
     let whereabouts = Whereabouts { placements, moving, pinned, ..Whereabouts::default() };

@@ -219,6 +219,51 @@ fn a_session_that_is_over_gives_no_link() {
     );
 }
 
+/// A paid invoice of a team's plan, as Stripe answers it.
+fn invoice() -> Value {
+    json!({
+        "id": "in_1", "object": "invoice", "customer": "cus_1", "status": "paid", "amount_paid": 500,
+        "status_transitions": { "finalized_at": 1_767_225_500, "paid_at": 1_767_225_600 },
+        "parent": { "type": "subscription_details", "quote_details": null,
+            "subscription_details": { "subscription": "sub_1", "metadata": { "weft_team": "team_acme" } } }
+    })
+}
+
+#[test]
+fn never_makes_up_a_field_a_paid_invoice_came_without() {
+    let whole = CollectedInvoice {
+        id: "in_1".to_owned(),
+        subscription: Some("sub_1".to_owned()),
+        cents: 500,
+        paid_at: Timestamp::from_millis(1_767_225_600_000),
+    };
+    assert_eq!(paid_invoice(&invoice()), Ok(whole.clone()));
+    let expanded = with(
+        invoice(),
+        "/parent/subscription_details/subscription",
+        json!({ "id": "sub_1", "object": "subscription" }),
+    );
+    assert_eq!(paid_invoice(&expanded), Ok(whole.clone()));
+    // One made by hand is for no subscription, and is listed so.
+    let by_hand = "/parent /parent/subscription_details /parent/subscription_details/subscription";
+    assert_eq!(read_without(&invoice(), paid_invoice), by_hand.split(' ').collect::<Vec<_>>());
+    assert_eq!(
+        paid_invoice(&with(invoice(), "/parent", Value::Null)),
+        Ok(CollectedInvoice { subscription: None, ..whole })
+    );
+    for (at, what) in [
+        ("/id", "an invoice without its id"),
+        ("/amount_paid", "invoice in_1 without its amount_paid"),
+        ("/status_transitions", "invoice in_1 without its paid_at"),
+        ("/status_transitions/paid_at", "invoice in_1 without its paid_at"),
+    ] {
+        for lacking in [without(&invoice(), at), with(invoice(), at, Value::Null)] {
+            let why = format!("Stripe answered {what}");
+            assert_eq!(paid_invoice(&lacking), Err(BillingError::Refused(why)), "{at}");
+        }
+    }
+}
+
 #[test]
 fn refuses_a_balance_transaction_without_its_id_or_amount_by_name() {
     let whole = json!({ "id": "cbt_1", "amount": -500, "description": "Weft referral" });

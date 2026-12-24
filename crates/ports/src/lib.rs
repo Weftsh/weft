@@ -90,7 +90,7 @@ pub use authorized_keys::{KEY_EDIT_COMMAND, KeyEdit};
 pub use background_jobs::{BackgroundJobError, BackgroundJobStore};
 pub use billing::{
     BalanceCredit, BillingError, BillingProvider, BillingStore, BillingStoreError, CheckoutSession,
-    CheckoutState, MOST_WAIT_FOR_BILLING, NewCheckout, Subscription,
+    CheckoutState, CollectedInvoice, MOST_WAIT_FOR_BILLING, NewCheckout, Subscription,
 };
 pub use billing_events::{BillingEndpoint, BillingEvents, BillingEventsError, EVERY_EVENT};
 pub use blobs::{BlobInfo, BlobStore, Listed, SignedFor, SignedUrl, signed_until};

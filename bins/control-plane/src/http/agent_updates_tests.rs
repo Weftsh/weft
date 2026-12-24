@@ -96,6 +96,31 @@ async fn halts_when_a_server_goes_back_keeping_only_the_start_of_why() {
     assert!(said.contains("did not run 1.4.0: xxx") && said.len() < 400, "{} bytes kept", said.len());
 }
 
+/// Its team reads which apps elsewhere: the operator is told how many, each once.
+#[tokio::test]
+async fn sends_a_server_back_that_says_the_release_broke_its_apps_and_names_none_of_them() {
+    let app = router(releasing());
+    let runs = |version: &str| json!({"server": "srv_1", "version": version, "updates_itself": true});
+    claim(&app, runs("1.3.0")).await;
+    let mut silent = runs("1.4.0");
+    silent["apps_silent"] = json!({"version": "1.4.0", "projects": []});
+    assert_eq!(claim(&app, silent.clone()).await.get("update"), None, "it names no project");
+    silent["apps_silent"]["projects"] = json!(["prj_shop", "prj_blog", "prj_shop"]);
+    // A renewal says all that a claim does: nothing of it reaches the rollout, which a job is no part of.
+    call(&app, Method::POST, "/v1/agent/jobs/job_1/renew", Some(silent.clone()), Some(AGENT_TOKEN)).await;
+    let rollout = || async { call(&app, Method::GET, "/v1/agents/rollout", None, Some(TOKEN)).await.1 };
+    assert_eq!(rollout().await["took"][0]["health"], "healthy");
+
+    assert_eq!(claim(&app, silent).await["update"], json!({"action": "go_back"}));
+    let view = rollout().await;
+    let why = "runs 1.4.0, but 2 app(s) that answered before it no longer do";
+    assert_eq!((&view["took"][0]["health"], &view["took"][0]["detail"]), (&json!("unhealthy"), &json!(why)));
+    assert_eq!(view["halted_because"], format!("srv_1 {why}"));
+    assert!(!view.to_string().contains("prj_"), "{view}");
+    assert_eq!(claim(&app, runs("1.4.0")).await["update"], json!({"action": "go_back"}), "until it has");
+    assert_eq!(claim(&app, runs("1.3.0")).await.get("update"), None);
+}
+
 /// A server on trial as the control plane was away goes back by itself and says so: it is told to take it again. One of
 /// before this says it in words alone, and halts the rollout as it did.
 #[tokio::test]

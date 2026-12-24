@@ -33,6 +33,7 @@ impl Plane<'_> {
                 updates_itself: true,
                 went_back: None,
                 unanswered: false,
+                apps_silent: None,
             };
             let told = block_on(self.updates().heard(calling)).unwrap()?;
             (told.instruction == Instruction::Take).then(|| (server.clone(), told.release))

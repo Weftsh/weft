@@ -2,10 +2,13 @@
 //! and `agents.halt`. Only the operator's token reaches the two: the scope check in front of every route refuses
 //! any other (`Guard::Operator`), and each handler asks again.
 
+use std::collections::BTreeSet;
+
 use axum::extract::{Extension, State};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use weft_application::{AgentUpdateError, Calling, RolloutOverview};
+use weft_contracts::bounded::Name;
 use weft_contracts::{AgentHello, ErrorCode, RolloutView, RouterApartView, StuckView, TookView, Update};
 use weft_domain::{Caller, Health, Instruction, ServerId, Taken, TeamId};
 
@@ -36,7 +39,9 @@ pub(super) async fn update_for<S: Stores>(
     let why: Option<String> = hello.went_back.as_ref().map(|w| w.why.chars().take(LONGEST_REASON).collect());
     let went_back = hello.went_back.as_ref().zip(why.as_deref()).map(|(w, why)| (w.version.as_str(), why));
     let unanswered = hello.went_back.as_ref().is_some_and(|w| w.unanswered);
-    let calling = Calling { server, team, runs, updates_itself: hello.updates_itself, went_back, unanswered };
+    let apps_silent = hello.apps_silent.as_ref().map(|said| (&*said.version, how_many(&said.projects)));
+    let updates_itself = hello.updates_itself;
+    let calling = Calling { server, team, runs, updates_itself, went_back, unanswered, apps_silent };
     match state.agent_updates().heard(calling).await {
         Ok(told) => told.map(|told| match told.instruction {
             Instruction::Take => Update::Take { version: told.release, releases: state.releases_url.clone() },
@@ -47,6 +52,11 @@ pub(super) async fn update_for<S: Stores>(
             None
         }
     }
+}
+
+/// How many projects an agent names, each once.
+fn how_many(projects: &[Name]) -> usize {
+    projects.iter().map(|id| &**id).filter(|id| !id.is_empty()).collect::<BTreeSet<&str>>().len()
 }
 
 async fn rollout<S: Stores>(

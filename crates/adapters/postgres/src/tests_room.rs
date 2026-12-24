@@ -44,6 +44,7 @@ fn moves(name: &str, placed: &Placement) -> Move {
         booked_at: Timestamp::from_millis(5),
         changed_at: Timestamp::from_millis(5),
         names_at: None,
+        led_at: None,
         why: None,
     }
 }
