@@ -1,0 +1,121 @@
+//! What each area of the walk covers, as the comment at the top of its own file says it (`tools/walk/areas/*.mjs`):
+//!
+//! ```text
+//! // Core: <why a change nobody placed walks it>
+//! // Covers: crates/*/src/firewall bins/router/src/{limiter,peers}
+//! ```
+//!
+//! A path is a folder or a file from the repository's root, and what is named after it: `src/tls` is `tls.rs`,
+//! `tls_dns.rs` and all of `tls/`, and not `tlsa.rs`. A `*` is any one folder, and `{a,b}` is
+//! `a` and `b`.
+
+use std::path::Path;
+
+use crate::Result;
+
+pub(crate) const AREAS: &str = "tools/walk/areas/";
+
+#[derive(Debug)]
+pub(crate) struct Area {
+    pub(crate) name: String,
+    pub(crate) covers: Vec<String>,
+    /// Why it is walked for what no area covers; `None` for an area that is not.
+    pub(crate) core: Option<String>,
+}
+
+impl Area {
+    pub(crate) fn read(name: &str, text: &str) -> Self {
+        let head = || text.lines().map_while(|line| line.strip_prefix("//")).map(str::trim);
+        let covers = head().filter_map(|line| line.strip_prefix("Covers:")).flat_map(str::split_whitespace);
+        Self {
+            name: name.to_owned(),
+            covers: covers.flat_map(each).collect(),
+            core: head().find_map(|line| line.strip_prefix("Core:")).map(|why| why.trim().to_owned()),
+        }
+    }
+
+    pub(crate) fn covers(&self, file: &str) -> bool {
+        self.covers.iter().any(|path| reaches(path, file))
+    }
+}
+
+/// The area whose file this is.
+pub(crate) fn named(file: &str) -> Option<&str> {
+    file.strip_prefix(AREAS)?.strip_suffix(".mjs")
+}
+
+pub(crate) fn read_all(root: &Path, files: &[String]) -> Result<Vec<Area>> {
+    let mut areas = Vec::new();
+    for (file, name) in files.iter().filter_map(|file| Some((file, named(file)?))) {
+        // One removed and not yet committed is still among git's files.
+        let path = root.join(file);
+        if path.exists() {
+            let text = std::fs::read_to_string(path).map_err(|why| format!("{file}: {why}"))?;
+            areas.push(Area::read(name, &text));
+        }
+    }
+    areas.sort_by(|a, b| a.name.cmp(&b.name));
+    Ok(areas)
+}
+
+/// The paths that one written with `{a,b}` stands for.
+fn each(path: &str) -> Vec<String> {
+    match path.split_once('{').and_then(|(before, rest)| Some((before, rest.split_once('}')?))) {
+        Some((before, (names, after))) => {
+            names.split(',').map(|name| format!("{before}{name}{after}")).collect()
+        }
+        None => vec![path.to_owned()],
+    }
+}
+
+fn reaches(path: &str, file: &str) -> bool {
+    let mut parts = file.split('/');
+    let mut names = path.trim_end_matches('/').split('/').peekable();
+    while let Some(name) = names.next() {
+        let Some(part) = parts.next() else { return false };
+        let after = |rest: &str| rest.is_empty() || rest.starts_with(['.', '_', '-']);
+        let named_after = names.peek().is_none() && part.strip_prefix(name).is_some_and(after);
+        if name.is_empty() || !(name == "*" || name == part || named_after) {
+            return false;
+        }
+    }
+    true
+}
+
+pub(crate) fn shape(root: &Path, files: &[String]) -> Vec<String> {
+    let there: Vec<&String> = files.iter().filter(|file| root.join(file).exists()).collect();
+    match read_all(root, files) {
+        Ok(areas) => problems(&areas, &there),
+        Err(why) => vec![why.to_string()],
+    }
+}
+
+fn problems(areas: &[Area], files: &[&String]) -> Vec<String> {
+    let mut found = Vec::new();
+    for Area { name, covers, core } in areas {
+        if covers.is_empty() {
+            found.push(format!(
+                "{AREAS}{name}.mjs names no path it covers: say it at its top, `// Covers: <path>...` \
+                 (xtask/src/walk_areas.rs), or `tools/walk.sh changed` never walks it"
+            ));
+        }
+        for path in covers.iter().filter(|path| !files.iter().any(|file| reaches(path, file))) {
+            found.push(format!(
+                "{AREAS}{name}.mjs covers {path}, which does not exist: name what took its place"
+            ));
+        }
+        if core.as_ref().is_some_and(String::is_empty) {
+            found.push(format!("{AREAS}{name}.mjs says `// Core:` and not why"));
+        }
+    }
+    if areas.iter().all(|area| area.core.is_none()) {
+        found.push(format!(
+            "no area in {AREAS} says `// Core: <why>`: a change that none covers would walk nothing"
+        ));
+    }
+    found
+}
+
+#[cfg(test)]
+#[path = "walk_areas_tests.rs"]
+mod tests;

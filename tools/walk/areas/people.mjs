@@ -1,4 +1,14 @@
 // Who is on a team and what each may do: signing in, members, personal and agent tokens, the CLI's sign-in, signing out.
+// Core: signing in, a team and its tokens are in every call of a person, the CLI or an agent
+// Covers: crates/*/src/{accounts,account,members,tokens,agents,activity,invitations,identity,cli_login}
+// Covers: crates/domain/src/{session,grantee,cli_code,github}
+// Covers: crates/contracts/src/{catalog_members,catalog_tokens,catalog_agents}
+// Covers: bins/control-plane/src/http/{auth,sign_in,cli_login,codes,cookies,members,add_member,personal_tokens,tokens}
+// Covers: bins/control-plane/src/http/{team,github,referrals} bins/control-plane/src/{audit,scopes}
+// Covers: crates/adapters/postgres/src/{accounts,members,api_tokens,invitations,activity}
+// Covers: bins/cli/src/{login,members,tokens,typed}
+// Covers: web/dashboard/src/{members,sign-in,session,tokens,make-token,token-words,activity,activity-words}
+// Covers: web/sdk/src/auth crates/adapters/github/src/lib.rs tools/e2e/github.mjs
 import fs from "node:fs";
 import { api, area, ask, check, CP, deploy, done, equal, includes, lacks, quietly, sorted, step, until, weft, write } from "../lib.mjs";
 import { close, person, settled, shot, signIn, words } from "../browser.mjs";

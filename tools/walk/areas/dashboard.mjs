@@ -1,5 +1,8 @@
 // The dashboard as people use it: every page and tab at a desktop's and a phone's width, as the owner and as someone
 // they added, and the forms. On a team of its own with a server of its own, so nothing else walked shows in it.
+// Core: every page of it, which reads through most of the API
+// Covers: web/{dashboard,ui,sdk} bins/control-plane/src/http/{dashboard,page_policy,pages,project_list,related}
+// Covers: bins/control-plane/src/{project_list_reads,project_deployments_reads,server_list_reads}
 import { address, also, api, area, built, check, CP, done, equal, includes, lacks, quietly, repo, step, until, write } from "../lib.mjs";
 import { close, github, person, settled, shot, sideways, signIn, words } from "../browser.mjs";
 import { asked, removing, reveal } from "../forms.mjs";

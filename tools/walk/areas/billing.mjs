@@ -1,6 +1,14 @@
 // The hosted plan, held to however much is asked at once: one app and two servers with no card, one link to pay at, a
 // plan that ends and is paid for again, and what a referral earns. A control plane of its own (:4791, data in memory)
 // with two real agents, beside Stripe's stand-in (tools/e2e/stripe.mjs, :4792): never Stripe itself.
+// Covers: crates/*/src/{billing,billing_events,referrals,stripe_events,allowances}
+// Covers: crates/application/src/{stripe_endpoint,free_gate} crates/contracts/src/{catalog_billing,catalog_referrals}
+// Covers: crates/domain/src/{discount,referral,allowance}
+// Covers: crates/adapters/*/src/{billing,referrals,stripe_events,allowances} crates/adapters/stripe
+// Covers: bins/control-plane/src/{billing,stripe_endpoint,stripe_events,stripe_settings,plan_moved}
+// Covers: bins/control-plane/src/http/{billing,referrals} bins/cli/src/{billing,referrals}
+// Covers: web/dashboard/src/{plan,referrals,account-size} web/sdk/src/{billing-types,referral-types}
+// Covers: tools/e2e/{stripe,stripe-invoices.mjs}
 import crypto from "node:crypto";
 import { PROMOS } from "../../e2e/stripe-invoices.mjs";
 import { api, area, ask, check, done, equal, includes, quietly, repo, step, TREE, until, write } from "../lib.mjs";

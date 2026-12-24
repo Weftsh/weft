@@ -1,5 +1,9 @@
 // What goes on on a server while it builds something that takes minutes, and what its agent waits for no longer than it
 // should: a repository that says nothing, a build it lacks, an app that prints, an agent that stops half way.
+// Covers: bins/agent/src/{building,build_logs,missing,minutes,last_words,restarts,crons,app_states,lines,sealed}
+// Covers: crates/domain/src/{log_line,app_states} crates/contracts/src/app_states crates/ports/src/app_states
+// Covers: crates/application/src/{rebuilds,builds} bins/control-plane/src/http/app_states
+// Covers: crates/adapters/postgres/src/app_states crates/adapters/{git,process}
 import fs from "node:fs";
 import http from "node:http";
 import { address, area, built, check, commit, deploy, done, equal, git, heard, hostOf, includes, lacks, PATIENCE, push, put, quietly, repo, sleep, step, until, write } from "../lib.mjs";

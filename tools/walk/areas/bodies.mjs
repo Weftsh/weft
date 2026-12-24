@@ -1,5 +1,8 @@
 // What visitors may send a project's functions: how much one request carries, what others hold meanwhile, and one that
 // never ends, all through the router.
+// Covers: bins/router/src/{whole,calls,turns}
+// Covers: bins/agent/src/{function-host.mjs,functions.mjs,request-bodies.mjs,call_signing}
+// Covers: crates/domain/src/function_limits
 import http from "node:http";
 import { area, check, commit, deploy, done, equal, hostOf, includes, PATIENCE, push, put, quietly, repo, serves, sleep, step, until, visit, weft, write } from "../lib.mjs";
 
