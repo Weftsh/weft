@@ -95,7 +95,7 @@ impl UploadStore for PgStores {
     }
 
     async fn hold(&self, team: &TeamId, id: &UploadId, archive: Vec<u8>) -> Result<bool, UploadStoreError> {
-        let length = size(u64::try_from(archive.len()).unwrap_or(u64::MAX))?;
+        let bytes = u64::try_from(archive.len()).unwrap_or(u64::MAX);
         let done = sqlx::query(
             "UPDATE uploads SET archive = $3, arrived = true \
              WHERE id = $1 AND team = $2 AND place = 'control-plane' AND NOT arrived AND bytes = $4",
@@ -103,19 +103,21 @@ impl UploadStore for PgStores {
         .bind(id.as_str())
         .bind(team.as_str())
         .bind(archive)
-        .bind(length)
-        .execute(&self.pool)
+        .bind(size(bytes)?)
+        .execute(&self.pool.carrying(bytes))
         .await
         .map_err(unavailable)?;
         Ok(done.rows_affected() == 1)
     }
 
+    /// Asks how large it is first: the read of it has time for that much.
     async fn archive(&self, team: &TeamId, id: &UploadId) -> Result<Option<Vec<u8>>, UploadStoreError> {
+        let Some(upload) = self.get(team, id).await? else { return Ok(None) };
         let row: Option<(Option<Vec<u8>>,)> =
             sqlx::query_as("SELECT archive FROM uploads WHERE id = $1 AND team = $2 AND arrived")
                 .bind(id.as_str())
                 .bind(team.as_str())
-                .fetch_optional(&self.pool)
+                .fetch_optional(&self.pool.carrying(upload.bytes))
                 .await
                 .map_err(unavailable)?;
         Ok(row.and_then(|(archive,)| archive))
