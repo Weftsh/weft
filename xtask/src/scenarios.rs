@@ -26,10 +26,15 @@ struct Scenario {
     is: Vec<String>,
 }
 
+/// Where a scenario stands, `specs/features/replicas.feature:46`, and its name.
+pub(crate) type Named = (String, String);
+
 #[derive(Debug, Default, PartialEq, Eq)]
 struct Since {
     /// Those `weft-features` or the dashboard's tests run.
     run: Vec<String>,
+    /// Those of them that need no browser, so `weft-features` runs them.
+    here: Vec<Named>,
     /// The others, each with what does run it.
     elsewhere: Vec<String>,
 }
@@ -50,6 +55,31 @@ pub(crate) fn run(root: &Path, base: &str) -> Result {
     Ok(())
 }
 
+/// The scenarios of `weft-features` that the change since `base` has to run.
+pub(crate) fn of_weft_features(root: &Path, base: &str) -> Result<Vec<Named>> {
+    Ok(since(root, base)?.here)
+}
+
+/// The scenario of `weft-features` that stands at `place`, `<file>:<line>` with or without the path to the file.
+pub(crate) fn at(root: &Path, place: &str) -> Result<Named> {
+    let parsed = place.rsplit_once(':').and_then(|(file, line)| Some((file, line.parse::<usize>().ok()?)));
+    let (file, line) =
+        parsed.ok_or_else(|| format!("{place:?} is no `<file>:<line>` like replicas.feature:46"))?;
+    let file = format!("{FEATURES}{}", file.strip_prefix(FEATURES).unwrap_or(file));
+    let text = std::fs::read_to_string(root.join(&file)).map_err(|why| format!("{file}: {why}"))?;
+    let place = format!("{file}:{line}");
+    let scenario = read(&text).into_iter().find(|scenario| scenario.line == line).ok_or_else(|| {
+        format!(
+            "{place}: no scenario stands there: give the line of a `Scenario:`, or of a row of `Examples`"
+        )
+    })?;
+    let browser = || in_a_browser(&scenario.tags).then(|| "Playwright runs it, in a browser".to_owned());
+    if let Some(how) = elsewhere(&file, &scenario.tags, &scripts(root)?).or_else(browser) {
+        return Err(format!("{place} is not run by weft-features: {how}").into());
+    }
+    Ok((place, scenario.name))
+}
+
 fn since(root: &Path, base: &str) -> Result<Since> {
     // Where the change began, so that what `main` got since is not named as the change's. A clone too shallow to say
     // compares with the base itself.
@@ -60,9 +90,13 @@ fn since(root: &Path, base: &str) -> Result<Since> {
             format!("{base} is not a commit this clone has: `git fetch` it, or give another --base").into()
         );
     };
-    let scripts = scripts(root)?;
     let mut since = Since::default();
-    for file in files.iter().filter(|file| is_feature(file)) {
+    let files: Vec<&String> = files.iter().filter(|file| is_feature(file)).collect();
+    if files.is_empty() {
+        return Ok(since);
+    }
+    let scripts = scripts(root)?;
+    for file in files {
         let path = root.join(file);
         if !path.exists() {
             continue;
@@ -70,10 +104,15 @@ fn since(root: &Path, base: &str) -> Result<Since> {
         let before = git(root, &["show", &format!("{began}:{file}")])?.unwrap_or_default();
         let after = std::fs::read_to_string(path).map_err(|why| format!("{file}: {why}"))?;
         for scenario in touched(&before, &after) {
-            let named = format!("{file}:{} {}", scenario.line, scenario.name);
-            match elsewhere(file, &scenario.tags, &scripts) {
-                Some(how) => since.elsewhere.push(format!("{named}: {how}")),
-                None => since.run.push(named),
+            let place = format!("{file}:{}", scenario.line);
+            let named = format!("{place} {}", scenario.name);
+            if let Some(how) = elsewhere(file, &scenario.tags, &scripts) {
+                since.elsewhere.push(format!("{named}: {how}"));
+                continue;
+            }
+            since.run.push(named);
+            if !in_a_browser(&scenario.tags) {
+                since.here.push((place, scenario.name));
             }
         }
     }
@@ -285,6 +324,11 @@ fn elsewhere(file: &str, tags: &[String], scripts: &[(String, String)]) -> Optio
     }
     let (_, script) = scripts.iter().find(|(tag, _)| tags.contains(tag))?;
     Some(format!("{script} carries it out"))
+}
+
+/// Whether Playwright runs a scenario with these tags: `weft-features` leaves it out by the same one.
+fn in_a_browser(tags: &[String]) -> bool {
+    tags.iter().any(|tag| tag == "browser")
 }
 
 #[cfg(test)]

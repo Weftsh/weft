@@ -25,8 +25,9 @@ Each kind of test has one job. Prove a thing at the lowest level that can prove 
 - **A bug fix starts with a test that fails for the bug's reason.**
 - **Name a test for what the thing does**, in plain words: `refuses_a_preview_for_someone_outside_the_org`.
 - **Time and ids are injected** (a `Clock` port, an id generator). No sleeps; wait on a condition.
-- **A Rust test you add or edit holds on a busy machine**: run `cargo xtask shake` before you push it. One that fails there
-  waits for a time; let it wait for what the code itself says, or hold the clock (`ManualClock`). A wider limit is no fix.
+- **A Rust test or a `weft-features` scenario you add or edit holds on a busy machine**: run `cargo xtask shake` before you
+  push it, as CI does; `--scenario <file>:<line>` runs one scenario. One that fails there waits for a time; let it wait
+  for what the code itself says, or hold the clock (`ManualClock`). A wider limit is no fix.
 - **Never skip, delete, `#[ignore]` or loosen a test to get green.** `@pending` marks a scenario whose surface
   does not exist yet, and nothing else.
 - **A security claim needs a test that tries the attack**: the forged header, the other tenant's token, the

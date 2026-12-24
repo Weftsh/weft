@@ -1,4 +1,5 @@
-//! `cargo xtask shake`: the Rust tests a change adds or edits, each run ten times while loops want every processor.
+//! `cargo xtask shake`: the Rust tests and the scenarios of `weft-features` a change adds or edits, each run ten times
+//! while loops want every processor.
 //!
 //! A test that waits for a time and not for what it needs passes on a quiet machine, for its author and in CI, and stops
 //! somebody else's change on a busy one. The causes differ, so no lint sees them; what they share is that this shows them.
@@ -15,35 +16,95 @@ use crate::affected::{changed_files, owner};
 use crate::gates::{command, has_tool};
 use crate::metadata::{cargo, field, workspace_packages};
 use crate::scan::{blank_literals, strip_comments_preserving_newlines};
+use crate::scenarios::of_weft_features;
 use crate::shake_loops::{self, Loops};
 use crate::{Result, containers, images, postgres};
 
 const RUNS: usize = 10;
-/// In CI this is a job beside the others, and with more it would be the longest of a small change (#769).
+/// For the tests and the scenarios together. In CI this is a job beside the others, and with more it would be the longest of a small change (#769).
 const LIMIT: Duration = Duration::from_secs(45);
 const LOOPS_A_PROCESSOR: usize = 10;
 /// How many names one filter of nextest's holds: the system takes no argument over 128 KiB.
 const NAMES: usize = 500;
 
 const SCENARIOS: &str = "every_user_promise_in_specs_features_holds";
-const USAGE: &str = "`shake` takes `--base <commit>` (default origin/main) or `--test <name>`";
+const USAGE: &str = "`shake` takes `--base <commit>` (default origin/main), `--test <name>`, or `--scenario \
+                     <file>:<line>` as often as you like";
 
+#[path = "shake_scenarios.rs"]
+mod in_scenarios;
+#[path = "shake_leftovers.rs"]
+mod leftovers;
 #[path = "shake_results.rs"]
 mod results;
 
-use results::Ended;
+use results::{Ended, Of};
 
 /// A package and a test of it: by its function's name as found in a file, by its whole path as nextest lists it.
 type Test = (String, String);
 
+/// What one start of nextest runs beside the loops.
+struct Batch {
+    of: Of,
+    /// nextest's arguments that choose it.
+    selected: Vec<String>,
+    /// What is told of: the tests nextest listed, or the scenarios that its one test runs.
+    listed: BTreeSet<Test>,
+    env: Vec<(&'static str, String)>,
+}
+
 pub(crate) fn run(root: &Path, args: &[String]) -> Result {
+    // Before the build, which may put another program in this one's place.
+    let program = std::env::current_exe()?;
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
-    let (found, one) = match args.as_slice() {
-        [] => (since(root, "origin/main")?, None),
-        ["--base", base] => (since(root, base)?, None),
-        ["--test", name] if !function(name).is_empty() => (named(root, name)?, Some(*name)),
-        _ => return Err(USAGE.into()),
+    let changed =
+        |base| Ok::<_, Box<dyn std::error::Error>>((since(root, base)?, of_weft_features(root, base)?));
+    let ((found, scenarios), one) = match args.as_slice() {
+        [] => (changed("origin/main")?, None),
+        ["--base", base] => (changed(base)?, None),
+        ["--test", name] if !function(name).is_empty() => ((named(root, name)?, Vec::new()), Some(*name)),
+        _ => ((BTreeSet::new(), in_scenarios::named(root, &args)?), None),
     };
+    let mut batches: Vec<Batch> = tests(root, found, one)?.into_iter().collect();
+    if !scenarios.is_empty() {
+        batches.push(in_scenarios::batch(root, scenarios)?);
+    }
+    if batches.is_empty() {
+        println!("the change adds or edits no Rust test and no scenario that runs here");
+        return Ok(());
+    }
+
+    let needs_postgres =
+        |(package, _): &Test| [postgres::CRATE, postgres::CONTROL_PLANE].contains(&&**package);
+    let database = (batches.iter().flat_map(|batch| &batch.listed).any(needs_postgres)
+        && std::env::var_os(postgres::URL_VAR).is_none())
+    .then(postgres::Throwaway::start)
+    .transpose()?;
+    for batch in &mut batches {
+        batch.env.extend(database.as_ref().map(|database| (postgres::URL_VAR, database.url.clone())));
+    }
+    let count = LOOPS_A_PROCESSOR * std::thread::available_parallelism()?.get();
+    let limit = LIMIT / u32::try_from(batches.len())?;
+    let loops = Loops::start(count, &program, &[shake_loops::COMMAND])?;
+    let mut all = Vec::new();
+    for batch in &batches {
+        let (what, seconds) = (batch.of.count(batch.listed.len()), limit.as_secs_f32());
+        println!("{what}: {RUNS} runs of each, or as many as fit in {seconds} seconds, beside {count} loops");
+        all.push(shake(root, batch, limit)?.judge(&batch.listed));
+    }
+    drop(loops);
+    for (said, _) in &all {
+        println!("\n{said}");
+    }
+    if all.iter().all(|(_, passed)| *passed) {
+        Ok(())
+    } else {
+        Err("the tests do not hold on a busy machine, or did not run: see above".into())
+    }
+}
+
+/// Builds the tests of those `found` that run here, or those of the `one` name asked for; nothing when there is none.
+fn tests(root: &Path, found: BTreeSet<Test>, one: Option<&str>) -> Result<Option<Batch>> {
     let (left, chosen): (Vec<Test>, Vec<Test>) =
         found.into_iter().partition(|(package, name)| left_out(package, name).is_some());
     for (package, name) in &left {
@@ -55,51 +116,22 @@ pub(crate) fn run(root: &Path, args: &[String]) -> Result {
         }
         // No file has it, but one has the word: a macro makes a test of it, and only nextest knows in which package.
         Some(name) if chosen.is_empty() => everywhere(function(name)),
-        None if chosen.is_empty() => {
-            println!("the change adds or edits no Rust test that runs here");
-            return Ok(());
-        }
+        None if chosen.is_empty() => return Ok(None),
         _ => selection(&chosen),
     };
-    if !has_tool(&cargo(), &["nextest", "--version"]) {
-        return Err("cargo-nextest is not installed: `cargo install cargo-nextest --locked`".into());
-    }
-
-    // Before the build, which may put another program in this one's place.
-    let program = std::env::current_exe()?;
-    println!("building the tests");
     let listed = list(root, &selected)?;
     for (package, name) in chosen.iter().filter(|found| !listed.iter().any(|test| is(test, found))) {
         println!("not run: {package} {name}: nextest does not list it (a macro's, or another system's)");
     }
-    if listed.is_empty() {
-        return match one {
-            Some(name) => Err(format!("nextest lists no test named {name}").into()),
-            None => Ok(()),
-        };
-    }
-
-    let needs_postgres =
-        |(package, _): &Test| [postgres::CRATE, postgres::CONTROL_PLANE].contains(&&**package);
-    let database = (listed.iter().any(needs_postgres) && std::env::var_os(postgres::URL_VAR).is_none())
-        .then(postgres::Throwaway::start)
-        .transpose()?;
-    let url = database.as_ref().map(|database| (postgres::URL_VAR, database.url.as_str()));
-    let loops = LOOPS_A_PROCESSOR * std::thread::available_parallelism()?.get();
-    let (tests, seconds) = (count(listed.len()), LIMIT.as_secs());
-    println!("{tests}: {RUNS} runs of each, or as many as fit in {seconds} seconds, beside {loops} loops");
-    let loops = Loops::start(loops, &program, &[shake_loops::COMMAND])?;
-    let ended = shake(root, &selected, url, loops)?;
-    let (said, passed) = ended.judge(&listed);
-    println!("{said}");
-    if passed {
-        Ok(())
-    } else {
-        Err("the tests do not hold on a busy machine, or did not run: see above".into())
+    match one {
+        Some(name) if listed.is_empty() => Err(format!("nextest lists no test named {name}").into()),
+        _ if listed.is_empty() => Ok(None),
+        _ => Ok(Some(Batch { of: Of::Tests, selected, listed, env: Vec::new() })),
     }
 }
 
-/// Whether CI shakes this change: a pull request alone, and only for a test of its own that would run here. It is
+/// Whether CI shakes this change: a pull request alone, and only for a test or a scenario of its own that would run
+/// here. It is
 /// compared with the `main` it was merged into, `HEAD`'s first parent: the base GitHub names often trails that, and what
 /// `main` got since would count as this change's.
 pub(crate) fn wanted(root: &Path, event: Option<&str>) -> Result<bool> {
@@ -109,11 +141,8 @@ pub(crate) fn wanted(root: &Path, event: Option<&str>) -> Result<bool> {
     // Without that commit the job starts, and says what is wrong.
     let Some(files) = changed_files(root, "HEAD^1")? else { return Ok(true) };
     let found = tests_of(root, &files)?;
-    Ok(found.iter().any(|(package, name)| left_out(package, name).is_none() && !by_a_macro(name)))
-}
-
-fn count(tests: usize) -> String {
-    format!("{tests} {}", if tests == 1 { "test" } else { "tests" })
+    Ok(found.iter().any(|(package, name)| left_out(package, name).is_none() && !by_a_macro(name))
+        || !of_weft_features(root, "HEAD^1")?.is_empty())
 }
 
 /// Why a test does not run here, if it does not.
@@ -121,7 +150,10 @@ fn left_out(package: &str, name: &str) -> Option<&'static str> {
     match package {
         containers::CRATE => Some("the tests of this crate need root"),
         images::CRATE => Some("the tests of this crate build images"),
-        _ if name == SCENARIOS => Some("it is every scenario in one test"),
+        _ if name == SCENARIOS => Some(
+            "it is every scenario in one test: those the change adds or edits are run without the rest, and \
+             `cargo xtask shake --scenario <file>:<line>` runs one",
+        ),
         _ => None,
     }
 }
@@ -251,6 +283,10 @@ fn list(root: &Path, selected: &[String]) -> Result<BTreeSet<Test>> {
     if selected.is_empty() {
         return Ok(BTreeSet::new());
     }
+    if !has_tool(&cargo(), &["nextest", "--version"]) {
+        return Err("cargo-nextest is not installed: `cargo install cargo-nextest --locked`".into());
+    }
+    println!("building {}", selected.join(" "));
     let mut args = vec!["nextest", "list", "--locked", "--message-format", "json"];
     args.extend(selected.iter().map(String::as_str));
     let output = command(root, &cargo(), &args, &[])?.stderr(Stdio::inherit()).output()?;
@@ -269,8 +305,8 @@ fn list(root: &Path, selected: &[String]) -> Result<BTreeSet<Test>> {
     Ok(listed)
 }
 
-/// Runs the tests until each had its runs or the time is over. The loops end with it.
-fn shake(root: &Path, selected: &[String], url: Option<(&str, &str)>, loops: Loops) -> Result<Ended> {
+/// Runs a batch until each of it had its runs or its time is over, and ends whatever it left running.
+fn shake(root: &Path, batch: &Batch, limit: Duration) -> Result<Ended> {
     let dir = std::env::temp_dir().join(format!("weft-shake-{}", std::process::id()));
     std::fs::create_dir_all(&dir)?;
     let (json, log) = (dir.join("json"), dir.join("log"));
@@ -278,10 +314,11 @@ fn shake(root: &Path, selected: &[String], url: Option<(&str, &str)>, loops: Loo
     let mut args = vec!["nextest", "run", "--locked", "--no-fail-fast", "--stress-count", &runs];
     args.extend(["--message-format", "libtest-json", "--failure-output", "never", "--status-level", "all"]);
     args.extend(["--final-status-level", "none", "--color", "never", "--no-input-handler"]);
-    args.extend(selected.iter().map(String::as_str));
-    let env: Vec<(&str, &str)> =
-        url.into_iter().chain([("NEXTEST_EXPERIMENTAL_LIBTEST_JSON", "1")]).collect();
+    args.extend(batch.selected.iter().map(String::as_str));
+    let env = batch.env.iter().map(|(name, value)| (*name, value.as_str()));
+    let env: Vec<(&str, &str)> = env.chain([("NEXTEST_EXPERIMENTAL_LIBTEST_JSON", "1")]).collect();
     let mut nextest = command(root, &cargo(), &args, &env)?
+        .env(leftovers::MARK, &dir)
         .stdout(File::create(&json)?)
         .stderr(File::create(&log)?)
         .spawn()?;
@@ -291,17 +328,17 @@ fn shake(root: &Path, selected: &[String], url: Option<(&str, &str)>, loops: Loo
         if let Some(status) = nextest.try_wait()? {
             break status;
         }
-        if !stopped && started.elapsed() >= LIMIT {
+        if !stopped && started.elapsed() >= limit {
             // nextest stops its tests, and kills those that do not end in ten seconds.
             stopped = Command::new("kill").args(["-TERM", &nextest.id().to_string()]).status()?.success();
         }
         std::thread::sleep(Duration::from_millis(100));
     };
-    drop(loops);
+    leftovers::end(&dir)?;
     let read = |path| Ok::<_, std::io::Error>(String::from_utf8_lossy(&std::fs::read(path)?).into_owned());
-    let ended = Ended { json: read(json)?, log: read(log)?, stopped, success: status.success() };
+    let (json, log, success) = (read(json)?, read(log)?, status.success());
     std::fs::remove_dir_all(&dir)?;
-    Ok(ended)
+    Ok(Ended { of: batch.of, json, log, stopped: stopped.then_some(limit), success })
 }
 
 #[cfg(test)]

@@ -306,6 +306,23 @@ fn names_what_is_committed_and_what_is_not_by_file_and_line_and_apart_what_other
 }
 
 #[test]
+fn tells_the_scenarios_of_weft_features_from_those_a_browser_runs() {
+    let repo = Repo::new("browser");
+    let feature = |tag: &str| format!("{tag}\nFeature: A\n  Scenario: New\n    Then it is there\n");
+    std::fs::create_dir_all(repo.0.join("specs/features/dashboard")).unwrap();
+    repo.write("specs/features/dashboard/a.feature", &feature("@browser"));
+    repo.write("specs/features/b.feature", &feature(""));
+    repo.write("specs/features/c.feature", &feature("@load"));
+    let here = ("specs/features/b.feature:3".to_owned(), "New".to_owned());
+    assert_eq!(of_weft_features(&repo.0, "main").unwrap(), [here.clone()]);
+    assert_eq!(at(&repo.0, "b.feature:3").unwrap(), here);
+    for (place, how) in [("dashboard/a.feature:3", "Playwright"), ("c.feature:3", "tools/load-test.sh")] {
+        let refused = at(&repo.0, place).unwrap_err().to_string();
+        assert!(refused.contains("is not run by weft-features") && refused.contains(how), "{refused}");
+    }
+}
+
+#[test]
 fn a_change_with_no_scenario_names_none_and_a_commit_that_is_not_there_is_refused() {
     let repo = Repo::new("none");
     std::fs::remove_file(repo.0.join("specs/features/shop.feature")).unwrap();
