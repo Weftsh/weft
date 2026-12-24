@@ -28,11 +28,12 @@ fn code(root: &Path, files: &[String]) -> Vec<Code> {
 
 /// `text` without its comments, nor each item under `#[cfg(test)]`: to the end of its line when it is one (`mod
 /// tests;`), else to the brace that closes it, which rustfmt puts under the item's first letter.
-fn without_tests(text: &str) -> String {
+pub(crate) fn without_tests(text: &str) -> String {
     let mut lines = Vec::new();
     // The indentation of the test item being passed over, and whether its body has begun.
     let mut testing: Option<(&str, bool)> = None;
-    for line in text.lines() {
+    // Where a comment was taken out, the space before it is still there.
+    for line in text.lines().map(str::trim_end) {
         let code = line.trim_start();
         let indent = line.strip_suffix(code).unwrap_or_default();
         testing = match testing {
