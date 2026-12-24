@@ -158,6 +158,7 @@ proptest! {
             let [(before, _, failures), (after, led, _)] = pair else { continue };
             let least = match led {
                 Leads::Here => retry_after(*failures),
+                Leads::Published => TOLD_RETRY,
                 Leads::Unsure => UNSURE_RETRY,
                 Leads::Elsewhere => HELD_AT_MOST,
             };
@@ -257,4 +258,69 @@ proptest! {
             prop_assert!(five[4].since(five[0]) >= HELD_AT_MOST, "five in an hour: {five:?}");
         }
     }
+}
+
+/// Where the table says Weft has published a name from one moment on, for how many of the router's passes, and how many
+/// an order begun meanwhile takes.
+type Published = (Option<&'static str>, u32, u32);
+
+fn published() -> impl Strategy<Value = Vec<Published>> {
+    let at = prop::option::weighted(0.8, prop::sample::select(vec![OURS, OURS, THEIRS]));
+    prop::collection::vec((at, 1_u32..500, 0_u32..12), 1..12)
+}
+
+proptest! {
+    /// `specs/tla/CertificateOrders.tla`, with an authority that refuses every order and a lookup that finds nothing:
+    /// `Due` at each look, whatever the word says and however long an order takes, so `AsksAtOnce`; `NeverFiveAnHour`;
+    /// and nothing holds the name back for good, so `CertificateComes` once the authority would say yes.
+    #[test]
+    fn a_name_weft_publishes_is_asked_for_exactly_when_the_model_says(words in published()) {
+        let passes: Vec<_> = words.iter().flat_map(|(word, for_passes, takes)| {
+            std::iter::repeat_n((*word, *takes), usize::try_from(*for_passes).unwrap())
+        }).collect();
+        // The model's `row` and the moment its `since` counts from, beside what the code remembers.
+        let (mut row, mut from, mut refused) = (0, NOW, Vec::<Timestamp>::new());
+        let mut last = None::<Refused>;
+        let mut pass = 0;
+        while let Some((word, takes)) = passes.get(pass).copied() {
+            let now = NOW.plus(PASS * u32::try_from(pass).unwrap());
+            let (own, none) = (&ips(&[OURS]), &BTreeSet::new());
+            let reached = Reached { own, passing: none, forwarding: none, behind_cloudflare: false };
+            let led = word.map_or_else(|| leads(&[], reached), |at| leads_by_word(&[at.parse().unwrap()], reached));
+            let leads_here = word == Some(OURS);
+            let wait = match (leads_here, row) {
+                (false, _) => HELD_AT_MOST,
+                (true, 0) => Duration::ZERO,
+                (true, 1) => Duration::from_secs(60),
+                (true, _) => Duration::from_secs(20 * 60),
+            };
+            let is_due = now.since(from) >= wait;
+            let next = due(None, last.as_ref(), Some(NOW), led, Edge::default(), now);
+            prop_assert_eq!(next <= now, is_due, "{:?} with {} in a row, refused at {:?}", word, row, &refused);
+            if is_due {
+                pass += usize::try_from(takes).unwrap();
+                let answered = now.plus(PASS * takes);
+                last = Some(Refused::after(last.as_ref(), led, Edge::default(), answered));
+                row = if leads_here && row > 0 { 2 } else { 1 };
+                from = answered;
+                refused.push(answered);
+            }
+            pass += 1;
+        }
+        for five in refused.windows(5) {
+            prop_assert!(five[4].since(five[0]) > HELD_AT_MOST, "five in an hour: {five:?}");
+        }
+    }
+}
+
+#[test]
+fn a_name_weft_publishes_is_held_only_where_it_plainly_leads_to_another_server() {
+    let led = |published: &str, own: &[&str]| {
+        let (own, none) = (&ips(own), &BTreeSet::new());
+        let reached = Reached { own, passing: none, forwarding: none, behind_cloudflare: false };
+        leads_by_word(&[published.parse().unwrap()], reached)
+    };
+    assert_eq!(led(OURS, &[OURS]), Leads::Published);
+    assert_eq!(led(THEIRS, &["10.0.0.5"]), Leads::Published, "a server behind NAT cannot tell");
+    assert_eq!(led(HOME, &[OURS]), Leads::Elsewhere);
 }

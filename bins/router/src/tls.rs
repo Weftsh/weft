@@ -4,10 +4,11 @@
 //! certificate in force is looked up first: one with no DNS yet, or that plainly leads to another server, is looked up
 //! again every 20 s and asked for at once when it leads here, so pasting a DNS record or a zero-downtime cutover does
 //! not burn Let's Encrypt's failed-validation budget. DNS only delays an order: such a host is asked for once an hour
-//! all the same, and a certificate in force is renewed whatever DNS says (`weft_domain::certificate_orders`). A host
-//! the authority refuses waits longer with each refusal (30 s → 1 h). One at the team's edge address waits 1 and then
-//! 20 minutes, and is asked for at once when that address is at another server (decision 0086). A host that leaves the
-//! routing table and comes back is tried at once.
+//! all the same, and a certificate in force is renewed whatever DNS says (`weft_domain::certificate_orders`). A name
+//! Weft has published itself is not looked up: it leads where the routing table says, and is asked for at once when
+//! that is here. A host the authority refuses waits longer with each refusal (30 s → 1 h). One Weft has published here,
+//! or at the team's edge address, waits 1 and then 20 minutes, and one at that address is asked for at once when the
+//! address is at another server (decision 0086). A host that leaves the routing table and comes back is tried at once.
 //!
 //! Where the routing table offers the previews wildcard, it asks for `*.<previews domain>` first, proved by a
 //! DNS-01 value the control plane publishes (decision 0101), and a preview it covers needs nothing of its own;
@@ -256,7 +257,7 @@ impl Certificates {
             let unproved = some.iter().filter(|host| self.is_looked_up(host, clock.now()));
             let mut resolved = look_up(&self.dns, unproved.copied().cloned(), self.lookup_limit).await;
             for host in some.iter().copied() {
-                let looked = self.looked(host, resolved.remove(host));
+                let looked = self.looked(host, resolved.remove(host), clock.now());
                 match self.pending.judge(host, self.runs_out(host), &looked, clock.now()) {
                     Next::Wait(why) => problems.extend(why.map(|why| Problem { host: host.clone(), why })),
                     Next::Ask => {
@@ -354,6 +355,10 @@ mod gate_tests;
 #[cfg(test)]
 #[path = "tls_edge_tests.rs"]
 mod edge_tests;
+
+#[cfg(test)]
+#[path = "tls_published_tests.rs"]
+mod published_tests;
 
 #[cfg(test)]
 #[path = "tls_moves_tests.rs"]
