@@ -51,6 +51,8 @@ mod limits;
 mod minutes;
 #[path = "moved.rs"]
 mod moved;
+#[path = "over_memory.rs"]
+mod over_memory;
 #[path = "remembered.rs"]
 mod remembered;
 #[path = "replicas.rs"]
@@ -92,6 +94,8 @@ pub(crate) struct Apps {
     /// Processes that crashed lately: when each last started, how many crashes in a row, and when it may
     /// start again.
     crashes: Mutex<BTreeMap<String, Crashes>>,
+    /// What of each process was stopped for memory, and told of.
+    memory: over_memory::Watch,
     /// Lines the agent writes itself (how a cron call went), sent with the processes' output.
     notes: Notes,
     /// The apps frozen on this server, kept on disk.
@@ -163,6 +167,7 @@ impl Apps {
             held: Held::default(),
             clock,
             crashes: Mutex::default(),
+            memory: over_memory::Watch::new(remembered.memory),
             notes: Notes::default(),
             build_logs: build_logs::BuildLogs::default(),
             unlisted: AtomicBool::new(false),
@@ -301,6 +306,7 @@ impl Apps {
         spreads::web_alone(&mut wanted, &spread_here(table));
         // Not told what runs, nothing is taken for gone: each app runs on, and is sent to, as it was.
         let Some(actual) = self.listed() else { return problems };
+        self.tell_of_memory(&actual, &wanted);
         // What went is no longer sent to, while it starts again below.
         if self.follow_running(&actual)
             && let Err(reason) = self.write_upstreams()
@@ -350,18 +356,6 @@ impl Apps {
     pub(crate) fn hand_over(&self) {
         self.remember();
         self.runtime.hand_over();
-    }
-
-    /// Keeps the ports and how far output was sent, for the next agent here.
-    fn remember(&self) {
-        let snapshot = || remembered::Remembered {
-            listening: self.listening().clone(),
-            sent: self.sent.lock().unwrap_or_else(PoisonError::into_inner).clone(),
-            replicas: self.replica_states().clone(),
-        };
-        if let Err(error) = self.keeper.save(&self.data_dir, snapshot) {
-            tracing::error!(%error, "what the next agent takes over was not kept");
-        }
     }
 
     /// Tells the router where each app's healthy replicas listen, none the runtime has not listed running (`down`);

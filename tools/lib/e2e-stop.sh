@@ -16,7 +16,7 @@ weft_e2e_stop_moto() { pkill -f "^[^ ]*python[^ ]* [^ ]*moto_server -H 127.0.0.1
 # Every stand-in up.sh may have started. The others in tools/e2e/ are started and stopped by hand.
 weft_e2e_stop_stand_ins() {
   local name
-  for name in github cloud vercel cloudflare stripe webrisk dns smtp acme; do
+  for name in github cloud vercel cloudflare stripe webrisk dns smtp acme far-database; do
     pkill -f "^node $ROOT/tools/e2e/$name.mjs" 2>/dev/null
   done
   weft_e2e_stop_moto

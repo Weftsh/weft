@@ -68,8 +68,17 @@ fn servers_added_at_once_never_pass_what_a_team_holds_without_a_plan() {
                         return stores.reserve(server, cap).await.unwrap() == Reserved::Kept;
                     }
                     let target = SshTarget::parse("203.0.113.9", None, None).unwrap();
-                    let (key, host_key) = (None, None);
-                    let server = ServerConnection { id, team, target, key, host_key, created_at: at };
+                    let (key, host_key, keep_key, key_mark) = (None, None, true, 0);
+                    let server = ServerConnection {
+                        id,
+                        team,
+                        target,
+                        key,
+                        host_key,
+                        keep_key,
+                        key_mark,
+                        created_at: at,
+                    };
                     ServerStore::connect(&stores, server, cap).await.unwrap().is_ok()
                 })
             })

@@ -7,7 +7,9 @@
 use std::time::Duration;
 
 use weft_domain::{ConnectionKey, ServerConnection, ServerId, TeamId};
-use weft_ports::{Credential, KeyEdit, Remote, RemoteError, RemoteShell, Sealer, ServerStore, SshKeys};
+use weft_ports::{
+    Credential, KeyEdit, KeySeen, Remote, RemoteError, RemoteShell, Sealer, ServerStore, SshKeys,
+};
 
 use crate::connect::{ConnectError, ssh_key_context};
 
@@ -68,15 +70,22 @@ pub enum Revoked {
 }
 
 #[derive(Debug)]
-pub struct SshKey<'a, S, K: ?Sized, X: ?Sized, R: ?Sized> {
+pub struct SshKey<'a, S, K: ?Sized, X: ?Sized, R: ?Sized, F> {
     pub store: &'a S,
     pub keys: &'a K,
     pub sealer: &'a X,
     pub shell: &'a R,
+    /// Makes an install stamp, newer than every one before it (decision 0180).
+    pub stamp: F,
 }
 
-impl<S: ServerStore, K: SshKeys + ?Sized, X: Sealer + ?Sized, R: RemoteShell + ?Sized>
-    SshKey<'_, S, K, X, R>
+impl<S, K, X, R, F> SshKey<'_, S, K, X, R, F>
+where
+    S: ServerStore,
+    K: SshKeys + ?Sized,
+    X: Sealer + ?Sized,
+    R: RemoteShell + ?Sized,
+    F: Fn() -> u64 + Send + Sync,
 {
     async fn connection(&self, team: &TeamId, id: &str) -> Result<ServerConnection, ConnectError> {
         let server = ServerId::parse(id).map_err(|_| ConnectError::NotFound(id.to_owned()))?;
@@ -102,8 +111,10 @@ impl<S: ServerStore, K: SshKeys + ?Sized, X: Sealer + ?Sized, R: RemoteShell + ?
         let server = connection.id.clone();
         let (public, private, new) = self.fresh(&server);
         let Some(old) = connection.key.clone() else {
-            // Nothing to sign in with: the owner adds the new key, as when the server was connected.
-            if !self.store.swap_key(team, &server, None, Some(new)).await.map_err(ConnectError::from)? {
+            // Nothing to sign in with: the owner adds the new key, as when the server was connected. Stamped now that none
+            // is seen held, it outranks every install made before (decision 0251).
+            let seen = KeySeen::NoKey { stamp: (self.stamp)() };
+            if !self.store.swap_key(team, &server, seen, Some(new)).await.map_err(ConnectError::from)? {
                 return Err(KeyError::Changed(server));
             }
             return Ok(Rotated::ToAdd { public_key: public });
@@ -135,7 +146,7 @@ impl<S: ServerStore, K: SshKeys + ?Sized, X: Sealer + ?Sized, R: RemoteShell + ?
             let _ = self.shell.edit_keys(&with_old, KeyEdit::Drop(&public), STEP_LIMIT).await;
             return Err(KeyError::NewKeyRefused { server, why });
         }
-        let swapped = self.store.swap_key(team, &server, Some(&old.public_key), Some(new)).await;
+        let swapped = self.store.swap_key(team, &server, KeySeen::Key(&old.public_key), Some(new)).await;
         if !swapped.map_err(ConnectError::from)? {
             // Lost to another rotation or a revocation: only this rotation knows its key, so it takes it off.
             let _ = self.shell.edit_keys(&with_new, KeyEdit::Drop(&public), STEP_LIMIT).await;
@@ -156,7 +167,7 @@ impl<S: ServerStore, K: SshKeys + ?Sized, X: Sealer + ?Sized, R: RemoteShell + ?
             let connection = self.connection(team, id).await?;
             let server = connection.id.clone();
             let Some(key) = connection.key else { return Ok(Revoked::NoneHeld) };
-            let forgot = self.store.swap_key(team, &server, Some(&key.public_key), None).await;
+            let forgot = self.store.swap_key(team, &server, KeySeen::Key(&key.public_key), None).await;
             if !forgot.map_err(ConnectError::from)? {
                 continue;
             }

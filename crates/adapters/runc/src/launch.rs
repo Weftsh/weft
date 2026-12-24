@@ -2,9 +2,11 @@
 //! it (`isolation`), its `config.json`, and its engine run on it, detached.
 
 use std::fs::File;
+use std::io::{Error, ErrorKind};
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::{Command, ExitStatus, Stdio};
+use std::time::Duration;
 
 use weft_os::{output, status_within};
 use weft_ports::ProcessSpec;
@@ -59,11 +61,12 @@ impl RuncRuntime {
             .map_err(|e| format!("cannot prepare its container: {e}"))?;
         let errors = log.try_clone().map_err(|e| e.to_string())?;
         let program = self.oci.engine.program();
-        let ran = status_within(self.run_command(spec, joined).stdout(log).stderr(errors), cli::MAKING)
-            .map_err(|e| format!("cannot run {program}: {e}"))?;
+        let said = || output::tail(&self.log(&spec.id));
+        let mut command = self.run_command(spec, joined);
+        let ran = made_within(command.stdout(log).stderr(errors), program, cli::MAKING, said)?;
         if !ran.success() {
             drop(self.call(["delete", "--force", &spec.id]));
-            let said = output::tail(&self.log(&spec.id));
+            let said = said();
             return Err(if said.is_empty() { format!("{program} exited with {ran}") } else { said });
         }
         Ok(())
@@ -131,6 +134,32 @@ impl RuncRuntime {
     }
 }
 
+/// Has `command` run `program`, which makes or restores a container and prints to a file, and answers how it ended.
+/// Stopped at `limit`, the error holds what `said` finds had been printed by then (`cut_short`).
+pub(crate) fn made_within(
+    command: &mut Command,
+    program: &str,
+    limit: Duration,
+    said: impl FnOnce() -> String,
+) -> Result<ExitStatus, String> {
+    status_within(command, limit).map_err(|e| cut_short(program, &e, said))
+}
+
+/// What is told of `program` when `error` came in place of how it ended. Of one stopped at its limit that is also what
+/// `said` finds it had printed to a file by then, as it is of one that fails, before the line that says again that it
+/// was stopped: a pull request's comment shows only the first line of a failure, and a list of failures only the last.
+pub(crate) fn cut_short(program: &str, error: &Error, said: impl FnOnce() -> String) -> String {
+    // One that could not be run at all printed nothing: what is there is an earlier one's.
+    let said = if error.kind() == ErrorKind::TimedOut { said() } else { String::new() };
+    let why = error.to_string();
+    if said.is_empty() {
+        return format!("cannot run {program}: {why}");
+    }
+    // Where the error holds what was printed to a pipe, it says already first and last that it was stopped.
+    let (first, stopped) = why.rsplit_once('\n').unwrap_or((&why, &why));
+    format!("cannot run {program}: {first}\n{said}\n{stopped}")
+}
+
 /// Who owns a build: its app runs as them, and never as root.
 fn owner(build: &Path) -> (u32, u32) {
     match std::fs::metadata(build) {
@@ -138,3 +167,7 @@ fn owner(build: &Path) -> (u32, u32) {
         _ => NOBODY,
     }
 }
+
+#[cfg(test)]
+#[path = "launch_tests.rs"]
+mod tests;

@@ -61,8 +61,11 @@ sudo env "PATH=$PATH" WALK_TREE=../weft-before WALK_OUT=/tmp/before tools/walk.s
 ```
 
 It takes fifteen to twenty-five minutes on four processors, by what else they do, one area one to six, and needs root,
-runc, buildah, Postgres, `ip` (iproute2), a `pasta` as new as Weft's install puts on a server (on Ubuntu 24.04 an agent
-replaces its own, decision 0202, which it cannot during a walk), and what `gates` needs for the web. A whole walk first
+`ip` (iproute2) and what `gates` needs for the web. Before it builds or starts anything it looks for the rest itself
+(`tools/walk/needs.sh`), and ends in 2 with what mends it: runc, buildah, Postgres, a `pasta` new enough for Weft
+(`sudo tools/walk/needs.sh pasta` installs the one a server gets, decision 0202), and, once that is built, a browser that
+starts. It takes the Playwright and the browsers this machine has, which `sudo` does not pass on; `NODE_PATH`,
+`PLAYWRIGHT_BROWSERS_PATH` or `CHROME_PATH` after `sudo env` names others. A whole walk first
 builds what it walks: the four debug binaries, the dashboard and the marketing site, with the `cargo` and `pnpm` on its
 path (sudo's own has no `~/.cargo/bin`, so it is given yours), as you where the checkout is yours, so that it stays
 yours. One of some areas takes what is there, and builds only a marketing site that is missing; build the rest with
@@ -916,6 +919,11 @@ the dashboard's first visit and two after it: 157 KB, 336 ms to the load event (
 member waits for, each step to its data on screen: the projects page 200–210 ms, a project opened from the list
 120–140 ms (320–520 ms before pages were opened without loading the page again), its variables tab 95–100 ms (580–630),
 back to the projects 48 ms (240); on the slow link 390, 230, 180–210 and 48 ms. Last run 3 December 2026.
+With `WEFT_E2E_DATABASE_DELAY_MS=70 tools/e2e/up.sh` the control plane's database is 70 ms a trip away, as
+production's is, and the same script shows what its visitors wait for: the projects page 1.1–1.2 s, a project 2.3–2.4 s,
+the servers page 2.4–2.5 s, opened, reloaded or in a new tab (180–250 ms with the database beside it).
+`node web/dashboard/scripts/api-timing.mjs` times each call those pages make: `/v1/servers` 2.4–2.6 s, `/v1/me` 290 ms,
+`/healthz` 1–3 ms. Last run 24 December 2026, on release builds.
 
 ### 23. A private repository, through Weft's GitHub App
 

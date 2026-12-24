@@ -4,7 +4,7 @@ use weft_domain::{
     AgentReport, Arch, ConnectionKey, NeedsPlan, Placement, ProjectId, ServerCap, ServerConnection, ServerId,
     ServerLabel, ServerRecord, SshTarget, Standing, TeamId, Timestamp, without_nul,
 };
-use weft_ports::{ServerStore, ServerStoreError};
+use weft_ports::{KeySeen, ServerStore, ServerStoreError};
 
 use crate::pool::megabytes;
 use crate::server_cap::one_more;
@@ -18,15 +18,21 @@ pub(crate) fn unavailable(error: impl std::fmt::Display) -> ServerStoreError {
 /// The columns a connection is read from, as a macro so every query stays a literal `concat!` builds.
 macro_rules! connection_columns {
     () => {
-        "id, team, host, ssh_user, port, public_key, sealed_key, host_key, created_at"
+        "id, team, host, ssh_user, port, public_key, sealed_key, host_key, created_at, keep_key, key_mark"
     };
 }
+pub(crate) use connection_columns;
 
-type ConnectionRow =
-    (String, String, String, String, i32, Option<String>, Option<Vec<u8>>, Option<String>, i64);
+pub(crate) type ConnectionRow =
+    (String, String, String, String, i32, Option<String>, Option<Vec<u8>>, Option<String>, i64, bool, i64);
 
-fn connection(
-    (id, team, host, user, port, public_key, sealed_key, host_key, created_at): ConnectionRow,
+/// An install stamp as a column holds it. Stamps are a clock's milliseconds: one past what a column holds was never made.
+pub(crate) fn stamped(stamp: u64) -> i64 {
+    i64::try_from(stamp).unwrap_or(i64::MAX)
+}
+
+pub(crate) fn connection(
+    (id, team, host, user, port, public_key, sealed_key, host_key, created_at, keep_key, key_mark): ConnectionRow,
 ) -> Result<ServerConnection, ServerStoreError> {
     let bad = |e: &dyn std::fmt::Display| unavailable(corrupt("server_connections", e));
     let key = match (public_key, sealed_key) {
@@ -40,6 +46,8 @@ fn connection(
         target: SshTarget::parse(&host, Some(&user), Some(&port.to_string())).map_err(|e| bad(&e))?,
         key,
         host_key,
+        keep_key,
+        key_mark: u64::try_from(key_mark).map_err(|e| bad(&e))?,
         created_at: timestamp(created_at),
     })
 }
@@ -172,7 +180,7 @@ impl ServerStore for PgStores {
         sqlx::query(concat!(
             "INSERT INTO server_connections (",
             connection_columns!(),
-            ") VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)"
+            ") VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)"
         ))
         .bind(connection.id.as_str())
         .bind(connection.team.as_str())
@@ -183,6 +191,8 @@ impl ServerStore for PgStores {
         .bind(connection.key.as_ref().map(|key| &key.sealed_key))
         .bind(&connection.host_key)
         .bind(millis(connection.created_at))
+        .bind(connection.keep_key)
+        .bind(stamped(connection.key_mark))
         .execute(&mut *tx)
         .await
         .map_err(unavailable)?;
@@ -241,27 +251,47 @@ impl ServerStore for PgStores {
         Ok(())
     }
 
-    /// One conditional update: the key is replaced only while the row still holds `from`'s public half.
+    /// One conditional update: the key is replaced only while the row still holds what the caller saw. What counts beside
+    /// a key stored where none was held is set after it, under the row's lock and in the same transaction, and not as a
+    /// key is revoked: an older control plane that stores the next one sets nothing, and keeps it if the last was kept.
     async fn swap_key(
         &self,
         team: &TeamId,
         server: &ServerId,
-        from: Option<&str>,
+        from: KeySeen<'_>,
         to: Option<ConnectionKey>,
     ) -> Result<bool, ServerStoreError> {
+        let (seen, anew) = match from {
+            KeySeen::Key(public_key) => (Some(public_key), None),
+            KeySeen::NoKey { stamp } => (None, to.is_some().then_some(stamp)),
+        };
+        let mut tx = self.pool.begin().await.map_err(unavailable)?;
         let done = sqlx::query(
             "UPDATE server_connections SET public_key = $4, sealed_key = $5 \
              WHERE id = $1 AND team = $2 AND public_key IS NOT DISTINCT FROM $3",
         )
         .bind(server.as_str())
         .bind(team.as_str())
-        .bind(from)
+        .bind(seen)
         .bind(to.as_ref().map(|key| &key.public_key))
         .bind(to.as_ref().map(|key| &key.sealed_key))
-        .execute(&self.pool)
+        .execute(&mut *tx)
         .await
         .map_err(unavailable)?;
-        Ok(done.rows_affected() == 1)
+        let swapped = done.rows_affected() == 1;
+        if let Some(stamp) = anew.filter(|_| swapped) {
+            sqlx::query(
+                "UPDATE server_connections SET keep_key = false, key_mark = $3 WHERE id = $1 AND team = $2",
+            )
+            .bind(server.as_str())
+            .bind(team.as_str())
+            .bind(stamped(stamp))
+            .execute(&mut *tx)
+            .await
+            .map_err(unavailable)?;
+        }
+        tx.commit().await.map_err(unavailable)?;
+        Ok(swapped)
     }
 
     async fn place(&self, placement: Placement) -> Result<Option<Placement>, ServerStoreError> {

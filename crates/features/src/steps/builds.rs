@@ -135,7 +135,8 @@ pub(super) async fn start(world: &Weft, kit: Kit) -> Started {
         runtime_socket: None,
         disk_floor: weft_domain::DiskFloor::DEFAULT,
     };
-    let runtime = super::networked::runtime(ProcessRuntime::new(data.path().join("run")).unwrap(), kit.calls);
+    let processes = ProcessRuntime::new(data.path().join("run")).unwrap();
+    let runtime = super::networked::runtime(processes, kit.calls, world.memory.clone());
     if kit.calls {
         let (state, stop) = (Arc::clone(&router_state), weft_router::stopping::Stop::never());
         data.hold(tokio::spawn(weft_router::callers::keep(state, stop)).abort_handle());

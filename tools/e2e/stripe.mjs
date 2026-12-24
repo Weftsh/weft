@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // A Stripe stand-in for the dashboard's browser tests and the flows in docs/e2e.md (decision 0087): the calls Weft
 // makes to Stripe's API (read a price, make and read a checkout session, read a subscription, set its quantity,
-// cancel it, open a portal session, list the webhook endpoints, set the events of one), answered in Stripe's shapes, with any key that starts `sk_test_` but not
+// cancel it, open a portal session, make a customer, credit its balance, list its balance's transactions, list the
+// webhook endpoints, set the events of one), answered in Stripe's shapes, with any key that starts `sk_test_` but not
 // `sk_test_bad` and only the API version Weft pins. Its checkout page is a page a person pays at with one button; its
 // portal page cancels the plan or makes the card fail. Each change to a subscription is sent to Weft's webhook as
 // Stripe sends it, signed with the webhook secret the stand-in is given in STRIPE_WEBHOOK_SECRET (never on its
@@ -44,8 +45,10 @@ const sessions = new Map();
 const subscriptions = new Map();
 const prorations = new Map();
 const customers = new Set();
-/** Idempotency key → balance transaction id (decision 0198). */
+/** The balance transaction made under each Idempotency-Key (decision 0198). */
 const balanceCredits = new Map();
+/** Every balance transaction, newest first. */
+const transactions = [];
 /** The customer made under each Idempotency-Key. */
 const customersMade = new Map();
 let next = 1;
@@ -155,23 +158,23 @@ const answered = (subscription, url) => url.searchParams.getAll("expand[]").incl
   ? subscription
   : { ...subscription, discounts: subscription.discounts.map((d) => d.id) };
 
+/** A page of `all`, as Stripe lists: `limit` of them after the one `starting_after` names, and whether more follow. */
+function list(res, asked, path, all, what) {
+  const after = asked.get("starting_after");
+  const from = after ? all.findIndex((one) => one.id === after) + 1 : 0;
+  if (after && from === 0) return refuse(res, 400, `No such ${what}: '${after}'`, "resource_missing", "starting_after");
+  const until = from + Number(asked.get("limit") ?? 10);
+  return send(res, 200, { object: "list", url: path, data: all.slice(from, until), has_more: until < all.length });
+}
+
 /** The account's webhook endpoints: a page of them, newest last, or the events of one set to the whole list given. */
 function webhookEndpoints(req, res, asked, one) {
   const reads = req.method === "GET";
   if (endpointsKey === "none" || (!reads && endpointsKey !== "write")) {
     return refuse(res, 403, "The provided key 'sk_test_********' does not have the required permissions for this endpoint.");
   }
-  const at = (wanted) => endpoints.findIndex((e) => e.id === wanted);
-  if (reads) {
-    const after = asked.get("starting_after");
-    if (after && at(after) < 0) return refuse(res, 400, `No such webhook endpoint: '${after}'`, "resource_missing", "starting_after");
-    const from = after ? at(after) + 1 : 0;
-    const until = from + Number(asked.get("limit") ?? 10);
-    return send(res, 200, {
-      object: "list", url: "/v1/webhook_endpoints", data: endpoints.slice(from, until), has_more: until < endpoints.length,
-    });
-  }
-  const found = endpoints[at(one)];
+  if (reads) return list(res, asked, "/v1/webhook_endpoints", endpoints, "webhook endpoint");
+  const found = endpoints.find((e) => e.id === one);
   if (!found) return missing(res, `webhook endpoint: '${one}'`);
   const events = [...asked].filter(([field]) => /^enabled_events\[\d*\]$/.test(field)).map(([, event]) => event);
   if (events.length > 0) found.enabled_events = events;
@@ -277,20 +280,21 @@ async function api(req, res, url) {
     });
   }
   const balance = path.match(/^\/v1\/customers\/(\w+)\/balance_transactions$/);
+  if (balance && !customers.has(balance[1])) return missing(res, `customer: '${balance[1]}'`);
+  if (req.method === "GET" && balance) {
+    return list(res, asked, path, transactions.filter((t) => t.customer === balance[1]), "customer balance transaction");
+  }
   if (req.method === "POST" && balance) {
-    const customer = balance[1];
-    if (!customers.has(customer)) return missing(res, `customer: '${customer}'`);
     const key = req.headers["idempotency-key"] ?? "";
-    if (key && balanceCredits.has(key)) {
-      return send(res, 200, { id: balanceCredits.get(key), object: "customer_balance_transaction", customer });
-    }
-    const tx = id("cbt");
-    if (key) balanceCredits.set(key, tx);
-    return send(res, 200, {
-      id: tx, object: "customer_balance_transaction", customer,
+    if (key && balanceCredits.has(key)) return send(res, 200, balanceCredits.get(key));
+    const made = {
+      id: id("cbt"), object: "customer_balance_transaction", customer: balance[1],
       amount: Number(asked.get("amount") ?? 0), currency: asked.get("currency") ?? "usd",
       description: asked.get("description") ?? null,
-    });
+    };
+    transactions.unshift(made);
+    if (key) balanceCredits.set(key, made);
+    return send(res, 200, made);
   }
   const hook = path.match(/^\/v1\/webhook_endpoints(?:\/(\w+))?$/);
   if (hook && req.method === (hook[1] ? "POST" : "GET")) return webhookEndpoints(req, res, asked, hook[1]);

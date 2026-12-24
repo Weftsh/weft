@@ -5,7 +5,7 @@ use weft_domain::{
     AgentReport, ConnectionKey, Move, MoveEvent, MoveId, NeedsPlan, Placement, ProjectId, ServerCap,
     ServerConnection, ServerId, ServerRecord, Spread, SpreadEvent, Standing, TeamId, Timestamp,
 };
-use weft_ports::{MoveStore, ServerStore, ServerStoreError, SpreadStore};
+use weft_ports::{KeySeen, MoveStore, ServerStore, ServerStoreError, SpreadStore};
 
 /// A server whose read of the placements is stale: another server placed the app after it read them
 /// (`Placement.tla`'s race). Everything else is the memory store's.
@@ -49,7 +49,7 @@ impl ServerStore for ReadBeforeAnotherPlaced {
         &self,
         team: &TeamId,
         s: &ServerId,
-        from: Option<&str>,
+        from: KeySeen<'_>,
         to: Option<ConnectionKey>,
     ) -> Result<bool, ServerStoreError> {
         self.0.swap_key(team, s, from, to).await

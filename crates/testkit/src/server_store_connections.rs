@@ -5,7 +5,7 @@ use weft_domain::{
     AgentReport, ConnectionKey, NeedsPlan, ServerCap, ServerConnection, ServerLabel, SshTarget, Standing,
     Timestamp,
 };
-use weft_ports::ServerStore;
+use weft_ports::{KeySeen, ServerStore};
 
 use super::{ours, server, team};
 
@@ -46,6 +46,8 @@ fn connection(id: &str, host: &str) -> ServerConnection {
         target: SshTarget::parse(host, Some("deploy"), Some("2222")).unwrap(),
         key: Some(key(&format!("ssh-ed25519 AAAA weft@{id}"))),
         host_key: None,
+        keep_key: true,
+        key_mark: 0,
         created_at: Timestamp::from_millis(7),
     }
 }
@@ -125,10 +127,18 @@ async fn held(store: &impl ServerStore) -> Option<ConnectionKey> {
 pub async fn swaps_a_key_only_from_the_one_it_holds(store: &impl ServerStore) {
     store.connect(connection("srv_a", "203.0.113.10"), None).await.unwrap().unwrap();
     let (a, s) = (ours(), server("srv_a"));
-    assert!(!store.swap_key(&a, &s, Some("ssh-ed25519 CCCC weft@srv_a"), Some(key("x"))).await.unwrap());
-    assert!(!store.swap_key(&team("team_b"), &s, Some(FIRST), None).await.unwrap(), "not another team's");
-    assert!(!store.swap_key(&a, &s, None, Some(key("x"))).await.unwrap(), "it holds a key");
-    assert!(!store.swap_key(&a, &server("srv_never"), None, None).await.unwrap());
+    assert!(
+        !store.swap_key(&a, &s, KeySeen::Key("ssh-ed25519 CCCC weft@srv_a"), Some(key("x"))).await.unwrap()
+    );
+    assert!(
+        !store.swap_key(&team("team_b"), &s, KeySeen::Key(FIRST), None).await.unwrap(),
+        "not another team's"
+    );
+    assert!(
+        !store.swap_key(&a, &s, KeySeen::NoKey { stamp: 9 }, Some(key("x"))).await.unwrap(),
+        "it holds a key"
+    );
+    assert!(!store.swap_key(&a, &server("srv_never"), KeySeen::NoKey { stamp: 9 }, None).await.unwrap());
     assert_eq!(held(store).await, Some(key(FIRST)));
 }
 
@@ -136,15 +146,38 @@ pub async fn rotates_revokes_and_makes_a_key_anew_by_compare_and_set(store: &imp
     store.connect(connection("srv_a", "203.0.113.10"), None).await.unwrap().unwrap();
     let (a, s) = (ours(), server("srv_a"));
     let new = key("ssh-ed25519 BBBB weft@srv_a");
-    assert!(store.swap_key(&a, &s, Some(FIRST), Some(new.clone())).await.unwrap());
+    assert!(store.swap_key(&a, &s, KeySeen::Key(FIRST), Some(new.clone())).await.unwrap());
     assert_eq!(held(store).await, Some(new.clone()));
-    assert!(!store.swap_key(&a, &s, Some(FIRST), None).await.unwrap(), "a revocation that read the old key");
-    assert!(store.swap_key(&a, &s, Some(&new.public_key), None).await.unwrap());
+    assert!(
+        !store.swap_key(&a, &s, KeySeen::Key(FIRST), None).await.unwrap(),
+        "a revocation that read the old key"
+    );
+    assert!(store.swap_key(&a, &s, KeySeen::Key(&new.public_key), None).await.unwrap());
     assert_eq!(held(store).await, None);
-    assert!(!store.swap_key(&a, &s, Some(&new.public_key), Some(key("x"))).await.unwrap());
+    assert!(!store.swap_key(&a, &s, KeySeen::Key(&new.public_key), Some(key("x"))).await.unwrap());
     let again = key("ssh-ed25519 DDDD weft@srv_a");
-    assert!(store.swap_key(&a, &s, None, Some(again.clone())).await.unwrap());
+    assert!(store.swap_key(&a, &s, KeySeen::NoKey { stamp: 9 }, Some(again.clone())).await.unwrap());
     assert_eq!(held(store).await, Some(again));
+}
+
+/// Whether the key is kept, and the install stamp it counts from (decision 0251).
+async fn counts(store: &impl ServerStore) -> (bool, u64) {
+    let connection = store.connection(&ours(), &server("srv_a")).await.unwrap().unwrap();
+    (connection.keep_key, connection.key_mark)
+}
+
+/// A key stored where none was held counts as not kept, and from the stamp its caller took; one in place of another leaves
+/// both as they were.
+pub async fn a_key_stored_where_none_was_held_counts_afresh(store: &impl ServerStore) {
+    store.connect(connection("srv_a", "203.0.113.10"), None).await.unwrap().unwrap();
+    let (a, s, next) = (ours(), server("srv_a"), "ssh-ed25519 BBBB weft@srv_a");
+    assert!(store.swap_key(&a, &s, KeySeen::Key(FIRST), Some(key(next))).await.unwrap());
+    assert_eq!(counts(store).await, (true, 0), "one key in place of another");
+    assert!(store.swap_key(&a, &s, KeySeen::Key(next), None).await.unwrap());
+    assert!(store.swap_key(&a, &s, KeySeen::NoKey { stamp: 9 }, Some(key(FIRST))).await.unwrap());
+    assert_eq!(counts(store).await, (false, 9), "stored where none was held");
+    assert!(store.swap_key(&a, &s, KeySeen::Key(FIRST), Some(key(next))).await.unwrap());
+    assert_eq!(counts(store).await, (false, 9), "one key in place of another again");
 }
 
 /// The team whose agent first called for it, whoever calls after and once it is retired too; none for one connected and
