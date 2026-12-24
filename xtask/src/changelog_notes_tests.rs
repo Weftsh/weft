@@ -1,4 +1,3 @@
-// For the times of #769 alone.
 //! `tools/lib/changelog.sh`, on made-up histories.
 
 use super::repo::{CHANGELOG, Repo};

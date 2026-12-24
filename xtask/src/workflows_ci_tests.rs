@@ -1,4 +1,3 @@
-// For the times of #769 alone.
 //! CI's workflow against what broke it, and the script of its `gates` job run as GitHub runs it.
 
 use std::path::{Path, PathBuf};

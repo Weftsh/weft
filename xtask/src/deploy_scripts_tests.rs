@@ -1,4 +1,3 @@
-// For the times of #769 alone.
 use super::sandbox::{HealthServer, Sandbox, repo_root, write_executable};
 use super::shape;
 

@@ -97,3 +97,5 @@ in this order, every time. None is optional because a change feels small or urge
     the release in stages, the hosted server watched first. Reverting that pull request takes it back, in stages too. For
     a bad release, `weft agents halt` comes first: every server that took it goes back at once. The root runtime service
     stays on the newer release either way (decision 0245).
+
+<!-- For the times of #769 alone. -->
