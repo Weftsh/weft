@@ -196,10 +196,12 @@ def verdict(comments, word, account):
     body = said[-1]
     human = re.search(r"^### Needs human check\s*\n(.*?)(?=^#|^— |^---|\Z)", body, re.M | re.S)
     commit = re.search(r"Commit `([0-9a-f]{40})`", body)
+    # Every such line, as tools/factory-check.sh reads it: one that says something else beside it is no yes.
+    architecture = {line.rstrip() for line in body.split("\n") if line.startswith("Architecture:")}
     return {
         "pass": head.match(body)[1] == "PASS",
         "sha": commit[1] if commit else None,
-        "sound": bool(re.search(r"^Architecture: sound\s*$", body, re.M)),
+        "sound": architecture == {"Architecture: sound"},
         "migration": bool(re.search(r"^Migration tested: yes\b", body, re.M)),
         "open": bool(human and not re.fullmatch(r"-?\s*None\.?", human[1].strip())),
     }
@@ -371,7 +373,8 @@ def look(number, account):
         for kind, which in asked_of(files, p["changed_files"])["sound"].items():
             more = f" and {len(which) - 6} more" if len(which) > 6 else ""
             seen.no(
-                f"changes {kind}, and the review of this commit has no line `Architecture: sound`: "
+                f"changes {kind}, and the review of this commit has another `Architecture:` line, or"
+                " no line `Architecture: sound`: "
                 + ", ".join(which[:6]) + more,
                 "needs-review",
             )

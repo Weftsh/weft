@@ -202,7 +202,8 @@ Two kinds of change ask more of a verdict:
 - A data migration needs QA's `Migration tested: yes`, from a run on a stack with data in it.
 - A change to the rules, the checks or the pipeline, or to the code of sign-in, permissions, secrets or billing, needs the
   reviewer's `Architecture: sound`: what made it necessary, what it lets through that was refused before, whether it keeps
-  the layers, and whether we would still want it in two years. `merge.py` holds the list (`asks_for_sound`):
+  the layers, and whether we would still want it in two years. No other line of the verdict may begin with
+  `Architecture:` and say something else. `merge.py` holds the list (`asks_for_sound`):
   `CLAUDE.md`, `REVIEW.md`, `docs/working/`, `architecture.json`, `xtask/`, `.github/`, the scripts in `tools/`,
   `tools/lib/`, `tools/factory/` and `tools/walk/` (not its areas and recordings), what configures a linter, a test run or
   the toolchain, and code whose path names a session, a token, a secret, billing or the like.

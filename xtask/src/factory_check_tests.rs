@@ -89,7 +89,7 @@ fn written(verdict: &str, commit: &str, login: &str, app: &str) -> String {
 }
 
 /// A verdict whose text goes on after the commit.
-fn saying(verdict: &str, more: &str) -> String {
+pub(super) fn saying(verdict: &str, more: &str) -> String {
     comment(verdict, NEW).replacen("`\"}", &format!("`\\r\\n\\r\\n{more}\"}}"), 1)
 }
 

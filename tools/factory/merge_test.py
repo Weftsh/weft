@@ -9,12 +9,14 @@ import re
 import subprocess
 import sys
 import unittest
+from pathlib import Path
 from unittest import mock
 
 sys.dont_write_bytecode = True
 import merge
 
 A, B, MAIN, BEFORE = "a" * 40, "b" * 40, "e" * 40, "f" * 40
+FACTORY = Path(merge.__file__).resolve().parent
 ITEM, PULL = f"{merge.REPO}/issues/7", f"{merge.REPO}/pulls/7"
 
 
@@ -460,6 +462,14 @@ class Verdicts(Asked):
                 self.assertEqual((self.hub.labels(), self.slept), (["needs-review"], []))
                 self.assertRegex(self.hub.comments[-1]["body"], r"no line `Architecture: sound`: tools/lib/x\.sh\n")
 
+    def test_a_second_architecture_line_that_says_something_else_hands_it_on_too(self):
+        # The check was red for it, and the merger, which found the one line it looked for, waited for the check (#636).
+        self.hub.changes("tools/lib/x.sh")
+        self.hub.runs[2] = self.hub.check("factory", "failure")
+        self.hub.comments = passed(A, "Architecture: sound", "Architecture: unsound")
+        self.assertRegex(self.ask("--act"), "^handed 7: the label is needs-review now")
+        self.assertRegex(self.hub.comments[-1]["body"], "another `Architecture:` line")
+
     def test_a_migration_needs_qas_word_and_is_never_edited(self):
         for file in ("crates/adapters/postgres/migrations/0200_x.sql", "migrations/0200_x.sql"):
             with self.subTest(file=file):
@@ -467,6 +477,12 @@ class Verdicts(Asked):
         self.hub.comments = passed(A)
         self.hub.changes("docs/old_migrations/x.sql")
         self.assertRegex(self.ask(), "^yes")
+
+    def test_what_a_data_migration_is_is_said_in_one_place(self):
+        # release.py had a narrower rule of its own (#636): `any("/migrations/" in path for file in files ...)`.
+        scripts = [*FACTORY.glob("*.py"), *FACTORY.parent.glob("*.sh")]
+        ours = [s.name for s in scripts if not s.name.endswith("_test.py") and "migrations/" in s.read_text("utf-8")]
+        self.assertEqual(ours, ["merge.py"])
 
     def migration(self, file):
         self.hub.comments = passed(A)

@@ -2,7 +2,7 @@
 //! `tools/factory-check.sh` and the merger's `tools/factory/merge.py`. Where the two differ, a pull request waits for a
 //! check that stays red, or merges on one that never looked.
 
-use super::factory_check_tests::{NOT_SOUND, Said, check, file};
+use super::factory_check_tests::{NEW, NOT_SOUND, Said, check, comment, file, saying};
 use super::test_programs::program;
 
 /// One for each part of the list, and of the two lists it was made from.
@@ -146,6 +146,46 @@ fn the_check_and_the_merger_ask_for_the_reviewers_line_for_the_same_files() {
         assert_eq!(did.lines().count(), 2 * rows.len(), "{did}");
         let others: Vec<&str> = did.lines().filter(|did| !did.ends_with(wanted)).collect();
         assert!(others.is_empty(), "the merger, and not{wanted}: {others:#?}");
+    }
+}
+
+/// What the merger's own reading of each of these reviews says, a line for each.
+const READS: &str = r#"
+import json, sys
+sys.path.insert(0, "tools/factory")
+import merge
+for review in map(json.loads, sys.argv[1:]):
+    print(merge.verdict([review], "VERDICT", review["user"]["login"])["sound"])
+"#;
+
+#[test]
+fn the_check_and_the_merger_read_the_reviewers_line_the_same_way() {
+    let table = [
+        ("Architecture: sound", true),
+        ("Architecture: sound  \\r\\nWhy.", true),
+        ("Architecture: sound\\n\\nArchitecture: sound", true),
+        ("Architecture: sound\\r\\nArchitecture: unsound", false),
+        ("Architecture: not sound\\nArchitecture: sound", false),
+        ("Architecture: sound, but for one thing", false),
+        ("architecture: sound", false),
+        ("- Architecture: sound", false),
+        ("Sound.", false),
+    ];
+    let reviews = table.map(|(line, _)| saying("VERDICT: PASS", line));
+    let ran = program("python3")
+        .args(["-I", "-B", "-c", READS])
+        .args(&reviews)
+        .current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/.."))
+        .output()
+        .unwrap();
+    assert!(ran.status.success(), "{}", String::from_utf8_lossy(&ran.stderr));
+    let printed = String::from_utf8_lossy(&ran.stdout).into_owned();
+    let merger: Vec<bool> = printed.lines().map(|said| said == "True").collect();
+    assert_eq!(merger, table.map(|(_, sound)| sound), "the merger: {printed}");
+    for ((line, sound), review) in table.into_iter().zip(reviews) {
+        let comments = vec![comment("TEST VERDICT: PASS", NEW), review];
+        let (printed, ok) = check(&Said { name: "line", comments, files: vec![file("CLAUDE.md")], ..Said::default() });
+        assert!(ok == sound && (ok || printed.contains(NOT_SOUND)), "the check, for {line:?}: {printed}");
     }
 }
 

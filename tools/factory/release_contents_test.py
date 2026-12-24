@@ -125,10 +125,12 @@ class NothingToRead(Contents):
         self.known(12)
         self.hub.passed(12, tested)
         self.assertIn(f"QA PASS on an older commit, {tested[:10]}, with only main merged in since; ", self.says(0))
-        moved = {"filename": "x.sql", "previous_filename": "a/migrations/1.sql"}
-        self.hub.lists[f"repos/{REPO}/pulls/12/files"] = [moved]
         older = f"PASS on an older commit, {tested[:10]}"
-        self.reads(f"#12 ‹Title of 12›: QA {older}; the reviewer {older}")
+        # The merger's own rule says what a data migration is: one at the top was none here (#636).
+        for file in ({"filename": "x.sql", "previous_filename": "a/migrations/1.sql"}, {"filename": "migrations/1.sql"}):
+            with self.subTest(file=file):
+                self.hub.lists[f"repos/{REPO}/pulls/12/files"] = [file]
+                self.reads(f"#12 ‹Title of 12›: QA {older}; the reviewer {older}")
 
     def test_the_newest_release_below_is_the_last_one_and_what_it_had_or_is_not_merged_is_left_out(self):
         self.hub.lists[f"repos/{REPO}/releases"].insert(0, {"tag_name": "v0.1.17", "draft": False, "published_at": "x"})
