@@ -5,18 +5,34 @@ its own section, and no other change writes here: [decision 0110](docs/decisions
 
 ## Unreleased
 
+## 0.1.15 (2026-12-23)
+
 ### Control plane
 
+- **A request made while the control plane restarts waits a few seconds and is answered**: a page, a command or an agent's
+  call. It failed with a 502 before, each time weft.sh was updated (#553).
 - **An install that is stopped because it says too much shows how it ended**: the last 200 lines Weft heard, as one that runs
   out of time does. It only said that it was stopped. If a server prints the install key its script carries, an install's
-  output shows `[redacted]` in its place.
+  output shows `[redacted]` in its place (#515).
+- `weft activity` names the price you pay when a plan starts with a promotion code, as `weft billing` does (#554).
+- A deploy's last step is called "Cutover", in the dashboard, the API and `weft deployments list --json`. It said "Cutover &
+  TLS", and turned complete before the certificate was there (#562).
+
+### Dashboard
+
+- When a project's metrics are old, its charts say the times they run from and to, not "1 hour ago" and "now" (#561).
 
 ### Apps
 
 - An app that was just deployed no longer answers "This app is not answering" to its first visitors now and then, on a
   server that runs apps as plain processes, without containers. The agent could take another program's answer on the
-  app's port for the app's own, and send visitors there before the app listened.
-- When an app does not answer, the router's log on the server names the address it tried.
+  app's port for the app's own, and send visitors there before the app listened (#532).
+- When an app does not answer, the router's log on the server names the address it tried (#532).
+
+### Servers
+
+- An agent in a container, or on a cloud machine whose root may not raise the hard limit on open files, now uses all that
+  limit allows. It stayed at the lower limit it had started with (#555).
 
 ## 0.1.14 (2026-12-23)
 
