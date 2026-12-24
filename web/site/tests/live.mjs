@@ -53,8 +53,11 @@ const ANALYTICS = /^https:\/\/([\w-]+\.)*posthog\.com\//;
 const asTheLook = (route) =>
   route.continue({ headers: { ...route.request().headers(), "x-weft-tool-source": "live-look" } });
 
-/** What the dashboard asks before it knows who is there: 401 is the right answer to somebody signed out. */
-const SIGNED_OUT = ["/v1/me", "/v1/projects"];
+/**
+ * What the dashboard asks before it knows who is there: 401 is the right answer to somebody signed out. `cargo xtask
+ * check` holds it to what `preloadFor` (web/dashboard/src/preload.ts) reads for `/`.
+ */
+const SIGNED_OUT = ["/v1/me", "/v1/projects", "/v1/servers"];
 
 /** The tallest picture, in the picture's own pixels: past this Chrome repeats what it drew. The guide is far taller. */
 const TALLEST = 16_000;

@@ -497,7 +497,7 @@ whoami: yes no yes no
    "result": {
     "content": [
      {
-      "text": "{\n  \"login\": \"cl-octavia\",\n  \"mails\": true,\n  \"operator\": false,\n  \"team\": \"team_gh_cl-octavia\"\n}",
+      "text": "{\n  \"apps_domain\": \"weft.localhost\",\n  \"login\": \"cl-octavia\",\n  \"mails\": true,\n  \"operator\": false,\n  \"team\": \"team_gh_cl-octavia\"\n}",
       "type": "text"
      }
     ],
@@ -696,7 +696,7 @@ whoami: yes no yes no
    "result": {
     "content": [
      {
-      "text": "{\n  \"login\": \"cl-octavia\",\n  \"mails\": true,\n  \"operator\": false,\n  \"team\": \"team_gh_cl-octavia\"\n}",
+      "text": "{\n  \"apps_domain\": \"weft.localhost\",\n  \"login\": \"cl-octavia\",\n  \"mails\": true,\n  \"operator\": false,\n  \"team\": \"team_gh_cl-octavia\"\n}",
       "type": "text"
      }
     ],
@@ -895,7 +895,7 @@ whoami: yes no yes no
    "result": {
     "content": [
      {
-      "text": "{\n  \"mails\": true,\n  \"operator\": true,\n  \"team\": \"team_default\"\n}",
+      "text": "{\n  \"apps_domain\": \"weft.localhost\",\n  \"mails\": true,\n  \"operator\": true,\n  \"team\": \"team_default\"\n}",
       "type": "text"
      }
     ],
@@ -1707,7 +1707,7 @@ cl-octavia's browser is sent back to https://claude.ai/api/mcp/auth_callback wit
 < 403
 <   cache-control: no-store
 <   content-type: application/json
-<   server-timing: total;dur=57.1, db;dur=9.7;desc="3 statements"
+<   server-timing: total;dur=69.5, db;dur=11.0;desc="3 statements"
 <   x-content-type-options: nosniff
   {
    "code": "forbidden",
@@ -1911,7 +1911,7 @@ cl-octavia's browser is sent back to https://claude.ai/api/mcp/auth_callback wit
 < 403
 <   cache-control: no-store
 <   content-type: application/json
-<   server-timing: total;dur=130.6, db;dur=15.5;desc="3 statements"
+<   server-timing: total;dur=38.1, db;dur=7.9;desc="3 statements"
 <   x-content-type-options: nosniff
   {
    "code": "forbidden",
@@ -2656,7 +2656,7 @@ $   (as cl-octavia)
    "result": {
     "content": [
      {
-      "text": "{\n  \"login\": \"cl-octavia\",\n  \"mails\": true,\n  \"operator\": false,\n  \"team\": \"team_gh_cl-octavia\"\n}",
+      "text": "{\n  \"apps_domain\": \"weft.localhost\",\n  \"login\": \"cl-octavia\",\n  \"mails\": true,\n  \"operator\": false,\n  \"team\": \"team_gh_cl-octavia\"\n}",
       "type": "text"
      }
     ],
@@ -3739,7 +3739,7 @@ cl-mona's browser is sent back to http://127.0.0.1:<port>/callback with code, st
    "result": {
     "content": [
      {
-      "text": "{\n  \"login\": \"cl-mona\",\n  \"operator\": false,\n  \"team\": \"team_gh_cl-mona\"\n}",
+      "text": "{\n  \"apps_domain\": \"weft.localhost\",\n  \"login\": \"cl-mona\",\n  \"operator\": false,\n  \"team\": \"team_gh_cl-mona\"\n}",
       "type": "text"
      }
     ],

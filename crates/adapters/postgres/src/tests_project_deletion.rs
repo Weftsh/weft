@@ -26,6 +26,7 @@ async fn fill(stores: &PgStores, project: &str, name: &str) {
     let statements = [
         "INSERT INTO revisions (id, project, branch, status, created_at) VALUES ('rev_' || $1, $1, 'main', 'ready', 1)",
         "INSERT INTO aliases (project, current, previous, keep, version) VALUES ($1, 'rev_' || $1, '{}', 3, 1)",
+        "INSERT INTO preview_removals (project, branch, newest, due_at) VALUES ($1, 'main', 'rev_' || $1, 1)",
         "INSERT INTO jobs (id, work_key, kind, project, revision, repo, branch, state, attempts, max_attempts, \
          renewals, max_renewals, created_at) VALUES ('job_' || $1, 'work_' || $1, 'build', $1, 'rev_' || $1, \
          'acme/shop', 'main', 'queued', 0, 1, 0, 1, 1)",
@@ -90,6 +91,7 @@ pub(super) async fn project(stores: &PgStores, id: &str, name: &str) {
 const COUNTS: &[(&str, &str)] = &[
     ("revisions", "SELECT count(*) FROM revisions WHERE project = $1"),
     ("aliases", "SELECT count(*) FROM aliases WHERE project = $1"),
+    ("preview_removals", "SELECT count(*) FROM preview_removals WHERE project = $1"),
     ("jobs", "SELECT count(*) FROM jobs WHERE project = $1"),
     ("env_vars", "SELECT count(*) FROM env_vars WHERE project = $1"),
     ("log_lines", "SELECT count(*) FROM log_lines WHERE project = $1"),
@@ -129,6 +131,7 @@ async fn kept(stores: &PgStores, table: &str, project: &str, name: &str) -> i64 
 const TABLES: &[&str] = &[
     "revisions",
     "aliases",
+    "preview_removals",
     "jobs",
     "env_vars",
     "log_lines",

@@ -1,5 +1,9 @@
 // A transcript read back as the calls in it (tools/walk.sh calls).
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import test from "node:test";
 import { calls } from "./calls.mjs";
 
@@ -60,4 +64,20 @@ test("a command is read back as it was typed, with who ran it, its input and its
 test("a call made before the first step stands under the area's own name", () => {
   const [made, stepped] = calls("shop", "# An area\n$ weft whoami\n  ann\n  = 0\n\n== a step\n$ weft whoami\n  ann\n  = 0\n");
   assert.deepEqual([made.step, stepped.step], ["An area", "a step"]);
+});
+/** What `program` with `args` answers, and prints on either output. */
+const ran = (program, ...args) => { const { status, stdout, stderr } = spawnSync("node", [program, ...args], { encoding: "utf8" }); return [status, stdout + stderr]; };
+test("started through a link, or from a folder with a space in its name, it prints the calls as it does without", (t) => {
+  const at = fs.mkdtempSync(path.join(os.tmpdir(), "weft-calls-"));
+  t.after(() => fs.rmSync(at, { recursive: true, force: true }));
+  fs.symlinkSync(import.meta.dirname, path.join(at, "link"));
+  fs.mkdirSync(path.join(at, "a b"));
+  fs.copyFileSync(path.join(import.meta.dirname, "calls.mjs"), path.join(at, "a b/calls.mjs"));
+  fs.writeFileSync(path.join(at, "shop.txt"), TRANSCRIPT);
+  const lines = calls("shop", TRANSCRIPT).map((call) => `${JSON.stringify(call)}\n`).join("");
+  for (const folder of ["link", "a b"]) assert.deepEqual(ran(path.join(at, folder, "calls.mjs"), at), [0, lines], folder);
+});
+test("imported by another program, it neither runs nor throws, whatever that one was started with", () => {
+  const code = `import(${JSON.stringify(new URL("./calls.mjs", import.meta.url).href)}).then((it) => console.log(typeof it.calls))`;
+  for (const args of [[], ["/nonexist"], [os.tmpdir()]]) assert.deepEqual(ran("-e", code, ...args), [0, "function\n"], args.join());
 });

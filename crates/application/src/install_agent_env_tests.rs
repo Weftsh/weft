@@ -15,7 +15,7 @@ fn installed(etc: &Path, told: Option<&str>) -> String {
     // The weft group is a server's.
     let section = format!("chown() {{ :; }}\nhttp_port=80\n{section}");
     let mut bash = Command::new("bash");
-    bash.args(["-euo", "pipefail", "-c", &section]).env_remove("WEFT_PUBLIC_ADDRESS");
+    bash.env("LC_ALL", "C").args(["-euo", "pipefail", "-c", &section]).env_remove("WEFT_PUBLIC_ADDRESS");
     if let Some(told) = told {
         bash.env("WEFT_PUBLIC_ADDRESS", told);
     }

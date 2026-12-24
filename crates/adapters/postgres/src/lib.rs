@@ -17,6 +17,7 @@ mod challenges;
 mod changes;
 mod clouds;
 mod connections;
+mod deleted_branches;
 mod deployments;
 mod deployments_removed;
 mod deployments_row;

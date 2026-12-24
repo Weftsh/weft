@@ -8,18 +8,18 @@ use std::collections::BTreeSet;
 use weft_contracts::{CallNetwork, CallProject, CallServer, Calls, InternalApp, RouteEnvironment};
 use weft_domain::network::Network;
 use weft_domain::{
-    EnvTarget, OurDomains, Placement, Project, ProjectId, ServerRecord, Timestamp, app_names,
+    EnvTarget, Move, OurDomains, Placement, Project, ProjectId, ServerId, ServerRecord, Timestamp, app_names,
     holder_of_address,
 };
 use weft_ports::Routed;
 
 /// The calls section of a team's table, from its projects (with what each routes, in the same order), where their
-/// apps are placed, its networks and its servers; absent while the team has no network, so nothing in a team without
-/// one changes.
+/// apps are placed and which of them move, its networks and its servers; absent while the team has no network, so
+/// nothing in a team without one changes.
 pub(super) fn calls(
     projects: &[Project],
     routed: &[Routed],
-    placements: &[Placement],
+    (placements, moving): (&[Placement], &[Move]),
     networks: &[Network],
     (servers, now): (&[ServerRecord], Timestamp),
     ours: OurDomains<'_>,
@@ -34,6 +34,11 @@ pub(super) fn calls(
         .filter(|(project, _)| joined.contains(&project.id))
         .flat_map(|(project, list)| apps_of(project, list, placements, ours))
         .collect();
+    // Both ends of a move all through it: each router reads the switch at a moment of its own, and until then calls the
+    // app where it was, or takes the calls of the one that is there now for a stranger's.
+    let ends = moving.iter().filter(|m| joined.contains(&m.project)).flat_map(|m| [&m.from, &m.to]);
+    let running = apps.iter().filter_map(|app| app.server.as_deref()).chain(ends.map(ServerId::as_str));
+    let servers = reached(servers, &running.collect(), now);
     let team = networks.first().map(|network| network.team.to_string()).unwrap_or_default();
     let networks = networks
         .iter()
@@ -50,17 +55,16 @@ pub(super) fn calls(
             .map(|project| CallProject { id: project.id.to_string(), name: project.name.to_string() })
             .collect(),
         networks,
-        servers: reached(servers, &apps, now),
+        servers,
         apps,
     })
 }
 
-/// The servers `apps` run on whose agents have said where their router is and the key it proves itself with: a call
-/// from another of the team's servers reaches those alone. Two that say one address (each in a private network of its
+/// The servers `running` the apps, or that one moves between, whose agents have said where their router is and the key it
+/// proves itself with: a call from another of the team's servers reaches those alone. Two that say one address (each in a private network of its
 /// own, say) are both here, as each proves who calls by its own key, the server that is there first, which is the one
 /// a router finds by the address; and neither where that one has no key to be found.
-fn reached(servers: &[ServerRecord], apps: &[InternalApp], now: Timestamp) -> Vec<CallServer> {
-    let running: BTreeSet<&str> = apps.iter().filter_map(|app| app.server.as_deref()).collect();
+fn reached(servers: &[ServerRecord], running: &BTreeSet<&str>, now: Timestamp) -> Vec<CallServer> {
     let mut found: Vec<(bool, CallServer)> = servers
         .iter()
         .filter(|server| running.contains(server.id.as_str()))

@@ -154,7 +154,7 @@ function DelayForm({ project, team, onSaved }: FormProps) {
           variant="primary"
           disabled={pending}
           focusableWhenDisabled
-          aria-label="Save downtime delay"
+          aria-label={pending ? "Saving… downtime delay" : "Save downtime delay"}
         >
           {pending ? "Saving…" : "Save"}
         </Button>
@@ -214,7 +214,7 @@ function PauseForm({ project, team, onSaved }: FormProps) {
           variant="primary"
           disabled={pending}
           focusableWhenDisabled
-          aria-label="Save pause during deploys"
+          aria-label={pending ? "Saving… pause during deploys" : "Save pause during deploys"}
         >
           {pending ? "Saving…" : "Save"}
         </Button>

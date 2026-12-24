@@ -45,17 +45,6 @@ pub(crate) fn holding(table: &RoutingTable) -> BTreeSet<String> {
         .collect()
 }
 
-/// The address of the server the app on `host` moved to, while this one forwards for it.
-pub(crate) fn forwarding_to(state: &RouterState, host: &str) -> Option<IpAddr> {
-    state.table(|table| {
-        let route = table.routes.iter().find(|r| r.host.eq_ignore_ascii_case(host))?;
-        match route.moving {
-            Some(RouteMove::Forwarding { to, .. }) => Some(to),
-            _ => None,
-        }
-    })
-}
-
 /// What a request for `route`, which this server does not serve, gets; and whether it was in the end served here
 /// (a move cancelled while it was held), so counted as this server's.
 pub(crate) async fn answer(
@@ -98,12 +87,13 @@ pub(crate) async fn answer(
         }
         tokio::time::sleep(LOOK_AGAIN).await;
         match state.match_route(host, ours) {
-            None => return (not_here(host), false),
+            // The move ended while the request waited: an edge server passes the app's visitors on from then on.
+            Err(pass) => return (crate::edge::pass_late(state, pass, host, request).await, false),
             // The move was cancelled while the request waited: the app runs here again.
-            Some((route, Some(matched), _)) => {
+            Ok((route, Some(matched), _)) => {
                 return (serve::for_route(state, host, route, matched, request).await, true);
             }
-            Some((route, None, _)) => moving = route.moving,
+            Ok((route, None, _)) => moving = route.moving,
         }
     }
     let response = if browser { waking::moving_page(host) } else { waking::still_moving() };

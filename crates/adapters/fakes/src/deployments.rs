@@ -19,10 +19,18 @@ pub(crate) struct Data {
     aliases: BTreeMap<ProjectId, ProductionAlias>,
     /// The key each revision's app was given (`crate::keyed`).
     pub(crate) keys: BTreeMap<RevisionId, weft_ports::KeyId>,
+    /// The removal that waits for each deleted branch: the newest deployment it takes, and when (`crate::deleted_branches`).
+    pub(crate) waiting: BTreeMap<(ProjectId, String), (RevisionId, Timestamp)>,
 }
 
 impl Data {
-    fn remove(
+    pub(crate) fn add(&mut self, revision: Revision) {
+        let commit_message = revision.commit_message.map(without_nul);
+        let revision = Revision { commit_message, ..revision };
+        self.revisions.entry(revision.project.clone()).or_default().push(revision);
+    }
+
+    pub(crate) fn remove(
         &mut self,
         project: &ProjectId,
         branch: &str,
@@ -127,9 +135,7 @@ impl MemoryDeployments {
 
 impl DeploymentStore for MemoryDeployments {
     async fn add_revision(&self, revision: Revision) -> Result<(), DeploymentStoreError> {
-        let commit_message = revision.commit_message.map(without_nul);
-        let revision = Revision { commit_message, ..revision };
-        lock(&self.0).revisions.entry(revision.project.clone()).or_default().push(revision);
+        lock(&self.0).add(revision);
         Ok(())
     }
 
@@ -275,6 +281,7 @@ impl MemoryDeployments {
             }
         }
         data.aliases.remove(project);
+        data.waiting.retain(|(of, _), _| of != project);
     }
 }
 

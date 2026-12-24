@@ -95,6 +95,9 @@ fn wanted_for(name: &str, file: &str, text: &str) -> bool {
         repo.write(&format!("{dir}/Cargo.toml"), &manifest);
         repo.write(&format!("{dir}/src/lib.rs"), "#[test] fn there() {}");
     }
+    let scripted = "crates/features/src/scripted.rs";
+    repo.write(scripted, &std::fs::read_to_string(root().join(scripted)).unwrap());
+    repo.write("specs/features/there.feature", "Feature: A\n  Scenario: There\n    Given a shop\n");
     repo.commit("Two packages");
     let base = repo.git(&["rev-parse", "main"]);
     repo.git(&["checkout", "-q", "-b", "change"]);
@@ -135,6 +138,23 @@ fn ci_does_not_shake_a_pull_request_whose_tests_would_not_run_there() {
     ));
 }
 
+#[test]
+fn ci_shakes_a_pull_request_for_a_scenario_of_weft_features_and_not_for_one_run_elsewhere() {
+    let scenario = |tag: &str| format!("{tag}\nFeature: A\n  Scenario: One\n    Then it is there\n");
+    assert!(wanted_for("scenario", "specs/features/a.feature", &scenario("")));
+    assert!(!wanted_for("dashboard", "specs/features/dashboard/a.feature", &scenario("@browser")));
+    assert!(!wanted_for("site", "specs/features/site/a.feature", &scenario("@browser")));
+    assert!(!wanted_for("script", "specs/features/a.feature", &scenario("@load")));
+    assert!(!wanted_for("pending", "specs/features/a.feature", &scenario("@pending")));
+}
+
+#[test]
+fn ci_shakes_a_pull_request_that_changes_only_a_step_for_a_scenario_that_uses_it() {
+    let step = |words: &str| format!("#[given(\"{words}\")]\nfn a() {{}}\n");
+    assert!(wanted_for("step", "crates/features/src/steps/shop.rs", &step("a shop")));
+    assert!(!wanted_for("unused", "crates/features/src/steps/shop.rs", &step("a cellar")));
+}
+
 /// The job then stops on the commit it has not, and says so.
 #[test]
 fn ci_shakes_a_pull_request_whose_main_is_not_there() {
@@ -155,6 +175,11 @@ fn refuses_what_it_cannot_run_and_says_why() {
     assert_eq!(refused(&["--test", SCENARIOS]), format!("{SCENARIOS} is left out, so nothing ran"));
     assert_eq!(refused(&["--test"]), USAGE);
     assert_eq!(refused(&["--test", ""]), USAGE);
+    for args in
+        [&["--scenario"][..], &["--scenario", "a.feature:1", "--test"], &["--scenario", "a", "--test", "b"]]
+    {
+        assert_eq!(refused(args), USAGE);
+    }
 }
 
 #[test]
@@ -164,6 +189,9 @@ fn leaves_out_what_needs_root_or_builds_images_and_the_scenarios() {
         assert!(left_out(package, name).is_some(), "{package} {name}");
     }
     assert_eq!(left_out("weft-features", "any"), None);
+    assert!(
+        left_out("weft-features", SCENARIOS).unwrap().contains("cargo xtask shake --scenario <file>:<line>")
+    );
 }
 
 /// Three tests as nextest 0.9.154 wrote them down, `slow` cut off in its second run: SIGTERM at the limit.
@@ -188,7 +216,8 @@ const LOG: &str = "
 ";
 
 fn ended(json: &str, stopped: bool, success: bool) -> Ended {
-    Ended { json: json.to_owned(), log: LOG.to_owned(), stopped, success }
+    let stopped = stopped.then_some(LIMIT);
+    Ended { of: Of::Tests, json: json.to_owned(), log: LOG.to_owned(), stopped, success }
 }
 
 #[test]
@@ -197,7 +226,7 @@ fn a_test_stopped_at_the_limit_has_not_failed_and_one_that_failed_before_it_has(
         tests(&[("toy", "tests::bad"), ("toy", "tests::quick"), ("toy", "tests::slow")]);
     let stopped = ended(JSON, true, false);
     let ran: Vec<_> =
-        stopped.ran().into_iter().map(|((_, name), ran)| (name, ran.runs, ran.failed)).collect();
+        stopped.ran(&listed).into_iter().map(|((_, name), ran)| (name, ran.runs, ran.failed)).collect();
     let expected = [("tests::bad", 2, 2), ("tests::quick", 2, 0), ("tests::slow", 1, 0)];
     assert_eq!(ran, expected.map(|(name, runs, failed)| (name.to_owned(), runs, failed)));
     let (said, passed) = stopped.judge(&listed);
@@ -213,6 +242,16 @@ fn a_test_stopped_at_the_limit_has_not_failed_and_one_that_failed_before_it_has(
         assert!(said.contains(part), "{part} is not in: {said}");
     }
     assert!(!said.contains("later words") && !said.contains("--test slow"), "{said}");
+}
+
+#[test]
+fn is_stopped_at_the_limit_or_once_something_came_to_its_end_and_never_after_the_ceiling() {
+    let begun = "{\"type\":\"suite\",\"event\":\"started\"}\n{\"type\":\"test\",\"event\":\"started\"}\n{\"type\":\"te";
+    let over = |spent, json| is_over(Duration::from_secs(spent), LIMIT, CEILING, json);
+    assert!(!over(44, JSON) && over(45, JSON));
+    for none_ended in ["", begun] {
+        assert!(!over(45, none_ended) && !over(179, none_ended) && over(180, none_ended));
+    }
 }
 
 #[test]

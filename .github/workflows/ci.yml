@@ -327,8 +327,9 @@ jobs:
           PART: ${{ matrix.part }}
         run: cargo xtask ci --base "$BASE" --leg rust --part "$PART"
 
-  # The Rust tests in the files a pull request adds or edits, ten runs each beside loops that want every processor: one
-  # that fails on a busy machine is red here, and not on main or on somebody else's change later.
+  # The Rust tests in the files a pull request adds or edits, and the scenarios of weft-features it adds or edits or
+  # that use a step it changes, ten runs each beside loops that want every processor: one that fails on a busy machine
+  # is red here, and not on main or on somebody else's change later.
   shake:
     needs: plan
     if: needs.plan.outputs.shake == 'true'
@@ -385,7 +386,7 @@ jobs:
           echo "$CADDY_SHA256  $RUNNER_TEMP/caddy.tar.gz" | sha256sum -c -
           sudo tar -xzf "$RUNNER_TEMP/caddy.tar.gz" -C /usr/local/bin caddy
           caddy version
-      - name: The change's own Rust tests, on a busy machine
+      - name: The change's own Rust tests and scenarios, on a busy machine
         run: cargo xtask shake --base "$MAIN"
 
   # The tests that make real containers, as root.

@@ -14,7 +14,9 @@ use weft_contracts::{
 use weft_domain::{
     CustomDomain, EnvTarget, OurDomains, Project, ProjectId, RevisionId, ServerId, TeamId, app_names,
 };
-use weft_ports::{AbuseStore, BypassStore, DeploymentStore, DomainStore, NetworkStore, Routed, ServerStore};
+use weft_ports::{
+    AbuseStore, BypassStore, DeploymentStore, DomainStore, MoveStore, NetworkStore, Routed, ServerStore,
+};
 
 use super::agent::unavailable;
 use super::agent_caller::AgentCaller;
@@ -80,7 +82,7 @@ pub(super) async fn table_for<S: Stores>(
     let team_spreads = team_spreads(state, team, asking, &open).await?;
     let placements = state.servers.placements_of(&ids).await.map_err(unavailable)?;
     let domains = state.custom_domains.of_projects(&ids).await.map_err(unavailable)?;
-    let parts = Parts::of(state, team, asking, &domains, &placements).await?;
+    let mut parts = Parts::of(state, team, asking, &domains, (&placements, &team_spreads)).await?;
     // The team's servers, read once for all that names them, and before the edge (`EdgeParts::of`): as the moves read
     // them, where one touches this server.
     let mut servers = match asking {
@@ -88,7 +90,8 @@ pub(super) async fn table_for<S: Stores>(
         _ => parts.records.clone(),
     };
     let edge = EdgeParts::of(state, team, asking, &servers, (&parts.led, &team_spreads)).await?;
-    let spreads = SpreadParts::of(state, team, asking, &servers, (&placements, &team_spreads)).await?;
+    let spreads =
+        SpreadParts::of(state, team, asking, &servers, (&placements, &team_spreads, &parts.moving)).await?;
     let serves = |project: &ProjectId, environment: EnvTarget| {
         let Some(asking) = asking else { return true };
         parts.part(project, environment).is_some()
@@ -111,11 +114,13 @@ pub(super) async fn table_for<S: Stores>(
     spreads.mark(&mut routes);
     mark_published(state, team, &mut routes).await?;
     let networks = state.networks.of_team(team).await.map_err(unavailable)?;
-    // For a table no server asks for they are read only for a team with a network, which carries calls between them.
+    // For a table no server asks for they and the moves are read only for a team with a network, for its calls.
     if asking.is_none() && !networks.is_empty() {
         servers = state.servers.list(team).await.map_err(unavailable)?;
+        parts.moving = state.servers.moving_in(team).await.map_err(unavailable)?;
     }
-    let calls = calls(&projects, &routed, &placements, &networks, (&servers, state.clock.now()), ours);
+    let (placed, now) = ((&*placements, &*parts.moving), state.clock.now());
+    let calls = calls(&projects, &routed, placed, &networks, (&servers, now), ours);
     let (bypass, sign_in) = openers(state, team, &ids).await?;
     let key = Some(state.signer.public_key());
     // While the secret key changes, a grant signed under either key is good at every router (decision 0176).
@@ -125,7 +130,6 @@ pub(super) async fn table_for<S: Stores>(
     let (edge, forwarders) = edge.role(&routes, &elsewhere, (&parts.led, &servers), forwarders);
     let wildcard = state.wildcard().offered_to(team, &state.domains.previews);
     let addresses = reachable(asking, &servers, team_edge);
-    let now = state.clock.now();
     let forwarding = forwarding(&forwarders, &servers, now);
     let forwarders: BTreeSet<_> = forwarding.iter().filter_map(|server| server.address).collect();
     let here: BTreeSet<&str> = routes.iter().chain(&private).map(|route| route.project.as_str()).collect();

@@ -1,6 +1,6 @@
 use super::{
-    BANNED_DOMAIN_HASHES, banned, banned_hostnames, ipv4::ipv4_allowed, ipv4::public_ipv4_literals,
-    ipv6::public_ipv6_literals, scan_file, scan_from_line, sha256_domain, shape,
+    BANNED_DOMAIN_HASHES, banned, banned_hostnames, docs_and_tests, ipv4::ipv4_allowed,
+    ipv4::public_ipv4_literals, ipv6::public_ipv6_literals, scan_file, sha256_domain, shape,
 };
 use std::path::PathBuf;
 
@@ -174,9 +174,10 @@ fn shape_flags_docs_and_tests_with_synthetic_fixtures() {
 #[test]
 fn production_sources_are_scanned_only_in_cfg_test() {
     let bad = dotted(203, 0, 114, 1);
-    let src = format!("fn prod() {{ let _ = \"{bad}\"; }}\n#[cfg(test)]\nmod t {{ let _ = \"{bad}\"; }}\n");
-    assert_eq!(scan_from_line("bins/router/src/x.rs", &src), 1);
-    assert_eq!(scan_from_line("bins/router/src/x.rs", "fn only_prod() {}\n"), usize::MAX);
+    let prod = format!("fn prod() {{ let _ = \"{bad}\"; }}");
+    let src = format!("{prod}\n#[cfg(test)]\nmod t {{ let _ = \"{bad}\"; }}");
+    assert_eq!(docs_and_tests("bins/router/src/x.rs", &src), src.replace(&prod, ""));
+    assert_eq!(docs_and_tests("bins/router/src/x.rs", "fn only_prod() {}\n"), "");
 
     let root = temp_dir("cfg");
     let file = "bins/router/src/tls.rs";
@@ -195,13 +196,27 @@ fn production_sources_are_scanned_only_in_cfg_test() {
 }
 
 #[test]
+fn what_ships_below_a_test_item_is_not_scanned_and_all_of_the_test_is() {
+    let bad = dotted(203, 0, 114, 1);
+    // The braces in the string close nothing, and a comment in a test is as public as its code.
+    let text = format!(
+        "#[cfg(test)]\r\nmod t {{\r\n    const JSON: &str = r#\"{{\r\n}}\r\n\"#;\r\n    // {bad}\r\n}}\r\n\
+         fn ships() {{ let _ = \"{bad}\"; }}\r\n#[cfg(test)]\r\nmod late; // {bad}\r\nconst SHIPS: &str = \"{bad}\";\r\n"
+    );
+    let file = "bins/router/src/below.rs";
+    let found = scan_file(file, &text, &[]);
+    assert_eq!(found.len(), 2, "{found:?}");
+    assert!(found[0].starts_with(&format!("{file}:6: ")), "{found:?}");
+    assert!(found[1].starts_with(&format!("{file}:10: ")), "{found:?}");
+}
+
+#[test]
 fn cfg_test_line_numbers_survive_crlf_and_utf8() {
     let bad = dotted(203, 0, 114, 1);
     // CRLF + non-ASCII before the test module; the refused IP is on file line 4 (1-based).
     let text =
         format!("fn prod() {{ /* café */ }}\r\n#[cfg(test)]\r\nmod t {{\r\n    let _ = \"{bad}\";\r\n}}\r\n");
     let file = "bins/router/src/utf.rs";
-    assert_eq!(scan_from_line(file, &text), 1);
     let found = scan_file(file, &text, &[]);
     assert_eq!(found.len(), 1, "{found:?}");
     assert!(found[0].starts_with(&format!("{file}:4:")), "{found:?}");
@@ -222,21 +237,21 @@ fn repo_docs_and_tests_pass_including_this_file() {
 
 #[test]
 fn expanded_paths_are_full_file_scans() {
-    assert_eq!(scan_from_line("CHANGELOG.md", "x\n"), 0);
-    assert_eq!(scan_from_line("crates/features/src/lib.rs", "fn a() {}\n"), 0);
-    assert_eq!(scan_from_line("crates/testkit/src/lib.rs", "fn a() {}\n"), 0);
-    assert_eq!(scan_from_line("tools/e2e/up.sh", "echo\n"), 0);
-    assert_eq!(scan_from_line("crates/adapters/cloud/src/tests.rs", "fn a() {}\n"), 0);
-    assert_eq!(scan_from_line("crates/adapters/cloud/src/tests_sizes.rs", "fn a() {}\n"), 0);
-    assert_eq!(scan_from_line("crates/adapters/s3/src/stand_in.rs", "fn a() {}\n"), 0);
-    assert_eq!(scan_from_line("crates/adapters/cloud/src/leftovers.rs", "fn a() {}\n"), 0);
-    assert_eq!(scan_from_line("web/sdk/src/client.test.ts", "x\n"), 0);
-    assert_eq!(scan_from_line("web/app-sdk/test/client.test.mjs", "x\n"), 0);
+    assert_eq!(docs_and_tests("CHANGELOG.md", "x\n"), "x\n");
+    assert_eq!(docs_and_tests("crates/features/src/lib.rs", "fn a() {}\n"), "fn a() {}\n");
+    assert_eq!(docs_and_tests("crates/testkit/src/lib.rs", "fn a() {}\n"), "fn a() {}\n");
+    assert_eq!(docs_and_tests("tools/e2e/up.sh", "echo\n"), "echo\n");
+    assert_eq!(docs_and_tests("crates/adapters/cloud/src/tests.rs", "fn a() {}\n"), "fn a() {}\n");
+    assert_eq!(docs_and_tests("crates/adapters/cloud/src/tests_sizes.rs", "fn a() {}\n"), "fn a() {}\n");
+    assert_eq!(docs_and_tests("crates/adapters/s3/src/stand_in.rs", "fn a() {}\n"), "fn a() {}\n");
+    assert_eq!(docs_and_tests("crates/adapters/cloud/src/leftovers.rs", "fn a() {}\n"), "fn a() {}\n");
+    assert_eq!(docs_and_tests("web/sdk/src/client.test.ts", "x\n"), "x\n");
+    assert_eq!(docs_and_tests("web/app-sdk/test/client.test.mjs", "x\n"), "x\n");
     for file in
         ["README.md", "CLAUDE.md", ".github/workflows/ci.yml", "install/agent.sh", "web/site/src/a.astro"]
     {
-        assert_eq!(scan_from_line(file, "x\n"), 0, "{file}");
+        assert_eq!(docs_and_tests(file, "x\n"), "x\n", "{file}");
     }
-    // Production bins/crates still start at cfg(test).
-    assert_eq!(scan_from_line("bins/router/src/tls.rs", "fn a() {}\n#[cfg(test)]\n"), 1);
+    // Of production bins/crates only the test items.
+    assert_eq!(docs_and_tests("bins/router/src/tls.rs", "fn a() {}\n#[cfg(test)]\n"), "\n#[cfg(test)]");
 }
