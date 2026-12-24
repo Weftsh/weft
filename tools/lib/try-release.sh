@@ -35,20 +35,25 @@ sums=SHA256SUMS
 tmp=$(mktemp -d)
 trap 'rm -rf "${tmp:?}"' EXIT
 
+# Whether install.sh found no Mac archive in this release. It then installs the release before, and ends well.
+fell_back() { [[ "$said" == *"has no Mac build yet"* ]]; }
 # Whether what a command said is of a download that failed. install.sh takes a Mac's sums that it could not download for
 # sums that are not there, and then finds its archive missing in the others.
-undelivered() { [[ "$said" == *"curl: ("* || "$said" == *"SHA256SUMS does not list"* ]]; }
+undelivered() { [[ "$said" == *"curl: ("* || "$said" == *"SHA256SUMS does not list"* ]] || fell_back; }
 # <step> <command>...: runs it, again while a download fails, and keeps what it said in $said.
 try() {
-  local step=$1 until=$((SECONDS + ${TRY_RELEASE_SECONDS:-60}))
+  local step=$1 until ended
+  until=$(($(date +%s) + ${TRY_RELEASE_SECONDS:-60}))
   shift
-  while ! "$@" >"$tmp/said" 2>&1; do
+  while true; do
+    ended=0
+    "$@" >"$tmp/said" 2>&1 || ended=$?
     said=$(cat "$tmp/said")
-    if ! undelivered || [ "$SECONDS" -ge "$until" ]; then fail "$step"; fi
+    if [ "$ended" = 0 ] && ! fell_back; then return; fi
+    if ! undelivered || [ "$(date +%s)" -ge "$until" ]; then fail "$step"; fi
     printf '%s\n' "$said" "Trying again in 5 seconds"
     sleep 5
   done
-  said=$(cat "$tmp/said")
 }
 fetch() { # <step> <file of the release>: into $tmp/<file>
   command="curl -fsSL $releases/v$version/$2"

@@ -7,7 +7,7 @@ tmp=$(mktemp -d)
 trap 'rm -rf "${tmp:?}"' EXIT
 mkdir -p "$tmp/bin" "$tmp/stage" "$tmp/TMP"
 real=$(command -v curl)
-export TMPDIR="$tmp/TMP" SYSTEM=Linux FAILS="$tmp/fails" CALLS="$tmp/calls"
+export TMPDIR="$tmp/TMP" SYSTEM=Linux FAILS="$tmp/fails" CALLS="$tmp/calls" CLOCK="$tmp/clock"
 unset WEFT_VERSION WEFT_INSTALL_DIR GITHUB_ACTIONS
 
 case=setup said=
@@ -22,7 +22,8 @@ done
 public_of() { "$openssl" pkey -in "$tmp/$1.pem" -pubout -outform DER | tail -c 32 | od -An -tx1 | tr -d ' \n'; }
 weft=$(public_of weft) other=$(public_of other)
 
-# The system each case is on, whichever this is; a curl that fails once at each address in $FAILS; no waiting.
+# The system each case is on, whichever this is; a curl that fails once at each address in $FAILS; and a
+# clock that only `sleep` moves, so that nothing waits and a busy machine tries as often as a quiet one.
 cat >"$tmp/bin/uname" <<'STUB'
 #!/bin/sh
 case "$SYSTEM$1" in Linux-m) echo x86_64 ;; Darwin-m) echo arm64 ;; *) echo "$SYSTEM" ;; esac
@@ -40,7 +41,9 @@ while read -r part; do
 done <"\$FAILS"
 exec "$real" "\$@"
 STUB
-printf '#!/bin/sh\n' >"$tmp/bin/sleep"
+printf '#!/bin/sh\necho $(($(cat "$CLOCK") + $1)) >"$CLOCK"\n' >"$tmp/bin/sleep"
+printf '#!/bin/sh\ncat "$CLOCK"\n' >"$tmp/bin/date"
+echo 0 >"$CLOCK"
 chmod +x "$tmp/bin/"*
 export PATH="$tmp/bin:$PATH"
 
@@ -59,8 +62,8 @@ pack() { # <what its program answers>
     tar -czf "$release/weft-cli-$version-$each.tar.gz" -C "$tmp/stage" weft
   done
 }
-script() { # <the key it holds>
-  sed "s/@WEFT_VERSION@/$version/; s/@WEFT_RELEASE_PUBLIC_KEY@/$1/; s/@WEFT_VERSION_BEFORE@//" \
+script() { # <the key it holds> [<the release before, which had a Mac build>]
+  sed "s/@WEFT_VERSION@/$version/; s/@WEFT_RELEASE_PUBLIC_KEY@/$1/; s/@WEFT_VERSION_BEFORE@/${2:-}/" \
     "$here/../../install/cli.sh" >"$release/install.sh"
 }
 make() { # <version>: a good release of it, in $release, and the latest
@@ -163,6 +166,20 @@ for SYSTEM in Linux Darwin; do
   [ ! -s "$FAILS" ] || fail "these never failed: $(cat "$FAILS")"
 done
 
+SYSTEM=Darwin archive=weft-cli-1.2.3-aarch64-apple-darwin.tar.gz
+# As every release is once one before it had a Mac build: its installer takes that one while its own is not there.
+begin "Darwin: no archive, and an installer that takes the release before"
+make 1.2.2
+make 1.2.3
+script "$weft" 1.2.2
+seal
+ends 0 1.2.3
+rm "${release:?}/$archive"
+: >"$CALLS"
+FOR=10 ends 1 1.2.3
+names "install: curl -fsSL" "weft 1.2.3 has no Mac build yet"
+[ "$(grep -c "v1.2.3/install.sh" "$CALLS")" = 3 ] || fail "it was not tried again for as long as it was told"
+
 SYSTEM=Linux
 begin "a file no installer takes is missing"
 rm "${release:?}/self-host.sh"
@@ -174,8 +191,8 @@ ends 1 1.2.3
 names "files: " "self-host.sh does not match its SHA256SUMS"
 case="no such version, for as long as it is tried"
 : >"$CALLS"
-FOR=1 ends 1 1.2.9
-[ "$(wc -l <"$CALLS")" -gt 1 ] || fail "it was not tried again"
+FOR=10 ends 1 1.2.9
+[ "$(wc -l <"$CALLS")" -eq 3 ] || fail "it was not tried at 0, 5 and 10 seconds"
 names "install: curl -fsSL" "v1.2.9/install.sh" "curl: (37)"
 
 case="nothing to check with"

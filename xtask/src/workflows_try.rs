@@ -17,7 +17,10 @@ pub(super) fn problems(jobs: &[Job]) -> Vec<(usize, String)> {
             })),
             None => found.push((
                 1,
-                format!("release.yml must have a job `{name}` that runs {SCRIPT}, or nobody has installed what is out"),
+                format!(
+                    "release.yml must have a job `{name}` that runs {SCRIPT} and is red when that fails (no \
+                     `continue-on-error`, nothing beside the version and `--latest`), or nobody has installed what is out"
+                ),
             )),
         }
     }
@@ -37,20 +40,36 @@ pub(super) fn problems(jobs: &[Job]) -> Vec<(usize, String)> {
 
 /// Whether a step of the job runs the script, and the job is red when that fails.
 fn tries(job: &Job) -> bool {
-    job.steps
-        .iter()
-        .any(|step| !step.continue_on_error && step.run.as_ref().is_some_and(|run| run.contains(SCRIPT)))
+    !says(job, "continue-on-error")
+        && job.steps.iter().filter_map(|step| step.run.as_deref()).any(fails_with_it)
+}
+
+/// Whether these commands run the script and end as it ends: its line is the call alone, or that behind a `case`
+/// pattern, and nothing around it takes a failure for a success (`||`, `set +e`).
+fn fails_with_it(run: &str) -> bool {
+    let mut calls = run.lines().filter(|line| line.contains(SCRIPT)).peekable();
+    calls.peek().is_some() && calls.all(is_the_call) && !run.contains("||") && !run.contains("set +e")
+}
+
+fn is_the_call(line: &str) -> bool {
+    let line = line.trim().trim_end_matches(";;").trim_end();
+    line.split_once(SCRIPT).is_some_and(|(before, given)| {
+        (before == "bash " || before.ends_with(") bash "))
+            && matches!(given, " \"$VERSION\"" | " \"$VERSION\" --latest")
+    })
+}
+
+/// Whether a line of the job that is no comment holds the word.
+fn says(job: &Job, word: &str) -> bool {
+    job.body.lines().map(str::trim).any(|line| !line.starts_with('#') && line.contains(word))
 }
 
 /// What a job has that this one must not, each as what it must have instead.
 fn holds(job: &Job) -> impl Iterator<Item = &'static str> {
-    let says = |word: &str| {
-        job.body.lines().map(str::trim).any(|line| !line.starts_with('#') && line.contains(word))
-    };
     let reads = [("contents".to_owned(), "read".to_owned())];
     [
-        (says("secrets") || says("github.token"), "no line that reads a secret or a token"),
-        (says("environment:"), "no `environment`, whose secrets it could read"),
+        (says(job, "secrets") || says(job, "github.token"), "no line that reads a secret or a token"),
+        (says(job, "environment:"), "no `environment`, whose secrets it could read"),
         (job_grants(job) != reads, "`permissions:` of its own that say `contents: read` and no more"),
     ]
     .into_iter()

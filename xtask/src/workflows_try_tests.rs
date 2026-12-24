@@ -37,6 +37,31 @@ fn rejects_a_release_that_nobody_installs_after_it_is_out() {
 }
 
 #[test]
+fn rejects_a_trial_that_is_green_when_the_release_does_not_install() {
+    const CALL: &str = r#"bash tools/lib/try-release.sh "$VERSION""#;
+    for name in TRIED {
+        for soft in ["true", "${{ true }}"] {
+            let job = format!("    continue-on-error: {soft}\n    steps:\n");
+            refused(&with(name, "    steps:\n", &job), name, "red when that fails");
+        }
+        for run in [
+            format!("{CALL} || true"),
+            format!("{CALL} ||:"),
+            format!("{CALL}; true"),
+            format!("{CALL} | tee out"),
+            format!("{CALL} &"),
+            format!("! {CALL}"),
+            format!("if {CALL}; then echo; fi"),
+            format!("echo {CALL}"),
+            format!("|\n          set +e\n          {CALL}\n          true"),
+            format!("|\n          case x in\n            *) {CALL} ;;\n          esac || true"),
+        ] {
+            refused(&with(name, CALL, &run), name, "red when that fails");
+        }
+    }
+}
+
+#[test]
 fn rejects_one_that_holds_anything_while_it_runs_the_program_just_built() {
     for name in TRIED {
         let run = "    steps:\n";
