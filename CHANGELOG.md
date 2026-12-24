@@ -66,7 +66,7 @@ its own section, and no other change writes here: [decision 0110](docs/decisions
   domains, and is as fast for 50 projects with domains as for one. A project's page shows its name and tabs at once. The
   list of servers no longer gets slower with more servers or as other teams grow. Each page asks the database less, and
   a first visit downloads less JavaScript, the Servers page's the most (#740, #773, #750, #737, #764, #670, #690, #728).
-- Nothing on the projects page jumps when the servers come, nor on a project's page on a phone while the open tab loads
+- Nothing on the projects page jumps when the servers come, and a project's page on a phone jumps less while it loads
   (#740, #737).
 - The lists of projects and deployments stay on the page when the control plane does not answer for a moment, say that
   they are old, and go on by themselves once it answers (#645).
@@ -75,7 +75,7 @@ its own section, and no other change writes here: [decision 0110](docs/decisions
 - When the dashboard gets no usable answer, it says whether Weft could not be reached, the answer broke off, or
   something else answered in its place (#661).
 - An open dashboard stops showing the old team's projects, servers and open forms as soon as it hears that you are on
-  another team, on none, or signed out (#730).
+  another team or signed out, and when you open another page if you are no longer on any team (#730).
 - A long address, branch or program's name no longer pushes a page past the edge of a phone, taking its buttons with it
   (#565).
 
@@ -84,8 +84,8 @@ its own section, and no other change writes here: [decision 0110](docs/decisions
 - `weft servers connect` and `weft servers install` take `--keep-key` (`keep_key` in the API and MCP) to say that Weft
   keeps its SSH key to the server. `weft servers list` says where Weft holds a key, whether it keeps it, and how to
   revoke it (#727).
-- `weft edge disable`, `weft diagnose`, a domain's status and alert mails give times as "2026-12-23 17:48 UTC", and
-  `weft promote --help` says that a preview is built again first (#575).
+- `weft edge disable`, `weft servers diagnose`, a domain's status and alert mails give times as "2026-12-23 17:48 UTC",
+  and `weft promote --help` says that a preview is built again first (#575).
 - Opening a protected preview, signing in the CLI, connecting an MCP client or starting a team of your own while Weft
   cannot read its store says so, not that you are not allowed or not signed in. The activity log no longer says that you
   joined your team again (#668, #660).
