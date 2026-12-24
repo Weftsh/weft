@@ -31,6 +31,11 @@ pub(crate) fn is_of(placement: &Placement, app: &App) -> bool {
     placement.project == app.0 && placement.environment == app.1
 }
 
+/// The one of `moving` that is booked to take the app from where it is `placed`.
+pub(crate) fn booked_away<'a>(placed: &Placement, moving: &'a [Move]) -> Option<&'a Move> {
+    moving.iter().find(|m| m.phase.holds_room() && m.of(placed) && m.from == placed.server)
+}
+
 /// Where the apps whose deploys wait are, as one server asks for work.
 #[derive(Debug, Default)]
 pub struct Placed {
@@ -114,6 +119,18 @@ pub struct WhereTo {
 }
 
 impl WhereTo {
+    /// By all of a team's servers, placements, booked moves and spreads, as they were read at `now`.
+    pub fn among(
+        records: Vec<ServerRecord>,
+        placements: Vec<Placement>,
+        moving: Vec<Move>,
+        spreads: &[Spread],
+        now: Timestamp,
+    ) -> Self {
+        let room = room_of(&records, &placements, &moving, spreads, now);
+        Self { records, placements, moving, room }
+    }
+
     /// The server `app`'s next build goes to, or why it waits: the server it is placed on, or the one placement would
     /// choose now.
     pub fn server_for(&self, app: &App, at_work: &AtWork) -> Result<ServerId, NoPlacement> {
@@ -148,8 +165,7 @@ impl<S: ServerStore + MoveStore + SpreadStore + ?Sized, C: Clock + ?Sized> Placi
         let placements = self.servers.placements_of(ours).await?;
         let records = self.servers.list(team).await?;
         let moving = self.servers.moving_in(team).await?;
-        let room = room_of(&records, &placements, &moving, &spreads, self.clock.now());
-        Ok(WhereTo { records, placements, moving, room })
+        Ok(WhereTo::among(records, placements, moving, &spreads, self.clock.now()))
     }
 
     /// The room each of `team`'s servers has beside `placements`, what booked moves hold on it and `spreads`.

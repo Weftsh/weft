@@ -1,0 +1,1335 @@
+# Webhooks of a team's own: named, shown once, tested, delivered, rotated, removed
+
+== an address is named with the events it is told of, and its secret is shown then and never again
+$ weft webhooks
+$   (as wh-ann)
+  No webhooks yet. Name one with `weft webhooks create --url https://… --event deploy.succeeded`.
+  = 0
+$ weft webhooks create --url https://inside.walk.example:9443/hook --event deploy.started --event deploy.succeeded --event deploy.failed --event server.offline
+$   (as wh-ann)
+  Created whook_<id> for https://inside.walk.example:9443/hook.
+  Events: deploy.started, deploy.succeeded, deploy.failed, server.offline
+  Signing secret (shown once): whsec_<secret>
+  It is shown only now. Rotate it with `weft webhooks rotate whook_<id>`.
+  = 0
+$ weft webhooks
+$   (as wh-ann)
+  whook_<id>  https://inside.walk.example:9443/hook  deploy.started, deploy.succeeded, deploy.failed, server.offline  on
+  = 0
+$ weft --json webhooks show whook_<id>
+$   (as wh-ann)
+  {
+   "id": "whook_<id>",
+   "url": "https://inside.walk.example:9443/hook",
+   "events": [
+    "deploy.started",
+    "deploy.succeeded",
+    "deploy.failed",
+    "server.offline"
+   ],
+   "enabled": true,
+   "created_at": <ms>,
+   "updated_at": <ms>
+  }
+  = 0
+> GET http://127.0.0.1:4700/v1/activity
+>   (as wh-ann)
+>   authorization: Bearer <the token of wh-ann>
+< 200
+<   cache-control: no-store
+<   content-type: application/json
+<   server-timing: total;dur=132.2, db;dur=12.3;desc="3 statements"
+<   x-content-type-options: nosniff
+  (in short) the activity log
+-> ok       an address is named with the events it is told of, and its secret is shown then and never again
+
+== an address inside a server's own network, over plain HTTP or with a password in it is refused, as is an event there is not
+$ weft webhooks create --url http://hooks.walk.example/weft --event deploy.failed
+$   (as wh-ann)
+  error: `http://hooks.walk.example/weft` is not a webhook URL: use https://host/path with no username or password, and not a private or local address
+  = 3
+$ weft webhooks create --url https://127.0.0.1/hook --event deploy.failed
+$   (as wh-ann)
+  error: `https://127.0.0.1/hook` is not a webhook URL: use https://host/path with no username or password, and not a private or local address
+  = 3
+$ weft webhooks create --url https://10.0.0.8/hook --event deploy.failed
+$   (as wh-ann)
+  error: `https://10.0.0.8/hook` is not a webhook URL: use https://host/path with no username or password, and not a private or local address
+  = 3
+$ weft webhooks create --url https://169.254.169.254/latest/meta-data/ --event deploy.failed
+$   (as wh-ann)
+  error: `https://169.254.169.254/latest/meta-data/` is not a webhook URL: use https://host/path with no username or password, and not a private or local address
+  = 3
+$ weft webhooks create --url 'https://[::1]/hook' --event deploy.failed
+$   (as wh-ann)
+  error: `https://[::1]/hook` is not a webhook URL: use https://host/path with no username or password, and not a private or local address
+  = 3
+$ weft webhooks create --url 'https://[::ffff:127.0.0.1]/hook' --event deploy.failed
+$   (as wh-ann)
+  error: `https://[::ffff:127.0.0.1]/hook` is not a webhook URL: use https://host/path with no username or password, and not a private or local address
+  = 3
+$ weft webhooks create --url https://someone:word@hooks.walk.example/weft --event deploy.failed
+$   (as wh-ann)
+  error: `...@hooks.walk.example/weft` is not a webhook URL: use https://host/path with no username or password, and not a private or local address
+  = 3
+$ weft webhooks create --url https://hooks.walk.example/weft --event deploy.sneezed
+$   (as wh-ann)
+  error: `deploy.sneezed` is not a webhook event: name one of deploy.started, deploy.succeeded, deploy.failed, server.offline, server.hygiene_alert
+  = 3
+$ weft webhooks create --url https://hooks.walk.example/weft
+$   (as wh-ann)
+  error: the following required arguments were not provided:
+    --event <EVENT>
+
+  Usage: weft webhooks create --url <URL> --event <EVENT>
+
+  For more information, try '--help'.
+  = 2
+$ weft --json webhooks
+$   (as wh-ann)
+  [
+   {
+    "id": "whook_<id>",
+    "url": "https://inside.walk.example:9443/hook",
+    "events": [
+     "deploy.started",
+     "deploy.succeeded",
+     "deploy.failed",
+     "server.offline"
+    ],
+    "enabled": true,
+    "created_at": <ms>,
+    "updated_at": <ms>
+   }
+  ]
+  = 0
+-> ok       an address inside a server's own network, over plain HTTP or with a password in it is refused, as is an event there is not
+
+== an address IANA keeps for something else than the public internet is refused, written as IPv4 or inside IPv6
+18 refused
+-> ok       an address IANA keeps for something else than the public internet is refused, written as IPv4 or inside IPv6
+
+== a test is queued and tried, and a name that leads inside a network is never called
+$ weft webhooks test whook_<id>
+$   (as wh-ann)
+  Queued a deploy.started delivery for whook_<id>.
+  = 0
+$ weft webhooks test whook_<id> --event server.offline
+$   (as wh-ann)
+  Queued a server.offline delivery for whook_<id>.
+  = 0
+$ weft webhooks test whook_<id> --event deploy.sneezed
+$   (as wh-ann)
+  error: `deploy.sneezed` is not a webhook event: name one of deploy.started, deploy.succeeded, deploy.failed, server.offline, server.hygiene_alert
+  = 3
+$ weft webhooks deliveries whook_<id>
+$   (as wh-ann)
+  server.offline  failed  tries 1
+  deploy.started  failed  tries 1
+  = 0
+-> ok       a test is queued and tried, and a name that leads inside a network is never called
+
+== a test is an event the webhook asked for; an address longer than one may be, and an event nothing sends yet, are refused
+$ weft webhooks create --url https://inside.walk.example:9443/other --event server.offline
+$   (as wh-ann)
+  Created whook_<id> for https://inside.walk.example:9443/other.
+  Events: server.offline
+  Signing secret (shown once): whsec_<secret>
+  It is shown only now. Rotate it with `weft webhooks rotate whook_<id>`.
+  = 0
+$ weft webhooks test whook_<id>
+$   (as wh-ann)
+  Queued a server.offline delivery for whook_<id>.
+  = 0
+$ weft --json webhooks deliveries whook_<id>
+$   (as wh-ann)
+  [
+   {
+    "id": <n>,
+    "event": "server.offline",
+    "msg_id": "msg_<id>",
+    "status": "pending",
+    "tries": 0,
+    "created_at": <ms>,
+    "due": <ms>
+   }
+  ]
+  = 0
+$ weft webhooks delete whook_<id>
+$   (as wh-ann)
+  Deleted whook_<id>.
+  = 0
+-> ok       a test is an event the webhook asked for; an address longer than one may be, and an event nothing sends yet, are refused
+
+== one added before an address was held to today's rules stays: it is listed, shown, turned off, turned on and removed as any other
+a webhook at a reserved address
+$ weft --json webhooks
+$   (as wh-ann)
+  (in short) [
+    {
+      "id": "whook_<id>",
+      "url": "https://192.0.0.8/hook",
+      "events": [
+        "deploy.failed"
+      ],
+      "enabled": true,
+      "created_at": <ms>,
+      "updated_at": <ms>
+    },
+    {
+      "id": "whook_<id>",
+      "url": "https://inside.walk.example:9443/hook",
+      "events": [
+        "deploy.started",
+        "deploy.succeeded",
+        "deploy.failed",
+        "server.offline"
+      ],
+      "enabled": true,
+      "created_at": <ms>,
+      "updated_at": <ms>
+    }
+  ]
+  
+  = 0
+$ weft --json webhooks show whook_<id>
+$   (as wh-ann)
+  (in short) {
+    "id": "whook_<id>",
+    "url": "https://192.0.0.8/hook",
+    "events": [
+      "deploy.failed"
+    ],
+    "enabled": true,
+    "created_at": <ms>,
+    "updated_at": <ms>
+  }
+  
+  = 0
+$ weft --json webhooks update whook_<id> --enabled off
+$   (as wh-ann)
+  (in short) {
+    "id": "whook_<id>",
+    "url": "https://192.0.0.8/hook",
+    "events": [
+      "deploy.failed"
+    ],
+    "enabled": false,
+    "created_at": <ms>,
+    "updated_at": <ms>
+  }
+  
+  = 0
+$ weft --json webhooks update whook_<id> --enabled on --event server.offline
+$   (as wh-ann)
+  (in short) {
+    "id": "whook_<id>",
+    "url": "https://192.0.0.8/hook",
+    "events": [
+      "server.offline"
+    ],
+    "enabled": true,
+    "created_at": <ms>,
+    "updated_at": <ms>
+  }
+  
+  = 0
+$ weft --json webhooks delete whook_<id>
+$   (as wh-ann)
+  (in short) {
+    "id": "whook_<id>",
+    "deleted": true
+  }
+  
+  = 0
+a webhook at one inside IPv6
+$ weft --json webhooks
+$   (as wh-ann)
+  (in short) [
+    {
+      "id": "whook_<id>",
+      "url": "https://[64:ff9b::7f00:1]/hook",
+      "events": [
+        "deploy.failed"
+      ],
+      "enabled": true,
+      "created_at": <ms>,
+      "updated_at": <ms>
+    },
+    {
+      "id": "whook_<id>",
+      "url": "https://inside.walk.example:9443/hook",
+      "events": [
+        "deploy.started",
+        "deploy.succeeded",
+        "deploy.failed",
+        "server.offline"
+      ],
+      "enabled": true,
+      "created_at": <ms>,
+      "updated_at": <ms>
+    }
+  ]
+  
+  = 0
+$ weft --json webhooks show whook_<id>
+$   (as wh-ann)
+  (in short) {
+    "id": "whook_<id>",
+    "url": "https://[64:ff9b::7f00:1]/hook",
+    "events": [
+      "deploy.failed"
+    ],
+    "enabled": true,
+    "created_at": <ms>,
+    "updated_at": <ms>
+  }
+  
+  = 0
+$ weft --json webhooks update whook_<id> --enabled off
+$   (as wh-ann)
+  (in short) {
+    "id": "whook_<id>",
+    "url": "https://[64:ff9b::7f00:1]/hook",
+    "events": [
+      "deploy.failed"
+    ],
+    "enabled": false,
+    "created_at": <ms>,
+    "updated_at": <ms>
+  }
+  
+  = 0
+$ weft --json webhooks update whook_<id> --enabled on --event server.offline
+$   (as wh-ann)
+  (in short) {
+    "id": "whook_<id>",
+    "url": "https://[64:ff9b::7f00:1]/hook",
+    "events": [
+      "server.offline"
+    ],
+    "enabled": true,
+    "created_at": <ms>,
+    "updated_at": <ms>
+  }
+  
+  = 0
+$ weft --json webhooks delete whook_<id>
+$   (as wh-ann)
+  (in short) {
+    "id": "whook_<id>",
+    "deleted": true
+  }
+  
+  = 0
+a webhook at a query of 3,000 characters
+$ weft --json webhooks
+$   (as wh-ann)
+  (in short) [
+    {
+      "id": "whook_<id>",
+      "url": "https://hooks.walk.example/hook?a{3000}",
+      "events": [
+        "deploy.failed"
+      ],
+      "enabled": true,
+      "created_at": <ms>,
+      "updated_at": <ms>
+    },
+    {
+      "id": "whook_<id>",
+      "url": "https://inside.walk.example:9443/hook",
+      "events": [
+        "deploy.started",
+        "deploy.succeeded",
+        "deploy.failed",
+        "server.offline"
+      ],
+      "enabled": true,
+      "created_at": <ms>,
+      "updated_at": <ms>
+    }
+  ]
+  
+  = 0
+$ weft --json webhooks show whook_<id>
+$   (as wh-ann)
+  (in short) {
+    "id": "whook_<id>",
+    "url": "https://hooks.walk.example/hook?a{3000}",
+    "events": [
+      "deploy.failed"
+    ],
+    "enabled": true,
+    "created_at": <ms>,
+    "updated_at": <ms>
+  }
+  
+  = 0
+$ weft --json webhooks update whook_<id> --enabled off
+$   (as wh-ann)
+  (in short) {
+    "id": "whook_<id>",
+    "url": "https://hooks.walk.example/hook?a{3000}",
+    "events": [
+      "deploy.failed"
+    ],
+    "enabled": false,
+    "created_at": <ms>,
+    "updated_at": <ms>
+  }
+  
+  = 0
+$ weft --json webhooks update whook_<id> --enabled on --event server.offline
+$   (as wh-ann)
+  (in short) {
+    "id": "whook_<id>",
+    "url": "https://hooks.walk.example/hook?a{3000}",
+    "events": [
+      "server.offline"
+    ],
+    "enabled": true,
+    "created_at": <ms>,
+    "updated_at": <ms>
+  }
+  
+  = 0
+$ weft --json webhooks delete whook_<id>
+$   (as wh-ann)
+  (in short) {
+    "id": "whook_<id>",
+    "deleted": true
+  }
+  
+  = 0
+a webhook at a space in its path
+$ weft --json webhooks
+$   (as wh-ann)
+  (in short) [
+    {
+      "id": "whook_<id>",
+      "url": "https://hooks.walk.example/a b",
+      "events": [
+        "deploy.failed"
+      ],
+      "enabled": true,
+      "created_at": <ms>,
+      "updated_at": <ms>
+    },
+    {
+      "id": "whook_<id>",
+      "url": "https://inside.walk.example:9443/hook",
+      "events": [
+        "deploy.started",
+        "deploy.succeeded",
+        "deploy.failed",
+        "server.offline"
+      ],
+      "enabled": true,
+      "created_at": <ms>,
+      "updated_at": <ms>
+    }
+  ]
+  
+  = 0
+$ weft --json webhooks show whook_<id>
+$   (as wh-ann)
+  (in short) {
+    "id": "whook_<id>",
+    "url": "https://hooks.walk.example/a b",
+    "events": [
+      "deploy.failed"
+    ],
+    "enabled": true,
+    "created_at": <ms>,
+    "updated_at": <ms>
+  }
+  
+  = 0
+$ weft --json webhooks update whook_<id> --enabled off
+$   (as wh-ann)
+  (in short) {
+    "id": "whook_<id>",
+    "url": "https://hooks.walk.example/a b",
+    "events": [
+      "deploy.failed"
+    ],
+    "enabled": false,
+    "created_at": <ms>,
+    "updated_at": <ms>
+  }
+  
+  = 0
+$ weft --json webhooks update whook_<id> --enabled on --event server.offline
+$   (as wh-ann)
+  (in short) {
+    "id": "whook_<id>",
+    "url": "https://hooks.walk.example/a b",
+    "events": [
+      "server.offline"
+    ],
+    "enabled": true,
+    "created_at": <ms>,
+    "updated_at": <ms>
+  }
+  
+  = 0
+$ weft --json webhooks delete whook_<id>
+$   (as wh-ann)
+  (in short) {
+    "id": "whook_<id>",
+    "deleted": true
+  }
+  
+  = 0
+a webhook at a backtick in its path
+$ weft --json webhooks
+$   (as wh-ann)
+  (in short) [
+    {
+      "id": "whook_<id>",
+      "url": "https://hooks.walk.example/`a`",
+      "events": [
+        "deploy.failed"
+      ],
+      "enabled": true,
+      "created_at": <ms>,
+      "updated_at": <ms>
+    },
+    {
+      "id": "whook_<id>",
+      "url": "https://inside.walk.example:9443/hook",
+      "events": [
+        "deploy.started",
+        "deploy.succeeded",
+        "deploy.failed",
+        "server.offline"
+      ],
+      "enabled": true,
+      "created_at": <ms>,
+      "updated_at": <ms>
+    }
+  ]
+  
+  = 0
+$ weft --json webhooks show whook_<id>
+$   (as wh-ann)
+  (in short) {
+    "id": "whook_<id>",
+    "url": "https://hooks.walk.example/`a`",
+    "events": [
+      "deploy.failed"
+    ],
+    "enabled": true,
+    "created_at": <ms>,
+    "updated_at": <ms>
+  }
+  
+  = 0
+$ weft --json webhooks update whook_<id> --enabled off
+$   (as wh-ann)
+  (in short) {
+    "id": "whook_<id>",
+    "url": "https://hooks.walk.example/`a`",
+    "events": [
+      "deploy.failed"
+    ],
+    "enabled": false,
+    "created_at": <ms>,
+    "updated_at": <ms>
+  }
+  
+  = 0
+$ weft --json webhooks update whook_<id> --enabled on --event server.offline
+$   (as wh-ann)
+  (in short) {
+    "id": "whook_<id>",
+    "url": "https://hooks.walk.example/`a`",
+    "events": [
+      "server.offline"
+    ],
+    "enabled": true,
+    "created_at": <ms>,
+    "updated_at": <ms>
+  }
+  
+  = 0
+$ weft --json webhooks delete whook_<id>
+$   (as wh-ann)
+  (in short) {
+    "id": "whook_<id>",
+    "deleted": true
+  }
+  
+  = 0
+-> ok       one added before an address was held to today's rules stays: it is listed, shown, turned off, turned on and removed as any other
+
+== a delivery reaches an address on the internet, signed as Standard Webhooks says; one refused is sent again, and one sent elsewhere or kept waiting is not taken
+$ weft webhooks create --url https://told.walk.example:9443/ok --event deploy.succeeded
+$   (as wh-ann)
+  Created whook_<id> for https://told.walk.example:9443/ok.
+  Events: deploy.succeeded
+  Signing secret (shown once): whsec_<secret>
+  It is shown only now. Rotate it with `weft webhooks rotate whook_<id>`.
+  = 0
+$ weft webhooks create --url https://told.walk.example:9443/flaky --event deploy.failed
+$   (as wh-ann)
+  Created whook_<id> for https://told.walk.example:9443/flaky.
+  Events: deploy.failed
+  Signing secret (shown once): whsec_<secret>
+  It is shown only now. Rotate it with `weft webhooks rotate whook_<id>`.
+  = 0
+$ weft webhooks create --url https://told.walk.example:9443/moved --event deploy.failed
+$   (as wh-ann)
+  Created whook_<id> for https://told.walk.example:9443/moved.
+  Events: deploy.failed
+  Signing secret (shown once): whsec_<secret>
+  It is shown only now. Rotate it with `weft webhooks rotate whook_<id>`.
+  = 0
+$ weft webhooks create --url https://told.walk.example:9443/slow --event deploy.failed
+$   (as wh-ann)
+  Created whook_<id> for https://told.walk.example:9443/slow.
+  Events: deploy.failed
+  Signing secret (shown once): whsec_<secret>
+  It is shown only now. Rotate it with `weft webhooks rotate whook_<id>`.
+  = 0
+$ weft webhooks test whook_<id>
+$   (as wh-ann)
+  Queued a deploy.succeeded delivery for whook_<id>.
+  = 0
+$ weft webhooks test whook_<id>
+$   (as wh-ann)
+  Queued a deploy.failed delivery for whook_<id>.
+  = 0
+$ weft webhooks test whook_<id>
+$   (as wh-ann)
+  Queued a deploy.failed delivery for whook_<id>.
+  = 0
+$ weft webhooks test whook_<id>
+$   (as wh-ann)
+  Queued a deploy.failed delivery for whook_<id>.
+  = 0
+it was sent POST /ok with content-type, user-agent, webhook-id, webhook-signature, webhook-timestamp:
+  {"type":"deploy.succeeded","timestamp":"<time>","data":{"test":true}}
+weft webhooks deliveries says: {"event":"deploy.succeeded","status":"succeeded","tries":1,"code":204}
+flaky: succeeded
+moved: failed, the webhook endpoint answered HTTP 307
+slow: failed, the webhook endpoint did not answer in time
+$ weft webhooks deliveries whook_<id>
+$   (as wh-ann)
+  deploy.failed  succeeded  tries 2
+  = 0
+$ weft webhooks delete whook_<id>
+$   (as wh-ann)
+  Deleted whook_<id>.
+  = 0
+$ weft webhooks delete whook_<id>
+$   (as wh-ann)
+  Deleted whook_<id>.
+  = 0
+$ weft webhooks delete whook_<id>
+$   (as wh-ann)
+  Deleted whook_<id>.
+  = 0
+-> ok       a delivery reaches an address on the internet, signed as Standard Webhooks says; one refused is sent again, and one sent elsewhere or kept waiting is not taken
+
+== once its secret is changed, what is sent is signed with the new one and no more with the old
+$ weft webhooks rotate whook_<id>
+$   (as wh-ann)
+  Rotated the signing secret for whook_<id>. The previous secret stops working.
+  Signing secret (shown once): whsec_<secret>
+  = 0
+$ weft webhooks test whook_<id>
+$   (as wh-ann)
+  Queued a deploy.succeeded delivery for whook_<id>.
+  = 0
+-> ok       once its secret is changed, what is sent is signed with the new one and no more with the old
+
+== a deploy that starts, one that succeeds and one that fails are each told of
+$ weft --json servers connect 127.0.0.11 --user deploy --port 2222
+$   (as wh-ann)
+  {
+   "id": "srv_<id>",
+   "ssh": "deploy@127.0.0.11:<port>",
+   "public_key": "ssh-ed25519 <key> weft@srv_<id>",
+   "add_key": "ssh -p 2222 deploy@127.0.0.11 \"mkdir -p ~/.ssh && echo 'ssh-ed25519 <key> weft@srv_<id>' >> ~/.ssh/authorized_keys\"",
+   "install": "weft servers install srv_<id>"
+  }
+  = 0
+$ weft servers install-script srv_<id>
+$   (as wh-ann)
+  (in short) a script of over a hundred lines that sets
+  WEFT_CONTROL_PLANE=http://127.0.0.1:4700
+  WEFT_SERVER_ID=srv_<id>
+  WEFT_AGENT_TOKEN=wse1.<key>
+  WEFT_DATA_DIR=/var/lib/weft
+  WEFT_RUNTIME_SOCKET=/run/weft-runtime/socket
+  WEFT_DATA_DIR=/var/lib/weft
+  WEFT_ROUTER_LISTEN=0.0.0.0:$http_port
+  WEFT_ROUTER_TLS_LISTEN=0.0.0.0:$https_port
+  = 0
+$ weft projects create hooked --repo acme/hooked
+$   (as wh-ann)
+  Created hooked
+    repo    acme/hooked
+    root    (the repository's root)
+    branch  main
+    url     https://hooked-<scope>.weft.localhost
+    previews  on
+    auto-deploy  on
+    worker-only  off
+    freeze  previews after 15 idle minutes (default); production stays on (default)
+    build   (the repository's or its framework's)
+  = 0
+$ weft webhooks create --url https://hooks.walk.example/deploys --event deploy.started --event deploy.succeeded --event deploy.failed
+$   (as wh-ann)
+  Created whook_<id> for https://hooks.walk.example/deploys.
+  Events: deploy.started, deploy.succeeded, deploy.failed
+  Signing secret (shown once): whsec_<secret>
+  It is shown only now. Rotate it with `weft webhooks rotate whook_<id>`.
+  = 0
+$ weft --json deploy hooked
+$   (as wh-ann)
+  {
+   "id": "rev_<id>",
+   "branch": "main",
+   "status": "building",
+   "production": false,
+   "url": "https://main--hooked-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy main",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+of a real deploy it was sent: {"type":"deploy.succeeded","timestamp":"<time>","data":{"branch":"main","deployment":"rev_<id>","environment":"production","project":"hooked"}}
+$ weft webhooks delete whook_<id>
+$   (as wh-ann)
+  Deleted whook_<id>.
+  = 0
+$ weft --json webhooks deliveries whook_<id>
+$   (as wh-ann)
+  [
+   {
+    "id": <n>,
+    "event": "deploy.succeeded",
+    "msg_id": "msg_deploy_succeeded_rev_<id>",
+    "status": "failed",
+    "tries": 1,
+    "last_error": "the webhook URL has no public address: it was not found, or is private or local",
+    "created_at": <ms>,
+    "due": <ms>
+   },
+   {
+    "id": <n>,
+    "event": "deploy.started",
+    "msg_id": "msg_deploy_started_rev_<id>",
+    "status": "failed",
+    "tries": 1,
+    "last_error": "the webhook URL has no public address: it was not found, or is private or local",
+    "created_at": <ms>,
+    "due": <ms>
+   }
+  ]
+  = 0
+$ weft --json deploy hooked
+$   (as wh-ann)
+  {
+   "id": "rev_<id>",
+   "branch": "main",
+   "status": "building",
+   "production": false,
+   "url": "https://main--hooked-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy main",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+$ weft --json webhooks deliveries whook_<id>
+$   (as wh-ann)
+  [
+   {
+    "id": <n>,
+    "event": "deploy.failed",
+    "msg_id": "msg_deploy_failed_rev_<id>",
+    "status": "pending",
+    "tries": 0,
+    "created_at": <ms>,
+    "due": <ms>
+   },
+   {
+    "id": <n>,
+    "event": "deploy.started",
+    "msg_id": "msg_deploy_started_rev_<id>",
+    "status": "pending",
+    "tries": 0,
+    "created_at": <ms>,
+    "due": <ms>
+   },
+   {
+    "id": <n>,
+    "event": "deploy.succeeded",
+    "msg_id": "msg_deploy_succeeded_rev_<id>",
+    "status": "failed",
+    "tries": 1,
+    "last_error": "the webhook URL has no public address: it was not found, or is private or local",
+    "created_at": <ms>,
+    "due": <ms>
+   },
+   {
+    "id": <n>,
+    "event": "deploy.started",
+    "msg_id": "msg_deploy_started_rev_<id>",
+    "status": "failed",
+    "tries": 1,
+    "last_error": "the webhook URL has no public address: it was not found, or is private or local",
+    "created_at": <ms>,
+    "due": <ms>
+   }
+  ]
+  = 0
+$ weft webhooks delete whook_<id>
+$   (as wh-ann)
+  Deleted whook_<id>.
+  = 0
+-> ok       a deploy that starts, one that succeeds and one that fails are each told of
+
+== turned off it is told of nothing, and its address and events are changed with its secret kept
+$ weft --json webhooks deliveries whook_<id>
+$   (as wh-ann)
+  [
+   {
+    "id": <n>,
+    "event": "deploy.failed",
+    "msg_id": "msg_deploy_failed_rev_<id>",
+    "status": "pending",
+    "tries": 0,
+    "created_at": <ms>,
+    "due": <ms>
+   },
+   {
+    "id": <n>,
+    "event": "deploy.started",
+    "msg_id": "msg_deploy_started_rev_<id>",
+    "status": "pending",
+    "tries": 0,
+    "created_at": <ms>,
+    "due": <ms>
+   },
+   {
+    "id": <n>,
+    "event": "deploy.succeeded",
+    "msg_id": "msg_deploy_succeeded_rev_<id>",
+    "status": "failed",
+    "tries": 1,
+    "last_error": "the webhook URL has no public address: it was not found, or is private or local",
+    "created_at": <ms>,
+    "due": <ms>
+   },
+   {
+    "id": <n>,
+    "event": "deploy.started",
+    "msg_id": "msg_deploy_started_rev_<id>",
+    "status": "failed",
+    "tries": 1,
+    "last_error": "the webhook URL has no public address: it was not found, or is private or local",
+    "created_at": <ms>,
+    "due": <ms>
+   },
+   {
+    "id": <n>,
+    "event": "server.offline",
+    "msg_id": "msg_<id>",
+    "status": "failed",
+    "tries": 2,
+    "last_error": "the webhook URL has no public address: it was not found, or is private or local",
+    "created_at": <ms>,
+    "due": <ms>
+   },
+   {
+    "id": <n>,
+    "event": "deploy.started",
+    "msg_id": "msg_<id>",
+    "status": "failed",
+    "tries": 2,
+    "last_error": "the webhook URL has no public address: it was not found, or is private or local",
+    "created_at": <ms>,
+    "due": <ms>
+   }
+  ]
+  = 0
+$ weft webhooks update whook_<id> --enabled off
+$   (as wh-ann)
+  whook_<id>  https://inside.walk.example:9443/hook  deploy.started, deploy.succeeded, deploy.failed, server.offline  off
+  = 0
+$ weft --json deploy hooked
+$   (as wh-ann)
+  {
+   "id": "rev_<id>",
+   "branch": "main",
+   "status": "building",
+   "production": false,
+   "url": "https://main--hooked-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy main",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+$ weft --json webhooks deliveries whook_<id>
+$   (as wh-ann)
+  [
+   {
+    "id": <n>,
+    "event": "deploy.failed",
+    "msg_id": "msg_deploy_failed_rev_<id>",
+    "status": "pending",
+    "tries": 0,
+    "created_at": <ms>,
+    "due": <ms>
+   },
+   {
+    "id": <n>,
+    "event": "deploy.started",
+    "msg_id": "msg_deploy_started_rev_<id>",
+    "status": "pending",
+    "tries": 0,
+    "created_at": <ms>,
+    "due": <ms>
+   },
+   {
+    "id": <n>,
+    "event": "deploy.succeeded",
+    "msg_id": "msg_deploy_succeeded_rev_<id>",
+    "status": "failed",
+    "tries": 1,
+    "last_error": "the webhook URL has no public address: it was not found, or is private or local",
+    "created_at": <ms>,
+    "due": <ms>
+   },
+   {
+    "id": <n>,
+    "event": "deploy.started",
+    "msg_id": "msg_deploy_started_rev_<id>",
+    "status": "failed",
+    "tries": 1,
+    "last_error": "the webhook URL has no public address: it was not found, or is private or local",
+    "created_at": <ms>,
+    "due": <ms>
+   },
+   {
+    "id": <n>,
+    "event": "server.offline",
+    "msg_id": "msg_<id>",
+    "status": "failed",
+    "tries": 2,
+    "last_error": "the webhook URL has no public address: it was not found, or is private or local",
+    "created_at": <ms>,
+    "due": <ms>
+   },
+   {
+    "id": <n>,
+    "event": "deploy.started",
+    "msg_id": "msg_<id>",
+    "status": "failed",
+    "tries": 2,
+    "last_error": "the webhook URL has no public address: it was not found, or is private or local",
+    "created_at": <ms>,
+    "due": <ms>
+   }
+  ]
+  = 0
+$ weft webhooks update whook_<id> --enabled on --url https://hooks.walk.example/moved --event server.offline
+$   (as wh-ann)
+  whook_<id>  https://hooks.walk.example/moved  server.offline  on
+  = 0
+$ weft webhooks update whook_<id> --url https://192.168.4.4/hook
+$   (as wh-ann)
+  error: `https://192.168.4.4/hook` is not a webhook URL: use https://host/path with no username or password, and not a private or local address
+  = 3
+$ weft webhooks show whook_<id>
+$   (as wh-ann)
+  whook_<id>  https://hooks.walk.example/moved  server.offline  on
+  = 0
+-> ok       turned off it is told of nothing, and its address and events are changed with its secret kept
+
+== its secret is changed for another, shown once
+$ weft webhooks rotate whook_<id>
+$   (as wh-ann)
+  Rotated the signing secret for whook_<id>. The previous secret stops working.
+  Signing secret (shown once): whsec_<secret>
+  = 0
+$ weft webhooks
+$   (as wh-ann)
+  whook_<id>  https://hooks.walk.example/moved  server.offline  on
+  = 0
+-> ok       its secret is changed for another, shown once
+
+== someone of another team sees none of it and changes none of it, and an agent held to a project cannot name one
+$ weft --json webhooks
+$   (as wh-bob)
+  []
+  = 0
+$ weft webhooks show whook_<id>
+$   (as wh-bob)
+  error: no webhook `whook_<id>`
+  = 5
+$ weft webhooks deliveries whook_<id>
+$   (as wh-bob)
+  error: no webhook `whook_<id>`
+  = 5
+$ weft webhooks test whook_<id>
+$   (as wh-bob)
+  error: no webhook `whook_<id>`
+  = 5
+$ weft webhooks rotate whook_<id>
+$   (as wh-bob)
+  error: no webhook `whook_<id>`
+  = 5
+$ weft webhooks update whook_<id> --enabled off
+$   (as wh-bob)
+  error: no webhook `whook_<id>`
+  = 5
+$ weft webhooks delete whook_<id>
+$   (as wh-bob)
+  error: no webhook `whook_<id>`
+  = 5
+$ weft --json webhooks
+$   (as wh-ann)
+  [
+   {
+    "id": "whook_<id>",
+    "url": "https://hooks.walk.example/moved",
+    "events": [
+     "server.offline"
+    ],
+    "enabled": true,
+    "created_at": <ms>,
+    "updated_at": <ms>
+   }
+  ]
+  = 0
+$ weft --json tokens create --name wh-agent --project hooked
+$   (as wh-ann)
+  {
+   "token": "wbt_<token>",
+   "id": "tok_<id>",
+   "name": "wh-agent",
+   "owner": "wh-ann",
+   "project": "hooked",
+   "reach": "previews",
+   "created_at": <ms>,
+   "expires_at": <ms>
+  }
+  = 0
+$ weft webhooks
+$   (as wh-agent)
+  error: an agent token cannot do this: it needs a person's token or the operator's
+  = 4
+$ weft webhooks create --url https://hooks.walk.example/agent --event deploy.failed
+$   (as wh-agent)
+  error: an agent token cannot do this: it needs a person's token or the operator's
+  = 4
+$ weft webhooks rotate whook_<id>
+$   (as wh-agent)
+  error: an agent token cannot do this: it needs a person's token or the operator's
+  = 4
+-> ok       someone of another team sees none of it and changes none of it, and an agent held to a project cannot name one
+
+== an agent signed in as its person does all of it over MCP
+mcp> create_webhook {"url":"https://inside.walk.example:9443/hook","events":"deploy.succeeded, server.offline"}
+mcp< answered
+  {
+   "created_at": <ms>,
+   "enabled": true,
+   "events": [
+    "deploy.succeeded",
+    "server.offline"
+   ],
+   "id": "whook_<id>",
+   "secret": "whsec_<secret>",
+   "updated_at": <ms>,
+   "url": "https://inside.walk.example:9443/hook"
+  }
+mcp> list_webhooks {}
+mcp< answered
+  [
+   {
+    "created_at": <ms>,
+    "enabled": true,
+    "events": [
+     "deploy.succeeded",
+     "server.offline"
+    ],
+    "id": "whook_<id>",
+    "updated_at": <ms>,
+    "url": "https://inside.walk.example:9443/hook"
+   },
+   {
+    "created_at": <ms>,
+    "enabled": true,
+    "events": [
+     "server.offline"
+    ],
+    "id": "whook_<id>",
+    "updated_at": <ms>,
+    "url": "https://hooks.walk.example/moved"
+   }
+  ]
+mcp> get_webhook {"id":"whook_<id>"}
+mcp< answered
+  {
+   "created_at": <ms>,
+   "enabled": true,
+   "events": [
+    "deploy.succeeded",
+    "server.offline"
+   ],
+   "id": "whook_<id>",
+   "updated_at": <ms>,
+   "url": "https://inside.walk.example:9443/hook"
+  }
+mcp> test_webhook {"id":"whook_<id>"}
+mcp< answered
+  {
+    "delivery": 19,
+    "event": "deploy.succeeded",
+    "id": "whook_<id>"
+  }
+mcp> list_webhook_deliveries {"id":"whook_<id>"}
+mcp< answered
+  [
+   {
+    "created_at": <ms>,
+    "due": <ms>,
+    "event": "deploy.succeeded",
+    "id": 19,
+    "last_error": "the webhook URL has no public address: it was not found, or is private or local",
+    "msg_id": "msg_<id>",
+    "status": "failed",
+    "tries": 1
+   }
+  ]
+mcp> update_webhook {"id":"whook_<id>","enabled":"off"}
+mcp< answered
+  {
+   "created_at": <ms>,
+   "enabled": false,
+   "events": [
+    "deploy.succeeded",
+    "server.offline"
+   ],
+   "id": "whook_<id>",
+   "updated_at": <ms>,
+   "url": "https://inside.walk.example:9443/hook"
+  }
+mcp> rotate_webhook_secret {"id":"whook_<id>"}
+mcp< answered
+  {
+   "id": "whook_<id>",
+   "secret": "whsec_<secret>"
+  }
+mcp> delete_webhook {"id":"whook_<id>"}
+mcp< answered
+  {
+    "deleted": true,
+    "id": "whook_<id>"
+  }
+mcp> get_webhook {"id":"whook_<id>"}
+mcp< an error
+  no webhook `whook_<id>` (not_found)
+mcp> create_webhook {"url":"https://127.0.0.1/hook","events":"deploy.failed"}
+mcp< an error
+  `https://127.0.0.1/hook` is not a webhook URL: use https://host/path with no username or password, and not a private or local address (invalid_input)
+-> ok       an agent signed in as its person does all of it over MCP
+
+== on the Team page one is added, its secret shown once, tested, turned off, rotated and removed
+(browser) signed in as wh-ann at /
+(browser) it says: Signing secret for https://inside.walk.example:9443/from-the-page, shown once. Copy it now: it is not listed again. whsec_<secret> Copy
+(browser) the dialog says: Rotate the secret for https://inside.walk.example:9443/from-the-page? The signing secret for https://inside.walk.example:9443/from-the-page stops working at once. Copy the new one when it is shown: it is not shown again. Type https://inside.walk.example:9443/from-the-page to confirm Cancel Rotate secret
+(browser) the dialog says: Remove https://inside.walk.example:9443/from-the-page? https://inside.walk.example:9443/from-the-page receives no more events. Deliveries already queued are not sent. Type https://inside.walk.example:9443/from-the-page to confirm Cancel Remove endpoint
+$ weft --json webhooks
+$   (as wh-ann)
+  [
+   {
+    "id": "whook_<id>",
+    "url": "https://hooks.walk.example/moved",
+    "events": [
+     "server.offline"
+    ],
+    "enabled": true,
+    "created_at": <ms>,
+    "updated_at": <ms>
+   }
+  ]
+  = 0
+-> ok       on the Team page one is added, its secret shown once, tested, turned off, rotated and removed
+
+== a server that goes offline is told of
+$ weft --json webhooks deliveries whook_<id>
+$   (as wh-ann)
+  [
+   {
+    "id": <n>,
+    "event": "deploy.failed",
+    "msg_id": "msg_deploy_failed_rev_<id>",
+    "status": "failed",
+    "tries": 1,
+    "last_error": "the webhook URL has no public address: it was not found, or is private or local",
+    "created_at": <ms>,
+    "due": <ms>
+   },
+   {
+    "id": <n>,
+    "event": "deploy.started",
+    "msg_id": "msg_deploy_started_rev_<id>",
+    "status": "failed",
+    "tries": 1,
+    "last_error": "the webhook URL has no public address: it was not found, or is private or local",
+    "created_at": <ms>,
+    "due": <ms>
+   },
+   {
+    "id": <n>,
+    "event": "deploy.succeeded",
+    "msg_id": "msg_deploy_succeeded_rev_<id>",
+    "status": "failed",
+    "tries": 1,
+    "last_error": "the webhook URL has no public address: it was not found, or is private or local",
+    "created_at": <ms>,
+    "due": <ms>
+   },
+   {
+    "id": <n>,
+    "event": "deploy.started",
+    "msg_id": "msg_deploy_started_rev_<id>",
+    "status": "failed",
+    "tries": 1,
+    "last_error": "the webhook URL has no public address: it was not found, or is private or local",
+    "created_at": <ms>,
+    "due": <ms>
+   },
+   {
+    "id": <n>,
+    "event": "server.offline",
+    "msg_id": "msg_<id>",
+    "status": "failed",
+    "tries": 3,
+    "last_error": "the webhook URL has no public address: it was not found, or is private or local",
+    "created_at": <ms>,
+    "due": <ms>
+   },
+   {
+    "id": <n>,
+    "event": "deploy.started",
+    "msg_id": "msg_<id>",
+    "status": "failed",
+    "tries": 3,
+    "last_error": "the webhook URL has no public address: it was not found, or is private or local",
+    "created_at": <ms>,
+    "due": <ms>
+   }
+  ]
+  = 0
+-> ok       a server that goes offline is told of
+
+== removed, it is gone, and there is none to remove again
+$ weft webhooks delete whook_<id>
+$   (as wh-ann)
+  Deleted whook_<id>.
+  = 0
+$ weft webhooks delete whook_<id>
+$   (as wh-ann)
+  error: no webhook `whook_<id>`
+  = 5
+$ weft webhooks deliveries whook_<id>
+$   (as wh-ann)
+  error: no webhook `whook_<id>`
+  = 5
+$ weft webhooks
+$   (as wh-ann)
+  No webhooks yet. Name one with `weft webhooks create --url https://… --event deploy.succeeded`.
+  = 0
+-> ok       removed, it is gone, and there is none to remove again

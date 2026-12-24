@@ -1,0 +1,267 @@
+# Addresses a project lets in, refuses and holds to a rate
+
+== with no rules everyone is let in, and the app is told the visitor's own address
+$ weft projects create gate --repo acme/gate
+  Created gate
+    repo    acme/gate
+    root    (the repository's root)
+    branch  main
+    url     https://gate-<scope>.weft.localhost
+    previews  on
+    auto-deploy  on
+    worker-only  off
+    freeze  previews after 15 idle minutes (default); production stays on (default)
+    build   (the repository's or its framework's)
+  = 0
+$ weft --json deploy gate
+  {
+   "id": "rev_<id>",
+   "branch": "main",
+   "status": "building",
+   "production": false,
+   "url": "https://main--gate-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy main",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+> GET http://gate-<scope>.weft.localhost/
+>   (to 127.0.0.1:8080)
+< 200
+<   content-type: text/plain
+  gate v1 / xff=127.0.0.1 real=127.0.0.1 proto=http host=gate-<scope>.weft.localhost
+$ weft firewall show gate
+  gate's firewall:
+    No rules: every address is let in.
+    No rate limit.
+  = 0
+> GET http://gate-<scope>.weft.localhost/
+>   (to 127.0.0.1:8080, from 127.0.0.9)
+>   x-forwarded-for: 198.51.100.4
+>   x-forwarded-proto: http
+< 200
+<   content-type: text/plain
+  gate v1 / xff=198.51.100.4 real=198.51.100.4 proto=http host=gate-<scope>.weft.localhost
+> GET http://gate-<scope>.weft.localhost/
+>   (to 127.0.0.1:8080, from 127.0.0.9)
+>   x-forwarded-for: 1.2.3.4, 198.51.100.4
+>   x-forwarded-proto: http
+< 200
+<   content-type: text/plain
+  gate v1 / xff=198.51.100.4 real=198.51.100.4 proto=http host=gate-<scope>.weft.localhost
+-> ok       with no rules everyone is let in, and the app is told the visitor's own address
+
+== an allowed range lets in only itself, and a block inside it wins
+$ weft firewall allow gate 198.51.100.0/24
+  Let 198.51.100.0/24 into gate: every address no allow rule covers is refused. Servers apply it within seconds.
+  = 0
+$ weft firewall block gate 198.51.100.66
+  Blocked 198.51.100.66 from gate. Servers apply it within seconds.
+  = 0
+$ weft firewall show gate
+  gate's firewall:
+    allow  198.51.100.0/24
+    block  198.51.100.66
+    Every other address is refused.
+    No rate limit.
+  = 0
+> GET http://gate-<scope>.weft.localhost/
+>   (to 127.0.0.1:8080, from 127.0.0.9)
+>   x-forwarded-for: 198.51.100.4
+>   x-forwarded-proto: http
+< 200
+<   content-type: text/plain
+  gate v1 / xff=198.51.100.4 real=198.51.100.4 proto=http host=gate-<scope>.weft.localhost
+> GET http://gate-<scope>.weft.localhost/
+>   (to 127.0.0.1:8080, from 127.0.0.9)
+>   x-forwarded-for: 198.51.100.66
+>   x-forwarded-proto: http
+< 403
+<   content-type: text/plain; charset=utf-8
+  This site does not take requests from your address.
+> GET http://gate-<scope>.weft.localhost/
+>   (to 127.0.0.1:8080, from 127.0.0.9)
+>   x-forwarded-for: 203.0.113.7
+>   x-forwarded-proto: http
+< 403
+<   content-type: text/plain; charset=utf-8
+  This site does not take requests from your address.
+> GET http://gate-<scope>.weft.localhost/
+>   (to 127.0.0.1:8080)
+< 403
+<   content-type: text/plain; charset=utf-8
+  This site does not take requests from your address.
+-> ok       an allowed range lets in only itself, and a block inside it wins
+
+== only the address the proxy added counts: one a visitor writes in the header does not get them in
+> GET http://gate-<scope>.weft.localhost/
+>   (to 127.0.0.1:8080, from 127.0.0.9)
+>   x-forwarded-for: 203.0.113.7, 198.51.100.4
+>   x-forwarded-proto: http
+< 200
+<   content-type: text/plain
+  gate v1 / xff=198.51.100.4 real=198.51.100.4 proto=http host=gate-<scope>.weft.localhost
+> GET http://gate-<scope>.weft.localhost/
+>   (to 127.0.0.1:8080, from 127.0.0.9)
+>   x-forwarded-for: 198.51.100.4, 203.0.113.7
+>   x-forwarded-proto: http
+< 403
+<   content-type: text/plain; charset=utf-8
+  This site does not take requests from your address.
+-> ok       only the address the proxy added counts: one a visitor writes in the header does not get them in
+
+== a rule that is no address is refused, and a rule taken away no longer holds
+$ weft firewall block gate everyone
+  error: `everyone` is not an IP address or a range like 198.51.100.0/24
+  = 3
+$ weft firewall block gate 198.51.100.0/33
+  error: `198.51.100.0/33` has a prefix longer than its address: at most /32 for IPv4 and /128 for IPv6
+  = 3
+$ weft firewall block gate 10.0.0
+  error: `10.0.0` is not an IP address or a range like 198.51.100.0/24
+  = 3
+$ weft firewall block gate ::/200
+  error: `::/200` has a prefix longer than its address: at most /32 for IPv4 and /128 for IPv6
+  = 3
+$ weft firewall remove gate 198.51.100.0/24
+  gate has no rule for 198.51.100.0/24 now. Servers apply it within seconds.
+  = 0
+$ weft firewall remove gate 198.51.100.66
+  gate has no rule for 198.51.100.66 now. Servers apply it within seconds.
+  = 0
+$ weft firewall remove gate 198.51.100.66
+  gate has no rule for 198.51.100.66 now. Servers apply it within seconds.
+  = 0
+-> ok       a rule that is no address is refused, and a rule taken away no longer holds
+
+== each address is held to its rate, told when to come back, and another address is not held for it
+$ weft firewall limit gate 3 --per 60
+  Each address may send 3 requests in <a while> to gate now. Servers apply it within seconds.
+  = 0
+> GET http://gate-<scope>.weft.localhost/
+>   (to 127.0.0.1:8080, from 127.0.0.9)
+>   x-forwarded-for: 198.51.100.100
+>   x-forwarded-proto: http
+< 200
+<   content-type: text/plain
+  gate v1 / xff=198.51.100.100 real=198.51.100.100 proto=http host=gate-<scope>.weft.localhost
+> GET http://gate-<scope>.weft.localhost/
+>   (to 127.0.0.1:8080, from 127.0.0.9)
+>   x-forwarded-for: 198.51.100.100
+>   x-forwarded-proto: http
+< 200
+<   content-type: text/plain
+  gate v1 / xff=198.51.100.100 real=198.51.100.100 proto=http host=gate-<scope>.weft.localhost
+> GET http://gate-<scope>.weft.localhost/
+>   (to 127.0.0.1:8080, from 127.0.0.9)
+>   x-forwarded-for: 198.51.100.100
+>   x-forwarded-proto: http
+< 200
+<   content-type: text/plain
+  gate v1 / xff=198.51.100.100 real=198.51.100.100 proto=http host=gate-<scope>.weft.localhost
+> GET http://gate-<scope>.weft.localhost/
+>   (to 127.0.0.1:8080, from 127.0.0.9)
+>   x-forwarded-for: 198.51.100.100
+>   x-forwarded-proto: http
+< 429
+<   content-type: text/plain; charset=utf-8
+<   retry-after: <n>
+  Too many requests from your address: try again in a moment.
+> GET http://gate-<scope>.weft.localhost/
+>   (to 127.0.0.1:8080, from 127.0.0.9)
+>   x-forwarded-for: 198.51.100.100
+>   x-forwarded-proto: http
+< 429
+<   content-type: text/plain; charset=utf-8
+<   retry-after: <n>
+  Too many requests from your address: try again in a moment.
+> GET http://gate-<scope>.weft.localhost/
+>   (to 127.0.0.1:8080, from 127.0.0.9)
+>   x-forwarded-for: 198.51.100.250
+>   x-forwarded-proto: http
+< 200
+<   content-type: text/plain
+  gate v1 / xff=198.51.100.250 real=198.51.100.250 proto=http host=gate-<scope>.weft.localhost
+$ weft firewall limit gate off
+  gate has no rate limit now. Servers apply it within seconds.
+  = 0
+$ weft firewall limit gate 0
+  error: a rate limit is 1 to 1000000 requests in 1 to <n> seconds
+  = 3
+-> ok       each address is held to its rate, told when to come back, and another address is not held for it
+
+== with Cloudflare in front, a custom domain answers Cloudflare's addresses alone and the project's own name anyone
+$ weft domains add gate gate.walk.example.org
+  Added gate.walk.example.org to gate. Make this record at the DNS provider for example.org:
+    CNAME  gate.walk  gate-<scope>.weft.localhost
+  Production answers on https://gate.walk.example.org once it resolves.
+  DNS has no record for it yet: make the record shown.
+  = 0
+> GET http://gate.walk.example.org/
+>   (to 127.0.0.1:8080)
+< 200
+<   content-type: text/plain
+  gate v1 / xff=127.0.0.1 real=127.0.0.1 proto=http host=gate.walk.example.org
+$ weft firewall cloudflare gate on
+  Cloudflare is in front of gate's custom domains: they answer Cloudflare alone, and Cloudflare is believed about who each visitor is. Servers apply it within seconds.
+  = 0
+> GET http://gate.walk.example.org/
+>   (to 127.0.0.1:8080, from 127.0.0.9)
+>   x-forwarded-for: 203.0.113.7
+>   x-forwarded-proto: http
+< 403
+<   content-type: text/plain; charset=utf-8
+  gate.walk.example.org is served through Cloudflare.
+> GET http://gate.walk.example.org/
+>   (to 127.0.0.1:8080, from 127.0.0.9)
+>   x-forwarded-for: 173.245.48.5
+>   x-forwarded-proto: http
+>   cf-connecting-ip: 203.0.113.9
+< 200
+<   content-type: text/plain
+  gate v1 / xff=203.0.113.9 real=203.0.113.9 proto=http host=gate.walk.example.org
+> GET http://gate-<scope>.weft.localhost/
+>   (to 127.0.0.1:8080, from 127.0.0.9)
+>   x-forwarded-for: 203.0.113.7
+>   x-forwarded-proto: http
+>   cf-connecting-ip: 203.0.113.9
+< 200
+<   content-type: text/plain
+  gate v1 / xff=203.0.113.7 real=203.0.113.7 proto=http host=gate-<scope>.weft.localhost
+$ weft firewall cloudflare gate off
+  gate's custom domains answer every address again. Servers apply it within seconds.
+  = 0
+$ weft firewall show gate
+  gate's firewall:
+    No rules: every address is let in.
+    No rate limit.
+  = 0
+-> ok       with Cloudflare in front, a custom domain answers Cloudflare's addresses alone and the project's own name anyone
