@@ -88,5 +88,5 @@ export function routersSlow(servers: readonly string[]): string {
 
 /** Why a server's part is missing, as a person reads it: what its router answered, or that it did not. */
 export function whyMissing(thrown: unknown): string {
-  return thrown instanceof ApiError ? `its router answered ${thrown.status}` : "its router did not answer";
+  return thrown instanceof ApiError ? thrown.message : "its router did not answer";
 }

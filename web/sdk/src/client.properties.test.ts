@@ -6,7 +6,7 @@ import { test } from "node:test";
 
 import fc from "fast-check";
 
-import { ApiError, request } from "./client.ts";
+import { ApiError, call, request } from "./client.ts";
 import { ROUTES, type Inputs, type SessionOperationId } from "./operations.ts";
 
 const IDS = Object.keys(ROUTES) as SessionOperationId[];
@@ -83,4 +83,38 @@ test("sends the inputs the path does not hold, and no others, in the query of a 
     }),
     { numRuns: 2000 },
   );
+});
+
+/** What a network can do with a call: lose it, answer it with any status and text, or drop the answer halfway. */
+const comesBack = fc.oneof(
+  fc.string().map((why) => () => Promise.reject(new TypeError(why))),
+  fc
+    .record({ status: fc.integer({ min: 200, max: 599 }), body: fc.oneof(fc.string(), fc.json()) })
+    .map(({ status, body }) => {
+      const none = status === 204 || status === 205 || status === 304;
+      return () => Promise.resolve(new Response(none ? null : body, { status }));
+    }),
+  fc.integer({ min: 200, max: 203 }).map((status) => () => {
+    const body = new ReadableStream({ start: (controller) => controller.error(new TypeError("network error")) });
+    return Promise.resolve(new Response(body, { status }));
+  }),
+);
+
+test("whatever comes back, a call answers or throws an ApiError that says why in words", async () => {
+  const really = globalThis.fetch;
+  try {
+    await fc.assert(
+      fc.asyncProperty(comesBack, fc.constantFrom("projects.list", "projects.rollback"), async (back, id) => {
+        globalThis.fetch = back as typeof fetch;
+        const inputs = id === "projects.list" ? {} : { name: "shop" };
+        await call(id, inputs as Inputs[typeof id], { sleep: async () => undefined }).catch((error: unknown) => {
+          assert.ok(error instanceof ApiError, `threw ${String(error)}`);
+          assert.notEqual(error.message, "");
+        });
+      }),
+      { numRuns: 500 },
+    );
+  } finally {
+    globalThis.fetch = really;
+  }
 });

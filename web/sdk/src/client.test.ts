@@ -81,6 +81,52 @@ test("a refusal with no reason in it says so, with its status", async () => {
   }
 });
 
+/** An answer whose head came, and whose body stopped coming halfway. */
+function brokenOff(): Response {
+  const body = new ReadableStream({
+    start(controller) {
+      controller.enqueue(new TextEncoder().encode('[{"name":'));
+      controller.error(new TypeError("network error"));
+    },
+  });
+  return new Response(body, { status: 200 });
+}
+
+test("a call nothing usable came back for says which it was: none, one that broke off, or one it cannot read", async () => {
+  const cases: [string, () => Response, string][] = [
+    [
+      "unreachable",
+      () => {
+        throw new TypeError("Failed to fetch");
+      },
+      "the control plane could not be reached: check your connection and try again",
+    ],
+    ["broken_off", brokenOff, "the control plane's answer (200) broke off: check your connection and try again"],
+    [
+      "unreadable",
+      () => new Response("<h1>Sign in to this Wi-Fi</h1>", { status: 200 }),
+      "the control plane's answer (200) could not be read: try again in a moment",
+    ],
+  ];
+  for (const [code, answers, message] of cases) {
+    globalThis.fetch = (async () => answers()) as typeof fetch;
+    const says = { name: "ApiError", status: 0, code, message };
+    await assert.rejects(call("projects.list", {}, { sleep: noSleep }), says);
+    await assert.rejects(call("projects.rollback", { name: "shop" }), says);
+  }
+});
+
+test("a call its caller cuts short throws what fetch does, and blames no connection", async () => {
+  const cut = new AbortController();
+  globalThis.fetch = ((_url: string, init: RequestInit) =>
+    new Promise((_, reject) => {
+      init.signal?.addEventListener("abort", () => reject(init.signal?.reason as Error));
+    })) as typeof fetch;
+  const asked = call("projects.list", {}, { sleep: noSleep, signal: cut.signal });
+  cut.abort();
+  await assert.rejects(asked, { name: "AbortError" });
+});
+
 test("a GET that answers 503 once then 200 is tried again and succeeds", async () => {
   let hits = 0;
   globalThis.fetch = (async () => {
