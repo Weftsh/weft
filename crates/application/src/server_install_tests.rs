@@ -1,6 +1,6 @@
 use weft_adapter_fakes::{FakeServers, ManualClock, MemoryServers, SequentialIds, TestSealer, TestSshKeys};
 use weft_domain::{Arch, ServerConnection, TeamId};
-use weft_ports::ServerStore;
+use weft_ports::{KeySeen, ServerStore};
 use weft_testkit::block_on;
 
 use super::*;
@@ -186,9 +186,9 @@ fn says_when_the_key_was_never_added() {
 
 /// Revoked (decision 0070): Weft has no way in, says so, and sends nothing.
 fn revoke(world: &World) {
-    let public = world.connection.key.as_ref().map(|key| key.public_key.as_str());
+    let held = KeySeen::Key(&world.connection.key.as_ref().unwrap().public_key);
     let team = TeamId::first();
-    assert!(block_on(world.store.swap_key(&team, &world.connection.id, public, None)).unwrap());
+    assert!(block_on(world.store.swap_key(&team, &world.connection.id, held, None)).unwrap());
 }
 
 #[test]

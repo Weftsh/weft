@@ -11,8 +11,8 @@ use weft_adapter_crypto::HmacSha256;
 use weft_application::{Billing, Passed, PlanError, PlanMoved, Rereads};
 use weft_domain::{Activity, NeedsPlan, PriceTiers, Project, ServerCap, TeamId};
 use weft_ports::{
-    ActivityStore, BillingError, BillingEvents, BillingProvider, CheckoutSession, Clock, MessageAuth,
-    NewCheckout, Subscription,
+    ActivityStore, BalanceCredit, BillingError, BillingEvents, BillingProvider, CheckoutSession, Clock,
+    MessageAuth, NewCheckout, Subscription,
 };
 
 use crate::autoscaler::EVERY;
@@ -54,6 +54,7 @@ trait RunBilling: Send + Sync {
         idempotency_key: String,
         description: String,
     ) -> Pending<'_, String>;
+    fn credits_owned(&self, customer: String) -> Pending<'_, Vec<BalanceCredit>>;
 }
 
 impl<T: BillingProvider> RunBilling for T {
@@ -110,6 +111,10 @@ impl<T: BillingProvider> RunBilling for T {
         description: String,
     ) -> Pending<'_, String> {
         Box::pin(async move { self.credit_balance(&customer, cents, &idempotency_key, &description).await })
+    }
+
+    fn credits_owned(&self, customer: String) -> Pending<'_, Vec<BalanceCredit>> {
+        Box::pin(async move { self.credits(&customer).await })
     }
 }
 
@@ -196,6 +201,13 @@ impl BillingProvider for Stripe {
             idempotency_key.to_owned(),
             description.to_owned(),
         )
+    }
+
+    fn credits(
+        &self,
+        customer: &str,
+    ) -> impl Future<Output = Result<Vec<BalanceCredit>, BillingError>> + Send {
+        self.0.credits_owned(customer.to_owned())
     }
 }
 

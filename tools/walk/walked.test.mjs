@@ -48,6 +48,7 @@ function tree() {
   standIn("pnpm", PNPM);
   put("tools/walk/run.sh", `#!/bin/bash\nset -e\n${RUN}\n`);
   fs.chmodSync(path.join(at, "tools/walk/run.sh"), 0o755);
+  put("tools/walk/needs.sh", ""); // It looks at the machine: record.test.mjs.
   for (const tests of ["recorded", "shop"]) put(`tools/walk/${tests}.test.mjs`, "");
   for (const file of ["walk.sh", "walk/walked.sh", "walk/as-caller.sh", "walk/compare.mjs"]) fs.copyFileSync(path.join(HERE, "..", file), path.join(at, "tools", file));
   commit("one");

@@ -179,7 +179,8 @@ fn opens_no_session_the_trail_cannot_take() {
 fn writes_down_each_key_a_rotation_adds_and_takes_away() {
     let world = world(true);
     let shell = Audited { asked: "rotating Weft's SSH key", ..audited(&world, &world.activity) };
-    let ssh_key = SshKey { store: &world.store, keys: &world.keys, sealer: &world.sealer, shell: &shell };
+    let ssh_key =
+        SshKey { store: &world.store, keys: &world.keys, sealer: &world.sealer, shell: &shell, stamp: || 1 };
     block_on(ssh_key.rotate(&TeamId::first(), world.connection.id.as_str())).unwrap();
     let began: Vec<String> = said(&world).into_iter().filter(|what| what.starts_with("began")).collect();
     assert_eq!(began.len(), 3, "{began:?}");

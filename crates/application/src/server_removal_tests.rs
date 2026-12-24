@@ -2,7 +2,7 @@ use weft_adapter_fakes::{FakeServers, ManualClock, MemoryServers, SequentialIds,
 use weft_domain::{
     AgentReport, EnvTarget, Placement, ProjectId, ServerConnection, Standing, TeamId, Timestamp,
 };
-use weft_ports::ServerStore;
+use weft_ports::{KeySeen, ServerStore};
 use weft_testkit::block_on;
 
 use super::*;
@@ -173,8 +173,8 @@ fn a_server_removed_already_is_said_to_be() {
 fn removes_a_server_whose_key_was_revoked_and_says_weft_could_not_take_itself_off() {
     let world = world((0, "Weft is off this server"));
     called_in(&world);
-    let public = world.connection.key.as_ref().map(|key| key.public_key.as_str());
-    assert!(block_on(world.store.swap_key(&TeamId::first(), &world.connection.id, public, None)).unwrap());
+    let held = KeySeen::Key(&world.connection.key.as_ref().unwrap().public_key);
+    assert!(block_on(world.store.swap_key(&TeamId::first(), &world.connection.id, held, None)).unwrap());
     let taken = remove(&world).unwrap();
     assert_eq!(taken, TakenOff::Not("Weft holds no SSH key for it since it was revoked".to_owned()));
     assert!(ran(&world).is_empty());

@@ -10,7 +10,7 @@ unset CARGO_TARGET_DIR CARGO_BUILD_TARGET_DIR CARGO_BUILD_BUILD_DIR
 # shellcheck disable=SC2046
 unset $(git rev-parse --local-env-vars)
 
-dir=$(mktemp -d)
+dir=$(cd "$(mktemp -d)" && pwd -P)   # as cargo names it: a Mac's temporary folder is reached through a link
 trap 'rm -rf "$dir"' EXIT
 export CARGO_HOME=$dir/cargo-home   # so does a cargo config file of whoever runs it
 first=$dir/first

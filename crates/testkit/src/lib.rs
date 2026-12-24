@@ -79,6 +79,7 @@ pub mod server_store;
 pub mod share_link_store;
 pub mod signatures;
 pub mod spread_store;
+pub mod ssh_installs;
 pub mod ssh_keys;
 pub mod storage_store;
 pub mod stripe_event_store;

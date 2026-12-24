@@ -69,6 +69,7 @@ pub mod share_links;
 pub mod signatures;
 pub mod source;
 pub mod spreads;
+pub mod ssh_installs;
 pub mod storage;
 pub mod stripe_events;
 pub mod tells;
@@ -88,8 +89,8 @@ pub use app_states::{AppStateStore, AppStateStoreError};
 pub use authorized_keys::{KEY_EDIT_COMMAND, KeyEdit};
 pub use background_jobs::{BackgroundJobError, BackgroundJobStore};
 pub use billing::{
-    BillingError, BillingProvider, BillingStore, BillingStoreError, CheckoutSession, CheckoutState,
-    MOST_WAIT_FOR_BILLING, NewCheckout, Subscription,
+    BalanceCredit, BillingError, BillingProvider, BillingStore, BillingStoreError, CheckoutSession,
+    CheckoutState, MOST_WAIT_FOR_BILLING, NewCheckout, Subscription,
 };
 pub use billing_events::{BillingEndpoint, BillingEvents, BillingEventsError, EVERY_EVENT};
 pub use blobs::{BlobInfo, BlobStore, Listed, SignedFor, SignedUrl, signed_until};
@@ -149,11 +150,12 @@ pub use runtime::{
 };
 pub use sealed::{SealedAt, SealedKind, SealedStoreError, SealedValue, SealedValues};
 pub use secrets::{KeyId, MessageAuth, OpenError, Sealer, SshKeyPair, SshKeys, Tokens};
-pub use servers::{ServerStore, ServerStoreError};
+pub use servers::{KeySeen, ServerStore, ServerStoreError};
 pub use share_links::{ShareLinkStore, ShareLinkStoreError};
 pub use signatures::{SignatureCheck, Signer};
 pub use source::{Fetched, Source, SourceError};
 pub use spreads::SpreadStore;
+pub use ssh_installs::{InstallBegun, SshInstallStore};
 pub use storage::{Buckets, StorageStore, StorageStoreError};
 pub use stripe_events::{StripeEvent, StripeEventStore, TakenEvent};
 pub use tells::{EndOf, Mail, Recorded, TellsOfServers, TellsOfTakedowns, TellsOfUptime, Word};

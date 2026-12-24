@@ -33,8 +33,13 @@ pub(crate) async fn signs_in(store: &impl AccountStore, account: &GitHubAccount,
         admin_of: BTreeSet::new(),
         created_at: None,
     };
-    let digest = format!("digest-{}-{}-{until}", account.id(), account.login());
-    store.start_session(&digest, SignedIn { user, until: Timestamp::from_millis(until) }).await.unwrap();
+    let signed_in = SignedIn { user, until: Timestamp::from_millis(until) };
+    store.start_session(&digest_of(account, until), signed_in).await.unwrap();
+}
+
+/// What `signs_in` keeps the session under.
+fn digest_of(account: &GitHubAccount, until: u64) -> String {
+    format!("digest-{}-{}-{until}", account.id(), account.login())
 }
 
 pub(crate) async fn teams(store: &impl AccountStore, account: &GitHubAccount) -> Vec<TeamId> {
@@ -117,6 +122,87 @@ pub async fn a_member_is_the_first_account_to_sign_in_under_the_login_that_was_a
     assert_eq!(listed(store, "team_a").await, [("alice".to_owned(), Some(7))]);
     assert_eq!(teams(store, &alice).await, [team("team_a")]);
     assert_eq!(teams(store, &taker).await, [], "the login is theirs now, and the place is not");
+}
+
+/// What the sign-in check reads at once is what the two reads it stands for say.
+async fn session_on(store: &impl AccountStore, account: &GitHubAccount, until: u64) -> Vec<(String, String)> {
+    let digest = digest_of(account, until);
+    let (session, on) = store.session_with_teams(&digest).await.unwrap().unwrap();
+    assert_eq!(Some(&session), store.session(&digest).await.unwrap().as_ref());
+    assert_eq!(session.user.account(), *account, "the session's own person");
+    assert_eq!(on, store.memberships(account).await.unwrap());
+    on.into_iter().map(|on| (on.team.to_string(), on.login.to_string())).collect()
+}
+
+fn places<const N: usize>(on: [(&str, &str); N]) -> Vec<(String, String)> {
+    on.map(|(team, login)| (team.to_owned(), login.to_owned())).into()
+}
+
+pub async fn finds_a_session_with_its_persons_teams_the_first_joined_first(store: &impl AccountStore) {
+    for (of, name, at) in [("team_b", "octocat", 1), ("team_c", "octocat", 2), ("team_a", "octocat", 2)] {
+        store.add_member(&team(of), member(name, at)).await.unwrap();
+    }
+    store.add_member(&team("team_a"), member("hubot", 1)).await.unwrap();
+    let on = [
+        (
+            account(1, "octocat"),
+            places([("team_b", "octocat"), ("team_a", "octocat"), ("team_c", "octocat")]),
+        ),
+        (account(2, "hubot"), places([("team_a", "hubot")])),
+        (account(3, "monalisa"), places([])),
+    ];
+    for (who, _) in &on {
+        signs_in(store, who, 100).await;
+    }
+    for (who, places) in &on {
+        assert_eq!(session_on(store, who, 100).await, *places);
+    }
+    assert_eq!(store.session_with_teams("digest-nobodys").await.unwrap(), None);
+}
+
+pub async fn a_session_loses_a_team_with_its_place_there_and_all_of_them_as_it_ends(
+    store: &impl AccountStore,
+) {
+    let octocat = account(1, "octocat");
+    for of in ["team_a", "team_b"] {
+        store.add_member(&team(of), member("octocat", 1)).await.unwrap();
+    }
+    signs_in(store, &octocat, 100).await;
+    store.remove_member(&team("team_a"), octocat.login()).await.unwrap();
+    assert_eq!(session_on(store, &octocat, 100).await, places([("team_b", "octocat")]));
+    store.end_session(&digest_of(&octocat, 100)).await.unwrap();
+    assert_eq!(store.session_with_teams(&digest_of(&octocat, 100)).await.unwrap(), None);
+}
+
+/// The attack: whoever took over a member's login signs in, and is taken for the member.
+pub async fn a_session_is_on_the_teams_of_its_account_and_of_no_other_that_had_its_login(
+    store: &impl AccountStore,
+) {
+    let (alice, taker, renamed) = (account(7, "alice"), account(9, "alice"), account(7, "alice-dev"));
+    store.add_member(&team("team_a"), member("alice", 1)).await.unwrap();
+    signs_in(store, &alice, 100).await;
+    signs_in(store, &taker, 200).await;
+    assert_eq!(session_on(store, &alice, 100).await, places([("team_a", "alice")]), "added by login");
+    assert_eq!(session_on(store, &taker, 200).await, [], "the login is theirs now, and the place is not");
+    signs_in(store, &renamed, 300).await;
+    // Her browser from before the change as well, and still not theirs.
+    for (who, until, on) in [(&renamed, 300, 1), (&alice, 100, 1), (&taker, 200, 0)] {
+        let hers = places([("team_a", "alice-dev")]);
+        assert_eq!(session_on(store, who, until).await, hers[..on], "{who:?}");
+    }
+}
+
+/// Added once every session under the login was over: it is whoever's has the login, until one of them signs in again.
+pub async fn a_session_is_on_a_team_by_its_login_until_an_account_has_signed_in_under_it(
+    store: &impl AccountStore,
+) {
+    let (before, next) = (account(8, "hubot"), account(10, "hubot"));
+    signs_in(store, &before, 100).await;
+    store.add_member(&team("team_b"), member("hubot", 100)).await.unwrap();
+    assert_eq!(session_on(store, &before, 100).await, places([("team_b", "hubot")]));
+    signs_in(store, &next, 400).await;
+    assert_eq!(session_on(store, &next, 400).await, places([("team_b", "hubot")]));
+    assert_eq!(session_on(store, &before, 100).await, [], "the first to sign in since has it");
 }
 
 pub async fn a_login_added_while_its_account_is_signed_in_is_that_accounts_at_once(

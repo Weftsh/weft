@@ -150,9 +150,14 @@ pub(crate) async fn teams(tx: &mut PgConnection, account: &GitHubAccount) -> Res
     .fetch_all(tx)
     .await
     .map_err(unavailable)?;
-    Ok(readable(rows, |(of, name)| {
+    Ok(memberships(rows))
+}
+
+/// Each team with the login its member is listed there by, as the rows say them.
+pub(crate) fn memberships(rows: Vec<(String, String)>) -> Vec<Membership> {
+    readable(rows, |(of, name)| {
         Ok::<_, AccountStoreError>(Membership { team: team(&of)?, login: login("members", &name)? })
-    }))
+    })
 }
 
 /// Makes `founder` the first member of a team of their own, unless they are on one. `own` is theirs only where nobody

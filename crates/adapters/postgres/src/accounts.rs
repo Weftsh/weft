@@ -15,6 +15,25 @@ pub(crate) fn login(table: &str, text: &str) -> Result<GitHubLogin, AccountStore
 }
 
 type SessionRow = (i64, String, Option<String>, Vec<String>, Vec<String>, i64, Option<i64>);
+/// A session beside one of the teams its person is on, with the login they are listed there by; beside none, once, where
+/// they are on none.
+type SessionOnTeam =
+    (i64, String, Option<String>, Vec<String>, Vec<String>, i64, Option<i64>, Option<String>, Option<String>);
+
+fn signed_in(row: SessionRow) -> Result<SignedIn, AccountStoreError> {
+    let (id, name_login, name, orgs, teams, until, created_at) = row;
+    let user = GitHubUser {
+        id: u64::try_from(id).map_err(|e| unavailable(corrupt("sessions", e)))?,
+        login: login("sessions", &name_login)?,
+        name,
+        orgs: orgs.into_iter().collect(),
+        teams: teams.into_iter().collect(),
+        // Admin roles decide the one sign-in that links an installation, and are not kept (decision 0045).
+        admin_of: std::collections::BTreeSet::new(),
+        created_at: created_at.map(timestamp),
+    };
+    Ok(SignedIn { user, until: timestamp(until) })
+}
 
 impl PgStores {
     async fn connection(&self) -> Result<sqlx::pool::PoolConnection<sqlx::Postgres>, AccountStoreError> {
@@ -129,18 +148,31 @@ impl AccountStore for PgStores {
         .fetch_optional(&self.pool)
         .await
         .map_err(unavailable)?;
-        let Some((id, name_login, name, orgs, teams, until, created_at)) = row else { return Ok(None) };
-        let user = GitHubUser {
-            id: u64::try_from(id).map_err(|e| unavailable(corrupt("sessions", e)))?,
-            login: login("sessions", &name_login)?,
-            name,
-            orgs: orgs.into_iter().collect(),
-            teams: teams.into_iter().collect(),
-            // Admin roles decide the one sign-in that links an installation, and are not kept (decision 0045).
-            admin_of: std::collections::BTreeSet::new(),
-            created_at: created_at.map(timestamp),
-        };
-        Ok(Some(SignedIn { user, until: timestamp(until) }))
+        row.map(signed_in).transpose()
+    }
+
+    async fn session_with_teams(
+        &self,
+        digest: &str,
+    ) -> Result<Option<(SignedIn, Vec<Membership>)>, AccountStoreError> {
+        // Whose a place on a team is, and which comes first, is said here as `members::teams` says it.
+        let rows: Vec<SessionOnTeam> = sqlx::query_as(
+            "SELECT s.github_id, s.login, s.name, s.orgs, s.teams, s.until, s.github_created_at, m.team, m.login \
+             FROM sessions s LEFT JOIN members m \
+               ON m.github_id = s.github_id OR (m.github_id IS NULL AND m.login = s.login) \
+             WHERE s.digest = $1 ORDER BY m.added_at, m.team COLLATE \"C\"",
+        )
+        .bind(digest)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        let (mut session, mut on) = (None, Vec::new());
+        for (id, login, name, orgs, teams, until, created_at, team, listed_as) in rows {
+            session = Some((id, login, name, orgs, teams, until, created_at));
+            on.extend(team.zip(listed_as));
+        }
+        let Some(session) = session else { return Ok(None) };
+        Ok(Some((signed_in(session)?, members::memberships(on))))
     }
 
     async fn end_session(&self, digest: &str) -> Result<(), AccountStoreError> {
