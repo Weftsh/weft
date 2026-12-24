@@ -5,6 +5,56 @@ its own section, and no other change writes here: [decision 0110](docs/decisions
 
 ## Unreleased
 
+## 0.1.17 (2026-12-24)
+
+### Deploys
+
+- **A pull request's comment shows a picture of its preview's front page.** Before, it said that Chrome took longer than
+  60 s. The comment says at once whether the preview answers, and the picture follows when it is drawn. A front page
+  that redirects in the browser or opens a dialog gets its picture too (#784).
+- A deploy whose repository host stops answering is given up after 20 minutes, or after 5 with nothing received. The
+  notes of 0.1.12 said ten and two; how long it waits has not changed (#776).
+
+### Apps on several servers
+
+- While an app moves to another server, visitors that Weft's DNS leads there are no longer refused because the new
+  server has no certificate yet: the app's names stay at the old server until it has. This was under "Known" in 0.1.16
+  (#785).
+
+### Apps
+
+- **`weft metrics` and the Metrics tab show how near its memory limit your app comes**: how much its fullest instance
+  used of what it may use, and when it is nearly full (#751).
+
+### Dashboard
+
+- **Pages wait for less.** Each asks for everything it shows as soon as it opens, and for each thing once. The list of
+  your projects opens sooner, and takes as long for fifty projects as for one (#755, #810).
+- The pages say each thing once and one button stands out on each. A screen reader can tell a server's security checks
+  apart (#795).
+
+### Running your own control plane
+
+- Pages and commands answer sooner where the database is not next to the control plane: a read of it is one trip there
+  and back, not two (#684).
+- The new project form shows the address your app will get under your own domain, and `weft whoami --json` says that
+  domain as `apps_domain` (#804).
+- Every line your control plane logs about its own work has a level and named fields, so you can find what went wrong
+  by its server, team or domain (#793).
+
+### weft.sh
+
+- Every page ends in links in columns, under Product, Learn and Open code, above the name Weft woven across the page.
+  The pages are sent compressed, so they load faster on a slow connection (#809).
+
+### Known
+
+- While an app moves to another server, a visitor can get a 502 for a moment, as in the releases before:
+  <https://github.com/Weftsh/weft/issues/834>.
+- For a team with no bucket connected, `weft deploy --folder` of a large folder can fail with "uploads are unavailable"
+  when the control plane's database takes longer than 12.5 seconds to store it:
+  <https://github.com/Weftsh/weft/issues/869>.
+
 ## 0.1.16 (2026-12-24)
 
 ### Deploys

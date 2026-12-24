@@ -455,7 +455,7 @@ $ weft servers label srv_<id> prod
 $   (as dr-ivy)
   ID                    AGENT  STATUS  LAST SEEN  ADDRESS     MEMORY     HOST
   srv_<id>  0.0.0  online  <ago>  127.0.0.45  0/8192 MB  deploy@127.0.0.45
-      room for 16 more productions; hygiene attention: SSH passwords on, unattended-upgrades inactive (patch status and firewall not known); takes prod
+      room for 16 more productions; hygiene attention: unattended-upgrades inactive (patch status, SSH passwords and firewall not known); takes prod
       Weft holds an SSH key and keeps it: `weft servers revoke-key srv_<id>` takes it off
   = 0
 $ weft servers drain srv_<id>
@@ -466,10 +466,10 @@ $ weft servers list
 $   (as dr-ivy)
   ID                    AGENT  STATUS  LAST SEEN  ADDRESS     MEMORY       HOST
   srv_<id>  0.0.0  online  <ago>  127.0.0.44  768/8192 MB  deploy@127.0.0.44
-      dr-cap, dr-cap previews; <3 running or idle>; room for 14 more productions or 29 more projects' previews; hygiene attention: SSH passwords on, unattended-upgrades inactive (patch status and firewall not known)
+      dr-cap, dr-cap previews; <3 running or idle>; room for 14 more productions or 29 more projects' previews; hygiene attention: unattended-upgrades inactive (patch status, SSH passwords and firewall not known)
       Weft holds an SSH key and keeps it: `weft servers revoke-key srv_<id>` takes it off
   srv_<id>  0.0.0  online  <ago>  127.0.0.45  0/8192 MB    deploy@127.0.0.45
-      room for 16 more productions; hygiene attention: SSH passwords on, unattended-upgrades inactive (patch status and firewall not known); takes prod
+      room for 16 more productions; hygiene attention: unattended-upgrades inactive (patch status, SSH passwords and firewall not known); takes prod
       Weft holds an SSH key and keeps it: `weft servers revoke-key srv_<id>` takes it off
   = 0
 -> ok       a server whose previews no other takes is not drained in part: it says why, and production answers all along
