@@ -1,0 +1,249 @@
+/* The end of every page: the closing band's ink goes on without an edge, its loose upright threads run down behind the
+   links, and at the bottom they are the warp of the name (../weave.ts). */
+
+:root {
+  /* One upright thread to every 4 of the name's, in line with one of them. */
+  --night-warp-columns: 48;
+  --night-warp: linear-gradient(
+      90deg,
+      transparent calc(62.5% - 1px),
+      rgb(244 241 234 / 0.06) 0 calc(62.5% + 1px),
+      transparent 0
+    )
+    0 0 / calc(100% / var(--night-warp-columns)) 100%;
+}
+
+.site-footer {
+  position: relative;
+  padding-top: 88px;
+  background: var(--night-warp), var(--ink);
+  color: var(--paper);
+}
+
+/* Under the closing band its level threads go on, and fade out. */
+main:has(> .final) + .site-footer::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  height: 210px;
+  background: repeating-linear-gradient(180deg, transparent 0 24px, rgb(201 100 66 / 0.1) 24px 26px);
+  mask-image: linear-gradient(var(--ink), transparent);
+}
+
+.final :focus-visible,
+.site-footer :focus-visible {
+  outline-color: var(--paper);
+  outline-offset: 1px;
+}
+
+.foot-nav {
+  position: relative;
+  display: grid;
+  grid-template: "line c1 c2 c3" auto "small c1 c2 c3" 1fr / 1fr auto auto auto;
+  column-gap: 72px;
+}
+
+.foot-line {
+  grid-area: line;
+}
+
+.foot-line .logo {
+  /* The mark's warp is ink, which would not be seen here. */
+  --ink: var(--paper);
+}
+
+.foot-line p {
+  max-width: 13em;
+  margin-top: 16px;
+  font: 400 25px/1.3 var(--serif);
+}
+
+.foot-column:nth-child(2) {
+  grid-area: c1;
+}
+
+.foot-column:nth-child(3) {
+  grid-area: c2;
+}
+
+.foot-column:nth-child(4) {
+  grid-area: c3;
+}
+
+.foot-nav h2 {
+  margin-bottom: 6px;
+  color: var(--night-muted);
+  font: 500 14px/32px var(--sans);
+  letter-spacing: 0;
+}
+
+.foot-nav ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.foot-nav li {
+  font-size: 16px;
+  line-height: 22px;
+}
+
+.foot-nav li a {
+  --under: 5px;
+  display: inline-block;
+  padding: var(--under) 0;
+  text-decoration: none;
+  background: linear-gradient(var(--clay), var(--clay)) 0 calc(100% - var(--under) + 2px) / 0 1.5px no-repeat;
+  transition: background-size 0.3s var(--ease);
+}
+
+.foot-nav li a:hover {
+  background-size: 100% 1.5px;
+}
+
+.foot-nav .foot-small {
+  grid-area: small;
+  align-self: end;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 28px;
+  color: var(--night-muted);
+}
+
+.foot-small li {
+  font-size: 14px;
+}
+
+.woven-name {
+  position: relative;
+  margin-top: 8px;
+}
+
+/* The picture holds its own height, so nothing moves when it is drawn over. */
+.woven-name svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  fill: none;
+  stroke-width: 0.54;
+}
+
+.woven-name .narrow {
+  display: none;
+}
+
+.woven-name canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.woven-name.moving svg {
+  visibility: hidden;
+}
+
+/* Said of the second drawing too: a rule that starts outside the picture does not reach into its copy. */
+.woven-name .end,
+.woven-name .warp,
+.woven-name .over {
+  stroke: var(--night-muted);
+}
+
+.woven-name .over {
+  stroke-dasharray: 1;
+}
+
+/* Its runs begin under the weft. */
+.woven-name .late {
+  stroke-dashoffset: 1;
+}
+
+.woven-name .end {
+  stroke-width: 0.36;
+}
+
+.woven-name .weft {
+  stroke-width: 0.86;
+}
+
+.woven-name .clay {
+  stroke: var(--clay);
+}
+
+.woven-name .olive {
+  stroke: var(--olive-night);
+}
+
+.woven-name .bone {
+  stroke: var(--paper);
+}
+
+/* Until a visitor comes to it, the name is bare warp. Printed, or for who asks for less motion, it is whole. */
+@media screen and (prefers-reduced-motion: no-preference) {
+  .woven-name.bare .warp {
+    stroke-width: 0.43;
+  }
+
+  .woven-name.bare .weft,
+  .woven-name.bare .over {
+    visibility: hidden;
+  }
+}
+
+@media (max-width: 1179px) {
+  .foot-nav {
+    column-gap: 40px;
+  }
+}
+
+@media (max-width: 860px) {
+  .site-footer {
+    padding-top: 56px;
+  }
+
+  .foot-nav {
+    grid-template: "line line line" "c1 c2 c3" "small small small" / 1fr 1fr 1fr;
+    row-gap: 40px;
+  }
+}
+
+@media (max-width: 560px) {
+  :root {
+    --night-warp-columns: 18;
+  }
+
+  .site-footer {
+    padding-top: 40px;
+  }
+
+  .foot-nav {
+    grid-template: "line line" "c1 c2" "c3 small" / minmax(0, 1fr) minmax(0, 1fr);
+    gap: 28px 20px;
+  }
+
+  .foot-nav h2 {
+    line-height: 28px;
+  }
+
+  .foot-nav li a {
+    --under: 11px;
+    min-width: 44px;
+  }
+
+  .foot-nav .foot-small {
+    flex-direction: column;
+  }
+
+  .foot-small li {
+    font-size: 15px;
+  }
+
+  .woven-name .wide {
+    display: none;
+  }
+
+  .woven-name .narrow {
+    display: block;
+  }
+}

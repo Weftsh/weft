@@ -95,4 +95,21 @@ pub struct WhoAmI {
     /// True when this control plane mails alerts (decision 0100): `weft alerts add` can name an address.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub mails: bool,
+    /// The domain this control plane's projects get their addresses under (`WEFT_PLATFORM_DOMAIN`): production answers at
+    /// `<project>-<scope>.<domain>`. A control plane from before this said it leaves it out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub apps_domain: Option<String>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_who_is_calling_from_a_control_plane_that_does_not_say_its_domain() {
+        let older = r#"{"login":"octocat","operator":false,"team":"team_1"}"#;
+        let who: WhoAmI = serde_json::from_str(older).unwrap();
+        assert_eq!((who.login.as_deref(), &who.apps_domain), (Some("octocat"), &None));
+        assert_eq!(serde_json::to_string(&who).unwrap(), older, "and says nothing of one");
+    }
 }

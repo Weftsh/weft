@@ -277,3 +277,7 @@ mod gates_tests;
 #[cfg(test)]
 #[path = "billing_events_tests.rs"]
 mod events_tests;
+
+#[cfg(test)]
+#[path = "billing_plan_moved_tests.rs"]
+mod plan_moved_tests;

@@ -1,0 +1,141 @@
+//! The connections every store asks through (decision 0244). Most are handed out without being asked whether they are
+//! still there, so whoever gets one waits only so long for its first answer: one whose other end went away without a
+//! word would never give it. sqlx has no such limit and gives a pool none, so nothing here reaches the pool past this.
+
+use std::future::Future;
+use std::io::ErrorKind;
+use std::time::Duration;
+
+use futures_util::future::BoxFuture;
+use futures_util::stream::{self, BoxStream, TryStreamExt};
+use sqlx::postgres::{PgListener, PgQueryResult, PgRow, PgStatement, PgTypeInfo};
+use sqlx::{Either, Error, Execute, Executor, PgPool, Postgres, SqlStr, Transaction};
+
+tokio::task_local! {
+    /// Set while whoever takes a connection has it asked first, however short ago it was used.
+    static ASKS_FIRST: ();
+}
+
+/// Whether whoever takes a connection now has it asked first.
+pub(crate) fn asks_first() -> bool {
+    ASKS_FIRST.try_with(|()| ()).is_ok()
+}
+
+/// `answer`, or the error of a lost connection when it takes longer than `within`.
+pub(crate) async fn answered<T>(
+    within: Duration,
+    answer: impl Future<Output = Result<T, Error>>,
+) -> Result<T, Error> {
+    let answer = tokio::time::timeout(within, answer).await;
+    answer.unwrap_or_else(|_| Err(Error::Io(ErrorKind::TimedOut.into())))
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct Connections {
+    pool: PgPool,
+    /// How long a call waits for a connection, and for a lock in Postgres.
+    gives_up: Duration,
+}
+
+impl Connections {
+    pub(crate) fn new(pool: PgPool, gives_up: Duration) -> Self {
+        Self { pool, gives_up }
+    }
+
+    /// A transaction on a connection that has answered: what silences it later is met as it would be with a ping
+    /// before.
+    pub(crate) async fn begin(&self) -> Result<Transaction<'static, Postgres>, Error> {
+        let connection = self.pool.acquire().await?;
+        answered(self.gives_up, Transaction::begin(connection, None)).await
+    }
+
+    /// One that listens on `channel`. It waits for news without a limit and connects again by itself, so what it does
+    /// goes through `hear`.
+    pub(crate) async fn listen(&self, channel: &str) -> Result<PgListener, Error> {
+        let listens = async {
+            let mut listener = PgListener::connect_with(&self.pool).await?;
+            listener.listen(channel).await?;
+            Ok(listener)
+        };
+        ASKS_FIRST.scope((), listens).await
+    }
+
+    /// The next news of `listener`, or none where it had to connect again, which it does on a connection that was asked
+    /// first.
+    pub(crate) async fn hear(listener: &mut PgListener) -> Result<Option<String>, Error> {
+        let news = ASKS_FIRST.scope((), listener.try_recv()).await?;
+        Ok(news.map(|news| news.payload().to_owned()))
+    }
+
+    /// How many are open.
+    pub(crate) fn size(&self) -> u32 {
+        self.pool.size()
+    }
+
+    /// Those to the database at `url`, for a test that is there before its migrations are.
+    #[cfg(test)]
+    pub(crate) async fn to(url: &str) -> Self {
+        Self::new(PgPool::connect(url).await.unwrap(), Duration::from_secs(10))
+    }
+
+    /// The pool itself, for a test to hold its connections or look at them.
+    #[cfg(test)]
+    pub(crate) fn pool(&self) -> &PgPool {
+        &self.pool
+    }
+
+    /// How long one statement's caller waits without a word: longer than Postgres lets it wait for a lock, so that
+    /// Postgres is the one to say so. One that is still at work then ends all the same, and its caller is not told.
+    fn silence(&self) -> Duration {
+        self.gives_up + self.gives_up / 4
+    }
+}
+
+/// One statement on a connection of its own, as a pool runs it.
+impl<'c> Executor<'c> for &'c Connections {
+    type Database = Postgres;
+
+    /// The rows are read whole before the first is handed on, so the limit is on the database alone and never on what
+    /// the caller does between two of them. No store reads more than it keeps.
+    fn fetch_many<'e, 'q: 'e, E>(self, query: E) -> BoxStream<'e, Result<Either<PgQueryResult, PgRow>, Error>>
+    where
+        'c: 'e,
+        E: 'q + Execute<'q, Postgres>,
+    {
+        let read = async move {
+            let mut connection = self.pool.acquire().await?;
+            let mut answers = connection.fetch_many(query);
+            let mut read = Vec::new();
+            while let Some(answer) = answered(self.silence(), answers.try_next()).await? {
+                read.push(Ok(answer));
+            }
+            Ok::<_, Error>(stream::iter(read))
+        };
+        Box::pin(stream::once(read).try_flatten())
+    }
+
+    fn fetch_optional<'e, 'q: 'e, E>(self, query: E) -> BoxFuture<'e, Result<Option<PgRow>, Error>>
+    where
+        'c: 'e,
+        E: 'q + Execute<'q, Postgres>,
+    {
+        Box::pin(async move {
+            let mut connection = self.pool.acquire().await?;
+            answered(self.silence(), connection.fetch_optional(query)).await
+        })
+    }
+
+    fn prepare_with<'e>(
+        self,
+        sql: SqlStr,
+        parameters: &'e [PgTypeInfo],
+    ) -> BoxFuture<'e, Result<PgStatement, Error>>
+    where
+        'c: 'e,
+    {
+        Box::pin(async move {
+            let mut connection = self.pool.acquire().await?;
+            answered(self.silence(), connection.prepare_with(sql, parameters)).await
+        })
+    }
+}
