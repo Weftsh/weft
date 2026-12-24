@@ -14,7 +14,8 @@ Every production sets 512 MB aside and every preview 256. How may a person say a
 2. **More is set aside as a deploy starts, less once it is live**: the live version never has less than it went live with, and
    a failed deploy takes nothing away. What it had raised stays until the next deploy.
 3. **The figure is production's or the previews', not a deployment's.** A rollback or promote keeps it, so neither waits for
-   room. A changed setting waits for the next deploy.
+   room. A changed setting waits for the next deploy. A deploy handed out while a drain moves the app goes on with the figure
+   the app has.
 4. **A running process is lowered only while it uses less than the new limit**, or the kernel would kill it. Else it gets it
    when it next starts.
 5. **An app with workers sets it aside once, and each process is held to it**, as today: counting each would set aside more
@@ -30,14 +31,18 @@ Every production sets 512 MB aside and every preview 256. How may a person say a
 ## What the model changed
 
 `specs/tla/AppMemory.tla` is the rule for each step of a deploy and a move. The deploy that **has the say** over the figure,
-the newest handed out, is kept with it. The rule as planned failed in three places, and left the fourth open:
+the newest handed out, is kept with it. The rule as planned failed in four places, and left the last one open:
 
-- **The live deploy's figure is set aside in a step of its own, which any later look may take** (`must-fail-once`). While a
-  drain's move holds the old figure on the target, nothing may change. A report that came then, and was not followed up, left
-  the old figure set aside after the move.
+- **The live deploy's figure is set aside in a step of its own, which the moves loop has to take** (`must-fail-once`). While a
+  drain's move holds the old figure on the target, nothing may change, and nothing looks at a deploy again after its report.
+  So on every pass that loop (`bins/control-plane/src/moving.rs`) takes the step for each app still owed it and not moving,
+  also in a team with no move left.
+- **Another figure that came with another server stays until a deploy is handed out** (`must-fail-restored`). For an app of
+  2048 set down with 512 (choices 7 and 9), the step above would put 2048 back without a look for room. So the switch and
+  the failover also write 512 as the figure of the deploy with the say. An older one that goes live has what is set aside.
 - **An agent is told the live deploy's own figure while that deploy has the say, else what is set aside** (`must-fail-raised`).
-  Until the step above that is still the old, larger one: the agent would raise the new process to it, and by choice 4
-  might never lower it.
+  Until the first step here that is the old, larger one: the agent would raise the new process to it, and by choice 4 might
+  never lower it.
 - **A move for memory gives the say to the deploy it is for** (`must-fail-returned`). A repeated report of the one before would
   set its smaller figure again, and another app could take the room.
 - **An older deploy handed out again** after a newer one gets what the app has set aside: it never raises it or moves the app.
