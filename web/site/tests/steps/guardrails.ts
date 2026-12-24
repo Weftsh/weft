@@ -9,6 +9,7 @@ import {
   roomOfWords,
   runTogether,
   sidewaysScroll,
+  smallTargets,
   stretchedButtons,
   uaStyledButtons,
   watchPage,
@@ -23,7 +24,9 @@ const CALC = "/tools/vercel-calculator?team_seats=3&monthly_bandwidth_gb=200";
 /** Paths opened under the gate, including a calculator URL that hits the live tools API. */
 /** An app's plan of each of its two shapes: they are kept out of PAGES, so out of PATHS. */
 const PLANS = ["/marketplace/neon", "/marketplace/logto"];
-const GUARD_PATHS = [...PATHS, ...PLANS, CALC];
+/** What an address with no page answers, asked for by its own file, so that its 404 is no fault of the page. */
+const NOWHERE = "/404.html";
+const GUARD_PATHS = [...PATHS, ...PLANS, NOWHERE, CALC];
 
 /** The narrowest window the header is one line in (`.site-header` in src/styles/site.css); below, it is two rows. */
 const ONE_LINE_FROM = 1180;
@@ -38,6 +41,7 @@ interface Tour {
   proseBackticks: string[];
   runTogether: string[];
   stretched: string[];
+  small: string[];
   sideways: string[];
   wrappedHeaders: string[];
   /** What the words of every page take together, in pixels: in the web fonts, and in their stand-ins. */
@@ -59,8 +63,9 @@ async function walk(page: Page, path: string, seen: Tour) {
     const past = await sidewaysScroll(page);
     if (past > 0) seen.sideways.push(`${path}: ${past}px past the edge at ${width}px`);
   };
-  const buttons = async (width: number) => {
+  const controls = async (width: number) => {
     for (const found of await stretchedButtons(page)) seen.stretched.push(`${path} at ${width}px: ${found}`);
+    for (const found of await smallTargets(page)) seen.small.push(`${path} at ${width}px: ${found}`);
   };
   const header = async (width: number, fonts: string) => {
     const lines = await headerLines(page);
@@ -75,7 +80,7 @@ async function walk(page: Page, path: string, seen: Tour) {
   for (const width of [...GUARDRAIL_VIEWPORTS, LARGE_PHONE]) {
     await at(width);
     await sideways(width);
-    if (width === 375) await buttons(width);
+    if (width === 375) await controls(width);
   }
   await at(ONE_LINE_FROM);
   await header(ONE_LINE_FROM, "web fonts");
@@ -87,7 +92,7 @@ async function walk(page: Page, path: string, seen: Tour) {
   await header(1280, "without them");
   // The rest of the page's requests end meanwhile, in place of waiting for them first; then what they drew is judged.
   await page.waitForLoadState("networkidle");
-  await buttons(1280);
+  await controls(1280);
   for (const words of await runTogether(page)) seen.runTogether.push(`${path}: "${words}"`);
 }
 
@@ -99,6 +104,7 @@ When("a visitor opens each marketing and tools page under the guardrails", async
     proseBackticks: [],
     runTogether: [],
     stretched: [],
+    small: [],
     sideways: [],
     wrappedHeaders: [],
     room: { web: {}, standIns: {} },
@@ -183,6 +189,11 @@ Then("no word runs into the code or the link beside it", () => {
 Then("no button is stretched past its own words, but a plan's, which fills its column", () => {
   expect(tour.current, "the guardrails When ran").toBeDefined();
   expect.soft(tour.current!.stretched, "stretched buttons").toEqual([]);
+});
+
+Then("everything a visitor taps by itself is at least 24 pixels each way", () => {
+  expect(tour.current, "the guardrails When ran").toBeDefined();
+  expect.soft(tour.current!.small, "too small to tap").toEqual([]);
 });
 
 Then("no hero touches what is around it, and what is laid out side by side is so on a laptop", async ({ page }) => {

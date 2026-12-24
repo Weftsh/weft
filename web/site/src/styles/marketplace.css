@@ -64,6 +64,7 @@
 }
 
 .mkt-app h3 a {
+  display: inline-block;
   text-decoration-color: var(--rule);
   text-decoration-thickness: 1px;
   text-underline-offset: 5px;
@@ -91,6 +92,7 @@
 
 .mkt-back {
   color: var(--clay-ink);
+  line-height: 24px;
   text-decoration: none;
   background: linear-gradient(var(--clay), var(--clay)) 0 100% / 0 1.5px no-repeat;
   transition: background-size 0.3s var(--ease);
