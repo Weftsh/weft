@@ -120,8 +120,8 @@ impl<
         Ok(DeployPlan { environment, replaces, server })
     }
 
-    /// A deploy of a pushed commit, unless the branch's newest deployment is that commit already and did not
-    /// fail: GitHub may deliver one push more than once, and a redelivery must not build it twice, nor deploy one
+    /// A deploy of a pushed commit, unless the branch's newest deployment that was not removed is that commit already and
+    /// did not fail: GitHub may deliver one push more than once, and a redelivery must not build it twice, nor deploy one
     /// the project's rules skipped. `message` is the push's commit message when GitHub said one (decision 0199).
     pub async fn deploy_push(
         &self,
@@ -132,7 +132,8 @@ impl<
         message: Option<&str>,
     ) -> Result<Option<(Revision, Job)>, BuildError> {
         let list = self.deployments().list(&project.id).await?;
-        let newest = list.revisions.iter().find(|r| r.branch == branch && r.promoted_from.is_none());
+        let is_its = |r: &&Revision| r.branch == branch && r.promoted_from.is_none() && r.removed.is_none();
+        let newest = list.revisions.iter().find(is_its);
         if newest.is_some_and(|r| r.commit.as_deref() == Some(commit) && r.status != RevisionStatus::Failed) {
             return Ok(None);
         }
@@ -157,7 +158,8 @@ impl<
     /// (decision 0083). With `bucket`, the team's own, a server without `build` hands its builds over to an online
     /// build server (decision 0094): its deploy's job waits while a prebuild is queued or running, and a build
     /// server is handed the prebuild while the deploy's job waits. With nothing else for it, `server` builds ahead for one
-    /// that is at work (`help`). A deploy the team's plan holds back ends here.
+    /// that is at work (`help`). A deploy the team's plan holds back ends here, and so does the build of a preview that
+    /// was removed.
     pub async fn claim_for(
         &self,
         server: &ServerId,
@@ -170,6 +172,7 @@ impl<
         let now = self.clock.now();
         let mut waiting = self.jobs.waiting(projects, now).await?;
         waiting.retain(|job| runs || !job.kind.is_run());
+        let waiting = self.without_removed(server, waiting, &mut ended).await?;
         let waiting = self.let_on(server, waiting, &mut ended).await?;
         if waiting.is_empty() {
             return Ok(Claim { ended, ..Claim::default() });
@@ -378,3 +381,5 @@ mod end;
 #[cfg(test)]
 #[path = "builds_tests.rs"]
 mod tests;
+#[path = "builds_unbuilt.rs"]
+mod unbuilt;

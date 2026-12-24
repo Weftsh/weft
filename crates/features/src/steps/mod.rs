@@ -72,6 +72,7 @@ pub(crate) mod over_memory;
 mod placement;
 pub(crate) mod places;
 pub(crate) mod pool;
+mod preview_removal;
 pub(crate) mod preview_sign_in;
 pub(crate) mod programs;
 mod project_deletion;

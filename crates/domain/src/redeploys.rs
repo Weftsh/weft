@@ -3,7 +3,8 @@
 //! config var changes. Production's is the newest deploy of its branch (so a change made while a push builds
 //! never brings older code back; a promoted preview's build is production's too), or, while production is rolled back, the one it serves. Each preview's is its
 //! branch's newest deploy, for previews deployed in the last [`PREVIEWS_WITHIN`]: an older one takes the new values
-//! at its next deploy. A deploy without a commit (a folder's) cannot be made again from here, and says so.
+//! at its next deploy. A branch whose preview was removed is left out (decision 0258). A deploy without a commit (a folder's)
+//! cannot be made again from here, and says so.
 
 use std::collections::BTreeMap;
 use std::time::Duration;
@@ -91,8 +92,12 @@ pub fn redeploys(
     let built = |r: &&Revision| r.status != RevisionStatus::Skipped;
     if targets.contains(&EnvTarget::Production) {
         let serving = production.serves.and_then(|id| revisions.iter().find(|r| &r.id == id));
-        // One made as a preview, promoted before decision 0248, is production's while it serves it.
-        let its = |r: &&Revision| r.environment == EnvTarget::Production || Some(&r.id) == production.serves;
+        // One made as a preview, promoted before decision 0248, is production's while it serves it, and so is one
+        // removed since its branch was the production branch.
+        let its = |r: &&Revision| {
+            Some(&r.id) == production.serves
+                || (r.environment == EnvTarget::Production && r.removed.is_none())
+        };
         let newest = newest(revisions.iter().filter(built).filter(its));
         let chosen = if production.rolled_back { serving } else { newest.or(serving) };
         if let Some(revision) = chosen {
@@ -117,7 +122,8 @@ pub fn redeploys(
         for (branch, deploys) in branches {
             let Some(revision) = newest(deploys.into_iter()) else { continue };
             // A preview of what is production's branch now is production: its deploy would be production's.
-            if branch != production.branch && revision.created_at >= since {
+            let is_preview = branch != production.branch && revision.removed.is_none();
+            if is_preview && revision.created_at >= since {
                 found.add(revision, EnvTarget::Preview);
             }
         }

@@ -12,6 +12,8 @@ use crate::lock;
 
 #[derive(Debug, Default)]
 pub(crate) struct Data {
+    /// What happens just before it is next said which revisions were removed (`as_removed_is_read`).
+    happens: Option<fn(&MemoryDeployments)>,
     /// Per project, oldest first.
     pub(crate) revisions: BTreeMap<ProjectId, Vec<Revision>>,
     aliases: BTreeMap<ProjectId, ProductionAlias>,
@@ -30,6 +32,11 @@ pub struct MemoryDeployments(
 );
 
 impl MemoryDeployments {
+    /// `happens` as this is next asked which revisions were removed, before it answers: what others do between two reads.
+    pub fn as_removed_is_read(&self, happens: fn(&Self)) {
+        lock(&self.0).happens = Some(happens);
+    }
+
     /// The `nth` write of a build's end or of an alias from now fails, writing nothing: as when Postgres goes away.
     pub fn lose_write(&self, nth: u32) {
         self.1.store(nth, Ordering::Relaxed);
@@ -156,6 +163,20 @@ impl DeploymentStore for MemoryDeployments {
         }
         data.aliases.insert(project.clone(), alias.clone());
         Ok(())
+    }
+
+    async fn removed(
+        &self,
+        projects: &[ProjectId],
+        named: &BTreeSet<RevisionId>,
+    ) -> Result<BTreeSet<RevisionId>, DeploymentStoreError> {
+        let happens = lock(&self.0).happens.take();
+        if let Some(happens) = happens {
+            happens(self);
+        }
+        let data = lock(&self.0);
+        let all = projects.iter().filter_map(|project| data.revisions.get(project)).flatten();
+        Ok(all.filter(|r| r.removed.is_some() && named.contains(&r.id)).map(|r| r.id.clone()).collect())
     }
 
     async fn remove_branch(
