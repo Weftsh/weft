@@ -13,7 +13,6 @@ import type { Cloud, Edge, Server } from "@weft/sdk";
 import { Card, Notice, Words } from "@weft/ui";
 import { useCallback, useState } from "react";
 
-import { Current } from "./current.tsx";
 import { later, useCodeOf } from "./later.tsx";
 import { Coming, isIn, isOld, Old, useUnanswered } from "./old-answer.tsx";
 import { Reveal } from "./reveal.tsx";
@@ -140,19 +139,17 @@ function Servers() {
       {said ? <Notice>{said}</Notice> : null}
       {list && (listed || servers.error) ? <Old of={going} what="This list is" /> : null}
       {list && listed ? (
-        <Current value={servers.current}>
-          <ServerList
-            servers={listed}
-            clouds={madeIn(clouds.last?.data)}
-            edge={edge.last?.data.edge}
-            oldSince={isOld(going) ? going.at : undefined}
-            onChanged={reload}
-            onRemoved={(words) => {
-              setSaid(words);
-              reload();
-            }}
-          />
-        </Current>
+        <ServerList
+          servers={listed}
+          clouds={madeIn(clouds.last?.data)}
+          edge={edge.last?.data.edge}
+          oldSince={isOld(going) ? going.at : undefined}
+          onChanged={reload}
+          onRemoved={(words) => {
+            setSaid(words);
+            reload();
+          }}
+        />
       ) : null}
       {!list || (!listed && !servers.error) ? <Coming what="servers" slow={going.slow} /> : null}
       {list ? <Clouds read={clouds} edge={edge} above={[going]} onChanged={reload} /> : null}

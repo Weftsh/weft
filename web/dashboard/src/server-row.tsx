@@ -16,7 +16,6 @@ import { useEffect, useRef, useState } from "react";
 
 import { inStates } from "./app-words.ts";
 import { providerName } from "./cloud-words.ts";
-import { WhenCurrent } from "./current.tsx";
 import { forgetInstall, useInstall } from "./installs.ts";
 import { projectHref } from "./links.ts";
 import { later } from "./later.tsx";
@@ -139,11 +138,7 @@ function What({ server, onChanged }: { server: Server; onChanged: () => void }) 
           {changing ? "Done" : "Change"}
         </Button>
       </p>
-      {changing ? (
-        <WhenCurrent>
-          <Takes server={server} onSaved={onChanged} />
-        </WhenCurrent>
-      ) : null}
+      {changing ? <Takes server={server} onSaved={onChanged} /> : null}
     </div>
   );
 }

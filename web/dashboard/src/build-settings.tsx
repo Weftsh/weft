@@ -17,6 +17,7 @@ import {
   type DockerfileMode,
   type NodeMode,
 } from "./build-words.ts";
+import { startsFrom } from "./current.tsx";
 import { asApiError } from "./use-operation.ts";
 
 const DOCKERFILE_MODES: readonly RadioOption[] = [
@@ -30,7 +31,7 @@ const NODE_MODES: readonly RadioOption[] = [
   { value: "override", label: "Override" },
 ];
 
-export function BuildSettings({ project, onSaved }: { project: Project; onSaved: () => void }) {
+function Form({ project, onSaved }: { project: Project; onSaved: () => void }) {
   const [mode, setMode] = useState<DockerfileMode>(() => dockerfileModeOf(project.build));
   const [nodeMode, setNodeMode] = useState<NodeMode>(() => nodeModeOf(project.build));
   const [error, setError] = useState<string>();
@@ -165,3 +166,5 @@ export function BuildSettings({ project, onSaved }: { project: Project; onSaved:
     </form>
   );
 }
+
+export const BuildSettings = startsFrom("projects.get", Form);

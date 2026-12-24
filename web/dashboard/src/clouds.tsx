@@ -15,6 +15,7 @@ import { useState } from "react";
 
 import { AccountSize } from "./account-size.tsx";
 import { headroom, limited, made, providerName, SCALING, scaled } from "./cloud-words.ts";
+import { useAnswered } from "./current.tsx";
 import { DoFirewallTags } from "./do-firewall-tags.tsx";
 import { accountSize } from "./size-words.ts";
 import { EdgeAddress } from "./edge.tsx";
@@ -64,6 +65,8 @@ function Account({ cloud, onChanged }: { cloud: Cloud; onChanged: () => void }) 
     await call("clouds.disconnect", { provider: cloud.provider });
     onChanged();
   };
+  // A limit kept from an earlier visit may have been raised past what this button would set.
+  const answered = useAnswered("clouds.list");
   const running = cloud.servers.length;
   const atMost = cloud.most_a_month;
   const next = headroom(cloud);
@@ -117,6 +120,8 @@ function Account({ cloud, onChanged }: { cloud: Cloud; onChanged: () => void }) 
           {to === undefined ? null : (
             <Button
               size="sm"
+              disabled={!answered}
+              focusableWhenDisabled
               onClick={() => raise(to)}
               data-agent-confirm={`Weft may then run up to ${to} servers in the account, which bills the team for them.`}
             >

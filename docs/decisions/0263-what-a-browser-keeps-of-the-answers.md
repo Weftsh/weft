@@ -4,8 +4,8 @@ Date: 2026-12-24. Status: accepted. Issue #707, of epic #398. On 0259 and 0042.
 
 ## Question
 
-The dashboard is to draw a page seen before at once, also after a reload. For that, answers about a team stay on a
-person's computer. Which ones, what of them never, how much, for whom, and until when?
+The dashboard is to draw a page seen before at once, also after a reload. So answers about a team stay on a
+person's computer. Which, what of them never, how much, for whom, until when?
 
 ## Decision
 
@@ -27,19 +27,19 @@ person's computer. Which ones, what of them never, how much, for whom, and until
 - **When it goes**: at the next page opened under another mark, or under none; at a newer word that names another team or
   none; at the next write under another shape. There is no limit in days: a mark lasts 12 hours, as the session does, and
   nothing is drawn without it.
-- **A form that saves waits for the page's own answer** (`src/current.tsx`): filled from a kept one, it would write back
-  what somebody changed since. A choice saved as it is made follows the answers.
+- **A form names the read it starts from** (`startsFrom`, held by a lint) and waits for the page's own answer to it: from
+  a kept one, it would write back what somebody changed since. A choice saved as it is made follows the reads.
 - **Two teams named in the same millisecond**: neither is the newer word, so nothing of either is kept until a later
-  answer. The model gives each question a moment of its own; a page that opens asks several in one.
+  answer. The model gives each question its own moment; a page that opens asks several in one.
 - **The bound is 1,000,000 characters**, the entry's name included, about a fifth of what a browser gives a site. The
   oldest answers go first. One that is larger by itself is not kept.
-- **One Web Lock is held** around reading and writing back. Without it, an older answer lands on a newer one, or brings an
+- **One Web Lock is held** around reading and writing back. Else an older answer lands on a newer one, or brings an
   old team back. **A browser without locks keeps nothing.**
 - **The shape, a text the caller hands in, says which answers fit the code.** The word on the team holds under any shape,
   or a tab of an older deploy could bring an old team's answers back.
 - **A time ahead of the clock counts as nothing kept**, so a clock put back holds no newer answer off.
 - **Storage that is missing, full, refused or unreadable is as if nothing was kept.** Where it is full, the old
-  answers go, and the word on the team stays if it fits.
+  answers go; the word on the team stays if it fits.
 
 Leaving out one more field empties no browser: what was kept goes in 12 hours.
 

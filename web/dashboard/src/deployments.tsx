@@ -17,7 +17,6 @@ import { useEffect, useState, type ReactNode } from "react";
 
 import { APP_STATUS, appNote, movingOver, runsOn } from "./app-words.ts";
 import { CommitOnRow } from "./commit-on-row.tsx";
-import { WhenCurrent } from "./current.tsx";
 import { DeployRunTimeline, DeploymentDetails } from "./deployment-details.tsx";
 import { later } from "./later.tsx";
 import { LiveUrl } from "./live-url.tsx";
@@ -263,16 +262,14 @@ export function Deployments({ project, onProductionMoved }: { project: Project; 
             <Card>
               {/* The least the form takes, there before its code: what stands below is not pushed down by it. */}
               <div className="min-h-43 sm:min-h-30">
-                <WhenCurrent>
-                  <DeployForm
-                    name={name}
-                    branch={project.production_branch}
-                    onDeployed={() => {
-                      reload();
-                      done();
-                    }}
-                  />
-                </WhenCurrent>
+                <DeployForm
+                  name={name}
+                  branch={project.production_branch}
+                  onDeployed={() => {
+                    reload();
+                    done();
+                  }}
+                />
               </div>
             </Card>
           )}

@@ -8,8 +8,6 @@
 import { Button } from "@weft/ui";
 import { useId, useState, type ReactNode } from "react";
 
-import { WhenCurrent } from "./current.tsx";
-
 export function Setting({
   label,
   state,
@@ -52,7 +50,7 @@ export function Setting({
       </div>
       {change ? (
         <div id={id} className={open ? "min-w-0 sm:pl-36" : "hidden"}>
-          {open ? <WhenCurrent>{children}</WhenCurrent> : null}
+          {open ? children : null}
         </div>
       ) : null}
     </li>

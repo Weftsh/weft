@@ -153,6 +153,33 @@ Feature: The dashboard: moving between its pages
       When the API answers
       Then the production branch is there to change, from "release"
 
+    Scenario: Where a variable applies, changed elsewhere since, is changed from how it is now
+      Given I have seen the variables of "shop", API_KEY among them
+      When the API is slow to answer
+      And API_KEY of "shop" is set to apply only in production elsewhere
+      Then API_KEY of "shop", opened after a reload, is not there to change before the API has answered
+      When the API answers
+      Then API_KEY is there to change, applying only in production
+
+    Scenario: The size of a cloud account's servers, changed elsewhere since, is changed from how it is now
+      Given the team has a Hetzner account in "nbg1"
+      And I have seen the servers, with autoscaling in hetzner "Off"
+      When the API is slow to answer
+      And the server size in hetzner is set to "cx42" elsewhere
+      Then the server size in hetzner, opened after a reload, is not there to change before the API has answered
+      When the API answers
+      Then the server size in hetzner is there to change, from "cx42"
+
+    Scenario: A cloud account's limit, raised elsewhere since, is not lowered by the click that raises it
+      Given the team has a Hetzner account in "nbg1" with a server in it
+      And I have seen the servers, with autoscaling in hetzner "Off"
+      When the API is slow to answer
+      And hetzner is let run up to 6 servers elsewhere
+      Then "Raise to 4" in hetzner's account, after a reload, cannot be pressed before the API has answered
+      When the API answers
+      Then hetzner's account no longer says "Raise to 4"
+      And the API lists hetzner in "nbg1" with up to 6 servers
+
     Scenario: A browser that signed in before there were marks shows what comes and keeps nothing
       When the browser has no mark of its sign-in
       And I have seen the servers, the project "shop" and the projects again

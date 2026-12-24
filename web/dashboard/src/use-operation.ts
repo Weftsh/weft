@@ -19,9 +19,10 @@ import {
   watchChanges,
 } from "@weft/sdk";
 import type { Outputs } from "@weft/sdk";
-import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 
 import { report } from "../errors/client-errors.ts";
+import { reads } from "./answered.ts";
 import { drawnFromBefore, keep, sweep } from "./kept.ts";
 import { markNow } from "./mark.ts";
 import { pageOpenedAt } from "./page-opened.ts";
@@ -41,8 +42,6 @@ export interface Read<T> {
   readonly loading: boolean;
   /** The last answer, which stays when a read after it fails, as `data` does not: for a page that says it is old. */
   readonly last?: Answered<T> | undefined;
-  /** Whether this part has had an answer of its own: until then, what it draws was kept from before (`Current`). */
-  readonly current: boolean;
   /** While a read is on its way: since when it is waited for, however many times it was asked for since. */
   readonly since?: number | undefined;
   readonly reload: () => void;
@@ -334,8 +333,12 @@ export function useOperation<Id extends SessionOperationId>(
   const [round, setRound] = useState<Round>({ sharing: "on-its-way" });
   const [state, setState] = useState<Omit<Read<Outputs[Id]>, "reload" | "reloadAndAgainIn">>(() => {
     const last = keptWithTime(id, inputs);
-    return { data: last?.data, last, current: false, loading: true };
+    return { data: last?.data, last, loading: true };
   });
+  /** Whether this part has had an answer of its own: until then, what it draws was kept from before. */
+  const [current, setCurrent] = useState(false);
+  // As the answer is drawn, so a form that waits for it starts from what it says (`current.tsx`).
+  useLayoutEffect(() => reads(id, current), [id, current]);
   // A `reload()` for something else, soon after a change, is not yet the read that change is owed.
   const reload = useCallback(
     () => setRound(({ owed }) => ({ sharing: "never", owed: owed && { ...owed, answers: 2 } })),
@@ -358,7 +361,8 @@ export function useOperation<Id extends SessionOperationId>(
     let next: ReturnType<typeof setTimeout> | undefined;
     const ended = (now: { data: Outputs[Id]; last: Answered<Outputs[Id]> } | { error: ApiError }) => {
       const answer = "last" in now ? now.last : undefined;
-      setState(({ last, current }) => ({ last, ...now, current: current || !!answer, loading: false }));
+      setState(({ last }) => ({ last, ...now, loading: false }));
+      if (answer) setCurrent(true);
       const after = roundAfter(round, answer !== undefined, waitAfter(answer));
       // The timer's own round shares a read on its way, and gives way to a `reload()` made since.
       if (after) next = setTimeout(() => setRound((was) => (was === round ? after.round : was)), after.inMs);

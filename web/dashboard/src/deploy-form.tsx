@@ -11,9 +11,10 @@ import { useState, type FormEvent } from "react";
 
 import { Advanced } from "./advanced.tsx";
 import { Refused } from "./refused.tsx";
+import { startsFrom } from "./current.tsx";
 import { asApiError } from "./use-operation.ts";
 
-export function DeployForm({ name, branch, onDeployed }: { name: string; branch: string; onDeployed: () => void }) {
+function Form({ name, branch, onDeployed }: { name: string; branch: string; onDeployed: () => void }) {
   const [error, setError] = useState<string>();
   const [pending, setPending] = useState(false);
   const [typed, setTyped] = useState(branch);
@@ -70,3 +71,5 @@ export function DeployForm({ name, branch, onDeployed }: { name: string; branch:
     </form>
   );
 }
+
+export const DeployForm = startsFrom("projects.get", Form);

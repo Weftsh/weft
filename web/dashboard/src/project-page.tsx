@@ -8,7 +8,6 @@
 import type { Project } from "@weft/sdk";
 import { Badge, Notice, TabLinks } from "@weft/ui";
 
-import { Current } from "./current.tsx";
 import { Deployments } from "./deployments.tsx";
 import { projectHref, TABS, type Tab } from "./links.ts";
 import { LiveUrl } from "./live-url.tsx";
@@ -120,7 +119,7 @@ function Tabbed({ project, tab, period, reload }: { project: Project; tab: Tab; 
 const TAB_ROOM = "min-h-[calc(100dvh-16rem)] sm:min-h-96";
 
 function Opened({ name, tab, period }: { name: string; tab: Tab; period: Period }) {
-  const { data: project, error, current, reload } = useOperation("projects.get", { name });
+  const { data: project, error, reload } = useOperation("projects.get", { name });
   // The Jobs tab only once there is a job to show; the tab reads the same answer, so this costs no second read.
   const hasJobs = (useOperation("jobs.list", { name }).data?.jobs.length ?? 0) > 0;
   if (error) return <Notice tone="error">{error.message}</Notice>;
@@ -143,9 +142,7 @@ function Opened({ name, tab, period }: { name: string; tab: Tab; period: Period 
           as having jumped. */}
       {project ? (
         <div className={`${TAB_ROOM} min-w-0`}>
-          <Current value={current}>
-            <Tabbed project={project} tab={tab} period={period} reload={reload} />
-          </Current>
+          <Tabbed project={project} tab={tab} period={period} reload={reload} />
         </div>
       ) : (
         <p aria-busy="true" className={`${TAB_ROOM} text-sm text-muted-foreground`}>

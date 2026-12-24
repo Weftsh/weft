@@ -14,7 +14,6 @@ import { AccessWho } from "./access-who.tsx";
 import { bypassTokens, previewsOpenTo, production, reach, SHARE_LINKS, shareLinks } from "./access-words.ts";
 import { BypassTokens } from "./bypass-tokens.tsx";
 import { CloudflareInFront } from "./cloudflare-in-front.tsx";
-import { Current } from "./current.tsx";
 import { FirewallLimit, FirewallRules } from "./firewall.tsx";
 import { addresses, cloudflare, rateLimit } from "./firewall-words.ts";
 import { NETWORKS_HREF } from "./links.ts";
@@ -121,15 +120,13 @@ export function Access({ project, onChanged }: { project: Project; onChanged: ()
       >
         <FirewallRules name={name} rules={firewall.data?.rules ?? []} onChanged={firewall.reload} />
       </Setting>
-      <Current value={firewall.current}>
-        <Setting
-          label="Rate limit"
-          state={firewall.data ? rateLimit(firewall.data.rate_limit) : firewall.error?.message}
-          change={{ words: "Change", name: "Change the rate limit" }}
-        >
-          <FirewallLimit name={name} limit={firewall.data?.rate_limit} onChanged={firewall.reload} />
-        </Setting>
-      </Current>
+      <Setting
+        label="Rate limit"
+        state={firewall.data ? rateLimit(firewall.data.rate_limit) : firewall.error?.message}
+        change={{ words: "Change", name: "Change the rate limit" }}
+      >
+        <FirewallLimit name={name} limit={firewall.data?.rate_limit} onChanged={firewall.reload} />
+      </Setting>
       <Setting
         label="Cloudflare"
         state={firewall.data ? cloudflare(firewall.data.cloudflare ?? false) : firewall.error?.message}
