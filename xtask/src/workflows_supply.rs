@@ -196,14 +196,18 @@ fn top_permissions(text: &str) -> Vec<(usize, String)> {
         .collect()
 }
 
-/// What a job may change, by its own `permissions:`.
-fn job_writes(job: &Job) -> Vec<String> {
+/// What a job's own `permissions:` grant it: each name and its level, or the one word beside it under no name.
+pub(super) fn job_grants(job: &Job) -> Vec<(String, String)> {
     let lines: Vec<&str> = job.body.lines().collect();
     // A comment may stand anywhere, its first column too.
     let said = |line: &&&str| !line.trim().is_empty() && !line.trim().starts_with('#');
     let depth = lines.iter().filter(said).map(|line| indent(line)).min();
-    let (_, granted) = depth.and_then(|depth| granted(&lines, depth)).unwrap_or_default();
-    granted
+    depth.and_then(|depth| granted(&lines, depth)).unwrap_or_default().1
+}
+
+/// What a job may change, by its own `permissions:`.
+fn job_writes(job: &Job) -> Vec<String> {
+    job_grants(job)
         .into_iter()
         .filter(|(_, level)| level != "read" && level != "none")
         .map(|(what, level)| if what.is_empty() { level } else { what })

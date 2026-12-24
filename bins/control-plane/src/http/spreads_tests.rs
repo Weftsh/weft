@@ -316,6 +316,7 @@ async fn a_table_read_as_a_failover_lands_names_the_app_on_the_server_left_runni
 
     let route = plane.route("srv_2", "shop-1757ems0.weft.test").await.expect("srv_2 still runs shop");
     assert_eq!((route.get("spread_from"), route.get("servers")), (None, None), "as its home, alone");
+    assert_eq!(route["memory_mb"], 512, "with what is set aside for it there");
     assert_eq!(plane.phase().await, None, "its spread went with the failover");
 }
 

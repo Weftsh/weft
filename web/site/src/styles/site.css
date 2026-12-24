@@ -311,6 +311,13 @@ a {
   max-width: 13em;
 }
 
+/* The way back over a title ("Tools · Badge") is tapped by itself, so it is as tall as a thumb needs. */
+.eyebrow a,
+.tool-eyebrow a {
+  display: inline-block;
+  line-height: 24px;
+}
+
 .plans {
   display: grid;
   grid-template-columns: repeat(3, 1fr);

@@ -15,7 +15,8 @@ use weft_ports::Signer;
 use weft_testkit::TempDir;
 
 use super::builds::connect;
-use crate::world::Weft;
+use super::https::ANSWERED_WITHIN;
+use crate::world::{TOKEN, Weft};
 
 /// Where the scenario's releases are published, and the key its agents take for Weft's.
 #[derive(Debug)]
@@ -88,11 +89,16 @@ async fn a_server_that_updates_itself_connects(world: &mut Weft) {
     super::held::run(world);
 }
 
-#[then(expr = "within {int} seconds it has taken release {string} and stopped for it to start")]
-async fn took_and_stopped(world: &mut Weft, seconds: u64, version: String) {
-    let deadline = Instant::now() + Duration::from_secs(seconds);
-    while !world.running.as_ref().expect("no server is running").stopped() {
-        assert!(Instant::now() < deadline, "the server never stopped for the release to start");
+#[then(expr = "it takes release {string} and stops for it to start")]
+async fn takes_and_stops(world: &mut Weft, version: String) {
+    let deadline = Instant::now() + ANSWERED_WITHIN;
+    loop {
+        // Judged before the look, so that however long this thread was held up, one look is taken after the limit.
+        let last = Instant::now() >= deadline;
+        if running(world).stopped() {
+            break;
+        }
+        assert!(!last, "the server never stopped for {version} to start: {}", done_so_far(world).await);
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
     let releases = releases(world);
@@ -109,11 +115,15 @@ fn keeps_the_one_before(world: &mut Weft) {
     assert_eq!(previous, Path::new(weft_contracts::VERSION));
 }
 
-#[then(regex = r#"^within (\d+) seconds `weft agents rollout` says it halted because a server "(.+)"$"#)]
-async fn within_seconds_halted(world: &mut Weft, seconds: u64, why: String) {
-    let deadline = Instant::now() + Duration::from_secs(seconds);
-    while !super::agent_updates::rollout(world).await.halted {
-        assert!(Instant::now() < deadline, "the rollout never halted");
+#[then(regex = r#"^`weft agents rollout` comes to say it halted because a server "(.+)"$"#)]
+async fn comes_to_say_it_halted(world: &mut Weft, why: String) {
+    let deadline = Instant::now() + ANSWERED_WITHIN;
+    loop {
+        let last = Instant::now() >= deadline;
+        if super::agent_updates::rollout(world).await.halted {
+            break;
+        }
+        assert!(!last, "the rollout never halted: {}", done_so_far(world).await);
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
     super::agent_updates::rollout_halted_because(world, why).await;
@@ -128,9 +138,37 @@ fn still_runs_the_one_before(world: &mut Weft) {
     kept.retain(|name| name != "went-back");
     kept.sort();
     assert_eq!(kept, [weft_contracts::VERSION, "current"], "nothing of the refused release was kept");
-    assert!(!world.running.as_ref().expect("no server is running").stopped(), "it did not stop");
+    assert!(!running(world).stopped(), "it did not stop");
+}
+
+/// What the agent has done with the release it was told of, and what the rollout says of it, for a step that waited in
+/// vain: so an agent that never got to it can be told from one that did something else.
+async fn done_so_far(world: &Weft) -> String {
+    let rollout = super::projects::weft(world, "weft agents rollout", TOKEN).await;
+    let stopped = if running(world).stopped() { "was told to stop" } else { "was not told to stop" };
+    format!("{}; the agent's loop {stopped}; `weft agents rollout`: {rollout:?}", noted(&releases(world)))
+}
+
+/// Where `current` points in the folder `releases`, and what the notes beside it say.
+fn noted(releases: &Path) -> String {
+    let current = std::fs::read_link(releases.join("current"));
+    let current = current.map_or_else(|e| format!("nowhere ({e})"), |to| to.display().to_string());
+    let note = |name: &str| match std::fs::read_to_string(releases.join(name)) {
+        Ok(text) => format!("`{name}` says {text:?}"),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => format!("there is no `{name}`"),
+        Err(error) => format!("`{name}` cannot be read ({error})"),
+    };
+    format!("`current` points to {current}, {} and {}", note("trial"), note("went-back"))
+}
+
+fn running(world: &Weft) -> &super::held::Running {
+    world.running.as_ref().expect("no server is running")
 }
 
 fn releases(world: &Weft) -> PathBuf {
     world.agent_data.as_ref().expect("no server is connected").path().join("releases")
 }
+
+#[cfg(test)]
+#[path = "taking_tests.rs"]
+mod tests;

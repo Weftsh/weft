@@ -86,12 +86,12 @@ Feature: Agents update themselves, in stages
   Scenario: A server takes a release signed with Weft's key, keeping the one it ran to go back to
     Given release "1.4.0" is published, signed with Weft's key
     When a server that updates itself connects
-    Then within 10 seconds it has taken release "1.4.0" and stopped for it to start
+    Then it takes release "1.4.0" and stops for it to start
     And it keeps the release it ran before, to go back to
     And `weft agents rollout` says "1.4.0" is at the canary
 
   Scenario: A server refuses a release signed with any other key, and the rollout halts
     Given release "1.4.0" is published, signed with a key that is not Weft's
     When a server that updates itself connects
-    Then within 10 seconds `weft agents rollout` says it halted because a server "is not signed with Weft's release key"
+    Then `weft agents rollout` comes to say it halted because a server "is not signed with Weft's release key"
     And the server still runs the release it ran before, and keeps working

@@ -165,6 +165,16 @@ at all, or you: `gh api -X POST repos/Weftsh/weft/actions/workflows/factory-rest
 - **A release starts every four hours** when something merged since the last one. The watch of the release before does not
   hold up the next.
 
+## The check `walk`
+
+`walk` on a pull request is a machine that used what the change reaches. It is not CI: red, cancelled or still running, it
+stops no merge and is no reason for `needs-fix`. `gates` and `signed` are asked for as ever. Who does what with it:
+
+- **QA reads it.** A failure the change caused is a finding, and QA's verdict is `BLOCK`. One the change did not cause is an
+  issue of its own. When QA is done and `walk` is not, QA does not wait for it.
+- **The fixer** reads it when QA's verdict names it.
+- **The merger** leaves it alone, and `merge.py` does not look at it. `brief.py` says on a line of its own how it stands.
+
 ## A bug is fixed for everyone
 
 A bug's issue names the cause, the same mistake elsewhere, and the earliest check that would have caught it. The builder

@@ -4,6 +4,8 @@
 use cucumber::{given, then, when};
 use weft_ports::{ObjectStore, StoreOperation};
 
+use super::comes_to::comes_to;
+use super::https::ANSWERED_WITHIN;
 use crate::steps::projects::weft_with;
 use crate::world::{TOKEN, Weft};
 
@@ -54,19 +56,13 @@ async fn the_bucket_is_empty(world: &mut Weft, _name: String) {
 async fn comes_to_hold_the_build(world: &mut Weft, _name: String, project: String) {
     let state = world.control_plane.as_ref().expect("the control plane is not running");
     let id = state.projects().get(&weft_domain::TeamId::first(), &project).await.unwrap().id;
-    let bucket = std::sync::Arc::clone(world.bucket.as_ref().expect("no bucket in this scenario"));
+    let bucket = world.bucket.as_ref().expect("no bucket in this scenario");
     let prefix = format!("images/{id}/");
-    for _ in 0..500 {
-        if bucket
-            .list(&prefix)
-            .await
-            .is_ok_and(|kept| kept.iter().any(|key| key.as_str().ends_with(".tar.gz")))
-        {
-            return;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-    }
-    panic!("no build of {project} reached the bucket under {prefix}");
+    let look = async || bucket.list(&prefix).await;
+    comes_to(ANSWERED_WITHIN, &format!("{project}'s builds, {prefix},"), look, |kept| {
+        kept.as_ref().is_ok_and(|kept| kept.iter().any(|key| key.as_str().ends_with(".tar.gz")))
+    })
+    .await;
 }
 
 /// Its owner removes it, or a rule of the bucket's does.
@@ -95,6 +91,7 @@ async fn the_server_comes_to_say(world: &mut Weft, answers: String) {
     let away = answers == "does not answer";
     let state = world.control_plane.as_deref().expect("the control plane is not running");
     let agent = std::sync::Arc::clone(world.agent.as_ref().expect("no server is connected"));
+    // ast-grep-ignore: test-wait-counted-in-looks -- limited by turns, not by a time: #924.
     for _ in 0..250 {
         let servers = state.servers().list(&weft_domain::TeamId::first()).await.unwrap();
         if servers.iter().any(|(server, _)| server.bucket_away.is_some() == away) {

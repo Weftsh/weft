@@ -13,7 +13,7 @@ Run it first, in place of asking GitHub for each of these. Its parts:
   qa        the same of QA
   findings  comments on a line of the code by the factory's account that nobody answered
   others    the same by anybody else
-  checks    CI on the newest commit: what failed, what is still running
+  checks    CI on the newest commit: what failed, what is still running. `walk` is not CI and has a line of its own
   overlap   other open pull requests that change the same files. Generated files and CHANGELOG.md do not count
   files     what it changes, by folder
   blockers  what an issue is blocked by, and whether that is still open
@@ -214,6 +214,7 @@ def checked(say, runs):
     no_mac = bool(mac) and (mac["status"] == "queued" or mac["conclusion"] == "cancelled")
     if no_mac:
         del newest["mac"]
+    walk = newest.pop("walk", None)  # QA reads it, and it is not CI (docs/working/rules.md).
     ended = {name: run["conclusion"] for name, run in newest.items() if run["status"] == "completed"}
     bad = {name: how for name, how in ended.items() if how not in ("success", "neutral", "skipped")}
     running = [name for name in newest if name not in ended]
@@ -226,7 +227,11 @@ def checked(say, runs):
         lines.append("`mac` still waits for a Mac or was cancelled, as when GitHub has none: no fault in the code, and no merge waits for it.")
     if "factory" in bad:
         lines.append("`factory` is the gate that waits for both verdicts, and no fault in the code.")
-    say("checks", "Checks", *(lines if newest else ["None has begun on the newest commit."]))
+    lines = lines if newest else ["None has begun on the newest commit."]
+    if walk:
+        stands = f"ended: {walk['conclusion']}" if walk["status"] == "completed" else "is still running or waiting"
+        lines.append(f"`walk` {stands}. QA reads it: it is not CI, and no merge waits for it.")
+    say("checks", "Checks", *lines)
     return bool(bad.keys() - {"factory"}), bool(newest) and not running
 
 
