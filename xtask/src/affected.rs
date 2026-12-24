@@ -97,7 +97,7 @@ const READ_BY: [(&str, &str); 13] = [
 ];
 
 /// Files only a crate's own tests read: that crate is tested, and nothing that depends on it.
-const READ_BY_TESTS: [(&str, &str); 13] = [
+const READ_BY_TESTS: [(&str, &str); 15] = [
     // `weft install`'s tests hold the script to what a release publishes, and to the heavy suites that try it.
     (".github/workflows/release.yml", "weft-cli"),
     (".github/workflows/heavy.yml", "weft-cli"),
@@ -115,6 +115,9 @@ const READ_BY_TESTS: [(&str, &str); 13] = [
     ("tools/e2e/stripe", "xtask"),
     ("crates/adapters/runc/src/network_version.rs", "xtask"),
     ("crates/application/src/install_pasta_keepalive.rs", "xtask"),
+    // The test that runs the scenarios, and the part it is told: `parted.rs` names both.
+    ("crates/features/src/lib.rs", "xtask"),
+    ("crates/features/src/part.rs", "xtask"),
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
