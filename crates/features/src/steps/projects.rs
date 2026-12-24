@@ -31,6 +31,9 @@ pub(crate) async fn start_control_plane(world: &mut Weft, sign_in: bool, open_si
     let address = listener.local_addr().unwrap();
     let mut config = config(address, open_sign_up);
     config.abuse = world.abuse;
+    if let Some(platform) = &world.platform {
+        config.platform_domain.clone_from(platform);
+    }
     if let Some(release) = &world.release {
         config.release_version.clone_from(release);
         let published = super::taking::Published::new();
