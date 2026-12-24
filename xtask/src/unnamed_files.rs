@@ -4,7 +4,7 @@
 use std::collections::HashSet;
 use std::path::Path;
 
-use crate::scan::strip_comments_preserving_newlines;
+use crate::scan::{blank_literals, strip_comments_preserving_newlines};
 
 pub(crate) fn shape(root: &Path, files: &[String]) -> Vec<String> {
     let sources: Vec<(&str, String)> = files
@@ -42,11 +42,15 @@ fn unnamed<'a>(sources: &[(&'a str, String)]) -> Vec<&'a str> {
         .collect()
 }
 
-/// Cargo finds a crate's root itself, and `xtask/build.rs` names each check in `xtask/src/security/`.
+/// Cargo finds a crate's root and those of its binaries itself (`src/bin/<name>.rs` and `src/bin/<name>/main.rs`), and
+/// `xtask/build.rs` names each check in `xtask/src/security/`.
 fn found_without_a_mod(file: &str) -> bool {
     file.ends_with("/src/lib.rs")
         || file.ends_with("/src/main.rs")
-        || file.contains("/src/bin/")
+        || file.split_once("/src/bin/").is_some_and(|(_, below)| match below.split_once('/') {
+            Some((_, inside)) => inside == "main.rs",
+            None => true,
+        })
         || (file.starts_with("xtask/src/security/") && !file.ends_with("_tests.rs"))
 }
 
@@ -81,16 +85,21 @@ impl Module {
 
 /// Every module `text` names a file for. `cargo fmt` keeps a `mod` and each of its attributes on a line of its own.
 fn modules(text: &str) -> Vec<Module> {
-    // Taking comments out of every file is most of what this check would take, and a `//` starts no `mod`.
-    let stripped = text.contains("/*").then(|| strip_comments_preserving_newlines(text));
     let mut found = Vec::new();
+    // Reading comments out of every file is most of what this check would take, and most files name no module.
+    if !text.lines().any(|line| line.contains("mod ") && line.contains(';')) {
+        return found;
+    }
+    let said = strip_comments_preserving_newlines(text);
+    // What a string holds names nothing, but for the path of an attribute that is code itself.
+    let code = blank_literals(&said);
     let mut path = None;
-    for line in stripped.as_deref().unwrap_or(text).lines().map(str::trim) {
-        if let Some(said) = line.strip_prefix("#[path = \"").and_then(|rest| rest.strip_suffix("\"]")) {
-            path = Some(said.to_owned());
+    for (line, said) in code.lines().map(str::trim).zip(said.lines().map(str::trim)) {
+        if line.starts_with("#[path = ") {
+            path = said.split('"').nth(1).map(str::to_owned);
         } else if let Some(name) = module_name(line) {
             found.push(Module { name: name.to_owned(), path: path.take() });
-        } else if !line.is_empty() && !line.starts_with("#[") && !line.starts_with("//") {
+        } else if !line.is_empty() && !line.starts_with("#[") {
             path = None;
         }
     }

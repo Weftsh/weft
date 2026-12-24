@@ -36,6 +36,56 @@ fn a_mod_in_a_comment_names_nothing() {
     }
 }
 
+/// A quote in a comment opens no string, and one in a char literal opens none either: what comes after is read as it is.
+#[test]
+fn a_quote_in_a_comment_or_a_char_hides_no_mod_and_shows_none() {
+    let promo = "#[path = \"promo_tests.rs\"]\nmod promo_tests;\n";
+    for before in [
+        "// it's \"\n",
+        "/* \" */\n",
+        "/* it's /* \" */ '\"' */\n",
+        "const C: char = '\"';\n",
+        "const B: u8 = b'\"';\n",
+        "const S: &str = \"/* // \\\"\";\n",
+        "const R: &str = r#\"/* \" \"#;\n",
+    ] {
+        assert!(stripe(&format!("{STRIPE}{before}{promo}")).is_empty(), "{before}");
+        let commented = format!("{STRIPE}{before}/*\n{promo}*/\n");
+        assert_eq!(stripe(&commented), ["crates/adapters/stripe/src/promo_tests.rs"], "{before}");
+    }
+}
+
+#[test]
+fn a_mod_in_a_string_names_nothing() {
+    for (open, close) in [("\"", "\""), ("r#\"", "\"#"), ("b\"", "\"")] {
+        let lib = format!("{STRIPE}const F: &str = {open}\nmod promo_tests;\n{close};\n");
+        assert_eq!(stripe(&lib), ["crates/adapters/stripe/src/promo_tests.rs"], "{open}");
+    }
+    let path = "const F: &str = r#\"\n#[path = \"promo_tests.rs\"]\n\"#;\nmod other;\n";
+    assert_eq!(stripe(&format!("{STRIPE}{path}")), ["crates/adapters/stripe/src/promo_tests.rs"]);
+}
+
+/// Cargo finds `src/bin/<name>.rs` and `src/bin/<name>/main.rs`, and nothing else below `src/bin/`.
+#[test]
+fn a_binarys_own_folder_holds_only_what_a_mod_names() {
+    let found = unnamed_in(&[
+        ("bins/a/src/bin/other.rs", ""),
+        ("bins/a/src/bin/tool/forgotten.rs", ""),
+        ("bins/a/src/bin/tool/main.rs", "mod named;\n"),
+        ("bins/a/src/bin/tool/named.rs", ""),
+        ("bins/a/src/bin/tool/sub/main.rs", ""),
+        ("bins/a/src/bin/tool/x_tests.rs", ""),
+    ]);
+    assert_eq!(
+        found,
+        [
+            "bins/a/src/bin/tool/forgotten.rs",
+            "bins/a/src/bin/tool/sub/main.rs",
+            "bins/a/src/bin/tool/x_tests.rs"
+        ]
+    );
+}
+
 #[test]
 fn finds_a_modules_file_where_rust_does() {
     let named = [
