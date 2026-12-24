@@ -88,7 +88,8 @@ await step("production leaves by itself, as the autoscaler moves an app off a bu
   await moves(hal, 1, () => psql(`INSERT INTO moves (id, team, project, environment, from_server, to_server, memory_mb, phase, cause, booked_at, changed_at) SELECT 'mov_walkdr' || floor(random() * 1e6)::int, '${team}', '${project}', 'production', '${hal.from.id}', '${hal.to.id}', ${memory}, 'booked', 'autoscaler', now, now FROM (SELECT (extract(epoch FROM now()) * 1000)::bigint AS now) t`));
   equal((await hal.ask()).text, "two\n", "production, from its new server");
   const runs = async (at, revision) => (await quietly(() => run("runc", ["--root", `${at.data}/containers/state`, "list", "-q"]))).out.split("\n").filter((id) => id.includes(revision)).length;
-  equal([await runs(hal.from, hal.preview), await runs(hal.to, hal.preview), await runs(hal.to, hal.revision)], [1, 0, 1], "the processes of its preview on the first server and on the second, and of production on the second");
+  equal([await runs(hal.from, hal.preview), await runs(hal.to, hal.preview)], [1, 0], "the processes of its preview, on the first server and on the second");
+  equal([await runs(hal.from, hal.revision), await runs(hal.to, hal.revision)], [0, 1], "the processes of production's build, on the first server and on the second");
   write("production is handed over, and its previews run on where they were");
 }, { timeout: 400_000 });
 await hal?.from.stop();
