@@ -127,12 +127,12 @@ async fn says_when_no_app_is_at_a_host_and_answers_only_get_and_head() {
 async fn picks_up_a_new_routing_table_without_a_restart() {
     let dir = data();
     let state = Arc::new(RouterState::new(dir.path()));
-    assert!(state.match_route("blog.weft.test", false).is_none());
+    assert!(state.match_route("blog.weft.test", false).is_err());
     std::thread::sleep(std::time::Duration::from_millis(20));
     let routes = json!({"routes": [{"host": "blog.weft.test", "project": "prj_2", "revision": "rev_9", "environment": "production"}]});
     std::fs::write(dir.path().join("routes.json"), routes.to_string()).unwrap();
     assert_eq!(
-        state.match_route("blog.weft.test", false).map(|(r, _, _)| r.revision),
+        state.match_route("blog.weft.test", false).ok().map(|(r, _, _)| r.revision),
         Some("rev_9".to_owned())
     );
 }
