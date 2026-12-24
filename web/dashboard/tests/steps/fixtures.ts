@@ -5,6 +5,7 @@
 import { expect, type APIRequestContext, type Locator, type Page } from "@playwright/test";
 import { test as base } from "playwright-bdd";
 
+import { autoscalerDid, clearClouds, type Call } from "../scenario-clouds.ts";
 import { listening, type Program } from "./program.ts";
 import { NOTHING_KEPT, routersKeep } from "./routers.ts";
 
@@ -68,19 +69,16 @@ export const test = base.extend<Fixtures>({
   // 30 s): no pass ever reads one it would add a server to, and none is still at it when the next account comes.
   noClouds: async ({ request }, use) => {
     const began = Date.now();
+    const call: Call = (method, path) => asOperator(request, method, path);
     const clear = async () => {
       await buildEverything(request);
-      const clouds = (await asOperator(request, "GET", "/v1/clouds")) as { provider: string; servers: string[] }[];
-      for (const { provider, servers } of clouds) {
-        for (const id of servers) await asOperator(request, "DELETE", `/v1/servers/${id}`);
-        await asOperator(request, "DELETE", `/v1/clouds/${provider}`);
-      }
+      await clearClouds(call);
     };
     await use(clear);
     await clear();
-    const log = (await asOperator(request, "GET", "/v1/activity")) as { at: number; by: string; done: boolean }[];
-    const did = log.filter((entry) => entry.by === "autoscaler" && entry.done && entry.at >= began);
-    expect(did, "what the autoscaler did while the scenario had a cloud account").toEqual([]);
+    expect(await autoscalerDid(call, began), "what the autoscaler did while the scenario had a cloud account").toEqual(
+      [],
+    );
   },
   routers: [
     async ({ page }, use) => {
