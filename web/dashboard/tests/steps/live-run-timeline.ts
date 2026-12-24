@@ -38,6 +38,16 @@ When("the build prints the progress {string} then {string}", async ({ request },
   await printBuild(request, runningJob(), [first, second]);
 });
 
+When("the build prints the line {string}", async ({ request }, text: string) => {
+  await printBuild(request, runningJob(), [text]);
+});
+
+Then("the newest deployment's build output is {string} and no other line", async ({ page }, text: string) => {
+  const lines = newestDeploy(page).getByRole("log").getByRole("listitem");
+  await expect(lines.filter({ hasText: text })).toBeVisible();
+  await expect(lines).toHaveCount(1);
+});
+
 Then("the live deploy timeline is on the newest deployment", async ({ page }) => {
   await expect(deployTimeline(page)).toBeVisible();
 });

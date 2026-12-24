@@ -29,7 +29,7 @@ const LATER: readonly { readonly read: SessionOperationId; readonly on?: string;
   { read: "billing.show", waitsFor: "`me.bills`" },
   { read: "referrals.show", waitsFor: "`me.bills`" },
   { read: "alerts.list", waitsFor: "`me.mails`" },
-  { read: "alerts.settings.get", waitsFor: "`me.mails`" },
+  { read: "alerts.settings.get", on: "Alerts", waitsFor: "`me.mails`" },
   // Its links last five minutes, so the tab asks for them and a link that is pointed at does not.
   { read: "metrics.full", waitsFor: "nothing: it makes links that last five minutes" },
 ];

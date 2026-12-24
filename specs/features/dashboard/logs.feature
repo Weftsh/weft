@@ -51,6 +51,21 @@ Feature: The dashboard: a project's logs
     Then I see "Nothing printed yet"
     And I see "weft logs logs-none"
 
+  Scenario: Lines Weft writes to itself for a deploy's steps are left out, also those that arrive while the page follows
+    Given the team has a project "logs-steps" whose "build" process printed "weft:progress step=build done" then "docs: weft:progress is a word of Weft's"
+    When I open the logs of "logs-steps" signed in as "octocat"
+    Then the logs show "docs: weft:progress is a word of Weft's" and no other line
+    When its "build" process prints "weft:progress step=health sub=Waiting on 24668 retry=1 reason=not listening yet"
+    And its "web" process prints "listening on 24668"
+    Then the logs show "docs: weft:progress is a word of Weft's", then "listening on 24668", and no other line
+
+  Scenario: A project whose only lines are those Weft writes to itself has printed nothing yet
+    Given the team has a project "logs-only-steps" whose "build" process printed "weft:progress step=clone" then "weft:progress step=clone done"
+    When I open the logs of "logs-only-steps" signed in as "octocat"
+    Then I see "Nothing printed yet"
+    When its "web" process prints "booting"
+    Then the logs show "booting" and no other line
+
   Scenario: The whole log opens from the server that keeps it, in a tab of its own
     Given the team has a project "logs-whole" whose "web" process printed "booting" then "ready"
     And "logs-whole" has two ready deployments of "main"

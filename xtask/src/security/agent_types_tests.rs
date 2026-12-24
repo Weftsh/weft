@@ -1,4 +1,5 @@
 use super::*;
+use crate::scan::{Strings, at_the_edges};
 
 /// Each type of `text` and its fields, as `name: words of its type`.
 fn read(text: &str) -> Vec<(String, Vec<String>)> {
@@ -89,4 +90,11 @@ fn only_a_known_cut_counts_and_a_field_never_read_is_told_apart() {
     }
     assert!(!field("#[serde(skip_deserializing)]").is_read() && !field("#[serde(skip)]").is_read());
     assert!(field("#[serde(skip_serializing_if = \"String::is_empty\")]").is_read());
+}
+
+#[test]
+fn is_asked_the_hard_cases() {
+    at_the_edges("struct Report {\n    server: String,\n}", Strings::Skipped, |text| {
+        read(text).contains(&("Report".to_owned(), vec!["server: String".to_owned()]))
+    });
 }

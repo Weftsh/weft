@@ -91,3 +91,67 @@ async fn a_server_that_says_it_is_where_another_is_changes_nothing_of_who_a_thir
     }
     assert_eq!(before[2], srv_1, "who forwards to it, by its id and key");
 }
+
+/// Where `server` is, and the key its router proves itself with.
+fn router_of(server: &str) -> (&'static str, String) {
+    let (address, half) = if server == "srv_1" { ("203.0.113.1", "a1") } else { ("203.0.113.2", "b2") };
+    (address, format!("ed25519:{}", half.repeat(32)))
+}
+
+impl Plane {
+    /// `server` calls in as an agent whose router has a key does, saying `moves` of its moves.
+    async fn calls_in(&self, server: &str, moves: Value) {
+        let (address, router_key) = router_of(server);
+        let hello = json!({"server": server, "address": address, "router_key": router_key, "moves": moves});
+        let (status, claimed) = agent(&self.app, "/v1/agent/claim", hello).await;
+        assert_eq!(status, StatusCode::OK, "{claimed}");
+    }
+
+    /// Whether srv_2's router takes the channel from srv_1's and believes who it says asked.
+    async fn srv_2_takes_what_srv_1_sends_on(&self) -> bool {
+        let path = "/v1/agent/routes?server=srv_2";
+        let (_, table) = call(&self.app, Method::GET, path, None, Some(AGENT_TOKEN)).await;
+        let (address, router_key) = router_of("srv_1");
+        let srv_1 = json!([{"id": "srv_1", "address": address, "router_key": router_key}]);
+        let told = ["routers", "forwarders", "forwarding"].map(|part| table[part].clone());
+        let listed = told == [srv_1.clone(), json!([address]), srv_1];
+        assert!(listed || told.iter().all(|part| part.is_null() || part == &json!([])), "{told:?}");
+        listed
+    }
+}
+
+/// srv_1 may read the switch before srv_2 does. srv_2 then goes by its table from before it, and refused a router that
+/// table did not list, so the visitor got a 502 (`specs/tla/MovedCertificatesMC.must-fail-unlisted.cfg`). The team has
+/// no edge.
+#[tokio::test]
+async fn the_server_an_app_moves_to_takes_what_the_old_one_sends_on_from_the_booking_until_the_move_is_over()
+{
+    for cancelled in [false, true] {
+        let plane = plane().await;
+        // Its visitors would be sent on by srv_1 after the move too.
+        authed(&plane.app, Method::DELETE, "/v1/projects/shop/domains/shop.example.com", None).await;
+        for server in ["srv_1", "srv_2"] {
+            plane.calls_in(server, json!([])).await;
+        }
+        assert!(!plane.srv_2_takes_what_srv_1_sends_on().await, "nothing moves");
+        let id = plane.drain().await;
+        assert!(plane.srv_2_takes_what_srv_1_sends_on().await, "booked");
+        let steps = [("srv_2", "staged"), ("srv_1", "stopped"), ("srv_2", "running")];
+        for (server, reached) in &steps[..if cancelled { 1 } else { 3 }] {
+            plane.calls_in(server, json!([{"id": id.as_str(), "reached": reached}])).await;
+            assert!(plane.srv_2_takes_what_srv_1_sends_on().await, "{reached}");
+        }
+        crate::moving::step_every_team(&plane.state).await;
+        // Past the time a move has to switch, and past the ten minutes the old server sends visitors on.
+        plane.clock.advance(Duration::from_secs(46 * 60));
+        for server in ["srv_1", "srv_2"] {
+            plane.calls_in(server, json!([])).await;
+        }
+        for _ in 0..2 {
+            crate::moving::step_every_team(&plane.state).await;
+        }
+        let over = if cancelled { MovePhase::Cancelled } else { MovePhase::Done };
+        assert_eq!(plane.phase(&id).await, over);
+        assert!(!plane.srv_2_takes_what_srv_1_sends_on().await, "{over:?}");
+    }
+}

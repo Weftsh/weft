@@ -1,4 +1,5 @@
 use super::unnamed;
+use crate::scan::{Strings, at_the_edges};
 
 fn unnamed_in<'a>(sources: &[(&'a str, &str)]) -> Vec<&'a str> {
     unnamed(&sources.iter().map(|(file, text)| (*file, (*text).to_owned())).collect::<Vec<_>>())
@@ -63,6 +64,13 @@ fn a_mod_in_a_string_names_nothing() {
     }
     let path = "const F: &str = r#\"\n#[path = \"promo_tests.rs\"]\n\"#;\nmod other;\n";
     assert_eq!(stripe(&format!("{STRIPE}{path}")), ["crates/adapters/stripe/src/promo_tests.rs"]);
+}
+
+#[test]
+fn is_asked_the_hard_cases() {
+    at_the_edges("#[path = \"promo_tests.rs\"]\nmod promo_tests;", Strings::Skipped, |text| {
+        stripe(&format!("{STRIPE}{text}")).is_empty()
+    });
 }
 
 /// Cargo finds `src/bin/<name>.rs` and `src/bin/<name>/main.rs`, and nothing else below `src/bin/`.

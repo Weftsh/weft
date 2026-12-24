@@ -1,4 +1,5 @@
 use super::{dropped, on_a_free_port, shape, test_code};
+use crate::scan::{Strings, at_the_edges};
 
 fn bound_in(file: &str, text: &str) -> Vec<usize> {
     on_a_free_port(&test_code(file, text))
@@ -98,4 +99,11 @@ fn says_the_file_the_line_and_what_to_take_instead() {
         let problem = &found[at - 2];
         assert!(problem.starts_with(&format!("{file}:{at}: ")) && problem.contains(said), "{problem}");
     }
+}
+
+#[test]
+fn is_asked_the_hard_cases() {
+    let file = "bins/agent/src/client_tests.rs";
+    at_the_edges(SEEN, Strings::Skipped, |text| !bound_in(file, text).is_empty());
+    at_the_edges(GONE, Strings::Skipped, |text| !dropped_in(file, text).is_empty());
 }

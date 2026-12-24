@@ -1,4 +1,5 @@
 use super::*;
+use crate::scan::{Strings, at_the_edges};
 use std::path::Path;
 
 #[test]
@@ -163,4 +164,14 @@ fn a_hop_that_takes_a_callers_word_for_whose_call_it_is_is_flagged() {
         assert!(bad.len() == 1 && bad[0].contains("anyone may send it"), "{header}: {bad:?}");
     }
     assert_eq!(hop(&format!("// never x-forwarded-for, \"x-real-ip\"\n{HOP}")), Vec::<String>::new());
+}
+
+#[test]
+fn is_asked_the_hard_cases() {
+    let either = r#"assert!(text.contains("(rate_limited)") || text.contains("(internal)"), "{text}");"#;
+    at_the_edges(either, Strings::Skipped, |text| !disjunctive_error_contains("t.rs", text).is_empty());
+    let strings = Strings::Read("a header's name is in one");
+    at_the_edges("let _ = headers.get(\"x-real-ip\");", strings, |text| {
+        hop(text).iter().any(|problem| problem.contains("anyone may send it"))
+    });
 }

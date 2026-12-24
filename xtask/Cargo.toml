@@ -10,5 +10,9 @@ publish = false
 [dependencies]
 serde_json.workspace = true
 
+[dev-dependencies]
+# What cucumber reads specs/features with, in the version it takes: `scenarios.rs` is held to it.
+gherkin = "0.16"
+
 [lints]
 workspace = true
