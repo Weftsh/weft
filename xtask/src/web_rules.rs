@@ -73,10 +73,10 @@ fn signed_out_reads(preload: &str, live: &str, routes: &str) -> Vec<String> {
         Err(why) => return vec![format!("{PRELOAD}: {why}, so {LIVE} cannot be held to it")],
     };
     let live = strip_ts_comments(live);
-    let Some(list) = between(&live, "const SIGNED_OUT = [", "]") else {
-        return vec![format!("{LIVE}: no `const SIGNED_OUT = [...]`, so it cannot be held to {PRELOAD}")];
+    let listed = match listed_reads(&live) {
+        Ok(listed) => listed,
+        Err(why) => return vec![format!("{LIVE}: {why}, so it cannot be held to {PRELOAD}")],
     };
-    let listed: Vec<&str> = list.split('"').skip(1).step_by(2).collect();
     let missing = started.iter().filter(|path| !listed.contains(path)).map(|path| {
         format!(
             "{LIVE}: `SIGNED_OUT` lacks `{path}`, which the dashboard's first page reads (`preloadFor` in {PRELOAD}): \
@@ -92,24 +92,44 @@ fn signed_out_reads(preload: &str, live: &str, routes: &str) -> Vec<String> {
     missing.chain(left).collect()
 }
 
-/// The address of each read `preloadFor` starts for `/`, and of the sign-in check.
+/// The addresses in the look's list, which holds them and nothing else.
+fn listed_reads(live: &str) -> Result<Vec<&str>, String> {
+    let list = between(live, "const SIGNED_OUT = [", "];").ok_or("no `const SIGNED_OUT = [...];`")?;
+    let entries = list.split(',').map(str::trim).filter(|entry| !entry.is_empty());
+    let addresses = entries.map(|entry| {
+        let path = entry.strip_prefix('"').and_then(|rest| rest.strip_suffix('"'));
+        path.filter(|path| !path.contains('"'))
+            .ok_or_else(|| format!("`{entry}` in `SIGNED_OUT` is no address"))
+    });
+    addresses.collect()
+}
+
+/// The address of each read `preloadFor` starts for `/`, and of the sign-in check. What stands before its switch and
+/// after it runs for every page, so for `/` too. Prettier's layout says where the switch and the function end.
 fn first_page_reads<'a>(preload: &str, routes: &'a str) -> Result<Vec<&'a str>, String> {
-    let case = preload
-        .split_once("function preloadFor(")
-        .and_then(|(_, body)| between(body, "case \"/\":", "break;"))
-        .ok_or("no `case \"/\":` that ends in `break;` in `preloadFor`")?;
+    let (before, case, after) = between(preload, "function preloadFor(url: URL): void {", "\n}")
+        .and_then(|body| body.split_once("switch (url.pathname) {"))
+        .and_then(|(before, rest)| Some((before, rest.split_once("\n  }")?)))
+        .and_then(|(before, (cases, after))| Some((before, between(cases, "case \"/\":", "break;")?, after)))
+        .ok_or("no `case \"/\":` that ends in `break;` in the `switch (url.pathname)` of `preloadFor(url: URL): void`")?;
     let mut reads = vec![WHO];
-    for statement in case.split(';').map(str::trim).filter(|statement| !statement.is_empty()) {
-        // The code of a part of the page, which is no read of the API.
-        if statement.ends_with(".preload()") {
+    let statements = [before, case, after].into_iter().flat_map(|part| part.split(';')).map(str::trim);
+    for statement in statements.filter(|statement| !statement.is_empty()) {
+        // The code of a part of the page is no read of the API, nor is what the address asks for.
+        let code = statement.strip_suffix(".preload()");
+        if statement == "const asked = askedAt(url)"
+            || code.is_some_and(|part| part.chars().all(char::is_alphanumeric))
+        {
             continue;
         }
+        // One call and no more: its only `)` is its last character.
         let id = statement
             .strip_prefix("preload(\"")
+            .filter(|rest| rest.split_once(')').is_some_and(|(_, left)| left.is_empty()))
             .and_then(|rest| rest.split_once('"'))
             .map(|(id, _)| id)
             .ok_or_else(|| {
-                format!("`{statement}`, for `/` in `preloadFor`, is no `preload(\"...\", ...)`")
+                format!("`{statement}`, for `/` in `preloadFor`, is no plain `preload(\"...\", ...)`")
             })?;
         let path = between(routes, &format!("\"{id}\": [\"GET\", \""), "\"")
             .ok_or_else(|| format!("`{id}`, read for `/`, has no GET address in {}", ROUTES.join(", ")))?;
@@ -289,11 +309,20 @@ mod tests {
       preload("servers.list", {});
       break;
     case "/project/": {
+      if (asked.name) project(asked.name, asked);
+      break;
+    }
+    case "/team/":
+      team(asked);
+      break;
+  }
+}
 "#;
     const LOOK: &str = r#"/** What the dashboard asks before it knows who is there: 401 is the right answer to somebody signed out. */
 const SIGNED_OUT = ["/v1/me", "/v1/projects"];
 "#;
     const ADDRESSES: &str = r#"  "projects.list": ["GET", "/v1/projects"],
+  "jobs.list": ["GET", "/v1/jobs", "name"],
   "servers.connect": ["POST", "/v1/servers", "host", "user?", "port?", "keep_key?"],
   "servers.list": ["GET", "/v1/servers"],
 "#;
@@ -338,5 +367,32 @@ const SIGNED_OUT = ["/v1/me", "/v1/projects"];
         // Reads started somewhere this does not look.
         let elsewhere = FIRST_PAGE.replace("preload(\"servers.list\", {})", "home(asked)");
         says(&elsewhere, LOOK, ADDRESSES, PRELOAD, "`home(asked)`");
+        // One after the switch, which is where a reader that stops at the case is blind.
+        let last = "  if (url.pathname === \"/\") preload(\"jobs.list\", {});\n}\n";
+        let after = FIRST_PAGE.replace("  }\n}\n", &format!("  }}\n{last}"));
+        says(&after, LOOK, ADDRESSES, PRELOAD, "`if (url.pathname === \"/\") preload(");
+        // A list with something in it that is no address, such as one that is commented out.
+        let hidden = LOOK.replace("projects\"", "projects\", /* \"/v1/servers\" */");
+        says(FIRST_PAGE, &hidden, ADDRESSES, LIVE, "`/* \"/v1/servers\" */`");
+    }
+
+    #[test]
+    fn a_read_for_every_page_is_one_of_the_first_pages() {
+        let read = "  preload(\"jobs.list\", {});\n";
+        let above = FIRST_PAGE.replace("  switch (", &format!("{read}  switch ("));
+        let below = FIRST_PAGE.replace("  }\n}\n", &format!("  }}\n{read}}}\n"));
+        let look = LOOK.replace("projects\"", "projects\", \"/v1/servers\"");
+        for preload in [above, below] {
+            let found = signed_out_reads(&preload, &look, ADDRESSES);
+            assert!(matches!(found.as_slice(), [one] if one.contains("lacks `/v1/jobs`")), "{found:?}");
+        }
+    }
+
+    #[test]
+    fn what_is_commented_out_is_neither_read_nor_listed() {
+        let said = "      // preload(\"jobs.list\", {});\n      // It doesn't break; it reads on.\n";
+        let preload = FIRST_PAGE.replace("    case \"/\":\n", &format!("    case \"/\":\n{said}"));
+        let look = LOOK.replace("[\"/v1/me\"", "[\n  // \"/v1/jobs\",\n  \"/v1/servers\",\n  \"/v1/me\"");
+        assert_eq!(signed_out_reads(&preload, &look, ADDRESSES), Vec::<String>::new());
     }
 }
