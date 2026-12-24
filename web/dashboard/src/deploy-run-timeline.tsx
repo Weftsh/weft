@@ -13,12 +13,15 @@ import { useLog } from "./use-log.ts";
 export function DeployRunTimeline({
   name,
   deployment,
+  oldSince,
   defaultOpen = false,
   collapsible = true,
   onOpenLogs,
 }: {
   readonly name: string;
   readonly deployment: Deployment;
+  /** When the deployment was read, once that is old. */
+  readonly oldSince: number | undefined;
   readonly defaultOpen?: boolean;
   /** Finished "Run details" opens the steps directly — no nested Details toggle. */
   readonly collapsible?: boolean;
@@ -53,6 +56,7 @@ export function DeployRunTimeline({
   return (
     <LiveRunTimelineCard
       timeline={timeline}
+      oldSince={oldSince}
       defaultOpen={defaultOpen}
       collapsible={collapsible}
       onOpenLogs={onOpenLogs}

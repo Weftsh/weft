@@ -152,7 +152,7 @@ export function LiveRunTimelineCard({
 }: {
   readonly timeline: RunTimelineView;
   /** When the run was read, once that is old: whether it still runs is not known. */
-  readonly oldSince?: number | undefined;
+  readonly oldSince: number | undefined;
   /** Opens the raw build / install log (Build output, What it ran, …). */
   readonly onOpenLogs?: () => void;
   readonly defaultOpen?: boolean;
