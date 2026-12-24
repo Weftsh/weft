@@ -131,7 +131,7 @@ async fn check_in_turns<S: Stores, B: UptimeProbe + 'static>(
 }
 
 fn tell<S: Stores>(state: &AppState<S>, project: &Project, change: &UptimeChange) {
-    let mut properties = BTreeMap::from([("project".to_owned(), project.name.to_string())]);
+    let mut properties = BTreeMap::from([("project".to_owned(), project.id.to_string())]);
     let event = match change {
         UptimeChange::Down { reason, .. } => {
             properties.insert("reason".to_owned(), reason.clone());

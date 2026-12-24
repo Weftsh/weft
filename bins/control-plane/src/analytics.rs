@@ -2,8 +2,9 @@
 //! (the PRD's gate, "PostHog event for every new user action"), and the funnel's steps the control plane sees
 //! (`signed_in`, `server_connected`, `live_url`). The same layer keeps the audit trail (`crate::audit`): every change
 //! a person makes goes in the activity log under who made it (decision 0029), and every request refused (0190). Off unless the operator sets a PostHog key: a self-hosted
-//! control plane sends nothing anywhere. Events go by team, never by a person's name or login, and are sent
-//! on the side: a failure is logged and changes nothing a request does.
+//! control plane sends nothing anywhere. Events go by team, under an id that says nothing of who it is
+//! (`crate::analytics_id`), never by a person's name or login, and are sent on the side: a failure is logged and changes
+//! nothing a request does.
 
 use std::collections::BTreeMap;
 use std::future::Future;
@@ -57,7 +58,7 @@ impl<S: Stores> AppState<S> {
         let Some(analytics) = self.analytics.clone() else { return };
         let captured = Captured {
             event: event.to_owned(),
-            distinct_id: team.to_string(),
+            distinct_id: self.analytics_id(team),
             properties,
             numbers,
             at: self.clock.now(),

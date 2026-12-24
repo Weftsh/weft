@@ -5,6 +5,7 @@ mod abuse_settings;
 mod agent_report;
 pub mod alerts;
 mod analytics;
+pub mod analytics_id;
 pub mod api_limits;
 mod archives;
 mod audit;

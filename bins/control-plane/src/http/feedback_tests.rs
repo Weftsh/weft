@@ -69,6 +69,7 @@ async fn signed_in_member_feedback_forwards_to_posthog_with_weft_tags_and_no_pii
     };
     app_state.accounts().add_member(&team, "octocat").await.unwrap();
     let session = app_state.accounts().sign_in(user).await.unwrap();
+    let known_by = app_state.analytics_id(&team);
     let app = router(app_state);
 
     let payload = json!({
@@ -87,14 +88,14 @@ async fn signed_in_member_feedback_forwards_to_posthog_with_weft_tags_and_no_pii
     let feedback: Vec<&Captured> = events.iter().filter(|e| e.event == EVENT_NAME).collect();
     assert_eq!(feedback.len(), 1);
     let event = feedback[0];
-    assert_eq!(event.distinct_id, team.to_string());
+    assert_eq!(event.distinct_id, known_by);
     assert_eq!(event.properties["product"], "weft");
     assert_eq!(event.properties["source"], "weft-frontend");
     assert_eq!(event.properties["surface"], "dashboard");
     assert_eq!(event.properties["category"], "bug");
     assert_eq!(event.properties["message"], "Deploy button clipped on mobile");
     assert_eq!(event.properties["page"], "/project/");
-    assert_eq!(event.properties["team"], team.to_string());
+    assert_eq!(event.properties["team"], known_by);
     assert_eq!(event.properties["by"], "member");
     // Decision 0028: never send a person's login, name, or address.
     assert!(!event.properties.values().any(|v| v.contains("octocat") || v.contains("Octo")));

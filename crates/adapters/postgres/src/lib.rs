@@ -7,6 +7,7 @@ mod accounts;
 mod activity;
 mod alerts;
 mod allowances;
+mod analytics_key;
 mod api_tokens;
 mod app_keys;
 mod app_states;

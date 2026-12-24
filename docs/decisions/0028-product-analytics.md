@@ -35,7 +35,19 @@ operation get an event without anyone remembering, and what does a self-hosted c
   discount that still runs. They are sent as text, which PostHog reads as a number when it sums. They are read on the
   side as the plan moves, so nobody who pays waits for them: what cannot be read is left out, the event is sent without
   it, and the log says so (`bins/control-plane/src/plan_moved.rs`).
-- **By team, never by person**: events go under the team's id; no login, name or address is sent.
+- **By team, never by person**: no login, name or address is sent, and no team's or project's name. A person's own team is
+  named after their login (`team_gh_<login>`), so events go under an id that says nothing of who the team is, and that
+  nobody outside can work out (added 2026-12-24, issue 964): `anon_` and the first 24 hexadecimal characters of SHA-256
+  over a key and the team's id (`bins/control-plane/src/analytics_id.rs`). A property that names a team holds that id too,
+  and one that names a project the project's id.
+  - The key is made once, by the migration, and kept in the database (`analytics_key`, one row), so every control plane on
+    it makes the same ids and `WEFT_SECRET_KEY` may change (decision 0176) without changing one. A plain hash would not do:
+    logins are public, so anybody could try them all. A random id kept for each team would need a table of teams, which
+    there is not, and a write as a team's first event is sent.
+  - With a PostHog key and that key unreadable, the control plane does not start: ids of another key would count every
+    team as new. Without a database the key lives as long as the process.
+  - Events sent before stay under the old ids, with no alias to the new ones: an alias would send the login once more.
+  - Whoever runs the control plane finds a team's id with the query in `docs/self-hosting.md`.
 - **Behind a port** (`Analytics`), with a recording fake and a PostHog adapter (`weft-adapter-posthog`, one
   `POST /batch/` per batch with the project's key, which is public by design). Sending is on the side: a
   failure is logged and changes nothing a request does.

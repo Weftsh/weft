@@ -9,6 +9,7 @@ use weft_adapter_github::{GitHubAppClient, GitHubOAuth};
 use weft_adapter_system::{RandomIds, SystemClock};
 use weft_adapter_vercel::VercelApi;
 use weft_adapter_webrisk::WebRisk;
+use weft_control_plane::analytics_id::AnalyticsKey;
 use weft_control_plane::changes::Changes;
 use weft_control_plane::loops::Loops;
 use weft_control_plane::names_publish::publish_names;
@@ -56,9 +57,13 @@ async fn main() -> anyhow::Result<()> {
                 .await
                 .map_err(|e| anyhow::anyhow!("listening for changes on WEFT_DATABASE_URL: {e}"))?;
             let installations = stores.0.clone();
+            // Every control plane on this database knows a team by the same id in product analytics (decision 0028).
+            let analytics_key =
+                AnalyticsKey::read(config.posthog.is_some(), installations.analytics_key()).await?;
             let state = AppState::<Postgres>::new(stores, RandomIds, SystemClock, sealer, &config)
                 .with_changes(changes)
-                .with_database(&installations);
+                .with_database(&installations)
+                .with_analytics_key(analytics_key);
             let state = keyed(state, keys);
             let state = with_weft_app(state, &config, installations)?;
             serve(with_github(state, &config), &config, telemetry, logs).await

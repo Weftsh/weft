@@ -300,8 +300,7 @@ async fn attribute_signup<S: Stores>(
         &weft_domain::TeamId::own(&kept.referrer),
         "referred_signup_attributed",
         std::collections::BTreeMap::from([
-            ("referred_team".to_owned(), team.to_string()),
-            ("referred_login".to_owned(), login.to_string()),
+            ("referred_team".to_owned(), state.analytics_id(team)),
             ("code".to_owned(), kept.code),
         ]),
     );
