@@ -45,6 +45,19 @@ Feature: Agents update themselves, in stages
     And `weft agents rollout` says it halted because a server "runs 1.4.0, but 2 app(s) that answered before it no longer do"
     And a server that never took it is told nothing
 
+  Scenario: A team reads once which of its apps a release broke, and the operator how many
+    Given 1 server has called in on agent "1.3.0"
+    And I ran `weft projects create shop --repo acme/shop`
+    And every server has claimed work
+    And the servers told to take it claim work on agent "1.4.0"
+    When one server that took it claims work on agent "1.4.0", saying that the app of shop stopped answering
+    Then that server is told to go back
+    And its team's activity log says once "srv_000 goes back to the Weft release it ran before 1.4.0"
+    And its team's activity log says once "shop answered before it took 1.4.0, and has not for ten minutes since"
+    When one server that took it claims work on agent "1.4.0", saying that the app of shop stopped answering
+    Then its team's activity log says once "shop answered before it took 1.4.0, and has not for ten minutes since"
+    And `weft agents rollout` says that 1 app stopped answering, and does not name shop
+
   Scenario: A release that breaks one team's apps goes back from that team's servers, and on to the others'
     Given 9 servers of 3 teams have called in on agent "1.3.0"
     And every server has claimed work

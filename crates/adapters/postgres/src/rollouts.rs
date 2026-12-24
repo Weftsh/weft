@@ -4,8 +4,9 @@
 
 use std::collections::BTreeMap;
 
+use sqlx::{Postgres, Transaction};
 use weft_domain::{Health, Rollout, ServerId, Stage, Taken, TeamId};
-use weft_ports::{RolloutStore, RolloutStoreError};
+use weft_ports::{RolloutStore, RolloutStoreError, TellsOfRollout, Word};
 
 use crate::{PgStores, corrupt, readable};
 
@@ -112,70 +113,108 @@ impl RolloutStore for PgStores {
     }
 
     async fn save(&self, rollout: &Rollout, revision: Option<u64>) -> Result<Option<u64>, RolloutStoreError> {
-        let Columns { servers, teams, previous, at, health, healthy_at, detail } =
-            Columns::of(rollout.taken())?;
-        let started_at = signed(rollout.started_at)?;
-        let finished_at = rollout.finished_at.map(signed).transpose()?;
-        let stage_at = rollout.stage_at.map(signed).transpose()?;
         let mut tx = self.pool.begin().await.map_err(unavailable)?;
-        let saved: Option<i64> = match revision {
-            None => sqlx::query_scalar(
-                "INSERT INTO agent_rollouts (id, revision, version, stage, halted, halted_because, started_at, \
-                 finished_at, stage_at) VALUES (1, 1, $1, $2, $3, $4, $5, $6, $7) ON CONFLICT (id) DO NOTHING \
-                 RETURNING revision",
-            ),
-            Some(_) => sqlx::query_scalar(
-                "UPDATE agent_rollouts SET revision = revision + 1, version = $1, stage = $2, halted = $3, \
-                 halted_because = $4, started_at = $5, finished_at = $6, stage_at = $7 \
-                 WHERE id = 1 AND revision = $8 RETURNING revision",
-            ),
-        }
-        .bind(&rollout.version)
-        .bind(rollout.stage.as_str())
-        .bind(rollout.halted)
-        .bind(rollout.halted_because.as_deref())
-        .bind(started_at)
-        .bind(finished_at)
-        .bind(stage_at)
-        .bind(revision.map(signed).transpose()?)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(unavailable)?;
-        let Some(saved) = saved else {
-            // Another save came first: let go of anything locked before saying so.
-            tx.rollback().await.map_err(unavailable)?;
-            return Ok(None);
-        };
-        sqlx::query("DELETE FROM agent_rollout_servers WHERE NOT (server = ANY($1::text[]))")
-            .bind(&servers)
-            .execute(&mut *tx)
-            .await
-            .map_err(unavailable)?;
-        sqlx::query(
-            "INSERT INTO agent_rollout_servers (server, team, previous, taken_at, health, healthy_at, detail) \
-             SELECT * FROM UNNEST($1::text[], $2::text[], $3::text[], $4::bigint[], $5::text[], $6::bigint[], \
-             $7::text[]) \
-             ON CONFLICT (server) DO UPDATE SET team = EXCLUDED.team, previous = EXCLUDED.previous, \
-             taken_at = EXCLUDED.taken_at, health = EXCLUDED.health, healthy_at = EXCLUDED.healthy_at, \
-             detail = EXCLUDED.detail \
-             WHERE (agent_rollout_servers.team, agent_rollout_servers.previous, agent_rollout_servers.taken_at, \
-             agent_rollout_servers.health, agent_rollout_servers.healthy_at, agent_rollout_servers.detail) \
-             IS DISTINCT FROM (EXCLUDED.team, EXCLUDED.previous, EXCLUDED.taken_at, EXCLUDED.health, \
-             EXCLUDED.healthy_at, EXCLUDED.detail)",
-        )
-        .bind(&servers)
-        .bind(&teams)
-        .bind(&previous)
-        .bind(&at)
-        .bind(&health)
-        .bind(&healthy_at)
-        .bind(&detail)
-        .execute(&mut *tx)
-        .await
-        .map_err(unavailable)?;
-        tx.commit().await.map_err(unavailable)?;
-        Ok(Some(unsigned(saved)?))
+        let saved = write(&mut tx, rollout, revision).await;
+        end(tx, saved).await
     }
+}
+
+impl TellsOfRollout<PgStores> for PgStores {
+    async fn save_telling(
+        &self,
+        _: &PgStores,
+        rollout: &Rollout,
+        revision: Option<u64>,
+        word: &Word,
+    ) -> Result<Option<u64>, RolloutStoreError> {
+        let mut tx = self.pool.begin().await.map_err(unavailable)?;
+        let mut saved = write(&mut tx, rollout, revision).await;
+        if let Ok(Some(_)) = saved
+            && let Err(error) = crate::tells::say(&mut tx, word).await
+        {
+            saved = Err(unavailable(error));
+        }
+        end(tx, saved).await
+    }
+}
+
+/// Keeps what `tx` holds if the rollout was `saved` in it. Otherwise it is undone here, not left to the drop: the
+/// rollout's row may be locked until it is.
+async fn end(
+    tx: Transaction<'static, Postgres>,
+    saved: Result<Option<u64>, RolloutStoreError>,
+) -> Result<Option<u64>, RolloutStoreError> {
+    match saved {
+        Ok(Some(_)) => tx.commit().await.map_err(unavailable)?,
+        Ok(None) | Err(_) => tx.rollback().await.map_err(unavailable)?,
+    }
+    saved
+}
+
+/// Writes `rollout` in `tx` over what was read at `revision`; `None` if another save came first.
+async fn write(
+    tx: &mut Transaction<'_, Postgres>,
+    rollout: &Rollout,
+    revision: Option<u64>,
+) -> Result<Option<u64>, RolloutStoreError> {
+    let Columns { servers, teams, previous, at, health, healthy_at, detail } = Columns::of(rollout.taken())?;
+    let started_at = signed(rollout.started_at)?;
+    let finished_at = rollout.finished_at.map(signed).transpose()?;
+    let stage_at = rollout.stage_at.map(signed).transpose()?;
+    let saved: Option<i64> = match revision {
+        None => sqlx::query_scalar(
+            "INSERT INTO agent_rollouts (id, revision, version, stage, halted, halted_because, started_at, \
+             finished_at, stage_at) VALUES (1, 1, $1, $2, $3, $4, $5, $6, $7) ON CONFLICT (id) DO NOTHING \
+             RETURNING revision",
+        ),
+        Some(_) => sqlx::query_scalar(
+            "UPDATE agent_rollouts SET revision = revision + 1, version = $1, stage = $2, halted = $3, \
+             halted_because = $4, started_at = $5, finished_at = $6, stage_at = $7 \
+             WHERE id = 1 AND revision = $8 RETURNING revision",
+        ),
+    }
+    .bind(&rollout.version)
+    .bind(rollout.stage.as_str())
+    .bind(rollout.halted)
+    .bind(rollout.halted_because.as_deref())
+    .bind(started_at)
+    .bind(finished_at)
+    .bind(stage_at)
+    .bind(revision.map(signed).transpose()?)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(unavailable)?;
+    let Some(saved) = saved else {
+        return Ok(None);
+    };
+    sqlx::query("DELETE FROM agent_rollout_servers WHERE NOT (server = ANY($1::text[]))")
+        .bind(&servers)
+        .execute(&mut **tx)
+        .await
+        .map_err(unavailable)?;
+    sqlx::query(
+        "INSERT INTO agent_rollout_servers (server, team, previous, taken_at, health, healthy_at, detail) \
+         SELECT * FROM UNNEST($1::text[], $2::text[], $3::text[], $4::bigint[], $5::text[], $6::bigint[], \
+         $7::text[]) \
+         ON CONFLICT (server) DO UPDATE SET team = EXCLUDED.team, previous = EXCLUDED.previous, \
+         taken_at = EXCLUDED.taken_at, health = EXCLUDED.health, healthy_at = EXCLUDED.healthy_at, \
+         detail = EXCLUDED.detail \
+         WHERE (agent_rollout_servers.team, agent_rollout_servers.previous, agent_rollout_servers.taken_at, \
+         agent_rollout_servers.health, agent_rollout_servers.healthy_at, agent_rollout_servers.detail) \
+         IS DISTINCT FROM (EXCLUDED.team, EXCLUDED.previous, EXCLUDED.taken_at, EXCLUDED.health, \
+         EXCLUDED.healthy_at, EXCLUDED.detail)",
+    )
+    .bind(&servers)
+    .bind(&teams)
+    .bind(&previous)
+    .bind(&at)
+    .bind(&health)
+    .bind(&healthy_at)
+    .bind(&detail)
+    .execute(&mut **tx)
+    .await
+    .map_err(unavailable)?;
+    Ok(Some(unsigned(saved)?))
 }
 
 #[cfg(test)]

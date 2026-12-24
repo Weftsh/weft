@@ -158,7 +158,9 @@ pub use spreads::SpreadStore;
 pub use ssh_installs::{InstallBegun, SshInstallStore};
 pub use storage::{Buckets, StorageStore, StorageStoreError};
 pub use stripe_events::{StripeEvent, StripeEventStore, TakenEvent};
-pub use tells::{EndOf, Mail, Recorded, TellsOfServers, TellsOfTakedowns, TellsOfUptime, Word};
+pub use tells::{
+    EndOf, Mail, Recorded, TellsOfRollout, TellsOfServers, TellsOfTakedowns, TellsOfUptime, Word,
+};
 pub use toolchains::{Provided, ToolchainError, ToolchainPart, Toolchains};
 pub use uploads::{UploadStore, UploadStoreError};
 pub use uptime::{UptimeProbe, UptimeRecord, UptimeStore, UptimeStoreError};
