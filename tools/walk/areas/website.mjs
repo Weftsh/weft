@@ -35,7 +35,9 @@ await step("every page answers, and what programs read is there", async () => {
   const referral = await ask(`${AT}/r/abc123`);
   equal([referral.status, referral.headers.location], [302, "/?ref=abc123"], "a referral link");
 });
-await step("every page looks right at 1280 and 375: no console error, no failed request, nothing scrolling sideways", async () => {
+
+for (let round = 1; round <= 14; round += 1)
+await step(`round ${round}: every page looks right at 1280 and 375: no console error, no failed request, nothing scrolling sideways`, async () => {
   const looks = [[1280, 900], [375, 800]].map(async ([width, height]) =>
     lookAtEach(await person({ width, height }), PAGES.map((at) => [at, `${AT}${at}`]), {
       counts: ours,
@@ -43,7 +45,7 @@ await step("every page looks right at 1280 and 375: no console error, no failed 
     }));
   const faults = (await Promise.all(looks)).flat();
   equal(faults, [], "faults");
-}, { timeout: 120_000 });
+}, { timeout: 170_000 });
 await step("the tools work in the browser: savings, a vercel.json, a server's size, a domain, a Dockerfile, the badge", async () => {
   const page = await person();
   const see = async (selector, held) => {

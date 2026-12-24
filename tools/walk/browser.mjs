@@ -1,6 +1,7 @@
 // A person's browser: Chromium through Playwright, reaching *.weft.localhost through srv_a's router, with every console
 // error, failed request and page error it met kept.
 import { stripVTControlCharacters } from "node:util";
+import { autopsy, log } from "./probe.mjs";
 import { OUT, playwright, until, write } from "./lib.mjs";
 
 let running;
@@ -111,9 +112,13 @@ export async function still(page) {
 export const words = async (page) => (await page.locator("body").innerText()).replace(/\s+\n/g, "\n").replace(/[ \t]+/g, " ");
 /** A picture of the whole page. One that does not come fails with the address and the width it was to be of. */
 export async function shot(page, name, options = {}) {
+  const from = Date.now();
   try {
-    return await page.screenshot({ path: `${OUT}/shots/${name}.png`, fullPage: true, animations: "disabled", ...options });
+    const got = await page.screenshot({ path: `${OUT}/shots/${name}.png`, fullPage: true, animations: "disabled", ...options });
+    if (Date.now() - from > 2500) log("slow picture", page.url(), page.viewportSize()?.width, Date.now() - from, "ms");
+    return got;
   } catch (error) {
+    if (/Timeout/.test(error.message)) await autopsy(page, name).catch((e) => log("autopsy", e.message));
     throw new Error(`no picture of ${page.url()} at ${page.viewportSize()?.width}: ${briefly(error)}`, { cause: error });
   }
 }

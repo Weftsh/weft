@@ -93,6 +93,7 @@ runs:
         }
         code=0
         if [ "$LOG" = true ]; then walk | tee target/walk/walk.log || code=$?; else walk > target/walk/walk.log || code=$?; fi
+        sudo cat target/walk/said/website.txt
         case $code in 0) ended=passed ;; 1) ended=failed ;; 2) ended=not-started ;; *) ended=stopped ;; esac
         echo "ended=$ended" >> "$GITHUB_OUTPUT"
         exit "$code"
