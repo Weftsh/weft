@@ -276,7 +276,8 @@ export async function installKey(person, id) {
  * `plain`: over HTTP alone, as srv_a: a browser signs in to a preview of its on the port it asked. `env`: more of its agent's settings. `cgroups`: of its own, for one that will run what another here runs too. `host`: a folder whose `etc`, `run`, `usr/bin` and `var/lib` its agent finds laid over this machine's (`laid`).
  */
 export async function server(person, { name, address, memory, acme, internet, plain, host, cgroups, env, certified = [] }) {
-  const connected = await person.weft(["--json", "servers", "connect", address, "--user", "deploy", "--port", "2222"], { code: 0 });
+  // Nothing takes SSH there, so its key is kept: given up, it would go, and be written down, at a moment of its own.
+  const connected = await person.weft(["--json", "servers", "connect", address, "--user", "deploy", "--port", "2222", "--keep-key"], { code: 0 });
   const said = connected.json();
   const id = said.id ?? said.server?.id;
   check(id, `no id in ${connected.out.slice(0, 300)}`);

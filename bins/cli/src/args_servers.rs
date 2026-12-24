@@ -33,8 +33,8 @@ pub enum ServersCommand {
         /// The SSH port [default: 22]
         #[arg(long)]
         port: Option<String>,
-        /// Weft keeps its SSH key to the server, as it does when this is left out; `weft servers revoke-key` takes a
-        /// kept key off
+        /// Weft keeps its SSH key to the server. Left out, Weft takes the key off again once the server's agent has
+        /// called in after the install
         #[arg(long)]
         keep_key: bool,
     },

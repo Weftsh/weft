@@ -101,10 +101,8 @@ pub enum InstallError {
     Unsafe(#[from] UnsafeSetting),
     #[error("the server's key does not open: it was sealed under another WEFT_SECRET_KEY")]
     KeyDoesNotOpen,
-    /// Its key was revoked (decision 0070): a new one has to be made and added first.
-    #[error(
-        "Weft holds no SSH key for {0} since it was revoked: `weft servers rotate-key {0}` makes one to add"
-    )]
+    /// Its key was revoked (decision 0070) or given up (0251): a new one has to be made and added first.
+    #[error("Weft holds no SSH key for {0}: `weft servers rotate-key {0}` makes one to add")]
     NoKey(ServerId),
     /// The key was rotated between the moment the install read it and the moment it began.
     #[error(
@@ -119,6 +117,8 @@ pub struct Installed {
     pub server: ServerId,
     pub check: ServerCheck,
     pub log: String,
+    /// Whether Weft keeps its key to the server, as this install or the team before it said (decision 0251).
+    pub keeps_key: bool,
 }
 
 /// Where the agent will call, for which team, and which release to install: everything the script needs but
@@ -262,7 +262,8 @@ where
                 "how an install over SSH ended was not written down: it counts as failed 12 minutes after it began"
             );
         }
-        ended
+        let (check, log) = ended?;
+        Ok(Installed { server, check, log, keeps_key: keep_key || connection.keep_key })
     }
 
     /// Writes the install down as begun, if the server's key is still `public_key`, which it read.
@@ -288,7 +289,8 @@ where
     }
 
     /// Every sign-in of an install that has begun: with the `password`, if one is given, to add the key, and then with
-    /// the key, of which `public` and `private` are the halves, to check the server and to run the `script`.
+    /// the key, of which `public` and `private` are the halves, to check the server and to run the `script`. What the
+    /// server is, and what the script said.
     async fn run(
         &self,
         connection: &ServerConnection,
@@ -296,7 +298,7 @@ where
         release: &Release<'_>,
         script: &str,
         password: Option<&str>,
-    ) -> Result<Installed, InstallError> {
+    ) -> Result<(ServerCheck, String), InstallError> {
         let server = &connection.id;
         let mut host_key = connection.host_key.clone();
         if let Some(password) = password {
@@ -340,7 +342,7 @@ where
         if ran.status != Some(0) {
             return Err(InstallError::ScriptFailed { status: ran.status, log });
         }
-        Ok(Installed { server: server.clone(), check, log })
+        Ok((check, log))
     }
 }
 

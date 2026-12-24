@@ -141,6 +141,7 @@ pub(crate) fn static_checks(root: &Path) -> Result {
     problems.extend(crate::hygiene_root::shape(root));
     problems.extend(crate::started_by_path::shape(root, &files));
     problems.extend(crate::team_sql::shape(root));
+    problems.extend(crate::timed_steps::shape(root, &files));
     problems.extend(changelog::shape(root));
     problems.extend(migrations::shape(root));
     problems.extend(packages.iter().filter(|p| p.description.is_none()).map(|p| {

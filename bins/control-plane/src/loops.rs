@@ -9,18 +9,25 @@ use std::any::Any;
 use std::collections::HashMap;
 use std::future::Future;
 
-use tokio::task::{Id, JoinError, JoinSet};
+use tokio::sync::watch;
+use tokio::task::{AbortHandle, Id, JoinError, JoinSet};
 use tracing::Instrument;
 use weft_adapter_fetch::HttpProbe;
 use weft_application::key_ring::KeyPhase;
 
 use crate::{AppState, Stores};
 
+/// Turns true once the control plane stops, for a loop that then finishes what it has under way.
+pub type Stopping = watch::Receiver<bool>;
+
 /// The loops the control plane started, each by its name.
 #[derive(Debug, Default)]
 pub struct Loops {
     running: JoinSet<()>,
     names: HashMap<Id, &'static str>,
+    /// Those that stop where they stand.
+    dropped: Vec<AbortHandle>,
+    stopping: watch::Sender<bool>,
 }
 
 impl Loops {
@@ -42,6 +49,9 @@ impl Loops {
         loops.start("background jobs' upkeep", crate::job_upkeep::run(state.clone()));
         loops.start("uploads' sweep", crate::upload_sweep::run(state.clone()));
         loops.start("deleted projects' sweep", crate::left_behind::run(state.clone()));
+        loops.start_finishing("SSH keys given up", |stopping| {
+            crate::ssh_keys_given_up::run(state.clone(), stopping)
+        });
         loops.start("deleted branches' previews", crate::deleted_branches::run(state.clone()));
         loops.start("moves", crate::moving::run(state.clone()));
         loops.start("servers' standing", crate::offline::run(state.clone(), probe.direct()));
@@ -69,6 +79,26 @@ impl Loops {
     pub fn start(&mut self, name: &'static str, work: impl Future<Output = ()> + Send + 'static) {
         let started = self.running.spawn(work);
         self.names.insert(started.id(), name);
+        self.dropped.push(started);
+    }
+
+    /// Starts a loop that must not be stopped halfway: it is told when the control plane stops, and `finish` waits for
+    /// it. The control plane is started again only after that, so it has to end within seconds, whoever it waits on.
+    pub fn start_finishing<F>(&mut self, name: &'static str, work: impl FnOnce(Stopping) -> F)
+    where
+        F: Future<Output = ()> + Send + 'static,
+    {
+        let started = self.running.spawn(work(self.stopping.subscribe()));
+        self.names.insert(started.id(), name);
+    }
+
+    /// Stops every loop: those started with `start_finishing` once they have finished, the others where they stand.
+    pub async fn finish(mut self) {
+        self.stopping.send_replace(true);
+        for one in &self.dropped {
+            one.abort();
+        }
+        while self.running.join_next().await.is_some() {}
     }
 
     /// Waits for the first loop to end, and says which and how; while none was started, waits for ever.
@@ -175,6 +205,21 @@ mod tests {
             ended.as_deref(),
             Ok("the other control planes' changes loop panicked: failed printing to stderr")
         );
+    }
+
+    /// A control plane that stops waits for the loop that finishes its work, and for no other.
+    #[tokio::test]
+    async fn stopping_lets_a_loop_finish_what_it_has_under_way_and_drops_the_others() {
+        let (done, was_done) = tokio::sync::oneshot::channel();
+        let mut loops = Loops::default();
+        loops.start("autoscaler", steady());
+        loops.start_finishing("SSH keys given up", |mut stopping| async move {
+            stopping.wait_for(|stopping| *stopping).await.expect("told while the loops are held");
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            done.send(()).unwrap();
+        });
+        assert!(tokio::time::timeout(Duration::from_secs(10), loops.finish()).await.is_ok());
+        assert_eq!(was_done.await, Ok(()));
     }
 
     #[tokio::test]

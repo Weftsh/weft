@@ -15,8 +15,7 @@ use crate::scenario_steps;
 #[path = "scenario_reader.rs"]
 mod reader;
 
-use reader::read;
-pub(crate) use reader::{Scenario, Step};
+pub(crate) use reader::{Scenario, Step, read};
 
 const FEATURES: &str = "specs/features/";
 /// Where the tags stand whose scenarios a script carries out.

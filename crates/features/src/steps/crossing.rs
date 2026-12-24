@@ -16,10 +16,10 @@ use serde_json::Value;
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use weft_adapter_crypto::RouterKey;
 use weft_contracts::ROUTER_KEY_FILE;
-use weft_domain::{EnvTarget, ServerId, TeamId};
-use weft_ports::MoveStore as _;
+use weft_domain::{EnvTarget, ServerId, SpreadEvent, SpreadPhase, TeamId};
+use weft_ports::{Clock as _, MoveStore as _, SpreadStore as _};
 
-use super::networks::revision;
+use super::networks::{call_from, revision};
 use super::places::channel_at;
 use super::pool::{WITHIN, join_at, server};
 use super::projects::weft;
@@ -27,6 +27,7 @@ use crate::world::{TOKEN, Weft};
 
 const FIRST: &str = "srv_1";
 const SECOND: &str = "srv_2";
+const THIRD: &str = "srv_3";
 
 /// What a router asks for, by SNI, to reach another router's channel rather than an app, and the header in it that
 /// names the app that called (`weft_router::hop`).
@@ -121,6 +122,81 @@ async fn both_refresh(world: &mut Weft) {
             assert!(Instant::now() < deadline, "{id}'s table names no call across servers: {table}");
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
+    }
+}
+
+/// web's id, and where it spreads to.
+async fn web_on_the_third(world: &Weft) -> (weft_domain::ProjectId, ServerId) {
+    let state = world.control_plane.as_ref().expect("the control plane is not running");
+    let web = state.projects().get(&TeamId::first(), "web").await.unwrap().id;
+    (web, ServerId::parse(THIRD).unwrap())
+}
+
+/// Spread by the store's compare-and-set, as the autoscaler spreads a busy server's production, until the third
+/// server's agent has built it, runs it and says so.
+#[given("web's production spreads to a third server")]
+async fn web_spreads_to_a_third(world: &mut Weft) {
+    let address = IpAddr::V4(Ipv4Addr::new(127, 0, 0, 3));
+    let channel = channel_at(world, address);
+    join_at(world, THIRD, 4096, address, Some(channel)).await;
+    let state = world.control_plane.clone().expect("the control plane is not running");
+    let (web, third) = web_on_the_third(world).await;
+    super::spreads::spread(world, web.clone(), third).await;
+    let deadline = Instant::now() + WITHIN;
+    loop {
+        let spreads = state.servers.spreads_of(std::slice::from_ref(&web)).await.unwrap();
+        if spreads.iter().any(|spread| spread.phase == SpreadPhase::Serving) {
+            break;
+        }
+        assert!(Instant::now() < deadline, "web never served from {THIRD}: {spreads:?}");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+/// Asked again until the second server, which takes its own turns, has read of the spread.
+#[then(regex = r#"^web's production on the third server gets "([^"]+)" from "http://([^/"]+)(/[^"]*)"$"#)]
+async fn gets_on_the_third(world: &mut Weft, text: String, host: String, path: String) {
+    let (data, deadline) = (data_of(world, THIRD), Instant::now() + WITHIN);
+    loop {
+        let answer = call_from(world, data, ("web", "production"), &host, &path).await;
+        if answer == (200, text.clone()) {
+            break;
+        }
+        assert!(Instant::now() < deadline, "it was answered {answer:?}");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+/// It leaves, and is gone once its names are and nothing can still send to it, as the moves loop takes it.
+#[when("web's spread on the third server is gone")]
+async fn the_spread_is_gone(world: &mut Weft) {
+    let state = world.control_plane.clone().expect("the control plane is not running");
+    let (web, third) = web_on_the_third(world).await;
+    assert!(state.servers.advance_spread(&web, &third, SpreadEvent::End).await.unwrap(), "it does not leave");
+    let now = state.clock.now();
+    assert!(state.servers.names_left(&web, &third, now).await.unwrap(), "its names do not leave it");
+    assert!(state.servers.advance_spread(&web, &third, SpreadEvent::Gone).await.unwrap(), "it is not gone");
+    state.changes.announce(Some(&TeamId::first())).await;
+}
+
+/// The third server's router's own key opens the channel no more, or opens it to a refusal, once the second server,
+/// which takes its own turns, has read that the spread is gone.
+#[then(
+    "the second server's router takes no more calls from the third server, saying it is web's production calling"
+)]
+async fn takes_no_more_calls_from_the_third(world: &mut Weft) {
+    let (_, web) = revision(world, "web", "production").await;
+    let port = world.https.expect("the first server serves no HTTPS").port();
+    let channel = SocketAddr::new(IpAddr::V4(Ipv4Addr::new(127, 0, 0, 2)), port);
+    let key = RouterKey::kept_at(&data_of(world, THIRD).join(ROUTER_KEY_FILE)).unwrap();
+    let deadline = Instant::now() + WITHIN;
+    loop {
+        let answer = through_the_channel(channel, Some(key.certificate(HOP_NAME).unwrap()), &web).await;
+        if answer.starts_with("refused") {
+            break;
+        }
+        assert!(Instant::now() < deadline, "it was answered: {answer}");
+        tokio::time::sleep(Duration::from_millis(20)).await;
     }
 }
 

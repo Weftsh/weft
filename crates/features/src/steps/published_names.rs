@@ -42,6 +42,7 @@ async fn hears_of_the_name(world: &mut Weft, host: String) {
     let host = super::hosts::scoped_host(world, &host).await;
     let routes = world.agent_data.as_ref().expect("no server is connected").path().join("routes.json");
     let mut heard = None;
+    // ast-grep-ignore: test-wait-counted-in-looks -- limited by looks, not by a time: #924.
     for _ in 0..100 {
         let agent = Arc::clone(world.agent.as_ref().expect("no server is connected"));
         tokio::task::spawn_blocking(move || agent.run_once()).await.unwrap().unwrap();

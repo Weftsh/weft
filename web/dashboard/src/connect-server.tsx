@@ -22,7 +22,7 @@ export function ConnectServer({ onConnected }: { onConnected: (said: string) => 
     const fields = new FormData(form);
     const text = (name: string) => String(fields.get(name) ?? "").trim();
     const [host, user, port] = [text("host"), text("user"), text("port")];
-    // Sent either way: left out, the API keeps the key.
+    // Sent either way, as it was chosen here.
     const keep_key = fields.has("keep_key");
     setError(undefined);
     setPending(true);
@@ -75,7 +75,7 @@ export function ConnectServer({ onConnected }: { onConnected: (said: string) => 
             name="keep_key"
             value="yes"
             label="Keep Weft's SSH key after the install"
-            description="Nothing routine needs it: builds, deploys and sleep go through the server's agent. For now Weft holds it either way, until you revoke it."
+            description="Left off, Weft gives the key up once the server's agent has called in. Nothing routine needs it."
           />
         </div>
       </Advanced>

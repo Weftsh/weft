@@ -177,7 +177,7 @@ fn removes_a_server_whose_key_was_revoked_and_says_weft_could_not_take_itself_of
     let held = KeySeen::Key(&world.connection.key.as_ref().unwrap().public_key);
     assert!(block_on(world.store.swap_key(&TeamId::first(), &world.connection.id, held, None)).unwrap());
     let taken = remove(&world).unwrap();
-    assert_eq!(taken, TakenOff::Not("Weft holds no SSH key for it since it was revoked".to_owned()));
+    assert_eq!(taken, TakenOff::Not("Weft holds no SSH key for it".to_owned()));
     assert!(ran(&world).is_empty());
     assert!(retired(&world) && !still_connected(&world));
 }
