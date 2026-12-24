@@ -8,7 +8,7 @@ use std::slice::from_ref;
 
 use weft_domain::{
     AliasError, EnvTarget, Need, Placement, ProductionAlias, Project, ProjectId, Revision, RevisionId,
-    RevisionStatus, ServerCapacity, place,
+    RevisionStatus, ServerCapacity, ServerId, place,
 };
 use weft_ports::{
     Clock, DeploymentStore, Ids, JobQueue, MoveStore, ServerStore, ServerStoreError, SpreadStore,
@@ -120,7 +120,8 @@ impl<S: ServerStore + MoveStore + SpreadStore + ?Sized, C: Clock + ?Sized> Placi
     /// production deploy would go, whose server builds it again; and where that is nowhere, with the previews all the
     /// same, whose server runs it already. One with no commit, deployed from a folder, another server only takes from
     /// the team's bucket, where there is one and it holds the build (`Builds::rebuild`), so its production goes with
-    /// the previews whatever their server takes.
+    /// the previews whatever their server takes. The store checks the room again as it records the placement; it is told
+    /// to pass that by only where production goes with the previews whatever room is left.
     async fn place_production(
         &self,
         ours: &[Project],
@@ -134,17 +135,28 @@ impl<S: ServerStore + MoveStore + SpreadStore + ?Sized, C: Clock + ?Sized> Placi
         }
         let previews = its.into_iter().next().map(|p| p.server);
         let need = Need::for_environment(environment);
-        let chosen = if previews.is_some() && serves.commit.is_none() {
-            previews
-        } else {
-            let room = self.room_beside(ours, project).await?;
-            let there: Vec<_> = room.iter().filter(|c| Some(&c.id) == previews.as_ref()).cloned().collect();
-            place(&need, &there).or_else(|_| place(&need, &room)).ok().or(previews)
+        let on = |server: ServerId| Placement {
+            project: project.id.clone(),
+            environment,
+            server,
+            memory_mb: need.memory_mb,
+            placed_at: self.clock.now(),
         };
-        if let Some(server) = chosen {
-            let (project, placed_at) = (project.id.clone(), self.clock.now());
-            let memory_mb = need.memory_mb;
-            self.servers.place(Placement { project, environment, server, memory_mb, placed_at }).await?;
+        if previews.is_none() || serves.commit.is_some() {
+            let mut room = self.room_beside(ours, project).await?;
+            loop {
+                let there: Vec<_> =
+                    room.iter().filter(|c| Some(&c.id) == previews.as_ref()).cloned().collect();
+                let Ok(server) = place(&need, &there).or_else(|_| place(&need, &room)) else { break };
+                if self.servers.place(on(server.clone())).await?.is_some() {
+                    return Ok(());
+                }
+                // Its room was taken, or it stopped standing active, since that look: the next best, without it.
+                room.retain(|c| c.id != server);
+            }
+        }
+        if let Some(server) = previews {
+            self.servers.place_regardless(on(server)).await?;
         }
         Ok(())
     }

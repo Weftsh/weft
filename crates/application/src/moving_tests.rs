@@ -383,6 +383,8 @@ mod kinds;
 mod labels;
 #[path = "lingering_tests.rs"]
 mod lingering_forwards;
+#[path = "moving_room_tests.rs"]
+mod room;
 #[path = "moving_spreads_tests.rs"]
 mod spreads;
 #[path = "moving_stops_tests.rs"]

@@ -11,9 +11,11 @@ use weft_domain::{
 use weft_ports::{ServerStoreError, SpreadStore};
 
 use crate::lock;
+use crate::room::{fits, taken};
 use crate::servers::MemoryServers;
 
-type Spreads = BTreeMap<(ProjectId, ServerId), Spread>;
+/// By project and server.
+pub(crate) type Spreads = BTreeMap<(ProjectId, ServerId), Spread>;
 
 /// What a drain does to the spreads on `server`: a starting one ends at once, a serving one leaves.
 pub(crate) fn drain(spreads: &mut Spreads, server: &ServerId) {
@@ -55,16 +57,7 @@ impl SpreadStore for MemoryServers {
         if app_moving || busy(&spread.server, &moving) || spreads.contains_key(&key) {
             return Ok(false);
         }
-        let held = placements
-            .values()
-            .filter(|p| p.server == spread.server)
-            .map(|p| p.memory_mb)
-            .chain(
-                moving.iter().filter(|m| m.phase.holds_room() && m.to == spread.server).map(|m| m.memory_mb),
-            )
-            .chain(spreads.values().filter(|s| s.server == spread.server).map(|s| s.memory_mb))
-            .fold(0, u64::saturating_add);
-        if target.memory_mb.is_some_and(|total| held.saturating_add(home.memory_mb) > total) {
+        if !fits(target, taken(&spread.server, &placements, &moves, &spreads), home.memory_mb) {
             return Ok(false);
         }
         let started =

@@ -9,6 +9,7 @@ use weft_domain::{
 use weft_ports::{ServerStore, ServerStoreError};
 
 use crate::lock;
+use crate::room::{fits, taken};
 
 /// Servers, their connections, the placements of apps on them, the moves between them (`crate::moves`), each
 /// team's edge (`crate::edges`), the DNS-01 challenges servers asked for (`crate::challenges`), productions'
@@ -167,16 +168,11 @@ impl ServerStore for MemoryServers {
     // Every compare-and-set takes the servers' lock, then the placements', then the moves', then the spreads', as
     // one transaction would.
     async fn place(&self, placement: Placement) -> Result<Option<Placement>, ServerStoreError> {
-        let servers = lock(&self.0);
-        let mut placements = lock(&self.2);
-        if let Some(existing) = placements.get(&key(&placement)) {
-            return Ok(Some(existing.clone()));
-        }
-        if servers.get(&placement.server).is_some_and(|s| s.standing != Standing::Active) {
-            return Ok(None);
-        }
-        placements.insert(key(&placement), placement.clone());
-        Ok(Some(placement))
+        Ok(self.place_if(placement, false))
+    }
+
+    async fn place_regardless(&self, placement: Placement) -> Result<Option<Placement>, ServerStoreError> {
+        Ok(self.place_if(placement, true))
     }
 
     async fn stand(
@@ -280,6 +276,24 @@ impl ServerStore for MemoryServers {
 }
 
 impl MemoryServers {
+    /// Records `placement` where the app has none, its server stands active and, unless `regardless`, has the room.
+    fn place_if(&self, placement: Placement, regardless: bool) -> Option<Placement> {
+        let servers = lock(&self.0);
+        let mut placements = lock(&self.2);
+        let (moves, spreads) = (lock(&self.3), lock(&self.7));
+        if let Some(existing) = placements.get(&key(&placement)) {
+            return Some(existing.clone());
+        }
+        let takes_it = servers.get(&placement.server).is_none_or(|s| {
+            let taken = taken(&s.id, &placements, &moves, &spreads);
+            s.standing == Standing::Active && (regardless || fits(s, taken, placement.memory_mb))
+        });
+        takes_it.then(|| {
+            placements.insert(key(&placement), placement.clone());
+            placement
+        })
+    }
+
     /// How often every team's placements, moves or spreads were read at once, which no call a server makes every few
     /// seconds may do (decision 0162).
     pub fn whole_reads(&self) -> usize {
