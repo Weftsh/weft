@@ -176,7 +176,7 @@ fn a_build_never_reaches_a_clouds_metadata_service() {
 #[test]
 fn an_app_that_takes_more_memory_than_it_may_is_counted_as_stopped_for_it() {
     let fixture = fixture();
-    output_of(&fixture, "exec tail /dev/zero");
+    output_of(&fixture, "head -c 600m /dev/zero | tail > /dev/null; exec sleep 60");
     let told = fixture.runtime().memory_stops("prj_1.rev_1.web").expect("its cgroup can be read");
     assert!(told.over_since(&weft_ports::MemoryStops::default()), "{told:?}");
 }

@@ -7,6 +7,9 @@ use super::tests::{Fixture, build, eventually, fixture, spec};
 use super::*;
 
 const WEB: &str = "prj_1.rev_1.web";
+/// Takes memory until it is stopped. Not `tail /dev/zero`: Ubuntu 26.04's `tail`, from uutils, did not take 256 MB in ten
+/// seconds, and a newer one holds nothing of it.
+const TAKES_ALL: &str = "exec node -e 'const held = []; for (;;) held.push(Buffer.alloc(16 << 20, 1));'";
 
 /// Starts `command` as the app's web process, held to a preview's 256 MB.
 fn started(command: &str) -> Fixture {
@@ -26,8 +29,7 @@ fn ended(fixture: &Fixture) -> bool {
 
 #[test]
 fn a_process_that_takes_more_memory_than_it_may_is_counted_after_it_ended_and_until_it_is_stopped() {
-    // `tail` holds the one endless line whole.
-    let fixture = started("exec tail /dev/zero");
+    let fixture = started(TAKES_ALL);
     eventually(|| ended(&fixture));
     let told = stops(&fixture);
     assert!(told.over_since(&MemoryStops::default()), "{told:?}");
@@ -38,7 +40,9 @@ fn a_process_that_takes_more_memory_than_it_may_is_counted_after_it_ended_and_un
 
 #[test]
 fn a_child_that_takes_more_memory_than_they_may_is_counted_while_the_process_runs_on() {
-    let fixture = started("tail /dev/zero; echo \"it ended with $?\"; exec sleep 60");
+    // One line of 600 MB, which `tail` must hold whole.
+    let fixture =
+        started("head -c 600m /dev/zero | tail > /dev/null; echo \"it ended with $?\"; exec sleep 60");
     eventually(|| fixture.runtime().read_output(WEB, 0).0.contains("it ended with 137"));
     let told = stops(&fixture);
     assert!(told.over_since(&MemoryStops::default()), "{told:?}");
@@ -65,7 +69,7 @@ fn a_process_killed_by_anything_else_is_not_counted() {
 /// The cgroup above the app's is held to less than the app may use, as a server with little memory left is.
 #[test]
 fn a_process_stopped_because_what_is_above_it_ran_out_did_not_go_over_its_own_memory() {
-    let fixture = started("until [ -e go ]; do sleep 0.05; done; exec tail /dev/zero");
+    let fixture = started(&format!("until [ -e go ]; do sleep 0.05; done; {TAKES_ALL}"));
     let above = fixture.cgroups.trim_start_matches('/');
     let (v1, v2) = (
         format!("/sys/fs/cgroup/memory/{above}/memory.limit_in_bytes"),
