@@ -46,6 +46,8 @@ profile=${WEFT_E2E_PROFILE:-debug}
 # Where up.sh keeps Postgres is up.sh's to say: another place here would have it remove a database that was to be kept.
 PG=$(sed -n 's/^PG=\(\/[^ ]*\)$/\1/p' tools/e2e/up.sh)
 [ -n "$PG" ] || refuse "tools/e2e/up.sh no longer says where Postgres is on a line \`PG=/...\`. Next: put that right in stack.sh"
+# As up.sh finds its programs: another version would be asked about, and started on, the same data.
+PGBIN=${WEFT_POSTGRES_BIN:-$(ls -d /usr/lib/postgresql/*/bin 2> /dev/null | sort -V | tail -1)}
 
 # One at a time: the ports and Postgres are the machine's. What it starts does not hold the lock (`9>&-`).
 exec 9>"$PG.lock"
@@ -86,7 +88,7 @@ online() {
     python3 -I -c 'import json, sys
 sys.exit(not any(s["id"] == "srv_a" and s["status"] == "online" and s["last_seen"] >= int(sys.argv[1]) for s in json.load(sys.stdin)))' "$1"
 } 2>/dev/null
-postgres() { (cd / && runuser -u postgres -- /usr/lib/postgresql/16/bin/pg_ctl -D "$PG/data" "$@"); }
+postgres() { (cd / && runuser -u postgres -- "$PGBIN/pg_ctl" -D "$PG/data" "$@"); }
 environment() { # <checkout> <profile>
   [ "$E" = /tmp/weft-e2e ] || printf 'export WEFT_E2E=%q; ' "$E"
   [ "$2" = debug ] || printf 'export WEFT_E2E_PROFILE=%q; ' "$2"
@@ -116,7 +118,8 @@ if [ $keep = 1 ]; then
   [ -s "$PG/data/PG_VERSION" ] && [ -s "$E/secret-key" ] || refuse "there is no database to keep in $PG with its key in $E. Next: $me up"
 fi
 installed() { [ "$(dpkg-query -W -f '${db:Status-Status}' "$1" 2>/dev/null)" = installed ]; }
-installed postgresql-16 || refuse "Postgres 16 is not installed. Next: apt-get install -y postgresql-16, and run it again"
+[ -x "$PGBIN/initdb" ] && [ -x "$PGBIN/pg_ctl" ] ||
+  refuse "no Postgres here: no initdb and pg_ctl in \`${PGBIN:-/usr/lib/postgresql}\`. Next: apt-get install -y postgresql, or set WEFT_POSTGRES_BIN to the folder they are in, and run it again"
 
 # ---- what it needs, all at once ------------------------------------------------------------------------------------
 logs=$(mktemp -d "${TMPDIR:-/tmp}/weft-stack-XXXXXX") || refuse "no folder for its logs"
