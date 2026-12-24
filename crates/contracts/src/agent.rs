@@ -248,6 +248,9 @@ pub struct Claimed {
     /// Move the agent to a release, or back from one (decision 0069): given with no job, so the agent is idle.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub update: Option<crate::agents::Update>,
+    /// Send Weft's own lines, from this level (decision 0262). Absent, as on every server that is off: send none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lines_from: Option<crate::LinesFrom>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
