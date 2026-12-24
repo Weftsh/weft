@@ -123,7 +123,8 @@ async fn two_projects(store: &impl DeploymentStore) {
 
 /// The deployments in service are the revision each production serves and each branch's newest ready one, every
 /// project's: those not on the key are listed, by project then revision, whether recorded under another or not at all.
-/// An older ready revision, a failed one or one still building is not in service, whatever its key.
+/// An older ready revision, a failed one, one still building, a removed one or production's build of a promoted preview
+/// that production does not serve is not in service, whatever its key.
 pub async fn lists_the_deployments_in_service_not_yet_on_a_key(
     store: &(impl DeploymentStore + KeyedRevisions),
 ) {

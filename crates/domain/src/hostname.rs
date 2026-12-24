@@ -129,8 +129,8 @@ pub struct AppName {
 }
 
 /// The names `project` answers on Weft's domains: on the platform domain the build production serves, while
-/// it serves one, and on the previews domain the newest ready build of each branch (`revisions` newest
-/// first). Branches whose names make the same label share it, and the newest build of any of them has it. A branch of two
+/// it serves one, and on the previews domain the newest build of each branch that its name may reach
+/// (`Revision::answers_for_its_branch`; `revisions` newest first). Branches whose names make the same label share it, and the newest build of any of them has it. A branch of two
 /// characters answers at the address it had before too (`BranchLabel::given_before`), after the one it has.
 pub fn app_names(
     project: &ProjectSlug,
