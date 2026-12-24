@@ -186,7 +186,7 @@ async fn views<S: Stores>(
         }
         views.push(view);
     }
-    if let Some(domain) = super::canonical::verified_domain(state, project).await? {
+    if let Some(domain) = super::canonical::last_known_domain(state, project).await? {
         for view in &mut views {
             view.serve_at(&domain);
         }

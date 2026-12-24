@@ -9,7 +9,7 @@ use weft_ports::{CloudStore, CloudStoreError, Disconnected, LimitSet, Reserved};
 use crate::server_cap::one_more;
 use crate::{PgStores, corrupt, millis, readable, timestamp};
 
-fn unavailable(error: impl std::fmt::Display) -> CloudStoreError {
+pub(crate) fn unavailable(error: impl std::fmt::Display) -> CloudStoreError {
     CloudStoreError::Unavailable(error.to_string())
 }
 
@@ -30,14 +30,56 @@ fn machine_id(text: &str) -> Result<Option<MachineId>, CloudStoreError> {
     MachineId::parse(text).map(Some).map_err(|e| unavailable(corrupt("cloud_servers", &e)))
 }
 
-type AccountRow =
+pub(crate) type AccountRow =
     (String, String, String, i32, Vec<u8>, i64, String, Option<i64>, Option<String>, Option<String>);
+
+pub(crate) fn account(
+    (owner, provider, region, max_servers, sealed_token, created_at, scaling, cents, currency, size): AccountRow,
+) -> Result<CloudAccount, CloudStoreError> {
+    Ok(CloudAccount {
+        team: team(&owner, "team_cloud_accounts")?,
+        kind: kind(&provider, "team_cloud_accounts")?,
+        region,
+        max_servers: u32::try_from(max_servers).unwrap_or(0),
+        scaling: ScalingMode::parse(&scaling)
+            .ok_or_else(|| unavailable(corrupt("team_cloud_accounts", format!("scaling {scaling}"))))?,
+        sealed_token,
+        created_at: timestamp(created_at),
+        price: price(cents, currency),
+        size,
+    })
+}
+
+/// The columns a server made in a cloud is read from, in `ServerRow`'s order.
+macro_rules! cloud_server_columns {
+    () => {
+        "id, team, provider, machine, region, created_at, size, price_cents, price_currency"
+    };
+}
+pub(crate) use cloud_server_columns;
+
+pub(crate) type ServerRow =
+    (String, String, String, String, String, i64, Option<String>, Option<i64>, Option<String>);
+
+pub(crate) fn server(
+    (id, owner, provider, machine, region, created_at, size, cents, currency): ServerRow,
+) -> Result<CloudServer, CloudStoreError> {
+    Ok(CloudServer {
+        id: ServerId::parse(&id).map_err(|e| unavailable(corrupt("cloud_servers", &e)))?,
+        team: team(&owner, "cloud_servers")?,
+        kind: kind(&provider, "cloud_servers")?,
+        machine: machine_id(&machine)?,
+        region,
+        created_at: timestamp(created_at),
+        size,
+        price: price(cents, currency),
+    })
+}
 
 /// Held for the length of each transaction that weighs servers against a limit (a reservation, a limit set, or an
 /// account connected or disconnected), so none counts room another is taking or giving back (a count and a write are not
 /// atomic on their own; `specs/tla/CloudLimit.tla`).
 const RESERVATIONS: i64 = 0x7765_6674_706f_6f6c;
-type ServerRow = (String, String, String, String, String, i64, Option<String>, Option<i64>, Option<String>);
 
 /// Begins a transaction holding the reservations lock.
 async fn locked(stores: &PgStores) -> Result<Transaction<'static, Postgres>, CloudStoreError> {
@@ -119,35 +161,7 @@ impl CloudStore for PgStores {
         .fetch_all(&self.pool)
         .await
         .map_err(unavailable)?;
-        Ok(readable(
-            rows,
-            |(
-                owner,
-                provider,
-                region,
-                max_servers,
-                sealed_token,
-                created_at,
-                scaling,
-                cents,
-                currency,
-                size,
-            )| {
-                Ok::<_, CloudStoreError>(CloudAccount {
-                    team: team(&owner, "team_cloud_accounts")?,
-                    kind: kind(&provider, "team_cloud_accounts")?,
-                    region,
-                    max_servers: u32::try_from(max_servers).unwrap_or(0),
-                    scaling: ScalingMode::parse(&scaling).ok_or_else(|| {
-                        unavailable(corrupt("team_cloud_accounts", format!("scaling {scaling}")))
-                    })?,
-                    sealed_token,
-                    created_at: timestamp(created_at),
-                    price: price(cents, currency),
-                    size,
-                })
-            },
-        ))
+        Ok(readable(rows, account))
     }
 
     async fn teams(&self) -> Result<Vec<TeamId>, CloudStoreError> {
@@ -327,26 +341,16 @@ impl CloudStore for PgStores {
     }
 
     async fn servers(&self, team_id: &TeamId) -> Result<Vec<CloudServer>, CloudStoreError> {
-        let rows: Vec<ServerRow> = sqlx::query_as(
-            "SELECT id, team, provider, machine, region, created_at, size, price_cents, price_currency \
-             FROM cloud_servers WHERE team = $1 ORDER BY id",
-        )
+        let rows: Vec<ServerRow> = sqlx::query_as(concat!(
+            "SELECT ",
+            cloud_server_columns!(),
+            " FROM cloud_servers WHERE team = $1 ORDER BY id"
+        ))
         .bind(team_id.as_str())
         .fetch_all(&self.pool)
         .await
         .map_err(unavailable)?;
-        Ok(readable(rows, |(id, owner, provider, machine, region, created_at, size, cents, currency)| {
-            Ok::<_, CloudStoreError>(CloudServer {
-                id: ServerId::parse(&id).map_err(|e| unavailable(corrupt("cloud_servers", &e)))?,
-                team: team(&owner, "cloud_servers")?,
-                kind: kind(&provider, "cloud_servers")?,
-                machine: machine_id(&machine)?,
-                region,
-                created_at: timestamp(created_at),
-                size,
-                price: price(cents, currency),
-            })
-        }))
+        Ok(readable(rows, server))
     }
 
     async fn forget(&self, team_id: &TeamId, server: &ServerId) -> Result<bool, CloudStoreError> {
