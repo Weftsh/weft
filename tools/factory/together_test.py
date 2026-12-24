@@ -60,7 +60,8 @@ class Together(unittest.TestCase):
 
     def test_a_shared_folder_removed_after_the_first_file_is_seen(self):
         ran = self.made_up(
-            a_test=f"{self.COPY}unittest.addModuleCleanup(COPY.cleanup)\n{self.TEST}pass\n",
+            # Python 3.9, a Mac's, runs a module's cleanups only where there is a tearDownModule.
+            a_test=f"{self.COPY}unittest.addModuleCleanup(COPY.cleanup)\ntearDownModule = lambda: None\n{self.TEST}pass\n",
             b_test=f"import pathlib, unittest\nfrom a_test import COPY\n{self.TEST}pathlib.Path(COPY.name, 'github').mkdir()\n",
         )
         self.assertEqual(ran.returncode, 1, ran.stderr)
