@@ -25,7 +25,7 @@ const ASKS_HOW_IT_ENDED: [&str; 4] = ["if", "elif", "while", "until"];
 
 pub(crate) fn loses_githubs_answer(root: &Path, files: &[String]) -> Vec<String> {
     let mut problems = Vec::new();
-    for file in files.iter().filter(|file| file.ends_with(".sh") || file.starts_with(super::DIR)) {
+    for file in files.iter().filter(|file| file.ends_with(".sh") || super::holds_steps(file)) {
         let Ok(text) = std::fs::read_to_string(root.join(file)) else { continue };
         // Most ask GitHub nothing, and reading comments out of every one is most of what this check takes.
         if text.contains("gh ") {
