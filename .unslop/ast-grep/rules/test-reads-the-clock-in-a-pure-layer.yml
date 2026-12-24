@@ -1,0 +1,22 @@
+id: test-reads-the-clock-in-a-pure-layer
+language: Rust
+severity: error
+message: A test of a crate that reads no clock reads one, so what it holds depends on how busy the machine is
+note: |
+  Two dozen long log lines had twenty seconds of wall clock to be cleaned in, sized on a quiet machine: on a busy one the
+  test failed while the code was right (#959). A time the code is given comes from the test (`Timestamp`, `ManualClock`).
+  How much work the code does is held by the processor time of the thread that does it, compared between a short input
+  and a long one: `worked` in `crates/domain/src/log_line_tests.rs`.
+files:
+  - crates/domain/**/*.rs
+  - crates/ports/**/*.rs
+  - crates/application/**/*.rs
+rule:
+  any:
+    - kind: scoped_identifier
+      regex: (^|::)(Instant|SystemTime)::now$
+    # What a macro is given (`assert!`, `proptest!`) is no expression to the parser, only one word after another.
+    - kind: identifier
+      regex: ^(Instant|SystemTime)$
+      inside: { kind: token_tree }
+      precedes: { regex: "^::$", precedes: { regex: ^now$ } }
