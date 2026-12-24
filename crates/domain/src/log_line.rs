@@ -4,6 +4,7 @@
 
 mod cleaned;
 mod encoded;
+mod spans;
 
 use crate::Timestamp;
 use crate::ids::is_id;

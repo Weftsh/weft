@@ -3,9 +3,10 @@
 
 use super::MOST_CHARS;
 use super::encoded::read_both_ways;
+use super::spans::{Found, Span, in_runs, length_of, part, spans, without};
 use crate::text::kept_chars;
 
-const QUOTED: &str = "[quoted]";
+pub(super) const QUOTED: &str = "[quoted]";
 const URL: &str = "[url]";
 const EMAIL: &str = "[email]";
 const KEY: &str = "[token]";
@@ -50,12 +51,6 @@ const KEYS: [&str; 25] = [
 /// The shortest run of hexadecimal or base64 that is taken for a key.
 const LONG: usize = 32;
 
-/// Where something to replace starts and ends.
-type Span = (usize, usize);
-
-/// What to replace, and the word for it.
-pub(super) type Found = (Span, &'static str);
-
 /// `text` with everything that must not leave replaced, and cut at [`MOST_CHARS`]. What comes out is what another round
 /// would leave as it is, so cleaning it again changes nothing.
 pub(super) fn cleaned(text: &str) -> String {
@@ -76,24 +71,16 @@ pub(super) fn holds_a_key(text: &str) -> bool {
     key(text, 0).is_some()
 }
 
-/// What needs a word or a mark near it to be found goes first, then what is known by itself.
+/// `text` with what the rules know in it replaced once, and cut.
 fn round(text: &str) -> String {
-    let text = without(text, read_both_ways(text, quoted_or_named));
-    let text = replaced(&text, KEY, key);
-    let text = replaced(&text, KEY, long_run);
-    let text = replaced(&text, ADDRESS, address);
-    kept_chars(&replaced(&text, HOST, host), MOST_CHARS)
+    kept_chars(&without(text, read_both_ways(text, all_known)), MOST_CHARS)
 }
 
-/// `text` with each span `next` finds from a place on replaced by `word`.
-fn replaced(text: &str, word: &'static str, next: impl Fn(&str, usize) -> Option<Span>) -> String {
-    without(text, read_both_ways(text, |text| spans(text, word, &next)))
-}
-
-/// These read the same text, or the first would take away the word the next one looks for: a quote that a stray mark opens
-/// goes with the `WEFT_TOKEN=` in it, an email in a query with the `Bearer` at its end. A quote can also hold the space
-/// that would end a URL or a token, so all but quotes read the text with the quotes hidden as well.
-fn quoted_or_named(text: &str) -> Vec<Found> {
+/// What every rule finds, each in the text as it was written: none goes before another, or it could take away what that
+/// one knows its own by. A quote that a stray mark opens has the `WEFT_TOKEN=` in it, an email in a query ends with the
+/// `Bearer`, a long key joined to an address by a `/` holds its first number. A quote can also hold the space that would
+/// end a URL or a token, so the rules that read on to one read the text with the quotes hidden as well.
+fn all_known(text: &str) -> Vec<Found> {
     let mut found = quotes(text);
     // Every byte a bracket, which the word for a quote ends with as well: all else keeps its place.
     let mut hidden = text.to_owned();
@@ -106,72 +93,16 @@ fn quoted_or_named(text: &str) -> Vec<Found> {
         found.extend(spans(text, URL, url));
         found.extend(spans(text, EMAIL, email));
     }
+    found.extend(spans(text, KEY, key));
+    found.extend(spans(text, KEY, long_run));
+    found.extend(spans(text, ADDRESS, address));
+    found.extend(spans(text, HOST, host));
     found
 }
 
 fn quotes(text: &str) -> Vec<Found> {
     let last = ['"', '\'', '`'].map(|mark| (mark, last_closing(text, mark)));
     spans(text, QUOTED, |text, from| quote(text, from, &last))
-}
-
-/// Each span `next` finds from a place on, with the `word` for it. An `'s` after one goes with it, or its quote, which
-/// then follows a bracket, would read as one that opens.
-fn spans(text: &str, word: &'static str, next: impl Fn(&str, usize) -> Option<Span>) -> Vec<Found> {
-    let mut found = Vec::new();
-    let mut from = 0;
-    while let Some((start, end)) = next(text, from).filter(|(_, end)| *end > from) {
-        let rest = part(text, end, text.len());
-        let owned = word != QUOTED && rest.starts_with('\'');
-        from = if owned { end + length_of(rest, |c| c == '\'' || c.is_alphanumeric()) } else { end };
-        found.push(((start, from), word));
-    }
-    found
-}
-
-/// `text` with each span replaced by its word. Those that overlap go as one, under the word of the one that starts first,
-/// or of the one named first when they start together.
-fn without(text: &str, mut found: Vec<Found>) -> String {
-    found.sort_by_key(|((start, _), _)| *start);
-    let mut out = String::with_capacity(text.len());
-    let mut from = 0;
-    for ((start, end), word) in found {
-        if start >= from {
-            out.push_str(part(text, from, start));
-            out.push_str(word);
-        }
-        from = from.max(end);
-    }
-    out.push_str(part(text, from, text.len()));
-    out
-}
-
-pub(super) fn part(text: &str, start: usize, end: usize) -> &str {
-    text.get(start..end).unwrap_or_default()
-}
-
-/// The bytes at the start of `text` that are of characters `of` takes.
-fn length_of(text: &str, of: impl Fn(char) -> bool) -> usize {
-    text.find(|c| !of(c)).unwrap_or(text.len())
-}
-
-/// The first run of characters `of` takes, from `from` on, in which `judge` finds something: it is given where the run
-/// starts and the run.
-fn in_runs(
-    text: &str,
-    from: usize,
-    of: impl Fn(char) -> bool,
-    judge: impl Fn(usize, &str) -> Option<Span>,
-) -> Option<Span> {
-    let mut at = from;
-    loop {
-        let rest = part(text, at, text.len());
-        let start = at + rest.find(&of)?;
-        let end = start + length_of(part(text, start, text.len()), &of);
-        if let Some(found) = judge(start, part(text, start, end)) {
-            return Some(found);
-        }
-        at = end;
-    }
 }
 
 /// Anything in double quotes, single quotes or backticks. A single quote after a letter or a digit is an apostrophe.
@@ -341,19 +272,22 @@ fn address(text: &str, from: usize) -> Option<Span> {
         if !(is_v4(run) || is_v6(before, run, after)) {
             return None;
         }
-        let end = end + length_with(after, '%', |c| c.is_ascii_alphanumeric());
+        let end = end + length_with(after, '%', |c| c.is_ascii_alphanumeric() || c == '.');
         let after = part(text, end, text.len());
         if !(before.ends_with('[') && after.starts_with(']')) {
             return Some((start, end));
         }
-        let port = length_with(part(after, 1, after.len()), ':', |c| c.is_ascii_digit());
+        let port = length_with(part(after, 1, after.len()), ':', |c| c.is_ascii_digit() || c == '.');
         Some((start - 1, end + 1 + port))
     })
 }
 
-/// The bytes at the start of `text` that are `mark` and the characters after it that `of` takes; 0 when there are none.
+/// The bytes at the start of `text` that are `mark` and the characters after it that `of` takes, without the dots they
+/// end with; 0 when there are none. A zone has dots in it (`eth0.100`), and so has an address right after the mark.
 fn length_with(text: &str, mark: char, of: impl Fn(char) -> bool) -> usize {
-    let after = text.strip_prefix(mark).map_or(0, |after| length_of(after, of));
+    let after = text
+        .strip_prefix(mark)
+        .map_or(0, |after| part(after, 0, length_of(after, of)).trim_end_matches('.').len());
     if after > 0 { mark.len_utf8() + after } else { 0 }
 }
 

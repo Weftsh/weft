@@ -34,14 +34,13 @@ nowhere else, so what sends lines cannot be handed one that was not cleaned. Not
   that does not close on its line hides the rest of that line. When a later line has a mark that could close it, all up to
   the end of the last such line goes, because which mark opens and which closes cannot be told. So does the rest of a line
   after a quote with an escaped mark in it.
-- **All but keys known by their shape, addresses and hosts are looked for in the same text**, and what overlaps goes as
-  one. Else an email in a query or a quote that a stray mark opens (`?size=12%22&WEFT_TOKEN=%22…`) takes the word away
-  that tells of a token. A space in a quote ends no URL (`?q="a b"&key=…`).
+- **Every rule looks at the same text, before any has replaced a thing**, and what overlaps goes as one. Else a quote
+  that a stray mark opens (`?size=12%22&WEFT_TOKEN=%22…`) takes the word away that tells of a token, and a long key the
+  first number of an address after a `/`. A space in a quote ends no URL (`?q="a b"&key=…`).
 - **Marks percent-encoded once are read**: each rule reads a text as typed and as decoded, and what either finds goes.
 - **One of Weft's own ids leaves as it is** in a field that holds ids. In a message it may be replaced.
 - **Cleaned until nothing changes.** What comes out is what another cleaning would leave alone, the cut at 1,000
-  characters included. So nothing the rules know can be left in it by the order they run in. A text that still changes
-  after eight more rounds leaves as `[quoted]` alone.
+  characters included. A text that still changes after eight more rounds leaves as `[quoted]` alone.
 - **The module and the release are `&'static str`**: words of the program, which cannot hold what it read as it ran.
 
 ## What is left of the risk

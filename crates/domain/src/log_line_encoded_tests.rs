@@ -96,6 +96,33 @@ fn a_mark_before_a_secret_does_not_take_away_the_word_that_tells_of_it() {
 }
 
 #[test]
+fn what_follows_a_key_or_an_address_leaves_whole_or_not_at_all() {
+    let run = super::HEX;
+    for (known, word) in [(run, "[token]"), ("ghp_abcdef012345", "[token]"), ("10.0.0.1", "[address]")] {
+        for joined in ["%2F", "%2f", "%2B", "%2b", "%27", "/", "+", "'"] {
+            for told in ["203.0.113.7", "10.0.0.5", "db.internal.example.com", "2001:db8::1"] {
+                let out = message(&format!("sig={known}{joined}{told} refused"));
+                let left = out.replace(word, "").replace("[address]", "").replace("[host]", "");
+                assert!(
+                    ["sig= refused".to_owned(), format!("sig={joined} refused")].contains(&left),
+                    "{told:?} after {known:?} and {joined:?} leaves as {out:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_zone_or_a_port_does_not_take_the_start_of_the_next_address() {
+    becomes_in_either_case(&[
+        ("from 10.0.0.1%25203.0.113.7.", "from [address]."),
+        ("from [::1]:203.0.113.7.", "from [address]."),
+        ("from fe80::1%eth0.100: refused", "from [address]: refused"),
+        ("from 10.0.0.1'203.0.113.7", "from [address]"),
+    ]);
+}
+
+#[test]
 fn a_percent_sign_that_encodes_nothing_is_left_alone() {
     let plain =
         ["disk 93% full", "100%", "5%2", "5%é", "%+1", "%zz", "5%ff", "5%e2%82", "%%", "a%20b", "%C3%A9"];
@@ -118,6 +145,32 @@ fn told() -> impl Strategy<Value = String> {
         any::<u32>().prop_map(|bits| core::net::Ipv4Addr::from(bits).to_string()),
         "[a-z0-9.+_'-]{0,8}[a-z0-9]@([a-z0-9é]{1,8}\\.){1,3}[a-z]{2,8}",
     ]
+}
+
+/// What a rule replaces, to put right before what another one does.
+fn known() -> impl Strategy<Value = String> {
+    prop_oneof![
+        "[0-9a-f]{32,40}",
+        "ghp_[a-zA-Z0-9]{1,12}",
+        any::<u32>().prop_map(|bits| core::net::Ipv4Addr::from(bits).to_string()),
+        "[a-z]{1,4}\\.[a-z]{2,4}",
+        "[a-z]{1,4}@[a-z]{1,4}",
+        "\"[a-z ]{0,4}\"",
+        "https?://[a-z]{1,4}",
+        "WEFT_A=[a-z]{1,4}",
+    ]
+}
+
+/// Up to two marks, each as it is typed or as a URL writes it, and an `s` that can follow an apostrophe.
+fn joined() -> impl Strategy<Value = String> {
+    let mark = ("[!-/:-@\\[-`{-~]", any::<bool>(), any::<bool>())
+        .prop_map(|(mark, typed, lower)| if typed { mark } else { encoded(&mark, "", lower) });
+    (prop::collection::vec(mark, 1..3), "s?").prop_map(|(marks, s)| marks.concat() + &s)
+}
+
+/// An address or a name, with the end of it that is left when another rule takes its start.
+fn whole() -> impl Strategy<Value = (&'static str, &'static str)> {
+    prop_oneof![Just(("203.0.113.7", ".113.7")), Just(("db.internal.example", ".example"))]
 }
 
 proptest! {
@@ -148,5 +201,13 @@ proptest! {
     ) {
         let once = message(&format!("{before} ada:hunter2{mark}{rest}{at}db {after}"));
         prop_assert!(!once.contains("hunter2"), "{once:?}");
+    }
+
+    #[test]
+    fn no_rule_takes_a_part_of_what_another_one_knows(
+        before in any_text(), known in known(), joined in joined(), (told, part) in whole(), after in any_text(),
+    ) {
+        let once = message(&format!("{before} {known}{joined}{told} {after}"));
+        prop_assert!(!once.contains(part), "{once:?}");
     }
 }

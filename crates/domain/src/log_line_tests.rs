@@ -282,6 +282,7 @@ fn a_long_line_is_cleaned_in_time_that_grows_with_its_length() {
         "%3D",
         "weft_a%3D",
         "aaaaaa%3A",
+        "00112233445566778899aabbccddeeff'",
     ];
     let (done, cleaned) = std::sync::mpsc::channel();
     for piece in left.clone() {

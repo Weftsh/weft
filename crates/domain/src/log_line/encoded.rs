@@ -1,7 +1,7 @@
 //! Text as whoever percent-encoded it reads it. A rule that looks for a mark only as it is typed misses it in a path or a
 //! query, so each looks at the text both ways, and what either finds goes.
 
-use super::cleaned::{Found, part};
+use super::spans::{Found, part};
 
 /// What `look` finds in `text` as it is typed, and as it reads decoded, each at its place in `text`. Never the second
 /// alone: `"50%22 hunter2"` is one quote as it is typed, and `50%203.0.113.7` a whole address.
