@@ -190,6 +190,7 @@ fn every_header_the_contract_names_has_its_place_in_the_table() {
         weft_contracts::SERVER_KEY_HEADER,
         weft_contracts::IDEMPOTENCY_KEY_HEADER,
         weft_contracts::REPLAYED_HEADER,
+        weft_contracts::TEAM_HEADER,
     ];
     named.retain(|name| !api.contains(&name.as_str()) && whose(name).is_none());
     assert_eq!(named, [""; 0], "add each to `NAMED`, with whose word it is");

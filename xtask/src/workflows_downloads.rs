@@ -111,7 +111,7 @@ fn with<'a>(step: &'a JobStep, name: &str) -> Option<&'a str> {
 }
 
 /// The lines of a step, from its `- ` to the next thing no deeper than it.
-fn body<'a>(step: &JobStep, lines: &'a [&'a str]) -> &'a [&'a str] {
+pub(super) fn body<'a>(step: &JobStep, lines: &'a [&'a str]) -> &'a [&'a str] {
     let rest = lines.get(step.line.saturating_sub(1)..).unwrap_or_default();
     let depth = rest.first().map_or(0, |line| indent(line));
     let more = rest.iter().skip(1).take_while(|line| line.trim().is_empty() || indent(line) > depth).count();

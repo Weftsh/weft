@@ -29,6 +29,8 @@ use crate::ServerStoreError;
 ///   cancellation records `why`. Booking is `book`'s alone, and ending a move by a failure `fail_over`'s.
 /// - `names_moved` records when the app's names were first seen pointing at the target, once, and says whether it
 ///   did.
+/// - `lead` records since when visitors are led to the target, once, and says whether it did: only of a move that is
+///   switched or started, so one before its switch, and one that is over, stays as it is.
 /// - `moving` lists the moves in flight, oldest booking first; `find_move` finds any move, over or not; and
 ///   `moves_off` every move booked off a server, over or not, newest booking first: the newest says who drains it
 ///   between two moves, and those that are over which productions it still forwards for. `moving_in` and `last_off`
@@ -91,6 +93,9 @@ pub trait MoveStore: Send + Sync {
         id: &MoveId,
         at: Timestamp,
     ) -> impl Future<Output = Result<bool, ServerStoreError>> + Send;
+
+    fn lead(&self, id: &MoveId, at: Timestamp)
+    -> impl Future<Output = Result<bool, ServerStoreError>> + Send;
 
     fn moving(&self) -> impl Future<Output = Result<Vec<Move>, ServerStoreError>> + Send;
 

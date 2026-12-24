@@ -121,9 +121,9 @@ pub use abuse::{AbuseView, ReportDismissed, ReportView, Restored, SaidView, Take
 pub use access::{AccessView, ChangeAccess, ProjectAccess, ProtectProduction, SetPrivate};
 pub use activity::ActivityView;
 pub use agent::{
-    AGENT_ROUTES, AgentHello, AssignedJob, Claimed, HostRoute, MAX_HOLD_SECONDS, MissingBuild, Report,
-    RouteEnvironment, RouterLoad, RoutesFor, RoutingTable, SERVER_KEY_HEADER, Upstreams, WEBHOOK_ROUTES,
-    WentBack, Work,
+    AGENT_ROUTES, AgentHello, AppsSilent, AssignedJob, Claimed, HostRoute, MAX_HOLD_SECONDS, MissingBuild,
+    Report, RouteEnvironment, RouterLoad, RoutesFor, RoutingTable, SERVER_KEY_HEADER, Upstreams,
+    WEBHOOK_ROUTES, WentBack, Work,
 };
 pub use agent_calls::{
     CALLERS_FILE, CALLERS_HELD_FILE, CallNetwork, CallProject, CallServer, CallerPort, CallerPorts, Calls,
@@ -190,7 +190,7 @@ pub use marketplace::{
     MarketplaceCatalogItem, MarketplaceLetGo, MarketplaceRewired, MarketplaceServiceDeleted,
     MarketplaceServiceView, ProvisionMarketplaceService, RestoreMarketplaceService, UnlinkMarketplaceService,
 };
-pub use members::{AddMember, MemberAdded, MemberList, MemberRemoved, MemberView, WhoAmI};
+pub use members::{AddMember, MemberAdded, MemberList, MemberRemoved, MemberView, TEAM_HEADER, WhoAmI};
 pub use metrics::{AgentMinute, MetricBatch, MetricsView, MinuteView, RouterMinute};
 pub use moves::{MoveView, ServerDrained, ServerUndrained};
 pub use networks::{AddToNetwork, CreateNetwork, NetworkDeleted, NetworkView, PreviewsReachProduction};

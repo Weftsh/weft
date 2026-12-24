@@ -1,16 +1,21 @@
 export { ADD_MEMBER_URL, JOIN_URL, SIGN_OUT_URL, signInUrl } from "./auth.ts";
 export {
   ApiError,
+  DROPPED,
   GET_BACKOFF_MS,
   GET_TRIES,
   TRANSIENT_GET_STATUSES,
   call,
   onCallSuccess,
   request,
+  watchCalls,
+  type Answer,
   type CallOptions,
+  type Watch,
 } from "./client.ts";
 export { TOKEN_NEEDS } from "./clouds.ts";
 export { decoded } from "./decoded.ts";
+export { HANDS_OUT } from "./hands-out.ts";
 export {
   OPERATIONS,
   ROUTES,

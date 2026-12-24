@@ -82,6 +82,7 @@ where
             booked_at: now,
             changed_at: now,
             names_at: None,
+            led_at: None,
             why: None,
         }))
     }

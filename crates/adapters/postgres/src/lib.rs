@@ -18,6 +18,7 @@ mod changes;
 mod clouds;
 mod connections;
 mod deployments;
+mod deployments_removed;
 mod deployments_row;
 mod disk_writes;
 mod domains;

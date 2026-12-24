@@ -22,6 +22,30 @@ const UPLOAD: &str = "/v1/projects/shop/uploads/upl_1";
 const NAMES: [(&str, &str); 3] =
     [(APP, "/v1/projects"), ("mcp.weft.sh", "/v1/mcp"), ("weft.sh", "/api/tools/vps-size")];
 
+/// What Caddy logs once it has cleaned its storage, which it does on every start.
+const CLEANED: &str = "\"msg\":\"finished cleaning storage units\"";
+
+/// `text` with each https site's certificate made when a visitor first asks for it, not as Caddy starts. Caddy cleans its
+/// storage then, at the same time, and deletes the folder of a certificate whose key is not in it yet: saving the key
+/// fails, and Caddy tries again after 60 seconds (#677). So `Front::start` asks once the cleaning is over.
+fn made_when_asked(text: &str) -> String {
+    let with = |line: &str| match line.starts_with("https://") && line.ends_with(" {") {
+        true => format!("{line}\n\ttls {{\n\t\ton_demand\n\t}}\n"),
+        false => format!("{line}\n"),
+    };
+    text.lines().map(with).collect()
+}
+
+/// Whether Caddy's `log` says that `name`'s certificate was made because a visitor asked, after the cleaning was over.
+fn made_after_cleaning(log: &str, name: &str) -> bool {
+    let Some((during, after)) = log.split_once(CLEANED) else { return false };
+    let asked = |line: &str| {
+        line.contains("\"logger\":\"tls.on_demand\"") && line.contains(&format!("\"server_name\":\"{name}\""))
+    };
+    // `tls.obtain` makes one, `tls.on_demand` was asked for one.
+    !during.contains("\"logger\":\"tls.o") && after.lines().any(asked)
+}
+
 fn caddyfile() -> String {
     std::fs::read_to_string(repo_root().join(".github/deploy/Caddyfile")).expect("the Caddyfile")
 }
@@ -67,7 +91,7 @@ impl Front {
             "{{\n\tadmin off\n\tlocal_certs\n\tskip_install_trust\n\tstorage file_system {}\n",
             dir.display()
         );
-        let text = text.replacen("{\n", &own, 1).replace("127.0.0.1", &address);
+        let text = made_when_asked(text).replacen("{\n", &own, 1).replace("127.0.0.1", &address);
         std::fs::write(dir.join("Caddyfile"), text).expect("write the Caddyfile");
         let log = std::fs::File::create(dir.join("log")).expect("Caddy's log");
         let caddy = Command::new("caddy")
@@ -79,26 +103,31 @@ impl Front {
             .spawn()
             .expect("run caddy");
         let mut front = Self { caddy, address, dir };
+        front.wait_for("end of the cleaning", |front| front.log().contains(CLEANED));
         for (name, _) in NAMES {
-            front.wait_for(name);
+            // Asked for a site there is none of, so that nothing is passed on.
+            front.wait_for(name, |front| {
+                let mut curl = front.curl(name, "/");
+                curl.args(["-H", "Host: nobodys.test"]).output().expect("run curl").status.success()
+            });
+            let log = front.log();
+            assert!(
+                made_after_cleaning(&log, name),
+                "{name}'s certificate was not made after the cleaning: {log}"
+            );
         }
         front
     }
 
-    /// Until `name` has its certificate. Asked for a site there is none of, so that nothing is passed on.
-    fn wait_for(&mut self, name: &str) {
+    fn log(&self) -> String {
+        std::fs::read_to_string(self.dir.join("log")).unwrap_or_default()
+    }
+
+    fn wait_for(&mut self, what: &str, is_there: impl Fn(&Self) -> bool) {
         let since = Instant::now();
-        while !self
-            .curl(name, "/")
-            .args(["-H", "Host: nobodys.test"])
-            .output()
-            .expect("run curl")
-            .status
-            .success()
-        {
+        while !is_there(self) {
             let over = self.caddy.try_wait().expect("caddy's status").is_some();
-            let log = || std::fs::read_to_string(self.dir.join("log")).unwrap_or_default();
-            assert!(!over && since.elapsed() < Duration::from_secs(10), "no {name}: {}", log());
+            assert!(!over && since.elapsed() < Duration::from_secs(10), "no {what}: {}", self.log());
             thread::sleep(Duration::from_millis(20));
         }
     }
@@ -281,4 +310,28 @@ fn a_control_plane_that_is_down_for_good_is_a_502_after_a_bounded_wait() {
             });
         }
     });
+}
+
+/// From the run of CI that this stopped (#677): two certificates were asked for before the cleaning was over, and the
+/// third after it, though by Caddy itself, which nothing holds to that order.
+const TIDIED_AWAY: &str = r#"
+{"level":"info","ts":1798084774.1810994,"logger":"tls.obtain","msg":"acquiring lock","identifier":"app.weft.sh"}
+{"level":"info","ts":1798084774.1827872,"logger":"tls.obtain","msg":"acquiring lock","identifier":"mcp.weft.sh"}
+{"level":"info","ts":1798084774.1883035,"msg":"[INFO] Deleting certificates/local/app.weft.sh because key is empty"}
+{"level":"info","ts":1798084774.1905825,"logger":"tls","msg":"finished cleaning storage units"}
+{"level":"info","ts":1798084774.1906958,"logger":"tls.obtain","msg":"acquiring lock","identifier":"weft.sh"}
+"#;
+
+#[test]
+fn a_certificate_asked_for_before_the_cleaning_is_over_is_seen_in_caddys_log() {
+    for (name, _) in NAMES {
+        assert!(!made_after_cleaning(TIDIED_AWAY, name), "{name}");
+    }
+    let cleaned =
+        r#"{"level":"info","ts":1798090635.3183246,"logger":"tls","msg":"finished cleaning storage units"}"#;
+    let asked = r#"{"level":"info","ts":1798090636.3149107,"logger":"tls.on_demand","msg":"obtaining new certificate","remote_ip":"127.0.0.1","remote_port":"36610","server_name":"app.weft.sh"}"#;
+    assert!(made_after_cleaning(&format!("{cleaned}\n{asked}\n"), APP));
+    assert!(!made_after_cleaning(&format!("{asked}\n{cleaned}\n"), APP), "asked too early");
+    assert!(!made_after_cleaning(&format!("{cleaned}\n{asked}\n"), "weft.sh"), "another's");
+    assert!(!made_after_cleaning(asked, APP), "not cleaned yet");
 }

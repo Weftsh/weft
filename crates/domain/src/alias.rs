@@ -136,6 +136,12 @@ impl ProductionAlias {
         self.version
     }
 
+    /// Moves its version on and nothing else, so whoever read it before is refused their write and reads again: what they
+    /// read of the deployments no longer holds (`specs/tla/PreviewRemoval.tla`, "unnoticed").
+    pub const fn move_on(&mut self) {
+        self.version += 1;
+    }
+
     /// A person points production at `revision`: any ready one, older or newer. A rollback stops holding, and what was
     /// passed over before is forgotten: `passing_over` says what this passes over.
     pub fn promote(

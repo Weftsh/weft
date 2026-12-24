@@ -350,7 +350,8 @@ A new one goes at the end, under 600 characters; what takes more goes to `docs/s
   (`await expect(a.or(b).first()).toBeVisible()` before `isVisible()` or `count()`), and a scenario's cloud account has
   its autoscaler off. That is a second call, and a pass fell between the two: the test server now calls in before an
   account is connected and the account goes with its scenario (`noClouds` in `tests/steps/fixtures.ts`), so no pass
-  finds a server to add. To find these here, delay every `_next/static/chunks/` request after the first three by 1.5 s
+  finds a server to add. A pass may still finish a server the scenario is removing, which is retired first and destroyed
+  after: a step that removes one says so first (`removes` in `tests/scenario-clouds.ts`). To find these here, delay every `_next/static/chunks/` request after the first three by 1.5 s
   with `page.route` in the auto fixture of `tests/steps/fixtures.ts`, and run the whole suite.
 - The dashboard's gate failed with "TS6053: File '.../.next/types/cache-life.d.ts' not found" after a run that had
   passed, nothing in the dashboard changed, and five runs by hand never showed it: its `tsc` ran beside `next build`,
@@ -639,3 +640,8 @@ A new one goes at the end, under 600 characters; what takes more goes to `docs/s
 - `net::ERR_CONNECTION_REFUSED` or "Connection refused" straight after `setsid bash tools/e2e/up.sh`: where `setsid`
   leads its process group, as the first command of a tool call may, it goes on in a child and returns at once, before
   the stack is up. `setsid -w bash tools/e2e/up.sh < /dev/null` waits for it, and ends with its exit code.
+- `Deleting certificates/local/<name> because key is empty`, then `Obtain: saving assets: … no such file or directory`
+  and `"retrying_in":60` in Caddy's log, or `no app.weft.sh` from `deploy_scripts::caddy_tests` (#677): on every start
+  Caddy 2.6 cleans its storage while it makes its certificates, and deletes the folder of one whose key is not saved yet.
+  Do not wait longer: give each site of the test `tls { on_demand }`, and ask only once the log says `finished cleaning
+  storage units`, as `Front::start` does.

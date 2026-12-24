@@ -5,14 +5,14 @@
 
 import { JOIN_URL, SIGN_OUT_URL, type WhoAmI } from "@weft/sdk";
 import { Button, buttonClass, Card, Notice, Words } from "@weft/ui";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 
 import { AgentBridge } from "./agent-bridge.tsx";
 import { later } from "./later.tsx";
 import { MARKETPLACE_HREF, SERVERS_HREF, teamHref } from "./links.ts";
 import { Navigation } from "./navigation.tsx";
 import { SignIn } from "./sign-in.tsx";
-import { asApiError, keptAnswer, read } from "./use-operation.ts";
+import { asApiError, began, keptAnswer, onBeganAfresh, read } from "./use-operation.ts";
 
 export type Session =
   | { readonly state: "loading" }
@@ -131,8 +131,20 @@ function OnNoTeam({ message }: { message: string }) {
   );
 }
 
-/** The page's frame; `children` is drawn only for a member, with who they are. */
-export function Shell({ children, page = "Projects" }: { children: (me: WhoAmI) => ReactNode; page?: Page }) {
+interface FrameProps {
+  children: (me: WhoAmI) => ReactNode;
+  page?: Page;
+}
+
+/**
+ * The page's frame; `children` is drawn only for a member, with who they are. All of it starts anew once the session is
+ * found to act for another team, for none, or to be over, so nothing of the old one stays: no list, no open form.
+ */
+export function Shell(props: FrameProps) {
+  return <Frame key={useSyncExternalStore(onBeganAfresh, began, began)} {...props} />;
+}
+
+function Frame({ children, page = "Projects" }: FrameProps) {
   const session = useSession();
   const [feedbackOpen, setFeedbackOpen] = useState(false);
   const signedIn = session.state === "member" || session.state === "on-no-team";

@@ -15,7 +15,7 @@ pub const MOST_CHARS: usize = 1_000;
 
 /// The fields that may leave. `reason` and `why` are never among them: they can hold what a build, an app or an agent
 /// said. Nor are `host`, `domain`, `login`, `name`, `repo`, `branch` and `path`, which say whose line it is.
-const FIELDS: [&str; 25] = [
+const FIELDS: [&str; 24] = [
     "request_id",
     "method",
     "route",
@@ -38,7 +38,6 @@ const FIELDS: [&str; 25] = [
     "bytes",
     "rows",
     "left_out",
-    "version",
     "loop",
     "error",
 ];

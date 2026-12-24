@@ -88,6 +88,23 @@ fn refuses_a_line_that_loses_a_failure() {
 }
 
 #[test]
+fn refuses_to_read_a_step_that_is_not_there() {
+    let steps = "    - id: made\n      shell: bash\n      run: echo\n    - if: steps.made.outcome == 'success'\n      shell: bash\n      run: echo\n";
+    assert_eq!(said("made", steps), Vec::<String>::new());
+    refused("renamed", &steps.replace("id: made", "id: makes"), FIRST + 3, "reads `steps.made`");
+    // What it answers with stands above its steps.
+    let answers = |id: &str| {
+        let text = action(&format!("    - id: {id}\n      shell: bash\n      run: echo\n"));
+        let outputs =
+            "outputs:\n  kept:\n    description: It.\n    value: ${{ steps.made.outputs.kept }}\nruns:\n";
+        let text = text.replace("runs:\n", outputs);
+        said_of("answers", "nightly.yml", "      - run: true\n", &[("ours/action.yml", &text)])
+    };
+    assert_eq!(answers("made"), Vec::<String>::new());
+    assert!(answers("makes")[0].starts_with(".github/actions/ours/action.yml:6: reads `steps.made`"));
+}
+
+#[test]
 fn refuses_pnpm_outside_web() {
     refused("pnpm", "    - shell: bash\n      run: pnpm install\n", FIRST, "outside web/");
     let web = "    - shell: bash\n      run: cd web && pnpm install\n";

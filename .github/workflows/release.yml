@@ -36,6 +36,13 @@
 #   gh api -X POST repos/Weftsh/weft/actions/workflows/release.yml/dispatches -f ref=main \
 #     -f 'inputs[version]=0.0.0-rehearsal' -f 'inputs[rehearse]=true'
 #
+# One run at a time for a version (`concurrency`). A second one, started by another person or script, waits until the
+# first is over, however it ends, and never ends it: it may be publishing. Its first job then finds the version's tag and
+# refuses, before anything is built. Side by side, both would find none, and both would build and sign the version. If
+# the first failed before it published, there is no tag, and the second goes on and may publish. GitHub lets one wait: a
+# third takes its place. Another version does not wait, since a run can wait long for a Mac, and neither does a rehearsal
+# (specs/tla/ReleaseRuns.tla).
+#
 # What a release signs runs as root on every server, so who can touch it is kept small (decision 0215): the jobs that
 # build and pack, which run what dependencies brought, hold no key and may change nothing; the jobs that hold one
 # (`sign`, with the signing key; `publish-macos`, which signs the Apple Silicon CLI's own sums; `publish` and
@@ -44,6 +51,8 @@
 # quick is that each target's servers' programs and its people's are built side by side. `cargo xtask check` holds all
 # of it (xtask/src/workflows_supply.rs, xtask/src/workflows_release.rs).
 name: Release
+# What GitHub's lists of runs say, and its API as `display_title`: it gives a run's inputs in no other way.
+run-name: "${{ inputs.rehearse && 'Rehearse' || 'Release' }} ${{ inputs.version }}"
 
 on:
   workflow_dispatch:
@@ -61,6 +70,10 @@ on:
 
 permissions:
   contents: read
+
+concurrency:
+  group: ${{ inputs.rehearse && format('rehearse-{0}', github.run_id) || format('release-{0}', inputs.version) }}
+  cancel-in-progress: false
 
 # `bash -eo pipefail`: a step fails when any part of a pipe does, not only its last (decision 0215).
 defaults:

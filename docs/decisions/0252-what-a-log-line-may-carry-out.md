@@ -11,14 +11,15 @@ failed on: a variable's value, a customer's domain, an email. What of a line may
 ## Decision
 
 One pure function decides, `LogLine::leaving` in `crates/domain/src/log_line.rs`. What it answers, a `LeavingLine`, is made
-nowhere else, so what sends lines cannot be handed one that was not cleaned. Nothing sends any yet.
+nowhere else, so what sends lines cannot be handed one that was not cleaned. How they are sent is decision 0262.
 
 - **A field leaves only when it is on the list**: `request_id`, `method`, `route`, `status`, `code`, `id`, `kind`,
   `project`, `revision`, `deployment`, `server`, `team`, `webhook`, `delivery`, `event`, `attempt`, `attempts`, `outcome`,
-  `seconds`, `bytes`, `rows`, `left_out`, `version`, `loop` and `error`. A filter alone could not do it: no filter knows
-  every variable's value by sight. A new field stays on the server until someone puts it on the list.
-- **`reason` and `why` never leave.** They hold what a build, an app or an agent said, which is the team's own output
-  (decision 0172). `host`, `domain`, `login`, `name`, `repo`, `branch` and `path` do not either: they say whose line it is.
+  `seconds`, `bytes`, `rows`, `left_out`, `loop` and `error`. A filter alone could not do it: no filter knows every
+  variable's value by sight. A new field stays on the server until someone puts it on the list.
+- **`reason`, `why` and `version` never leave.** They hold what a build, an app or an agent said, which is the team's own
+  output (decision 0172). `host`, `domain`, `login`, `name`, `repo`, `branch` and `path` do not either: they say whose line it
+  is.
 - **The message, `error` and every other field of text are cleaned**:
 
   | What | Becomes |

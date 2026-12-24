@@ -198,6 +198,7 @@ async fn the_server_claims(world: &mut Weft, name: String) {
         edge_ready: false,
         edge_address: None,
         went_back: None,
+        apps_silent: None,
         moves: Vec::new().into(),
         runs: false,
         builds_ahead: false,

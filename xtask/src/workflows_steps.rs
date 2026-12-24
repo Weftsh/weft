@@ -4,6 +4,8 @@
 //!   every workflow runs its scripts with `bash -eo pipefail`, and no line that writes `$GITHUB_OUTPUT` or
 //!   `$GITHUB_ENV` runs a command (`echo "site=$(...)"` writes `site=` when the command fails, and the leg it decides
 //!   is skipped);
+//! - what a step or a job's outputs read of a step (`steps.<id>.outputs`) is of one that ran before: GitHub gives nothing
+//!   for any other and says nothing, so an `id` renamed on its own turned the look at a deploy into one at the newest main;
 //! - a secret is handed to the step that uses it, never to a whole job, where every action and every dependency's build
 //!   script can read it;
 //! - what a release or a deploy is built from says Weft's release key, without which a control plane installs agents
@@ -11,8 +13,10 @@
 //! - what builds a deploy starts for exactly the changes CI starts for.
 
 use super::super::{commands, ends_yaml_block, key_value, unquote};
-use super::Job;
+use super::downloads::{body, own_key};
 use super::supply::{PUBLIC, SHIPS, secrets_in};
+use super::{Job, JobStep};
+use crate::scan::strip_hash_comments;
 
 /// The workflow that builds what deploy.yml ships, beside CI.
 const DEPLOY_BUILD: &str = "deploy-build.yml";
@@ -22,6 +26,12 @@ const RELEASE_KEY: &str = "WEFT_RELEASE_PUBLIC_KEY";
 pub(super) fn problems(name: &str, text: &str, jobs: &[Job]) -> Vec<(usize, String)> {
     let mut found = shells(text);
     found.extend(loses_a_failure(text));
+    for job in jobs {
+        let last = job.line + job.body.lines().count();
+        found.extend(
+            reads_no_step(text, &job.steps).into_iter().filter(|(at, _)| (job.line..=last).contains(at)),
+        );
+    }
     found.extend(shares_a_secret(text, jobs));
     if SHIPS.contains(&name) {
         found.extend(jobs.iter().filter_map(built_without_the_key));
@@ -73,6 +83,47 @@ pub(super) fn loses_a_failure(text: &str) -> Vec<(usize, String)> {
             )
         })
         .collect()
+}
+
+/// Each line that reads a step which is not one of `steps`, or has not ended when the line is read.
+pub(super) fn reads_no_step(text: &str, steps: &[JobStep]) -> Vec<(usize, String)> {
+    let text = strip_hash_comments(text);
+    let lines: Vec<&str> = text.lines().collect();
+    let steps: Vec<_> = steps
+        .iter()
+        .map(|step| {
+            (step.line, step.line + body(step, &lines).len(), own_key(step, &lines, "id").map(unquote))
+        })
+        .collect();
+    let mut found = Vec::new();
+    for (at, line) in (1..).zip(&lines) {
+        let in_a_step = steps.iter().any(|(first, end, _)| (*first..*end).contains(&at));
+        for read in steps_read(line) {
+            // What stands in no step, as a job's outputs do, is read when all of them are over.
+            let there = steps
+                .iter()
+                .filter(|(_, end, _)| !in_a_step || *end <= at)
+                .any(|(_, _, id)| id.as_deref() == Some(read));
+            if !there {
+                found.push((
+                    at,
+                    format!(
+                        "reads `steps.{read}`, and no step before it here has `id: {read}`: GitHub puts nothing in its \
+                         place and goes on"
+                    ),
+                ));
+            }
+        }
+    }
+    found
+}
+
+/// The ids of the steps a line reads something of.
+fn steps_read(line: &str) -> impl Iterator<Item = &str> {
+    line.split("steps.").skip(1).filter_map(|rest| {
+        let (id, what) = rest.split_once('.')?;
+        ["outputs", "outcome", "conclusion"].iter().any(|key| what.starts_with(key)).then_some(id)
+    })
 }
 
 fn shares_a_secret(text: &str, jobs: &[Job]) -> Vec<(usize, String)> {

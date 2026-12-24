@@ -172,7 +172,8 @@ fn panic_captured(message: &str, place: &str, thread: &str, at: Timestamp) -> Ca
 #[derive(Clone, Copy)]
 struct ServerErrorReported;
 
-/// Why an answer is a 5xx, for `report_server_errors` to write in the log and to tell its kind by. Never sent.
+/// Why an answer is a 5xx, for `report_server_errors` to write in the log and to tell its kind by. Never in
+/// an `$exception`.
 #[derive(Clone)]
 pub(crate) struct Said(pub(crate) String);
 
@@ -360,4 +361,4 @@ pub(crate) async fn client_error<S: Stores>(
 mod fingerprint_tests;
 #[cfg(test)]
 #[path = "errors_tests.rs"]
-mod tests;
+pub(crate) mod tests;

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { ApiError, GET_TRIES, call, onCallSuccess, request } from "./client.ts";
+import { type Answer, ApiError, DROPPED, GET_TRIES, call, onCallSuccess, request, watchCalls } from "./client.ts";
 
 const noSleep = async () => undefined;
 
@@ -233,4 +233,56 @@ test("a successful call runs every onCallSuccess listener", async () => {
   stop();
   await call("projects.list", {});
   assert.equal(heard, 1);
+});
+
+/** Watches every call: what each came back with, in order, none of it used when `uses` is false. */
+function watched(uses: boolean) {
+  const heard: (Answer & { id: string })[] = [];
+  watchCalls((id) => (answer) => {
+    heard.push({ id, ...answer });
+    return uses;
+  });
+  return heard;
+}
+
+test("hands on the team an answer names, refused or not, of each try, and none when it names none", async () => {
+  const heard = watched(true);
+  const answers = [
+    new Response("{}", { status: 503 }),
+    new Response("[]", { status: 200, headers: { "x-weft-team": "t1" } }),
+    new Response('{"message":"gone"}', { status: 404, headers: { "x-weft-team": "t2" } }),
+  ];
+  globalThis.fetch = (async () => answers.shift()) as typeof fetch;
+  await call("projects.list", {}, { sleep: noSleep });
+  await assert.rejects(call("projects.delete", { name: "shop" }), /gone/);
+  watchCalls(undefined);
+  assert.deepEqual(heard, [
+    { id: "projects.list", status: 503, team: undefined, body: {} },
+    { id: "projects.list", status: 200, team: "t1", body: [] },
+    { id: "projects.delete", status: 404, team: "t2", body: { message: "gone" } },
+  ]);
+});
+
+test("hears the team of an answer whose body broke off", async () => {
+  const heard = watched(true);
+  const broken = new ReadableStream({ start: (body) => body.error(new Error("lost")) });
+  globalThis.fetch = (async () => new Response(broken, { headers: { "x-weft-team": "t1" } })) as typeof fetch;
+  await assert.rejects(call("projects.create", { name: "shop", repo: "acme/shop" }), /broke off/);
+  watchCalls(undefined);
+  assert.deepEqual(heard, [{ id: "projects.create", status: 200, team: "t1", body: null }]);
+});
+
+test("a write whose answer is dropped is never sent a second time, and says that it was dropped", async () => {
+  let sent = 0;
+  watched(false);
+  globalThis.fetch = (async () => {
+    sent += 1;
+    return new Response("{}", { status: 200 });
+  }) as typeof fetch;
+  await assert.rejects(
+    call("env.set", { name: "shop", key: "X", value: "1" }),
+    (error: unknown) => error instanceof ApiError && error.code === DROPPED,
+  );
+  watchCalls(undefined);
+  assert.equal(sent, 1);
 });

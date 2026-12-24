@@ -43,7 +43,7 @@ from typing import NamedTuple
 
 LIMIT = 6000
 PARTS = ["facts", "done", "review", "qa", "findings", "others", "checks", "overlap", "files", "blockers", "pulls"]
-SDK = "clouds marketplace-operations operations operator-routes webhook-events webhook-operations"
+SDK = "clouds hands-out marketplace-operations operations operator-routes webhook-events webhook-operations"
 GENERATED = {"CHANGELOG.md", "docs/openapi.json", "skills/weft/reference.md", "Cargo.lock", "web/pnpm-lock.yaml"}
 GENERATED |= {f"web/sdk/src/{name}.ts" for name in SDK.split()}
 HEADED = re.compile(r"(#{1,6}\s+|\*\*)\W*Done when\b", re.IGNORECASE)

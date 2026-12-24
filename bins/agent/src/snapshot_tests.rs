@@ -5,9 +5,11 @@ use std::sync::{Arc, RwLock};
 
 use weft_adapter_fakes::MemoryRuntime;
 use weft_contracts::AgentAnswer;
+use weft_domain::{AppLimits, EnvTarget};
+use weft_ports::Runtime;
 use weft_testkit::TempDir;
 
-use super::{Agent, command, running, stopped, stranded};
+use super::{Agent, command, running, started_on, stopped, stranded};
 
 const WORKER: &str = "prj_1.rev_1.worker";
 
@@ -78,7 +80,7 @@ fn an_app_started_again_while_its_lines_are_sent_loses_none_of_its_new_ones() {
     runtime.print(WORKER, "it listens\n");
     assert_eq!(taken(&agent), ["it listens"]);
     let on_their_way = agent.apps.collect_logs(0);
-    weft_ports::Runtime::stop(&*runtime, WORKER).unwrap();
+    runtime.stop(WORKER).unwrap();
     let _ = agent.apps.keep_routed(true);
     assert!(running(&runtime), "it was not started again");
     runtime.print(WORKER, "it listens\nit serves\n");
@@ -97,7 +99,7 @@ fn an_app_started_twice_while_lines_are_sent_loses_none_of_its_new_ones() {
             runtime.print(WORKER, "its port was taken\n");
         }
         let on_their_way = (begun == 1).then(|| agent.apps.collect_logs(0));
-        weft_ports::Runtime::stop(&*runtime, WORKER).unwrap();
+        runtime.stop(WORKER).unwrap();
         let _ = agent.apps.keep_routed(true);
         if let Some(collected) = on_their_way {
             runtime.print(WORKER, "it listens on another\n");
@@ -164,6 +166,64 @@ fn the_next_agent_on_the_server_wakes_an_app_from_the_snapshot_the_last_one_took
     command(&agent, &boot, r#"{"command":"hello","boot":"b1"}"#);
     assert_eq!(wake(&agent, &boot), AgentAnswer::Done);
     assert_eq!(runtime.restored(), [WORKER]);
+}
+
+/// The next agent on the server, which the router said hello to before its first turn.
+fn started_again(data: &TempDir, runtime: &Arc<MemoryRuntime>) -> (Agent, RwLock<Option<String>>) {
+    let (agent, boot) = (started_on(data, Arc::clone(runtime), "http://127.0.0.1:1"), RwLock::new(None));
+    command(&agent, &boot, r#"{"command":"hello","boot":"b1"}"#);
+    (agent, boot)
+}
+
+fn limits(runtime: &MemoryRuntime) -> AppLimits {
+    runtime.spec(WORKER).unwrap().limits
+}
+
+/// Until 24 December 2026 it was brought back into a preview's memory, where a larger snapshot cannot be restored.
+#[test]
+fn a_production_woken_before_the_next_agent_s_first_turn_gets_productions_limits() {
+    let data = TempDir::new("agent-snapshot-first-turn");
+    let runtime = Arc::new(MemoryRuntime::default());
+    let (agent, boot) = running_agent(&data, &runtime);
+    assert_eq!(freeze(&agent, &boot), AgentAnswer::Done);
+    drop(agent);
+    let (agent, boot) = started_again(&data, &runtime);
+    assert_eq!(wake(&agent, &boot), AgentAnswer::Done);
+    assert_eq!(runtime.restored(), [WORKER]);
+    assert_eq!(limits(&runtime), AppLimits::for_environment(EnvTarget::Production));
+}
+
+/// With no table to read, the agent starts all the same, and knows nothing of the app until its first turn.
+#[test]
+fn an_agent_with_no_table_it_can_read_starts_and_wakes_apps() {
+    for table in [None, Some("{\"routes\": [")] {
+        let data = TempDir::new("agent-snapshot-no-table");
+        let runtime = Arc::new(MemoryRuntime::default());
+        let (agent, boot) = running_agent(&data, &runtime);
+        assert_eq!(freeze(&agent, &boot), AgentAnswer::Done);
+        drop(agent);
+        let path = data.path().join("routes.json");
+        table.map_or_else(|| std::fs::remove_file(&path), |text| std::fs::write(&path, text)).unwrap();
+        let (agent, boot) = started_again(&data, &runtime);
+        assert_eq!(wake(&agent, &boot), AgentAnswer::Done);
+        assert!(running(&runtime));
+        assert_eq!(limits(&runtime), AppLimits::for_environment(EnvTarget::Preview));
+    }
+}
+
+/// What the last table said is no word of what a process was started with: the agent before this one may have ended
+/// between writing the table and raising it.
+#[test]
+fn a_production_left_with_a_previews_limits_is_raised_at_the_next_agent_s_first_turn() {
+    let data = TempDir::new("agent-raised-first-turn");
+    let runtime = Arc::new(MemoryRuntime::default());
+    let (agent, _boot) = running_agent(&data, &runtime);
+    runtime.limit(WORKER, AppLimits::for_environment(EnvTarget::Preview)).unwrap();
+    drop(agent);
+    let (agent, _boot) = started_again(&data, &runtime);
+    let _ = agent.run_once();
+    assert!(running(&runtime));
+    assert_eq!(limits(&runtime), AppLimits::for_environment(EnvTarget::Production));
 }
 
 #[test]

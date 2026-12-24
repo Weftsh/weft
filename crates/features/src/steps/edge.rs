@@ -50,6 +50,7 @@ async fn call_in(world: &Weft, server: &str, memory_mb: u64, says: Says) {
         edge_ready: says.edge_ready,
         edge_address: edge.map(|role| role.address),
         went_back: None,
+        apps_silent: None,
         moves: Vec::new().into(),
         runs: false,
         builds_ahead: false,

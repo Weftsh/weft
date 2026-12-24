@@ -1,53 +1,75 @@
 //! Whether Stripe sends Weft the events Weft acts on. A person sets the endpoint up by hand at Stripe, and an event left
 //! out leaves no trace: without `invoice.paid`, nobody is credited for a referral. So a control plane that bills reads
-//! Stripe's list of endpoints as it starts, and once a day after, and says in its log what it found. It changes nothing
-//! at Stripe, and nothing else waits for it or fails with it.
+//! Stripe's list of endpoints as it starts and again later, adds what its own endpoint does not send, and says in its log
+//! what it found and did. A key that may not write is told what to set by hand. Nothing else waits for it or fails with
+//! it.
 
 use std::future::Future;
 use std::pin::Pin;
 use std::time::Duration;
 
 use weft_application::StripeEndpoint;
-use weft_ports::{BillingEndpoint, BillingEvents, BillingEventsError};
+use weft_ports::{BillingEvents, BillingEventsError};
 
 use crate::billing::STRIPE_EVENTS;
 use crate::state::{AppState, Stores};
 
-/// How long after one check the next is, however the one before went.
+/// How long after a check the next is.
 pub const EVERY: Duration = Duration::from_secs(24 * 60 * 60);
 
-type Listed<'a> = Pin<Box<dyn Future<Output = Result<Vec<BillingEndpoint>, BillingEventsError>> + Send + 'a>>;
+/// How long after a check that wrote, or may have: another control plane, or a person, may have written over it since
+/// (decision 0261).
+pub const AFTER_A_WRITE: Duration = Duration::from_secs(10 * 60);
 
-/// The endpoints of the operator's account, behind one object-safe trait that can only read them.
+type Found<'a> = Pin<Box<dyn Future<Output = Result<StripeEndpoint, BillingEventsError>> + Send + 'a>>;
+
+/// The endpoints of the operator's account, behind one object-safe trait that can only list them and add what the one
+/// at `url` lacks.
 pub(crate) trait ListEndpoints: Send + Sync {
-    fn listed(&self) -> Listed<'_>;
+    fn check<'a>(&'a self, url: &'a str) -> Found<'a>;
 }
 
 impl<T: BillingEvents> ListEndpoints for T {
-    fn listed(&self) -> Listed<'_> {
-        Box::pin(self.endpoints())
+    fn check<'a>(&'a self, url: &'a str) -> Found<'a> {
+        Box::pin(StripeEndpoint::check(self, url, &STRIPE_EVENTS))
     }
 }
 
-/// One check, as the line for the log. Nothing is asked, and nothing said, on a control plane that does not bill.
-pub async fn pass<S: Stores>(state: &AppState<S>) -> Option<String> {
-    let listed = state.stripe.as_ref()?.endpoints.listed().await;
+/// What a check has to say, and when the next one is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Checked {
+    /// The line for the log.
+    pub line: String,
+    pub next: Duration,
+}
+
+/// One check. Nothing is asked, and nothing said, on a control plane that does not bill.
+pub async fn pass<S: Stores>(state: &AppState<S>) -> Option<Checked> {
     let url = format!("{}/v1/webhooks/stripe", state.public_url);
-    Some(match listed {
-        Ok(endpoints) => said(&StripeEndpoint::among(&endpoints, &url, &STRIPE_EVENTS), &url),
+    let found = state.stripe.as_ref()?.endpoints.check(&url).await;
+    let next = match &found {
+        Ok(StripeEndpoint::Added(_) | StripeEndpoint::NotAdded(_, BillingEventsError::Unreachable(_))) => {
+            AFTER_A_WRITE
+        }
+        _ => EVERY,
+    };
+    let line = match found {
+        Ok(found) => said(&found, &url),
         Err(error) => {
             format!("could not check which events Stripe sends, and tries again in a day: {}", why(&error))
         }
-    })
+    };
+    Some(Checked { line, next })
 }
 
-/// Runs a check every [`EVERY`] until the process stops, saying in its log what each found.
+/// Checks until the process stops, saying in its log what each check found and did.
 pub async fn run<S: Stores>(state: AppState<S>) {
     loop {
-        if let Some(line) = pass(&state).await {
-            eprintln!("{line}");
+        let checked = pass(&state).await;
+        if let Some(checked) = &checked {
+            eprintln!("{}", checked.line);
         }
-        tokio::time::sleep(EVERY).await;
+        tokio::time::sleep(checked.map_or(EVERY, |checked| checked.next)).await;
     }
 }
 
@@ -57,11 +79,11 @@ fn said(found: &StripeEndpoint, url: &str) -> String {
         StripeEndpoint::SendsAll => {
             format!("Stripe's webhook endpoint at {url} sends every event Weft acts on: {all}")
         }
-        StripeEndpoint::Lacks(events) => format!(
-            "Stripe's webhook endpoint at {url} does not send {}, which Weft acts on: add what is missing to it in \
-             Stripe's Dashboard",
+        StripeEndpoint::Added(events) => format!(
+            "Stripe's webhook endpoint at {url} did not send {}, which Weft acts on: Weft added what was missing",
             events.join(", ")
         ),
+        StripeEndpoint::NotAdded(events, why) => not_added(&events.join(", "), why, url),
         StripeEndpoint::Disabled => format!(
             "Stripe's webhook endpoint at {url} is disabled, so Stripe tells Weft nothing: enable it in Stripe's \
              Dashboard, and have it send {all}"
@@ -73,6 +95,26 @@ fn said(found: &StripeEndpoint, url: &str) -> String {
         StripeEndpoint::Several(how_many) => format!(
             "Stripe has {how_many} enabled webhook endpoints at {url}: keep the one whose signing secret Weft was given \
              (WEFT_STRIPE_WEBHOOK_SECRET), and delete the rest in Stripe's Dashboard"
+        ),
+    }
+}
+
+/// That `events` are missing, and what became of adding them: like [`why`], in Weft's words alone.
+fn not_added(events: &str, why: &BillingEventsError, url: &str) -> String {
+    let at = format!("Stripe's webhook endpoint at {url}");
+    match why {
+        BillingEventsError::NotAllowed => format!(
+            "{at} does not send {events}, which Weft acts on, and the key in WEFT_STRIPE_SECRET_KEY may not add what is \
+             missing: add it in Stripe's Dashboard, or give the key 'Webhook Endpoints, Event Destinations: Write' \
+             there and Weft adds it"
+        ),
+        BillingEventsError::Unreachable(_) => format!(
+            "{at} did not send {events}, which Weft acts on. Stripe could not be reached as Weft added what was missing, \
+             so it is not known whether it was added: Weft looks again in ten minutes"
+        ),
+        BillingEventsError::Refused(_) | BillingEventsError::NotFound(_) => format!(
+            "{at} does not send {events}, which Weft acts on. As Weft added what is missing, Stripe refused, or answered \
+             what Weft does not know: add it in Stripe's Dashboard"
         ),
     }
 }

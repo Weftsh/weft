@@ -90,7 +90,7 @@ pub use authorized_keys::{KEY_EDIT_COMMAND, KeyEdit};
 pub use background_jobs::{BackgroundJobError, BackgroundJobStore};
 pub use billing::{
     BalanceCredit, BillingError, BillingProvider, BillingStore, BillingStoreError, CheckoutSession,
-    CheckoutState, MOST_WAIT_FOR_BILLING, NewCheckout, Subscription,
+    CheckoutState, CollectedInvoice, MOST_WAIT_FOR_BILLING, NewCheckout, Subscription,
 };
 pub use billing_events::{BillingEndpoint, BillingEvents, BillingEventsError, EVERY_EVENT};
 pub use blobs::{BlobInfo, BlobStore, Listed, SignedFor, SignedUrl, signed_until};
@@ -146,7 +146,7 @@ pub use remote::{Credential, MOST_SAID, Ran, Remote, RemoteError, RemoteShell};
 pub use repo_walk::{Met, PastLimit, WalkLimits, walk_repo};
 pub use rollouts::{RolloutStore, RolloutStoreError};
 pub use runtime::{
-    ImageProcess, MemoryStops, ProcessCalls, ProcessSpec, ProcessStatus, Runtime, RuntimeError, Usage,
+    HeldTo, ImageProcess, MemoryStops, ProcessCalls, ProcessSpec, ProcessStatus, Runtime, RuntimeError, Usage,
 };
 pub use sealed::{SealedAt, SealedKind, SealedStoreError, SealedValue, SealedValues};
 pub use secrets::{KeyId, MessageAuth, OpenError, Sealer, SshKeyPair, SshKeys, Tokens};

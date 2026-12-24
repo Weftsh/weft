@@ -146,6 +146,7 @@ impl Client {
             edge_ready: crate::edge::ready(std::path::Path::new(crate::edge::TOOL)),
             edge_address: crate::edge::passes_for(&self.data_dir),
             went_back: None,
+            apps_silent: None,
             moves: Vec::new().into(),
             runs: true,
             builds_ahead: true,
