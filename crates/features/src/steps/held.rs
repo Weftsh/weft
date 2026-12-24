@@ -71,7 +71,8 @@ async fn a_server_waiting_for_work(world: &mut Weft) {
     connect(world).await;
     run(world);
     let changes = world.control_plane.as_ref().expect("the control plane is not running").changes.clone();
-    let deadline = Instant::now() + Duration::from_secs(10);
+    // The turn before its claim takes seconds on a busy machine (`turns.rs`).
+    let deadline = Instant::now() + super::https::ANSWERED_WITHIN;
     while changes.held(&TeamId::first()) == 0 {
         assert!(Instant::now() < deadline, "the server's claim was never held");
         tokio::time::sleep(Duration::from_millis(10)).await;

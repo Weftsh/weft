@@ -81,22 +81,9 @@ impl<
         let revisions = self.deployments().list(&project.id).await?.revisions;
         let github = GitHubIds::kept(&revisions, branch, commit.as_deref());
         let message = kept_message(&revisions, branch, commit.as_deref());
-        self.start(project, branch, commit, false, github, message).await
-    }
-
-    /// A deploy, `pushed` when a push started it (may skip), with GitHub's word and the commit message (0199).
-    async fn start(
-        &self,
-        project: &Project,
-        branch: &str,
-        commit: Option<String>,
-        pushed: bool,
-        github: Option<GitHubIds>,
-        commit_message: Option<String>,
-    ) -> Result<(Revision, Job), BuildError> {
         let id = self.deployments().next_id()?;
         self.room_for(project).await?;
-        self.start_as(project, branch, commit, pushed, id, github, commit_message).await
+        self.start_as(project, branch, commit, id, github, message).await
     }
 
     /// What `deploy` would do, refused for whatever `deploy` would be refused for. `ours` are all of its team's projects,
@@ -118,28 +105,6 @@ impl<
         let to = self.where_to(&project.team, ours).await?;
         let server = self.server_now(&to, &(project.id.clone(), environment), &at_work).await?;
         Ok(DeployPlan { environment, replaces, server })
-    }
-
-    /// A deploy of a pushed commit, unless the branch's newest deployment that was not removed is that commit already and
-    /// did not fail: GitHub may deliver one push more than once, and a redelivery must not build it twice, nor deploy one
-    /// the project's rules skipped. `message` is the push's commit message when GitHub said one (decision 0199).
-    pub async fn deploy_push(
-        &self,
-        project: &Project,
-        branch: &str,
-        commit: &str,
-        said: GitHubIds,
-        message: Option<&str>,
-    ) -> Result<Option<(Revision, Job)>, BuildError> {
-        let list = self.deployments().list(&project.id).await?;
-        let is_its = |r: &&Revision| r.branch == branch && r.promoted_from.is_none() && r.removed.is_none();
-        let newest = list.revisions.iter().find(is_its);
-        if newest.is_some_and(|r| r.commit.as_deref() == Some(commit) && r.status != RevisionStatus::Failed) {
-            return Ok(None);
-        }
-        let message =
-            message.map(str::to_owned).or_else(|| kept_message(&list.revisions, branch, Some(commit)));
-        Ok(Some(self.start(project, branch, Some(commit.to_owned()), true, Some(said), message).await?))
     }
 
     /// The next job for `server`, one of `team`'s, among those of `projects`, for a team with no bucket of its own.

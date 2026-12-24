@@ -8,6 +8,9 @@ pub(crate) fn strip_comments_preserving_newlines(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut i = 0usize;
     while i < text.len() {
+        let plain = plain(text, i);
+        out.push_str(plain);
+        i += plain.len();
         if take_char_or_lifetime(text, &mut i, &mut out) {
             continue;
         }
@@ -110,6 +113,9 @@ pub(crate) fn blank_literals(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut i = 0usize;
     while i < text.len() {
+        let plain = plain(text, i);
+        out.push_str(plain);
+        i += plain.len();
         let before = i;
         if skip_char_or_lifetime(text, &mut i)
             || skip_raw_string(text, &mut i)
@@ -122,6 +128,23 @@ pub(crate) fn blank_literals(text: &str) -> String {
         out.push_str(text.get(before..i).unwrap_or(""));
     }
     out
+}
+
+/// What of `text` from `i` on comes before the next character that may open a literal or a comment. Asking at each one
+/// whether something opens there is most of what reading a file takes.
+fn plain(text: &str, i: usize) -> &str {
+    let rest = text.get(i..).unwrap_or_default();
+    let bytes = rest.as_bytes();
+    let opens = |at: usize| match bytes.get(at) {
+        Some(b'"' | b'\'' | b'/') | None => true,
+        Some(b'b' | b'r') => matches!(bytes.get(at + 1), Some(b'"' | b'\'' | b'#' | b'r')),
+        Some(_) => false,
+    };
+    let mut end = 0;
+    while !opens(end) {
+        end += 1;
+    }
+    rest.get(..end).unwrap_or_default()
 }
 
 fn next_boundary(text: &str, i: usize) -> usize {
@@ -255,13 +278,8 @@ fn raw_string_end(text: &str, i: usize) -> Option<usize> {
     }
     j += 1;
     let close = format!("\"{}", "#".repeat(hashes));
-    while j < text.len() {
-        if text.get(j..).is_some_and(|r| r.starts_with(&close)) {
-            return Some(j + close.len());
-        }
-        j = next_boundary(text, j);
-    }
-    Some(text.len())
+    let closed = text.get(j..).and_then(|r| r.find(&close));
+    Some(closed.map_or(text.len(), |at| j + at + close.len()))
 }
 
 fn take_normal_string(text: &str, i: &mut usize, out: &mut String) -> bool {

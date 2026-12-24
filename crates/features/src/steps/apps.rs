@@ -1,8 +1,6 @@
 //! `apps.feature`: repositories whose Procfile has a web process, run by the real agent with the process
 //! runtime. The app is a small Python HTTP server, since Python is on every machine the gates run on.
 
-use std::sync::Arc;
-
 use cucumber::{given, then, when};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
@@ -84,34 +82,7 @@ async fn processes_for(world: &mut Weft, count: String, name: String) {
     let expected = ["no", "one", "two", "three"].iter().position(|word| *word == count).unwrap();
     let state = world.control_plane.as_ref().expect("the control plane is not running");
     let project = state.projects().get(&weft_domain::TeamId::first(), &name).await.unwrap();
-    let run = world.agent_data.as_ref().expect("no server is connected").path().join("run");
-    let records = || -> Vec<String> {
-        std::fs::read_dir(&run)
-            .unwrap()
-            .flatten()
-            .filter_map(|entry| entry.file_name().into_string().ok())
-            .filter(|name| name.starts_with(&format!("{}.", project.id)) && name.ends_with(".pid"))
-            .collect()
-    };
-    // A replaced process drains before it stops (decision 0035): the agent takes turns, as time passing would.
-    let agent = Arc::clone(world.agent.as_ref().expect("no server is connected"));
-    let since = std::time::Instant::now();
-    while records().len() != expected && since.elapsed() < std::time::Duration::from_secs(10) {
-        let turn = Arc::clone(&agent);
-        let _ = tokio::task::spawn_blocking(move || turn.run_once()).await;
-        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-    }
-    if records().len() != expected {
-        let data = world.agent_data.as_ref().expect("no server is connected").path();
-        let read = |file: &str, keys: &[&str]| -> String {
-            let json = std::fs::read(data.join(file)).ok().and_then(|b| serde_json::from_slice(&b).ok());
-            let json: serde_json::Value = json.unwrap_or_default();
-            keys.iter().map(|key| format!("{key}: {}", json[*key])).collect::<Vec<_>>().join(", ")
-        };
-        let (remembered, reported) =
-            (read("apps.json", &["replicas"]), read("load.json", &["peaks", "answers"]));
-        panic!("{:?}; the agent remembered {remembered}; the router reported {reported}", records());
-    }
+    super::turns::until_it_runs(world, project.id.as_str(), expected).await;
 }
 
 #[given(regex = r#"^the repository (\S+) is an app whose web process says "([^"]+)" and exits$"#)]

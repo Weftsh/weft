@@ -9,12 +9,12 @@ use weft_application::Autoscaling;
 use weft_ports::AppKeyStore;
 use weft_ports::{
     ActivityStore, AlertStore, AllowanceStore, AppStateStore, BackgroundJobStore, BillingStore, BypassStore,
-    ChallengeStore, Clock, CloudStore, DeploymentStore, DiskWriteStore, DomainStore, EdgeStore, EnvStore,
-    HygieneStore, IdempotencyStore, Ids, InstallKeyStore, InvitationStore, JobQueue, KeyedRevisions,
-    KeyedServers, LogStore, MarketplaceStore, MetricStore, MoveStore, NetworkStore, ProjectStore,
-    PublishedNameStore, ReferralStore, SealedValues, Sealer, ServerStore, ShareLinkStore, SpreadStore,
-    SshInstallStore, StorageStore, StripeEventStore, TellsOfRollout, TellsOfServers, TellsOfTakedowns,
-    TellsOfUptime, UploadStore, WebhookStore,
+    ChallengeStore, Clock, CloudStore, DeletedBranches, DeploymentStore, DiskWriteStore, DomainStore,
+    EdgeStore, EnvStore, HygieneStore, IdempotencyStore, Ids, InstallKeyStore, InvitationStore, JobQueue,
+    KeyedRevisions, KeyedServers, LogStore, MarketplaceStore, MetricStore, MoveStore, NetworkStore,
+    ProjectStore, PublishedNameStore, ReferralStore, SealedValues, Sealer, ServerStore, ShareLinkStore,
+    SpreadStore, SshInstallStore, StorageStore, StripeEventStore, TellsOfRollout, TellsOfServers,
+    TellsOfTakedowns, TellsOfUptime, UploadStore, WebhookStore,
 };
 
 pub trait Stores:
@@ -28,7 +28,7 @@ pub trait Stores:
     + crate::server_list_reads::ReadServerList
 {
     type Projects: ProjectStore + 'static;
-    type Deployments: DeploymentStore + KeyedRevisions + 'static;
+    type Deployments: DeploymentStore + DeletedBranches + KeyedRevisions + 'static;
     type Jobs: JobQueue + 'static;
     type Servers: ServerStore
         + MoveStore

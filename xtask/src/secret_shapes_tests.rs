@@ -104,7 +104,7 @@ fn mints_no_key_this_cannot_see() {
             continue;
         }
         let text = std::fs::read_to_string(root.join(&file)).unwrap();
-        let text = text.split("#[cfg(test)]").next().unwrap();
+        let text = crate::security::without_tests(&text);
         for (at, _) in text.match_indices("\"w") {
             let word: String = text[at + 1..].chars().take_while(char::is_ascii_alphanumeric).collect();
             let next = text[at + 1 + word.len()..].chars().next();

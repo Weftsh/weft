@@ -6,6 +6,7 @@ use std::path::Path;
 use std::process::Command;
 
 use crate::Result;
+use crate::security::without_tests;
 
 #[path = "scan_rust.rs"]
 mod rust;
@@ -47,7 +48,7 @@ pub(crate) fn oversized_files(root: &Path, files: &[String]) -> Vec<String> {
         .collect()
 }
 
-/// Calls a pure layer may not make, in its non-test code: lines before the first `#[cfg(test)]` of each file,
+/// Calls a pure layer may not make, in its non-test code: what of each file ships (`without_tests`),
 /// skipping `*_tests.rs` files and comments.
 pub(crate) fn forbidden_code(root: &Path, files: &[String], rules: &[(&str, &[String])]) -> Vec<String> {
     let mut found = Vec::new();
@@ -61,9 +62,8 @@ pub(crate) fn forbidden_code(root: &Path, files: &[String], rules: &[(&str, &[St
             if !forbidden.iter().any(|call| text.contains(call.as_str())) {
                 continue;
             }
-            let text = strip_comments_preserving_newlines(&text);
-            let code = text.lines().take_while(|line| !line.trim_start().starts_with("#[cfg(test)]"));
-            for (number, line) in code.enumerate() {
+            let code = without_tests(&strip_comments_preserving_newlines(&text));
+            for (number, line) in code.lines().enumerate() {
                 if let Some(call) = forbidden.iter().find(|f| line.contains(f.as_str())) {
                     found.push(format!(
                         "{file}:{}: `{call}` in a pure layer: take it as a port (Clock, a store, a runner) and implement it in an adapter",
@@ -99,5 +99,36 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
         assert_eq!(found.len(), 1, "{found:?}");
         assert!(found[0].starts_with("crates/domain/src/lib.rs:3: `std::fs`"), "{}", found[0]);
+    }
+
+    #[test]
+    fn finds_a_clock_below_a_test_method_but_none_inside_a_test_item() {
+        let dir = std::env::temp_dir().join(format!("weft-xtask-scan-below-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("crates/application/src")).unwrap();
+        let file = "crates/application/src/clouds.rs".to_owned();
+        let code = "impl A {\n    #[cfg(test)]\n    fn early(&self) {\n        Instant::now();\n    }\n\n    \
+                    fn late(&self) {\n        Instant::now();\n    }\n}\n#[cfg(test)]\nmod tests {\n    \
+                    fn b() {\n        Instant::now();\n    }\n}\n";
+        std::fs::write(dir.join(&file), code).unwrap();
+        let forbidden = ["Instant::now".to_owned()];
+        let found = forbidden_code(&dir, &[file], &[("crates/application", &forbidden)]);
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(found[0].starts_with("crates/application/src/clouds.rs:8: `Instant::now`"), "{}", found[0]);
+    }
+
+    /// Comments are out before the lines are read, so a line that still starts with `//` is one of a string.
+    #[test]
+    fn finds_a_clock_after_a_string_whose_last_line_looks_like_a_comment() {
+        let dir = std::env::temp_dir().join(format!("weft-xtask-scan-slashes-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("crates/application/src")).unwrap();
+        let file = "crates/application/src/clouds.rs".to_owned();
+        let code = "// Instant::now\nfn a() {\n    b(\n        \"one\n// two\", Instant::now());\n}\n";
+        std::fs::write(dir.join(&file), code).unwrap();
+        let forbidden = ["Instant::now".to_owned()];
+        let found = forbidden_code(&dir, &[file], &[("crates/application", &forbidden)]);
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(found[0].starts_with("crates/application/src/clouds.rs:5: `Instant::now`"), "{}", found[0]);
     }
 }
