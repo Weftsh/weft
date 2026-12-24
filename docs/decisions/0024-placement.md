@@ -58,3 +58,8 @@ may go, and never move one that is placed.
 
 A new app went to the server with the most free memory, however long that one was building. Decision 0247 has it go to a
 server that is not at work first, and has a claim place one new app at most.
+
+## Changed 23 December 2026: an app gets the memory its project says
+
+"512 MB for production, 256 MB for previews, until apps say what they need": a project is to say it, from 128 MB up. Decision
+0257 has the choices, and how the figure changes while an app is deployed or moved (`specs/tla/AppMemory.tla`).
