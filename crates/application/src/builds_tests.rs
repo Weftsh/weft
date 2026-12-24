@@ -391,6 +391,8 @@ mod promoted;
 mod promoting;
 #[path = "builds_push_tests.rs"]
 mod push;
+#[path = "builds_removed_tests.rs"]
+mod removed;
 #[path = "builds_skip_tests.rs"]
 mod skip;
 #[path = "builds_spread_tests.rs"]

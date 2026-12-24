@@ -94,6 +94,40 @@ Feature: Deployments
     Then the command fails with exit code 6
     And it says "is not ready"
 
+  Scenario: A deployment whose preview was removed cannot be promoted, and says to deploy its branch again
+    Given a deploy of main whose build succeeded
+    And I ran `weft deploy shop --branch feature/login --commit 1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b`
+    And a server reports deployment 2's build succeeded
+    And the deployments of feature/login were removed
+    When I promote deployment 2
+    Then the command fails with exit code 6
+    And it says "its preview was removed"
+    And it says "deploy the branch again, then promote that deployment"
+    When an agent sends these messages to `weft mcp`
+      """
+      {"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"promote_deployment","arguments":{"name":"shop","id":"rev_4"}}}
+      """
+    Then the answer is a tool error saying "deployment rev_4 cannot go to production: its preview was removed, and its build may be deleted at any moment. To have it back, deploy the branch again, then promote that deployment (conflict)"
+    And production serves deployment 1
+    And the project has 2 deployments
+
+  Scenario: Production goes back to a removed deployment as long as it can be rolled back to
+    Given a deploy of main whose build succeeded
+    And a deploy of main whose build succeeded
+    And the deployments of main were removed
+    Then production serves deployment 2
+    When I promote deployment 1
+    Then the command succeeds
+    And production serves deployment 1
+    When I run `weft rollback shop`
+    Then the command succeeds
+    And production serves deployment 2
+    When I run `weft rollback shop`
+    And I promote deployment 2
+    Then the command fails with exit code 6
+    And it says "its preview was removed"
+    And production serves deployment 1
+
   Scenario: A branch or commit that git could take for an option is refused before anything is built
     When I run `weft deploy shop --commit="--upload-pack=touch /tmp/weft-pwned"`
     Then the command fails with exit code 3
