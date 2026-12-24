@@ -101,7 +101,8 @@ longer than 60 s", on GitHub's runner and in the development sandbox, idle or bu
   wait for that. A page that loads itself again and again, or never stops running, may still get no picture.
 - **One clock says that time is up**: the runner's, which stops Chrome's container after 60 s. The script waits for as
   long as it is left to, and ends early only when Chrome is gone. With a limit of its own it ended just before the
-  runner's, as if Chrome had failed, and the comment gave Chrome's last line of log for the reason.
+  runner's, as if Chrome had failed, and the comment gave Chrome's last line of log for the reason. That line now only
+  follows it, where there is one: "no screenshot: Chrome took longer than 60 s, and last said `…`".
 - **It draws on servers**: fresh Ubuntu 24.04, Ubuntu 26.04 and Debian 13 that Weft's install made, on x86-64 and arm64,
   each drew a preview with the default image, and so did GitHub's runner (heavy suites, run 51562190922). About 15 s
   after the first deploy on x86-64, the image's pull included; one to three minutes on arm64, which is emulated there.
