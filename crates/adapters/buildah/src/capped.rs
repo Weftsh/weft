@@ -156,13 +156,15 @@ const INSIDE_THE_SCOPE: &str = "inside=/sys/fs/cgroup$(sed -n 's/^0:://p' /proc/
     { mkdir \"$inside\" && echo $$ >\"$inside/cgroup.procs\"; } 2>/dev/null; exec nice -n 10 -- \"$@\"";
 
 /// `program` in a scope of its own. Its niceness is not a setting of the scope's: systemd refuses a scope one, as it
-/// starts none of the processes in it.
+/// starts none of the processes in it. The words after `--` are the program's as they are: a newer `systemd-run` (Ubuntu
+/// 26.04's) puts the environment's values where they have a `$`, which the scripts among them are full of.
 fn systemd_command(program: &Path, caps: &Caps) -> Command {
     let mut command = Command::new("systemd-run");
     command.args([
         "--scope",
         "--collect",
         "--quiet",
+        "--expand-environment=no",
         "-p",
         &format!("CPUQuota={}%", caps.cpu_quota_percent),
         "-p",
