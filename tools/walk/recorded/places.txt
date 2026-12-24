@@ -49,14 +49,14 @@ $ weft servers label srv_<id> prod
 $   (as pl-ora)
   ID                    AGENT  STATUS  LAST SEEN  ADDRESS     MEMORY     HOST
   srv_<id>  0.0.0  online  <ago>  127.0.0.21  0/8192 MB  deploy@127.0.0.21
-      room for 16 more productions; hygiene attention: SSH passwords on, unattended-upgrades inactive (patch status and firewall not known); takes prod
+      room for 16 more productions; hygiene attention: unattended-upgrades inactive (patch status, SSH passwords and firewall not known); takes prod
       Weft holds an SSH key and keeps it: `weft servers revoke-key srv_<id>` takes it off
   = 0
 $ weft servers label srv_<id> preview
 $   (as pl-ora)
   ID                    AGENT  STATUS  LAST SEEN  ADDRESS     MEMORY     HOST
   srv_<id>  0.0.0  online  <ago>  127.0.0.22  0/8192 MB  deploy@127.0.0.22
-      room for 32 more projects' previews, and no production; hygiene attention: SSH passwords on, unattended-upgrades inactive (patch status and firewall not known); takes preview
+      room for 32 more projects' previews, and no production; hygiene attention: unattended-upgrades inactive (patch status, SSH passwords and firewall not known); takes preview
       Weft holds an SSH key and keeps it: `weft servers revoke-key srv_<id>` takes it off
   = 0
 -> ok       a team with a server for production and one for previews
@@ -575,7 +575,7 @@ $ weft servers label srv_<id> prod,preview
 $   (as pl-ora)
   ID                    AGENT  STATUS  LAST SEEN  ADDRESS     MEMORY       HOST
   srv_<id>  0.0.0  online  <ago>  127.0.0.22  768/8192 MB  deploy@127.0.0.22
-      pl-first previews, pl-page previews, pl-shop previews; <3 running or idle>; room for 14 more productions or 29 more projects' previews; hygiene attention: SSH passwords on, unattended-upgrades inactive (patch status and firewall not known); takes preview, prod
+      pl-first previews, pl-page previews, pl-shop previews; <3 running or idle>; room for 14 more productions or 29 more projects' previews; hygiene attention: unattended-upgrades inactive (patch status, SSH passwords and firewall not known); takes preview, prod
       Weft holds an SSH key and keeps it: `weft servers revoke-key srv_<id>` takes it off
   = 0
 $ weft servers drain srv_<id>

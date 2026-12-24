@@ -297,7 +297,7 @@ projects
       in it, "Import from Vercel instead" sends nothing
     and the same by keyboard
   "Dismiss"
-    takes away: Worth doing next / Optional polish once your first app is live. / Dismiss / ✓ / First deploy / · / Add a custom domain / Freeze production when idle / Invite a teammate
+    takes away: Worth doing next / Dismiss / · / Add a custom domain / Freeze production when idle / Invite a teammate
     and the same by keyboard
   "Feedback"
     opens a dialog: Send feedback Report a bug or suggest an improvement. Sent with your current page path only. Close Category Choose a category Bug report Feature idea Other Details Cancel Send feedback
@@ -759,7 +759,7 @@ servers
       filled in, "Drain srv_<id>" sends POST /v1/servers/srv_<id>/drain {}
     and the same by keyboard
   "Remove srv_<id>"
-    opens a dialog: Remove srv_<id>? Hosted apps atelier previews — no other server hosts it; Weft refuses until it is drained atelier — no other server hosts it; Weft refuses until it is drained Drain it first: Weft refuses while an app still runs here, and atelier previews, atelier have no other server. Infrastructure Weft takes itself off this server (its agent, its router, every app and all they kept) and forgets the SSH key it made to reach it. The underlying machine is yours: Weft does not delete the VM or its disk. Billing Your team's Weft server count goes down by one. Any cloud bill for this machine is unchanged. Weft takes itself off the server (its agent, its router, every app and all they kept), forgets the key it made to reach it, and answers its agent no more. Weft refuses while an app runs on it. The machine itself stays. Type srv_<id> to confirm Cancel Remove srv_<id>
+    opens a dialog: Remove srv_<id>? Hosted apps atelier previews — no other server hosts it; Weft refuses until it is drained atelier — no other server hosts it; Weft refuses until it is drained Drain it first: Weft refuses while an app still runs here, and atelier previews, atelier have no other server. Infrastructure The machine is yours and stays: Weft does not delete the VM or its disk. Billing Your team's Weft server count goes down by one. Any cloud bill for this machine is unchanged. Weft takes itself off the server (its agent, its router, every app and all they kept), forgets the key it made to reach it, and answers its agent no more. Weft refuses while an app runs on it. Type srv_<id> to confirm Cancel Remove srv_<id>
       the keyboard is in it, and it is wholly on the screen
       Escape closes it
       filled in, "Remove srv_<id>" sends POST /v1/servers/srv_<id>/remove {}
@@ -789,7 +789,7 @@ servers
       in it, "Save the size" sends PUT /v1/clouds/hetzner/size {"size":"cx22"}
     and the same by keyboard
   "Disconnect hetzner"
-    opens a dialog: Disconnect Hetzner? Weft forgets hetzner's token and makes no more servers there. It is refused while Weft still runs servers there, or holds the edge address there. Type hetzner to confirm Cancel Disconnect hetzner
+    opens a dialog: Disconnect Hetzner? Weft forgets Hetzner's token and makes no more servers there. It is refused while Weft still runs servers there, or holds the edge address there. Type hetzner to confirm Cancel Disconnect hetzner
       the keyboard is in it, and it is wholly on the screen
       Escape closes it
       filled in, "Disconnect hetzner" sends DELETE /v1/clouds/hetzner
