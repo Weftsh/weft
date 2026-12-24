@@ -968,9 +968,11 @@ the App, answers 401. Last run 23 December 2026.
 
 ### 24. Your own bucket, against moto
 
-moto (`pip install 'moto[server]'`, then `moto_server -p 5056`) stands in for S3; it checks no signature on a
-URL-signed request, which is why the adapter's signatures were checked against botocore's instead (decision
-0046). Make a bucket `hand-weft` in it with boto3, then start a control plane with
+moto stands in for S3, from a virtualenv of its own:
+`python3 -m venv ~/.cache/weft-moto && ~/.cache/weft-moto/bin/pip install 'moto[server]==5.2.6'`
+once, then `~/.cache/weft-moto/bin/moto_server -p 5056`. It checks no signature on a URL-signed request, which is why the
+adapter's signatures were checked against botocore's instead (decision 0046). Make a bucket `hand-weft` in it with that
+virtualenv's boto3 (`~/.cache/weft-moto/bin/python3`), then start a control plane with
 `WEFT_STORAGE_PRIVATE_ENDPOINTS=1` (moto is on 127.0.0.1) and point `weft` at it.
 
 `$W storage show` says no bucket is connected and that servers keep builds on their own disk. `AWS_SECRET_ACCESS_KEY=x
@@ -1386,8 +1388,10 @@ job was done after one delivery ("answered 200"), the app printed `job /api/emai
 
 ### 37. Blobs, against moto
 
-With `up.sh`'s stack started with `WEFT_STORAGE_PRIVATE_ENDPOINTS=1`, `moto_server` on 127.0.0.1:5056 with a bucket
-`e2e-weft`, and shop's production running in its container, from a folder of its own:
+With moto in its virtualenv
+(`python3 -m venv ~/.cache/weft-moto && ~/.cache/weft-moto/bin/pip install 'moto[server]==5.2.6'`),
+`up.sh`'s stack started with `WEFT_STORAGE_PRIVATE_ENDPOINTS=1`, `~/.cache/weft-moto/bin/moto_server` on 127.0.0.1:5056
+with a bucket `e2e-weft`, and shop's production running in its container, from a folder of its own:
 
 ```sh
 $W blobs list shop                          # exit 6: "none is connected: connect one with `weft storage connect`"

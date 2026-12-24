@@ -14,6 +14,8 @@ use std::path::Path;
 mod gh;
 #[path = "workflows_jobs.rs"]
 mod jobs;
+#[path = "workflows_pip.rs"]
+mod pip;
 #[path = "workflows_sh.rs"]
 mod sh_scripts;
 #[path = "workflows_triggers.rs"]
@@ -35,6 +37,8 @@ pub(crate) fn holds_steps(file: &str) -> bool {
 pub(crate) use gh::loses_githubs_answer;
 /// What asks GitHub for main's runs and would take a fork's for one.
 pub(crate) use jobs::trusts_a_forks_run;
+/// What installs into the system's Python.
+pub(crate) use pip::installs_into_the_system;
 
 const CI_YML: &str = "ci.yml";
 
