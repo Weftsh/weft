@@ -19,8 +19,9 @@ It prints a line for each pull request it does something with, the answer first:
   stopped  an open issue has the label stop-all
   error    GitHub did not answer. It goes on with the others, and the exit code is 1
 
-It runs on GitHub every ten minutes (.github/workflows/factory-restarts.yml), never two at once, and keeps nothing: what
-it goes by is what GitHub says now. It needs `gh`, and claim.py beside it.
+It runs on GitHub whenever a CI run ends (.github/workflows/factory-restarts.yml), never two at once, and keeps nothing:
+what it goes by is what GitHub says now. A schedule asks for a run every ten minutes too, but GitHub starts those hours
+late or not at all. It needs `gh`, and claim.py beside it.
 """
 
 # The order of the calls is specs/tla/FactoryRestarts.tla: change that first. A run may be stopped after any of them. A

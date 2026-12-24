@@ -16,6 +16,8 @@ mod gh;
 mod jobs;
 #[path = "workflows_sh.rs"]
 mod sh_scripts;
+#[path = "workflows_triggers.rs"]
+mod triggers;
 
 /// Where the workflows are.
 pub(crate) const DIR: &str = ".github/workflows";
@@ -61,6 +63,7 @@ pub(crate) fn shape(root: &Path) -> Vec<String> {
                 .into_iter()
                 .chain(jobs::problems(name, text))
                 .chain(sh_scripts::problems(root, text))
+                .chain(triggers::problems(text))
                 .map(|(line, problem)| format!("{DIR}/{name}:{line}: {problem}")),
         );
         if name == CI_YML {
