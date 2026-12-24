@@ -1,6 +1,6 @@
 // Serves the built site (`dist/`) as Caddy does on weft.sh: static files, with `/api/tools/*`
 // proxied to weft-control-plane (the same Rust handlers production uses), and the referral short-link
-// redirect, the page an unknown address answers and what is never served taken from
+// redirect, the page an unknown address answers, what is never served and every answer's headers taken from
 // `.github/deploy/Caddyfile` (never from a Netlify `_redirects` file).
 //
 // `WEFT_TOOLS_ORIGIN` (default `http://127.0.0.1:4790`) is the control plane Playwright starts.
@@ -62,6 +62,24 @@ export function notFoundFromCaddy(text = readFileSync(CADDYFILE, "utf8")) {
   return { page: rule[1], hidden: /\/\./ };
 }
 
+/**
+ * What weft.sh tells a browser with every answer, from the `header { … }` of its own block in the production Caddyfile.
+ * Only `Name value` is read: a line that adds, takes away or sets a default (`+`, `-`, `?`, `>`) is refused, not guessed.
+ */
+export function headersFromCaddy(text = readFileSync(CADDYFILE, "utf8")) {
+  const block = text.match(/^https:\/\/weft\.sh \{\n[\s\S]*?^\}/m)?.[0].match(/^\theader \{\n([\s\S]*?)^\t\}/m)?.[1];
+  if (!block) throw new Error(`${CADDYFILE}: weft.sh has no \`header { … }\``);
+  return block
+    .trim()
+    .split("\n")
+    .map((line) => {
+      const said = line.trim().match(/^([A-Za-z][\w-]*) (?:"([^"]*)"|([^\s"]+))$/);
+      if (!said) throw new Error(`${CADDYFILE}: weft.sh's \`header\` has a line this does not read: ${line.trim()}`);
+      return [said[1], said[2] ?? said[3]];
+    });
+}
+
+const HEADERS = headersFromCaddy();
 const REFERRAL = referralFromCaddy();
 const NOT_FOUND = notFoundFromCaddy();
 
@@ -110,6 +128,7 @@ function referralLocation(matched) {
 export function serve(port, { split = false } = {}) {
   const server = createServer(async (request, response) => {
     const url = new URL(request.url ?? "/", "http://site");
+    for (const [name, value] of HEADERS) response.setHeader(name, value);
     const referral = REFERRAL.pattern.exec(url.pathname);
     if (referral) {
       response.writeHead(REFERRAL.status, { location: referralLocation(referral) });

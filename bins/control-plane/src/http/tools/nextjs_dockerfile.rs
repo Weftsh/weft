@@ -155,6 +155,7 @@ fn track<S: Stores>(
             ("package_manager".to_owned(), pm.to_owned()),
             ("node_major".to_owned(), input.node_major.to_string()),
         ]),
+        numbers: BTreeMap::new(),
         at: state.clock.now(),
     };
     crate::loops::aside(async move {

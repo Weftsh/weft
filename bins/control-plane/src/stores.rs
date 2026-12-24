@@ -12,8 +12,8 @@ use weft_ports::{
     ChallengeStore, Clock, CloudStore, DeploymentStore, DiskWriteStore, DomainStore, EdgeStore, EnvStore,
     HygieneStore, IdempotencyStore, Ids, InstallKeyStore, InvitationStore, JobQueue, KeyedRevisions,
     KeyedServers, LogStore, MarketplaceStore, MetricStore, MoveStore, NetworkStore, ProjectStore,
-    ReferralStore, RolloutStore, SealedValues, Sealer, ServerStore, ShareLinkStore, SpreadStore,
-    SshInstallStore, StorageStore, StripeEventStore, TellsOfServers, TellsOfTakedowns, TellsOfUptime,
+    ReferralStore, SealedValues, Sealer, ServerStore, ShareLinkStore, SpreadStore, SshInstallStore,
+    StorageStore, StripeEventStore, TellsOfRollout, TellsOfServers, TellsOfTakedowns, TellsOfUptime,
     UploadStore, WebhookStore,
 };
 
@@ -49,7 +49,7 @@ pub trait Stores: Send + Sync + Sized + 'static + crate::project_deletion::Delet
     /// Each project's background jobs and their deliveries (decision 0057).
     type BackgroundJobs: BackgroundJobStore + 'static;
     /// The agent rollout every control plane on the store shares (decision 0069).
-    type Rollouts: RolloutStore + 'static;
+    type Rollouts: TellsOfRollout<Self::Activity> + 'static;
     /// What each server's apps wrote to its disk (decision 0082).
     type DiskWrites: DiskWriteStore + 'static;
     /// Each team's hosted plan with its billing lock, and Stripe's events until they are handled (decision 0087).

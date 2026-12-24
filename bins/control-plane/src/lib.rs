@@ -72,6 +72,7 @@ pub mod stripe_events;
 mod stripe_settings;
 pub mod team_turns;
 pub mod telemetry;
+mod timing;
 pub mod upload_sweep;
 pub mod uptime;
 pub mod visitors;

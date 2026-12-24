@@ -13,7 +13,7 @@ use weft_domain::{
     AgentReport, ProjectId, ServerHygiene, ServerId, ServerLabel, TeamId, Timestamp, UnattendedStanding,
     WebhookEventType,
 };
-use weft_ports::{Clock, HygieneStore, ServerStore};
+use weft_ports::{Clock, DeploymentStore, HygieneStore, ServerStore};
 
 use super::tests::{State, agent, authed, state};
 
@@ -304,4 +304,17 @@ async fn one_look_sends_all_that_is_due() {
     }
     assert_eq!(crate::hooks::send(&state).await.unwrap().sent, 45);
     assert_eq!(poster.posts().len(), 45);
+}
+
+/// Its team removed the preview: nothing went wrong that they need to hear of (decision 0258).
+#[tokio::test]
+async fn a_deploy_whose_preview_is_removed_before_it_is_built_is_told_nothing() {
+    let (app, state, _) = shop().await;
+    let project = state.projects().get(&TeamId::first(), "shop").await.unwrap().id;
+    let removed = weft_domain::Removed { at: Timestamp::from_millis(1_000_000), by: "ada".to_owned() };
+    state.deployments.remove_branch(&project, "main", None, removed).await.unwrap();
+    assert_eq!(claimed(&app, "srv_1").await, None);
+    assert_eq!(told(&app).await, Vec::<String>::new());
+    let (_, listed) = authed(&app, Method::GET, "/v1/projects/shop/deployments", None).await;
+    assert!(listed.to_string().contains("its preview was removed before it was built"), "{listed}");
 }

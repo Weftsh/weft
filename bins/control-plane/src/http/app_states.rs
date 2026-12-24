@@ -6,11 +6,11 @@ use std::collections::BTreeMap;
 use axum::Json;
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{Extension, State};
-use weft_application::SpreadsServed;
+use weft_application::{LedBy, MovesLed, SpreadsServed};
 use weft_contracts::{AppView, AppsReport, ErrorCode, StatesView};
 use weft_domain::{
-    Awake, ProjectId, ServerApp, ServerApps, ServerId, ServerRecord, Standing, TeamId, Timestamp, failover,
-    most_awake,
+    Awake, OurDomains, ProjectId, ServerApp, ServerApps, ServerId, ServerRecord, Standing, TeamId, Timestamp,
+    failover, most_awake,
 };
 use weft_ports::{AppStateStore, AppStateStoreError, Clock, ServerStore};
 
@@ -31,7 +31,8 @@ impl From<AppStateStoreError> for Failure {
 /// Keeps an agent's word on the apps its server serves, in place of what that server said before. An app of a
 /// project that is not its team's (decision 0041), of a revision that is not one of the project's deployments, or in
 /// a state that is not one, is left out; the answer counts those kept. A spread starting on the server serves once
-/// its word says the production's current revision runs there.
+/// its word says the production's current revision runs there, and a move onto it is led once its word says that it
+/// has the last certificate that was lacking.
 pub(super) async fn record<S: Stores>(
     State(state): State<AppState<S>>,
     Extension(agent): Extension<AgentCaller>,
@@ -74,7 +75,36 @@ pub(super) async fn record<S: Stores>(
     if !served.is_empty() {
         state.changes.announce(Some(&agent.team)).await;
     }
+    if lead_moves(&state, &agent.team, Some(&said.server), LedBy::Certificates).await? {
+        state.changes.announce(Some(&agent.team)).await;
+    }
     Ok(Json(serde_json::json!({ "kept": kept })))
+}
+
+/// Leads the visitors of each of `team`'s moving apps to its new server where `by` allows it (decision 0071), of moves
+/// onto `onto` alone where it is given, and says whether it led any. Where none waits, that takes one read.
+pub(crate) async fn lead_moves<S: Stores>(
+    state: &AppState<S>,
+    team: &TeamId,
+    onto: Option<&ServerId>,
+    by: LedBy,
+) -> Result<bool, Failure> {
+    let moves = MovesLed {
+        team,
+        servers: &*state.servers,
+        projects: &*state.projects,
+        deployments: &*state.deployments,
+        domains: &*state.custom_domains,
+        activity: &*state.activity,
+        ours: OurDomains { platform: &state.domains.platform, previews: &state.domains.previews },
+        clock: &*state.clock,
+    };
+    let waiting = moves.waiting(onto).await.map_err(super::agent::unavailable)?;
+    if waiting.is_empty() {
+        return Ok(false);
+    }
+    let words = fresh(state, team).await?;
+    moves.lead(&waiting, &words, by).await.map_err(super::agent::unavailable)
 }
 
 /// What `team`'s servers said of their apps in the last three minutes, but for servers whose agent has been quiet as

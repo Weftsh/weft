@@ -190,6 +190,7 @@ fn track<S: Stores>(
             ("monthly_bandwidth_gb".to_owned(), result.input.monthly_bandwidth_gb.to_string()),
             ("savings_monthly_usd".to_owned(), result.savings.monthly_usd.to_string()),
         ]),
+        numbers: BTreeMap::new(),
         at: state.clock.now(),
     };
     crate::loops::aside(async move {
