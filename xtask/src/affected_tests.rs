@@ -389,3 +389,6 @@ mod docs_links;
 
 #[path = "affected_xtask_tests.rs"]
 mod xtask_code;
+
+#[path = "affected_web_tests.rs"]
+mod web_inputs;
