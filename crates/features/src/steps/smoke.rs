@@ -237,3 +237,13 @@ async fn a_forged_grant(world: &mut Weft, url: String, expected: u16) {
     let (status, _, body) = answer_as(world, from, &forged, &[]).await;
     assert_eq!(status, expected, "{body}");
 }
+
+#[then("a thread that needs 10 ms is done within 20 ms")]
+fn a_thread_is_done_in_time(_: &mut Weft) {
+    let (done, wait) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        done.send(()).unwrap();
+    });
+    wait.recv_timeout(std::time::Duration::from_millis(20)).expect("not done within 20 ms");
+}
