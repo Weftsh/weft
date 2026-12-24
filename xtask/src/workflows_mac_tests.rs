@@ -2,8 +2,8 @@
 //! instead, and what `mac-report` says of a build that did not come. Both are release.yml's own steps, run with a `gh`
 //! that answers from a file, through jq as GitHub's does.
 
+use crate::test_programs::program;
 use std::os::unix::fs::PermissionsExt;
-use std::process::Command;
 
 use super::super::{Job, jobs};
 
@@ -48,7 +48,7 @@ fn run(name: &str, of: &str, answer: Option<&str>, env: &[(&str, &str)]) -> Ran 
     if let Some(answer) = answer {
         std::fs::write(dir.join("answer"), answer).unwrap();
     }
-    let out = Command::new("bash")
+    let out = program("bash")
         .args(["-eo", "pipefail", "-c", step])
         .current_dir(&dir)
         .env("PATH", format!("{}:{}", dir.display(), std::env::var("PATH").unwrap()))

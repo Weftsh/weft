@@ -30,7 +30,19 @@ pub fn comment(note: &PreviewNote<'_>) -> KeptComment {
         .code(note.branch)
         .says(" for **")
         .project(project)
-        .says("**\n\n")
+        .says("**\n\n");
+    let words = if note.latest.is_some_and(|revision| revision.removed.is_some()) {
+        removed(words, note.latest)
+    } else {
+        standing(words, note)
+    };
+    let words = words.says(" Its logs: `weft logs ").project(project).says("`.");
+    KeptComment::new(CommentMarker::of(project, note.id), Some(CommentMarker::by_name(project)), &words)
+}
+
+/// Where the preview is, how its build stands and who may open it.
+fn standing(words: Markdown, note: &PreviewNote<'_>) -> Markdown {
+    let words = words
         .table(&[
             ("Status", status(note.latest)),
             ("Preview", preview(note)),
@@ -41,8 +53,14 @@ pub fn comment(note: &PreviewNote<'_>) -> KeptComment {
         Some(test) => words.then(&smoke_lines(note.url, test)),
         None => words,
     };
-    let words = words.then(&who_opens(note)).says(" Its logs: `weft logs ").project(project).says("`.");
-    KeptComment::new(CommentMarker::of(project, note.id), Some(CommentMarker::by_name(project)), &words)
+    words.then(&who_opens(note))
+}
+
+/// A removed preview (decision 0258) answers at no address, so none is said, its screenshot's neither.
+fn removed(words: Markdown, latest: Option<&Revision>) -> Markdown {
+    words
+        .table(&[("Preview", Markdown::default().says("Removed")), ("Deployment", deployment(latest))])
+        .says("\nDeploying the branch again brings it back.")
 }
 
 fn status(latest: Option<&Revision>) -> Markdown {

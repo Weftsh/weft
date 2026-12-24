@@ -82,7 +82,7 @@ When(
   "I install Weft's GitHub App on octocat's own repository {string} from the new project form",
   async ({ page }, repository: string) => {
     await reveal(page, "New project");
-    // Fresh install vs already linked (another scenario installed it): both copy lead to the stand-in's install page.
+    // Fresh install vs already linked: both copy lead to the stand-in's install page.
     const install = page
       .getByRole("link", { name: "Install Weft's GitHub App" })
       .or(page.getByRole("link", { name: "Install it on more" }));

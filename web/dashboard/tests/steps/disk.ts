@@ -5,6 +5,7 @@
 import { expect, type Page } from "@playwright/test";
 import { createBdd } from "playwright-bdd";
 
+import { detailsOf } from "./deployment-details.ts";
 import { asAgent, asOperator, SERVER, test } from "./fixtures.ts";
 
 const { Given, Then } = createBdd(test);
@@ -47,4 +48,18 @@ Then("the deployment before the newest says nothing of its server's disk", async
       .nth(1)
       .getByText(/server's disk/),
   ).toHaveCount(0);
+});
+
+// Under the line, an opened row's steps and output push it off the screen.
+Then("the newest deployment's disk warning stands above its line at desktop and phone widths", async ({ page }) => {
+  const row = rows(page).first();
+  for (const width of [1280, 375]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expect(async () => {
+      const said = await warning(row).boundingBox();
+      const line = await detailsOf(row).locator("summary").boundingBox();
+      if (!said || !line) throw new Error("the row does not show both yet");
+      expect(said.y + said.height, `at ${width}px`).toBeLessThanOrEqual(line.y);
+    }).toPass({ timeout: 5000 });
+  }
 });

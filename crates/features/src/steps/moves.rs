@@ -45,7 +45,13 @@ async fn served_by(world: &Weft, id: &str) -> Result<(), String> {
         return Err(format!("shop's production is placed on {placed:?}, moving: {moves:?}; {said:?}"));
     }
     let host = super::hosts::scoped_host(world, SHOP).await;
-    let answer = ask(Arc::clone(&server(world, id).router), &format!("{host}/"), &[]).await;
+    let server = server(world, id);
+    if let (Some(at), Some(authority)) = (server.https, &world.authority) {
+        let answer = super::https::answer_at(at, &authority.root_pem(), &host, "").await;
+        let served = answer.as_ref().is_ok_and(|answer| super::visitors::answers(answer));
+        return if served { Ok(()) } else { Err(format!("{id}'s router answered {answer:?}")) };
+    }
+    let answer = ask(Arc::clone(&server.router), &format!("{host}/"), &[]).await;
     if answer != (200, ANSWER.to_owned()) {
         return Err(format!("{id}'s router answered {answer:?}"));
     }
@@ -56,6 +62,7 @@ async fn eventually_served_by(world: &Weft, id: &str) {
     let deadline = Instant::now() + WITHIN;
     while let Err(why) = served_by(world, id).await {
         assert!(Instant::now() < deadline, "{why}");
+        super::moves_https::an_order_takes_its_time(world);
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
 }
@@ -83,9 +90,9 @@ async fn a_made_server_runs_shop(world: &mut Weft) {
     deploy_shop(world, &id).await;
 }
 
-fn named(world: &Weft, server: &str) -> String {
+pub(super) fn named(world: &Weft, server: &str) -> String {
     match server {
-        "the server Weft made" => super::clouds::created(world),
+        "the server Weft made" | "the server that holds the edge address" => super::clouds::created(world),
         id => id.to_owned(),
     }
 }
@@ -131,9 +138,11 @@ async fn no_request_failed(world: &mut Weft) {
     assert!(failed.is_empty(), "{} of {} requests failed: {failed:?}", failed.len(), answered.len());
 }
 
-#[then(regex = r"^shop's production is (?:still )?served by (srv_\d+)$")]
+#[then(
+    regex = r"^shop's production is (?:still )?served by (srv_\d+|the server that holds the edge address)$"
+)]
 async fn is_served_by(world: &mut Weft, id: String) {
-    eventually_served_by(world, &id).await;
+    eventually_served_by(world, &named(world, &id)).await;
 }
 
 /// shop ran on `from`, then on `to`, and never on both at once.

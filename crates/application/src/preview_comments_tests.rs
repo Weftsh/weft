@@ -263,3 +263,27 @@ fn gives_each_project_of_a_repository_its_own_comment() {
     block_on(comments.tell(&repo(), &note(&docs, None, &url))).unwrap();
     assert_eq!(prs.comments(7).len(), 2);
 }
+
+/// Its smoke test's screenshot is served at the preview's address, so it goes too, and a private project's address in its
+/// networks with it (decision 0258).
+#[test]
+fn a_removed_preview_is_said_to_be_removed_with_no_address_left() {
+    let (project, url) = (shop(), preview_url());
+    let smoke = weft_domain::SmokeTest {
+        status: Some(200),
+        millis: 312,
+        note: None,
+        screenshot: weft_domain::ScreenshotToken::parse(&"a".repeat(32)).ok(),
+    };
+    let ready = Revision { smoke: Some(smoke), ..revision(RevisionStatus::Ready, None) };
+    let shown = comment_body(&note(&project, Some(&ready), &url));
+    assert!(shown.contains(&format!("[![The preview's front page]({url}/")), "{shown}");
+    let by = weft_domain::Removed { at: Timestamp::from_millis(9), by: "ada".to_owned() };
+    let removed = Revision { removed: Some(by), ..ready };
+    for url in [Some(url.as_str()), None] {
+        let body = comment_body(&PreviewNote { url, ..note(&project, Some(&removed), "") });
+        assert!(body.contains("| Removed | `rev_7` at `1a2b3c4` |"), "{body}");
+        assert!(body.contains("Deploying the branch again brings it back."), "{body}");
+        assert!(!body.contains("http") && !body.contains("Smoke test"), "{body}");
+    }
+}

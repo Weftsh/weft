@@ -6,9 +6,9 @@ use crate::operations::{Guard, Input, Method, Operation};
 use crate::{
     catalog_abuse, catalog_access, catalog_agents, catalog_alerts, catalog_billing, catalog_blobs,
     catalog_clouds, catalog_edge, catalog_env, catalog_firewall, catalog_github, catalog_jobs, catalog_logs,
-    catalog_marketplace, catalog_members, catalog_networks, catalog_projects, catalog_referrals,
-    catalog_runs, catalog_secret_key, catalog_servers, catalog_storage, catalog_tokens, catalog_uploads,
-    catalog_webhooks,
+    catalog_marketplace, catalog_members, catalog_networks, catalog_previews, catalog_projects,
+    catalog_referrals, catalog_runs, catalog_secret_key, catalog_servers, catalog_storage, catalog_tokens,
+    catalog_uploads, catalog_webhooks,
 };
 
 const PROJECT: Input = Input { name: "name", summary: "The project's name", required: true, flag: false };
@@ -223,6 +223,7 @@ pub const OPERATIONS: &[Operation] = &[
         summary: "Move production back to the deployment it served before, without rebuilding while its server has its build; it stays there until a deployment is promoted",
         inputs: &[PROJECT],
     },
+    catalog_previews::REMOVE,
     catalog_env::LIST,
     catalog_env::SET,
     catalog_env::UNSET,

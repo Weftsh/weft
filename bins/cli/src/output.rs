@@ -127,6 +127,7 @@ pub(crate) fn text(done: &Done) -> String {
         }
         Done::Deployments(list) => deployments(list),
         Done::Live(project, d) => live(project, d),
+        Done::PreviewRemoved(done) => crate::previews::text(done),
         Done::Servers(list, _) if list.is_empty() => {
             "No servers yet. Start `weft-agent` on a server with this control plane's address and agent token.".to_owned()
         }
@@ -251,6 +252,7 @@ pub(crate) fn json(done: &Done) -> String {
         Done::Projects(projects) => serde_json::to_string_pretty(projects),
         Done::ProjectDeleted(gone) => serde_json::to_string_pretty(gone),
         Done::Deploying(_, d) | Done::Live(_, d) => serde_json::to_string_pretty(d),
+        Done::PreviewRemoved(done) => serde_json::to_string_pretty(done),
         Done::DeployPlan(_, plan) => serde_json::to_string_pretty(plan),
         Done::Folder(done) => crate::deploy::json(done),
         Done::Linked(project, path) => {
