@@ -5,10 +5,12 @@
 //! stage, stop or start: the moves loop takes its move to the end itself.
 //!
 //! And a move whose target never says it runs the app, as when the app crashes at every start, goes on once it has
-//! waited `START_DEADLINE`: the app is placed there already, and both servers would otherwise take no other move.
+//! waited `START_DEADLINE`: the app is placed there already, and both servers would otherwise take no other move. One
+//! that switched without being led is led.
 
 use weft_domain::{
-    EnvTarget, Move, MoveEvent, Revision, RevisionStatus, START_DEADLINE, only_build_here, routed_as,
+    EnvTarget, Move, MoveEvent, Revision, RevisionStatus, START_DEADLINE, Timestamp, only_build_here,
+    routed_as,
 };
 use weft_ports::{
     AbuseStore, AbuseStoreError, ActivityStore, Clock, DeploymentStore, DeploymentStoreError, DomainStore,
@@ -109,6 +111,15 @@ where
         let why = format!("{minutes} minutes since it left {}; its logs say why", moving.from);
         self.log(moving.cause.as_str(), what, why).await?;
         Ok(true)
+    }
+
+    /// Leads a move that has switched and was not led then: whoever switched it stopped right after, or is of a release
+    /// that leads no move.
+    pub(crate) async fn lead_unled(&self, moving: &Move, now: Timestamp) -> Result<(), MoveError> {
+        if moving.waits_to_be_led() {
+            self.servers.lead(&moving.id, now).await?;
+        }
+        Ok(())
     }
 }
 

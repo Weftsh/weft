@@ -199,6 +199,7 @@ fn an_apex_says_the_address_production_is_moving_to_from_the_booking() {
         booked_at: NOW,
         changed_at: NOW,
         names_at: None,
+        led_at: None,
         why: None,
     };
     assert!(block_on(world.servers.book(booking("mov_1"))).unwrap());

@@ -1,8 +1,8 @@
-//! Moving apps between servers (decision 0071, `specs/tla/Moves.tla`). A drain, a person's or the autoscaler's,
-//! stops a server taking new apps and books its first app's move; `step`, run on a loop, books the next once the
-//! server leaves no other, cancels a move that never switched, records when the names moved and ends a move once
-//! its forwarding window has passed; `report` takes what the agents say of each move: the target staged the build,
-//! the leaving server stopped the app, the target runs it, or the stage failed.
+//! Moving apps between servers (decision 0071, `specs/tla/Moves.tla`). A drain, a person's or the autoscaler's, stops a
+//! server taking new apps and books its first app's move; `step`, run on a loop, books the next once the server leaves
+//! no other, cancels a move that never switched, leads one that its switch did not, records when the names moved and
+//! ends a move once its forwarding window has passed; `report` takes what the agents say of each move: the target
+//! staged the build, the leaving server stopped the app, the target runs it, or the stage failed.
 //!
 //! What keeps it safe is in the store (`MoveStore`): every step is a compare-and-set on the move's phase, and the
 //! switch moves the placement in the same step, only on the leaving server's report for this very move.
@@ -207,6 +207,7 @@ where
             booked_at: now,
             changed_at: now,
             names_at: None,
+            led_at: None,
             why: None,
         };
         if !self.servers.book(booking.clone()).await? {
@@ -234,6 +235,7 @@ where
         let mut changed = false;
         let records = self.servers.list(self.team).await?;
         for moving in self.servers.moving().await?.iter().filter(|m| &m.team == self.team) {
+            self.lead_unled(moving, now).await?;
             let target_lost =
                 records.iter().any(|r| r.id == moving.to && r.connection(now) == Connection::Offline);
             if moving.phase.holds_room() && (moving.overdue(now) || target_lost) {
@@ -245,10 +247,7 @@ where
                 changed |= self.cancel(moving, &why).await?;
             } else if moving.start_overdue(now) {
                 changed |= self.start_unreported(moving).await?;
-            } else if matches!(moving.phase, MovePhase::Switched | MovePhase::Started)
-                && moving.names_at.is_none()
-                && !names_published
-            {
+            } else if moving.phase.forwards() && moving.names_at.is_none() && !names_published {
                 self.servers.names_moved(&moving.id, moving.changed_at).await?;
             } else if moving.window_over(now)
                 && self.servers.advance(&moving.id, MoveEvent::End, now, None).await?
@@ -288,7 +287,12 @@ where
         if let MoveStep::Failed(why) = &step {
             return self.cancel(&moving, &format!("{} could not stage its build: {why}", moving.to)).await;
         }
-        Ok(self.servers.advance(id, event, self.clock.now(), None).await?)
+        let now = self.clock.now();
+        let took = self.servers.advance(id, event, now, None).await?;
+        if took && event == MoveEvent::Switch {
+            self.servers.lead(id, now).await?;
+        }
+        Ok(took)
     }
 
     /// A build again for `server` of a revision of `project` that runs as `apps` failed: if it was for a move onto

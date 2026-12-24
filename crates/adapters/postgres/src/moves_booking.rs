@@ -117,7 +117,7 @@ pub(super) async fn book(
     let done = sqlx::query(concat!(
         "INSERT INTO moves (",
         move_columns!(),
-        ") VALUES ($1, $2, $3, $4, $5, $6, $7, 'booked', $8, $9, $10, $11, $12) ON CONFLICT (id) DO NOTHING"
+        ") VALUES ($1, $2, $3, $4, $5, $6, $7, 'booked', $8, $9, $10, $11, $12, $13) ON CONFLICT (id) DO NOTHING"
     ))
     .bind(booking.id.as_str())
     .bind(booking.team.as_str())
@@ -130,6 +130,7 @@ pub(super) async fn book(
     .bind(millis(booking.booked_at))
     .bind(millis(booking.changed_at))
     .bind(booking.names_at.map(millis))
+    .bind(booking.led_at.map(millis))
     .bind(&booking.why)
     .execute(&mut *tx)
     .await

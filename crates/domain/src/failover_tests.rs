@@ -128,6 +128,7 @@ fn counts_the_room_booked_moves_hold() {
         booked_at: Timestamp::from_millis(0),
         changed_at: Timestamp::from_millis(0),
         names_at: None,
+        led_at: None,
         why: None,
     };
     let placements = [app("shop", EnvTarget::Production, "srv_a", 512)];

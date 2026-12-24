@@ -142,6 +142,13 @@ impl MoveStore for MemoryServers {
         Ok(true)
     }
 
+    async fn lead(&self, id: &MoveId, at: Timestamp) -> Result<bool, ServerStoreError> {
+        let mut moves = lock(&self.3);
+        let Some(moving) = moves.get_mut(id).filter(|m| m.waits_to_be_led()) else { return Ok(false) };
+        moving.led_at = Some(at);
+        Ok(true)
+    }
+
     async fn moving(&self) -> Result<Vec<Move>, ServerStoreError> {
         self.9.one_more();
         Ok(in_flight(&lock(&self.3), |_| true))
