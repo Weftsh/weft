@@ -1,3 +1,4 @@
+use super::super::downloads::own_key;
 use super::{jobs, problems};
 
 /// live.yml as it was when run 51214482691 went red over a site that was fine.
@@ -85,6 +86,9 @@ fn the_look_is_at_the_commit_the_deploy_put_live() {
 
     let look = jobs(&live).into_iter().find(|job| job.name == "look").unwrap();
     let step = look.steps.iter().find(|step| step.env.iter().any(|(key, _)| key == "DEPLOY_NAME")).unwrap();
+    // What `ref:` reads: under any other name it is empty, and the look is at the newest main.
+    let lines: Vec<&str> = live.lines().collect();
+    assert_eq!(own_key(step, &lines, "id"), Some("commit"));
     let commit = "7703952f0c1d2e3f405162738495a6b7c8d9e0f1";
     // By hand there is no deploy to name a commit, and the look is at main as it is.
     for (name, sha) in [(format!("Deploy {commit}"), commit), (String::new(), "")] {
