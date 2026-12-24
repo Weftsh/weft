@@ -9,7 +9,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use serde::Deserialize;
 use weft_application::AccountError;
-use weft_domain::{LocalPath, Membership, SESSION_LENGTH};
+use weft_domain::{GitHubUser, LocalPath, Membership, SESSION_LENGTH};
 use weft_ports::{GitHubError, SentFor};
 
 use super::cookies::{self, OAUTH, SESSION};
@@ -202,14 +202,14 @@ async fn callback<S: Stores>(
     {
         eprintln!("signing {} in again: their previous session was not ended: {error}", user.login);
     }
-    let had_team = state.accounts().memberships(&user.account()).await.is_ok_and(|on| !on.is_empty());
+    let new_team = on_no_team_yet(&state, &user).await;
     let on = state.accounts().team_of(&user).await;
     // What someone on no team does is no team's, and least of all the first's, which is the operator's.
     if let Ok(Some(Membership { team, .. })) = &on {
         // Mint a personal code on every sign-in that has a team; attribute a new open-signup team when `ref` names one
         // (decision 0197). Errors here never block sign-in.
         if let Err(error) =
-            attribute_signup(&state, &user.login, team, !had_team, from.get("ref").map(String::as_str)).await
+            attribute_signup(&state, &user.login, team, new_team, from.get("ref").map(String::as_str)).await
         {
             eprintln!("referral attribution for {}: {error}", user.login);
         }
@@ -250,6 +250,21 @@ async fn sign_out<S: Stores>(State(state): State<AppState<S>>, headers: HeaderMa
         return unavailable("Not signed out", &error);
     }
     redirect("/", &[cookies::set(SESSION, "", 0, &state.public_url)])
+}
+
+/// Whether a team `user` is on after this sign-in is a new one. Not known is not new: a referral may be lost to a failed
+/// read, and none is made up.
+async fn on_no_team_yet<S: Stores>(state: &AppState<S>, user: &GitHubUser) -> bool {
+    match state.accounts().memberships(&user.account()).await {
+        Ok(on) => on.is_empty(),
+        Err(error) => {
+            eprintln!(
+                "signing {} in: not counted as referred, their teams were not read: {error}",
+                user.login
+            );
+            false
+        }
+    }
 }
 
 /// Ensures `login` has a referral code, and when `new_team` attributes them under `ref_code` if it names another
@@ -330,3 +345,7 @@ async fn signed_in<S: Stores>(State(state): State<AppState<S>>, headers: HeaderM
     )
     .into_response()
 }
+
+#[cfg(test)]
+#[path = "sign_in_referred_tests.rs"]
+mod referred_tests;
