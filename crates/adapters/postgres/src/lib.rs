@@ -74,8 +74,8 @@ pub use locks::PgLock;
 pub use project_deletion::Deletion;
 use rows::readable;
 pub use shares::Shares;
-use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
+use sqlx::{Connection, PgPool};
 pub use trouble::Trouble;
 use weft_domain::Timestamp;
 
@@ -95,13 +95,19 @@ pub(crate) struct Times {
     /// How long a call waits for a connection of the pool, and for a lock another call holds in Postgres, before it is
     /// refused: a request that cannot be answered says so while its caller still waits.
     gives_up: Duration,
-    /// How old a connection grows before another is opened in its place.
+    /// How old a connection grows before it is closed as it is given back.
     lives: Duration,
+    /// How long after its last use a connection is handed out without being asked whether it is still there.
+    trusted: Duration,
 }
 
 impl Default for Times {
     fn default() -> Self {
-        Self { gives_up: Duration::from_secs(10), lives: Duration::from_secs(30 * 60) }
+        Self {
+            gives_up: Duration::from_secs(10),
+            lives: Duration::from_secs(30 * 60),
+            trusted: Duration::from_secs(30),
+        }
     }
 }
 
@@ -124,10 +130,26 @@ impl PgStores {
     }
 
     pub(crate) async fn connect_timed(url: &str, shares: Shares, times: Times) -> Result<Self, sqlx::Error> {
+        // The pool's own passes over its idle connections are off: each would start `idle_for` again without a word from
+        // the connection (decision 0244). So `idle_for` runs from when a caller gave it back, or it was opened.
         let options = PgPoolOptions::new()
             .max_connections(shares.all())
+            .min_connections(shares.kept())
             .acquire_timeout(times.gives_up)
-            .max_lifetime(times.lives);
+            .max_lifetime(None)
+            .idle_timeout(None)
+            .test_before_acquire(false)
+            .before_acquire(move |connection, was| {
+                Box::pin(async move {
+                    if was.idle_for > times.trusted {
+                        // One whose other end is gone without a word never answers: its caller still has time for another.
+                        let answers = tokio::time::timeout(times.gives_up / 4, connection.ping()).await;
+                        answers.map_err(|_| sqlx::Error::Io(std::io::ErrorKind::TimedOut.into()))??;
+                    }
+                    Ok(true)
+                })
+            })
+            .after_release(move |_, was| Box::pin(async move { Ok(was.age <= times.lives) }));
         // Set once connected, not as it connects: poolers in front of a database refuse start-up settings.
         let options = options.after_connect(move |connection, _| {
             Box::pin(async move {
@@ -138,7 +160,9 @@ impl PgStores {
                     .map(|_| ())
             })
         });
-        let pool = options.connect(url).await?;
+        // One connection is enough to start with; the pool opens the others it keeps meanwhile.
+        let pool = options.connect_lazy(url)?;
+        drop(pool.acquire().await?);
         migrate::migrate(&pool).await?;
         let (locks, deploy_locks) = locks::Locks::sharing(&pool, shares);
         Ok(Self { pool, locks, deploy_locks, shares })
@@ -182,6 +206,9 @@ mod tests_unreadable;
 #[cfg(test)]
 #[path = "tests_connections.rs"]
 mod tests_connections;
+#[cfg(test)]
+#[path = "tests_idle_connections.rs"]
+mod tests_idle_connections;
 #[cfg(test)]
 #[path = "tests_jobs_beside.rs"]
 mod tests_jobs_beside;

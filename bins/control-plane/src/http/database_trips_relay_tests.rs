@@ -7,9 +7,13 @@ use std::sync::{Arc, Mutex};
 use tokio::io::{AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::tcp::{OwnedReadHalf, OwnedWriteHalf};
 use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::watch;
 
 /// The one start-up message each connection sends, by its protocol number; what comes before it only asks for encryption.
 const STARTUP: i32 = 3 << 16;
+
+/// The one statement a pool's connection runs as it is opened, which is no call's: the pool opens some by itself.
+const OPENING: &str = "SELECT set_config('lock_timeout', $1, false)";
 
 /// What the control plane sent and waited for.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -37,20 +41,44 @@ impl Counted {
 }
 
 /// What one connection sent since it last waited, and the statements it has prepared.
-#[derive(Default)]
 struct Connection {
     statements: HashMap<Vec<u8>, String>,
     said: Option<Trip>,
+    /// Whether a caller has it: from its first trip to the ping it is given back with.
+    out: bool,
+    /// How many connections a caller has.
+    all_out: watch::Sender<usize>,
 }
 
 impl Connection {
+    fn new(all_out: watch::Sender<usize>) -> Self {
+        Self { statements: HashMap::new(), said: None, out: false, all_out }
+    }
+
+    fn trip(&mut self, trip: Trip, counted: &mut Counted) {
+        if matches!(&trip, Trip::Prepared(words) | Trip::Ran(words) if words == OPENING) {
+            return;
+        }
+        counted.trips.push(trip);
+        if !std::mem::replace(&mut self.out, true) {
+            self.all_out.send_modify(|out| *out += 1);
+        }
+    }
+
+    fn ping(&mut self, counted: &mut Counted) {
+        counted.pings += 1;
+        if std::mem::replace(&mut self.out, false) {
+            self.all_out.send_modify(|out| *out -= 1);
+        }
+    }
+
     /// One message of the control plane's, counted once it is the one that has Postgres answer. A `Flush` would too, and
     /// is not counted: sqlx sends none.
     fn hear(&mut self, kind: u8, body: &[u8], counted: &mut Counted) {
         let mut texts = body.split(|byte| *byte == 0);
         let mut text = || texts.next().unwrap_or_default();
         match kind {
-            b'Q' => counted.trips.push(Trip::Ran(first_words(text()))),
+            b'Q' => self.trip(Trip::Ran(first_words(text())), counted),
             b'P' => {
                 let (name, words) = (text().to_vec(), first_words(text()));
                 self.said = Some(Trip::Prepared(words.clone()));
@@ -62,8 +90,8 @@ impl Connection {
                 self.said = Some(Trip::Ran(words.expect("a statement run was prepared first")));
             }
             b'S' => match self.said.take() {
-                Some(trip) => counted.trips.push(trip),
-                None => counted.pings += 1,
+                Some(trip) => self.trip(trip, counted),
+                None => self.ping(counted),
             },
             // A password, and goodbye: no statement's.
             b'p' | b'X' => {}
@@ -90,6 +118,7 @@ pub(super) struct Relay {
     /// The database's address through the relay.
     pub(super) url: String,
     counted: Arc<Mutex<Counted>>,
+    out: watch::Receiver<usize>,
 }
 
 impl Relay {
@@ -100,7 +129,8 @@ impl Relay {
         let here = listener.local_addr().unwrap();
         let counted = Arc::<Mutex<Counted>>::default();
         let url = format!("postgres://{}@{here}/{}?sslmode=disable", place.user, place.database);
-        let relay = Self { url, counted: Arc::clone(&counted) };
+        let (all_out, out) = watch::channel(0);
+        let relay = Self { url, counted: Arc::clone(&counted), out };
         tokio::spawn(async move {
             while let Ok((theirs, _)) = listener.accept().await {
                 let postgres = TcpStream::connect(&place.server).await.unwrap();
@@ -108,7 +138,7 @@ impl Relay {
                     end.set_nodelay(true).unwrap();
                 }
                 let ((from, mut back), (mut answers, to)) = (theirs.into_split(), postgres.into_split());
-                tokio::spawn(pass_on(from, to, Arc::clone(&counted)));
+                tokio::spawn(pass_on(from, to, Arc::clone(&counted), Connection::new(all_out.clone())));
                 tokio::spawn(async move { tokio::io::copy(&mut answers, &mut back).await });
             }
         });
@@ -119,6 +149,11 @@ impl Relay {
     pub(super) fn take(&self) -> Counted {
         std::mem::take(&mut *self.counted.lock().unwrap())
     }
+
+    /// Waits until every connection that made a trip has been given back, with the ping that is part of it.
+    pub(super) async fn all_given_back(&self) {
+        self.out.clone().wait_for(|out| *out == 0).await.unwrap();
+    }
 }
 
 /// Passes on what the control plane sends, each message counted before Postgres has it: whoever has the answer finds it
@@ -127,6 +162,7 @@ async fn pass_on(
     from: OwnedReadHalf,
     mut to: OwnedWriteHalf,
     counted: Arc<Mutex<Counted>>,
+    mut connection: Connection,
 ) -> std::io::Result<()> {
     let mut from = BufReader::new(from);
     loop {
@@ -136,7 +172,6 @@ async fn pass_on(
             break;
         }
     }
-    let mut connection = Connection::default();
     loop {
         let kind = from.read_u8().await?;
         let message = read_message(&mut from, Some(kind)).await?;

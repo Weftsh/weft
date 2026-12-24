@@ -3,6 +3,8 @@
 //! projects is a page that gets slower with every project. Nobody sees that beside a local database, so it is counted
 //! here, over the real router and a real Postgres, by a relay between them (`relay`).
 
+#[path = "database_trips_read_tests.rs"]
+mod read;
 #[path = "database_trips_relay_tests.rs"]
 mod relay;
 #[path = "database_trips_teams_tests.rs"]

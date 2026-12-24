@@ -95,7 +95,8 @@ fn a_lock_is_had_once_the_stores_have_opened_every_connection_there_is() {
 fn calls_are_answered_still_once_the_first_connections_are_too_old() {
     run(async {
         let most = 10;
-        let times = Times { gives_up: Duration::from_millis(500), lives: Duration::from_secs(2) };
+        let times =
+            Times { gives_up: Duration::from_millis(500), lives: Duration::from_secs(2), ..Times::default() };
         let shares = Shares::of(most).unwrap();
         let stores = PgStores::connect_timed(&allowing(most).await, shares, times).await.unwrap();
         let _listening = stores.change_feed().listen(Arc::new(|_| {})).await.unwrap();
@@ -140,7 +141,8 @@ fn calls_are_answered_still_once_the_first_connections_are_too_old() {
 #[test]
 fn a_failure_is_known_for_the_kind_it_is() {
     run(async {
-        let times = Times { gives_up: Duration::from_secs(1), lives: Duration::from_secs(60) };
+        let times =
+            Times { gives_up: Duration::from_secs(1), lives: Duration::from_secs(60), ..Times::default() };
         let url = allowing(6).await;
         let six = PgStores::connect_timed(&url, Shares::of(6).unwrap(), times).await.unwrap();
         let mut held = Vec::new();
