@@ -11,7 +11,6 @@ use weft_domain::{
 use weft_ports::{Clock, DeploymentStore, Ids, JobQueue, MoveStore, ServerStore, SpreadStore, Standing};
 
 use crate::builds::{BuildError, Builds};
-use crate::deployments::DeployError;
 use crate::free_gate::PlanGate;
 use crate::placing::{App, AtWork, Placing, WhereTo, app_of, booked_away};
 
@@ -108,7 +107,7 @@ impl<
 > Builds<'_, Q, D, S, I, C, G>
 {
     /// Where `team`'s deploys go now, `ours` being all of its projects.
-    pub async fn where_to(&self, team: &TeamId, ours: &[ProjectId]) -> Result<WhereTo, BuildError> {
+    pub(crate) async fn where_to(&self, team: &TeamId, ours: &[ProjectId]) -> Result<WhereTo, BuildError> {
         Ok(Placing { servers: self.servers, clock: self.clock }.where_to(team, ours).await?)
     }
 
@@ -122,46 +121,6 @@ impl<
     ) -> Result<Result<ServerId, NoPlacement>, BuildError> {
         let on = self.server_of(app, &to.placements, &to.moving).await?;
         Ok(on.map_or_else(|| to.server_for(app, at_work), Ok))
-    }
-
-    /// `WhereTo::behind`, among the jobs of `ours`, the team's projects.
-    pub async fn behind(
-        &self,
-        to: &WhereTo,
-        ours: &[ProjectId],
-        deploys: &[&Revision],
-    ) -> Result<BTreeMap<RevisionId, Behind>, BuildError> {
-        if deploys.is_empty() {
-            return Ok(BTreeMap::new());
-        }
-        let now = self.clock.now();
-        let waiting = self.jobs.waiting(ours, now).await?;
-        let leased = self.jobs.leased(ours, now).await?;
-        let (prebuilds, building, unrouted) = Default::default();
-        let mut queue = Queue { waiting, leased, prebuilds, building, unrouted, now };
-        let waits = queue.of(deploys);
-        if waits.is_empty() || queue.leased.is_empty() {
-            return Ok(BTreeMap::new());
-        }
-        queue.prebuilds = self.prebuilds_of(&waits).await?;
-        queue.unrouted = self.unrouted(to, &queue).await?;
-        let waiting: Vec<&Job> = queue.deploys().collect();
-        let named = waiting.iter().map(|job| job.kind.revision().clone()).collect();
-        let projects = crate::prebuilds::projects_of(&waiting);
-        queue.building = self.deployments.building(&projects, &named).await.map_err(DeployError::from)?;
-        Ok(to.behind(&queue, deploys))
-    }
-
-    /// The apps deploys of `queue` wait for that a booked move takes elsewhere, and of which nothing is routed.
-    async fn unrouted(&self, to: &WhereTo, queue: &Queue) -> Result<BTreeSet<App>, BuildError> {
-        let mut unrouted = BTreeSet::new();
-        for app in queue.deploys().map(app_of).collect::<BTreeSet<App>>() {
-            let booked = to.placed(&app).and_then(|placed| booked_away(placed, &to.moving));
-            if booked.is_some() && self.nothing_routed(&app.0, app.1).await? {
-                unrouted.insert(app);
-            }
-        }
-        Ok(unrouted)
     }
 }
 

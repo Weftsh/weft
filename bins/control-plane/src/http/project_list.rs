@@ -1,14 +1,16 @@
 //! `projects.list`: every project of the team as `weft projects list` shows it. Where each stands, why its newest build
-//! waits and the address its production is shown at are worked out from one read of all that says so (decision 0265).
+//! waits and the address its production is shown at are worked out from one read of all that says so (decision 0265), as
+//! they are for a project by itself (`projects.get`, `deployments.list`).
 
 use std::collections::BTreeMap;
+use std::slice::from_ref;
 
 use axum::extract::State;
 use axum::{Extension, Json};
 use weft_adapter_postgres::ProjectList;
-use weft_application::{Queue, Reached, WhereTo, unrouted};
+use weft_application::{ProjectError, Queue, Reached, WhereTo, unrouted};
 use weft_contracts::ProjectView;
-use weft_domain::{Caller, ProjectId, RevisionId, Timestamp};
+use weft_domain::{Caller, Project, ProjectId, Revision, RevisionId, TeamId, Timestamp};
 use weft_ports::Clock;
 
 use super::Team;
@@ -23,22 +25,72 @@ pub(super) async fn list<S: Stores>(
 ) -> Result<Json<Vec<ProjectView>>, Failure> {
     let now = state.clock.now();
     let read = S::project_list(&state, &team, now).await.map_err(unavailable)?;
-    let reached = reached(&read);
-    let ProjectList { domains, takedowns, .. } = &read;
     let mut projects = read.projects.clone();
     // A client a person let read some projects is told of no other (decision 0241).
     if let Caller::Reader { reads, .. } = &caller {
         projects.retain(|project| reads.reaches(&project.id));
     }
-    let verified = super::canonical::last_known_among(&state, &projects, domains, &reached, now).await;
-    let down = |project: &ProjectId| takedowns.iter().find(|takedown| &takedown.project == project);
-    let mut waits = waits(&read, &caller, now);
-    let views = projects.iter().map(|project| {
-        let stands = read.stands.iter().find(|stands| stands.project == project.id).cloned();
+    Ok(Json(views(&state, &read, &projects, &caller, now).await))
+}
+
+/// `team`'s project called `name`, by itself.
+pub(super) async fn one<S: Stores>(
+    state: &AppState<S>,
+    team: &TeamId,
+    name: &str,
+    caller: &Caller,
+) -> Result<ProjectView, Failure> {
+    let now = state.clock.now();
+    let read = S::project_list(state, team, now).await.map_err(unavailable)?;
+    let project = named(state, team, &read, name).await?;
+    let view = views(state, &read, from_ref(project), caller, now).await.pop();
+    view.ok_or_else(|| ProjectError::NotFound(name.to_owned()).into())
+}
+
+/// The project called `name` among those of `team` that were `read`. Where none is, it is asked for by itself, so that
+/// it is refused as every other call refuses it, one whose row does not read back included.
+pub(super) async fn named<'r, S: Stores>(
+    state: &AppState<S>,
+    team: &TeamId,
+    read: &'r ProjectList,
+    name: &str,
+) -> Result<&'r Project, Failure> {
+    if let Some(project) = read.projects.iter().find(|project| project.name.as_str() == name) {
+        return Ok(project);
+    }
+    state.projects().get(team, name).await?;
+    Err(ProjectError::NotFound(name.to_owned()).into())
+}
+
+/// The custom domain last known verified of each of `projects`, of those `read`, that has one.
+pub(super) async fn last_known<S: Stores>(
+    state: &AppState<S>,
+    read: &ProjectList,
+    projects: &[Project],
+    now: Timestamp,
+) -> BTreeMap<ProjectId, String> {
+    super::canonical::last_known_among(state, projects, &read.domains, &reached(read), now).await
+}
+
+/// Each of `projects`, of those `read`, as `caller` is shown it.
+async fn views<S: Stores>(
+    state: &AppState<S>,
+    read: &ProjectList,
+    projects: &[Project],
+    caller: &Caller,
+    now: Timestamp,
+) -> Vec<ProjectView> {
+    let verified = last_known(state, read, projects, now).await;
+    let stands = |id: &ProjectId| read.stands.iter().find(|stands| &stands.project == id);
+    let down = |id: &ProjectId| read.takedowns.iter().find(|takedown| &takedown.project == id);
+    let newest = projects.iter().filter_map(|project| stands(&project.id)?.newest.as_ref());
+    let mut waits = waits(read, caller, newest, now);
+    let view = |project: &Project| {
         let domain = verified.get(&project.id).map(String::as_str);
-        super::projects::view(&state, project, stands, &mut waits, down(&project.id), domain)
-    });
-    Ok(Json(views.collect()))
+        let (stands, down) = (stands(&project.id).cloned(), down(&project.id));
+        super::projects::view(state, project, stands, &mut waits, down, domain)
+    };
+    projects.iter().map(view).collect()
 }
 
 /// Where the team's productions are reached.
@@ -53,9 +105,14 @@ fn reached(read: &ProjectList) -> Reached {
     )
 }
 
-/// Why the newest deployment of each project waits, if it does: by the room and the jobs of every project of the team,
-/// told in the names of those `caller` may see.
-fn waits(read: &ProjectList, caller: &Caller, now: Timestamp) -> BTreeMap<RevisionId, String> {
+/// Why each of `revisions`, the team's, waits, if it does: by the room and the jobs of every project of the team, told
+/// in the names of those `caller` may see.
+pub(super) fn waits<'r>(
+    read: &ProjectList,
+    caller: &Caller,
+    revisions: impl Iterator<Item = &'r Revision>,
+    now: Timestamp,
+) -> BTreeMap<RevisionId, String> {
     let ProjectList { servers, placements, spreads, moving, stands, .. } = read;
     let to = WhereTo::among(servers.clone(), placements.clone(), moving.clone(), spreads, now);
     let queue = Queue {
@@ -66,6 +123,5 @@ fn waits(read: &ProjectList, caller: &Caller, now: Timestamp) -> BTreeMap<Revisi
         unrouted: unrouted(moving, stands, &read.routed),
         now,
     };
-    let newest = stands.iter().filter_map(|stands| stands.newest.as_ref());
-    super::waits::among(&to, &queue, read.bucket, &read.projects, caller, newest)
+    super::waits::among(&to, &queue, read.bucket, &read.projects, caller, revisions)
 }
