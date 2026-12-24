@@ -72,3 +72,9 @@ to 4,096 processes (`pids.max`): a soft ceiling alone let a build that takes mem
 take the agent with it. And buildah starts in a cgroup inside the build's. runc makes a container's cgroup beside the one
 it is started from, so every `RUN` step had run beside the build's cgroup, held to none of the limits above. The whole
 cgroup is killed at the time limit and, for a build a stopped agent left, as the next agent starts (decision 0220).
+
+Changed 24 December 2026: a scope is given no `Nice=`, which systemd refuses one ("Unknown assignment: Nice=10"), as it
+starts none of the processes in it: every Dockerfile build of a root agent outside a service had failed on it. The program
+is started with `nice -n 10` inside the scope, as in the delegated cgroup. Whether a scope can be had is asked with the
+very settings a build's has, and where systemd refuses them the build runs under `nice` alone, and the log says what
+systemd said. A test starts such a scope for real where systemd runs, in CI always.
