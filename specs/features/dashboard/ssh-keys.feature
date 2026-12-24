@@ -63,6 +63,16 @@ Feature: The dashboard: the SSH key Weft holds for a server
     Then I am told Weft could not reach that server
     And the API says that server's SSH key is "held"
 
+  Scenario: While a key is rotated, its button is named by the words it shows
+    Given the team connected the server "127.0.0.1" on port "1", and its agent has called in
+    When I open the servers signed in as "octocat"
+    And I press "Rotate key" on that server, and Weft takes its time
+    Then the button says "Working…" while Weft works
+    And axe finds nothing wrong at desktop and phone widths
+    And the name of the button that says "Working…" holds that server's id too
+    When Weft answers
+    Then I am told Weft could not reach that server
+
   Scenario: Revoking the key of a server Weft cannot reach forgets it, and shows the line to take off the server by hand
     Given the team connected the server "127.0.0.1" on port "1", and its agent has called in
     When I open the servers signed in as "octocat"
