@@ -130,3 +130,12 @@ fn the_walks_page_passes_its_own_tests() {
     let ran = Command::new("node").arg("--test").arg(tests).output().unwrap();
     assert!(ran.status.success(), "{}", String::from_utf8_lossy(&ran.stdout));
 }
+
+/// What the walk's areas import is there, and Stripe's stand-in collects what Stripe would: a walk was the first to
+/// miss a name that had moved to another file.
+#[test]
+fn the_walks_areas_find_what_they_import_and_stripes_stand_in_takes_a_discount_off() {
+    let tests = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tools/walk/stand-ins.test.mjs");
+    let ran = Command::new("node").arg("--test").arg(tests).output().unwrap();
+    assert!(ran.status.success(), "{}", String::from_utf8_lossy(&ran.stdout));
+}

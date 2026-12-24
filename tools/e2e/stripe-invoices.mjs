@@ -15,15 +15,18 @@ export const PRICE = {
 /** What one month of `quantity` servers costs, in cents, by the price's tiers. */
 export const monthly = (quantity) => 500 + 300 * Math.max(0, quantity - 2);
 
+/** What is left of `cents` after `coupon`, if there is one, as Stripe takes it off an invoice. */
+const less = (cents, { percent_off, amount_off } = {}) =>
+  Math.max(0, cents - Math.floor((cents * (percent_off ?? 0)) / 100) - (amount_off ?? 0));
+
 /** Every invoice, newest first, as Stripe lists them. */
 export const invoices = [];
 
 /** The invoice of a subscription's first month, paid at `at`, and kept. */
 export function paidInvoice(id, at, subscription, promo) {
-  const { percent_off, duration } = promo?.coupon ?? {};
   const invoice = {
     id, object: "invoice", customer: subscription.customer, status: "paid", currency: "usd", created: at,
-    amount_paid: percent_off === 100 && duration === "forever" ? 0 : monthly(subscription.items.data[0].quantity),
+    amount_paid: less(monthly(subscription.items.data[0].quantity), promo?.coupon),
     status_transitions: { finalized_at: at, marked_uncollectible_at: null, paid_at: at, voided_at: null },
     parent: { type: "subscription_details", quote_details: null,
       subscription_details: { subscription: subscription.id, metadata: subscription.metadata } },

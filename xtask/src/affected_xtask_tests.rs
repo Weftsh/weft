@@ -73,6 +73,15 @@ fn tests_xtask_for_every_script_of_the_walk() {
     }
 }
 
+/// Codes that moved out of `stripe.mjs` broke the walk that read them there, and nothing said so before it ran.
+#[test]
+fn tests_xtask_for_the_stand_in_the_walk_takes_its_promotion_codes_from() {
+    for script in ["tools/e2e/stripe.mjs", "tools/e2e/stripe-invoices.mjs"] {
+        let plan = plan_for(&files(&[script]), &workspace());
+        assert_eq!(plan.rust, crates(&["xtask"]), "{script}");
+    }
+}
+
 /// `needs.sh` takes what it looks for from the code itself: what is written another way there fails here, not as a walk
 /// that refuses to start.
 #[test]
