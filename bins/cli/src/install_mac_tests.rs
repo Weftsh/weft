@@ -72,6 +72,7 @@ impl Releases {
         }
         std::fs::copy(INSTALLER, self.dir.path().join("install/cli.sh")).unwrap();
         let out = Command::new("bash")
+            .env("LC_ALL", "C")
             .args(["-euc", &made.join("\n")])
             .current_dir(self.dir.path())
             .env("VERSION", VERSION)

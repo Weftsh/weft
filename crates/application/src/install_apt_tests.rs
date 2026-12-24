@@ -41,6 +41,7 @@ fn fetch_indexes(failures: usize) -> Fetched {
     }
     let path = format!("{}:{}", dir.path().display(), std::env::var("PATH").unwrap_or_default());
     let out = Command::new("bash")
+        .env("LC_ALL", "C")
         .arg("-c")
         .arg(format!("set -euo pipefail\n{function}\narchive_indexes"))
         .env("PATH", path)
@@ -120,6 +121,7 @@ fn install_with(locked: bool, refusals: usize) -> Packages {
     }
     let path = format!("{}:{}", dir.path().display(), std::env::var("PATH").unwrap_or_default());
     let out = Command::new("bash")
+        .env("LC_ALL", "C")
         .arg("-c")
         .arg(format!("set -euo pipefail\n{function}\narchive_packages runc passt"))
         .env("PATH", path)
@@ -241,6 +243,7 @@ fn install_packages(system: (&str, &str), policy: &str) -> Installed {
     }
     let path = format!("{}:{}", dir.path().display(), std::env::var("PATH").unwrap_or_default());
     let out = Command::new("bash")
+        .env("LC_ALL", "C")
         .arg("-c")
         .arg(format!("set -euo pipefail\n{function}\n{step}"))
         .env("PATH", path)

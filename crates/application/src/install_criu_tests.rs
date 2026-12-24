@@ -53,6 +53,7 @@ fn choose(system: &str, in_archive: bool, answers: bool) -> Chosen {
     }
     let path = format!("{}:{}", programs.path().display(), std::env::var("PATH").unwrap_or_default());
     let out = Command::new("bash")
+        .env("LC_ALL", "C")
         .arg("-c")
         .arg(format!("set -euo pipefail\n{CRIU}\ncriu_package \"$1\" \"$2\""))
         .args(["criu", &apt.path().display().to_string(), system])
