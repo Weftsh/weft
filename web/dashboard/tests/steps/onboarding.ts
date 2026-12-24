@@ -1,7 +1,7 @@
 // Steps for specs/features/dashboard/onboarding.feature: sign-in promise, first-run checklist, repo picker
 // prefill, first-deploy build output and live URL Copy/Open, at phone and desktop widths in light and dark.
 
-import { expect } from "@playwright/test";
+import { expect, type Page, type Route } from "@playwright/test";
 import { createBdd } from "playwright-bdd";
 
 import { asOperator, reveal, test } from "./fixtures.ts";
@@ -44,6 +44,68 @@ Given("the team has no projects for onboarding", async ({ request }) => {
     await asOperator(request, "DELETE", `/v1/projects/${encodeURIComponent(project.name)}`, undefined, [404]);
   }
 });
+
+// The sign-in picture's file has a name made by the build, so it is known by the picture's own label.
+async function pictureCode(page: Page, answer: (route: Route) => Promise<void>): Promise<void> {
+  await page.route("**/_next/static/**/*.js", async (route) => {
+    const response = await route.fetch();
+    if ((await response.text()).includes("How a first deploy looks")) await answer(route);
+    else await route.fulfill({ response });
+  });
+}
+
+const picture = (page: Page) => page.getByRole("complementary", { name: "How a first deploy looks" });
+
+/** What a page asked for once its picture was refused: the refusals, and the errors it reported. */
+const refusals = new WeakMap<Page, { refused: number; reported: string[] }>();
+
+Given("the code of the sign-in picture does not load", async ({ page }) => {
+  const seen = { refused: 0, reported: [] as string[] };
+  refusals.set(page, seen);
+  page.on("request", (request) => {
+    if (request.url().endsWith("/v1/client-errors")) seen.reported.push(request.postData() ?? "");
+  });
+  await pictureCode(page, async (route) => {
+    await route.abort("connectionrefused");
+    seen.refused += 1;
+  });
+});
+
+Then("the sign-in screen says nothing of its missing picture", async ({ page }) => {
+  const seen = refusals.get(page);
+  await expect.poll(() => seen?.refused, "the picture's code was asked for and refused").toBeGreaterThan(0);
+  await page.evaluate(() => new Promise((done) => setTimeout(done, 200))); // an error is reported just after it
+  await expect(picture(page)).toHaveCount(0);
+  await expect(page.getByRole("main").locator('[role="alert"], [aria-busy="true"]')).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Continue with GitHub" })).toBeVisible();
+  expect(seen?.reported, "errors the page reported").toEqual([]);
+});
+
+When(
+  "the code of the sign-in picture comes late, nothing on the sign-in screen moves at 375 and 1280",
+  async ({ page }) => {
+    // The page's height too: one that grows past the window gets a scrollbar, which moves everything.
+    const places = async () => ({
+      title: await page.getByRole("heading", { level: 1 }).boundingBox(),
+      button: await page.getByRole("link", { name: "Continue with GitHub" }).boundingBox(),
+      height: await page.evaluate(() => document.documentElement.scrollHeight),
+    });
+    for (const width of [375, 1280]) {
+      await page.setViewportSize({ width, height: 400 });
+      let bring = () => {};
+      const held = new Promise<void>((done) => (bring = done));
+      await pictureCode(page, async (route) => held.then(() => route.continue()));
+      await page.goto("/", { waitUntil: "commit" });
+      await expect(page.getByRole("link", { name: "Continue with GitHub" })).toBeVisible();
+      await expect(picture(page)).toHaveCount(0);
+      const before = await places();
+      bring();
+      await expect(picture(page)).toBeVisible();
+      expect(await places(), `at ${width}px`).toEqual(before);
+      await page.unroute("**/_next/static/**/*.js");
+    }
+  },
+);
 
 When("I reload the dashboard", async ({ page }) => {
   await page.goto("/");
