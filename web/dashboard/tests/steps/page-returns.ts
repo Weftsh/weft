@@ -27,16 +27,20 @@ interface Walked {
 }
 
 /** One browser page that goes from one of the dashboard's pages to another without loading. */
-class Walk {
-  constructor(
-    private readonly page: Page,
-    private readonly held: Held,
-  ) {}
+export class Walk {
+  private readonly held: Held;
+  private readonly page: Page;
+
+  constructor(held: Held) {
+    this.held = held;
+    this.page = held.page;
+  }
 
   /** Goes there, and says which addresses were read for it. */
   private async go(to: Opened, how: () => Promise<unknown>): Promise<ReadonlySet<string>> {
     this.held.afresh();
     await how();
+    await this.held.shows(to);
     await expect(this.page).toHaveURL(to.href);
     await this.held.quiet();
     return new Set(this.held.asked.map(({ url }) => url));
@@ -73,7 +77,7 @@ async function comeBackToEach(context: BrowserContext, from: Opened, pages: read
   await held.releaseAll();
   await page.goto(from.href);
   await held.quiet();
-  const walk = new Walk(page, held);
+  const walk = new Walk(held);
   const first = new Map<string, ReadonlySet<string>>();
   const came: CameBack[] = [];
   for (const here of pages) {
@@ -104,12 +108,15 @@ const seen = new WeakMap<BrowserContext, readonly Walked[]>();
 async function comeBackTo(context: BrowserContext, pages: readonly Opened[]): Promise<void> {
   const [home, second, ...others] = pages.filter(({ name }) => name !== WITHOUT_A_LINK);
   if (!home || !second) throw new Error("a page alone cannot be left for another");
-  const half = Math.ceil(others.length / 2);
+  // The longest walk is what the scenario takes: of tabs, which all link to each other, the last walk has two as well.
+  const fromSecond = Math.floor(others.length / 4);
+  const fromHome = others.slice(fromSecond);
+  const half = Math.floor(fromHome.length / 2);
   const walks = [
     // Every page has a link on the first one, which has none to itself.
-    comeBackToEach(context, home, [second, ...others.slice(0, half)]),
-    comeBackToEach(context, home, others.slice(half)),
-    comeBackToEach(context, second, [home]),
+    comeBackToEach(context, home, [second, ...fromHome.slice(0, half)]),
+    comeBackToEach(context, home, fromHome.slice(half)),
+    comeBackToEach(context, second, [...others.slice(0, fromSecond), home]),
   ];
   seen.set(context, await Promise.all(walks));
 }
