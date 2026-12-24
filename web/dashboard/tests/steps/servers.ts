@@ -123,12 +123,17 @@ When("I ask for the command that installs that server", async ({ page }) => {
 // The control plane's answer to an install, held so a step can see the page while Weft tries; every step that reads
 // the answer lets it go first, so nothing waits on a step a scenario left out.
 let answer: (() => void) | undefined;
-const letTheAnswerGo = () => answer?.();
+export const letTheAnswerGo = () => answer?.();
+
+export async function holdTheAnswer(page: Page): Promise<void> {
+  const held = new Promise<void>((resolve) => (answer = resolve));
+  const install = `**/v1/servers/${thatServer().id}/install`;
+  await page.route(install, async (route) => held.then(() => route.continue()), { times: 1 });
+}
 
 export async function installOverSsh(page: Page): Promise<void> {
   const { id } = thatServer();
-  const held = new Promise<void>((resolve) => (answer = resolve));
-  await page.route(`**/v1/servers/${id}/install`, async (route) => held.then(() => route.continue()), { times: 1 });
+  await holdTheAnswer(page);
   await row(page, id)
     .getByRole("button", { name: `Install over SSH on ${id}` })
     .click();

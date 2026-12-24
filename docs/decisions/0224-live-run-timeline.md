@@ -43,9 +43,11 @@ has three steps, Install runtime, Connect edge and Ready: Weft did not create it
 
 A connected server that is `not installed` waits for a person to add Weft's key, so its row draws no timeline: a
 spinner and a clock said Weft was at work when nothing happened until somebody acted. The page that pressed an install
-button draws it, counting from the press, until the server is online or the install is refused. The control plane keeps
-no record that an install runs, and none was added for this: another page, or an install by `weft servers install` or by
-hand, shows the server as `not installed` until its agent calls. The API's `timeline` is there either way, in the same
+button draws it, counting from the press, until the server is online or the install is refused. The browser tab keeps it,
+not the row: somebody who opens another page of the dashboard and comes back still finds it, or why it was refused. One
+install at a time runs for a server from that tab, so while one does, neither button can be pressed. The control plane
+keeps no record that an install runs, and none was added for this: another tab, the page loaded again, or an install by
+`weft servers install` or by hand, shows the server as `not installed` until its agent calls. The API's `timeline` is there either way, in the same
 shape. A server's timeline is headed by the step it is at, since the row says its id and provider right above it.
 
 ## Held by

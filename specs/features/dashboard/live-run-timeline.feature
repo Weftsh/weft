@@ -79,6 +79,43 @@ Feature: The dashboard: live run timeline
     And I am told why Weft could not install it
     And no live run timeline is on that server
 
+  Scenario: Leaving the servers while Weft installs one, and coming back, still shows the install and then why it failed
+    Given the team connected the server "127.0.0.1" on port "1"
+    And the page's timers run as the scenario says
+    When I open the servers signed in as "octocat"
+    And I install Weft on that server over SSH
+    And I go to the projects for 2 minutes and come back to the servers
+    Then the live provision timeline on that server says "Step 1 of 3"
+    And its timer counts the 2 minutes I was away
+    And both ways to install that server wait for the one under way, "Install over SSH"
+    When I go to the projects and Weft gives up before I come back to the servers
+    Then I am told why Weft could not install it
+    And no live run timeline is on that server
+
+  Scenario: One install at a time: while Weft installs with the key, a password cannot be sent too
+    Given the team connected the server "127.0.0.1" on port "1"
+    When I open the servers signed in as "octocat"
+    And I install Weft on that server over SSH
+    And I open the password form for that server
+    Then the live provision timeline on that server says "Step 1 of 3"
+    And both ways to install that server wait for the one under way, "Install over SSH"
+    And I am told why Weft could not install it
+    And no live run timeline is on that server
+    And either way to install that server can be pressed
+
+  Scenario: One install at a time: while Weft installs with a password, the key cannot be tried too
+    Given the team connected the server "127.0.0.1" on port "1"
+    When I open the servers signed in as "octocat"
+    And I install Weft on that server with a password, and Weft takes its time
+    Then the live provision timeline on that server says "Step 1 of 3"
+    And both ways to install that server wait for the one under way, "Install with the password"
+    When I go to the projects and come back to the servers
+    Then the live provision timeline on that server says "Step 1 of 3"
+    And both ways to install that server wait for the one under way, "Install with the password"
+    And I am told why Weft could not install it
+    And no live run timeline is on that server
+    And either way to install that server can be pressed
+
   Scenario: A connected server that waits for its key has nothing axe finds wrong, and nothing scrolls sideways
     Given the team connected the server "127.0.0.1" on port "1"
     When I open the servers signed in as "octocat"

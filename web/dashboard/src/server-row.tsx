@@ -10,12 +10,13 @@
 // and each custom domain it still forwards after a move, is named under its apps (decision 0071). Any can be
 // diagnosed: what Weft knows of it saved as a file for support (decision 0081).
 
-import type { Cloud, Edge, Server, ServerInstalled } from "@weft/sdk";
+import type { Cloud, Edge, Server } from "@weft/sdk";
 import { Badge, Button, cx, type Tone } from "@weft/ui";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { inStates } from "./app-words.ts";
 import { providerName } from "./cloud-words.ts";
+import { forgetInstall, useInstall } from "./installs.ts";
 import { projectHref } from "./links.ts";
 import { later } from "./later.tsx";
 import { ServerHygiene } from "./server-hygiene.tsx";
@@ -156,9 +157,10 @@ interface RowProps {
 
 export function ServerRow({ server, peers, cloud, edge, oldSince, onChanged, onRemoved }: RowProps) {
   const now = useNow(60_000);
-  // When this page began to install it: only the page that pressed the button knows (decision 0224).
-  const [installing, setInstalling] = useState<number>();
-  const [installed, setInstalled] = useState<ServerInstalled>();
+  // Only the tab that pressed an install button knows of it (decision 0224).
+  const install = useInstall(server.id);
+  const installing = install && install.state !== "refused" ? install.since : undefined;
+  const installed = install?.state === "installed" ? install.installed : undefined;
   const openInstallLog = useRef<HTMLElement | null>(null);
   const room = roomOn(server);
   const provider = cloud?.provider;
@@ -170,6 +172,8 @@ export function ServerRow({ server, peers, cloud, edge, oldSince, onChanged, onR
   const running = server.status !== "not installed" && server.status !== "provisioning";
   // A draining server takes no new apps whatever its labels say, so it says nothing of what it takes.
   const takesApps = server.status !== "draining" && server.status !== "removed";
+  // What the install did is said while this page shows it, and no more once somebody left with the server up.
+  useEffect(() => (running ? () => forgetInstall(server.id) : undefined), [server.id, running]);
   const showTimeline = serverNeedsTimeline(server.status, installing !== undefined);
   return (
     <li aria-label={server.id} className="grid gap-3 px-4 py-4">
@@ -229,11 +233,7 @@ export function ServerRow({ server, peers, cloud, edge, oldSince, onChanged, onR
           user={server.host?.split("@")[0]}
           addKey={server.add_key}
           installCommand={server.install_command}
-          onInstalling={setInstalling}
-          onInstalled={(done) => {
-            setInstalled(done);
-            onChanged();
-          }}
+          onInstalled={onChanged}
         />
       ) : null}
       {takesApps && server.labels?.length ? <What server={server} onChanged={onChanged} /> : null}
