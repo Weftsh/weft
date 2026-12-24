@@ -88,7 +88,7 @@ use it. `cargo xtask check` holds this table to what is there.
 | Script | Who uses it | When |
 | --- | --- | --- |
 | `brief.py` | Every agent that works on one issue or pull request, and anybody who wants to know how one stands | First, in place of asking GitHub for its labels, "Done when", verdicts, findings, checks, conflicts and who else changes the same files |
-| `claim.py` | Every agent that a label starts, except the reviewer when `needs-qa` starts it beside QA: an item has one claim, and there it is QA's. That reviewer neither claims nor moves | Before it begins, to claim the issue or pull request (`mine`, or stop), and as the last thing it does, to move it to its next label. To `needs-fix` only with something to fix: a BLOCK with no "Fixed:" after it, a failed check, a conflict, or `--why "<reason>"`, which it writes as a comment. Else it answers `no-reason` and changes nothing |
+| `claim.py` | Every agent that a label starts, except the reviewer when `needs-qa` starts it beside QA: an item has one claim, and there it is QA's. That reviewer neither claims nor moves | Before it begins, to claim the issue or pull request (`mine`, or stop), and as the last thing it does, to move it to its next label. To `needs-fix` only with something to fix: a BLOCK with no "Fixed:" after it, a failed check, a conflict, or `--why "<reason>"`, which it writes as a comment. Else it answers `no-reason` and changes nothing. A fixer whose pull request only waits for something open is told `waits` and its number, and gets no claim: it stops, changes nothing and leaves `needs-fix` on |
 | `gates.sh` | Builder, fixer | When CI's answer has to be repeated here, in the background, and not before each push (decision 0250): it installs the tools the gates need, runs every gate the change reaches (`cargo xtask affected`), and says only what failed, why, and what repeats it |
 | `merge.py` | The merger | On each pull request it claimed: `--act` to merge the commit it looked at or hand it on, `--to-fixer "why"` when it cannot repair it. Its last line says what to do next |
 | `pictures.py` | QA tester | When a change has something to look at: it makes the page of the before and after pictures, and lists the files to publish. The pictures lie in a folder outside the repository |
@@ -133,8 +133,13 @@ whenever a CI run ends, `restart.py` looks at every open pull request as it is. 
 until one comes (decisions 0255 and 0260). With no CI run, only GitHub's schedule starts it, which comes hours late or not
 at all, or you: `gh api -X POST repos/Weftsh/weft/actions/workflows/factory-restarts.yml/dispatches -f ref=main`.
 
-- **It leaves alone**: a draft, a pull request from a fork or with `hold`, one with a line that begins `Waits for #N` (in its
-  text, or in a comment by one of us) while #N is open, a label somebody else took off, and everything during `stop-all`.
+- **It leaves alone**: a draft, a pull request from a fork or with `hold`, one that says it waits for #N while #N is open, a
+  label somebody else took off, and everything during `stop-all`.
+- **To say that a pull request waits**, begin a line of its text, or of a comment by one of us, with `Waits for #N`,
+  `This waits for #N` or `This pull request waits for #N`, in bold or not, with more numbers if need be
+  (`Waits for #1 and #2`). In the middle of a sentence it does not count. A fixer that comes while one of them is open is
+  told `waits` by `claim.py`, unless there is a BLOCK, a reason in words or a conflict to work on, and stops. That leaves no
+  claim, so `restart.py` starts a fixer again once all of them are closed.
 - **After three tries in a row** that started nobody, the open issue "Pull requests whose next agent does not start" names
   it, with `needs-lundin`. There is one such issue for all of them. The tries go on.
 - **To start an agent again yourself**, or from the coordinator: `claim.py REPO LABEL NUMBER --to LABEL`, the same label

@@ -21,6 +21,7 @@ use crate::delegation;
 use crate::held_to;
 use crate::host::{self, Host};
 use crate::network;
+use crate::taken_over;
 use crate::usage;
 
 /// How long an app gets to stop after `TERM` before it is killed.
@@ -137,21 +138,7 @@ impl RuncRuntime {
     /// not say which there are: taken for none, each would be stopped and made again as the agent next looked.
     fn take_over(&self) -> Result<(), String> {
         for id in self.oci.list_at_start()?.into_keys() {
-            if self.record(&id).exists() && delegation::held(self, &id) {
-                if network::pasta_binary_replaced(&self.bundle(&id)) {
-                    eprintln!(
-                        "{id}: pasta was upgraded under it; stopping so it starts again with the new binary \
-                         (decision 0207)"
-                    );
-                    drop(self.halt(&id));
-                    continue;
-                }
-                if let Err(why) = held_to::restore(self, &id) {
-                    eprintln!("{id} runs on, but could not be held to its limits again: {why}");
-                }
-                if let Err(why) = network::refuse_again(&self.bundle(&id), self.host.root) {
-                    eprintln!("{id} runs on, but its network could not refuse metadata again: {why}");
-                }
+            if self.record(&id).exists() && delegation::held(self, &id) && taken_over::runs_on(self, &id) {
                 self.known().insert(id);
             } else {
                 drop(self.halt(&id));

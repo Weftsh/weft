@@ -25,12 +25,27 @@ fn said() -> Targets {
 
 #[cfg(test)]
 mod tests {
-    use std::process::{Command, Stdio};
+    use std::process::{Command, ExitStatus, Stdio};
+
+    use weft_testkit::TempDir;
 
     use super::*;
+    use crate::Config;
 
-    /// Set in the copy of this test that the test starts with its standard error on `/dev/full`.
+    /// Set in the copy of a test that a test starts with its standard error on `/dev/full`.
     const TO_A_FULL_DISK: &str = "WEFT_LINES_TO_A_FULL_DISK";
+
+    /// Runs the test `name` of this file again with its standard error on `/dev/full`: how that ended.
+    fn again_on_a_full_disk(name: &str) -> ExitStatus {
+        // `--nocapture`, so what the test prints goes to the real standard error, as the agent's does.
+        Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", &format!("lines::tests::{name}"), "--nocapture"])
+            .env(TO_A_FULL_DISK, "1")
+            .stdout(Stdio::null())
+            .stderr(std::fs::File::create("/dev/full").unwrap())
+            .status()
+            .unwrap()
+    }
 
     #[test]
     fn a_line_a_full_disk_refuses_is_dropped_and_nothing_panics() {
@@ -40,16 +55,34 @@ mod tests {
             });
             return;
         }
-        // `--nocapture`, so what the test prints goes to the real standard error, as the agent's does.
-        let ran = Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", "lines::tests::a_line_a_full_disk_refuses_is_dropped_and_nothing_panics"])
-            .arg("--nocapture")
-            .env(TO_A_FULL_DISK, "1")
-            .stdout(Stdio::null())
-            .stderr(std::fs::File::create("/dev/full").unwrap())
-            .status()
-            .unwrap();
+        let ran = again_on_a_full_disk("a_line_a_full_disk_refuses_is_dropped_and_nothing_panics");
         assert!(ran.success(), "writing a line to a full disk ended the test with {ran}");
+    }
+
+    #[test]
+    fn an_agent_that_starts_on_a_full_disk_says_what_it_runs_in_and_does_not_panic() {
+        if std::env::var_os(TO_A_FULL_DISK).is_some() {
+            let data = TempDir::new("agent-starts-on-a-full-disk");
+            let config = Config::from_env(|key| match key {
+                "WEFT_CONTROL_PLANE" => Some("https://cp.example".to_owned()),
+                "WEFT_AGENT_TOKEN" => Some("t".to_owned()),
+                "WEFT_SERVER_ID" => Some("srv_1".to_owned()),
+                "WEFT_RUNTIME" => Some("processes".to_owned()),
+                "WEFT_DATA_DIR" => Some(data.path().display().to_string()),
+                _ => None,
+            });
+            tracing::subscriber::with_default(subscriber(), || {
+                crate::nofile_limit::raise_for_this_process();
+                drop(crate::runtimes::chosen(&config.unwrap()).unwrap());
+                assert_eq!(crate::runtimes::screenshots(None, true, true), None);
+                assert_eq!(crate::runtimes::systems(None, true, true), None);
+            });
+            return;
+        }
+        let ran = again_on_a_full_disk(
+            "an_agent_that_starts_on_a_full_disk_says_what_it_runs_in_and_does_not_panic",
+        );
+        assert!(ran.success(), "an agent that starts on a full disk ended with {ran}");
     }
 
     #[test]

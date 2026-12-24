@@ -2,6 +2,7 @@
 
 use std::os::unix::fs::PermissionsExt;
 use std::process::Command;
+use std::time::Duration;
 
 use super::super::testing::{Own, SHOP, With};
 use super::*;
@@ -201,7 +202,9 @@ fn marks_a_base_image_it_pulled_and_leaves_one_it_could_not_to_the_build() {
     let answer = |status: &str| std::fs::write(own.programs().join("pull"), status).unwrap();
     let (log, store) = (own.dir.path().join("log"), own.store(SHOP));
     let pull = |store: &Store| {
-        own.buildah.pull(store, "ghcr.io/acme/base:1", Duration::from_secs(60), &log).unwrap();
+        own.buildah
+            .pull(store, "ghcr.io/acme/base:1", &Limit::from_now(Duration::from_secs(60)), &log)
+            .unwrap();
     };
     answer("1");
     pull(&store);
@@ -222,14 +225,16 @@ fn marks_a_base_image_it_pulled_and_leaves_one_it_could_not_to_the_build() {
     assert_eq!(lines.matches("$ buildah pull ghcr.io/acme/base:1").count(), 2, "{lines}");
 }
 
-/// The time a base image takes is the build's: when it runs out there, what buildah had said of the image is told.
+/// The time a base image takes is the build's: when it runs out there, what buildah had said of the image is told. It
+/// runs out once that is printed: on a busy machine, what goes before buildah takes any number of seconds (#836).
 #[test]
 fn a_build_whose_base_image_took_all_its_time_says_what_was_printed_of_it() {
     let hangs = "case \"$*\" in --root*' pull '*) echo \"Trying to pull $6\"; exec sleep 60;; esac";
     let own = Own::wrapped("pull-hangs", hangs);
     let checkout = own.checkout("shop", &[("Dockerfile", "FROM ghcr.io/acme/base:1\n")]);
-    let built = own.build_as(&checkout, With { timeout: Duration::from_secs(3), ..With::default() });
     let said = "Trying to pull ghcr.io/acme/base:1".to_owned();
+    let limit = With { timeout: Duration::from_secs(3), over_at: Some(&said), ..With::default() };
+    let built = own.build_as(&checkout, limit);
     assert_eq!(built.config, Err(ImageBuildError::TimedOut { seconds: 3, said }), "{}", built.log);
     assert!(!built.log.contains("$ buildah build"), "{}", built.log);
 }

@@ -94,6 +94,7 @@ pub(crate) fn static_checks(root: &Path) -> Result {
         &|| crate::orphan_kills::shape(root, &files),
         &|| crate::security::shape(root, &files),
         &|| crate::unnamed_files::shape(root, &files),
+        &|| crate::hard_cases::shape(root, &files),
     ]));
     problems.extend(web_rules::violations(root, &files));
     problems.extend(crate::css_layers::violations(root, &files));
@@ -235,10 +236,11 @@ pub(crate) fn run_with(root: &Path, program: &str, args: &[&str], env: &[(&str, 
 }
 
 /// `program args` in `root`, with `env`, and without the variables by which git tells a hook, and all it starts, which
-/// repository and index a commit is being made in: not even `env` can set those. Every test a gate runs starts here. The
-/// commit hook and `git rebase --exec` run gates, and git heeds a variable before the folder it runs in: a test that made a
-/// repository of its own wrote to the one being committed to. `git commit -a` then failed with "invalid object", and in a
-/// linked worktree the test's own commit landed on the branch.
+/// repository and index a commit is being made in: not even `env` can set those. Every test a gate runs starts here,
+/// but for the script tests, which get less (`tools_lib`). The commit hook and `git rebase --exec` run gates, and git
+/// heeds a variable before the folder it runs in: a test that made a repository of its own wrote to the one being
+/// committed to. `git commit -a` then failed with "invalid object", and in a linked worktree the test's own commit
+/// landed on the branch.
 pub(crate) fn command(root: &Path, program: &str, args: &[&str], env: &[(&str, &str)]) -> Result<Command> {
     let mut command = Command::new(program);
     command.args(args).envs(env.iter().copied()).current_dir(root);

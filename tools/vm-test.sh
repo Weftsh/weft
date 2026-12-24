@@ -232,10 +232,11 @@ sys.exit(0 if any(s["id"] == sys.argv[1] and s["status"] == "online" for s in js
 wait_for "$server's agent calling in" 300 online
 say "installed, its agent calling in, $(since "$start") s after the install began"
 apt_record
-# How the agent runs apps and builds here, in its own words: in containers, held to limits, or why not.
-on_vm 'journalctl -u weft-agent --no-pager -o cat | grep -E "^(apps|builds|Dockerfiles|frozen) "' \
+# How the agent runs apps and builds here, in its own words: in containers, held to limits, or why not. A line begins
+# with its level, set right in five places (" INFO apps run in ...").
+on_vm 'journalctl -u weft-agent --no-pager -o cat | grep -E "^ *[A-Z]+ (apps|builds|Dockerfiles|frozen) "' \
   | while read -r line; do say "the agent: $line"; done || true
-on_vm 'journalctl -u weft-runtime --no-pager -o cat | grep -E "^(weft runtime|apps|frozen|answering) "' \
+on_vm 'journalctl -u weft-runtime --no-pager -o cat | grep -E "^ *[A-Z]+ (weft runtime|apps|frozen|answering) "' \
   | while read -r line; do say "its runtime service: $line"; done || true
 holds "Then its agent calls in"
 
@@ -277,7 +278,7 @@ on_vm 'pid=$(pgrep -f "python3 [s]erver.py" | head -n 1); [ -n "$pid" ] || { ech
   [ "$max" != max ] || { echo "the app has no memory limit ($cgroup)"; exit 1; }
   echo "the app (pid $pid) in a mount namespace of its own, in $cgroup, memory.max $max"' |
   while IFS= read -r line; do say "$line"; done
-on_vm 'journalctl -u weft-agent --no-pager -o cat | grep -q "^apps run in the runtime service at "' ||
+on_vm 'journalctl -u weft-agent --no-pager -o cat | grep -q "^ *INFO apps run in the runtime service, "' ||
   fail "the agent runs its apps in its own runtime, not in the runtime service the install set up"
 holds "Then the app answers through the server's router, from a container of its own held to its limits"
 mark() {
@@ -376,7 +377,7 @@ start=$(now)
 after=$(woken $((60 * slow))) || fail "the frozen app did not answer its visitor"
 say "the frozen app woke and answered $(since "$start") s after its visitor asked"
 holds "Then the app wakes and answers them"
-if on_vm 'journalctl -u weft-agent --no-pager -o cat | grep -q "^frozen apps are snapshotted with CRIU"'; then
+if on_vm 'journalctl -u weft-agent --no-pager -o cat | grep -q "^ *INFO frozen apps are snapshotted with CRIU"'; then
   [ -n "$before" ] && [ "$after" = "$before" ] ||
     fail "the app was started afresh ($before, then $after), where the runtime service said it snapshots"
   say "the app woke as the process it was ($after), restored from its snapshot"

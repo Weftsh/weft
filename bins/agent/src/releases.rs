@@ -161,7 +161,7 @@ impl Releases {
                 && !keep.contains(&name)
                 && let Err(error) = std::fs::remove_dir_all(entry.path())
             {
-                eprintln!("cannot remove the release in {}: {error}", entry.path().display());
+                tracing::warn!(path = %entry.path().display(), %error, "cannot remove a release");
             }
         }
     }
@@ -234,7 +234,7 @@ fn remove(path: &Path) {
     if let Err(error) = std::fs::remove_file(path)
         && error.kind() != std::io::ErrorKind::NotFound
     {
-        eprintln!("cannot remove {}: {error}", path.display());
+        tracing::error!(path = %path.display(), %error, "cannot remove a note of a release");
     }
 }
 

@@ -9,7 +9,8 @@ that no agent claimed since, gets that label taken off and put on again, and so 
 such tries an open issue labeled needs-lundin names it.
 
 It leaves alone: a draft, one from a fork, one labeled hold, one with a line "Waits for #N" (in its text or in a comment
-by one of us) while #N is open, a label somebody else took off, and everything while an open issue has stop-all.
+by one of us; `claim.py --help` says how it may begin) while #N is open, a label somebody else took off, and everything
+while an open issue has stop-all.
 
 It prints a line for each pull request it does something with, the answer first:
   would    without --act: what it would do
@@ -66,11 +67,7 @@ def by_the_script(event):
 def waits(repo, item, pull, people):
     """Whether it says that it waits for an issue or pull request which is open."""
     said = [pull["body"], *(c["body"] for c in every(f"{item}/comments") if people.ours(by(c)))]
-    for number in {n for text in said for n in re.findall(r"^Waits for #([0-9]+)", text or "", re.M)}:
-        _, other = github("GET", f"repos/{repo}/issues/{number}", missing_is_fine=True)
-        if other and other["state"] == "open":
-            return True
-    return False
+    return claim.still_waits_for(repo, said) is not None
 
 
 def lost(repo, pull, people):

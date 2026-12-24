@@ -8,6 +8,7 @@ use std::time::Duration;
 use weft_ports::ImageBuilder;
 use weft_testkit::TempDir;
 
+use super::run::Limit;
 use super::testing::{Own, SHOP};
 
 /// Set where the test runs itself again, as its home can be told no other way.
@@ -57,7 +58,9 @@ fn builds_where_the_home_of_the_agents_user_is_the_data_folder() {
     let checkout = own.checkout("shop", &[("Dockerfile", dockerfile)]);
     assert_eq!(own.build(&checkout).file("hello"), "hello\n");
     let log = home.join("log");
-    own.buildah.pull(&own.store(SHOP), "weft-own:1", Duration::from_secs(60), &log).unwrap();
+    own.buildah
+        .pull(&own.store(SHOP), "weft-own:1", &Limit::from_now(Duration::from_secs(60)), &log)
+        .unwrap();
     let said = std::fs::read_to_string(&log).unwrap();
     assert!(said.contains("registry own.example is blocked"), "read of its user's settings: {said}");
     own.buildah.prune_unused();
@@ -90,7 +93,9 @@ fn only_a_pull_finds_a_sign_in(own: &Own, home: &Path) {
     let found = built.file("found");
     assert!(["", "{}\n{}\nplain"].contains(&found.trim()), "{found}\n{}", built.log);
     let log = home.join("log");
-    own.buildah.pull(&own.store(SHOP), "own.example/private:1", Duration::from_secs(60), &log).unwrap();
+    own.buildah
+        .pull(&own.store(SHOP), "own.example/private:1", &Limit::from_now(Duration::from_secs(60)), &log)
+        .unwrap();
     let said = std::fs::read_to_string(&log).unwrap();
     assert!(said.contains("docker-s3cr3t") && said.contains("auth-s3cr3t"), "{said}");
 }

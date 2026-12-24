@@ -5,16 +5,19 @@ use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::{Extension, Json};
+use weft_adapter_postgres::{ProjectDeployments, ProjectList};
+use weft_application::ProjectError;
 use weft_contracts::{DeployPlan, DeploymentView, MovingOverView, RunsOnView, StartDeploy, url_of};
 use weft_domain::{
-    Awake, Caller, EnvTarget, Project, ProjectId, Revision, RevisionId, RevisionStatus, ServerApps, ServerId,
-    SpreadPhase,
+    Awake, Caller, EnvTarget, Placement, Project, ProjectId, ProjectSlug, Revision, RevisionId,
+    RevisionStatus, ServerApps, ServerId, Spread, SpreadPhase, TeamId,
 };
-use weft_ports::{ServerStore, SpreadStore};
+use weft_ports::Clock;
 
 use super::Team;
 use super::agent::unavailable;
 use super::failure::Failure;
+use super::project_list;
 use crate::analytics::DryRun;
 use crate::state::{AppState, Stores};
 use crate::writing::writing;
@@ -101,8 +104,7 @@ pub(super) async fn list<S: Stores>(
     Extension(caller): Extension<Caller>,
     Path(name): Path<String>,
 ) -> Result<Json<Vec<DeploymentView>>, Failure> {
-    let project = state.projects().get(&team, &name).await?;
-    Ok(Json(views(&state, &project, &caller).await?))
+    Ok(Json(views(&state, &team, &name, &caller).await?))
 }
 
 pub(super) async fn promote<S: Stores>(
@@ -148,7 +150,7 @@ async fn live<S: Stores>(
     moved: &Revision,
     rolled_back: bool,
 ) -> Json<DeploymentView> {
-    let all = views(state, project, caller).await.unwrap_or_default();
+    let all = views(state, &project.team, project.name.as_str(), caller).await.unwrap_or_default();
     let mut view = all.into_iter().find(|d| d.production).unwrap_or_else(|| {
         let mut view = DeploymentView::of(project, moved, true, &state.domains);
         view.rolled_back = rolled_back;
@@ -159,36 +161,49 @@ async fn live<S: Stores>(
     Json(view)
 }
 
+/// Every deployment of `team`'s project called `name`, the newest first.
 async fn views<S: Stores>(
     state: &AppState<S>,
-    project: &Project,
+    team: &TeamId,
+    name: &str,
     caller: &Caller,
 ) -> Result<Vec<DeploymentView>, Failure> {
-    let list = state.deployments().list(&project.id).await?;
-    let mut writes = super::disk::writes_of(state, &project.id).await?;
-    let words = super::app_states::fresh(state, &project.team).await?;
-    let mut apps = super::app_states::apps_of(&words, &project.id, state.clock.now());
-    let mut waits = super::waits::of(state, &project.team, caller, list.revisions.iter()).await?;
-    let mut views = Vec::with_capacity(list.revisions.len());
-    for r in &list.revisions {
-        let production = list.production.as_ref() == Some(&r.id);
+    let slug = ProjectSlug::parse(name).map_err(|_| ProjectError::NotFound(name.to_owned()))?;
+    let now = state.clock.now();
+    let (words_since, writes_since) = (super::app_states::since(now), super::disk::since(now));
+    // Asked at once: neither waits for the other.
+    let (read, own) = tokio::join!(
+        S::project_list(state, team, now),
+        S::project_deployments(state, team, &slug, words_since, writes_since)
+    );
+    let read = read.map_err(unavailable)?;
+    let project = project_list::named(state, team, &read, name).await?;
+    let ProjectDeployments { revisions, alias, mut writes, words } = own.map_err(unavailable)?;
+    let words = super::app_states::fresh_among(words, &read.servers, now);
+    let mut apps = super::app_states::apps_of(&words, &project.id, now);
+    let mut waits = project_list::waits(&read, caller, revisions.iter(), now);
+    let mut views = Vec::with_capacity(revisions.len());
+    for r in &revisions {
+        let production = alias.current() == Some(&r.id);
         let mut view = DeploymentView::of(project, r, production, &state.domains);
-        view.rolled_back = production && list.rolled_back;
+        view.rolled_back = production && alias.rolled_back();
         view.waits = waits.remove(&r.id);
-        view.refresh_timeline(state.clock.now());
-        view.disk_writes = writes.remove(&r.id.to_string()).filter(|w| !w.is_empty());
-        view.app = apps.remove(&r.id.to_string());
+        view.refresh_timeline(now);
+        view.disk_writes = writes.remove(r.id.as_str()).filter(|w| !w.is_empty());
+        view.app = apps.remove(r.id.as_str());
         if production {
-            view.runs_on = runs_on(state, project, &r.id, &words).await?;
+            view.runs_on = runs_on(&read, &project.id, &r.id, &words);
             let behind = MovingOverView::all(&words, &project.id, r.id.as_str());
             (view.moving_over, view.also_moving_over) =
                 super::standing_in::of_production(behind, &view.runs_on);
         }
         views.push(view);
     }
-    if let Some(domain) = super::canonical::last_known_domain(state, project).await? {
+    if let Some(domain) =
+        project_list::last_known(state, &read, std::slice::from_ref(project), now).await.get(&project.id)
+    {
         for view in &mut views {
-            view.serve_at(&domain);
+            view.serve_at(domain);
         }
     }
     Ok(views)
@@ -198,33 +213,30 @@ async fn views<S: Stores>(
 /// spread starting, serving or leaving, oldest first. None while it runs on its home alone. A serving spread whose
 /// server says it does not run `live` yet (a deploy's build not fetched or made there) is `sending on`, as its router
 /// sends that revision's visitors on to a server running it, or `catching up` where it says it serves the one before.
-async fn runs_on<S: Stores>(
-    state: &AppState<S>,
-    project: &Project,
+fn runs_on(
+    read: &ProjectList,
+    project: &ProjectId,
     live: &RevisionId,
     words: &[ServerApps],
-) -> Result<Vec<RunsOnView>, Failure> {
-    let ids = [project.id.clone()];
-    let mut spreads = state.servers.spreads_of(&ids).await.map_err(unavailable)?;
-    spreads.retain(|s| s.phase.runs());
+) -> Vec<RunsOnView> {
+    let mut spreads: Vec<&Spread> =
+        read.spreads.iter().filter(|s| s.project == *project && s.phase.runs()).collect();
     if spreads.is_empty() {
-        return Ok(Vec::new());
+        return Vec::new();
     }
-    let placements = state.servers.placements_of(&ids).await.map_err(unavailable)?;
-    let Some(home) = placements.into_iter().find(|p| p.environment == EnvTarget::Production) else {
-        return Ok(Vec::new());
-    };
+    let home = |p: &&Placement| p.project == *project && p.environment == EnvTarget::Production;
+    let Some(home) = read.placements.iter().find(home) else { return Vec::new() };
     spreads.sort_by_key(|s| s.made_at);
     let home = RunsOnView { server: home.server.to_string(), runs_as: "home".to_owned() };
     let spread = spreads.into_iter().map(|s| {
         let runs_as = match s.phase {
-            SpreadPhase::Serving if stands_in(words, &s.server, &project.id, live) => "catching up",
-            SpreadPhase::Serving if !runs_live(words, &s.server, &project.id, live) => "sending on",
+            SpreadPhase::Serving if stands_in(words, &s.server, project, live) => "catching up",
+            SpreadPhase::Serving if !runs_live(words, &s.server, project, live) => "sending on",
             phase => phase.as_str(),
         };
         RunsOnView { server: s.server.to_string(), runs_as: runs_as.to_owned() }
     });
-    Ok(std::iter::once(home).chain(spread).collect())
+    std::iter::once(home).chain(spread).collect()
 }
 
 /// Whether `server` runs `live` of `project` as far as its last fresh word goes: listed, not waking (a spread waking

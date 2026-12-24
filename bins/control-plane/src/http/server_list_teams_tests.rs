@@ -30,6 +30,8 @@ const OCTOCATS: &str = include_str!("server_list_teams_tests.json");
 pub(super) struct Team<'a, S: Stores> {
     pub(super) state: &'a AppState<S>,
     pub(super) login: &'a str,
+    /// What the names of its projects begin with.
+    prefix: &'a str,
     pub(super) id: TeamId,
     pub(super) token: String,
 }
@@ -39,11 +41,21 @@ impl<'a, S: Stores> Team<'a, S> {
     /// `quiet`, which still forwards its domain and is offline, `gone` removed, `full` draining, `ssh` connected and not
     /// installed, `lost` the same with its key revoked, and in a cloud `made` with no machine yet and `born` with one.
     pub(super) async fn of(state: &'a AppState<S>, app: &Router, login: &'a str) -> Self {
+        Self::with_names(state, app, login, login).await
+    }
+
+    /// The same, with projects whose names begin with `prefix`, which may be another team's.
+    pub(super) async fn with_names(
+        state: &'a AppState<S>,
+        app: &Router,
+        login: &'a str,
+        prefix: &'a str,
+    ) -> Self {
         let id = TeamId::parse(&format!("team_{login}")).unwrap();
         let (member, _) = state.accounts().add_member(&id, login).await.unwrap();
         let account = weft_testkit::github_account(&member);
         let token = state.accounts().issue_token(&id, &account).await.unwrap().token;
-        let team = Self { state, login, id, token };
+        let team = Self { state, login, prefix, id, token };
         for (server, last) in [("home", 1), ("more", 2), ("next", 3), ("gone", 4), ("full", 6)] {
             team.calls_in(server, last, NOW).await;
         }
@@ -105,14 +117,18 @@ impl<'a, S: Stores> Team<'a, S> {
     }
 
     /// `server`, at 203.0.113.`last`, last called at `at`.
-    async fn calls_in(&self, server: &str, last: u8, at: Timestamp) {
+    pub(super) async fn calls_in(&self, server: &str, last: u8, at: Timestamp) {
         let address = Some([203, 0, 113, last].into());
         let report = AgentReport { address, takes_spreads: true, ..AgentReport::new("0.3.0", Some(8_192)) };
         assert!(self.state.servers.seen(&self.server(server), &self.id, &report, at).await.unwrap());
     }
 
+    pub(super) fn called(&self, project: &str) -> String {
+        format!("{}-{project}", self.prefix)
+    }
+
     pub(super) async fn project(&self, app: &Router, name: &str) -> ProjectId {
-        let name = format!("{}-{name}", self.login);
+        let name = self.called(name);
         let made = json!({"name": name, "repo": format!("acme/{name}")});
         let (status, made) = call(app, Method::POST, "/v1/projects", Some(made), Some(&self.token)).await;
         assert_eq!(status, StatusCode::CREATED, "{made}");
@@ -130,7 +146,7 @@ impl<'a, S: Stores> Team<'a, S> {
         moves(self.state, &self.id, project, (&from, &to), NOW, steps).await;
     }
 
-    async fn spreads(&self, project: &ProjectId, server: &str) {
+    pub(super) async fn spreads(&self, project: &ProjectId, server: &str) {
         let (servers, server) = (&*self.state.servers, self.server(server));
         let spread = Spread {
             team: self.id.clone(),
