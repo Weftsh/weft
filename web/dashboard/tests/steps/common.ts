@@ -1,10 +1,10 @@
 // Steps every dashboard feature shares: opening it, signing in and out through the GitHub stand-in, reading the
-// page, and the checks every page passes (axe and checkboxes a thumb can hit at desktop and phone widths, nothing
-// scrolling sideways).
+// page, and the checks every page passes (axe, and checkboxes and radio buttons a thumb can hit, at desktop and
+// phone widths, nothing scrolling sideways).
 
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page } from "@playwright/test";
-import { smallCheckboxes } from "@weft/guardrails";
+import { smallTicks } from "@weft/guardrails";
 import { createBdd } from "playwright-bdd";
 
 import { controls, unclear } from "./agent-reading.ts";
@@ -106,7 +106,7 @@ Then("axe finds nothing wrong at desktop and phone widths", async ({ page }) => 
     const found = violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`);
     expect(found, `at ${size.width}px`).toEqual([]);
     expect(unclear(await controls(page)), `what a browser agent cannot tell apart at ${size.width}px`).toEqual([]);
-    expect(await smallCheckboxes(page), `checkboxes too small for a thumb at ${size.width}px`).toEqual([]);
+    expect(await smallTicks(page), `boxes to tick too small for a thumb at ${size.width}px`).toEqual([]);
   }
 });
 
