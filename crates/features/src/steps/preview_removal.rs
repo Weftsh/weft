@@ -1,5 +1,5 @@
-//! `preview-removal.feature`: a branch's preview removed (decision 0258). Nobody can ask for it yet, so the store is told
-//! as whoever asks will tell it.
+//! `preview-removal.feature`: a branch's preview removed (decision 0258), by the store's own step where a scenario is not
+//! about who asks for it.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};

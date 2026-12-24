@@ -51,16 +51,33 @@ impl Data {
     }
 }
 
+/// How many times a project's revisions were read. Nothing it holds, so `{:?}`, by which a test sees whether a request
+/// changed something, leaves it out.
+#[derive(Default)]
+struct Reads(AtomicU32);
+
+impl std::fmt::Debug for Reads {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Reads")
+    }
+}
+
+/// What someone else does between two reads.
+#[derive(Debug)]
+enum Meanwhile {
+    Removed(ProjectId, String),
+    Deployed(Box<Revision>),
+}
+
 /// Revisions and aliases in memory. The alias compare-and-set happens under one lock, as a transaction would.
 #[derive(Debug, Default)]
 pub struct MemoryDeployments(
     pub(crate) Mutex<Data>,
     /// How many writes of a build's end or of an alias until one is lost (`lose_write`); 0 when none will be.
     AtomicU32,
-    /// How many times a project's revisions were read.
-    AtomicU32,
-    /// The branch a person removes once so many more reads are answered (`remove_after`).
-    Mutex<Option<(u32, ProjectId, String)>>,
+    Reads,
+    /// What someone else does once so many more reads are answered (`remove_after`, `add_after`).
+    Mutex<Option<(u32, Meanwhile)>>,
 );
 
 impl MemoryDeployments {
@@ -76,22 +93,34 @@ impl MemoryDeployments {
 
     /// How many times a project's revisions were read.
     pub fn times_read(&self) -> u32 {
-        self.2.load(Ordering::Relaxed)
+        self.2.0.load(Ordering::Relaxed)
     }
 
     /// `branch`'s deployments are removed right after the `nth` read from now of an alias, a revision or all of them:
     /// between two steps of whatever reads.
     pub fn remove_after(&self, nth: u32, project: &ProjectId, branch: &str) {
-        *lock(&self.3) = Some((nth, project.clone(), branch.to_owned()));
+        *lock(&self.3) = Some((nth, Meanwhile::Removed(project.clone(), branch.to_owned())));
+    }
+
+    /// `revision` is deployed right after the `nth` such read from now.
+    pub fn add_after(&self, nth: u32, revision: Revision) {
+        *lock(&self.3) = Some((nth, Meanwhile::Deployed(Box::new(revision))));
     }
 
     fn answered(&self) {
         let mut waits = lock(&self.3);
-        let Some((left, project, branch)) = waits.take() else { return };
+        let Some((left, meanwhile)) = waits.take() else { return };
         if left > 1 {
-            *waits = Some((left - 1, project, branch));
+            *waits = Some((left - 1, meanwhile));
             return;
         }
+        let (project, branch) = match meanwhile {
+            Meanwhile::Removed(project, branch) => (project, branch),
+            Meanwhile::Deployed(new) => {
+                lock(&self.0).revisions.entry(new.project.clone()).or_default().push(*new);
+                return;
+            }
+        };
         let removed = Removed { at: Timestamp::from_millis(0), by: "ana".to_owned() };
         // All there are, so there is no newest one that could be unknown.
         let _ = lock(&self.0).remove(&project, &branch, None, &removed);
@@ -178,7 +207,7 @@ impl DeploymentStore for MemoryDeployments {
     }
 
     async fn revisions(&self, project: &ProjectId) -> Result<Vec<Revision>, DeploymentStoreError> {
-        self.2.fetch_add(1, Ordering::Relaxed);
+        self.2.0.fetch_add(1, Ordering::Relaxed);
         let all = lock(&self.0)
             .revisions
             .get(project)

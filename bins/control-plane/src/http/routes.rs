@@ -11,9 +11,9 @@ use super::{
     alerts, app_states, asked_at_github, auth, billing, blobs, bypass, challenges, cli_login, cloud_sizes,
     clouds, dashboard, deliveries, deployments, diagnose, disk, domains, drain, edge, env, feedback,
     firewall, github, github_app, hooks, hygiene, import, jobs, join, logs, marketplace, mcp_http, members,
-    metrics, networks, oauth, openapi, page_policy, preview_sign_in, production_key, projects, referrals,
-    report, router_links, routing_table, runs, seals, secret_key, server_list, servers, share_links, sign_in,
-    smoke, ssh_keys, storage, tokens, tools, uploads, uptime,
+    metrics, networks, oauth, openapi, page_policy, preview_sign_in, previews, production_key, projects,
+    referrals, report, router_links, routing_table, runs, seals, secret_key, server_list, servers,
+    share_links, sign_in, smoke, ssh_keys, storage, tokens, tools, uploads, uptime,
 };
 use crate::state::{AppState, Stores};
 
@@ -21,12 +21,12 @@ use crate::state::{AppState, Stores};
 /// registration, is a few KB, and axum's own limit (2 MB) is for callers the control plane knows.
 const LARGEST_OPEN_BODY: usize = 64 * 1024;
 
-/// A project's firewall, background jobs, one-off commands, blobs and uploads, and the team's private networks, each
+/// A project's firewall, background jobs, one-off commands, blobs and uploads, previews removed, and the team's private networks, each
 /// module's own routes.
 fn project_parts<S: Stores>() -> Router<AppState<S>> {
     let parts = firewall::routes::<S>().merge(jobs::routes::<S>()).merge(runs::routes::<S>());
     let parts = parts.merge(blobs::routes::<S>()).merge(uploads::routes::<S>());
-    let parts = parts.merge(networks::routes::<S>());
+    let parts = parts.merge(networks::routes::<S>()).merge(previews::routes::<S>());
     let parts = parts.merge(marketplace::routes::<S>());
     parts.merge(hooks::routes::<S>())
 }

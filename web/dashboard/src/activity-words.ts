@@ -64,6 +64,7 @@ const SAYS: Partial<Record<OperationId, (p: Named) => string>> = {
   "deployments.create": (p) => `deployed ${p.name}`,
   "deployments.promote": (p) => `promoted a deployment of ${p.name}`,
   "projects.rollback": (p) => `rolled ${p.name} back`,
+  "previews.remove": (p) => `removed a preview of ${p.name}`,
   "env.set": (p) => `set ${p.key} on ${p.name}`,
   "env.unset": (p) => `removed ${p.key} from ${p.name}`,
   "env.pull": (p) => `read ${p.name}'s ${p.environment} variables`,

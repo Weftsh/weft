@@ -98,6 +98,7 @@ pub mod pool;
 pub mod pool_load;
 mod prebuilds;
 pub mod preview_comments;
+mod previews_removing;
 pub mod processes;
 pub mod production_keys;
 pub mod projects;

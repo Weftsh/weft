@@ -114,7 +114,7 @@ async fn i_promote_nth(world: &mut Weft, n: usize) {
     world.last = Some(weft(world, &format!("weft promote shop {revision}"), TOKEN).await);
 }
 
-/// The store's own step, as nobody can ask for it yet (decision 0258).
+/// The store's own step: `weft previews remove` refuses the production branch (decision 0258).
 #[given(regex = r"^the deployments of (\S+) were removed$")]
 async fn were_removed(world: &mut Weft, branch: String) {
     let state = world.control_plane.as_ref().expect("the control plane is not running");

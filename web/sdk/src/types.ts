@@ -16,7 +16,7 @@ import type { Job, JobList } from "./job-types.ts";
 import type { MetricsView, UptimeView } from "./metrics-types.ts";
 import type { MarketplaceAnswers } from "./marketplace-types.ts";
 import type { Network, NetworkDeleted, ProjectDeleted } from "./network-types.ts";
-import type { Freeze, ProjectBuild, Takedown } from "./project-types.ts";
+import type { Freeze, PreviewRemoved, ProjectBuild, Takedown } from "./project-types.ts";
 import type { RouterLink } from "./router-link.ts";
 import type {
   BucketKeyHeld,
@@ -162,6 +162,9 @@ export interface Deployment {
   readonly rolled_back?: boolean;
   readonly url: string;
   readonly created_at: number;
+  /** When its preview was removed and by whom (decision 0258): `url` leads to it no more, unless it is production's. */
+  readonly removed_at?: number;
+  readonly removed_by?: string;
   readonly waits?: string;
   /** What its app wrote to its server's disk lately; absent when nothing, or no server said in ten minutes. */
   readonly disk_writes?: DiskWrites;
@@ -384,6 +387,7 @@ interface Known extends AccessAnswers, AppKeyAnswers, MarketplaceAnswers, Webhoo
   "networks.create": Network;
   "networks.delete": NetworkDeleted;
   "projects.delete": ProjectDeleted;
+  "previews.remove": PreviewRemoved;
   "networks.add": Network;
   "networks.remove": Network;
   "networks.previews_reach_production": Network;
