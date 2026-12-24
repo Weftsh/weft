@@ -30,6 +30,8 @@ export interface Seen {
   title?: string;
   meta?: { description: string | null; image: string | null; card: string | null };
   footer?: Record<string, string | null>;
+  /** The footer's links under each of its headings. */
+  columns?: Record<string, string[]>;
   signIn?: { cta: boolean; signup: boolean; href: string }[];
   deploys?: { text: string; header: boolean; around: string }[];
   clicks?: { cta: string | null; sent: Recorded | undefined }[];

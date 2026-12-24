@@ -1,18 +1,43 @@
 ---
 import Mark from "./Mark.astro";
+import WovenName from "./WovenName.astro";
 import { REPORT_URL } from "../config";
-import { LINKS, PAGES, SITE } from "../content";
+import { FOOTER, LINKS, SITE } from "../content";
+
+const small = [
+  { label: "FSL licensed", href: LINKS.license },
+  { label: "Report abuse", href: REPORT_URL },
+];
 ---
 
-<footer id="site-footer" class="wrap site-footer">
-  <span class="foot-mark">
-    <Mark size={16} />
-    {SITE.footer}
-  </span>
-  <span>
-    <a href={LINKS.repo}>Source on GitHub</a> · <a href={PAGES.marketplace.path}>Marketplace</a> ·{" "}
-    <a href={PAGES.starter.path}>Starter</a> · <a href={PAGES.hygiene.path}>Server hygiene</a> ·{" "}
-    <a href="/tools">Tools</a> · <a href={LINKS.docs}>Docs</a> · <a href={LINKS.changelog}>Changelog</a> ·{" "}
-    <a href={LINKS.roadmap}>Roadmap</a> · <a href={REPORT_URL}>Report abuse</a>
-  </span>
+<footer class="site-footer">
+  <nav id="footer-links" class="wrap foot-nav" aria-label="Footer">
+    <div class="foot-line">
+      <a class="logo" href="/">
+        <Mark />
+        {SITE.name}
+      </a>
+      <p>{FOOTER.line}</p>
+    </div>
+    {FOOTER.columns.map(({ title, links }, i) => (
+      <div class="foot-column">
+        <h2 id={`foot-${i}`}>{title}</h2>
+        <ul aria-labelledby={`foot-${i}`}>
+          {links.map(({ label, href }) => (
+            <li>
+              <a href={href}>{label}</a>
+            </li>
+          ))}
+        </ul>
+      </div>
+    ))}
+    <ul class="foot-small">
+      {small.map(({ label, href }) => (
+        <li>
+          <a href={href}>{label}</a>
+        </li>
+      ))}
+    </ul>
+  </nav>
+  <WovenName />
 </footer>
