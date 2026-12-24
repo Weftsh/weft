@@ -1,0 +1,234 @@
+# Idle apps freeze and wake
+
+== a project says when its production and previews freeze, and refuses a time that is none
+$ weft projects create nap --repo acme/nap
+  Created nap
+    repo    acme/nap
+    root    (the repository's root)
+    branch  main
+    url     https://nap-<scope>.weft.localhost
+    previews  on
+    auto-deploy  on
+    worker-only  off
+    freeze  previews after 15 idle minutes (default); production stays on (default)
+    build   (the repository's or its framework's)
+  = 0
+$ weft projects update nap --freeze-production 1 --freeze-previews 1
+  Updated nap: from now
+    repo    acme/nap
+    root    (the repository's root)
+    branch  main
+    url     https://nap-<scope>.weft.localhost
+    previews  on
+    auto-deploy  on
+    worker-only  off
+    freeze  previews after 1 idle minute; production after 1 idle minute
+    build   (the repository's or its framework's)
+  = 0
+$ weft projects update nap --freeze-production soon
+  error: `soon` is not a number of idle minutes from 1 to 10080, `never` or `default`
+  = 3
+$ weft projects get nap
+  nap
+    repo    acme/nap
+    root    (the repository's root)
+    branch  main
+    url     https://nap-<scope>.weft.localhost
+    previews  on
+    auto-deploy  on
+    worker-only  off
+    freeze  previews after 1 idle minute; production after 1 idle minute
+    build   (the repository's or its framework's)
+  = 0
+-> ok       a project says when its production and previews freeze, and refuses a time that is none
+
+== an app nobody visits for its minute is frozen
+$ weft --json deploy nap
+  {
+   "id": "rev_<id>",
+   "branch": "main",
+   "status": "building",
+   "production": false,
+   "url": "https://main--nap-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy main",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+> GET http://nap-<scope>.weft.localhost/
+>   (to 127.0.0.1:8080)
+< 200
+<   content-type: text/plain
+  nap v1 / pid
+$ weft deployments list nap
+    ID                    BRANCH  STATUS    URL
+  * rev_<id>  main    frozen    https://nap-<scope>.weft.localhost
+      frozen: the next visit wakes it
+      runs: a web process, `npm run start`
+      runs on Node 22.24.0 with npm
+  * production
+  = 0
+-> ok       an app nobody visits for its minute is frozen
+
+== a visitor who leaves while it wakes does not keep it up: it is frozen again after its minute
+woken for a visitor who had gone, it froze again
+-> ok       a visitor who leaves while it wakes does not keep it up: it is frozen again after its minute
+
+== its next visitor wakes it and is answered, not turned away; so are twenty who come at once
+> GET http://nap-<scope>.weft.localhost/wake/0
+>   (to 127.0.0.1:8080)
+< 200
+<   content-type: text/plain
+  nap v1 /wake/0 pid
+> GET http://nap-<scope>.weft.localhost/wake/1
+>   (to 127.0.0.1:8080)
+< 200
+<   content-type: text/plain
+  nap v1 /wake/1 pid
+> GET http://nap-<scope>.weft.localhost/wake/2
+>   (to 127.0.0.1:8080)
+< 200
+<   content-type: text/plain
+  nap v1 /wake/2 pid
+> GET http://nap-<scope>.weft.localhost/wake/3
+>   (to 127.0.0.1:8080)
+< 200
+<   content-type: text/plain
+  nap v1 /wake/3 pid
+> GET http://nap-<scope>.weft.localhost/wake/4
+>   (to 127.0.0.1:8080)
+< 200
+<   content-type: text/plain
+  nap v1 /wake/4 pid
+> GET http://nap-<scope>.weft.localhost/wake/5
+>   (to 127.0.0.1:8080)
+< 200
+<   content-type: text/plain
+  nap v1 /wake/5 pid
+> GET http://nap-<scope>.weft.localhost/wake/6
+>   (to 127.0.0.1:8080)
+< 200
+<   content-type: text/plain
+  nap v1 /wake/6 pid
+> GET http://nap-<scope>.weft.localhost/wake/7
+>   (to 127.0.0.1:8080)
+< 200
+<   content-type: text/plain
+  nap v1 /wake/7 pid
+> GET http://nap-<scope>.weft.localhost/wake/8
+>   (to 127.0.0.1:8080)
+< 200
+<   content-type: text/plain
+  nap v1 /wake/8 pid
+> GET http://nap-<scope>.weft.localhost/wake/9
+>   (to 127.0.0.1:8080)
+< 200
+<   content-type: text/plain
+  nap v1 /wake/9 pid
+> GET http://nap-<scope>.weft.localhost/wake/10
+>   (to 127.0.0.1:8080)
+< 200
+<   content-type: text/plain
+  nap v1 /wake/10 pid
+> GET http://nap-<scope>.weft.localhost/wake/11
+>   (to 127.0.0.1:8080)
+< 200
+<   content-type: text/plain
+  nap v1 /wake/11 pid
+> GET http://nap-<scope>.weft.localhost/wake/12
+>   (to 127.0.0.1:8080)
+< 200
+<   content-type: text/plain
+  nap v1 /wake/12 pid
+> GET http://nap-<scope>.weft.localhost/wake/13
+>   (to 127.0.0.1:8080)
+< 200
+<   content-type: text/plain
+  nap v1 /wake/13 pid
+> GET http://nap-<scope>.weft.localhost/wake/14
+>   (to 127.0.0.1:8080)
+< 200
+<   content-type: text/plain
+  nap v1 /wake/14 pid
+> GET http://nap-<scope>.weft.localhost/wake/15
+>   (to 127.0.0.1:8080)
+< 200
+<   content-type: text/plain
+  nap v1 /wake/15 pid
+> GET http://nap-<scope>.weft.localhost/wake/16
+>   (to 127.0.0.1:8080)
+< 200
+<   content-type: text/plain
+  nap v1 /wake/16 pid
+> GET http://nap-<scope>.weft.localhost/wake/17
+>   (to 127.0.0.1:8080)
+< 200
+<   content-type: text/plain
+  nap v1 /wake/17 pid
+> GET http://nap-<scope>.weft.localhost/wake/18
+>   (to 127.0.0.1:8080)
+< 200
+<   content-type: text/plain
+  nap v1 /wake/18 pid
+> GET http://nap-<scope>.weft.localhost/wake/19
+>   (to 127.0.0.1:8080)
+< 200
+<   content-type: text/plain
+  nap v1 /wake/19 pid
+-> ok       its next visitor wakes it and is answered, not turned away; so are twenty who come at once
+
+== an app told never to freeze stays up
+$ weft projects update nap --freeze-production never
+  Updated nap: from now
+    repo    acme/nap
+    root    (the repository's root)
+    branch  main
+    url     https://nap-<scope>.weft.localhost
+    previews  on
+    auto-deploy  on
+    worker-only  off
+    freeze  previews after 1 idle minute; production stays on
+    build   (the repository's or its framework's)
+  = 0
+$ weft deployments list nap
+    ID                    BRANCH  STATUS    URL
+  * rev_<id>  main    running   https://nap-<scope>.weft.localhost
+      runs: a web process, `npm run start`
+      runs on Node 22.24.0 with npm
+  * production
+  = 0
+> GET http://nap-<scope>.weft.localhost/still
+>   (to 127.0.0.1:8080)
+< 200
+<   content-type: text/plain
+  nap v1 /still pid
+up a minute and a quarter later
+-> ok       an app told never to freeze stays up

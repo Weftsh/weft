@@ -1,0 +1,786 @@
+# Previews, and which deployment production serves
+
+== production is open to everyone, and a branch's preview asks who is there
+$ weft projects create desk --repo acme/desk
+  Created desk
+    repo    acme/desk
+    root    (the repository's root)
+    branch  main
+    url     https://desk-<scope>.weft.localhost
+    previews  on
+    auto-deploy  on
+    worker-only  off
+    freeze  previews after 15 idle minutes (default); production stays on (default)
+    build   (the repository's or its framework's)
+  = 0
+$ weft env set desk GREETING live --environment production
+  Set GREETING for production on desk.
+  It applies from the next deploy.
+  = 0
+$ weft env set desk GREETING preview --environment preview
+  Set GREETING for preview on desk.
+  It applies from the next deploy.
+  = 0
+$ weft --json deploy desk
+  {
+   "id": "rev_<id>",
+   "branch": "main",
+   "status": "building",
+   "production": false,
+   "url": "https://main--desk-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy main",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+$ weft --json deploy desk --branch feature/login
+  {
+   "id": "rev_<id>",
+   "branch": "feature/login",
+   "status": "building",
+   "production": false,
+   "url": "https://feature-login--desk-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy feature/login",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+$ weft --json projects get desk
+  {
+   "id": "prj_<id>",
+   "name": "desk",
+   "repo": "acme/desk",
+   "production_branch": "main",
+   "branch_previews_enabled": true,
+   "auto_deploy": true,
+   "url": "https://desk-<scope>.weft.localhost",
+   "freeze": {
+    "previews": "default",
+    "production": "default",
+    "previews_after_minutes": 15,
+    "default_previews_after_minutes": 15
+   },
+   "created_at": <ms>,
+   "production": {
+    "id": "rev_<id>",
+    "branch": "main",
+    "commit": "<hash>",
+    "commit_title": "v1",
+    "status": "ready",
+    "running": {
+     "site": {
+      "kind": "server",
+      "command": "npm run start",
+      "framework": "node"
+     },
+     "toolchain": {
+      "node": "22.24.0"
+     }
+    },
+    "production": true,
+    "url": "https://desk-<scope>.weft.localhost",
+    "created_at": <ms>,
+    "timeline": {
+     "kind": "deploy",
+     "title": "Deploy main",
+     "steps": [
+      {
+       "id": "clone",
+       "name": "Clone",
+       "state": "complete"
+      },
+      {
+       "id": "build",
+       "name": "Build",
+       "state": "complete"
+      },
+      {
+       "id": "health",
+       "name": "Health check",
+       "state": "complete"
+      },
+      {
+       "id": "cutover",
+       "name": "Cutover",
+       "state": "complete"
+      }
+     ],
+     "started_at": <ms>,
+     "current_index": 3
+    }
+   },
+   "newest": {
+    "id": "rev_<id>",
+    "branch": "feature/login",
+    "commit": "<hash>",
+    "commit_title": "a sign-in page",
+    "status": "ready",
+    "running": {
+     "site": {
+      "kind": "server",
+      "command": "npm run start",
+      "framework": "node"
+     },
+     "toolchain": {
+      "node": "22.24.0"
+     }
+    },
+    "production": false,
+    "url": "https://feature-login--desk-<scope>.preview.weft.localhost",
+    "created_at": <ms>,
+    "timeline": {
+     "kind": "deploy",
+     "title": "Deploy feature/login",
+     "steps": [
+      {
+       "id": "clone",
+       "name": "Clone",
+       "state": "complete"
+      },
+      {
+       "id": "build",
+       "name": "Build",
+       "state": "complete"
+      },
+      {
+       "id": "health",
+       "name": "Health check",
+       "state": "complete"
+      },
+      {
+       "id": "cutover",
+       "name": "Cutover",
+       "state": "complete"
+      }
+     ],
+     "started_at": <ms>,
+     "current_index": 3
+    }
+   }
+  }
+  = 0
+> GET http://desk-<scope>.weft.localhost/
+>   (to 127.0.0.1:8080)
+< 200
+<   content-type: text/html
+  <h1>desk v1</h1><p>greeting live</p>
+> GET http://feature-login--desk-<scope>.preview.weft.localhost/
+>   (to 127.0.0.1:8080)
+< 401
+<   content-type: text/plain; charset=utf-8
+  This preview is open to people who sign in with GitHub: open it in a browser. Automation can send a bypass token (`weft bypass create`) in the x-weft-protection-bypass header.
+the preview is at feature-login--desk-<scope>.preview.weft.localhost
+-> ok       production is open to everyone, and a branch's preview asks who is there
+
+== the pull request has one comment with the preview, its smoke test and its screenshot, and a second deploy keeps it one
+<!-- weft:preview desk prj_<id> -->
+**Weft preview** of `feature/login` for **desk**
+
+| Status | Preview | Deployment |
+| --- | --- | --- |
+| Ready | https://feature-login--desk-<scope>.preview.weft.localhost | `rev_<id>` at `7ba5420` |
+
+Smoke test: `GET /` answered 200 in <n> ms
+
+[![The preview's front page](https://feature-login--desk-<scope>.preview.weft.localhost/_weft/screenshots/<hex>.png)](https://feature-login--desk-<scope>.preview.weft.localhost)
+
+It opens for people signed in with GitHub who may see desk. Its logs: `weft logs desk`.
+> GET http://feature-login--desk-<scope>.preview.weft.localhost/_weft/screenshots/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.png
+>   (to 127.0.0.1:8080)
+< 404
+<   content-type: text/plain; charset=utf-8
+  No such screenshot here.
+-> ok       the pull request has one comment with the preview, its smoke test and its screenshot, and a second deploy keeps it one
+
+== a bypass token opens the preview by its header, and by the cookie it asks for; never in the address
+$ weft --json bypass create desk
+  {
+   "id": "byp_<id>",
+   "token": "wbt_<token>",
+   "scope": "previews"
+  }
+  = 0
+> GET http://feature-login--desk-<scope>.preview.weft.localhost/
+>   (to 127.0.0.1:8080)
+>   x-weft-protection-bypass: wbt_<token>
+< 200
+<   content-type: text/html
+  <h1>desk sign-in page</h1><p>greeting preview</p>
+> GET http://feature-login--desk-<scope>.preview.weft.localhost/
+>   (to 127.0.0.1:8080)
+>   x-weft-protection-bypass: wbt_<token>
+>   x-weft-set-bypass-cookie: true
+< 200
+<   content-type: text/html
+<   set-cookie: weft_bypass=<value>; Path=/; HttpOnly; SameSite=Lax
+  <h1>desk sign-in page</h1><p>greeting preview</p>
+> GET http://feature-login--desk-<scope>.preview.weft.localhost/
+>   (to 127.0.0.1:8080)
+>   cookie: weft_bypass=<value>
+< 200
+<   content-type: text/html
+  <h1>desk sign-in page</h1><p>greeting preview</p>
+> GET http://feature-login--desk-<scope>.preview.weft.localhost/cookies
+>   (to 127.0.0.1:8080)
+>   cookie: weft_bypass=<value>; mine=<value>
+< 200
+  mine=1
+> GET http://feature-login--desk-<scope>.preview.weft.localhost/
+>   (to 127.0.0.1:8080)
+>   x-weft-protection-bypass: wbt_nothing_of_ours
+< 401
+<   content-type: text/plain; charset=utf-8
+  This preview is open to people who sign in with GitHub: open it in a browser. Automation can send a bypass token (`weft bypass create`) in the x-weft-protection-bypass header.
+> GET http://feature-login--desk-<scope>.preview.weft.localhost/?x-weft-protection-bypass=wbt_<token>
+>   (to 127.0.0.1:8080)
+< 401
+<   content-type: text/plain; charset=utf-8
+  This preview is open to people who sign in with GitHub: open it in a browser. Automation can send a bypass token (`weft bypass create`) in the x-weft-protection-bypass header.
+> GET http://desk-<scope>.weft.localhost/
+>   (to 127.0.0.1:8080)
+< 200
+<   content-type: text/html
+  <h1>desk v1</h1><p>greeting live</p>
+$ weft --json bypass list desk
+  {
+   "tokens": [
+    {
+     "id": "byp_<id>",
+     "scope": "previews",
+     "created_at": <ms>
+    }
+   ]
+  }
+  = 0
+$ weft bypass list desk
+  byp_<id>  previews
+  = 0
+$ weft bypass revoke desk byp_<id>
+  Revoked byp_<id> on desk.
+  = 0
+> GET http://feature-login--desk-<scope>.preview.weft.localhost/
+>   (to 127.0.0.1:8080)
+>   x-weft-protection-bypass: wbt_<token>
+< 401
+<   content-type: text/plain; charset=utf-8
+  This preview is open to people who sign in with GitHub: open it in a browser. Automation can send a bypass token (`weft bypass create`) in the x-weft-protection-bypass header.
+-> ok       a bypass token opens the preview by its header, and by the cookie it asks for; never in the address
+
+== a share link opens the preview without GitHub, once the project lets share links in; one is revoked alone
+$ weft share desk --branch feature/login
+  error: share links are off for desk: turn them on with `weft access allow desk share-links`
+  = 6
+$ weft access allow desk share-links
+  desk's previews are open to:
+    team-members
+    share-links
+  Production is public.
+  = 0
+$ weft --json share desk --branch feature/login --days 2
+  {
+   "url": "https://feature-login--desk-<scope>.preview.weft.localhost/.weft/share?link=<value>",
+   "expires_at": <ms>,
+   "id": "shl_<id>"
+  }
+  = 0
+$ weft --json share desk --branch feature/login --days 2
+  {
+   "url": "https://feature-login--desk-<scope>.preview.weft.localhost/.weft/share?link=<value>",
+   "expires_at": <ms>,
+   "id": "shl_<id>"
+  }
+  = 0
+> GET http://feature-login--desk-<scope>.preview.weft.localhost/
+>   (to 127.0.0.1:8080)
+>   cookie: weft_share=<value>
+< 200
+<   content-type: text/html
+  <h1>desk sign-in page</h1><p>greeting preview</p>
+> GET http://feature-login--desk-<scope>.preview.weft.localhost/who
+>   (to 127.0.0.1:8080)
+>   cookie: weft_share=<value>
+< 200
+  nobody
+$ weft share-links list desk
+  shl_<id>  feature/login  made by the operator's token <ago>, runs out in 2 days
+  shl_<id>  feature/login  made by the operator's token <ago>, runs out in 2 days
+  = 0
+$ weft share-links revoke desk shl_<id>
+  Revoked shl_<id> on desk: routers refuse it from their next refresh, within seconds, in browsers that already opened it too. The project's other links go on working.
+  = 0
+> GET http://feature-login--desk-<scope>.preview.weft.localhost/
+>   (to 127.0.0.1:8080)
+>   cookie: weft_share=<value>
+< 401
+<   content-type: text/plain; charset=utf-8
+  This preview is open to people who sign in with GitHub: open it in a browser. Automation can send a bypass token (`weft bypass create`) in the x-weft-protection-bypass header.
+> GET http://feature-login--desk-<scope>.preview.weft.localhost/
+>   (to 127.0.0.1:8080)
+>   cookie: weft_share=<value>
+< 200
+<   content-type: text/html
+  <h1>desk sign-in page</h1><p>greeting preview</p>
+$ weft share-links revoke desk shl_nothing
+  error: desk has no share link shl_nothing: its links are listed by `weft share-links list desk`
+  = 5
+$ weft access deny desk share-links
+  desk's previews are open to:
+    team-members
+  Production is public.
+  = 0
+> GET http://feature-login--desk-<scope>.preview.weft.localhost/
+>   (to 127.0.0.1:8080)
+>   cookie: weft_share=<value>
+< 401
+<   content-type: text/plain; charset=utf-8
+  This preview is open to people who sign in with GitHub: open it in a browser. Automation can send a bypass token (`weft bypass create`) in the x-weft-protection-bypass header.
+> GET http://feature-login--desk-<scope>.preview.weft.localhost/.weft/share?link=<value>
+>   (to 127.0.0.1:8080)
+< 401
+<   content-type: text/plain; charset=utf-8
+  This share link does not work: it ran out, it was revoked, it is for another project, or share links are turned off. Ask whoever sent it for a new one.
+-> ok       a share link opens the preview without GitHub, once the project lets share links in; one is revoked alone
+
+== a member opens the preview by signing in with GitHub and the app is told who; a stranger is not let in; a member removed is shut out
+$ weft members add pv-member
+  Added pv-member: they can sign in with GitHub, use the API and open previews.
+  = 0
+a stranger reads: Not allowed
+pv-stranger is not allowed to open this preview (feature-login--desk-<scope>.preview.weft.localhost): it is open to the team's members; a member can add you with `weft members add pv-stranger`.
+$ weft access allow desk user:pv-stranger
+  desk's previews are open to:
+    team-members
+    user:pv-stranger
+  Production is public.
+  = 0
+$ weft access show desk
+  desk's previews are open to:
+    team-members
+    user:pv-stranger
+  Production is public.
+  = 0
+$ weft access deny desk user:pv-stranger
+  desk's previews are open to:
+    team-members
+  Production is public.
+  = 0
+$ weft members remove pv-member
+  Removed pv-member: their tokens and sessions stop working now.
+  = 0
+-> ok       a member opens the preview by signing in with GitHub and the app is told who; a stranger is not let in; a member removed is shut out
+
+== production asks for sign-in too when the project says so, and stops asking when it does not
+$ weft access protect-production desk on
+  desk's previews are open to:
+    team-members
+  Production asks for sign-in too, and lets in the same people.
+  = 0
+> GET http://desk-<scope>.weft.localhost/
+>   (to 127.0.0.1:8080)
+< 401
+<   content-type: text/plain; charset=utf-8
+  This site is open to people who sign in with GitHub: open it in a browser. Automation can send a bypass token (`weft bypass create`) in the x-weft-protection-bypass header.
+$ weft access protect-production desk off
+  desk's previews are open to:
+    team-members
+  Production is public.
+  = 0
+> GET http://desk-<scope>.weft.localhost/
+>   (to 127.0.0.1:8080)
+< 200
+<   content-type: text/html
+  <h1>desk v1</h1><p>greeting live</p>
+-> ok       production asks for sign-in too when the project says so, and stops asking when it does not
+
+== a push GitHub signs deploys its branch once; the same delivery again deploys nothing; a forged one is refused
+> POST http://127.0.0.1:4700/v1/webhooks/github
+>   (as GitHub)
+>   content-type: application/json
+>   x-github-event: push
+>   x-github-delivery: <uuid>
+>   x-hub-signature-256: sha256=<hash>
+>
+> {"ref":"refs/heads/main","after":"<hash>","deleted":false,"repository":{"full_name":"acme/desk","default_branch":"main"},"head_commit":{"id":"<hash>","message":"v2"}}
+< 401
+<   cache-control: no-store
+<   content-type: application/json
+<   x-content-type-options: nosniff
+  {"code":"unauthorized","message":"the delivery is not signed with this webhook's secret"}
+> POST http://127.0.0.1:4700/v1/webhooks/github
+>   (as GitHub)
+>   content-type: application/json
+>   x-github-event: push
+>   x-github-delivery: <uuid>
+>   x-hub-signature-256: sha256=<hash>
+>
+> {"ref":"refs/heads/main","after":"<hash>","deleted":false,"repository":{"full_name":"acme/desk","default_branch":"main"},"head_commit":{"id":"<hash>","message":"v2"}}
+< 202
+<   cache-control: no-store
+<   content-type: application/json
+<   x-content-type-options: nosniff
+  {"deployments":[{"deployment":"rev_<id>","project":"desk"}]}
+> POST http://127.0.0.1:4700/v1/webhooks/github
+>   (as GitHub)
+>   content-type: application/json
+>   x-github-event: push
+>   x-github-delivery: <uuid>
+>   x-hub-signature-256: sha256=<hash>
+>
+> {"ref":"refs/heads/main","after":"<hash>","deleted":false,"repository":{"full_name":"acme/desk","default_branch":"main"},"head_commit":{"id":"<hash>","message":"v2"}}
+< 202
+<   cache-control: no-store
+<   content-type: application/json
+<   x-content-type-options: nosniff
+  {"deployments":[]}
+> POST http://127.0.0.1:4700/v1/webhooks/github
+>   (as GitHub)
+>   content-type: application/json
+>   x-github-event: ping
+>   x-github-delivery: <uuid>
+>   x-hub-signature-256: sha256=<hash>
+>
+> {"zen":"Keep it simple."}
+< 200
+<   cache-control: no-store
+<   content-type: application/json
+<   x-content-type-options: nosniff
+  {"pong":true}
+> GET http://desk-<scope>.weft.localhost/
+>   (to 127.0.0.1:8080)
+< 200
+<   content-type: text/html
+  <h1>desk v2</h1><p>greeting live</p>
+-> ok       a push GitHub signs deploys its branch once; the same delivery again deploys nothing; a forged one is refused
+
+== with auto deploy off a push deploys nothing, and `weft deploy` still does
+$ weft projects update desk --auto-deploy off
+  Updated desk: from now
+    repo    acme/desk
+    root    (the repository's root)
+    branch  main
+    url     https://desk-<scope>.weft.localhost
+    previews  on
+    auto-deploy  off
+    worker-only  off
+    freeze  previews after 15 idle minutes (default); production stays on (default)
+    build   (the repository's or its framework's)
+  = 0
+> POST http://127.0.0.1:4700/v1/webhooks/github
+>   (as GitHub)
+>   content-type: application/json
+>   x-github-event: push
+>   x-github-delivery: <uuid>
+>   x-hub-signature-256: sha256=<hash>
+>
+> {"ref":"refs/heads/main","after":"<hash>","deleted":false,"repository":{"full_name":"acme/desk"}}
+< 202
+<   cache-control: no-store
+<   content-type: application/json
+<   x-content-type-options: nosniff
+  {"deployments":[],"skipped":[{"project":"desk","reason":"auto-deploy is off"}]}
+$ weft --json deploy desk
+  {
+   "id": "rev_<id>",
+   "branch": "main",
+   "status": "building",
+   "production": false,
+   "url": "https://main--desk-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy main",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+> GET http://desk-<scope>.weft.localhost/
+>   (to 127.0.0.1:8080)
+< 200
+<   content-type: text/html
+  <h1>desk v3</h1><p>greeting live</p>
+$ weft projects update desk --auto-deploy on
+  Updated desk: from now
+    repo    acme/desk
+    root    (the repository's root)
+    branch  main
+    url     https://desk-<scope>.weft.localhost
+    previews  on
+    auto-deploy  on
+    worker-only  off
+    freeze  previews after 15 idle minutes (default); production stays on (default)
+    build   (the repository's or its framework's)
+  = 0
+-> ok       with auto deploy off a push deploys nothing, and `weft deploy` still does
+
+== rollback serves the deployment before without a build, a new deploy then waits, and promote moves on
+$ weft rollback desk
+  desk's production is now rev_<id> (main)
+    url   https://desk-<scope>.weft.localhost
+    srv_a moves over to it at once if it still has its build, and builds it again first if not: `weft deployments list desk` says which
+  = 0
+> GET http://desk-<scope>.weft.localhost/
+>   (to 127.0.0.1:8080)
+< 200
+<   content-type: text/html
+  <h1>desk v2</h1><p>greeting live</p>
+$ weft --json deploy desk
+  {
+   "id": "rev_<id>",
+   "branch": "main",
+   "status": "building",
+   "production": false,
+   "url": "https://main--desk-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy main",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+> GET http://desk-<scope>.weft.localhost/
+>   (to 127.0.0.1:8080)
+< 200
+<   content-type: text/html
+  <h1>desk v2</h1><p>greeting live</p>
+$ weft promote desk rev_<id>
+  desk now serves rev_<id> (main)
+    url   https://desk-<scope>.weft.localhost
+  = 0
+> GET http://desk-<scope>.weft.localhost/
+>   (to 127.0.0.1:8080)
+< 200
+<   content-type: text/html
+  <h1>desk v4</h1><p>greeting live</p>
+$ weft promote desk rev_<id>
+  desk's production is now rev_<id> (main)
+    url   https://desk-<scope>.weft.localhost
+    srv_a moves over to it at once if it still has its build, and builds it again first if not: `weft deployments list desk` says which
+  = 0
+> GET http://desk-<scope>.weft.localhost/
+>   (to 127.0.0.1:8080)
+< 200
+<   content-type: text/html
+  <h1>desk v1</h1><p>greeting live</p>
+$ weft promote desk rev_<id>
+  desk now serves rev_<id> (main)
+    url   https://desk-<scope>.weft.localhost
+  = 0
+> GET http://desk-<scope>.weft.localhost/
+>   (to 127.0.0.1:8080)
+< 200
+<   content-type: text/html
+  <h1>desk v4</h1><p>greeting live</p>
+$ weft promote desk rev_nothing
+  error: no deployment rev_nothing in this project
+  = 5
+-> ok       rollback serves the deployment before without a build, a new deploy then waits, and promote moves on
+
+== a deploy of one commit serves that commit, and a branch that is not there is refused in words
+$ weft --json deploy desk --branch feature/login --commit <hash>
+  {
+   "id": "rev_<id>",
+   "branch": "feature/login",
+   "commit": "<hash>",
+   "commit_title": "a sign-in page",
+   "status": "building",
+   "production": false,
+   "url": "https://feature-login--desk-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy feature/login",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+a commit named: yes
+$ weft --json deploy desk --branch nowhere
+  {
+   "id": "rev_<id>",
+   "branch": "nowhere",
+   "status": "building",
+   "production": false,
+   "url": "https://nowhere--desk-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy nowhere",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+failed: acme/desk at nowhere was not found: check the branch, and that Weft's GitHub App reads it if it is private (`weft github repos`)
+-> ok       a deploy of one commit serves that commit, and a branch that is not there is refused in words
+
+== the access log says who was let in and who was not, and never a path
+refused pv-stranger (GitHub) at feature-login--desk-<scope>.preview.weft.localhost as they signed in: the project's policy keeps them out
+rev_<id>  allowed a bypass token from 127.0.0.1 at feature-login--desk-<scope>.preview.weft.localhost
+rev_<id>  allowed pv-member (GitHub) from 127.0.0.1 at feature-login--desk-<scope>.preview.weft.localhost
+rev_<id>  allowed pv-stranger (GitHub) from 127.0.0.1 at feature-login--desk-<scope>.preview.weft.localhost
+rev_<id>  allowed share link shl_<id> from 127.0.0.1 at feature-login--desk-<scope>.preview.weft.localhost
+rev_<id>  allowed this server's own request (a cron, a background job or a smoke test) from 127.0.0.1 at feature-login--desk-<scope>.preview.weft.localhost
+rev_<id>  refused a bypass token that does not work from 127.0.0.1 at feature-login--desk-<scope>.preview.weft.localhost
+rev_<id>  refused a request with no session or token from 127.0.0.1 at desk-<scope>.weft.localhost
+rev_<id>  refused a request with no session or token from 127.0.0.1 at feature-login--desk-<scope>.preview.weft.localhost
+rev_<id>  refused a share link that does not work from 127.0.0.1 at feature-login--desk-<scope>.preview.weft.localhost
+rev_<id>  refused pv-member (GitHub) from 127.0.0.1 at feature-login--desk-<scope>.preview.weft.localhost
+rev_<id>  refused pv-stranger (GitHub) from 127.0.0.1 at feature-login--desk-<scope>.preview.weft.localhost
+rev_<id>  sent a browser to sign in from 127.0.0.1 at feature-login--desk-<scope>.preview.weft.localhost
+-> ok       the access log says who was let in and who was not, and never a path

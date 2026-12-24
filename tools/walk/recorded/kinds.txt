@@ -1,0 +1,1341 @@
+# The kinds of app a repository can hold
+
+== a build output with middleware: it redirects, refuses, rewrites, and lets a request on with a header and a cookie
+$ weft projects create edge --repo acme/edge
+  Created edge
+    repo    acme/edge
+    root    (the repository's root)
+    branch  main
+    url     https://edge-<scope>.weft.localhost
+    previews  on
+    auto-deploy  on
+    worker-only  off
+    freeze  previews after 15 idle minutes (default); production stays on (default)
+    build   (the repository's or its framework's)
+  = 0
+$ weft --json deploy edge
+  {
+   "id": "rev_<id>",
+   "branch": "main",
+   "status": "building",
+   "production": false,
+   "url": "https://main--edge-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy main",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+warning: .vercel/output/config.json: functions/_middleware.func: an edge function: run by Node, which has the web APIs edge code uses, until workerd runs it
+warning: .vercel/output/config.json: functions/api/edge.func: an edge function: run by Node, which has the web APIs edge code uses, until workerd runs it
+$ weft --json projects get edge
+  {
+   "id": "prj_<id>",
+   "name": "edge",
+   "repo": "acme/edge",
+   "production_branch": "main",
+   "branch_previews_enabled": true,
+   "auto_deploy": true,
+   "url": "https://edge-<scope>.weft.localhost",
+   "freeze": {
+    "previews": "default",
+    "production": "default",
+    "previews_after_minutes": 15,
+    "default_previews_after_minutes": 15
+   },
+   "created_at": <ms>,
+   "production": {
+    "id": "rev_<id>",
+    "branch": "main",
+    "commit": "<hash>",
+    "commit_title": "v1",
+    "status": "ready",
+    "warnings": [
+     ".vercel/output/config.json: functions/_middleware.func: an edge function: run by Node, which has the web APIs edge code uses, until workerd runs it",
+     ".vercel/output/config.json: functions/api/edge.func: an edge function: run by Node, which has the web APIs edge code uses, until workerd runs it"
+    ],
+    "running": {
+     "site": {
+      "kind": "output"
+     },
+     "functions": [
+      "_middleware",
+      "api/edge",
+      "render"
+     ]
+    },
+    "production": true,
+    "url": "https://edge-<scope>.weft.localhost",
+    "created_at": <ms>,
+    "timeline": {
+     "kind": "deploy",
+     "title": "Deploy main",
+     "steps": [
+      {
+       "id": "clone",
+       "name": "Clone",
+       "state": "complete"
+      },
+      {
+       "id": "build",
+       "name": "Build",
+       "state": "complete"
+      },
+      {
+       "id": "health",
+       "name": "Health check",
+       "state": "complete"
+      },
+      {
+       "id": "cutover",
+       "name": "Cutover",
+       "state": "complete"
+      }
+     ],
+     "started_at": <ms>,
+     "current_index": 3
+    }
+   }
+  }
+  = 0
+> GET http://edge-<scope>.weft.localhost/
+>   (to 127.0.0.1:8080)
+< 200
+<   cache-control: public, max-age=0, must-revalidate
+<   content-type: text/html; charset=utf-8
+  <h1>home</h1>
+> GET http://edge-<scope>.weft.localhost/about
+>   (to 127.0.0.1:8080)
+< 200
+<   cache-control: public, max-age=0, must-revalidate
+<   content-type: text/html; charset=utf-8
+  <h1>about</h1>
+> GET http://edge-<scope>.weft.localhost/old
+>   (to 127.0.0.1:8080)
+< 307
+<   location: http://edge-<scope>.weft.localhost/about
+> GET http://edge-<scope>.weft.localhost/account
+>   (to 127.0.0.1:8080)
+< 401
+<   content-type: text/plain;charset=UTF-8
+  sign in first
+> GET http://edge-<scope>.weft.localhost/account/me
+>   (to 127.0.0.1:8080)
+>   cookie: member=<value>
+< 200
+<   set-cookie: seen=1; Path=/
+<   x-served-by: middleware
+  rendered /account/me for ada
+> GET http://edge-<scope>.weft.localhost/beta
+>   (to 127.0.0.1:8080)
+< 200
+<   cache-control: public, max-age=0, must-revalidate
+<   content-type: text/html; charset=utf-8
+  <h1>about</h1>
+> GET http://edge-<scope>.weft.localhost/api/edge
+>   (to 127.0.0.1:8080)
+>   cookie: member=<value>
+< 200
+<   content-type: text/plain;charset=UTF-8
+<   set-cookie: seen=1; Path=/
+<   x-served-by: middleware
+  edge /api/edge member=ada
+> GET http://edge-<scope>.weft.localhost/anything
+>   (to 127.0.0.1:8080)
+< 200
+  rendered /anything for a visitor
+> GET http://edge-<scope>.weft.localhost/account
+>   (to 127.0.0.1:8080)
+>   x-middleware-subrequest: _middleware
+>   x-middleware-next: 1
+< 401
+<   content-type: text/plain;charset=UTF-8
+  sign in first
+-> ok       a build output with middleware: it redirects, refuses, rewrites, and lets a request on with a header and a cookie
+
+== functions in api/ answer beside the site's files, called as Vercel calls them
+$ weft projects create funcs --repo acme/funcs
+  Created funcs
+    repo    acme/funcs
+    root    (the repository's root)
+    branch  main
+    url     https://funcs-<scope>.weft.localhost
+    previews  on
+    auto-deploy  on
+    worker-only  off
+    freeze  previews after 15 idle minutes (default); production stays on (default)
+    build   (the repository's or its framework's)
+  = 0
+$ weft --json deploy funcs
+  {
+   "id": "rev_<id>",
+   "branch": "main",
+   "status": "building",
+   "production": false,
+   "url": "https://main--funcs-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy main",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+warning: api/thing.py: (whole file): a Python function, which Weft does not run: it runs the Node functions in api/, and an app in any language from its Dockerfile; this path answers 404
+$ weft --json projects get funcs
+  {
+   "id": "prj_<id>",
+   "name": "funcs",
+   "repo": "acme/funcs",
+   "production_branch": "main",
+   "branch_previews_enabled": true,
+   "auto_deploy": true,
+   "url": "https://funcs-<scope>.weft.localhost",
+   "freeze": {
+    "previews": "default",
+    "production": "default",
+    "previews_after_minutes": 15,
+    "default_previews_after_minutes": 15
+   },
+   "created_at": <ms>,
+   "production": {
+    "id": "rev_<id>",
+    "branch": "main",
+    "commit": "<hash>",
+    "commit_title": "v1",
+    "status": "ready",
+    "warnings": [
+     "api/thing.py: (whole file): a Python function, which Weft does not run: it runs the Node functions in api/, and an app in any language from its Dockerfile; this path answers 404"
+    ],
+    "running": {
+     "site": {
+      "kind": "files",
+      "directory": "public"
+     },
+     "toolchain": {
+      "node": "22.24.0"
+     },
+     "functions": [
+      "api/users/[id]",
+      "api/broken",
+      "api/edge",
+      "api/hello",
+      "api/slow",
+      "api/web"
+     ]
+    },
+    "production": true,
+    "url": "https://funcs-<scope>.weft.localhost",
+    "created_at": <ms>,
+    "timeline": {
+     "kind": "deploy",
+     "title": "Deploy main",
+     "steps": [
+      {
+       "id": "clone",
+       "name": "Clone",
+       "state": "complete"
+      },
+      {
+       "id": "build",
+       "name": "Build",
+       "state": "complete"
+      },
+      {
+       "id": "health",
+       "name": "Health check",
+       "state": "complete"
+      },
+      {
+       "id": "cutover",
+       "name": "Cutover",
+       "state": "complete"
+      }
+     ],
+     "started_at": <ms>,
+     "current_index": 3
+    }
+   }
+  }
+  = 0
+> GET http://funcs-<scope>.weft.localhost/
+>   (to 127.0.0.1:8080)
+< 200
+<   cache-control: public, max-age=0, must-revalidate
+<   content-type: text/html; charset=utf-8
+  <h1>funcs</h1>
+> POST http://funcs-<scope>.weft.localhost/api/hello?name=ada
+>   (to 127.0.0.1:8080)
+>   content-type: application/json
+>   cookie: a=<value>
+>
+> {"a":1}
+< 200
+<   content-type: application/json; charset=utf-8
+  {"hello":"ada","method":"POST","body":{"a":1},"cookie":"b"}
+> GET http://funcs-<scope>.weft.localhost/api/users/42
+>   (to 127.0.0.1:8080)
+< 200
+<   content-type: text/html; charset=utf-8
+  user 42
+> GET http://funcs-<scope>.weft.localhost/api/web?q=x
+>   (to 127.0.0.1:8080)
+< 200
+<   content-type: text/plain;charset=UTF-8
+<   x-kind: web
+  web x
+> GET http://funcs-<scope>.weft.localhost/api/edge
+>   (to 127.0.0.1:8080)
+< 200
+<   content-type: application/json
+  {"edge":"/api/edge"}
+> GET http://funcs-<scope>.weft.localhost/api/slow
+>   (to 127.0.0.1:8080)
+< 504
+<   content-type: text/plain; charset=utf-8
+  The function ran past its <n> s time limit.
+> GET http://funcs-<scope>.weft.localhost/api/broken
+>   (to 127.0.0.1:8080)
+< 500
+<   content-type: text/plain; charset=utf-8
+  The function failed: its project's logs say why.
+> GET http://funcs-<scope>.weft.localhost/api/hello.js
+>   (to 127.0.0.1:8080)
+< 200
+<   content-type: application/json; charset=utf-8
+  {"hello":"world","method":"GET","body":"","cookie":null}
+> GET http://funcs-<scope>.weft.localhost/api/_lib/db
+>   (to 127.0.0.1:8080)
+< 404
+<   content-type: text/plain; charset=utf-8
+  Not found.
+> GET http://funcs-<scope>.weft.localhost/package.json
+>   (to 127.0.0.1:8080)
+< 404
+<   content-type: text/plain; charset=utf-8
+  Not found.
+> GET http://funcs-<scope>.weft.localhost/vercel.json
+>   (to 127.0.0.1:8080)
+< 404
+<   content-type: text/plain; charset=utf-8
+  Not found.
+> GET http://funcs-<scope>.weft.localhost/api/_lib/db.js
+>   (to 127.0.0.1:8080)
+< 404
+<   content-type: text/plain; charset=utf-8
+  Not found.
+> GET http://funcs-<scope>.weft.localhost/api/thing
+>   (to 127.0.0.1:8080)
+< 404
+<   content-type: text/plain; charset=utf-8
+  Not found.
+-> ok       functions in api/ answer beside the site's files, called as Vercel calls them
+
+== a folder of a workspace is built and served on its own, with the workspace's package manager
+$ weft projects create mono --repo acme/mono --root-directory apps/web
+  Created mono
+    repo    acme/mono
+    root    apps/web
+    branch  main
+    url     https://mono-<scope>.weft.localhost
+    previews  on
+    auto-deploy  on
+    worker-only  off
+    freeze  previews after 15 idle minutes (default); production stays on (default)
+    build   (the repository's or its framework's)
+  = 0
+$ weft --json deploy mono
+  {
+   "id": "rev_<id>",
+   "branch": "main",
+   "status": "building",
+   "production": false,
+   "url": "https://main--mono-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy main",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+$ weft --json projects get mono
+  {
+   "id": "prj_<id>",
+   "name": "mono",
+   "repo": "acme/mono",
+   "root_directory": "apps/web",
+   "production_branch": "main",
+   "branch_previews_enabled": true,
+   "auto_deploy": true,
+   "url": "https://mono-<scope>.weft.localhost",
+   "freeze": {
+    "previews": "default",
+    "production": "default",
+    "previews_after_minutes": 15,
+    "default_previews_after_minutes": 15
+   },
+   "created_at": <ms>,
+   "production": {
+    "id": "rev_<id>",
+    "branch": "main",
+    "commit": "<hash>",
+    "commit_title": "v1",
+    "status": "ready",
+    "running": {
+     "site": {
+      "kind": "files",
+      "directory": "dist"
+     },
+     "toolchain": {
+      "node": "22.24.0",
+      "manager": {
+       "tool": "pnpm",
+       "version": "9.15.0"
+      }
+     }
+    },
+    "production": true,
+    "url": "https://mono-<scope>.weft.localhost",
+    "created_at": <ms>,
+    "timeline": {
+     "kind": "deploy",
+     "title": "Deploy main",
+     "steps": [
+      {
+       "id": "clone",
+       "name": "Clone",
+       "state": "complete"
+      },
+      {
+       "id": "build",
+       "name": "Build",
+       "state": "complete"
+      },
+      {
+       "id": "health",
+       "name": "Health check",
+       "state": "complete"
+      },
+      {
+       "id": "cutover",
+       "name": "Cutover",
+       "state": "complete"
+      }
+     ],
+     "started_at": <ms>,
+     "current_index": 3
+    }
+   }
+  }
+  = 0
+> GET http://mono-<scope>.weft.localhost/
+>   (to 127.0.0.1:8080)
+< 200
+<   cache-control: public, max-age=0, must-revalidate
+<   content-type: text/html; charset=utf-8
+  built by pnpm/9.15.0
+-> ok       a folder of a workspace is built and served on its own, with the workspace's package manager
+
+== platform.json: a web process, a release run before traffic, a worker, rewrites, headers, and a vercel.json beside it not used
+$ weft projects create conf --repo acme/conf
+  Created conf
+    repo    acme/conf
+    root    (the repository's root)
+    branch  main
+    url     https://conf-<scope>.weft.localhost
+    previews  on
+    auto-deploy  on
+    worker-only  off
+    freeze  previews after 15 idle minutes (default); production stays on (default)
+    build   (the repository's or its framework's)
+  = 0
+$ weft env set conf SITE here
+  Set SITE for production and preview on conf.
+  It applies from the next deploy.
+  = 0
+$ weft --json deploy conf
+  {
+   "id": "rev_<id>",
+   "branch": "main",
+   "status": "building",
+   "production": false,
+   "url": "https://main--conf-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy main",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+warning: platform.json: build.env.API_TOKEN: is committed in plain text, and its name says it is a secret: set it with `weft env set` instead, and replace it if it was real
+warning: vercel.json: (whole file): present, but platform.json takes precedence, so it is not used
+$ weft --json projects get conf
+  {
+   "id": "prj_<id>",
+   "name": "conf",
+   "repo": "acme/conf",
+   "production_branch": "main",
+   "branch_previews_enabled": true,
+   "auto_deploy": true,
+   "url": "https://conf-<scope>.weft.localhost",
+   "freeze": {
+    "previews": "default",
+    "production": "default",
+    "previews_after_minutes": 15,
+    "default_previews_after_minutes": 15
+   },
+   "created_at": <ms>,
+   "production": {
+    "id": "rev_<id>",
+    "branch": "main",
+    "commit": "<hash>",
+    "commit_title": "v1",
+    "status": "ready",
+    "warnings": [
+     "platform.json: build.env.API_TOKEN: is committed in plain text, and its name says it is a secret: set it with `weft env set` instead, and replace it if it was real",
+     "vercel.json: (whole file): present, but platform.json takes precedence, so it is not used"
+    ],
+    "running": {
+     "site": {
+      "kind": "server",
+      "command": "node server.js",
+      "framework": "node"
+     },
+     "toolchain": {
+      "node": "22.24.0"
+     },
+     "workers": [
+      {
+       "name": "worker",
+       "command": "node worker.js"
+      }
+     ],
+     "crons": [
+      {
+       "path": "/api/tick",
+       "schedule": "* * * * *"
+      },
+      {
+       "command": "node nightly.js",
+       "schedule": "* * * * *"
+      }
+     ]
+    },
+    "production": true,
+    "url": "https://conf-<scope>.weft.localhost",
+    "created_at": <ms>,
+    "timeline": {
+     "kind": "deploy",
+     "title": "Deploy main",
+     "steps": [
+      {
+       "id": "clone",
+       "name": "Clone",
+       "state": "complete"
+      },
+      {
+       "id": "build",
+       "name": "Build",
+       "state": "complete"
+      },
+      {
+       "id": "health",
+       "name": "Health check",
+       "state": "complete"
+      },
+      {
+       "id": "cutover",
+       "name": "Cutover",
+       "state": "complete"
+      }
+     ],
+     "started_at": <ms>,
+     "current_index": 3
+    }
+   }
+  }
+  = 0
+> GET http://conf-<scope>.weft.localhost/old-api/users
+>   (to 127.0.0.1:8080)
+< 200
+<   x-weft-config: platform.json
+  conf at /api/users
+-> ok       platform.json: a web process, a release run before traffic, a worker, rewrites, headers, and a vercel.json beside it not used
+
+== a deploy file with a misspelt key stops the deploy, names the key, and production goes on
+$ weft --json deploy conf
+  {
+   "id": "rev_<id>",
+   "branch": "main",
+   "status": "building",
+   "production": false,
+   "url": "https://main--conf-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy main",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+failed: platform.json: `rewrites[0].destinaton` is not a key Weft knows
+> GET http://conf-<scope>.weft.localhost/x
+>   (to 127.0.0.1:8080)
+< 200
+<   x-weft-config: platform.json
+  conf at /x
+-> ok       a deploy file with a misspelt key stops the deploy, names the key, and production goes on
+
+== a build that fails, and a server that never listens, fail their deploys saying why, and production goes on
+$ weft --json deploy conf --branch broken
+  {
+   "id": "rev_<id>",
+   "branch": "broken",
+   "status": "building",
+   "production": false,
+   "url": "https://broken--conf-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy broken",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+failed: `echo about to fail; exit 3` exited with 3:
+about to fail
+$ weft --json deploy conf --branch broken
+  {
+   "id": "rev_<id>",
+   "branch": "broken",
+   "status": "building",
+   "production": false,
+   "url": "https://broken--conf-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy broken",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+failed: the web process exited before listening on its PORT:
+connecting to here
+> GET http://conf-<scope>.weft.localhost/x
+>   (to 127.0.0.1:8080)
+< 200
+<   x-weft-config: platform.json
+  conf at /x
+-> ok       a build that fails, and a server that never listens, fail their deploys saying why, and production goes on
+
+== a commit the project's ignoreCommand skips deploys nothing
+> POST http://127.0.0.1:4700/v1/webhooks/github
+>   (as GitHub)
+>   content-type: application/json
+>   x-github-event: push
+>   x-github-delivery: <uuid>
+>   x-hub-signature-256: sha256=<hash>
+>
+> {"ref":"refs/heads/skipped","after":"<hash>","deleted":false,"repository":{"full_name":"acme/conf"}}
+< 202
+<   cache-control: no-store
+<   content-type: application/json
+<   x-content-type-options: nosniff
+  {"deployments":[{"deployment":"rev_<id>","project":"conf"}]}
+its deployment is skipped: `exit 0` exited 0: platform.json's ignoreCommand skips this deploy
+$ weft --json deploy conf --branch skipped
+  {
+   "id": "rev_<id>",
+   "branch": "skipped",
+   "status": "building",
+   "production": false,
+   "url": "https://skipped--conf-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy skipped",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+-> ok       a commit the project's ignoreCommand skips deploys nothing
+
+== a Dockerfile's image is built and run as it says, with the project's variables as its build arguments
+$ weft projects create box --repo acme/box
+  Created box
+    repo    acme/box
+    root    (the repository's root)
+    branch  main
+    url     https://box-<scope>.weft.localhost
+    previews  on
+    auto-deploy  on
+    worker-only  off
+    freeze  previews after 15 idle minutes (default); production stays on (default)
+    build   (the repository's or its framework's)
+  = 0
+$ weft env set box GREETING 'hello from a build variable'
+  Set GREETING for production and preview on box.
+  It applies from the next deploy.
+  = 0
+$ weft --json deploy box
+  {
+   "id": "rev_<id>",
+   "branch": "main",
+   "status": "building",
+   "production": false,
+   "url": "https://main--box-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy main",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+$ weft --json projects get box
+  {
+   "id": "prj_<id>",
+   "name": "box",
+   "repo": "acme/box",
+   "production_branch": "main",
+   "branch_previews_enabled": true,
+   "auto_deploy": true,
+   "url": "https://box-<scope>.weft.localhost",
+   "freeze": {
+    "previews": "default",
+    "production": "default",
+    "previews_after_minutes": 15,
+    "default_previews_after_minutes": 15
+   },
+   "created_at": <ms>,
+   "production": {
+    "id": "rev_<id>",
+    "branch": "main",
+    "commit": "<hash>",
+    "commit_title": "v1",
+    "status": "ready",
+    "running": {
+     "site": {
+      "kind": "image",
+      "dockerfile": "Dockerfile"
+     }
+    },
+    "production": true,
+    "url": "https://box-<scope>.weft.localhost",
+    "created_at": <ms>,
+    "timeline": {
+     "kind": "deploy",
+     "title": "Deploy main",
+     "steps": [
+      {
+       "id": "clone",
+       "name": "Clone",
+       "state": "complete"
+      },
+      {
+       "id": "build",
+       "name": "Build",
+       "state": "complete"
+      },
+      {
+       "id": "health",
+       "name": "Health check",
+       "state": "complete"
+      },
+      {
+       "id": "cutover",
+       "name": "Cutover",
+       "state": "complete"
+      }
+     ],
+     "started_at": <ms>,
+     "current_index": 3
+    }
+   }
+  }
+  = 0
+> GET http://box-<scope>.weft.localhost/hello
+>   (to 127.0.0.1:8080)
+< 200
+  image at /hello: built with GREETING=hello from a build variable; os Alpine
+> GET http://box-<scope>.weft.localhost/reach
+>   (to 127.0.0.1:8080)
+< 200
+  refused ECONNREFUSED
+> GET http://box-<scope>.weft.localhost/ls
+>   (to 127.0.0.1:8080)
+< 200
+  false
+$ weft run box 'cat /app/built.txt'
+  $ cat /app/built.txt
+  built with GREETING=[redacted]
+  = 0
+-> ok       a Dockerfile's image is built and run as it says, with the project's variables as its build arguments
+
+== a repository says which Node it runs on, and gets it
+$ weft projects create asked --repo acme/asked
+  Created asked
+    repo    acme/asked
+    root    (the repository's root)
+    branch  main
+    url     https://asked-<scope>.weft.localhost
+    previews  on
+    auto-deploy  on
+    worker-only  off
+    freeze  previews after 15 idle minutes (default); production stays on (default)
+    build   (the repository's or its framework's)
+  = 0
+$ weft --json deploy asked
+  {
+   "id": "rev_<id>",
+   "branch": "main",
+   "status": "building",
+   "production": false,
+   "url": "https://main--asked-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy main",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+$ weft --json projects get asked
+  {
+   "id": "prj_<id>",
+   "name": "asked",
+   "repo": "acme/asked",
+   "production_branch": "main",
+   "branch_previews_enabled": true,
+   "auto_deploy": true,
+   "url": "https://asked-<scope>.weft.localhost",
+   "freeze": {
+    "previews": "default",
+    "production": "default",
+    "previews_after_minutes": 15,
+    "default_previews_after_minutes": 15
+   },
+   "created_at": <ms>,
+   "production": {
+    "id": "rev_<id>",
+    "branch": "main",
+    "commit": "<hash>",
+    "commit_title": "v1",
+    "status": "ready",
+    "running": {
+     "site": {
+      "kind": "server",
+      "command": "npm run start",
+      "framework": "node"
+     },
+     "toolchain": {
+      "node": "20.20.2"
+     }
+    },
+    "production": true,
+    "url": "https://asked-<scope>.weft.localhost",
+    "created_at": <ms>,
+    "timeline": {
+     "kind": "deploy",
+     "title": "Deploy main",
+     "steps": [
+      {
+       "id": "clone",
+       "name": "Clone",
+       "state": "complete"
+      },
+      {
+       "id": "build",
+       "name": "Build",
+       "state": "complete"
+      },
+      {
+       "id": "health",
+       "name": "Health check",
+       "state": "complete"
+      },
+      {
+       "id": "cutover",
+       "name": "Cutover",
+       "state": "complete"
+      }
+     ],
+     "started_at": <ms>,
+     "current_index": 3
+    }
+   }
+  }
+  = 0
+> GET http://asked-<scope>.weft.localhost/
+>   (to 127.0.0.1:8080)
+< 200
+  on Node v20
+-> ok       a repository says which Node it runs on, and gets it
+
+== a project's own build settings and production branch are used where the repository says nothing
+$ weft projects create plain --repo acme/plain --production-branch trunk
+  Created plain
+    repo    acme/plain
+    root    (the repository's root)
+    branch  trunk
+    url     https://plain-<scope>.weft.localhost
+    previews  on
+    auto-deploy  on
+    worker-only  off
+    freeze  previews after 15 idle minutes (default); production stays on (default)
+    build   (the repository's or its framework's)
+  = 0
+$ weft projects update plain --build-command $'mkdir -p out && echo \'<h1>Mine</h1>\' > out/index.html' --output-directory out
+  Updated plain: from its next deploy
+    repo    acme/plain
+    root    (the repository's root)
+    branch  trunk
+    url     https://plain-<scope>.weft.localhost
+    previews  on
+    auto-deploy  on
+    worker-only  off
+    freeze  previews after 15 idle minutes (default); production stays on (default)
+    install (the repository's or its framework's)
+    build   mkdir -p out && echo '<h1>Mine</h1>' > out/index.html
+    output  out
+    dev     (the repository's or its framework's)
+    dockerfile (the repository's or its framework's)
+    node    (the repository's or its framework's)
+  = 0
+$ weft --json deploy plain --branch trunk
+  {
+   "id": "rev_<id>",
+   "branch": "trunk",
+   "status": "building",
+   "production": false,
+   "url": "https://trunk--plain-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy trunk",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+$ weft --json projects get plain
+  {
+   "id": "prj_<id>",
+   "name": "plain",
+   "repo": "acme/plain",
+   "production_branch": "trunk",
+   "branch_previews_enabled": true,
+   "auto_deploy": true,
+   "url": "https://plain-<scope>.weft.localhost",
+   "freeze": {
+    "previews": "default",
+    "production": "default",
+    "previews_after_minutes": 15,
+    "default_previews_after_minutes": 15
+   },
+   "build": {
+    "build_command": "mkdir -p out && echo '<h1>Mine</h1>' > out/index.html",
+    "output_directory": "out"
+   },
+   "created_at": <ms>,
+   "production": {
+    "id": "rev_<id>",
+    "branch": "trunk",
+    "commit": "<hash>",
+    "commit_title": "v1",
+    "status": "ready",
+    "running": {
+     "site": {
+      "kind": "files",
+      "directory": "out"
+     }
+    },
+    "production": true,
+    "url": "https://plain-<scope>.weft.localhost",
+    "created_at": <ms>,
+    "timeline": {
+     "kind": "deploy",
+     "title": "Deploy trunk",
+     "steps": [
+      {
+       "id": "clone",
+       "name": "Clone",
+       "state": "complete"
+      },
+      {
+       "id": "build",
+       "name": "Build",
+       "state": "complete"
+      },
+      {
+       "id": "health",
+       "name": "Health check",
+       "state": "complete"
+      },
+      {
+       "id": "cutover",
+       "name": "Cutover",
+       "state": "complete"
+      }
+     ],
+     "started_at": <ms>,
+     "current_index": 3
+    }
+   }
+  }
+  = 0
+> GET http://plain-<scope>.weft.localhost/
+>   (to 127.0.0.1:8080)
+< 200
+<   cache-control: public, max-age=0, must-revalidate
+<   content-type: text/html; charset=utf-8
+  <h1>Mine</h1>
+$ weft --json deploy plain --branch main
+  {
+   "id": "rev_<id>",
+   "branch": "main",
+   "status": "building",
+   "production": false,
+   "url": "https://main--plain-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy main",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+$ weft projects update plain --production-branch=-x
+  error: `-x` is not a branch name git allows
+  = 3
+$ weft projects update plain --output-directory ../up
+  error: the output directory must be a directory inside the project's, such as dist: `../up` is not
+  = 3
+$ weft projects get plain
+  plain
+    repo    acme/plain
+    root    (the repository's root)
+    branch  trunk
+    url     https://plain-<scope>.weft.localhost
+    previews  on
+    auto-deploy  on
+    worker-only  off
+    freeze  previews after 15 idle minutes (default); production stays on (default)
+    install (the repository's or its framework's)
+    build   mkdir -p out && echo '<h1>Mine</h1>' > out/index.html
+    output  out
+    dev     (the repository's or its framework's)
+    dockerfile (the repository's or its framework's)
+    node    (the repository's or its framework's)
+  = 0
+-> ok       a project's own build settings and production branch are used where the repository says nothing
+
+== crons of a deploy file: a path called and a command run, each minute, and the worker beside them
+cron    rev_<id>  nightly for here
+cron    rev_<id>  exited with code 0 after <n> ms
+worker  rev_<id>  worker: started
+cron    rev_<id>  GET /api/tick answered 200 in <n> ms
+-> ok       crons of a deploy file: a path called and a command run, each minute, and the worker beside them

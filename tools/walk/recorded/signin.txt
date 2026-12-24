@@ -1,0 +1,141 @@
+# Signing in on the way to somewhere
+
+== weft login in a browser: the button is pressed, the tab says it may be closed, and the terminal has its token
+the tab says: Signed in as si-oona. You can close this tab and go back to the terminal.
+weft login said:
+Sign in with GitHub at:
+  http://127.0.0.1:4700/v1/auth/cli?port=<port>&state=<value>&challenge=<value>
+Signed in as si-oona. Your token is kept in /tmp/weft-e2e/walk/config-si-oona/credentials.json; it works for 90 days, then run `weft login` again.
+$ weft whoami
+$   (as si-oona)
+  si-oona (a member of the team team_gh_si-oona)
+  = 0
+-> ok       weft login in a browser: the button is pressed, the tab says it may be closed, and the terminal has its token
+
+== weft login hears the browser past a connection to its port that says nothing, and keeps nothing when it is stopped
+-> ok       weft login hears the browser past a connection to its port that says nothing, and keeps nothing when it is stopped
+
+== a browser left signed in gives the terminal nothing when somebody else is at GitHub, and its person can still finish
+the tab says: Not confirmed
+si-oona asked, and GitHub says that you are si-piet. Nothing was granted.
+Choose si-oona at GitHub, or sign out of Weft in this browser to go on as si-piet. Run weft login again.
+-> ok       a browser left signed in gives the terminal nothing when somebody else is at GitHub, and its person can still finish
+
+== nothing the browser's history keeps of it signs anybody in
+the last address it was at holds: state, login, code
+the code found there is answered 401
+-> ok       nothing the browser's history keeps of it signs anybody in
+
+== an older weft signs in to this control plane too
+-> not-here an older weft signs in to this control plane too: not run here: no older weft: tools/walk/releases.sh <tree> <folder> <the programs before>, then WALK_RELEASES=<folder>
+
+== a team of someone's own, with a preview and two people asked onto it
+$ weft --json servers connect 127.0.0.36 --user deploy --port 2222
+$   (as si-ola)
+  {
+   "id": "srv_<id>",
+   "ssh": "deploy@127.0.0.36:<port>",
+   "public_key": "ssh-ed25519 <key> weft@srv_<id>",
+   "add_key": "ssh -p 2222 deploy@127.0.0.36 \"mkdir -p ~/.ssh && echo 'ssh-ed25519 <key> weft@srv_<id>' >> ~/.ssh/authorized_keys\"",
+   "install": "weft servers install srv_<id>"
+  }
+  = 0
+$ weft servers install-script srv_<id>
+$   (as si-ola)
+  (in short) a script of over a hundred lines that sets
+  WEFT_CONTROL_PLANE=http://127.0.0.1:4700
+  WEFT_SERVER_ID=srv_<id>
+  WEFT_AGENT_TOKEN=wse1.<key>
+  WEFT_DATA_DIR=/var/lib/weft
+  WEFT_RUNTIME_SOCKET=/run/weft-runtime/socket
+  WEFT_DATA_DIR=/var/lib/weft
+  WEFT_ROUTER_LISTEN=0.0.0.0:$http_port
+  WEFT_ROUTER_TLS_LISTEN=0.0.0.0:$https_port
+  = 0
+$ weft projects create si-app --repo acme/si-app
+$   (as si-ola)
+  Created si-app
+    repo    acme/si-app
+    root    (the repository's root)
+    branch  main
+    url     https://si-app-<scope>.weft.localhost
+    previews  on
+    auto-deploy  on
+    worker-only  off
+    freeze  previews after 15 idle minutes (default); production stays on (default)
+    build   (the repository's or its framework's)
+  = 0
+$ weft --json deploy si-app --branch idea
+$   (as si-ola)
+  {
+   "id": "rev_<id>",
+   "branch": "idea",
+   "status": "building",
+   "production": false,
+   "url": "https://idea--si-app-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy idea",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+$ weft members add si-pia
+$   (as si-ola)
+  si-pia is asked onto your team: they are on it once they say yes at http://127.0.0.1:4700/v1/auth/join
+  = 0
+$ weft members add si-rex
+$   (as si-ola)
+  si-rex is asked onto your team: they are on it once they say yes at http://127.0.0.1:4700/v1/auth/join
+  = 0
+-> ok       a team of someone's own, with a preview and two people asked onto it
+
+== someone asked onto a team who opens its preview first is asked as they sign in, presses Join, and lands in the preview
+si-pia reads: You are asked onto a team
+Signed in with GitHub as si-pia.
+si-ola asked you onto their team (team_gh_si-ola). On it: si-ola.
+Join si-ola's team
+You then act for that team: what you deploy and connect here is the whole team's, and everyone on it can see and change it.
+Or start a team that is yours alone, and join another later, on this page:
+Start a team of my own
+$ weft members list
+$   (as si-ola)
+  si-ola
+  si-pia
+  si-rex (asked by si-ola, not on the team yet)
+  = 0
+-> ok       someone asked onto a team who opens its preview first is asked as they sign in, presses Join, and lands in the preview
+
+== someone who starts a team of their own there instead is still kept out of the preview, and may join for it
+si-rex reads: You are asked onto a team
+Signed in with GitHub as si-rex.
+si-ola asked you onto their team (team_gh_si-ola). On it: si-ola, si-pia.
+Join si-ola's team
+You go on acting for the team you are on. Joining another lets you open its previews.
+-> ok       someone who starts a team of their own there instead is still kept out of the preview, and may join for it
