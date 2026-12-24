@@ -1,5 +1,7 @@
 // An agent over MCP: `weft mcp` on its own machine, with a token held to one project's previews. A client that signs in
 // over HTTP is the `clients` area's.
+// Covers: bins/cli/src/{mcp,agents} crates/contracts/src/{mcp,mcp_request,mcp_words,agents,catalog_agents}
+// Covers: crates/application/src/agent_tokens crates/domain/src/agent_token
 import { area, built, check, done, equal, includes, lacks, repo, step, weft, write } from "../lib.mjs";
 import { Agent } from "../over-mcp.mjs";
 import { activityOf } from "../reports.mjs";

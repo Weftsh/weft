@@ -1,4 +1,13 @@
 // Custom domains: the record each needs, where each stands as its DNS changes, its certificate, and whose it is.
+// Covers: crates/domain/src/{custom_domain,canonical_domain,domain_proof,domain_record,domain_status,dns,hostname}
+// Covers: crates/domain/src/host_checks crates/*/src/{domains,dns}
+// Covers: crates/application/src/{domain_records,domain_checks,names,names_recorded} crates/contracts/src/domains
+// Covers: crates/adapters/*/src/domains bins/control-plane/src/http/{domains,routing_published}
+// Covers: bins/control-plane/src/{domain_checks,domain_verdicts,domain_check_settings,names,names_publish}
+// Covers: bins/control-plane/src/names_settings crates/ports/src/{domain_check,published_names}
+// Covers: crates/adapters/postgres/src/published_names bins/router/src/{names,dns01} bins/cli/src/domain_words
+// Covers: web/dashboard/src/{domains,domain-words} web/sdk/src/domain-types
+// Covers: crates/adapters/{nameserver,route53,cloudflare,digitalocean-dns} tools/e2e/{dns.mjs,https.mjs}
 import fs from "node:fs";
 import { spawn } from "node:child_process";
 import { address, area, ask, check, deploy, done, E, equal, hostOf, includes, lacks, notHere, quietly, repo, run, step, TREE, until, write, ZONE } from "../lib.mjs";

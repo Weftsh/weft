@@ -1,5 +1,12 @@
 // A static site as its visitors, its browser and its config meet it: clean URLs, redirects, rewrites, headers,
 // conditions, images, caching, compression, ranges, and what a deploy warns of.
+// Core: the other kind of app, which the router serves from files with no process
+// Covers: crates/adapters/{config-vercel,images}
+// Covers: bins/router/src/{files,transforms,prefixed,route_vars,matching,gzip,images,image_work,remote_images}
+// Covers: bins/router/src/{kept_images,page_cache,page_body,percent,output,routed}
+// Covers: crates/domain/src/{images,route_env,route_pattern,routing,deploy_regex,canonical_path,url_style,transforms}
+// Covers: crates/domain/src/{negotiation,condition_check,output_conditions,config_warning,vercel_routes,remote_images}
+// Covers: crates/domain/src/default_routes web/dashboard/src/config-warnings
 import zlib from "node:zlib";
 import { area, ask, check, deploy, done, E, equal, hostOf, includes, lacks, repo, serves, step, until, visit, weft, write, put, commit, push, ZONE } from "../lib.mjs";
 import fs from "node:fs";

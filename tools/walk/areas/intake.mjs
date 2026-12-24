@@ -1,5 +1,9 @@
 // What one caller may take of the control plane: folders near the size limit, uploads nobody asked for, connections
 // that ask nothing or read nothing, and the routes anyone may call. Everyone else's work goes on through all of it.
+// Covers: bins/control-plane/src/http/{uploads,feedback,callers,callers_asking,callers_table,callers_world,waits}
+// Covers: bins/control-plane/src/{archives,upload_sweep,inputs,requests,visitors} crates/application/src/uploads
+// Covers: crates/domain/src/upload crates/adapters/postgres/src/{uploads,room} crates/os/src/connections
+// Covers: web/dashboard/src/feedback-modal
 import crypto from "node:crypto";
 import fs from "node:fs";
 import { chromium, close, person, settled, shot, sideways, signIn } from "../browser.mjs";

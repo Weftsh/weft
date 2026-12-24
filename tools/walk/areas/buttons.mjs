@@ -1,5 +1,6 @@
 // Every button of the dashboard, pressed by mouse and by keyboard: what it opens, asks and sends. What a page sends is
 // caught in the browser (press.mjs), so nothing it asks for happens; that it then does is the `dashboard` area's.
+// Covers: web/dashboard/{app,src} web/ui
 import { area, done, equal, step, together, write } from "../lib.mjs";
 import { close, person, signIn } from "../browser.mjs";
 import { furnish, pages } from "../furnished.mjs";

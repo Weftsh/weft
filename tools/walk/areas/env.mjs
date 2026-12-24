@@ -1,5 +1,12 @@
 // A project's variables: set, listed, pulled, copied, imported from Vercel, mailed encrypted, and on a developer's
 // machine with `weft link` and `weft dev`; and how the CLI answers a mistake.
+// Covers: crates/*/src/{env,import} crates/contracts/src/catalog_env
+// Covers: crates/application/src/{env_edit,env_vars,import_plan,build_env}
+// Covers: bins/control-plane/src/http/{env,env_export,import} bins/control-plane/src/importer
+// Covers: crates/adapters/postgres/src/env crates/domain/src/{dotenv,vercel_env} bins/agent/src/{env_files,vercel_vars}
+// Covers: bins/cli/src/{dev,dev_command,link,import_words,output_env,args_project}
+// Covers: web/dashboard/src/{variables,variable-row,variable-words,set-variable,copy-variables,export-variables}
+// Covers: web/dashboard/src/import-vercel web/sdk/src/env-types crates/adapters/vercel tools/e2e/vercel.mjs
 import fs from "node:fs";
 import { spawn } from "node:child_process";
 import { area, ask, api, built, check, CP, deploy, deployments, done, equal, git, hostOf, includes, lacks, operator, quietly, repo, run, SCRATCH, serves, step, until, visit, W, weft, write, E } from "../lib.mjs";
