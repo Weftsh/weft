@@ -193,7 +193,7 @@ fn every_table_is_asked_for_the_team_s_rows_alone() {
 fn every_table_is_read_by_an_index() {
     run(async {
         let (stores, ()) = fresh().await;
-        let mut asked = stores.pool.acquire().await.unwrap();
+        let mut asked = stores.pool.pool().acquire().await.unwrap();
         // An empty table is read whole: that says nothing of what a full one does.
         sqlx::query("SET enable_seqscan = off").execute(&mut *asked).await.unwrap();
         // nosemgrep: sql-built-at-run-time -- this module's own statement, explained

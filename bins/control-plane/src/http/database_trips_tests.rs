@@ -5,6 +5,8 @@
 
 #[path = "database_trips_projects_tests.rs"]
 mod projects;
+#[path = "database_trips_read_tests.rs"]
+mod read;
 #[path = "database_trips_relay_tests.rs"]
 mod relay;
 #[path = "database_trips_servers_tests.rs"]

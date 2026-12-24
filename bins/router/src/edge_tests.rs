@@ -151,6 +151,39 @@ async fn passes_a_connection_for_an_app_on_another_server_whole() {
     assert!(edge_authority.issued().is_empty(), "the edge server holds no certificate for it");
 }
 
+/// A server that has said no key opens a connection here like this for a call from an app on it, too: only for an app
+/// that comes here can it be a visitor's request that server sends on. One that has left this server is not.
+#[tokio::test]
+async fn passes_a_connection_from_the_server_that_runs_the_app_back_to_it_where_the_app_does_not_come_here() {
+    let authority = Arc::new(TestCa::new().unwrap());
+    let upstream = app("srv_2").await;
+    let target_dir = server(&json!({"routes": [shop()], "forwarders": ["127.0.0.1"]}), Some(&upstream));
+    let target = https(&target_dir, &authority, |_| Forwarder::plain(1)).await;
+    let mut left = shop();
+    left["moving"] = json!({"part": "forwarding", "id": "mov_1", "to": "127.0.0.1"});
+    let mut other = shop();
+    other["host"] = json!("other.example.com");
+    for routes in [json!([]), json!([other]), json!([left])] {
+        let edge_dir = server(&json!({"routes": routes, "edge": passes_shop()}), None);
+        let edge = https(&edge_dir, &Arc::new(TestCa::new().unwrap()), |_| on(target)).await;
+        let answer = get(from([127, 0, 0, 1], edge).await, &authority, b"").await;
+        assert_eq!(answer.as_deref(), Ok("srv_2 | / | 127.0.0.1"), "with {routes}");
+    }
+}
+
+/// Once the app has started here, its route names its move no longer, and its visitors may not be led here yet.
+#[tokio::test]
+async fn answers_a_connection_from_the_server_it_leads_an_apps_visitors_to_where_the_app_has_started_here() {
+    let upstream = app("srv_1").await;
+    let table = json!({"routes": [shop()], "forwarders": ["127.0.0.1"], "edge": passes_shop()});
+    let edge_dir = server(&table, Some(&upstream));
+    let authority = Arc::new(TestCa::new().unwrap());
+    // Passed on, it would reach nobody.
+    let edge = https(&edge_dir, &authority, |_| on(1)).await;
+    let answer = get(from([127, 0, 0, 1], edge).await, &authority, b"").await;
+    assert_eq!(answer.as_deref(), Ok("srv_1 | / | 127.0.0.1"));
+}
+
 #[tokio::test]
 async fn believes_a_proxy_header_only_from_the_teams_edge_servers() {
     let authority = Arc::new(TestCa::new().unwrap());
