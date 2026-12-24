@@ -1,7 +1,8 @@
 //! `find-build.sh`, `release-published.sh` and `not-older.sh` as deploy.yml runs them, with a `gh` that answers from files.
 
+use crate::test_programs::program;
 use std::path::PathBuf;
-use std::process::{Command, Output};
+use std::process::Output;
 
 use super::sandbox::{Sandbox, repo_root, temp_dir, write_executable};
 
@@ -48,7 +49,7 @@ impl GitHub {
 
     pub(super) fn run(&self, script: &str, args: &[&str], by_hand: bool) -> Output {
         let path = std::env::var("PATH").unwrap_or_default();
-        Command::new("bash")
+        program("bash")
             .arg(repo_root().join(".github/deploy").join(script))
             .args(args)
             .env("PATH", format!("{}:{path}", self.0.join("bin").display()))
@@ -253,7 +254,7 @@ fn the_deploy_asks_for_the_release_before_it_changes_anything() {
 #[test]
 fn refuses_a_deploy_that_holds_a_link_before_touching_what_is_live() {
     let live = Sandbox::new("link");
-    let repacked = Command::new("bash")
+    let repacked = program("bash")
         .arg("-c")
         .arg(
             "set -e; mkdir x; tar -C x -xzf deploy.tgz; ln -s index.html x/site/secrets; tar -C x -czf deploy.tgz .; \

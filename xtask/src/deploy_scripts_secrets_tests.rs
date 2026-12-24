@@ -1,8 +1,9 @@
 //! Whose group the control plane's files in `/etc/weft` are given to by a deploy (decision 0205): the group it runs in
 //! alone where it has one, and `weft`'s, which the agent and every app run in, only where that is how it reads them.
 
+use crate::test_programs::program;
 use std::path::Path;
-use std::process::{Command, Output};
+use std::process::Output;
 
 use super::sandbox::{repo_root, write_executable};
 
@@ -35,7 +36,7 @@ fn etc_weft(what: &str, host: &Host, in_group: &str) -> Ran {
     }
     shim_host(&shims, host, in_group, &log);
     let bash = |args: &[&str]| {
-        Command::new("bash")
+        program("bash")
             .args(args)
             .env("PATH", format!("{}:{}", shims.display(), std::env::var("PATH").unwrap()))
             .env("WEFT_DEPLOY_ETC_WEFT", &etc)

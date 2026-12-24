@@ -2,6 +2,7 @@
 //! Caddy with the repository's Caddyfile and a control plane that says its share of it too. So what the live names are
 //! held to after a deploy is what the Caddyfile sends, and a header gone from it fails here first.
 
+use crate::test_programs::program;
 use std::path::Path;
 use std::process::{Command, Output};
 
@@ -31,7 +32,7 @@ fn run(dir: &Path, call: &str) -> Output {
          SITE_URL=https://weft.sh APP_URL=https://app.weft.sh MCP_URL=https://mcp.weft.sh\n\
          eval \"$(sed -n '/^[a-z0-9_]*() {{/,/^}}/p' \"$SCRIPT\")\"\n{call}"
     );
-    Command::new("bash")
+    program("bash")
         .args(["-c", &script])
         .env("PATH", format!("{}:{}", dir.display(), std::env::var("PATH").unwrap_or_default()))
         .env("DIR", dir)

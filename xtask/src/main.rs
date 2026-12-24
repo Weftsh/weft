@@ -59,6 +59,7 @@ mod site_copy;
 mod site_prose;
 mod specs;
 mod team_sql;
+mod test_programs;
 mod tlc;
 mod tool_hosts;
 mod tools_lib;
