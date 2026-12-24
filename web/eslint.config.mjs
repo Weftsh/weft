@@ -42,8 +42,9 @@ const READS_ON_ITS_OWN = ["callee.name", "callee.property.name"].map((called) =>
 }));
 
 // `<Button aria-label="Save build settings">{pending ? "Saving…" : "Save"}</Button>`: who speaks the word they see,
-// "Saving…", cannot find the button by it. Twelve buttons were written so (issues 814, 816). Words held in a variable
-// are not seen here.
+// "Saving…", cannot find the button by it. Thirteen buttons were written so (issues 814, 816), one of them through a
+// Setting's `change`: `{ words: kept ? "Change bucket" : "Choose a bucket", name: "Choose where…" }`. Words held in a
+// variable are not seen here.
 const ONE_NAME =
   "JSXElement[openingElement.name.name='Button']:has(> JSXOpeningElement:has(> JSXAttribute[name.name='aria-label']:not(:has(ConditionalExpression))))";
 const PICKS_WORDS = `ConditionalExpression:matches(${["consequent", "alternate"]
@@ -51,10 +52,13 @@ const PICKS_WORDS = `ConditionalExpression:matches(${["consequent", "alternate"]
   .join(", ")})`;
 const NAMED_BY_ITS_WORDS = [ONE_NAME, `${ONE_NAME} :matches(JSXElement, JSXFragment)`]
   .flatMap((around) => ["", " > ArrowFunctionExpression"].map((state) => `${around} > JSXExpressionContainer${state}`))
+  .concat(
+    "JSXAttribute[name.name='change'] ObjectExpression:has(> Property[key.name='name']:not(:has(ConditionalExpression))) > Property[key.name='words']",
+  )
   .map((written) => ({
     selector: `${written} > ${PICKS_WORDS}`,
     message:
-      'This button\'s words change and its name does not: nobody can press it by the word they see. Pick the `aria-label` by the same condition, each with its own words first: `pending ? "Saving… build settings" : "Save build settings"`.',
+      'This button\'s words change and its name does not: nobody can press it by the word they see. Pick the `aria-label` (in a Setting\'s `change`, the `name`) by the same condition, each with its own words first: `pending ? "Saving… build settings" : "Save build settings"`.',
   }));
 
 // `clock.runFor` fires every timer in turn and waits a few real milliseconds after each. Two steps passed three minutes of

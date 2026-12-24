@@ -105,6 +105,10 @@ test("a button whose words change may not keep one name", async () => {
       '<Button aria-label={`Diagnose ${id}`}>{(state) => (state.pending ? "Diagnosing…" : "Diagnose")}</Button>',
       "dashboard/src/diagnose-server.tsx",
     ],
+    [
+      '<Setting change={{ words: kept ? "Change bucket" : "Choose a bucket", name: `Choose where ${name} is backed up` }} />',
+      "dashboard/src/marketplace-service-card.tsx",
+    ],
     ['<Button aria-label={`Copy ${what}`}><b>{copied ? "Copied" : "Copy"}</b></Button>', "ui/src/command.tsx"],
   ]) {
     const [message, ...more] = await said(element, file);
@@ -121,6 +125,9 @@ test("a button whose name follows its words, or whose words stay, is left alone"
     "<Button aria-label={`${power} ${hook.url}`}>{power}</Button>",
     '<Button aria-label="Close"><Cross className={wide ? "size-4" : "size-3"} />Close</Button>',
     '<Button aria-label="Close">{wide ? <Cross /> : null}Close</Button>',
+    '<Setting change={{ words: "Change", name: "Change the rate limit" }} />',
+    '<Setting change={{ words: kept ? "Change" : "Choose" }} />',
+    "<Setting change={{ words, name: `${words} for ${name}` }} />",
     '<li aria-label="shop">{pending ? "Saving…" : "Saved"}</li>',
   ]) {
     assert.deepEqual(await said(element), [], element);
