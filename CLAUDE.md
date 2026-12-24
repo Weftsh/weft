@@ -66,7 +66,8 @@ with 120,000 tokens, and half of what was written to the cache was written again
 - Said to you twice, or after more than two tries to get past something: write it down (`docs/working/rules.md`, the
   first two sections), in the same turn.
 - A red run of any workflow is fixed before anything else, and the maintainer is told of it at once: its cause and the
-  green run after it. Never call it a flake without the cause. `tools/ci-wait.sh` after every merge to `main`.
+  green run after it. Never call it a flake without the cause. `tools/ci-wait.sh` after every merge to `main`. Only a
+  pull request's check `walk` is not CI: QA reads it.
 - A bug fix starts with a test that fails for the bug's reason. Never skip, delete, `#[ignore]` or loosen a test.
 - A change to the pipeline leaves it as fast or faster: time it before and after.
 - A user-facing change starts as a scenario in `specs/features`; a commit says it: `Changelog: <what a user gets>`.

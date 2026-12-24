@@ -3,8 +3,8 @@
 use std::future::Future;
 
 use weft_domain::{
-    AccessPolicy, Firewall, FirewallChange, FirewallError, FreezePolicy, Project, ProjectBuild, ProjectId,
-    ProjectSlug, RepoRef, RootDirectory, TeamId,
+    AccessPolicy, Firewall, FirewallChange, FirewallError, FreezePolicy, MemoryFigures, Project,
+    ProjectBuild, ProjectId, ProjectSlug, RepoRef, RootDirectory, TeamId,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -34,18 +34,26 @@ pub struct Settings {
     pub access: AccessPolicy,
     /// When its previews and its production freeze once idle.
     pub freeze: FreezePolicy,
+    /// How much memory its production and its previews get (decision 0257).
+    pub memory: MemoryFigures,
     /// Its own build settings (decision 0098).
     pub build: ProjectBuild,
 }
 
 impl Settings {
     pub fn of(project: &Project) -> Self {
-        Self { access: project.access.clone(), freeze: project.freeze, build: project.build.clone() }
+        Self {
+            access: project.access.clone(),
+            freeze: project.freeze,
+            memory: project.memory,
+            build: project.build.clone(),
+        }
     }
 
     /// Puts them in place of `project`'s.
     pub fn set(self, project: &mut Project) {
-        (project.access, project.freeze, project.build) = (self.access, self.freeze, self.build);
+        (project.access, project.freeze) = (self.access, self.freeze);
+        (project.memory, project.build) = (self.memory, self.build);
     }
 }
 

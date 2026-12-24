@@ -42,6 +42,7 @@ fn project() -> Project {
         root: None,
         access: weft_domain::AccessPolicy::default(),
         freeze: weft_domain::FreezePolicy::default(),
+        memory: weft_domain::MemoryFigures::default(),
         firewall: weft_domain::Firewall::default(),
         production_branch: "main".to_owned(),
         branch_previews_enabled: true,

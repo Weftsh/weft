@@ -151,7 +151,7 @@ impl Client {
             runs: true,
             builds_ahead: true,
             takes_folders: true,
-            takes_memory: false,
+            takes_memory: true,
             // It runs a production's web processes as a spread, its router sending on to the app's other servers
             // what its own replicas cannot serve yet (decision 0178).
             spreads: true,

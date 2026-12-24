@@ -104,6 +104,7 @@ impl<S: ProjectStore, I: Ids + ?Sized, C: Clock + ?Sized> Projects<'_, S, I, C> 
             root,
             access: weft_domain::AccessPolicy::default(),
             freeze: weft_domain::FreezePolicy::default(),
+            memory: weft_domain::MemoryFigures::default(),
             firewall: weft_domain::Firewall::default(),
             production_branch,
             branch_previews_enabled: true,

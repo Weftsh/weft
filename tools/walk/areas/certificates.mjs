@@ -14,7 +14,7 @@ import { area, ask, check, deploy, done, E, equal, includes, lacks, notHere, qui
 import { close, person, settled, shot, sideways, signIn, words } from "../browser.mjs";
 import { newcomer, server } from "../team.mjs";
 
-area("certificates", "Certificates: when each is asked for, and what is said of one that is not here");
+area("certificates", "Certificates: when each is asked for, and what is said of one that is not here", { told: true });
 const HERE = "95.217.0.14";
 const ELSEWHERE = "95.217.0.99";
 const ACME = "14002";

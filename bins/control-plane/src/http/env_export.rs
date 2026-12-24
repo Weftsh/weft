@@ -48,7 +48,7 @@ pub(super) async fn export<S: Stores>(
 
     let values = state.env_vars().values_for_build(&project.id, target).await?;
     // Once nothing but the relay can refuse it.
-    if let Err(wait) = state.quotas.take(&EXPORTS, team.as_str(), state.clock.now()) {
+    if let Err(wait) = state.counted.quotas.take(&EXPORTS, team.as_str(), state.clock.now()) {
         return Err(Failure::new(
             ErrorCode::RateLimited,
             format!(

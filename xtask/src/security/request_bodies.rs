@@ -21,7 +21,9 @@ fn refused(file: &str, text: &str) -> Vec<String> {
     let mut found = Vec::new();
     for (at, line) in lines.iter().enumerate().filter(|(_, line)| super::host_scripts::is_code(line)) {
         let mut refuse = |why: &str| found.push(format!("{file}:{}: {why} (decision 0233)", at + 1));
-        if line.contains("delete req.headers['x-weft-function']") && !text.contains("holdBody(name, req, res,") {
+        if line.contains("delete req.headers['x-weft-function']")
+            && !text.contains("holdBody(name, req, res,")
+        {
             refuse("calls a function with a request whose body nobody counts: `holdBody` first");
         }
         if WHOLE.iter().any(|read| line.contains(read)) {
@@ -50,7 +52,8 @@ mod tests {
     await found.node(req, res);";
         let found = refused("bins/agent/src/functions.mjs", was);
         assert!(found.len() == 1 && found[0].starts_with("bins/agent/src/functions.mjs:3: "), "{found:?}");
-        let fine = was.replace("  try {", "  const body = holdBody(name, req, res, bodies[name], ends);\n  try {");
+        let fine =
+            was.replace("  try {", "  const body = holdBody(name, req, res, bodies[name], ends);\n  try {");
         assert_eq!(refused("a.mjs", &fine), Vec::<String>::new());
     }
 

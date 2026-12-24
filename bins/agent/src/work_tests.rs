@@ -88,3 +88,25 @@ fn takes_the_apps_variables_out_of_why_its_code_was_not_fetched() {
     let why = done.unwrap_err();
     assert!(why.starts_with("[redacted] at main was not found"), "{why}");
 }
+
+/// Before any table names it: the control plane here answers nothing.
+#[test]
+fn a_builds_processes_start_with_the_memory_its_job_says_or_what_every_app_of_its_environment_gets() {
+    for (marks, memory_mb) in [
+        (r#", "memory_mb": 128"#, 128),
+        (r#", "memory_mb": 128, "production": true"#, 128),
+        ("", 256),
+        (r#", "production": true"#, 512),
+    ] {
+        let data = TempDir::new("agent-work-memory");
+        let runtime = std::sync::Arc::new(MemoryRuntime::default());
+        let mut agent = crate::tests::stranded(&data, std::sync::Arc::clone(&runtime));
+        agent.source = Box::new(FixtureSource::new("acme/shop", &SHOP));
+        agent.apps.building("prj_1/rev_2".to_owned());
+        agent.work(&job(marks), &mut Worked::default()).unwrap();
+        let held = || runtime.spec("prj_1.rev_2.worker").unwrap().limits.memory_mb;
+        assert_eq!(held(), memory_mb, "{marks}");
+        assert!(agent.apps.keep_routed(false).is_empty());
+        assert_eq!(held(), memory_mb, "{marks}, after a turn with a table that does not name it");
+    }
+}

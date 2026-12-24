@@ -30,6 +30,10 @@ pub struct MemoryRuntime {
     usage: Mutex<BTreeMap<String, Usage>>,
     /// The memory tests say each process uses without its file cache, in MB.
     used_mb: Mutex<BTreeMap<String, u64>>,
+    /// Why it cannot change what a process is held to, when a test says it cannot.
+    unlimited: Mutex<Option<String>>,
+    /// Whether it cannot tell what a process is held to, when a test says so.
+    untold: Mutex<bool>,
     /// How often tests said something of each process was stopped for memory, and its own limit reached.
     memory: Mutex<BTreeMap<String, (u64, u64)>>,
     /// The pids tests say each process runs as.
@@ -69,6 +73,16 @@ impl MemoryRuntime {
     /// Makes a process use `used_mb` of memory without its file cache, until it stops: none until then.
     pub fn set_used_mb(&self, id: &str, used_mb: u64) {
         lock(&self.used_mb).insert(id.to_owned(), used_mb);
+    }
+
+    /// Makes every change of limits fail, for `why`, until a test says `None`.
+    pub fn refuse_limits(&self, why: Option<&str>) {
+        *lock(&self.unlimited) = why.map(str::to_owned);
+    }
+
+    /// Makes it unable to tell what a process is held to (`cannot`), as a runtime service of an earlier release.
+    pub fn cannot_tell_limits(&self, cannot: bool) {
+        *lock(&self.untold) = cannot;
     }
 
     /// Something of process `id` is stopped for memory, for reaching its own limit or (`own` false) because the server
@@ -155,6 +169,9 @@ impl Runtime for MemoryRuntime {
     }
 
     fn limit(&self, id: &str, limits: AppLimits) -> Result<(), RuntimeError> {
+        if let Some(reason) = lock(&self.unlimited).clone() {
+            return Err(RuntimeError::Limit { id: id.to_owned(), reason });
+        }
         if let Some((spec, ProcessStatus::Running)) = lock(&self.processes).get_mut(id) {
             spec.limits = limits;
         }
@@ -208,6 +225,9 @@ impl Runtime for MemoryRuntime {
     }
 
     fn held_to(&self, id: &str) -> Option<HeldTo> {
+        if *lock(&self.untold) {
+            return None;
+        }
         let processes = lock(&self.processes);
         let Some((spec, ProcessStatus::Running)) = processes.get(id) else { return None };
         let used_mb = lock(&self.used_mb).get(id).copied().unwrap_or_default();

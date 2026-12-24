@@ -10,6 +10,7 @@ use proptest::prelude::*;
 use crate::abuse::{ReportReason, ReportState, Reporter, TakenDownBy};
 use crate::allowance::Added;
 use crate::billing::StripeObject;
+use crate::log_line::Level;
 use crate::marketplace::{MarketplaceName, ServiceStatus, Sha256Hex, TemplateId};
 use crate::network::NetworkName;
 use crate::oauth::{LoopbackRedirect, Redirect};
@@ -84,6 +85,7 @@ fn typed_by_people() -> Kept {
         EnvName by |t| EnvName::parse(t).ok(), |v| v.to_string(), &["DATABASE_URL", "_a1"];
         EnvTarget by |t| EnvTarget::parse(t).ok(), |v| v.to_string(), &[];
         FreezeAfter by |t| FreezeAfter::parse(t).ok(), |v| v.to_string(), &["default", "never", "007", "+15"];
+        MemoryFigure by |t| MemoryFigure::parse(t).ok(), |v| v.to_string(), &["default", "128", " 0512 ", "65536"];
         RunCommand by |t| RunCommand::parse(t).ok(), |v| v.to_string(), &["npm run migrate", " ls\n"];
         LocalPath by LocalPath::parse, |v| v.as_str().to_owned(), &["/project/?name=shop&tab=env"];
         MachineId by |t| MachineId::parse(t).ok(), |v| v.to_string(), &["48261037", "m-srv_1"];
@@ -107,6 +109,7 @@ fn lists_of_words_and_webhooks() -> Kept {
         TokenScope by TokenScope::parse, |v| v.as_str().to_owned(), &[];
         IpAction by IpAction::parse, |v| v.as_str().to_owned(), &[];
         Added by Added::parse, |v| v.as_str().to_owned(), &[];
+        Level by Level::parse, |v| v.as_str().to_owned(), &[];
         ReportReason by ReportReason::parse, |v| v.as_str().to_owned(), &[];
         Reporter by Reporter::parse, |v| v.as_str().to_owned(), &[];
         ReportState by ReportState::parse, |v| v.as_str().to_owned(), &[];

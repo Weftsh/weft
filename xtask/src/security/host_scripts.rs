@@ -94,7 +94,9 @@ mod tests {
             let found = refused("bins/agent/src/on-bun.mjs", was);
             assert!(found.len() == 1 && found[0].contains("use `pipeline`"), "{was}: {found:?}");
         }
-        for fine in ["pipeline(answer, res, () => undefined);", " * where `.pipe(` leaves an error", "// a.pipe(b)"] {
+        for fine in
+            ["pipeline(answer, res, () => undefined);", " * where `.pipe(` leaves an error", "// a.pipe(b)"]
+        {
             assert_eq!(refused("a.mjs", fine), Vec::<String>::new(), "{fine}");
         }
     }

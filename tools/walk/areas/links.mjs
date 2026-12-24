@@ -6,7 +6,7 @@
 import fs from "node:fs";
 import { address, area, built, deploy, done, E, equal, lacks, repo, serves, sleep, step, visit, weft, write } from "../lib.mjs";
 
-area("links", "Files a build reaches through links");
+area("links", "Files a build reaches through links", { told: true });
 const photo = fs.readFileSync(`${E}/work/site/public/photo.png`);
 const node = (type) => ({ runtime: "nodejs22.x", handler: "index.js", launcherType: "Nodejs", ...(type ? { type } : {}) });
 const handler = `const fs = require("node:fs"), path = require("node:path");
@@ -108,7 +108,7 @@ await step("a static site whose folder is a link to the one its build made, with
   }
   equal((await visit(host, "/beside")).status, 404, "a file of the repository outside the site");
   for (const at of ["/machine", "/etc/hostname", "/etc/passwd"]) equal((await visit(host, at)).status, 404, `${at}, the server's own`);
-});
+}, { guarded: true });
 await step("a site whose whole folder is a link out of the build shows nothing of the server", async () => {
   await repo("leaves", { "vercel.json": { outputDirectory: "dist" }, dist: { link: "/etc" }, "index.html": "<h1>leaves</h1>\n" });
   await weft("projects create leaves --repo acme/leaves", { code: 0 });
@@ -121,7 +121,7 @@ await step("a site whose whole folder is a link out of the build shows nothing o
   // The page that says no app is there names the site's own address, whose letters may hold a short name of the server's.
   lacks(got.text.replaceAll(host, ""), fs.readFileSync("/etc/hostname", "utf8").trim(), "a visitor's answer");
   equal(got.status, 404, "the server's /etc/hostname");
-});
+}, { guarded: true });
 await step("an image whose app stands behind links of its own", async () => {
   await repo("current", {
     Dockerfile: `FROM docker.io/library/node:22-alpine\nWORKDIR /srv/releases/1\nCOPY server.js page.html ./\nRUN ln -s releases/1 /srv/current && ln -s /srv/current/page.html /srv/index.html\nWORKDIR /srv/current\nEXPOSE 3000\nCMD ["node", "/srv/current/server.js"]\n`,
@@ -143,5 +143,5 @@ await step("a repository that commits .weft-image, where its image's files go, a
   await deploy("crowd");
   equal((await serves(await address("crowd"), "/", (a) => a.status === 200)).text, "crowd v1\n", "what it answers");
   equal((await visit(await address("output"), "/linked.html")).status, 200, "a project built before it");
-}, { timeout: 200_000 });
+}, { timeout: 200_000, guarded: true });
 done();

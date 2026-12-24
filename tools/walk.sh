@@ -29,6 +29,16 @@ OUT=${WALK_OUT:-$TREE/target/walk}
 whole() { [ -n "${WALK_ONLY:-}" ] || in_tree "$@"; }
 in_tree() { (cd "$TREE" && "$@" "$TREE"); }
 builds=whole
+# What an older walk left would be read as this one's (verdict.mjs), so it goes before anything can fail. What keeps this
+# one from starting is said, and left in why.txt.
+fresh() { rm -rf "$OUT"/{said,results,why.txt} || { echo "cannot remove what an older walk left in $OUT"; exit 2; }; }
+why() { (cd "$TREE" && "$WALK/as-caller.sh" --over target mkdir -p "$OUT") || mkdir -p "$OUT"; cp "$1" "$OUT/why.txt"; }
+starts() {
+  local said code; said=$(mktemp)
+  "$@" 2>&1 | tee "$said"; code=${PIPESTATUS[0]}
+  [ "$code" -eq 0 ] || why "$said"
+  rm -f "$said"; return "$code"
+}
 
 mode=${1:-steps}; [ $# -eq 0 ] || shift
 case $mode in
@@ -36,7 +46,13 @@ case $mode in
   changed)
     [ -z "${WALK_ONLY:-}" ] && [ "$TREE" = "$ROOT" ] || { echo "tools/walk.sh changed chooses the areas, and of this checkout: leave out WALK_ONLY and WALK_TREE"; exit 2; }
     [ $# -eq 0 ] || [ "$*" = --list ] || { echo "tools/walk.sh changed: no \`$*\`: --list, or nothing"; exit 2; }
-    areas=$(cd "$ROOT" && "$WALK/as-caller.sh" --over target "${WALK_CARGO:-cargo}" xtask walk-areas) || { echo "nothing walked: which areas the change reaches is not known"; exit 2; }
+    said=$(mktemp)
+    areas=$( { (cd "$ROOT" && "$WALK/as-caller.sh" --over target "${WALK_CARGO:-cargo}" xtask walk-areas) 2>&1 >&3 | tee "$said" >&2; exit "${PIPESTATUS[0]}"; } 3>&1) || {
+      echo "nothing walked: which areas the change reaches is not known" | tee -a "$said"
+      [ $# -ne 0 ] || { fresh; why "$said"; }
+      rm -f "$said"; exit 2
+    }
+    rm -f "$said"
     [ $# -eq 0 ] || { [ -z "$areas" ] || printf '%s\n' "$areas"; exit 0; }
     [ -n "$areas" ] || { echo "nothing to walk"; exit 0; }
     # What is built there may be of before the change. Named areas are never written down as a whole walk, were they all.
@@ -48,13 +64,14 @@ case $mode in
   *) echo "tools/walk.sh: no \`$mode\`: steps, changed, check, record, calls, compare or --stop"; exit 2 ;;
 esac
 
+fresh
 tests() { local said; said=$(node --test "$@" 2>&1) || { echo "$said"; return 1; }; }
 # What was recorded before is not held to anything by a walk that records it anew.
 for test in "$WALK"/*.test.mjs; do [ "$mode" = record ] && [ "${test##*/}" = recorded.test.mjs ] || set -- "$@" "$test"; done
 # What the machine lacks is said before anything is built.
-bash "$WALK/needs.sh" machine || exit 2
+starts bash "$WALK/needs.sh" machine || exit 2
 # Built before its own tests run: one of them opens a browser with the Playwright the build installs.
-"$builds" "$WALK/as-caller.sh" --over web --over target sh "$WALK/walked.sh" build || exit 2
+starts "$builds" "$WALK/as-caller.sh" --over web --over target sh "$WALK/walked.sh" build || exit 2
 # sudo hands on neither where Node finds a Playwright of the machine's nor where that finds its browsers: where this
 # machine has them, unless the caller says. The last is a cloud session's.
 export NODE_PATH=${NODE_PATH:-$(npm root -g 2> /dev/null)}
@@ -63,8 +80,8 @@ if [ -z "${PLAYWRIGHT_BROWSERS_PATH:-}${CHROME_PATH:-}" ]; then
     if compgen -G "$browsers/chromium*" > /dev/null; then export PLAYWRIGHT_BROWSERS_PATH=$browsers; break; fi
   done
 fi
-WALK_TREE=$TREE bash "$WALK/needs.sh" browser || exit 2
-tests "$@" || exit 2
+WALK_TREE=$TREE starts bash "$WALK/needs.sh" browser || exit 2
+starts tests "$@" || exit 2
 "$WALK/run.sh" "$TREE" "$OUT"; walked=$?
 [ "$walked" -le 1 ] || exit "$walked"
 # Its verdict is its steps', so what answers otherwise than recorded does not keep it from being written down.

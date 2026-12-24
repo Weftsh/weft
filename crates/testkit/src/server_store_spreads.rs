@@ -1,5 +1,5 @@
 //! The `ServerStore` contract's cases on what a server's agent says of it on each call: whether it takes spreads
-//! (decision 0178), the release its router runs (decision 0115), and its processor's kind (decision 0094).
+//! (decision 0178) and memory figures (decision 0257), the release its router runs (decision 0115), and its processor's kind (decision 0094).
 
 use weft_domain::{AgentReport, Arch, Timestamp};
 use weft_ports::ServerStore;
@@ -26,6 +26,20 @@ pub async fn keeps_whether_its_agent_takes_spreads_as_it_said_last(store: &impl 
         "another team's agent changes nothing"
     );
     assert!(!says(store, 3_000, false).await, "an agent that stops saying so takes none again");
+}
+
+/// A server takes memory figures as its agent said on its last call: one that goes back to a release that says nothing
+/// of them takes none from its next call on.
+pub async fn keeps_whether_its_agent_takes_memory_figures_as_it_said_last(store: &impl ServerStore) {
+    let mut at = 0;
+    for (release, takes_memory) in [("0.4.0", false), ("0.5.0", true), ("0.5.0", true), ("0.4.0", false)] {
+        at += 1_000;
+        let report = AgentReport { takes_memory, ..AgentReport::new(release, Some(2048)) };
+        store.seen(&server("srv_1"), &ours(), &report, Timestamp::from_millis(at)).await.unwrap();
+        let kept = store.list(&ours()).await.unwrap().remove(0);
+        assert_eq!((kept.agent_version.as_str(), kept.takes_memory), (release, takes_memory));
+        assert!(!kept.takes_spreads, "which says nothing of spreads");
+    }
 }
 
 /// A server's router runs what its agent said on its last call, beside what the agent runs itself: one that says

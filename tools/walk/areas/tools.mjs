@@ -6,7 +6,7 @@
 import fs from "node:fs";
 import { api, area, ask, check, CP, done, equal, includes, lacks, sha256, step, TREE, titled, weft, write } from "../lib.mjs";
 
-area("tools", "The keyless tools, the API's document, and writes that happen once");
+area("tools", "The keyless tools, the API's document, and writes that happen once", { told: true });
 const tool = (name, body, options = {}) =>
   ask(`${CP}/api/tools/${name}`, { method: "POST", who: "anyone", body: typeof body === "string" ? body : JSON.stringify(body), headers: { "content-type": "application/json" }, max: 5000, ...options });
 
@@ -16,7 +16,7 @@ await step("the control plane says it is well, and what it is", async () => {
   equal((await api("GET", "/v1/nothing", {})).status, 404, "an operation that is not there");
   equal((await api("GET", "/v1/projects", { token: null })).status, 401, "a call with no token");
   equal((await api("GET", "/v1/projects", { token: "wpt1.made-up", who: "a made-up token" })).status, 401, "a call with a made-up token");
-});
+}, { guarded: true });
 await step("the vercel.json checker reads every key as a deploy would", async () => {
   const good = await tool("vercel-json-check", { vercel_json: { cleanUrls: true, redirects: [{ source: "/a", destination: "/b" }], functions: { "api/*.js": { maxDuration: 10 } }, regions: ["fra1"], crons: [{ path: "/api/tick", schedule: "0 5 * * *" }] } });
   equal(good.status, 200, "a file Weft takes");
@@ -51,7 +51,7 @@ await step("another site's page may call the tools, and only them", async () => 
   equal(before.headers["access-control-allow-origin"], "*", "who may read the answer");
   const api_ = await ask(`${CP}/v1/projects`, { method: "OPTIONS", headers: { origin: "https://evil.example", "access-control-request-method": "GET", "access-control-request-headers": "authorization" } });
   check(!api_.headers["access-control-allow-origin"], "the API itself lets another site's page read it");
-});
+}, { guarded: true });
 await step("the API's OpenAPI document is the one in the repository, and needs no token", async () => {
   const served = await ask(`${CP}/v1/openapi.json`, { short: () => "the document, its operations below" });
   equal(served.status, 200, "/v1/openapi.json");
@@ -86,7 +86,7 @@ await step("the CLI says what it is, its commands, and what is mistyped", async 
   const said = await weft("--json projects get nothing-here", { code: 5 });
   JSON.parse(said.out || said.err);
   lacks(said.all, "panicked");
-});
+}, { guarded: true });
 await step("a request Weft's own pages would not send is refused, and its pages say what a browser may load", async () => {
   const page = await ask(`${CP}/`, { short: titled });
   includes(page.headers["content-security-policy"] ?? "", "default-src");
@@ -94,5 +94,5 @@ await step("a request Weft's own pages would not send is refused, and its pages 
   const climbing = await ask(`${CP}/..%2f..%2fetc/passwd`);
   lacks(climbing.text, "root:");
   equal((await api("POST", "/v1/projects", { body: "{broken" })).status, 400, "a broken body");
-});
+}, { guarded: true });
 done();

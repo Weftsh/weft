@@ -93,6 +93,14 @@ A step that wants something of the app waits for the app's own word of it (`unti
 second has passed, says nothing of a busy machine. A fixed `sleep` stands only where a step looks that something does not
 happen, or where the app's own clock is what is walked. An area there is none of in `WALK_ONLY` is refused (exit 2).
 
+`node tools/walk/verdict.mjs part target/walk part.json` writes what anybody may read of a walk, and `verdict.mjs sum
+part.json` tells it in a few lines (`--main <steps.txt>`: what fails on `main` too is not held against the change). Two marks
+say what that is. An area whose steps may be told says `{ told: true }` where it starts; without it a step is told by its name
+alone. A step in such an area that is about who may read, reach or do something, or about what must stay hidden (another
+team's things, the server's own files, a secret, a wall around a build), says `{ guarded: true }`, and its name alone is told:
+what it heard would show a hole to everybody before it is closed. Read each step for it before an area is `told`, and when in
+doubt a step is `guarded`.
+
 Each area is a file in `tools/walk/areas` with projects, people and servers of its own, and its recording a file in
 `tools/walk/recorded`: what was sent (a request with its host, headers and body; a command as it is typed) and what came
 back, step by step, each step ending in `ok`, `known` (broken on main, and why), or `not-here` with what it would take.
@@ -362,6 +370,7 @@ or the dashboard done. Nothing of it is counted: the browser cannot reach the an
 | 205 | A team is told once that a release broke its apps, and which (decision 0069): the e2e stack on Postgres with `WEFT_RELEASE_VERSION` set, a server played with `curl` on `/v1/agent/claim`, since no agent says it yet, and `zebrafinch`, a project of another team, put in the database. The server took 1.4.0, ran it and said that it broke the apps of shop, api, zebrafinch and shop again: told `go_back`, twice, and `weft activity` said once "srv_w1 goes back to the Weft release it ran before 1.4.0", with "shop, api and 1 more answered before it took 1.4.0, and have not for ten minutes since". On 1.7.0, with an address confirmed, six such claims at once: all six told `go_back`, one entry, one mail. `weft agents rollout` said "3 app(s)" and named none; zebrafinch was in no log of the stack, no mail and no entry | 2026-12-24 | Pass |
 | 206 | A branch's preview removed by hand (decision 0258): `tools/factory/stack.sh up` on Postgres, apps as plain processes, shop from acme/shop with a branch `feature/login`. Deployed twice and promoted, so production served its own build of it. `weft previews remove shop feature/login` said "2 deployments."; its address, opened with a bypass token, was 404 within 0.15 s, the server ran no process of it, and production answered as before. The list had both as `removed`, "removed by the operator's token", with no address, and `weft deployments logs` gave 16 lines of each. Promoting either was refused; `weft rollback shop` served main's again; deployed again, the branch answered at the same address. Asked twice: "was removed already.", exit 0. main: exit 6; a branch never deployed: exit 5; an agent token of another project, and a previews token for main: exit 4. With `develop` as the production branch, the previews token removed main's: "stays for production", and production's row was as before. Frozen, then removed: out of the agent's `frozen.json`, 404. By MCP `remove_preview`: the comment on pull request 7 went from "Ready" with the link and the smoke test to "Removed", with no address. Taken down: removed, a deploy still refused. The Team page's activity at 1280 and 375 px: "removed a preview of shop" over the branch, nothing sideways | 2026-12-24 | Pass |
 | 207 | A new project's first deploy, on a server whose resolver does not know the name yet (decision 0210): the e2e stack on Postgres with `WEFT_PLATFORM_DOMAIN=apps.example.com`, HTTPS on, an ACME directory nothing answers at and no `WEFT_ACME_ROOT`. The control plane's log said `a name is published` for site's production and preview names at 16:56:20, and the router's said at 16:56:30 that the authority could not be reached and that it tries again in a minute; `weft servers diagnose srv_a` calls such a name `refused`. On main at 90945bc2 the same walk said "waiting for DNS to resolve before asking the authority", and an hour to go | 2026-12-24 | Pass |
+| 208 | Servers installed, installed again and removed after Weft gave up its SSH key (decision 0251): `tools/e2e/up.sh` on Postgres with no srv_a, its control plane given a signed release and no operator agent token, a real sshd on 127.0.0.1:2223 and a user, `wefttest`, with a key of their own. Installed over SSH and by the script, Weft's line was gone within 25 s of the agent's first call, the user's own as it was, the agent online, and a folder deployed with no key held answered 200. With `--keep-key`, at the connect and at the install, the line was there 33 s and more after the agent called. After an install that failed (no release to fetch, exit 7) the line stayed, also where the server's earlier agent went on calling, and the next install needed nothing new. With no key, `install` exited 6 and named `rotate-key`; the new key was still there 35 s later, the install worked, and the key went again. `remove` named `sudo weft-uninstall`, which took Weft off but for four small settings files. The control plane stopped between the install and the turn: the key went 1 s after its start. sshd stopped: the key was forgotten, and `weft activity` named the line. The Servers and activity pages after each at 1280 and 375 px: right, no sideways scroll | 2026-12-24 | Pass; two small faults are issues of their own |
 | 200 | Every app answers at the edge address while agents are cut off (decision 0086): `tools/e2e/edge.sh`, this build's control plane on Postgres, three servers in the Hetzner stand-in, each a real agent and router in a network of its own, one app on each, asked over HTTPS every second. The holder's and the standby's agents cut off for four minutes: nothing moved. For longer than five: the third server took the address and, its own agent cut off at once, passed on for the other two. All agents back: nothing moved. 828 of 828 requests for each app answered, and the access logs name the visitor. The holder and the standby stopped altogether, run five times: the third took the address after 85 s and its own app answered at once; the other two, started there after 35 s, had no certificate until 48 s after the move (#477) | 2026-12-23 | Pass but for the last, a fault that is open as #477 |
 | 201 | An app deployed from a folder moves and fails over (decision 0096): this build's control plane in memory, a moto bucket, srv_a at 127.0.0.1 and srv_b at 127.0.0.2, each a real agent and router, apps as plain processes, each project's branch holding another app than the folder. shop, from a folder, on srv_a; `weft servers drain srv_a` with a visitor there ten times a second: 132 of 132 answered 200 "shop, from my folder", srv_b's log "took the build from the team's bucket: nothing was cloned or built". Deployed anew on srv_b, whose agent, router and apps were then killed: srv_a answered the new one 43 s later. blog, its build deleted from the bucket, then srv_a drained: within a second `weft activity` said "stopped moving blog's production to srv_b: it stays on srv_a", as "the bucket does not hold it", and srv_a went on answering. Neither agent cloned anything | 2026-12-23 | Pass |
 | 202 | An account at its limit says why its apps stay (decision 0254): the e2e stack on Postgres (`WEFT_RUNTIME=processes WEFT_E2E_MEMORY_MB=2048 tools/e2e/up.sh`), shop and site on srv_a, srv_b (4096 MB), a second real agent, empty; Hetzner's stand-in connected with `--max-servers 1` and one server made. With srv_b labelled `build`, `weft clouds list` said "srv_b has 100% of its memory free, and nothing can move there." and that it only builds; labelled `preview`, with a domain on srv_a's address and site's preview deployed from a folder, the domain, the label and the folder. `--json` had the same list. Labelled `prod,preview` it said nothing; with autoscaling off, that alone. An agent started as the server Weft made (300 MB) and one production more than fits: `weft activity` had "held at the limit of 1 server in hetzner" with the same sentences. The Servers page in Chrome at 1280 and 375 px, with one reason and with three, a domain of 59 characters among them: nothing scrolled sideways. The drain is named only where it empties the server: walked again on 2026-12-24 with srv_b labelled `preview` and a domain on shop, the line ended "and no other server takes productions.", with no drain in it, and `weft servers drain srv_a` was refused (exit 6: "site's production fits on no other server"); labelled `prod,preview`, with a domain on site too, it named that drain, which then moved both, named the record to change and left srv_a at 0/2048 MB | 2026-12-24 | Pass |
@@ -1845,7 +1854,7 @@ real sshd on 127.0.0.1:2222 that lets root in by key alone, with `tools/e2e/syst
 machine still held flow 42's self-hosted control plane settings in `/etc/weft` (`control-plane.env`, `token`, `server`).
 
 ```sh
-weft --json servers connect 127.0.0.1 --port 2222 --user root   # its key added to sshd's authorized keys
+weft --json servers connect 127.0.0.1 --port 2222 --user root --keep-key   # its key added to sshd's authorized keys
 weft servers install srv_18bgw9603gc3rsav                       # over SSH, pinning the host key
 setpriv --reuid weft --regid weft --clear-groups sleep 3600 &   # an app that outlives its agent, as apps do
 weft servers remove srv_18bgw9603gc3rsav
@@ -2105,10 +2114,11 @@ A control plane on :4790 handing out flow 40's release (with `WEFT_SSH_PRIVATE_A
 and a second real sshd on 127.0.0.1:2223 that takes passwords
 and lets in one throwaway user, `wefttest`, who has a key of their own in `authorized_keys` and may use sudo (with
 `tools/e2e/systemctl` first on sudo's path, as in flow 46). Passwords and keys were made for the run, read from files
-and never printed (decision 0070).
+and never printed (decision 0070). Since decision 0251 Weft gives the key up within a minute of the agent's first call, so
+connect with `--keep-key` to rotate and revoke a key that is held:
 
 ```sh
-weft servers connect 127.0.0.1 --port 2223 --user wefttest
+weft servers connect 127.0.0.1 --port 2223 --user wefttest --keep-key
 WEFT_SSH_PASSWORD=... weft servers install srv_3m2k93y80vksbavw --password   # no key added by hand
 weft servers rotate-key srv_3m2k93y80vksbavw; weft servers revoke-key srv_3m2k93y80vksbavw
 weft servers rotate-key srv_3m2k93y80vksbavw   # with no key held: prints the command that adds the new one
@@ -2157,10 +2167,11 @@ weft servers list; weft activity
 "no SSH key" with the server online, and the activity log had the SSH session and "weft: gave up its SSH key to srv_…". With
 sshd stopped before a second server's agent called, its key went all the same, and the entry said "Connection refused" and
 the line to remove. The dashboard's two sentences after an install and the box's description were looked at at 1280 and 375
-px, the install's answer played: nothing scrolls sideways. Not walked: an install over SSH that works, since this machine
-has no systemd. A control plane stopped (`kill -TERM`) while it signed in to a server that took the connection and never
-answered left after 4.8 s, `/healthz` still answering meanwhile, and its next start showed the entry with "Weft was stopped
-before the server had answered" and the line to remove. Last run 24 December 2026.
+px, the install's answer played: nothing scrolls sideways. Installs over SSH and by the script that work, installing again
+and removing without a key are flow 208. A control plane stopped (`kill -TERM`) while it signed in to a server that took
+the connection and never answered left after 4.8 s, `/healthz` still answering meanwhile, and its next start showed the
+entry with "Weft was stopped before the server had answered" and the line to remove.
+Last run 24 December 2026.
 
 ### 54. Moving apps off a server
 
@@ -5232,7 +5243,7 @@ is sent) and as it ends, with what it was for and never what was handed over (de
 user, and the stack given a release (`WEFT_RELEASES_URL`):
 
 ```sh
-weft servers connect 127.0.0.1 --port 2223 --user wefttest
+weft servers connect 127.0.0.1 --port 2223 --user wefttest --keep-key   # or Weft gives the key up (decision 0251)
 weft servers install <id> --password < password-file   # the password piped in, never on the command line
 weft servers rotate-key <id>; weft servers revoke-key <id>
 weft servers rotate-key <id>                             # with no key held: prints a command, opens no session
@@ -6336,3 +6347,47 @@ router's says "the certificate authority is unavailable: client error (Connect);
 and never "waiting for DNS to resolve". Diagnose says `refused` of it, with the same words.
 
 Last run 24 December 2026: see row 207.
+
+### 208. Servers installed, installed again and removed after Weft gave up its key
+
+Weft forgets its SSH key to a server, and takes its line off it, once the server's agent has called in after the install
+(decision 0251). The release is one of `tools/walk/releases.sh <tree> <out>`, which also builds the tree's programs; to have
+the control plane check its signature, build that with `WEFT_RELEASE_PUBLIC_KEY=$(cat <out>/weft.pub)`. As root:
+
+```sh
+python3 -m http.server 4799 --bind 127.0.0.1 --directory <out>/www &
+tools/e2e/down.sh --wipe; tools/e2e/repos.sh
+WEFT_E2E_SRV_A=0 WEFT_RELEASES_URL=http://127.0.0.1:4799 WEFT_RELEASE_VERSION=0.2.0 tools/e2e/up.sh; . tools/e2e/env.sh
+# The control plane stopped, and started again in $E with the environment it had (/proc/<pid>/environ) but for
+# WEFT_AGENT_TOKEN: each agent then calls with its server's own key. The same, between an install and a turn, is the restart.
+useradd -m -s /bin/bash wefttest          # their own public key in ~/.ssh/authorized_keys, and in /etc/sudoers.d/wefttest:
+#   wefttest ALL=(ALL) NOPASSWD:ALL
+#   Defaults:wefttest secure_path=<checkout>/tools/e2e:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+mkdir -p /run/sshd /run/systemd/system    # an sshd on 127.0.0.1:2223, by key alone; the install looks for the second
+```
+
+Where `/dev/net/tun` is root's alone (`ls -l`), start sshd under `unshare --mount --propagation private` with a node of mode
+0666 bound over it, as `tools/walk/machine.sh` does. Without that the runtime service cannot start, and the agent waits 90 s
+for it before its first call. Then, with `authorized_keys` read before and after each step:
+
+```sh
+$W servers connect 127.0.0.1 --port 2223 --user wefttest    # run the command it prints, which adds Weft's line
+$W servers install <id>                                     # the line goes within about a minute; the user's own stays
+$W projects create given --repo acme/site; $W deploy given --folder <a folder with an index.html>   # no key held: it serves
+$W servers install <id>                                     # exit 6: "holds no SSH key ...: `weft servers rotate-key <id>`"
+$W servers rotate-key <id>                                  # prints the command that adds the new key: run it, wait a turn
+$W servers install <id>                                     # the key is still there, the install works, the key goes again
+$W projects delete given; $W servers remove <id>            # "run `sudo weft-uninstall` on it": run it over ssh as wefttest
+$W servers install-script <id> | ssh -p 2223 wefttest@127.0.0.1 sudo bash       # another server, by the script: it goes too
+$W servers connect ... --keep-key; $W servers install <id>  # the line stays, and the list says "and keeps it"
+$W servers install <id> --keep-key                          # the same for one connected without it
+# the release's server stopped: install exits 7 and the line stays; started again, install works and the line goes
+# sshd stopped right after an install: the list says "no SSH key", and `weft activity` names the line to remove
+$W servers list; $W activity
+```
+
+Weft looks every 30 s, so a line that is to stay is looked for after 33 s or more. After each, the dashboard's Servers page
+and the Team page's Activity tab, signed in as a member, at 1280 and 375 pixels. At the end `weft-uninstall`, then the user,
+the sudoers file, the sshd and `/run/systemd/system` go.
+
+Last run 24 December 2026: see row 208.

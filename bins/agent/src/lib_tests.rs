@@ -3,11 +3,14 @@ use std::time::Duration;
 
 use serde_json::json;
 use weft_adapter_fakes::{FixtureSource, ManualClock, MemoryRuntime, ScriptedRunner};
-use weft_domain::{ConfigKind, DeploySpec};
+use weft_domain::{AppLimits, ConfigKind, DeploySpec, EnvTarget};
 use weft_ports::{ProcessStatus, Runtime};
 use weft_testkit::TempDir;
 
 use super::*;
+
+/// What a production is held to that sets nothing.
+pub(crate) const LIVE: AppLimits = AppLimits::for_environment(EnvTarget::Production);
 
 /// An agent whose control plane cannot be reached, on a server that has one routed revision with a worker.
 pub(crate) fn stranded<R: Runtime + Send + Sync + 'static>(data: &TempDir, runtime: Arc<R>) -> Agent {
@@ -258,7 +261,6 @@ fn a_dropped_agent_lets_go_of_its_apps_while_its_socket_still_listens() {
 
 #[test]
 fn a_preview_promoted_to_production_is_held_to_productions_limits_without_a_restart() {
-    use weft_domain::{AppLimits, EnvTarget};
     let data = TempDir::new("agent-limits");
     let runtime = Arc::new(MemoryRuntime::default());
     let agent = stranded(&data, Arc::clone(&runtime));
@@ -277,10 +279,16 @@ fn a_preview_promoted_to_production_is_held_to_productions_limits_without_a_rest
     let _ = agent.run_once();
     assert_eq!(limits(), Some(AppLimits::for_environment(EnvTarget::Production)));
     assert!(running(&runtime), "raised in place, not restarted");
-    // Production moves elsewhere: lowering what a running process may use could stop it, so it keeps its limits.
+    // Production moves elsewhere: it keeps the processor and the process count while it runs, and its memory while less
+    // could stop it.
     routes(&["preview"]);
+    runtime.set_used_mb("prj_1.rev_1.worker", 240);
     let _ = agent.run_once();
-    assert_eq!(limits(), Some(AppLimits::for_environment(EnvTarget::Production)));
+    assert_eq!(limits(), Some(LIVE));
+    runtime.set_used_mb("prj_1.rev_1.worker", 100);
+    let _ = agent.run_once();
+    assert_eq!(limits(), Some(AppLimits { memory_mb: 256, ..LIVE }));
+    assert!(running(&runtime), "lowered in place, not restarted");
 }
 
 #[path = "snapshot_tests.rs"]

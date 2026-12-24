@@ -14,6 +14,9 @@ use crate::names::{NameError, ProjectSlug};
 use crate::server::{Connection, ServerRecord, Standing};
 use crate::time::Timestamp;
 
+#[path = "memory.rs"]
+mod memory;
+pub use memory::{LEAST_MEMORY_MB, MOST_MEMORY_MB, MemoryFigure, MemoryFigureError, MemoryFigures};
 #[path = "waits.rs"]
 mod waits;
 pub use waits::{Behind, WorksOn};

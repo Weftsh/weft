@@ -10,7 +10,7 @@ import { address as addressOf, area, ask, check, CP, deploy, done, equal, quietl
 import { confirm, mail } from "../mail.mjs";
 import { newcomer, server } from "../team.mjs";
 
-area("failures", "A server that fails, and one that is removed");
+area("failures", "A server that fails, and one that is removed", { told: true });
 let [rut, h, i, host] = [];
 const one = async (id) => {
   const got = (await quietly(() => rut.weft("--json servers list", { code: 0 }))).json();
@@ -27,7 +27,7 @@ await step("alerts go to an address once it confirms, from the link mailed to it
   check(made.status >= 400, "a made-up token confirmed something");
   await rut.weft("alerts settings", { code: 0 });
   await rut.weft(["alerts", "add", "not an address"], { code: 3 });
-});
+}, { guarded: true });
 await step("a server that fails is mailed about, its app starts on the team's other server, and its return is mailed too", async () => {
   await repo("hold", {
     "package.json": { name: "hold", private: true, scripts: { start: "node server.js" } },
@@ -58,6 +58,6 @@ await step("a server that runs apps is not removed; one that runs none is, and i
   const after = await ask(`${CP}/v1/agent/routes?server=${h.id}`, { headers: { authorization: `Bearer ${h.held()}`, "x-weft-server": h.id }, who: "the removed server's agent" });
   equal(after.status, 403, "its key");
   await rut.weft(["servers", "install-script", h.id], { code: 5 });
-}, { timeout: 100_000 });
+}, { timeout: 100_000, guarded: true });
 await i?.die();
 done();

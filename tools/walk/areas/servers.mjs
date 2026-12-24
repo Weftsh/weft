@@ -17,7 +17,7 @@ import { area, ask, check, CP, deploy, done, E, equal, hostOf, includes, lacks, 
 import { howTheyRun, onOneLine } from "../agent-lines.mjs";
 import { alone, installKey, newcomer, server, settings } from "../team.mjs";
 
-area("servers", "A team's own servers");
+area("servers", "A team's own servers", { told: true });
 const kai = await newcomer("sv-kai");
 const list = async () => {
   const got = (await quietly(() => kai.weft("--json servers list", { code: 0 }))).json();
@@ -38,7 +38,7 @@ await step("a server is connected by its address, and its install script, printe
   equal((await quietly(() => run("bash", ["-n", `${SCRATCH}/install.sh`]))).code, 0, "bash reads it");
   const operators = fs.readFileSync(`${E}/agent-token`, "utf8").trim();
   lacks(b.script, operators, "the script, which holds the operator's agent token");
-});
+}, { guarded: true });
 await step("the server comes online with its own key, and a key opens nothing for another server or with a letter changed", async () => {
   await kai.weft("servers list", { code: 0 });
   const seen = await one(b.id);
@@ -52,7 +52,7 @@ await step("the server comes online with its own key, and a key opens nothing fo
   check((await call(b.key, "srv_a")).status !== 200, "its key read srv_a's routes");
   const lines = (await quietly(() => kai.weft("servers list", { code: 0 }))).out;
   lacks(lines, SRV_A, "the team's servers, which name the operator's");
-});
+}, { guarded: true });
 await step("labels say what a server takes; one that is neither is refused", async () => {
   await kai.weft(["servers", "label", b.id, "production,preview"], { });
   await kai.weft(["servers", "label", b.id, "prod,preview"], { });
@@ -66,7 +66,7 @@ await step("a team's app is placed on its own server, served there, and nowhere 
   await until("roam to answer on its server", async () => (await b.visit(host)).status === 200);
   equal((await b.visit(host)).text, "roam from home\n", "on its server");
   equal((await ask(`http://${host}/`, { to: "127.0.0.1:8080" })).status, 404, "on the operator's server");
-});
+}, { guarded: true });
 await step("on a server whose kernel has no IPv6, apps still run each in a container", async () => {
   // The walk gives pasta no IPv6 address (own-view.sh), so that apps run here as they do on a server; this agent is
   // started as such a server's is, with pasta as Weft calls it.
@@ -81,7 +81,7 @@ await step("on a server whose kernel has no IPv6, apps still run each in a conta
   const said = howTheyRun(ran.all);
   write(said.join("\n"));
   check(said.length === 2 && said.every((l) => / run in containers/.test(l)), `the agent printed: ${onOneLine(ran.all)}`);
-});
+}, { guarded: true });
 await step("diagnose says what it finds of a server, and what it could not ask over SSH", async () => {
   await kai.weft(["servers", "diagnose", b.id]);
 });
@@ -131,7 +131,7 @@ await step("a server's key is changed over SSH, or by installing it again: the a
   write(`installed again, its agent holds a key of its own again, the same as before: ${b.held() === own}`);
   equal((await at(own, "someone with a copy of its own key")).status, 401, "its own key, sent by another");
   equal((await at(key, "someone with a copy of the second install's key")).status, 401, "the second install's key, spent");
-}, { timeout: 120_000 });
+}, { timeout: 120_000, guarded: true });
 await step("edge mode: refused where a team has too few servers in a connected cloud", async () => {
   await kai.weft("edge", { code: 0 });
   await kai.weft("edge enable --cloud hetzner");

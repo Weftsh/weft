@@ -322,8 +322,8 @@ pub use output_conditions::{ConditionField, ConditionValue, OutputCondition, See
 pub use output_directory::{OutputDirectory, OutputDirectoryError};
 pub use output_within::OutputWithin;
 pub use placement::{
-    LabelError, Need, NoPlacement, PREVIEW_MEMORY_MB, PRODUCTION_MEMORY_MB, Placement, ServerCapacity,
-    ServerLabel, Work, capacities, place, place_new,
+    LabelError, MemoryFigure, MemoryFigureError, MemoryFigures, Need, NoPlacement, PREVIEW_MEMORY_MB,
+    PRODUCTION_MEMORY_MB, Placement, ServerCapacity, ServerLabel, Work, capacities, place, place_new,
 };
 pub use prebuild::*;
 pub use prerender::{BYPASS_COOKIE, Freshness, Prerender, REVALIDATE_HEADER, kept_header, kept_status};

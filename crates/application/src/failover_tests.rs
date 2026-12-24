@@ -118,6 +118,7 @@ impl World {
             root: None,
             access: AccessPolicy::default(),
             freeze: FreezePolicy::default(),
+            memory: weft_domain::MemoryFigures::default(),
             firewall: Firewall::default(),
             production_branch: "main".to_owned(),
             branch_previews_enabled: true,

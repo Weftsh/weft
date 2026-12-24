@@ -208,10 +208,12 @@ def verdict(comments, word, account):
 
 
 def ci(sha):
-    # `factory` waits for the labels and the verdicts, which are looked at here.
+    # `factory` waits for the labels and the verdicts, which are looked at here. `walk` is for QA to read, and is not CI
+    # (docs/working/rules.md). A job of CI's own by that name hides nothing: `gates` judges each, and is asked for below.
     # `mac` (mac.yml) counts once a Mac runs it: GitHub can be out of them, and ends a job no Mac took as cancelled.
     no_mac = lambda r: r["name"] == "mac" and (r["status"] == "queued" or r["conclusion"] == "cancelled")
-    runs = [r for r in every(f"{REPO}/commits/{sha}/check-runs", "check_runs") if r["name"] != "factory" and not no_mac(r)]
+    runs = every(f"{REPO}/commits/{sha}/check-runs", "check_runs")
+    runs = [r for r in runs if r["name"] not in ("factory", "walk") and not no_mac(r)]
     # A cancelled run that a newer one of its name replaced says nothing (specs/tla/BuildTime.tla). One that failed does.
     newest = {r["name"]: r["id"] for r in sorted(runs, key=lambda r: r["id"])}
     runs = [r for r in runs if r["conclusion"] != "cancelled" or r["id"] == newest[r["name"]]]

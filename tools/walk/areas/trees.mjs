@@ -6,7 +6,7 @@
 import { address, area, built, check, deploy, done, equal, includes, lacks, notHere, quietly, repo, run, sleep, step, until, weft, write } from "../lib.mjs";
 import { newcomer, server } from "../team.mjs";
 
-area("trees", "The folders a build and an app write");
+area("trees", "The folders a build and an app write", { told: true });
 let lea, box;
 const mine = () => ({ token: lea.token, as: "tr-lea" });
 const said = (one) => one.error ?? one.reason ?? JSON.stringify(one).slice(0, 400);
@@ -35,7 +35,7 @@ await step("a root directory that is a link is followed inside the repository, a
   write(`it says: ${said(out)}`);
   includes(said(out), "leads out of the repository");
   await answers("rooted", "from apps/web");
-}, { timeout: 200_000 });
+}, { timeout: 200_000, guarded: true });
 await step("so does an output directory, whether the repository or its build made the link", async () => {
   await project("outward", { "vercel.json": { outputDirectory: "dist" }, dist: { link: "/etc" }, "index.html": "x" });
   const one = await deploy("outward", [], { ...mine(), status: "failed" });
@@ -46,7 +46,7 @@ await step("so does an output directory, whether the repository or its build mad
   await repo("outward", { "vercel.json": { buildCommand: "mkdir -p made/site && echo '<h1>kept inside</h1>' > made/site/index.html && ln -s made/site dist", outputDirectory: "dist" }, "a.txt": "x" });
   await deploy("outward", [], mine());
   await answers("outward", "kept inside");
-}, { timeout: 200_000 });
+}, { timeout: 200_000, guarded: true });
 await step("a deploy file too big to read whole fails the build with its name; the next deploy goes on", async () => {
   await project("heavy", { "package.json": pkg(), "server.js": page, "page.txt": "light again\n", "vercel.json": `{ "headers": [], "x": "${"y".repeat(33 * 1024 * 1024)}" }` });
   const one = await deploy("heavy", [], { ...mine(), status: "failed" });
@@ -90,7 +90,7 @@ await step("what a build downloaded and cached is there for the next, production
   for (const args of [[], [], ["--branch", "main"]]) seen.push(/CACHE (\d+)/.exec(await buildLog("cached", (await deploy("cached", args, { ...mine(), status: null })).id))?.[1]);
   write(`three builds, each told how many came before it by its cache: ${seen.join(", ")}`);
   equal(seen.slice(0, 2), ["1", "2"], "what two builds found");
-}, { timeout: 200_000 });
+}, { timeout: 200_000, guarded: true });
 await step("a server whose disk is under its floor builds nothing new and keeps its apps up, and builds again once there is room", async () => {
   await quietly(() => box.stop(["running"]));
   // What a deleted project left is kept an hour, and goes first once there is no room: two hours ago, by its date.
@@ -128,6 +128,6 @@ await step("an image whose /etc is a link out of itself does not start, and says
   await project("noetc", { Dockerfile: `FROM docker.io/library/node:22-alpine AS whole\nRUN mkdir /made && cp -a /bin /lib /usr /made/ && ln -s ../../../../../../etc /made/etc && mkdir /made/tmp /made/proc /made/dev /made/sys && printf 'require("http").createServer((q,r)=>r.end("x")).listen(3000)' > /made/server.js\nFROM scratch\nCOPY --from=whole /made/ /\nEXPOSE 3000\nCMD ["/usr/local/bin/node", "/server.js"]\n` });
   const one = await deploy("noetc", [], { ...mine(), status: null });
   write(`it is ${one.status}: ${said(one).slice(0, 500)}`);
-}, { timeout: 200_000 });
+}, { timeout: 200_000, guarded: true });
 await box.stop();
 done();

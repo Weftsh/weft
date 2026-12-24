@@ -36,7 +36,9 @@ impl<R: Runtime> Runtime for FeaturesRuntime<R> {
     }
 
     fn limit(&self, id: &str, limits: AppLimits) -> Result<(), RuntimeError> {
-        self.0.limit(id, limits)
+        self.0.limit(id, limits)?;
+        self.1.limited(id, limits);
+        Ok(())
     }
 
     fn processes(&self) -> Result<Vec<(String, ProcessStatus)>, RuntimeError> {

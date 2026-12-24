@@ -9,7 +9,7 @@ import { close, person, settled, shot, sideways, signIn, words } from "../browse
 import { agentWith } from "../over-mcp.mjs";
 import { newcomer, server } from "../team.mjs";
 
-area("hygiene", "Server Hygiene & Patch Status: what is said of a server kept well, one behind and one that says too little");
+area("hygiene", "Server Hygiene & Patch Status: what is said of a server kept well, one behind and one that says too little", { told: true });
 const TIMER = "etc/systemd/system/timers.target.wants/apt-daily-upgrade.timer";
 /** An Ubuntu server's files as its packages leave them, each check on it answered and well; `spoiled` puts others there. */
 function host(name, spoiled = {}) {
