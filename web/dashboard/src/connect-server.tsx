@@ -5,7 +5,7 @@
 // where to look.
 
 import { call } from "@weft/sdk";
-import { Button, TextField } from "@weft/ui";
+import { Button, CheckboxField, TextField } from "@weft/ui";
 import { useState, type FormEvent } from "react";
 
 import { Advanced } from "./advanced.tsx";
@@ -22,10 +22,17 @@ export function ConnectServer({ onConnected }: { onConnected: (said: string) => 
     const fields = new FormData(form);
     const text = (name: string) => String(fields.get(name) ?? "").trim();
     const [host, user, port] = [text("host"), text("user"), text("port")];
+    // Sent either way: left out, the API keeps the key.
+    const keep_key = fields.has("keep_key");
     setError(undefined);
     setPending(true);
     try {
-      const made = await call("servers.connect", { host, ...(user ? { user } : {}), ...(port ? { port } : {}) });
+      const made = await call("servers.connect", {
+        host,
+        ...(user ? { user } : {}),
+        ...(port ? { port } : {}),
+        keep_key,
+      });
       onConnected(`Connected ${made.id} (${made.ssh}). Add Weft's key to it, then install Weft, from its row below.`);
     } catch (thrown) {
       setError(asApiError(thrown).message);
@@ -63,6 +70,14 @@ export function ConnectServer({ onConnected }: { onConnected: (said: string) => 
           placeholder="22"
           description="SSH's."
         />
+        <div className="sm:col-span-2">
+          <CheckboxField
+            name="keep_key"
+            value="yes"
+            label="Keep Weft's SSH key after the install"
+            description="Nothing routine needs it: builds, deploys and sleep go through the server's agent."
+          />
+        </div>
       </Advanced>
       <div>
         <Button
