@@ -3,11 +3,13 @@
 //! drain, a booking, a retirement and a failover read and change spreads in their own transactions under the same
 //! lock (`crate::pool`, `crate::moves`).
 
-use weft_domain::{ProjectId, ServerId, Spread, SpreadEvent, SpreadPhase, TeamId, Timestamp};
+use weft_domain::{
+    EnvTarget, Need, ProjectId, ServerId, Spread, SpreadEvent, SpreadPhase, TeamId, Timestamp,
+};
 use weft_ports::{ServerStoreError, SpreadStore};
 
 use crate::moves::{in_flight, under_way};
-use crate::pool::{locked, locked_for};
+use crate::pool::{locked, locked_for, megabytes};
 use crate::room::taken;
 use crate::servers::unavailable;
 use crate::{PgStores, corrupt, millis, readable, timestamp};
@@ -44,10 +46,10 @@ pub(crate) fn read(
 pub(crate) async fn spread_there(
     tx: &mut Tx,
     project: &ProjectId,
-    environment: weft_domain::EnvTarget,
+    environment: EnvTarget,
     server: &ServerId,
 ) -> Result<Option<SpreadPhase>, ServerStoreError> {
-    if environment != weft_domain::EnvTarget::Production {
+    if environment != EnvTarget::Production {
         return Ok(None);
     }
     let phase: Option<String> =
@@ -97,21 +99,23 @@ pub(crate) async fn drain(tx: &mut Tx, server: &ServerId) -> Result<(), ServerSt
     Ok(())
 }
 
-/// Whether `spread` may start, its home's placement holding `memory_mb`, read under the pool's lock: its server is
-/// active, the spread's team's as its home's is, and calling, with room for the app beside what is placed, booked and
-/// spread there (any room while its agent has not said its memory); no move of the app is in flight, none is under way
-/// onto or off its server, and the app has no spread there.
-async fn may_spread(
+/// What `spread` sets aside if it may start, its home's placement holding `home_mb`, read under the pool's lock: what
+/// the app needs on its server, by whether the agent there takes figures as this statement reads it. It may start where
+/// its server is active, the spread's team's as its home's is, and calling, gives the app no less than its home has, and
+/// has room for it beside what is placed, booked and spread there (any room while its agent has not said its memory); no
+/// move of the app is in flight, none is under way onto or off its server, and the app has no spread there.
+async fn may_set_aside(
     tx: &mut Tx,
     spread: &Spread,
-    home: &str,
-    memory_mb: i64,
+    (home, home_mb): (&str, u64),
     cutoff: Timestamp,
-) -> Result<bool, ServerStoreError> {
+) -> Result<Option<i64>, ServerStoreError> {
+    let need = Need::running_with(EnvTarget::Production, home_mb);
     sqlx::query_scalar(concat!(
-        "SELECT EXISTS (SELECT 1 FROM servers t JOIN servers h ON h.id = $3 \
+        "SELECT needed.mb FROM servers t JOIN servers h ON h.id = $3 \
+         CROSS JOIN LATERAL (SELECT CASE WHEN t.takes_memory THEN $6::bigint ELSE $7::bigint END AS mb) needed \
          WHERE t.id = $2 AND t.team = $4 AND h.team = $4 AND t.standing = 'active' AND t.last_seen > $5 \
-         AND (t.memory_mb IS NULL OR $6 + ",
+         AND needed.mb IS NOT NULL AND (t.memory_mb IS NULL OR needed.mb + ",
         taken!("$2"),
         " <= t.memory_mb) \
          AND NOT EXISTS (SELECT 1 FROM moves WHERE (",
@@ -119,15 +123,16 @@ async fn may_spread(
         " AND project = $1 AND environment = 'production') OR (",
         under_way!(),
         " AND (from_server = $2 OR to_server = $2))) \
-         AND NOT EXISTS (SELECT 1 FROM spreads WHERE project = $1 AND server = $2))"
+         AND NOT EXISTS (SELECT 1 FROM spreads WHERE project = $1 AND server = $2)"
     ))
     .bind(spread.project.as_str())
     .bind(spread.server.as_str())
     .bind(home)
     .bind(spread.team.as_str())
     .bind(millis(cutoff))
-    .bind(memory_mb)
-    .fetch_one(&mut **tx)
+    .bind(need.never_less(true).map(megabytes))
+    .bind(need.never_less(false).map(megabytes))
+    .fetch_optional(&mut **tx)
     .await
     .map_err(unavailable)
 }
@@ -142,12 +147,14 @@ impl SpreadStore for PgStores {
         .fetch_optional(&mut *tx)
         .await
         .map_err(unavailable)?;
-        let home = home.filter(|(server, _)| server != spread.server.as_str());
-        let may = match &home {
-            Some((server, memory_mb)) => may_spread(&mut tx, &spread, server, *memory_mb, cutoff).await?,
-            None => false,
+        let memory_mb = match home.filter(|(server, _)| server != spread.server.as_str()) {
+            Some((server, home_mb)) => {
+                let home_mb = u64::try_from(home_mb).map_err(|e| unavailable(corrupt("placements", e)))?;
+                may_set_aside(&mut tx, &spread, (&server, home_mb), cutoff).await?
+            }
+            None => None,
         };
-        let Some((_, memory_mb)) = home.filter(|_| may) else {
+        let Some(memory_mb) = memory_mb else {
             tx.rollback().await.map_err(unavailable)?;
             return Ok(false);
         };

@@ -168,6 +168,57 @@ fn spreads_to_the_server_with_the_most_room_that_may_take_it() {
     assert_eq!(choose_target(&home(), &[], &servers[..1], |_| true), None, "only its home");
 }
 
+/// shop at home on srv_1 with `memory_mb` set aside, asked of srv_2 with `free_mb` free: what the store answers
+/// (`weft_testkit::spread_store_figures`), and what is chosen among srv_2 alone.
+fn asked_of(memory_mb: u64, takes_memory: bool, free_mb: u64) -> Result<(), NoSpread> {
+    let home = Placement { memory_mb, ..home() };
+    let target = ServerCapacity { memory_total_mb: 4096, takes_memory, ..capacity("srv_2", 4096 - free_mb) };
+    let answer = spreadable(&home, &[], &target);
+    let chosen = choose_target(&home, &[], &[target], |_| true);
+    assert_eq!(chosen.is_some(), answer.is_ok(), "{answer:?}");
+    answer
+}
+
+#[test]
+fn a_spread_needs_what_its_home_has_where_the_agent_takes_figures_and_else_the_default() {
+    let no_room = |free_mb, need_mb| Err(NoSpread::NoRoom { server: server("srv_2"), free_mb, need_mb });
+    assert_eq!(asked_of(128, true, 200), Ok(()));
+    assert_eq!(asked_of(128, true, 100), no_room(100, 128));
+    assert_eq!(asked_of(128, false, 600), Ok(()));
+    assert_eq!(asked_of(128, false, 200), no_room(200, 512));
+    for takes_memory in [true, false] {
+        assert_eq!(asked_of(512, takes_memory, 512), Ok(()));
+        assert_eq!(asked_of(512, takes_memory, 511), no_room(511, 512));
+    }
+}
+
+#[test]
+fn a_production_never_spreads_where_the_agent_would_give_it_less_than_its_home() {
+    assert_eq!(asked_of(2048, true, 2100), Ok(()));
+    let less = asked_of(2048, false, 3000);
+    assert_eq!(less, Err(NoSpread::LessMemory { server: server("srv_2"), has_mb: 2048 }));
+    assert_eq!(
+        less.unwrap_err().to_string(),
+        "srv_2's agent is from before memory settings, and would give the app less than the 2048 MB it has"
+    );
+}
+
+#[test]
+fn a_small_production_spreads_first_where_the_agent_takes_its_figure() {
+    let small = Placement { memory_mb: 128, ..home() };
+    let newer = |reserved| ServerCapacity { takes_memory: true, ..capacity("srv_3", reserved) };
+    let chosen = |home: &Placement, reserved| {
+        choose_target(home, &[], &[capacity("srv_2", 0), newer(reserved)], |_| true)
+    };
+    assert_eq!(chosen(&small, 1848), Some(server("srv_3")), "200 MB free");
+    assert_eq!(chosen(&small, 1948), Some(server("srv_2")), "100 MB free: no other can take it");
+    assert_eq!(
+        chosen(&home(), 1024),
+        Some(server("srv_2")),
+        "one with the default goes by free memory alone"
+    );
+}
+
 #[test]
 fn a_spread_holds_its_room_from_its_start_until_it_is_gone() {
     let spreads = [

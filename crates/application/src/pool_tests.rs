@@ -126,6 +126,15 @@ fn counts_a_spread_as_one_of_its_servers_apps_holding_its_room() {
     );
 }
 
+#[test]
+fn a_server_takes_memory_figures_where_its_agent_does() {
+    let newer = ServerRecord { takes_memory: true, ..record("srv_new", 4096, &["prod"], 0) };
+    let records = [newer, record("srv_old", 4096, &["prod"], 0)];
+    let pool = pool_of(3, &[], &records, &Whereabouts::default(), None, Waiting::default(), NOW);
+    let taking: Vec<_> = pool.servers.iter().map(|s| (s.id.as_str(), s.takes_memory)).collect();
+    assert_eq!(taking, [("srv_new", true), ("srv_old", false)]);
+}
+
 /// A server takes spreads where its agent says it does and it takes productions (decision 0178), and the pool holds
 /// the spreads on its servers, not one on a server that has gone quiet.
 #[test]

@@ -56,6 +56,8 @@ pub struct PoolServer {
     /// Whether a production may spread to it (decision 0178): labelled for production, and its agent says it takes
     /// spreads.
     pub takes_spreads: bool,
+    /// Whether its agent holds each app to the figure its project says (decision 0257).
+    pub takes_memory: bool,
     /// What its team lets it take (decision 0024): an app is moved to it only while it takes the app's kind.
     pub labels: BTreeSet<ServerLabel>,
     /// Its processor's kind, as its agent said (decision 0094): no app goes from one kind to the other.
@@ -315,7 +317,7 @@ pub fn still_valid(decision: &Scaling, policy: &ScalingPolicy, pool: &Pool) -> b
                         s.state == PoolState::Active
                             && s.takes(*environment)
                             && s.runs_builds_of(home)
-                            && free(s) >= app.memory_mb
+                            && s.room_for(app).is_some()
                     })
                 })
         }
