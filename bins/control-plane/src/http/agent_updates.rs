@@ -39,7 +39,8 @@ pub(super) async fn update_for<S: Stores>(
     let why: Option<String> = hello.went_back.as_ref().map(|w| w.why.chars().take(LONGEST_REASON).collect());
     let went_back = hello.went_back.as_ref().zip(why.as_deref()).map(|(w, why)| (w.version.as_str(), why));
     let unanswered = hello.went_back.as_ref().is_some_and(|w| w.unanswered);
-    let apps_silent = hello.apps_silent.as_ref().map(|said| (&*said.version, how_many(&said.projects)));
+    let silent = hello.apps_silent.as_ref().map(|said| (&*said.version, each_once(&said.projects)));
+    let apps_silent = silent.as_ref().map(|(version, projects)| (*version, projects.as_slice()));
     let updates_itself = hello.updates_itself;
     let calling = Calling { server, team, runs, updates_itself, went_back, unanswered, apps_silent };
     match state.agent_updates().heard(calling).await {
@@ -54,9 +55,10 @@ pub(super) async fn update_for<S: Stores>(
     }
 }
 
-/// How many projects an agent names, each once.
-fn how_many(projects: &[Name]) -> usize {
-    projects.iter().map(|id| &**id).filter(|id| !id.is_empty()).collect::<BTreeSet<&str>>().len()
+/// The ids of the projects an agent names, each once, in its order.
+fn each_once(projects: &[Name]) -> Vec<&str> {
+    let mut named = BTreeSet::new();
+    projects.iter().map(|id| &**id).filter(|id| !id.is_empty() && named.insert(*id)).collect()
 }
 
 async fn rollout<S: Stores>(
