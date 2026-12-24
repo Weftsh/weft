@@ -51,7 +51,7 @@ impl<S: Stores> AppState<S> {
         };
         crate::loops::aside(async move {
             if let Err(error) = analytics.capture_boxed(vec![captured]).await {
-                eprintln!("analytics: {error}");
+                tracing::warn!(%error, "an analytics event was not sent");
             }
         });
     }

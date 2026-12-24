@@ -48,7 +48,7 @@ pub(super) async fn update_for<S: Stores>(
             Instruction::GoBack => Update::GoBack,
         }),
         Err(error) => {
-            eprintln!("{server}: the agent rollout did not answer its claim: {error}");
+            tracing::warn!(%server, %error, "the agent rollout did not answer a server's claim");
             None
         }
     }
