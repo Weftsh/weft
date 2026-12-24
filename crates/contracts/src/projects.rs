@@ -139,8 +139,8 @@ pub struct ProjectView {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pause_alerts_during_deploy: Option<bool>,
     /// Where production is served: its verified custom domain when it has one (the shortest, then the first by
-    /// name), else `https://<project>.<platform domain>`; for a private project, where its networks reach it,
-    /// `http://<project>.internal`.
+    /// name), else `https://<project>-<scope>.<platform domain>`, such as `https://shop-r7yy2576.apps.example.com`;
+    /// for a private project, where its networks reach it, `http://<project>.internal`.
     pub url: String,
     /// No public address (decision 0167): visitors are answered 404 on its names, and only the projects in its
     /// networks reach it, at `url`.

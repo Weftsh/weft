@@ -67,3 +67,15 @@ fn an_app_no_longer_routed_is_forgotten() {
     held.follow(&table(vec![]), &keys(&[]));
     assert_eq!(held.limits(&Upstreams::key("prj_1", "rev_1")), PREVIEW);
 }
+
+#[test]
+fn the_table_read_at_the_start_says_the_limits_until_the_first_followed_and_never_that_an_app_was_raised() {
+    let live = table(vec![route("rev_1", RouteEnvironment::Production)]);
+    let key = Upstreams::key("prj_1", "rev_1");
+    let held = Held::at_start(&live);
+    assert_eq!(held.limits(&key), PRODUCTION);
+    assert_eq!(held.limits(&Upstreams::key("prj_1", "rev_2")), PREVIEW);
+    assert_eq!(held.follow(&live, &keys(&["rev_1"])), keys(&["rev_1"]), "it may run with a preview's");
+    held.follow(&table(vec![]), &keys(&[]));
+    assert_eq!(held.limits(&key), PREVIEW, "no longer routed, it is forgotten");
+}

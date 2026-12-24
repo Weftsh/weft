@@ -30,7 +30,8 @@ export type DomainStatus = "waiting" | "elsewhere" | "certificate" | "live" | "h
 
 /** `DomainTarget`: where a project's production is reached, as a custom domain's DNS points at it (decision 0064). */
 export interface DomainTarget {
-  /** Production's own name on the platform domain, such as `shop.weft.sh`. */
+  /** Production's own name on the platform domain, `<project>-<scope>.<platform domain>`, such as
+   * `shop-r7yy2576.apps.example.com`. */
   readonly host: string;
   /** Whether Weft publishes `host` in DNS, so a subdomain may be a CNAME to it. Otherwise, and at a zone's
    * apex, a domain points at `addresses`. */
