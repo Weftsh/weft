@@ -3,7 +3,10 @@
 //! is removed, it sends what reaches it for them on to wherever production runs, and the server there believes who
 //! asked from it.
 
-use weft_domain::{CustomDomain, EnvTarget, MoveId, MovePhase, Placement, ProjectId, ServerId, Standing};
+use weft_domain::{
+    CustomDomain, EnvTarget, MoveId, MovePhase, Placement, Project, ProjectId, ServerId, ServerRecord,
+    Standing,
+};
 use weft_ports::{
     ActivityStore, Clock, DomainStore, Ids, MoveStore, ProjectStore, ServerStore, ServerStoreError,
     SpreadStore,
@@ -40,11 +43,17 @@ where
     /// each server counts, and only once it is over: one in flight forwards through its own window. One cancelled
     /// before its switch left production where it was, which no server forwards to itself; one ended after it, by a
     /// failure of the server it moved to (decision 0177), leaves its domains on the server it left, as one done does.
-    pub async fn lingering(&self) -> Result<Vec<Lingering>, MoveError> {
-        let pinned = self.pinned().await?;
-        let ids: Vec<ProjectId> = pinned.keys().cloned().collect();
-        let placements = self.servers.placements_of(&ids).await?;
-        Ok(self.lingering_among(&pinned, &placements).await?)
+    ///
+    /// Given what was read of the team before: its projects, its servers, and where its apps are placed.
+    pub async fn lingering(
+        &self,
+        projects: &[Project],
+        servers: &[ServerRecord],
+        placements: &[Placement],
+    ) -> Result<Vec<Lingering>, MoveError> {
+        let ids: Vec<ProjectId> = projects.iter().map(|project| project.id.clone()).collect();
+        let pinned = pinned_productions(self.domains, &ids, self.published).await?;
+        Ok(self.lingering_off(&pinned, placements, servers).await?)
     }
 
     /// The team's productions custom domains pin.
@@ -60,6 +69,20 @@ where
         pinned: &Pinned,
         placements: &[Placement],
     ) -> Result<Vec<Lingering>, ServerStoreError> {
+        // Asked for every routing table: most teams pin nothing, and need no servers read to say so.
+        if pinned.is_empty() {
+            return Ok(Vec::new());
+        }
+        self.lingering_off(pinned, placements, &self.servers.list(self.team).await?).await
+    }
+
+    /// `lingering_among`, given the team's servers too.
+    async fn lingering_off(
+        &self,
+        pinned: &Pinned,
+        placements: &[Placement],
+        servers: &[ServerRecord],
+    ) -> Result<Vec<Lingering>, ServerStoreError> {
         if pinned.is_empty() {
             return Ok(Vec::new());
         }
@@ -69,9 +92,8 @@ where
                 .find(|p| &p.project == project && p.environment == EnvTarget::Production)
                 .map(|p| p.server.clone())
         };
-        let records = self.servers.list(self.team).await?;
         let kept: Vec<ServerId> =
-            records.into_iter().filter(|r| r.standing != Standing::Retired).map(|r| r.id).collect();
+            servers.iter().filter(|r| r.standing != Standing::Retired).map(|r| r.id.clone()).collect();
         let ids: Vec<ProjectId> = pinned.keys().cloned().collect();
         let mut found = Vec::new();
         for moved in self.servers.last_off(&kept, &ids).await? {

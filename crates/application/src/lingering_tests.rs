@@ -22,7 +22,11 @@ fn pinned() -> World {
 
 impl World {
     fn lingering(&self) -> Vec<(String, String, String, Vec<String>)> {
-        let found = block_on(self.moving().lingering()).unwrap();
+        let team = self.moving().team;
+        let projects = block_on(self.projects.list(team)).unwrap();
+        let servers = block_on(self.servers.list(team)).unwrap();
+        let placements = block_on(self.servers.placements()).unwrap();
+        let found = block_on(self.moving().lingering(&projects, &servers, &placements)).unwrap();
         found
             .into_iter()
             .map(|l| {
