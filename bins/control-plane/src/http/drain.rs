@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use axum::extract::{Path, State};
 use axum::{Extension, Json};
 use weft_contracts::{DomainView, ErrorCode, MoveView, ServerDrained, ServerUndrained};
-use weft_domain::{Caller, EnvTarget, Move, ServerId, TeamId};
+use weft_domain::{Caller, EnvTarget, Move, Placement, Project, ProjectId, ServerId, ServerRecord, TeamId};
 use weft_ports::{ProjectStore, ServerStore};
 
 use super::Team;
@@ -82,7 +82,11 @@ pub(super) async fn forwarded_by<S: Stores>(
     team: &TeamId,
     server: &str,
 ) -> Result<Vec<DomainView>, Failure> {
-    let forwarded = forwarded(state, team).await?;
+    let projects = state.projects.list(team).await.map_err(unavailable)?;
+    let servers = state.servers.list(team).await.map_err(unavailable)?;
+    let ids: Vec<ProjectId> = projects.iter().map(|p| p.id.clone()).collect();
+    let placements = state.servers.placements_of(&ids).await.map_err(unavailable)?;
+    let forwarded = forwarded(state, team, &projects, &servers, &placements).await?;
     Ok(forwarded
         .into_iter()
         .find(|(id, _)| id.as_str() == server)
@@ -91,18 +95,17 @@ pub(super) async fn forwarded_by<S: Stores>(
 }
 
 /// The custom domains each of the team's servers forwards on for productions that moved off it, each with the
-/// record it needs at the server production runs on now.
+/// record it needs at the server production runs on now. Given the team's projects, its servers and where its apps are
+/// placed, which it does not read again.
 pub(super) async fn forwarded<S: Stores>(
     state: &AppState<S>,
     team: &TeamId,
+    projects: &[Project],
+    servers: &[ServerRecord],
+    placements: &[Placement],
 ) -> Result<BTreeMap<ServerId, Vec<DomainView>>, Failure> {
-    let lingering = state.moving(team).lingering().await?;
+    let lingering = state.moving(team).lingering(projects, servers, placements).await?;
     let mut forwarded: BTreeMap<ServerId, Vec<DomainView>> = BTreeMap::new();
-    if lingering.is_empty() {
-        return Ok(forwarded);
-    }
-    let projects = state.projects.list(team).await.map_err(unavailable)?;
-    let servers = state.servers.list(team).await.map_err(unavailable)?;
     let records = state.domain_records();
     for forward in lingering {
         let Some(project) = projects.iter().find(|p| p.id == forward.project) else { continue };
