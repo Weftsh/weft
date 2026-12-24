@@ -51,6 +51,15 @@ env:
 
 jobs:
   control-plane:
+    strategy:
+      fail-fast: false
+      matrix:
+        settings:
+          - "today"
+          - "--config profile.release.package.weft-control-plane.codegen-units=16"
+          - "--config profile.release.package.weft-control-plane.codegen-units=16 --config profile.release.lto=false"
+          - "--config profile.release.codegen-units=16 --config profile.release.lto=false"
+          - "--config profile.release.package.weft-control-plane.codegen-units=64 --config profile.release.lto=false"
     runs-on: ${{ vars.WEFT_LINUX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 25
     env:
@@ -75,21 +84,28 @@ jobs:
         with:
           target: x86_64-unknown-linux-musl
       - name: Build
+        env:
+          SETTINGS: ${{ matrix.settings }}
         run: |
           target_flags="CARGO_TARGET_$(echo "$TARGET" | tr 'a-z-' 'A-Z_')_RUSTFLAGS"
           export RUSTFLAGS="${!target_flags:-} --remap-path-prefix=$GITHUB_WORKSPACE=/weft --remap-path-prefix=$HOME/.cargo=/cargo --remap-path-prefix=$HOME/.rustup=/rustup"
-          cargo build --release --locked --target "$TARGET" -p weft-control-plane
+          settings=()
+          [ "$SETTINGS" = today ] || read -ra settings <<< "$SETTINGS"
+          started=$SECONDS
+          cargo build --release --locked --target "$TARGET" -p weft-control-plane "${settings[@]}"
+          echo "::notice title=seconds::$SETTINGS: $((SECONDS - started)) s, $(stat -c %s "target/$TARGET/release/weft-control-plane") bytes"
           file "target/$TARGET/release/weft-control-plane"
           grep -aqF "$WEFT_RELEASE_PUBLIC_KEY" "target/$TARGET/release/weft-control-plane" || {
             echo "::error::the control plane was built without Weft's release key"
             exit 1
           }
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: control-plane
-          path: target/${{ env.TARGET }}/release/weft-control-plane
-          retention-days: 30
-          if-no-files-found: error
+      - name: Paths of this machine in it
+        env:
+          SETTINGS: ${{ matrix.settings }}
+        run: |
+          strings -a "target/$TARGET/release/weft-control-plane" > all.txt
+          { grep -oE '/home/runner[[:graph:]]*' all.txt || true; } | sort -u > paths.txt
+          echo "::notice title=paths::$SETTINGS: $(grep -c /home/runner all.txt || true) lines, $(wc -l < paths.txt) different: $(head -c 3000 paths.txt | tr '\n' ' ')"
 
   web:
     runs-on: ${{ vars.WEFT_LINUX_RUNNER || 'ubuntu-latest' }}
