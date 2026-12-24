@@ -35,7 +35,7 @@ cargo nextest run -p weft-features --no-capture   # the Cucumber features in spe
 WEFT_FEATURE=replicas cargo nextest run -p weft-features --no-capture   # only the features whose file name holds it
 tools/warm.sh              # a fresh cloud session in about a minute: the cargo-nextest CI uses, ready-made, and main's compiled dependencies as `target`, when there is none and `warm.yml` made them on main for these manifests (decision 0253); else one line says why, and the build works as before. Also as a Claude cloud environment's setup script (the documentation does not say whether the repository is there before it runs: on 2026-12-23 it was; without it only cargo-nextest is put in place)
 git config core.hooksPath .githooks # once per clone: `cargo xtask pre-commit` before each commit, no push to a red main
-tools/pin-actions.sh       # each action the workflows use at its newest release's commit, as they must name it (decision 0215)
+tools/pin-actions.sh       # each action the workflows and our own actions use at its newest release's commit, as they must name it (decision 0215)
 tools/second-tree.sh <ref> <folder>   # `main`, or any commit, beside a change: a worktree with a `target/` of its own that never runs what this tree built (build there before you start a program: it brings none); one that shares `CARGO_TARGET_DIR` or is given a copy of `target/` by hand does
 tools/ci-wait.sh           # after every push to main: waits for its CI run; when red, says what failed and exits 1
 WEFT_TOKEN=$(openssl rand -hex 32) cargo run -p weft-control-plane   # the API on 127.0.0.1:4700, data in memory

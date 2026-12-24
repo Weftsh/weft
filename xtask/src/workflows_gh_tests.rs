@@ -170,3 +170,20 @@ fn a_release_stops_at_the_question_github_did_not_answer() {
         );
     }
 }
+
+/// The walk's steps passed here once they had moved from heavy.yml into an action (#681).
+#[test]
+fn reads_the_steps_of_a_workflow_and_of_an_action_of_ours() {
+    let root = std::env::temp_dir().join(format!("xtask-gh-answer-{}", std::process::id()));
+    let step =
+        "runs:\n  using: composite\n  steps:\n    - shell: bash\n      run: echo \"open: $(gh api pulls)\"\n";
+    for file in [".github/workflows/heavy.yml", ".github/actions/walk/action.yml"] {
+        let path = root.join(file);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, step).unwrap();
+        let found = super::loses_githubs_answer(&root, &[file.to_owned()]);
+        assert_eq!(found.len(), 1, "{file}: {found:?}");
+        assert!(found[0].starts_with(&format!("{file}:5: ")), "{found:?}");
+    }
+    std::fs::remove_dir_all(&root).unwrap();
+}

@@ -20,19 +20,22 @@ pub(super) fn problems(name: &str, text: &str, jobs: &[Job]) -> Vec<(usize, Stri
     if SHIPS.contains(&name) {
         return Vec::new();
     }
+    jobs.iter().flat_map(|job| uncached(text, &job.steps)).collect()
+}
+
+/// The same for the steps of one job, or of an action, in `text`.
+pub(super) fn uncached(text: &str, steps: &[JobStep]) -> Vec<(usize, String)> {
     let text = strip_hash_comments(text);
     let lines: Vec<&str> = text.lines().collect();
     let mut found = Vec::new();
-    for job in jobs {
-        let mut before: Option<&JobStep> = None;
-        for step in &job.steps {
-            if downloads_a_release(step)
-                && let Some(problem) = not_cached(step, before, &lines)
-            {
-                found.push((step.line, format!("{problem} (docs/working/gates.md, \"CI budget\")")));
-            }
-            before = Some(step);
+    let mut before: Option<&JobStep> = None;
+    for step in steps {
+        if downloads_a_release(step)
+            && let Some(problem) = not_cached(step, before, &lines)
+        {
+            found.push((step.line, format!("{problem} (docs/working/gates.md, \"CI budget\")")));
         }
+        before = Some(step);
     }
     found
 }

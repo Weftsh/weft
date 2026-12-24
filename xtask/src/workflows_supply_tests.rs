@@ -226,3 +226,29 @@ fn holds_this_repositorys_own_workflows() {
     }
     assert!(read >= 8, "{read} workflows read");
 }
+
+/// With no action named, the script looks for a newer release of each one in use, those an action of ours uses too.
+#[test]
+fn the_pin_script_reads_the_actions_an_action_of_ours_uses() {
+    let root = std::env::temp_dir().join(format!("xtask-pin-actions-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let (old, new) = ("a".repeat(40), "b".repeat(40));
+    let git = format!("#!/bin/sh\nprintf '{new}\\trefs/tags/v1.2.4\\n'\n");
+    for (file, text) in [
+        ("tools/pin-actions.sh", include_str!("../../tools/pin-actions.sh").to_owned()),
+        ("bin/git", git),
+        (".github/workflows/ci.yml", format!("      - uses: some/workflow@{old} # v1.2.3\n")),
+        (".github/actions/ours/action.yml", format!("    - uses: some/action@{old} # v1.2.3\n")),
+    ] {
+        let path = root.join(file);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+    let script = "chmod +x \"$1/bin/git\" && PATH=\"$1/bin:$PATH\" bash \"$1/tools/pin-actions.sh\"";
+    let out = std::process::Command::new("bash").args(["-c", script, "_"]).arg(&root).output().unwrap();
+    std::fs::remove_dir_all(&root).unwrap();
+    let said = String::from_utf8(out.stdout).unwrap();
+    for name in ["workflow", "action"] {
+        assert!(said.contains(&format!("+ some/{name}@{new} # v1.2.4")), "{name}: {said}");
+    }
+}

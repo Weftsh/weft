@@ -99,6 +99,18 @@ fn refuses_a_bash_script_started_with_sh() {
     refused("dash", "    - shell: bash\n      run: sh tools/ours.sh\n", FIRST + 1, "under dash");
 }
 
+/// What stopped a deploy in a workflow (#628) would stop what uses an action too.
+#[test]
+fn refuses_a_downloaded_release_with_no_cached_copy() {
+    let install = "uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6\n      with:\n        tool: cargo-deny@0.22.3\n";
+    refused("download", &format!("    - {install}"), FIRST, "no cached copy");
+    let cache = format!(
+        "    - id: tools\n      uses: {PINNED}\n      with:\n        path: ~/.cargo/bin/cargo-deny\n        key: tools-cargo-deny@0.22.3\n"
+    );
+    let cached = format!("{cache}    - if: steps.tools.outputs.cache-hit != 'true'\n      {install}");
+    assert_eq!(said("cached", &cached), Vec::<String>::new());
+}
+
 /// Each rule above reads the steps, so an action with none it can find would pass them all.
 #[test]
 fn refuses_an_action_whose_steps_it_cannot_read() {

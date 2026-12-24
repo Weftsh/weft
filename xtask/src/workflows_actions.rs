@@ -1,19 +1,17 @@
 //! An action of this repository (`.github/actions/<name>`) holds steps a workflow would else hold itself, so it is held
 //! to what a workflow's steps are: actions named by their commit, checkouts that keep no token, scripts that lose no
-//! failure, pnpm from `web/`, and no bash script started with `sh` (decision 0215). What differs: a `run` in an action
-//! says its own `shell: bash`, as an action has no `defaults:`. And a workflow, or another action, names only one that
-//! is there, where these rules read it.
+//! failure, releases that come from a cache first, pnpm from `web/`, and no bash script started with `sh` (decision
+//! 0215). What differs: a `run` in an action says its own `shell: bash`, as an action has no `defaults:`. And a
+//! workflow, or another action, names only one that is there, where these rules read it.
 
 use std::path::Path;
 
-use super::super::{problems as pnpm_problems, sh_scripts, unquote};
-use super::downloads::own_key;
+use super::super::{ACTIONS as DIR, problems as pnpm_problems, sh_scripts, unquote};
+use super::downloads::{own_key, uncached};
 use super::supply::{keeps_the_token, unpinned, uses};
 use super::{JobStep, ends_yaml_block, parse_job_body, steps};
 use crate::scan::strip_hash_comments;
 
-/// Where our own actions are.
-const DIR: &str = ".github/actions";
 /// The names GitHub looks for in an action's folder.
 const FILES: [&str; 2] = ["action.yml", "action.yaml"];
 
@@ -62,6 +60,7 @@ fn problems(root: &Path, text: &str) -> Vec<(usize, String)> {
     let mut found = unpinned(text);
     found.extend(own.iter().filter_map(keeps_the_token));
     found.extend(no_bash(text, &own));
+    found.extend(uncached(text, &own));
     found.extend(steps::loses_a_failure(text));
     found.extend(pnpm_problems(text));
     found.extend(sh_scripts::problems(root, text));
