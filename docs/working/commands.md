@@ -50,6 +50,7 @@ pnpm --dir web install && pnpm --dir web/site dev    # weft.sh, the marketing si
 pnpm --dir web/site run live   # every page of https://weft.sh and app.weft.sh's first, as deployed: a picture of each at 1280 and 375 in web/site/live, and what is broken named (or name a local site and dashboard after it)
 pnpm --dir web/dashboard build && WEFT_DASHBOARD_DIR=web/dashboard/out WEFT_TOKEN=... cargo run -p weft-control-plane   # the dashboard at 127.0.0.1:4700
 pnpm --dir web/dashboard test   # its features in Chrome against the real control plane (after the build and `cargo build -p weft-control-plane`)
+node web/dashboard/tests/again.mjs deployments.feature:49   # one scenario or more (the line of `Scenario:` or of a row of `Examples`) ten times, each on a new control plane, and in how many runs each failed: does it hold? `--runs`, `--seconds` (180), `--json <file>`; needs what the line above does
 WEFT_E2E_DATABASE_DELAY_MS=70 tools/e2e/up.sh   # the stack with its database 70 ms a trip away, as production's is: what a visitor waits for there (tools/factory/stack.sh up takes it too)
 node web/dashboard/scripts/api-timing.mjs [base] [login]   # against that stack: each call a dashboard page makes when it opens, four times, lowest and highest in ms (flow-timing.mjs beside it times the pages)
 pnpm --dir web/app-sdk test && pnpm --dir web/app-sdk typecheck   # @weftsh/app, the SDK an app imports (decision 0105)
