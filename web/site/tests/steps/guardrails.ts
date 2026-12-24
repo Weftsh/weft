@@ -17,7 +17,7 @@ import {
 } from "@weft/guardrails";
 import { expect, type Page } from "@playwright/test";
 
-import { DESKTOP, PATHS, Then, When } from "./common";
+import { PATHS, Then, When } from "./common";
 
 const CALC = "/tools/vercel-calculator?team_seats=3&monthly_bandwidth_gb=200";
 
@@ -42,6 +42,8 @@ interface Tour {
   runTogether: string[];
   stretched: string[];
   small: string[];
+  heroes: number;
+  laidOut: string[];
   sideways: string[];
   wrappedHeaders: string[];
   /** What the words of every page take together, in pixels: in the web fonts, and in their stand-ins. */
@@ -93,7 +95,25 @@ async function walk(page: Page, path: string, seen: Tour) {
   // The rest of the page's requests end meanwhile, in place of waiting for them first; then what they drew is judged.
   await page.waitForLoadState("networkidle");
   await controls(1280);
+  await layout(page, path, seen);
   for (const words of await runTogether(page)) seen.runTogether.push(`${path}: "${words}"`);
+}
+
+/** The room around a page's hero, and whether its splits are two columns, on a laptop. */
+async function layout(page: Page, path: string, seen: Tour) {
+  // The bundler may put site.css after a page's own styles, where `.wrap` and `.section` undo a lone class of theirs.
+  const laid = await page.evaluate(() => {
+    const styles = (selector: string) => [...document.querySelectorAll(selector)].map((one) => getComputedStyle(one));
+    return {
+      heroes: styles("main .hero").map((hero) => [parseFloat(hero.paddingTop), parseFloat(hero.paddingBottom)]),
+      splits: styles("main .split").map((split) => split.display),
+    };
+  });
+  seen.heroes += laid.heroes.length;
+  for (const [top = 0, bottom = 0] of laid.heroes) {
+    if (top < 32 || bottom < 56) seen.laidOut.push(`${path}: its hero has ${top}px over it and ${bottom}px under it`);
+  }
+  if (laid.splits.some((display) => display !== "grid")) seen.laidOut.push(`${path}: a split is one column`);
 }
 
 When("a visitor opens each marketing and tools page under the guardrails", async ({ page }) => {
@@ -105,6 +125,8 @@ When("a visitor opens each marketing and tools page under the guardrails", async
     runTogether: [],
     stretched: [],
     small: [],
+    heroes: 0,
+    laidOut: [],
     sideways: [],
     wrappedHeaders: [],
     room: { web: {}, standIns: {} },
@@ -196,28 +218,10 @@ Then("everything a visitor taps by itself is at least 24 pixels each way", () =>
   expect.soft(tour.current!.small, "too small to tap").toEqual([]);
 });
 
-Then("no hero touches what is around it, and what is laid out side by side is so on a laptop", async ({ page }) => {
-  await page.setViewportSize(DESKTOP);
-  const found: string[] = [];
-  let heroes = 0;
-  for (const path of GUARD_PATHS) {
-    await page.goto(path);
-    // The bundler may put site.css after a page's own styles, where `.wrap` and `.section` undo a lone class of theirs.
-    const laid = await page.evaluate(() => {
-      const styles = (selector: string) => [...document.querySelectorAll(selector)].map((one) => getComputedStyle(one));
-      return {
-        heroes: styles("main .hero").map((hero) => [parseFloat(hero.paddingTop), parseFloat(hero.paddingBottom)]),
-        splits: styles("main .split").map((split) => split.display),
-      };
-    });
-    heroes += laid.heroes.length;
-    for (const [top = 0, bottom = 0] of laid.heroes) {
-      if (top < 32 || bottom < 56) found.push(`${path}: its hero has ${top}px over it and ${bottom}px under it`);
-    }
-    if (laid.splits.some((display) => display !== "grid")) found.push(`${path}: a split is one column`);
-  }
-  expect(heroes, "pages with a hero").toBeGreaterThan(0);
-  expect(found).toEqual([]);
+Then("no hero touches what is around it, and what is laid out side by side is so on a laptop", () => {
+  expect(tour.current, "the guardrails When ran").toBeDefined();
+  expect(tour.current!.heroes, "pages with a hero").toBeGreaterThan(0);
+  expect(tour.current!.laidOut).toEqual([]);
 });
 
 Then("no visible prose holds a Markdown backtick", () => {
