@@ -60,6 +60,7 @@ fn sends_a_batch_with_the_key_by_team_with_its_properties_and_time() {
             (Some("signed_in"), Some("weft-contract"))
         );
         assert_eq!(sent["properties"]["utm_source"], "x");
+        assert_eq!(sent["properties"]["took_ms"], 12, "a number, or PostHog has no slowest twentieth of it");
         assert_eq!(sent["timestamp"], "1970-01-01T00:00:01.000Z");
     });
 }

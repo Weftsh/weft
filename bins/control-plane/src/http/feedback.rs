@@ -132,8 +132,13 @@ pub(super) async fn submit<S: Stores>(
             ("team".to_owned(), team.to_string()),
             ("by".to_owned(), by.to_owned()),
         ]);
-        let event =
-            Captured { event: EVENT_NAME.to_owned(), distinct_id: team.to_string(), properties, at: now };
+        let event = Captured {
+            event: EVENT_NAME.to_owned(),
+            distinct_id: team.to_string(),
+            properties,
+            numbers: BTreeMap::new(),
+            at: now,
+        };
         crate::loops::aside(async move {
             if let Err(error) = analytics.capture_boxed(vec![event]).await {
                 tracing::error!(%error, "feedback was not sent on");
