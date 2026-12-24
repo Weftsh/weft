@@ -137,6 +137,11 @@ fn emails_are_replaced() {
         ("ada@example.com's invitation", "[email] invitation"),
         ("root@box refused, (ada@bücher.example)", "[email] refused, ([email])"),
         ("5 @ 3", "5 @ 3"),
+        // As a URL writes it.
+        ("no account ada%40example.com", "no account [email]"),
+        ("GET /invites/ada%40example.com/accept failed", "GET [email] failed"),
+        ("GET /invites?email=ada%40example.com&team=a: 404", "GET [email]: 404"),
+        ("5 %40 3, 40% of 100%", "5 %40 3, 40% of 100%"),
     ]);
 }
 
@@ -208,6 +213,24 @@ fn what_is_shaped_like_a_key_is_replaced() {
 }
 
 #[test]
+fn a_credential_is_replaced_whatever_the_word_before_it_is_part_of() {
+    becomes(&[
+        ("GET /x?as=ada%40example.com&auth=Bearer hunter2", "GET [email] [token]"),
+        ("GET /x?as=ada@example.com&auth=Bearer hunter2", "GET [email] [token]"),
+        ("sent for ada%40example.com:Bearer hunter2", "sent for [email] [token]"),
+        ("GET https://shop.example.com/?auth=Bearer hunter2", "GET [url] [token]"),
+        ("weft_auth=Bearer hunter2", "weft_auth=[token] [token]"),
+        ("bearer: Bearer hunter2", "bearer: [token]"),
+        // What a setting holds goes on where an email cannot.
+        ("ada%40example.com&WEFT_KEY=hunt(hunter2 next", "[email] next"),
+        ("ada@example.com&WEFT_KEY=hunt(hunter2 next", "[email] next"),
+        // And an email starts before what a credential does.
+        ("ada&bearer=x@example.com", "[email]"),
+        ("ada&weft_a=x@example.com", "[email]"),
+    ]);
+}
+
+#[test]
 fn a_long_text_is_cut_once_it_is_clean_and_never_inside_a_character() {
     let long = "é ".repeat(501);
     assert_eq!(message(&long), "é ".repeat(500));
@@ -225,6 +248,33 @@ fn a_text_with_a_quote_on_each_of_its_lines_is_cleaned_in_one_go() {
     // Looked for from each quote on, the mark that ends it would take minutes here.
     let lines = " 'a\n".repeat(200_000);
     assert_eq!(message(&lines).chars().count(), MOST_CHARS);
+}
+
+#[test]
+fn a_long_line_is_cleaned_in_time_that_grows_with_its_length() {
+    // Each mark a rule looks for and each word it reads, over and over. A rule that reads on to the end of the line, or to
+    // the next space, before it knows that it has to takes minutes over some of them. Side by side and not waited for, so
+    // that such a rule fails in seconds, with every line it is slow on.
+    let mut left = vec![
+        "\"a\" ", "a=a&", "'", "`", "\"", "\\\"", "bearer ", "bearer/", "aaaaaa:", "weft_a=", "a@", "a%40",
+        "1.", "a:", "://",
+    ];
+    let (done, cleaned) = std::sync::mpsc::channel();
+    for piece in left.clone() {
+        let done = done.clone();
+        std::thread::spawn(move || {
+            message(&piece.repeat(400_000 / piece.len()));
+            done.send(piece)
+        });
+    }
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while !left.is_empty() {
+        let rest = end.saturating_duration_since(std::time::Instant::now());
+        let Ok(piece) = cleaned.recv_timeout(rest) else {
+            panic!("400 KB on one line, not cleaned: {left:?}")
+        };
+        left.retain(|other| *other != piece);
+    }
 }
 
 /// Text made of what the rules look at, so that they meet: any text rarely has two of them side by side.
@@ -273,7 +323,8 @@ fn told() -> impl Strategy<Value = String> {
     let ip = prop_oneof![v4.clone(), v6.clone(), short_v6.clone(), v6.prop_map(|ip| format!("[{ip}]"))];
     prop_oneof![
         name().prop_filter("a host's name", |name| is_hostname(name)),
-        ("[a-z0-9.+_'-]{0,8}[a-z0-9]", name()).prop_map(|(who, at)| format!("{who}@{at}")),
+        ("[a-z0-9.+_'-]{0,8}[a-z0-9]", "@|%40", name())
+            .prop_map(|(who, mark, at)| format!("{who}{mark}{at}")),
         ip,
         (v4, any::<u16>()).prop_map(|(ip, port)| format!("{ip}:{port}")),
         (short_v6, any::<u16>()).prop_map(|(ip, port)| format!("[{ip}]:{port}")),
@@ -298,5 +349,13 @@ proptest! {
     ) {
         let once = message(&format!("{before} {told} {after}"));
         prop_assert!(!once.contains(&told), "{told:?} is in {once:?}");
+    }
+
+    #[test]
+    fn a_credential_after_what_names_a_person_or_a_place_is_never_in_what_comes_out(
+        before in any_text(), told in told(), between in "[&?/:;, ](auth=)?", word in "(B|b)earer[:=]{0,2} |WEFT_A=[(<]?",
+    ) {
+        let once = message(&format!("{before} {told}{between}{word}hunter2"));
+        prop_assert!(!once.contains("hunter2"), "{once:?}");
     }
 }

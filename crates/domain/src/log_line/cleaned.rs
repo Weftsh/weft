@@ -76,27 +76,54 @@ pub(super) fn holds_a_key(text: &str) -> bool {
 fn round(text: &str) -> String {
     let last = ['"', '\'', '`'].map(|mark| (mark, last_closing(text, mark)));
     let text = replaced(text, QUOTED, |text, from| quote(text, from, &last));
-    let text = replaced(&text, URL, url);
-    let text = replaced(&text, EMAIL, email);
-    let text = replaced(&text, KEY, bearer);
-    let text = replaced(&text, KEY, cookie);
+    // These read the same text. One after the other, the first would take away the word the next one looks for: an email
+    // written into a query goes with all of it, and a `Bearer` at its end says that a token follows.
+    let mut found = spans(&text, KEY, bearer);
+    found.extend(spans(&text, KEY, cookie));
+    found.extend(spans(&text, URL, url));
+    found.extend(spans(&text, EMAIL, email));
+    let text = without(&text, found);
     let text = replaced(&text, KEY, key);
     let text = replaced(&text, KEY, long_run);
     let text = replaced(&text, ADDRESS, address);
     kept_chars(&replaced(&text, HOST, host), MOST_CHARS)
 }
 
-/// `text` with each span `next` finds from a place on replaced by `word`. An `'s` after one goes with it, or its quote,
-/// which then follows a bracket, would read as one that opens.
-fn replaced(text: &str, word: &str, next: impl Fn(&str, usize) -> Option<Span>) -> String {
-    let mut out = String::with_capacity(text.len());
+/// `text` with each span `next` finds from a place on replaced by `word`.
+fn replaced(text: &str, word: &'static str, next: impl Fn(&str, usize) -> Option<Span>) -> String {
+    without(text, spans(text, word, next))
+}
+
+/// Each span `next` finds from a place on, with the `word` for it. An `'s` after one goes with it, or its quote, which
+/// then follows a bracket, would read as one that opens.
+fn spans(
+    text: &str,
+    word: &'static str,
+    next: impl Fn(&str, usize) -> Option<Span>,
+) -> Vec<(Span, &'static str)> {
+    let mut found = Vec::new();
     let mut from = 0;
     while let Some((start, end)) = next(text, from).filter(|(_, end)| *end > from) {
-        out.push_str(part(text, from, start));
-        out.push_str(word);
         let rest = part(text, end, text.len());
         let owned = word != QUOTED && rest.starts_with('\'');
         from = if owned { end + length_of(rest, |c| c == '\'' || c.is_alphanumeric()) } else { end };
+        found.push(((start, from), word));
+    }
+    found
+}
+
+/// `text` with each span replaced by its word. Those that overlap go as one, under the word of the one that starts first,
+/// or of the one named first when they start together.
+fn without(text: &str, mut found: Vec<(Span, &str)>) -> String {
+    found.sort_by_key(|((start, _), _)| *start);
+    let mut out = String::with_capacity(text.len());
+    let mut from = 0;
+    for ((start, end), word) in found {
+        if start >= from {
+            out.push_str(part(text, from, start));
+            out.push_str(word);
+        }
+        from = from.max(end);
     }
     out.push_str(part(text, from, text.len()));
     out
@@ -153,11 +180,12 @@ fn quote(text: &str, from: usize, last: &[(char, Option<usize>)]) -> Option<Span
 /// rest of it, and every line up to the one with the last mark that could close it: which of those between open and which
 /// close is then anyone's guess.
 fn end_of_quote(text: &str, start: usize, mark: char, last: Option<usize>) -> usize {
-    let line_end = |from: usize| from + length_of(part(text, from, text.len()), |c| c != '\n');
-    let end = line_end(start);
-    if let Some(closed) = closing(part(text, start, end), mark) {
+    // The end of the line is looked for only when nothing closes on it: a line can have as many quotes as characters.
+    if let Some(closed) = closing(part(text, start, text.len()), mark) {
         return start + closed;
     }
+    let line_end = |from: usize| from + length_of(part(text, from, text.len()), |c| c != '\n');
+    let end = line_end(start);
     last.filter(|last| *last > end).map_or(end, line_end)
 }
 
@@ -167,15 +195,16 @@ fn last_closing(text: &str, mark: char) -> Option<usize> {
     text.rmatch_indices(mark).map(|(at, _)| at).find(|at| closes(text, *at, mark))
 }
 
-/// Just past the mark that closes a quote in `line`. None when an escaped mark comes first: a program that escapes means
-/// it as text, one that does not means it as the end, and only the rest of the line is sure to hold all of it.
-fn closing(line: &str, mark: char) -> Option<usize> {
-    let mut chars = line.char_indices();
+/// Just past the mark that closes a quote on the first line of `text`. None when an escaped mark comes first: a program
+/// that escapes means it as text, one that does not means it as the end, and only the rest of the line is sure to hold
+/// all of it.
+fn closing(text: &str, mark: char) -> Option<usize> {
+    let mut chars = text.char_indices().take_while(|(_, c)| *c != '\n');
     while let Some((at, c)) = chars.next() {
         if c == '\\' && chars.next().is_some_and(|(_, escaped)| escaped == mark) {
             return None;
         }
-        if c == mark && closes(line, at, mark) {
+        if c == mark && closes(text, at, mark) {
             return Some(at + 1);
         }
     }
@@ -195,27 +224,51 @@ fn url(text: &str, from: usize) -> Option<Span> {
     Some((from + scheme.len(), mark + length_of(part(text, mark, text.len()), |c| !c.is_whitespace())))
 }
 
-/// An email address, and whatever else has an `@` with something beside it: `root@box`, `@octocat`.
+/// An email address, and whatever else has an `@` with something beside it: `root@box`, `@octocat`. A URL writes the `@`
+/// as `%40`. What a URL has is [`url`]'s.
 fn email(text: &str, from: usize) -> Option<Span> {
     let around = |c: char| !c.is_whitespace() && !"<>()[]{},;\"`".contains(c);
     in_runs(text, from, around, |start, run| {
+        let run = url(run, 0).map_or(run, |(url, _)| part(run, 0, url));
         let run = run.trim_end_matches(['.', ':', '!', '?']);
-        (run.contains('@') && run.len() > 1).then_some((start, start + run.len()))
+        let marked = ["@", "%40"].iter().any(|mark| run.contains(mark) && run.len() > mark.len());
+        marked.then_some((start, start + run.len()))
     })
 }
 
-/// What follows the word `Bearer`, to the next space.
+/// What follows the word `Bearer`, to the next space, and on when that ends with the word as well.
 fn bearer(text: &str, from: usize) -> Option<Span> {
     const WORD: &str = "bearer";
+    let ends_with_it = |run: &str| {
+        let word = run.len().checked_sub(WORD.len()).map(|at| part(run, at, run.len()));
+        word.is_some_and(|word| word.eq_ignore_ascii_case(WORD))
+    };
     let held = |c: char| c.is_ascii_alphanumeric();
     in_runs(text, from, held, |start, run| {
-        let word = part(run, run.len().checked_sub(WORD.len())?, run.len());
+        // Before anything after it is read: a line can have as many words as characters.
+        if !ends_with_it(run) {
+            return None;
+        }
         let after = start + run.len();
-        let rest = part(text, after, text.len());
-        let between = length_of(rest, |c| c.is_whitespace() || c == ':' || c == '=');
-        let value = part(rest, between, rest.len()).split(char::is_whitespace).next()?;
-        let said = word.eq_ignore_ascii_case(WORD) && between > 0;
-        said.then(|| value_of(after + between, value)).flatten()
+        let between =
+            |at| length_of(part(text, at, text.len()), |c| c.is_whitespace() || c == ':' || c == '=');
+        let first = after + between(after);
+        if first == after {
+            return None;
+        }
+        let (mut at, mut end) = (first, first);
+        loop {
+            let value = part(text, at, text.len()).split(char::is_whitespace).next()?;
+            if value.is_empty() {
+                break;
+            }
+            end = at + value.len();
+            if !ends_with_it(value.trim_end_matches([':', '='])) {
+                break;
+            }
+            at = end + between(end);
+        }
+        value_of(first, part(text, first, end))
     })
 }
 
@@ -223,11 +276,13 @@ fn bearer(text: &str, from: usize) -> Option<Span> {
 fn cookie(text: &str, from: usize) -> Option<Span> {
     let held = |c: char| c.is_ascii_alphanumeric() || c == '_' || c == '-';
     in_runs(text, from, held, |start, name| {
+        if !(name.starts_with(crate::HOST_PREFIX) || name.to_ascii_lowercase().contains("weft_")) {
+            return None;
+        }
         let after = start + name.len();
         let set = part(text, after, text.len()).strip_prefix('=')?;
         let value = set.split(|c: char| c.is_whitespace() || c == ';' || c == ',').next()?;
-        let ours = name.starts_with(crate::HOST_PREFIX) || name.to_ascii_lowercase().contains("weft_");
-        ours.then(|| value_of(after + 1, value)).flatten()
+        value_of(after + 1, value)
     })
 }
 
