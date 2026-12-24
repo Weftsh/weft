@@ -58,6 +58,7 @@ mod tool_hosts;
 mod tools_lib;
 mod tools_proxy;
 mod tools_schema;
+mod unnamed_files;
 mod upgrade_wiring;
 mod web_graph;
 mod web_lint;
