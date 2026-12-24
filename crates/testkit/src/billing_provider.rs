@@ -3,6 +3,7 @@
 //! (decision 0087).
 
 use weft_domain::TeamId;
+use weft_domain::billing::monthly;
 use weft_ports::{BalanceCredit, BillingError, BillingProvider, CheckoutState, NewCheckout};
 
 use crate::real::random_hex;
@@ -230,6 +231,39 @@ pub async fn lists_no_credits_of_a_customer_that_is_gone(host: &impl StripeHost)
     }
 }
 
+/// The customer who paid for a plan at `quantity`, and the plan's subscription.
+async fn payer(host: &impl StripeHost, quantity: u64) -> (String, String) {
+    let (subscription, _) = paid(host, quantity).await;
+    (host.subscription(&subscription).await.unwrap().customer, subscription)
+}
+
+pub async fn lists_the_paid_invoice_of_a_plan_paid_for_at_a_checkout(host: &impl StripeHost) {
+    let (customer, subscription) = payer(host, 3).await;
+    let listed = host.paid_invoices(&customer).await.unwrap();
+    let read: Vec<_> = listed.iter().map(|i| (i.subscription.as_deref(), i.cents)).collect();
+    assert_eq!(read, [(Some(subscription.as_str()), monthly(3).cents)]);
+}
+
+pub async fn lists_no_paid_invoice_of_another_customer(host: &impl StripeHost) {
+    let ((one, ones), (other, others)) = (payer(host, 1).await, payer(host, 1).await);
+    for (customer, subscription) in [(one, ones), (other, others)] {
+        let listed = host.paid_invoices(&customer).await.unwrap();
+        let read: Vec<_> = listed.into_iter().map(|invoice| invoice.subscription).collect();
+        assert_eq!(read, [Some(subscription)]);
+    }
+}
+
+pub async fn lists_no_paid_invoice_of_a_customer_who_paid_nothing(host: &impl StripeHost) {
+    let customer = own_customer(host).await;
+    assert_eq!(host.paid_invoices(&customer).await.unwrap(), []);
+    host.delete_customer(&customer);
+}
+
+pub async fn lists_no_paid_invoices_of_a_customer_stripe_does_not_have(host: &impl StripeHost) {
+    let said = host.paid_invoices("cus_none").await;
+    assert!(matches!(said, Err(BillingError::NoCustomer(_))), "{said:?}");
+}
+
 #[macro_export]
 macro_rules! billing_provider_contract {
     (async $make:expr, $run:path) => {
@@ -245,7 +279,10 @@ macro_rules! billing_provider_contract {
                 ends_no_session_that_was_paid_first, makes_a_team_one_customer_however_often_it_is_asked, has_nothing_by_an_id_it_never_gave, opens_the_portal_for_a_customer,
                 credits_a_customers_balance_idempotently, says_apart_that_a_customer_is_gone,
                 lists_a_credit_as_it_was_made, lists_a_credit_asked_for_twice_under_one_key_once,
-                lists_no_credit_of_another_customer, lists_no_credits_of_a_customer_that_is_gone);
+                lists_no_credit_of_another_customer, lists_no_credits_of_a_customer_that_is_gone,
+                lists_the_paid_invoice_of_a_plan_paid_for_at_a_checkout, lists_no_paid_invoice_of_another_customer,
+                lists_no_paid_invoice_of_a_customer_who_paid_nothing,
+                lists_no_paid_invoices_of_a_customer_stripe_does_not_have);
         }
     };
     ($make:expr) => {
@@ -261,7 +298,10 @@ macro_rules! billing_provider_contract {
                 ends_no_session_that_was_paid_first, makes_a_team_one_customer_however_often_it_is_asked, has_nothing_by_an_id_it_never_gave, opens_the_portal_for_a_customer,
                 credits_a_customers_balance_idempotently, says_apart_that_a_customer_is_gone,
                 lists_a_credit_as_it_was_made, lists_a_credit_asked_for_twice_under_one_key_once,
-                lists_no_credit_of_another_customer, lists_no_credits_of_a_customer_that_is_gone);
+                lists_no_credit_of_another_customer, lists_no_credits_of_a_customer_that_is_gone,
+                lists_the_paid_invoice_of_a_plan_paid_for_at_a_checkout, lists_no_paid_invoice_of_another_customer,
+                lists_no_paid_invoice_of_a_customer_who_paid_nothing,
+                lists_no_paid_invoices_of_a_customer_stripe_does_not_have);
         }
     };
 }
