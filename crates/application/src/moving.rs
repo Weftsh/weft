@@ -222,10 +222,10 @@ where
 
     /// One turn of the loop over the team's moves: each that never switched in time, or whose target stopped
     /// calling in, is cancelled; the names' move is recorded once seen (`names_published`: whether Weft publishes
-    /// names at all; if not, the window runs from the switch, or from the start where this loop first sees the move
-    /// started); each whose window has passed ends; each leaving spread is taken a step on (`step_spreads`); and each
-    /// draining server leaving no app now books its next. Whether it changed where an app runs or is going: a move
-    /// cancelled, ended or booked, a spread gone, or a drain stopped.
+    /// names at all; if not, it is recorded once the move is led, as of its last step, and the window runs from the later
+    /// of the two); each whose window has passed ends; each leaving spread is taken a step on (`step_spreads`); and
+    /// each draining server leaving no app now books its next. Whether it changed where an app runs or is going: a
+    /// move cancelled, ended or booked, a spread gone, or a drain stopped.
     pub async fn step<R: DeploymentStore + ?Sized>(
         &self,
         names_published: bool,
@@ -246,7 +246,7 @@ where
                 changed |= self.cancel(moving, &why).await?;
             } else if moving.start_overdue(now) {
                 changed |= self.start_unreported(moving).await?;
-            } else if moving.phase.forwards() && moving.names_at.is_none() && !names_published {
+            } else if moving.led_at.is_some() && moving.names_at.is_none() && !names_published {
                 self.servers.names_moved(&moving.id, moving.changed_at).await?;
             } else if moving.window_over(now)
                 && self.servers.advance(&moving.id, MoveEvent::End, now, None).await?
