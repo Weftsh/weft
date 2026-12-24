@@ -17,6 +17,7 @@ use axum::http::{Extensions, HeaderMap, StatusCode, header};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
+use weft_adapter_crypto::sha256_hex;
 use weft_adapter_postgres::Trouble;
 use weft_adapter_posthog::{
     BACKEND, EXCEPTION, EXCEPTION_LIST, FRONTEND, LANG_JAVASCRIPT, LANG_RUST, PostHog, exception_list,
@@ -24,13 +25,14 @@ use weft_adapter_posthog::{
 use weft_application::PlanError;
 use weft_domain::{Captured, Timestamp, rate_key};
 
+use crate::http::page_at;
 use crate::quotas::Quota;
 use crate::state::{AppState, Stores};
 
 /// Where the dashboard posts its browser errors: same origin, so the dashboard's strict policy allows it.
 pub(crate) const CLIENT_ERRORS: &str = "/v1/client-errors";
 
-/// The largest browser error report read: a type, a message, a stack and a page, each held to its own length.
+/// The largest browser error report read: a type, a message, a stack, a page and a code, each held to its own length.
 const LARGEST_REPORT: usize = 16 * 1024;
 /// How many browser errors are forwarded a minute, so a flood of them costs PostHog little: from each visitor
 /// (`crate::visitors`), and from all of them on one control plane.
@@ -45,6 +47,7 @@ const TYPE_MAX: usize = 200;
 const VALUE_MAX: usize = 1000;
 const STACK_MAX: usize = 8000;
 const PATH_MAX: usize = 200;
+const CODE_MAX: usize = 100;
 
 fn cut(text: &str, most: usize) -> String {
     text.chars().take(most).collect()
@@ -59,9 +62,41 @@ struct Detail<'a> {
     properties: &'a [(&'a str, String)],
 }
 
-/// An `$exception` event under `distinct_id`, with `source` and the rest of `detail`.
+/// Which failures are one error in PostHog (`$exception_fingerprint`): the same failure in the same place, so that an
+/// error marked resolved opens again only when that failure comes back. Left out, PostHog guesses, and one error then
+/// holds several failures. Each kind's is made of what is written beside its constructor, never of a query string, an
+/// address, a name or a message as it stands, any of which would make a new error of every report. Changing what one
+/// is made of makes every known error a new one, once.
+struct Fingerprint(String);
+
+impl Fingerprint {
+    /// A panic: the file and line, which tell two in one file apart. Code that moves is a new error, once.
+    fn panic(place: &str) -> Self {
+        Self(format!("panic {place}"))
+    }
+
+    /// A 5xx: its method, its route's pattern, its status and, where there is a database, its cause.
+    fn answer(method: &str, route: &str, status: u16, cause: Option<&str>) -> Self {
+        Self(format!("{method} {route} {status} {}", cause.unwrap_or("-")))
+    }
+
+    /// A dashboard's error: its page, its type and, of a refused call (an `ApiError`), its status and code. Any other,
+    /// and one from a dashboard older than these, has a hash of its message without the digits.
+    fn browser(page: Option<&str>, kind: &str, message: &str, refused: Option<(u16, &str)>) -> Self {
+        let page = page.unwrap_or("no page of ours");
+        let what = refused.map_or_else(
+            || sha256_hex(message.replace(|c: char| c.is_ascii_digit(), "").as_bytes()),
+            |(status, code)| format!("{status} {code}"),
+        );
+        Self(format!("dashboard {page} {kind} {what}"))
+    }
+}
+
+/// An `$exception` event under `distinct_id`, one error with every other of its `fingerprint`, with `source` and the
+/// rest of `detail`.
 fn exception(
     distinct_id: &str,
+    fingerprint: Fingerprint,
     source: &str,
     kind: &str,
     value: &str,
@@ -70,6 +105,7 @@ fn exception(
 ) -> Captured {
     let mut all = BTreeMap::from([
         (EXCEPTION_LIST.to_owned(), exception_list(kind, value, detail.handled, detail.lang, detail.frames)),
+        ("$exception_fingerprint".to_owned(), fingerprint.0),
         ("$exception_type".to_owned(), kind.to_owned()),
         ("$exception_message".to_owned(), value.to_owned()),
         ("source".to_owned(), source.to_owned()),
@@ -117,6 +153,7 @@ fn panic_event(info: &PanicHookInfo<'_>, at: Timestamp) -> Captured {
 fn panic_captured(message: &str, place: &str, thread: &str, at: Timestamp) -> Captured {
     exception(
         BACKEND,
+        Fingerprint::panic(place),
         BACKEND,
         "panic",
         &cut(message, VALUE_MAX),
@@ -197,6 +234,7 @@ pub(crate) async fn report_server_errors<S: Stores>(
     let kind = cause.map_or_else(String::new, |cause| format!(": {cause}"));
     let message = format!("{method} {route} answered {code}{kind}");
     let frame = format!("{method} {route}");
+    let fingerprint = Fingerprint::answer(&method, &route, code, cause);
     let mut properties = vec![
         ("method", method),
         ("route", route),
@@ -207,6 +245,7 @@ pub(crate) async fn report_server_errors<S: Stores>(
     properties.extend(crate::requests::id().map(|id| ("request_id", id)));
     let event = exception(
         BACKEND,
+        fingerprint,
         BACKEND,
         &format!("HTTP {code}"),
         &message,
@@ -237,6 +276,10 @@ struct ClientError {
     stack: String,
     #[serde(default)]
     path: String,
+    /// An `ApiError`'s status, 0 when no answer came, and code; nothing of any other error.
+    status: Option<u16>,
+    #[serde(default)]
+    code: String,
 }
 
 /// Whether a request came from a page on this control plane: a browser says so in `Sec-Fetch-Site`, and sends
@@ -286,8 +329,12 @@ pub(crate) async fn client_error<S: Stores>(
         let stack = cut(&report.stack, STACK_MAX);
         // The page's path alone: a query string can carry a token or an address.
         let page = cut(report.path.split(['?', '#']).next().unwrap_or_default(), PATH_MAX);
+        let code = cut(&report.code, CODE_MAX);
+        let ours = page_at(state.dashboard.as_deref(), &page).await;
+        let refused = report.status.map(|status| (status, code.as_str()));
         let event = exception(
             FRONTEND,
+            Fingerprint::browser(ours.as_deref(), &kind, &message, refused),
             FRONTEND,
             &kind,
             &message,
@@ -308,6 +355,9 @@ pub(crate) async fn client_error<S: Stores>(
     StatusCode::NO_CONTENT.into_response()
 }
 
+#[cfg(test)]
+#[path = "errors_fingerprint_tests.rs"]
+mod fingerprint_tests;
 #[cfg(test)]
 #[path = "errors_tests.rs"]
 mod tests;

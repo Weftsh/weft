@@ -1,10 +1,10 @@
 // The dashboard's unhandled errors, reported to error tracking (PostHog's `$exception`) through the control plane
 // that serves the page, same origin, so the page's strict policy (decision 0120) allows it. The control plane labels
 // them `source: weft-frontend` and `surface: dashboard`. Only the error's type, message, stack and the page's path
-// are sent: never a query string, which can carry a token. When the post cannot leave (a deploy blip, offline), the
+// are sent, and a refused call's status and code, which tell one failure from another: never a query string, which can carry a token. When the post cannot leave (a deploy blip, offline), the
 // payload waits in memory and is flushed once a later API call succeeds or the browser comes online again.
 
-import { onCallSuccess } from "@weft/sdk";
+import { ApiError, onCallSuccess } from "@weft/sdk";
 
 /** Where the control plane takes a browser's error. */
 export const CLIENT_ERRORS = "/v1/client-errors";
@@ -21,6 +21,7 @@ const DELIVER_TRIES = 3;
 const TYPE_MAX = 200;
 const MESSAGE_MAX = 1000;
 const STACK_MAX = 8000;
+const CODE_MAX = 100;
 
 /** One error as it is posted. */
 export interface Report {
@@ -28,6 +29,10 @@ export interface Report {
   message: string;
   stack: string;
   path: string;
+  /** Of an `ApiError` alone: its status, 0 when no answer came. */
+  status?: number;
+  /** Of an `ApiError` alone: `unavailable`, `internal`, ... */
+  code?: string;
 }
 
 interface Queued {
@@ -46,6 +51,8 @@ export function reportOf(thrown: unknown, said: string, path: string): Report {
     message: (message || "error").slice(0, MESSAGE_MAX),
     stack: (error?.stack ?? "").slice(0, STACK_MAX),
     path: path.split(/[?#]/)[0] ?? "",
+    // A gateway's own JSON can hold a `code` that is no text, which the control plane would refuse the report for.
+    ...(error instanceof ApiError && { status: error.status, code: String(error.code).slice(0, CODE_MAX) }),
   };
 }
 
