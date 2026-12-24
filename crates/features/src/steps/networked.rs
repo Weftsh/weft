@@ -68,7 +68,7 @@ impl<R: Runtime> Runtime for FeaturesRuntime<R> {
     }
 
     fn held_to(&self, id: &str) -> Option<HeldTo> {
-        self.0.held_to(id)
+        self.1.held_to(id)
     }
 
     fn pids(&self, id: &str) -> Option<Vec<u32>> {

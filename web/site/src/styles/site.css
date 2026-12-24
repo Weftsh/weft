@@ -4,6 +4,7 @@
    buttons.css (WEF-84). */
 
 @import "./buttons.css";
+@import "./footer.css";
 
 :root {
   --paper: #f4f1ea;
@@ -17,6 +18,7 @@
   --clay-ink: #a1462a;
   --olive: #6f7548;
   --olive-ink: #4f5534;
+  --olive-night: #8b9160;
   --night-muted: #b9b3a6;
   --shadow-card: 0 30px 60px -40px rgb(31 30 27 / 0.45);
   /* After each web font, its stand-ins, sized to take its room (../fonts.ts). */
@@ -141,7 +143,7 @@ a {
   text-underline-offset: 8px;
 }
 
-/* Header and footer */
+/* Header */
 
 /* One line from 1180px, where .wrap is as wide as it gets, with room to spare for a wider font; two below. */
 .site-header {
@@ -190,23 +192,6 @@ a {
 .nav a[aria-current="page"] {
   color: var(--ink);
   background-size: 100% 1.5px;
-}
-
-.site-footer {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: 12px;
-  padding-top: 32px;
-  padding-bottom: 40px;
-  color: var(--muted);
-  font-size: 14px;
-}
-
-.foot-mark {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
 }
 
 /* Questions */
@@ -285,10 +270,9 @@ a {
 .final {
   position: relative;
   overflow: hidden;
-  background-color: var(--ink);
-  background-image:
-    repeating-linear-gradient(90deg, rgb(244 241 234 / 0.045) 0 2px, transparent 2px 26px),
-    repeating-linear-gradient(0deg, rgb(201 100 66 / 0.09) 0 2px, transparent 2px 26px);
+  /* The footer goes on with both: its warp in the same columns, its clay lines one step under the last of these. */
+  background:
+    var(--night-warp), repeating-linear-gradient(0deg, rgb(201 100 66 / 0.1) 0 2px, transparent 2px 26px), var(--ink);
   color: var(--paper);
 }
 
@@ -298,7 +282,7 @@ a {
   align-items: center;
   gap: 26px;
   padding-top: clamp(80px, 11vw, 132px);
-  padding-bottom: clamp(80px, 11vw, 132px);
+  padding-bottom: 88px;
   text-align: center;
 }
 
@@ -542,6 +526,10 @@ a {
 }
 
 @media (max-width: 560px) {
+  .final .wrap {
+    padding-bottom: 64px;
+  }
+
   .nav {
     gap: 12px 16px;
   }

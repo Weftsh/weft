@@ -1,6 +1,7 @@
 // Serves the built site (`dist/`) as Caddy does on weft.sh: static files, with `/api/tools/*`
 // proxied to weft-control-plane (the same Rust handlers production uses), and the referral short-link
-// redirect, the page an unknown address answers, what is never served and every answer's headers taken from
+// redirect, the page an unknown address answers, what is never served, every answer's headers and whether it is
+// compressed taken from
 // `.github/deploy/Caddyfile` (never from a Netlify `_redirects` file).
 //
 // `WEFT_TOOLS_ORIGIN` (default `http://127.0.0.1:4790`) is the control plane Playwright starts.
@@ -12,6 +13,7 @@ import { readFileSync } from "node:fs";
 import { readFile, stat } from "node:fs/promises";
 import { extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
+import { constants, createGzip } from "node:zlib";
 
 const ROOT = fileURLToPath(new URL("../dist/", import.meta.url));
 const CADDYFILE = fileURLToPath(new URL("../../../.github/deploy/Caddyfile", import.meta.url));
@@ -77,6 +79,26 @@ export function headersFromCaddy(text = readFileSync(CADDYFILE, "utf8")) {
       if (!said) throw new Error(`${CADDYFILE}: weft.sh's \`header\` has a line this does not read: ${line.trim()}`);
       return [said[1], said[2] ?? said[3]];
     });
+}
+
+/** Whether weft.sh compresses what it serves from `file_server`: `encode … gzip` in the production Caddyfile. */
+export function compressedByCaddy(text = readFileSync(CADDYFILE, "utf8")) {
+  const block = text.match(/^https:\/\/weft\.sh \{\n[\s\S]*?^\}/m)?.[0] ?? "";
+  return /^\thandle \{\n(?:\t\t.*\n)*?\t\tencode (?:\S+ )*gzip$/m.test(block);
+}
+
+/** What Caddy leaves as it is: fonts are compressed already, and so little of anything gains nothing. */
+const COMPRESSED = compressedByCaddy();
+const gains = (type, size) => /^(text\/|application\/(json|xml)|image\/svg)/.test(type) && size >= 512;
+
+/** `response` itself, or what compresses all that is written to it on its way there. */
+function bodyOf(request, response, type, size) {
+  if (!COMPRESSED || !gains(type, size) || !/\bgzip\b/.test(request.headers["accept-encoding"] ?? "")) return response;
+  response.setHeader("content-encoding", "gzip");
+  response.setHeader("vary", "Accept-Encoding");
+  const gzip = createGzip({ flush: constants.Z_SYNC_FLUSH });
+  gzip.pipe(response);
+  return gzip;
 }
 
 const HEADERS = headersFromCaddy();
@@ -156,19 +178,23 @@ export function serve(port, { split = false } = {}) {
       if (!path) throw new Error("not found");
       const body = await readFile(path);
       const immutable = path.includes(`${join(ROOT, "_astro")}`);
+      const type = TYPES[extname(path)] ?? "application/octet-stream";
+      const out = bodyOf(request, response, type, body.length);
       response.writeHead(200, {
-        "content-type": TYPES[extname(path)] ?? "application/octet-stream",
+        "content-type": type,
         "cache-control": immutable ? "public, max-age=31536000, immutable" : "no-cache",
       });
       const at = split && extname(path) === ".html" ? body.indexOf("<main") : -1;
       if (at > 0) {
-        response.write(body.subarray(0, at));
+        out.write(body.subarray(0, at));
         await new Promise((later) => setTimeout(later, 100));
       }
-      response.end(at > 0 ? body.subarray(at) : body);
+      out.end(at > 0 ? body.subarray(at) : body);
     } catch {
+      const body = await readFile(join(ROOT, NOT_FOUND.page));
+      const out = bodyOf(request, response, TYPES[".html"], body.length);
       response.writeHead(404, { "content-type": TYPES[".html"] });
-      response.end(await readFile(join(ROOT, NOT_FOUND.page)));
+      out.end(body);
     }
   });
   return new Promise((done) => server.listen(port, "127.0.0.1", () => done(server)));

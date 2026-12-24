@@ -2,6 +2,19 @@
 // them (decision 0099) and production's uptime checks (decision 0055). Each mirrors a type in `crates/contracts`;
 // every time is milliseconds since the Unix epoch.
 
+/** `Fullness`: what one instance of an app held, beside what it was held to. */
+export interface Fullness {
+  /** The memory it used without its file cache, in megabytes. */
+  readonly used_mb: number;
+  readonly limit_mb: number;
+}
+
+/** `FullestView`: the instance nearest its own memory limit in the minutes read, and when. */
+export interface Fullest extends Fullness {
+  /** When the minute it was read in began: the newest of those as full. */
+  readonly at: number;
+}
+
 /** `MinuteTotals`: what a project's apps answered in a minute, or in several added up. */
 export interface MinuteTotals {
   readonly requests: number;
@@ -19,6 +32,8 @@ export interface MinuteTotals {
   readonly cpu_ms?: number;
   /** The most memory they held at once, in megabytes; absent where the runtime cannot tell. */
   readonly memory_mb?: number;
+  /** The fullest of their instances, the one nearest its own limit; absent where the runtime cannot tell. */
+  readonly fullest?: Fullness;
 }
 
 /** `MinuteView`: one minute of a project, summed across its deployments and servers (decision 0054). */
@@ -30,6 +45,10 @@ export interface MinuteView extends MinuteTotals {
 /** `MetricsView`: the minutes something was counted in, oldest first. */
 export interface MetricsView {
   readonly minutes: readonly MinuteView[];
+  /** The fullest instance of the deployment production serves now; absent where nothing measured one. */
+  readonly fullest_production?: Fullest;
+  /** The fullest instance of the other deployments that are routed now; absent where nothing measured one. */
+  readonly fullest_previews?: Fullest;
 }
 
 /** `MetricsPoint`: one step of a period a server's router kept, its deployments added up (decision 0099). */

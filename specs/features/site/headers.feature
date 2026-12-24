@@ -10,3 +10,7 @@ Feature: weft.sh: what its pages tell a browser to guard
       | Referrer-Policy           | strict-origin-when-cross-origin                                                |
       | X-Content-Type-Options    | nosniff                                                                        |
       | Strict-Transport-Security | max-age=63072000                                                               |
+
+  # A page holds its style and its pictures: the home page took 42 kB on its way, and is 11 kB compressed.
+  Scenario: Every page, and an address with no page, is sent compressed to a browser that reads it so
+    Then every page and "/no-such-page" are sent compressed, in less than half their size

@@ -1,7 +1,7 @@
 // What a project's minutes say, as the metrics tab shows them (decision 0054): the period's minutes gathered into
 // bars, the period summed, and each number in words a person reads at a glance.
 
-import type { MinuteView } from "@weft/sdk";
+import type { MetricsView, MinuteView } from "@weft/sdk";
 
 import type { Period } from "./metrics-periods.ts";
 import { dayOf, stamp } from "./stamp.ts";
@@ -84,6 +84,19 @@ export function totals(minutes: readonly MinuteView[]): Totals {
   }
   const memoryNow = [...minutes].reverse().find((m) => m.memory_mb !== undefined)?.memory_mb;
   return { ...sums, slowestP95, cpuMs, memoryNow };
+}
+
+/** From this share of its limit on, an instance is nearly full. */
+const NEARLY_FULL = 0.9;
+
+/** What stands under the memory figure: the fullest instance beside its limit, production's before the previews'. */
+export function memoryNote(view: MetricsView, memoryNow: number | undefined): { text: string; nearlyFull: boolean } {
+  const held = view.fullest_production ?? view.fullest_previews;
+  if (!held) return { text: memoryNow === undefined ? "not measured on this server" : "latest", nearlyFull: false };
+  const nearlyFull = held.used_mb >= held.limit_mb * NEARLY_FULL;
+  const what = view.fullest_production ? "fullest instance" : "fullest preview";
+  const text = `${what} ${held.used_mb} of ${held.limit_mb} MB${nearlyFull ? ", nearly full" : ""}`;
+  return { text, nearlyFull };
 }
 
 /** A count: in full under ten thousand, then 12.9K, 4.2M. */

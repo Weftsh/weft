@@ -346,3 +346,7 @@ mod gate_tests;
 #[cfg(test)]
 #[path = "tls_edge_tests.rs"]
 mod edge_tests;
+
+#[cfg(test)]
+#[path = "tls_moves_tests.rs"]
+mod moves_tests;

@@ -9,6 +9,7 @@ use tokio::sync::watch;
 use weft_adapter_fakes::MemoryDns;
 use weft_domain::{ServerId, TeamId};
 use weft_ports::DnsListing;
+use weft_testkit::{heard_on_every_thread, traced_through};
 
 use super::*;
 use crate::http::tests::{authed, state};
@@ -85,6 +86,31 @@ async fn a_change_that_moves_no_name_asks_the_provider_nothing_and_one_that_does
     assert!(!provider.listed_within(2, SHORT).await, "a project with nothing deployed has no name to move");
     challenge(&state).await;
     assert!(provider.listed_within(2, LONG).await);
+}
+
+/// What the loop says of a name has the name in a field, which stays on the server (decision 0252), and says a failure
+/// louder than what it did.
+#[tokio::test(start_paused = true)]
+async fn a_line_names_what_was_published_in_a_field_and_a_failed_pass_is_louder() {
+    heard_on_every_thread();
+    let (state, provider) = (state(), Shared::default());
+    let one_pass = || {
+        let names = run(state.clone(), provider.clone(), false, Duration::ZERO);
+        traced_through(tokio::time::timeout(SHORT, names))
+    };
+    let first = one_pass();
+    challenge(&state).await;
+    let (_, lines) = first.await;
+    let [published] = &lines[..] else { panic!("one line: {lines:?}") };
+    assert_eq!((published.level.as_str(), published.message()), ("INFO", "a challenge's value is published"));
+    assert_eq!(published.fields.get("domain").map(String::as_str), Some(CHALLENGED));
+    assert_eq!(published.fields.len(), 2, "{published:?}");
+
+    *provider.0.limited.lock().unwrap() = Some(LONG);
+    let (_, lines) = one_pass().await;
+    let [limited] = &lines[..] else { panic!("one line: {lines:?}") };
+    assert_eq!((limited.level.as_str(), limited.fields["seconds"].as_str()), ("WARN", "10"));
+    assert!(limited.fields["error"].contains("too many"), "{limited:?}");
 }
 
 #[tokio::test]

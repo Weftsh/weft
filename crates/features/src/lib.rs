@@ -4,7 +4,8 @@
 //! tools/timed-test.sh, tools/vm-test.sh, tools/conformance-test.sh and tools/stripe-test.sh carry out, decisions 0116,
 //! 0118, 0162, 0121, 0123, 0124, 0131 and 0125), as
 //! one test that nextest runs with the rest (`cargo nextest run -p weft-features`; add `--no-capture` to watch the
-//! steps). A step with no definition fails the run, so a scenario cannot pass by being skipped.
+//! steps), and in CI in two parts, each on its own runner (`part.rs`). A step with no definition fails the run, so a
+//! scenario cannot pass by being skipped.
 //!
 //! Everything here is test code, so it compiles only under `cfg(test)`.
 // A broken promise must fail loudly, like a failing assertion. Cucumber hands each step its captures as
@@ -27,6 +28,8 @@ mod browser;
 #[cfg(test)]
 mod only;
 #[cfg(test)]
+mod part;
+#[cfg(test)]
 mod scripted;
 #[cfg(test)]
 mod snapshots;
@@ -35,12 +38,17 @@ mod steps;
 #[cfg(test)]
 mod world;
 
+/// Where the scenarios are.
+#[cfg(test)]
+const FEATURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../specs/features");
+
 #[cfg(test)]
 mod run {
     use cucumber::World as _;
     use cucumber::writer::Stats as _;
 
     use crate::only::Only;
+    use crate::part::{Part, Share};
     use crate::world::Weft;
 
     /// What this process holds in memory, as Linux counts it (`VmRSS`); nothing elsewhere.
@@ -52,22 +60,24 @@ mod run {
 
     #[test]
     fn every_user_promise_in_specs_features_holds() {
-        let features = concat!(env!("CARGO_MANIFEST_DIR"), "/../../specs/features");
         // `WEFT_FEATURE=replicas` runs only the features whose file name holds it: the quick loop on one.
         let only = Only::named(&std::env::var("WEFT_FEATURE").unwrap_or_default());
-        let asked = only.clone();
+        // `WEFT_FEATURE_PART=1/2` runs the first half of them: CI's Rust tests are in two parts, each on its own runner.
+        let part = Part::named(&std::env::var("WEFT_FEATURE_PART").unwrap_or_default()).unwrap();
+        let share = Share::new(only.clone(), part);
+        let asked = share.clone();
         // Scenarios run side by side, and one of them reads what the control plane logs.
         weft_testkit::heard_on_every_thread();
         let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build().unwrap();
-        let summary = runtime.block_on(Weft::cucumber().with_default_cli().fail_on_skipped().filter_run(
-            features,
-            move |feature, _rule, scenario| {
-                feature
-                    .path
-                    .as_deref()
-                    .is_some_and(|path| asked.runs(path, feature.tags.iter().chain(&scenario.tags)))
-            },
-        ));
+        let summary = runtime.block_on(
+            Weft::cucumber()
+                .with_default_cli()
+                .fail_on_skipped()
+                .filter_run(crate::FEATURES, move |feature, _rule, scenario| asked.runs(feature, scenario)),
+        );
+        if let Some(said) = share.said() {
+            println!("{said}");
+        }
         let unfit = crate::answers::unfit();
         assert!(unfit.is_empty(), "answers docs/openapi.json does not describe:\n{}", unfit.join("\n"));
         assert!(

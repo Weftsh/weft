@@ -343,7 +343,7 @@ or the dashboard done. Nothing of it is counted: the browser cannot reach the an
 | 198 | A promoted preview built again as production's (decision 0248): `tools/e2e/promoted.sh` (every request answered 200 through a promote, a rollback, a promote whose build srv_a refused and one asked again, 356 of 356, and 404 once shop was private), then `up.sh`'s stack with Postgres and acme/shop. `weft promote shop <the preview>`: "building feature/login again as production's"; once live, production's GREETING, and a queued job "with its own key", where it was "another key" before. The app's own enqueue 200 with production's key, 403 with the preview's. `weft app-key rotate shop` deployed feature/login again: the old key 401, the new 200, the next job "with its own key"; after `weft rollback shop`, "holds a key rotated since". The preview kept its own address. One deployed from a folder was refused, with what to do. Production pointed at the preview itself in the database, as before: `weft app-key show` said it holds no current key, and promoting it again ended that. The Deployments tab at 1280 and 375 px, nothing sideways. Apps as plain processes | 2026-12-23 | Pass |
 | 199 | An app moves off a full server onto an empty one to even them out (decision 0246): the e2e stack on Postgres (`WEFT_RUNTIME=processes WEFT_E2E_MEMORY_MB=1024 WEFT_E2E_HTTPS=1 WEFT_PUBLIC_ADDRESS=127.0.0.1 tools/e2e/up.sh`), shop and site filling srv_a, and srv_b (2048 MB), a second real agent and router at 127.0.0.2, empty; Hetzner's stand-in connected with `--max-servers 2`. In `dry-run` the activity said "would move an app off srv_a to srv_b" and nothing moved. Turned on at 14:26:30, by 14:27:00 "moving shop's production from srv_a to srv_b", "srv_a has 100% of its memory set aside and srv_b 0%: moving an app evens them out"; by 14:27:12 it was handed over (512/1024 and 512/2048 MB). Both apps were asked every second for 7.5 minutes, at srv_a's router throughout and at whichever address Weft's DNS gave: all 456 requests each at srv_a and all 453 each by DNS were answered 200, shop's slowest in 10.2 s, held while it changed servers. Past the cooldown nothing else moved | 2026-12-23 | Pass |
 | 203 | Apps spread over three servers at the limit, and deploys that do not wait (decisions 0246, 0094 and 0247): `tools/e2e/spread.sh`, main at e8d24a8f on Postgres, three servers in the Hetzner stand-in with `--max-servers 3`, each a real agent and router, moto's bucket. Two servers with four productions each and one with none: autoscaling moved two apps, five minutes apart, to 1536, 1536 and 1024 MB of 2048, and then nothing in half an hour. Two new apps deployed at once: both builds began after 0.6 s, on two servers. An app whose server was at a build of a minute: built on another server after 0.5 s and put live by its own; without a bucket after 60.3 s, once the long build was done. All 18,507 requests, one a second for each app, answered 200. The empty server labelled `preview`: nothing moved in twelve minutes. v0.1.11: both new apps on one server, the second's build after 21.3 s, and the app behind the long build after 60.7 s | 2026-12-24 | Pass |
-| 204 | An operator has the control plane's own log lines in PostHog (decision 0262): the e2e stack on Postgres, its control plane given the PostHog stand-in and `WEFT_POSTHOG_LOGS=1 WEFT_POSTHOG_LOGS_LEVEL=info`. It said where the lines go and from which level, and named the host for both. The tables `env_vars` and `domains` renamed away, `weft env set site SECRET_WORD zebrafinch`, `weft env list site` and `weft domains add site www.zebrafinch.com` were each answered 503: three `$exception`s and three lines "a request failed", each pair under one `request_id`, the line with `error="variables are unavailable right now: error returned from database: relation [quoted] does not exist at line 1449"`, where the log has the table's name. A deploy of a branch that does not exist: the line "failed" came without why, which the log has. `zebrafinch` and the branch's name were in nothing the stand-in took. The stand-in stopped: the API answered in 8 to 12 ms, and the log said once "log lines were dropped, not sent to PostHog: the control plane's log lines were not taken: io: Connection refused (os error 111) lines=3". With another key it said the same with "PostHog answered 401", and that line was not sent. With `WEFT_POSTHOG_LOGS=0` nothing came. `yes`, `1` without a key and the level `debug` each stopped the start, naming the setting | 2026-12-24 | Pass |
+| 204 | An operator has the control plane's own log lines in PostHog (decision 0262): the e2e stack on Postgres, its control plane given the PostHog stand-in and `WEFT_POSTHOG_LOGS=1 WEFT_POSTHOG_LOGS_LEVEL=info`. It said where the lines go and from which level, and named the host for both. The tables `env_vars` and `domains` renamed away, `weft env set site SECRET_WORD zebrafinch`, `weft env list site` and `weft domains add site www.zebrafinch.com` were each answered 503: three `$exception`s and three lines "a request failed", each pair under one `request_id`, the line with `error="variables are unavailable right now: error returned from database: relation [quoted] does not exist at line 1449"`, where the log has the table's name. A deploy of a branch that does not exist: the line "failed" came without why, which the log has. `zebrafinch` and the branch's name were in nothing the stand-in took. The stand-in stopped: the API answered in 8 to 12 ms, and the log said once "log lines were dropped, not sent to PostHog lines=3 why=the control plane's log lines were not taken: io: Connection refused (os error 111)". With another key it said the same with "PostHog answered 401", and that line was not sent. With `WEFT_POSTHOG_LOGS=0` nothing came. `yes`, `1` without a key and the level `debug` each stopped the start, naming the setting | 2026-12-24 | Pass |
 | 205 | A team is told once that a release broke its apps, and which (decision 0069): the e2e stack on Postgres with `WEFT_RELEASE_VERSION` set, a server played with `curl` on `/v1/agent/claim`, since no agent says it yet, and `zebrafinch`, a project of another team, put in the database. The server took 1.4.0, ran it and said that it broke the apps of shop, api, zebrafinch and shop again: told `go_back`, twice, and `weft activity` said once "srv_w1 goes back to the Weft release it ran before 1.4.0", with "shop, api and 1 more answered before it took 1.4.0, and have not for ten minutes since". On 1.7.0, with an address confirmed, six such claims at once: all six told `go_back`, one entry, one mail. `weft agents rollout` said "3 app(s)" and named none; zebrafinch was in no log of the stack, no mail and no entry | 2026-12-24 | Pass |
 | 200 | Every app answers at the edge address while agents are cut off (decision 0086): `tools/e2e/edge.sh`, this build's control plane on Postgres, three servers in the Hetzner stand-in, each a real agent and router in a network of its own, one app on each, asked over HTTPS every second. The holder's and the standby's agents cut off for four minutes: nothing moved. For longer than five: the third server took the address and, its own agent cut off at once, passed on for the other two. All agents back: nothing moved. 828 of 828 requests for each app answered, and the access logs name the visitor. The holder and the standby stopped altogether, run five times: the third took the address after 85 s and its own app answered at once; the other two, started there after 35 s, had no certificate until 48 s after the move (#477) | 2026-12-23 | Pass but for the last, a fault that is open as #477 |
 | 201 | An app deployed from a folder moves and fails over (decision 0096): this build's control plane in memory, a moto bucket, srv_a at 127.0.0.1 and srv_b at 127.0.0.2, each a real agent and router, apps as plain processes, each project's branch holding another app than the folder. shop, from a folder, on srv_a; `weft servers drain srv_a` with a visitor there ten times a second: 132 of 132 answered 200 "shop, from my folder", srv_b's log "took the build from the team's bucket: nothing was cloned or built". Deployed anew on srv_b, whose agent, router and apps were then killed: srv_a answered the new one 43 s later. blog, its build deleted from the bucket, then srv_a drained: within a second `weft activity` said "stopped moving blog's production to srv_b: it stays on srv_a", as "the bucket does not hold it", and srv_a went on answering. Neither agent cloned anything | 2026-12-23 | Pass |
@@ -1100,9 +1100,10 @@ srv_b, stopped, goes offline and is never chosen for an app (placement takes onl
 ### 29. App names in DNS
 
 `up.sh` starts the control plane with `WEFT_DNS_LISTEN=127.0.0.1:5353 WEFT_DNS_PRIVATE_ADDRESSES=1` (everything
-here is at 127.0.0.1, a private address). Its log says "app names under weft.localhost and preview.weft.localhost
-are answered at 127.0.0.1:5353 over UDP and TCP; name servers: 127.0.0.1; private addresses are published too",
-then a line for each name its first pass published: `names: shop.weft.localhost → 127.0.0.1` and every preview.
+here is at 127.0.0.1, a private address). Its log says `app names are answered here over UDP and TCP
+domains=weft.localhost, preview.weft.localhost address=127.0.0.1:5353 name_servers=127.0.0.1 private_addresses=true`,
+then a line for each name its first pass published: `a name is published domain=shop.weft.localhost addresses=127.0.0.1`
+and every preview.
 `node tools/e2e/resolve.mjs NAME` asks it as a resolver does (Node's own, c-ares): `shop.weft.localhost`, in any
 letter case, and `main--shop.preview.weft.localhost` answer `127.0.0.1`; `spa.weft.localhost` (spa has nothing in
 production), `nothing.weft.localhost` and `a.shop.weft.localhost` answer `ENOTFOUND`; `example.com` `EREFUSED`;
@@ -1115,12 +1116,12 @@ a port already taken, and says which. Last run 3 December 2026.
 
 Through Cloudflare: `WEFT_E2E_DNS=cloudflare tools/e2e/up.sh` starts a stand-in for Cloudflare's API
 (`tools/e2e/cloudflare.mjs`, with the zone `weft.localhost` and an owner's `www` record in it) and gives the
-control plane `WEFT_CLOUDFLARE_TOKEN` in place of `WEFT_DNS_LISTEN`; its log says "app names under weft.localhost
-and preview.weft.localhost are published in their Cloudflare zones". `curl :4704/__records` then lists every
+control plane `WEFT_CLOUDFLARE_TOKEN` in place of `WEFT_DNS_LISTEN`; its log says "app names are
+published in their domains' zones" with `provider="Cloudflare"`. `curl :4704/__records` then lists every
 app's production and preview name as an A record at 127.0.0.1, TTL 60, not proxied, with Weft's comment, and the
 owner's `www` record as it was. A branch deployed (`$W deploy shop --branch cf-check`) had its record 972 ms after
 it was ready (passes that call an API are two seconds apart at least); a record with Weft's comment planted at
-`gone.weft.localhost` was removed by the next 30-second pass ("names: gone.weft.localhost removed"). A control
+`gone.weft.localhost` was removed by the next 30-second pass (`a name is removed domain=gone.weft.localhost`). A control
 plane with a token the stand-in refuses logs "Cloudflare refused the token: Authentication error (10000). It needs
 Zone → DNS → Edit on the zones that hold Weft's domains"; one whose platform domain no zone holds says "Cloudflare
 has no zone holding apps.example.net that this token can see"; neither log holds the token. It will not start
@@ -1129,16 +1130,18 @@ Last run 3 December 2026.
 
 Through Route 53: `WEFT_E2E_DNS=route53 tools/e2e/up.sh` starts moto's Route 53 (`tools/e2e/route53.sh`, with a
 public hosted zone for `weft.localhost` and an owner's `www` A record in it) and gives the control plane a key in
-`WEFT_ROUTE53_ACCESS_KEY_ID` and `WEFT_ROUTE53_SECRET_ACCESS_KEY`; its log says "app names under weft.localhost and
-preview.weft.localhost are published in their Route 53 hosted zones". `tools/e2e/route53.sh records` then lists
+`WEFT_ROUTE53_ACCESS_KEY_ID` and `WEFT_ROUTE53_SECRET_ACCESS_KEY`; its log says "app names are published
+in their domains' zones" with `provider="Route 53"`. `tools/e2e/route53.sh records` then lists
 every app's name as an A record at 127.0.0.1, TTL 60, each with a TXT record holding Weft's mark beside it, and the
 owner's `www` as it was. A branch deployed (`$W deploy shop --branch r53-check`) had its record 2.0 s after it was
 ready (passes are five seconds apart at least); an A record and Weft's mark planted at `gone.weft.localhost` were
 removed 12 s later. With an A record of the owner's at `owned--shop.preview.weft.localhost`, a branch deployed as
-`owned` was ready and its name left to the owner: the log said once "names: owned--shop.preview.weft.localhost is
-not published: the DNS provider refused: owned--shop.preview.weft.localhost has records of its owner's in Route 53
+`owned` was ready and its name left to the owner: the log said once "a name is not published
+domain=owned--shop.preview.weft.localhost error=the DNS provider refused: owned--shop.preview.weft.localhost has
+records of its owner's in Route 53
 (A): Weft leaves them as they are", and the other names were kept as before. With Route 53 unreachable the log
-says "names: DNS is unavailable right now: Route 53: io: Connection refused", and neither it nor any other line
+says "names in DNS were not brought up to date error=DNS is unavailable right now: Route 53: io: Connection refused",
+and neither it nor any other line
 holds the secret key or session token. It will not start with Route 53's key and `WEFT_CLOUDFLARE_TOKEN` ("are both
 set ... so keep one"), with a key id and no secret ("go together"), or with `WEFT_ROUTE53_API_URL` holding a path.
 moto takes any key, so a refused one is held by `weft-adapter-route53`'s tests, not here. Last run 3 December 2026.
@@ -1291,7 +1294,8 @@ Started again, the agent ran counter in a new container within seconds; the 21:1
 read "21:15 UTC: down 2 minutes (502)", and the activity log had one line more, "counter's production is back up
 after 2 minutes (https://counter.weft.localhost/ answered 200 in 1 ms)", and no other. `--json` gave the same view,
 and `weft mcp`'s `tools/call` of `get_uptime` (its schema takes `name`) answered it too. The control plane's log
-said `uptime: counter: Down {...}` and `Up { down_for: 120.001s }`, once each.
+said `a production went down or came back name=counter change=Down {...}` and `change=Up {...}` with
+`down_for: 120.001s`, once each.
 
 Signed in as octocat, counter's page said "Down since 21:15" in red beside production's address, and pointing at
 it "Production is down: checks find 502. 1 of 3 checks in the last 24 hours found it up."; once back, "Up". Looked
@@ -2795,8 +2799,9 @@ responses were the 401 of `/v1/me` before signing in and the 402 of the refused 
 Stripe's webhook while the team's plan is being changed: the billing lock held from `psql`
 (`SELECT pg_advisory_lock(hashtextextended('billing:<team>', 0))`), and the plan cancelled at the stand-in
 (`curl -d status=canceled 127.0.0.1:4706/_stand-in/subscriptions/<id>`). The stand-in's log had its `200` at once and
-`stripe_events` the event, not handled. The control plane's log said "was not handled and is tried again in 5 seconds: the
-team's plan is being changed", and the plan lapsed within ten seconds of the lock being let go. The control plane killed
+`stripe_events` the event, not handled. The control plane's log said "was not handled and is tried again" with
+`seconds=5 error=the team's plan is being changed`, and the plan lapsed within ten seconds of the lock being let go.
+The control plane killed
 (`kill -9`) with the event in hand and started again: handled once the three minutes it was taken for were over. An event
 sent by hand twice was kept once, one signed with another secret got `400`, and one sent while the stand-in was stopped
 (`kill -STOP`) was answered in 5 ms and handled once it went on. The activity log had each change once. Last run 23
@@ -2879,8 +2884,9 @@ Reports, with no account, at `http://127.0.0.1:4700/report`:
 - `$W abuse`: one report waiting, "site (team_default) phishing reported 2 times", with the first address and words.
 
 The reputation check: `POST :4707/_stand-in/listings` listed `https://site.weft.localhost/` as social engineering.
-The check's next pass, 24 s later, asked about it once and logged "reputation check: took https://site.weft.localhost/
-down: Google's Web Risk lists it". Then `site.weft.localhost` was NXDOMAIN at :5353; `$W abuse` said no report was
+The check's next pass, 24 s later, asked about it once and logged "the reputation check took an address
+down: Google's Web Risk lists it url=https://site.weft.localhost/". Then `site.weft.localhost` was NXDOMAIN at :5353;
+`$W abuse` said no report was
 waiting (the takedown closed it) and listed site "taken down by this control plane's reputation check: Google's Web
 Risk lists https://site.weft.localhost/ for phishing"; `$W deploy site` failed with exit 4 in the same words;
 `$W activity` said "reputation check: took site down"; the router answered 404 for it after the agent's next turn; and

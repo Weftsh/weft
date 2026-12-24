@@ -1,0 +1,216 @@
+//! A moving app's names lead to the server it leaves until its move is led (decision 0071), as
+//! `specs/tla/MovedCertificates.tla` models it.
+
+use weft_domain::{Move, MoveCause, MoveEvent, SpreadEvent, failover};
+use weft_ports::{Allowance, DnsListing};
+
+use super::*;
+
+const OLD: &str = "95.217.0.1";
+const NEW: &str = "95.217.0.2";
+
+fn server(id: &str) -> ServerId {
+    ServerId::parse(id).unwrap()
+}
+
+fn after(seconds: u64) -> Timestamp {
+    Timestamp::from_millis(NOW.as_millis() + seconds * 1_000)
+}
+
+/// shop with its production and its previews on srv_a, at `OLD`, and srv_b of the same team at `NEW`.
+fn shop_on_a() -> (World, ProjectId) {
+    let world = World::default();
+    let shop = world.project("prj_shop", "team_a", "shop", &["main", "login"]);
+    world.server("srv_a", "team_a", Some(OLD), 0);
+    world.server("srv_b", "team_a", Some(NEW), 0);
+    world.place(&shop, EnvTarget::Production, "srv_a");
+    world.place(&shop, EnvTarget::Preview, "srv_a");
+    (world, shop)
+}
+
+impl World {
+    /// The move of `project`'s `environment` from srv_a to srv_b, switched, and led nowhere yet.
+    fn switched(&self, project: &ProjectId, environment: EnvTarget) -> MoveId {
+        let id = MoveId::parse(&format!("mov_{}", environment.as_str())).unwrap();
+        let booking = Move {
+            id: id.clone(),
+            team: TeamId::parse("team_a").unwrap(),
+            project: project.clone(),
+            environment,
+            from: server("srv_a"),
+            to: server("srv_b"),
+            memory_mb: 256,
+            phase: MovePhase::Booked,
+            cause: MoveCause::Drain,
+            booked_at: NOW,
+            changed_at: NOW,
+            names_at: None,
+            led_at: None,
+            why: None,
+        };
+        assert!(block_on(self.servers.book(booking)).unwrap());
+        for event in [MoveEvent::Stage, MoveEvent::Switch] {
+            assert!(block_on(self.servers.advance(&id, event, NOW, None)).unwrap());
+        }
+        id
+    }
+
+    fn lead(&self, id: &MoveId) {
+        assert!(block_on(self.servers.lead(id, NOW)).unwrap());
+    }
+
+    fn names_at(&self, id: &MoveId) -> Option<Timestamp> {
+        block_on(self.servers.find_move(id)).unwrap().unwrap().names_at
+    }
+
+    fn pass(&self, now: Timestamp) -> Pass {
+        block_on(self.names(false).reconcile(now)).unwrap()
+    }
+}
+
+/// shop's names, in name order: its production's at `production`, as the preview of main is, and login's at `previews`.
+fn shops(production: &[&str], previews: &[&str]) -> Vec<(String, Vec<String>)> {
+    let mut names = vec![
+        entry(&prev("prj_shop", "login", "shop"), previews),
+        entry(&prev("prj_shop", "main", "shop"), production),
+        entry(&prod("prj_shop", "shop"), production),
+    ];
+    names.sort();
+    names
+}
+
+#[test]
+fn a_moving_apps_names_stay_at_the_server_it_leaves_until_its_move_is_led() {
+    let cases = [(EnvTarget::Production, shops(&[NEW], &[OLD])), (EnvTarget::Preview, shops(&[OLD], &[NEW]))];
+    for (environment, led) in cases {
+        let (world, shop) = shop_on_a();
+        let id = world.switched(&shop, environment);
+        let last = world.pass(NOW);
+        assert_eq!(world.wanted(false), shops(&[OLD], &[OLD]), "{environment:?} switched, and not led");
+        assert_eq!(world.dns.addresses(&prod("prj_shop", "shop")), [OLD.parse::<IpAddr>().unwrap()]);
+        assert_eq!(world.names_at(&id), None, "its names have not moved");
+        let settled = || block_on(world.names(false).settled(&last, NOW)).unwrap();
+        assert!(settled(), "there is nothing to ask the provider for until it is led");
+        assert!(block_on(world.servers.advance(&id, MoveEvent::Start, NOW, None)).unwrap());
+        assert_eq!(world.wanted(false), shops(&[OLD], &[OLD]), "{environment:?} runs there, and is not led");
+        assert!(settled());
+        world.lead(&id);
+        assert!(!settled());
+        assert_eq!(world.pass(after(30)).wanted.len(), 3);
+        assert_eq!(world.wanted(false), led, "{environment:?} led");
+        assert_eq!(world.names_at(&id), Some(after(30)));
+    }
+}
+
+#[test]
+fn a_moving_production_that_is_spread_keeps_its_other_servers_in_its_names_all_the_time() {
+    let (world, shop) = shop_on_a();
+    world.server("srv_c", "team_a", Some("95.217.0.3"), 0);
+    let spread = Spread {
+        team: TeamId::parse("team_a").unwrap(),
+        project: shop.clone(),
+        server: server("srv_c"),
+        memory_mb: 256,
+        phase: SpreadPhase::Starting,
+        made_at: NOW,
+        left_at: None,
+    };
+    assert!(block_on(world.servers.spread(spread, failover::cutoff(NOW))).unwrap());
+    assert!(block_on(world.servers.advance_spread(&shop, &server("srv_c"), SpreadEvent::Serve)).unwrap());
+    let id = world.switched(&shop, EnvTarget::Production);
+    assert_eq!(world.wanted(false), shops(&[OLD, "95.217.0.3"], &[OLD]));
+    world.lead(&id);
+    assert_eq!(world.wanted(false), shops(&[NEW, "95.217.0.3"], &[OLD]));
+}
+
+/// A provider under which `led` is led as the first name is published: after the pass has read where apps run.
+struct LedMeanwhile<'a> {
+    world: &'a World,
+    led: &'a MoveId,
+}
+
+impl Dns for LedMeanwhile<'_> {
+    const ALLOWANCE: Option<Allowance> = None;
+
+    async fn listed(&self) -> Result<DnsListing, DnsError> {
+        self.world.dns.listed().await
+    }
+
+    async fn publish(&self, name: &str, addresses: &BTreeSet<IpAddr>) -> Result<(), DnsError> {
+        self.world.servers.lead(self.led, NOW).await.unwrap();
+        self.world.dns.publish(name, addresses).await
+    }
+
+    async fn add_challenge(&self, name: &str, value: &str) -> Result<(), DnsError> {
+        self.world.dns.add_challenge(name, value).await
+    }
+
+    async fn remove_challenge(&self, name: &str, value: &str) -> Result<(), DnsError> {
+        self.world.dns.remove_challenge(name, value).await
+    }
+}
+
+/// The step `Record` of the model, which must not go by a lead it reads after `PassReads` (`must-fail-reread`): the ten
+/// minutes of forwarding would run while the names are still at the old server.
+#[test]
+fn a_pass_records_nothing_for_a_move_led_while_it_runs_and_the_next_one_does() {
+    let (world, shop) = shop_on_a();
+    let id = world.switched(&shop, EnvTarget::Production);
+    let dns = LedMeanwhile { world: &world, led: &id };
+    let World { projects, deployments, servers, abuse, .. } = &world;
+    let pass = Names { projects, deployments, servers, dns: &dns, abuse, domains: OURS, private: false };
+    block_on(pass.reconcile(NOW)).unwrap();
+    let production = || world.dns.addresses(&prod("prj_shop", "shop"));
+    assert!(block_on(world.servers.find_move(&id)).unwrap().unwrap().led_at.is_some());
+    assert_eq!(production(), [OLD.parse::<IpAddr>().unwrap()], "where it led as the pass read");
+    assert_eq!(world.names_at(&id), None);
+    world.pass(after(30));
+    assert_eq!(production(), [NEW.parse::<IpAddr>().unwrap()]);
+    assert_eq!(world.names_at(&id), Some(after(30)));
+}
+
+/// The names may follow a lead that lands before the pass reads where apps run; the record waits for the next all the
+/// same.
+#[test]
+fn a_pass_records_nothing_for_a_move_led_after_it_read_the_moves_though_its_names_moved() {
+    let (world, shop) = shop_on_a();
+    let id = world.switched(&shop, EnvTarget::Production);
+    let led = id.clone();
+    world.servers.after_the_next_read(move |servers| {
+        assert!(block_on(servers.lead(&led, NOW)).unwrap());
+    });
+    world.pass(NOW);
+    assert_eq!(world.wanted(false), shops(&[NEW], &[OLD]));
+    assert_eq!(world.names_at(&id), None);
+    world.pass(after(30));
+    assert_eq!(world.names_at(&id), Some(after(30)));
+}
+
+/// As for any app on such a server: one that never said where it is, or is retired, is pointed at by nothing. The store
+/// retires none that a move still touches, so a retired one is made here by hand.
+#[test]
+fn a_name_that_waits_at_an_old_server_with_no_address_or_retired_leads_nowhere() {
+    let (world, shop) = shop_on_a();
+    let id = world.switched(&shop, EnvTarget::Production);
+    let srv_a = server("srv_a");
+    assert!(block_on(world.servers.stand(&srv_a, Standing::Active, Standing::Draining, true)).unwrap());
+    assert!(!block_on(world.servers.retire(&srv_a)).unwrap(), "its move is not over");
+    assert_eq!(world.wanted(false), shops(&[OLD], &[OLD]), "it still leads there while it drains");
+    let moving = block_on(world.servers.find_move(&id)).unwrap().unwrap();
+    let placements = as_led(block_on(world.servers.placements()).unwrap(), &[moving]);
+    let mut team = block_on(world.servers.list(&TeamId::parse("team_a").unwrap())).unwrap();
+    let production =
+        |team: &[ServerRecord]| named_at(team, &placements, &[], &shop, EnvTarget::Production, NOW);
+    assert_eq!(production(&team), BTreeSet::from([OLD.parse().unwrap()]));
+    team.iter_mut().find(|s| s.id == srv_a).unwrap().standing = Standing::Retired;
+    assert_eq!(production(&team), BTreeSet::new());
+
+    let world = World::default();
+    let shop = world.project("prj_shop", "team_a", "shop", &["main"]);
+    world.server("srv_a", "team_a", None, 0);
+    world.server("srv_b", "team_a", Some(NEW), 0);
+    world.place(&shop, EnvTarget::Production, "srv_a");
+    assert_eq!(world.wanted(false), [], "before its move");
+    world.switched(&shop, EnvTarget::Production);
+    assert_eq!(world.wanted(false), []);
+}

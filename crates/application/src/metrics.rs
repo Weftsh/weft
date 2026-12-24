@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use weft_domain::{MinuteTotals, ProjectId, RevisionId, Timestamp};
+use weft_domain::{Fullness, MinuteTotals, ProjectId, RevisionId, Timestamp};
 use weft_ports::{
     KEPT_METRIC_MINUTES, MINUTE_MS, MetricRow, MetricStore, MetricStoreError, kept_metric_minutes,
 };
@@ -27,6 +27,38 @@ pub struct Minute {
     /// When it began, in milliseconds since the Unix epoch.
     pub at: u64,
     pub totals: MinuteTotals,
+}
+
+/// The instance nearest its own memory limit in some minutes, and when.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Fullest {
+    /// When the minute it was read in began, in milliseconds since the Unix epoch: the newest of those as full.
+    pub at: u64,
+    pub held: Fullness,
+}
+
+/// What was read of a project's minutes.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Read {
+    /// Each minute summed across deployments and servers, oldest first.
+    pub minutes: Vec<Minute>,
+    /// The fullest instance of each deployment that had one measured.
+    fullest: BTreeMap<String, Fullest>,
+}
+
+impl Read {
+    /// Whether any deployment's fullest instance was measured.
+    #[must_use]
+    pub fn measured(&self) -> bool {
+        !self.fullest.is_empty()
+    }
+
+    /// The fullest instance of the deployments `among` says yes to.
+    #[must_use]
+    pub fn fullest(&self, among: impl Fn(&str) -> bool) -> Option<Fullest> {
+        let theirs = self.fullest.iter().filter(|(revision, _)| among(revision)).map(|(_, fullest)| *fullest);
+        theirs.max_by(|a, b| a.held.by_share(&b.held).then(a.at.cmp(&b.at)))
+    }
 }
 
 /// The ports the metric use cases need.
@@ -59,15 +91,15 @@ impl<S: MetricStore> Metrics<'_, S> {
     }
 
     /// The project's last `minutes` minutes (`DEFAULT_MINUTES` unless said, at most a day) up to and including
-    /// the one `now` is in, of one deployment or all, each summed across deployments and servers, oldest first.
-    /// A minute nothing was sent for is left out.
+    /// the one `now` is in, of one deployment or all, each summed across deployments and servers, oldest first,
+    /// with each deployment's fullest instance. A minute nothing was sent for is left out.
     pub async fn read(
         &self,
         project: &ProjectId,
         revision: Option<&RevisionId>,
         minutes: Option<u64>,
         now: Timestamp,
-    ) -> Result<Vec<Minute>, MetricsError> {
+    ) -> Result<Read, MetricsError> {
         let minutes = minutes.unwrap_or(DEFAULT_MINUTES).clamp(1, KEPT_METRIC_MINUTES);
         let current = now.as_millis() - now.as_millis() % MINUTE_MS;
         let since = current.saturating_sub((minutes - 1) * MINUTE_MS);
@@ -76,8 +108,21 @@ impl<S: MetricStore> Metrics<'_, S> {
         // minute anyone asked for.
         let window = kept_metric_minutes(now);
         rows.retain(|row| window.contains(&row.minute));
-        Ok(by_minute(rows))
+        Ok(Read { fullest: by_deployment(&rows), minutes: by_minute(rows) })
     }
+}
+
+/// The fullest instance of each deployment `rows` measured one of; of two as full, the newer.
+fn by_deployment(rows: &[MetricRow]) -> BTreeMap<String, Fullest> {
+    let mut fullest: BTreeMap<String, Fullest> = BTreeMap::new();
+    for row in rows {
+        let Some(held) = row.totals.fullest else { continue };
+        let kept = fullest.entry(row.revision.clone()).or_insert(Fullest { at: row.minute, held });
+        if held.by_share(&kept.held).then(row.minute.cmp(&kept.at)).is_gt() {
+            *kept = Fullest { at: row.minute, held };
+        }
+    }
+    fullest
 }
 
 /// Rows summed by minute, oldest first.

@@ -7,7 +7,7 @@ const STAGES = [
   { label: "Connect", detail: "acme/web-app", delay: "" },
   { label: "Build", detail: "npm run build", delay: "motion-safe:[animation-delay:180ms]" },
   { label: "Deploy", detail: "on your server", delay: "motion-safe:[animation-delay:360ms]" },
-  { label: "Live", detail: "web-app.weft.cx", delay: "motion-safe:[animation-delay:540ms]" },
+  { label: "Live", detail: "at a URL of its own", delay: "motion-safe:[animation-delay:540ms]" },
 ] as const;
 
 export function SignInPreview() {
@@ -15,7 +15,7 @@ export function SignInPreview() {
     <aside aria-label="How a first deploy looks" className="overflow-hidden rounded-lg border border-border bg-card">
       <div className="border-b border-border px-4 py-3">
         <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">First deploy</p>
-        <p className="mt-1 font-mono text-sm text-foreground">acme/web-app → web-app.weft.cx</p>
+        <p className="mt-1 font-mono text-sm text-foreground">acme/web-app → a URL of its own</p>
       </div>
       <ol className="grid gap-0 p-2 sm:p-3">
         {STAGES.map((stage, index) => (
@@ -41,7 +41,7 @@ export function SignInPreview() {
         ))}
       </ol>
       <p className="border-t border-border px-4 py-3 text-xs text-muted-foreground">
-        Your app answers on your own servers. Hosted previews use weft.cx; self-hosted keeps your domain.
+        Your app answers on your own servers, at an address Weft gives it or at a domain of yours.
       </p>
     </aside>
   );

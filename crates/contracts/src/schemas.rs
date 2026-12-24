@@ -67,6 +67,19 @@ pub(crate) struct MinuteTotalsShape {
     /// The most memory its processes held at once, in megabytes; absent where the runtime cannot tell.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub memory_mb: Option<u64>,
+    /// The fullest of its instances when read, the one nearest its own limit; absent where the runtime cannot tell.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fullest: Option<FullnessShape>,
+}
+
+/// `weft_domain::Fullness`: what one instance of an app held, beside what it was held to.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[schema(as = Fullness)]
+pub(crate) struct FullnessShape {
+    /// The memory it used without its file cache, in megabytes.
+    pub used_mb: u64,
+    /// The memory it was held to, in megabytes.
+    pub limit_mb: u64,
 }
 
 /// `weft_domain::DiskWrites`: what an app's files on its server's disk came to, as measured.

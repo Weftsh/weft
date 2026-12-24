@@ -70,6 +70,7 @@ pub(super) async fn whoami<S: Stores>(
         agent: None,
         bills: state.stripe.is_some(),
         mails: state.mails(),
+        apps_domain: Some(state.domains.platform.clone()),
     };
     Ok(Json(match caller {
         Caller::Operator => WhoAmI { operator: true, ..on },
@@ -95,3 +96,7 @@ pub(super) async fn whoami<S: Stores>(
         }
     }))
 }
+
+#[cfg(test)]
+#[path = "members_tests.rs"]
+mod tests;
