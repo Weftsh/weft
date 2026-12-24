@@ -14,6 +14,7 @@
 // Covers: web/sdk/src/server-types web/dashboard/app/servers crates/adapters/ssh bins/router/src/edge tools/e2e/edge.sh
 import fs from "node:fs";
 import { area, ask, check, CP, deploy, done, E, equal, hostOf, includes, lacks, notHere, quietly, repo, run, SCRATCH, sha256, sleep, SRV_A, step, TREE, until, weft, write } from "../lib.mjs";
+import { howTheyRun, onOneLine } from "../agent-lines.mjs";
 import { alone, installKey, newcomer, server, settings } from "../team.mjs";
 
 area("servers", "A team's own servers");
@@ -77,9 +78,9 @@ await step("on a server whose kernel has no IPv6, apps still run each in a conta
     cwd: E,
     env: { WEFT_CONTROL_PLANE: "http://127.0.0.1:9", WEFT_SERVER_ID: "srv_plain", WEFT_AGENT_TOKEN: "x".repeat(40), WEFT_DATA_DIR: data, WEFT_GIT_BASE: "http://127.0.0.1:4701", WEFT_MEMORY_MB: "1024", WEFT_TOKEN: "" },
   })));
-  const said = ran.all.split("\n").filter((l) => /^(apps|builds) run/.test(l));
+  const said = howTheyRun(ran.all);
   write(said.join("\n"));
-  check(said.length === 2 && said.every((l) => / run in containers/.test(l)), said.join("; "));
+  check(said.length === 2 && said.every((l) => / run in containers/.test(l)), `the agent printed: ${onOneLine(ran.all)}`);
 });
 await step("diagnose says what it finds of a server, and what it could not ask over SSH", async () => {
   await kai.weft(["servers", "diagnose", b.id]);
