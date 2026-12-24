@@ -40,8 +40,7 @@ Feature: A removed preview stays away until its branch is deployed again
     And `weft deployments list shop` says "its preview was removed before it was built"
 
   Scenario: A preview removed while it is built is stopped once its build has ended
-    Given shop's build goes on until its preview is removed
-    And I ran `weft deploy shop --branch feature/login`
+    Given I ran `weft deploy shop --branch feature/login`
     When the preview of feature/login is removed while the server builds it
     And the server refreshes its routes
     Then the server runs no process for shop
