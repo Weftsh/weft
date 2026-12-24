@@ -2,7 +2,8 @@
 //!
 //! - a push to `main` ends no CI run that is going: it waits, in the place of an older push that waited;
 //! - every commit's build is a queue of its own, so no push ends another commit's;
-//! - a Deploy run stands in the queue of deploys only if it will deploy, and none ends the one that is going.
+//! - a Deploy run stands in the queue of deploys only if it will deploy, and none ends the one that is going;
+//! - one job at a time runs a red CI run of `main` again (decision 0267).
 //!
 //! Each rule names the broken version of the model that it keeps out: a config beside the model that TLC must refuse.
 
@@ -34,19 +35,30 @@ fn queue_of(name: &str, text: &str) -> Option<Queue> {
             cancels_why: "a build that is going is one a deploy waits for (specs/tla/MainDeploysMC.must-fail-builds.cfg)",
         },
         "deploy.yml" => Queue {
-            group: format!(
-                "${{{{ ({}) && 'deploy-production' || format('deploys-nothing-{{0}}', github.run_id) }}}}",
-                value(text, &["jobs", "find", "if"])
-                    .map_or_else(|| "<the `if` of its job `find`>".to_owned(), |(_, it)| it)
-            ),
+            group: only_if(text, "find", "deploy-production", "deploys-nothing"),
             group_why: "a run that deploys nothing, by the `if` of the job `find`, must take no place among the deploys, \
                         or it replaces one that waits (specs/tla/MainDeploysMC.must-fail-queue.cfg)",
             cancels: "false",
             cancels_why: "a deploy that is going must end, or weft.sh gets nothing while pushes come faster than it \
                           (specs/tla/MainDeploysMC.must-fail-supersede.cfg)",
         },
+        "main-again.yml" => Queue {
+            group: only_if(text, "again", "main-again", "main-again-nothing"),
+            group_why: "one job at a time, and none with nothing to do, by the `if` of the job `again`, in the place of \
+                        one that waits (specs/tla/MainDeploysJobMC.cfg)",
+            cancels: "false",
+            cancels_why: "a job that ends leaves the newer CI run it cancelled as it is \
+                          (specs/tla/MainDeploysJobMC.must-fail-leaves.cfg)",
+        },
         _ => return None,
     })
+}
+
+/// The group of a workflow whose run takes its place in the queue `group` only when `job`, by its own `if`, will run.
+fn only_if(text: &str, job: &str, group: &str, nothing: &str) -> String {
+    let asks = value(text, &["jobs", job, "if"])
+        .map_or_else(|| format!("<the `if` of its job `{job}`>"), |(_, it)| it);
+    format!("${{{{ ({asks}) && '{group}' || format('{nothing}-{{0}}', github.run_id) }}}}")
 }
 
 /// Where the workflow `name` lets a run wait for, replace or end another than the model says.

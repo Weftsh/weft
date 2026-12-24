@@ -274,7 +274,7 @@ fn refuses_a_run_whose_name_does_not_say_what_it_is_for() {
         ("heavy.yml", "run-name: \"Heavy suites: ${{ inputs.suites }}\"\n"),
         (
             "deploy.yml",
-            "run-name: Deploy ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}\n",
+            "run-name: Deploy ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.event.inputs.sha || github.sha }}\n",
         ),
     ] {
         for to in ["", "# run-name: soon\n", "run-name: A run\n"] {
@@ -285,7 +285,7 @@ fn refuses_a_run_whose_name_does_not_say_what_it_is_for() {
     // The commit GitHub shows, which is main as it was when the run was made: run 51223929110.
     let found = changed(
         "deploy.yml",
-        "run-name: Deploy ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}",
+        "run-name: Deploy ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.event.inputs.sha || github.sha }}",
         "run-name: Deploy ${{ github.sha }}",
     );
     assert!(found.len() == 1 && found[0].1.contains("`run-name`"), "{found:?}");
