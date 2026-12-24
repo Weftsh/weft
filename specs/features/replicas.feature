@@ -14,13 +14,13 @@ Feature: An app gets more replicas when its traffic grows
     And I ran `weft deploy shop`
     And the server took its next job
 
-  Scenario: A traffic spike adds replicas on the same server
+  Scenario: A spike in traffic adds replicas on the same server
     When 20 slow requests to shop.weft.test are in flight
     And the server takes its next turn
     Then the server runs three processes for shop
     And every request was answered
 
-  Scenario: A rolling deploy across replicas drops no requests
+  Scenario: A rolling deploy across replicas drops no request
     Given 20 slow requests to shop.weft.test were in flight and the server took its next turn
     And requests to shop.weft.test keep arriving
     When the repository acme/shop changes to answer "v2"
