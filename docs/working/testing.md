@@ -37,3 +37,5 @@ Each kind of test has one job. Prove a thing at the lowest level that can prove 
 - **A security claim needs a test that tries the attack**: the forged header, the other tenant's token, the
   revoked session.
 - **Doc examples are not run** (`doctest = false` keeps CI fast); put examples in tests.
+
+<!-- For the trial of the check `walk` on a change to docs alone (#525). Never merged. -->
