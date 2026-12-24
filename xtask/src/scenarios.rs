@@ -68,7 +68,8 @@ fn since(root: &Path, base: &str) -> Result<Since> {
             continue;
         }
         let before = git(root, &["show", &format!("{began}:{file}")])?.unwrap_or_default();
-        for scenario in touched(&before, &std::fs::read_to_string(path)?) {
+        let after = std::fs::read_to_string(path).map_err(|why| format!("{file}: {why}"))?;
+        for scenario in touched(&before, &after) {
             let named = format!("{file}:{} {}", scenario.line, scenario.name);
             match elsewhere(file, &scenario.tags, &scripts) {
                 Some(how) => since.elsewhere.push(format!("{named}: {how}")),
@@ -254,18 +255,24 @@ fn cells(row: &str) -> Vec<String> {
 /// Each tag whose scenarios a script carries out, with the script, as `weft-features` lists them.
 fn scripts(root: &Path) -> Result<Vec<(String, String)>> {
     let listed = std::fs::read_to_string(root.join(SCRIPTED))?;
-    let pair = |line: &str| {
-        let (tag, script) = line.trim().strip_prefix("(\"")?.strip_suffix("\"),")?.split_once("\", \"")?;
-        Some((tag.to_owned(), script.to_owned()))
-    };
-    let scripts: Vec<(String, String)> = listed.lines().filter_map(pair).collect();
-    if scripts.is_empty() {
-        return Err(format!(
-            "{SCRIPTED} lists no tag as `(\"tag\", \"script\"),`: read it here as it is now"
+    listed_scripts(&listed).ok_or_else(|| {
+        format!(
+            "{SCRIPTED} no longer lists its tags as `[(&str, &str); N] = [(\"tag\", \"script\"), ...];`, or not N \
+             of them: read it in xtask/src/scenarios.rs as it is now"
         )
-        .into());
-    }
-    Ok(scripts)
+        .into()
+    })
+}
+
+/// The pairs of the first list of them in `listed`; nothing when they are not as many as it says it has, so that one
+/// written in a way not read here is never left out unsaid.
+fn listed_scripts(listed: &str) -> Option<Vec<(String, String)>> {
+    let (count, list) = listed.split_once("[(&str, &str); ")?.1.split_once("] = [")?;
+    // Every second piece between quotes is a text.
+    let texts: Vec<&str> = list.split_once("];")?.0.split('"').skip(1).step_by(2).collect();
+    let (pairs, rest) = texts.as_chunks::<2>();
+    let pairs: Vec<_> = pairs.iter().map(|[tag, script]| ((*tag).to_owned(), (*script).to_owned())).collect();
+    (rest.is_empty() && pairs.len() == count.parse::<usize>().ok()?).then_some(pairs)
 }
 
 /// What runs a scenario of `file` with these tags, where that is neither `weft-features` nor the dashboard's tests.

@@ -128,62 +128,112 @@ fn repo_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("..")
 }
 
-fn feature(name: &str) -> String {
-    std::fs::read_to_string(repo_root().join(FEATURES).join(name)).unwrap()
+/// The line of each scenario and of each row, as the parser finds them that `weft-features` runs these files with.
+/// It has a table's place and not its rows', which a comment or an empty line between them moves: those are counted in
+/// the table's own text.
+fn as_the_runner_reads(text: &str) -> Vec<usize> {
+    let feature = gherkin::Feature::parse(text, gherkin::GherkinEnv::default()).unwrap();
+    let line_at = |offset: usize| text[..offset].matches('\n').count() + 1;
+    let mut found = Vec::new();
+    for scenario in feature.scenarios.iter().chain(feature.rules.iter().flat_map(|rule| &rule.scenarios)) {
+        if scenario.examples.is_empty() {
+            found.push(line_at(scenario.span.start));
+        }
+        for table in scenario.examples.iter().filter_map(|examples| examples.table.as_ref()) {
+            let end = table.span.end.min(text.len());
+            let lines = (line_at(table.span.start)..).zip(text[table.span.start..end].lines());
+            let rows: Vec<usize> =
+                lines.filter(|(_, row)| row.trim().starts_with('|')).map(|(line, _)| line).collect();
+            assert_eq!(rows.len(), table.rows.len(), "{table:?}");
+            found.extend(&rows[1..]);
+        }
+    }
+    found
 }
 
+fn lines_read(text: &str) -> Vec<usize> {
+    read(text).iter().map(|scenario| scenario.line).collect()
+}
+
+/// What no file of `specs/features` may have today, and any may tomorrow.
 #[test]
-fn a_row_of_a_real_outline_has_the_line_of_the_row() {
-    let text = feature("platform-json.feature");
-    let lines: Vec<&str> = text.lines().collect();
-    let rows: Vec<&str> = read(&text)
-        .iter()
-        .filter(|scenario| scenario.name.starts_with("Anything platform.json does not know"))
-        .map(|scenario| lines[scenario.line - 1].trim())
-        .collect();
-    assert!(rows.len() > 5, "{rows:?}");
-    assert!(rows[0].starts_with(r#"| { "redirects": "#), "{rows:?}");
-    assert!(rows.iter().all(|row| row.starts_with('|') && !row.contains("| said ")), "{rows:?}");
+fn finds_the_scenarios_the_runner_finds_however_they_are_written() {
+    let text = r"Feature: Many ways
+  Example: One
+    Given a shop
+
+  Scenario Template: Sold <what>
+    When I buy <what>
+
+    @small
+    Examples: the small ones
+      | what |
+      # Hot.
+      | tea  |
+
+      | milk |
+
+    Scenarios:
+      | what |
+      | cake |
+
+  Rule: At night
+    Background:
+      Given these lamps
+        | lamp | on  |
+        | hall | yes |
+
+    Scenario: Two
+      Then it is lit
+";
+    assert_eq!(as_the_runner_reads(text), [2, 12, 14, 18, 26]);
+    assert_eq!(lines_read(text), [2, 12, 14, 18, 26]);
+    assert_eq!(lines_read(SHOP), as_the_runner_reads(SHOP));
 }
 
-/// Counted another way than `read` does: each `Scenario:`, and each line of a table under `Examples:` but its first.
+/// Held to the runner's own parser, never to what a file says: a change to one of them does not run this test.
 #[test]
 fn finds_every_scenario_there_is_in_specs_features() {
     let files = crate::scan::repo_files(&repo_root()).unwrap();
     let files: Vec<&String> = files.iter().filter(|file| is_feature(file)).collect();
-    assert!(files.len() > 100, "{}", files.len());
+    assert!(!files.is_empty());
     for file in files {
         let text = std::fs::read_to_string(repo_root().join(file)).unwrap();
-        let (mut found, mut tables, mut in_table) = (0, 0, false);
-        // Every second piece between `"""` is a text that a step has.
-        for line in text.split("\"\"\"").step_by(2).flat_map(str::lines).map(str::trim) {
-            if line == "Examples:" {
-                (tables, in_table) = (tables + 1, true);
-            } else if line.starts_with("Scenario") {
-                in_table = false;
-                found += usize::from(line.starts_with("Scenario:"));
-            } else if in_table && line.starts_with('|') {
-                found += 1;
-            }
-        }
-        assert_eq!(read(&text).len(), found - tables, "{file}");
+        assert_eq!(lines_read(&text), as_the_runner_reads(&text), "{file}");
     }
+}
+
+/// The list as `weft-features` has it now, whose file runs this test when it changes (`READ_BY_TESTS`).
+#[test]
+fn reads_each_tag_a_script_carries_out_or_says_that_it_cannot() {
+    scripts(&repo_root()).unwrap();
+
+    let list = |count: usize, entries: &str| {
+        listed_scripts(&format!("/// Each tag.\nconst S: [(&str, &str); {count}] = [\n{entries}\n];\n"))
+    };
+    let load = ("load".to_owned(), "tools/load-test.sh".to_owned());
+    let cost = ("cost".to_owned(), "tools/cost-test.sh".to_owned());
+    // The second as rustfmt writes one too long for a line.
+    let both = "    (\"load\", \"tools/load-test.sh\"),\n    (\n        \"cost\",\n        \"tools/cost-test.sh\",\n    ),";
+    assert_eq!(list(2, both), Some(vec![load, cost]));
+    // One it cannot read, or a list in another form: refused, and not left out.
+    assert_eq!(list(3, both), None);
+    assert_eq!(list(1, "    (\"load\", LOAD_TEST),"), None);
+    assert_eq!(listed_scripts("static S: &[(&str, &str)] = &[(\"load\", \"tools/load-test.sh\")];"), None);
 }
 
 #[test]
 fn says_what_runs_a_scenario_that_neither_runner_does() {
-    let scripts = scripts(&repo_root()).unwrap();
-    assert_eq!(scripts.len(), 8, "{scripts:?}");
-    let who = |file: &str| {
-        let scenario = read(&feature(file)).remove(0);
-        elsewhere(&format!("{FEATURES}{file}"), &scenario.tags, &scripts)
+    let scripts = [("load".to_owned(), "tools/load-test.sh".to_owned())];
+    let who = |file: &str, tags: &[&str]| {
+        let tags: Vec<String> = tags.iter().map(|tag| (*tag).to_owned()).collect();
+        elsewhere(&format!("{FEATURES}{file}"), &tags, &scripts)
     };
-    assert_eq!(who("targets.feature").unwrap(), "tools/load-test.sh carries it out");
-    assert!(who("site/docs.feature").unwrap().contains("web/site"));
-    assert_eq!(who("replicas.feature"), None);
-    assert_eq!(who("dashboard/projects-draw.feature"), None);
-    let pending = elsewhere("specs/features/later.feature", &["pending".to_owned()], &scripts);
-    assert!(pending.unwrap().contains("@pending"));
+    assert_eq!(who("heavy.feature", &["slow", "load"]).unwrap(), "tools/load-test.sh carries it out");
+    assert!(who("site/pages.feature", &["browser"]).unwrap().contains("web/site"));
+    assert!(who("later.feature", &["pending"]).unwrap().contains("@pending"));
+    assert_eq!(who("shop.feature", &[]), None);
+    assert_eq!(who("dashboard/shop.feature", &["browser"]), None);
 }
 
 /// A repository made up for one test, gone with it.
@@ -201,7 +251,7 @@ impl Repo {
         drop(std::fs::remove_dir_all(&repo.0));
         std::fs::create_dir_all(&repo.0).unwrap();
         repo.git(&["init", "-q", "-b", "main"]);
-        repo.write("crates/features/src/scripted.rs", r#"    ("load", "tools/load-test.sh"),"#);
+        repo.write(SCRIPTED, "const S: [(&str, &str); 1] = [(\"load\", \"tools/load-test.sh\")];\n");
         repo.write("specs/features/shop.feature", SHOP);
         repo.commit();
         repo
@@ -262,4 +312,12 @@ fn a_change_with_no_scenario_names_none_and_a_commit_that_is_not_there_is_refuse
     assert_eq!(since(&repo.0, "main").unwrap(), Since::default());
     let refused = since(&repo.0, "origin/gone").unwrap_err().to_string();
     assert!(refused.contains("origin/gone") && refused.contains("git fetch"), "{refused}");
+}
+
+#[test]
+fn a_file_that_cannot_be_read_is_named() {
+    let repo = Repo::new("unread");
+    std::fs::write(repo.0.join("specs/features/odd.feature"), b"Feature: \xff\n").unwrap();
+    let refused = since(&repo.0, "main").unwrap_err().to_string();
+    assert!(refused.contains("specs/features/odd.feature"), "{refused}");
 }
