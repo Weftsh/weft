@@ -1,5 +1,6 @@
 // The lints that keep the page's frame from hiding what is too wide for it, a long word from being told not to wrap,
-// and a refusal from squeezing the text beside it (eslint.config.mjs): on the text that made each necessary, and on what they must leave alone.
+// a refusal from squeezing the text beside it, and a page from reading itself again on a timer of its own
+// (eslint.config.mjs): on the text that made each necessary, and on what they must leave alone.
 
 import assert from "node:assert/strict";
 import { join } from "node:path";
@@ -11,12 +12,15 @@ import { ESLint } from "eslint";
 const web = fileURLToPath(new URL(".", import.meta.url));
 const eslint = new ESLint({ cwd: web });
 
-/** What the lint says of `element`, drawn by `file`, one of the dashboard's if none is named. */
-async function said(element, file = "dashboard/src/session.tsx") {
-  const text = `export const Frame = ({ wide }: { wide: string }) => ${element};\n`;
+/** What the lint's rules on how something is written say of `text`, as `file`. */
+async function saidOf(text, file) {
   const [result] = await eslint.lintText(text, { filePath: join(web, file) });
   return (result?.messages ?? []).filter((m) => m.ruleId === "no-restricted-syntax").map((m) => m.message);
 }
+
+/** What the lint says of `element`, drawn by `file`, one of the dashboard's if none is named. */
+const said = (element, file = "dashboard/src/session.tsx") =>
+  saidOf(`export const Frame = ({ wide }: { wide: string }) => ${element};\n`, file);
 
 test("the frame of a page may not hide what is too wide for it", async () => {
   for (const element of [
@@ -87,5 +91,30 @@ test("what is always short may keep its width", async () => {
     '<div className="min-w-0 shrink">{wide}</div>',
   ]) {
     assert.deepEqual(await said(element), [], element);
+  }
+});
+
+test("a page may not read itself again on a timer of its own", async () => {
+  for (const [line, file] of [
+    ["const next = setTimeout(reload, 3000);", "dashboard/src/projects-page.tsx"],
+    ["const next = setTimeout(reload, building ? 2000 : 30_000);", "dashboard/src/deployments.tsx"],
+    ["if (to.moving_over ?? to.switching) setTimeout(reload, 3000);", "dashboard/src/deployments.tsx"],
+    ["window.setTimeout(reload, 3000);", "dashboard/src/deployments.tsx"],
+    ["const timer = setInterval(() => servers.reload(), 5000);", "dashboard/src/servers-page.tsx"],
+    ["window.setInterval(() => void list.reload(), 5000);", "dashboard/src/use-list.ts"],
+  ]) {
+    const [message, ...more] = await saidOf(`${line}\n`, file);
+    assert.match(message ?? "", /timer on `reload`.*late answer.*refusal.*third argument/i, line);
+    assert.deepEqual(more, [], line);
+  }
+});
+
+test("a timer that reads nothing again is left alone", async () => {
+  for (const [line, file] of [
+    ["setTimeout(() => setCopied(false), 2000);", "dashboard/src/referrals.tsx"],
+    ["const every = setInterval(() => setNow(Date.now()), everyMs);", "dashboard/src/use-now.ts"],
+    ["list.reload();", "dashboard/src/domains.tsx"],
+  ]) {
+    assert.deepEqual(await saidOf(`${line}\n`, file), [], line);
   }
 });

@@ -136,14 +136,15 @@ fn counted(bytes: &[u8], allowed: impl Fn(u8) -> bool) -> usize {
     bytes.iter().take_while(|b| allowed(**b)).count()
 }
 
-/// 64 hex digits right after one of Weft's secret settings' names: `NAME=…`, `NAME: "…"`, `"NAME": "…"`.
+/// 64 hex digits right after one of Weft's secret settings' names: `NAME=…`, `NAME: "…"`, `"NAME": "…"`; or after
+/// `Bearer`, as the call that sends one is written.
 fn is_a_secret_settings_value(before: &[u8], run: &[u8]) -> bool {
     run.len() == 64 && run.iter().all(u8::is_ascii_hexdigit) && {
         let mut name = before;
         while let [rest @ .., b'=' | b':' | b' ' | b'"' | b'\'' | b',' | b'('] = name {
             name = rest;
         }
-        SECRET_SETTINGS.iter().any(|setting| name.ends_with(setting.as_bytes()))
+        name.ends_with(b"Bearer") || SECRET_SETTINGS.iter().any(|setting| name.ends_with(setting.as_bytes()))
     }
 }
 

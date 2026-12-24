@@ -27,6 +27,7 @@ pub struct MemoryAccounts {
     founded: Mutex<BTreeSet<TeamId>>,
     named: Mutex<BTreeMap<(ProjectId, GitHubLogin), u64>>,
     failing: AtomicBool,
+    failing_once: AtomicBool,
 }
 
 /// The teams `account` is on, the one it joined first first.
@@ -79,8 +80,13 @@ impl MemoryAccounts {
         self.failing.store(true, Ordering::SeqCst);
     }
 
+    /// Makes the next of those fail, and the ones after it work.
+    pub fn fail_once(&self) {
+        self.failing_once.store(true, Ordering::SeqCst);
+    }
+
     fn reached(&self) -> Result<(), AccountStoreError> {
-        if self.failing.load(Ordering::SeqCst) {
+        if self.failing_once.swap(false, Ordering::SeqCst) || self.failing.load(Ordering::SeqCst) {
             return Err(AccountStoreError::Unavailable("the fake accounts were told to fail".to_owned()));
         }
         Ok(())

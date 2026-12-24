@@ -1,0 +1,17 @@
+id: failed-read-taken-for-no
+valid:
+  - |
+    async fn step_team() {
+        let bucket = match state.storage(team).connection().await {
+            Ok(connected) => Some(connected.is_some()),
+            Err(error) => {
+                eprintln!("moves: {team}: {error}");
+                None
+            }
+        };
+    }
+  - 'async fn connected() -> Result<bool, E> { Ok(state.storage(team).connection().await?.is_some_and(|c| c.works())) }'
+  - 'fn parsed(text: &str) -> bool { text.parse::<u64>().is_ok_and(|id| id > 0) }'
+invalid:
+  - 'async fn step_team() { let bucket = state.storage(team).connection().await.is_ok_and(|connected| connected.is_some()); }'
+  - 'async fn step_team() { let bucket = state.storage(team).connection().await.map_or(false, |connected| connected.is_some()); }'

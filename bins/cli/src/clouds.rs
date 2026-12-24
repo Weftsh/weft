@@ -247,10 +247,14 @@ pub(crate) fn listed(views: &[CloudView]) -> String {
                 view.servers.len(),
                 view.max_servers
             )),
-            "at-limit" => lines.push(format!(
-                "{} is at its limit of {}: Weft adds no servers, and apps keep serving on what exists{raise}",
-                view.provider, view.max_servers
-            )),
+            "at-limit" => {
+                lines.push(format!(
+                    "{} is at its limit of {}: Weft adds no servers, and apps keep serving on what exists{raise}",
+                    view.provider, view.max_servers
+                ));
+                // Why its apps stay where they are, and what would help (decision 0254).
+                lines.extend(view.stays.iter().map(|sentence| format!("  {sentence}")));
+            }
             _ => {}
         }
     }
@@ -361,5 +365,19 @@ mod tests {
             "hetzner may now run up to 3 servers; hetzner did not say what one costs a month."
         );
         assert!(listed(&[view(Some("€37.49"), Some(451))]).contains("€37.49"));
+    }
+
+    /// As the control plane says it, under the line that says the account is at its limit; one from before says nothing.
+    #[test]
+    fn says_under_an_account_at_its_limit_why_its_apps_stay() {
+        let mut full = CloudView { headroom: "at-limit".to_owned(), ..view(None, None) };
+        let at_limit =
+            "hetzner is at its limit of 3: Weft adds no servers, and apps keep serving on what exists";
+        assert!(listed(std::slice::from_ref(&full)).ends_with(at_limit));
+        let sentences =
+            ["srv_3 has 88% of its memory free, and nothing can move there.", "srv_3 only builds."];
+        full.stays = sentences.map(str::to_owned).to_vec();
+        let [unused, builds] = sentences;
+        assert!(listed(&[full]).ends_with(&format!("{at_limit}\n  {unused}\n  {builds}")));
     }
 }

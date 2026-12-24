@@ -27,7 +27,9 @@ does the one command do?
 - **The version is set when the binaries are built** (`WEFT_VERSION`, read at compile time into
   `weft_contracts::VERSION`): `weft --version`, the agent's hello, and the release a control plane tells its servers
   to download unless `WEFT_RELEASE_VERSION` says otherwise. A build without it says the workspace's own version.
-  The workspace's version stays where it is, so `Cargo.lock` and `--locked` hold.
+  The workspace's version stays where it is, so `Cargo.lock` and `--locked` hold. The commit is set beside it
+  (`WEFT_COMMIT`) and is only said, by `weft_contracts::release()` (`0.0.0+84464c4f0a1b`), which the control plane
+  writes as it starts: it is never in `VERSION`, which names what servers download.
 - **Rehearsed before the first release** (amended 10 December 2026). The workflow had never run: its macOS builds,
   packing, SBOM, signing and npm publish would first have run on a real release. With `rehearse` ticked it does all
   of that and publishes nothing (no tag, release, attestation or npm publish, which it runs with `--dry-run`),

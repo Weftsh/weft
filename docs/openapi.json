@@ -871,6 +871,13 @@
           "size": {
             "description": "The size of the servers Weft makes there, as the provider names it: the one picked, or the one Weft picks.",
             "type": "string"
+          },
+          "stays": {
+            "description": "At its limit with one of the team's servers nearly empty and nothing that can move there: what is unused, then why\neach app stays where it is and what would help, a sentence each, with commands between backticks. `clouds.list`\nalone says it; left out where there is nothing to say (decision 0254).",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           }
         },
         "required": [

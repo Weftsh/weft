@@ -48,6 +48,24 @@ async fn each_call_of_a_team_of_fifty_makes_its_number_of_trips() {
     hold("fifty", 50, |(call, _, fifty)| (call, fifty)).await;
 }
 
+/// What `clouds.list` makes for an account at its limit, whose every app is asked why it stays (decision 0254): as many
+/// for a team of 50 projects as for one of 1.
+const AT_ITS_LIMIT: usize = 15;
+
+#[tokio::test]
+async fn an_account_at_its_limit_says_why_apps_stay_in_as_many_trips_for_fifty_projects_as_for_one() {
+    let mut wrong = String::new();
+    for size in [1, 50] {
+        let database = new_database(&format!("limit_{size}")).await;
+        let state = teams::plane(&database).await;
+        let jar = teams::two_teams(&state, size).await;
+        teams::at_its_limit(&state, size).await;
+        let (_, made) = count(&database, &jar, "clouds.list").await;
+        wrong.extend(verdict(&format!("clouds.list at the limit of a team of {size}"), AT_ITS_LIMIT, &made));
+    }
+    assert!(wrong.is_empty(), "{wrong}");
+}
+
 /// Counts every call for a team of `size` and says all that is wrong at once.
 async fn hold(name: &str, size: usize, number: fn((&'static str, usize, usize)) -> (&'static str, usize)) {
     let database = new_database(name).await;

@@ -23,6 +23,8 @@ static ALLOCATOR: tikv_jemallocator::Jemalloc = tikv_jemallocator::Jemalloc;
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
+    // Before anything can stop it, so that a start that fails says which build it was.
+    eprintln!("weft control plane {} is starting", weft_contracts::release());
     weft_control_plane::serving::raise_open_files();
     // Each job's lines in its span, and its telemetry event, as product analytics too where a PostHog key is set.
     let telemetry = weft_control_plane::telemetry::init()?;
