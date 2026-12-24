@@ -3,10 +3,10 @@
 
 use std::collections::BTreeMap;
 
-use axum::Json;
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
+use axum::{Extension, Json};
 use weft_adapter_postgres::Deletion;
 use weft_application::{AbuseError, NewProject};
 use weft_contracts::{
@@ -15,7 +15,7 @@ use weft_contracts::{
 use weft_domain::abuse::Takedown;
 use weft_domain::allowance::Added;
 use weft_domain::reputation::{reads_like_a_sign_in, sign_in_refusal};
-use weft_domain::{Project, ProjectId, RepoRef, TeamId};
+use weft_domain::{Caller, Project, ProjectId, RepoRef, TeamId};
 use weft_ports::AbuseStore;
 
 use super::Team;
@@ -78,28 +78,30 @@ async fn default_branch<S: Stores>(state: &AppState<S>, team: &TeamId, repo: &st
 pub(super) async fn list<S: Stores>(
     State(state): State<AppState<S>>,
     Team(team): Team,
-    axum::Extension(caller): axum::Extension<weft_domain::Caller>,
+    Extension(caller): Extension<Caller>,
 ) -> Result<Json<Vec<ProjectView>>, Failure> {
     let mut projects = state.projects().list(&team).await?;
     // A client a person let read some projects is told of no other (decision 0241).
-    if let weft_domain::Caller::Reader { reads, .. } = &caller {
+    if let Caller::Reader { reads, .. } = &caller {
         projects.retain(|project| reads.reaches(&project.id));
     }
-    Ok(Json(standing(&state, &projects).await?))
+    Ok(Json(standing(&state, &projects, &caller).await?))
 }
 
 pub(super) async fn show<S: Stores>(
     State(state): State<AppState<S>>,
     Team(team): Team,
+    Extension(caller): Extension<Caller>,
     Path(name): Path<String>,
 ) -> Result<Json<ProjectView>, Failure> {
     let project = state.projects().get(&team, &name).await?;
-    Ok(Json(one(&state, project).await?))
+    Ok(Json(one(&state, project, &caller).await?))
 }
 
 pub(super) async fn update<S: Stores>(
     State(state): State<AppState<S>>,
     Team(team): Team,
+    Extension(caller): Extension<Caller>,
     Path(name): Path<String>,
     body: Result<Json<UpdateProject>, JsonRejection>,
 ) -> Result<Json<ProjectView>, Failure> {
@@ -136,7 +138,7 @@ pub(super) async fn update<S: Stores>(
     }
     project = apply_deploy_toggles(&projects, &team, &name, project, toggles).await?;
     project = apply_uptime_prefs(&projects, &team, &name, project, uptime).await?;
-    Ok(Json(one(&state, project).await?))
+    Ok(Json(one(&state, project, &caller).await?))
 }
 
 struct DeployToggles {
@@ -256,8 +258,12 @@ where
 }
 
 /// `project`'s view, with where it stands.
-pub(super) async fn one<S: Stores>(state: &AppState<S>, project: Project) -> Result<ProjectView, Failure> {
-    let mut views = standing(state, std::slice::from_ref(&project)).await?;
+pub(super) async fn one<S: Stores>(
+    state: &AppState<S>,
+    project: Project,
+    caller: &Caller,
+) -> Result<ProjectView, Failure> {
+    let mut views = standing(state, std::slice::from_ref(&project), caller).await?;
     Ok(views
         .pop()
         .unwrap_or_else(|| ProjectView::of(&project, &state.domains.platform, state.freeze_previews_after)))
@@ -265,7 +271,11 @@ pub(super) async fn one<S: Stores>(state: &AppState<S>, project: Project) -> Res
 
 /// The views of `projects`, each with where it stands: the deployment production serves, and the newest when it is
 /// another (a build under way, one that failed, a preview). One read of the store for all of them.
-async fn standing<S: Stores>(state: &AppState<S>, projects: &[Project]) -> Result<Vec<ProjectView>, Failure> {
+async fn standing<S: Stores>(
+    state: &AppState<S>,
+    projects: &[Project],
+    caller: &Caller,
+) -> Result<Vec<ProjectView>, Failure> {
     let ids: Vec<ProjectId> = projects.iter().map(|p| p.id.clone()).collect();
     let stands = state.deployments().standing(&ids).await?;
     let down: BTreeMap<ProjectId, Takedown> = state
@@ -277,6 +287,13 @@ async fn standing<S: Stores>(state: &AppState<S>, projects: &[Project]) -> Resul
         .map(|t| (t.project.clone(), t))
         .collect();
     let verified = super::canonical::verified_domains(state, projects).await?;
+    let mut waits = match projects.first() {
+        Some(first) => {
+            let newest = stands.iter().filter_map(|stands| stands.newest.as_ref());
+            super::waits::of(state, &first.team, caller, newest).await?
+        }
+        None => BTreeMap::new(),
+    };
     let mut views = Vec::with_capacity(projects.len());
     for (project, stands) in projects.iter().zip(stands) {
         let serving = stands.production.as_ref().map(|r| r.id.clone());
@@ -285,7 +302,7 @@ async fn standing<S: Stores>(state: &AppState<S>, projects: &[Project]) -> Resul
             stands.production.as_ref().map(|r| DeploymentView::of(project, r, true, &state.domains));
         if let Some(newest) = stands.newest.filter(|r| Some(&r.id) != serving.as_ref()) {
             let mut shown = DeploymentView::of(project, &newest, false, &state.domains);
-            shown.waits = super::deployments::waits(state, project, &newest).await?;
+            shown.waits = waits.remove(&newest.id);
             view.newest = Some(shown);
         }
         view.taken_down =
@@ -303,12 +320,12 @@ async fn standing<S: Stores>(state: &AppState<S>, projects: &[Project]) -> Resul
 pub(super) async fn delete<S: Stores + crate::project_deletion::DeleteProject>(
     State(state): State<AppState<S>>,
     Team(team): Team,
-    axum::Extension(caller): axum::Extension<weft_domain::Caller>,
+    Extension(caller): Extension<Caller>,
     Path(name): Path<String>,
 ) -> Result<Json<ProjectDeleted>, Failure> {
     // Guarded as production's, as every operation on a project's path is; but deleting takes production itself, so
     // only a person or the operator does it, never an agent token that reaches production (decision 0193).
-    if !matches!(caller, weft_domain::Caller::Operator | weft_domain::Caller::Member(_)) {
+    if !matches!(caller, Caller::Operator | Caller::Member(_)) {
         return Err(Failure::new(
             ErrorCode::Forbidden,
             "only a person or the operator deletes a project, never an agent token or an app's key"

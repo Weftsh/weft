@@ -1,6 +1,6 @@
 // The kinds of app a repository can hold: a build output with middleware, functions in api/, a workspace's folder, a
 // platform.json with a release, a worker and crons, a Dockerfile, and one the project itself says how to build.
-import { area, built, check, commit, deliver, deploy, deployments, done, E, equal, git, hostOf, includes, lacks, push, put, quietly, repo, serves, step, until, visit, weft, write } from "../lib.mjs";
+import { area, built, check, commit, deliver, deploy, deployments, done, E, equal, git, hostOf, includes, lacks, push, put, quietly, repo, serves, step, UNSCOPED, until, visit, weft, write } from "../lib.mjs";
 
 area("kinds", "The kinds of app a repository can hold");
 const hostname = async (project) => hostOf((await weft(["--json", "projects", "get", project], { code: 0 })).json().url);
@@ -156,7 +156,7 @@ require("http").createServer((req, res) => {
   includes(log, /STEP 5/i, "the build's output");
   const ran = await weft(["run", "box", "cat /app/built.txt"], { timeout: 90_000 });
   equal(ran.code, 0, "weft run in a copy of the image");
-}, { timeout: 200_000 });
+}, { known: UNSCOPED, timeout: 200_000 });
 await step("a repository says which Node it runs on, and gets it", async () => {
   await repo("asked", {
     "package.json": { name: "asked", private: true, engines: { node: "20.x" }, scripts: { start: "node server.js" } },

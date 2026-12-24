@@ -136,11 +136,19 @@ const laid = (host, at) => [
   ...fs.readdirSync(`${host}/${at}`, { withFileTypes: true }).filter((one) => one.isDirectory()).map((one) => `mount --bind "${host}/${at}/${one.name}" "/${at}/${one.name}"`),
 ];
 /**
- * Cgroups that are `name`'s alone over this machine's (v1's, a hierarchy each): two servers here that both run one
- * deployment, as while it is promoted or moved, would else make one cgroup between them, which runc refuses.
+ * Cgroups that are `name`'s alone over this machine's (v2's one tree, or v1's, a hierarchy each): two servers here that
+ * both run one deployment, as while it is promoted or moved, would else make one cgroup between them, which runc refuses.
  */
-const cgroupsOf = (name) => (fs.existsSync("/sys/fs/cgroup/cgroup.controllers") ? [] : fs.readdirSync("/sys/fs/cgroup").filter((one) => !["systemd", "unified"].includes(one)).map((one) => `/sys/fs/cgroup/${one}`))
+const CGROUPS = "/sys/fs/cgroup";
+const ownTree = (name) => [
+  // What its children may be held to is given from the top down; a machine that gives less says so at the first limit.
+  `for one in $(cat ${CGROUPS}/cgroup.controllers); do echo "+$one" > ${CGROUPS}/cgroup.subtree_control || true; done`,
+  `mkdir -p "${CGROUPS}/walk-${name}"`,
+  `mount --bind "${CGROUPS}/walk-${name}" ${CGROUPS}`,
+];
+const ownHierarchies = (name) => fs.readdirSync(CGROUPS).filter((one) => !["systemd", "unified"].includes(one)).map((one) => `${CGROUPS}/${one}`)
   .flatMap((at) => [`mkdir -p "${at}/walk-${name}"`, ...(at.endsWith("cpuset") ? [`cat "${at}/cpuset.cpus" > "${at}/walk-${name}/cpuset.cpus"`, `cat "${at}/cpuset.mems" > "${at}/walk-${name}/cpuset.mems"`] : []), `mount --bind "${at}/walk-${name}" "${at}"`]);
+const cgroupsOf = (name) => (fs.existsSync(`${CGROUPS}/cgroup.controllers`) ? ownTree(name) : ownHierarchies(name));
 /** A program of a server's, started as systemd would, its output in the stack's folder. */
 function start(program, env, log, { dns, host, cgroups } = {}) {
   const out = fs.openSync(`${E}/${log}`, "a");

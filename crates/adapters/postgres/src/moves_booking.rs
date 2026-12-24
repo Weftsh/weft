@@ -7,6 +7,7 @@ use weft_ports::ServerStoreError;
 
 use super::{MoveRow, Tx, exists, read};
 use crate::pool::{locked, megabytes};
+use crate::room::{has_room, taken};
 use crate::servers::unavailable;
 use crate::{PgStores, millis};
 
@@ -50,7 +51,8 @@ async fn may_book(tx: &mut Tx, booking: &Move) -> Result<bool, ServerStoreError>
     .await?;
     let spread_there =
         crate::spreads::spread_there(tx, &booking.project, booking.environment, &booking.to).await?.is_some();
-    Ok(placed_there && target_takes_it && !in_the_way && !spread_there)
+    let fits = has_room(tx, &booking.to, booking.memory_mb).await?;
+    Ok(placed_there && target_takes_it && !in_the_way && !spread_there && fits)
 }
 
 /// Whether the pool is still as `seen` when the move of `booking`'s app was decided, read under the pool's lock: the app
@@ -81,10 +83,9 @@ async fn as_seen(tx: &mut Tx, booking: &Move, seen: &EvenSeen) -> Result<bool, S
              WHERE s.id = seen.id AND s.team = $1 AND s.standing = 'active' \
              AND s.memory_mb IS NOT DISTINCT FROM seen.total \
              AND (s.labels IS NULL OR $6 = ANY (string_to_array(s.labels, ','))) = seen.productions \
-             AND (SELECT COALESCE(SUM(memory_mb), 0) FROM placements WHERE server = s.id) \
-                 + (SELECT COALESCE(SUM(memory_mb), 0) FROM moves WHERE to_server = s.id AND ",
-            holds_room!(),
-            ") + (SELECT COALESCE(SUM(memory_mb), 0) FROM spreads WHERE server = s.id) = seen.reserved))"
+             AND ",
+            taken!("s.id"),
+            " = seen.reserved))"
         ))
         .bind(booking.team.as_str())
         .bind(ids)

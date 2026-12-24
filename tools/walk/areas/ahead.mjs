@@ -1,10 +1,10 @@
 // Where a deployment runs that no server can build again, and one that another server built ahead: a preview made from a
-// folder and promoted, and a team whose builds are made on a server of their own and handed over in its bucket.
+// folder, which is not promoted, and a team whose builds are made on a server of their own and handed over in its bucket.
 import fs from "node:fs";
 import { address, area, ask, built, deploy, done, equal, heard, includes, put, quietly, repo, SCRATCH, sleep, step, until, weft, write } from "../lib.mjs";
 import { newcomer, server } from "../team.mjs";
 
-area("ahead", "Folders promoted, and builds made ahead on a server for builds");
+area("ahead", "Folders not promoted, and builds made ahead on a server for builds");
 let [ivo, live, tries, builds] = [];
 const mine = () => ({ token: ivo.token, as: "ah-ivo" });
 const app = (version) => `require("http").createServer((q, r) => r.end("${version}\\n")).listen(process.env.PORT);\n`;
@@ -27,22 +27,24 @@ await step("a team with a server for production and one for previews", async () 
   await ivo.weft(["servers", "label", live.id, "prod"], { code: 0 });
   await ivo.weft(["servers", "label", tries.id, "preview"], { code: 0 });
 });
-await step("a folder's preview promoted in a project with no production is served where it was built, though that server takes previews only", async () => {
+const NOTHING_TO_BUILD = "is a preview with no commit to build again as production's";
+await step("a folder's preview is not promoted, having no commit to build again, and production stays empty until the folder is deployed to it", async () => {
   await ivo.weft("projects create ah-first --repo acme/ah-first", { code: 0 });
   const one = await folder("ah-first", files("first from a folder"), ["--branch", "try"]);
   await heard("ah-first", { id: one.id, ...mine() });
-  await ivo.weft(["promote", "ah-first", one.id], { code: 0 });
-  await answers(tries, "ah-first", "first from a folder");
-  write("production answers from the server for previews");
+  includes((await ivo.weft(["promote", "ah-first", one.id], { code: 6 })).all, NOTHING_TO_BUILD, "why it is refused");
+  equal((await at(live, "ah-first")).status, 404, "what visitors of production's are answered after");
+  await folder("ah-first", files("first from a folder"));
+  await answers(live, "ah-first", "first from a folder");
+  write("production answers from the server for production, though the same folder was built on the one for previews");
 }, { timeout: 200_000 });
-await step("where production runs on another server, that one goes on with what it served, and the same folder deployed to production goes live there", async () => {
+await step("nor is one where production runs, which goes on with what it served, and the same folder deployed to production goes live there", async () => {
   await repo("ah-shop", files("shop v1"));
   await ivo.weft("projects create ah-shop --repo acme/ah-shop", { code: 0 });
   const first = await deploy("ah-shop", [], mine());
   await answers(live, "ah-shop", "shop v1");
   const one = await folder("ah-shop", files("shop from a folder"), ["--branch", "try"]);
-  const promoted = await ivo.weft(["promote", "ah-shop", one.id], { code: 0 });
-  write(promoted.all.trim());
+  includes((await ivo.weft(["promote", "ah-shop", one.id], { code: 6 })).all, NOTHING_TO_BUILD, "why it is refused");
   const seen = new Set();
   for (let i = 0; i < 40; i += 1) { const a = await at(live, "ah-shop"); seen.add(`${a.status} ${a.text.trim().slice(0, 60)}`); await sleep(250); }
   equal([...seen], ["200 shop v1"], "what visitors were answered for ten seconds after");

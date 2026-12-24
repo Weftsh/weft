@@ -106,7 +106,7 @@ impl World {
         block_on(self.autoscaling().tick(provider_for, &test_release())).unwrap()
     }
 
-    /// An app placed on the team's server, setting aside `memory_mb` there.
+    /// An app placed on the team's server, setting aside `memory_mb` there whatever room is left.
     fn place(&self, project: &str, memory_mb: u64) {
         let placement = Placement {
             project: ProjectId::parse(project).unwrap(),
@@ -115,7 +115,7 @@ impl World {
             memory_mb,
             placed_at: self.clock.now(),
         };
-        block_on(self.servers.place(placement)).unwrap();
+        block_on(self.servers.place_regardless(placement)).unwrap();
     }
 
     fn machines(&self) -> usize {

@@ -4,7 +4,7 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
-use cucumber::{then, when};
+use cucumber::{given, then, when};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::task::JoinHandle;
 
@@ -13,6 +13,41 @@ use crate::world::Weft;
 #[when("the server's router asks for the certificates it needs")]
 async fn asks_for_certificates(world: &mut Weft) {
     world.router_state.clone().expect("no server is connected").issue_certificates().await;
+}
+
+/// Writes in the router's table which server the edge address is at, as nothing on the control plane says it yet (#480).
+/// Every name leads to 127.0.0.1 here (`AlwaysResolves`), so that is the address.
+fn edge_address_at(world: &Weft, server: &str) {
+    let routes = world.agent_data.as_ref().expect("no server is connected").path().join("routes.json");
+    let mut table: weft_contracts::RoutingTable =
+        serde_json::from_slice(&std::fs::read(&routes).unwrap()).unwrap();
+    let address = std::net::Ipv4Addr::LOCALHOST.into();
+    table.edge_at = Some(weft_contracts::EdgeAt { address, server: Some(server.to_owned()) });
+    std::fs::write(&routes, serde_json::to_vec(&table).unwrap()).unwrap();
+    world.authority.as_ref().expect("the server does not serve HTTPS").find_nobody(server != "srv_1");
+}
+
+#[given("the team's edge address still leads to the server shop ran on, which stopped")]
+fn edge_address_at_the_stopped_server(world: &mut Weft) {
+    edge_address_at(world, "srv_stopped");
+}
+
+#[when("the edge address moves to this server")]
+fn edge_address_moves_here(world: &mut Weft) {
+    edge_address_at(world, "srv_1");
+}
+
+#[when("10 seconds later the server's router looks at its certificates again")]
+async fn looks_again(world: &mut Weft) {
+    world.clock.as_ref().expect("the control plane is not running").advance(Duration::from_secs(10));
+    asks_for_certificates(world).await;
+}
+
+#[then(expr = "{string} has no certificate yet")]
+async fn has_no_certificate(world: &mut Weft, host: String) {
+    let host = super::hosts::scoped_host(world, &host).await;
+    let issued = world.authority.as_ref().unwrap().issued();
+    assert!(!issued.contains(&host), "{issued:?}");
 }
 
 /// How long a `GET` over HTTPS has, from its connection to the end of its answer: far past what one takes under load, so

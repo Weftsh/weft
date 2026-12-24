@@ -59,6 +59,32 @@ Feature: Apps are placed on servers
     When srv_big asks for work
     Then srv_big is given the build of shop
 
+  Scenario: A deploy that waits behind another build says so, and what would help, until its own begins
+    Given srv_1, with 4096 MB and nothing labelled by hand, calls in
+    And srv_1 says its processor is x86_64
+    And I ran `weft projects create blog --repo acme/blog`
+    And srv_1 runs shop
+    And srv_1 is building blog
+    When I run `weft deploy shop`
+    Then `weft deployments list shop` says "waiting for a server: srv_1 is building blog, and this build is next in line"
+    And `weft deployments list shop` does not say "bucket"
+    Given srv_2, with 4096 MB and nothing labelled by hand, calls in
+    And srv_2 says its processor is x86_64
+    Then `weft deployments list shop` says "this build is next in line. With a bucket connected (`weft storage connect`), srv_2 could build it now"
+    When srv_1 reports the build done
+    And srv_1 asks for work
+    Then srv_1 is given the build of shop
+    And `weft deployments list shop` does not say "waiting for a server"
+
+  Scenario: A deploy that waits behind a one-off command says so
+    Given srv_1, with 4096 MB and nothing labelled by hand, calls in
+    And I ran `weft projects create blog --repo acme/blog`
+    And srv_1 runs blog
+    And srv_1 runs shop
+    And srv_1 is running a one-off command of blog
+    When I run `weft deploy shop`
+    Then `weft deployments list shop` says "waiting for a server: srv_1 is running a command for blog, and this build is next in line"
+
   Scenario: A server takes its own older deploy before a new app
     Given another server, srv_1, with 8192 MB calls in
     And I ran `weft deploy shop`

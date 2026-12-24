@@ -12,6 +12,7 @@ use weft_domain::{
 use weft_ports::{MoveStore, ServerStoreError};
 
 use crate::lock;
+use crate::room::{fits, taken};
 use crate::servers::MemoryServers;
 
 /// The moves in flight that `ours` takes, oldest booking first.
@@ -24,6 +25,7 @@ fn in_flight(moves: &BTreeMap<MoveId, Move>, ours: impl Fn(&Move) -> bool) -> Ve
 impl MemoryServers {
     /// Books `booking` if it may be; one that evens servers out only while the pool is as `seen` when it was decided.
     fn book_if(&self, booking: Move, seen: Option<&EvenSeen>) -> bool {
+        self.about_to_book();
         let servers = lock(&self.0);
         let placements = lock(&self.2);
         let mut moves = lock(&self.3);
@@ -33,7 +35,11 @@ impl MemoryServers {
             && spreads.contains_key(&(booking.project.clone(), booking.to.clone()));
         let label = Need::for_environment(booking.environment).label;
         let target_takes_it = servers.get(&booking.to).is_some_and(|s| {
-            s.standing == Standing::Active && s.team == booking.team && s.labels.contains(&label)
+            let taken = taken(&s.id, &placements, &moves, &spreads);
+            s.standing == Standing::Active
+                && s.team == booking.team
+                && s.labels.contains(&label)
+                && fits(s, taken, booking.memory_mb)
         });
         let moving: Vec<Move> = moves.values().cloned().collect();
         let app_moving = moving.iter().any(|m| {
@@ -54,13 +60,6 @@ impl MemoryServers {
                 let its = m.project == booking.project && m.environment == booking.environment;
                 m.phase.under_way() || (its && m.changed_at > seen.rested_since)
             });
-            let held = |id: &ServerId| {
-                let placed = placements.values().filter(|p| &p.server == id).map(|p| p.memory_mb);
-                let booked =
-                    moving.iter().filter(|m| m.phase.holds_room() && &m.to == id).map(|m| m.memory_mb);
-                let spread = spreads.values().filter(|s| &s.server == id).map(|s| s.memory_mb);
-                placed.chain(booked).chain(spread).fold(0, u64::saturating_add)
-            };
             let production = Need::for_environment(EnvTarget::Production).label;
             let same = seen.servers.iter().all(|seen| {
                 servers.get(&seen.id).is_some_and(|s| {
@@ -68,7 +67,7 @@ impl MemoryServers {
                         && s.standing == Standing::Active
                         && s.memory_mb == seen.memory_total_mb
                         && s.labels.contains(&production) == seen.takes_productions
-                        && held(&seen.id) == seen.memory_reserved_mb
+                        && taken(&seen.id, &placements, &moves, &spreads) == seen.memory_reserved_mb
                 })
             });
             if in_the_way || !same {
@@ -179,18 +178,9 @@ impl MoveStore for MemoryServers {
         if spread_there.is_some_and(|phase| phase != SpreadPhase::Serving) {
             return Ok(false);
         }
-        let held = placements
-            .values()
-            .filter(|p| &p.server == to)
-            .map(|p| p.memory_mb)
-            .chain(moves.values().filter(|m| m.phase.holds_room() && &m.to == to).map(|m| m.memory_mb))
-            .chain(
-                spreads
-                    .iter()
-                    .filter(|(k, s)| &s.server == to && Some(*k) != own.as_ref())
-                    .map(|(_, s)| s.memory_mb),
-            )
-            .fold(0, u64::saturating_add);
+        // The spread that becomes its home holds the app's memory there already.
+        let its = own.as_ref().and_then(|own| spreads.get(own)).map_or(0, |s| s.memory_mb);
+        let held = taken(to, &placements, &moves, &spreads).saturating_sub(its);
         let moving = moves.values().any(|m| m.phase.holds_room() && m.of(app));
         let Some(placement) = placements
             .values_mut()
@@ -198,8 +188,7 @@ impl MoveStore for MemoryServers {
         else {
             return Ok(false);
         };
-        let fits = target.memory_mb.is_none_or(|total| held.saturating_add(placement.memory_mb) <= total);
-        if target.team != failed.team || moving || !fits {
+        if target.team != failed.team || moving || !fits(target, held, placement.memory_mb) {
             return Ok(false);
         }
         placement.server = to.clone();

@@ -1,0 +1,126 @@
+//! Real concurrency for the last room on a server (`RoomOn` in `specs/tla/Moves.tla`): control planes placing new apps
+//! on it and booking moves onto it at once never give it more than it has, as `MovesMC.must-fail-unbooked.cfg` does.
+
+use weft_domain::{
+    AgentReport, EnvTarget, Move, MoveCause, MoveId, MovePhase, Placement, ProjectId, ServerId, TeamId,
+    Timestamp,
+};
+use weft_ports::{MoveStore, ServerStore};
+
+use super::failover::waiting_on_a_lock;
+use super::{PgStores, fresh, run};
+
+fn server(id: &str) -> ServerId {
+    ServerId::parse(id).unwrap()
+}
+
+fn app(project: &str, on: &str) -> Placement {
+    Placement {
+        project: ProjectId::parse(project).unwrap(),
+        environment: EnvTarget::Production,
+        server: server(on),
+        memory_mb: 512,
+        placed_at: Timestamp::from_millis(2),
+    }
+}
+
+async fn calls(stores: &PgStores, id: &str, memory_mb: u64) {
+    let report = AgentReport::new("0.1.0", Some(memory_mb));
+    assert!(stores.seen(&server(id), &TeamId::first(), &report, Timestamp::from_millis(1)).await.unwrap());
+}
+
+/// The move of the app `placed` onto srv_room.
+fn moves(name: &str, placed: &Placement) -> Move {
+    Move {
+        id: MoveId::parse(name).unwrap(),
+        team: TeamId::first(),
+        project: placed.project.clone(),
+        environment: placed.environment,
+        from: placed.server.clone(),
+        to: server("srv_room"),
+        memory_mb: placed.memory_mb,
+        phase: MovePhase::Booked,
+        cause: MoveCause::Drain,
+        booked_at: Timestamp::from_millis(5),
+        changed_at: Timestamp::from_millis(5),
+        names_at: None,
+        why: None,
+    }
+}
+
+/// Two transactions for the last 512 MB, a placement's and a booking's: the second waits for the first to commit, and
+/// then counts what it took, whichever of them it is.
+#[test]
+fn of_a_placement_and_a_move_that_want_the_last_room_at_once_one_gets_it() {
+    for places_first in [true, false] {
+        run(async {
+            let (stores, ()) = fresh().await;
+            calls(&stores, "srv_1", 4096).await;
+            calls(&stores, "srv_room", 600).await;
+            let shop = app("shop", "srv_1");
+            stores.place(shop.clone()).await.unwrap();
+            // The first, as `place` or `book` does it: it holds the pool's lock with its row written, not committed.
+            let mut first = crate::pool::locked(&stores).await.unwrap();
+            let write = if places_first {
+                "INSERT INTO placements (project, environment, server, memory_mb, placed_at) \
+                 VALUES ('new', 'production', 'srv_room', 512, 3)"
+            } else {
+                "INSERT INTO moves (id, team, project, environment, from_server, to_server, memory_mb, phase, cause, \
+                 booked_at, changed_at) SELECT 'mov_1', team, 'shop', 'production', 'srv_1', 'srv_room', 512, \
+                 'booked', 'drain', 3, 3 FROM servers WHERE id = 'srv_1'"
+            };
+            assert_eq!(sqlx::query(write).execute(&mut *first).await.unwrap().rows_affected(), 1);
+            let second = tokio::spawn({
+                let stores = stores.clone();
+                async move {
+                    if places_first {
+                        stores.book(moves("mov_1", &shop)).await.unwrap()
+                    } else {
+                        stores.place(app("new", "srv_room")).await.unwrap().is_some()
+                    }
+                }
+            });
+            while !second.is_finished() && !waiting_on_a_lock(&stores).await {
+                tokio::task::yield_now().await;
+            }
+            first.commit().await.unwrap();
+            assert!(!second.await.unwrap(), "88 MB are left (the placement first: {places_first})");
+        });
+    }
+}
+
+#[test]
+fn control_planes_placing_and_booking_at_once_never_give_a_server_more_than_its_room() {
+    run(async {
+        let (stores, ()) = fresh().await;
+        calls(&stores, "srv_room", 512).await;
+        let mut placed = Vec::new();
+        for n in 1..=10 {
+            calls(&stores, &format!("srv_{n}"), 4096).await;
+            let running = app(&format!("app{n}"), &format!("srv_{n}"));
+            placed.push(stores.place(running).await.unwrap().unwrap());
+        }
+        let tasks: Vec<_> = placed
+            .into_iter()
+            .enumerate()
+            .flat_map(|(n, running)| {
+                let (placing, booking) = (stores.clone(), stores.clone());
+                let new = app(&format!("new{n}"), "srv_room");
+                [
+                    tokio::spawn(async move { placing.place(new).await.unwrap().is_some() }),
+                    tokio::spawn(
+                        async move { booking.book(moves(&format!("mov_{n}"), &running)).await.unwrap() },
+                    ),
+                ]
+            })
+            .collect();
+        let mut landed = 0;
+        for task in tasks {
+            landed += usize::from(task.await.unwrap());
+        }
+        let there =
+            stores.placements().await.unwrap().iter().filter(|p| p.server == server("srv_room")).count();
+        let booked = stores.moving().await.unwrap().len();
+        assert_eq!((landed, there + booked), (1, 1), "srv_room has room for one app of 512 MB");
+    });
+}

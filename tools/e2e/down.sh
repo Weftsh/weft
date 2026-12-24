@@ -6,6 +6,7 @@
 set -u
 E=${WEFT_E2E:-/tmp/weft-e2e}
 PG=/tmp/weft-e2e-pg
+PGBIN=${WEFT_POSTGRES_BIN:-$(ls -d /usr/lib/postgresql/*/bin 2> /dev/null | sort -V | tail -1)}
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 BIN=$ROOT/target/${WEFT_E2E_PROFILE:-debug}
 # shellcheck source=tools/lib/e2e-stop.sh
@@ -21,7 +22,7 @@ for pid in $(pgrep -u "$(id -u)" . 2>/dev/null); do
   case "$(readlink "/proc/$pid/cwd" 2>/dev/null)" in "$E"/data-*) kill "$pid" 2>/dev/null ;; esac
 done
 if [ "${1:-}" = "--wipe" ]; then
-  runuser -u postgres -- /usr/lib/postgresql/16/bin/pg_ctl -D "$PG/data" -m fast -w -s stop 2>/dev/null
+  runuser -u postgres -- "$PGBIN"/pg_ctl -D "$PG/data" -m fast -w -s stop 2>/dev/null
   rm -rf "$E" "$PG"
   echo "down: Weft's processes, the apps under $E and Postgres stopped; $E and $PG removed"
   exit 0

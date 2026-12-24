@@ -1,0 +1,112 @@
+//! A release that a workflow downloads from another project comes from a cache first. GitHub refused one such download
+//! (403) for as long as the action tried, and that alone stopped a deploy (#628, run 51467335623). So a step that
+//! downloads one comes right after the `actions/cache` step that keeps what it brings, and runs only when that cache
+//! had nothing; a tool names its version, and the cache is named by it, so that a new version is never the old one.
+
+use super::supply::SHIPS;
+use super::{Job, JobStep, indent, key_value};
+use crate::scan::strip_hash_comments;
+
+/// The action that installs a tool from its project's release.
+const INSTALLS: &str = "taiki-e/install-action@";
+/// Workflows started by hand alone, which no merge and no deploy waits for: not yet held to this.
+const BY_HAND: &[&str] = &["pebble.yml", "vendors.yml"];
+
+/// The problems in the workflow `name`. What is shipped is built from no cache at all (decision 0215).
+pub(super) fn problems(name: &str, text: &str, jobs: &[Job]) -> Vec<(usize, String)> {
+    if SHIPS.contains(&name) || BY_HAND.contains(&name) {
+        return Vec::new();
+    }
+    let text = strip_hash_comments(text);
+    let lines: Vec<&str> = text.lines().collect();
+    let mut found = Vec::new();
+    for job in jobs {
+        let mut before: Option<&JobStep> = None;
+        for step in &job.steps {
+            if downloads_a_release(step)
+                && let Some(problem) = not_cached(step, before, &lines)
+            {
+                found.push((step.line, format!("{problem} (docs/working/gates.md, \"CI budget\")")));
+            }
+            before = Some(step);
+        }
+    }
+    found
+}
+
+fn installs(step: &JobStep) -> bool {
+    step.uses.as_deref().is_some_and(|uses| uses.starts_with(INSTALLS))
+}
+
+fn downloads_a_release(step: &JobStep) -> bool {
+    installs(step)
+        || step.run.as_deref().is_some_and(|run| run.contains("curl ") && run.contains("/releases/"))
+}
+
+/// Why a refusal of the download in `step` would fail the run, or a cache would answer with something else.
+fn not_cached(step: &JobStep, before: Option<&JobStep>, lines: &[&str]) -> Option<String> {
+    let cache =
+        before.filter(|cache| cache.uses.as_deref().is_some_and(|uses| uses.starts_with("actions/cache@")));
+    let Some(cache) = cache else {
+        return Some(
+            "downloads a release with no cached copy to fall back on, so one refusal by its host fails the run: put an \
+             `actions/cache` step that keeps it right before"
+                .to_owned(),
+        );
+    };
+    let id = own_key(cache, lines, "id").unwrap_or_default();
+    let missed = format!("steps.{id}.outputs.cache-hit != 'true'");
+    if id.is_empty() || !own_key(step, lines, "if").is_some_and(|when| when.contains(&missed)) {
+        return Some(format!(
+            "downloads a release also when the cache before it has it: give that step an `id`, and this one \
+             `if: {missed}`"
+        ));
+    }
+    if !installs(step) {
+        return None;
+    }
+    let tools = with(step, "tool")?;
+    if let Some(tool) = tools.split(',').find(|tool| !tool.contains('@')) {
+        return Some(format!(
+            "installs `{tool}` at whatever version is newest, which a cache cannot name: say `{tool}@<version>`"
+        ));
+    }
+    let key = format!("tools-{}", tools.replace(',', "-"));
+    if with(cache, "key") != Some(key.as_str()) {
+        return Some(format!("installs `{tools}` from a cache of another name: its key is `{key}`"));
+    }
+    let kept: Vec<&str> = body(cache, lines).iter().flat_map(|line| line.split_whitespace()).collect();
+    tools.split(',').filter_map(|tool| tool.split('@').next()).find_map(|tool| {
+        let program = format!("~/.cargo/bin/{tool}");
+        (!kept.contains(&program.as_str())).then(|| {
+            format!("installs `{tool}`, which the cache before it does not keep: add `{program}` to its path")
+        })
+    })
+}
+
+fn with<'a>(step: &'a JobStep, name: &str) -> Option<&'a str> {
+    step.with.iter().find(|(key, _)| key == name).map(|(_, value)| value.as_str())
+}
+
+/// The lines of a step, from its `- ` to the next thing no deeper than it.
+fn body<'a>(step: &JobStep, lines: &'a [&'a str]) -> &'a [&'a str] {
+    let rest = lines.get(step.line.saturating_sub(1)..).unwrap_or_default();
+    let depth = rest.first().map_or(0, |line| indent(line));
+    let more = rest.iter().skip(1).take_while(|line| line.trim().is_empty() || indent(line) > depth).count();
+    rest.get(..=more).unwrap_or(rest)
+}
+
+/// A key of the step itself (`id`, `if`), not one under its `with:` or `env:`.
+fn own_key<'a>(step: &JobStep, lines: &'a [&'a str], name: &str) -> Option<&'a str> {
+    let lines = body(step, lines);
+    let depth = lines.first().map_or(0, |line| indent(line)) + 2;
+    lines.iter().enumerate().find_map(|(at, line)| {
+        let own = if at == 0 { line.trim().strip_prefix("- ")? } else { line.trim() };
+        let (key, value) = key_value(own).filter(|_| at == 0 || indent(line) == depth)?;
+        (key == name).then_some(value)
+    })
+}
+
+#[cfg(test)]
+#[path = "workflows_downloads_tests.rs"]
+mod tests;
