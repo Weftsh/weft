@@ -55,3 +55,17 @@ fn reads_the_request_of_one_it_refuses_before_it_says_why() {
         "{answer:?}"
     );
 }
+
+/// An agent of a later release asks what this one cannot read: it is told so, and its next call is answered.
+#[test]
+fn refuses_a_request_it_does_not_know_and_answers_the_next() {
+    let fixture = Fixture::new(0);
+    let ask = |request: &serde_json::Value| -> Answer {
+        let (mut ours, theirs) = UnixStream::pair().unwrap();
+        service_wire::send(&mut ours, request).unwrap();
+        fixture.service().answer(&theirs);
+        service_wire::receive(BufReader::new(&ours)).unwrap()
+    };
+    refused(ask(&serde_json::json!({ "of_a_later_release": "prj_1.rev_1.web" })), "cannot read the request");
+    assert_eq!(ask(&serde_json::json!({ "held_to": "prj_1.rev_1.web" })), Answer::HeldTo(None));
+}
