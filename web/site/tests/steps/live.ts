@@ -28,7 +28,7 @@ const DASHBOARD = `<!doctype html><title>Weft</title><meta name="viewport" conte
 <header style="display:flex;gap:20px"><a href="/">Weft</a><a href="/">Docs</a></header>
 <main><p>Sign in with <code>GitHub</code>.</p>
 <button style="font:inherit;border:1px solid;border-radius:8px;padding:8px;background:#fff">Sign in</button></main>
-<script>fetch("/v1/me"); fetch("/v1/projects");</script>`;
+<script>fetch("/v1/me"); fetch("/v1/projects"); fetch("/v1/servers");</script>`;
 
 /** A page with no fault, which asks nothing. */
 const PLAIN = DASHBOARD.replace(/<script>.*<\/script>/, "");
