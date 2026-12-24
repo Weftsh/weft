@@ -9,12 +9,15 @@ use crate::scan::strip_hash_comments;
 
 /// The action that installs a tool from its project's release.
 const INSTALLS: &str = "taiki-e/install-action@";
-/// Workflows started by hand alone, which no merge and no deploy waits for: not yet held to this.
-const BY_HAND: &[&str] = &["pebble.yml", "vendors.yml"];
+/// How a script asks GitHub for the files of a release.
+const FETCHES: &str = "gh release download";
+/// The ways a workflow names its own repository, whose releases are Weft's.
+const OURS: [&str; 4] =
+    ["Weftsh/weft", "$GITHUB_REPOSITORY", "${GITHUB_REPOSITORY}", "${{ github.repository }}"];
 
 /// The problems in the workflow `name`. What is shipped is built from no cache at all (decision 0215).
 pub(super) fn problems(name: &str, text: &str, jobs: &[Job]) -> Vec<(usize, String)> {
-    if SHIPS.contains(&name) || BY_HAND.contains(&name) {
+    if SHIPS.contains(&name) {
         return Vec::new();
     }
     let text = strip_hash_comments(text);
@@ -40,7 +43,23 @@ fn installs(step: &JobStep) -> bool {
 
 fn downloads_a_release(step: &JobStep) -> bool {
     installs(step)
-        || step.run.as_deref().is_some_and(|run| run.contains("curl ") && run.contains("/releases/"))
+        || step.run.as_deref().is_some_and(|run| {
+            (run.contains("curl ") && run.contains("/releases/")) || fetches_anothers_release(run)
+        })
+}
+
+/// Whether `gh release download` in `run` names a repository that is not this one.
+fn fetches_anothers_release(run: &str) -> bool {
+    let run = run.replace("\\\n", " ");
+    run.lines().flat_map(|line| line.split(FETCHES).skip(1)).any(|asked| {
+        let named = ["--repo", "-R"].iter().find_map(|flag| asked.split_once(&format!(" {flag}")));
+        named.is_some_and(|(_, repo)| {
+            let repo = repo.trim_start_matches([' ', '=', '"', '\'']);
+            !OURS.iter().filter_map(|ours| repo.strip_prefix(ours)).any(|rest| {
+                !rest.starts_with(|next: char| next.is_ascii_alphanumeric() || "-_.".contains(next))
+            })
+        })
+    })
 }
 
 /// Why a refusal of the download in `step` would fail the run, or a cache would answer with something else.
