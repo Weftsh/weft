@@ -131,6 +131,7 @@ fn reinstall_over(was: &str, follows: &str, active: bool, moves_at: u32) -> Rein
     std::fs::set_permissions(bin.join("systemctl"), std::fs::Permissions::from_mode(0o755)).unwrap();
     let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap_or_default());
     let out = Command::new("bash")
+        .env("LC_ALL", "C")
         // The wait takes no time here.
         .args(["-c", &format!("set -euo pipefail\nsleep() {{ :; }}\n{section}")])
         .env("PATH", path)

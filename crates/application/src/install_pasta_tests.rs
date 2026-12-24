@@ -35,6 +35,7 @@ fn run(switch: Option<&str>, profiles: &[(&str, &str)]) -> Ran {
     std::fs::set_permissions(&parser, std::fs::Permissions::from_mode(0o755)).unwrap();
     let run = format!("set -euo pipefail\n{function}\npasta_may_make_namespaces \"$1\" \"$2\" \"$3\"");
     let out = Command::new("bash")
+        .env("LC_ALL", "C")
         .args(["-c", &run, "pasta"])
         .args([&kernel, &apparmor, &parser])
         .output()

@@ -164,7 +164,7 @@ fn in_self_host(script: &str, needle: &str) -> usize {
 #[test]
 fn self_host_is_read_whole_before_any_of_it_runs() {
     let script = std::fs::read_to_string(SELF_HOST).unwrap();
-    let checked = Command::new("bash").arg("-n").arg(SELF_HOST).output().unwrap();
+    let checked = Command::new("bash").env("LC_ALL", "C").arg("-n").arg(SELF_HOST).output().unwrap();
     assert!(checked.status.success(), "{}", said(&checked));
     // Piped into bash, the last thing it reads is one command, read whole before any of it runs.
     let last = &script[in_self_host(&script, "\ncase \"${1:-}\" in\n")..];
@@ -216,6 +216,7 @@ fn self_host_says_of(os_release: &str, systemd: &str) -> String {
     let file = dir.path().join("os-release");
     std::fs::write(&file, os_release).unwrap();
     let out = Command::new("bash")
+        .env("LC_ALL", "C")
         .args(["-euo", "pipefail", "-c"])
         .arg(format!("{function}system_problem \"$1\" \"$2\""))
         .arg("check")
@@ -323,6 +324,7 @@ fn self_host_previews(kept: &str, told: Option<&str>, domain: &str) -> String {
     std::fs::write(&settings, kept).unwrap();
     let mut command = Command::new("bash");
     command
+        .env("LC_ALL", "C")
         .args(["-euo", "pipefail", "-c"])
         .arg(format!(
             "env_file=\"$1\"\n{}{}previews_domain_for \"$2\"",
