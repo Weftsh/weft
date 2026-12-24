@@ -15,6 +15,7 @@ use weft_ports::{MoveStore, ServerStore};
 
 use super::agent::unavailable;
 use super::failure::Failure;
+use super::routing_memory::Memory;
 use crate::state::{AppState, Stores};
 
 /// The asking server's part in each of its team's apps that moves through it now, and the servers forwarding to it.
@@ -34,6 +35,8 @@ pub(super) struct Parts {
     pub(super) moving: Vec<Move>,
     /// Each app that moves to the asking server and is led to the one it leaves still, with that one.
     coming: BTreeMap<(ProjectId, EnvTarget), ServerId>,
+    /// What the asking server sets aside for each app; nothing for a table no server asks for.
+    pub(super) memory: Memory,
 }
 
 impl Parts {
@@ -49,6 +52,7 @@ impl Parts {
     ) -> Result<Self, Failure> {
         let Some(asking) = asking else { return Ok(Self::default()) };
         let all = state.servers.moving_in(team).await.map_err(unavailable)?;
+        let memory = Memory::on(asking, placements, spreads, &all);
         let led = as_led(placements.to_vec(), &all);
         let mine: Vec<_> = all.iter().filter(|m| m.touches(asking)).cloned().collect();
         let moving = state.moving(team);
@@ -63,7 +67,7 @@ impl Parts {
             [&l.from, &l.to].contains(&asking) || mine.iter().any(production) || spreads.iter().any(spread)
         });
         if mine.is_empty() && lingering.is_empty() {
-            return Ok(Self { led, moving: all, ..Self::default() });
+            return Ok(Self { led, moving: all, memory, ..Self::default() });
         }
         let records = state.servers.list(team).await.map_err(unavailable)?;
         let address = |server: &ServerId| records.iter().find(|r| &r.id == server).and_then(|r| r.address);
@@ -103,7 +107,7 @@ impl Parts {
             };
             parts.insert((moving.project, moving.environment), part);
         }
-        Ok(Self { parts, lingering: forwarded, forwarders, records, led, moving: all, coming })
+        Ok(Self { parts, lingering: forwarded, forwarders, records, led, moving: all, coming, memory })
     }
 
     /// The routes the asking server forwards on for `project`'s production, `live`, once it has moved off it: one per
