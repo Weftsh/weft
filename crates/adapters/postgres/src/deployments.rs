@@ -27,13 +27,17 @@ macro_rules! joined_columns {
 
 /// The newest deployment of each branch of `$1` that its name may reach (`Revision::answers_for_its_branch`), read from
 /// the index `revisions_routed_by_branch`.
-pub(crate) const ROUTED: &str = concat!(
-    "SELECT ",
-    columns!(),
-    " FROM (SELECT DISTINCT ON (project, branch) * FROM revisions WHERE project = ANY($1)",
-    " AND status = 'ready' AND promoted_from IS NULL AND removed_at IS NULL",
-    " ORDER BY project, branch, seq DESC) newest ORDER BY seq DESC"
-);
+macro_rules! routed {
+    () => {
+        concat!(
+            "SELECT ",
+            columns!(),
+            " FROM (SELECT DISTINCT ON (project, branch) * FROM revisions WHERE project = ANY($1)",
+            " AND status = 'ready' AND promoted_from IS NULL AND removed_at IS NULL",
+            " ORDER BY project, branch, seq DESC) newest ORDER BY seq DESC"
+        )
+    };
+}
 
 /// An alias as its row holds it: current, previous (oldest first), keep, version, whether it was rolled back, and the
 /// builds passed over.
@@ -309,12 +313,12 @@ impl DeploymentStore for PgStores {
             .collect())
     }
 
-    /// Two reads whatever the number of projects: the newest deployment of each of their branches (`ROUTED`), and what
+    /// Two reads whatever the number of projects: the newest deployment of each of their branches (`routed!`), and what
     /// each one's alias serves.
     async fn routed(&self, projects: &[ProjectId]) -> Result<Vec<Routed>, DeploymentStoreError> {
         let ids: Vec<&str> = projects.iter().map(ProjectId::as_str).collect();
         let ready: Vec<Row> =
-            sqlx::query_as(ROUTED).bind(&ids).fetch_all(&self.pool).await.map_err(unavailable)?;
+            sqlx::query_as(routed!()).bind(&ids).fetch_all(&self.pool).await.map_err(unavailable)?;
         let serving: Vec<(String, String)> = sqlx::query_as(
             "SELECT project, current FROM aliases WHERE project = ANY($1) AND current IS NOT NULL",
         )
@@ -339,5 +343,34 @@ impl DeploymentStore for PgStores {
                 ready: by_project.remove(project).unwrap_or_default(),
             })
             .collect())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::tests::{fresh, run};
+
+    #[test]
+    fn reads_what_is_routed_from_an_index_that_holds_nothing_removed() {
+        run(async {
+            let (stores, ()) = fresh().await;
+            // 200 projects of 100 deployments each, all but the newest of each removed.
+            for statement in [
+                "INSERT INTO revisions (id, project, branch, status, created_at, environment, removed_at, removed_by) \
+                 SELECT 'rev_' || p || '_' || n, 'prj_' || p, 'b' || n, 'ready', 1, 'preview', \
+                 CASE WHEN n < 100 THEN 1 END, CASE WHEN n < 100 THEN 'ada' END \
+                 FROM generate_series(1, 200) p, generate_series(1, 100) n",
+                "ANALYZE revisions",
+            ] {
+                sqlx::query(statement).execute(&stores.pool).await.unwrap();
+            }
+            let plan: Vec<String> = sqlx::query_scalar(concat!("EXPLAIN (ANALYZE, BUFFERS) ", routed!()))
+                .bind(vec!["prj_1", "prj_2"])
+                .fetch_all(&stores.pool)
+                .await
+                .unwrap();
+            assert!(plan.iter().any(|line| line.contains("revisions_routed_by_branch")), "{plan:#?}");
+            assert!(!plan.iter().any(|line| line.contains("Rows Removed by Filter")), "{plan:#?}");
+        });
     }
 }

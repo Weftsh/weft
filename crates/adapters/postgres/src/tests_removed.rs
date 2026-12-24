@@ -1,5 +1,5 @@
 //! Removing a branch's deployments on a real database (decision 0258, `specs/tla/PreviewRemoval.tla`): beside others
-//! who write at once, beside a control plane of the release before, and read from an index when many are removed.
+//! who write at once and beside a control plane of the release before.
 
 use std::collections::BTreeSet;
 
@@ -8,7 +8,6 @@ use weft_ports::DeploymentStore;
 
 use super::failover::waiting_on_a_lock;
 use super::{PgStores, fresh, run};
-use crate::deployments::ROUTED;
 
 fn shop() -> ProjectId {
     ProjectId::parse("prj_a").unwrap()
@@ -130,30 +129,5 @@ fn a_control_plane_of_the_release_before_goes_on_beside_a_removal() {
         let written = stores.revision(&shop(), &ready(2).id).await.unwrap().unwrap();
         assert_eq!(written.removed, None);
         assert_eq!(routed(&stores).await, ["rev_2"]);
-    });
-}
-
-#[test]
-fn reads_what_is_routed_from_an_index_that_holds_nothing_removed() {
-    run(async {
-        let (stores, ()) = fresh().await;
-        // 200 projects of 100 deployments each, all but the newest of each removed.
-        for statement in [
-            "INSERT INTO revisions (id, project, branch, status, created_at, environment, removed_at, removed_by) \
-             SELECT 'rev_' || p || '_' || n, 'prj_' || p, 'b' || n, 'ready', 1, 'preview', \
-             CASE WHEN n < 100 THEN 1 END, CASE WHEN n < 100 THEN 'ada' END \
-             FROM generate_series(1, 200) p, generate_series(1, 100) n",
-            "ANALYZE revisions",
-        ] {
-            sqlx::query(statement).execute(&stores.pool).await.unwrap();
-        }
-        let plan: Vec<String> =
-            sqlx::query_scalar(sqlx::AssertSqlSafe(format!("EXPLAIN (ANALYZE, BUFFERS) {ROUTED}")))
-                .bind(vec!["prj_1", "prj_2"])
-                .fetch_all(&stores.pool)
-                .await
-                .unwrap();
-        assert!(plan.iter().any(|line| line.contains("revisions_routed_by_branch")), "{plan:#?}");
-        assert!(!plan.iter().any(|line| line.contains("Rows Removed by Filter")), "{plan:#?}");
     });
 }
