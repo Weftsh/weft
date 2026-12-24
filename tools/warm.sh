@@ -7,7 +7,7 @@
 # 1. The cargo-nextest CI uses, where `cargo nextest` finds it: the ready-made release, held to the checksum below.
 # 2. main's compiled dependencies as this checkout's `target` (decision 0253), so a build compiles only our own crates:
 #    the file tools/lib/warm-name.sh names, unpacked only when .github/workflows/warm.yml made it on main. It is the
-#    session of specs/tla/WarmDependencies.tla.
+#    session of specs/tla/WarmDependencies.tla, and specs/tla/WarmCheckout.tla has several runs in one checkout.
 #
 # It can be a Claude cloud environment's setup script, which runs as root before a session starts: so the first needs no
 # checkout around it, both together never take five minutes, after which what a setup script did is not kept, and it
@@ -57,14 +57,16 @@ nextest() (
 dependencies() (
   tree=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd) && [ -e "$tree/tools/lib/warm-name.sh" ] ||
     say "there is no checkout of Weft around this script, so there are no dependencies to put in place"
-  if [ -e "$tree/target" ] || [ -L "$tree/target" ]; then say "$tree/target is there already"; fi
 
   # One run at a time in a checkout, so what lies beside `target` now is what a stopped one left. What it started holds
-  # the lock too, for as long as it still writes there.
+  # the lock too, for as long as it still writes there. Only then it looks for a `target`: before, another run could
+  # still put one there, and what a stopped one left beside it would stay.
+  type -P flock >/dev/null || say "there is no flock here to keep two runs apart, as on a Mac: no dependencies were put in place"
   exec 9<"$tree"
   flock -n 9 || say "another run is putting the dependencies in place"
   work=$tree/target.warm
   trap 'rm -rf "$work"' EXIT
+  if [ -e "$tree/target" ] || [ -L "$tree/target" ]; then say "$tree/target is there already"; fi
   { rm -rf "$work" && mkdir "$work" && echo '*' >"$work/.gitignore"; } 2>/dev/null ||
     say "there is no place for the dependencies beside $tree/target"
 
@@ -86,8 +88,10 @@ dependencies() (
     --signer-workflow Weftsh/weft/.github/workflows/warm.yml --source-ref refs/heads/main >"$work/why" 2>&1 ||
     say "$name was refused, it is not known to be made by warm.yml on main: $(why)"
 
-  # `-T`: onto `target` or not at all, never into one that a build began meanwhile.
-  { tar -xzf "$work/archive" -C "$work" --no-same-owner target && mv -T "$work/target" "$tree/target"; } 2>"$work/why" ||
+  # `-T`: onto `target` or not at all, never into one that a build began meanwhile. From there on no signal ends it: the
+  # `rm` above would take away a part of what `mv` is about to rename.
+  { tar -xzf "$work/archive" -C "$work" --no-same-owner target && trap '' HUP INT TERM &&
+    mv -T "$work/target" "$tree/target"; } 2>"$work/why" ||
     say "$name could not be unpacked as $tree/target: $(why)"
   say "main's compiled dependencies are now in $tree/target"
 )

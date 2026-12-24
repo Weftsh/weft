@@ -111,10 +111,15 @@ cat >"$dir/release" <<'RELEASE'
 missing() { echo "curl: (22) The requested URL returned error: 404" >&2; exit 22; }
 [ -e "$FAKE/up/$1" ] || missing
 case $(cat "$FAKE/goes") in
-  whole | half-unpacked) cp "$FAKE/up/$1" "$2" ;;
+  whole | half-unpacked | signalled | built) cp "$FAKE/up/$1" "$2" ;;
   short) head -c 9000 "$FAKE/up/$1" >"$2" ;;
   removed) head -c 9000 "$FAKE/up/$1" >"$2"; rm "$FAKE/up/$1"; echo "curl: (18) transfer closed" >&2; exit 18 ;;
   stopped) head -c 9000 "$FAKE/up/$1" >"$2"; kill -KILL -- "-$(cat "$FAKE/group")" ;;
+  # The run alone is stopped, which is what started `timeout`, and the download goes on until `goes` says otherwise.
+  alone)
+    head -c 9000 "$FAKE/up/$1" >"$2"
+    kill -KILL "$(ps -o ppid= -p "$PPID" | tr -d ' ')"
+    for _ in {1..200}; do [ "$(cat "$FAKE/goes")" = alone ] || break; sleep 0.05; done ;;
 esac
 RELEASE
 # `gh` as it answers a session: only with the trusted root and the bundle it is given, and it holds a file to its signer
@@ -141,13 +146,23 @@ case "$1 $2" in
   *) echo "never to be asked: gh $*" >&2; exit 1 ;;
 esac
 GH
-# Only what unpacks the dependencies is told of, and stopped in the middle when `goes` says so.
+# Only what unpacks the dependencies is told of. When `goes` says so, it is stopped in the middle, or a build makes a
+# `target` meanwhile.
 cat >"$dir/stand-ins/tar" <<'TAR'
 #!/usr/bin/env bash
 echo "tar $*" >>"$FAKE/asked"
 PATH=/usr/bin:/bin tar "$@" || exit
-[ "$(cat "$FAKE/goes")" != half-unpacked ] || kill -KILL -- "-$(cat "$FAKE/group")"
+case $(cat "$FAKE/goes") in
+  half-unpacked) kill -KILL -- "-$(cat "$FAKE/group")" ;;
+  built) mkdir "$FAKE/tree/target" && touch "$FAKE/tree/target/ours" ;;
+esac
 TAR
+# A signal comes while the dependencies are renamed onto `target`, and what it sets off has time to happen first.
+cat >"$dir/stand-ins/mv" <<'MV'
+#!/usr/bin/env bash
+[ "$(cat "$FAKE/goes" 2>/dev/null)" != signalled ] || { kill -TERM "$PPID"; sleep 0.3; }
+PATH=/usr/bin:/bin exec mv "$@"
+MV
 chmod +x "$dir/release" "$dir/stand-ins/"*
 
 ours=Weftsh/weft/.github/workflows/warm.yml main=refs/heads/main
@@ -159,7 +174,7 @@ up() {
 # `timeout` gives it a process group of its own, `group`, which a stand-in can stop as a whole.
 run() {
   : >"$dir/asked"
-  (cd / && env -u CARGO_HOME FAKE="$dir" HOME="$dir/home" TMPDIR="$dir/tmp" PATH="$dir/stand-ins:/usr/bin:/bin" \
+  (cd / && env -u CARGO_HOME FAKE="$dir" HOME="$dir/home" TMPDIR="$dir/tmp" PATH="$dir/stand-ins:${TOOLS:-/usr/bin:/bin}" \
     bash -c 'echo $$ >"$FAKE/group"; exec timeout 60 bash "$0"' "$tree/tools/warm.sh" 2>&1)
 }
 # `deps <what its line on the dependencies says>`: one line, success, and nothing beside `target`.
@@ -213,14 +228,59 @@ up "$ours" "$main"
 stopped half-unpacked
 echo whole >"$dir/goes"
 
+# From here on what runs share in one checkout: specs/tla/WarmCheckout.tla.
 # While another run is at it, its folder is left alone.
+another_run() {
+  local out
+  out=$(run) || fail "it failed: $out"
+  # Its own line: of a run that was killed, bash prints the code, these words included.
+  grep -q '^warm: another run' <<<"$out" || fail "it does not say that another run is at it: $out"
+}
 exec 8<"$tree" && flock 8
-out=$(run) || fail "it failed: $out"
-grep -q 'another run' <<<"$out" || fail "it does not say that another run is at it: $out"
+another_run
 [ -d "$half/target" ] && [ ! -e "$tree/target" ] || fail "it touched what another run unpacks"
 exec 8<&-
 
+# So it is while a download goes on whose run was stopped without it.
+echo alone >"$dir/goes"
+run >"$dir/said" 2>&1 || fail "it failed: $(cat "$dir/said")"
+another_run
+[ -e "$half/archive" ] && [ ! -e "$tree/target" ] || fail "it touched what a stopped run still downloads"
+echo whole >"$dir/goes"
+flock -w 10 "$tree" true || fail "the download did not end"
+
+# With no `flock`, as on a Mac, it says so and not that another run is at it.
+mkdir "$dir/no-flock" && ln -s /usr/bin/* "$dir/no-flock/" && rm "$dir/no-flock/flock"
+out=$(TOOLS=$dir/no-flock run) || fail "it failed: $out"
+[ "$(wc -l <<<"$out")" = 2 ] && sed 1d <<<"$out" | grep -q 'no flock here' || fail "it does not say that there is no flock: $out"
+[ ! -e "$tree/target" ] && [ ! -s "$dir/asked" ] || fail "it went on without a lock"
+
 deps "main's compiled dependencies are now in $tree/target"
+is_warm
+
+# A signal that comes while it renames finds it too late to stop: `rm` would take a part of what is renamed.
+rm -r "$tree/target" && echo signalled >"$dir/goes"
+deps "main's compiled dependencies are now in $tree/target"
+is_warm
+echo whole >"$dir/goes"
+
+# One that a build made meanwhile stays as it is.
+rm -r "$tree/target" && echo built >"$dir/goes"
+deps 'could not be unpacked'
+[ "$(ls -A "$tree/target")" = ours ] || fail "it changed the target that a build made: $(ls -A "$tree/target")"
+echo whole >"$dir/goes"
+
+# A `target` that comes just before the run has the lock counts as there. Only this once `flock` is not the real one.
+printf '#!/bin/sh\nmkdir "%s"\nexec /usr/bin/flock "$@"\n' "$tree/target" >"$dir/stand-ins/flock"
+chmod +x "$dir/stand-ins/flock" && rm -r "$tree/target"
+deps 'is there already'
+[ ! -s "$dir/asked" ] || fail "it asked for what is there: $(cat "$dir/asked")"
+rm -r "$dir/stand-ins/flock" "$tree/target"
+deps "main's compiled dependencies are now in $tree/target"
+
+# What a run left that was stopped after the rename is cleared away, though `target` is there.
+mkdir "$half" && touch "$half/archive"
+deps 'is there already'
 is_warm
 
 # What is there is left alone, with nothing asked: the second run, and a target of the session's own.
