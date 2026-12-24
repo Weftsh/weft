@@ -1,6 +1,8 @@
 //! Connecting a server over SSH, once (decision 0016): where to reach it, the key it was given, and what it
 //! must be before anything is installed on it.
 
+use std::time::Duration;
+
 use crate::ids::{ServerId, TeamId};
 use crate::time::Timestamp;
 
@@ -70,7 +72,47 @@ pub struct ServerConnection {
     pub key: Option<ConnectionKey>,
     /// The server's own key as Weft first saw it (`ssh-ed25519 AAAA…`), held to on every connection after.
     pub host_key: Option<String>,
+    /// Whether its team wants the key kept, so that Weft never gives it up by itself (decision 0251).
+    pub keep_key: bool,
+    /// From which install on the key counts (decision 0251): 0 for the one made at the connect, and a new install stamp
+    /// for one stored where none was held.
+    pub key_mark: u64,
     pub created_at: Timestamp,
+}
+
+/// How long an install over SSH counts as running that never said how it ended: past it, it counts as failed
+/// (decision 0251).
+pub const INSTALL_RUNS_AT_MOST: Duration = Duration::from_secs(12 * 60);
+
+/// An install over SSH, as it is written down when it begins and when it ends.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SshInstall {
+    pub stamp: u64,
+    pub began_at: Timestamp,
+    /// How it ended; `None` until it says.
+    pub worked: Option<bool>,
+}
+
+impl SshInstall {
+    fn running(&self, now: Timestamp) -> bool {
+        self.worked.is_none() && now < self.began_at.plus(INSTALL_RUNS_AT_MOST)
+    }
+}
+
+impl ServerConnection {
+    /// Whether Weft may give its key up at `now` (`Due` in `specs/tla/SshKeyGivenUp.tla`), with `installs` written down
+    /// for the server and its own key used since the install stamped `sealed`: a key is held that nobody said to keep,
+    /// the agent of an install past its mark has called, no install runs, and the newest does not stand against it.
+    pub fn key_due(&self, installs: &[SshInstall], sealed: u64, now: Timestamp) -> bool {
+        let proven = installs.iter().max_by_key(|install| install.stamp).is_none_or(|newest| {
+            sealed > newest.stamp || (sealed == newest.stamp && newest.worked == Some(true))
+        });
+        self.key.is_some()
+            && !self.keep_key
+            && sealed > self.key_mark
+            && !installs.iter().any(|install| install.running(now))
+            && proven
+    }
 }
 
 /// What a server's processor is, as Weft's releases name it.

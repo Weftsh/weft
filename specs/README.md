@@ -1105,6 +1105,10 @@ and two revocations.
 Nor is it claimed that the agent on the server can still call when the key goes: an older install over SSH whose script
 runs last, after a newer install's agent has called, leaves one that is refused (decision 0251 says why the rule stays).
 
+The code is held to it by the contract of `SshInstallStore` (`crates/testkit/src/ssh_installs.rs`), a case for each part of
+the rule with its refusal, which Postgres and the fake both pass, and by two sessions on Postgres that begin an install and
+give the key up at once, in either order (`crates/adapters/postgres/src/ssh_installs_tests.rs`).
+
 ## What `Moves` claims
 
 - `OneLiveInstance`: the app never runs on two servers. The target starts it only once the placement has moved,
