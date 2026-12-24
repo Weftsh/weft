@@ -32,6 +32,34 @@ Feature: weft.sh: what every page of the marketing site promises
     And each page's footer links "Marketplace" to "/marketplace"
     And each page's footer links "Starter" to "/starter"
 
+  # Nine links in one row had to be read one after another to find one.
+  Scenario: Every page's footer has its links in short columns, each under a heading that says what is there
+    When a visitor opens each page
+    Then each page's footer has a navigation called "Footer" with these columns
+      | Product   | Pricing, Marketplace, Starter, Move from Vercel |
+      | Learn     | Docs, Tools, Server hygiene                     |
+      | Open code | Source on GitHub, Changelog, Roadmap            |
+    And each page's footer links "FSL licensed" to "https://github.com/weftsh/weft/blob/main/LICENSE.md"
+
+  Scenario: The name at the end of a page weaves itself once, when a visitor comes to it
+    When a visitor opens "/"
+    Then the name at its end is bare warp, and no screen reader reads it out
+    When they come to the end of the page
+    Then the name weaves itself, and then stands still
+    And it does not weave again when they leave it and come back
+    And its threads part under the pointer, and close when it leaves
+
+  # A woven name must never come undone before somebody's eyes.
+  Scenario Outline: The name at the end of a page is whole from the start for <who>
+    When <who> opens "<path>"
+    Then the name at its end is whole, and stays so when they come to it
+
+    Examples:
+      | who                                    | path     |
+      | a visitor who asks for less motion     | /        |
+      | a visitor whose browser runs no script | /        |
+      | a visitor who sees it at once          | /no-page |
+
   Scenario: Every link to sign-in is a tracked call to action
     When a visitor opens each page
     Then every link on it to sign-in is a call to action that counts a sign-up
