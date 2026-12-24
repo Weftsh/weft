@@ -41,6 +41,8 @@ class GitHub:
         self.status = {"state": "pending", "total_count": 0}
         self.commits = {"main": {"sha": MAIN, "parents": [{"sha": BEFORE}, {"sha": B}]}}
         self.asked, self.before, self.fails, self.git = [], {}, None, None
+        self.runs_of = {}  # The checks of a commit that has others than `runs`.
+        self.at = {}  # What somebody else does once that many seconds were waited.
         self.changes("README.md")
 
     def check(self, name, conclusion="success", status="completed"):
@@ -83,7 +85,8 @@ class GitHub:
         if (method, path) == ("GET", f"{merge.REPO}/issues"):
             return 200, self.stops
         if method == "GET" and path.endswith("/check-runs"):
-            runs = [r for r in self.runs if "check_name=" not in query or r["name"] == "factory"]
+            of = self.runs_of.get(path.split("/")[-2], self.runs)
+            runs = [r for r in of if "check_name=" not in query or r["name"] == "factory"]
             return 200, {"total_count": len(runs), "check_runs": cut(runs)}
         if method == "GET" and path.endswith("/status"):
             return 200, self.status
@@ -118,11 +121,16 @@ class Asked(unittest.TestCase):
         self.slept = []
         for patch in (
             mock.patch.object(merge.subprocess, "run", lambda argv, **how: self.hub.run(argv, **how)),
-            mock.patch.object(merge.time, "sleep", self.slept.append),
+            mock.patch.object(merge.time, "sleep", self.sleep),
             mock.patch.dict(merge.os.environ, {"FACTORY_ACCOUNT": "duet"}),
         ):
             patch.start()
             self.addCleanup(patch.stop)
+
+    def sleep(self, seconds):
+        self.slept.append(seconds)
+        for due in sorted(at for at in self.hub.at if at <= sum(self.slept)):
+            self.hub.at.pop(due)()
 
     def ask(self, *how):
         out = io.StringIO()
@@ -182,10 +190,106 @@ class Merging(Asked):
         self.hub.before = {"PUT": lambda: setattr(self.hub, "fails", ".")}
         self.assertRegex(self.ask("--act"), f"^error 7: GitHub was asked to merge {A} and may have")
 
-    def test_what_is_not_finished_is_waited_for_and_then_it_says_so(self):
+
+class Waiting(Asked):
+    def running(self):
+        """A new pull request that lacks nothing but an end of its CI."""
+        self.hub, self.slept = GitHub(), []
         self.hub.runs[0] = self.hub.check("gates", None, "in_progress")
-        self.assertRegex(self.ask("--act"), "^wait 7: .*Run this again")
-        self.assertEqual((self.hub.changed(), len(self.slept)), ([], 24))
+
+    def ends(self, how="success"):
+        self.hub.runs = [self.hub.check("gates", how), *self.hub.runs[1:]]
+
+    def looks(self):
+        return len([call for call in self.hub.asked if "stop-all" in call])
+
+    def test_ten_minutes_for_ci_take_at_most_thirty_calls(self):
+        for end, answer, looks in ((None, "wait", 1), (479, "merged", 2)):
+            with self.subTest(end=end):
+                self.running()
+                self.hub.at = {end: self.ends} if end else {}
+                self.assertRegex(self.ask("--act"), f"^{answer} 7: ")
+                self.assertLessEqual(len(self.hub.asked), 30)
+                self.assertEqual(self.looks(), looks)
+                self.assertTrue(all(45 <= pause <= 60 for pause in self.slept), self.slept)
+                # With the calls it stays under the ten minutes a command may run.
+                self.assertEqual(sum(self.slept), 480)
+                self.assertEqual(self.hub.changed(), [f"PUT {PULL}/merge"] if end else [])
+
+    def test_the_wait_asks_for_the_check_runs_and_for_the_status_once_they_are_done(self):
+        self.running()
+        self.hub.status = {"state": "pending", "total_count": 1}
+        asked = []
+        self.hub.at = {
+            1: self.hub.asked.clear,
+            121: lambda: (asked.append([*self.hub.asked]), self.ends(), self.hub.asked.clear()),
+            181: lambda: (asked.append([*self.hub.asked]), self.hub.status.update(state="success")),
+        }
+        self.assertRegex(self.ask("--act"), "^merged 7: ")
+        runs, status = f"GET {merge.REPO}/commits/{A}/check-runs", f"GET {merge.REPO}/commits/{A}/status"
+        asked = [{call.partition("?")[0] for call in calls} for calls in asked]
+        self.assertEqual(asked, [{runs}, {runs, status}])
+
+    def test_what_came_during_the_wait_stops_the_merge(self):
+        # specs/tla/FactoryMergeMC.must-fail-stale.cfg: a merge on what the look before the wait said.
+        came = {
+            "a stop-all": (lambda: self.hub.stops.append({"number": 1}), "stopped"),
+            "another label": (lambda: self.hub.pull["labels"].append({"name": "hold"}), "gone"),
+            "review-pass off": (lambda: self.hub.pull["labels"].clear(), "gone"),
+            "a block": (lambda: self.hub.comments.append(said("VERDICT: BLOCK", A)), "handed"),
+            "a file": (lambda: self.hub.changes("deploy/terraform/main.tf"), "handed"),
+            "a conflict": (lambda: self.hub.pull.update(mergeable=False), "repair"),
+        }
+        for what, (comes, answer) in came.items():
+            for ends in (True, False):
+                with self.subTest(what=what, ends=ends):
+                    self.running()
+                    self.hub.at = {90: comes, **({200: self.ends} if ends else {})}
+                    self.assertRegex(self.ask("--act"), f"^{answer if ends else 'wait'} 7: ")
+                    self.assertFalse(self.hub.pull["merged"])
+                    self.assertNotIn(f"PUT {PULL}/merge", self.hub.asked)
+
+    def test_a_push_during_the_wait_is_looked_at_and_the_ci_it_cancelled_is_not_repaired(self):
+        for may in (True, False):
+            with self.subTest(may=may):
+                self.running()
+                self.hub.git = lambda argv, **_: subprocess.CompletedProcess(argv, 0, f"{B} {MAIN}\n", "")
+
+                def push():
+                    self.hub.push(B)
+                    self.hub.runs_of[A] = [self.hub.check("gates", "cancelled"), self.hub.check("signed")]
+                    self.hub.comments = passed(B if may else A)
+
+                self.hub.at = {90: push, 300: self.ends}
+                self.assertRegex(self.ask("--act"), f"^merged 7: commit {B}" if may else "^handed 7: the label is needs-")
+                self.assertEqual(self.hub.pull["merged"], may)
+
+    def test_ci_that_fails_during_the_wait_is_repaired(self):
+        self.running()
+        self.hub.at = {90: lambda: self.ends("failure")}
+        self.assertRegex(self.ask("--act"), "^repair 7: ")
+        self.assertEqual((self.reasons, self.looks(), sum(self.slept) < 180), (["- CI failed"], 2, True))
+
+    def test_a_wait_without_an_answer_is_an_error(self):
+        self.running()
+        self.hub.at = {90: lambda: setattr(self.hub, "fails", "check-runs")}
+        self.assertRegex(self.ask("--act"), "^error 7: GitHub did not say yes to GET .*check-runs")
+        self.assertEqual(self.hub.changed(), [])
+
+    def test_anything_else_unfinished_is_looked_at_every_twenty_seconds(self):
+        for beside_ci in (False, True):
+            for what in ("mergeable", "factory"):
+                with self.subTest(what=what, beside_ci=beside_ci):
+                    self.running()
+                    if not beside_ci:
+                        self.ends()
+                    if what == "mergeable":
+                        self.hub.pull["mergeable"] = None
+                    else:
+                        self.hub.runs[2] = self.hub.check("factory", "failure")
+                    self.assertRegex(self.ask("--act"), "^wait 7: .*Run this again")
+                    rounds = [pause for pause in self.slept if pause != 4]  # 4: `pull` asks for `mergeable` again.
+                    self.assertEqual((rounds, self.looks(), self.hub.changed()), ([20] * 24, 24, []))
 
 
 class Refusing(Asked):
