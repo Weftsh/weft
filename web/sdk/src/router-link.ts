@@ -15,11 +15,17 @@ export interface RouterLink {
 }
 
 /** What a router answers at `url`, a link the API signed, as JSON: with no cookie and no referrer, since its grant is
- * all it takes. A refusal is an `ApiError` with the router's status; a router out of reach, whatever `fetch` throws. */
+ * all it takes. A refusal is an `ApiError` with the router's status, and an answer that is no JSON one with none; a
+ * router out of reach, whatever `fetch` throws. */
 export async function readLink<T>(url: string, signal?: AbortSignal): Promise<T> {
   const init: RequestInit = { credentials: "omit", cache: "no-store", referrerPolicy: "no-referrer" };
   if (signal) init.signal = signal;
   const response = await fetch(url, init);
   if (!response.ok) throw new ApiError(response.status, "router", `its router answered ${response.status}`);
-  return (await response.json()) as T;
+  try {
+    return (await response.json()) as T;
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error;
+    throw new ApiError(0, "unreadable", "its router's answer could not be read");
+  }
 }

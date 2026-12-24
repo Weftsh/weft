@@ -43,3 +43,10 @@ Feature: The dashboard: brief GET retries and buffered client errors
     When I open the servers signed in as "octocat"
     Then I see "the control plane did not answer (502): try again in a moment"
     And the refusal fits desktop and phone widths
+
+  Scenario: A page says that an answer could not be read when a Wi-Fi's sign-in page comes in its place
+    Given a Wi-Fi's sign-in page comes in place of the list of servers
+    When I open the servers signed in as "octocat"
+    Then I see "the control plane's answer (200) could not be read: try again in a moment"
+    And I do not see "check your connection"
+    And nothing scrolls sideways on a phone
