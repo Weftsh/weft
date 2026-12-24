@@ -42,10 +42,16 @@ fn refuses_an_adapter_that_does_not_say_who_names_its_hosts() {
 /// client is made inside it.
 #[test]
 fn refuses_an_adapter_that_depends_on_a_client_however_its_code_spells_it() {
-    let code = ("crates/adapters/hooks/src/lib.rs", "use ureq::{Agent, Body};\nlet agent = Agent::config_builder().build();");
+    let code = (
+        "crates/adapters/hooks/src/lib.rs",
+        "use ureq::{Agent, Body};\nlet agent = Agent::config_builder().build();",
+    );
     let unlisted = |manifest: &str| {
         let found = judged(&[("crates/adapters/hooks/Cargo.toml", manifest), code], &[]);
-        assert_eq!(judged(&[("crates/adapters/hooks/Cargo.toml", manifest)], &[("hooks", Named::ByUs)]), [""; 0]);
+        assert_eq!(
+            judged(&[("crates/adapters/hooks/Cargo.toml", manifest)], &[("hooks", Named::ByUs)]),
+            [""; 0]
+        );
         found
     };
     for (manifest, client) in [
@@ -93,11 +99,15 @@ fn refuses_an_adapter_that_opens_a_socket_by_another_name() {
         "use tokio::net::lookup_host as resolve;",
     ] {
         let found = judged(&[("crates/adapters/hooks/src/lib.rs", text)], &[]);
-        assert!(matches!(found.as_slice(), [one] if one.contains("who names its hosts")), "{text}: {found:?}");
+        assert!(
+            matches!(found.as_slice(), [one] if one.contains("who names its hosts")),
+            "{text}: {found:?}"
+        );
     }
     // What the control plane serves its callers on, and a socket no other machine reaches.
     let serves = ("bins/control-plane/src/serving.rs", "use tokio::net::{TcpListener, TcpStream};");
-    let local = ("crates/adapters/runc/src/service_client.rs", "let stream = UnixStream::connect(&self.socket)?;");
+    let local =
+        ("crates/adapters/runc/src/service_client.rs", "let stream = UnixStream::connect(&self.socket)?;");
     assert_eq!(judged(&[serves, local], &[]), [""; 0]);
 }
 

@@ -14,7 +14,10 @@ fn refuses_a_file_compiled_in_that_is_said_never_to_ship() {
     assert_eq!(said(NEVER, READER, SCHEMA), Vec::<String>::new());
     let found = said(&NEVER.replace("docs", "skills"), READER, SCHEMA);
     let [problem] = found.as_slice() else { panic!("{found:?}") };
-    assert!(problem.starts_with(&format!("{READER}:2: compiles in skills/weft/platform.schema.json")), "{problem}");
+    assert!(
+        problem.starts_with(&format!("{READER}:2: compiles in skills/weft/platform.schema.json")),
+        "{problem}"
+    );
 }
 
 #[test]

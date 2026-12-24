@@ -18,7 +18,8 @@ fn problems(script: &str, code: &[super::Code]) -> Vec<String> {
     let Some(list) = list else { return vec![format!("{LIST} has no line `never=\"...\"`")] };
     let left_out = |path: &str| {
         let at_root = path.split('/').next().unwrap_or_default();
-        list.split_whitespace().any(|name| name.strip_prefix('*').map_or(name == at_root, |end| at_root.ends_with(end)))
+        list.split_whitespace()
+            .any(|name| name.strip_prefix('*').map_or(name == at_root, |end| at_root.ends_with(end)))
     };
     // A model is compiled into the tests that hold the code to it, which are not all named as tests.
     let shipping = code.iter().filter(|(file, _)| !file.ends_with("_conformance.rs"));
