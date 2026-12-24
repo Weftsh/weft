@@ -1,0 +1,283 @@
+# The weft command on a person's own machine
+
+== a folder is packed with what is in it alone: a link in it is not followed, and is not sent as what it leads to
+$ weft projects create lapp --repo acme/lapp
+  Created lapp
+    repo    acme/lapp
+    root    (the repository's root)
+    branch  main
+    url     https://lapp-<scope>.weft.localhost
+    previews  on
+    auto-deploy  on
+    worker-only  off
+    freeze  previews after 15 idle minutes (default); production stays on (default)
+    build   (the repository's or its framework's)
+  = 0
+$ weft deploy lapp --folder . --dry-run
+$   (in /tmp/weft-e2e/walk/person/lapp)
+  Packed 5 files (<size>) from /tmp/weft-e2e/walk/person/lapp. Nothing was sent.
+  Would deploy main of lapp to production, on srv_a.
+  It goes live at https://lapp-<scope>.weft.localhost when its build is ready.
+  It gets no environment variables.
+  Nothing was deployed.
+  = 0
+exit 0, 5 files
+$ weft deploy lapp --folder . --dry-run
+$   (in /tmp/weft-e2e/walk/person/lapp)
+  Packed 5 files (<size>) from /tmp/weft-e2e/walk/person/lapp. Nothing was sent.
+  Would deploy main of lapp to production, on srv_a.
+  It goes live at https://lapp-<scope>.weft.localhost when its build is ready.
+  It gets no environment variables.
+  Nothing was deployed.
+  = 0
+in a git checkout: exit 0, 5 files
+$ weft deploy lapp --folder .
+$   (in /tmp/weft-e2e/walk/person/lapp)
+  Packed 5 files (<size>) from /tmp/weft-e2e/walk/person/lapp.
+  Uploaded to the control plane.
+  Deploying lapp (main) as rev_<id>: building.
+  It serves at its URL once a server has built it.
+    url   https://main--lapp-<scope>.preview.weft.localhost
+  = 0
+deployed, it is ready
+$ weft deploy lapp --folder .
+$   (in /tmp/weft-e2e/walk/person/lapp)
+  Packed 3 files (<size>) from /tmp/weft-e2e/walk/person/lapp.
+  Uploaded to the control plane.
+  Deploying lapp (main) as rev_<id>: building.
+  It serves at its URL once a server has built it.
+    url   https://main--lapp-<scope>.preview.weft.localhost
+  = 0
+-> ok       a folder is packed with what is in it alone: a link in it is not followed, and is not sent as what it leads to
+
+== a setting in the folder's git that names a program does not run it
+$ weft deploy lapp --folder . --dry-run
+$   (in /tmp/weft-e2e/walk/person/lapp)
+  Packed 4 files (<size>) from /tmp/weft-e2e/walk/person/lapp. Nothing was sent.
+  Would deploy main of lapp to production, on srv_a.
+  It goes live at https://lapp-<scope>.weft.localhost when its build is ready, in place of rev_<id>.
+  It gets no environment variables.
+  Nothing was deployed.
+  = 0
+$ weft link lapp
+$   (in /tmp/weft-e2e/walk/person/lapp)
+  Linked this folder to lapp (/tmp/weft-e2e/walk/person/lapp/.weft/project.json): `weft deploy`, `weft dev`, `weft logs` and `weft env list` here use it.
+  = 0
+the program its git settings name did not run
+-> ok       a setting in the folder's git that names a program does not run it
+
+== a checkout git cannot read is an error in git's words, not a folder sent with all that .gitignore leaves out
+$ weft deploy lapp --folder . --dry-run
+$   (in /tmp/weft-e2e/walk/person/broken)
+  error: cannot pack /tmp/weft-e2e/walk/person/broken/.: it is in a git checkout, and git could not say which files it ignores, which are not to be sent: fatal: not a git repository (or any of the parent directories): .git
+  = 3
+$ weft deploy lapp --folder . --dry-run
+$   (in /tmp/weft-e2e/walk/person/others)
+$   (GIT_CONFIG_GLOBAL=/dev/null)
+$   (GIT_CONFIG_NOSYSTEM=1)
+  error: cannot pack /tmp/weft-e2e/walk/person/others/.: it is in a git checkout, and git could not say which files it ignores, which are not to be sent: fatal: detected dubious ownership in repository at '/tmp/weft-e2e/walk/person/others'
+  To add an exception for this directory, call:
+
+  	git config --global --add safe.directory /tmp/weft-e2e/walk/person/others
+  = 3
+$ weft deploy lapp --folder . --dry-run
+$   (in /tmp/weft-e2e/walk/person/plain)
+  Packed 2 files (<size>) from /tmp/weft-e2e/walk/person/plain. Nothing was sent.
+  Would deploy main of lapp to production, on srv_a.
+  It goes live at https://lapp-<scope>.weft.localhost when its build is ready, in place of rev_<id>.
+  It gets no environment variables.
+  Nothing was deployed.
+  = 0
+-> ok       a checkout git cannot read is an error in git's words, not a folder sent with all that .gitignore leaves out
+
+== weft dev gives the app its preview variables, but for those that steer the programs starting it, which it names
+$ weft env set lapp GREETING hello --environment preview
+  Set GREETING for preview on lapp.
+  It applies from the next deploy.
+  = 0
+$ weft env set lapp NODE_OPTIONS --no-warnings --environment preview
+  Set NODE_OPTIONS for preview on lapp.
+  It applies from the next deploy.
+  = 0
+$ weft env set lapp npm_config_registry http://127.0.0.1:9/ --environment preview
+  Set npm_config_registry for preview on lapp.
+  It applies from the next deploy.
+  = 0
+$ weft env set lapp BASH_ENV /nowhere/rc --environment preview
+  Set BASH_ENV for preview on lapp.
+  It applies from the next deploy.
+  = 0
+$ weft link lapp
+$   (in /tmp/weft-e2e/walk/person/lapp)
+  Linked this folder to lapp (/tmp/weft-e2e/walk/person/lapp/.weft/project.json): `weft deploy`, `weft dev`, `weft logs` and `weft env list` here use it.
+  = 0
+$ weft dev
+  lapp runs at http://master--lapp.localhost, with its 1 preview variables: npm run dev
+  Left out, as they steer the programs on this machine before the app starts: BASH_ENV, NODE_OPTIONS, npm_config_registry. Read them with `weft env pull lapp --environment preview`; to let one through, `weft dev lapp --allow-env BASH_ENV`
+  
+  > dev
+  > node server.js
+  it answers {"greeting":"hello"}
+  = stopped-by-us
+$ weft dev --allow-env NODE_OPTIONS
+  lapp runs at http://master--lapp.localhost, with its 2 preview variables: npm run dev
+  Left out, as they steer the programs on this machine before the app starts: BASH_ENV, npm_config_registry. Read them with `weft env pull lapp --environment preview`; to let one through, `weft dev lapp --allow-env BASH_ENV`
+  
+  > dev
+  > node server.js
+  it answers {"greeting":"hello","node":"--no-warnings"}
+  = stopped-by-us
+-> ok       weft dev gives the app its preview variables, but for those that steer the programs starting it, which it names
+
+== a dev command that only the project's settings name is shown, runs once a person accepts it, and is asked again when it changes
+$ weft projects update lapp --dev-command 'node server.js'
+  Updated lapp: from its next deploy
+    repo    acme/lapp
+    root    (the repository's root)
+    branch  main
+    url     https://lapp-<scope>.weft.localhost
+    previews  on
+    auto-deploy  on
+    worker-only  off
+    freeze  previews after 15 idle minutes (default); production stays on (default)
+    install (the repository's or its framework's)
+    build   (the repository's or its framework's)
+    output  (the repository's or its framework's)
+    dev     node server.js
+    dockerfile (the repository's or its framework's)
+    node    (the repository's or its framework's)
+  = 0
+$ weft dev
+  error: lapp's dev command is set on the project, not in this folder, so whoever may change the project chose it: `node server.js`. To run it on this machine, `weft dev lapp --accept-command`, which is remembered until the command changes
+  = 3
+$ weft dev --accept-command
+  lapp runs at http://master--lapp.localhost, with its 1 preview variables: node server.js
+  Left out, as they steer the programs on this machine before the app starts: BASH_ENV, NODE_OPTIONS, npm_config_registry. Read them with `weft env pull lapp --environment preview`; to let one through, `weft dev lapp --allow-env BASH_ENV`
+  it answers {"greeting":"hello"}
+  = stopped-by-us
+$ weft dev
+  lapp runs at http://master--lapp.localhost, with its 1 preview variables: node server.js
+  Left out, as they steer the programs on this machine before the app starts: BASH_ENV, NODE_OPTIONS, npm_config_registry. Read them with `weft env pull lapp --environment preview`; to let one through, `weft dev lapp --allow-env BASH_ENV`
+  it answers {"greeting":"hello"}
+  = stopped-by-us
+$ weft projects update lapp --dev-command 'node ./server.js'
+  Updated lapp: from its next deploy
+    repo    acme/lapp
+    root    (the repository's root)
+    branch  main
+    url     https://lapp-<scope>.weft.localhost
+    previews  on
+    auto-deploy  on
+    worker-only  off
+    freeze  previews after 15 idle minutes (default); production stays on (default)
+    install (the repository's or its framework's)
+    build   (the repository's or its framework's)
+    output  (the repository's or its framework's)
+    dev     node ./server.js
+    dockerfile (the repository's or its framework's)
+    node    (the repository's or its framework's)
+  = 0
+$ weft dev
+  error: lapp's dev command is set on the project, not in this folder, so whoever may change the project chose it: `node ./server.js`. To run it on this machine, `weft dev lapp --accept-command`, which is remembered until the command changes
+  = 3
+-> ok       a dev command that only the project's settings name is shown, runs once a person accepts it, and is asked again when it changes
+
+== a value that starts with a dash is set; pulled, a shell sources the file and has each value as it was; an error prints no value
+$ weft env set lapp DASH -n --environment preview
+  Set DASH for preview on lapp.
+  It applies from the next deploy.
+  = 0
+$ weft env set lapp 'BAD NAME' hunter-of-secrets
+  error: the word after the project is no variable name: use letters, digits and `_`, not starting with a digit, as in `weft env set shop DATABASE_URL <value>`. Nothing was set
+  = 3
+$ weft env set lapp --environment preview hunter-of-secrets=1 x y
+  error: unexpected argument '(not shown: it may be a value)' found
+
+  Usage: weft env set [OPTIONS] <PROJECT> <KEY> [VALUE]
+
+  For more information, try '--help'.
+  = 2
+-> ok       a value that starts with a dash is set; pulled, a shell sources the file and has each value as it was; an error prints no value
+
+== values of every odd shape come back from env pull to a shell as they were set
+17 values, each as it was set
+-> ok       values of every odd shape come back from env pull to a shell as they were set
+
+== weft dev passes on all a noisy build prints, and leaves the folder's own .env as it is
+$ weft projects update lapp --dev-command ''
+  Updated lapp: from its next deploy
+    repo    acme/lapp
+    root    (the repository's root)
+    branch  main
+    url     https://lapp-<scope>.weft.localhost
+    previews  on
+    auto-deploy  on
+    worker-only  off
+    freeze  previews after 15 idle minutes (default); production stays on (default)
+    build   (the repository's or its framework's)
+  = 0
+$ weft link lapp
+$   (in /tmp/weft-e2e/walk/person/noisy)
+  Linked this folder to lapp (/tmp/weft-e2e/walk/person/noisy/.weft/project.json): `weft deploy`, `weft dev`, `weft logs` and `weft env list` here use it.
+  = 0
+forty thousand lines passed on, the app answers with its preview's variables, and .env is as it was
+-> ok       weft dev passes on all a noisy build prints, and leaves the folder's own .env as it is
+
+== saved tokens that cannot be read are said to be so, and are not written over; logged out with them mended, they are gone
+$ weft whoami
+  error: cannot read the token `weft login` kept: /tmp/weft-e2e/walk/person/config/credentials.json is not as `weft` wrote it (line 1, column 3): mend it or remove it
+  = 1
+$ weft logout
+  error: cannot forget the token: /tmp/weft-e2e/walk/person/config/credentials.json is not as `weft` wrote it (line 1, column 3): mend it or remove it
+  = 1
+$ weft logout
+  There was no token for this control plane to forget.
+  = 0
+-> ok       saved tokens that cannot be read are said to be so, and are not written over; logged out with them mended, they are gone
+
+== weft link replaces a link it finds in its way, and what that led to is as it was
+$ weft link lapp
+$   (in /tmp/weft-e2e/walk/person/lapp)
+  Linked this folder to lapp (/tmp/weft-e2e/walk/person/lapp/.weft/project.json): `weft deploy`, `weft dev`, `weft logs` and `weft env list` here use it.
+  = 0
+$ weft env list
+$   (in /tmp/weft-e2e/walk/person/lapp)
+  NAME                 ENVIRONMENTS
+  AMP                  preview
+  BASH_ENV             preview
+  BOTH                 preview
+  DASH                 preview
+  DOLLAR               preview
+  EQUALS               preview
+  EXCLAIM              preview
+  GLOB                 preview
+  GREETING             preview
+  HASH                 preview
+  KEY                  preview
+  LINES                preview
+  LITERAL              preview
+  NODE_OPTIONS         preview
+  PERCENT              preview
+  SEMI                 preview
+  SINGLE               preview
+  SLASH                preview
+  SPACES               preview
+  TICKS                preview
+  TILDE                preview
+  UNICODE              preview
+  npm_config_registry  preview
+  = 0
+-> ok       weft link replaces a link it finds in its way, and what that led to is as it was
+
+== what a repository names is said briefly, however often it repeats
+$ weft deploy lapp
+  (in short) (what it prints)
+  = 0
+$ weft deployments list lapp
+  (in short) 62 lines
+  = 0
+it is ready, with 50 warnings
+-> ok       what a repository names is said briefly, however often it repeats
+
+== and without what would steer the terminal it is read in
+-> ok       and without what would steer the terminal it is read in

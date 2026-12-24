@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use weft_adapter_fetch::HttpProbe;
 use weft_application::{FailedOver, FailingOver};
-use weft_domain::Timestamp;
+use weft_domain::{Placement, Timestamp};
 use weft_ports::{Clock, UptimeProbe};
 
 use crate::offline::SERVER_OFFLINE;
@@ -106,26 +106,21 @@ pub async fn run<S: Stores>(state: AppState<S>, probe: HttpProbe) {
     loop {
         tokio::time::sleep(EVERY).await;
         match fail_over_every_failed_server(&state, &probe, started).await {
-            Ok(passed) => {
-                for failed in passed {
-                    for (app, to) in failed.moved {
-                        eprintln!(
-                            "failover: {}: {} failed: {}'s {} started again on {to}",
-                            failed.team, failed.server, app.project, app.environment
-                        );
-                    }
-                    if let Some(why) = failed.unfinished {
-                        eprintln!(
-                            "failover: {}: {}: left to the next pass: {why}",
-                            failed.team, failed.server
-                        );
-                    }
-                    if let Some(entry) = failed.told {
-                        eprintln!("servers: {}: {}: {}", entry.team, entry.what, entry.why);
-                    }
-                }
-            }
-            Err(error) => eprintln!("failover: {error}"),
+            Ok(passed) => passed.into_iter().for_each(say),
+            Err(error) => tracing::error!(error, "failed servers were not looked for"),
         }
+    }
+}
+
+/// Says which apps of a failed server started again and where, and what is left of it for the next pass.
+fn say(FailedOver { server, team, moved, told, unfinished, .. }: FailedOver) {
+    for (Placement { project, environment, .. }, to) in moved {
+        tracing::info!(%team, %server, %project, %environment, %to, "a failed server's app started again on another");
+    }
+    if let Some(error) = unfinished {
+        tracing::warn!(%team, %server, error, "the rest of a failed server is left for the next pass");
+    }
+    if let Some(entry) = told {
+        crate::offline::say_told(&entry);
     }
 }

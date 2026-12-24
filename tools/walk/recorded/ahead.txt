@@ -1,0 +1,474 @@
+# Folders not promoted, and builds made ahead on a server for builds
+
+== a team with a server for production and one for previews
+$ weft --json servers connect 127.0.0.41 --user deploy --port 2222
+$   (as ah-ivo)
+  {
+   "id": "srv_<id>",
+   "ssh": "deploy@127.0.0.41:<port>",
+   "public_key": "ssh-ed25519 <key> weft@srv_<id>",
+   "add_key": "ssh -p 2222 deploy@127.0.0.41 \"mkdir -p ~/.ssh && echo 'ssh-ed25519 <key> weft@srv_<id>' >> ~/.ssh/authorized_keys\"",
+   "install": "weft servers install srv_<id>"
+  }
+  = 0
+$ weft servers install-script srv_<id>
+$   (as ah-ivo)
+  (in short) a script of over a hundred lines that sets
+  WEFT_CONTROL_PLANE=http://127.0.0.1:4700
+  WEFT_SERVER_ID=srv_<id>
+  WEFT_AGENT_TOKEN=wse1.<key>
+  WEFT_DATA_DIR=/var/lib/weft
+  WEFT_RUNTIME_SOCKET=/run/weft-runtime/socket
+  WEFT_DATA_DIR=/var/lib/weft
+  WEFT_ROUTER_LISTEN=0.0.0.0:$http_port
+  WEFT_ROUTER_TLS_LISTEN=0.0.0.0:$https_port
+  = 0
+$ weft --json servers connect 127.0.0.42 --user deploy --port 2222
+$   (as ah-ivo)
+  {
+   "id": "srv_<id>",
+   "ssh": "deploy@127.0.0.42:<port>",
+   "public_key": "ssh-ed25519 <key> weft@srv_<id>",
+   "add_key": "ssh -p 2222 deploy@127.0.0.42 \"mkdir -p ~/.ssh && echo 'ssh-ed25519 <key> weft@srv_<id>' >> ~/.ssh/authorized_keys\"",
+   "install": "weft servers install srv_<id>"
+  }
+  = 0
+$ weft servers install-script srv_<id>
+$   (as ah-ivo)
+  (in short) a script of over a hundred lines that sets
+  WEFT_CONTROL_PLANE=http://127.0.0.1:4700
+  WEFT_SERVER_ID=srv_<id>
+  WEFT_AGENT_TOKEN=wse1.<key>
+  WEFT_DATA_DIR=/var/lib/weft
+  WEFT_RUNTIME_SOCKET=/run/weft-runtime/socket
+  WEFT_DATA_DIR=/var/lib/weft
+  WEFT_ROUTER_LISTEN=0.0.0.0:$http_port
+  WEFT_ROUTER_TLS_LISTEN=0.0.0.0:$https_port
+  = 0
+$ weft servers label srv_<id> prod
+$   (as ah-ivo)
+  ID                    AGENT  STATUS  LAST SEEN  ADDRESS     MEMORY     HOST
+  srv_<id>  0.0.0  online  <ago>  127.0.0.41  0/8192 MB  deploy@127.0.0.41
+      room for 16 more productions; hygiene attention: SSH passwords on, unattended-upgrades inactive (patch status and firewall not known); takes prod
+      Weft holds an SSH key and keeps it: `weft servers revoke-key srv_<id>` takes it off
+  = 0
+$ weft servers label srv_<id> preview
+$   (as ah-ivo)
+  ID                    AGENT  STATUS  LAST SEEN  ADDRESS     MEMORY     HOST
+  srv_<id>  0.0.0  online  <ago>  127.0.0.42  0/8192 MB  deploy@127.0.0.42
+      room for 32 more projects' previews, and no production; hygiene attention: SSH passwords on, unattended-upgrades inactive (patch status and firewall not known); takes preview
+      Weft holds an SSH key and keeps it: `weft servers revoke-key srv_<id>` takes it off
+  = 0
+-> ok       a team with a server for production and one for previews
+
+== a folder's preview is not promoted, having no commit to build again, and production stays empty until the folder is deployed to it
+$ weft projects create ah-first --repo acme/ah-first
+$   (as ah-ivo)
+  Created ah-first
+    repo    acme/ah-first
+    root    (the repository's root)
+    branch  main
+    url     https://ah-first-<scope>.weft.localhost
+    previews  on
+    auto-deploy  on
+    worker-only  off
+    freeze  previews after 15 idle minutes (default); production stays on (default)
+    build   (the repository's or its framework's)
+  = 0
+$ weft --json deploy ah-first --folder . --branch try
+$   (in /tmp/weft-e2e/walk/ahead-ah-first)
+$   (as ah-ivo)
+  {
+   "id": "rev_<id>",
+   "branch": "try",
+   "status": "building",
+   "production": false,
+   "url": "https://try--ah-first-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy try",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+$ weft promote ah-first rev_<id>
+$   (as ah-ivo)
+  error: deployment rev_<id> is a preview with no commit to build again as production's (it was deployed from a folder, say): deploy the same code to the production branch instead. Production goes on serving what it served
+  = 6
+$ weft --json deploy ah-first --folder .
+$   (in /tmp/weft-e2e/walk/ahead-ah-first)
+$   (as ah-ivo)
+  {
+   "id": "rev_<id>",
+   "branch": "main",
+   "status": "building",
+   "production": false,
+   "url": "https://main--ah-first-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy main",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+production answers from the server for production, though the same folder was built on the one for previews
+-> ok       a folder's preview is not promoted, having no commit to build again, and production stays empty until the folder is deployed to it
+
+== nor is one where production runs, which goes on with what it served, and the same folder deployed to production goes live there
+$ weft projects create ah-shop --repo acme/ah-shop
+$   (as ah-ivo)
+  Created ah-shop
+    repo    acme/ah-shop
+    root    (the repository's root)
+    branch  main
+    url     https://ah-shop-<scope>.weft.localhost
+    previews  on
+    auto-deploy  on
+    worker-only  off
+    freeze  previews after 15 idle minutes (default); production stays on (default)
+    build   (the repository's or its framework's)
+  = 0
+$ weft --json deploy ah-shop
+$   (as ah-ivo)
+  {
+   "id": "rev_<id>",
+   "branch": "main",
+   "status": "building",
+   "production": false,
+   "url": "https://main--ah-shop-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy main",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+$ weft --json deploy ah-shop --folder . --branch try
+$   (in /tmp/weft-e2e/walk/ahead-ah-shop)
+$   (as ah-ivo)
+  {
+   "id": "rev_<id>",
+   "branch": "try",
+   "status": "building",
+   "production": false,
+   "url": "https://try--ah-shop-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy try",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+$ weft promote ah-shop rev_<id>
+$   (as ah-ivo)
+  error: deployment rev_<id> is a preview with no commit to build again as production's (it was deployed from a folder, say): deploy the same code to the production branch instead. Production goes on serving what it served
+  = 6
+$ weft --json deploy ah-shop --folder .
+$   (in /tmp/weft-e2e/walk/ahead-ah-shop)
+$   (as ah-ivo)
+  {
+   "id": "rev_<id>",
+   "branch": "main",
+   "status": "building",
+   "production": false,
+   "url": "https://main--ah-shop-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy main",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+$ weft promote ah-shop rev_<id>
+$   (as ah-ivo)
+  ah-shop's production is now rev_<id> (main)
+    url   https://ah-shop-<scope>.weft.localhost
+    srv_<id> moves over to it at once if it still has its build, and builds it again first if not: `weft deployments list ah-shop` says which
+  = 0
+-> ok       nor is one where production runs, which goes on with what it served, and the same folder deployed to production goes live there
+
+== a deploy built ahead on the team's build server runs its release command once, and is live on the server that built nothing
+> PUT http://127.0.0.1:<port>/walk-ahead
+< 200
+<   access-control-allow-origin: *
+<   content-type: text/html; charset=utf-8
+<   location: /walk-ahead
+<   server: Werkzeug/3.1.9 Python/3.13.18
+<   status: 200
+<   x-amzn-requestid: <id>
+$ weft storage connect --endpoint http://127.0.0.1:<port> --region us-east-1 --bucket walk-ahead --access-key-id walk-key
+$   (as ah-ivo)
+$   (given "walk-secret\n" on its input)
+  Connected walk-ahead/weft/: writing, reading and deleting all worked. Servers keep each build they make there from now on.
+    endpoint     http://127.0.0.1:<port>
+    region       us-east-1
+    access key   walk-key
+  = 0
+$ weft --json servers connect 127.0.0.43 --user deploy --port 2222
+$   (as ah-ivo)
+  {
+   "id": "srv_<id>",
+   "ssh": "deploy@127.0.0.43:<port>",
+   "public_key": "ssh-ed25519 <key> weft@srv_<id>",
+   "add_key": "ssh -p 2222 deploy@127.0.0.43 \"mkdir -p ~/.ssh && echo 'ssh-ed25519 <key> weft@srv_<id>' >> ~/.ssh/authorized_keys\"",
+   "install": "weft servers install srv_<id>"
+  }
+  = 0
+$ weft servers install-script srv_<id>
+$   (as ah-ivo)
+  (in short) a script of over a hundred lines that sets
+  WEFT_CONTROL_PLANE=http://127.0.0.1:4700
+  WEFT_SERVER_ID=srv_<id>
+  WEFT_AGENT_TOKEN=wse1.<key>
+  WEFT_DATA_DIR=/var/lib/weft
+  WEFT_RUNTIME_SOCKET=/run/weft-runtime/socket
+  WEFT_DATA_DIR=/var/lib/weft
+  WEFT_ROUTER_LISTEN=0.0.0.0:$http_port
+  WEFT_ROUTER_TLS_LISTEN=0.0.0.0:$https_port
+  = 0
+$ weft servers label srv_<id> build
+$   (as ah-ivo)
+  ID                    AGENT  STATUS  LAST SEEN  ADDRESS     MEMORY     HOST
+  srv_<id>  0.0.0  online  <ago>  127.0.0.43  0/8192 MB  deploy@127.0.0.43
+      hygiene attention: SSH passwords on, unattended-upgrades inactive (patch status and firewall not known); takes build
+      Weft holds an SSH key and keeps it: `weft servers revoke-key srv_<id>` takes it off
+  = 0
+$ weft projects create ah-rel --repo acme/ah-rel
+$   (as ah-ivo)
+  Created ah-rel
+    repo    acme/ah-rel
+    root    (the repository's root)
+    branch  main
+    url     https://ah-rel-<scope>.weft.localhost
+    previews  on
+    auto-deploy  on
+    worker-only  off
+    freeze  previews after 15 idle minutes (default); production stays on (default)
+    build   (the repository's or its framework's)
+  = 0
+$ weft --json deploy ah-rel
+$   (as ah-ivo)
+  {
+   "id": "rev_<id>",
+   "branch": "main",
+   "status": "building",
+   "production": false,
+   "url": "https://main--ah-rel-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy main",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+one release, and the app's own server took the build from the bucket
+-> ok       a deploy built ahead on the team's build server runs its release command once, and is live on the server that built nothing
+
+== rolled back on that server once its build is gone, a deployment comes back from the bucket and is not released again
+$ weft --json deploy ah-rel
+$   (as ah-ivo)
+  {
+   "id": "rev_<id>",
+   "branch": "main",
+   "status": "building",
+   "production": false,
+   "url": "https://main--ah-rel-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy main",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+$ weft rollback ah-rel
+$   (as ah-ivo)
+  ah-rel's production is now rev_<id> (main)
+    url   https://ah-rel-<scope>.weft.localhost
+    srv_<id> moves over to it at once if it still has its build, and builds it again first if not: `weft deployments list ah-rel` says which
+  = 0
+-> ok       rolled back on that server once its build is gone, a deployment comes back from the bucket and is not released again
+$ weft whoami
+  the operator's token (WEFT_TOKEN)
+  = 0

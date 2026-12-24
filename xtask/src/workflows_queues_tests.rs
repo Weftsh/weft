@@ -39,7 +39,7 @@ const SUPERSEDE: &str = "MainDeploysMC.must-fail-supersede.cfg";
 
 #[test]
 fn holds_the_workflows_to_the_queues_of_the_model() {
-    for name in ["ci.yml", "deploy-build.yml", "deploy.yml"] {
+    for name in ["ci.yml", "deploy-build.yml", "deploy.yml", "main-again.yml"] {
         assert_eq!(problems(name, &own(name)), Vec::new(), "{name}");
     }
     let noted = "concurrency:\n  # Why.\n  group: 'deploy-build-${{ github.sha }}' # Why.\n  cancel-in-progress: false # Why.\n";
@@ -83,23 +83,25 @@ fn refuses_a_deploy_that_ends_another() {
 /// take the place of one.
 #[test]
 fn refuses_a_queue_of_deploys_that_asks_other_than_the_job() {
-    let text = own("deploy.yml");
-    let (queue, job) = text.split_once("\njobs:\n").expect("jobs");
-    let asks = "github.event.workflow_run.head_branch == 'main' &&";
-    for changed in [
-        format!("{}\njobs:\n{job}", queue.replace(asks, "")),
-        format!("{queue}\njobs:\n{}", job.replace(asks, "")),
-        format!("{queue}\njobs:\n{}", job.replace("    if: >-\n", "    unless: >-\n")),
-    ] {
-        assert_ne!(changed, text);
-        let found = problems("deploy.yml", &changed);
-        assert!(found.len() == 1 && found[0].1.contains(QUEUE), "{found:?}");
+    for (name, config) in [("deploy.yml", QUEUE), ("main-again.yml", "MainDeploysJobMC.cfg")] {
+        let text = own(name);
+        let (queue, job) = text.split_once("\njobs:\n").expect("jobs");
+        let asks = "github.event.workflow_run.head_branch == 'main' &&";
+        for changed in [
+            format!("{}\njobs:\n{job}", queue.replace(asks, "")),
+            format!("{queue}\njobs:\n{}", job.replace(asks, "")),
+            format!("{queue}\njobs:\n{}", job.replace("    if: >-\n", "    unless: >-\n")),
+        ] {
+            assert_ne!(changed, text);
+            let found = problems(name, &changed);
+            assert!(found.len() == 1 && found[0].1.contains(config), "{name}: {found:?}");
+        }
     }
 }
 
 #[test]
 fn refuses_a_workflow_with_no_queue_and_a_job_with_its_own() {
-    for name in ["ci.yml", "deploy-build.yml", "deploy.yml"] {
+    for name in ["ci.yml", "deploy-build.yml", "deploy.yml", "main-again.yml"] {
         for none in ["", "# concurrency:\n"] {
             assert_eq!(problems(name, &with(name, none)).len(), 2, "{name}");
         }

@@ -66,13 +66,19 @@ pub async fn run<S: Stores>(state: AppState<S>) {
     loop {
         tokio::time::sleep(EVERY).await;
         match send(&state).await {
-            Ok(delivered) => {
-                if let Some(said) = said(&delivered) {
-                    eprintln!("alerts: {said}");
-                }
-            }
-            Err(error) => eprintln!("alerts: {error}"),
+            Ok(delivered) => say(&delivered),
+            Err(error) => tracing::error!(%error, "the alerts due were not mailed"),
         }
+    }
+}
+
+/// Says what a pass did, louder when an alert was not mailed.
+fn say(delivered: &Delivered) {
+    let went = delivered.retrying.is_empty() && delivered.gave_up == 0;
+    match said(delivered) {
+        Some(did) if went => tracing::info!(%did, "went through the alerts due"),
+        Some(did) => tracing::warn!(%did, "an alert due was not mailed"),
+        None => {}
     }
 }
 

@@ -12,10 +12,13 @@ use weft_adapter_fakes::{
 };
 use weft_adapter_postgres::PgStores;
 use weft_domain::{
-    AgentReport, BucketPlace, BuildEnd, CloudKind, CustomDomain, EnvTarget, MoveEvent, Placement, RevisionId,
-    ServerId, ServerLabel, StorageConnection, TeamId, Timestamp,
+    AgentReport, BucketPlace, BuildEnd, CloudKind, CustomDomain, EnvTarget, Fullness, MinuteTotals,
+    MoveEvent, Placement, RevisionId, ServerId, ServerLabel, Spread, SpreadEvent, SpreadPhase,
+    StorageConnection, TeamId, Timestamp, failover,
 };
-use weft_ports::{DomainStore, ServerStore, StorageStore};
+use weft_ports::{
+    DomainStore, MINUTE_MS, MetricRow, MetricStore as _, ServerStore, SpreadStore as _, StorageStore,
+};
 
 use super::super::server_list_teams_tests::{OVER, moves};
 use super::super::session_tests::{cookie, send, signed_in};
@@ -92,6 +95,20 @@ pub(super) async fn at_its_limit(state: &AppState<Postgres>, size: usize) {
     assert!(said[2].as_str().is_some_and(|s| s.contains(" takes only production. ")), "{listed}");
 }
 
+/// Has the server of `octocat`'s `PROJECT` say what its fullest instance held in the minute it is.
+pub(super) async fn measured(state: &AppState<Postgres>) {
+    let id = state.projects().get(&TeamId::parse("team_octocat").unwrap(), PROJECT).await.unwrap().id;
+    let revision = state.deployments().list(&id).await.unwrap().revisions.pop().unwrap().id.to_string();
+    let fullest = Some(Fullness { used_mb: 84, limit_mb: 512 });
+    let row = MetricRow {
+        revision,
+        server: "srv_octocat_0".to_owned(),
+        minute: NOW - NOW % MINUTE_MS,
+        totals: MinuteTotals { requests: 1, fullest, ..MinuteTotals::default() },
+    };
+    state.metrics.record(&id, vec![row], Timestamp::from_millis(NOW)).await.unwrap();
+}
+
 /// Moves each of `octocat`'s `size` productions to a server of its own, half of the moves over and half under way, after
 /// giving each a domain that reaches it by its server's address, which the server it left then forwards.
 pub(super) async fn moved(state: &AppState<Postgres>, size: usize) {
@@ -106,6 +123,42 @@ pub(super) async fn moved(state: &AppState<Postgres>, size: usize) {
         let from = ServerId::parse(&format!("srv_octocat_{i}")).unwrap();
         let over: &[MoveEvent] = if i.is_multiple_of(2) { &OVER } else { &[] };
         moves(state, &team.id, &project, (&from, &to), Timestamp::from_millis(NOW), over).await;
+    }
+}
+
+/// Gives `octocat`'s `project` as many as `size` deployments, ten of them previews whose build waits.
+pub(super) async fn deployed(state: &AppState<Postgres>, project: &str, size: usize) {
+    let id = TeamId::parse("team_octocat").unwrap();
+    let jar = cookie(&signed_in(state, "octocat").await);
+    let team = Team { state, app: router(state.clone()), login: "octocat", id, jar };
+    let path = format!("projects/{project}/deployments");
+    let project = state.projects().get(&team.id, project).await.unwrap().id;
+    let had = state.deployments().list(&project).await.unwrap().revisions.len();
+    for i in had..size {
+        let branch = json!({"branch": format!("feature/{i}")});
+        let started = team.ask(Method::POST, &path, Some(branch)).await;
+        if i + 10 < size {
+            let revision = RevisionId::parse(started["id"].as_str().unwrap()).unwrap();
+            let failed = BuildEnd::Failed("It did not build".to_owned());
+            state.deployments().finish(&project, &revision, failed, Vec::new(), None, None).await.unwrap();
+        }
+    }
+}
+
+/// Spreads `octocat`'s `project` from its home to two servers more, which serve it.
+pub(super) async fn spread(state: &AppState<Postgres>, project: &str) {
+    let id = TeamId::parse("team_octocat").unwrap();
+    let jar = cookie(&signed_in(state, "octocat").await);
+    let team = Team { state, app: router(state.clone()), login: "octocat", id, jar };
+    let project = state.projects().get(&team.id, project).await.unwrap().id;
+    for i in [100, 101] {
+        let server = team.add_server(i).await;
+        let (team, project, made_at) = (team.id.clone(), project.clone(), Timestamp::from_millis(NOW));
+        let phase = SpreadPhase::Starting;
+        let to = Spread { team, project, server, memory_mb: 512, phase, made_at, left_at: None };
+        let (project, server) = (to.project.clone(), to.server.clone());
+        assert!(state.servers.spread(to, failover::cutoff(made_at)).await.unwrap());
+        assert!(state.servers.advance_spread(&project, &server, SpreadEvent::Serve).await.unwrap());
     }
 }
 

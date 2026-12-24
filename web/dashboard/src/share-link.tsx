@@ -128,7 +128,6 @@ export function ShareLink({
           title="Turn share links off?"
           consequence={`Every share link for ${name} stops working at once. New links cannot be made until share links are turned on again.`}
           confirmLabel="Turn share links off"
-          triggerVariant="danger"
           action={off.turn(false)}
         />
       </p>

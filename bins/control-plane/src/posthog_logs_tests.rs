@@ -53,8 +53,12 @@ impl Refusing {
 
 /// What standard error was told of dropped lines.
 fn told(events: &[TracedEvent]) -> Vec<(&str, &str)> {
-    assert!(events.iter().all(|event| event.target == STAYS && event.level == "WARN"), "{events:?}");
-    events.iter().map(|event| (event.fields["lines"].as_str(), event.message())).collect()
+    let of_dropped = |event: &TracedEvent| {
+        (event.target.as_str(), event.level.as_str(), event.message())
+            == (STAYS, "WARN", "log lines were dropped, not sent to PostHog")
+    };
+    assert!(events.iter().all(of_dropped), "{events:?}");
+    events.iter().map(|event| (event.fields["lines"].as_str(), event.fields["why"].as_str())).collect()
 }
 
 /// A line of a library, as `hyper` would write it.
@@ -154,8 +158,8 @@ async fn drops_and_counts_a_line_that_finds_the_buffer_full_and_sends_the_rest_i
     let batches = log.batches();
     assert_eq!((batches.len(), batches.iter().sum::<usize>()), (11, WAITING), "each once: {batches:?}");
     assert!(batches.iter().all(|lines| *lines <= BATCH), "{batches:?}");
-    let first = "log lines were dropped, not sent to PostHog: for 6 of them 1024 waited already, and for 100 the \
-                 control plane's log lines were not taken: PostHog answered 401";
+    let first = "for 6 of them 1024 waited already, and for 100 the control plane's log lines were not taken: \
+                 PostHog answered 401";
     assert_eq!(told(&events), [("106", first)], "all in the same minute");
 }
 

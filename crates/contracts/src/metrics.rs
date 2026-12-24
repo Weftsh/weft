@@ -37,6 +37,23 @@ pub struct MinuteView {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct MetricsView {
     pub minutes: Vec<MinuteView>,
+    /// The fullest instance of the deployment production serves now; absent where nothing measured one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fullest_production: Option<FullestView>,
+    /// The fullest instance of the other deployments that are routed now; absent where nothing measured one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fullest_previews: Option<FullestView>,
+}
+
+/// The instance nearest its own memory limit in the minutes read, and when.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+pub struct FullestView {
+    /// The memory it used without its file cache, in megabytes.
+    pub used_mb: u64,
+    /// The memory it was held to, in megabytes.
+    pub limit_mb: u64,
+    /// When the minute it was read in began, in milliseconds since the Unix epoch: the newest of those as full.
+    pub at: u64,
 }
 
 /// What the router counted for one app (`<project>/<revision>`) in one minute, in its load report: requests,

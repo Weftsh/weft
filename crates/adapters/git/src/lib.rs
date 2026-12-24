@@ -18,6 +18,10 @@ use weft_ports::{Fetched, Source, SourceError, text_at_most};
 /// at a time, so a fetch from a server that stopped answering would hold every deploy after it.
 const WITHIN: Duration = Duration::from_secs(20 * 60);
 
+/// How long a transfer over HTTPS may go with nothing received before git gives up on it by itself, sooner than `WITHIN`.
+/// A host still putting a large repository together is not silent: it sends git's keepalive meanwhile.
+const SILENCE: Duration = Duration::from_secs(5 * 60);
+
 /// The most kept of what git prints: a commit's message is as long as whoever wrote it liked.
 const MOST_PRINTED: u64 = 1024 * 1024;
 
@@ -31,11 +35,14 @@ pub struct GitSource {
     base: String,
     /// How long each git command may take: `WITHIN`, or less in a test.
     within: Duration,
+    /// How long a transfer may go with nothing received: `SILENCE`, or less in a test. Git counts it in whole seconds,
+    /// and takes none for no limit.
+    silence: Duration,
 }
 
 impl GitSource {
     pub fn new(base: impl Into<String>) -> Self {
-        Self { base: base.into().trim_end_matches('/').to_owned(), within: WITHIN }
+        Self { base: base.into().trim_end_matches('/').to_owned(), within: WITHIN, silence: SILENCE }
     }
 
     pub fn github() -> Self {
@@ -128,10 +135,11 @@ impl GitSource {
         git.args(args)
             // Never wait for a password prompt: a private repository without credentials fails at once.
             .env("GIT_TERMINAL_PROMPT", "0")
-            // Nor on a transfer that has stopped: nothing for five minutes. A host still putting a large repository
+            // Nor on a transfer that has stopped: nothing for `silence`. A host still putting a large repository
             // together sends git's keepalive meanwhile, five bytes every five seconds, and is waited for: the limit is
             // the one byte a second that comes to, and no more.
-            .envs([("GIT_HTTP_LOW_SPEED_LIMIT", "1"), ("GIT_HTTP_LOW_SPEED_TIME", "300")])
+            .env("GIT_HTTP_LOW_SPEED_LIMIT", "1")
+            .env("GIT_HTTP_LOW_SPEED_TIME", self.silence.as_secs().to_string())
             .envs(env.iter().map(|(k, v)| (k, v)));
         let output = output_at_most(&mut git, self.within, MOST_PRINTED).map_err(|e| match e.kind() {
             ErrorKind::TimedOut => SourceError::Failed(e.to_string()),
@@ -319,7 +327,8 @@ mod tests {
         let silent = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let dir = TempDir::new("git-silent");
         let within = Duration::from_millis(200);
-        let source = GitSource { base: format!("http://{}", silent.local_addr().unwrap()), within };
+        let source =
+            GitSource { within, ..GitSource::new(format!("http://{}", silent.local_addr().unwrap())) };
         let commit = "a".repeat(40);
         for (name, commit) in [("by-branch", None), ("by-commit", Some(commit.as_str()))] {
             let fetched = source.fetch(&shop(), "main", commit, None, &dir.path().join(name));

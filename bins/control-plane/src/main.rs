@@ -27,9 +27,10 @@ static ALLOCATOR: tikv_jemallocator::Jemalloc = tikv_jemallocator::Jemalloc;
 async fn main() -> anyhow::Result<()> {
     // Before anything can stop it, so that a start that fails says which build it was.
     eprintln!("weft control plane {} is starting", weft_contracts::release());
-    weft_control_plane::serving::raise_open_files();
     // Each job's lines in its span, and its telemetry event, as product analytics too where a PostHog key is set.
     let (telemetry, logs) = weft_control_plane::telemetry::init()?;
+    // After it, or nobody would hear that it failed.
+    weft_control_plane::serving::raise_open_files();
     let config = Config::from_env(|key| std::env::var(key).ok())?;
     // Its own lines go to PostHog too where the operator says so: those from here on (decision 0262).
     let sent_from = posthog_log_settings::sent_from(config.posthog.as_ref(), |key| std::env::var(key).ok())

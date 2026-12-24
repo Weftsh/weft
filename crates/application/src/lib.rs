@@ -163,7 +163,7 @@ pub use crons::{
 pub use deploy_config::{resolve_config, resolve_deploy};
 pub use deployments::{DeployError, DeploymentList, Deployments};
 pub use domain_checks::DomainChecks;
-pub use domain_records::DomainRecords;
+pub use domain_records::{DomainRecords, Reached};
 pub use domains::{Domains, DomainsError};
 pub use edge::{EDGE, Edge, EdgeError};
 pub use edge_choosing::{Answers, Look, ask_routers};
@@ -220,5 +220,6 @@ pub use stripe_events::{Handled, NotHandled};
 pub use unrouted_moves::Unrouted;
 pub use uploads::{FetchFrom, SendTo, Uploads, UploadsError};
 pub use uptime::{CanonicalProduction, Checked, PlatformOnly, UPTIME, Uptime, UptimeError, UptimeReport};
+pub use waiting::{Queue, unrouted};
 pub use webhooks::{DeliveryPass, ShownSecret, Webhooks, WebhooksError, secret_context};
 pub use whereabouts::Whereabouts;

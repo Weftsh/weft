@@ -1,0 +1,16 @@
+id: traced-message-with-a-placeholder
+valid:
+  - 'fn f() { tracing::info!(domain = %change.name, "a name is removed"); }'
+  - 'fn f() { tracing::warn!(target: STAYS, lines, %why, "log lines were dropped, not sent to PostHog"); }'
+  - 'fn f() { tracing::error!(error = %format!("{kind}: {error}"), "a request failed"); }'
+  - 'fn f() { tracing::info!("an empty {{}} is not a placeholder"); }'
+  - 'fn f() { let line = format!("names: {name}"); }'
+  - 'fn f() { tracing::info!("succeeded{unreported}"); }'
+  - 'fn f() { tracing::warn!(%reason, "failed{unreported}"); }'
+invalid:
+  - 'fn f() { tracing::warn!("went back from release {version}: {why}"); }'
+  - 'fn f() { tracing::info!("names: {name}"); }'
+  - 'fn f() { tracing::warn!(target: STAYS, lines, "log lines were dropped, not sent to PostHog: {why}"); }'
+  - 'fn f() { tracing::error!("names: {}", error); }'
+  - 'fn f() { warn!(%team, "{outcome:?}"); }'
+  - 'fn f() { tracing::info!(r"names: {name}"); }'

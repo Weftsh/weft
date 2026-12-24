@@ -18,6 +18,16 @@ Feature: A smoke test and a screenshot of each preview
     And pull request #7 has one comment from Weft showing the preview's screenshot
     And the router on that server serves the screenshot as a PNG to someone who has not signed in
 
+  Scenario: What a preview answered is told before its picture is taken
+    Given a server is connected
+    And pull request #7 from "feature/login" is open on acme/shop
+    When GitHub delivers a push of "feature/login" at commit "1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d" to acme/shop
+    And the server takes its next job
+    And the server has requested its new previews' front pages, and Chrome has drawn none of them yet
+    Then pull request #7 has one comment from Weft saying "Smoke test: `GET /` answered 200 in"
+    When Chrome has drawn them
+    Then pull request #7 has one comment from Weft showing the preview's screenshot
+
   Scenario: The deployment keeps how its smoke test went
     Given a server is connected
     And I ran `weft deploy shop --branch feature/login`

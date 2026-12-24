@@ -1,7 +1,7 @@
 // Steps for specs/features/dashboard/logs.feature: reading a project's logs, and following them. Lines are
 // printed as a server's agent sends them (`POST /v1/agent/logs`).
 
-import { expect, type APIRequestContext, type Page } from "@playwright/test";
+import { expect, type APIRequestContext, type Page, type Request } from "@playwright/test";
 import { createBdd } from "playwright-bdd";
 
 import { asAgent, asOperator, SERVER, test } from "./fixtures.ts";
@@ -27,6 +27,15 @@ Given(
   },
 );
 
+Given("the first read of the logs never ends", async ({ page }) => {
+  let stalled = false;
+  await page.route(/\/logs\?lines=\d+$/, (route) => {
+    // The page asks before anyone has signed in too, and is refused at once.
+    if (stalled || !route.request().headers()["cookie"]) return route.fallback();
+    stalled = true;
+  });
+});
+
 When("its {string} process prints {string}", async ({ page, request }, process: string, text: string) => {
   const name = new URL(page.url()).searchParams.get("name") ?? "";
   await print(request, name, process, [text]);
@@ -51,11 +60,13 @@ Then(
   },
 );
 
+// This and the two after it need "the page's timers run as the scenario says": a timer that began before the clock was
+// installed would not follow it.
 When("I pause the logs", async ({ page }) => {
+  // The first read is in: one still on its way would bring what is printed after this too.
+  await expect(page.getByRole("log")).toBeVisible();
   await page.getByRole("button", { name: "Pause" }).click();
   await expect(page.getByText("Paused: new lines wait until you resume")).toBeVisible();
-  // From here the page's timers run only when the scenario says so.
-  await page.clock.install();
 });
 
 When("I resume the logs", async ({ page }) => {
@@ -64,9 +75,13 @@ When("I resume the logs", async ({ page }) => {
 });
 
 Then("the logs do not show {string} however long the page waits", async ({ page }, text: string) => {
-  await page.clock.runFor(10 * EVERY_MS);
-  // Give any read the waiting set off time to land, then look.
-  await page.waitForLoadState("networkidle");
+  const asked: Request[] = [];
+  page.on("request", (request) => asked.push(request));
+  // Whatever a wait has the page ask for is answered before the next, so a line that came would be drawn by the last.
+  for (let waits = 0; waits < 10; waits += 1) {
+    await page.clock.runFor(EVERY_MS);
+    for (const request of asked.splice(0)) await (await request.response())?.finished();
+  }
   await expect(line(page, text)).toHaveCount(0);
 });
 

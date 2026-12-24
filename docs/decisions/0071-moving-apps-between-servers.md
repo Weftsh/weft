@@ -60,12 +60,13 @@ while the app's names still point at the server it is leaving?
   4. **Started.** The target starts the app afresh; its router holds what reaches it before the app is up, as during
      a wake. No snapshot leaves the server it was taken on: a snapshot is the app's memory, its secrets included, and
      goes into no bucket (decision 0052). The leaving router forwards what it held, and every later request for the
-     app, to the target. The app's names follow its placement to the target (decision 0050).
+     app, to the target. The app's names follow to the target once the move is led (decision 0050, and "Visitors are led
+     to the new server once it has the certificates" below).
   5. **Done.** The leaving router forwards for ten minutes after the names point at the target, well past the minute
      resolvers may keep the old answer (`RECORD_TTL_SECONDS`), then forgets the app. A held request is answered by the
      target once it starts, or with a retryable 503 after the wait a wake has (decision 0017), never dropped. Where
      Weft publishes no names (no name server or DNS provider of its own, as in local runs), the window runs from the
-     switch.
+     later of the switch and the lead.
 - **A move that never switches** within 45 minutes of its booking (`SWITCH_DEADLINE`: room for a build on the
   target and the hand-over) is cancelled, as is one whose target stops calling in before the switch.
 - **A move no agent takes through.** Changed 21 December 2026 (`UnroutedMoves.tla`). An agent sees a move by the routes
@@ -143,7 +144,8 @@ while the app's names still point at the server it is leaving?
 
   Until then both lead to the old server, which ends the TLS, and serves the app, holds the request or forwards it over
   the channel between routers (decision 0167). It stops forwarding ten minutes after both `led_at` and the names' move. A
-  names pass records that move only for one that was led before the pass read where apps run. An authority's challenge
+  names pass records that move only for one that was led before the pass read where apps run (built 24 December 2026:
+  `crates/application/src/names.rs`). An authority's challenge
   goes the way a visitor goes, and from the old server on to the new one, which answers it or says it cannot, and passes
   on nothing the old server sent it, even while its own table is from before the switch.
   - *Why the old server ends the TLS:* it has the certificate, and the channel needs none at the new one. So no private

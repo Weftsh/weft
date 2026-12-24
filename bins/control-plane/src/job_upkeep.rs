@@ -22,15 +22,15 @@ pub async fn run<S: Stores>(state: AppState<S>) {
 async fn pass<S: Stores>(state: &AppState<S>) {
     match state.background_jobs.prune(state.clock.now()).await {
         Ok(0) => {}
-        Ok(dropped) => eprintln!("background jobs: dropped {dropped} settled past their keeping"),
-        Err(error) => eprintln!("background jobs: could not drop settled ones: {error}"),
+        Ok(dropped) => tracing::info!(dropped, "dropped background jobs settled past their keeping"),
+        Err(error) => tracing::error!(%error, "could not drop settled background jobs"),
     }
-    if let Err(error) = state.idempotency().forget_expired().await {
-        eprintln!("idempotency: could not drop answers past their day: {error}");
-    }
-    if let Err(error) = state.accounts.forget_ended_sessions(state.clock.now()).await {
-        eprintln!("sessions: could not drop those that are over: {error}");
-    }
+    state.idempotency().forget_expired().await.map(drop).unwrap_or_else(|error| {
+        tracing::error!(%error, "could not drop idempotency answers past their day");
+    });
+    state.accounts.forget_ended_sessions(state.clock.now()).await.map(drop).unwrap_or_else(|error| {
+        tracing::error!(%error, "could not drop sessions that are over");
+    });
 }
 
 #[cfg(test)]

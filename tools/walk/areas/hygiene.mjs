@@ -101,8 +101,9 @@ await step("the Servers page shows each standing and says whose the server's sec
   await settled(page);
   const cards = await page.getByRole("region", { name: "Server Hygiene & Patch Status" }).allInnerTexts();
   equal(cards.map((text) => text.split("\n").find((l) => /^(ok|attention|unknown)$/.test(l))).sort(), ["attention", "ok", "unknown"], "the standings shown");
-  for (const text of cards) includes(text, "You own your server's security");
-  includes(await words(page), "12 security updates", "the page");
+  const said = await words(page);
+  equal(said.split("You own your servers' security").length - 1, 1, "times the page says whose the servers' security is");
+  includes(said, "12 security updates", "the page");
   await shot(page, "hygiene-servers-1280");
   await page.setViewportSize({ width: 375, height: 812 });
   await settled(page);

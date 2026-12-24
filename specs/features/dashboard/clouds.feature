@@ -112,6 +112,14 @@ Feature: The dashboard: a team's cloud accounts
     Then axe finds nothing wrong at desktop and phone widths
     And nothing scrolls sideways on a phone
 
+  Scenario: With two cloud accounts, each one's autoscaling says whose it is
+    Given the team has a Hetzner account in "nbg1" with a server in it
+    And the team has a DigitalOcean account in "fra1" too
+    When I open the servers signed in as "octocat"
+    Then one choice each is named "Autoscaling in Hetzner" and "Autoscaling in DigitalOcean"
+    And axe finds nothing wrong at desktop and phone widths
+    And nothing scrolls sideways on a phone
+
   Scenario: A DigitalOcean account shows copyable firewall tags for Managed DB trusted sources
     Given the team has a DigitalOcean account in "fra1"
     When I open the servers signed in as "octocat"

@@ -46,11 +46,10 @@ const STEPS: readonly {
 ];
 
 const NEXT = [
-  { title: "First deploy", done: true, href: undefined as string | undefined },
-  { title: "Add a custom domain", done: false, href: undefined },
-  { title: "Freeze production when idle", done: false, href: undefined },
-  { title: "Invite a teammate", done: false, href: teamHref("members") },
-] as const;
+  { title: "Add a custom domain" },
+  { title: "Freeze production when idle" },
+  { title: "Invite a teammate", href: teamHref("members") },
+];
 
 function mark(done: boolean, current: boolean): string {
   if (done) return "border-good/40 bg-good/15 text-good";
@@ -78,9 +77,7 @@ export function FirstRunCard({
       <div className="flex min-w-0 flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <h2 className="text-lg font-semibold tracking-tight">Get your first app live</h2>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Four calm steps. About five minutes once a server is connected.
-          </p>
+          <p className="mt-1 text-sm text-muted-foreground">About five minutes once a server is connected.</p>
         </div>
         <Button
           type="button"
@@ -159,7 +156,6 @@ export function WorthNextCard({ me }: { me: WhoAmI }) {
       <div className="flex min-w-0 flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <h2 className="text-base font-semibold tracking-tight">Worth doing next</h2>
-          <p className="mt-1 text-sm text-muted-foreground">Optional polish once your first app is live.</p>
         </div>
         <Button
           type="button"
@@ -178,18 +174,16 @@ export function WorthNextCard({ me }: { me: WhoAmI }) {
           <li key={item.title} className="flex min-w-0 items-center gap-2 text-sm">
             <span
               aria-hidden="true"
-              className={`flex size-5 items-center justify-center rounded-full border text-[10px] ${
-                item.done ? "border-good/40 bg-good/15 text-good" : "border-border text-muted-foreground"
-              }`}
+              className="flex size-5 items-center justify-center rounded-full border border-border text-[10px] text-muted-foreground"
             >
-              {item.done ? "✓" : "·"}
+              ·
             </span>
             {item.href ? (
               <a href={item.href} className="text-accent underline-offset-4 hover:underline">
                 {item.title}
               </a>
             ) : (
-              <span className={item.done ? "text-muted-foreground" : "text-foreground"}>{item.title}</span>
+              <span>{item.title}</span>
             )}
           </li>
         ))}

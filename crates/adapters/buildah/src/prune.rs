@@ -76,7 +76,7 @@ impl Buildah {
         let aside = match self.stores.set_aside(store.dir()) {
             Ok(aside) => aside,
             Err(why) => {
-                eprintln!("buildah: {} not removed: {why}", store.dir().display());
+                tracing::warn!(path = %store.dir().display(), error = %why, "buildah: an image store not removed");
                 return false;
             }
         };
@@ -84,7 +84,7 @@ impl Buildah {
         // The next build starts in a new one, and waits for none of this.
         drop(alone);
         self.remove(&aside);
-        eprintln!("buildah: removed {}, which no build used", store.dir().display());
+        tracing::info!(path = %store.dir().display(), "buildah: removed an image store, which no build used");
         true
     }
 
@@ -97,30 +97,43 @@ impl Buildah {
         for left in store.left_in_tmp() {
             self.remove(&left);
         }
-        let containers = self.containers(store);
-        let mut none_left = containers.as_ref().is_some_and(Vec::is_empty);
-        if let Some(left) = containers.filter(|left| !left.is_empty()) {
-            let rm: Vec<String> = [vec!["rm".to_owned()], left.clone()].concat();
-            match self.ask(store, &rm) {
-                Ok((true, _)) => {
-                    eprintln!("buildah: removed {} working container(s) a stopped build left", left.len());
-                    none_left = true;
-                }
-                Ok((false, why)) | Err(why) => eprintln!("buildah: working containers not removed: {why}"),
-            }
-        }
+        let none_left = self.remove_containers(store);
         match self.ask(store, &["rmi", "--prune"]) {
             Ok((true, said)) => {
                 let removed = said.lines().filter(|line| line.trim().len() == 64).count();
                 if removed > 0 {
-                    eprintln!("buildah: pruned {removed} image(s) earlier builds left unused");
+                    tracing::info!(images = removed, "buildah: pruned images earlier builds left unused");
                 }
                 store.pruned(&alone);
                 if none_left {
                     leave_bases(store, &alone);
                 }
             }
-            Ok((false, why)) | Err(why) => eprintln!("buildah: unused images not pruned: {why}"),
+            Ok((false, why)) | Err(why) => {
+                tracing::warn!(reason = why, "buildah: unused images not pruned");
+            }
+        }
+    }
+
+    /// Removes the working containers a stopped build left in `store`: whether there are none now.
+    fn remove_containers(&self, store: &Store) -> bool {
+        let Some(left) = self.containers(store) else { return false };
+        if left.is_empty() {
+            return true;
+        }
+        let rm: Vec<String> = [vec!["rm".to_owned()], left.clone()].concat();
+        match self.ask(store, &rm) {
+            Ok((true, _)) => {
+                tracing::info!(
+                    containers = left.len(),
+                    "buildah: removed working containers a stopped build left"
+                );
+                true
+            }
+            Ok((false, why)) | Err(why) => {
+                tracing::warn!(reason = why, "buildah: working containers not removed");
+                false
+            }
         }
     }
 
@@ -149,7 +162,7 @@ impl Buildah {
         let shared = std::env::var_os("HOME").map(|home| PathBuf::from(home).join(SHARED_BEFORE));
         let Some(shared) = shared.and_then(|path| path.canonicalize().ok()) else { return };
         if shared.starts_with(&self.data) {
-            eprintln!("buildah: removing the image store every project's builds shared");
+            tracing::info!("buildah: removing the image store every project's builds shared");
             self.remove(&shared);
         }
     }
@@ -164,7 +177,7 @@ impl Buildah {
         let mut rm = super::command_for(program);
         rm.args(entry).args(["rm", "-rf", "--"]).arg(path);
         if let Ok((false, why)) | Err(why) = run(rm) {
-            eprintln!("buildah: {} not removed: {why}", path.display());
+            tracing::warn!(path = %path.display(), reason = why, "buildah: a folder not removed");
         }
     }
 }

@@ -1,7 +1,8 @@
-//! `weft metrics` for people: the window's totals on one line, then a line per minute (UTC). `--json` gives
+//! `weft metrics` for people: the window's totals on one line, the fullest instance where one was measured, then a
+//! line per minute (UTC). `--json` gives
 //! the minutes as the API answers them.
 
-use weft_contracts::{MetricsView, MinuteView};
+use weft_contracts::{FullestView, MetricsView, MinuteView};
 use weft_domain::MinuteTotals;
 use weft_ports::KEPT_METRIC_MINUTES;
 
@@ -16,24 +17,35 @@ pub(crate) fn text(project: &str, minutes: u64, view: &MetricsView) -> String {
         );
     }
     let all = view.minutes.iter().fold(MinuteTotals::default(), |sum, m| sum.plus(m.totals));
-    let mut lines = vec![
-        format!(
-            "{project}, {window}: {} ({} 2xx, {} 3xx, {} 4xx, {} 5xx), {} sent",
-            if all.requests == 1 { "1 request".to_owned() } else { format!("{} requests", all.requests) },
-            all.ok,
-            all.redirects,
-            all.client_errors,
-            all.server_errors,
-            bytes(all.bytes_out)
-        ),
+    let mut lines = vec![format!(
+        "{project}, {window}: {} ({} 2xx, {} 3xx, {} 4xx, {} 5xx), {} sent",
+        if all.requests == 1 { "1 request".to_owned() } else { format!("{} requests", all.requests) },
+        all.ok,
+        all.redirects,
+        all.client_errors,
+        all.server_errors,
+        bytes(all.bytes_out)
+    )];
+    lines.extend(fullest(view));
+    lines.extend([
         String::new(),
         format!(
             "{:<5}  {:>8}  {:>5}  {:>5}  {:>8}  {:>8}  {:>8}  {:>8}  {:>6}",
             "UTC", "REQUESTS", "4XX", "5XX", "P50", "P95", "SENT", "CPU", "MEMORY"
         ),
-    ];
+    ]);
     lines.extend(view.minutes.iter().map(row));
     lines.join("\n")
+}
+
+/// `Fullest instance: production 84 of 512 MB, previews 61 of 256 MB`: those that were measured, or nothing.
+fn fullest(view: &MetricsView) -> Option<String> {
+    let of = |name: &str, found: Option<FullestView>| {
+        found.map(|held| format!("{name} {} of {} MB", held.used_mb, held.limit_mb))
+    };
+    let measured = [of("production", view.fullest_production), of("previews", view.fullest_previews)];
+    let measured: Vec<String> = measured.into_iter().flatten().collect();
+    (!measured.is_empty()).then(|| format!("Fullest instance: {}", measured.join(", ")))
 }
 
 fn row(minute: &MinuteView) -> String {
@@ -103,11 +115,13 @@ mod tests {
         MinuteView { at, totals }
     }
 
+    fn view(minutes: Vec<MinuteView>) -> MetricsView {
+        MetricsView { minutes, fullest_production: None, fullest_previews: None }
+    }
+
     #[test]
     fn says_the_windows_totals_then_each_minute_in_utc() {
-        let view = MetricsView {
-            minutes: vec![minute(14 * 3_600_000, 4, 1), minute(14 * 3_600_000 + 60_000, 2, 0)],
-        };
+        let view = view(vec![minute(14 * 3_600_000, 4, 1), minute(14 * 3_600_000 + 60_000, 2, 0)]);
         let text = text("shop", 60, &view);
         let lines: Vec<&str> = text.lines().collect();
         assert_eq!(
@@ -124,14 +138,31 @@ mod tests {
     }
 
     #[test]
+    fn says_the_fullest_instance_under_the_totals_naming_only_what_was_measured() {
+        let of = |used_mb, limit_mb| Some(FullestView { used_mb, limit_mb, at: 0 });
+        let second = |fullest_production, fullest_previews| {
+            let view = MetricsView { fullest_production, fullest_previews, ..view(vec![minute(0, 1, 0)]) };
+            text("shop", 60, &view).lines().nth(1).unwrap().to_owned()
+        };
+        let (production, previews) = (of(84, 512), of(61, 256));
+        assert_eq!(
+            second(production, previews),
+            "Fullest instance: production 84 of 512 MB, previews 61 of 256 MB"
+        );
+        assert_eq!(second(production, None), "Fullest instance: production 84 of 512 MB");
+        assert_eq!(second(None, previews), "Fullest instance: previews 61 of 256 MB");
+        assert_eq!(second(None, None), "", "no such line");
+    }
+
+    #[test]
     fn says_the_last_minute_as_one() {
-        let text = text("shop", 1, &MetricsView { minutes: vec![minute(0, 1, 0)] });
+        let text = text("shop", 1, &view(vec![minute(0, 1, 0)]));
         assert!(text.starts_with("shop, the last minute: 1 request (1 2xx"), "{text}");
     }
 
     #[test]
     fn says_so_when_nothing_was_counted() {
-        let text = text("blog", 100_000, &MetricsView { minutes: Vec::new() });
+        let text = text("blog", 100_000, &view(Vec::new()));
         assert!(text.starts_with("Nothing counted for blog in the last 1440 minutes"), "{text}");
     }
 

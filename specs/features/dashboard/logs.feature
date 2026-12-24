@@ -21,12 +21,29 @@ Feature: The dashboard: a project's logs
 
   Scenario: Pausing holds the view still, and resuming catches up
     Given the team has a project "logs-pause" whose "web" process printed "booting" then "ready"
+    And the page's timers run as the scenario says
     When I open the logs of "logs-pause" signed in as "octocat"
     And I pause the logs
     And its "web" process prints "printed while paused"
     Then the logs do not show "printed while paused" however long the page waits
     When I resume the logs
     Then I see the log line "printed while paused" from "web"
+
+  Scenario: Whoever comes back to logs whose first read never ended has them read again
+    Given the team has a project "logs-stalled" whose "web" process printed "booting" then "ready"
+    And the first read of the logs never ends
+    When I open the logs of "logs-stalled" signed in as "octocat", and they are still coming
+    And I open its "Deployments" tab
+    And I open its "Logs" tab
+    Then I see the log line "ready" from "web"
+
+  Scenario: Whoever waits a minute for the first lines is told that they do not come
+    Given the team has a project "logs-waited" whose "web" process printed "booting" then "ready"
+    And the page's timers run as the scenario says
+    And the first read of the logs never ends
+    When I open the logs of "logs-waited" signed in as "octocat", and they are still coming
+    And 61 seconds pass
+    Then I see "the control plane did not answer"
 
   Scenario: A project that has printed nothing says so, and how the CLI reads the same
     Given the team has a project "logs-none" from "acme/logs"

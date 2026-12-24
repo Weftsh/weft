@@ -58,7 +58,7 @@ pub struct MemoryDeployments(
     /// How many writes of a build's end or of an alias until one is lost (`lose_write`); 0 when none will be.
     AtomicU32,
     /// How many times a project's revisions were read.
-    AtomicU32,
+    crate::reads::Reads,
     /// The branch a person removes once so many more reads are answered (`remove_after`).
     Mutex<Option<(u32, ProjectId, String)>>,
 );
@@ -75,8 +75,8 @@ impl MemoryDeployments {
     }
 
     /// How many times a project's revisions were read.
-    pub fn times_read(&self) -> u32 {
-        self.2.load(Ordering::Relaxed)
+    pub fn times_read(&self) -> usize {
+        self.2.so_far()
     }
 
     /// `branch`'s deployments are removed right after the `nth` read from now of an alias, a revision or all of them:
@@ -178,7 +178,7 @@ impl DeploymentStore for MemoryDeployments {
     }
 
     async fn revisions(&self, project: &ProjectId) -> Result<Vec<Revision>, DeploymentStoreError> {
-        self.2.fetch_add(1, Ordering::Relaxed);
+        self.2.one_more();
         let all = lock(&self.0)
             .revisions
             .get(project)

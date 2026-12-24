@@ -49,6 +49,8 @@ mod plan_moved;
 pub mod posthog_log_settings;
 pub mod posthog_logs;
 mod project_deletion;
+mod project_deployments_reads;
+mod project_list_reads;
 mod pull_requests;
 mod quotas;
 mod readers;

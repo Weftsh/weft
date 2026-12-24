@@ -114,10 +114,10 @@ pub async fn run<S: Stores>(state: AppState<S>) {
             let LookedAfter { wrote, failed } =
                 outcome.unwrap_or_else(|error| LookedAfter { wrote: Vec::new(), failed: vec![error] });
             for entry in wrote {
-                eprintln!("autoscaler: {team}: {}: {}", entry.what, entry.why);
+                tracing::info!(%team, what = entry.what, why = entry.why, "the autoscaler looked after a pool");
             }
             for error in failed {
-                eprintln!("autoscaler: {team}: {error}");
+                tracing::error!(%team, error, "the autoscaler could not look after a pool");
             }
         }
     }
