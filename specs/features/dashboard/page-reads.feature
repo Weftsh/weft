@@ -23,8 +23,14 @@ Feature: The dashboard: what a page asks for as it opens
     When I open every page and every tab of "reads" by its address, and who I am is the first answer to come
     Then none asked for anything twice
 
-  Scenario: Whatever way I come back to a page, it asks again for what may have changed
+  Scenario Outline: Whatever way I come back to <pages>, it asks again for what may have changed
     # Two projects, as the projects link to the networks from the second on.
     Given the team has a project "reads-too" from "acme/reads-too"
-    When I leave every page and every tab of "reads" as soon as it has drawn, and come back to each 3 seconds later
+    When I leave <pages> as soon as it has drawn, and come back to each 3 seconds later
     Then each asked again for all that is its own, by the back button, by the forward button and by a link
+
+    Examples:
+      | pages                |
+      | every page           |
+      | every tab of "reads" |
+      | every tab of my team |

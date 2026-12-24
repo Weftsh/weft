@@ -98,50 +98,63 @@ async function comeBackToEach(context: BrowserContext, from: Opened, pages: read
   return { first, came };
 }
 
-/** What the scenario's pages read, those that link to each other together. */
-const seen = new WeakMap<BrowserContext, readonly (readonly Walked[])[]>();
+/** What the scenario's pages read, which link to each other. */
+const seen = new WeakMap<BrowserContext, readonly Walked[]>();
 
-When(
-  "I leave every page and every tab of {string} as soon as it has drawn, and come back to each 3 seconds later",
-  async ({ context }, project: string) => {
-    const linked = pagesOf(project).filter(({ name }) => name !== WITHOUT_A_LINK);
-    const groups = new Map<string, Opened[]>();
-    for (const one of linked) {
-      const path = one.tab ? one.href.split("?", 1).join() : "";
-      groups.set(path, [...(groups.get(path) ?? []), one]);
-    }
-    const walked = [...groups.values()].map(([home, second, ...others]) => {
-      if (!home || !second) throw new Error("a page alone cannot be left for another");
-      const half = Math.ceil(others.length / 2);
-      return Promise.all([
-        // Every page has a link on the first one, which has none to itself.
-        comeBackToEach(context, home, [second, ...others.slice(0, half)]),
-        comeBackToEach(context, home, others.slice(half)),
-        comeBackToEach(context, second, [home]),
-      ]);
-    });
-    seen.set(context, await Promise.all(walked));
-  },
-);
+async function comeBackTo(context: BrowserContext, pages: readonly Opened[]): Promise<void> {
+  const [home, second, ...others] = pages.filter(({ name }) => name !== WITHOUT_A_LINK);
+  if (!home || !second) throw new Error("a page alone cannot be left for another");
+  const half = Math.ceil(others.length / 2);
+  const walks = [
+    // Every page has a link on the first one, which has none to itself.
+    comeBackToEach(context, home, [second, ...others.slice(0, half)]),
+    comeBackToEach(context, home, others.slice(half)),
+    comeBackToEach(context, second, [home]),
+  ];
+  seen.set(context, await Promise.all(walks));
+}
+
+const AND_COME_BACK = "as soon as it has drawn, and come back to each 3 seconds later";
+/** Whose tabs are walked matters only to a project's; the others are the same whichever it is. */
+const isTabOf = ({ href, tab }: Opened, page: string): boolean => tab === true && href.startsWith(page);
+
+When(`I leave every page ${AND_COME_BACK}`, async ({ context }) => {
+  await comeBackTo(
+    context,
+    pagesOf("reads").filter(({ tab }) => !tab),
+  );
+});
+
+When(`I leave every tab of {string} ${AND_COME_BACK}`, async ({ context }, project: string) => {
+  await comeBackTo(
+    context,
+    pagesOf(project).filter((one) => isTabOf(one, "/project/")),
+  );
+});
+
+When(`I leave every tab of my team ${AND_COME_BACK}`, async ({ context }) => {
+  await comeBackTo(
+    context,
+    pagesOf("reads").filter((one) => isTabOf(one, "/team/")),
+  );
+});
 
 Then(
   "each asked again for all that is its own, by the back button, by the forward button and by a link",
   ({ context }) => {
-    const groups = seen.get(context) ?? [];
-    expect(groups).not.toHaveLength(0);
-    const notAsked = groups.flatMap((walks) => {
-      const first = new Map(walks.flatMap((walk) => [...walk.first]));
-      // What all of them read is the page's around the tabs, which stays as a tab is left.
-      const itsOwn = (name: string) =>
-        [...(first.get(name) ?? [])].filter((url) => ![...first.values()].every((read) => read.has(url)));
-      return walks.flatMap(({ came }) =>
-        came.flatMap(({ name, way, again }) =>
-          itsOwn(name)
-            .filter((url) => !again.has(url))
-            .map((url) => `${name}, by ${way}: ${url.slice(URL.length)}`),
-        ),
-      );
-    });
+    const walks = seen.get(context) ?? [];
+    const first = new Map(walks.flatMap((walk) => [...walk.first]));
+    expect(first.size, "pages walked").toBeGreaterThanOrEqual(4);
+    // What all of them read is the page's around the tabs, which stays as a tab is left.
+    const itsOwn = (name: string) =>
+      [...(first.get(name) ?? [])].filter((url) => ![...first.values()].every((read) => read.has(url)));
+    const notAsked = walks.flatMap(({ came }) =>
+      came.flatMap(({ name, way, again }) =>
+        itsOwn(name)
+          .filter((url) => !again.has(url))
+          .map((url) => `${name}, by ${way}: ${url.slice(URL.length)}`),
+      ),
+    );
     expect(notAsked, "what a page did not ask for again").toEqual([]);
   },
 );
