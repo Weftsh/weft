@@ -2803,11 +2803,16 @@ that sends everything: "sends every event Weft acts on". Each change below, then
 S=127.0.0.1:4706/_stand-in/webhook_endpoints; U=http://127.0.0.1:4700/v1/webhooks/stripe
 curl -d "[{\"url\": \"$U\", \"status\": \"disabled\"}]" $S     # "is disabled, so Stripe tells Weft nothing: enable it ..."
 curl -d "[{\"url\": \"$U\", \"enabled_events\": [\"checkout.session.completed\", \"customer.subscription.created\",
-  \"customer.subscription.updated\", \"customer.subscription.deleted\"]}]" $S   # "does not send invoice.paid, which Weft acts on: ..."
+  \"customer.subscription.updated\", \"customer.subscription.deleted\", \"charge.failed\"]}]" $S
+                                                               # "did not send invoice.paid, ...: Weft added what was missing"
+curl -H 'authorization: Bearer sk_test_stand_in' -H 'stripe-version: 2025-03-31.basil' \
+  127.0.0.1:4706/v1/webhook_endpoints                          # invoice.paid is among its events, and charge.failed still
+curl -d '{"may": "read"}' $S/key     # the event taken off once more: "... the key in WEFT_STRIPE_SECRET_KEY may not add ..."
 curl -d '{"may": "none"}' $S/key                               # "could not check ...: the key ... may not read webhook endpoints"
 ```
 
-`/healthz` answered each time, and after the last one `$W billing checkout` still gave a link. Last run 23 December 2026.
+Started once more after the event was added, it said "sends every event Weft acts on". `/healthz` answered each time, and
+after the last two `$W billing checkout` still gave a link. Last run 24 December 2026.
 
 ### 76. Abuse controls
 
