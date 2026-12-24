@@ -228,6 +228,15 @@ impl AssignedJob {
         self
     }
 
+    /// The job, with the megabytes `aside` for its app on the server it is handed to, when it is a build.
+    #[must_use]
+    pub fn with_memory(mut self, aside: Option<NonZeroU64>) -> Self {
+        if let Work::Build { memory_mb, .. } = &mut self.work {
+            *memory_mb = aside;
+        }
+        self
+    }
+
     /// The job, with the token its repository is read with.
     #[must_use]
     pub fn with_token(mut self, given: Option<RepoToken>) -> Self {

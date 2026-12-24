@@ -245,6 +245,28 @@ class Waiting(Asked):
             self.hub.runs[3:] = [self.hub.check("rust", conclusion, status)]
             self.assertRegex(self.ask(), "^no 7: ")
 
+    def test_the_walk_holds_up_no_merge_however_it_stands_and_only_by_its_whole_name(self):
+        # `walk` tells QA what a machine saw, and is not CI (docs/working/factory.md).
+        gates, signed = self.hub.runs[:2]
+        for conclusion, status in (
+            ("success", "completed"), ("failure", "completed"), ("cancelled", "completed"), ("timed_out", "completed"),
+            (None, "queued"), (None, "in_progress"),
+        ):  # fmt: skip
+            with self.subTest(conclusion=conclusion, status=status):
+                walk = self.hub.check("walk", conclusion, status)
+                self.hub.runs = [gates, signed, walk]
+                self.assertRegex(self.ask(), "^yes 7: ")
+                for there, missing in ((gates, "signed"), (signed, "gates")):
+                    self.hub.runs = [there, walk]
+                    self.assertRegex(self.ask(), "^no 7: ", f"without {missing}")
+                    self.assertEqual(self.reasons, [f"- {merge.CI_RUNS}"])
+                if conclusion != "success":
+                    for name in ("walk-2", "Walk", "walk ", "walk (1/2)", "a walk"):
+                        self.hub.runs = [gates, signed, self.hub.check(name, conclusion, status)]
+                        self.assertRegex(self.ask(), "^no 7: ", name)
+        self.hub.runs = [gates, signed, self.hub.check("walk", "failure")]
+        self.assertRegex(self.ask("--act"), f"^merged 7: commit {A} is on main")
+
     def test_a_cancelled_run_counts_until_a_newer_one_of_its_name_is_there(self):
         # A label started build-time.yml again and so cancelled its run: #684's commit 8a2e2773 was green, and "failed".
         # specs/tla/BuildTimeMC.must-fail-counts.cfg.
