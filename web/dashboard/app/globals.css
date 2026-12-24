@@ -116,6 +116,11 @@
     overflow-wrap: anywhere;
   }
 
+  /* A page's footer, while what the page is for is still coming, which would push it down under a person's finger. */
+  main:has([data-coming]) ~ footer {
+    visibility: hidden;
+  }
+
   button {
     cursor: pointer;
   }
