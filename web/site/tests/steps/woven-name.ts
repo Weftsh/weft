@@ -61,11 +61,18 @@ Then("the name at its end is bare warp, and no screen reader reads it out", asyn
 });
 
 When("they come to the end of the page", async ({ page }) => {
-  await comeToIt(page);
+  // The canvas is there only while the name weaves: noted as it comes, since a busy machine may look too late to see it.
+  await nameOf(page).evaluate((name) => {
+    new MutationObserver((changes) => {
+      if (changes.some((each) => [...each.addedNodes].some((node) => node.nodeName === "CANVAS")))
+        document.documentElement.dataset.wove = "yes";
+    }).observe(name, { childList: true });
+    scrollTo(0, document.documentElement.scrollHeight);
+  });
 });
 
 Then("the name weaves itself, and then stands still", async ({ page, browser }) => {
-  await expect(nameOf(page).locator("canvas")).toHaveCount(1);
+  await expect(page.locator("html")).toHaveAttribute("data-wove", "yes");
   await expect(nameOf(page).locator("canvas")).toHaveCount(0);
   expect((await look(page)) === (await whole(browser, page)), "it is whole, as it was served").toBe(true);
 });
