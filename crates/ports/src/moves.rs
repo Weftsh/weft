@@ -22,7 +22,7 @@ use crate::ServerStoreError;
 ///   app's newest move last changed at `seen.rested_since` or before, and each server of `seen` is the team's, stands
 ///   active, and has the memory, the memory set aside (by apps, moves that hold room and spreads) and the label for
 ///   productions it had. So of control planes deciding at once one books, and none books what the pool has gone past.
-/// - `last_move` is an app's newest move, in flight or over: the newest booking.
+/// - `last_move` is an app's newest move, in flight or over: the newest booking. `last_moves` is that of many at once.
 /// - `advance` takes one step of the move's table (`weft_domain::moves::TRANSITIONS`) from the phase it is in now,
 ///   and says whether it could: a compare-and-set, so of a switch and a cancellation one wins. A switch also moves
 ///   the app's placement to the target in the same step, only while it is still placed on the server it leaves. A
@@ -60,6 +60,23 @@ pub trait MoveStore: Send + Sync {
         project: &ProjectId,
         environment: EnvTarget,
     ) -> impl Future<Output = Result<Option<Move>, ServerStoreError>> + Send;
+
+    /// The newest move of each app of `projects`, over or not, by project, then production before previews. This reads
+    /// each one's `last_move`; a store that can answer in one read does so instead.
+    fn last_moves(
+        &self,
+        projects: &[ProjectId],
+    ) -> impl Future<Output = Result<Vec<Move>, ServerStoreError>> + Send {
+        async move {
+            let mut last = Vec::new();
+            for project in projects.iter().collect::<BTreeSet<_>>() {
+                for environment in [EnvTarget::Production, EnvTarget::Preview] {
+                    last.extend(self.last_move(project, environment).await?);
+                }
+            }
+            Ok(last)
+        }
+    }
 
     fn advance(
         &self,

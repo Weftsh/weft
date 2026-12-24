@@ -211,7 +211,7 @@ pub use app_states::{
 };
 pub use autoscale::{HoldReason, Pool, PoolServer, PoolState, Scaling, ScalingPolicy, spreading};
 pub use autoscale_load::{AppLoad, Busy, ServerLoad};
-pub use autoscale_words::{busy_words, explain};
+pub use autoscale_words::{busy_words, explain, stays};
 pub use background_job::{
     BackgroundJob, DEFAULT_ATTEMPTS, DELIVERY_LEASE, DELIVERY_LIMIT, Delivery, DeliveryError, DeliveryState,
     JobInputError, JobPath, JobRequest, LastAnswer, MAX_ATTEMPTS, MOST_WAITING, Outcome, backoff,

@@ -306,3 +306,60 @@ Then(
     expect(cloud?.firewall_tags).toEqual([first, second]);
   },
 );
+
+// What the API said of the apps that stay, a sentence each. Which servers are full and which empty is every scenario's
+// before this one, so the answer is the API's own with this in it; the CLI's scenarios hold what the API says.
+let stays: readonly string[] = [];
+
+Given("the API says that hetzner is at its limit, and why its apps stay:", async ({ page }, sentences: string) => {
+  stays = sentences
+    .trim()
+    .split("\n")
+    .map((sentence) => sentence.trim());
+  await page.route("**/v1/clouds", async (route) => {
+    if (route.request().method() !== "GET") return route.continue();
+    const response = await route.fetch();
+    // Before the sign-in it is refused.
+    if (!response.ok()) return route.fulfill({ response });
+    const [hetzners] = (await response.json()) as Cloud[];
+    await route.fulfill({
+      response,
+      json: [{ ...hetzners, max_servers: 1, headroom: "at-limit", raise_to: 3, stays }],
+    });
+  });
+});
+
+Then("under it is each of those sentences, on a line of its own, with its commands as code", async ({ page }) => {
+  expect(stays.length).toBeGreaterThan(1);
+  let above = await account(page, "hetzner")
+    .getByText("At its limit: Weft adds no servers.", { exact: true })
+    .boundingBox();
+  for (const sentence of stays) {
+    const line = account(page, "hetzner")
+      .getByRole("paragraph")
+      .filter({ hasText: sentence.replaceAll("`", "") });
+    await expect(line).toHaveText(sentence.replaceAll("`", ""));
+    await expect(line.locator("code")).toHaveText(sentence.split("`").filter((_, at) => at % 2 === 1));
+    const box = await line.boundingBox();
+    expect(box?.y ?? 0).toBeGreaterThanOrEqual((above?.y ?? Infinity) + (above?.height ?? 0));
+    above = box;
+  }
+});
+
+Then("the button that raises the limit is at their right at 1280 pixels, and below them at 375", async ({ page }) => {
+  const last = account(page, "hetzner")
+    .getByRole("paragraph")
+    .filter({ hasText: stays.at(-1)?.replaceAll("`", "") });
+  const button = account(page, "hetzner").getByRole("button", { name: /^Raise to 3/ });
+  const boxes = async (width: number) => {
+    await page.setViewportSize({ width, height: 800 });
+    const [text, raise] = [await last.boundingBox(), await button.boundingBox()];
+    if (!text || !raise) throw new Error(`the sentences or the button are not shown at ${width} pixels`);
+    return { text, raise };
+  };
+  const wide = await boxes(1280);
+  expect(wide.raise.x).toBeGreaterThanOrEqual(wide.text.x + wide.text.width);
+  const narrow = await boxes(375);
+  expect(narrow.raise.y).toBeGreaterThanOrEqual(narrow.text.y + narrow.text.height);
+  await page.setViewportSize({ width: 1280, height: 800 });
+});

@@ -74,7 +74,8 @@ impl State {
     fn pool(&self) -> Pool {
         let on = |s: usize| {
             let here = (0..3).filter(|a| self.place[*a] == s);
-            here.map(|a| AppLoad { passed_over: self.rested[a], ..app(APPS[a], Production) }).collect()
+            let rests = |a: usize| self.rested[a].then_some(PassedOver::Moved);
+            here.map(|a| AppLoad { passed_over: rests(a), ..app(APPS[a], Production) }).collect()
         };
         let server = |s: usize| PoolServer {
             state: if self.active[s] { PoolState::Active } else { PoolState::Draining },

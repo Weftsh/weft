@@ -2,14 +2,15 @@
 
 // The team's cloud accounts on the Servers page (decision 0021), once it has one: each one's region, limit and the
 // servers Weft made there, with the most the limit costs a month; near or at the limit, what happens next and a
-// one-click raise to two more (decision 0073); how the autoscaler treats it, saved as it is chosen; a button that
-// makes a server there; and disconnecting, after typing the provider, which the API refuses while Weft still runs
-// servers there or holds the team's edge address there (decision 0086). Connecting one is a way of adding a server
-// (add-server.tsx). The team's edge address follows them (edge.tsx): it needs one of them. What the account bills the
-// team for is left to a person (`data-agent-confirm`).
+// one-click raise to two more (decision 0073), and at it why apps stay where they are with a server nearly empty
+// (decision 0254); how the autoscaler treats it, saved as it is chosen; a button that makes a server there; and
+// disconnecting, after typing the provider, which the API refuses while Weft still runs servers there or holds the
+// team's edge address there (decision 0086). Connecting one is a way of adding a server (add-server.tsx). The team's
+// edge address follows them (edge.tsx): it needs one of them. What the account bills the team for is left to a person
+// (`data-agent-confirm`).
 
 import { call, type Cloud, type Outputs } from "@weft/sdk";
-import { Button, Confirm, Notice, RadioField } from "@weft/ui";
+import { Button, Confirm, Notice, RadioField, Words } from "@weft/ui";
 import { useState } from "react";
 
 import { AccountSize } from "./account-size.tsx";
@@ -94,8 +95,15 @@ function Account({ cloud, onChanged }: { cloud: Cloud; onChanged: () => void }) 
         </div>
       </div>
       {next ? (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-muted px-3 py-2">
-          <p className="text-sm">{next}</p>
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-muted px-3 py-2 sm:flex-nowrap sm:gap-4">
+          <div className="grid min-w-0 gap-1 text-sm">
+            <p>{next}</p>
+            {cloud.stays?.map((sentence) => (
+              <p key={sentence} className="min-w-0 text-muted-foreground">
+                <Words text={sentence} />
+              </p>
+            ))}
+          </div>
           {to === undefined ? null : (
             <Button
               size="sm"
