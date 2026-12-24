@@ -16,6 +16,9 @@ use crate::config::Config;
 use crate::http::router;
 use crate::state::{AppState, InMemory};
 
+#[path = "github_deleted_tests.rs"]
+mod deleted;
+
 const SECRET: &str = "the webhook secret";
 
 async fn state() -> AppState<InMemory> {

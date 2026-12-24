@@ -256,6 +256,16 @@ async fn the_app_pushes(world: &mut Weft, branch: String, commit: String, repo: 
     deliver_event(world, "push", payload, WEBHOOK_SECRET).await;
 }
 
+#[when(regex = r#"^the App delivers the deletion of branch "([^"]+)" to (\S+)$"#)]
+async fn the_app_deletes_a_branch(world: &mut Weft, branch: String, repo: String) {
+    let id = app(world).installed[repo.split('/').next().unwrap_or_default()];
+    let payload = serde_json::json!({
+        "ref": format!("refs/heads/{branch}"), "after": "0".repeat(40), "deleted": true,
+        "repository": { "full_name": repo }, "installation": { "id": id },
+    });
+    deliver_event(world, "push", payload, WEBHOOK_SECRET).await;
+}
+
 #[then(
     regex = r#"^that comment was written with a token GitHub gave for "([^"]+)" alone, to write its pull requests$"#
 )]

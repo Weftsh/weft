@@ -177,7 +177,9 @@ Organization permissions, or `GET /user/memberships/orgs` does not say which org
 of, and linking an organisation's installation to their team is refused.
 
 Pushes reach the control plane through the webhook described in the guide
-([on every push](guide.md#on-every-push-with-a-comment-on-each-pull-request)).
+([on every push](guide.md#on-every-push-with-a-comment-on-each-pull-request)). The same push event says that a branch was
+deleted, which removes its preview 7 days later (decision 0258). A team with neither the App nor a webhook removes one
+with `weft previews remove`.
 
 ## DNS
 
