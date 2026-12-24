@@ -1,5 +1,5 @@
-//! A throwaway Postgres for the tests of `weft-adapter-postgres`: started only when that crate's tests run,
-//! on a free port, in a temporary directory, with durability off (it lives for one run), and stopped and
+//! A throwaway Postgres for the tests of `weft-adapter-postgres`, and for the control plane's that count each call's
+//! trips to the database: started only when one of those crates' tests run, on a free port, in a temporary directory, with durability off (it lives for one run), and stopped and
 //! deleted when the run ends, red or green.
 
 use std::net::TcpListener;
@@ -8,8 +8,12 @@ use std::process::Command;
 
 use crate::Result;
 
-/// The crate whose tests need a database.
+/// The crate whose tests all need a database.
 pub(crate) const CRATE: &str = "weft-adapter-postgres";
+/// The crate with some that do.
+pub(crate) const CONTROL_PLANE: &str = "weft-control-plane";
+/// Those of the control plane's, by the module they are in, as nextest and libtest name them.
+pub(crate) const TRIP_TESTS: &str = "database_trips_tests::";
 /// Where those tests look for it.
 pub(crate) const URL_VAR: &str = "WEFT_TEST_DATABASE_URL";
 

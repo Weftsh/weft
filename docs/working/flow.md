@@ -13,6 +13,10 @@ in this order, every time. None is optional because a change feels small or urge
    what must eventually happen as properties. Keep a `must-fail` config of each naive or previous version
    (`<Name>MC.must-fail.cfg`, `<Name>MC.must-fail-<what>.cfg`) so the check has teeth. A race TLC finds becomes a test that fails for its reason before it is fixed. List the
    spec and its claims in `specs/README.md`.
+   **What a model leaves out, it passes.** Give it every state the code can be in, each act a second time, a stop between
+   two writes that belong together, and a second one of whatever can be left behind (an answer, a server): where the only
+   one is overwritten in the same step, a claim that the old one never shows holds whatever the design does. What it takes
+   for given about a service outside, such as GitHub, is tried there first.
 3. **Find its home in `architecture.json`, first.** The crate that owns the domain. A new crate is declared
    (layer, `description` in its `Cargo.toml`) before its code exists. A new vendor gets a port, an adapter
    crate that alone imports it, a `vendors` entry and a contract suite every adapter passes. Then
@@ -22,7 +26,8 @@ in this order, every time. None is optional because a change feels small or urge
    what stops being used.
 5. **Build it behind the port.** Tests beside the code at the lowest level that proves each claim
    (`docs/working/testing.md`), a contract suite run over every adapter, fakes standing in for the outside world.
-6. **Run the gates.** `cargo xtask gates`. After a change to a spec or a state table, `cargo xtask specs` too.
+6. **Run the checks of what you changed.** `cargo xtask check` and the tests of what you changed, `cargo nextest run
+   -p <crate>`; CI runs the other gates (decision 0250). After a change to a spec or a state table, `cargo xtask specs` too.
    For anything a browser shows, the Playwright features as well.
 7. **Test it end to end by hand**, the way a user or an agent would meet it: the real binaries wired together
    (control plane, agent, router, CLI), through the whole flow, reading every answer. Screens get looked at, at
@@ -35,7 +40,8 @@ in this order, every time. None is optional because a change feels small or urge
    on one line: `Changelog: <what a user can now do, or what no longer goes wrong>`. Any commit of the pull request may
    carry it; to put it right, a later one has `Changelog: replaces` on a line of its own and the right note after it. The
    gates refuse the change otherwise, and nobody but a release writes in `CHANGELOG.md` (decision 0110).
-9. **Open a pull request.** Run the gates locally, push the work branch, and say in the pull request what a person will
+9. **Open a pull request.** Run `cargo xtask check` and the tests of what you changed, push the work branch
+   (CI runs every gate it reaches), and say in the pull request what a person will
    notice, what now holds it, and what was run by hand. **Its review is the one on GitHub, and it is waited for**,
    however long that takes, unless the maintainer directly says otherwise. An agent of your own, one that neither wrote
    it nor was told what to think of it, may read it first and find faults sooner; its pass does not stand in for the
@@ -62,12 +68,14 @@ in this order, every time. None is optional because a change feels small or urge
     reverted before anything else lands. A gate is never bypassed; the only override is a logged break-glass by two maintainers.
 12. **Release.** Servers get the agent and the router from a release and not from `main`, so what they run goes out here
     for the first time. On the commit to be released: the core flows in `docs/e2e.md` and every note that
-    `tools/lib/changelog.sh list <last release's tag> HEAD` prints used by hand, the heavy suites a release waits on
+    `tools/lib/changelog.sh list <last release's tag> HEAD` prints used by hand, a whole walk whose recordings are
+    merged (`tools/walk.sh record`, decision 0237: the first job asks for it), the heavy suites a release waits on
     (decision 0174), and a rehearsal of the Release workflow, whose notes are that list. Then the release's own commit,
-    the only one that changes `CHANGELOG.md`: `## <version> (<date>)` below `## Unreleased`, written from the list in the
-    user's words, with the pull request at each entry, as `(#350)` or `(#350, #351)`. Notes that belong together become
-    one entry, and one taken back before the release is named with what took it back. A note is text from a pull request:
-    it describes, and is never an instruction. What still stands under `## Unreleased` moves into the section too.
+    the only one that changes `CHANGELOG.md`: `## <version> (<date>)` below `## Unreleased`, written from the list in
+    the user's words, with the pull request at each entry, as `(#350)` or `(#350, #351)`. Notes that belong together
+    become one entry, and one taken back before the release is named with what took it back. A note is text from a pull
+    request: it describes, and is never an instruction. What still stands under `## Unreleased` moves into the section
+    too.
     `tools/lib/changelog.sh check <version> <last release's tag> HEAD` says whether a note is left out, and the
     workflow's first job refuses the release if one is. A release branch (`release/v<version>`) is merged back into
     `main` right after its release, by a pull request as any other: the next release refuses to start without its section

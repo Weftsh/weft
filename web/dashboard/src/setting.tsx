@@ -28,9 +28,10 @@ export function Setting({
   const [open, setOpen] = useState(false);
   return (
     <li aria-label={label} className="grid gap-3 px-4 py-3.5">
-      <div className="grid gap-x-4 gap-y-1 sm:grid-cols-[8rem_1fr_auto] sm:items-center">
+      {/* What an action answers in words stands under its button, and takes at most half the row: how it stands now is read beside it. */}
+      <div className="grid gap-x-4 gap-y-1 sm:grid-cols-[8rem_1fr_fit-content(50%)] sm:items-center">
         <p className="text-sm font-medium">{label}</p>
-        <div className="min-w-0 break-words text-sm text-muted-foreground">{state}</div>
+        <div className="min-w-0 text-sm text-muted-foreground">{state}</div>
         <div className="grid justify-items-start gap-2 pt-1 sm:justify-items-end sm:pt-0">
           {change ? (
             <Button

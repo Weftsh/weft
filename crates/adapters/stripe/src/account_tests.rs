@@ -1,4 +1,4 @@
-//! The `BillingProvider` contract against Stripe in test mode, on demand (`.github/workflows/vendors.yml`, decision
+//! The `BillingProvider` and `BillingEvents` contracts against Stripe in test mode, on demand (`.github/workflows/vendors.yml`, decision
 //! 0125), answering for what the stand-in in `tests.rs` answers for here.
 //!
 //! ```sh
@@ -14,14 +14,21 @@
 //! the log. A person pays at a checkout's page with Stripe's test card that always succeeds, in a headless Chrome
 //! (`tools/stripe-pay.mjs`: Node, and Playwright as `WEFT_PLAYWRIGHT` or `playwright` names it, with `CHROME_PATH`); a
 //! subscription goes `past_due` as Stripe moves one whose card is declined: its card swapped for Stripe's test card
-//! that attaches but fails when charged, and the subscription billed at once.
+//! that attaches but fails when charged, and the subscription billed at once. The webhook endpoints a case makes, at
+//! `example.com`, are deleted when it ends.
 
+use std::collections::BTreeSet;
 use std::process::Command;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
 use weft_domain::{PriceTiers, TeamId};
-use weft_ports::{BillingError, BillingProvider, CheckoutSession, NewCheckout, Subscription};
+use weft_ports::{
+    BillingEndpoint, BillingError, BillingEvents, BillingEventsError, BillingProvider, CheckoutSession,
+    NewCheckout, Subscription,
+};
+use weft_testkit::billing_events::EndpointsHost;
 use weft_testkit::billing_provider::StripeHost;
 use weft_testkit::real::{random_hex, setting};
 
@@ -222,3 +229,63 @@ fn run<F: std::future::Future>(future: F) -> F::Output {
 }
 
 weft_testkit::billing_provider_contract!(async account(), run);
+
+/// The webhook endpoints a case made at Stripe, deleted when it ends.
+struct MadeEndpoints {
+    api: Api,
+    ids: Arc<Mutex<Vec<String>>>,
+}
+
+impl Drop for MadeEndpoints {
+    fn drop(&mut self) {
+        for id in self.ids.lock().unwrap_or_else(PoisonError::into_inner).iter() {
+            if let Err(e) = self.api.call(Call::Delete, &format!("/v1/webhook_endpoints/{id}"), id) {
+                eprintln!("left at Stripe, to take away by hand: the webhook endpoint {id}: {e}");
+            }
+        }
+    }
+}
+
+/// The adapter on the test mode account, where a case makes webhook endpoints of its own.
+struct Endpoints {
+    stripe: Stripe,
+    api: Api,
+    ids: Arc<Mutex<Vec<String>>>,
+}
+
+async fn endpoints() -> (Endpoints, MadeEndpoints) {
+    let key = key();
+    let ids = Arc::default();
+    let made = MadeEndpoints { api: Api::at(API, &key, ""), ids: Arc::clone(&ids) };
+    (Endpoints { stripe: Stripe::new(&key, ""), api: Api::at(API, &key, ""), ids }, made)
+}
+
+impl BillingEvents for Endpoints {
+    async fn endpoints(&self) -> Result<Vec<BillingEndpoint>, BillingEventsError> {
+        self.stripe.endpoints().await
+    }
+    async fn set_events(
+        &self,
+        id: &str,
+        events: &BTreeSet<String>,
+    ) -> Result<BillingEndpoint, BillingEventsError> {
+        self.stripe.set_events(id, events).await
+    }
+}
+
+impl EndpointsHost for Endpoints {
+    /// Stripe makes every endpoint enabled: one that is not is disabled after.
+    fn make_endpoint(&self, url: &str, enabled: bool, events: &BTreeSet<String>) -> String {
+        let mut form = vec![("url", url)];
+        form.extend(events.iter().map(|event| ("enabled_events[]", event.as_str())));
+        let id = text(&object(&self.api, Call::Post(&form), "/v1/webhook_endpoints"), "id");
+        self.ids.lock().unwrap().push(id.clone());
+        if !enabled {
+            let path = format!("/v1/webhook_endpoints/{id}");
+            object(&self.api, Call::Post(&[("disabled", "true")]), &path);
+        }
+        id
+    }
+}
+
+weft_testkit::billing_events_contract!(async endpoints(), run);

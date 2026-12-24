@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, Ordering};
 
@@ -24,12 +24,19 @@ pub struct MemoryDeployments(
     pub(crate) Mutex<Data>,
     /// How many writes of a build's end or of an alias until one is lost (`lose_write`); 0 when none will be.
     AtomicU32,
+    /// How many times a project's revisions were read.
+    AtomicU32,
 );
 
 impl MemoryDeployments {
     /// The `nth` write of a build's end or of an alias from now fails, writing nothing: as when Postgres goes away.
     pub fn lose_write(&self, nth: u32) {
         self.1.store(nth, Ordering::Relaxed);
+    }
+
+    /// How many times a project's revisions were read.
+    pub fn times_read(&self) -> u32 {
+        self.2.load(Ordering::Relaxed)
     }
 
     fn written(&self) -> Result<(), DeploymentStoreError> {
@@ -111,11 +118,23 @@ impl DeploymentStore for MemoryDeployments {
     }
 
     async fn revisions(&self, project: &ProjectId) -> Result<Vec<Revision>, DeploymentStoreError> {
+        self.2.fetch_add(1, Ordering::Relaxed);
         Ok(lock(&self.0)
             .revisions
             .get(project)
             .map(|all| all.iter().rev().cloned().collect())
             .unwrap_or_default())
+    }
+
+    async fn building(
+        &self,
+        projects: &[ProjectId],
+        named: &BTreeSet<RevisionId>,
+    ) -> Result<BTreeSet<RevisionId>, DeploymentStoreError> {
+        let data = lock(&self.0);
+        let all = projects.iter().filter_map(|project| data.revisions.get(project)).flatten();
+        let building = all.filter(|r| r.status == RevisionStatus::Building && named.contains(&r.id));
+        Ok(building.map(|r| r.id.clone()).collect())
     }
 
     async fn alias(&self, project: &ProjectId) -> Result<ProductionAlias, DeploymentStoreError> {

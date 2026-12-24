@@ -1,11 +1,13 @@
-// Steps for a page whose reads are slow or fail (specs/features/dashboard, servers and metrics): the scenario holds an
+// Steps for a page whose reads are slow or fail (specs/features/dashboard: servers, metrics, projects and deployments): the scenario holds an
 // operation's answers back, then gives or refuses them. The page's clock is the test's ("the page's timers run as the
 // scenario says"), so nothing waits the seconds that pass.
 
 import { expect, type Page, type Route } from "@playwright/test";
 import { createBdd } from "playwright-bdd";
 
+import { lastRead, oldLine, stillAt } from "../last-read.ts";
 import { forPeriodShown } from "../period-shown.ts";
+import { longWord } from "./common.ts";
 import { test } from "./fixtures.ts";
 
 const { Given, When, Then } = createBdd(test);
@@ -13,6 +15,8 @@ const { Given, When, Then } = createBdd(test);
 /** What the page reads, as the scenarios name it. */
 const READS: Readonly<Record<string, RegExp>> = {
   "servers list": /\/v1\/servers$/,
+  "projects list": /\/v1\/projects$/,
+  "deployments list": /\/v1\/projects\/[^/]+\/deployments$/,
   "cloud accounts": /\/v1\/clouds$/,
   "edge address": /\/v1\/edge$/,
   metrics: /\/v1\/projects\/[^/]+\/metrics(\?|$)/,
@@ -128,13 +132,25 @@ Given("the team has no server", async ({ page }) => {
   await page.route(READS["servers list"] ?? "", (route) => route.fulfill({ json: [] }));
 });
 
-When("I open the servers signed in as {string}, and they are still coming", async ({ page }, login: string) => {
-  await page.goto("/servers/");
+/** Opens the page at `path` signed in as `login`, and waits for no more than `loading`, what it says until its list is in. */
+async function openComing(page: Page, path: string, login: string, loading: string): Promise<void> {
+  await page.goto(path);
   await page.getByRole("link", { name: "Continue with GitHub" }).click();
   await page.getByLabel("GitHub login").fill(login);
   await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page.getByText("Loading servers…")).toBeVisible();
+  await expect(page.getByText(loading)).toBeVisible();
+}
+
+When("I open the servers signed in as {string}, and they are still coming", async ({ page }, login: string) => {
+  await openComing(page, "/servers/", login, "Loading servers…");
 });
+
+When(
+  "I open the project {string} signed in as {string}, and its deployments are still coming",
+  async ({ page }, name: string, login: string) => {
+    await openComing(page, `/project/?name=${encodeURIComponent(name)}`, login, "Loading deployments…");
+  },
+);
 
 When("I go to the projects and back to the servers", async ({ page }) => {
   await page.getByRole("link", { name: "Projects", exact: true }).click();
@@ -155,15 +171,30 @@ When("the {string} come(s)", async ({ page }, what: string) => {
   await (await oldest(page, what)).fallback();
 });
 
-When("the {string} is/are refused, saying {string}", async ({ page }, what: string, message: string) => {
+async function refuse(page: Page, what: string, message: string): Promise<void> {
   const route = await oldest(page, what);
   await route.fulfill({ status: 500, json: { code: "internal", message } });
   await (await route.request().response())?.finished();
+}
+
+When("the {string} is/are refused, saying {string}", async ({ page }, what: string, message: string) => {
+  await refuse(page, what, message);
 });
+
+When(
+  "the {string} is/are refused, saying a word of {int} characters",
+  async ({ page }, what: string, characters: number) => {
+    await refuse(page, what, longWord(characters));
+  },
+);
 
 Then("the page has asked for the {string} once", ({ page }, what: string) => {
   const { asked } = heldBack(page, what);
   expect(asked.filter((url) => url === asked.at(-1))).toHaveLength(1);
+});
+
+Then("the page has not asked for the {string}", ({ page }, what: string) => {
+  expect(heldBack(page, what).asked).toEqual([]);
 });
 
 Then("the page asks for the {string} afresh, beside the one on its way", async ({ page }, what: string) => {
@@ -176,23 +207,26 @@ Then("the page never had two of the {string} on their way", ({ page }, what: str
   expect(most).toBe(1);
 });
 
-/** The time of day a line about `what` gives, as the page's reader has it: "14:05". */
-const readAt = (page: Page, what: string) => page.getByText(new RegExp(`${what} old: last read at \\d\\d:\\d\\d\\.`));
+/** The line that says `what` is old. */
+const saidOld = (page: Page, what: string) => page.getByText(oldLine(what));
+
+/** When that line says it was last read, as the page's reader has it: "14:05", or "Sun 6 Dec 23:10". */
+const readAt = async (page: Page, what: string) => lastRead(await saidOld(page, what).innerText(), what);
 
 Then("I am told {string} old, and when it was last read", async ({ page }, what: string) => {
-  await expect(readAt(page, what)).toBeVisible();
-  const before = await readAt(page, what).innerText();
-  // The time is the last answer's, however long the page goes on without another.
+  await expect(saidOld(page, what)).toBeVisible();
+  const before = await readAt(page, what);
+  // The time is the last answer's, however long the page goes on without another: over midnight it gains its day.
   await page.clock.runFor(3 * 60_000);
-  await expect(readAt(page, what)).toHaveText(before);
+  await expect.poll(() => readAt(page, what)).toMatch(stillAt(before));
 });
 
 Then("I am told {string} old", async ({ page }, what: string) => {
-  await expect(readAt(page, what)).toBeVisible();
+  await expect(saidOld(page, what)).toBeVisible();
 });
 
 Then("I am not told {string} old", async ({ page }, what: string) => {
-  await expect(readAt(page, what)).toHaveCount(0);
+  await expect(saidOld(page, what)).toHaveCount(0);
 });
 
 /** What stands under the charts, at their left and right ends. */
@@ -204,8 +238,7 @@ Then("the charts go from {string} to {string}", async ({ page }, from: string, t
 
 /** The charts of old figures end at the time the line about `what` gives, and begin at one that reads as `from`. */
 async function endAtLastRead(page: Page, what: string, from: RegExp): Promise<void> {
-  const [time = ""] = (await readAt(page, what).innerText()).match(/\d\d:\d\d/) ?? [];
-  await expect(chartEnds(page)).toHaveText([from, time]);
+  await expect(chartEnds(page)).toHaveText([from, stillAt(await readAt(page, what))]);
 }
 
 // Just after midnight the hour before began yesterday, and says so.

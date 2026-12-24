@@ -44,7 +44,7 @@ impl CallSigning {
         let path = data_dir.join(FILE);
         let key = weft_adapter_crypto::CallKey::kept_at(&path);
         if let Err(error) = &key {
-            eprintln!("agent: no call key can be kept in {}: {error}; its calls go unsigned", path.display());
+            tracing::warn!(path = %path.display(), %error, "no call key can be kept: this agent's calls go unsigned");
         }
         Self { key: key.ok(), offset_ms: AtomicI64::new(0), minutes_ms: AtomicI64::new(0) }
     }

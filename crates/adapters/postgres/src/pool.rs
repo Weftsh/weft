@@ -7,6 +7,7 @@
 use weft_domain::{EnvTarget, Placement, ProjectId, ServerId, Standing};
 use weft_ports::ServerStoreError;
 
+use crate::room::has_room;
 use crate::servers::unavailable;
 use crate::{PgStores, corrupt, millis, readable, timestamp};
 
@@ -71,9 +72,11 @@ async fn standing_of(
     .transpose()
 }
 
+/// Records `placement` where the app has none, its server stands active and, unless `regardless`, has the room.
 pub(crate) async fn place(
     stores: &PgStores,
     placement: Placement,
+    regardless: bool,
 ) -> Result<Option<Placement>, ServerStoreError> {
     let mut tx = locked(stores).await?;
     let existing: Option<PlacementRow> = sqlx::query_as(concat!(
@@ -90,7 +93,8 @@ pub(crate) async fn place(
         tx.commit().await.map_err(unavailable)?;
         return placed(row).map(Some);
     }
-    if standing_of(&mut tx, &placement.server).await?.is_some_and(|s| s != Standing::Active) {
+    let stands = standing_of(&mut tx, &placement.server).await?.is_none_or(|s| s == Standing::Active);
+    if !stands || !(regardless || has_room(&mut tx, &placement.server, placement.memory_mb).await?) {
         tx.commit().await.map_err(unavailable)?;
         return Ok(None);
     }

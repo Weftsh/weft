@@ -1,12 +1,14 @@
+use std::sync::Arc;
 use std::time::Duration;
 
 use serde_json::json;
-use weft_adapter_fakes::{ManualClock, MemoryRuntime};
+use weft_adapter_fakes::{ManualClock, MemoryRuntime, ScriptedRunner};
 use weft_contracts::{SeenApp, TlsHostStatus};
 use weft_domain::{ConfigKind, DeploySpec, Service, ServiceKind};
 use weft_testkit::TempDir;
 
 use super::*;
+use crate::claimed::tests::{agent_of, answering};
 
 const NOW: u64 = 1_796_580_000_000;
 const MINUTE: u64 = 60_000;
@@ -208,4 +210,31 @@ fn says_a_spread_is_waking_until_a_replica_of_it_listens_while_its_home_says_it_
         [("rev_1".into(), "waking".into(), None), ("rev_2".into(), "running".into(), None)],
         "until it listens, its home serves the spread's visitors, and the control plane makes it serving on no word"
     );
+}
+
+#[test]
+fn sends_on_whether_its_router_answers_challenges_sent_on_and_nothing_of_it_without_a_load_report() {
+    let said = |load: Option<serde_json::Value>| {
+        let data = TempDir::new("agent-states-challenges");
+        std::fs::write(data.path().join("routes.json"), r#"{"routes": []}"#).unwrap();
+        if let Some(load) = load {
+            std::fs::write(data.path().join("load.json"), load.to_string()).unwrap();
+        }
+        let (tell, told) = std::sync::mpsc::channel();
+        let control_plane = answering(move |first, body| {
+            if first.contains(weft_contracts::APPS_ROUTE.1) {
+                tell.send(body.to_owned()).unwrap();
+            }
+            (200, "{}".to_owned())
+        });
+        let agent = agent_of(&data, &control_plane, ScriptedRunner::default(), Arc::default())
+            .with_clock(Arc::new(ManualClock::at(NOW)));
+        agent.ship_states();
+        let body = told.recv_timeout(Duration::from_secs(10)).unwrap();
+        serde_json::from_str::<serde_json::Value>(&body).unwrap().get("answers_sent_on_challenges").cloned()
+    };
+    let says = json!({"generation": 1, "at": NOW, "answers_sent_on_challenges": true});
+    assert_eq!(said(Some(says)), Some(json!(true)));
+    assert_eq!(said(Some(json!({"generation": 1, "at": NOW}))), None, "a router from before it said so");
+    assert_eq!(said(None), None, "no load report");
 }

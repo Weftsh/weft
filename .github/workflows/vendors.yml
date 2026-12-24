@@ -22,8 +22,9 @@
 #   each a variable, WEFT_CLOUDFLARE_DOMAIN or WEFT_ROUTE53_DOMAIN, naming a domain in the zone the run may publish
 #   under (`weft-contract.example.com`). Each case publishes under `c<random>.<domain>` alone and removes what it
 #   published when it ends, however it ended; what it could not remove it names in the log. Costs nothing.
-# - posthog: the Analytics contract in a real project. Secret: WEFT_POSTHOG_KEY (the project's API key); variable:
-#   WEFT_POSTHOG_HOST when it is not PostHog's US instance. Sends two events by `weft-contract`, dated 1970.
+# - posthog: the Analytics and ControlPlaneLog contracts in a real project. Secret: WEFT_POSTHOG_KEY (the project's
+#   API key); variable: WEFT_POSTHOG_HOST when it is not PostHog's US instance. Sends two events by `weft-contract` and
+#   two log lines of the module `weft-contract`, dated 1970.
 # - stripe: the BillingProvider contract in a Stripe account's test mode, each checkout paid at Stripe's own page in
 #   Chrome with Stripe's test card; then tools/stripe-test.sh, the real control plane, agents and router billing a team
 #   through Stripe with its webhook forwarded by Stripe's CLI, through every standing a plan has: paid, its quantity
@@ -66,8 +67,9 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 1
-      # The toolchain pinned in rust-toolchain.toml and the dependencies, from the caches main's CI saves; this
-      # workflow saves nothing.
+      # The toolchain pinned in rust-toolchain.toml and the dependencies, from the caches main's CI saves. This workflow
+      # saves none of them, only a tool that its cache did not have: cargo-nextest and the archive of Stripe's CLI, each
+      # at the version its key names (#631).
       - name: Read the pinned toolchain
         run: |
           toolchain=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
@@ -81,9 +83,15 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: false
-      - uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
+      - id: tools
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
-          tool: cargo-nextest
+          path: ~/.cargo/bin/cargo-nextest
+          key: tools-cargo-nextest@0.9.154
+      - if: steps.tools.outputs.cache-hit != 'true'
+        uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
+        with:
+          tool: cargo-nextest@0.9.154
       # A server of the run's own on port 2297, beside whatever the runner has on 22: its PAM checks the password,
       # its shell runs the commands, and `fail` says `oops` and ends with status 3, as the contract asks. The contract
       # fails to sign in on purpose (a wrong password, a key it does not accept), and OpenSSH from 9.8 refuses an
@@ -159,9 +167,15 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: false
-      - uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
+      - id: tools
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
-          tool: cargo-nextest
+          path: ~/.cargo/bin/cargo-nextest
+          key: tools-cargo-nextest@0.9.154
+      - if: steps.tools.outputs.cache-hit != 'true'
+        uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
+        with:
+          tool: cargo-nextest@0.9.154
       - name: The contracts
         env:
           WEFT_BUCKET_ENDPOINT: ${{ secrets.WEFT_BUCKET_ENDPOINT }}
@@ -217,9 +231,15 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: false
-      - uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
+      - id: tools
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
-          tool: cargo-nextest
+          path: ~/.cargo/bin/cargo-nextest
+          key: tools-cargo-nextest@0.9.154
+      - if: steps.tools.outputs.cache-hit != 'true'
+        uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
+        with:
+          tool: cargo-nextest@0.9.154
       # One case at a time: a new account may hold only a few servers at once, and a case makes two at most.
       - name: The contract
         env:
@@ -260,9 +280,15 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: false
-      - uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
+      - id: tools
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
-          tool: cargo-nextest
+          path: ~/.cargo/bin/cargo-nextest
+          key: tools-cargo-nextest@0.9.154
+      - if: steps.tools.outputs.cache-hit != 'true'
+        uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
+        with:
+          tool: cargo-nextest@0.9.154
       # One case at a time: a new account may hold only a few servers at once, and a case makes two at most.
       - name: The contract
         env:
@@ -303,9 +329,15 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: false
-      - uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
+      - id: tools
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
-          tool: cargo-nextest
+          path: ~/.cargo/bin/cargo-nextest
+          key: tools-cargo-nextest@0.9.154
+      - if: steps.tools.outputs.cache-hit != 'true'
+        uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
+        with:
+          tool: cargo-nextest@0.9.154
       # One case at a time: a new account may hold only a few servers at once, and a case makes two at most.
       - name: The contract
         env:
@@ -345,9 +377,15 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: false
-      - uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
+      - id: tools
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
-          tool: cargo-nextest
+          path: ~/.cargo/bin/cargo-nextest
+          key: tools-cargo-nextest@0.9.154
+      - if: steps.tools.outputs.cache-hit != 'true'
+        uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
+        with:
+          tool: cargo-nextest@0.9.154
       # One case at a time, as one control plane changes a zone: within the API's limits, whatever the zone holds.
       - name: The contract
         env:
@@ -388,9 +426,15 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: false
-      - uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
+      - id: tools
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
-          tool: cargo-nextest
+          path: ~/.cargo/bin/cargo-nextest
+          key: tools-cargo-nextest@0.9.154
+      - if: steps.tools.outputs.cache-hit != 'true'
+        uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
+        with:
+          tool: cargo-nextest@0.9.154
       # One case at a time: Route 53 takes five changes a second from an account, and says a zone is busy while
       # another change to it is on its way.
       - name: The contract
@@ -428,9 +472,15 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: false
-      - uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
+      - id: tools
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
-          tool: cargo-nextest
+          path: ~/.cargo/bin/cargo-nextest
+          key: tools-cargo-nextest@0.9.154
+      - if: steps.tools.outputs.cache-hit != 'true'
+        uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
+        with:
+          tool: cargo-nextest@0.9.154
       - name: The contract
         env:
           WEFT_POSTHOG_KEY: ${{ secrets.WEFT_POSTHOG_KEY }}
@@ -444,6 +494,9 @@ jobs:
     concurrency:
       group: stripe-test-mode
       cancel-in-progress: false
+    env:
+      STRIPE_CLI_VERSION: 1.57.0
+      STRIPE_CLI_SHA256: 6928521fa1cdffa49948c4aafc56283642b0d8b822ce75db1023686dc6a22458
     steps:
       - name: The account's settings
         env:
@@ -468,23 +521,33 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: false
-      - uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
+      - id: tools
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
-          tool: cargo-nextest
-      # Stripe's CLI from its newest release, held to the sums the release publishes.
-      - name: Stripe's CLI
-        env:
-          GH_TOKEN: ${{ github.token }}
+          path: ~/.cargo/bin/cargo-nextest
+          key: tools-cargo-nextest@0.9.154
+      - if: steps.tools.outputs.cache-hit != 'true'
+        uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
+        with:
+          tool: cargo-nextest@0.9.154
+      # Stripe's CLI at the pinned version, held to its sum whether it came from the cache or from its release.
+      - id: stripe-cli
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ runner.temp }}/stripe-cli.tar.gz
+          key: stripe-cli-${{ env.STRIPE_CLI_VERSION }}
+      - if: steps.stripe-cli.outputs.cache-hit != 'true'
+        name: The archive of Stripe's CLI
         run: |
-          mkdir -p "$RUNNER_TEMP/stripe-cli" && cd "$RUNNER_TEMP/stripe-cli"
-          gh release download --repo stripe/stripe-cli --pattern '*_linux_x86_64.tar.gz' --pattern '*checksums*'
-          archive=$(ls *_linux_x86_64.tar.gz)
-          grep -h " \*\?$archive\$" *checksums* | sha256sum -c -
-          mkdir unpacked && tar -xzf "$archive" -C unpacked
-          cli=$(find "$PWD/unpacked" -type f -name stripe | sed -n 1p)
-          [ -x "$cli" ] || { echo "::error::no stripe program in $archive"; exit 1; }
-          echo "STRIPE_CLI=$cli" >> "$GITHUB_ENV"
-          "$cli" version
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/stripe-cli.tar.gz" \
+            "https://github.com/stripe/stripe-cli/releases/download/v$STRIPE_CLI_VERSION/stripe_${STRIPE_CLI_VERSION}_linux_x86_64.tar.gz"
+      - name: Stripe's CLI
+        run: |
+          echo "$STRIPE_CLI_SHA256  $RUNNER_TEMP/stripe-cli.tar.gz" | sha256sum -c -
+          mkdir "$RUNNER_TEMP/stripe-cli"
+          tar -xzf "$RUNNER_TEMP/stripe-cli.tar.gz" -C "$RUNNER_TEMP/stripe-cli" stripe
+          echo "STRIPE_CLI=$RUNNER_TEMP/stripe-cli/stripe" >> "$GITHUB_ENV"
+          "$RUNNER_TEMP/stripe-cli/stripe" version
       # The contract pays at Stripe's own checkout page in Chrome, as a person would, with Stripe's test card.
       - name: Playwright, to drive Chrome through Stripe's checkout page
         run: |

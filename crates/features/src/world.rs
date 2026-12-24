@@ -139,6 +139,8 @@ pub(crate) struct Weft {
     pub(crate) dns: Option<crate::steps::names::Answering>,
     /// What the last of them was given when it asked for work.
     pub(crate) claimed: Option<weft_contracts::Claimed>,
+    /// The job each of them was last given.
+    pub(crate) given: std::collections::BTreeMap<String, weft_contracts::AssignedJob>,
     /// The server the autoscaler added, by id.
     pub(crate) made_by_autoscaler: Option<String>,
     /// What the server's last turn did: `Some(None)` when there was nothing to do.
@@ -179,6 +181,8 @@ pub(crate) struct Weft {
     /// plane answered the last event sent to it.
     pub(crate) stripe: Option<Arc<weft_adapter_fakes::FakeStripe>>,
     pub(crate) stripe_answer: Option<u16>,
+    /// The line for the control plane's log after it checked which events Stripe sends.
+    pub(crate) stripe_said: Option<String>,
     /// The team's billing lock, while a scenario has another change to its plan under way.
     pub(crate) plan_changing: Option<weft_adapter_fakes::HeldBilling>,
     /// The member's referral code from `weft referrals` (decision 0198).
@@ -196,6 +200,8 @@ pub(crate) struct Weft {
     pub(crate) mcp: Option<Box<crate::steps::mcp_http::McpClient>>,
     /// How full the connected server's disk is, as its agent reads it (decision 0185).
     pub(crate) disk: crate::steps::disk_floor::Disk,
+    /// The PostHog the control plane sends its errors to, and a request that failed with the lines written for it.
+    pub(crate) errors: crate::steps::errors::Errors,
 }
 
 impl Drop for Weft {

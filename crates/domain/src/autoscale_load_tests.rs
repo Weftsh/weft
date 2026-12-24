@@ -14,6 +14,8 @@ pub(crate) fn app(project: &str, cpu_ms: u64, requests: Vec<u64>, p95_us: Vec<u6
         name: format!("{project}'s production"),
         memory_mb: 512,
         movable: true,
+        pinned_by: None,
+        passed_over: None,
         may_spread: false,
         spread: false,
         requests,

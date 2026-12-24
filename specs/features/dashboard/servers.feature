@@ -120,6 +120,17 @@ Feature: The dashboard: a team's servers
     Then the servers "srv_drained" and "srv_browser" each say "Moving drains from srv_drained to srv_browser: srv_drained forwards its requests until its names point at srv_browser."
     And the server "srv_drained" runs nothing, and says nothing of what it takes
 
+  Scenario: A drain is refused in its dialog while an app's only build is on the server
+    Given the team has no bucket
+    And "foldered" runs on the server "srv_foldered", deployed from a folder
+    When I open the servers signed in as "octocat"
+    And I start draining "srv_foldered"
+    Then the drain dialog says "Weft refuses when an app was deployed from a folder and your team has no bucket, or when its next app fits on no other server."
+    When I type "srv_foldered" and drain it, which is refused
+    Then the drain dialog's refusal says "no other server can get the build of foldered's production, which was deployed from a folder (connect a bucket with weft storage connect and deploy it again, or deploy it from its repository): srv_foldered keeps its apps"
+    And the dialog holds its words and its buttons, on a phone and on a desktop
+    And the API lists "srv_foldered" as "online"
+
   Scenario: A member stops a drain with one press, and the server takes apps again
     Given a server "srv_undrained" with 64 MB has called in
     And the team drained "srv_undrained"
@@ -160,6 +171,16 @@ Feature: The dashboard: a team's servers
     And the "servers list" is refused, saying "the database did not answer"
     Then I see "the database did not answer"
     And I do not see "Loading servers…"
+
+  Scenario: A refusal that holds a long word wraps on a phone, and leaves "Add a server" in reach
+    Given the page's timers run as the scenario says
+    When I open the servers signed in as "octocat"
+    Given the "servers list" is slow to come
+    When 6 seconds pass
+    And the "servers list" is refused, saying a word of 200 characters
+    Then I see the word of 200 characters
+    And nothing scrolls sideways on a phone
+    And the button "Add a server" is in view
 
   Scenario: A list that stops coming stays, and says that it is old and since when, until one comes
     Given a server "srv_stale" with 256 MB has called in

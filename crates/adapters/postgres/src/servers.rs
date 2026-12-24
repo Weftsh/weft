@@ -265,7 +265,11 @@ impl ServerStore for PgStores {
     }
 
     async fn place(&self, placement: Placement) -> Result<Option<Placement>, ServerStoreError> {
-        crate::pool::place(self, placement).await
+        crate::pool::place(self, placement, false).await
+    }
+
+    async fn place_regardless(&self, placement: Placement) -> Result<Option<Placement>, ServerStoreError> {
+        crate::pool::place(self, placement, true).await
     }
 
     async fn stand(

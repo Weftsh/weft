@@ -64,6 +64,9 @@ apex needs an A record that follows it (decision 0064). How does a team get one 
   An authority's challenge is the exception: routers ask one another for its answer over plain HTTP whatever channel
   they have, so one from an edge server's address is a router's, and is answered here.) A connection has 10 seconds
   and 16 KiB to send its ClientHello, or a passing server its header, before it is closed.
+  Decided 23 December 2026: while an app moves, the holder leads its visitors to the server it leaves until the move is
+  led (`led_at`), also when the holder is itself the new server: decision 0071, "Visitors are led to the new server once
+  it has the certificates".
 - **The address is on both servers where the provider needs it.** Hetzner and Vultr route the address to the server
   and leave it to the server to answer for it; DigitalOcean delivers a Reserved IP to the droplet's own anchor address,
   so there is nothing to add. The agent is not root: it writes the address to `<data>/edge/addresses`, and a unit the
@@ -104,6 +107,7 @@ apex needs an A record that follows it (decision 0064). How does a team get one 
     they have moved the address, and the move may fail. Each server it was asked for stays, until a pass has read the
     address at the holder or the server's machine is destroyed. An edge from before the record said this says nothing of
     it until the next pass has asked the provider.
+    `RoutingTable.edge_at` says where that read found it: decision 0210, its last section, has what a router does by it.
   - *Quiet is not failed.* A holder whose agent has not called for a minute has its router asked, as failover asks it
     (decision 0177). While that answers, it keeps the address, as an app stays on such a server: its visitors are
     served, and a move would break their connections to mend nothing. Its table grows old meanwhile, so once its agent

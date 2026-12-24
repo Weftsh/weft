@@ -57,6 +57,8 @@ jobs:
       # The key the agents check every release against, which the control plane hands the servers it installs
       # (decision 0069). A public key, and nothing works without it, so a build without it is refused below.
       WEFT_RELEASE_PUBLIC_KEY: ${{ vars.WEFT_RELEASE_PUBLIC_KEY }}
+      # The commit it says it was built from as it starts (weft_contracts::release).
+      WEFT_COMMIT: ${{ github.sha }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:

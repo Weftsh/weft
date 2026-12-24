@@ -1,0 +1,157 @@
+//! How many times each call the dashboard makes goes to the database and waits for it, held to a number each. The hosted
+//! control plane's database is not next door: a trip is what a page waits for, and one more in a loop over a team's
+//! projects is a page that gets slower with every project. Nobody sees that beside a local database, so it is counted
+//! here, over the real router and a real Postgres, by a relay between them (`relay`).
+
+#[path = "database_trips_relay_tests.rs"]
+mod relay;
+#[path = "database_trips_teams_tests.rs"]
+mod teams;
+#[path = "database_trips_waits_tests.rs"]
+mod waits;
+
+use std::collections::BTreeMap;
+use std::fmt::Write as _;
+
+use axum::http::{Method, StatusCode, header};
+
+use self::relay::{Counted, Relay, Trip, new_database};
+use super::session_tests::send;
+
+/// Each call with the trips it makes for a team of 1 server and 1 project, and of 50 and 50.
+const CALLS: [(&str, usize, usize); 13] = [
+    ("auth.whoami", 2, 2),
+    ("servers.list", 16, 16),
+    ("projects.list", 16, 61),
+    ("clouds.list", 4, 4),
+    ("edge.show", 3, 3),
+    ("storage.show", 4, 4),
+    ("projects.get", 16, 16),
+    ("deployments.list", 19, 19),
+    ("uptime.get", 13, 13),
+    ("domains.list", 21, 21),
+    ("env.list", 4, 4),
+    ("jobs.list", 4, 4),
+    ("metrics.get", 4, 4),
+];
+
+/// The most times a call is made before every connection it gets has seen its statements.
+const MOST_CALLS: usize = 40;
+
+#[tokio::test]
+async fn each_call_of_a_team_of_one_makes_its_number_of_trips() {
+    hold("one", 1, |(call, one, _)| (call, one)).await;
+}
+
+#[tokio::test]
+async fn each_call_of_a_team_of_fifty_makes_its_number_of_trips() {
+    hold("fifty", 50, |(call, _, fifty)| (call, fifty)).await;
+}
+
+/// What `clouds.list` makes for an account at its limit, whose every app is asked why it stays (decision 0254): as many
+/// for a team of 50 projects as for one of 1.
+const AT_ITS_LIMIT: usize = 15;
+
+#[tokio::test]
+async fn an_account_at_its_limit_says_why_apps_stay_in_as_many_trips_for_fifty_projects_as_for_one() {
+    let mut wrong = String::new();
+    for size in [1, 50] {
+        let database = new_database(&format!("limit_{size}")).await;
+        let state = teams::plane(&database).await;
+        let jar = teams::two_teams(&state, size).await;
+        teams::at_its_limit(&state, size).await;
+        let (_, made) = count(&database, &jar, "clouds.list").await;
+        wrong.extend(verdict(&format!("clouds.list at the limit of a team of {size}"), AT_ITS_LIMIT, &made));
+    }
+    assert!(wrong.is_empty(), "{wrong}");
+}
+
+/// Counts every call for a team of `size` and says all that is wrong at once.
+async fn hold(name: &str, size: usize, number: fn((&'static str, usize, usize)) -> (&'static str, usize)) {
+    let database = new_database(name).await;
+    let jar = teams::two_teams(&teams::plane(&database).await, size).await;
+    let mut wrong = String::new();
+    println!("a team of {size}: trips once its connections have seen the statements, and on a fresh one");
+    for (call, number) in CALLS.map(number) {
+        let (fresh, made) = count(&database, &jar, call).await;
+        println!("{call:>17} {:>3} {:>3}   and {} pings", made.trips.len(), fresh.trips.len(), made.pings);
+        wrong.extend(verdict(&format!("{call} of a team of {size}"), number, &made));
+    }
+    assert!(wrong.is_empty(), "{wrong}");
+}
+
+/// What `call` costs the first time a control plane is asked for it, and once every connection it gets has prepared its
+/// statements. Each call has a control plane of its own, so none finds what another left.
+async fn count(database: &str, jar: &str, call: &str) -> (Counted, Counted) {
+    let relay = Relay::to(database).await;
+    let app = super::router(teams::plane(&relay.url).await);
+    relay.take();
+    let op = weft_contracts::OPERATIONS.iter().find(|op| op.id == call).unwrap();
+    let path = op.path.replace("{name}", teams::PROJECT);
+    let ask = || async {
+        let sent = send(&app, Method::GET, &path, &[(header::COOKIE, jar)], None).await;
+        assert_eq!(sent.status, StatusCode::OK, "{call}: {}", String::from_utf8_lossy(&sent.body));
+        relay.take()
+    };
+    let fresh = ask().await;
+    for _ in 1..MOST_CALLS {
+        let made = ask().await;
+        if !made.prepares() {
+            return (fresh, made);
+        }
+    }
+    panic!("{call} still prepares a statement after {MOST_CALLS} calls: is its text another each time?");
+}
+
+/// What is wrong with `call` making the trips `made` where its number is `number`, if anything.
+fn verdict(call: &str, number: usize, made: &Counted) -> Option<String> {
+    let trips = made.trips.len();
+    if trips == number {
+        return None;
+    }
+    let mut said = format!("\n{call} makes {trips} trips to the database, and its number is {number}.\n");
+    said.push_str(if trips < number {
+        "It got faster: lower its number in CALLS to what it makes, so that the gain stays.\n"
+    } else {
+        "Ask for what it needs in fewer statements (one for all the projects, never one for each), or raise its \
+         number in CALLS and say in the pull request why it has to wait longer.\n"
+    });
+    let mut times: BTreeMap<&Trip, usize> = BTreeMap::new();
+    for trip in &made.trips {
+        *times.entry(trip).or_default() += 1;
+    }
+    for (trip, times) in times {
+        let words = match trip {
+            Trip::Ran(words) => words.clone(),
+            Trip::Prepared(words) => format!("(prepared) {words}"),
+            Trip::Other => "(no statement)".to_owned(),
+        };
+        let _ = writeln!(said, "{times:>4} x {words}");
+    }
+    Some(said)
+}
+
+fn made(statements: &[&str]) -> Counted {
+    Counted { trips: statements.iter().map(|words| Trip::Ran((*words).to_owned())).collect(), pings: 3 }
+}
+
+#[test]
+fn a_call_above_its_number_is_told_with_both_numbers_and_each_statement() {
+    let made = made(&["SELECT id FROM projects", "SELECT 1", "SELECT id FROM projects"]);
+    let said = verdict("projects.list of a team of 50", 2, &made).unwrap();
+    assert!(
+        said.contains("projects.list of a team of 50 makes 3 trips to the database, and its number is 2.")
+    );
+    assert!(
+        said.contains("   2 x SELECT id FROM projects\n") && said.contains("   1 x SELECT 1\n"),
+        "{said}"
+    );
+}
+
+#[test]
+fn a_call_below_its_number_is_told_to_lower_it_and_one_at_its_number_nothing() {
+    let made = made(&["SELECT 1"]);
+    let said = verdict("env.list of a team of 1", 2, &made).unwrap();
+    assert!(said.contains("makes 1 trips") && said.contains("lower its number in CALLS"), "{said}");
+    assert_eq!(verdict("env.list of a team of 1", 1, &made), None, "pings are in no call's number");
+}

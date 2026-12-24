@@ -105,6 +105,7 @@ pub mod limits;
 pub mod local_env;
 pub mod local_path;
 mod lockdown;
+pub mod log_line;
 pub mod machine_id;
 pub mod markdown;
 pub mod marketplace;
@@ -210,7 +211,7 @@ pub use app_states::{
 };
 pub use autoscale::{HoldReason, Pool, PoolServer, PoolState, Scaling, ScalingPolicy, spreading};
 pub use autoscale_load::{AppLoad, Busy, ServerLoad};
-pub use autoscale_words::{busy_words, explain};
+pub use autoscale_words::{busy_words, explain, stays};
 pub use background_job::{
     BackgroundJob, DEFAULT_ATTEMPTS, DELIVERY_LEASE, DELIVERY_LIMIT, Delivery, DeliveryError, DeliveryState,
     JobInputError, JobPath, JobRequest, LastAnswer, MAX_ATTEMPTS, MOST_WAITING, Outcome, backoff,
@@ -281,7 +282,8 @@ pub use held::{Held, holder_of_address, holder_of_key};
 pub use host_checks::*;
 pub use host_tls::{HostTls, SaidTls, ServerTls, TlsTrouble, TlsWhy};
 pub use hostname::{
-    AppName, OurDomains, PreviewLabel, ProductionLabel, app_names, preview_host, production_host, routed_as,
+    AppName, OurDomains, PreviewLabel, ProductionLabel, app_names, only_build_here, preview_host,
+    production_host, routed_as,
 };
 pub use idempotency::{IdempotencyKeyError, IdempotencyScope, KEY_KEPT_FOR, check_idempotency_key};
 pub use ids::{
@@ -323,14 +325,12 @@ pub use placement::{
     LabelError, Need, NoPlacement, PREVIEW_MEMORY_MB, PRODUCTION_MEMORY_MB, Placement, ServerCapacity,
     ServerLabel, Work, capacities, place, place_new,
 };
-pub use prebuild::{builds_for_others, built_on, hands_builds_over, may_build_for, prebuild_failed};
+pub use prebuild::*;
 pub use prerender::{BYPASS_COOKIE, Freshness, Prerender, REVALIDATE_HEADER, kept_header, kept_status};
 pub use preset::{FUNCTIONS_PRELOAD, NITRO_SERVER, Preset, SERVER_HOST};
 pub use price::MonthlyPrice;
 pub use processes::{ProcessError, is_process_name};
-pub use project::{
-    DEFAULT_PRODUCTION_BRANCH, Project, RepoError, RepoRef, RootDirectory, RootDirectoryError,
-};
+pub use project::*;
 pub use project_build::{
     BuildSetting, DOCKERFILE_NONE, MOST_COMMAND_CHARS, MOST_DOCKERFILE_CHARS, MOST_NODE_VERSION_CHARS,
     NODE_VERSION_AUTO, ProjectBuild, ProjectBuildError,
@@ -351,7 +351,7 @@ pub use request_host::RequestHost;
 pub use revision::{BuildEnd, Revision, StatusChangeRefused};
 pub use rollout::{
     Health, Instruction, LISTENING_GAP_SECONDS, Listening, Moved, QUIET_SECONDS, Rollout, RolloutError,
-    Stage, TAKE_WITHIN_SECONDS, Taken, cohort,
+    SOAK_SECONDS, Stage, TAKE_WITHIN_SECONDS, Taken, cohort,
 };
 pub use route_pattern::{Captures, PathPattern, PatternError, fill};
 pub use route_table::{Resolution, RouteOutcome, RouteRequest, RouteTable};

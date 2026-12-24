@@ -5,6 +5,8 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use crate::gates::command;
+
 /// Where scripts with tests beside them live.
 const DIRS: [&str; 2] = ["tools/lib", "tools/factory"];
 
@@ -51,43 +53,56 @@ fn bash_syntax(root: &Path) -> Vec<String> {
     problems
 }
 
+/// Side by side: each has a folder of its own, and most of them wait more than they work.
 fn run_tests(root: &Path) -> Vec<String> {
     let scripts = match list_scripts(root, &["sh", "py"]) {
         Ok(scripts) => scripts,
         Err(error) => return vec![error],
     };
-    let mut problems = Vec::new();
-    for script in scripts {
-        let name = script.file_name().and_then(|n| n.to_str()).unwrap_or("");
-        // `-B`: no `__pycache__` beside the scripts, which other checks would read.
-        let with: &[&str] = if name.ends_with("_test.sh") {
-            &["bash"]
-        } else if name.ends_with("_test.py") {
-            &["python3", "-B"]
-        } else {
-            continue;
-        };
-        let rel = script.strip_prefix(root).unwrap_or(&script).display();
-        match Command::new("env").args(with).arg(&script).current_dir(root).output() {
-            Ok(output) if output.status.success() => {}
-            Ok(output) => {
-                let stdout = String::from_utf8_lossy(&output.stdout).trim().to_owned();
-                let stderr = String::from_utf8_lossy(&output.stderr).trim().to_owned();
-                let mut detail = format!("{rel}: exited with {}", output.status);
-                if !stdout.is_empty() {
-                    detail.push_str("\n    stdout: ");
-                    detail.push_str(&stdout);
-                }
-                if !stderr.is_empty() {
-                    detail.push_str("\n    stderr: ");
-                    detail.push_str(&stderr);
-                }
-                problems.push(detail);
-            }
-            Err(error) => problems.push(format!("{rel}: could not run: {error}")),
-        }
+    std::thread::scope(|scope| {
+        let running: Vec<_> =
+            scripts.iter().map(|script| (script, scope.spawn(move || run_test(root, script)))).collect();
+        running
+            .into_iter()
+            .filter_map(|(script, test)| {
+                test.join().unwrap_or_else(|_| Some(format!("{}: its run broke off", script.display())))
+            })
+            .collect()
+    })
+}
+
+/// What is wrong when `script` is a test that does not pass.
+fn run_test(root: &Path, script: &Path) -> Option<String> {
+    let name = script.file_name().and_then(|n| n.to_str()).unwrap_or("");
+    // `-B`: no `__pycache__` beside the scripts, which other checks would read.
+    let with: &[&str] = if name.ends_with("_test.sh") {
+        &["bash"]
+    } else if name.ends_with("_test.py") {
+        &["python3", "-B"]
+    } else {
+        return None;
+    };
+    let rel = script.strip_prefix(root).unwrap_or(script).display();
+    let path = script.to_string_lossy();
+    let args = [with, &[path.as_ref()]].concat();
+    let ran = command(root, "env", &args, &[]).and_then(|mut test| Ok(test.output()?));
+    let output = match ran {
+        Ok(output) if output.status.success() => return None,
+        Ok(output) => output,
+        Err(error) => return Some(format!("{rel}: could not run: {error}")),
+    };
+    let stdout = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+    let stderr = String::from_utf8_lossy(&output.stderr).trim().to_owned();
+    let mut detail = format!("{rel}: exited with {}", output.status);
+    if !stdout.is_empty() {
+        detail.push_str("\n    stdout: ");
+        detail.push_str(&stdout);
     }
-    problems
+    if !stderr.is_empty() {
+        detail.push_str("\n    stderr: ");
+        detail.push_str(&stderr);
+    }
+    Some(detail)
 }
 
 #[cfg(test)]

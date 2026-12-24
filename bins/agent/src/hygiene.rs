@@ -68,7 +68,7 @@ impl Agent {
             Ok(()) => self.hygiene.took(payload, now),
             Err(error) => {
                 self.hygiene.took(payload, now);
-                eprintln!("server hygiene was not sent, trying again later: {}", error.message);
+                tracing::warn!(error = %error.message, "server hygiene was not sent, trying again later");
             }
         }
     }

@@ -1,7 +1,8 @@
 use std::time::Duration;
 
 use weft_adapter_fakes::{
-    ManualClock, MemoryActivity, MemoryDomains, MemoryProjects, MemoryServers, SequentialIds,
+    ManualClock, MemoryActivity, MemoryDeployments, MemoryDomains, MemoryProjects, MemoryServers,
+    SequentialIds,
 };
 use weft_domain::{AgentReport, EnvTarget, ProjectId, ProjectSlug, RepoRef, Timestamp};
 use weft_testkit::block_on;
@@ -14,6 +15,8 @@ struct World {
     projects: MemoryProjects,
     activity: MemoryActivity,
     domains: MemoryDomains,
+    deployments: MemoryDeployments,
+    bucket: Option<bool>,
     ids: SequentialIds,
     clock: ManualClock,
 }
@@ -30,6 +33,8 @@ impl World {
             projects: MemoryProjects::default(),
             activity: MemoryActivity::default(),
             domains: MemoryDomains::default(),
+            deployments: MemoryDeployments::default(),
+            bucket: Some(false),
             ids: SequentialIds::default(),
             clock: ManualClock::at(1_000_000),
         }
@@ -92,7 +97,7 @@ impl World {
     }
 
     fn drain(&self, id: &str) -> Result<Drained, MoveError> {
-        block_on(self.moving().drain(id, "octocat"))
+        block_on(self.moving().drain(id, "octocat", &self.builds()))
     }
 
     fn report(&self, from: &str, id: &MoveId, step: MoveStep) -> bool {
@@ -101,7 +106,7 @@ impl World {
 
     /// One turn of the loop: whether it changed where an app runs or is going.
     fn step(&self) -> bool {
-        block_on(self.moving().step(true)).unwrap()
+        block_on(self.moving().step(true, &self.builds())).unwrap()
     }
 
     fn standing(&self, id: &str) -> Standing {
@@ -282,38 +287,13 @@ fn with_no_names_published_the_window_runs_from_the_switch() {
     world.clock.advance(Duration::from_secs(60));
     world.report("srv_1", &docs, MoveStep::Stopped);
     world.clock.advance(Duration::from_secs(30));
-    block_on(world.moving().step(false)).unwrap();
+    block_on(world.moving().step(false, &world.builds())).unwrap();
     let names_at = block_on(world.servers.find_move(&docs)).unwrap().unwrap().names_at;
     assert_eq!(names_at, Some(Timestamp::from_millis(1_060_000)), "the switch");
     world.report("srv_2", &docs, MoveStep::Running);
     world.clock.advance(Duration::from_secs(9 * 60 + 30));
-    block_on(world.moving().step(false)).unwrap();
+    block_on(world.moving().step(false, &world.builds())).unwrap();
     assert_eq!(world.phase(&docs), MovePhase::Done);
-}
-
-#[test]
-fn a_report_counts_only_from_the_server_its_step_is_for() {
-    let world = pool();
-    let docs = world.drain("srv_1").unwrap().moving.unwrap().id;
-    assert!(!world.report("srv_1", &docs, MoveStep::Staged), "the target stages it");
-    assert!(!world.report("srv_3", &docs, MoveStep::Staged), "srv_3 has nothing to do with it");
-    assert!(!world.report("srv_2", &MoveId::parse("mov_9").unwrap(), MoveStep::Staged), "no such move");
-    assert!(world.report("srv_2", &docs, MoveStep::Staged));
-    assert!(!world.report("srv_2", &docs, MoveStep::Stopped), "the server it leaves hands it over");
-    assert!(!world.report("srv_3", &docs, MoveStep::Failed("no".to_owned())));
-    assert_eq!(world.where_is("docs"), "srv_1");
-    assert!(world.report("srv_1", &docs, MoveStep::Stopped));
-    assert!(!world.report("srv_1", &docs, MoveStep::Stopped), "once");
-}
-
-#[test]
-fn a_move_of_another_team_is_not_this_teams_to_take() {
-    let world = pool();
-    let docs = world.drain("srv_1").unwrap().moving.unwrap().id;
-    let theirs = TeamId::parse("team_b").unwrap();
-    let elsewhere = Moving { team: &theirs, ..world.moving() };
-    assert!(!block_on(elsewhere.report(&server("srv_2"), &docs, MoveStep::Staged)).unwrap());
-    assert_eq!(world.phase(&docs), MovePhase::Booked);
 }
 
 /// A failed stage cancels the move, the app stays, and the drain stops there: the server takes apps again.
@@ -383,6 +363,10 @@ mod kinds;
 mod labels;
 #[path = "lingering_tests.rs"]
 mod lingering_forwards;
+#[path = "moving_reports_tests.rs"]
+mod reports;
+#[path = "moving_room_tests.rs"]
+mod room;
 #[path = "moving_spreads_tests.rs"]
 mod spreads;
 #[path = "moving_stops_tests.rs"]

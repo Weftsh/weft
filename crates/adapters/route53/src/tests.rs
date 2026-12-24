@@ -250,9 +250,8 @@ fn waits_for_the_next_pass_when_route_53_is_busy_or_changed_meanwhile() {
 #[test]
 fn is_unavailable_when_route_53_cannot_be_reached() {
     run(async {
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let closed = format!("http://{}", listener.local_addr().unwrap());
-        drop(listener);
+        let held = weft_testkit::closed_port();
+        let closed = format!("http://{}", held.address());
         let dns = Route53::at(&closed, key(KEY_ID), &["weft.test"]);
         assert!(matches!(dns.published().await, Err(DnsError::Unavailable(_))));
     });

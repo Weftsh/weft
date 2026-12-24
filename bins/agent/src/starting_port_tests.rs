@@ -8,7 +8,7 @@ use weft_adapter_fakes::{ManualClock, MemoryRuntime};
 use weft_domain::{Service, ServiceKind};
 use weft_testkit::TempDir;
 
-use super::{Apps, WantedProcess};
+use super::{Apps, NotServing, WantedProcess};
 
 fn web(id: &str) -> WantedProcess {
     let service = Service { name: "web".to_owned(), kind: ServiceKind::Web, command: "npm start".to_owned() };
@@ -37,6 +37,28 @@ fn never_publishes_a_port_another_program_listens_on() {
     assert_eq!(apps.listening().get("prj_1.rev_1.web").map(|(_, port)| *port), Some(port));
     other.kill().unwrap();
     other.wait().unwrap();
+}
+
+/// The app ended, and is still to be waited for, while another program answers on its port: it is not published there
+/// (`specs/tla/AppPorts.tla`, `OnlyWhereItListens`), also by an agent that is not root and so may not read what the
+/// app had open. As root, this passed before too.
+#[test]
+fn never_publishes_an_app_that_ended_while_another_program_answers_on_its_port() {
+    let data = TempDir::new("agent-starting-ended");
+    let runtime = Arc::new(MemoryRuntime::default());
+    let apps =
+        Apps::new(data.path().to_path_buf(), Box::new(Arc::clone(&runtime)), Duration::from_secs(2), {
+            Box::new(ManualClock::at(0))
+        });
+    let stranger = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = stranger.local_addr().unwrap().port();
+    let mut app = crate::listener::ended_unwaited();
+    let id = "prj_1.rev_1.web";
+    runtime.set_pids(id, vec![app.id()]);
+    let served = apps.serving(&web(id), port, None);
+    assert!(matches!(served, Err(NotServing::Taken(taken)) if taken == port), "{served:?}");
+    assert!(apps.listening().is_empty(), "published at a port another program listens on");
+    app.wait().unwrap();
 }
 
 /// What answered on the port let go of it before the agent read whose socket it was: often its own check that the port

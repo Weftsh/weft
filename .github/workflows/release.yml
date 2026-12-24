@@ -23,7 +23,9 @@
 # section written, while main moves on), which is merged back into main right after: a release refuses a changelog
 # without the section of the one before it. And the commit must have passed the heavy suites a release waits on
 # (decision 0174): run Heavy suites on it first with
-# `-f 'inputs[suites]=conformance upgrade load'`.
+# `-f 'inputs[suites]=conformance upgrade load'`. What it ships must also have been walked as people use it
+# (`tools/walk.sh`, decision 0237): the first job holds the commit to `tools/walk/recorded/walked`. Where a release
+# cannot wait for that, `-f 'inputs[unwalked]=<why>'` goes on, and the reason goes in its notes.
 #
 # With `rehearse` ticked it makes, packs, sums and signs everything as a release would, installs the CLI from what it
 # packed, and keeps it all as the run's artifact, publishing nothing: no tag, no release, no attestation, nothing on
@@ -53,6 +55,9 @@ on:
         description: "Rehearse: make and sign everything, keep it as the run's artifact, and publish nothing"
         type: boolean
         default: false
+      unwalked:
+        description: "Only to release what nobody has walked (tools/walk.sh): why. It goes in the release's notes"
+        default: ""
 
 permissions:
   contents: read
@@ -70,6 +75,7 @@ env:
   # Read from the environment, never written into a script, so the input cannot become a command.
   VERSION: ${{ inputs.version }}
   REHEARSE: ${{ inputs.rehearse }}
+  UNWALKED: ${{ inputs.unwalked }}
 
 jobs:
   check:
@@ -111,6 +117,8 @@ jobs:
             tools/lib/changelog.sh
             tools/lib/release-before.sh
             tools/release-notes.sh
+            tools/walk/walked.sh
+            tools/walk/recorded/walked
           sparse-checkout-cone-mode: false
           persist-credentials: false
       - name: The changelog has the section of the release before this one (decision 0110)
@@ -131,12 +139,17 @@ jobs:
       - name: The version's section names each pull request that has a note, and none from another release (decision 0110)
         if: ${{ !inputs.rehearse && env.BEFORE != '' }}
         run: sh tools/lib/changelog.sh check "$VERSION" "$BEFORE" HEAD
+      # The heavy suites hold what they measure; a person's way through the app is held by the walk (docs/e2e.md).
+      - name: What this commit ships was walked, or somebody says why it goes out without (decision 0237)
+        if: ${{ !inputs.rehearse }}
+        run: sh tools/walk/walked.sh check "$UNWALKED"
       # A rehearsal has no section yet: its notes are what the section is to be written from.
       - name: The release's notes, its section of the changelog
         run: |
           mkdir -p notes
           if [ "$REHEARSE" != true ]; then
             sh tools/release-notes.sh "$VERSION" > notes/NOTES.md
+            sh tools/walk/walked.sh note "$UNWALKED" >> notes/NOTES.md
           else
             sh tools/release-notes.sh Unreleased > notes/NOTES.md
             if [ -n "$BEFORE" ]; then sh tools/lib/changelog.sh list "$BEFORE" HEAD >> notes/NOTES.md; fi
@@ -170,9 +183,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           WAITS_ON: conformance-judge upgrade load
         run: |
-          passed=$(for run in $(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/heavy.yml/runs?head_sha=$GITHUB_SHA&per_page=100" --jq '.workflow_runs[].id'); do
-            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs?per_page=100" --jq '.jobs[] | select(.conclusion == "success") | .name'
-          done)
+          # Each question on a line of its own: inside `$(for ...)` a failed one would read as "not yet passed".
+          runs=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/heavy.yml/runs?head_sha=$GITHUB_SHA&per_page=100" --jq '.workflow_runs[].id')
+          passed=""
+          for run in $runs; do
+            jobs=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs?per_page=100" --jq '.jobs[] | select(.conclusion == "success") | .name')
+            passed+="$jobs"$'\n'
+          done
           missing=""
           for job in $WAITS_ON; do
             grep -qxF "$job" <<< "$passed" || missing="$missing ${job%-judge}"
@@ -207,8 +224,9 @@ jobs:
     env:
       TARGET: ${{ matrix.target }}
       PACKAGES: ${{ matrix.packages }}
-      # What every binary says it is (weft_contracts::VERSION).
+      # What every binary says it is (weft_contracts::VERSION), and the commit it is built from (release).
       WEFT_VERSION: ${{ inputs.version }}
+      WEFT_COMMIT: ${{ github.sha }}
       # The key the agent checks every release it takes against (decision 0069): built in, never fetched.
       WEFT_RELEASE_PUBLIC_KEY: ${{ vars.WEFT_RELEASE_PUBLIC_KEY }}
     steps:
@@ -253,6 +271,7 @@ jobs:
     env:
       TARGET: aarch64-apple-darwin
       WEFT_VERSION: ${{ inputs.version }}
+      WEFT_COMMIT: ${{ github.sha }}
       WEFT_RELEASE_PUBLIC_KEY: ${{ vars.WEFT_RELEASE_PUBLIC_KEY }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0

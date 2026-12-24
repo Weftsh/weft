@@ -18,7 +18,7 @@ Two kinds of specification live here, and both are executable.
 | `Deploys.tla` | Production deploys of one project (decision 0040; `crates/application/src/deployments.rs`): deploys made in order, builds finishing ready, failed or skipped (decision 0068) in any order, the control plane that hears one finish deciding whether it goes live and applying that with a compare-and-set, a person rolling back and promoting at the same time, a control plane stopping once the queue has a build's end or before production has moved, its server reporting again or gone for good, and the queue handing out what nobody was told | **Yes**, every CI run that touches a spec: every state of `DeploysMC` (218,526 of them: three deploys, two acts by a person, two revisions kept) and of `DeploysReportsMC` (43,734: two deploys, two acts, one end lost on the way, one server gone and one report repeated), with liveness. Eight naive designs must break: promoting every ready build as it finishes, checking "newer" but letting a build override a rollback, judging "newer" against an earlier read, taking a repeated report as done though production never moved, promoting on every repeated report, waiting for a report whose server is gone, calling a build ready that the queue alone knows of, and letting a promotion made late pass a person's own |
 | `Rebuild.tla` | A server building again a routed revision it has no build of (decisions 0036 and 0039; `crates/application/src/rebuilds.rs`): its data folder lost and made anew, the agent saying what it lacks, two control planes reading the clock's round and queueing a rebuild late, the queue's insert-if-absent and its one-pending rule, attempts that fail outright or lose their lease, rounds passing; and a revision deployed from a folder, with no commit to build from (decision 0096), whose copy comes to the team's bucket late, again or never, and which another server may write over | **Yes**, every CI run that touches a spec: every state of `RebuildMC` (51,805 of them: two folders, three rounds, two control planes, two failures) and of `RebuildFolderMC` (20,061, with no commit: two folders, two rounds, two control planes, one failure), with liveness. Three naive designs must break: keying by folder alone, keying by round with nothing holding a folder to one job at a time, and building the branch where the bucket has no copy |
 | `Promotion.tla` | Production pointed at a deployment whatever it was made as (decision 0036; `crates/application/src/promoting.rs`, `crates/application/src/rebuilds.rs`): promotes and rollbacks between one made as production's and one made as a preview, production moving or failing over to another server, or never placed, and each server asking to build again what it is routed to and lacks, which none can for a preview deployed from a folder | **Yes**, every CI run that touches a spec: every state of `PromotionMC` (1,854 of them: three servers, three promotes, two moves), with production's server always coming to have the build of what production serves where it can be built again. A rebuild judged by what the deployment was made as alone, a promote that places nothing, and one that places a folder's preview where it cannot be built, must break |
-| `BuildServers.tla` | The deploys of one app, the older first, each built on another of the team's servers and run on the server the app is placed on, which carries the label build or not (decision 0094; `crates/application/src/builds.rs`): the deploy's job claimed by the app's server alone; a prebuild queued beside it, claimed by an online build server that is not at work while the deploy's job waits, and kept in the team's bucket (an upload may fail); build servers going offline and coming back and losing their lease; every server going to work on other jobs and coming back; a revision that builds or fails wherever it is built; and any server of the team writing something of its own where the build is kept (decision 0227) | **Yes**, every CI run that touches a spec: every state of `BuildServersMC` (34,084 of them: one deploy, an app's server with and without build, two build servers, two attempts, three times one goes offline or comes back, twice a server goes to other work) and of `BuildServersTwoMC` (39,608: two deploys, an app's server that carries build, one time each), with every deploy ending. Ten naive versions must break: ready when the prebuild is done, the app's server not waiting for the prebuild, building again after it failed, waiting for it with no build server online, taking the deploy's job once every build server is away though one still holds the prebuild, claiming the prebuild after the deploy's job was taken, running whatever the bucket holds, and, where the app's server carries build, building at once though another holds the prebuild, waiting for one that is only queued, and taking the newer deploy while the older one is with its builder |
+| `BuildServers.tla` | The deploys of one app, the older first, each built on another of the team's servers and run on the server the app is placed on, which carries the label build or not (decision 0094; `crates/application/src/builds.rs`): the deploy's job claimed by the app's server alone; a prebuild queued beside it, claimed by an online build server that is not at work while the deploy's job waits, and kept in the team's bucket (an upload may fail); build servers going offline and coming back and losing their lease; every server going to work on other jobs and coming back; a revision that builds or fails wherever it is built; and any server of the team writing something of its own where the build is kept (decision 0227) | **Yes**, every CI run that touches a spec: every state of `BuildServersMC` (34,084 of them: one deploy, an app's server with and without build, two build servers, two attempts, three times one goes offline or comes back, twice a server goes to other work) of `BuildServersTwoMC` (68,876: two deploys, an app's server with and without build, one time each) and of `BuildServersSlipsMC` (18,084: two deploys, one of them with a deployment and a job that disagree), with every deploy that has a job ending. Fourteen naive versions must break: ready when the prebuild is done, the app's server not waiting for the prebuild, building again after it failed, waiting for it with no build server online, taking the deploy's job once every build server is away though one still holds the prebuild, claiming the prebuild after the deploy's job was taken, running whatever the bucket holds, and, where the app's server carries build, building at once though another holds the prebuild, waiting for one that is only queued, taking the newer deploy while the older one is with its builder, and, whether it carries build or not, building the newer one ahead while the app's server builds the older, counting one whose job was never queued, holding the job of one that has ended, and counting one kept ready no more though a server is at work on it still |
 | `FolderUpload.tla` | One folder's upload, deployed from the CLI (decision 0096; `crates/domain/src/upload.rs`, `crates/application/src/uploads.rs`): the archive sent by a URL that stops working within the hour, several deploy requests naming it at once through two control planes, each marking the record deployed by compare-and-set, the build fetching the archive and removing it then its record once over, and the control plane's sweep removing an upload nobody deployed after its hour or one whose build never ended after a day, the archive first, then the record, a removal that fails tried at the next pass | **Yes**, every CI run that touches a spec: every state of `FolderUploadMC` (672 of them: three deploy requests, a sweep that may fail, the project deleted at any moment). Five naive versions must break: a deploy that checks then sets, a deploy that takes an upload past its hour, a sweep that removes the record before the archive, a URL that works past the hour, and a deletion of the project that deletes the record |
 | `Lifecycle.tla` | One app across two servers (`crates/domain/src/lifecycle.rs`): build, serve, idle, checkpoint and upload, freeze, a wake that may land on the other server, the local restore when a request beats the upload, the cold-start fallback, crashes, redeploys, a lapsed subscription; requests arriving in every state and the router's hold timeout | **Yes**, every CI run: every state of `LifecycleMC` (689 of them, three requests, two servers), with held requests always answered. Marking Frozen before the upload is confirmed must break |
 | `Autoscaler.tla` | The server pool (`crates/domain/src/autoscale.rs`): two control-plane instances each deciding (scale out, drain, undrain, destroy, relieve a busy server by moving one of its apps to another active server, decision 0093, or move an app from a full server to an emptier one to even them out, decision 0246) from what they read and applying later, while the scheduler places waiting apps and moves apps off draining servers, new servers boot, and a move that evens out is switched or cancelled. Thresholds and load are abstracted: any proposal the policy's guards allow. Each server takes some kinds of app, and a person may change which at any time (decision 0024) | **Yes**, every CI run that touches a spec: every state of `AutoscalerMC` (53,964 of them: three server ids against a limit of two, two apps of one kind, two instances) and of `AutoscalerKindsMC` (5,712: a production and previews, one instance), with every waiting app placed while a server takes it; and of `AutoscalerEvenMC` (8,400: a settled pool of two unequal servers, two apps, two instances), with evening out coming to an end. Six naive versions must break: applying decisions without the re-check (past the limit), re-checking all but a relief (its app lands on a server destroyed meanwhile), re-checking all but a relief's label (its app lands on a server that takes its kind no more), evening out whenever the other server is emptier (an app goes back and forth for ever), booking such a move without looking again (the emptiest server becomes the fullest), and choosing a cancelled app again at once (no other ever moves) |
@@ -34,12 +34,14 @@ Two kinds of specification live here, and both are executable.
 | `JobLease.tla` | One job handed to agents under leases (`crates/domain/src/job.rs`): agents claiming, renewing, finishing, crashing, and losing the network and coming back after their lease ran out; leases ticking down; the last attempt expiring | **Yes**, every CI run that touches a spec: every state of `JobLeaseMC` (991 of them: two agents, three attempts, two renewals per attempt), with every job settling. Accepting a report from any agent that was working on the job must break, and so must a finished job taking one of the same outcome from any of them |
 | `RunOnceMC` (of `JobLease.tla`) | A one-off command's job (decision 0083): the job lease with one attempt, as `JobKind::Run` is queued | **Yes**, every CI run that touches a spec: every state of `RunOnceMC` (163 of them: two agents, one attempt, two renewals), with every run settling and never two servers at work on it. A run tried as often as a build must break |
 | `BackgroundJobs.tla` | One background job delivered to its app (decision 0057; `crates/domain/src/background_job.rs`): agents claiming it once it is due, POSTing it to the app and reporting the answer; failures and leases that run out putting it back to wait out a backoff; the last attempt's failure making it dead; agents crashing, losing the network and answering long after; production moving between servers; a slow app answering a delivery its successor already replaced | **Yes**, every CI run that touches a spec: every state of `BackgroundJobsMC` (881 of them: two agents, three attempts), with every job settling. Three naive control planes must break: one that takes a report from any delivery still under way, one that retries for ever, and one that hands a job out before its backoff has passed |
-| `AgentUpdate.tla` | A staged agent update (decision 0069; `crates/domain/src/rollout.rs`): two control planes keeping the rollout in one record, each working from what it last read and writing by compare-and-set; servers told to take the release in the answer to a claim and acting on it later, reporting healthy or not, failing to start, vanishing, calling in late or never asking for work; an unhealthy report, or silence after taking it, holding the release back from that server's own team, whose servers go back, and unhealthy servers of two teams or the kill switch halting it for everyone, until it has finished, when only the kill switch does. A good release, a bad one, and one that fails on one team's servers or some of each are explored, and control planes out of every server's reach for a while | **Yes**, every CI run that touches a spec: every state of `AgentUpdateMC` (9,350 of them: three servers of two teams, one first reached by each stage, the last free to vanish, and two control planes), of `AgentUpdateAwayMC` (2,162: the same servers and one control plane that is out of their reach once) and of `AgentUpdateTeamsMC` (20,991: four servers of two teams, one that may never ask for work, one free to vanish, one that may call in late), with halted and held-back servers rolling back and the release reaching every other server it runs on. Advancing without waiting for health reports, advancing before the servers a stage reaches have taken the release, writing a stale read over the record, answering "take it" before the record says so, halting for everyone at one unhealthy server, waiting for one that never asks, and holding the control planes' absence against the servers must each break |
+| `AgentUpdate.tla` | A staged agent update, whose claims are in `AgentUpdateClaims.tla` (decision 0069; `crates/domain/src/rollout.rs`): two control planes keeping the rollout in one record, each working from what it last read and writing by compare-and-set; servers told to take the release in the answer to a claim and acting on it later, reporting healthy or not, failing to start, vanishing, calling in late or never asking for work; the hour each server runs the release before more take it, and the quiet hour after which others stand in for one that never asks; an unhealthy report, or silence after taking it, holding the release back from that server's own team, whose servers go back, and unhealthy servers of two teams or the kill switch halting it for everyone, until it has finished, when only the kill switch does. A good release, a bad one, and one that fails on one team's servers or some of each are explored, and control planes out of every server's reach for a while | **Yes**, every CI run that touches a spec: every state of `AgentUpdateMC` (10,645 of them: three servers of two teams, one first reached by each stage, the last free to vanish, and two control planes), of `AgentUpdateAwayMC` (6,858: the same servers and one control plane that is out of their reach once) and of `AgentUpdateTeamsMC` (32,198: four servers of two teams, one that may never ask for work, one free to vanish, one that may call in late), with halted and held-back servers rolling back and the release reaching every other server it runs on. Advancing without waiting for health reports, advancing before the servers a stage reaches have taken the release, or before they have run it for an hour, counting the quiet hour from the last take, finishing as the last stage begins, writing a stale read over the record, answering "take it" before the record says so, halting for everyone at one unhealthy server, waiting for one that never asks, and holding the control planes' absence against the servers must each break |
 | `AgentRelease.tla` | Which release the agents' rollout is of (decision 0069; `crates/application/src/agent_updates.rs`): control planes that name one each, in any order and at once, as when one replaces another or is started again, each reading the one record and then putting its own release's rollout there or going on with the one it finds, by compare-and-set; the kill switch pressed on any of them at any moment | **Yes**, every CI run that touches a spec: every state of `AgentReleaseMC` (4,168 of them: three control planes, two naming one release and one the release before it). Leaving the record as it is when no server has to move to the release named, and putting a control plane's own release back whatever took its place, must each break |
 | `SshKey.tla` | A server's SSH key rotated and revoked (decision 0070; `crates/application/src/ssh_key.rs`): the control plane's store, changed by compare-and-set, and the lines the server's sshd honours, the owner's own among them; two rotations and a revocation at once, each SSH run signing in at one step and changing the file at a later one; a server that may not honour a line added; a revoked key replaced by one for the owner to add by hand | **Yes**, every CI run that touches a spec: every state of `SshKeyMC` (2,108 of them: two rotations and a revocation), with every run ending. Five naive versions must break: tidying every line marked as Weft's, swapping without signing in with the new key, removing the old key signing in with the new one, a rotation that lost leaving its key, and a revocation that removes the key before forgetting it |
+| `SshKeyGivenUp.tla` | When Weft gives its SSH key to a server up by itself (decision 0251), beside the rotations and revocations of `SshKey.tla`, which it extends: installs over SSH (stamped, begun in one step of the store while the key they read is still held, signing in twice, ending well or badly or cut off), installs by the script, made at one time and run later or never, the agent's calls with an install's key and with the server's own, the team's choice to keep the key, the stamp a rotation takes when it finds no key, and a turn on each of two control planes that forgets a key that is due and then takes its line off, or does not come to it | **Yes**, every CI run that touches a spec: every state of `SshKeyGivenUpMC` (85,437 of them: an install over SSH, one by the script, a rotation and a revocation) and of `SshKeyGivenUpTwoMC` (35,240: two installs over SSH and one by the script) and of `SshKeyGivenUpRotatedMC` (9,695: an install over SSH, one by the script and a rotation that nobody follows with a revocation), all with liveness. Ten broken versions must break: giving up while an install runs, reading that the key is due and forgetting it in two steps, an install that begins without asking whether its key is still held, counting an install as failed while it can still sign in, not looking at the mark, taking `install_keys.used` as the mark, giving up after an install that failed, a rotation that forgets the choice to keep the key, one that moves the mark of the key it replaces, and an install cut off that counts as running for ever |
 | `AuthSession.tla` | Preview sessions at a router (`crates/domain/src/session.rs`): people signing in through the control plane, being removed from the org, revocations reaching the router while the control plane goes up and down, requests decided by the router alone | **Yes**, every CI run that touches a spec: every state of `AuthSessionMC` (72 of them, two people), with every revocation arriving. Two naive routers must break: one that caches whom it let in, one that fails open during an outage |
 | `AskedAtGitHub.tla` | A yes given at GitHub to one request of a browser's session (`bins/control-plane/src/http/asked_at_github.rs`, `use_up` in `codes.rs`; held by `asked_at_github_tests.rs` for the command line, `oauth_github_tests.rs` for an MCP client and `add_member_tests.rs` for a member): signing the command line in, full access for an MCP client, adding a member. A browser that may hold a session of somebody else than who sits there, GitHub naming whoever is signed in there or nobody, a request coming back twice at the same moment with whatever answer the browser holds, its time running out, the person leaving the team while at GitHub, and the control plane crashing between taking the nonce and doing what was asked | **Yes**, every CI run that touches a spec: every state of `AskedAtGitHubMC` (22,888 of them: two requests, two people, three browsers, one crash), with every request ending. Six shortcuts must break: the session alone, not comparing whom GitHub named, looking the nonce up and keeping it in a second step, a yes that says who and not what for, not looking at the team and the time again once the nonce is taken, and one request kept for a browser |
 | `MembershipRefresh.tla` | GitHub organisation membership read again on a refresh (decision 0072; `crates/domain/src/account.rs`): a person signing in through GitHub, which says whether they are in the organisation; the control plane signing preview grants from what their session read; the router letting requests in on a grant alone; GitHub dropping them from the organisation, and taking them back, at any time and telling nobody; the clock running on | **Yes**, every CI run that touches a spec: every state of `MembershipRefreshMC` (4,410 of them: one person, a window of two ticks, sessions of five, the clock to eight), deadlock checking on. Two naive versions must break: grants that run out with the session, and grants that are short but signed from whatever the session read at sign-in |
+| `KeptAnswers.tla` | What a browser keeps of the dashboard's answers between visits (epic #398): two tabs reading the mark of the browser's sign-in, asking the control plane, drawing what is kept, keeping what comes and closing half-way; people signing out in a tab and in again, the same or another; the session ending elsewhere; its member moved to another team or left on none; a page with several answers, any of which may say so | **Yes**, every CI run that touches a spec: every state of `KeptAnswersMC` (211,589 of them, the two tabs taken as alike: two people, two teams, two sign-ins, two questions, one move), and of `KeptAnswersGoneMC` with liveness (31,991, nobody moved). Ten designs must break: kept by login, written without looking at the mark again, cleared only by the tab that signs out, read and written in two steps, answers that do not name their team, an answer that puts a missing mark right, a page of the old team left showing, a member on no team taken for an error, an old team's answers removed without keeping the word that did it, and an answer not shown because the browser has no mark |
 | `HeldClaim.tla` | The agent's held claim (decision 0043): control planes sharing one store, each holding the claims that reached it and hearing of another's changes through the store later (Postgres `NOTIFY`); writes on any of them, each a change in the store and an announcement owed; a claim that records its control plane's counter, reads the store, and waits for the counter to move or its hold to run out; and a job in its answer, which the agent works on for as long as it takes, reading its routing table meanwhile | **Yes**, every CI run that touches a spec: every state of `HeldClaimMC` (1,576 of them: two control planes, two writes), with liveness and no fairness for the hold running out or for a job ending. Four naive designs must break: reading the store before subscribing, announcing to one's own control plane only, announcing before writing, and reading no table while a job runs |
 | `AppsWhileBuilding.tla` | A server's apps while a build job runs there (decisions 0043 and 0036; `bins/agent/src/building.rs`, `unbuilt.rs`): the job building a revision, starting its processes before any routing table names them, reporting, and reading the table again; production rolled back at any moment to a revision whose build is not here, which another job builds again; the table read for the router meanwhile, and written with a revision it can serve; and the house-keeping, reading which revision is being built and then the table, starting what crashed and stopping what no table routes | **Yes**, every CI run that touches a spec: every state of `AppsWhileBuildingMC` (1,400 of them: the revision that serves, one being deployed and one rolled back to), with liveness and no fairness for the job. Six naive versions must break: keeping no house while a job runs, sparing nothing, reading the table before what is being built, saying the job is done before the table is read again, writing whatever is routed, and taking a build for here while its job runs |
 | `SignUp.tla` | Open sign-up (decision 0041; `Accounts::team_of` in `crates/application/src/accounts.rs`): a person's requests running at once (two tabs, the dashboard's reads, `weft login`), each reading which teams they are on and, finding none and nobody asking them, founding a team (`AccountStore::found_team`); a member of another team asking them onto it, and taking that back; them saying yes to it (`InvitationStore::accept`), or starting a team of their own instead; a co-member removing them from every team, meanwhile; the team named for their login founded, or not, by an account that had the login before them | **Yes**, every CI run that touches a spec: every state of `SignUpMC` (1,546 of them: two requests, each running again and again), with liveness. Five designs must break: a team with a new id for each request (two requests at once make two teams), joining them up only as they sign in (removed from every team, they stay on none), and adding whoever is on no team to the team named for their login, as it was, which put a removed founder back on it and an account that takes a login on the team its last owner left; and a member adding them outright, as it was, so they act for a stranger's team they never said yes to |
@@ -50,12 +52,14 @@ Two kinds of specification live here, and both are executable.
 | `Snapshots.tla` | A frozen app's snapshot on its server's disk, as the agent takes and restores it with CRIU (decision 0052; `bins/agent/src/freezing.rs`, `snapshots.rs`): freezing checkpoints the app's process and then records the image as whole, waking restores it or starts the app afresh, the reconcile loop stopping a frozen app's process and clearing what nothing will restore, the app's memory moving on as it serves and the process exiting, a checkpoint or restore that fails, and the agent crashing between any two of its steps (in a checkpoint, leaving it half written) while the container outlives it | **Yes**, every CI run that touches a spec: every state of `SnapshotsMC` (987 of them: the app serving twice between stops, the agent crashing twice), with every wake ending. Two naive orders must break: recording the snapshot before the checkpoint is whole, and forgetting it only after restoring it |
 | `Names.tla` | Weft's names in DNS (decision 0050; `crates/application/src/names.rs`): every control plane reconciling the published zone to the one derived from where apps run, with no lock between them; a pass reading what is published, then where apps run, then writing each name that differs; apps deployed, moved and removed meanwhile; writes that fail, that succeed with their answer lost, or that are cut off between a name's mark and its addresses; the zone owner's own records beside ours | **Yes**, every CI run that touches a spec: every state of `NamesMC` (79,349 of them: one name of ours and one of the owner's, two places an app can run, two control planes, three changes, two failures), with liveness. Three naive designs must break: a plane that trusts its own record of what it wrote, a pass that removes every name it does not want, and a name's mark made after its addresses |
 | `CertificateOrders.tla` | When a router asks for the certificate of a name Weft publishes itself (decision 0210; `crates/domain/src/certificate_orders.rs`, `crates/application/src/names.rs`, `bins/router/src/tls_status.rs`): the names passes of two control planes bringing the provider to where the app runs and then the store's record to what they found or wrote there, cut off anywhere, a control plane gone for good, the provider refusing the name or its name servers answering later than its API; the app moved or removed meanwhile; the router going by the recorded word, and the authority refusing each order made before DNS answers | **Yes**, every CI run that touches a spec: every state of `CertificateOrdersMC` (219,713 of them: one name, one router, two control planes, one move, one fault), with liveness. Four naive versions must break: a router that goes by its own lookup, 15 minutes after each later refusal, a word recorded before the provider has the name, and a pass that records only what it changed |
+| `EdgeCertificates.tla` | When a router asks again for the certificate of a name at the team's edge address, refused while that address led to another server (decisions 0086 and 0210; `RoutingTable.edge_at`, which nothing fills yet; `crates/domain/src/certificate_orders.rs`, `bins/router/src/tls_status.rs`): the address moving, as often as it likes, between servers that pass the authority's challenge on and servers that are dead, the provider saying yes before it has moved it and failing to; the table naming the server a read found it at; an order's beginning and its answer as two steps, with the address moving between them | **Yes**, every CI run that touches a spec: every state of `EdgeCertificatesMC` (82,560 of them: one name, the router of its app's server, two servers that work and two that are dead), with liveness. Four naive versions must break: a new word that changes nothing, a refusal that remembers the word of when its answer came, a word given at the provider's yes, and no count of the hour |
 | `Uptime.tla` | Uptime checks of one project's production (decision 0055; `crates/domain/src/uptime.rs`, `crates/application/src/uptime.rs`): every control plane running the loop with no lock between them, each claiming the minute's check in the store before making it, results moving the project's standing with a compare-and-set after any delay and in any order, control planes crashing with checks in flight | **Yes**, every CI run that touches a spec: every state of `UptimeMC` (30,876 of them: two control planes, four minutes, down after two failures, one crash), with liveness. Three naive designs must break: moving the standing before its alert is written, checking without claiming the minute (every control plane checks every minute), and applying each result as it arrives (a late success says production is up after newer checks found it down) |
 | `Moves.tla` | Moving an app from one server to another (decision 0071; `crates/domain/src/moves.rs`, `crates/application/src/moving.rs`): the move booked onto the target by compare-and-set, its build staged there, the leaving router holding the app's requests while its agent stops it and reports so, naming the move, the placement switched by compare-and-set, the app started on the target (its router holding requests as during a wake), the names following the placement and resolvers keeping the old answer for their TTL, the leaving router forwarding until they have forgotten it; moves cancelled while booked or staged and booked again, the leaving server running the app again; requests arriving at whichever server a resolver may send them to, another app placed meanwhile, a person stopping the drain at any point (`weft servers undrain`), and the autoscaler destroying the drained server; and either server dying at any point, the failover cancelling a move that holds room and touches it and starting what it held on a third server, or the first once it takes apps again, ending a move that had switched in the same compare-and-set (decision 0177; `crates/application/src/failover.rs`). The phases it moves through equal the domain's table (a conformance test) | **Yes**, every CI run that touches a spec: every state of `MovesMC` (4,288 of them: two requests, two moves, another app being placed, room for one app on each end of the move and two on a third server) and of `MovesFailMC` (22,532: the same with one request, and A or B dying at any point), with liveness. Eight naive versions must break without failures: starting on the target as soon as the build is staged, stopping before the router holds, forgetting the app at the switch, ending forwarding early, destroying the drained server while it forwards, a booking that holds no room, a switch that is not a compare-and-set on the move, and a report that names no move; and three with them: a failover that leaves a move holding room as it is, one that refuses an app whose move has switched, and one that moves the app but leaves its move as it was |
-| `UnroutedMoves.tla` | A move no agent reports on (decision 0071; `crates/application/src/unrouted_moves.rs`), beside `Moves`, which takes each report for granted: a drain of a server that holds an app with no deployment that worked, one taken down and put back at any point, one whose first build is under way, one from a folder whose only build is on that server, or one that never starts on the target | **Yes**, every CI run that touches a spec: every state of `UnroutedMovesMC` (300 of them: one app, taken down or put back at most twice), with every move ending and the drain with it. Four naive versions must break: waiting for the agents alone, waiting for a start that never comes, carrying an app whose first build is under way, and carrying one whose only build stays behind |
+| `UnroutedMoves.tla` | A move no agent reports on (decision 0071; `crates/application/src/unrouted_moves.rs`), beside `Moves`, which takes each report for granted: a drain of a server that holds an app with no deployment that worked, one taken down and put back at any point, one whose first build is under way, one from a folder whose only build is on that server, one deployed again while nothing moves it, or one that never starts on the target | **Yes**, every CI run that touches a spec: every state of `UnroutedMovesMC` (328 of them: one app, taken down, put back or deployed again at most twice), with every move ending and the drain with it. Five naive versions must break: booking a move without asking whether the app has its only build here, waiting for the agents alone, waiting for a start that never comes, carrying an app whose first build is under way, and carrying one whose only build stays behind |
 | `EdgeAddress.tla` | A team's edge address (decision 0086): the provider's floating address on one of the team's servers, the holder; which server it may move to, the standby first, and whether the routing table that server's router serves by had its part in the edge by then; agents cut off and routers stopped, each apart from the other, servers starting to drain and, once drained, retired, from when their agents are given no table any more, and then destroyed; tables fetched, each saying what the record says at that moment; two control planes each reading the record and the servers, choosing the holder and the standby, writing the record by compare-and-set and then asking the provider to move the address to the holder, which it says yes to before it has done it and may fail to do, and whose answer may be lost | **Yes**, every CI run that touches a spec: every state of `EdgeAddressMC` (199,098 of them: three servers, two control planes, two changes), of `EdgeAddressToldMC` (98,466: one control plane, three changes), of `EdgeAddressRegionsMC` (37,162: one of the three servers in another region than the address) and of `EdgeAddressLastMC` (8,890: two servers, both of which may go), with liveness. Seventeen naive versions must break, twelve of them in `EdgeAddressToldMC`: what each does is under "What `EdgeAddress` claims" |
 | `EdgeAsked.tla` | The address a provider makes for a team's edge, from the moment it is asked for (decision 0086): the answer lost, the address made after the call was given up, a refusal to route it or to take it back, a store whose answer was lost and a control plane that stops at any step, beside the edge's own pass and another account being connected in this one's place | **Yes**, every CI run that touches a spec: every state of `EdgeAskedMC` (24: three things going wrong), with liveness. Five naive versions must break: one that keeps nothing before it asks, one that takes a lost answer for no address, one whose pass does not wait for edge mode to be turned on, one whose pass does not read the edge, and one that leaves the account without reading it |
 | `EdgePasses.tla` | One plain request at the routers of a team's servers (decisions 0086 and 0167; `to_pass` in `bins/router/src/edge.rs`), sent by a visitor or by an app on one of them, which calls from that server's address as its router does: each router passing it on by its own table, over the channel between routers or over plain HTTP, while the app moves, keys are said and each table is read late | **Yes**, every CI run that touches a spec: every state of `EdgePassesMC` (276,390 of them: three servers with keys, one move), of `EdgePassesOneMC` (550: one key between two servers) and of `EdgePassesNoneMC` (1,164: three with none). Three naive versions must break: taking every request from a server's address for its router's, taking it for an app's once that server's key is listed though this router has none, and always taking it for an app's |
+| `MovedCertificates.tla` | Which server a visitor of a moving app is led to, so that none arrives where there is no certificate (decisions 0071 and 0086; nothing leads by it yet): the switch and the lead (`led_at`) as two steps, the edge address at any of the three servers or no edge and Weft's names instead, each router acting on a table it read earlier, a names pass reading, publishing and recording, resolvers keeping the old answer, the old server's agent going quiet and coming back while its router serves on, that server dying, 24 hours passing, and an authority that refuses for as long as it likes, whose challenge goes from router to router | **Yes**, every CI run that touches a spec: every state of `MovedCertificatesMC` (70,066 of them: one app, one move), with liveness. Seven naive versions must break: leading to where the app is placed, a holder that answers for an app only arriving there, forwarding that ends by the names' move alone, a dead server that leads on, a move with no limit, a names pass that records by a lead it read after it had published, and a new server that passes a challenge back |
 | `EdgeGivenBack.tla` | When a team's edge address is let go (decision 0086), given back as edge mode is turned off or left with the last server that carried it: the names pass reading whether the names belong at the address and publishing where they point, the publisher out of reach at any moment, resolvers that go on answering what they last read, the last server going quiet, coming back and retired while another takes the address over and fails, and the edge's own pass giving the address back | **Yes**, every CI run that touches a spec: every state of `EdgeGivenBackMC` (3,234) and of `EdgeGivenBackUnpublishedMC` (438: a control plane that publishes no names), with liveness. Four naive versions must break: one that gives the address back two minutes after it was turned off whatever became of the names, one that waits for a names pass where none runs, one that destroys the last server as soon as none holds the address, and a names pass that records of the edge as it finds it what it saw of the edge as it read it |
 | `SharedMoves.tla` | Two apps of one revision leaving a server (decision 0071; `bins/agent/src/moves.rs`, `moved.rs`): production and the preview it was promoted from, which a server runs once for both, each moved by a move of its own, one or both leaving, in either order; the agent running the revision while any route of it runs there, started again after a crash, and saying the leaving one stopped once the router says it holds that move's requests, or, for the last to leave, once nothing of it runs and the router sends it nothing. A cancelled move, a dead server and the resolvers are `Moves.tla`'s | **Yes**, every CI run that touches a spec: every state of `SharedMovesMC` (1,965: a visitor of each, two crashes at any point), with liveness. Two versions must break, on four claims: the one before 22 December 2026, which took a route's part for the whole revision's, on three (the move never ends, production that crashed is not started again, and its visitors are held for good where it leaves first); and one that says the leaving app stopped without the router's word, on the fourth (a visitor is answered in two places) |
 | `PlanStanding.tla` | A team's plan as Stripe's webhooks report it (decision 0087): Stripe changing the subscription and sending an event for each change, again until it is answered and now and then after, so events arrive twice, late or out of order, or never; control planes keeping each event before they answer and handling it after, two at once and perhaps both the same one, or looking with none, each stopping or failing part way; and a referral's reward storing the same row | **Yes**, every CI run that touches a spec: every state of `PlanStandingMC` (49,248 of them: two control planes, two changes, one event lost, one stop, one reward), with liveness. Six naive versions must break: storing the event's own copy, reading Stripe without the lock, answering before the event is kept, taking a kept event out before it is handled, never looking without an event, and a reward without the lock |
@@ -64,7 +68,7 @@ Two kinds of specification live here, and both are executable.
 | `DnsChallenges.tla` | The values of an ACME DNS-01 challenge for the previews wildcard (decision 0101; `crates/application/src/challenges.rs`, `crates/application/src/names.rs`): the routers of several servers each storing a value of their own at the one name, waiting until it is published, having the authority check it and taking it out again, or dying with it stored until its lease runs out; every control plane bringing the published values to the stored ones with no lock between them, a pass reading what is published, then what is stored, then adding and removing one value at a time | **Yes**, every CI run that touches a spec: every state of `DnsChallengesMC` (19,287 of them: two routers, two control planes), with liveness. Two naive designs must break: a pass that sets the name to exactly what it read as stored, and a router that has the authority check its value as soon as it is stored |
 | `PrerenderCache.tla` | A build output's prerendered functions cached by the router (decision 0148; `bins/router/src/prerender.rs`): visitors asking for a page and its page data, which share a group, each rendered while they wait when it has no entry, or answered stale and rendered again behind them; the app asking for a revalidation after changing its data, answered once the render is stored; the app's data changing and time passing | **Yes**, every CI run that touches a spec: every state of `PrerenderCacheMC` (132,126 of them: two keys of one group, the data changing twice, two revalidations, the clock to three), with liveness. Three naive designs must break: every request starting a render, a revalidation answered by a render already on its way, and a render a group mark started marking the group again |
 | `CallerPorts.tla` | How the router knows which app calls a peer in a private network (decision 0167; `bins/agent/src/caller_ports.rs`, `bins/router/src/callers.rs`): the agent giving each app a port on the server's loopback in the file the router reads, the app's forwarder sending its calls there, the router reading the file and applying it a step later and writing back what it listens on for whom, apps stopping (frozen or replaced) and starting again on the same port, and a port taken back once its app is gone and given to another | **Yes**, every CI run that touches a spec: every state of `CallerPortsMC` (120 of them: two apps and one port, so it always changes hands), with every app given a port running in the end. Two naive agents must break: one that takes a port back while the app's forwarder still sends to it, and one that starts the forwarder before the router has said it listens on the port for that app |
-| `AppPorts.tla` | When the agent tells the router where a web app listens (issue #303; `bins/agent/src/starting.rs`, `listener.rs`, `app_ports.rs`, `restarts.rs`): the agent asking the app's port until something answers and reading a step later whose socket listens there, while the app begins to listen or ends by itself, and another program takes the port or lets go of it, as the agent's own check that the port was free did | **Yes**, every CI run that touches a spec: every state of `AppPortsMC` (106 of them: another program takes the port twice, the app ends twice), with the app serving in the end and an end never left in the table. The agent as it was must break: one that takes an answer for the app's when nothing listens there any more |
+| `AppPorts.tla` | When the agent tells the router where a web app listens (issue #303; `bins/agent/src/starting.rs`, `listener.rs`, `app_ports.rs`, `restarts.rs`): the agent asking the app's port until something answers and reading a step later whose socket listens there, while the app begins to listen or ends by itself, and another program takes the port or lets go of it, as the agent's own check that the port was free did | **Yes**, every CI run that touches a spec: every state of `AppPortsMC` (106 of them: another program takes the port twice, the app ends twice), with the app serving in the end and an end never left in the table. The agent as it was must break: one that takes an answer for the app's when nothing listens there any more, and one that takes another program's answer for that of an app that ended |
 | `SecretKey.tla` | Changing `WEFT_SECRET_KEY` while every app serves (decision 0176): control planes on one database restarted one by one through three phases (accepting the new key beside the old, switched to sealing under it, the old key dropped), people writing sealed values through any of them, a switched control plane's pass reading a value under the old key and writing it back sealed under the new one a step later, and servers calling any control plane, a switched one handing each a key under the new key | **Yes**, every CI run that touches a spec: every state of `SecretKeyMC` (3,833 of them: two control planes, two values, one server, three writes), with liveness. Three shortcuts must break: switching a control plane while another holds the old key alone, writing back without the compare-and-set, and dropping the old key once every control plane is switched without asking what is left |
 | `InstallKey.tla` | A server's install key (decision 0180): installs made one after another, each with a key stamped when it was made, an agent that calls with its install's key until it is handed the server's own key, answers lost, requests from before an install served after it, and a thief holding a copy of every install key (a cloud's user data, an install's file) | **Yes**, every CI run that touches a spec: every state of `InstallKeyMC` (22,384 of them: two installs, one lost answer, a thief), with liveness. Three shortcuts must break: spending an install key the moment it is accepted (a lost answer locks the agent out), sealing up to the newest install made rather than the newest used (a request from before an install locks out the next), and letting the own key seal nothing (a key read from the install opens the server for ever) |
 | `CallKey.tla` | A server's call key (decision 0181): an agent that signs every call with a key pair of its own, a store that binds one public key per server, installs made one after another with a new pair or the old one kept, answers lost, requests from before an install served after it, a server installed before call keys whose agent takes a release that signs, and a thief holding every install key made and the server's own key, never the agent's private key | **Yes**, every CI run that touches a spec: every state of `CallKeyMC` (28,012 of them: three installs, two lost answers, a fresh install and one from before call keys, a thief), with liveness. Four shortcuts must break: binding whichever key presents an install key last (a copy presented after the agent got in takes the server over), admitting the own key unsigned once a key is bound (a copy of the kept key opens the server for ever), refusing an install key once sealed even signed with its bound key (installed again with the key kept, a lost answer locks the agent out), and never binding a new key once one is bound (installed again with a new key, the agent is refused) |
@@ -74,9 +78,12 @@ Two kinds of specification live here, and both are executable.
 | `ShareLinks.tla` | Stopping one share link (decision 0186; `crates/domain/src/access.rs`, `bins/router/src/preview.rs`): a link the control plane signed and each router checks alone, a person revoking it at any time, a router reading the routing table at any time, the control plane listing the link among the project's revoked links as its own clock reads, a visitor bringing the link at any time, and the two clocks differing by up to a bound | **Yes**, every CI run that touches a spec: every state of `ShareLinksMC` (114 of them: a link that runs out at 3, clocks two apart), with liveness: a router that has read a table built after the revocation never lets the link in again, whatever either clock reads, and every revocation reaches the router. Two shortcuts must break: a table that drops a revoked link once the control plane's clock says it has run out (a router whose clock is behind lets it in again), and routers that read no list, as share links were before (decision 0020) |
 | `ServiceOps.tla` | Backups and restores of one marketplace service (decision 0214; `crates/domain/src/marketplace/work.rs`, both stores): people beginning them at any point, each with a number of its own and an end, the service's server reading what it is asked to run, running it and saying how it ended, the word arriving late or never, the server dying at any point, and work past its end being over. The steps a service takes equal the domain's table (a conformance test) | **Yes**, every CI run that touches a spec: every state of `ServiceOpsMC` (1,628 of them: three backups or restores in any order), with every one of them ending. Four naive versions must break: beginning one wherever the service stands, a server's word that does not say which work it is of, work with no end but that word, and a server that goes on past the end it was told |
 | `AppKeys.tla` | Production's own key, rotated alone and never one a preview holds (decisions 0187 and 0248; `crates/domain/src/app_key.rs`, `crates/application/src/{promoting,production_keys}.rs`, `bins/control-plane/src/http/app_key.rs`): a person rotating the key at any time, which deploys production again, servers claiming a build of any deployed revision at any time, the first time or again, each reading the project's generation and then recording it for the revision unless one is recorded, a revision going live once a copy is built unless production serves a newer one, and a person promoting a preview, promoting one of production's own or rolling back at any time | **Yes**, every CI run that touches a spec: every state of `AppKeysMC` (8,966 of them: two servers, two rotations) and of `AppKeysPromotedMC` (3,486: one server, one rotation, three promotes or rollbacks) and of `AppKeysPushedMC` (609: a person's own deploys among three promotes or rollbacks), with liveness: production never serves an app holding the previews' key, a promoted preview comes to be served unless a person chose something else since, a promote answers with a build that will go live, every built copy of a revision holds the key its revision records, so a job delivered with that key is taken wherever it lands, no revision records a generation ahead of the project's, and after each rotation production comes to serve an app holding a key the control plane takes. Five shortcuts must break: each claim recording what it read over what was recorded (a revision rebuilt after a rotation holds the new key beside a copy holding the old), a rotation that deploys nothing (production keeps the refused key), production pointed at the preview itself, a promoted preview's build going live over a later choice, and a promote answered with a build that a later deploy passed over |
-| `FactoryClaims.tla` | One issue or pull request that several of the factory's agents claim and move at once, all as one GitHub account (`tools/factory/claim.py`): askers reading the item and the "eyes" reaction, removing a claim that ran out, putting on their own and reading the item again, any of them gone after any step; one that was told the wrong account; movers putting on a "rocket" as their lock, reading the item again, taking the old state label off, then the lock, and putting a new label on; the item put back into the old state | **Yes**, every CI run that touches a spec: every state of `FactoryClaimsMC` (40,580 of them: three askers, one mover), `FactoryClaimsAccountMC` (100,751: two askers, one told the wrong account, one mover, put back once) and `FactoryClaimsMovesMC` (5,573: three movers, put back once), with liveness. Ten naive versions must break: any answer to the reaction taken for a yes, whatever claim is there removed, the item not read again, claims that never run out, whose reaction it was not looked at, no lock but what GitHub says of the old label, whatever lock is there removed, the item not read again once locked, a lock that ends when the label is put on again, and the new label on before the old is off |
-| `FactoryMerge.tla` | The merger looking at a pull request and merging it while others push to it (`tools/factory/merge.py`): it reads the newest commit, then what there is to know of it, some of which is about a newer one after a push in between, then asks GitHub to merge the commit it read, which GitHub refuses once another is the newest; commits that pass some time after their push or never; `stop-all` opened and closed | **Yes**, every CI run that touches a spec: every state of `FactoryMergeMC` (560 of them: two pushes, `stop-all` opened twice), with liveness. Two naive versions must break: a merge that does not name the commit, and a merger that does not look again after GitHub refused |
+| `FactoryClaims.tla` | One issue or pull request that several of the factory's agents claim and move at once, all as one GitHub account (`tools/factory/claim.py`): askers reading the item and the "eyes" reaction, removing a claim that ran out, putting on their own and reading the item again, any of them gone after any step; one that was told the wrong account; movers putting on a "rocket" as their lock, reading the item again, taking the old state label off, then the lock, and putting a new label on; the item put back into the old state | **Yes**, every CI run that touches a spec: every state of `FactoryClaimsMC` (70,155 of them: three askers, one mover), `FactoryClaimsAccountMC` (158,987: two askers, one told the wrong account, one mover, put back once) and `FactoryClaimsMovesMC` (5,573: three movers, put back once), with liveness. Ten naive versions must break: any answer to the reaction taken for a yes, whatever claim is there removed, the item not read again, claims that never run out, whose reaction it was not looked at, no lock but what GitHub says of the old label, whatever lock is there removed, the item not read again once locked, a lock that ends when the label is put on again, and the new label on before the old is off |
+| `FactoryRestarts.tla` | One pull request whose label should start its next agent, while starts are lost or late (decision 0255; `tools/factory/restart.py`, `tools/factory/claim.py`): each time the label is put on one start goes out, which arrives within 45 minutes, any time later or never, and then claims, or is not answered and gives its claim back; the script on GitHub putting the label on again after an hour without a claim, stopped after any step and run again; the coordinator doing the same once after 45 minutes, under another account, so that GitHub lets both hold a lock; an agent moving the item on | **Yes**, every CI run that touches a spec: every state of `FactoryRestartsMC` (182,505 of them: two starts that slip, the script stopped once), with liveness. Eight naive versions must break: no scheduled run, a label left off by a run that was stopped, a lock that only its own account sees, no second look once it has the lock, a claim without a look at the locks, a claim without a look at when the label was put on, a claim left there by an agent that GitHub did not answer, and a label put back whoever took it off |
+| `FactoryMerge.tla` | The merger looking at a pull request and merging it while others push to it (`tools/factory/merge.py`): it reads the newest commit, then what there is to know of it, some of which is about a newer one after a push in between, then asks GitHub to merge the commit it read, which GitHub refuses once another is the newest; commits that pass some time after their push or never; CI that ends either way, is cancelled by a push or run again; the wait for it, which asks for nothing else and ends in a new look; `stop-all` opened and closed | **Yes**, every CI run that touches a spec: every state of `FactoryMergeMC` (18,679 of them: two pushes, `stop-all` opened twice), with liveness. Three naive versions must break: a merge that does not name the commit, a merger that does not look again after GitHub refused, and one that merges after its wait on what the look before it said |
+| `WarmDependencies.tla` | `main`'s compiled dependencies, kept as files of one GitHub release for cloud sessions (decision 0253; `tools/lib/warm-name.sh` names a file): pushes that change the toolchain and the manifests, go back to an earlier state of them or leave them, each starting a run; one run at a time asking whether its file is there, building it, clearing away one whose sending broke off, sending its own and removing the old ones, cut off at any step; and a session looking for a file, downloading it while it may go, and unpacking it or building without it | **Yes**, every CI run that touches a spec: every state of `WarmDependenciesMC` (63,214 of them: four pushes, up to three names, two files kept), with liveness, deadlock checking on. Four naive versions must break: runs that put up at the same time, a broken-off file that counts as there, a session that unpacks what it got without looking, and a run that asks before its turn |
 | `LiveLook.tla` | Looks at the site after each deploy (`.github/workflows/live.yml`, `.github/deploy/live-look.sh`) while others push and their deploys go out: CI passing or failing each commit, Deploy runs one at a time that let go to a newer push, succeed, or fail and put the site back, and looks that start any time later, take a while, and ask for the newer Deploy runs only once they failed | **Yes**, every CI run that touches a spec: every state of `LiveLookMC` (7,240 of them: three commits, each broken or not), with liveness. Five naive versions must break: a look with the newest `main`, one after a run that put nothing live, one whose every failure counts, one that takes a newer deploy that put the site back for one that was never there, and looks that end one another |
+| `ScenarioClouds.tla` | The cloud account a dashboard scenario connects, beside the autoscaler (`noClouds` in `web/dashboard/tests/steps/fixtures.ts`): scenarios one after another in one team, each connecting an account whose autoscaler is on and turned off a call later or left on, the test server going quiet, and passes that read the account at any time and add a server any time after, to whichever account is there by then | **Yes**, every CI run that touches a spec: every state of `ScenarioCloudsMC` (13 of them), with liveness. Two naive versions must break: turning the account off and nothing else, and an account that stays on after its scenario |
 
 ## What `Idempotency` claims
 
@@ -171,7 +178,8 @@ Two kinds of specification live here, and both are executable.
 
 The model's build servers are those that may build for the app's server: labelled `build`, their agents building for
 others, and not known to have another kind of processor (`may_build_for`, decision 0094). Queueing the prebuild, claiming
-it and waiting for it all ask that function, so `EventuallyEnds` holds for a team with servers of both kinds.
+it and waiting for it all ask that function, so `EventuallyEnds` holds for a team with servers of both kinds. For an app's
+server that carries `build` they are those known to have its kind (`may_build_for_busy`), and it waits for none of them.
 
 - `ReadyMeansTaken`: a deployment is ready only once the server that runs it has its build; `must-fail-ready` makes it
   ready as the build server finishes, and production goes live on a server with no build.
@@ -188,11 +196,14 @@ it and waiting for it all ask that function, so `EventuallyEnds` holds for a tea
   every build server is away, though one of them still has its lease. With `PrebuildsOnlyWhileWaiting` it is what the
   queue holds to in the step that hands a job out (`Job::may_be_handed_out`): the `JobQueue` contract has a case for each
   way the other job may stand, and `crates/adapters/postgres/src/tests_jobs_beside.rs` has two servers ask at once.
-- `OneDeployAtATime`: two deploys of an app whose server carries `build` are never at work at once, on whichever servers;
-  `must-fail-newer` has the app's server leave the older one to its builder and build the newer one meanwhile. A newer
-  deploy waits until the older one has ended, not only until its job is taken: the app's server may be building it.
-  Without `build`, two build servers may build two deploys of one app at once, as before.
-- `EventuallyEnds`: every deploy ends, ready or failed, whatever its build servers do; `must-fail-waits` has an app's
+- `OneDeployAtATime`: two deploys of one app are never at work at once, on whichever servers and whichever labels the app's
+  server carries; `must-fail-newer` has the app's server leave the older one to its builder and build the newer one
+  meanwhile. A newer deploy waits until the older one has ended, not only until its job is taken: the app's server may be
+  building it, which `must-fail-overlap` forgets. One whose deployment was kept ready still counts while a server is at
+  work on it, which `must-fail-kept` forgets. `crates/application/src/helping_walk_tests.rs` walks this claim,
+  `NeverBoth` and `EventuallyEnds` over the code, in every order of five steps, with both ways a deployment and its job
+  may disagree.
+- `EventuallyEnds`: every deploy that has a job ends, ready or failed, whatever its build servers do; `must-fail-waits` has an app's
   server without `build` wait for the prebuild while every build server is away, and `must-fail-queued` has one that
   carries it wait for a prebuild that is only queued while every other server is at work or away.
 
@@ -200,9 +211,11 @@ What `EventuallyEnds` rests on: the app's server is free again in the end. For o
 at work, or away, for good. One without it waits, as before, for a prebuild that is queued for servers at work, so there each
 of them is taken to finish its other work in the end.
 
-`BuildServersTwoMC` has the two deploys apart, with fewer comings and goings and only an app's server that carries `build`:
-with one that does not as well it held too, and took five times as long. How far the models go: the app stays on its server, and one that is not
-placed yet is left out (decision 0094).
+`BuildServersTwoMC` has the two deploys apart, with fewer comings and goings. In `BuildServersSlipsMC` the older one's
+deployment and job disagree once (`Slips`): its job was never queued, or it is queued again and the deployment is kept
+ready by a report that was only late. `must-fail-lost` has the first count for good, and `must-fail-over` has a server that
+hands its builds over hold the job of the second for good: no newer deploy is built then. How far the models go: the app stays on its
+server, and one that is not placed yet is left out (decision 0094).
 
 ## What `Replicas` claims
 
@@ -301,8 +314,13 @@ notice a repeat.
 ## What `AgentUpdate` claims
 
 - `BadNeverPassesCanary`: a bad release never passes its current rollout stage.
-- `NoStageSkipped`: no stage is passed before every server it reached that still calls in and asks for work has taken
-  the release, but for those of a team it is held back from.
+- `NoStageSkipped`: no stage is passed before as many servers run the release as it reaches, but for those of a team it
+  is held back from. They are the very ones it reaches, unless one of those never asks for work or the control planes
+  were out of reach: others may stand in then.
+- `EachStageLastsItsHour`: no stage is passed while a server it waited for has not run the release for an hour.
+- `NobodyBeyondInTheHour`: no server beyond the stage takes the release while one that runs it is in its hour.
+- `NotFinishedInTheHour`, `LastStageLastsAnHour`: the rollout has not finished while a server that took the release before
+  that is in its hour, nor within an hour of its last stage's beginning.
 - `OneTeamDecidesForItself`: one team's servers alone, whatever they say of the release, however many they are and
   whenever they say it, never halt the rollout for another team's servers and never send one back.
 - `FinishedStays`: once the rollout has finished, only the kill switch halts it, and a server that then takes the
@@ -321,15 +339,19 @@ notice a repeat.
 What it does not claim: that no server takes the release once it is halted. An answer to take it may be on its
 way as the kill switch is pressed; that server takes it, and is told to go back at its next claim. Nor that a bad
 release is caught when the agent's own checks pass it: "bad" is a release that fails them or does not start. Nor how
-long anything takes: the hour a stage waits for a server that never asks, and the hour with nobody taking the release
-that says a rollout has finished, are the code's (`QUIET_SECONDS`). Nor that two teams whose servers both lie are not
+long anything takes: that a server's hour and the quiet one pass is a step here, and how long they are is the
+code's (`SOAK_SECONDS`, `QUIET_SECONDS`). It takes for granted that a server that asks for work does so within an hour of
+its stage's beginning while a control plane is there. Nor that two teams whose servers both lie are not
 one person: they halt a rollout that has not finished, when they are a quarter of the teams that took it.
 
 `AgentUpdateMC.must-fail.cfg` advances a stage once its servers have the release, without waiting for their
 health reports: a bad release gets past the canary. `Rollout::advance` waits for every updated server to
 report healthy. `AgentUpdateMC.must-fail-eager.cfg` is the first version of `advance`, which waited only for the
 servers that had taken the release: once the canary was healthy, the early stage was passed before any early
-server had tried it. `advance` now waits for every server the stage reaches. `AgentUpdateMC.must-fail-lost.cfg` writes back what a control plane read, changed, over whatever
+server had tried it. `advance` now waits for every server the stage reaches. `AgentUpdateMC.must-fail-no-hour.cfg`
+is `advance` before 23 December 2026: a stage moved on as its servers called in. `AgentUpdateMC.must-fail-quiet-from-take.cfg`
+adds the hour alone: the quiet hour, counted from the last take, is over before it, so whoever asks takes the release beyond
+the stage. `AgentUpdateMC.must-fail-lost.cfg` writes back what a control plane read, changed, over whatever
 another wrote since: an advance read before the kill switch is written after it, and the rollout runs on. The
 store changes a rollout by compare-and-set. `AgentUpdateMC.must-fail-answer.cfg` tells a server to take the
 release whether or not the record took it: the kill switch pressed in between leaves a server on the release that
@@ -339,7 +361,9 @@ answered it, or that had no one to call, halts a release that runs everywhere.
 `AgentUpdateTeamsMC.must-fail.cfg` is the rule before 21 December 2026: one unhealthy server halted the rollout for
 every team's, whenever it took the release, so any team's server could send every other's back from a release they had
 long run. `AgentUpdateTeamsMC.must-fail-idle.cfg` waits for a server a stage reaches as long as it calls in: one that
-never asks for work keeps the release from everyone.
+never asks for work keeps the release from everyone. `AgentUpdateTeamsMC.must-fail-finishes-at-once.cfg` lets the quiet
+hour in which others stood in for such a server count for the last stage it opens: the first server to take the release
+there finishes the rollout, and no failure after it halts anything.
 
 ## What `AgentRelease` claims
 
@@ -461,6 +485,34 @@ of which counts its own orders; wildcard certificates; renewals, which go by no 
 forgets its refusals; and a name with no word that the router's lookup finds here, which is asked for on the ladder of
 decision 0018 as before.
 
+## What `EdgeCertificates` claims
+
+- `NeverFiveAnHour`: no five orders of the name are refused in any 60 minutes, however often the address moves. Two in
+  the same step of time count as two.
+- `AsksAtNewWord` (a property of every step): a router whose table names another server than it did when its last
+  refused order began asks at its next look, unless four were refused in the last hour: time never moves on over it. A
+  table that names no server ends no wait.
+- `AsksWhereItRests` (a property of every step): so does one whose table names the server the address rests at, if the
+  address did not rest there when that order began.
+- `CertificateComes`: once the address rests at a server that passes challenges on, the router holds the certificate.
+
+The word is the server the router's table names in `edge_at`: where the provider was last read to have the address, and
+none while it is being moved. After a refusal the router waits a minute, and 20 minutes after each later one in a row,
+unless a new word comes. In the model a step of time is 10 minutes, so an hour is 6 steps, a later wait 2, and the first
+wait, a minute, less than one: 0. `EdgeCertificatesMC.must-fail-waits.cfg` is the router before this rule: the address is
+at a server that works, the table says so, and the router still waits out an order refused at a dead one. In
+`EdgeCertificatesMC.must-fail-answered.cfg` the refusal remembers the word of when the answer came, so an order that was
+under way as the address moved is waited out. `EdgeCertificatesMC.must-fail-accepted.cfg` gives the word at the
+provider's yes: the orders it sets off are refused at the old server, and no newer word comes once the address has moved.
+It breaks `AsksWhereItRests` alone, as each order was asked under the word the table still has.
+`EdgeCertificatesMC.must-fail-uncapped.cfg` counts no hour, and an address that moves often gets five orders refused.
+
+Not claimed, because it does not hold: that the certificate comes soon after every move. A name refused four times in the
+last hour waits until the first of them is an hour old. Not modelled: a table older than the word, whose router may miss
+that the address left a server and came back, and then waits its refusals out, as one cut off does; a router started
+again, or a host that left the table and came back, both of which forget their refusals; several servers that ask for one
+name, each of which counts its own; a server that dies or recovers under the address; wildcards; and renewals.
+
 ## What `Uptime` claims
 
 - `OneCheckAMinute`: a project's production is checked once a minute, however many control planes run the loop.
@@ -509,6 +561,89 @@ someone who left keeps getting in for hours. `MembershipRefreshMC.must-fail-stal
 length signed from whatever the session read: each new grant carries the organisation they left, so short grants
 alone are not enough. Checked by hand while writing it, not kept: that people do get in, and that someone who leaves
 and joins again gets back in once they sign in again.
+
+## What `KeptAnswers` claims
+
+- `OnlyThisSignIns`: no tab draws an answer that was kept under another sign-in than the one the browser has now.
+- `OnlyTheTeamTold`: once the control plane has told a tab which team its session acts for, or that it is on none, the
+  tab shows no answer of another team, kept or fresh. That holds for what already showed when it was told.
+- `OnlyTheTeamSaid`: once a tab has dealt with an answer that names the team, or says there is none, nothing that was
+  asked for before it is kept of another team under the browser's mark, however late it comes and in whichever tab.
+- `NeverOlder`: an answer never takes the place of a kept one whose question was asked after its own.
+- `NothingHeldBack`: an answer is shown when it comes under the mark its question was asked under, or under none if there
+  was none, and no newer one has named the team. The claims above say only what is never shown, so a dashboard that
+  shows nothing would keep them all.
+- `GoneInTheEnd`: once a sign-in was signed out of, replaced by another, or said by the control plane to be over, what
+  was kept from it goes and stays gone, the word on its team too, as soon as a page of the dashboard is opened after
+  the last write. That holds too for what another tab wrote just after the sign-out.
+
+Each rule below names the action of `KeptAnswers.tla` it puts in words. Where the two differ, the model is right.
+
+What the control plane has to keep:
+
+1. Each sign-in gives the browser a new mark, together with the session's cookie, also when the same person signs in
+   again. No mark is ever used twice (`SignIn`).
+2. Signing out clears the mark, and so does the answer that the session is over (`SignOut`, `Refused`). That answer may
+   come late and clear the mark of somebody who signed in since: they lose what is kept, and are drawn nothing that was
+   kept of anybody else's.
+3. Nothing but a sign-in sets a mark. `KeptAnswersMC.must-fail-mended.cfg` has an answer set one that is missing: it
+   comes after its person signed out, their mark is back, and the browser draws their answers. A browser without a
+   mark keeps nothing, and draws nothing that was kept, until its next sign-in, which is 12 hours away at most. The
+   answers that come it still shows.
+4. Every answer the dashboard shows or keeps names the team it was made for (`Answer`). Only `auth.whoami` does today.
+   `KeptAnswersMC.must-fail-guessed.cfg` takes the others to be of the team heard last: an answer on its way while its
+   member was moved passes for the other team's. Not keeping such an answer is not enough, as it is shown all the same.
+
+What the dashboard has to keep:
+
+1. Keep an answer under the mark the tab read before it asked, with the team it names and the time it was asked, never
+   under a login (`Ask`, `Write`). `KeptAnswersMC.must-fail-login.cfg` draws what was kept before the same person signed
+   in again.
+2. When the answer comes, look at the mark again (`Arrive`). If it is not the one read before the question, drop the
+   answer: neither shown nor kept. `KeptAnswersMC.must-fail-unlooked.cfg` keeps one person's late answer as the next
+   one's. With no mark then and none now, the answer is shown, and not kept, nor is its word on the team (rule 10):
+   `KeptAnswersMC.must-fail-markless.cfg` drops it, and a browser that signed in before there were marks shows nothing.
+   That the session is over is acted on whatever the mark says (`Refused`): that answer has cleared the mark itself,
+   before a script can look.
+3. Reading what is kept and writing it back is one step across tabs, and the write gives way to a kept answer to the
+   same question that was asked for later (`Write`). `localStorage` alone does not give that step, as the HTML standard
+   promises no lock between tabs: hold one around both, a Web Lock for example. In
+   `KeptAnswersMC.must-fail-unlocked.cfg` the older of two answers lands on the newer one.
+4. Before drawing what is kept, look at the mark in the same go (`Draw`). Draw only what was kept under it, and without a
+   mark nothing. A tab that was told its team draws only what is of that team, and one told "none" (rule 9) nothing.
+5. A tab that finds another mark than it began with, or none where it had one, begins afresh with what it found: it
+   forgets its team and clears what it shows (`ReadMark`).
+6. Whoever reads the mark removes what is kept under another, and everything when there is no mark. Every page reads it
+   first of all (`Load`, `ReadMark`). The tab that signs out is not enough: in `KeptAnswersGoneMC.must-fail-signer.cfg`
+   another tab writes just after it, and that stays for good.
+7. The newest question's answer says which team it is, for the whole page. An answer to an older question that names
+   another team is dropped: neither shown nor kept, and it takes nothing down (`Arrive`).
+8. When the newest question's answer names a team, everything the page shows of any other is taken down at once,
+   whichever answer it is: `auth.whoami` is enough (`Arrive`). That holds too for the first answer a page gets, for what
+   it had drawn from what was kept. In `KeptAnswersMC.must-fail-left.cfg` each part of the page waits for its own next
+   answer, and the old team's projects stand there after the tab was told the new team.
+9. A 403 from `auth.whoami` says that the session is on no team (removed from the only one, asked onto one, too new). It
+   is an answer that names the team "none", so rules 2, 4, 7, 8 and 10 hold for it (`Answer`). The sign-in and its mark
+   are still the same, so nothing else catches this: `KeptAnswersMC.must-fail-stays.cfg` takes it for an error, and what
+   was kept of the team stays. A 403 from another operation may only mean that this person may not do that: it says
+   nothing here.
+10. Keep the newest word on the team beside the answers: the mark it was asked under, the team or "none", and the time
+    it was asked (`Write`). A newer word that names another team removes every kept answer of the old one, in the same
+    step under the lock of rule 3. An answer older than that word is kept only if it is of the team the word names. In
+    `KeptAnswersMC.must-fail-forgotten.cfg` the answers go but the word is not kept, and a late answer brings the old
+    team back. The word goes with the mark, as the answers do (rule 6).
+
+Taken as given: a tab reads the mark at once; the tabs share one clock, so the times they asked at can be compared;
+looking at the mark and at what is kept, one right after the other, is one step for drawing. So is reading the mark and
+removing what is kept under another: do both under the lock of rule 3. Not taken as given: that nothing happens between
+looking at the mark and writing. No lock holds the mark still, and the claims hold all the same.
+
+Not modelled: what already stands on a page nobody touches after somebody signs out in another tab. Without a mark such
+a page cannot tell that anybody did, so an answer that was on its way to it is shown there too. Not promised: a page
+that has not been told its team yet may draw the team its member was on before, or was removed from, until one tab of
+the browser has dealt with an answer that says so. A tab closed between hearing that and writing it down leaves it to
+the next page, which asks `auth.whoami` again. One answer is followed on the screen and where it is kept; any other
+answer of the page or the browser is there for what it says of the team, which is one for all of them.
 
 ## What `AskedAtGitHub` claims
 
@@ -804,7 +939,7 @@ but the relief's label, and its app lands on a server that a person said takes i
 For evening out, `AutoscalerMC.must-fail-even.cfg` moves an app whenever the other server is emptier: a server's only app
 goes to the empty one and, a day later, back, for ever. `AutoscalerMC.must-fail-even-unchecked.cfg` books a decision without
 looking again: two instances each move an app, and the emptiest server becomes the fullest. So the booking asks the rule again
-under the lock `MoveStore::book` holds. `AutoscalerMC.must-fail-even-again.cfg` does not let an app rest whose move was
+under the pool's lock, in `MoveStore::book_even`. `AutoscalerMC.must-fail-even-again.cfg` does not let an app rest whose move was
 cancelled: it comes first again at once, and no other ever moves.
 
 Every model the PRD lists is written: lifecycle, alias swap, auth session, agent update and autoscaler, plus
@@ -863,6 +998,47 @@ in with the new one: a revocation or a later rotation can remove the new key fir
 `SshKeyMC.must-fail-noundo.cfg` leaves a losing rotation's key on the server. `SshKeyMC.must-fail-removefirst.cfg`
 removes a revoked key from the server before forgetting it, so the store holds a key the server no longer honours.
 
+Not modelled: a one-time password. An install with one adds the line of the key it read, so a person who revokes or
+rotates in that moment can be left with a line on the server whose private half Weft no longer holds. A turn that gives
+the key up (`SshKeyGivenUp`, below) cannot cause that: it gives nothing up while an install runs.
+
+## What `SshKeyGivenUp` claims
+
+Weft gives a key up by itself, in one step of the store, when it is due: the team has not said to keep it,
+`install_keys.sealed` is past the key's mark, no install over SSH runs, and the newest one does not stand against it
+(decision 0251). What must never happen is said in what the model remembers for itself (which installs' agents have
+called, which installs were made before a revocation), not in the stamps the rule goes by.
+
+- `InstallKeepsItsKey`: Weft itself never gives up a key an install over SSH has still to sign in with. A person's
+  revocation or rotation may end an install, as before. `must-fail-while-running`, `must-fail-two-steps` (an install
+  begins between the look and the forgetting), `must-fail-begin-blind` and `must-fail-overdue-early` break it.
+- `KeptStays`: nor one the team said to keep, from the moment the install that said so begins. The choice stays when one
+  held key replaces another, and ends when the key is revoked. `must-fail-keep-lost` breaks it.
+- `NewKeyWaits`: nor one `rotate-key` made after a revocation, until the agent of an install made after that revocation
+  has called with the server's own key. `must-fail-no-mark` breaks it, and so does `must-fail-mark-used`: an install made
+  before the revocation, whose agent first calls after `rotate-key`, costs the server its new key.
+- `ProvenFirst`: nor one while the newest install over SSH has failed, or has worked and its agent has not called with
+  the server's own key, and no newer install's agent has either. `must-fail-after-failed` breaks it.
+- `NeverLockedOut` and `OthersKept`, as in `SshKey`. `TidyBeside` is its `Tidy` beside the turns: a key given up is off
+  the server too, unless Weft could not reach the server or the control plane stopped before it took the line off.
+- `AllEnd`: every run ends. `DueGoes`: a key that goes on being due is forgotten. `OrdinaryGoes`: the rule shuts out no
+  ordinary install. One made after the key was stored, the newest there is, which worked if it was over SSH and whose
+  agent then calls with the server's own key, ends with no key held, unless the team said to keep it.
+  `SshKeyGivenUpTwoMC.must-fail-never-overdue.cfg` breaks it: an install cut off counts as running for ever.
+  `SshKeyGivenUpRotatedMC.must-fail-mark-moved.cfg` does too: replacing a held key moves its mark, so the install before
+  it counts no more and the new key stays. Only a configuration without a revocation can show that.
+
+There is no clock: an install that never said how it ended counts as failed at any moment after it can no longer sign in.
+Not modelled: a one-time password (above); control planes whose clocks differ (decision 0251); and a call the old agent
+sent before the server was installed again, which can count for the new agent once that one's install key is accepted
+(`InstallKey` has it). "That revocation" is the one the rotation saw. In the moment between the stamp a rotation takes and
+its storing the key, another rotation, an install made and another revocation can all fit: that install then counts as
+later than the key. No configuration has more than one rotation, so none reaches it; TLC finds it with two rotations
+and two revocations.
+
+Nor is it claimed that the agent on the server can still call when the key goes: an older install over SSH whose script
+runs last, after a newer install's agent has called, leaves one that is refused (decision 0251 says why the rule stays).
+
 ## What `Moves` claims
 
 - `OneLiveInstance`: the app never runs on two servers. The target starts it only once the placement has moved,
@@ -914,6 +1090,10 @@ or started: the move says the app is on a target it has left, and would end done
 - `DrainEmpties`: a drain empties its server, unless what is left there can run nowhere else.
   `UnroutedMovesMC.must-fail-unseen.cfg` leaves every step to the agents' reports: the drain stops at an app no routing
   table names.
+- `DrainEnds`: a drain that cannot empty its server ends with the server taking apps again.
+- `BooksWhatCanGo`: no move is booked for an app whose only build is on the server it would leave.
+  `UnroutedMovesMC.must-fail-unasked.cfg` books by room alone. A test in
+  `crates/application/src/only_builds_tests.rs` holds every booking to it.
 - `KeepsItsOnlyBuild`: an app whose only build is on the server it leaves stays there.
   `UnroutedMovesMC.must-fail-only.cfg` never looks, and `UnroutedMovesMC.must-fail-building.cfg` moves an app while its
   first build is under way.
@@ -1028,6 +1208,40 @@ holds the routers to it. Not modelled: a server whose address the tables do not 
 authority's challenge, which routers ask one another for over plain HTTP always: one from an edge server's address is
 answered, never passed on, held by
 `answers_a_challenge_another_edge_servers_router_asks_for_whosever_turn_it_is` in the same file.
+
+## What `MovedCertificates` claims
+
+- `EndsWhereCertified`: while the old server's agent has never gone quiet and the 24 hours are not over, a visitor's TLS
+  ends at a server with a certificate for the app. `MovedCertificatesMC.must-fail-placed.cfg` leads visitors to where the
+  app is placed: from the switch they are refused at a new server that has only begun to ask for its certificate.
+  `MovedCertificatesMC.must-fail-holder.cfg` has a new server that holds the edge address answer from the booking on.
+- `NoneRefused`: no visitor is refused because no server on the way knows the app any more. In
+  `MovedCertificatesMC.must-fail-ended.cfg` the ten minutes run from the names' move alone, which a pass records though
+  the move is not led: the old server forgets the app while visitors are still led there.
+  `MovedCertificatesMC.must-fail-reread.cfg` records that the names have moved by a lead it reads after it has published
+  the old address: the ten minutes pass with the names still at the old server.
+- `NeverPassedTwice`: no server is passed the same challenge by another twice, so none goes round. In
+  `MovedCertificatesMC.must-fail-bounced.cfg` the new server passes one it cannot answer back to the old one.
+- `MoveEnds`: a move ends, whatever the authority does, if its 24 hours pass while it waits.
+  `MovedCertificatesMC.must-fail-endless.cfg` has no limit, and an authority that always refuses keeps it for good.
+- `CertificateComes`: an authority that answers in the end has given the new server its certificate, though the 24 hours
+  never pass: the old server passes the challenge on.
+- `DeadLeadsNobody`: nobody goes on being led to an old server that died, though the 24 hours never pass.
+  `MovedCertificatesMC.must-fail-quiet.cfg` waits for them.
+
+Each broken version is checked against the one claim it is there for.
+
+Two things do not hold, and are not claimed. A new server that holds the edge address gets a challenge twice while the
+move is not led: from outside, as the holder, and then from the old server. It is answered or ends there. And an old
+server whose agent alone is cut off is led away from while its router still serves, so a visitor may be refused until the
+new server has its certificate. Asking that router first, as a failover does, would be worse: its table may be from before
+the switch, and then it holds every visitor and passes no challenge on until the 24 hours are over.
+
+Not modelled: the steps before the switch, a cancelled move, and the new server's start and death, which are `Moves`'s;
+the times between refused orders (`CertificateOrders`, and `EdgeCertificates` of #479); the edge address moving at the same
+time; names passes that cross (`Names`); wildcards and renewals; a holder cut off from the control plane for longer than
+ten minutes; a custom domain on the old server's own address; routers with no channel between them; and an old server that
+says nothing of a certificate, whose move is led at its switch.
 
 ## What `EdgeGivenBack` claims
 
@@ -1199,9 +1413,12 @@ apps and two ports (14,066 states), with the same answer.
 
 The agent connects to the port and then reads whose socket listens there, and the two are a step apart: what answered
 may have let go of the port between them. It then asks again. `AppPortsMC.must-fail-trusting.cfg` is the agent as it was
-until #303, which took that answer for the app's: visitors were sent to a port nothing listened on. Not modelled: an app
+until #303, which took that answer for the app's: visitors were sent to a port nothing listened on.
+`AppPortsMC.must-fail-refused.cfg` is an agent that is not root as it was until #582: refused what an app that ended had
+open, it could not tell whose socket it was, and took another program's for the app's. Not modelled: an app
 that never listens (the start timeout ends it, and it is down), how many ports are tried before a start fails, and a
-server whose tables cannot be read, where the agent cannot tell whose socket it is and takes the answer for the app's.
+server whose tables cannot be read, or an app that runs and whose open files are not the agent's to read, where the agent
+cannot tell whose socket it is and takes the answer for the app's.
 
 ## What `SecretKey` claims
 
@@ -1392,17 +1609,66 @@ told yes, which is why a move has a lock. Taken as given: a mover's calls with t
 promised: a mover that is gone after it took the old label off leaves the item with no state label, which its answer names
 if it can still give one.
 
+## What `FactoryRestarts` claims
+
+- `StartedInTheEnd`: whatever starts slip and wherever the script is stopped, an agent has the pull request in the end.
+- `OneAtWork`: never two agents that claim are at work on the commit, also when a late one claims while the label is being
+  put on again.
+- `OncePerLostStart`: a label is only taken off to be put on again when it was on for 45 minutes, so the script and the
+  coordinator never both do it for one lost start.
+- `NotPutBack`: what an agent took off stays off.
+
+`FactoryRestartsMC.must-fail-never.cfg` has no scheduled run, and nobody makes up for the second lost start.
+`FactoryRestartsMC.must-fail-forgets.cfg` leaves a label off that a stopped run took off.
+`FactoryRestartsMC.must-fail-alone.cfg` looks for no lock but its own account's, and script and coordinator both go on.
+`FactoryRestartsMC.must-fail-unread.cfg` does not read label and claim again once it has the lock.
+`FactoryRestartsMC.must-fail-blind.cfg` claims without a look at the locks, and
+`FactoryRestartsMC.must-fail-late.cfg` without a look at when the label was put on: either way the label is put on again after
+the claim was made, which ends it, and the next agent claims too. `FactoryRestartsMC.must-fail-keeps.cfg` leaves the claim
+of an agent that GitHub did not answer, which the script takes for one at work. `FactoryRestartsMC.must-fail-any.cfg` puts
+back a label whoever took it off.
+
+Taken as given: GitHub runs the script again in the end, one run at a time, and ends a run after five minutes; the
+coordinator asks for the label within ten minutes of its look, and its calls with the lock end within ten more; not every
+start slips. Not modelled: an agent that claimed and then ended without moving the item or taking its claim back, and one
+still at work after the hour a claim lasts, both the coordinator's to see; the reviewer beside QA, which claims nothing;
+and a label put on or taken off by hand, without the lock.
+
 ## What `FactoryMerge` claims
 
 - `OnlyWhatItLookedAt`: `main` gets no commit but the one the merger looked at and found allowed.
+- `NeverPastAStop`: nor does it get one while a `stop-all`, or a label that gives the pull request to another agent, was
+  there at the last question the merger asked before the merge. One that came while it waited for CI counts.
 - `Merged`: a pull request that may merge and stops changing is merged, while no `stop-all` is open.
 
 `FactoryMergeMC.must-fail.cfg` merges the pull request without naming a commit, and a push after the look goes in unseen.
 `FactoryMergeMC.must-fail-once.cfg` does not look again after GitHub refused, and the newer commit stays though it passed.
+`FactoryMergeMC.must-fail-stale.cfg` merges as soon as the CI it waited for passed, and goes past a `stop-all` opened since.
 
 Taken from GitHub: it refuses a merge that names another commit than the newest. Not modelled: a label or a comment that
 arrives after the look, which GitHub does not hold a merge to, and a force-push away and back within one look, which only
 somebody who may write to the branch can make.
+
+## What `WarmDependencies` claims
+
+- `OnlyWholeUnpacked`: a session never unpacks a file that is not whole.
+- `NeverReplaced`: a whole file is never replaced by another under the same name. One goes only as old, removed by a run
+  that put up a file with another name.
+- `SendsUndisturbed`: no run removes a file that another is still sending.
+- `KeepsItsOwn`: no run removes the file it has just put up.
+- `NewestIsThere`: once `main` rests and its last run is not cut off, a whole file for `main`'s newest state is there and
+  stays, also when an earlier run was cut off while sending.
+- `SessionGoesOn`: a session unpacks a file or builds without one. It never waits for a run.
+
+`WarmDependenciesMC.must-fail-together.cfg` lets runs put up at the same time: one takes the file another is still sending
+for a broken-off one, and removes it. `WarmDependenciesMC.must-fail-halves.cfg` takes a broken-off file for one that is
+there, and the whole one is never made. `WarmDependenciesMC.must-fail-unchecked.cfg` has the session unpack what it got
+without looking. In `WarmDependenciesMC.must-fail-asks-early.cfg` a run asks before its turn: an older push's run that was
+slower to ask takes the newest one's place, or the file a run found is removed as old by the run before it.
+
+Taken as given, though GitHub does not promise it: runs begin to wait in the order of their pushes. Taken from GitHub: of
+the runs that wait in a `concurrency` group only the newest stays, and a release refuses a name it has. Not modelled: an
+old run started again by hand, and what is inside a file. What is attested is a whole file, so being whole stands for both.
 
 ## What `LiveLook` claims
 
@@ -1419,3 +1685,16 @@ answer to it.
 
 Taken from GitHub: Deploy runs go one at a time, and a run's number grows with its start. Taken as given: an older commit
 never goes out after a newer one (`not-older.sh`). Not modelled: a person who runs a workflow again.
+
+## What `ScenarioClouds` claims
+
+- `OnlyItsOwn`: a scenario's account never holds a server the autoscaler added, whenever its pass falls and however long
+  the pass takes.
+- `Ends`: a scenario does not wait for the autoscaler.
+
+`ScenarioCloudsMC.must-fail.cfg` turns the account off a call after it is connected, and a pass falls between the two.
+`ScenarioCloudsMC.must-fail-kept.cfg` has the test server call in first and leaves the account after the scenario: a pass
+reads it once the server is quiet, and adds its server to the next scenario's account.
+
+Taken as given: a pass's two reads, of the account and of the servers, are less than half a minute apart. The end of each
+scenario holds the steps to `OnlyItsOwn`: it fails if the activity log says the autoscaler did anything since it began.

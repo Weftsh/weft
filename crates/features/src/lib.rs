@@ -25,6 +25,8 @@ mod answers;
 #[cfg(test)]
 mod browser;
 #[cfg(test)]
+mod only;
+#[cfg(test)]
 mod scripted;
 #[cfg(test)]
 mod snapshots;
@@ -38,6 +40,7 @@ mod run {
     use cucumber::World as _;
     use cucumber::writer::Stats as _;
 
+    use crate::only::Only;
     use crate::world::Weft;
 
     /// What this process holds in memory, as Linux counts it (`VmRSS`); nothing elsewhere.
@@ -51,18 +54,18 @@ mod run {
     fn every_user_promise_in_specs_features_holds() {
         let features = concat!(env!("CARGO_MANIFEST_DIR"), "/../../specs/features");
         // `WEFT_FEATURE=replicas` runs only the features whose file name holds it: the quick loop on one.
-        let only = std::env::var("WEFT_FEATURE").unwrap_or_default();
+        let only = Only::named(&std::env::var("WEFT_FEATURE").unwrap_or_default());
+        let asked = only.clone();
+        // Scenarios run side by side, and one of them reads what the control plane logs.
+        weft_testkit::heard_on_every_thread();
         let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build().unwrap();
         let summary = runtime.block_on(Weft::cucumber().with_default_cli().fail_on_skipped().filter_run(
             features,
             move |feature, _rule, scenario| {
-                let named = feature.path.as_ref().and_then(|path| path.file_name()).and_then(|n| n.to_str());
-                named.is_some_and(|name| name.contains(only.as_str()))
-                    && !feature.tags.iter().chain(&scenario.tags).any(|tag| {
-                        tag == "pending"
-                            || tag == "browser"
-                            || crate::scripted::SCRIPTED.iter().any(|(scripted, _)| tag == scripted)
-                    })
+                feature
+                    .path
+                    .as_deref()
+                    .is_some_and(|path| asked.runs(path, feature.tags.iter().chain(&scenario.tags)))
             },
         ));
         let unfit = crate::answers::unfit();
@@ -74,6 +77,8 @@ mod run {
             summary.parsing_errors(),
             summary.hook_errors()
         );
+        let nothing = only.ran_nothing();
+        assert!(nothing.is_none(), "{}", nothing.unwrap_or_default());
         let held = memory_held_mb();
         assert!(
             held < 2_048,

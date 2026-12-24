@@ -14,6 +14,7 @@ use weft_domain::{GitHubUser, Invitation, LocalPath, Member, Membership, TeamId}
 use super::cli_login::session;
 use super::pages::{escape, form_field, going_on, page, query_value};
 use crate::audit;
+use crate::errors::because;
 use crate::state::{AppState, Stores};
 
 /// How many of a team's members the page names; the rest are counted.
@@ -170,8 +171,12 @@ async fn answer<S: Stores>(State(state): State<AppState<S>>, headers: HeaderMap,
     let team = form_field(&body, "team").and_then(|team| TeamId::parse(&team).ok());
     let own = team.is_none() && form_field(&body, "own").is_some();
     // Asked for once more, by a second click or by hand, it is no news to the team they are on.
-    if own && state.accounts().memberships(&user.account()).await.is_ok_and(|on| !on.is_empty()) {
-        return go_on(&next);
+    if own {
+        match state.accounts().memberships(&user.account()).await {
+            Ok(on) if on.is_empty() => {}
+            Ok(_) => return go_on(&next),
+            Err(error) => return unavailable(&error, &next),
+        }
     }
     let on = match team {
         Some(team) => state.accounts().join(&user.account(), &team).await,
@@ -201,7 +206,7 @@ async fn joined<S: Stores>(state: &AppState<S>, on: &Membership) {
 }
 
 fn unavailable(error: &AccountError, next: &LocalPath) -> Response {
-    said(StatusCode::SERVICE_UNAVAILABLE, "Not joined", &error.to_string(), next)
+    because(error, said(StatusCode::SERVICE_UNAVAILABLE, "Not joined", &error.to_string(), next))
 }
 
 #[cfg(test)]

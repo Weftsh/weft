@@ -60,6 +60,9 @@ impl ServerStore for ReadBeforeAnotherPlaced {
     async fn place(&self, p: Placement) -> Result<Option<Placement>, ServerStoreError> {
         self.0.place(p).await
     }
+    async fn place_regardless(&self, p: Placement) -> Result<Option<Placement>, ServerStoreError> {
+        self.0.place_regardless(p).await
+    }
     async fn stand(&self, s: &ServerId, f: Standing, t: Standing, k: bool) -> Result<bool, ServerStoreError> {
         self.0.stand(s, f, t, k).await
     }
@@ -91,6 +94,20 @@ impl ServerStore for ReadBeforeAnotherPlaced {
 impl MoveStore for ReadBeforeAnotherPlaced {
     async fn book(&self, booking: Move) -> Result<bool, ServerStoreError> {
         self.0.book(booking).await
+    }
+    async fn book_even(
+        &self,
+        booking: Move,
+        seen: &weft_domain::autoscale_even::EvenSeen,
+    ) -> Result<bool, ServerStoreError> {
+        self.0.book_even(booking, seen).await
+    }
+    async fn last_move(
+        &self,
+        p: &ProjectId,
+        e: weft_domain::EnvTarget,
+    ) -> Result<Option<Move>, ServerStoreError> {
+        self.0.last_move(p, e).await
     }
     async fn advance(
         &self,

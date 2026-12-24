@@ -15,6 +15,7 @@ pub mod app_states;
 pub mod authorized_keys;
 pub mod background_jobs;
 pub mod billing;
+pub mod billing_events;
 pub mod blobs;
 pub mod bounded;
 pub mod build_cache;
@@ -27,6 +28,7 @@ pub mod clouds;
 pub mod commands;
 pub mod compute;
 pub mod config;
+pub mod control_plane_log;
 pub mod deployments;
 pub mod disk_writes;
 pub mod dns;
@@ -89,6 +91,7 @@ pub use billing::{
     BillingError, BillingProvider, BillingStore, BillingStoreError, CheckoutSession, CheckoutState,
     MOST_WAIT_FOR_BILLING, NewCheckout, Subscription,
 };
+pub use billing_events::{BillingEndpoint, BillingEvents, BillingEventsError, EVERY_EVENT};
 pub use blobs::{BlobInfo, BlobStore, Listed, SignedFor, SignedUrl, signed_until};
 pub use bounded::{
     AtMost, MOST_ANSWER, MOST_PAGES, MOST_REFUSAL, Unread, at_most, copy_at_most, read_at_most, text_at_most,
@@ -103,6 +106,7 @@ pub use clouds::{CloudStore, CloudStoreError, Disconnected, LimitSet, Reserved};
 pub use commands::{CommandError, CommandOutcome, CommandRunner, CommandSpec, dependency_programs};
 pub use compute::{ComputeProvider, FloatingAddress, Machine, NewMachine, OfferedSize, ProviderError};
 pub use config::{ConfigError, ConfigSource, FrameworkDetector, LARGEST_REPO_FILE, RepoFiles};
+pub use control_plane_log::{ControlPlaneLog, ControlPlaneLogError};
 pub use deployments::{DeploymentStore, DeploymentStoreError, Routed, Standing};
 pub use disk_writes::{DiskWriteStore, DiskWriteStoreError};
 pub use dns::{Allowance, Dns, DnsError, DnsListing};

@@ -42,6 +42,11 @@ pub struct AppLoad {
     pub memory_mb: u64,
     /// Whether it may move: not a production a custom domain reaches by this server's address (decision 0071).
     pub movable: bool,
+    /// The custom domain that reaches it by this server's address, where one does: the first by name.
+    pub pinned_by: Option<String>,
+    /// Asked, it may not move to even servers out now, and why (decision 0246): that alone, so a busy server may still
+    /// give it up.
+    pub passed_over: Option<PassedOver>,
     /// Whether it may spread to another server (decision 0178): only ever a production anyone may reach, not moving.
     pub may_spread: bool,
     /// Whether it runs here as a spread of a production whose home is another server: it never moves, and counts as
@@ -53,6 +58,17 @@ pub struct AppLoad {
     pub p95_us: Vec<u64>,
     /// The CPU time it used on this server over the last `sustained_minutes`, in milliseconds.
     pub cpu_ms: u64,
+}
+
+/// Why an app that was asked may not move to even servers out now (decision 0246).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PassedOver {
+    /// It moved within the policy's rest.
+    Moved,
+    /// A move of it was cancelled within the policy's rest.
+    Cancelled,
+    /// A deployment routed as it came from a folder: no other server is known to have its build.
+    Folder,
 }
 
 impl AppLoad {

@@ -6,8 +6,9 @@
 use weft_domain::{ProjectId, ServerId, Spread, SpreadEvent, SpreadPhase, TeamId, Timestamp};
 use weft_ports::{ServerStoreError, SpreadStore};
 
-use crate::moves::{holds_room, in_flight, under_way};
+use crate::moves::{in_flight, under_way};
 use crate::pool::locked;
+use crate::room::taken;
 use crate::servers::unavailable;
 use crate::{PgStores, corrupt, millis, readable, timestamp};
 
@@ -109,11 +110,9 @@ async fn may_spread(
     sqlx::query_scalar(concat!(
         "SELECT EXISTS (SELECT 1 FROM servers t JOIN servers h ON h.id = $3 \
          WHERE t.id = $2 AND t.team = $4 AND h.team = $4 AND t.standing = 'active' AND t.last_seen > $5 \
-         AND (t.memory_mb IS NULL OR $6 \
-              + (SELECT COALESCE(SUM(memory_mb), 0) FROM placements WHERE server = $2) \
-              + (SELECT COALESCE(SUM(memory_mb), 0) FROM moves WHERE to_server = $2 AND ",
-        holds_room!(),
-        ") + (SELECT COALESCE(SUM(memory_mb), 0) FROM spreads WHERE server = $2) <= t.memory_mb) \
+         AND (t.memory_mb IS NULL OR $6 + ",
+        taken!("$2"),
+        " <= t.memory_mb) \
          AND NOT EXISTS (SELECT 1 FROM moves WHERE (",
         in_flight!(),
         " AND project = $1 AND environment = 'production') OR (",

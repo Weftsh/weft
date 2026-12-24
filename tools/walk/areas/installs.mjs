@@ -4,7 +4,7 @@
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
-import { area, ask, check, done, E, equal, includes, lacks, quietly, repo, run, SCRATCH, step, until, weft, write } from "../lib.mjs";
+import { area, ask, check, done, E, equal, includes, lacks, put, quietly, repo, run, SCRATCH, step, until, weft, write } from "../lib.mjs";
 import { HERE_TO_IT, Machine, released, RELEASES, THERE } from "../machine.mjs";
 import { ownControl, PROGRAM } from "../own-control.mjs";
 
@@ -18,6 +18,22 @@ const there = new Machine("server");
 let stop = async () => {};
 let id;
 
+/** A server in C, which needs nothing beside it to run. */
+const SAYS = `#include <arpa/inet.h>
+#include <stdlib.h>
+#include <unistd.h>
+int main(void) {
+  static const char said[] = "HTTP/1.1 200 OK\\r\\nContent-Length: 14\\r\\nConnection: close\\r\\n\\r\\nfrom an image\\n";
+  struct sockaddr_in at = { .sin_family = AF_INET, .sin_port = htons(atoi(getenv("PORT"))) };
+  char asked[8192];
+  int on = 1, from = socket(AF_INET, SOCK_STREAM, 0);
+  setsockopt(from, SOL_SOCKET, SO_REUSEADDR, &on, sizeof on);
+  if (bind(from, (struct sockaddr *)&at, sizeof at) || listen(from, 64)) return 1;
+  for (int to; (to = accept(from, 0, 0)) >= 0; close(to))
+    if (read(to, asked, sizeof asked) > 0) write(to, said, sizeof said - 1);
+  return 1;
+}
+`;
 /** The control plane, from `version`'s programs, naming `named` to its servers, its data kept between them. */
 async function control(named, version = "0.2.0") {
   await stop();
@@ -99,6 +115,22 @@ await step("this release installed over it: the app answers all the while, and t
   const said = await layout();
   lacks(said.out, /^root/m, "what stands in the releases' folder");
   await there.sh("ps -eo user:20,args | grep -E '/weft-(agent|router)|weft-runtime' | grep -v grep | sort -u; stat -c '%U:%G %a %n' /etc/weft /etc/weft/*");
+});
+await step("a Dockerfile is built and served there, its builds on the server's own disk as on any other", async () => {
+  released();
+  const on = await there.sh("findmnt -no FSTYPE -T /var/lib/weft; setpriv --reuid weft --regid weft --init-groups sh -c 'exec 3<>/dev/fuse' && echo weft opens /dev/fuse");
+  equal(on.out.trim().split("\n"), ["ext4", "weft opens /dev/fuse"], "what its data folder is on, and what a build opens");
+  // All the image holds, so that nothing is asked of a registry.
+  const folder = `${SCRATCH}/in-image`;
+  put(folder, { Dockerfile: 'FROM scratch\nCOPY --chmod=0755 say /say\nCMD ["/say"]\n', "say.c": SAYS });
+  equal((await quietly(() => run("cc", ["-static", "-o", `${folder}/say`, `${folder}/say.c`]))).code, 0, "making the program it serves with");
+  await op("projects create in-image --repo acme/in-image", { code: 0 });
+  const asked = (await op(["--json", "deploy", "in-image", "--folder", folder], { code: 0 })).json();
+  const { id: made } = asked.deployment ?? asked;
+  const one = await until("its deployment to end", async () => (await op("--json deployments list in-image", { code: 0 })).json().find((d) => d.id === made && /^(ready|failed)$/.test(d.status)), { timeout: 120_000 });
+  equal([one.status, one.error ?? ""], ["ready", ""], "its deployment");
+  const named = new URL((await op("--json projects get in-image", { code: 0 })).json().url).host;
+  await until("the image to answer there", async () => (await ask(`http://${named}/`, { to: `${THERE}:80` })).text === "from an image\n");
 });
 await step("a release signed with another key, one whose archive was swapped, and one with no signature install nothing", async () => {
   released();

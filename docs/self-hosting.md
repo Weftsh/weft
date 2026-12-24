@@ -117,7 +117,7 @@ signed; one built without a key checks the sums alone, and says so as it starts 
 `WEFT_RELEASES_URL` naming builds of your own, set `WEFT_RELEASE_PUBLIC_KEY` to your key for them too. The release is
 unpacked in `/var/lib/weft/releases/<version>/`, and both services start `current` there. When the control plane names
 another release, its servers' agents move to it in stages, as they claim work: the canary (1% of servers, at least one), then
-10%, then all, each stage once every server it reached runs the release. An agent takes a release only once Weft's
+10%, then all, each stage once every server it reached has run the release for an hour. An agent takes a release only once Weft's
 signature on its `SHA256SUMS` (`SHA256SUMS.sig`) checks against the key it was built with, keeps the release before
 it, and goes back to it by itself when the new one will not start three times or cannot reach the control plane. A
 server that goes back halts the rollout for its team, servers of several teams for everyone, and `weft agents halt`
@@ -150,10 +150,14 @@ members at once. With it, `WEFT_GITHUB_TOKEN` comments on the pull requests of t
 team's comments come from its own installation of the GitHub App (decision 0092).
 
 Private repositories are read through Weft's GitHub App (decision 0045). Register a GitHub App with "Contents:
-read", "Metadata: read" and "Pull requests: Read and write" (decision 0092), the push, pull request and installation events sent to the same webhook URL with the
-same secret, and its Setup URL at `<WEFT_PUBLIC_URL>/v1/github/installed` ("Redirect on update" on). Give the
-control plane `WEFT_GITHUB_APP_ID`, `WEFT_GITHUB_APP_SLUG` (the name in its address) and `WEFT_GITHUB_APP_KEY` (the
-path of its private key's PEM file), with GitHub sign-in set up as above. Someone who installs it on their own
+read", "Metadata: read" and "Pull requests: Read and write" (decision 0092), its webhook at the same URL with the same
+secret, subscribed to the push and pull request events (GitHub sends every App its installation events), and its Setup
+URL at `<WEFT_PUBLIC_URL>/v1/github/installed` ("Redirect on update" on). As the control plane starts, and once a day
+after, it asks GitHub which events the App is subscribed to, and says in its log what it found. Without push, nothing
+deploys through the App; without pull request, Weft does not hear of pull requests: turn on what the log names under
+"Permissions & events" in the App's settings on GitHub. Give the control plane `WEFT_GITHUB_APP_ID`,
+`WEFT_GITHUB_APP_SLUG` (the name in its address) and `WEFT_GITHUB_APP_KEY` (the path of its private key's PEM file),
+with GitHub sign-in set up as above. Someone who installs it on their own
 account, or on an organisation they are an admin of, comes back through sign-in, and the installation becomes
 their team's alone: `weft github repos` lists what it covers. Each build then clones with a token GitHub gives for
 that one repository, read-only, for an hour, a push the App delivers deploys only that team's projects, and each
@@ -260,7 +264,7 @@ host its settings make it reach, with the port and what for, so the list to allo
 | --- | --- | --- |
 | The database in `WEFT_DATABASE_URL` | Set | What it keeps |
 | `github.com:443` (or `WEFT_GITHUB_URL`) | Sign-in is on | People signing in with GitHub |
-| `api.github.com:443` (or `WEFT_GITHUB_API_URL`) | Sign-in, Weft's GitHub App or `WEFT_GITHUB_TOKEN` | Who signed in, private repositories, pull request comments |
+| `api.github.com:443` (or `WEFT_GITHUB_API_URL`) | Sign-in, Weft's GitHub App or `WEFT_GITHUB_TOKEN` | Who signed in, private repositories, pull request comments, which events the App is sent |
 | `api.digitalocean.com:443`, `api.hetzner.cloud:443`, `api.vultr.com:443` | Always | Servers in a team's own cloud account |
 | `api.vercel.com:443` | Always | Projects imported from Vercel |
 | `api.cloudflare.com:443` or `route53.amazonaws.com:443` | Names published there | Weft's names in DNS |
@@ -310,9 +314,9 @@ operation by its contract id, and the funnel's sign-in (with the site's UTM and 
 live URL, by team and never by person. Without the key nothing is sent anywhere.
 
 A hosted control plane given Stripe's keys bills each team for its plan (decision 0087): `WEFT_STRIPE_SECRET_KEY`,
-`WEFT_STRIPE_WEBHOOK_SECRET` (Stripe's webhook pointed at `/v1/webhooks/stripe`) and `WEFT_STRIPE_PRICE`, a monthly
-price by connected servers ($5.00 for the first two, $3.00 for each after, as graduated tiers the control plane checks
-as it starts). A team has one app live for free, and may delete it for another; past that, new deploys and a third server
+`WEFT_STRIPE_WEBHOOK_SECRET` (the signing secret of a webhook endpoint made in Stripe's Dashboard at
+`{WEFT_PUBLIC_URL}/v1/webhooks/stripe`) and `WEFT_STRIPE_PRICE`, a monthly price by connected servers ($5.00 for the
+first two, $3.00 for each after, as graduated tiers the control plane checks as it starts). A team has one app live for free, and may delete it for another; past that, new deploys and a third server
 wait for a card. `weft billing` says where the plan stands, `weft billing checkout` prints a link to pay at and
 `weft billing portal` one to Stripe's own portal; the dashboard has the same on the Team page's Plan tab. Stripe's
 checkout page offers a promotion code field, so a team can type a code for a coupon the operator made in Stripe, such as
@@ -320,7 +324,11 @@ one for 100% off, or give it first (`weft billing checkout --promo-code <code>`)
 keys nobody is billed, and a self-hosted control plane never is. The webhook reads each checkout session and
 subscription it is sent, and credits whoever referred a team when that team first pays, so its endpoint sends
 `checkout.session.completed`, `customer.subscription.created`, `customer.subscription.updated`,
-`customer.subscription.deleted` and `invoice.paid` (the control plane lists them as it starts). Stripe's account needs
+`customer.subscription.deleted` and `invoice.paid` (the control plane lists them as it starts). As the control plane
+starts, and once a day after, it reads Stripe's list of endpoints and says in its log which of these the one at that
+address does not send, or that there is none, that it is disabled or that there are several, and what to set. It changes
+nothing at Stripe, and billing goes on whatever it finds. A restricted key needs "Webhook Endpoints, Event Destinations:
+Read" for it, as Stripe's Dashboard calls it; without, the log says so. Stripe's account needs
 a business name before Checkout opens, and its customer portal's settings saved once before a portal link does. The e2e stack runs one against a stand-in for Stripe with
 `WEFT_E2E_STRIPE=1 tools/e2e/up.sh` (`tools/e2e/stripe.mjs`), and `tools/stripe-test.sh` runs the whole plan against
 Stripe itself with a test mode key and Stripe's CLI.

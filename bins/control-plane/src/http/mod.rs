@@ -97,6 +97,7 @@ mod tokens;
 pub(crate) mod tools;
 mod uploads;
 mod uptime;
+mod waits;
 
 pub(crate) use self::agent_report::deploy_over;
 pub(crate) use self::auth::BySession;
@@ -218,6 +219,8 @@ mod build_log_tests;
 mod callers_tests;
 #[cfg(test)]
 mod clouds_tests;
+#[cfg(test)]
+mod database_trips_tests;
 #[cfg(test)]
 mod deployment_tests;
 #[cfg(test)]

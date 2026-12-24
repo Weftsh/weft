@@ -170,12 +170,23 @@ export interface Deployment {
   /** On production spread across the team's servers: its home first, then each spread (decision 0178). */
   readonly runs_on?: readonly RunsOn[];
   /** While production's server has no build of it: what it goes on serving, and why its last build failed (decision 0222). */
-  readonly moving_over?: { readonly server: string; readonly serves?: string; readonly failed?: string };
+  readonly moving_over?: MovingOver;
+  /** The other servers a production spread across several runs on that have no build of it either, each as
+   * `moving_over` says it of the first. */
+  readonly also_moving_over?: readonly MovingOver[];
   /** In the answer to a promote or a rollback: production's server, which has not said yet that it serves it: it builds
    * it again first where its build is gone (decision 0222). */
   readonly switching?: string;
   /** A live multi-step timeline of this deploy (decision 0224). */
   readonly timeline?: Timeline;
+}
+
+/** `MovingOverView`: what one of production's servers goes on serving until it has the build of the deployment
+ * production points at, and why its last build of it failed (decision 0222). */
+export interface MovingOver {
+  readonly server: string;
+  readonly serves?: string;
+  readonly failed?: string;
 }
 
 /** `RunsOnView`: one of the servers a production spread across the team's servers runs on (decision 0178). */

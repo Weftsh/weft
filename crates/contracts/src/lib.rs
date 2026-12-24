@@ -161,7 +161,7 @@ pub use deployments::{
 pub use diagnosis::{AgentHealth, BucketNamed, DIAGNOSIS_ACTIVITY, PlacedApp, ServerDiagnosis, StorageKept};
 pub use disk::{AppDiskWrites, DiskReport};
 pub use domains::{AddDomain, DomainList, DomainRecord, DomainRemoved, DomainTarget, DomainView};
-pub use edge::{EdgePass, EdgeRole, EdgeShown, EdgeView, EnableEdge};
+pub use edge::{EdgeAt, EdgePass, EdgeRole, EdgeShown, EdgeView, EnableEdge};
 pub use env::{
     CopyEnv, EnvChanged, EnvCopied, EnvExported, EnvList, EnvValues, EnvVarView, ExportEnv, RedeployView,
     SetEnv, UnsetEnv,
@@ -225,7 +225,7 @@ pub use tls_status::TlsHostStatus;
 pub use tokens::{CreateToken, TokenCreated, TokenRevoked, TokenView};
 pub use uploads::{CreateUpload, FolderArchive, UploadReceived, UploadView};
 pub use uptime::{CheckView, OutageView, UptimeView};
-pub use version::VERSION;
+pub use version::{VERSION, release};
 pub use wake::{AGENT_SOCKET, AgentAnswer, AgentCommand, LOCAL_KEY_FILE, LOCAL_KEY_HEADER};
 pub use webhooks::{
     CreateWebhook, TestWebhook, UpdateWebhook, WebhookCreated, WebhookDeleted, WebhookDeliveryView,

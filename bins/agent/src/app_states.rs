@@ -135,13 +135,15 @@ impl Agent {
         let mut apps = serving(&self.apps, &table, load.as_ref(), now);
         self.unbuilt.say(&mut apps);
         let tls = load.as_ref().map(|load| load.tls.clone()).unwrap_or_default();
+        // Not a reason to send by itself: a spread that starts here is one, and this goes with it.
+        let answers_sent_on = load.as_ref().is_some_and(|load| load.answers_sent_on_challenges);
         if !self.states.due(&apps, &tls, now) {
             return;
         }
-        match self.client.app_states(apps.clone(), tls.clone()) {
+        match self.client.app_states(apps.clone(), tls.clone(), answers_sent_on) {
             Ok(()) => self.states.took(&apps, &tls, now),
             Err(error) => {
-                eprintln!("what the apps are doing was not sent, trying again next turn: {}", error.message);
+                tracing::warn!(error = %error.message, "what the apps are doing was not sent, trying again next turn");
             }
         }
     }

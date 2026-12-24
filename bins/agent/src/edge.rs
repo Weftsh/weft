@@ -60,7 +60,7 @@ pub(crate) fn write_addresses(data_dir: &Path, role: Option<&EdgeRole>) {
         .and_then(|()| std::fs::write(&temp, &wanted))
         .and_then(|()| std::fs::rename(&temp, folder.join("addresses")));
     if let Err(error) = written {
-        eprintln!("cannot write the edge addresses for this server to hold, trying again next turn: {error}");
+        tracing::warn!(%error, "cannot write the edge addresses for this server to hold, trying again next turn");
     }
 }
 

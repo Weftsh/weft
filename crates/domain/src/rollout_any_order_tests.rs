@@ -22,7 +22,7 @@ proptest! {
                 0 if told(&rollout, &m, "1.3.0", &moved, now) == Some(Instruction::Take) => {
                     rollout.took((&m.server, &m.team), "1.3.0", now);
                 }
-                1 => rollout.heard(&m.server, "1.3.0", Some(("bad", "it did not start"))),
+                1 => rollout.heard(&m.server, "1.3.0", Some(("bad", "it did not start")), now),
                 _ => rollout.overdue(now, &all_along(now)),
             }
             rollout.settle(&moved, now);
@@ -48,7 +48,7 @@ proptest! {
                 assert_ne!(told(rollout, m, runs, &moved, now), Some(Instruction::GoBack), "{}", m.server);
                 if told(rollout, m, runs, &moved, now) == Some(Instruction::Take) {
                     rollout.took((&m.server, &m.team), runs, now);
-                    rollout.heard(&m.server, "1.4.0", None);
+                    rollout.heard(&m.server, "1.4.0", None, now);
                     rollout.settle(&moved, now);
                 }
             }
@@ -61,16 +61,17 @@ proptest! {
                 0 | 1 if rollout.instruction((&s, &hostile), "0.0.1", &moved, now) == Some(Instruction::Take) => {
                     rollout.took((&s, &hostile), "0.0.1", now);
                 }
-                2 => rollout.heard(&s, "0.0.1", Some(("1.4.0", "no"))),
-                3 => rollout.heard(&s, "1.4.0", None),
+                2 => rollout.heard(&s, "0.0.1", Some(("1.4.0", "no")), now),
+                3 => rollout.heard(&s, "1.4.0", None, now),
                 _ => others_ask(&mut rollout, now),
             }
             rollout.overdue(now, &all_along(now));
             rollout.settle(&moved, now);
             prop_assert!(!rollout.halted);
         }
-        // The hostile servers go on calling in and never take it: a stage waits an hour for them at most.
-        for _ in 0..30 {
+        // The hostile servers go on calling in and never take it: a stage waits for them an hour beyond the
+        // others' own, so two for each server that stands in.
+        for _ in 0..60 {
             now += 900;
             rollout.overdue(now, &all_along(now));
             rollout.settle(&moved, now);

@@ -15,8 +15,9 @@ use super::super::{commands, ends_yaml_block, indent, key_value, unquote};
 use super::{Job, JobStep, jobs, steps};
 use crate::scan::strip_hash_comments;
 
-/// The workflows whose output runs somewhere: on every server, or as the hosted control plane.
-pub(super) const SHIPS: &[&str] = &["release.yml", "deploy-build.yml", "deploy.yml"];
+/// The workflows whose output runs somewhere: on every server, as the hosted control plane, or in every cloud session
+/// that works on Weft.
+pub(super) const SHIPS: &[&str] = &["release.yml", "deploy-build.yml", "deploy.yml", "warm.yml"];
 
 /// Every permission to change something, by workflow and job. One more is a decision, not a line.
 const WRITES: &[(&str, &str, &str)] = &[
@@ -32,6 +33,15 @@ const WRITES: &[(&str, &str, &str)] = &[
     // it (decision 0243).
     ("nightly.yml", "start", "actions"),
     ("heavy.yml", "report", "issues"),
+    // Puts a label on again whose agent did not start, and says in an issue when that does not help. It runs one script
+    // of main, over what GitHub's API answers, and no pull request's code (decision 0255).
+    ("factory-restarts.yml", "again", "issues"),
+    ("factory-restarts.yml", "again", "pull-requests"),
+    // Puts main's compiled dependencies up in a release of their own, attested. It runs one script of main, which names
+    // no other release, and nothing of a dependency (decision 0253).
+    ("warm.yml", "publish", "contents"),
+    ("warm.yml", "publish", "id-token"),
+    ("warm.yml", "publish", "attestations"),
 ];
 
 /// Secrets by name only: the marketing site carries this one in every page.

@@ -92,7 +92,7 @@ impl<R: RolloutStore + ?Sized, S: ServerStore + ?Sized, C: Clock + ?Sized> Agent
             let excused = calling.went_back.is_some_and(|(version, _)| {
                 calling.unanswered && rollout.excuse(calling.server, version, now, listening_since)
             });
-            rollout.heard(calling.server, calling.runs, calling.went_back.filter(|_| !excused));
+            rollout.heard(calling.server, calling.runs, calling.went_back.filter(|_| !excused), now);
             rollout.overdue(now, &listening);
             let moved = self.moved(&rollout, &calling).await?;
             rollout.settle(&moved, now);

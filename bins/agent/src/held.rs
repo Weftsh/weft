@@ -100,7 +100,8 @@ impl Agent {
                     }
                 }
                 Err(error) => {
-                    eprintln!("{}", error.message);
+                    // Of a report too, which holds what the build said.
+                    tracing::warn!(reason = %error.message, "a turn ended early");
                     if self.give_up_on_trial(started) {
                         stop.store(true, Ordering::SeqCst);
                     }
@@ -122,7 +123,8 @@ impl Agent {
                 Ok(started) if started.is_empty() && asked.elapsed() < EVERY => pause(EVERY, stop),
                 Ok(_) => {}
                 Err(error) => {
-                    eprintln!("background jobs: {}", error.message);
+                    // Of an answer that holds what the app queued.
+                    tracing::warn!(reason = %error.message, "background jobs were not claimed, trying again");
                     pause(self.config.poll, stop);
                 }
             }
@@ -137,7 +139,7 @@ impl Agent {
     pub(crate) fn keep_house(&self) {
         self.ship_logs();
         for problem in self.apps.keep_routed_unless_busy() {
-            eprintln!("{problem}");
+            tracing::error!(reason = %problem, "an app here is not run as its route says");
         }
         // Server Hygiene & Patch Status goes off the path of a deploy going live, never from sync (decision 0212); and
         // with `working` let go: the control plane may be slow to answer, and a job claimed meanwhile waits for it.

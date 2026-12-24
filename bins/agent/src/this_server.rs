@@ -22,7 +22,7 @@ pub(crate) fn router_key(data_dir: &std::path::Path) -> Option<String> {
     match weft_adapter_crypto::RouterKey::kept_at(&data_dir.join(weft_contracts::ROUTER_KEY_FILE)) {
         Ok(key) => Some(key.public_key()),
         Err(error) => {
-            eprintln!("the router's key could not be kept, so no other server's call reaches here: {error}");
+            tracing::error!(%error, "the router's key could not be kept, so no other server's call reaches here");
             None
         }
     }

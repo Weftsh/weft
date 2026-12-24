@@ -34,6 +34,52 @@ Feature: The dashboard: signing in and projects
     When a server builds every waiting deployment
     Then the project "up-live" no longer says "Building feature/login"
 
+  Scenario: A build under way is shown as done after a read was refused, without loading the page again
+    Given octocat is a member of the team
+    And the team has a project "up-again" from "acme/up-again"
+    And "up-again" has two ready deployments of "main"
+    And "up-again" is building "feature/again"
+    And the page's timers run as the scenario says
+    When I open the dashboard
+    And I sign in with GitHub as "octocat"
+    Then the project "up-again" says "Building feature/again"
+    Given the "projects list" is slow to come
+    When 4 seconds pass
+    And the "projects list" is refused, saying "the database did not answer"
+    Then "the database did not answer" is on the page once
+    And I am told "This list is" old
+    And the project "up-again" says "Building feature/again"
+    When a server builds every waiting deployment
+    And 4 seconds pass
+    And the "projects list" comes
+    Then the project "up-again" no longer says "Building feature/again"
+    And I am not told "This list is" old
+    And I do not see "the database did not answer"
+    And the page never had two of the "projects list" on their way
+
+  Scenario: A list of projects refused at first is asked for again, and shown when it comes
+    Given octocat is a member of the team
+    And the team has a project "up-late" from "acme/up-late"
+    And the page's timers run as the scenario says
+    And the "projects list" is slow to come
+    When I open the dashboard
+    And I sign in with GitHub as "octocat"
+    And the "projects list" is refused, saying "the database did not answer"
+    Then "the database did not answer" is on the page once
+    When 4 seconds pass
+    And the "projects list" comes
+    Then I see the project "up-late"
+    And I do not see "the database did not answer"
+
+  Scenario: A long branch that failed is read whole in the list
+    Given octocat is a member of the team
+    And the team has a project "long-branch" from "acme/long-branch"
+    And "long-branch" has two ready deployments of "main"
+    And the newest deployment of "long-branch", of the branch "fix_update_express_and_all_of_its_middleware_packages_to_latest_major", failed
+    When I open the dashboard
+    And I sign in with GitHub as "octocat"
+    Then all of "fix_update_express_and_all_of_its_middleware_packages_to_latest_major failed" can be read at desktop and phone widths
+
   Scenario: A project taken down says so and why, in the list and on its page, and offers no dead address or deploy
     Given octocat is a member of the team
     And the team has a project "down-shop" from "acme/down-shop"

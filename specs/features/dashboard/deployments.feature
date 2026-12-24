@@ -5,10 +5,10 @@ Feature: The dashboard: a project's deployments
   rebuilding, read what each build printed, following it while it runs (decision 0053), and what each ready one runs,
   as its build found it (decision 0080), whether its app runs, idles and when it freezes, or sleeps until the next
   visit (decision 0097), and what its app wrote to its server's disk, which a move or the next deploy
-  loses (decision 0082). A build no server can take says why, and leads to the servers page, where a
-  server is connected or told to take it. Moving production is marked for a person: a browser agent is left to ask
-  (decision 0042). A server's agent is played by the steps, through the agent API, so builds print and finish when a
-  scenario says.
+  loses (decision 0082). A build no server can take says why, and one whose server is at work on another says on
+  what; both lead to the servers page, where a server is connected or told to take it. Moving production is marked for
+  a person: a browser agent is left to ask (decision 0042). A server's agent is played by the steps, through the agent
+  API, so builds print and finish when a scenario says.
 
   Background:
     Given octocat is a member of the team
@@ -46,6 +46,25 @@ Feature: The dashboard: a project's deployments
     When I follow the newest deployment's link to the servers
     Then I am on the servers page
 
+  Scenario: A build whose server is building something else says what it waits behind, until it is built
+    Given the team has a project "press" from "acme/press"
+    And the team has a project "inkwell" from "acme/inkwell"
+    And "inkwell" is building "draft"
+    And a server is building a deployment of "press" that has printed "$ npm ci" then "added 12 packages"
+    And "inkwell" is building "draft"
+    When I open the dashboard
+    And I sign in with GitHub as "octocat"
+    Then the project "inkwell" says "Waiting for a server"
+    And the project "inkwell" says "is building press, and this build is next in line"
+    When I open the project "inkwell"
+    Then the newest deployment is of "draft" and "Waiting for a server"
+    And the newest deployment waits, for its server "is building press, and this build is next in line"
+    And axe finds nothing wrong at desktop and phone widths
+    And nothing scrolls sideways on a phone
+    When the running build succeeds
+    And a server builds every waiting deployment
+    Then the newest deployment is of "draft" and "ready"
+
   Scenario: Rolling back moves production to the deployment before; promoting moves it on again
     Given the team has a project "till" from "acme/till"
     And "till" has two ready deployments of "main"
@@ -55,6 +74,65 @@ Feature: The dashboard: a project's deployments
     And the API says "till" was rolled back
     When I promote the newest deployment
     Then the newest deployment serves production
+
+  Scenario: After a rollback the list is read once more a moment later, until that read is answered
+    Given the team has a project "lever" from "acme/lever"
+    And "lever" has two ready deployments of "main"
+    And the page's timers run as the scenario says
+    When I open the project "lever" signed in as "octocat"
+    Then the newest deployment serves production
+    Given the "deployments list" is slow to come
+    When I roll back production
+    And the "deployments list" comes
+    Then the deployment before the newest serves production
+    Given the "deployments list" is slow to come
+    When 4 seconds pass
+    And the "deployments list" is refused, saying "the database did not answer"
+    Then I am told "This list is" old
+    And the deployment before the newest serves production
+    When 4 seconds pass
+    And the "deployments list" comes
+    Then I am not told "This list is" old
+    Given the "deployments list" is slow to come
+    When 40 seconds pass
+    Then the page has not asked for the "deployments list"
+
+  Scenario: A build under way is shown as ready after a read was refused, without loading the page again
+    Given the team has a project "ferry" from "acme/ferry"
+    And a server is connected
+    And "ferry" is building "main"
+    And the page's timers run as the scenario says
+    When I open the project "ferry" signed in as "octocat"
+    Then the newest deployment is of "main" and "building"
+    Given the "deployments list" is slow to come
+    When 3 seconds pass
+    And the "deployments list" is refused, saying "the database did not answer"
+    Then "the database did not answer" is on the page once
+    And I am told "This list is" old
+    And the newest deployment is of "main" and "building"
+    And axe finds nothing wrong at desktop and phone widths
+    And nothing scrolls sideways on a phone
+    When a server builds every waiting deployment
+    And 3 seconds pass
+    And the "deployments list" comes
+    Then the newest deployment is of "main" and "ready"
+    And the newest deployment serves production
+    And I am not told "This list is" old
+    And I do not see "the database did not answer"
+    And the page never had two of the "deployments list" on their way
+
+  Scenario: A list of deployments refused at first is asked for again, and shown when it comes
+    Given the team has a project "tide" from "acme/tide"
+    And "tide" has two ready deployments of "main"
+    And the page's timers run as the scenario says
+    And the "deployments list" is slow to come
+    When I open the project "tide" signed in as "octocat", and its deployments are still coming
+    And the "deployments list" is refused, saying "the database did not answer"
+    Then "the database did not answer" is on the page once
+    When 3 seconds pass
+    And the "deployments list" comes
+    Then the newest deployment serves production
+    And I do not see "the database did not answer"
 
   Scenario: An address is shown only on the deployment it opens
     Given the team has a project "stand" from "acme/stand"
@@ -110,6 +188,16 @@ Feature: The dashboard: a project's deployments
     And axe finds nothing wrong at desktop and phone widths
     And nothing scrolls sideways on a phone
 
+  Scenario: A long branch, and a long path of a cron job, are read whole on their rows
+    Given the team has a project "long-names" from "acme/long-names"
+    And the newest deployment of "long-names", of the branch "fix_update_express_and_all_of_its_middleware_packages_to_latest_major", failed
+    And a server built "long-names" and said it runs a web process, the worker "emails" and a cron calling "/api/send_every_reminder_that_is_due_to_customers_who_asked_for_one"
+    When I open the project "long-names" signed in as "octocat"
+    Then all of "fix_update_express_and_all_of_its_middleware_packages_to_latest_major" can be read at desktop and phone widths
+    When I open what the newest deployment runs
+    Then all of "send_every_reminder_that_is_due_to_customers_who_asked_for_one" can be read at desktop and phone widths
+    And nothing scrolls sideways on a phone
+
   Scenario: A deployment whose app keeps files on its server's disk is warned of, with where they are
     Given the team has a project "ledger" from "acme/ledger"
     And "ledger" has two ready deployments of "main"
@@ -137,6 +225,24 @@ Feature: The dashboard: a project's deployments
     And the server says it serves the one before the newest deployment of "stuck", for the build of the newest failed with a word of 200 letters
     When I open the project "stuck" signed in as "octocat"
     Then the newest deployment says it could not be built, and the whole of why is inside its row at desktop and phone widths
+
+  Scenario: Where production runs on two servers and one has yet to build it, only that server's visitors get the one before
+    Given the team has a project "twofold" from "acme/twofold"
+    And "twofold" has two ready deployments of "main"
+    And production of "twofold" runs on "srv_home" and the test server, which says it has yet to build the newest and serves the one before
+    When I open the project "twofold" signed in as "octocat"
+    Then the newest deployment says that until the test server has built it, only its visitors get the one before
+    And axe finds nothing wrong at desktop and phone widths
+    And nothing scrolls sideways on a phone
+
+  Scenario: Where every server production runs on has yet to build it, all of them are named and all visitors get the one before
+    Given the team has a project "bothbehind" from "acme/bothbehind"
+    And "bothbehind" has two ready deployments of "main"
+    And production of "bothbehind" runs on "srv_home" and the test server, which both say they have yet to build the newest and serve the one before
+    When I open the project "bothbehind" signed in as "octocat"
+    Then the newest deployment says that until "srv_home" and the test server have built it, visitors get the one before
+    And axe finds nothing wrong at desktop and phone widths
+    And nothing scrolls sideways on a phone
 
   Scenario: A deployment says what of its configuration Weft read but does not do, folded under a count
     Given the team has a project "warned" from "acme/warned"

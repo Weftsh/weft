@@ -8,11 +8,10 @@
 //! autoscaler and a person, never pass the limit (`specs/tla/Autoscaler.tla`).
 
 use std::future::Future;
-use weft_domain::autoscale::decide;
 use weft_domain::{
-    Activity, CloudAccount, CloudKind, CloudServer, EnvTarget, Headroom, HoldReason, Job, MoveCause,
-    NeedsPlan, Placement, Pool, Project, ProjectId, Scaling, ScalingMode, ScalingPolicy, ServerCap, ServerId,
-    ServerRecord, Standing, TeamId, Timestamp, explain,
+    Activity, CloudAccount, CloudKind, CloudServer, Headroom, HoldReason, Job, NeedsPlan, Placement, Pool,
+    Project, ProjectId, Scaling, ScalingMode, ScalingPolicy, ServerCap, ServerRecord, Standing, TeamId,
+    Timestamp,
 };
 use weft_ports::{
     ActivityStore, ActivityStoreError, AlertStore, Clock, CloudStore, ComputeProvider, DeploymentStore,
@@ -23,7 +22,7 @@ use weft_ports::{
 
 use crate::clouds::{CloudError, Clouds};
 use crate::edge_leaving::guarded;
-use crate::moving::{MoveError, Moving};
+use crate::moving::{MoveError, Moving, says_moved};
 use crate::pool::{Waiting, pool_of};
 use crate::pool_load::{Minutes, add_loads};
 use crate::server_install::Release;
@@ -75,6 +74,9 @@ pub struct Autoscaling<'a, Sv, Cl, Q, A, Pr, D, Me, Dp, X: ?Sized, I: ?Sized, C:
     pub metrics: &'a Me,
     /// Revisions: which of a project's apps each one's minutes are.
     pub deployments: &'a Dp,
+    /// Whether the team has a bucket, which keeps its builds for every server (`crate::only_builds`); `None` when that
+    /// could not be read.
+    pub bucket: Option<bool>,
     /// Whether this control plane publishes Weft's names.
     pub published: bool,
     pub sealer: &'a X,
@@ -170,8 +172,8 @@ where
                 .await?;
         add_loads(&mut pool, records, &whereabouts, &minutes, &self.policy, now);
         let last_action = recent.iter().find(|e| e.by == AUTOSCALER && e.done).map(|e| e.at);
-        let decision = decide(&self.policy, &pool, last_action, now);
-        let why = explain(&decision, &self.policy, &pool);
+        let decision = self.decided(&mut pool, last_action, now).await?;
+        let why = self.why(&decision, account, &pool);
         let what = match account.scaling {
             ScalingMode::On => self.act(&decision, account, &pool, made, provider, release).await?,
             _ => Some((would(&decision, account.kind.as_str()), false)),
@@ -206,8 +208,8 @@ where
         let kind = account.kind.as_str();
         Ok(match decision {
             Scaling::Hold(HoldReason::AtMaxServers) => Some((account.held(), false)),
-            // `decide` never says to even out yet: nothing is booked for it before the booking asks the rule again.
-            Scaling::Hold(_) | Scaling::Even { .. } => None,
+            Scaling::Hold(_) => None,
+            Scaling::Even { .. } => self.even(decision, pool).await?,
             Scaling::Spread { .. } | Scaling::EndSpread { .. } => self.spread_act(decision, pool).await?,
             Scaling::ScaleOut => match self.scale_out(account.kind, provider, release).await {
                 Ok((server, _)) => {
@@ -271,43 +273,6 @@ where
         self.cloud().create_server(provider, kind, release, self.plan?).await
     }
 
-    /// Drains `id`, moving its apps to the team's other servers one at a time (decision 0071): what it did, or
-    /// `None` when another control plane got there first. The moves themselves are in the log as `Moving` books
-    /// them; when the first app fits nowhere, the server is kept, and the log says why once.
-    async fn drain_with_apps(&self, id: &ServerId) -> Result<Option<(String, bool)>, AutoscaleError> {
-        match self.moving().drain_for(id.as_str(), MoveCause::Autoscaler, AUTOSCALER).await {
-            Ok(drained) if drained.moving.is_some() => Ok(Some((
-                format!(
-                    "draining {id} to remove it: its apps move to the team's other servers, one at a time"
-                ),
-                true,
-            ))),
-            Ok(_) => Ok(None),
-            Err(
-                kept
-                @ (MoveError::FitsNowhere { .. } | MoveError::Pinned { .. } | MoveError::Arriving { .. }),
-            ) => Ok(Some((format!("kept {id}: {kept}"), false))),
-            Err(other) => Err(other.into()),
-        }
-    }
-
-    /// Moves an app off busy `from` to quiet `to` (decision 0093): what it did, or `None` when the store refused the
-    /// booking because the pool changed since it was read.
-    async fn relieve(
-        &self,
-        from: &ServerId,
-        to: &ServerId,
-        project: &ProjectId,
-        environment: EnvTarget,
-    ) -> Result<Option<(String, bool)>, AutoscaleError> {
-        let moving = self.moving();
-        if moving.relieve(from, to, project, environment).await?.is_none() {
-            return Ok(None);
-        }
-        let app = moving.app(project, environment).await?;
-        Ok(Some((format!("moving {app} from {from} to {to}"), true)))
-    }
-
     /// The jobs waiting for a server that are the team's: another team's apps are never placed on its servers,
     /// so they are no reason to add one (`specs/tla/Placement.tla`).
     async fn waiting(&self, projects: &[Project], now: Timestamp) -> Result<Vec<Job>, AutoscaleError> {
@@ -315,14 +280,14 @@ where
         Ok(self.jobs.waiting(&ours, now).await?)
     }
 
-    /// Writes an entry, unless it is a hold or a dry run that says what the newest entry says already.
+    /// Writes an entry, unless it is a hold or a dry run that says what the newest entry but a move's end says already.
     pub(crate) async fn write(
         &self,
         recent: &[Activity],
         (what, why, done): (String, String, bool),
         alert: bool,
     ) -> Result<Option<Activity>, AutoscaleError> {
-        let newest = recent.iter().find(|e| e.by == AUTOSCALER);
+        let newest = recent.iter().find(|e| e.by == AUTOSCALER && !says_moved(e));
         if !done && newest.is_some_and(|e| !e.done && e.what == what) {
             return Ok(None);
         }

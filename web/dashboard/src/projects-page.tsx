@@ -3,7 +3,8 @@
 // The home page: the team's projects, each a row that says whether it is up and opens it, and "New project", which
 // opens a form to make one from a GitHub repository or to bring one over from Vercel (its code loaded only when asked
 // for). A brand-new team sees a guided first-run checklist before a cold empty form. The list is read again every few
-// seconds while a build is under way, so a row moves on by itself.
+// seconds while a build is under way, so a row moves on by itself; one that cannot be read again stays, and says that it
+// is old.
 
 import type { Project, WhoAmI } from "@weft/sdk";
 import { Badge, Button, Card, Notice, Words } from "@weft/ui";
@@ -17,6 +18,7 @@ import { later } from "./later.tsx";
 import { Reveal } from "./reveal.tsx";
 import { Shell } from "./session.tsx";
 import { PrivateAddress } from "./private-address.tsx";
+import { Coming, Old, useUnanswered } from "./old-answer.tsx";
 import { NewProject } from "./tab-code.ts";
 import { type Standing, standingOf } from "./standing.ts";
 import { ToServers } from "./to-servers.tsx";
@@ -56,7 +58,7 @@ function ProjectRow({ project }: { project: Project }) {
             {project.name}
           </a>
           <p className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
-            <span className="min-w-0 break-words">
+            <span className="min-w-0">
               <span className={`font-medium ${STATE[standing.tone]}`}>{standing.state}</span> ·{" "}
               <Words text={standing.detail} />
               {standing.tone === "waits" ? (
@@ -88,15 +90,20 @@ function ProjectRow({ project }: { project: Project }) {
 }
 
 function ProjectList({ read }: { read: Read<readonly Project[]> }) {
-  if (read.error) return <Notice tone="error">{read.error.message}</Notice>;
-  if (!read.data) {
-    return (
-      <p aria-busy="true" className="text-sm text-muted-foreground">
-        Loading projects…
-      </p>
-    );
-  }
-  if (read.data.length === 0) {
+  const going = useUnanswered(read);
+  const projects = read.last?.data;
+  if (!projects)
+    return read.error ? <Old of={going} what="This list is" /> : <Coming what="projects" slow={going.slow} />;
+  return (
+    <>
+      <Old of={going} what="This list is" />
+      <Listed projects={projects} />
+    </>
+  );
+}
+
+function Listed({ projects }: { projects: readonly Project[] }) {
+  if (projects.length === 0) {
     return (
       <Card>
         <p className="text-sm text-muted-foreground">
@@ -110,12 +117,17 @@ function ProjectList({ read }: { read: Read<readonly Project[]> }) {
       aria-label="Projects"
       className="min-w-0 divide-y divide-border overflow-hidden rounded-lg border border-border bg-card"
     >
-      {read.data.map((project) => (
+      {projects.map((project) => (
         <ProjectRow key={project.id} project={project} />
       ))}
     </ul>
   );
 }
+
+/** How long until the list is read again: while a build is under way, one that waits for a server too, as it starts
+ * once a server has room; and while no list has come. */
+const untilNext = (projects: readonly Project[] | undefined) =>
+  !projects || projects.some((project) => project.newest?.status === "building") ? 3000 : undefined;
 
 /** Making a project: from a GitHub repository, or brought over from Vercel. */
 function NewOrImported({ onMade }: { onMade: () => void }) {
@@ -148,17 +160,11 @@ function JustDeleted() {
 }
 
 function Projects({ me }: { me: WhoAmI }) {
-  const projects = useOperation("projects.list", {});
+  const projects = useOperation("projects.list", {}, untilNext);
   const servers = useOperation("servers.list", {});
-  const { data, reload } = projects;
+  // The last list there was: a read refused since takes nothing off the page.
+  const data = projects.last?.data;
   const [skipped, setSkipped] = useState(false);
-  // A build waiting for a server is read again too: it starts once a server has room.
-  const building = data?.some((project) => project.newest?.status === "building") ?? false;
-  useEffect(() => {
-    if (!building) return;
-    const next = setTimeout(reload, 3000);
-    return () => clearTimeout(next);
-  }, [building, data, reload]);
 
   const serverList = servers.data ?? [];
   const projectList = data ?? [];
@@ -202,14 +208,14 @@ function Projects({ me }: { me: WhoAmI }) {
       <ProjectList read={projects} />
       {/* A network needs two projects to mean anything. */}
       {data && data.length > 1 ? (
-        <p className="min-w-0 break-words text-sm text-muted-foreground">
+        <p className="min-w-0 text-sm text-muted-foreground">
           Which of them reach each other at http://&lt;project&gt;.internal:{" "}
           <a href={NETWORKS_HREF} className="font-medium text-accent underline-offset-4 hover:underline">
             Networks
           </a>
         </p>
       ) : null}
-      <p className="min-w-0 break-words text-sm text-muted-foreground">
+      <p className="min-w-0 text-sm text-muted-foreground">
         Databases and other services on your own servers, coming soon:{" "}
         <a href={MARKETPLACE_HREF} className="font-medium text-accent underline-offset-4 hover:underline">
           Marketplace

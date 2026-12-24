@@ -7,7 +7,7 @@ import type { Tone } from "@weft/ui";
 import { ago } from "./when.ts";
 
 export interface Standing {
-  /** The dot's colour: live, a build under way, one no server can take yet, the last build broken, or nothing
+  /** The dot's colour: live, a build under way, one that waits for a server, the last build broken, or nothing
    * served yet. */
   readonly tone: Extract<Tone, "good" | "busy" | "bad" | "neutral"> | "waits";
   /** The state in words: "Live", "Building", "Failed", "Not deployed yet", "Taken down". */

@@ -110,10 +110,15 @@ mod tests {
     fn never_picks_a_port_its_apps_use_or_something_listens_on() {
         let listening = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
         let busy = listening.local_addr().unwrap().port();
-        let free = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap().local_addr().unwrap().port();
         let used_by_an_app = 20_000;
         let taken = BTreeSet::from([used_by_an_app]);
-        assert_eq!(pick_from([used_by_an_app, busy, free], &taken), Some(free));
+        // None is picked where another test listens on the free one first: then again with another.
+        let (picked, free) = std::iter::repeat_with(weft_testkit::free_port)
+            .filter(|free| *free != used_by_an_app)
+            .take(5)
+            .find_map(|free| Some((pick_from([used_by_an_app, busy, free], &taken)?, free)))
+            .expect("the free port is never picked");
+        assert_eq!(picked, free);
         assert_eq!(pick_from([busy], &taken), None);
     }
 

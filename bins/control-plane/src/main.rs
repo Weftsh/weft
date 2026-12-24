@@ -6,7 +6,6 @@ use weft_adapter_fakes::{
     MemoryProjects, MemoryServers,
 };
 use weft_adapter_github::{GitHubAppClient, GitHubOAuth};
-use weft_adapter_postgres::PgStores;
 use weft_adapter_system::{RandomIds, SystemClock};
 use weft_adapter_vercel::VercelApi;
 use weft_adapter_webrisk::WebRisk;
@@ -16,7 +15,7 @@ use weft_control_plane::names_publish::publish_names;
 use weft_control_plane::secret_keys::SecretKeys;
 use weft_control_plane::stopping::signalled;
 use weft_control_plane::telemetry::Events;
-use weft_control_plane::{AppState, Config, InMemory, Postgres, StoreSet, Stores, router};
+use weft_control_plane::{AppState, Config, InMemory, Postgres, Stores, router};
 
 /// jemalloc in place of the C library's allocator (decision 0103).
 #[global_allocator]
@@ -24,6 +23,8 @@ static ALLOCATOR: tikv_jemallocator::Jemalloc = tikv_jemallocator::Jemalloc;
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
+    // Before anything can stop it, so that a start that fails says which build it was.
+    eprintln!("weft control plane {} is starting", weft_contracts::release());
     weft_control_plane::serving::raise_open_files();
     // Each job's lines in its span, and its telemetry event, as product analytics too where a PostHog key is set.
     let telemetry = weft_control_plane::telemetry::init()?;
@@ -41,7 +42,7 @@ async fn main() -> anyhow::Result<()> {
             let stores =
                 weft_control_plane::database_settings::connect(url, |key| std::env::var(key).ok()).await?;
             eprintln!("projects, deployments, jobs and variables are kept in Postgres");
-            let stores = every_store(&stores);
+            let stores = Postgres::every_store(&stores);
             // Claims held here hear of changes made on the other control planes on this database (decision 0043).
             let changes = Changes::shared(stores.0.change_feed())
                 .await
@@ -99,42 +100,6 @@ async fn main() -> anyhow::Result<()> {
             serve(with_github(state, &config), &config, telemetry).await
         }
     }
-}
-
-/// One pool serves every store.
-fn every_store(s: &PgStores) -> StoreSet<Postgres> {
-    (
-        s.clone(),
-        s.clone(),
-        s.clone(),
-        s.clone(),
-        s.clone(),
-        s.clone(),
-        s.clone(),
-        s.clone(),
-        s.clone(),
-        s.clone(),
-        s.clone(),
-        s.clone(),
-        s.clone(),
-        s.clone(),
-        s.clone(),
-        s.clone(),
-        s.clone(),
-        s.clone(),
-        s.clone(),
-        s.clone(),
-        s.clone(),
-        s.clone(),
-        s.clone(),
-        s.clone(),
-        s.clone(),
-        s.clone(),
-        s.clone(),
-        s.clone(),
-        s.clone(),
-        s.clone(),
-    )
 }
 
 /// Seals, signs and checks under the keys the secret key derives, when the control plane was given one.
@@ -231,7 +196,7 @@ async fn bill<S: Stores>(state: AppState<S>, config: &Config) -> anyhow::Result<
     match checked {
         Ok(true) => eprintln!(
             "teams are billed through Stripe at {}: $5.00 a month with 2 servers, $3.00 for each after; Stripe's \
-             webhook is {}/v1/webhooks/stripe, and sends {}",
+             webhook is {}/v1/webhooks/stripe, and must send {}",
             stripe.price,
             config.public_url,
             weft_control_plane::billing::STRIPE_EVENTS.join(", ")

@@ -1,6 +1,7 @@
 name: CI
 
-# CI confirms what the local gates already proved, as cheaply as it can (docs/working/gates.md, "CI budget"; decisions 0208, 0215):
+# CI runs every gate a change reaches, most of them for the first time (decision 0250), as cheaply as it can
+# (docs/working/gates.md, "CI budget"; decisions 0208, 0215):
 # - its legs run side by side (`xtask/src/legs.rs`), those a change cannot reach not at all, as `cargo xtask plan`
 #   said; then the required `gates` job, which a ruleset names, passes only when each leg did what the plan said;
 # - markdown-only changes do not start it at all, but for the copy whose words the static checks read
@@ -181,9 +182,19 @@ jobs:
           shared-key: ci-lint
           save-if: ${{ github.ref == 'refs/heads/main' }}
           cache-directories: ~/.cache/weft
-      - uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
+      # From main's cache, and from the tools' own releases only when it has none: GitHub refused one such download for as
+      # long as the action tried, and that alone stopped a deploy (#628).
+      - id: tools
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
-          tool: cargo-deny,cargo-machete
+          path: |
+            ~/.cargo/bin/cargo-deny
+            ~/.cargo/bin/cargo-machete
+          key: tools-cargo-deny@0.22.3-cargo-machete@0.10.1
+      - if: steps.tools.outputs.cache-hit != 'true'
+        uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
+        with:
+          tool: cargo-deny@0.22.3,cargo-machete@0.10.1
       # The web lint and the app SDK's gate need Node; the browser legs install their own.
       - if: needs.plan.outputs.node == 'true'
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
@@ -248,6 +259,8 @@ jobs:
     timeout-minutes: 25
     env:
       BASE: ${{ needs.plan.outputs.base }}
+      CADDY: 2.6.2
+      CADDY_SHA256: 5af0ee65a0220108b7b96322b0418abcda526d5f7fec5afaea029f1aebcca62a
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -271,9 +284,15 @@ jobs:
         with:
           shared-key: ci-rust
           save-if: ${{ github.ref == 'refs/heads/main' && startsWith(matrix.part, '1/') }}
-      - uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
+      - id: tools
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
-          tool: cargo-nextest
+          path: ~/.cargo/bin/cargo-nextest
+          key: tools-cargo-nextest@0.9.154
+      - if: steps.tools.outputs.cache-hit != 'true'
+        uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
+        with:
+          tool: cargo-nextest@0.9.154
       - name: buildah
         run: |
           { command -v buildah && command -v pasta; } || sudo apt-get install -y -qq buildah passt ||
@@ -281,13 +300,18 @@ jobs:
           buildah --version
           command -v pasta
       # The version weft.sh runs, which production's Caddyfile is tried on (#328): not whatever Ubuntu has by now.
-      - name: Caddy
-        env:
-          CADDY: 2.6.2
-          CADDY_SHA256: 5af0ee65a0220108b7b96322b0418abcda526d5f7fec5afaea029f1aebcca62a
+      - id: caddy
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ runner.temp }}/caddy.tar.gz
+          key: caddy-${{ env.CADDY }}
+      - if: steps.caddy.outputs.cache-hit != 'true'
+        name: Caddy's archive
         run: |
           curl -fsSL --retry 3 -o "$RUNNER_TEMP/caddy.tar.gz" \
             "https://github.com/caddyserver/caddy/releases/download/v$CADDY/caddy_${CADDY}_linux_amd64.tar.gz"
+      - name: Caddy
+        run: |
           echo "$CADDY_SHA256  $RUNNER_TEMP/caddy.tar.gz" | sha256sum -c -
           sudo tar -xzf "$RUNNER_TEMP/caddy.tar.gz" -C /usr/local/bin caddy
           caddy version
@@ -305,6 +329,8 @@ jobs:
     timeout-minutes: 15
     env:
       BASE: ${{ needs.plan.outputs.base }}
+      RUNSC: 20261207.2
+      RUNSC_SHA256: 9f09e4ec9f95423480f8059b392b43906943eeccaf50ee553b43527a9db1dcd8
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -328,18 +354,29 @@ jobs:
         with:
           shared-key: ci-rust
           save-if: false
-      - uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
+      - id: tools
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
-          tool: cargo-nextest
+          path: ~/.cargo/bin/cargo-nextest
+          key: tools-cargo-nextest@0.9.154
+      - if: steps.tools.outputs.cache-hit != 'true'
+        uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
+        with:
+          tool: cargo-nextest@0.9.154
+      - id: runsc
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ runner.temp }}/runsc.deb
+          key: runsc-${{ env.RUNSC }}
+      - if: steps.runsc.outputs.cache-hit != 'true'
+        name: runsc's package
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/runsc.deb" \
+            "https://storage.googleapis.com/gvisor/releases/pool/$RUNSC/binary-amd64/runsc.deb"
       - name: CRIU, nftables, pasta, runsc and sshd
-        env:
-          RUNSC: 20261207.2
-          RUNSC_SHA256: 9f09e4ec9f95423480f8059b392b43906943eeccaf50ee553b43527a9db1dcd8
         run: |
           sudo apt-get install -y -qq --no-install-recommends criu nftables passt openssh-server ||
             { sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends criu nftables passt openssh-server; }
-          curl -fsSL --retry 3 -o "$RUNNER_TEMP/runsc.deb" \
-            "https://storage.googleapis.com/gvisor/releases/pool/$RUNSC/binary-amd64/runsc.deb"
           echo "$RUNSC_SHA256  $RUNNER_TEMP/runsc.deb" | sha256sum -c -
           sudo dpkg -i "$RUNNER_TEMP/runsc.deb"
           sudo criu check
@@ -358,6 +395,8 @@ jobs:
     timeout-minutes: 25
     env:
       BASE: ${{ needs.plan.outputs.base }}
+      RUNSC: 20261207.2
+      RUNSC_SHA256: 9f09e4ec9f95423480f8059b392b43906943eeccaf50ee553b43527a9db1dcd8
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -381,19 +420,33 @@ jobs:
         with:
           shared-key: ci-rust
           save-if: false
-      - uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
+      - id: tools
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
-          tool: cargo-nextest,cargo-llvm-cov
+          path: |
+            ~/.cargo/bin/cargo-nextest
+            ~/.cargo/bin/cargo-llvm-cov
+          key: tools-cargo-nextest@0.9.154-cargo-llvm-cov@0.9.4
+      - if: steps.tools.outputs.cache-hit != 'true'
+        uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
+        with:
+          tool: cargo-nextest@0.9.154,cargo-llvm-cov@0.9.4
+      - if: needs.plan.outputs.coverage_containers == 'true'
+        id: runsc
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ runner.temp }}/runsc.deb
+          key: runsc-${{ env.RUNSC }}
+      - if: needs.plan.outputs.coverage_containers == 'true' && steps.runsc.outputs.cache-hit != 'true'
+        name: runsc's package
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/runsc.deb" \
+            "https://storage.googleapis.com/gvisor/releases/pool/$RUNSC/binary-amd64/runsc.deb"
       - if: needs.plan.outputs.coverage_containers == 'true'
         name: CRIU, nftables, pasta, runsc and sshd
-        env:
-          RUNSC: 20261207.2
-          RUNSC_SHA256: 9f09e4ec9f95423480f8059b392b43906943eeccaf50ee553b43527a9db1dcd8
         run: |
           sudo apt-get install -y -qq --no-install-recommends criu nftables passt openssh-server ||
             { sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends criu nftables passt openssh-server; }
-          curl -fsSL --retry 3 -o "$RUNNER_TEMP/runsc.deb" \
-            "https://storage.googleapis.com/gvisor/releases/pool/$RUNSC/binary-amd64/runsc.deb"
           echo "$RUNSC_SHA256  $RUNNER_TEMP/runsc.deb" | sha256sum -c -
           sudo dpkg -i "$RUNNER_TEMP/runsc.deb"
           sudo criu check
@@ -505,6 +558,19 @@ jobs:
         env:
           PART: ${{ matrix.part }}
         run: cargo xtask ci --base "$BASE" --leg dashboard --part "$PART"
+      # What Playwright wrote of each scenario that failed: the page as it was, and the step's error. Anyone may read an
+      # artifact of a public repository, so a file with a key in it, even one made for this run, is taken out first.
+      - name: Take out what holds a key
+        id: left
+        if: failure()
+        run: cargo xtask leave-behind web/dashboard/test-results
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: failure() && steps.left.outcome == 'success'
+        with:
+          name: dashboard-test-results-${{ strategy.job-index }}-${{ github.run_attempt }}
+          path: web/dashboard/test-results/
+          retention-days: 14
+          if-no-files-found: ignore
 
   # Required check name for ruleset 30008776 (`gates` + `signed`). Always runs, and passes only when every leg did what
   # the plan said: one the plan asked for passed, and one it did not was skipped. An answer that is neither `true` nor

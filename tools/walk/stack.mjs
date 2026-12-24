@@ -5,9 +5,9 @@ import path from "node:path";
 import { createRequire } from "node:module";
 
 export const E = process.env.WEFT_E2E ?? "/tmp/weft-e2e";
-export const TREE = process.env.WALK_TREE;
-export const OUT = process.env.WALK_OUT;
 export const HERE = path.dirname(new URL(import.meta.url).pathname);
+export const TREE = process.env.WALK_TREE ?? path.resolve(HERE, "../..");
+export const OUT = process.env.WALK_OUT;
 export const CP = "http://127.0.0.1:4700";
 /** Where the names Weft gives its apps are. */
 export const ZONE = "weft.localhost";
@@ -18,6 +18,8 @@ export const operator = () => fs.readFileSync(`${E}/token`, "utf8").trim();
 export const PATIENCE = Number(process.env.WALK_PATIENCE ?? 2);
 export const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 export const sha256 = (text) => crypto.createHash("sha256").update(text).digest("hex");
+/** Why a Dockerfile is not built here, for a step's `known`: nothing where systemd does not run, since it is built there. */
+export const UNSCOPED = fs.existsSync("/run/systemd/system") ? "#622: systemd refuses the scope a root agent outside a service builds a Dockerfile in" : undefined;
 /** Playwright: the dashboard's own, or the machine's. */
 export function playwright() {
   try {

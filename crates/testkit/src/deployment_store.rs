@@ -332,6 +332,19 @@ pub async fn says_which_of_the_revisions_named_are_a_projects(store: &impl Deplo
     assert!(store.known(&project("prj_a"), &std::collections::BTreeSet::new()).await.unwrap().is_empty());
 }
 
+pub async fn says_which_of_the_revisions_named_are_building(store: &impl DeploymentStore) {
+    let (building, ready) = (RevisionStatus::Building, RevisionStatus::Ready);
+    let made = [("rev_1", "prj_a", building), ("rev_2", "prj_a", ready), ("rev_3", "prj_a", building)];
+    let others = [("rev_4", "prj_b", building), ("rev_5", "prj_c", building)];
+    for (id, of, status) in made.into_iter().chain(others) {
+        store.add_revision(revision(id, of, status, 1)).await.unwrap();
+    }
+    let (both, named) = (["prj_a", "prj_b"].map(project), ["rev_1", "rev_2", "rev_4", "rev_5", "rev_9"]);
+    let found = store.building(&both, &named.map(rev).into()).await.unwrap();
+    assert_eq!(found, ["rev_1", "rev_4"].map(rev).into());
+    assert!(store.building(&both, &std::collections::BTreeSet::new()).await.unwrap().is_empty());
+}
+
 #[macro_export]
 macro_rules! deployment_store_contract {
     (async $make:expr, $run:path) => {
@@ -342,6 +355,7 @@ macro_rules! deployment_store_contract {
                 records_how_a_build_finished,
                 takes_text_whatever_a_program_put_in_it,
                 says_which_of_the_revisions_named_are_a_projects,
+                says_which_of_the_revisions_named_are_building,
                 keeps_what_a_revision_runs,
                 keeps_how_a_previews_smoke_test_went,
                 keeps_what_github_said_of_a_revision,
@@ -362,6 +376,7 @@ macro_rules! deployment_store_contract {
                 records_how_a_build_finished,
                 takes_text_whatever_a_program_put_in_it,
                 says_which_of_the_revisions_named_are_a_projects,
+                says_which_of_the_revisions_named_are_building,
                 keeps_what_a_revision_runs,
                 keeps_how_a_previews_smoke_test_went,
                 keeps_what_github_said_of_a_revision,

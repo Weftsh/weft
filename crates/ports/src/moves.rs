@@ -4,6 +4,7 @@
 use std::collections::BTreeSet;
 use std::future::Future;
 
+use weft_domain::autoscale_even::EvenSeen;
 use weft_domain::{EnvTarget, Move, MoveEvent, MoveId, Placement, ProjectId, ServerId, TeamId, Timestamp};
 
 use crate::ServerStoreError;
@@ -12,9 +13,16 @@ use crate::ServerStoreError;
 ///
 /// - `book` records a booked move only if its app is placed on the server it leaves, no move of that app is in
 ///   flight, neither server takes part in a move in flight, its target stands active, is the move's team's and is
-///   labelled for the app (`Need::for_environment`) as its labels stand then, and no spread of the app runs on its
-///   target (`SpreadStore`). It says whether it did. A booking holds the target's room from then on
+///   labelled for the app (`Need::for_environment`) as its labels stand then, has room for the `memory_mb` the move
+///   holds beside what is taken there (as `ServerStore::place` counts it), and no spread of the app runs on its target
+///   (`SpreadStore`). It says whether it did. A booking holds the target's room from then on
 ///   (`weft_domain::moves::with_bookings`).
+/// - `book_even` books a move that evens two servers out (decision 0246, `specs/tla/Autoscaler.tla`): as `book`, and only
+///   while the pool is as `seen` when it was decided, judged in the same step. No move of the team is under way, the
+///   app's newest move last changed at `seen.rested_since` or before, and each server of `seen` is the team's, stands
+///   active, and has the memory, the memory set aside (by apps, moves that hold room and spreads) and the label for
+///   productions it had. So of control planes deciding at once one books, and none books what the pool has gone past.
+/// - `last_move` is an app's newest move, in flight or over: the newest booking. `last_moves` is that of many at once.
 /// - `advance` takes one step of the move's table (`weft_domain::moves::TRANSITIONS`) from the phase it is in now,
 ///   and says whether it could: a compare-and-set, so of a switch and a cancellation one wins. A switch also moves
 ///   the app's placement to the target in the same step, only while it is still placed on the server it leaves. A
@@ -40,6 +48,35 @@ use crate::ServerStoreError;
 /// - A server that a move in flight leaves or takes is never retired (`ServerStore::retire`).
 pub trait MoveStore: Send + Sync {
     fn book(&self, booking: Move) -> impl Future<Output = Result<bool, ServerStoreError>> + Send;
+
+    fn book_even(
+        &self,
+        booking: Move,
+        seen: &EvenSeen,
+    ) -> impl Future<Output = Result<bool, ServerStoreError>> + Send;
+
+    fn last_move(
+        &self,
+        project: &ProjectId,
+        environment: EnvTarget,
+    ) -> impl Future<Output = Result<Option<Move>, ServerStoreError>> + Send;
+
+    /// The newest move of each app of `projects`, over or not, by project, then production before previews. This reads
+    /// each one's `last_move`; a store that can answer in one read does so instead.
+    fn last_moves(
+        &self,
+        projects: &[ProjectId],
+    ) -> impl Future<Output = Result<Vec<Move>, ServerStoreError>> + Send {
+        async move {
+            let mut last = Vec::new();
+            for project in projects.iter().collect::<BTreeSet<_>>() {
+                for environment in [EnvTarget::Production, EnvTarget::Preview] {
+                    last.extend(self.last_move(project, environment).await?);
+                }
+            }
+            Ok(last)
+        }
+    }
 
     fn advance(
         &self,

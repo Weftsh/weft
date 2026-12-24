@@ -41,17 +41,17 @@ impl Account {
 }
 
 pub(super) type Shared = Arc<Mutex<Account>>;
-type Answer = (StatusCode, axum::Json<Value>);
+pub(super) type Answer = (StatusCode, axum::Json<Value>);
 
 pub(super) fn held(account: &Shared) -> std::sync::MutexGuard<'_, Account> {
     account.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-fn ok(value: Value) -> Answer {
+pub(super) fn ok(value: Value) -> Answer {
     (StatusCode::OK, axum::Json(value))
 }
 
-fn missing(what: &str) -> Answer {
+pub(super) fn missing(what: &str) -> Answer {
     let error = json!({ "error": { "type": "invalid_request_error", "code": "resource_missing",
         "message": format!("No such {what}") } });
     (StatusCode::NOT_FOUND, axum::Json(error))
@@ -72,7 +72,7 @@ fn refused(message: &str) -> Answer {
 }
 
 /// Stripe takes the secret key as a bearer token, and every call names the version it was written for.
-fn allowed(headers: &HeaderMap) -> Result<(), Answer> {
+pub(super) fn allowed(headers: &HeaderMap) -> Result<(), Answer> {
     let header = |name: &str| headers.get(name).and_then(|v| v.to_str().ok()).unwrap_or_default().to_owned();
     if header("authorization") != format!("Bearer {KEY}") {
         return Err((
@@ -87,7 +87,7 @@ fn allowed(headers: &HeaderMap) -> Result<(), Answer> {
 }
 
 /// A form body as browsers and ureq send it.
-fn form(body: &str) -> BTreeMap<String, String> {
+pub(super) fn form(body: &str) -> BTreeMap<String, String> {
     let decode = |s: &str| {
         let bytes = s.replace('+', " ").into_bytes();
         let mut out = Vec::new();

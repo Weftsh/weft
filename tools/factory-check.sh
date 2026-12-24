@@ -1,12 +1,13 @@
 #!/bin/sh
-# Whether a pull request may merge (decision 0242): its newest commit was used by QA and read by the reviewer, and
-# both passed it. A change to the rules, the checks or the pipeline was also called sound by the reviewer. No person is
-# waited for. A label alone is not enough, because it stays on when somebody pushes again. A refusal here is not a fault
-# in the code.
+# Whether a pull request may merge (decisions 0242, 0256): its newest commit was used by QA and read by the reviewer, and
+# both passed it, or passed one that only merges of `main` came after, each as git makes it by itself. A change to the
+# rules, the checks or the pipeline was also called sound by the reviewer. No person is waited for. A label alone is not
+# enough, because it stays on when somebody pushes again. A refusal here is not a fault in the code.
 # It asks GitHub itself, so that a test sees what it does when GitHub does not answer. Each answer goes to a file by a
 # command of its own: `set -e` stops at one that fails, and does not see a `$(gh ...)` that fails inside another command.
 # Usage: tools/factory-check.sh <number of the pull request> <folder for the answers>
-# Needs `gh`, `jq` and GITHUB_REPOSITORY.
+# Needs `gh`, `jq` and GITHUB_REPOSITORY, and for a verdict on an earlier commit git 2.41, python3 and a checkout, which
+# it runs at the root of.
 set -eu
 number=${1:?usage: tools/factory-check.sh <number> <folder>}
 dir=${2:?usage: tools/factory-check.sh <number> <folder>}
@@ -36,9 +37,11 @@ if [ "$(jq -r '.head.ref | startswith("claude/revert-")' "$dir/pull.json")" = tr
     gh api "$repo/commits/$before" > "$dir/before.json"
   fi
 fi
-said=$(jq -rn --slurpfile pull "$dir/pull.json" --slurpfile comments "$dir/comments.json" \
-  --slurpfile files "$dir/files.json" --slurpfile people "$dir/people.json" \
-  --slurpfile head "$dir/head.json" --slurpfile before "$dir/before.json" '
+: > "$dir/counts"
+answer() {
+  jq -rn --rawfile counts "$dir/counts" --slurpfile pull "$dir/pull.json" --slurpfile comments "$dir/comments.json" \
+    --slurpfile files "$dir/files.json" --slurpfile people "$dir/people.json" \
+    --slurpfile head "$dir/head.json" --slurpfile before "$dir/before.json" '
   def by_an_agent: (.performed_via_github_app.slug? // "") == "claude";
   # By what they may do here: author_association depends on who asks, and calls a member CONTRIBUTOR to a workflow.
   def one_of_us: .user.login as $login
@@ -56,19 +59,23 @@ said=$(jq -rn --slurpfile pull "$dir/pull.json" --slurpfile comments "$dir/comme
   | [$files[0][][] | .filename, (.previous_filename // empty)] as $paths
   | (([$files[0][][]] | length) != $pr.changed_files) as $cut
   | def touches($pattern): $cut or any($paths[]; test($pattern));
+  # The commits a verdict may name: the newest, and what `still_counts` found. A data migration was tested on the `main` of
+  # that day, so there only the newest counts, as for the merger.
+  [$commit, (if touches("(^|/)migrations/") then empty else $counts | split("\n")[] end)] as $current |
   # What agents work by, what holds a change to it, and what CI and a deploy run. The two left out first are lists that
   # a change adds its own line to.
   touches("^(?!docs/working/known-fixes\\.md$|\\.github/cla-signatures\\.txt$)("
     + "(CLAUDE|AGENTS|REVIEW)\\.md$|architecture\\.json$|(rustfmt|rust-toolchain)\\.toml$|\\.semgrepignore$"
     + "|web/(eslint\\.config\\.mjs|[^/]+/playwright\\.config\\.ts)$"
-    + "|(docs/working|\\.claude|\\.cargo|\\.config|\\.githooks|\\.github|\\.semgrep|\\.unslop|xtask|tools/(lib|factory))/|tools/[^/]+\\.sh$)") as $rules
+    + "|(docs/working|\\.claude|\\.cargo|\\.config|\\.githooks|\\.github|\\.semgrep|\\.unslop|xtask|tools/(lib|factory))/|tools/[^/]+\\.sh$"
+    + "|tools/walk/[^/]+$)") as $rules
   # Whether it is a revert whose tree is what `main` held before its newest merge. What is not known for sure is not one,
   # and goes the way of any other change: this only ever adds a way in, and never takes the one by the verdicts away.
   | [$head[0], $before[0] | .commit.tree.sha? // "" | select(test("^[0-9a-f]{40}$"))] as $trees
   | (($trees | length) == 2 and $trees[0] == $trees[1]) as $exact
   | def wants($words; $who): verdict($words) as $v
       | if $v == null then "\($who) has not looked at it yet"
-        elif $v.commit != $commit then "\($who) looked at an older commit"
+        elif any($current[]; . == $v.commit) | not then "\($who) looked at an older commit"
         elif $v.pass | not then "\($who) found something to fix" else empty end;
   if $labels | index("review-pass") | not then "no: it has no review-pass label yet"
   elif $exact and (touches("(^|/)migrations/") | not) then "yes: it undoes the newest merge and nothing else"
@@ -76,8 +83,31 @@ said=$(jq -rn --slurpfile pull "$dir/pull.json" --slurpfile comments "$dir/comme
     | if $missing != [] then "no: " + ($missing | join(", and "))
       elif $rules and (verdict("VERDICT").sound | not) then
         "no: it changes the rules, the checks or the pipeline, and the reviewer did not write `Architecture: sound`"
-      else "yes: QA and the reviewer passed this commit" end
-  end')
+      else "yes: QA and the reviewer passed this commit, or one that only `main` was merged into since" end
+  end'
+}
+# The commits that nothing but merges of `main` came after, by the function the merger asks (tools/factory/merge.py): two
+# rules would differ one day. It stops by itself before the job's time is over.
+still_counts() {
+  gh api "$repo/commits/main" > "$dir/main.json" &&
+    python3 -I -B -c 'import signal, sys
+signal.alarm(45)
+sys.path.insert(0, "tools/factory")
+import merge
+print(*merge.only_main_after(*sys.argv[1:]), sep="\n")' \
+      "$(jq -r .head.sha "$dir/pull.json")" "$(jq -r .sha "$dir/main.json")" > "$dir/counts"
+}
+said=$(answer)
+case $said in
+  *"looked at an older commit"*)
+    # What cannot be found out covers nothing: the first answer stands, and names the verdict.
+    if still_counts 2> "$dir/why"; then
+      said=$(answer)
+    else
+      echo "What came after the verdict could not be found out: $(tail -n 1 "$dir/why")"
+    fi
+    ;;
+esac
 case $said in
   yes:*) echo "May merge:${said#yes:}" ;;
   no:*)

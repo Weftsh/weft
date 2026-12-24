@@ -7,7 +7,7 @@ use axum::response::{IntoResponse, Response};
 use axum::{Extension, Json};
 use weft_contracts::{DeployPlan, DeploymentView, MovingOverView, RunsOnView, StartDeploy, url_of};
 use weft_domain::{
-    Awake, EnvTarget, Project, ProjectId, Revision, RevisionId, RevisionStatus, ServerApps, ServerId,
+    Awake, Caller, EnvTarget, Project, ProjectId, Revision, RevisionId, RevisionStatus, ServerApps, ServerId,
     SpreadPhase,
 };
 use weft_ports::{ServerStore, SpreadStore};
@@ -98,15 +98,17 @@ async fn plan<S: Stores>(
 pub(super) async fn list<S: Stores>(
     State(state): State<AppState<S>>,
     Team(team): Team,
+    Extension(caller): Extension<Caller>,
     Path(name): Path<String>,
 ) -> Result<Json<Vec<DeploymentView>>, Failure> {
     let project = state.projects().get(&team, &name).await?;
-    Ok(Json(views(&state, &project).await?))
+    Ok(Json(views(&state, &project, &caller).await?))
 }
 
 pub(super) async fn promote<S: Stores>(
     State(state): State<AppState<S>>,
     Team(team): Team,
+    Extension(caller): Extension<Caller>,
     Path((name, id)): Path<(String, String)>,
 ) -> Result<Json<DeploymentView>, Failure> {
     let project = state.projects().get(&team, &name).await?;
@@ -122,18 +124,19 @@ pub(super) async fn promote<S: Stores>(
     if promoted.status == RevisionStatus::Building {
         return Ok(Json(DeploymentView::of(&project, &promoted, false, &state.domains)));
     }
-    Ok(live(&state, &project, &promoted, false).await)
+    Ok(live(&state, &project, &caller, &promoted, false).await)
 }
 
 pub(super) async fn rollback<S: Stores>(
     State(state): State<AppState<S>>,
     Team(team): Team,
+    Extension(caller): Extension<Caller>,
     Path(name): Path<String>,
 ) -> Result<Json<DeploymentView>, Failure> {
     let project = state.projects().get(&team, &name).await?;
     let ours = state.projects().list(&team).await?;
     let target = writing(state.builds().rollback(&ours, &project)).await?;
-    Ok(live(&state, &project, &target, true).await)
+    Ok(live(&state, &project, &caller, &target, true).await)
 }
 
 /// The deployment production points at now that it was moved to `moved`, and whether its server serves it yet. It has
@@ -141,10 +144,11 @@ pub(super) async fn rollback<S: Stores>(
 async fn live<S: Stores>(
     state: &AppState<S>,
     project: &Project,
+    caller: &Caller,
     moved: &Revision,
     rolled_back: bool,
 ) -> Json<DeploymentView> {
-    let all = views(state, project).await.unwrap_or_default();
+    let all = views(state, project, caller).await.unwrap_or_default();
     let mut view = all.into_iter().find(|d| d.production).unwrap_or_else(|| {
         let mut view = DeploymentView::of(project, moved, true, &state.domains);
         view.rolled_back = rolled_back;
@@ -155,23 +159,30 @@ async fn live<S: Stores>(
     Json(view)
 }
 
-async fn views<S: Stores>(state: &AppState<S>, project: &Project) -> Result<Vec<DeploymentView>, Failure> {
+async fn views<S: Stores>(
+    state: &AppState<S>,
+    project: &Project,
+    caller: &Caller,
+) -> Result<Vec<DeploymentView>, Failure> {
     let list = state.deployments().list(&project.id).await?;
     let mut writes = super::disk::writes_of(state, &project.id).await?;
     let words = super::app_states::fresh(state, &project.team).await?;
     let mut apps = super::app_states::apps_of(&words, &project.id, state.clock.now());
+    let mut waits = super::waits::of(state, &project.team, caller, list.revisions.iter()).await?;
     let mut views = Vec::with_capacity(list.revisions.len());
     for r in &list.revisions {
         let production = list.production.as_ref() == Some(&r.id);
         let mut view = DeploymentView::of(project, r, production, &state.domains);
         view.rolled_back = production && list.rolled_back;
-        view.waits = waits(state, project, r).await?;
+        view.waits = waits.remove(&r.id);
         view.refresh_timeline(state.clock.now());
         view.disk_writes = writes.remove(&r.id.to_string()).filter(|w| !w.is_empty());
         view.app = apps.remove(&r.id.to_string());
         if production {
             view.runs_on = runs_on(state, project, &r.id, &words).await?;
-            view.moving_over = MovingOverView::of(&words, &project.id, r.id.as_str());
+            let behind = MovingOverView::all(&words, &project.id, r.id.as_str());
+            (view.moving_over, view.also_moving_over) =
+                super::standing_in::of_production(behind, &view.runs_on);
         }
         views.push(view);
     }
@@ -235,20 +246,6 @@ fn stands_in(words: &[ServerApps], server: &ServerId, project: &ProjectId, live:
         app.project == *project
             && app.stands_in_for.as_ref().is_some_and(|other| other.revision == live.as_str())
     })
-}
-
-/// Why `revision` has not started building, when it is waiting and no server can take it now: what placement
-/// says, as a dry run of a deploy would (`deployments.create` with `dry_run`).
-pub(super) async fn waits<S: Stores>(
-    state: &AppState<S>,
-    project: &Project,
-    revision: &Revision,
-) -> Result<Option<String>, Failure> {
-    if revision.status != RevisionStatus::Building {
-        return Ok(None);
-    }
-    let plan = state.builds().plan(project, &revision.branch, None, &[]).await?;
-    Ok(plan.server.err().map(|why| why.to_string()))
 }
 
 fn unknown(id: &str) -> Failure {

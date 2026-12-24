@@ -85,6 +85,7 @@ impl World {
             domains: &self.domains,
             metrics: &self.metrics,
             deployments: &self.deployments,
+            bucket: Some(false),
             published: false,
             sealer: &self.sealer,
             ids: &self.ids,
@@ -106,7 +107,7 @@ impl World {
         block_on(self.autoscaling().tick(provider_for, &test_release())).unwrap()
     }
 
-    /// An app placed on the team's server, setting aside `memory_mb` there.
+    /// An app placed on the team's server, setting aside `memory_mb` there whatever room is left.
     fn place(&self, project: &str, memory_mb: u64) {
         let placement = Placement {
             project: ProjectId::parse(project).unwrap(),
@@ -115,7 +116,7 @@ impl World {
             memory_mb,
             placed_at: self.clock.now(),
         };
-        block_on(self.servers.place(placement)).unwrap();
+        block_on(self.servers.place_regardless(placement)).unwrap();
     }
 
     fn machines(&self) -> usize {
@@ -197,7 +198,9 @@ fn holds_at_the_accounts_limit_and_says_so_once() {
         (held.what.as_str(), held.done),
         ("held at the limit of 1 server in hetzner: raise it with `weft clouds limit hetzner 3`", false)
     );
-    assert!(held.why.ends_with("at the limit of 2 servers"), "{}", held.why);
+    let why = "at the limit of 2 servers. srv_1 has 100% of its memory free, and nothing can move there. No app on \
+               srv_own is small enough to make the two more even.";
+    assert!(held.why.ends_with(why), "{}", held.why);
     assert_eq!(world.tick(), None);
     assert_eq!(world.machines(), 1);
 }
@@ -205,6 +208,10 @@ fn holds_at_the_accounts_limit_and_says_so_once() {
 impl World {
     /// A project of `team`'s, with a build waiting for a server.
     fn waiting_build(&self, team: &TeamId, project: &str) {
+        self.waiting_build_of(team, project, EnvTarget::Production);
+    }
+
+    fn waiting_build_of(&self, team: &TeamId, project: &str, environment: EnvTarget) {
         let created = Project {
             id: ProjectId::parse(project).unwrap(),
             team: team.clone(),
@@ -227,7 +234,7 @@ impl World {
                 revision: RevisionId::parse("rev_1").unwrap(),
                 repo: RepoRef::parse("acme/shop").unwrap(),
                 branch: "main".to_owned(),
-                environment: weft_domain::EnvTarget::Production,
+                environment,
                 commit: None,
                 root: None,
                 pushed: false,
@@ -323,6 +330,10 @@ mod accounts;
 mod alerts;
 #[path = "autoscaling_edge_tests.rs"]
 mod edge;
+#[path = "autoscaling_evens_tests.rs"]
+mod evens;
+#[path = "autoscaling_evens_model_tests.rs"]
+mod evens_model;
 #[path = "autoscaling_load_tests.rs"]
 mod load;
 #[path = "autoscaling_moves_tests.rs"]
@@ -331,3 +342,5 @@ mod moves;
 mod plan;
 #[path = "removing_made_tests.rs"]
 mod removing_made;
+#[path = "autoscale_stays_tests.rs"]
+mod stays;

@@ -60,8 +60,10 @@ corpus, every folder holding a vercel.json in the public repositories `tools/con
 with no edits in ten parts and judged together, failing on any entry `tools/conformance/deployed.txt` lists that did not
 deploy (`tools/conformance-test.sh`, decision 0131, its scenario
 `@conformance` in `specs/features/conformance.feature`), the lockfile against
-RustSec's advisories as they are today, and the Zola pins, every Zola archive an agent would fetch that GitHub keeps no
-digest of summed again as GitHub serves it and held to `zola.sums` (`tools/program-pins.sh`, decision 0157). Each runs alone with `-f 'inputs[suites]=<name>'`. A release waits on three
+RustSec's advisories as they are today, the Zola pins, every Zola archive an agent would fetch that GitHub keeps no
+digest of summed again as GitHub serves it and held to `zola.sums` (`tools/program-pins.sh`, decision 0157), and the
+walk, all of Weft on one machine used as people and their agents use it, failing on any step that does not do what it says
+(`tools/walk.sh steps`, decision 0243; the run's page says which, and its artifact `walk` holds what each said). Each runs alone with `-f 'inputs[suites]=<name>'`. A release waits on three
 of them passing on its own commit: conformance, upgrade and load (decision 0174). Real-vendor contracts run on demand in
 `.github/workflows/vendors.yml` (decision 0125): each port's contract, unchanged, behind a cargo feature of its adapter,
 against the real vendor the maintainer's secrets name (`-f 'inputs[vendors]=openssh bucket'`), each case in a place of its own
@@ -69,7 +71,8 @@ that the run removes; OpenSSH needs no secret.
 
 ## CI budget
 
-CI minutes are a cost we keep as low as possible without lowering the bar. CI confirms; it does not discover.
+CI minutes are a cost we keep as low as possible without lowering the bar. What a change reaches is run here and
+not before the push (decision 0250).
 
 - Legs side by side, each a runner of its own (`xtask/src/legs.rs`, decisions 0208 and 0215): `lint` (every gate that
   runs no Rust test and no browser), `rust` (the crates' tests, in two parts), `containers`, `coverage`, `site`, and
@@ -81,8 +84,9 @@ CI minutes are a cost we keep as low as possible without lowering the bar. CI co
   for the time its caches take (run 50892613474); the check holds both floors. A laptop still runs every gate in one
   process (`cargo xtask gates` / `affected`). Linux jobs take `vars.WEFT_LINUX_RUNNER` when set, else `ubuntu-latest`.
 - `factory` (`factory.yml`, decision 0242) is what a merge waits for besides: `review-pass` on, and QA's and the
-  reviewer's PASS on the newest commit, with `Architecture: sound` for a change to the rules, the checks or the pipeline.
-  Until the label is on, the check is not there. Red is no fault in the code, and does not count as CI. It takes seconds.
+  reviewer's PASS on the newest commit, or on one that only merges of `main` came after, with `Architecture: sound` for a
+  change to the rules, the checks or the pipeline. Until the label is on, the check is not there. Red is no fault in the
+  code, and does not count as CI. It takes seconds.
 - Beside CI on a pull request also `cla.yml`, a two-minute job that reads no code: whether the author signed `CLA.md`
   (decision 0110), and, for a change to what the build compiles with (a manifest, `Cargo.lock`, the toolchain,
   `.cargo/`), `build-time.yml`: two clean builds, about eight minutes (decision 0163). On `main`, `deploy-build.yml`
@@ -97,8 +101,10 @@ CI minutes are a cost we keep as low as possible without lowering the bar. CI co
   next push, or of a red one, are checked by the next run rather than never; CI fetches only that one commit,
   never the history. An unknown base runs everything. Nothing is skipped because it is slow: it is skipped only because its inputs
   did not change.
-- Runs on pushes to `main` and on pull requests only; work-branch pushes run nothing. Run
-  `cargo xtask affected` (or `gates`) before pushing.
+- Runs on pushes to `main` and on pull requests only; work-branch pushes run nothing. Before
+  pushing, run `cargo xtask check` and the tests of what you changed (decision 0250). CI runs every gate the change reaches, in minutes
+  and on a warm cache, and nothing merges before it is green. `cargo xtask affected` is the same set here, for when CI's
+  answer has to be repeated by hand.
 - `concurrency` cancels a superseded run on the same branch.
 - Changes that touch only markdown outside `docs/` (`**/*.md`) do not start CI, except `CLAUDE.md`, whose map is
   checked, `CHANGELOG.md`, whose shape is checked, `skills/`, whose agent skill the CLI's tests hold to the contract,
@@ -108,8 +114,10 @@ CI minutes are a cost we keep as low as possible without lowering the bar. CI co
   contract). Those words are read in every run; only what weft.sh renders or serves builds the site.
 - Caches: the pinned toolchain (`rust-toolchain.toml`), Rust dependencies and the TLC jar come from caches;
   dependencies are saved only from `main`. Tools come as prebuilt binaries (`taiki-e/install-action`), never
-  `cargo install` in CI. Never build with the runner's floating stable: see "Known fixes".
+  `cargo install` in CI, and from their project's release only when a cache named by their version has none: one refused
+  download stopped a deploy (#628). `cargo xtask check` holds every such download to it (`xtask/src/workflows_downloads.rs`).
+  Never build with the runner's floating stable: see "Known fixes".
 - No scheduled workflow without the maintainer's agreement, which the heavy suites have (decision 0243). A new one goes
-  to `workflow_dispatch` first.
+  to `workflow_dispatch` first. `factory-restarts.yml` has a schedule at once: decision 0255 says why.
 - GitHub bills each job rounded up to a whole minute, so the target is every run under one minute. A change
   that adds more than 30 seconds to a warm run says why in its commit message.

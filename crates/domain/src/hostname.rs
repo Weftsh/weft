@@ -171,6 +171,16 @@ pub fn routed_as<'a>(
     routed
 }
 
+/// Whether an app `routed` as these (`routed_as`) has its only build on the server it runs on (decision 0071): one came
+/// from a folder, so it has no commit another server could build, and the team has no `bucket` to take it from. `None`
+/// when that hangs on the bucket, and whether the team has one could not be read.
+pub fn only_build_here(bucket: Option<bool>, routed: &[&Revision]) -> Option<bool> {
+    if routed.iter().all(|revision| revision.commit.is_some()) {
+        return Some(false);
+    }
+    bucket.map(|connected| !connected)
+}
+
 /// The newest ready build of each branch (`revisions` newest first), by each label the branch answers at. Production's
 /// build of a promoted preview is none of its branch's: it holds production's key and variables (decision 0248).
 fn newest_of_each_branch(revisions: &[Revision]) -> impl Iterator<Item = (BranchLabel, &Revision)> {

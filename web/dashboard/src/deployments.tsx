@@ -7,7 +7,8 @@
 // its server has its build.
 // Moving production carries `data-agent-confirm`, so a browser agent leaves it to a person (decision 0042). "Deploy a
 // branch" opens its form above the list (most deploys come from a push or `weft deploy`). The list is read again
-// every two seconds while a build is running, and every half minute while an app is idle or waking.
+// every two seconds while a build is running, and every half minute while an app is idle or waking; one that cannot be
+// read again stays, and says that it is old.
 
 import { call, type Deployment, type Project } from "@weft/sdk";
 import { Badge, Button, Card, Notice, Words } from "@weft/ui";
@@ -17,6 +18,7 @@ import { APP_STATUS, appNote, movingOver, runsOn } from "./app-words.ts";
 import { CommitOnRow } from "./commit-on-row.tsx";
 import { later } from "./later.tsx";
 import { LiveUrl } from "./live-url.tsx";
+import { Coming, Old, useUnanswered } from "./old-answer.tsx";
 import { PrivateAddress } from "./private-address.tsx";
 import { Reveal } from "./reveal.tsx";
 import { servesAt } from "./serves-at.ts";
@@ -133,7 +135,7 @@ function Row({ name, deployment, address, isPrivate, openBuildAtFirst, over, job
   return (
     <li className="grid min-w-0 grid-cols-1 gap-2 overflow-hidden px-4 py-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-start sm:gap-4">
       {/* One column no wider than the row, where a word too long for it breaks: a build's reason may hold a hash. */}
-      <div className="grid min-w-0 grid-cols-1 gap-1 break-words">
+      <div className="grid min-w-0 grid-cols-1 gap-1">
         <p data-deploy-header className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <Status deployment={deployment} />
           {deployment.production ? <Badge tone="accent">Production</Badge> : null}
@@ -174,7 +176,7 @@ function Row({ name, deployment, address, isPrivate, openBuildAtFirst, over, job
           </p>
         ) : null}
         {deployment.error ? (
-          <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-words rounded-md bg-muted p-2 font-mono text-xs">
+          <pre className="max-h-40 overflow-auto whitespace-pre-wrap rounded-md bg-muted p-2 font-mono text-xs">
             {deployment.error}
           </pre>
         ) : null}
@@ -218,23 +220,28 @@ function Row({ name, deployment, address, isPrivate, openBuildAtFirst, over, job
   );
 }
 
+/** How long until the list is read again. An idle app's "freezes in" counts down, a waking one is soon running, and a
+ * build production waits for ends: read again while any is shown, sooner while one is building or no list has come. */
+function untilNext(list: readonly Deployment[] | undefined): number | undefined {
+  if (!list || list.some((d) => d.status === "building")) return 2000;
+  const settling = (d: Deployment) =>
+    d.app?.state === "idle" || d.app?.state === "waking" || d.moving_over !== undefined;
+  return list.some(settling) ? 30_000 : undefined;
+}
+
+/** How long after production is pointed elsewhere its server has said whether it serves it, or builds it first. */
+const POINTED_MS = 3000;
+
 export function Deployments({ project, onProductionMoved }: { project: Project; onProductionMoved: () => void }) {
   const name = project.name;
-  const list = useOperation("deployments.list", { name });
+  const list = useOperation("deployments.list", { name }, untilNext);
   // The page asks for the jobs too (whether to offer their tab), so this is the same answer, not a second read.
   const jobPaths = useOperation("jobs.list", { name }).data?.jobs.map((job) => job.path);
   const [error, setError] = useState<string>();
-  const { data, reload } = list;
-  const building = data?.some((d) => d.status === "building") ?? false;
-  // An idle app's "freezes in" counts down, a waking one is soon running, and a build production waits for ends: read
-  // again while any is shown.
-  const settling =
-    data?.some((d) => d.app?.state === "idle" || d.app?.state === "waking" || d.moving_over !== undefined) ?? false;
-  useEffect(() => {
-    if (!building && !settling) return;
-    const next = setTimeout(reload, building ? 2000 : 30_000);
-    return () => clearTimeout(next);
-  }, [building, settling, data, reload]);
+  const { reload, reloadAndAgainIn } = list;
+  const going = useUnanswered(list);
+  // The last list there was: a read refused since takes nothing off the page.
+  const data = list.last?.data;
   // The page's header says what production serves: it is read again when production moves here.
   const live = data?.find((d) => d.production)?.id;
   const shown = project.production?.id;
@@ -242,18 +249,18 @@ export function Deployments({ project, onProductionMoved }: { project: Project; 
     if (data && live !== shown) onProductionMoved();
   }, [data, live, shown, onProductionMoved]);
 
-  // Its server serves it at once, or builds it first and says in a moment what it serves meanwhile.
-  const pointed = (to: Deployment) => {
-    if (to.moving_over ?? to.switching) setTimeout(reload, 3000);
-  };
-  const act = (work: () => Promise<unknown>) => async () => {
+  const act = (point: () => Promise<Deployment>) => async () => {
     setError(undefined);
+    let settled = true;
     try {
-      await work();
+      const to = await point();
+      // Its server serves it at once, or builds it first and says in a moment what it serves meanwhile.
+      settled = (to.moving_over ?? to.switching) === undefined;
     } catch (thrown) {
       setError(asApiError(thrown).message);
     }
-    reload();
+    if (settled) reload();
+    else reloadAndAgainIn(POINTED_MS);
   };
   // A project taken down serves nothing (decision 0089): no row offers an address that answers nothing.
   const addresses = servesAt(project.taken_down ? [] : (data ?? []));
@@ -261,11 +268,11 @@ export function Deployments({ project, onProductionMoved }: { project: Project; 
   const moveFrom = (deployment: Deployment): RowProps["move"] => {
     if (deployment.production) {
       if (!another) return undefined;
-      const back = act(async () => pointed(await call("projects.rollback", { name })));
+      const back = act(() => call("projects.rollback", { name }));
       return { label: "Roll back", names: "Roll back", confirm: ROLLS_BACK, act: back };
     }
     if (deployment.status !== "ready") return undefined;
-    const promote = async () => pointed(await call("deployments.promote", { name, id: deployment.id }));
+    const promote = () => call("deployments.promote", { name, id: deployment.id });
     const which = [deployment.branch, deployment.commit?.slice(0, 7), deployment.id].filter(Boolean).join(" ");
     return { label: "Promote", names: `Promote ${which}`, confirm: MOVES_PRODUCTION, act: act(promote) };
   };
@@ -305,12 +312,8 @@ export function Deployments({ project, onProductionMoved }: { project: Project; 
         </Reveal>
       )}
       {error ? <Notice tone="error">{error}</Notice> : null}
-      {list.error ? <Notice tone="error">{list.error.message}</Notice> : null}
-      {!data && !list.error ? (
-        <p aria-busy="true" className="text-sm text-muted-foreground">
-          Loading deployments…
-        </p>
-      ) : null}
+      {data || list.error ? <Old of={going} what="This list is" above={[{ error }]} /> : null}
+      {!data && !list.error ? <Coming what="deployments" slow={going.slow} /> : null}
       {data?.length === 0 ? (
         <Card>
           <p className="text-sm text-muted-foreground">
@@ -334,7 +337,15 @@ export function Deployments({ project, onProductionMoved }: { project: Project; 
               openBuildAtFirst={
                 data.length === 1 && (deployment.status === "building" || deployment.status === "ready")
               }
-              over={deployment.moving_over ? movingOver(deployment.moving_over, data) : undefined}
+              over={
+                deployment.moving_over
+                  ? movingOver(
+                      [deployment.moving_over, ...(deployment.also_moving_over ?? [])],
+                      data,
+                      deployment.runs_on,
+                    )
+                  : undefined
+              }
               jobs={deployment.production ? jobPaths : undefined}
               move={moveFrom(deployment)}
             />

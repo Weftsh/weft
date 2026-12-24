@@ -211,10 +211,10 @@ fn lets_go_of_a_preview_refused_or_never_routed_here() {
 fn says_when_nothing_answered() {
     let data = TempDir::new("agent-smoke-nothing");
     // A router that is not there.
-    let gone = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
+    let gone = weft_testkit::closed_port();
     let control_plane = StandIn::answering(200, "{}");
     let clock = Arc::new(ManualClock::at(NOW_MS));
-    let agent = agent(&data, &format!("http://{gone}"), &control_plane.url, &clock);
+    let agent = agent(&data, &format!("http://{}", gone.address()), &control_plane.url, &clock);
     later(data.path(), "prj_1", "rev_1", Timestamp::from_millis(NOW_MS)).unwrap();
     route(&data, "preview");
     assert_eq!(agent.smoke_test_previews(), 1);

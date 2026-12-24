@@ -3,14 +3,16 @@
 
 use std::collections::BTreeMap;
 
+use weft_domain::autoscale_even::EvenSeen;
 use weft_domain::moves::busy;
 use weft_domain::{
-    EnvTarget, Move, MoveEvent, MoveId, MovePhase, Need, Placement, ServerId, SpreadPhase, Standing, TeamId,
-    Timestamp, without_nul,
+    EnvTarget, Move, MoveEvent, MoveId, MovePhase, Need, Placement, ProjectId, ServerId, SpreadPhase,
+    Standing, TeamId, Timestamp, without_nul,
 };
 use weft_ports::{MoveStore, ServerStoreError};
 
 use crate::lock;
+use crate::room::{fits, taken};
 use crate::servers::MemoryServers;
 
 /// The moves in flight that `ours` takes, oldest booking first.
@@ -20,8 +22,10 @@ fn in_flight(moves: &BTreeMap<MoveId, Move>, ours: impl Fn(&Move) -> bool) -> Ve
     moving
 }
 
-impl MoveStore for MemoryServers {
-    async fn book(&self, booking: Move) -> Result<bool, ServerStoreError> {
+impl MemoryServers {
+    /// Books `booking` if it may be; one that evens servers out only while the pool is as `seen` when it was decided.
+    fn book_if(&self, booking: Move, seen: Option<&EvenSeen>) -> bool {
+        self.about_to_book();
         let servers = lock(&self.0);
         let placements = lock(&self.2);
         let mut moves = lock(&self.3);
@@ -31,7 +35,11 @@ impl MoveStore for MemoryServers {
             && spreads.contains_key(&(booking.project.clone(), booking.to.clone()));
         let label = Need::for_environment(booking.environment).label;
         let target_takes_it = servers.get(&booking.to).is_some_and(|s| {
-            s.standing == Standing::Active && s.team == booking.team && s.labels.contains(&label)
+            let taken = taken(&s.id, &placements, &moves, &spreads);
+            s.standing == Standing::Active
+                && s.team == booking.team
+                && s.labels.contains(&label)
+                && fits(s, taken, booking.memory_mb)
         });
         let moving: Vec<Move> = moves.values().cloned().collect();
         let app_moving = moving.iter().any(|m| {
@@ -45,10 +53,50 @@ impl MoveStore for MemoryServers {
             || busy(&booking.to, &moving)
             || moves.contains_key(&booking.id)
         {
-            return Ok(false);
+            return false;
+        }
+        if let Some(seen) = seen {
+            let in_the_way = moving.iter().filter(|m| m.team == booking.team).any(|m| {
+                let its = m.project == booking.project && m.environment == booking.environment;
+                m.phase.under_way() || (its && m.changed_at > seen.rested_since)
+            });
+            let production = Need::for_environment(EnvTarget::Production).label;
+            let same = seen.servers.iter().all(|seen| {
+                servers.get(&seen.id).is_some_and(|s| {
+                    s.team == booking.team
+                        && s.standing == Standing::Active
+                        && s.memory_mb == seen.memory_total_mb
+                        && s.labels.contains(&production) == seen.takes_productions
+                        && taken(&seen.id, &placements, &moves, &spreads) == seen.memory_reserved_mb
+                })
+            });
+            if in_the_way || !same {
+                return false;
+            }
         }
         moves.insert(booking.id.clone(), Move { phase: MovePhase::Booked, ..booking });
-        Ok(true)
+        true
+    }
+}
+
+impl MoveStore for MemoryServers {
+    async fn book(&self, booking: Move) -> Result<bool, ServerStoreError> {
+        Ok(self.book_if(booking, None))
+    }
+
+    async fn book_even(&self, booking: Move, seen: &EvenSeen) -> Result<bool, ServerStoreError> {
+        Ok(self.book_if(booking, Some(seen)))
+    }
+
+    async fn last_move(
+        &self,
+        project: &ProjectId,
+        environment: EnvTarget,
+    ) -> Result<Option<Move>, ServerStoreError> {
+        self.11.last_moves.one_more();
+        let moves = lock(&self.3);
+        let its = moves.values().filter(|m| &m.project == project && m.environment == environment);
+        Ok(its.max_by(|a, b| a.booked_at.cmp(&b.booked_at).then_with(|| a.id.cmp(&b.id))).cloned())
     }
 
     async fn advance(
@@ -130,18 +178,9 @@ impl MoveStore for MemoryServers {
         if spread_there.is_some_and(|phase| phase != SpreadPhase::Serving) {
             return Ok(false);
         }
-        let held = placements
-            .values()
-            .filter(|p| &p.server == to)
-            .map(|p| p.memory_mb)
-            .chain(moves.values().filter(|m| m.phase.holds_room() && &m.to == to).map(|m| m.memory_mb))
-            .chain(
-                spreads
-                    .iter()
-                    .filter(|(k, s)| &s.server == to && Some(*k) != own.as_ref())
-                    .map(|(_, s)| s.memory_mb),
-            )
-            .fold(0, u64::saturating_add);
+        // The spread that becomes its home holds the app's memory there already.
+        let its = own.as_ref().and_then(|own| spreads.get(own)).map_or(0, |s| s.memory_mb);
+        let held = taken(to, &placements, &moves, &spreads).saturating_sub(its);
         let moving = moves.values().any(|m| m.phase.holds_room() && m.of(app));
         let Some(placement) = placements
             .values_mut()
@@ -149,8 +188,7 @@ impl MoveStore for MemoryServers {
         else {
             return Ok(false);
         };
-        let fits = target.memory_mb.is_none_or(|total| held.saturating_add(placement.memory_mb) <= total);
-        if target.team != failed.team || moving || !fits {
+        if target.team != failed.team || moving || !fits(target, held, placement.memory_mb) {
             return Ok(false);
         }
         placement.server = to.clone();

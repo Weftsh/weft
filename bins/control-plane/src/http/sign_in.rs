@@ -9,12 +9,13 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use serde::Deserialize;
 use weft_application::AccountError;
-use weft_domain::{LocalPath, Membership, SESSION_LENGTH};
+use weft_domain::{GitHubUser, LocalPath, Membership, SESSION_LENGTH};
 use weft_ports::{GitHubError, SentFor};
 
 use super::cookies::{self, OAUTH, SESSION};
 use super::pages::{escape, page};
 use super::{asked_at_github, join};
+use crate::errors::because;
 use crate::state::{AppState, Stores};
 
 /// The page that says who is signed in, which `weft login` and the features read.
@@ -82,6 +83,10 @@ fn refused(status: StatusCode, title: &str, message: &str) -> Response {
     (status, page(title, &format!("<p>{}</p>", escape(message)))).into_response()
 }
 
+fn unavailable(title: &str, error: &impl std::fmt::Display) -> Response {
+    because(error, refused(StatusCode::SERVICE_UNAVAILABLE, title, &error.to_string()))
+}
+
 pub(super) fn not_set_up() -> Response {
     refused(
         StatusCode::NOT_FOUND,
@@ -137,9 +142,7 @@ fn nobody_named(error: &GitHubError) -> Response {
             let why = format!("GitHub said {why}: start signing in again.");
             refused(StatusCode::BAD_REQUEST, "Sign-in refused", &why)
         }
-        GitHubError::Unavailable(_) => {
-            refused(StatusCode::SERVICE_UNAVAILABLE, "GitHub is unreachable", &error.to_string())
-        }
+        GitHubError::Unavailable(_) => unavailable("GitHub is unreachable", error),
     }
 }
 
@@ -191,7 +194,7 @@ async fn callback<S: Stores>(
     };
     let token = match state.accounts().sign_in(user.clone()).await {
         Ok(token) => token,
-        Err(error) => return refused(StatusCode::SERVICE_UNAVAILABLE, "Sign-in failed", &error.to_string()),
+        Err(error) => return unavailable("Sign-in failed", &error),
     };
     // A refresh (decision 0072), or signing in again: the new session takes the old one's place, which ends.
     if let Some(old) = cookies::read(&headers, SESSION, &state.public_url)
@@ -199,14 +202,14 @@ async fn callback<S: Stores>(
     {
         eprintln!("signing {} in again: their previous session was not ended: {error}", user.login);
     }
-    let had_team = state.accounts().memberships(&user.account()).await.is_ok_and(|on| !on.is_empty());
+    let new_team = on_no_team_yet(&state, &user).await;
     let on = state.accounts().team_of(&user).await;
     // What someone on no team does is no team's, and least of all the first's, which is the operator's.
     if let Ok(Some(Membership { team, .. })) = &on {
         // Mint a personal code on every sign-in that has a team; attribute a new open-signup team when `ref` names one
         // (decision 0197). Errors here never block sign-in.
         if let Err(error) =
-            attribute_signup(&state, &user.login, team, !had_team, from.get("ref").map(String::as_str)).await
+            attribute_signup(&state, &user.login, team, new_team, from.get("ref").map(String::as_str)).await
         {
             eprintln!("referral attribution for {}: {error}", user.login);
         }
@@ -244,9 +247,24 @@ async fn sign_out<S: Stores>(State(state): State<AppState<S>>, headers: HeaderMa
     if let Some(token) = cookies::read(&headers, SESSION, &state.public_url)
         && let Err(error) = state.accounts().sign_out(token).await
     {
-        return refused(StatusCode::SERVICE_UNAVAILABLE, "Not signed out", &error.to_string());
+        return unavailable("Not signed out", &error);
     }
     redirect("/", &[cookies::set(SESSION, "", 0, &state.public_url)])
+}
+
+/// Whether a team `user` is on after this sign-in is a new one. Not known is not new: a referral may be lost to a failed
+/// read, and none is made up.
+async fn on_no_team_yet<S: Stores>(state: &AppState<S>, user: &GitHubUser) -> bool {
+    match state.accounts().memberships(&user.account()).await {
+        Ok(on) => on.is_empty(),
+        Err(error) => {
+            eprintln!(
+                "signing {} in: not counted as referred, their teams were not read: {error}",
+                user.login
+            );
+            false
+        }
+    }
 }
 
 /// Ensures `login` has a referral code, and when `new_team` attributes them under `ref_code` if it names another
@@ -327,3 +345,7 @@ async fn signed_in<S: Stores>(State(state): State<AppState<S>>, headers: HeaderM
     )
     .into_response()
 }
+
+#[cfg(test)]
+#[path = "sign_in_referred_tests.rs"]
+mod referred_tests;

@@ -10,6 +10,8 @@ Feature: Servers scale with load
   three minutes, whose app answers slower as it is asked more, or whose apps' rising requests would fill it within ten
   minutes, has its busiest app moved to a quiet server labelled for it with room, or a server added for it; a short spike is not
   pressure; and some server always keeps room for one more production app, so a deploy lands on headroom.
+  Where nothing else is to be done, and before it says that it holds at the limit, apps move off a full server onto an
+  almost empty one, one at a time, until no two are 30 points of their memory apart (decision 0246).
 
   Background:
     Given the control plane is running
@@ -258,3 +260,101 @@ Feature: Servers scale with load
     And I run `weft activity`
     Then it prints "autoscaler: added srv_"
     And it prints "apps set aside 512 of 900 MB on active servers (56%); no active server has room for another production app (512 MB)"
+
+  Scenario: At the limit, apps move off two full servers onto an empty one, one at a time, and then nothing moves
+    Given I ran `weft clouds connect hetzner --region fsn1 --max-servers 1` with the hetzner token "provider-token"
+    And I ran `weft servers create hetzner`
+    And the server Weft made, with 1024 MB, runs shop and blog
+    And srv_b, with 1200 MB, runs docs and wiki
+    And another server, srv_c, with 4096 MB and 2 processors calls in
+    When the autoscaler looks 6 times, 5 minutes apart, and each app it moves arrives
+    Then `weft servers list` shows 1 app on the server Weft made
+    And `weft servers list` shows 1 app on srv_b
+    And `weft servers list` shows 2 apps on srv_c
+    When I run `weft activity`
+    Then it prints "autoscaler: moving" 2 times
+    And it prints "has 100% of its memory set aside and srv_c 0%: moving an app evens them out"
+    And it prints "srv_b has 85% of its memory set aside and srv_c 12%: moving an app evens them out"
+    And it does not print "held at the limit"
+
+  Scenario: At the limit, with a server nearly empty and nothing that can move there, Weft says why and what would help
+    Given I ran `weft clouds connect hetzner --region fsn1 --max-servers 1` with the hetzner token "provider-token"
+    And I ran `weft servers create hetzner`
+    And the server Weft made, with 1024 MB, runs shop and blog
+    And I ran `weft domains add shop shop.example`
+    And another server, srv_c, with 4096 MB and 2 processors calls in
+    And I ran `weft servers label srv_c preview`
+    When I run `weft clouds list`
+    Then it prints "hetzner is at its limit of 1: Weft adds no servers"
+    And under it, indented, it says why apps stay, where <made> is the server Weft made:
+      """
+      srv_c has 100% of its memory free, and nothing can move there.
+      shop's production stays on <made>, because shop.example points at that server's address, and no other server takes productions.
+      srv_c takes only previews. `weft servers label srv_c prod,preview` lets production go there too.
+      """
+    When I run `weft clouds list --json`
+    Then its JSON has the same sentences
+    When I run `weft projects create docs --repo acme/docs`
+    And I run `weft deploy docs`
+    And the autoscaler looks at the pool
+    And I run `weft activity`
+    Then it prints "autoscaler: held at the limit of 1 server in hetzner"
+    And the reason has the same sentences
+    When I run `weft servers label srv_c prod,preview`
+    And I run `weft clouds list`
+    Then it does not print "nothing can move there"
+    When I run `weft domains add blog blog.example`
+    And I run `weft clouds list`
+    Then under it, indented, it says why apps stay, where <made> is the server Weft made:
+      """
+      srv_c has 100% of its memory free, and nothing can move there.
+      shop's production stays on <made>, because shop.example points at that server's address. `weft servers drain <made>` moves it, and says which record to change.
+      """
+    And running that drain empties the server Weft made
+
+  Scenario: Only previews move to an empty server labelled for previews
+    Given I ran `weft clouds connect hetzner --region fsn1 --max-servers 2` with the hetzner token "provider-token"
+    And srv_a, with 1536 MB, runs shop and blog
+    And srv_a runs the previews of shop and blog
+    And another server, srv_c, with 1024 MB and 2 processors calls in
+    And I ran `weft servers label srv_c preview`
+    When the autoscaler looks 5 times, 5 minutes apart, and each app it moves arrives
+    And I run `weft activity`
+    Then it prints "autoscaler: moving shop's previews from srv_a to srv_c"
+    And it prints "autoscaler: moving blog's previews from srv_a to srv_c"
+    And it does not print "production from srv_a"
+
+  Scenario: A production with a custom domain on its server's address stays, and another app moves
+    Given I ran `weft clouds connect hetzner --region fsn1 --max-servers 2` with the hetzner token "provider-token"
+    And srv_a, with 1024 MB, runs shop and blog
+    And I ran `weft domains add shop example.com`
+    And another server, srv_c, with 2048 MB and 2 processors calls in
+    When the autoscaler looks 3 times, 5 minutes apart, and each app it moves arrives
+    Then `weft servers list` shows "shop" on srv_a
+    And `weft servers list` shows "blog" on srv_c
+
+  Scenario: An app deployed from a folder stays, and another app moves
+    Given I ran `weft clouds connect hetzner --region fsn1 --max-servers 2` with the hetzner token "provider-token"
+    And a folder holding an app whose message.txt says "hello"
+    And another server, srv_a, with 1024 MB and 2 processors calls in
+    And srv_a runs shop, deployed from the folder
+    And srv_a runs blog too
+    And another server, srv_c, with 2048 MB and 2 processors calls in
+    When the autoscaler looks 3 times, 5 minutes apart, and each app it moves arrives
+    Then `weft servers list` shows "shop" on srv_a
+    And `weft servers list` shows "blog" on srv_c
+
+  Scenario: The app whose move is cancelled stays where it is, and the next look moves another
+    Given I ran `weft clouds connect hetzner --region fsn1 --max-servers 2` with the hetzner token "provider-token"
+    And srv_a, with 1024 MB, runs shop and blog
+    And another server, srv_c, with 2048 MB and 2 processors calls in
+    When the autoscaler looks at the pool
+    And srv_c cannot build the app that moves to it
+    And the autoscaler looks 3 times, 5 minutes apart, and each app it moves arrives
+    And I run `weft activity`
+    Then it prints "to srv_c: it stays on srv_a"
+    And it prints "srv_c could not stage its build: no space left"
+    And it prints "autoscaler: moving shop's production from srv_a to srv_c"
+    And it prints "autoscaler: moving blog's production from srv_a to srv_c"
+    And `weft servers list` shows 1 app on srv_a
+    And `weft servers list` shows 1 app on srv_c

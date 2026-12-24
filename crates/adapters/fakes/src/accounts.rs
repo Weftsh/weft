@@ -1,5 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use weft_domain::{
     ApiToken, GitHubAccount, GitHubLogin, Invitation, Member, Membership, ProjectId, SignedIn, TeamId,
@@ -25,6 +26,8 @@ pub struct MemoryAccounts {
     tokens: Mutex<BTreeMap<String, ApiToken>>,
     founded: Mutex<BTreeSet<TeamId>>,
     named: Mutex<BTreeMap<(ProjectId, GitHubLogin), u64>>,
+    failing: AtomicBool,
+    failing_once: AtomicBool,
 }
 
 /// The teams `account` is on, the one it joined first first.
@@ -72,6 +75,23 @@ fn lists(members: &Members, team: &TeamId, login: &GitHubLogin, id: Option<u64>)
 }
 
 impl MemoryAccounts {
+    /// Makes asking which teams somebody is on or is asked onto, and ending a session, fail from now on.
+    pub fn fail(&self) {
+        self.failing.store(true, Ordering::SeqCst);
+    }
+
+    /// Makes the next of those fail, and the ones after it work.
+    pub fn fail_once(&self) {
+        self.failing_once.store(true, Ordering::SeqCst);
+    }
+
+    fn reached(&self) -> Result<(), AccountStoreError> {
+        if self.failing_once.swap(false, Ordering::SeqCst) || self.failing.load(Ordering::SeqCst) {
+            return Err(AccountStoreError::Unavailable("the fake accounts were told to fail".to_owned()));
+        }
+        Ok(())
+    }
+
     /// The account whose session under `login` still works at `at`, if one does.
     fn signed_in_as(&self, login: &GitHubLogin, at: Timestamp) -> Option<u64> {
         let sessions = lock(&self.sessions);
@@ -121,6 +141,7 @@ impl AccountStore for MemoryAccounts {
     }
 
     async fn memberships(&self, account: &GitHubAccount) -> Result<Vec<Membership>, AccountStoreError> {
+        self.reached()?;
         Ok(on_teams(&lock(&self.members), account))
     }
 
@@ -174,6 +195,7 @@ impl AccountStore for MemoryAccounts {
     }
 
     async fn end_session(&self, digest: &str) -> Result<(), AccountStoreError> {
+        self.reached()?;
         lock(&self.sessions).remove(digest);
         Ok(())
     }

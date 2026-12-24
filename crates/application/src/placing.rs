@@ -13,8 +13,8 @@ use std::collections::BTreeSet;
 use weft_domain::moves::with_bookings;
 use weft_domain::spreads::with_spreads;
 use weft_domain::{
-    EnvTarget, Job, JobId, Need, NoPlacement, Placement, ProjectId, RevisionId, ServerCapacity, ServerId,
-    Spread, TeamId, Timestamp, Work, capacities, place_new,
+    EnvTarget, Job, JobId, Move, Need, NoPlacement, Placement, ProjectId, RevisionId, ServerCapacity,
+    ServerId, ServerRecord, Spread, TeamId, Timestamp, Work, capacities, place_new,
 };
 use weft_ports::{Clock, MoveStore, ServerStore, ServerStoreError, SpreadStore};
 
@@ -27,7 +27,7 @@ pub fn app_of(job: &Job) -> App {
     (project.clone(), environment)
 }
 
-fn is_of(placement: &Placement, app: &App) -> bool {
+pub(crate) fn is_of(placement: &Placement, app: &App) -> bool {
     placement.project == app.0 && placement.environment == app.1
 }
 
@@ -74,8 +74,13 @@ impl AtWork {
         self
     }
 
-    fn of_server(&self, server: &ServerId, placements: &[Placement]) -> Work {
-        if self.holding.contains(server) {
+    /// Whether `server` holds a job.
+    pub(crate) fn holds(&self, server: &ServerId) -> bool {
+        self.holding.contains(server)
+    }
+
+    pub(crate) fn of_server(&self, server: &ServerId, placements: &[Placement]) -> Work {
+        if self.holds(server) {
             Work::HoldsJob
         } else if placements
             .iter()
@@ -86,6 +91,17 @@ impl AtWork {
             Work::Nothing
         }
     }
+}
+
+/// The room each of `records` has beside `placements`, what booked moves hold on it and `spreads`.
+pub(crate) fn room_of(
+    records: &[ServerRecord],
+    placements: &[Placement],
+    moving: &[Move],
+    spreads: &[Spread],
+    now: Timestamp,
+) -> Vec<ServerCapacity> {
+    with_spreads(with_bookings(capacities(records, placements, None, now), moving), spreads)
 }
 
 #[derive(Debug)]
@@ -124,9 +140,8 @@ impl<S: ServerStore + MoveStore + SpreadStore + ?Sized, C: Clock + ?Sized> Placi
         spreads: &[Spread],
     ) -> Result<Vec<ServerCapacity>, ServerStoreError> {
         let records = self.servers.list(team).await?;
-        let room = capacities(&records, placements, None, self.clock.now());
-        let room = with_bookings(room, &self.servers.moving_in(team).await?);
-        Ok(with_spreads(room, spreads))
+        let moving = self.servers.moving_in(team).await?;
+        Ok(room_of(&records, placements, &moving, spreads, self.clock.now()))
     }
 
     /// Where the apps `deploys` build are, as `server` asks: placed on it, or nowhere yet, the oldest deploy's first.
@@ -181,7 +196,7 @@ impl<S: ServerStore + MoveStore + SpreadStore + ?Sized, C: Clock + ?Sized> Placi
                 placed_at: now,
             };
             // The compare-and-set: whichever placement is there afterwards is the one that counts.
-            // Nothing placed: the server stopped standing active since it was read.
+            // Nothing placed: the server stopped standing active, or its room was taken, since it was read.
             let Some(won) = self.servers.place(mine).await? else { continue };
             if &won.server == server {
                 return Ok(Some(app.clone()));
