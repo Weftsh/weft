@@ -49,7 +49,31 @@ macro_rules! routed {
 
 /// An alias as its row holds it: current, previous (oldest first), keep, version, whether it was rolled back, and the
 /// builds passed over.
-type AliasRow = (Option<String>, Vec<String>, i32, i64, bool, Vec<String>);
+pub(crate) type AliasRow = (Option<String>, Vec<String>, i32, i64, bool, Vec<String>);
+
+macro_rules! alias_columns {
+    () => {
+        "current, previous, keep, version, rolled_back, passed_over"
+    };
+}
+pub(crate) use alias_columns;
+
+/// One project's own alias, written back as it is read: whole, or not at all.
+pub(crate) fn alias(
+    (current, previous, keep, version, rolled_back, passed_over): AliasRow,
+) -> Result<ProductionAlias, DeploymentStoreError> {
+    let parse = |id: &str| RevisionId::parse(id).map_err(|e| unavailable(corrupt("aliases", e)));
+    // ast-grep-ignore: list-read-fails-whole
+    let all = |ids: &[String]| ids.iter().map(|id| parse(id)).collect::<Result<Vec<_>, _>>();
+    let alias = ProductionAlias::from_parts(
+        current.as_deref().map(parse).transpose()?,
+        all(&previous)?,
+        usize::try_from(keep).unwrap_or(0),
+        u64::try_from(version).unwrap_or(0),
+        rolled_back,
+    );
+    Ok(alias.passing_over(all(&passed_over)?))
+}
 
 impl DeploymentStore for PgStores {
     async fn add_revision(&self, r: Revision) -> Result<(), DeploymentStoreError> {
@@ -222,28 +246,13 @@ impl DeploymentStore for PgStores {
     }
 
     async fn alias(&self, project: &ProjectId) -> Result<ProductionAlias, DeploymentStoreError> {
-        let row: Option<AliasRow> = sqlx::query_as(
-            "SELECT current, previous, keep, version, rolled_back, passed_over FROM aliases WHERE project = $1",
-        )
-        .bind(project.as_str())
-        .fetch_optional(&self.pool)
-        .await
-        .map_err(unavailable)?;
-        let Some((current, previous, keep, version, rolled_back, passed_over)) = row else {
-            return Ok(ProductionAlias::default());
-        };
-        let parse = |id: &str| RevisionId::parse(id).map_err(|e| unavailable(corrupt("aliases", e)));
-        // One project's own alias, written back as it is read: whole, or not at all.
-        // ast-grep-ignore: list-read-fails-whole
-        let all = |ids: &[String]| ids.iter().map(|id| parse(id)).collect::<Result<Vec<_>, _>>();
-        let alias = ProductionAlias::from_parts(
-            current.as_deref().map(parse).transpose()?,
-            all(&previous)?,
-            usize::try_from(keep).unwrap_or(0),
-            u64::try_from(version).unwrap_or(0),
-            rolled_back,
-        );
-        Ok(alias.passing_over(all(&passed_over)?))
+        let row: Option<AliasRow> =
+            sqlx::query_as(concat!("SELECT ", alias_columns!(), " FROM aliases WHERE project = $1"))
+                .bind(project.as_str())
+                .fetch_optional(&self.pool)
+                .await
+                .map_err(unavailable)?;
+        row.map(alias).transpose().map(Option::unwrap_or_default)
     }
 
     /// The compare-and-set: written only if the stored version is still `read_at` (no row counts as 0).

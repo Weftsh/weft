@@ -56,6 +56,21 @@ macro_rules! word_rows {
 }
 pub(crate) use word_rows;
 
+/// The columns of `word_rows!` and their order, for a statement that gathers its rows.
+macro_rules! word_columns {
+    () => {
+        "server, at, tls, project, revision, awake, last_visit, freeze_after_seconds, stands_in_for, stands_in_failed"
+    };
+}
+pub(crate) use word_columns;
+
+macro_rules! word_order {
+    () => {
+        "server COLLATE \"C\", project COLLATE \"C\", revision COLLATE \"C\""
+    };
+}
+pub(crate) use word_order;
+
 /// Each server's word, from the rows of `word_rows!`.
 pub(crate) fn words(rows: Vec<WordRow>) -> Vec<ServerApps> {
     let rows = readable(rows, |row| {

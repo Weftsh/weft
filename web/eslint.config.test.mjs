@@ -1,6 +1,6 @@
 // The lints that keep the page's frame from hiding what is too wide for it, a long word from being told not to wrap,
-// a refusal from squeezing the text beside it, a page from reading itself again on a timer of its own, and a scenario
-// from firing every timer of minutes in turn (eslint.config.mjs): on the text that made each necessary, and on what they must leave alone.
+// a refusal from squeezing the text beside it, a page from reading itself again on a timer of its own, a scenario from
+// firing every timer of minutes in turn, and a step from a clock the page's timers do not follow (eslint.config.mjs): on the text that made each necessary, and on what they must leave alone.
 
 import assert from "node:assert/strict";
 import { join } from "node:path";
@@ -126,5 +126,50 @@ test("a scenario passes minutes a minute at a time, never by each timer in them"
   }
   for (const text of ["page.clock.runFor(EVERY_MS + 100)", "page.clock.runFor(5000)", "minutesPass(page, 3)"]) {
     assert.deepEqual(await saidOf(`await ${text};\n`, steps), [], text);
+  }
+});
+
+test("a step may not install a clock on a page whose timers already run", async () => {
+  const paused = `When("I pause the logs", async ({ page }) => {
+  await page.getByRole("button", { name: "Pause" }).click();
+  await expect(page.getByText("Paused: new lines wait until you resume")).toBeVisible();
+  // From here the page's timers run only when the scenario says so.
+  await page.clock.install();
+});
+`;
+  for (const step of [paused, paused.replace("When(", "Then(")]) {
+    const [message, ...more] = await saidOf(step, "dashboard/tests/steps/logs.ts");
+    assert.match(message ?? "", /before the page is opened.*"the page's timers run as the scenario says"/i, step);
+    assert.deepEqual(more, [], step);
+  }
+});
+
+test("a clock installed before the page is opened is left alone", async () => {
+  for (const [text, file] of [
+    [
+      `Given("the page's timers run as the scenario says", async ({ page }) => {
+  await page.clock.install();
+});
+`,
+      "dashboard/tests/steps/metrics.ts",
+    ],
+    [
+      `async function openEach(page: Page, href: string) {
+  await page.clock.install();
+  await page.goto(href);
+}
+When("I open every page", async ({ page }) => openEach(page, "/"));
+`,
+      "dashboard/tests/steps/page-reads.ts",
+    ],
+    [
+      `When("I resume the logs", async ({ page }) => {
+  await page.clock.runFor(EVERY_MS + 100);
+});
+`,
+      "dashboard/tests/steps/logs.ts",
+    ],
+  ]) {
+    assert.deepEqual(await saidOf(text, file), [], text);
   }
 });
