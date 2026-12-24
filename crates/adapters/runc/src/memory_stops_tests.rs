@@ -1,0 +1,79 @@
+//! What a container's real cgroup says once something in it is stopped for memory, and that it says no such thing of
+//! one that ended any other way.
+
+use weft_ports::MemoryStops;
+
+use super::tests::{Fixture, build, eventually, fixture, spec};
+use super::*;
+
+const WEB: &str = "prj_1.rev_1.web";
+
+/// Starts `command` as the app's web process, held to a preview's 256 MB.
+fn started(command: &str) -> Fixture {
+    let fixture = fixture();
+    let build = build(&fixture, "rev_1");
+    fixture.runtime().start(&spec(WEB, command, &build)).unwrap();
+    fixture
+}
+
+fn stops(fixture: &Fixture) -> MemoryStops {
+    fixture.runtime().memory_stops(WEB).expect("its cgroup can be read")
+}
+
+fn ended(fixture: &Fixture) -> bool {
+    matches!(fixture.runtime().processes().unwrap().first(), Some((_, ProcessStatus::Exited { .. })))
+}
+
+#[test]
+fn a_process_that_takes_more_memory_than_it_may_is_counted_after_it_ended_and_until_it_is_stopped() {
+    // `tail` holds the one endless line whole.
+    let fixture = started("exec tail /dev/zero");
+    eventually(|| ended(&fixture));
+    let told = stops(&fixture);
+    assert!(told.over_since(&MemoryStops::default()), "{told:?}");
+    assert_eq!(told.limit_mb, 256);
+    fixture.runtime().stop(WEB).unwrap();
+    assert_eq!(fixture.runtime().memory_stops(WEB), None);
+}
+
+#[test]
+fn a_child_that_takes_more_memory_than_they_may_is_counted_while_the_process_runs_on() {
+    let fixture = started("tail /dev/zero; echo \"it ended with $?\"; exec sleep 60");
+    eventually(|| fixture.runtime().read_output(WEB, 0).0.contains("it ended with 137"));
+    let told = stops(&fixture);
+    assert!(told.over_since(&MemoryStops::default()), "{told:?}");
+    assert!(!ended(&fixture));
+}
+
+#[test]
+fn a_process_killed_by_anything_else_is_not_counted() {
+    let fixture = started("exec sleep 60");
+    let pids = || fixture.runtime().pids(WEB).unwrap_or_default();
+    eventually(|| !pids().is_empty());
+    for pid in pids() {
+        // One of them may be gone with the one before it.
+        let _ = Command::new("kill").args(["-9", &pid.to_string()]).status().unwrap();
+    }
+    eventually(|| ended(&fixture));
+    assert_eq!(stops(&fixture).stopped, 0);
+
+    let fixture = started("exit 137");
+    eventually(|| ended(&fixture));
+    assert_eq!(stops(&fixture).stopped, 0);
+}
+
+/// The cgroup above the app's is held to less than the app may use, as a server with little memory left is.
+#[test]
+fn a_process_stopped_because_what_is_above_it_ran_out_did_not_go_over_its_own_memory() {
+    let fixture = started("until [ -e go ]; do sleep 0.05; done; exec tail /dev/zero");
+    let above = fixture.cgroups.trim_start_matches('/');
+    let (v1, v2) = (
+        format!("/sys/fs/cgroup/memory/{above}/memory.limit_in_bytes"),
+        format!("/sys/fs/cgroup/{above}/memory.max"),
+    );
+    std::fs::write(v1, "67108864").or_else(|_| std::fs::write(v2, "67108864")).unwrap();
+    std::fs::write(fixture.dir.path().join("builds/prj_1/rev_1/go"), "").unwrap();
+    eventually(|| ended(&fixture));
+    let told = stops(&fixture);
+    assert!(told.stopped > 0 && !told.over_since(&MemoryStops::default()), "{told:?}");
+}

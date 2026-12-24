@@ -17,6 +17,9 @@ pub(crate) struct Remembered {
     /// How many replicas each app runs (decision 0035).
     #[serde(default)]
     pub(crate) replicas: BTreeMap<String, super::replicas::ReplicaState>,
+    /// How often something of each process was stopped for memory, and its limit reached (`over_memory`).
+    #[serde(default)]
+    pub(crate) memory: BTreeMap<String, (u64, u64)>,
 }
 
 fn path(data_dir: &Path) -> PathBuf {
@@ -29,6 +32,21 @@ pub(crate) fn load(data_dir: &Path) -> Remembered {
         .ok()
         .and_then(|bytes| serde_json::from_slice(&bytes).ok())
         .unwrap_or_default()
+}
+
+impl super::Apps {
+    /// Keeps the ports, how far output was sent and what was counted, for the next agent here.
+    pub(super) fn remember(&self) {
+        let snapshot = || Remembered {
+            listening: self.listening().clone(),
+            sent: self.sent.lock().unwrap_or_else(PoisonError::into_inner).clone(),
+            replicas: self.replica_states().clone(),
+            memory: self.memory.counted(),
+        };
+        if let Err(error) = self.keeper.save(&self.data_dir, snapshot) {
+            tracing::error!(%error, "what the next agent takes over was not kept");
+        }
+    }
 }
 
 /// Keeps apps.json for an agent whose threads all remember (the log shipper, replicas, starts, the hand-over),

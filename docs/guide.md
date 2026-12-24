@@ -520,7 +520,8 @@ answer. A `release:` line (migrations, say) runs after the build; if it fails, t
 once for each deployment, where it is first built: a server that builds the deployment again (a move, a rollback)
 does not run it, so a file it writes beside the app is not there; write files in the build command. A process that
 crashes is started again at once, then after 10s, 20s, 40s and up to five minutes while it keeps
-crashing; a minute up and it is forgiven. Each process runs in a container of its own (runc, decision 0047): it sees the system's
+crashing; a minute up and it is forgiven. One stopped for going over its memory says so in the app's log, with the
+limit it was held to, and so does something it started that was stopped while it ran on, at most once a minute. Each process runs in a container of its own (runc, decision 0047): it sees the system's
 programs, its language runtime and its own build, read-only but for the build, and nothing else of the server (not
 the agent's token, not another app), as `nobody` or the build's owner, held to its memory (512 MB in production,
 256 MB for a preview), a core (half for a preview) and 1024 processes (256): in a cgroup of its own, under `/weft`

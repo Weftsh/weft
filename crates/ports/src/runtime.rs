@@ -79,6 +79,28 @@ pub struct Usage {
     pub memory_mb: u64,
 }
 
+/// What the kernel has counted of a process (and everything it started) running out of memory since it started.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct MemoryStops {
+    /// How often something in it was stopped for memory, whether its own limit was reached or the server ran out.
+    pub stopped: u64,
+    /// How often its own limit was reached.
+    pub at_limit: u64,
+    /// The limit it is held to now, in MB.
+    pub limit_mb: u64,
+}
+
+impl MemoryStops {
+    /// Whether something in it was stopped since `before` for going over its own limit: one stopped while that limit
+    /// was not reached was stopped because the server, or a group of processes above it, ran out. Fewer stops than
+    /// `before` are another container's, counted from its start.
+    #[must_use]
+    pub fn over_since(&self, before: &Self) -> bool {
+        let before = if self.stopped < before.stopped { Self::default() } else { *before };
+        self.stopped > before.stopped && self.at_limit > before.at_limit
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum RuntimeError {
     #[error("could not start `{id}`: {reason}")]
@@ -135,6 +157,13 @@ pub trait Runtime {
     /// What the running process `id` has used (decision 0054); `None` for a process it does not run, or when
     /// it cannot tell.
     fn usage(&self, id: &str) -> Option<Usage>;
+
+    /// How often the process `id`, running or exited, had something stopped for memory: kept until it is stopped or
+    /// started again. `None` when this runtime cannot tell, which is never to be read as none, or does not know `id`.
+    fn memory_stops(&self, id: &str) -> Option<MemoryStops> {
+        let _ = id;
+        None
+    }
 
     /// The processes `id` runs as now, by pid: its own and everything it started. What tells its listening socket
     /// from another program's on the same port. `None` when this runtime cannot tell, or does not run `id`.
@@ -229,6 +258,10 @@ impl<R: Runtime + ?Sized> Runtime for Arc<R> {
         (**self).usage(id)
     }
 
+    fn memory_stops(&self, id: &str) -> Option<MemoryStops> {
+        (**self).memory_stops(id)
+    }
+
     fn pids(&self, id: &str) -> Option<Vec<u32>> {
         (**self).pids(id)
     }
@@ -255,5 +288,28 @@ impl<R: Runtime + ?Sized> Runtime for Arc<R> {
 
     fn forget_snapshot(&self, id: &str) -> Result<(), RuntimeError> {
         (**self).forget_snapshot(id)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn counted(stopped: u64, at_limit: u64) -> MemoryStops {
+        MemoryStops { stopped, at_limit, limit_mb: 256 }
+    }
+
+    #[test]
+    fn is_over_its_memory_only_when_its_own_limit_was_reached_as_something_was_stopped() {
+        assert!(counted(1, 1).over_since(&MemoryStops::default()));
+        assert!(!counted(1, 1).over_since(&counted(1, 1)), "told of already");
+        assert!(!counted(2, 1).over_since(&counted(1, 1)), "the server ran out, not the app");
+        assert!(!counted(1, 9).over_since(&counted(1, 1)), "at its limit, and nothing was stopped");
+    }
+
+    #[test]
+    fn counts_a_container_with_fewer_stops_from_its_start() {
+        assert!(counted(1, 1).over_since(&counted(3, 40)));
+        assert!(!counted(0, 0).over_since(&counted(3, 40)));
     }
 }

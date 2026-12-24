@@ -71,6 +71,7 @@ impl Apps {
     fn snapshot(&self, id: &str) -> Result<(), String> {
         let port = self.listening().remove(id).map(|(_, port)| port);
         self.retiring_now().remove(id);
+        self.tell_of_memory_at_last(id, false);
         let image = self.snapshots.image(id);
         let taken = self
             .snapshots

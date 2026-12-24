@@ -89,10 +89,13 @@ fn reads_each_process_from_the_runtime_that_runs_it() {
     split.own.print("prj_2.rev_1.web", "image up\n");
     split.own.set_usage("prj_2.rev_1.web", Usage { cpu_ms: 40, memory_mb: 12 });
     split.own.set_pids("prj_2.rev_1.web", vec![41, 42]);
+    split.own.stop_for_memory("prj_2.rev_1.web", true);
     assert_eq!(split.runtime.output_tail("prj_1.rev_1.web"), "listening on 3000\n");
     assert_eq!(split.runtime.read_output("prj_2.rev_1.web", 0).0, "image up\n");
     assert_eq!(split.runtime.usage("prj_2.rev_1.web"), Some(Usage { cpu_ms: 40, memory_mb: 12 }));
     assert_eq!(split.runtime.pids("prj_2.rev_1.web"), Some(vec![41, 42]));
+    let stopped = |id: &str| split.runtime.memory_stops(id).map(|told| told.stopped);
+    assert_eq!((stopped("prj_1.rev_1.web"), stopped("prj_2.rev_1.web")), (Some(0), Some(1)));
     split.runtime.limit("prj_2.rev_1.web", AppLimits::for_environment(EnvTarget::Production)).unwrap();
     let limits = split.own.spec("prj_2.rev_1.web").map(|spec| spec.limits);
     assert_eq!(limits, Some(AppLimits::for_environment(EnvTarget::Production)));

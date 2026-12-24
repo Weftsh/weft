@@ -172,6 +172,15 @@ fn a_build_never_reaches_a_clouds_metadata_service() {
     crate::builds::network_tests::reaches_no_metadata_service(&crate::builds::tests::fixture_on(engine()));
 }
 
+/// To the server the sandbox is what takes the memory: it is stopped with all that runs in it, and the app has ended.
+#[test]
+fn an_app_that_takes_more_memory_than_it_may_is_counted_as_stopped_for_it() {
+    let fixture = fixture();
+    output_of(&fixture, "exec tail /dev/zero");
+    let told = fixture.runtime().memory_stops("prj_1.rev_1.web").expect("its cgroup can be read");
+    assert!(told.over_since(&weft_ports::MemoryStops::default()), "{told:?}");
+}
+
 #[test]
 fn holds_the_app_to_its_limits_and_raises_them_in_place() {
     let fixture = fixture();
