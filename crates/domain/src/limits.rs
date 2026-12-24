@@ -4,6 +4,8 @@
 //! loosely (`AppLimits::BUILD`): a framework's build needs more than the app it makes, but one that runs away, or
 //! was written to, still cannot take the whole server.
 
+use std::num::NonZeroU64;
+
 use crate::env::EnvTarget;
 use crate::placement::{PREVIEW_MEMORY_MB, PRODUCTION_MEMORY_MB};
 
@@ -29,6 +31,12 @@ impl AppLimits {
             EnvTarget::Preview => Self { memory_mb: PREVIEW_MEMORY_MB, cpu_millis: 500, pids: 256 },
         }
     }
+
+    /// `environment`'s, with the memory an app was given there (decision 0257), or what every app of it gets.
+    pub fn with_memory(environment: EnvTarget, memory_mb: Option<NonZeroU64>) -> Self {
+        let all = Self::for_environment(environment);
+        Self { memory_mb: memory_mb.map_or(all.memory_mb, NonZeroU64::get), ..all }
+    }
 }
 
 #[cfg(test)]
@@ -43,6 +51,16 @@ mod tests {
                 AppLimits::for_environment(environment).memory_mb,
                 Need::for_environment(environment).memory_mb
             );
+        }
+    }
+
+    #[test]
+    fn an_app_with_a_figure_of_its_own_differs_from_the_others_in_memory_alone() {
+        for environment in [EnvTarget::Production, EnvTarget::Preview] {
+            let all = AppLimits::for_environment(environment);
+            assert_eq!(AppLimits::with_memory(environment, None), all);
+            let own = AppLimits::with_memory(environment, NonZeroU64::new(128));
+            assert_eq!(own, AppLimits { memory_mb: 128, ..all });
         }
     }
 

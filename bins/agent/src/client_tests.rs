@@ -15,6 +15,13 @@ fn says_its_routers_key_made_once_in_its_data_folder() {
 }
 
 #[test]
+fn says_it_holds_each_app_to_the_memory_it_is_told() {
+    let dir = weft_testkit::TempDir::new("agent-takes-memory");
+    let client = Client::new("http://127.0.0.1:1", "token", "srv_1", (None, None), None, dir.path());
+    assert!(client.hello().takes_memory);
+}
+
+#[test]
 fn says_no_key_where_it_cannot_keep_one() {
     let dir = weft_testkit::TempDir::new("agent-router-key-none");
     let not_a_folder = dir.path().join("file");
