@@ -1,0 +1,18 @@
+id: failed-read-taken-for-no
+language: Rust
+severity: error
+message: An answer that never came is taken here for "no"
+note: |
+  `is_ok_and` and `map_or(false, ...)` make one word of two answers: "no", and "I could not ask". What comes after acts
+  on a "no" nobody gave: one failed read of a team's bucket connection meant "no bucket", which ended a drain and wrote
+  a false reason in the activity log. Match on the answer. On an error give it back, or keep "not known" apart
+  (`Option<bool>`, as `step_team` in `bins/control-plane/src/moving.rs` does) and leave alone what hangs on it.
+files:
+  - bins/control-plane/src/**/*.rs
+  - crates/application/src/**/*.rs
+ignores:
+  - "**/*_tests.rs"
+rule:
+  any:
+    - pattern: $READ.await.is_ok_and($$$)
+    - pattern: $READ.await.map_or(false, $$$)

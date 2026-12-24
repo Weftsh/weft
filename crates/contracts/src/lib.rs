@@ -225,7 +225,7 @@ pub use tls_status::TlsHostStatus;
 pub use tokens::{CreateToken, TokenCreated, TokenRevoked, TokenView};
 pub use uploads::{CreateUpload, FolderArchive, UploadReceived, UploadView};
 pub use uptime::{CheckView, OutageView, UptimeView};
-pub use version::VERSION;
+pub use version::{VERSION, release};
 pub use wake::{AGENT_SOCKET, AgentAnswer, AgentCommand, LOCAL_KEY_FILE, LOCAL_KEY_HEADER};
 pub use webhooks::{
     CreateWebhook, TestWebhook, UpdateWebhook, WebhookCreated, WebhookDeleted, WebhookDeliveryView,

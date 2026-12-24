@@ -32,8 +32,8 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 1
-      # The toolchain pinned in rust-toolchain.toml and the dependencies, from the caches main's CI saves; this
-      # workflow saves nothing.
+      # The toolchain pinned in rust-toolchain.toml and the dependencies, from the caches main's CI saves. This workflow
+      # saves none of them, only a tool that its cache did not have: cargo-nextest, at the version its key names (#631).
       - name: Read the pinned toolchain
         run: |
           toolchain=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
@@ -47,9 +47,15 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: false
-      - uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
+      - id: tools
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
-          tool: cargo-nextest
+          path: ~/.cargo/bin/cargo-nextest
+          key: tools-cargo-nextest@0.9.154
+      - if: steps.tools.outputs.cache-hit != 'true'
+        uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
+        with:
+          tool: cargo-nextest@0.9.154
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
           go-version: stable
