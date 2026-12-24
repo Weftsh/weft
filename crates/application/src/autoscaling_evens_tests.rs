@@ -239,6 +239,7 @@ fn says_the_hold_once_though_the_move_before_it_ends_after_it() {
             for event in [MoveEvent::Stage, MoveEvent::Switch, MoveEvent::Start] {
                 world.step(&booked.id, event);
             }
+            assert!(block_on(world.servers.lead(&booked.id, world.clock.now())).unwrap());
         }
         world.cooled_down();
         block_on(world.autoscaling().moving().step(false, &world.autoscaling().builds())).unwrap();

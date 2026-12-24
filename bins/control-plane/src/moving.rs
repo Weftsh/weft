@@ -1,16 +1,18 @@
 //! The loop over apps moving between servers (decision 0071, `specs/tla/Moves.tla`): every half minute, on every
 //! control plane that runs, each team with a move under way, a server draining or a spread (decision 0178) takes one
-//! turn of `Moving::step`, and before it of `Moving::end_unrouted_spreads` and `Moving::carry_unrouted`.
+//! turn of `Moving::step`, and before it of `MovesLed::lead`, `Moving::end_unrouted_spreads` and
+//! `Moving::carry_unrouted`.
 //! Two control planes taking a turn at once never take a step twice: each is a compare-and-set in the store.
 
 use std::collections::BTreeSet;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
-use weft_application::Unrouted;
-use weft_domain::{Move, ServerRecord, Spread, Standing, TeamId, Timestamp};
+use weft_application::{LedBy, Unrouted};
+use weft_domain::{Move, ServerRecord, Spread, Standing, TeamId, Timestamp, failover};
 use weft_ports::{MoveStore, ServerStore, SpreadStore};
 
+use crate::http::lead_moves;
 use crate::state::{AppState, Stores};
 
 /// How often moves are looked at: a step waits on agents, which call in about this often.
@@ -18,8 +20,13 @@ pub const EVERY: Duration = Duration::from_secs(30);
 
 /// One turn for every team with a move in flight, a server draining or a spread: the teams whose turn changed
 /// where an app runs or is going, or why one could not take its turn. One team's failure never keeps the others from theirs. A
-/// move booked, cancelled or ended changes routing tables: that team's held claims look again at once.
+/// move booked, led, cancelled or ended changes routing tables: that team's held claims look again at once.
 pub async fn step_every_team<S: Stores>(state: &AppState<S>) -> Vec<(TeamId, Result<bool, String>)> {
+    turns(state, LedBy::Anything).await
+}
+
+/// `step_every_team`, leading moves by `by` alone.
+async fn turns<S: Stores>(state: &AppState<S>, by: LedBy) -> Vec<(TeamId, Result<bool, String>)> {
     let teams = match teams_moving(state).await {
         Ok(teams) => teams,
         Err(error) => return vec![(TeamId::first(), Err(error))],
@@ -27,7 +34,7 @@ pub async fn step_every_team<S: Stores>(state: &AppState<S>) -> Vec<(TeamId, Res
     let names_published = state.names_published.load(Ordering::Relaxed);
     let mut done = Vec::with_capacity(teams.len());
     for team in teams {
-        let outcome = step_team(state, &team, names_published).await;
+        let outcome = step_team(state, &team, names_published, by).await;
         if outcome == Ok(true) {
             state.changes.announce(Some(&team)).await;
         }
@@ -42,7 +49,10 @@ async fn step_team<S: Stores>(
     state: &AppState<S>,
     team: &TeamId,
     names_published: bool,
+    by: LedBy,
 ) -> Result<bool, String> {
+    // First, so that a move led now is seen as led by the rest of the turn.
+    let led = lead_moves(state, team, None, by).await.map_err(|failure| failure.message().to_owned())?;
     // One that cannot be read is not "none", which would end a drain: only what hangs on it waits for the next turn.
     let bucket = match state.storage(team).connection().await {
         Ok(connected) => Some(connected.is_some()),
@@ -56,6 +66,7 @@ async fn step_team<S: Stores>(
     let ended = moving.end_unrouted_spreads(&*state.reports).await.map_err(|e| e.to_string())?;
     let carried = moving.carry_unrouted(unrouted).await.map_err(|e| e.to_string())?;
     Ok(moving.step(names_published, &state.builds_kept(bucket)).await.map_err(|e| e.to_string())?
+        || led
         || carried
         || ended)
 }
@@ -75,16 +86,23 @@ fn moving_teams(moving: &[Move], fleet: &[ServerRecord], spreads: &[Spread]) -> 
     moves.chain(drains).chain(spreads.iter().map(|s| &s.team)).cloned().collect()
 }
 
-/// Takes a turn for every team every `EVERY` until the process stops, saying in its log what failed.
+/// Takes a turn for every team every `EVERY` until the process stops, saying in its log what failed. In its first minute
+/// no agent's silence leads a move: after an outage of every control plane, every agent has been quiet.
 pub async fn run<S: Stores>(state: AppState<S>) {
+    let started = state.clock.now();
     loop {
         tokio::time::sleep(EVERY).await;
-        for (team, outcome) in step_every_team(&state).await {
+        for (team, outcome) in turns(&state, led_by(started, state.clock.now())).await {
             if let Err(error) = outcome {
                 eprintln!("moves: {team}: {error}");
             }
         }
     }
+}
+
+/// What a control plane that started at `started` leads moves by at `now`.
+fn led_by(started: Timestamp, now: Timestamp) -> LedBy {
+    if failover::in_grace(started, now) { LedBy::Certificates } else { LedBy::Anything }
 }
 
 #[cfg(test)]

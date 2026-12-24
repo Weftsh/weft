@@ -29,6 +29,10 @@ pub const SWITCH_DEADLINE: Duration = Duration::from_secs(45 * 60);
 /// past the slowest start, of an app whose image is on the server already. The app is placed there either way.
 pub const START_DEADLINE: Duration = Duration::from_secs(15 * 60);
 
+/// How long after its booking a move is led at the latest, whatever certificates its target lacks: the server it leaves
+/// stays up, billed, until then. Past most outages of the authority; a name it still refuses needs a person.
+pub const LEAD_DEADLINE: Duration = Duration::from_secs(24 * 60 * 60);
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum MovePhase {
     None,
