@@ -52,13 +52,16 @@
 #   serves it and held to the sums Weft pins in crates/adapters/toolchains/src/zola.sums: a sum that changed, an archive
 #   gone or one not pinned fails it (tools/program-pins.sh, decision 0157). While the file pins nothing, it prints the
 #   lines to commit there.
+# - Walk: the whole of Weft run on one machine and used as people, their agents and their apps' visitors use it, in a
+#   browser too (tools/walk.sh, docs/e2e.md, "The walk"); a step that does not do what it says fails it. The run's
+#   summary says which, and its transcripts, pictures and logs are kept as an artifact, without those that hold keys.
 name: Heavy suites
 
 on:
   workflow_dispatch:
     inputs:
       suites:
-        description: "The suites to run, space-separated (mutants fuzz upgrade load cost chaos timed vms zap advisories conformance pins), or all"
+        description: "The suites to run, space-separated (mutants fuzz upgrade load cost chaos timed vms zap advisories conformance pins walk), or all"
         required: false
         default: all
       from:
@@ -693,11 +696,80 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: tools/program-pins.sh
 
+  walk:
+    if: inputs.suites == 'all' || contains(inputs.suites, 'walk')
+    runs-on: ${{ vars.WEFT_LINUX_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Read the pinned toolchain, and say where the walk finds what is made for it
+        run: |
+          { echo "WALK_MOTO=$RUNNER_TEMP/moto"; echo "WALK_RELEASES=$RUNNER_TEMP/walk-releases"
+            echo "PLAYWRIGHT_BROWSERS_PATH=$RUNNER_TEMP/browsers"; } >> "$GITHUB_ENV"
+          toolchain=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
+          echo "TOOLCHAIN=$toolchain-x86_64-unknown-linux-gnu" >> "$GITHUB_ENV"
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            ~/.rustup/toolchains/${{ env.TOOLCHAIN }}
+            ~/.rustup/update-hashes/${{ env.TOOLCHAIN }}
+          key: rustup-${{ env.TOOLCHAIN }}-llvm-tools
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: web/.node-version
+      # A pasta as new as the one Weft puts on a server, by the install's own lines (decision 0202).
+      - name: What a server has, and Postgres
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends buildah nftables passt postgresql
+          sed -n '/pasta-keepalive: begin/,/pasta-keepalive: end/{/pasta-keepalive:/d;p}' \
+            crates/application/src/install_pasta_keepalive.rs > "$RUNNER_TEMP/pasta.sh"
+          sudo bash -euo pipefail -c '. /etc/os-release; . "$1"; pasta_keeps_tcp_alive "$ID:$VERSION_CODENAME" "$(uname -m)"' _ "$RUNNER_TEMP/pasta.sh"
+          pasta --version; runc --version; buildah --version
+      - name: moto, standing in for a team's bucket
+        run: python3 -m venv "$WALK_MOTO" && "$WALK_MOTO/bin/pip" install --quiet 'moto[server]==5.2.6'
+      - name: The dashboard and weft.sh, built, and Chromium
+        run: |
+          corepack enable && cd web && pnpm install --frozen-lockfile
+          pnpm --dir dashboard run build && pnpm --dir site run build
+          pnpm --dir dashboard exec playwright install --with-deps --only-shell chromium
+      - name: The programs, and two releases of them to install
+        run: |
+          cargo build --locked -p weft-control-plane -p weft-agent -p weft-router -p weft-cli
+          tools/walk/releases.sh "$PWD" "$WALK_RELEASES"
+      # As root, which makes containers and networks; sudo passes on what is named here alone.
+      - name: The whole walk
+        run: |
+          sudo --preserve-env=CARGO_INCREMENTAL,CARGO_PROFILE_DEV_DEBUG,CARGO_PROFILE_TEST_DEBUG,WALK_MOTO,WALK_RELEASES,PLAYWRIGHT_BROWSERS_PATH \
+            env "PATH=$PATH" tools/walk.sh steps 2>&1 | tee "$RUNNER_TEMP/walk.log"
+      - name: What the walk found, on this run's page
+        if: always()
+        run: |
+          [ ! -d target/walk ] || sudo chown -R "$(id -u):$(id -g)" target/walk
+          node tools/walk/page.mjs target/walk "$RUNNER_TEMP/walk.log" >> "$GITHUB_STEP_SUMMARY"
+      # Not `raw`: it holds the keys the walk made up, and `norm` is the same without them.
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: walk
+          path: |
+            target/walk/steps.txt
+            target/walk/said
+            target/walk/norm
+            target/walk/shots
+            target/walk/stack
+          retention-days: 14
+
   # A suite nobody started by hand goes red with nobody looking, so it says so in an issue: which jobs, and where. Never
   # what they found, since the issue is what an agent reads and a finding may be a way in. A job over its time counts as
   # cancelled, a run a person cancels does not.
   report:
-    needs: [release-bins, mutants, mutation-score, fuzz, upgrade, load, cost, chaos, timed, vms, vms-arm64-release, vms-arm64, zap, conformance, conformance-judge, advisories, pins]
+    needs: [release-bins, mutants, mutation-score, fuzz, upgrade, load, cost, chaos, timed, vms, vms-arm64-release, vms-arm64, zap, conformance, conformance-judge, advisories, pins, walk]
     if: >-
       !cancelled() && github.ref == 'refs/heads/main' &&
       (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled'))

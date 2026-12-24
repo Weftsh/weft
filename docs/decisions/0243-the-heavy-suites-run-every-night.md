@@ -22,6 +22,11 @@ release. A regression could sit on `main` for days. When do the suites run, and 
   not hang on GitHub telling one workflow of another that a third one started.
 - **The real vendors and Pebble stay by hand.** The vendors' contracts spend money in real accounts (decision 0125).
 
+- **2026-12-23: the whole walk is one of the night's suites** (`walk`, issue #277): Weft run on one machine and used as
+  people, their agents and their apps' visitors use it (`tools/walk.sh steps`). A step that does not do what it says fails
+  it. Which one, and what it said, is on that run's own page and in its artifact; the issue names the job alone, as for the
+  others. A release does not wait on it: that is decision 0237's to ask.
+
 ## Consequences
 
 - On GitHub's runners this costs nothing while the repository is public. The suites take most of the twenty jobs GitHub

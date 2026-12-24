@@ -345,7 +345,7 @@ function narrow() {
     on.on("error", () => r.destroy());
     return q.pipe(on);
   });
-  return new Promise((yes) => server.listen(4786, "localhost", () => yes(server)));
+  return new Promise((yes) => server.listen(4786, "127.0.0.1", () => yes(server)));
 }
 await step("a client that knows only mcp.weft.sh signs in at app.weft.sh, which it is led to, and works through mcp.weft.sh", async () => {
   const stop = await hosted.start("hosted-names", { WEFT_MCP_URL: NARROW, WEFT_OPEN_SIGN_UP: "1" });

@@ -87,11 +87,12 @@ await step("promoted on the dashboard, a preview is said to be on its way, and w
   await signIn(page, "pl-ora");
   await page.goto(`${CP}/project/?name=pl-page`);
   await settled(page);
-  const [next] = [page.getByRole("list", { name: "Deployments" }).getByRole("listitem").first()];
-  await next.getByRole("button", { name: /^Promote/ }).click();
-  const words = page.getByText(/^Not built on srv_\w+ yet\. Until it is, visitors get /).first();
-  await words.waitFor();
-  write(`the page says: ${await words.innerText()}`);
+  // Each deployment's row, the newest first: production's own build of the preview gets one above the preview's.
+  const row = (n) => page.locator("li:has([data-deploy-header])").nth(n);
+  const says = async (n) => (await row(n).locator("[data-deploy-header]").innerText()).split("\n").filter((word) => !/ago$|^just now$/.test(word)).join(" ");
+  await row(0).getByRole("button", { name: /^Promote/ }).click();
+  await row(2).waitFor();
+  equal([await says(0), await says(1), await says(2)], ["Building next", "Running next", "Running Production main"], "the rows: its build, the preview, and what production serves until that is ready");
   for (const width of [1280, 375]) {
     await page.setViewportSize({ width, height: 900 });
     equal(await sideways(page), 0, `pixels it scrolls sideways at ${width}`);
@@ -100,7 +101,10 @@ await step("promoted on the dashboard, a preview is said to be on its way, and w
   equal((await at(live, "pl-page")).text, "page v1\n", "what production serves meanwhile");
   await answers(live, "pl-page", "page v2");
   // The page reads again by itself: nobody reloads it.
-  await words.waitFor({ state: "detached", timeout: 30_000 });
+  // Read in the moment before the server says what its app does, it says "Ready" and is not read again.
+  let last;
+  await until("the page to say that production is the preview's build", async () => /^(Running|Ready) Production next$/.test((last = await says(0))), { timeout: 30_000 })
+    .catch((error) => { throw new Error(`${error.message}; its first row says: ${last}`); });
   await shot(page, "places-promoted-375");
   equal(page.met, [], "errors in their browser");
   await page.context().close();
