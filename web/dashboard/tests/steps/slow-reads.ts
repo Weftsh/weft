@@ -22,6 +22,7 @@ const READS: Readonly<Record<string, RegExp>> = {
   "deployments list": /\/v1\/projects\/[^/]+\/deployments$/,
   "cloud accounts": /\/v1\/clouds$/,
   "edge address": /\/v1\/edge$/,
+  storage: /\/v1\/storage$/,
   metrics: /\/v1\/projects\/[^/]+\/metrics(\?|$)/,
   "links to the servers": /\/v1\/projects\/[^/]+\/metrics\/full$/,
   "router's answer": /\/\.weft\/metrics\?/,
@@ -44,6 +45,9 @@ function heldBack(page: Page, what: string): Held {
   if (!found) throw new Error(`the scenario never held the ${what} back`);
   return found;
 }
+
+/** What the scenario holds back, or has. */
+export const heldOn = (page: Page): readonly string[] => [...(held.get(page)?.keys() ?? [])];
 
 /** The reads on their way to the address asked for last, oldest first. */
 function sameAsLast({ waiting, asked }: Held): Route[] {
@@ -152,6 +156,13 @@ When(
   "I open the project {string} signed in as {string}, and its deployments are still coming",
   async ({ page }, name: string, login: string) => {
     await openComing(page, `/project/?name=${encodeURIComponent(name)}`, login, "Loading deployments…");
+  },
+);
+
+When(
+  "I open the logs of {string} signed in as {string}, and they are still coming",
+  async ({ page }, name: string, login: string) => {
+    await openComing(page, `/project/?name=${encodeURIComponent(name)}&tab=logs`, login, "Loading logs…");
   },
 );
 

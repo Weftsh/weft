@@ -1,0 +1,761 @@
+# Server Hygiene & Patch Status: what is said of a server kept well, one behind and one that says too little
+
+== a server behind on its updates, with passwords on, no firewall and a restart waiting is said to need attention, and why
+$ weft webhooks create --url https://hooks.walk.example/hygiene --event server.hygiene_alert
+$   (as hy-nora)
+  Created whook_<id> for https://hooks.walk.example/hygiene.
+  Events: server.hygiene_alert
+  Signing secret (shown once): whsec_<secret>
+  It is shown only now. Rotate it with `weft webhooks rotate whook_<id>`.
+  = 0
+$ weft --json servers connect 127.0.0.15 --user deploy --port 2222
+$   (as hy-nora)
+  {
+   "id": "srv_<id>",
+   "ssh": "deploy@127.0.0.15:<port>",
+   "public_key": "ssh-ed25519 <key> weft@srv_<id>",
+   "add_key": "ssh -p 2222 deploy@127.0.0.15 \"mkdir -p ~/.ssh && echo 'ssh-ed25519 <key> weft@srv_<id>' >> ~/.ssh/authorized_keys\"",
+   "install": "weft servers install srv_<id>"
+  }
+  = 0
+$ weft servers install-script srv_<id>
+$   (as hy-nora)
+  (in short) a script of over a hundred lines that sets
+  WEFT_CONTROL_PLANE=http://127.0.0.1:4700
+  WEFT_SERVER_ID=srv_<id>
+  WEFT_AGENT_TOKEN=wse1.<key>
+  WEFT_DATA_DIR=/var/lib/weft
+  WEFT_RUNTIME_SOCKET=/run/weft-runtime/socket
+  WEFT_DATA_DIR=/var/lib/weft
+  WEFT_ROUTER_LISTEN=0.0.0.0:$http_port
+  WEFT_ROUTER_TLS_LISTEN=0.0.0.0:$https_port
+  = 0
+the one behind: attention: 12 security updates, reboot required, SSH passwords on, no firewall configured, unattended-upgrades inactive
+  {"security":12,"updates":14,"reboot":true,"upgrades":"inactive","passwords":true,"firewall":false}
+-> ok       a server behind on its updates, with passwords on, no firewall and a restart waiting is said to need attention, and why
+
+== none of it stops a deploy to that server
+$ weft projects create hygiene --repo acme/hygiene
+$   (as hy-nora)
+  Created hygiene
+    repo    acme/hygiene
+    root    (the repository's root)
+    branch  main
+    url     https://hygiene-<scope>.weft.localhost
+    previews  on
+    auto-deploy  on
+    worker-only  off
+    freeze  previews after 15 idle minutes (default); production stays on (default)
+    build   (the repository's or its framework's)
+  = 0
+$ weft --json deploy hygiene
+$   (as hy-nora)
+  {
+   "id": "rev_<id>",
+   "branch": "main",
+   "status": "building",
+   "production": false,
+   "url": "https://main--hygiene-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy main",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+> GET http://hygiene-<scope>.weft.localhost/
+>   (to 127.0.0.15:8080)
+< 200
+<   cache-control: public, max-age=0, must-revalidate
+<   content-type: text/html; charset=utf-8
+  <h1>served all the same</h1>
+-> ok       none of it stops a deploy to that server
+
+== one kept well is said to be ok, and one whose files say too little to be unknown, each check not answered named
+$ weft --json servers connect 127.0.0.16 --user deploy --port 2222
+$   (as hy-nora)
+  {
+   "id": "srv_<id>",
+   "ssh": "deploy@127.0.0.16:<port>",
+   "public_key": "ssh-ed25519 <key> weft@srv_<id>",
+   "add_key": "ssh -p 2222 deploy@127.0.0.16 \"mkdir -p ~/.ssh && echo 'ssh-ed25519 <key> weft@srv_<id>' >> ~/.ssh/authorized_keys\"",
+   "install": "weft servers install srv_<id>"
+  }
+  = 0
+$ weft servers install-script srv_<id>
+$   (as hy-nora)
+  (in short) a script of over a hundred lines that sets
+  WEFT_CONTROL_PLANE=http://127.0.0.1:4700
+  WEFT_SERVER_ID=srv_<id>
+  WEFT_AGENT_TOKEN=wse1.<key>
+  WEFT_DATA_DIR=/var/lib/weft
+  WEFT_RUNTIME_SOCKET=/run/weft-runtime/socket
+  WEFT_DATA_DIR=/var/lib/weft
+  WEFT_ROUTER_LISTEN=0.0.0.0:$http_port
+  WEFT_ROUTER_TLS_LISTEN=0.0.0.0:$https_port
+  = 0
+$ weft --json servers connect 127.0.0.17 --user deploy --port 2222
+$   (as hy-nora)
+  {
+   "id": "srv_<id>",
+   "ssh": "deploy@127.0.0.17:<port>",
+   "public_key": "ssh-ed25519 <key> weft@srv_<id>",
+   "add_key": "ssh -p 2222 deploy@127.0.0.17 \"mkdir -p ~/.ssh && echo 'ssh-ed25519 <key> weft@srv_<id>' >> ~/.ssh/authorized_keys\"",
+   "install": "weft servers install srv_<id>"
+  }
+  = 0
+$ weft servers install-script srv_<id>
+$   (as hy-nora)
+  (in short) a script of over a hundred lines that sets
+  WEFT_CONTROL_PLANE=http://127.0.0.1:4700
+  WEFT_SERVER_ID=srv_<id>
+  WEFT_AGENT_TOKEN=wse1.<key>
+  WEFT_DATA_DIR=/var/lib/weft
+  WEFT_RUNTIME_SOCKET=/run/weft-runtime/socket
+  WEFT_DATA_DIR=/var/lib/weft
+  WEFT_ROUTER_LISTEN=0.0.0.0:$http_port
+  WEFT_ROUTER_TLS_LISTEN=0.0.0.0:$https_port
+  = 0
+the one kept well: ok: 0 security updates
+  {"security":0,"updates":3,"reboot":false,"upgrades":"active","passwords":false,"firewall":true}
+the one that says too little: unknown: patch status and SSH passwords not known
+  {"reboot":false,"upgrades":"active","firewall":true,"unknown":["security_updates_pending","ssh_password_auth"]}
+-> ok       one kept well is said to be ok, and one whose files say too little to be unknown, each check not answered named
+
+== weft servers list, weft servers diagnose and an agent's list_servers say the same of each
+$ weft servers list
+$   (as hy-nora)
+  ID                    AGENT  STATUS  LAST SEEN  ADDRESS     MEMORY       HOST
+  srv_<id>  0.0.0  online  <ago>  127.0.0.15  512/8192 MB  deploy@127.0.0.15
+      hygiene; <1 running or idle>; room for 15 more productions or 30 more projects' previews; hygiene attention: 12 security updates, reboot required, SSH passwords on, no firewall configured, unattended-upgrades inactive
+      Weft holds an SSH key and keeps it: `weft servers revoke-key srv_<id>` takes it off
+  srv_<id>  0.0.0  online  <ago>  127.0.0.16  0/8192 MB    deploy@127.0.0.16
+      room for 16 more productions or 32 more projects' previews; hygiene ok: 0 security updates
+      Weft holds an SSH key and keeps it: `weft servers revoke-key srv_<id>` takes it off
+  srv_<id>  0.0.0  online  <ago>  127.0.0.17  0/8192 MB    deploy@127.0.0.17
+      room for 16 more productions or 32 more projects' previews; hygiene unknown: patch status and SSH passwords not known
+      Weft holds an SSH key and keeps it: `weft servers revoke-key srv_<id>` takes it off
+  = 0
+an agent's list_servers: [
+ {
+  "address": "127.0.0.15",
+  "agent_version": "0.0.0",
+  "apps": [
+   "hygiene"
+  ],
+  "first_seen": <ms>,
+  "host": "deploy@127.0.0.15",
+  "hygiene": {
+   "agent_version": "0.0.0",
+   "checked_at": <ms>,
+   "cve_summary": {
+    "findings": 0,
+    "note": "optional OSV/Trivy summary not configured",
+    "source": "none"
+   },
+   "firewall_active": false,
+   "reboot_required": true,
+   "security_updates_pending": 12,
+   "ssh_password_auth": true,
+   "standing": "attention",
+   "summary": "12 security updates, reboot required, SSH passwords on, no firewall configured, unattended-upgrades inactive",
+   "target_version": "0.0.0",
+   "unattended_upgrades": "inactive",
+   "updates_pending": 14,
+   "version_drift": false
+  },
+  "id": "srv_<id>",
+  "keeps_ssh_key": true,
+  "labels": [
+   "build",
+   "preview",
+   "prod"
+  ],
+  "last_seen": <ms>,
+  "memory_mb": 8192,
+  "reserved_mb": 512,
+  "room": {
+   "previews": 30,
+   "productions": 15
+  },
+  "router_version": "0.0.0",
+  "ssh_key": "held",
+  "states": {
+   "running": 1
+  },
+  "status": "online"
+ },
+ {
+  "address": "127.0.0.16",
+  "agent_version": "0.0.0",
+  "first_seen": <ms>,
+  "host": "deploy@127.0.0.16",
+  "hygiene": {
+   "agent_version": "0.0.0",
+   "checked_at": <ms>,
+   "cve_summary": {
+    "findings": 0,
+    "note": "optional OSV/Trivy summary not configured",
+    "source": "none"
+   },
+   "firewall_active": true,
+   "reboot_required": false,
+   "security_updates_pending": 0,
+   "ssh_password_auth": false,
+   "standing": "ok",
+   "summary": "0 security updates",
+   "target_version": "0.0.0",
+   "unattended_upgrades": "active",
+   "updates_pending": 3,
+   "version_drift": false
+  },
+  "id": "srv_<id>",
+  "keeps_ssh_key": true,
+  "labels": [
+   "build",
+   "preview",
+   "prod"
+  ],
+  "last_seen": <ms>,
+  "memory_mb": 8192,
+  "reserved_mb": 0,
+  "room": {
+   "previews": 32,
+   "productions": 16
+  },
+  "router_version": "0.0.0",
+  "ssh_key": "held",
+  "states": {},
+  "status": "online"
+ },
+ {
+  "address": "127.0.0.17",
+  "agent_version": "0.0.0",
+  "first_seen": <ms>,
+  "host": "deploy@127.0.0.17",
+  "hygiene": {
+   "agent_version": "0.0.0",
+   "checked_at": <ms>,
+   "cve_summary": {
+    "findings": 0,
+    "note": "optional OSV/Trivy summary not configured",
+    "source": "none"
+   },
+   "firewall_active": true,
+   "reboot_required": false,
+   "standing": "unknown",
+   "summary": "patch status and SSH passwords not known",
+   "target_version": "0.0.0",
+   "unattended_upgrades": "active",
+   "unknown": [
+    "security_updates_pending",
+    "ssh_password_auth"
+   ],
+   "version_drift": false
+  },
+  "id": "srv_<id>",
+  "keeps_ssh_key": true,
+  "labels": [
+   "build",
+   "preview",
+   "prod"
+  ],
+  "last_seen": <ms>,
+  "memory_mb": 8192,
+  "reserved_mb": 0,
+  "room": {
+   "previews": 32,
+   "productions": 16
+  },
+  "router_version": "0.0.0",
+  "ssh_key": "held",
+  "states": {},
+  "status": "online"
+ }
+]
+$ weft --json servers list
+$   (as hy-nora)
+  (in short) [
+   {
+    "id": "srv_<id>",
+    "agent_version": "0.0.0",
+    "router_version": "0.0.0",
+    "status": "online",
+    "host": "deploy@127.0.0.15",
+    "first_seen": <ms>,
+    "last_seen": <ms>,
+    "memory_mb": 8192,
+    "address": "127.0.0.15",
+    "reserved_mb": 512,
+    "apps": [
+     "hygiene"
+    ],
+    "labels": [
+     "build",
+     "preview",
+     "prod"
+    ],
+    "ssh_key": "held",
+    "keeps_ssh_key": true,
+    "states": {
+     "running": 1
+    },
+    "room": {
+     "productions": 15,
+     "previews": 30
+    },
+    "hygiene": {
+     "checked_at": <ms>,
+     "standing": "attention",
+     "summary": "12 security updates, reboot required, SSH passwords on, no firewall configured, unattended-upgrades inactive",
+     "security_updates_pending": 12,
+     "updates_pending": 14,
+     "reboot_required": true,
+     "unattended_upgrades": "inactive",
+     "ssh_password_auth": true,
+     "firewall_active": false,
+     "agent_version": "0.0.0",
+     "target_version": "0.0.0",
+     "version_drift": false,
+     "cve_summary": {
+      "source": "none",
+      "findings": 0,
+      "note": "optional OSV/Trivy summary not configured"
+     }
+    }
+   },
+   {
+    "id": "srv_<id>",
+    "agent_version": "0.0.0",
+    "router_version": "0.0.0",
+    "status": "online",
+    "host": "deploy@127.0.0.16",
+    "first_seen": <ms>,
+    "last_seen": <ms>,
+    "memory_mb": 8192,
+    "address": "127.0.0.16",
+    "reserved_mb": 0,
+    "labels": [
+     "build",
+     "preview",
+     "prod"
+    ],
+    "ssh_key": "held",
+    "keeps_ssh_key": true,
+    "states": {},
+    "room": {
+     "productions": 16,
+     "previews": 32
+    },
+    "hygiene": {
+     "checked_at": <ms>,
+     "standing": "ok",
+     "summary": "0 security updates",
+     "security_updates_pending": 0,
+     "updates_pending": 3,
+     "reboot_required": false,
+     "unattended_upgrades": "active",
+     "ssh_password_auth": false,
+     "firewall_active": true,
+     "agent_version": "0.0.0",
+     "target_version": "0.0.0",
+     "version_drift": false,
+     "cve_summary": {
+      "source": "none",
+      "findings": 0,
+      "note": "optional OSV/Trivy summary not configured"
+     }
+    }
+   },
+   {
+    "id": "srv_<id>",
+    "agent_version": "0.0.0",
+    "router_version": "0.0.0",
+    "status": "online",
+    "host": "deploy@127.0.0.17",
+    "first_seen": <ms>,
+    "last_seen": <ms>,
+    "memory_mb": 8192,
+    "address": "127.0.0.17",
+    "reserved_mb": 0,
+    "labels": [
+     "build",
+     "preview",
+     "prod"
+    ],
+    "ssh_key": "held",
+    "keeps_ssh_key": true,
+    "states": {},
+    "room": {
+     "productions": 16,
+     "previews": 32
+    },
+    "hygiene": {
+     "checked_at": <ms>,
+     "standing": "unknown",
+     "unknown": [
+      "security_updates_pending",
+      "ssh_password_auth"
+     ],
+     "summary": "patch status and SSH passwords not known",
+     "reboot_required": false,
+     "unattended_upgrades": "active",
+     "firewall_active": true,
+     "agent_version": "0.0.0",
+     "target_version": "0.0.0",
+     "version_drift": false,
+     "cve_summary": {
+      "source": "none",
+      "findings": 0,
+      "note": "optional OSV/Trivy summary not configured"
+     }
+    }
+   }
+  ]
+  = 0
+$ weft servers diagnose srv_<id>
+$   (as hy-nora)
+  (in short) Server Hygiene & Patch Status is attention: 12 security updates, reboot required, SSH passwords on, no firewall configured, unattended-upgrades inactive.
+  = 0
+$ weft --json servers list
+$   (as hy-nora)
+  (in short) [
+   {
+    "id": "srv_<id>",
+    "agent_version": "0.0.0",
+    "router_version": "0.0.0",
+    "status": "online",
+    "host": "deploy@127.0.0.15",
+    "first_seen": <ms>,
+    "last_seen": <ms>,
+    "memory_mb": 8192,
+    "address": "127.0.0.15",
+    "reserved_mb": 512,
+    "apps": [
+     "hygiene"
+    ],
+    "labels": [
+     "build",
+     "preview",
+     "prod"
+    ],
+    "ssh_key": "held",
+    "keeps_ssh_key": true,
+    "states": {
+     "running": 1
+    },
+    "room": {
+     "productions": 15,
+     "previews": 30
+    },
+    "hygiene": {
+     "checked_at": <ms>,
+     "standing": "attention",
+     "summary": "12 security updates, reboot required, SSH passwords on, no firewall configured, unattended-upgrades inactive",
+     "security_updates_pending": 12,
+     "updates_pending": 14,
+     "reboot_required": true,
+     "unattended_upgrades": "inactive",
+     "ssh_password_auth": true,
+     "firewall_active": false,
+     "agent_version": "0.0.0",
+     "target_version": "0.0.0",
+     "version_drift": false,
+     "cve_summary": {
+      "source": "none",
+      "findings": 0,
+      "note": "optional OSV/Trivy summary not configured"
+     }
+    }
+   },
+   {
+    "id": "srv_<id>",
+    "agent_version": "0.0.0",
+    "router_version": "0.0.0",
+    "status": "online",
+    "host": "deploy@127.0.0.16",
+    "first_seen": <ms>,
+    "last_seen": <ms>,
+    "memory_mb": 8192,
+    "address": "127.0.0.16",
+    "reserved_mb": 0,
+    "labels": [
+     "build",
+     "preview",
+     "prod"
+    ],
+    "ssh_key": "held",
+    "keeps_ssh_key": true,
+    "states": {},
+    "room": {
+     "productions": 16,
+     "previews": 32
+    },
+    "hygiene": {
+     "checked_at": <ms>,
+     "standing": "ok",
+     "summary": "0 security updates",
+     "security_updates_pending": 0,
+     "updates_pending": 3,
+     "reboot_required": false,
+     "unattended_upgrades": "active",
+     "ssh_password_auth": false,
+     "firewall_active": true,
+     "agent_version": "0.0.0",
+     "target_version": "0.0.0",
+     "version_drift": false,
+     "cve_summary": {
+      "source": "none",
+      "findings": 0,
+      "note": "optional OSV/Trivy summary not configured"
+     }
+    }
+   },
+   {
+    "id": "srv_<id>",
+    "agent_version": "0.0.0",
+    "router_version": "0.0.0",
+    "status": "online",
+    "host": "deploy@127.0.0.17",
+    "first_seen": <ms>,
+    "last_seen": <ms>,
+    "memory_mb": 8192,
+    "address": "127.0.0.17",
+    "reserved_mb": 0,
+    "labels": [
+     "build",
+     "preview",
+     "prod"
+    ],
+    "ssh_key": "held",
+    "keeps_ssh_key": true,
+    "states": {},
+    "room": {
+     "productions": 16,
+     "previews": 32
+    },
+    "hygiene": {
+     "checked_at": <ms>,
+     "standing": "unknown",
+     "unknown": [
+      "security_updates_pending",
+      "ssh_password_auth"
+     ],
+     "summary": "patch status and SSH passwords not known",
+     "reboot_required": false,
+     "unattended_upgrades": "active",
+     "firewall_active": true,
+     "agent_version": "0.0.0",
+     "target_version": "0.0.0",
+     "version_drift": false,
+     "cve_summary": {
+      "source": "none",
+      "findings": 0,
+      "note": "optional OSV/Trivy summary not configured"
+     }
+    }
+   }
+  ]
+  = 0
+$ weft servers diagnose srv_<id>
+$   (as hy-nora)
+  (in short) Server Hygiene & Patch Status is ok: 0 security updates.
+  = 0
+$ weft --json servers list
+$   (as hy-nora)
+  (in short) [
+   {
+    "id": "srv_<id>",
+    "agent_version": "0.0.0",
+    "router_version": "0.0.0",
+    "status": "online",
+    "host": "deploy@127.0.0.15",
+    "first_seen": <ms>,
+    "last_seen": <ms>,
+    "memory_mb": 8192,
+    "address": "127.0.0.15",
+    "reserved_mb": 512,
+    "apps": [
+     "hygiene"
+    ],
+    "labels": [
+     "build",
+     "preview",
+     "prod"
+    ],
+    "ssh_key": "held",
+    "keeps_ssh_key": true,
+    "states": {
+     "running": 1
+    },
+    "room": {
+     "productions": 15,
+     "previews": 30
+    },
+    "hygiene": {
+     "checked_at": <ms>,
+     "standing": "attention",
+     "summary": "12 security updates, reboot required, SSH passwords on, no firewall configured, unattended-upgrades inactive",
+     "security_updates_pending": 12,
+     "updates_pending": 14,
+     "reboot_required": true,
+     "unattended_upgrades": "inactive",
+     "ssh_password_auth": true,
+     "firewall_active": false,
+     "agent_version": "0.0.0",
+     "target_version": "0.0.0",
+     "version_drift": false,
+     "cve_summary": {
+      "source": "none",
+      "findings": 0,
+      "note": "optional OSV/Trivy summary not configured"
+     }
+    }
+   },
+   {
+    "id": "srv_<id>",
+    "agent_version": "0.0.0",
+    "router_version": "0.0.0",
+    "status": "online",
+    "host": "deploy@127.0.0.16",
+    "first_seen": <ms>,
+    "last_seen": <ms>,
+    "memory_mb": 8192,
+    "address": "127.0.0.16",
+    "reserved_mb": 0,
+    "labels": [
+     "build",
+     "preview",
+     "prod"
+    ],
+    "ssh_key": "held",
+    "keeps_ssh_key": true,
+    "states": {},
+    "room": {
+     "productions": 16,
+     "previews": 32
+    },
+    "hygiene": {
+     "checked_at": <ms>,
+     "standing": "ok",
+     "summary": "0 security updates",
+     "security_updates_pending": 0,
+     "updates_pending": 3,
+     "reboot_required": false,
+     "unattended_upgrades": "active",
+     "ssh_password_auth": false,
+     "firewall_active": true,
+     "agent_version": "0.0.0",
+     "target_version": "0.0.0",
+     "version_drift": false,
+     "cve_summary": {
+      "source": "none",
+      "findings": 0,
+      "note": "optional OSV/Trivy summary not configured"
+     }
+    }
+   },
+   {
+    "id": "srv_<id>",
+    "agent_version": "0.0.0",
+    "router_version": "0.0.0",
+    "status": "online",
+    "host": "deploy@127.0.0.17",
+    "first_seen": <ms>,
+    "last_seen": <ms>,
+    "memory_mb": 8192,
+    "address": "127.0.0.17",
+    "reserved_mb": 0,
+    "labels": [
+     "build",
+     "preview",
+     "prod"
+    ],
+    "ssh_key": "held",
+    "keeps_ssh_key": true,
+    "states": {},
+    "room": {
+     "productions": 16,
+     "previews": 32
+    },
+    "hygiene": {
+     "checked_at": <ms>,
+     "standing": "unknown",
+     "unknown": [
+      "security_updates_pending",
+      "ssh_password_auth"
+     ],
+     "summary": "patch status and SSH passwords not known",
+     "reboot_required": false,
+     "unattended_upgrades": "active",
+     "firewall_active": true,
+     "agent_version": "0.0.0",
+     "target_version": "0.0.0",
+     "version_drift": false,
+     "cve_summary": {
+      "source": "none",
+      "findings": 0,
+      "note": "optional OSV/Trivy summary not configured"
+     }
+    }
+   }
+  ]
+  = 0
+$ weft servers diagnose srv_<id>
+$   (as hy-nora)
+  (in short) Server Hygiene & Patch Status is unknown: patch status and SSH passwords not known.
+  = 0
+-> ok       weft servers list, weft servers diagnose and an agent's list_servers say the same of each
+
+== the Servers page shows each standing and says whose the server's security is, at 1280 and at 375
+(browser) signed in as hy-nora at /
+-> ok       the Servers page shows each standing and says whose the server's security is, at 1280 and at 375
+
+== updated and restarted, the server that was behind is said to be ok
+the one that was behind: ok: 0 security updates
+  {"security":0,"updates":3,"reboot":false,"upgrades":"active","passwords":false,"firewall":true}
+-> ok       updated and restarted, the server that was behind is said to be ok
+
+== someone who asked to be told by webhook when a server needs attention is told
+$ weft --json webhooks deliveries whook_<id>
+$   (as hy-nora)
+  [
+   {
+    "id": <n>,
+    "event": "server.hygiene_alert",
+    "msg_id": "msg_server_hygiene_alert_srv_<id>_<ms>",
+    "status": "failed",
+    "tries": 1,
+    "last_error": "the webhook URL has no public address: it was not found, or is private or local",
+    "created_at": <ms>,
+    "due": <ms>
+   }
+  ]
+  = 0
+-> ok       someone who asked to be told by webhook when a server needs attention is told

@@ -117,7 +117,7 @@ impl BuildContainers {
                 }
             }
             // One left by the agent before runs on, holding what it holds: no reason to build outside containers.
-            Err(why) => eprintln!("a build the agent before this one left may still run: {why}"),
+            Err(why) => tracing::warn!(error = why, "a build the agent before this one left may still run"),
         }
         for folder in ["bundles", "scratch"] {
             for left in std::fs::read_dir(runner.dir.join(folder))?.flatten() {

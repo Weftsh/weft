@@ -1,0 +1,247 @@
+use super::*;
+use crate::changelog::repo::Repo;
+
+fn tests<C: FromIterator<Test>>(names: &[(&str, &str)]) -> C {
+    names.iter().map(|(package, name)| ((*package).to_owned(), (*name).to_owned())).collect()
+}
+
+fn root() -> &'static Path {
+    Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap()
+}
+
+fn refused(args: &[&str]) -> String {
+    let args: Vec<String> = args.iter().map(|arg| (*arg).to_owned()).collect();
+    run(root(), &args).unwrap_err().to_string()
+}
+
+#[test]
+fn finds_the_functions_under_a_test_attribute_and_none_in_a_comment_or_a_string() {
+    let text = r##"
+        #[test]
+        fn plain() { helper(); }
+        #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+        #[cfg(target_os = "linux")]
+        /// #[test] fn in_a_doc_comment() {}
+        pub(crate) async fn with_more_attributes() {}
+        #[cfg(test)]
+        fn helper() { let quote = '"'; }
+        // #[test] fn in_a_comment() {}
+        /* #[test] /* nested */ fn in_a_long_comment() {} */
+        const TEXT: &str = "#[test] fn in_a_string() {}";
+        const RAW: &str = r#"#[test] fn in_a_raw_string() { "" }"#;
+        proptest! { #[test] fn under_proptest(x in 0..9) {} }
+        macro_rules! cases { ($($case:ident),+) => { $( #[test] fn $case() {} )+ } }
+        fn after() {}
+    "##;
+    assert_eq!(tests_in(text), ["plain", "with_more_attributes", "under_proptest", "$case"]);
+}
+
+#[test]
+fn asks_nextest_for_each_test_by_its_package_and_whole_name() {
+    let chosen: Vec<Test> =
+        tests(&[("weft-domain", "one"), ("weft-domain", "two"), ("weft-router", "one"), ("x", "$case")]);
+    let selected = [
+        ["-p", "weft-domain", "-E", "package(=weft-domain) and test(/(^|::)(one|two)$/)"],
+        ["-p", "weft-router", "-E", "package(=weft-router) and test(/(^|::)(one)$/)"],
+    ];
+    assert_eq!(selection(&chosen), selected.concat());
+}
+
+/// A workspace of one package, whose `main` moved on after the change began.
+#[test]
+fn takes_the_tests_of_the_files_the_change_adds_or_edits_and_no_others() {
+    let root = std::env::temp_dir().join(format!("weft-xtask-shake-{}", std::process::id()));
+    drop(std::fs::remove_dir_all(&root));
+    std::fs::create_dir_all(root.join("one/src")).unwrap();
+    // A Mac's temporary directory is a link, and cargo says where the packages are without it.
+    let root = root.canonicalize().unwrap();
+    let write = |file: &str, text: &str| std::fs::write(root.join(file), text).unwrap();
+    let git = |args: &str| {
+        let who = ["-c", "user.name=a", "-c", "user.email=a@example.com", "-c", "commit.gpgsign=false"];
+        let args: Vec<&str> = who.into_iter().chain(args.split(' ')).collect();
+        let output = command(&root, "git", &args, &[]).unwrap().output().unwrap();
+        assert!(output.status.success(), "{args:?}: {}", String::from_utf8_lossy(&output.stderr));
+    };
+    write("Cargo.toml", "[workspace]\nmembers = [\"one\"]\nresolver = \"2\"\n");
+    write("one/Cargo.toml", "[package]\nname = \"one\"\nversion = \"0.0.0\"\nedition = \"2021\"\n");
+    write("one/src/lib.rs", "#[test] fn edited() {}");
+    write("one/src/same.rs", "#[test] fn untouched() {}");
+    write("one/src/gone.rs", "#[test] fn deleted() {}");
+    for step in ["init -q -b main", "add .", "commit -qm first", "checkout -qb change"] {
+        git(step);
+    }
+    write("one/src/lib.rs", "#[test] fn edited() { }");
+    std::fs::remove_file(root.join("one/src/gone.rs")).unwrap();
+    for step in ["commit -qam change", "checkout -q main"] {
+        git(step);
+    }
+    write("one/src/same.rs", "#[test] fn untouched() { }");
+    for step in ["commit -qam on", "checkout -q change"] {
+        git(step);
+    }
+    write("one/src/new.rs", "#[test] fn added() {}");
+    let found = since(&root, "main").unwrap();
+    std::fs::remove_dir_all(&root).unwrap();
+    assert_eq!(found, tests(&[("one", "added"), ("one", "edited")]));
+}
+
+/// Whether CI shakes a pull request that writes `text` to `file`, as its plan sees it: `HEAD` is the merge GitHub made of
+/// `main` and the branch, and `main` got a Rust test after the branch began, which `pull_request.base.sha` often lacks.
+fn wanted_for(name: &str, file: &str, text: &str) -> bool {
+    let repo = Repo::new(&format!("shake-{name}"));
+    repo.write("Cargo.toml", "[workspace]\nmembers = [\"one\", \"runc\"]\nresolver = \"2\"\n");
+    for (dir, package) in [("one", "one"), ("runc", containers::CRATE)] {
+        let manifest = format!("[package]\nname = \"{package}\"\nversion = \"0.0.0\"\nedition = \"2021\"\n");
+        repo.write(&format!("{dir}/Cargo.toml"), &manifest);
+        repo.write(&format!("{dir}/src/lib.rs"), "#[test] fn there() {}");
+    }
+    repo.commit("Two packages");
+    let base = repo.git(&["rev-parse", "main"]);
+    repo.git(&["checkout", "-q", "-b", "change"]);
+    repo.write(file, text);
+    repo.commit("The change");
+    repo.git(&["checkout", "-q", "main"]);
+    repo.write("one/src/mains.rs", "#[test] fn of_main() {}");
+    repo.commit("Main goes on");
+    repo.merge("main", 1, "change");
+    let behind = changed_files(&repo.dir, &base).unwrap().unwrap();
+    assert!(behind.contains(&"one/src/mains.rs".to_owned()), "{behind:?}");
+    for event in [None, Some("push"), Some("workflow_dispatch")] {
+        assert!(!wanted(&repo.dir, event).unwrap(), "{event:?}");
+    }
+    wanted(&repo.dir, Some("pull_request")).unwrap()
+}
+
+#[test]
+fn ci_shakes_a_pull_request_that_adds_or_edits_a_file_with_a_test_and_only_that() {
+    assert!(wanted_for("adds", "one/src/new.rs", "#[test] fn added() {}"));
+    assert!(wanted_for("edits", "one/src/lib.rs", "#[test] fn there() { }"));
+}
+
+/// The base GitHub names trailed `main` in five runs of eight: from it, #761 had 24 files with tests, all of them main's.
+#[test]
+fn ci_does_not_shake_a_pull_request_for_the_tests_main_got_meanwhile() {
+    assert!(!wanted_for("none", "one/src/new.rs", "pub fn no_test() {}"));
+    assert!(!wanted_for("words", "README.md", "#[test] fn in_words() {}"));
+}
+
+#[test]
+fn ci_does_not_shake_a_pull_request_whose_tests_would_not_run_there() {
+    assert!(!wanted_for("root", "runc/src/lib.rs", "#[test] fn there() { }"));
+    assert!(!wanted_for(
+        "macro",
+        "one/src/new.rs",
+        "macro_rules! m { ($case:ident) => { #[test] fn $case() {} } }"
+    ));
+}
+
+/// The job then stops on the commit it has not, and says so.
+#[test]
+fn ci_shakes_a_pull_request_whose_main_is_not_there() {
+    let repo = Repo::new("shake-shallow");
+    repo.branch("change", "main", &["The change"]);
+    let shallow = repo.shallow("change", "1");
+    assert!(wanted(&shallow.dir, Some("pull_request")).unwrap());
+    assert!(!wanted(&shallow.dir, Some("push")).unwrap());
+}
+
+#[test]
+fn refuses_what_it_cannot_run_and_says_why() {
+    let unknown = refused(&["--base", "0123456789012345678901234567890123456789"]);
+    assert!(unknown.contains("is no commit this clone has: `git fetch` it"), "{unknown}");
+    // The name stands here in strings alone, which make no test.
+    let nothing = refused(&["--test", "tests::no_test_has_this_name"]);
+    assert_eq!(nothing, "no Rust file has a test named no_test_has_this_name");
+    assert_eq!(refused(&["--test", SCENARIOS]), format!("{SCENARIOS} is left out, so nothing ran"));
+    assert_eq!(refused(&["--test"]), USAGE);
+    assert_eq!(refused(&["--test", ""]), USAGE);
+}
+
+#[test]
+fn leaves_out_what_needs_root_or_builds_images_and_the_scenarios() {
+    for (package, name) in [(containers::CRATE, "any"), (images::CRATE, "any"), ("weft-features", SCENARIOS)]
+    {
+        assert!(left_out(package, name).is_some(), "{package} {name}");
+    }
+    assert_eq!(left_out("weft-features", "any"), None);
+}
+
+/// Three tests as nextest 0.9.154 wrote them down, `slow` cut off in its second run: SIGTERM at the limit.
+const JSON: &str = r#"
+{"type":"suite","event":"started","test_count":3}
+{"type":"test","event":"started","name":"toy::bin/toy@stress-0$tests::slow"}
+{"type":"test","event":"ok","name":"toy::bin/toy@stress-0$tests::quick","exec_time":0.007}
+{"type":"test","event":"failed","name":"toy::bin/toy@stress-0$tests::bad","exec_time":0.01,"stdout":"\nthread 'tests::bad' panicked at src/lib.rs:5:46:\nwords of it\n"}
+{"type":"test","event":"ok","name":"toy::bin/toy@stress-0$tests::slow","exec_time":3.009}
+{"type":"test","event":"failed","name":"toy::bin/toy@stress-1$tests::bad","exec_time":0.011,"stdout":"later words"}
+{"type":"test","event":"ok","name":"toy::bin/toy@stress-1$tests::quick","exec_time":0.011}
+{"type":"test","event":"failed","name":"toy::bin/toy@stress-1$tests::slow","exec_time":1.426,"stdout":""}
+"#;
+const LOG: &str = "
+        FAIL [   0.006s] [ 1/10] (1/3) toy::bin/toy tests::bad
+        PASS [   0.007s] [ 1/10] (2/3) toy::bin/toy tests::quick
+        PASS [   3.012s] [ 1/10] (3/3) toy::bin/toy tests::slow
+        FAIL [   0.018s] [ 2/10] (1/3) toy::bin/toy tests::bad
+        PASS [   0.015s] [ 2/10] (2/3) toy::bin/toy tests::quick
+  Cancelling due to signal: 1 test still running
+     SIGTERM [   2.662s] [ 2/10] (3/3) toy::bin/toy tests::slow
+";
+
+fn ended(json: &str, stopped: bool, success: bool) -> Ended {
+    Ended { json: json.to_owned(), log: LOG.to_owned(), stopped, success }
+}
+
+#[test]
+fn a_test_stopped_at_the_limit_has_not_failed_and_one_that_failed_before_it_has() {
+    let listed: BTreeSet<Test> =
+        tests(&[("toy", "tests::bad"), ("toy", "tests::quick"), ("toy", "tests::slow")]);
+    let stopped = ended(JSON, true, false);
+    let ran: Vec<_> =
+        stopped.ran().into_iter().map(|((_, name), ran)| (name, ran.runs, ran.failed)).collect();
+    let expected = [("tests::bad", 2, 2), ("tests::quick", 2, 0), ("tests::slow", 1, 0)];
+    assert_eq!(ran, expected.map(|(name, runs, failed)| (name.to_owned(), runs, failed)));
+    let (said, passed) = stopped.judge(&listed);
+    assert!(!passed);
+    for part in [
+        "3 tests ran, 1 to 2 times each; stopped at 45 seconds\nfewer than 5 runs say little",
+        "toy tests::bad failed in 2 of its 2 runs. The first time it said:\nthread 'tests::bad' panicked",
+        "words of it",
+        "`ManualClock`",
+        "A wider limit is not a fix",
+        "\n  cargo xtask shake --test bad",
+    ] {
+        assert!(said.contains(part), "{part} is not in: {said}");
+    }
+    assert!(!said.contains("later words") && !said.contains("--test slow"), "{said}");
+}
+
+#[test]
+fn a_stop_with_no_failure_passes_and_names_what_never_got_to_its_end() {
+    let without: String =
+        JSON.lines().filter(|line| !line.contains("bad")).map(|l| format!("{l}\n")).collect();
+    let listed: BTreeSet<Test> =
+        tests(&[("toy", "tests::quick"), ("toy", "tests::slow"), ("toy", "tests::endless")]);
+    let (said, passed) = ended(&without, true, false).judge(&listed);
+    assert!(passed, "{said}");
+    assert!(said.contains("2 tests ran, 0 to 2 times each"), "{said}");
+    assert!(said.contains("\nnever got to its end: toy tests::endless\nnone failed"), "{said}");
+}
+
+/// Without the stop, an end with no answer is a failure, whatever nextest's own status.
+#[test]
+fn never_passes_for_want_of_results() {
+    let listed: BTreeSet<Test> = tests(&[("toy", "tests::quick")]);
+    let ten = |event: &str| -> String {
+        let line =
+            |run| format!(r#"{{"type":"test","event":"{event}","name":"toy@stress-{run}$tests::quick"}}"#);
+        (0..RUNS).map(|run| line(run) + "\n").collect()
+    };
+    assert_eq!(
+        ended(&ten("ok"), false, true).judge(&listed),
+        ("1 test ran, 10 times each\nnone failed".to_owned(), true)
+    );
+    for (json, success) in [("", true), ("", false), (JSON, true), (ten("ok").as_str(), false)] {
+        let (said, passed) = ended(json, false, success).judge(&listed);
+        assert!(!passed && !said.contains("none failed"), "{said}");
+    }
+}

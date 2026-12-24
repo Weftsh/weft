@@ -89,7 +89,7 @@ function Account({ cloud, onChanged }: { cloud: Cloud; onChanged: () => void }) 
             verb="Disconnect"
             subject={cloud.provider}
             title={`Disconnect ${providerName(cloud.provider)}?`}
-            consequence={`Weft forgets ${cloud.provider}'s token and makes no more servers there. It is refused while Weft still runs servers there, or holds the edge address there.`}
+            consequence={`Weft forgets ${providerName(cloud.provider)}'s token and makes no more servers there. It is refused while Weft still runs servers there, or holds the edge address there.`}
             action={disconnect}
           />
         </div>
@@ -120,7 +120,7 @@ function Account({ cloud, onChanged }: { cloud: Cloud; onChanged: () => void }) 
       <div data-agent-confirm="Decides whether Weft makes and removes servers in the account by itself.">
         <RadioField
           name={`scaling-${cloud.provider}`}
-          label={`Autoscaling in ${cloud.provider}`}
+          label={`Autoscaling in ${providerName(cloud.provider)}`}
           options={SCALING}
           defaultValue={cloud.scaling}
           onChange={scale}

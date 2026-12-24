@@ -6,14 +6,14 @@
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-use sqlx::postgres::PgRow;
-use sqlx::{Postgres, Row, Transaction};
+use sqlx::{Postgres, Transaction};
 use weft_domain::{
     Job, JobId, JobKind, JobState, Lease, MOST_WAITING_JOBS, Prebuild, ProjectId, Rebuild, RepoRef,
     RevisionId, RunCommand, ServerId, Timestamp,
 };
 use weft_ports::{JobQueue, JobQueueError};
 
+use crate::rows::Columns;
 use crate::{PgStores, corrupt, millis, readable, timestamp};
 
 /// The columns a job is read from, as a macro so every query stays a literal `concat!` builds.
@@ -24,6 +24,7 @@ macro_rules! columns {
          rebuild_round, environment, pushed, command, run_server, ahead"
     };
 }
+pub(crate) use columns as job_columns;
 
 #[path = "jobs_beside.rs"]
 mod beside;
@@ -36,10 +37,10 @@ mod unended;
 
 /// The rebuild a row is, if it is one: the server it is for, the data folder that asked and the round it
 /// asked in (0 for one queued before rounds).
-fn again(row: &PgRow) -> Result<Option<Rebuild>, JobQueueError> {
-    let server: Option<String> = row.try_get("rebuild_server").map_err(unavailable)?;
-    let folder: Option<String> = row.try_get("rebuild_folder").map_err(unavailable)?;
-    let round: Option<i64> = row.try_get("rebuild_round").map_err(unavailable)?;
+fn again<R: Columns>(row: &R) -> Result<Option<Rebuild>, JobQueueError> {
+    let server: Option<String> = row.column("rebuild_server").map_err(unavailable)?;
+    let folder: Option<String> = row.column("rebuild_folder").map_err(unavailable)?;
+    let round: Option<i64> = row.column("rebuild_round").map_err(unavailable)?;
     match (server, folder) {
         (Some(server), Some(folder)) => {
             let server = ServerId::parse(&server).map_err(|e| JobQueueError::Unavailable(e.to_string()))?;
@@ -58,20 +59,21 @@ pub(crate) fn number(value: u32) -> i32 {
     i32::try_from(value).unwrap_or(i32::MAX)
 }
 
-fn count(row: &PgRow, column: &str) -> Result<u32, JobQueueError> {
-    let value: i32 = row.try_get(column).map_err(unavailable)?;
+fn count<R: Columns>(row: &R, column: &str) -> Result<u32, JobQueueError> {
+    let value: i32 = row.column(column).map_err(unavailable)?;
     u32::try_from(value).map_err(|e| unavailable(corrupt("jobs", e)))
 }
 
-fn read_job(row: &PgRow) -> Result<Job, JobQueueError> {
-    let text = |column: &str| -> Result<String, JobQueueError> { row.try_get(column).map_err(unavailable) };
+/// A job from its row, read by column name: there are more columns than a tuple has.
+pub(crate) fn read_job<R: Columns>(row: &R) -> Result<Job, JobQueueError> {
+    let text = |column: &str| -> Result<String, JobQueueError> { row.column(column).map_err(unavailable) };
     let bad = |e: &dyn std::fmt::Display| unavailable(corrupt("jobs", e));
-    let holder: Option<String> = row.try_get("holder").map_err(unavailable)?;
+    let holder: Option<String> = row.column("holder").map_err(unavailable)?;
     let holder = holder.as_deref().map(ServerId::parse).transpose().map_err(|e| bad(&e))?;
     let state = match text("state")?.as_str() {
         "queued" => JobState::Queued,
         "leased" => {
-            let until: Option<i64> = row.try_get("lease_until").map_err(unavailable)?;
+            let until: Option<i64> = row.column("lease_until").map_err(unavailable)?;
             JobState::Leased {
                 server: holder.clone().ok_or_else(|| bad(&"a lease with no holder"))?,
                 until: timestamp(until.unwrap_or(0)),
@@ -79,7 +81,7 @@ fn read_job(row: &PgRow) -> Result<Job, JobQueueError> {
         }
         "succeeded" => JobState::Succeeded,
         "failed" => JobState::Failed {
-            reason: row.try_get::<Option<String>, _>("reason").map_err(unavailable)?.unwrap_or_default(),
+            reason: row.column::<Option<String>>("reason").map_err(unavailable)?.unwrap_or_default(),
         },
         other => return Err(bad(&format!("state `{other}`"))),
     };
@@ -89,22 +91,22 @@ fn read_job(row: &PgRow) -> Result<Job, JobQueueError> {
             revision: RevisionId::parse(&text("revision")?).map_err(|e| bad(&e))?,
             repo: RepoRef::parse(&text("repo")?).map_err(|e| bad(&e))?,
             environment: crate::environment(
-                row.try_get::<Option<String>, _>("environment").map_err(unavailable)?.as_deref(),
+                row.column::<Option<String>>("environment").map_err(unavailable)?.as_deref(),
                 &text("branch")?,
             )
             .map_err(|e| bad(&e))?,
             branch: text("branch")?,
-            commit: row.try_get("commit_sha").map_err(unavailable)?,
+            commit: row.column("commit_sha").map_err(unavailable)?,
             root: crate::projects_fields::root(
-                row.try_get::<Option<String>, _>("root_directory").map_err(unavailable)?.as_deref(),
+                row.column::<Option<String>>("root_directory").map_err(unavailable)?.as_deref(),
             ),
-            pushed: row.try_get("pushed").map_err(unavailable)?,
+            pushed: row.column("pushed").map_err(unavailable)?,
             again: again(row)?,
-            ahead: row.try_get("ahead").map_err(unavailable)?,
+            ahead: row.column("ahead").map_err(unavailable)?,
         },
         "run" => {
             let optional = |column: &str| -> Result<String, JobQueueError> {
-                Ok(row.try_get::<Option<String>, _>(column).map_err(unavailable)?.unwrap_or_default())
+                Ok(row.column::<Option<String>>(column).map_err(unavailable)?.unwrap_or_default())
             };
             JobKind::Run {
                 run: JobId::parse(&text("id")?).map_err(|e| bad(&e))?,
@@ -129,7 +131,7 @@ fn read_job(row: &PgRow) -> Result<Job, JobQueueError> {
             renewals: count(row, "renewals")?,
             max_renewals: count(row, "max_renewals")?,
         },
-        created_at: timestamp(row.try_get("created_at").map_err(unavailable)?),
+        created_at: timestamp(row.column("created_at").map_err(unavailable)?),
     })
 }
 

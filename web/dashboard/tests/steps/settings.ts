@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { expect, type Page } from "@playwright/test";
-import { createBdd } from "playwright-bdd";
+import { createBdd, type DataTable } from "playwright-bdd";
 
 import { asOperator, reveal, test } from "./fixtures.ts";
 
@@ -82,6 +82,22 @@ const ENVIRONMENTS: Record<string, string> = { previews: "Previews", production:
 
 Then("the line {string} says {string}", async ({ page }, label: string, words: string) => {
   await expect(page.getByRole("listitem", { name: label })).toContainText(words);
+});
+
+Then("the settings stand under these headings, and nothing else does:", async ({ page }, table: DataTable) => {
+  const groups = page.getByRole("region").filter({ has: page.getByRole("heading", { level: 2 }) });
+  await expect(groups.getByRole("heading", { level: 2 })).toHaveText(table.raw().map(([heading = ""]) => heading));
+  for (const [heading = "", names = ""] of table.raw()) {
+    const rows = page.getByRole("region", { name: heading, exact: true }).locator("li[aria-label]");
+    const labels = await rows.evaluateAll((all) => all.map((row) => row.getAttribute("aria-label")));
+    expect(labels, `the settings under ${heading}`).toEqual(names.split(", "));
+  }
+});
+
+Then("{string} is the last setting, in a box of its own", async ({ page }, label: string) => {
+  await expect(page.getByRole("main").locator("li[aria-label]").last()).toHaveAccessibleName(label);
+  const box = page.getByRole("list").filter({ has: page.getByRole("listitem", { name: label, exact: true }) });
+  await expect(box.getByRole("listitem")).toHaveCount(1);
 });
 
 When("I choose {string} for {word} and save", async ({ page }, choice: string, environment: string) => {

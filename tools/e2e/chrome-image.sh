@@ -1,6 +1,6 @@
 #!/bin/sh
-# Makes localhost/weft-try-cft:158, a stand-in for Chrome's image in Weft's cloud development sandbox, where
-# chromedp's builds of Chrome never draw (CLAUDE.md, Known fixes): Ubuntu 24.04 with the sandbox's own Chrome for
+# Makes localhost/weft-try-cft:158, a stand-in for Chrome's image in Weft's cloud development sandbox, which saves
+# pulling chromedp's (decision 0084; that one draws here too): Ubuntu 24.04 with the sandbox's own Chrome for
 # Testing headless shell at /headless-shell/headless-shell, the host's copies of the libraries it loads, and the
 # host's fonts. Run as root (buildah), then start the agent with WEFT_SCREENSHOT_IMAGE=localhost/weft-try-cft:158
 # (docs/e2e.md, flow 72). It goes among what Weft's own builds left on the agent whose data folder is the first argument

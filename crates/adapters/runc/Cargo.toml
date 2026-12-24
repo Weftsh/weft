@@ -14,6 +14,7 @@ doctest = false
 rustix.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+tracing.workspace = true
 weft-domain.workspace = true
 weft-folders.workspace = true
 weft-os.workspace = true

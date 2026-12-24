@@ -21,6 +21,7 @@ Feature: The dashboard: a project's logs
 
   Scenario: Pausing holds the view still, and resuming catches up
     Given the team has a project "logs-pause" whose "web" process printed "booting" then "ready"
+    And the page's timers run as the scenario says
     When I open the logs of "logs-pause" signed in as "octocat"
     And I pause the logs
     And its "web" process prints "printed while paused"
@@ -28,11 +29,42 @@ Feature: The dashboard: a project's logs
     When I resume the logs
     Then I see the log line "printed while paused" from "web"
 
+  Scenario: Whoever comes back to logs whose first read never ended has them read again
+    Given the team has a project "logs-stalled" whose "web" process printed "booting" then "ready"
+    And the first read of the logs never ends
+    When I open the logs of "logs-stalled" signed in as "octocat", and they are still coming
+    And I open its "Deployments" tab
+    And I open its "Logs" tab
+    Then I see the log line "ready" from "web"
+
+  Scenario: Whoever waits a minute for the first lines is told that they do not come
+    Given the team has a project "logs-waited" whose "web" process printed "booting" then "ready"
+    And the page's timers run as the scenario says
+    And the first read of the logs never ends
+    When I open the logs of "logs-waited" signed in as "octocat", and they are still coming
+    And 61 seconds pass
+    Then I see "the control plane did not answer"
+
   Scenario: A project that has printed nothing says so, and how the CLI reads the same
     Given the team has a project "logs-none" from "acme/logs"
     When I open the logs of "logs-none" signed in as "octocat"
     Then I see "Nothing printed yet"
     And I see "weft logs logs-none"
+
+  Scenario: Lines Weft writes to itself for a deploy's steps are left out, also those that arrive while the page follows
+    Given the team has a project "logs-steps" whose "build" process printed "weft:progress step=build done" then "docs: weft:progress is a word of Weft's"
+    When I open the logs of "logs-steps" signed in as "octocat"
+    Then the logs show "docs: weft:progress is a word of Weft's" and no other line
+    When its "build" process prints "weft:progress step=health sub=Waiting on 24668 retry=1 reason=not listening yet"
+    And its "web" process prints "listening on 24668"
+    Then the logs show "docs: weft:progress is a word of Weft's", then "listening on 24668", and no other line
+
+  Scenario: A project whose only lines are those Weft writes to itself has printed nothing yet
+    Given the team has a project "logs-only-steps" whose "build" process printed "weft:progress step=clone" then "weft:progress step=clone done"
+    When I open the logs of "logs-only-steps" signed in as "octocat"
+    Then I see "Nothing printed yet"
+    When its "web" process prints "booting"
+    Then the logs show "booting" and no other line
 
   Scenario: The whole log opens from the server that keeps it, in a tab of its own
     Given the team has a project "logs-whole" whose "web" process printed "booting" then "ready"

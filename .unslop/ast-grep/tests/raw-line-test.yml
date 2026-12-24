@@ -1,0 +1,22 @@
+id: raw-line
+valid:
+  - 'fn f() { tracing::error!(%error, "names in DNS were not brought up to date"); }'
+  - 'fn f() { let line = format!("names: {error}"); }'
+  - |
+    #[cfg(test)]
+    mod tests {
+        fn shows() { eprintln!("{found:?}"); }
+    }
+  - |
+    fn processes() {
+        #[cfg(test)]
+        if matches!(status, ProcessStatus::Exited { .. }) {
+            eprintln!("{id} reads as exited: the listing said {:?}", listed.get(&id));
+        }
+    }
+invalid:
+  - 'fn f() { eprintln!("went back from release {version}: {why}"); }'
+  - 'fn f() { eprintln!("names: {error}; asked again in {} s", wait.as_secs()); }'
+  - 'fn f() { match looked { Ok(()) => {} Err(error) => eprintln!("servers: {error}"), } }'
+  - 'fn f() { println!("ready"); }'
+  - 'fn f() { std::eprint!("{line}"); }'

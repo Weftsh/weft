@@ -1,8 +1,9 @@
 "use client";
 
-// The Settings tab's last line: deleting the project, as `weft projects delete` does (decision 0193), after typing
-// its name. Its deployments, variables, domains and the rest go with it, its apps stop within seconds, and its
-// servers get their memory back. Once it is gone, the dashboard's list of projects opens, which says it was deleted.
+// The Settings tab's last line, in a box of its own: deleting the project, as `weft projects delete` does (decision
+// 0193), after typing its name. Its deployments, variables, domains and the rest go with it, its apps stop within
+// seconds, and its servers get their memory back. Once it is gone, the dashboard's list of projects opens, which says
+// it was deleted.
 
 import { call, type Project } from "@weft/sdk";
 import { Confirm } from "@weft/ui";

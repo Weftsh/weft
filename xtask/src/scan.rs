@@ -77,6 +77,12 @@ pub(crate) fn forbidden_code(root: &Path, files: &[String], rules: &[(&str, &[St
 }
 
 #[cfg(test)]
+#[path = "scan_edges.rs"]
+mod edges;
+#[cfg(test)]
+pub(crate) use edges::{Strings, at_the_edges, misled};
+
+#[cfg(test)]
 mod tests {
     use super::forbidden_code;
 

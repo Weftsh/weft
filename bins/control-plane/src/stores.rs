@@ -23,6 +23,8 @@ pub trait Stores:
     + Sized
     + 'static
     + crate::project_deletion::DeleteProject
+    + crate::project_deployments_reads::ReadProjectDeployments
+    + crate::project_list_reads::ReadProjectList
     + crate::server_list_reads::ReadServerList
 {
     type Projects: ProjectStore + 'static;

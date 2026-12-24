@@ -1,0 +1,620 @@
+# A control plane that stops half way, a queue that is full, a table an agent cannot read
+
+== a server is connected to a control plane of its own, and a project of it is live
+$ weft --json servers connect 127.0.0.37 --user deploy --port 2222
+$   (WEFT_API_URL=http://127.0.0.1:<port>)
+  {
+   "id": "srv_<id>",
+   "ssh": "deploy@127.0.0.37:<port>",
+   "public_key": "ssh-ed25519 <key> weft@srv_<id>",
+   "add_key": "ssh -p 2222 deploy@127.0.0.37 \"mkdir -p ~/.ssh && echo 'ssh-ed25519 <key> weft@srv_<id>' >> ~/.ssh/authorized_keys\"",
+   "install": "weft servers install srv_<id>"
+  }
+  = 0
+$ weft servers install-script srv_<id>
+$   (WEFT_API_URL=http://127.0.0.1:<port>)
+  (in short) a script of over a hundred lines that sets
+  WEFT_CONTROL_PLANE=http://127.0.0.1:<port>
+  WEFT_SERVER_ID=srv_<id>
+  WEFT_AGENT_TOKEN=wse1.<key>
+  WEFT_DATA_DIR=/var/lib/weft
+  WEFT_RUNTIME_SOCKET=/run/weft-runtime/socket
+  WEFT_DATA_DIR=/var/lib/weft
+  WEFT_ROUTER_LISTEN=0.0.0.0:$http_port
+  WEFT_ROUTER_TLS_LISTEN=0.0.0.0:$https_port
+  = 0
+$ weft projects create cut --repo acme/cut
+$   (WEFT_API_URL=http://127.0.0.1:<port>)
+  Created cut
+    repo    acme/cut
+    root    (the repository's root)
+    branch  main
+    url     https://cut-<scope>.weft.localhost
+    previews  on
+    auto-deploy  on
+    worker-only  off
+    freeze  previews after 15 idle minutes (default); production stays on (default)
+    build   (the repository's or its framework's)
+  = 0
+$ weft --json deploy cut
+$   (WEFT_API_URL=http://127.0.0.1:<port>)
+  {
+   "id": "rev_<id>",
+   "branch": "main",
+   "status": "building",
+   "production": false,
+   "url": "https://main--cut-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy main",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+$ weft --json projects get cut
+$   (WEFT_API_URL=http://127.0.0.1:<port>)
+  {
+   "id": "prj_<id>",
+   "name": "cut",
+   "repo": "acme/cut",
+   "production_branch": "main",
+   "branch_previews_enabled": true,
+   "auto_deploy": true,
+   "url": "https://cut-<scope>.weft.localhost",
+   "freeze": {
+    "previews": "default",
+    "production": "default",
+    "previews_after_minutes": 15,
+    "default_previews_after_minutes": 15
+   },
+   "created_at": <ms>,
+   "production": {
+    "id": "rev_<id>",
+    "branch": "main",
+    "commit": "<hash>",
+    "commit_title": "v1",
+    "status": "ready",
+    "running": {
+     "site": {
+      "kind": "files",
+      "directory": "public"
+     },
+     "toolchain": {
+      "node": "22.24.0"
+     }
+    },
+    "production": true,
+    "url": "https://cut-<scope>.weft.localhost",
+    "created_at": <ms>,
+    "timeline": {
+     "kind": "deploy",
+     "title": "Deploy main",
+     "steps": [
+      {
+       "id": "clone",
+       "name": "Clone",
+       "state": "complete"
+      },
+      {
+       "id": "build",
+       "name": "Build",
+       "state": "complete"
+      },
+      {
+       "id": "health",
+       "name": "Health check",
+       "state": "complete"
+      },
+      {
+       "id": "cutover",
+       "name": "Cutover",
+       "state": "complete"
+      }
+     ],
+     "started_at": <ms>,
+     "current_index": 3
+    }
+   }
+  }
+  = 0
+-> ok       a server is connected to a control plane of its own, and a project of it is live
+
+== a build that ends while the control plane is away is ended once it is back, and the app answers all along
+$ weft --json deploy cut
+$   (WEFT_API_URL=http://127.0.0.1:<port>)
+  {
+   "id": "rev_<id>",
+   "branch": "main",
+   "status": "building",
+   "production": false,
+   "url": "https://main--cut-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy main",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+the deployment made before the control plane went is ready, and served
+-> ok       a build that ends while the control plane is away is ended once it is back, and the app answers all along
+
+== one that stops in the moment a build is reported leaves no deployment half ended: a good one goes live, a failed one says so
+cut off in each of six moments after the report, every deployment ended as its build did, and production is the last good one
+-> ok       one that stops in the moment a build is reported leaves no deployment half ended: a good one goes live, a failed one says so
+
+== one that stops once a build is kept as ready, and before production is moved to it, moves it once it is back
+$ weft --json deploy cut
+$   (WEFT_API_URL=http://127.0.0.1:<port>)
+  {
+   "id": "rev_<id>",
+   "branch": "main",
+   "status": "building",
+   "production": false,
+   "url": "https://main--cut-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy main",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+the deployment kept as ready is what production serves
+-> ok       one that stops once a build is kept as ready, and before production is moved to it, moves it once it is back
+
+== a routing table its agent cannot read: its apps answer on, it asks for word of a release alone, and works again once it can
+$ weft --json deploy cut
+$   (WEFT_API_URL=http://127.0.0.1:<port>)
+  {
+   "id": "rev_<id>",
+   "branch": "main",
+   "status": "building",
+   "production": false,
+   "url": "https://main--cut-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy main",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+it says: cannot read its routing table
+-> ok       a routing table its agent cannot read: its apps answer on, it asks for word of a release alone, and works again once it can
+
+== a hundred deploys of a project wait for a server that is away; one more is refused with nothing made of it, and no other project is
+$ weft projects create aside --repo acme/aside
+$   (WEFT_API_URL=http://127.0.0.1:<port>)
+  Created aside
+    repo    acme/aside
+    root    (the repository's root)
+    branch  main
+    url     https://aside-<scope>.weft.localhost
+    previews  on
+    auto-deploy  on
+    worker-only  off
+    freeze  previews after 15 idle minutes (default); production stays on (default)
+    build   (the repository's or its framework's)
+  = 0
+$ weft deploy cut
+$   (WEFT_API_URL=http://127.0.0.1:<port>)
+  error: this project has 100 deploys and commands waiting already: try again once one of them has ended
+  = 6
+$ weft deploy aside
+$   (WEFT_API_URL=http://127.0.0.1:<port>)
+  Deploying aside (main) as rev_<id>: building.
+  It serves at its URL once a server has built it.
+    url   https://main--aside-<scope>.preview.weft.localhost
+  = 0
+> POST http://127.0.0.1:<port>/v1/webhooks/github
+>   (as GitHub)
+>   content-type: application/json
+>   x-github-event: push
+>   x-github-delivery: <uuid>
+>   x-hub-signature-256: sha256=<hash>
+>
+> {"ref":"refs/heads/main","after":"<hash>","deleted":false,"repository":{"full_name":"acme/cut"}}
+< 202
+<   cache-control: no-store
+<   content-type: application/json
+<   x-content-type-options: nosniff
+  {
+   "deployments": [],
+   "skipped": [
+    {
+     "project": "cut",
+     "reason": "this project has 100 deploys and commands waiting already: try again once one of them has ended"
+    }
+   ]
+  }
+$ weft deploy cut
+$   (WEFT_API_URL=http://127.0.0.1:<port>)
+  Deploying cut (main) as rev_<id>: building.
+  It serves at its URL once a server has built it.
+    url   https://main--cut-<scope>.preview.weft.localhost
+  = 0
+once the server is back and one has ended, another is taken
+-> ok       a hundred deploys of a project wait for a server that is away; one more is refused with nothing made of it, and no other project is
+
+== an app moves off a server though its next server, and then its own, cannot read their tables for a while, and no visitor is refused
+$ weft projects delete cut
+$   (WEFT_API_URL=http://127.0.0.1:<port>)
+  Deleted cut. Its deployments, variables and domains are gone, its apps stop within seconds, and its servers get their memory back. Builds, caches and files it kept in a bucket of the team's own stay there.
+  = 0
+$ weft projects create moves --repo acme/moves
+$   (WEFT_API_URL=http://127.0.0.1:<port>)
+  Created moves
+    repo    acme/moves
+    root    (the repository's root)
+    branch  main
+    url     https://moves-<scope>.weft.localhost
+    previews  on
+    auto-deploy  on
+    worker-only  off
+    freeze  previews after 15 idle minutes (default); production stays on (default)
+    build   (the repository's or its framework's)
+  = 0
+$ weft --json deploy moves
+$   (WEFT_API_URL=http://127.0.0.1:<port>)
+  {
+   "id": "rev_<id>",
+   "branch": "main",
+   "status": "building",
+   "production": false,
+   "url": "https://main--moves-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy main",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+$ weft --json projects get moves
+$   (WEFT_API_URL=http://127.0.0.1:<port>)
+  {
+   "id": "prj_<id>",
+   "name": "moves",
+   "repo": "acme/moves",
+   "production_branch": "main",
+   "branch_previews_enabled": true,
+   "auto_deploy": true,
+   "url": "https://moves-<scope>.weft.localhost",
+   "freeze": {
+    "previews": "default",
+    "production": "default",
+    "previews_after_minutes": 15,
+    "default_previews_after_minutes": 15
+   },
+   "created_at": <ms>,
+   "production": {
+    "id": "rev_<id>",
+    "branch": "main",
+    "commit": "<hash>",
+    "commit_title": "v1",
+    "status": "ready",
+    "running": {
+     "site": {
+      "kind": "server",
+      "command": "npm run start",
+      "framework": "node"
+     },
+     "toolchain": {
+      "node": "22.24.0"
+     }
+    },
+    "production": true,
+    "url": "https://moves-<scope>.weft.localhost",
+    "created_at": <ms>,
+    "timeline": {
+     "kind": "deploy",
+     "title": "Deploy main",
+     "steps": [
+      {
+       "id": "clone",
+       "name": "Clone",
+       "state": "complete"
+      },
+      {
+       "id": "build",
+       "name": "Build",
+       "state": "complete"
+      },
+      {
+       "id": "health",
+       "name": "Health check",
+       "state": "complete"
+      },
+      {
+       "id": "cutover",
+       "name": "Cutover",
+       "state": "complete"
+      }
+     ],
+     "started_at": <ms>,
+     "current_index": 3
+    }
+   }
+  }
+  = 0
+$ weft projects create follows --repo acme/follows
+$   (WEFT_API_URL=http://127.0.0.1:<port>)
+  Created follows
+    repo    acme/follows
+    root    (the repository's root)
+    branch  main
+    url     https://follows-<scope>.weft.localhost
+    previews  on
+    auto-deploy  on
+    worker-only  off
+    freeze  previews after 15 idle minutes (default); production stays on (default)
+    build   (the repository's or its framework's)
+  = 0
+$ weft --json deploy follows
+$   (WEFT_API_URL=http://127.0.0.1:<port>)
+  {
+   "id": "rev_<id>",
+   "branch": "main",
+   "status": "building",
+   "production": false,
+   "url": "https://main--follows-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy main",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+$ weft --json projects get follows
+$   (WEFT_API_URL=http://127.0.0.1:<port>)
+  {
+   "id": "prj_<id>",
+   "name": "follows",
+   "repo": "acme/follows",
+   "production_branch": "main",
+   "branch_previews_enabled": true,
+   "auto_deploy": true,
+   "url": "https://follows-<scope>.weft.localhost",
+   "freeze": {
+    "previews": "default",
+    "production": "default",
+    "previews_after_minutes": 15,
+    "default_previews_after_minutes": 15
+   },
+   "created_at": <ms>,
+   "production": {
+    "id": "rev_<id>",
+    "branch": "main",
+    "commit": "<hash>",
+    "commit_title": "v1",
+    "status": "ready",
+    "running": {
+     "site": {
+      "kind": "server",
+      "command": "npm run start",
+      "framework": "node"
+     },
+     "toolchain": {
+      "node": "22.24.0"
+     }
+    },
+    "production": true,
+    "url": "https://follows-<scope>.weft.localhost",
+    "created_at": <ms>,
+    "timeline": {
+     "kind": "deploy",
+     "title": "Deploy main",
+     "steps": [
+      {
+       "id": "clone",
+       "name": "Clone",
+       "state": "complete"
+      },
+      {
+       "id": "build",
+       "name": "Build",
+       "state": "complete"
+      },
+      {
+       "id": "health",
+       "name": "Health check",
+       "state": "complete"
+      },
+      {
+       "id": "cutover",
+       "name": "Cutover",
+       "state": "complete"
+      }
+     ],
+     "started_at": <ms>,
+     "current_index": 3
+    }
+   }
+  }
+  = 0
+$ weft projects delete aside
+$   (WEFT_API_URL=http://127.0.0.1:<port>)
+  Deleted aside. Its deployments, variables and domains are gone, its apps stop within seconds, and its servers get their memory back. Builds, caches and files it kept in a bucket of the team's own stay there.
+  = 0
+$ weft --json servers connect 127.0.0.40 --user deploy --port 2222
+$   (WEFT_API_URL=http://127.0.0.1:<port>)
+  {
+   "id": "srv_<id>",
+   "ssh": "deploy@127.0.0.40:<port>",
+   "public_key": "ssh-ed25519 <key> weft@srv_<id>",
+   "add_key": "ssh -p 2222 deploy@127.0.0.40 \"mkdir -p ~/.ssh && echo 'ssh-ed25519 <key> weft@srv_<id>' >> ~/.ssh/authorized_keys\"",
+   "install": "weft servers install srv_<id>"
+  }
+  = 0
+$ weft servers install-script srv_<id>
+$   (WEFT_API_URL=http://127.0.0.1:<port>)
+  (in short) a script of over a hundred lines that sets
+  WEFT_CONTROL_PLANE=http://127.0.0.1:<port>
+  WEFT_SERVER_ID=srv_<id>
+  WEFT_AGENT_TOKEN=wse1.<key>
+  WEFT_DATA_DIR=/var/lib/weft
+  WEFT_RUNTIME_SOCKET=/run/weft-runtime/socket
+  WEFT_DATA_DIR=/var/lib/weft
+  WEFT_ROUTER_LISTEN=0.0.0.0:$http_port
+  WEFT_ROUTER_TLS_LISTEN=0.0.0.0:$https_port
+  = 0
+$ weft servers drain srv_<id>
+$   (WEFT_API_URL=http://127.0.0.1:<port>)
+  (in short) Moving one of its apps from srv_<id> to srv_<id>: srv_<id> is draining, and its other app moves after it.
+  
+  = 0
+both moved once each side could read its table again, and every visitor was answered
+-> ok       an app moves off a server though its next server, and then its own, cannot read their tables for a while, and no visitor is refused

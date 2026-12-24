@@ -1,0 +1,879 @@
+# What goes on while a server builds, and what is not waited for
+
+== a team with a server that runs six apps, and a preview opened by a link
+$ weft --json servers connect 127.0.0.39 --user deploy --port 2222
+$   (as mw-bea)
+  {
+   "id": "srv_<id>",
+   "ssh": "deploy@127.0.0.39:<port>",
+   "public_key": "ssh-ed25519 <key> weft@srv_<id>",
+   "add_key": "ssh -p 2222 deploy@127.0.0.39 \"mkdir -p ~/.ssh && echo 'ssh-ed25519 <key> weft@srv_<id>' >> ~/.ssh/authorized_keys\"",
+   "install": "weft servers install srv_<id>"
+  }
+  = 0
+$ weft servers install-script srv_<id>
+$   (as mw-bea)
+  (in short) a script of over a hundred lines that sets
+  WEFT_CONTROL_PLANE=http://127.0.0.1:4700
+  WEFT_SERVER_ID=srv_<id>
+  WEFT_AGENT_TOKEN=wse1.<key>
+  WEFT_DATA_DIR=/var/lib/weft
+  WEFT_RUNTIME_SOCKET=/run/weft-runtime/socket
+  WEFT_DATA_DIR=/var/lib/weft
+  WEFT_ROUTER_LISTEN=0.0.0.0:$http_port
+  WEFT_ROUTER_TLS_LISTEN=0.0.0.0:$https_port
+  = 0
+$ weft projects create mw-two --repo acme/mw-two
+$   (as mw-bea)
+  Created mw-two
+    repo    acme/mw-two
+    root    (the repository's root)
+    branch  main
+    url     https://mw-two-<scope>.weft.localhost
+    previews  on
+    auto-deploy  on
+    worker-only  off
+    freeze  previews after 15 idle minutes (default); production stays on (default)
+    build   (the repository's or its framework's)
+  = 0
+$ weft --json deploy mw-two
+$   (as mw-bea)
+  {
+   "id": "rev_<id>",
+   "branch": "main",
+   "status": "building",
+   "production": false,
+   "url": "https://main--mw-two-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy main",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+$ weft --json deploy mw-two
+$   (as mw-bea)
+  {
+   "id": "rev_<id>",
+   "branch": "main",
+   "status": "building",
+   "production": false,
+   "url": "https://main--mw-two-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy main",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+$ weft projects create mw-falls --repo acme/mw-falls
+$   (as mw-bea)
+  Created mw-falls
+    repo    acme/mw-falls
+    root    (the repository's root)
+    branch  main
+    url     https://mw-falls-<scope>.weft.localhost
+    previews  on
+    auto-deploy  on
+    worker-only  off
+    freeze  previews after 15 idle minutes (default); production stays on (default)
+    build   (the repository's or its framework's)
+  = 0
+$ weft --json deploy mw-falls
+$   (as mw-bea)
+  {
+   "id": "rev_<id>",
+   "branch": "main",
+   "status": "building",
+   "production": false,
+   "url": "https://main--mw-falls-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy main",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+$ weft projects create mw-gate --repo acme/mw-gate
+$   (as mw-bea)
+  Created mw-gate
+    repo    acme/mw-gate
+    root    (the repository's root)
+    branch  main
+    url     https://mw-gate-<scope>.weft.localhost
+    previews  on
+    auto-deploy  on
+    worker-only  off
+    freeze  previews after 15 idle minutes (default); production stays on (default)
+    build   (the repository's or its framework's)
+  = 0
+$ weft --json deploy mw-gate
+$   (as mw-bea)
+  {
+   "id": "rev_<id>",
+   "branch": "main",
+   "status": "building",
+   "production": false,
+   "url": "https://main--mw-gate-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy main",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+$ weft projects create mw-gone --repo acme/mw-gone
+$   (as mw-bea)
+  Created mw-gone
+    repo    acme/mw-gone
+    root    (the repository's root)
+    branch  main
+    url     https://mw-gone-<scope>.weft.localhost
+    previews  on
+    auto-deploy  on
+    worker-only  off
+    freeze  previews after 15 idle minutes (default); production stays on (default)
+    build   (the repository's or its framework's)
+  = 0
+$ weft --json deploy mw-gone
+$   (as mw-bea)
+  {
+   "id": "rev_<id>",
+   "branch": "main",
+   "status": "building",
+   "production": false,
+   "url": "https://main--mw-gone-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy main",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+$ weft projects create mw-ticks --repo acme/mw-ticks
+$   (as mw-bea)
+  Created mw-ticks
+    repo    acme/mw-ticks
+    root    (the repository's root)
+    branch  main
+    url     https://mw-ticks-<scope>.weft.localhost
+    previews  on
+    auto-deploy  on
+    worker-only  off
+    freeze  previews after 15 idle minutes (default); production stays on (default)
+    build   (the repository's or its framework's)
+  = 0
+$ weft --json deploy mw-ticks
+$   (as mw-bea)
+  {
+   "id": "rev_<id>",
+   "branch": "main",
+   "status": "building",
+   "production": false,
+   "url": "https://main--mw-ticks-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy main",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+$ weft --json deploy mw-two --branch idea
+$   (as mw-bea)
+  {
+   "id": "rev_<id>",
+   "branch": "idea",
+   "status": "building",
+   "production": false,
+   "url": "https://idea--mw-two-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy idea",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+$ weft access allow mw-two share-links
+$   (as mw-bea)
+  mw-two's previews are open to:
+    team-members
+    share-links
+  Production is public.
+  = 0
+$ weft --json share mw-two --branch idea --days 2
+$   (as mw-bea)
+  {
+   "url": "https://idea--mw-two-<scope>.preview.weft.localhost/.weft/share?link=<value>",
+   "expires_at": <ms>,
+   "id": "shl_<id>"
+  }
+  = 0
+-> ok       a team with a server that runs six apps, and a preview opened by a link
+
+== a build that takes minutes is taken by that server
+$ weft projects create mw-long --repo acme/mw-long
+$   (as mw-bea)
+  Created mw-long
+    repo    acme/mw-long
+    root    (the repository's root)
+    branch  main
+    url     https://mw-long-<scope>.weft.localhost
+    previews  on
+    auto-deploy  on
+    worker-only  off
+    freeze  previews after 15 idle minutes (default); production stays on (default)
+    build   (the repository's or its framework's)
+  = 0
+$ weft --json deploy mw-long
+$   (as mw-bea)
+  {
+   "id": "rev_<id>",
+   "branch": "main",
+   "status": "building",
+   "production": false,
+   "url": "https://main--mw-long-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy main",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+-> ok       a build that takes minutes is taken by that server
+
+== meanwhile a share link revoked lets nobody in
+within seconds
+-> ok       meanwhile a share link revoked lets nobody in
+
+== meanwhile an address the firewall now blocks is refused
+within seconds, and another is let in
+-> ok       meanwhile an address the firewall now blocks is refused
+
+== meanwhile a rollback is what production serves
+within seconds
+-> ok       meanwhile a rollback is what production serves
+
+== meanwhile an app that crashes is started again, and its last words are in its log
+within seconds
+-> ok       meanwhile an app that crashes is started again, and its last words are in its log
+
+== meanwhile a project deleted answers nobody
+within seconds
+-> ok       meanwhile a project deleted answers nobody
+
+== meanwhile a cron runs each minute
+twice in the build's time
+-> ok       meanwhile a cron runs each minute
+
+== and the build goes on through all of it, to its end
+-> ok       and the build goes on through all of it, to its end
+
+== a rollback to a deployment whose build the server no longer has costs no visitor an answer, and takes effect once it is built again
+$ weft --json deploy mw-two
+$   (as mw-bea)
+  {
+   "id": "rev_<id>",
+   "branch": "main",
+   "status": "building",
+   "production": false,
+   "url": "https://main--mw-two-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy main",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+$ weft promote mw-two rev_<id>
+$   (as mw-bea)
+  mw-two now serves rev_<id> (main)
+    url   https://mw-two-<scope>.weft.localhost
+  = 0
+$ weft --json deploy mw-two
+$   (as mw-bea)
+  {
+   "id": "rev_<id>",
+   "branch": "main",
+   "status": "building",
+   "production": false,
+   "url": "https://main--mw-two-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy main",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+$ weft rollback mw-two
+$   (as mw-bea)
+  mw-two's production is now rev_<id> (main)
+    url   https://mw-two-<scope>.weft.localhost
+    srv_<id> moves over to it at once if it still has its build, and builds it again first if not: `weft deployments list mw-two` says which
+  = 0
+the log says what was served meanwhile
+-> ok       a rollback to a deployment whose build the server no longer has costs no visitor an answer, and takes effect once it is built again
+
+== and while it cannot be built again, visitors go on getting the deployment rolled back from
+$ weft --json deploy mw-two
+$   (as mw-bea)
+  {
+   "id": "rev_<id>",
+   "branch": "main",
+   "status": "building",
+   "production": false,
+   "url": "https://main--mw-two-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy main",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+$ weft promote mw-two rev_<id>
+$   (as mw-bea)
+  mw-two now serves rev_<id> (main)
+    url   https://mw-two-<scope>.weft.localhost
+  = 0
+$ weft --json deploy mw-two
+$   (as mw-bea)
+  {
+   "id": "rev_<id>",
+   "branch": "main",
+   "status": "building",
+   "production": false,
+   "url": "https://main--mw-two-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy main",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+$ weft rollback mw-two
+$   (as mw-bea)
+  mw-two's production is now rev_<id> (main)
+    url   https://mw-two-<scope>.weft.localhost
+    srv_<id> moves over to it at once if it still has its build, and builds it again first if not: `weft deployments list mw-two` says which
+  = 0
+$ weft promote mw-two rev_<id>
+$   (as mw-bea)
+  mw-two now serves rev_<id> (main)
+    url   https://mw-two-<scope>.weft.localhost
+  = 0
+-> ok       and while it cannot be built again, visitors go on getting the deployment rolled back from
+
+== every line of a secret is taken out of what a build and an app print
+$ weft --json deploy mw-falls
+$   (as mw-bea)
+  {
+   "id": "rev_<id>",
+   "branch": "main",
+   "status": "building",
+   "production": false,
+   "url": "https://main--mw-falls-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy main",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+-> ok       every line of a secret is taken out of what a build and an app print
+
+== what an app prints is let go of once it is sent, and all of it once the app is stopped
+$ weft projects delete mw-gate
+$   (as mw-bea)
+  Deleted mw-gate. Its deployments, variables and domains are gone, its apps stop within seconds, and its servers get their memory back. Builds, caches and files it kept in a bucket of the team's own stay there.
+  = 0
+sixty megabytes printed, less than five on the disk soon after, and nothing once the project is deleted
+-> ok       what an app prints is let go of once it is sent, and all of it once the app is stopped
+
+== an agent asked to stop in the middle of a build and started again ends it, and no visitor of the server's is refused
+$ weft --json deploy mw-two
+$   (as mw-bea)
+  {
+   "id": "rev_<id>",
+   "branch": "main",
+   "status": "building",
+   "production": false,
+   "url": "https://main--mw-two-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy main",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+-> ok       an agent asked to stop in the middle of a build and started again ends it, and no visitor of the server's is refused
+
+== an agent stopped at once in the middle of a build and started again ends it, and no visitor of the server's is refused
+$ weft --json deploy mw-two
+$   (as mw-bea)
+  {
+   "id": "rev_<id>",
+   "branch": "main",
+   "status": "building",
+   "production": false,
+   "url": "https://main--mw-two-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy main",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+-> ok       an agent stopped at once in the middle of a build and started again ends it, and no visitor of the server's is refused
+
+== a repository that answers nothing fails its deploy in a few minutes, saying so, and the deploy after it goes ahead
+$ weft projects create mw-mute --repo acme/mw-mute
+$   (as mw-bea)
+  Created mw-mute
+    repo    acme/mw-mute
+    root    (the repository's root)
+    branch  main
+    url     https://mw-mute-<scope>.weft.localhost
+    previews  on
+    auto-deploy  on
+    worker-only  off
+    freeze  previews after 15 idle minutes (default); production stays on (default)
+    build   (the repository's or its framework's)
+  = 0
+$ weft --json deploy mw-mute
+$   (as mw-bea)
+  {
+   "id": "rev_<id>",
+   "branch": "main",
+   "status": "building",
+   "production": false,
+   "url": "https://main--mw-mute-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy main",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+$ weft deploy mw-two
+$   (as mw-bea)
+  Deploying mw-two (main) as rev_<id>: building.
+  It serves at its URL once a server has built it.
+    url   https://main--mw-two-<scope>.preview.weft.localhost
+  = 0
+why it failed: fetching the code failed: fatal: unable to access 'http://127.0.0.1:<port>/acme/mw-mute.git/': Operation too slow. Less than 1 bytes/sec transferred the last <n> seconds
+-> ok       a repository that answers nothing fails its deploy in a few minutes, saying so, and the deploy after it goes ahead

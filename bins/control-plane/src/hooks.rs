@@ -99,7 +99,7 @@ fn poster() -> Arc<dyn PostWebhook> {
     match HttpWebhooks::new() {
         Ok(poster) => Arc::new(poster),
         Err(error) => {
-            eprintln!("webhooks: the poster did not start: {error}");
+            tracing::error!(%error, "the poster of webhooks did not start");
             Arc::new(PosterDown)
         }
     }
@@ -137,7 +137,7 @@ pub async fn send<S: Stores>(state: &AppState<S>) -> Result<DeliveryPass, Webhoo
 pub(crate) async fn fail_quiet_deploys<S: Stores>(state: &AppState<S>) {
     match state.builds().expire().await {
         Ok(ended) => found_ended(state, ended).await,
-        Err(error) => eprintln!("webhooks: {error}"),
+        Err(error) => tracing::error!(%error, "deploys on quiet servers were not looked for"),
     }
 }
 
@@ -147,13 +147,19 @@ pub async fn run<S: Stores>(state: AppState<S>) {
         tokio::time::sleep(EVERY).await;
         fail_quiet_deploys(&state).await;
         match send(&state).await {
-            Ok(pass) => {
-                if let Some(said) = said(&pass) {
-                    eprintln!("webhooks: {said}");
-                }
-            }
-            Err(error) => eprintln!("webhooks: {error}"),
+            Ok(pass) => say(&pass),
+            Err(error) => tracing::error!(%error, "the webhooks due were not sent"),
         }
+    }
+}
+
+/// Says what a pass did, louder when a webhook was not delivered.
+fn say(pass: &DeliveryPass) {
+    let went = pass.retrying == 0 && pass.gave_up == 0;
+    match said(pass) {
+        Some(did) if went => tracing::info!(%did, "went through the webhooks due"),
+        Some(did) => tracing::warn!(%did, "a webhook due was not delivered"),
+        None => {}
     }
 }
 
@@ -168,7 +174,7 @@ async fn note<S: Stores>(
 ) -> bool {
     let queued = state.hooks().emit(team, event, about, data_json).await;
     if let Err(error) = &queued {
-        eprintln!("webhooks: {event}: {error}");
+        tracing::error!(%event, %error, "a webhook's event was not queued");
     }
     queued.is_ok()
 }
@@ -181,7 +187,7 @@ pub(crate) async fn servers_offline<S: Stores>(state: &AppState<S>, told: &[Serv
     let now = state.clock.now();
     let fleet = match state.servers.fleet(Timestamp::from_millis(0)).await {
         Ok(fleet) => fleet,
-        Err(error) => return eprintln!("webhooks: {event}: {error}"),
+        Err(error) => return tracing::error!(%event, %error, "a webhook's event was not queued"),
     };
     for server in &fleet {
         let Some(since) = server.offline_since else { continue };
@@ -233,7 +239,7 @@ pub(crate) async fn deploy_ended<S: Stores>(state: &AppState<S>, revision: &Revi
         Ok(Some(project)) => project,
         Ok(None) => return true,
         Err(error) => {
-            eprintln!("webhooks: {event}: {error}");
+            tracing::error!(%event, %error, "a webhook's event was not queued");
             return false;
         }
     };
@@ -258,7 +264,7 @@ pub(crate) async fn deploys_ended<S: Stores>(state: &AppState<S>, ended: Ended) 
         return;
     }
     if let Err(error) = state.builds().let_go(&ended).await {
-        eprintln!("webhooks: {error}");
+        tracing::error!(%error, "deploys whose webhooks are queued were not let go of");
     }
 }
 

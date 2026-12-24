@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use weft_adapter_fetch::HttpProbe;
 use weft_application::{Looked, Offline, Told};
-use weft_domain::Tell;
+use weft_domain::{Activity, Tell};
 use weft_ports::{Clock, UptimeProbe};
 
 use crate::state::{AppState, Stores};
@@ -72,13 +72,18 @@ pub async fn run<S: Stores>(state: AppState<S>, probe: HttpProbe) {
         match look_at_every_server(&state, &probe).await {
             Ok(looked) => {
                 for Told { entry, .. } in looked.told {
-                    eprintln!("servers: {}: {}: {}", entry.team, entry.what, entry.why);
+                    say_told(&entry);
                 }
-                for unfinished in looked.unfinished {
-                    eprintln!("servers: {unfinished}");
+                for error in looked.unfinished {
+                    tracing::warn!(error, "a server's team is told of it on a later look");
                 }
             }
-            Err(error) => eprintln!("servers: {error}"),
+            Err(error) => tracing::error!(error, "no server was looked at"),
         }
     }
+}
+
+/// Says what a server's team was told of it.
+pub(crate) fn say_told(Activity { team, what, why, .. }: &Activity) {
+    tracing::info!(%team, what, why, "a server's team was told of it");
 }

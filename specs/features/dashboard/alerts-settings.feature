@@ -2,7 +2,8 @@
 Feature: The dashboard: uptime alert settings
   Team defaults for production uptime mail (decision 0197) live on the Alerts tab below the address list: how long
   downtime waits before a mail, and whether deploys pause those mails. A project may mute uptime mail, skip recovery
-  emails, and override the delay or deploy-pause on its Settings tab.
+  emails, and override the delay or deploy-pause on its Settings tab, which says the team's own value for those the
+  project leaves to the team.
 
   Background:
     Given octocat is a member of the team
@@ -52,14 +53,37 @@ Feature: The dashboard: uptime alert settings
 
   Scenario: A project overrides pause during deploys, then inherits the team again
     Given the team has a project "store" from "acme/store"
+    And the team's uptime mail waits 300 seconds, and deploys pause it
     When I open the settings of "store" signed in as "octocat"
-    Then the line "Pause during deploys" says "Team default."
+    Then the line "Pause during deploys" says "On: deploys pause uptime mail, as the team has it."
     When I set the project's pause during deploys to "off"
     Then I see "Saved: Off: deploys do not pause uptime mail."
     And the API says "store" does not pause alerts during deploys
     And the line "Pause during deploys" says "Off: deploys do not pause uptime mail."
     When I set the project's pause during deploys to "default"
-    Then I see "Saved: Team default."
+    Then I see "Saved: On: deploys pause uptime mail, as the team has it."
     And the API says "store" inherits pause during deploys
+    And the line "Pause during deploys" says "On: deploys pause uptime mail, as the team has it."
     And axe finds nothing wrong at desktop and phone widths
     And nothing scrolls sideways on a phone
+
+  Scenario: A project that follows the team says what the team has
+    Given the team has a project "follows" from "acme/follows"
+    And the team's uptime mail waits 90 seconds, and deploys do not pause it
+    When I open the settings of "follows" signed in as "octocat"
+    Then the line "Downtime delay" says "90 seconds, as the team has it."
+    And the line "Pause during deploys" says "Off: deploys do not pause uptime mail, as the team has it."
+    When I set the project's downtime delay to "10 minutes"
+    Then the line "Downtime delay" says "10 minutes (override)."
+    When I set the project's downtime delay to "Team default"
+    Then I see "Saved: downtime delay is 90 seconds, as the team has it."
+    And the line "Downtime delay" says "90 seconds, as the team has it."
+
+  Scenario: Settings stay as they are when the team's defaults are refused
+    Given the team has a project "alone" from "acme/alone"
+    And the team's uptime mail defaults are refused
+    When I open the settings of "alone" signed in as "octocat"
+    Then the line "Downtime delay" says "Team default."
+    And the line "Pause during deploys" says "Team default."
+    And the line "Uptime alerts" says "On: production down and back up are mailed."
+    And the page says nothing of the refusal

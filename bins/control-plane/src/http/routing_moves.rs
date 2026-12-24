@@ -133,11 +133,10 @@ impl Parts {
         self.coming.contains_key(&(project.clone(), environment))
     }
 
-    /// The servers forwarding to the asking one, and, while it has a part in the edge, those it leads visitors back
-    /// to: each sends an authority's challenge on to here from the switch, which this table may not say yet
-    /// (`specs/tla/MovedCertificates.tla`).
-    pub(super) fn forwarding(&self, in_the_edge: bool) -> BTreeSet<ServerId> {
-        let led_back_to = self.coming.values().filter(|_| in_the_edge);
-        self.forwarders.iter().chain(led_back_to).cloned().collect()
+    /// The servers forwarding to the asking one, and those an app is still to come here from: each sends visitors, and
+    /// an authority's challenge, on to here from the switch, which this table may not say yet, and a router refuses the
+    /// channel to a key its table does not list (`specs/tla/MovedCertificates.tla`).
+    pub(super) fn forwarding(&self) -> BTreeSet<ServerId> {
+        self.forwarders.iter().chain(self.coming.values()).cloned().collect()
     }
 }

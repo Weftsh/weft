@@ -96,7 +96,7 @@ impl RuntimeUpdate {
                 && entry.file_name() != version
                 && let Err(error) = std::fs::remove_dir_all(entry.path())
             {
-                eprintln!("cannot remove {}: {error}", entry.path().display());
+                tracing::warn!(path = %entry.path().display(), %error, "cannot remove a copy of a release");
             }
         }
     }

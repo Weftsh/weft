@@ -57,6 +57,16 @@ export function watchCalls(watch: Watch | undefined): void {
   watching = watch;
 }
 
+/** Runs as a change is sent: any call but a GET. What it gives runs once that has ended, however it did. */
+export type ChangeWatch = () => () => void;
+
+let changing: ChangeWatch | undefined;
+
+/** Has `watch` hear of every change. */
+export function watchChanges(watch: ChangeWatch | undefined): void {
+  changing = watch;
+}
+
 export interface CallOptions {
   /** Where the API is: this page's own origin when left out, as the dashboard is served by the control plane. */
   readonly base?: string;
@@ -232,6 +242,7 @@ export async function call<Id extends SessionOperationId>(
   const sleep = options.sleep ?? defaultSleep;
   const ask = () => once(url, init, (options.watch ?? watching)?.(id));
 
+  const ended = method === "GET" ? undefined : changing?.();
   let answer: unknown;
   try {
     if (method === "GET") {
@@ -243,6 +254,8 @@ export async function call<Id extends SessionOperationId>(
     }
   } catch (error) {
     throw unanswered(error, options.signal);
+  } finally {
+    ended?.();
   }
   tellSuccess();
   return answer as Outputs[Id];

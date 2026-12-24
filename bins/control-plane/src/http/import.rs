@@ -90,7 +90,8 @@ pub(super) async fn vercel<S: Stores>(
             Vec::new()
         });
     let fallback = ProjectView::of(&project, &state.domains.platform, state.freeze_previews_after);
-    let project = super::projects::one(&state, project, &caller).await.unwrap_or(fallback);
+    let shown = super::project_list::one(&state, &team, project.name.as_str(), &caller).await;
+    let project = shown.unwrap_or(fallback);
     Ok(Json(ImportReport { project, created, variables, domains, build, not_carried_over: warnings, switch }))
 }
 

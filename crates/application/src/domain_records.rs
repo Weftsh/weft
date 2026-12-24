@@ -8,8 +8,8 @@ use std::slice::from_ref;
 use core::net::IpAddr;
 
 use weft_domain::{
-    CustomDomain, DnsRecord, EnvTarget, Move, Placement, Production, Project, ProjectId, ServerRecord,
-    TeamId, Timestamp, points_by_address, production_host, records_for,
+    CustomDomain, DnsRecord, EdgeRecord, EnvTarget, Move, Placement, Production, Project, ProjectId,
+    ServerRecord, TeamId, Timestamp, points_by_address, production_host, records_for,
 };
 use weft_ports::{DeploymentStore, EdgeStore, MoveStore, ServerStore};
 
@@ -130,13 +130,25 @@ pub struct Reached {
     /// The team's edge address, while its edge mode is on.
     edge: Option<IpAddr>,
     placements: Vec<Placement>,
-    /// Those of the projects asked about that are live though placed nowhere.
+    /// Those of the projects that are live: it matters for those placed nowhere.
     live: BTreeSet<ProjectId>,
     servers: Vec<ServerRecord>,
     moving: Vec<Move>,
 }
 
 impl Reached {
+    /// By all of a team's servers, placements and moves in flight, its `edge`, and those of its projects that are `live`.
+    pub fn among(
+        edge: Option<&EdgeRecord>,
+        placements: Vec<Placement>,
+        live: BTreeSet<ProjectId>,
+        servers: Vec<ServerRecord>,
+        moving: Vec<Move>,
+    ) -> Self {
+        let edge = edge.filter(|edge| edge.on()).map(|edge| edge.address);
+        Self { edge, placements, live, servers, moving }
+    }
+
     /// The addresses `project`'s production is reached at: its server's, once it is placed on one, or that of the server
     /// it is booked to move to, from the booking (decision 0071); live and placed nowhere, those of the team's online
     /// servers, as the zone points its name; otherwise none. While the team's edge mode is on, its edge address alone,
