@@ -12,6 +12,8 @@ use weft_adapter_webrisk::WebRisk;
 use weft_control_plane::changes::Changes;
 use weft_control_plane::loops::Loops;
 use weft_control_plane::names_publish::publish_names;
+use weft_control_plane::posthog_log_settings;
+use weft_control_plane::posthog_logs::Kept;
 use weft_control_plane::secret_keys::SecretKeys;
 use weft_control_plane::stopping::signalled;
 use weft_control_plane::telemetry::Events;
@@ -27,8 +29,13 @@ async fn main() -> anyhow::Result<()> {
     eprintln!("weft control plane {} is starting", weft_contracts::release());
     weft_control_plane::serving::raise_open_files();
     // Each job's lines in its span, and its telemetry event, as product analytics too where a PostHog key is set.
-    let telemetry = weft_control_plane::telemetry::init()?;
+    let (telemetry, logs) = weft_control_plane::telemetry::init()?;
     let config = Config::from_env(|key| std::env::var(key).ok())?;
+    // Its own lines go to PostHog too where the operator says so: those from here on (decision 0262).
+    let sent_from = posthog_log_settings::sent_from(config.posthog.as_ref(), |key| std::env::var(key).ok())
+        .map_err(anyhow::Error::msg)?;
+    let logs = sent_from.and_then(|level| logs.on(level));
+    eprintln!("{}", posthog_log_settings::said(config.posthog.as_ref(), sent_from));
     // Panics go to error tracking too, where a PostHog key is set.
     if let Some(posthog) = &config.posthog {
         weft_control_plane::errors::report_panics(&posthog.host, &posthog.key);
@@ -53,7 +60,7 @@ async fn main() -> anyhow::Result<()> {
                 .with_database(&installations);
             let state = keyed(state, keys);
             let state = with_weft_app(state, &config, installations)?;
-            serve(with_github(state, &config), &config, telemetry).await
+            serve(with_github(state, &config), &config, telemetry, logs).await
         }
         None => {
             eprintln!(
@@ -97,7 +104,7 @@ async fn main() -> anyhow::Result<()> {
             let state =
                 keyed(AppState::<InMemory>::new(stores, RandomIds, SystemClock, sealer, &config), keys);
             let state = with_weft_app(state, &config, weft_adapter_fakes::MemoryInstallations::default())?;
-            serve(with_github(state, &config), &config, telemetry).await
+            serve(with_github(state, &config), &config, telemetry, logs).await
         }
     }
 }
@@ -142,7 +149,10 @@ fn with_github<S: Stores>(state: AppState<S>, config: &Config) -> AppState<S> {
         state.with_importer(config.vercel_api.as_deref().map_or_else(VercelApi::default, VercelApi::at));
     let state = match &config.posthog {
         Some(posthog) => {
-            eprintln!("product analytics go to PostHog at {}", posthog.host);
+            eprintln!(
+                "product analytics go to PostHog at {}",
+                weft_control_plane::egress::posthog_at(posthog)
+            );
             state.with_analytics(weft_adapter_posthog::PostHog::new(&posthog.host, &posthog.key))
         }
         None => state,
@@ -264,7 +274,12 @@ fn mail<S: Stores>(state: AppState<S>) -> anyhow::Result<(AppState<S>, Option<St
     }
 }
 
-async fn serve<S: Stores>(state: AppState<S>, config: &Config, telemetry: Events) -> anyhow::Result<()> {
+async fn serve<S: Stores>(
+    state: AppState<S>,
+    config: &Config,
+    telemetry: Events,
+    logs: Option<Kept>,
+) -> anyhow::Result<()> {
     let (state, relay) = mail(check_domains(check_reputation(bill(state, config).await?, config))?)?;
     let env = |key: &str| std::env::var(key).ok();
     let proxies = weft_control_plane::visitors::trusted_proxies(env).map_err(anyhow::Error::msg)?;
@@ -294,6 +309,10 @@ async fn serve<S: Stores>(state: AppState<S>, config: &Config, telemetry: Events
         .map_err(anyhow::Error::msg)?;
     let mut loops = Loops::of(&state, probe);
     weft_control_plane::telemetry::start(&state, telemetry, &mut loops);
+    if let (Some(logs), Some(posthog)) = (logs, &config.posthog) {
+        let posthog = weft_adapter_posthog::PostHog::new(&posthog.host, &posthog.key);
+        loops.start("PostHog logs", weft_control_plane::posthog_logs::send_on(logs, posthog));
+    }
     let mut name_server = publish_names(&state, config, &mut loops).await?;
     let changes = state.changes.clone();
     let (stopped, how) = tokio::sync::oneshot::channel();

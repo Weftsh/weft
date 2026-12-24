@@ -8,7 +8,7 @@ use std::process::Command;
 use std::time::{Duration, Instant};
 
 use weft_domain::{AppLimits, EnvTarget};
-use weft_ports::{ProcessSpec, ProcessStatus, Runtime};
+use weft_ports::{ProcessSpec, ProcessStatus, Runtime, RuntimeError};
 
 use crate::image::tests::start_on_one_of;
 use crate::runtime::tests::{Fixture, build, eventually, fixture, memory_limit, spec};
@@ -84,56 +84,95 @@ fn image(fixture: &Fixture) -> std::path::PathBuf {
     fixture.dir.path().join("snapshots/prj_1.rev_1.web")
 }
 
-#[test]
-fn takes_an_app_up_again_where_it_was() {
-    assert!(
-        (0..5).any(|_| takes_an_app_up_again_on_its_port()),
-        "something answered on every port while its app was frozen, or took it before the app was back"
-    );
+/// Something else listens on the port of an app that is frozen, or to be started afresh.
+struct PortTaken;
+
+/// Does all of `test`, and where it finds its port taken does it again, with another app on another port, five times at
+/// most: an app gives its port up as it is frozen, and another test may listen there before it is back. A runtime that
+/// never gives the port up does so each time.
+fn on_a_port_left_free(test: impl Fn() -> Result<(), PortTaken>) {
+    assert!((0..5).any(|_| test().is_ok()), "on every port, something listened while the app was away");
 }
 
-/// The test above on one port. False where something listens on the port of the frozen app: another test may have taken
-/// it, so all of it is done again, with another app on another port. A runtime that keeps the port does so on each.
-fn takes_an_app_up_again_on_its_port() -> bool {
-    let fixture = fixture();
-    let runtime = fixture.runtime();
-    assert_eq!(runtime.snapshots(), Ok(()), "CRIU cannot snapshot here");
-    let (spec, port) = counter(&fixture);
-    assert_eq!((ask(port), ask(port)), ("1".to_owned(), "2".to_owned()));
-
-    runtime.checkpoint(&spec.id, &image(&fixture)).unwrap();
-    assert!(runtime.processes().unwrap().is_empty(), "a snapshotted app is not running");
-    if listening(port) {
-        return false;
-    }
-
-    let started = Instant::now();
-    let restored = runtime.restore(&spec, &image(&fixture));
-    let took = started.elapsed();
-    if let Err(error) = restored {
+/// Whether the app is back on its port, or something else has it. Any other failure fails the test at once.
+fn unless_taken(back: Result<(), RuntimeError>) -> Result<(), PortTaken> {
+    back.map_err(|error| {
         assert!(error.to_string().contains("Address already in use"), "{error}");
-        return false;
-    }
-    assert_eq!(runtime.processes().unwrap(), [(spec.id.clone(), ProcessStatus::Running)]);
-    assert_eq!(ask(port), "3", "it lost what it had in memory");
-    let first = crate::network::first_pid(runtime, &spec.id).unwrap();
-    let network = |pid: &str| std::fs::read_link(format!("/proc/{pid}/ns/net")).unwrap();
-    assert_ne!(network(&first.to_string()), network("self"), "restored into a network of its own");
-    assert!(took < Duration::from_secs(2), "restored in {took:?}, past the PRD's two seconds");
-    let said = runtime.read_output(&spec.id, 0).0;
-    assert_eq!(said.matches("\"GET / HTTP/1.0\" 200").count(), 3, "its output goes on in one file: {said}");
-    true
+        PortTaken
+    })
+}
+
+#[test]
+fn does_a_test_again_where_its_port_was_taken_and_for_nothing_else() {
+    let times_done = |reasons: &[&str]| {
+        let times = std::cell::Cell::new(0);
+        let passed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            on_a_port_left_free(|| {
+                let reason = reasons.get(times.replace(times.get() + 1));
+                unless_taken(reason.map_or(Ok(()), |reason| {
+                    Err(RuntimeError::Restore {
+                        id: "prj_1.rev_1.web".to_owned(),
+                        reason: (*reason).to_owned(),
+                    })
+                }))
+            });
+        }));
+        (passed.is_ok(), times.get())
+    };
+    let taken = "Failed to bind port 20000 (Address already in use)";
+    assert_eq!(times_done(&[]), (true, 1));
+    assert_eq!(times_done(&[taken]), (true, 2));
+    assert_eq!(times_done(&[taken; 5]), (false, 5));
+    assert_eq!(times_done(&["criu failed"]), (false, 1));
+}
+
+#[test]
+fn takes_an_app_up_again_where_it_was() {
+    on_a_port_left_free(|| {
+        let fixture = fixture();
+        let runtime = fixture.runtime();
+        assert_eq!(runtime.snapshots(), Ok(()), "CRIU cannot snapshot here");
+        let (spec, port) = counter(&fixture);
+        assert_eq!((ask(port), ask(port)), ("1".to_owned(), "2".to_owned()));
+
+        runtime.checkpoint(&spec.id, &image(&fixture)).unwrap();
+        assert!(runtime.processes().unwrap().is_empty(), "a snapshotted app is not running");
+        if listening(port) {
+            return Err(PortTaken);
+        }
+
+        let started = Instant::now();
+        let restored = runtime.restore(&spec, &image(&fixture));
+        let took = started.elapsed();
+        unless_taken(restored)?;
+        assert_eq!(runtime.processes().unwrap(), [(spec.id.clone(), ProcessStatus::Running)]);
+        assert_eq!(ask(port), "3", "it lost what it had in memory");
+        let first = crate::network::first_pid(runtime, &spec.id).unwrap();
+        let network = |pid: &str| std::fs::read_link(format!("/proc/{pid}/ns/net")).unwrap();
+        assert_ne!(network(&first.to_string()), network("self"), "restored into a network of its own");
+        assert!(took < Duration::from_secs(2), "restored in {took:?}, past the PRD's two seconds");
+        let said = runtime.read_output(&spec.id, 0).0;
+        assert_eq!(
+            said.matches("\"GET / HTTP/1.0\" 200").count(),
+            3,
+            "its output goes on in one file: {said}"
+        );
+        Ok(())
+    });
 }
 
 #[test]
 fn takes_a_node_app_up_again_where_it_was() {
-    let fixture = fixture();
-    let runtime = fixture.runtime();
-    let (spec, port) = app(&fixture, "count.js", NODE_COUNTER, "exec node count.js");
-    assert_eq!((ask(port), ask(port)), ("1".to_owned(), "2".to_owned()));
-    runtime.checkpoint(&spec.id, &image(&fixture)).unwrap();
-    runtime.restore(&spec, &image(&fixture)).unwrap();
-    assert_eq!(ask(port), "3", "it lost what it had in memory");
+    on_a_port_left_free(|| {
+        let fixture = fixture();
+        let runtime = fixture.runtime();
+        let (spec, port) = app(&fixture, "count.js", NODE_COUNTER, "exec node count.js");
+        assert_eq!((ask(port), ask(port)), ("1".to_owned(), "2".to_owned()));
+        runtime.checkpoint(&spec.id, &image(&fixture)).unwrap();
+        unless_taken(runtime.restore(&spec, &image(&fixture)))?;
+        assert_eq!(ask(port), "3", "it lost what it had in memory");
+        Ok(())
+    });
 }
 
 /// CRIU 4.2 lists an app's guard regions after its last mapping, out of address order, and its pagemap cache's walk
@@ -143,67 +182,64 @@ fn takes_a_node_app_up_again_where_it_was() {
 /// is off, and an app with a guard region is saved and taken up again.
 #[test]
 fn saves_an_app_whose_memory_holds_guard_regions() {
-    let fixture = fixture();
-    let runtime = fixture.runtime();
-    let (spec, port) = app(&fixture, "count.py", &format!("{GUARDED}{COUNTER}"), "exec python3 count.py");
-    assert_eq!(ask(port), "1");
-    let said = runtime.read_output(&spec.id, 0).0;
-    assert!(said.contains("guard 0 0"), "the kernel made no guard region for it to save: {said}");
-    runtime.checkpoint(&spec.id, &image(&fixture)).unwrap();
-    let log = std::fs::read_to_string(image(&fixture).join("dump.log")).unwrap();
-    assert!(log.contains("The pagemap cache is disabled"), "CRIU saved it with its pagemap cache on");
-    runtime.restore(&spec, &image(&fixture)).unwrap();
-    assert_eq!(ask(port), "2", "it lost what it had in memory");
+    on_a_port_left_free(|| {
+        let fixture = fixture();
+        let runtime = fixture.runtime();
+        let (spec, port) = app(&fixture, "count.py", &format!("{GUARDED}{COUNTER}"), "exec python3 count.py");
+        assert_eq!(ask(port), "1");
+        let said = runtime.read_output(&spec.id, 0).0;
+        assert!(said.contains("guard 0 0"), "the kernel made no guard region for it to save: {said}");
+        runtime.checkpoint(&spec.id, &image(&fixture)).unwrap();
+        let log = std::fs::read_to_string(image(&fixture).join("dump.log")).unwrap();
+        assert!(log.contains("The pagemap cache is disabled"), "CRIU saved it with its pagemap cache on");
+        unless_taken(runtime.restore(&spec, &image(&fixture)))?;
+        assert_eq!(ask(port), "2", "it lost what it had in memory");
+        Ok(())
+    });
 }
 
 #[test]
 fn holds_a_restored_app_to_its_limits_as_they_are_now() {
-    let fixture = fixture();
-    let runtime = fixture.runtime();
-    let (spec, port) = counter(&fixture);
-    assert_eq!(memory_limit(&fixture, &spec.id), Some(256 * 1024 * 1024));
-    runtime.checkpoint(&spec.id, &image(&fixture)).unwrap();
-    // Promoted to production while it was frozen.
-    let production = ProcessSpec { limits: AppLimits::for_environment(EnvTarget::Production), ..spec };
-    runtime.restore(&production, &image(&fixture)).unwrap();
-    assert_eq!(memory_limit(&fixture, &production.id), Some(512 * 1024 * 1024));
-    assert_eq!(ask(port), "1");
+    on_a_port_left_free(|| {
+        let fixture = fixture();
+        let runtime = fixture.runtime();
+        let (spec, port) = counter(&fixture);
+        assert_eq!(memory_limit(&fixture, &spec.id), Some(256 * 1024 * 1024));
+        runtime.checkpoint(&spec.id, &image(&fixture)).unwrap();
+        // Promoted to production while it was frozen.
+        let production = ProcessSpec { limits: AppLimits::for_environment(EnvTarget::Production), ..spec };
+        unless_taken(runtime.restore(&production, &image(&fixture)))?;
+        assert_eq!(memory_limit(&fixture, &production.id), Some(512 * 1024 * 1024));
+        assert_eq!(ask(port), "1");
+        Ok(())
+    });
 }
 
 #[test]
 fn restores_nothing_where_its_port_was_taken_meanwhile() {
-    assert!(
-        (0..5).any(|_| restores_nothing_on_a_taken_port()),
-        "every port it was on was taken when it was needed"
-    );
-}
-
-/// The test above on one port. False where another test took the port while nothing of this one listened on it, as the
-/// app was frozen or before it started afresh: then all of it is done again, with another app on another port.
-fn restores_nothing_on_a_taken_port() -> bool {
-    let fixture = fixture();
-    let runtime = fixture.runtime();
-    let (spec, port) = counter(&fixture);
-    runtime.checkpoint(&spec.id, &image(&fixture)).unwrap();
-    let taken = match TcpListener::bind((Ipv4Addr::LOCALHOST, port)) {
-        Ok(taken) => taken,
-        Err(error) => {
-            assert_eq!(error.kind(), std::io::ErrorKind::AddrInUse, "{error}");
-            return false;
-        }
-    };
-    let error = runtime.restore(&spec, &image(&fixture)).unwrap_err().to_string();
-    assert!(error.starts_with("could not restore `prj_1.rev_1.web`"), "{error}");
-    assert!(runtime.processes().unwrap().is_empty(), "something runs after a failed restore");
-    drop(taken);
-    // Started afresh instead, as the agent does.
-    if let Err(error) = runtime.start(&spec) {
-        assert!(error.to_string().contains("Address already in use"), "{error}");
-        return false;
-    }
-    eventually(|| runtime.listening(&spec.id) == Some(true));
-    assert_eq!(ask(port), "1");
-    true
+    on_a_port_left_free(|| {
+        let fixture = fixture();
+        let runtime = fixture.runtime();
+        let (spec, port) = counter(&fixture);
+        runtime.checkpoint(&spec.id, &image(&fixture)).unwrap();
+        let taken = match TcpListener::bind((Ipv4Addr::LOCALHOST, port)) {
+            Ok(taken) => taken,
+            Err(error) => {
+                assert_eq!(error.kind(), std::io::ErrorKind::AddrInUse, "{error}");
+                return Err(PortTaken);
+            }
+        };
+        let error = runtime.restore(&spec, &image(&fixture)).unwrap_err();
+        assert!(error.to_string().starts_with("could not restore `prj_1.rev_1.web`"), "{error}");
+        assert!(unless_taken(Err(error)).is_err());
+        assert!(runtime.processes().unwrap().is_empty(), "something runs after a failed restore");
+        drop(taken);
+        // Started afresh instead, as the agent does.
+        unless_taken(runtime.start(&spec))?;
+        eventually(|| runtime.listening(&spec.id) == Some(true));
+        assert_eq!(ask(port), "1");
+        Ok(())
+    });
 }
 
 /// Set in the second run of the test below, inside the mount namespace its first run made.
@@ -235,14 +271,17 @@ fn restores_an_app_without_taking_away_what_the_server_has_mounted() {
         assert!(ran.status.success() && said.contains(" 1 passed"), "{said}");
         return;
     }
-    let fixture = fixture();
-    let runtime = fixture.runtime();
-    assert!(cgroups_mounted(), "nothing is mounted at /sys/fs/cgroup to begin with");
-    let (spec, port) = counter(&fixture);
-    assert_eq!(ask(port), "1");
-    runtime.checkpoint(&spec.id, &image(&fixture)).unwrap();
-    let restored = runtime.restore(&spec, &image(&fixture));
-    assert!(cgroups_mounted(), "restoring the app took away the server's own /sys/fs/cgroup");
-    restored.unwrap();
-    assert_eq!(ask(port), "2", "it lost what it had in memory");
+    on_a_port_left_free(|| {
+        let fixture = fixture();
+        let runtime = fixture.runtime();
+        assert!(cgroups_mounted(), "nothing is mounted at /sys/fs/cgroup to begin with");
+        let (spec, port) = counter(&fixture);
+        assert_eq!(ask(port), "1");
+        runtime.checkpoint(&spec.id, &image(&fixture)).unwrap();
+        let restored = runtime.restore(&spec, &image(&fixture));
+        assert!(cgroups_mounted(), "restoring the app took away the server's own /sys/fs/cgroup");
+        unless_taken(restored)?;
+        assert_eq!(ask(port), "2", "it lost what it had in memory");
+        Ok(())
+    });
 }

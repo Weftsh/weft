@@ -39,6 +39,7 @@ mod other_tree;
 mod postgres;
 mod posthog;
 mod public_leaks;
+mod readme_status;
 mod rule_pack;
 mod rust_tests;
 mod scan;
