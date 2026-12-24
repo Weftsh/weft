@@ -202,7 +202,9 @@ def verdict(comments, word, account):
 
 def ci(sha):
     # `factory` waits for the labels and the verdicts, which are looked at here.
-    runs = [r for r in every(f"{REPO}/commits/{sha}/check-runs", "check_runs") if r["name"] != "factory"]
+    # `mac` (mac.yml) counts once a Mac runs it: GitHub can be out of them, and ends a job no Mac took as cancelled.
+    no_mac = lambda r: r["name"] == "mac" and (r["status"] == "queued" or r["conclusion"] == "cancelled")
+    runs = [r for r in every(f"{REPO}/commits/{sha}/check-runs", "check_runs") if r["name"] != "factory" and not no_mac(r)]
     if any(r["status"] == "completed" and r["conclusion"] not in ("success", "neutral", "skipped") for r in runs):
         return "failed"
     green = {r["name"] for r in runs if r["conclusion"] == "success"}

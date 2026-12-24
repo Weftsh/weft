@@ -203,6 +203,17 @@ class PullRequest(Asked):
         self.assertIn("None has begun", self.part("checks"))
         self.assertIn("so far, but CI", self.ask(7).splitlines()[-1])
 
+    def test_a_job_that_no_mac_took_is_said_and_is_in_nobodys_way(self):
+        for how in ({"status": "queued", "conclusion": None}, {"conclusion": "cancelled"}):
+            with self.subTest(how=how):
+                self.runs["check_runs"] = [run("gates"), run("mac") | how]
+                got = self.ask(7)
+                self.assertIn("1 passed, 0 failed, 0 still running", got)
+                self.assertIn("no merge waits for it", got)
+                self.assertNotIn("so far, but CI", got)
+        self.runs["check_runs"] = [run("gates"), run("mac", "failure")]
+        self.assertIn("Failed: ‹mac (failure)›", self.ask(7))
+
     def test_the_factorys_own_gate_is_no_fault_to_look_for(self):
         self.runs["check_runs"] = [run("factory", "failure")]
         got = self.ask(7)

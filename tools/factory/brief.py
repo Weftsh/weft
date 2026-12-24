@@ -209,6 +209,11 @@ def checked(say, runs):
     """Says what CI does, and answers whether a check failed and whether all are over. Of one that ran more than once,
     the newest run counts."""
     newest = {run["name"]: run for run in sorted(runs, key=lambda run: run["id"])}
+    # As in merge.py: GitHub can be out of Macs, and ends a job no Mac took as cancelled.
+    mac = newest.get("mac")
+    no_mac = bool(mac) and (mac["status"] == "queued" or mac["conclusion"] == "cancelled")
+    if no_mac:
+        del newest["mac"]
     ended = {name: run["conclusion"] for name, run in newest.items() if run["status"] == "completed"}
     bad = {name: how for name, how in ended.items() if how not in ("success", "neutral", "skipped")}
     running = [name for name in newest if name not in ended]
@@ -217,6 +222,8 @@ def checked(say, runs):
         lines.append("Failed: " + ", ".join(quoted(f"{name} ({how})") for name, how in bad.items()))
     if running:
         lines.append("Not over yet: " + ", ".join(map(quoted, running)))
+    if no_mac:
+        lines.append("`mac` still waits for a Mac or was cancelled, as when GitHub has none: no fault in the code, and no merge waits for it.")
     if "factory" in bad:
         lines.append("`factory` is the gate that waits for both verdicts, and no fault in the code.")
     say("checks", "Checks", *(lines if newest else ["None has begun on the newest commit."]))

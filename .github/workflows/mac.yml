@@ -36,7 +36,9 @@ env:
   CARGO_PROFILE_TEST_DEBUG: "0"
 
 jobs:
-  scripts:
+  # The factory's merge.py and brief.py know it by this name: one that no Mac took yet, or that GitHub gave up on after
+  # fifteen minutes ("not acquired by Runner", five times of six on 2026-12-24), holds up no merge. One that ran counts.
+  mac:
     runs-on: macos-latest
     timeout-minutes: 20
     env:
