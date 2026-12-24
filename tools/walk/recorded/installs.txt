@@ -1,0 +1,40 @@
+# Installing Weft on a server, and moving it to the next release
+
+== a server is made to install on, and the releases are served
+-> not-here a server is made to install on, and the releases are served: not run here: no releases to install: tools/walk/releases.sh <tree> <folder>, then WALK_RELEASES=<folder>
+
+== the release before is installed by the script its own control plane wrote, and serves an app
+-> not-here the release before is installed by the script its own control plane wrote, and serves an app: not run here: no releases to install: tools/walk/releases.sh <tree> <folder>, then WALK_RELEASES=<folder>
+
+== this release installed over it: the app answers all the while, and the releases are the weft user's
+-> not-here this release installed over it: the app answers all the while, and the releases are the weft user's: not run here: no releases to install: tools/walk/releases.sh <tree> <folder>, then WALK_RELEASES=<folder>
+
+== a Dockerfile is built and served there, its builds on the server's own disk as on any other
+-> not-here a Dockerfile is built and served there, its builds on the server's own disk as on any other: not run here: no releases to install: tools/walk/releases.sh <tree> <folder>, then WALK_RELEASES=<folder>
+
+== a release signed with another key, one whose archive was swapped, and one with no signature install nothing
+-> not-here a release signed with another key, one whose archive was swapped, and one with no signature install nothing: not run here: no releases to install: tools/walk/releases.sh <tree> <folder>, then WALK_RELEASES=<folder>
+
+== an agent told of a release that is not Weft's stays on its own, and the rollout stops and says why
+-> not-here an agent told of a release that is not Weft's stays on its own, and the rollout stops and says why: not run here: no releases to install: tools/walk/releases.sh <tree> <folder>, then WALK_RELEASES=<folder>
+
+== where a link leads out of the releases folder, an install stops, and root writes nothing at its end
+-> not-here where a link leads out of the releases folder, an install stops, and root writes nothing at its end: not run here: no releases to install: tools/walk/releases.sh <tree> <folder>, then WALK_RELEASES=<folder>
+
+== the agent moves itself to the next release, keeping the one before, and no visitor is refused
+-> not-here the agent moves itself to the next release, keeping the one before, and no visitor is refused: not run here: no releases to install: tools/walk/releases.sh <tree> <folder>, then WALK_RELEASES=<folder>
+
+== a control plane built without Weft's release key says so as it starts, and in the script it writes
+-> not-here a control plane built without Weft's release key says so as it starts, and in the script it writes: not run here: no releases to install: tools/walk/releases.sh <tree> <folder>, then WALK_RELEASES=<folder>
+
+== uninstalled, nothing of Weft's is left there but what is said
+-> not-here uninstalled, nothing of Weft's is left there but what is said: not run here: no releases to install: tools/walk/releases.sh <tree> <folder>, then WALK_RELEASES=<folder>
+
+== self-host.sh installs nothing from a release that is not signed by the key it came with, or without one
+-> not-here self-host.sh installs nothing from a release that is not signed by the key it came with, or without one: not run here: no releases to install: tools/walk/releases.sh <tree> <folder>, then WALK_RELEASES=<folder>
+
+== self-host.sh puts a control plane, an agent and a router there, which answer; run again, it keeps the token and the data
+-> not-here self-host.sh puts a control plane, an agent and a router there, which answer; run again, it keeps the token and the data: not run here: no releases to install: tools/walk/releases.sh <tree> <folder>, then WALK_RELEASES=<folder>
+
+== install.sh puts weft in a folder of the person's, from a release signed by the key it came with alone
+-> not-here install.sh puts weft in a folder of the person's, from a release signed by the key it came with alone: not run here: no releases to install: tools/walk/releases.sh <tree> <folder>, then WALK_RELEASES=<folder>

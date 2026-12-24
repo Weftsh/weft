@@ -1,0 +1,420 @@
+# Servers in a cloud account, removed at every moment of their lives
+
+== an account of each provider's is connected, with nothing made by itself
+$ weft clouds connect hetzner --region fsn1 --max-servers 3
+$   (as mc-eli)
+$   (HCLOUD_TOKEN=walk-hetzner-machines)
+  Connected hetzner in fsn1: Weft may run up to 3 servers there, about €13.53 a month at most: €4.51 each. Create one with `weft servers create hetzner`.
+  = 0
+$ weft clouds scaling hetzner off
+$   (as mc-eli)
+  Autoscaling is off in hetzner: servers are made and removed only by hand.
+  = 0
+$ weft clouds connect digitalocean --region nyc1 --max-servers 3
+$   (as mc-eli)
+$   (DIGITALOCEAN_TOKEN=walk-digitalocean-machines)
+  Connected digitalocean in nyc1: Weft may run up to 3 servers there, about $72.00 a month at most: $24.00 each. Create one with `weft servers create digitalocean`.
+  = 0
+$ weft clouds scaling digitalocean off
+$   (as mc-eli)
+  Autoscaling is off in digitalocean: servers are made and removed only by hand.
+  = 0
+$ weft clouds connect vultr --region ewr --max-servers 3
+$   (as mc-eli)
+$   (VULTR_API_KEY=walk-vultr-machines)
+  Connected vultr in ewr: Weft may run up to 3 servers there, about $60.00 a month at most: $20.00 each. Create one with `weft servers create vultr`.
+  = 0
+$ weft clouds scaling vultr off
+$   (as mc-eli)
+  Autoscaling is off in vultr: servers are made and removed only by hand.
+  = 0
+hetzner holds no machine, and Weft lists none there
+digitalocean holds no machine, and Weft lists none there
+vultr holds no machine, and Weft lists none there
+-> ok       an account of each provider's is connected, with nothing made by itself
+
+== hetzner: a server still booting is removed once, whoever asks and however often, and its machine goes with it
+$ weft --json servers create hetzner
+$   (as mc-eli)
+  {
+   "id": "srv_<id>",
+   "provider": "hetzner",
+   "region": "fsn1",
+   "machine": "<n>",
+   "ipv4": "203.0.113.<n>"
+  }
+  = 0
+$ weft --json servers create hetzner
+$   (as mc-eli)
+  {
+   "id": "srv_<id>",
+   "provider": "hetzner",
+   "region": "fsn1",
+   "machine": "<n>",
+   "ipv4": "203.0.113.<n>"
+  }
+  = 0
+$ weft servers destroy srv_<id>
+$   (as mc-eli)
+  Destroyed srv_<id> in hetzner.
+  = 0
+$ weft servers destroy srv_<id>
+$   (as mc-eli)
+  error: no server srv_<id> that Weft created in a cloud
+  = 5
+three who remove the other at once: it is gone, and nobody is told otherwise
+hetzner holds no machine, and Weft lists none there
+-> ok       hetzner: a server still booting is removed once, whoever asks and however often, and its machine goes with it
+
+== hetzner: a provider that refuses to remove one is heard, the server stays listed, and goes when asked again
+$ weft --json servers create hetzner
+$   (as mc-eli)
+  {
+   "id": "srv_<id>",
+   "provider": "hetzner",
+   "region": "fsn1",
+   "machine": "<n>",
+   "ipv4": "203.0.113.<n>"
+  }
+  = 0
+$ weft servers destroy srv_<id>
+$   (as mc-eli)
+  error: the provider could not be reached: server is locked
+  = 7
+$ weft servers destroy srv_<id>
+$   (as mc-eli)
+  Destroyed srv_<id> in hetzner.
+  = 0
+hetzner holds no machine, and Weft lists none there
+-> ok       hetzner: a provider that refuses to remove one is heard, the server stays listed, and goes when asked again
+
+== hetzner: one whose making was never answered is not forgotten: its removal waits until the provider has been asked
+$ weft servers create hetzner
+$   (as mc-eli)
+  error: hetzner did not answer in time (Hetzner: io: Peer disconnected), so srv_<id> may have been made: it keeps its place under the limit, and the autoscaler asks hetzner what it holds within 10 minutes. `weft activity` will say
+  = 7
+$ weft servers destroy srv_<id>
+$   (as mc-eli)
+  error: hetzner has not said yet whether it made srv_<id>, so Weft cannot remove it: try again in 10 min, when Weft asks hetzner what it holds
+  = 6
+(ten minutes later, by the reservation's own time) Weft finds it at the provider at its next look, and it is removed
+hetzner holds no machine, and Weft lists none there
+-> ok       hetzner: one whose making was never answered is not forgotten: its removal waits until the provider has been asked
+
+== digitalocean: a server still booting is removed once, whoever asks and however often, and its machine goes with it
+$ weft --json servers create digitalocean
+$   (as mc-eli)
+  {
+   "id": "srv_<id>",
+   "provider": "digitalocean",
+   "region": "nyc1",
+   "machine": "<n>",
+   "ipv4": "203.0.113.<n>"
+  }
+  = 0
+$ weft --json servers create digitalocean
+$   (as mc-eli)
+  {
+   "id": "srv_<id>",
+   "provider": "digitalocean",
+   "region": "nyc1",
+   "machine": "<n>",
+   "ipv4": "203.0.113.<n>"
+  }
+  = 0
+$ weft servers destroy srv_<id>
+$   (as mc-eli)
+  Destroyed srv_<id> in digitalocean.
+  = 0
+$ weft servers destroy srv_<id>
+$   (as mc-eli)
+  error: no server srv_<id> that Weft created in a cloud
+  = 5
+three who remove the other at once: it is gone, and nobody is told otherwise
+digitalocean holds no machine, and Weft lists none there
+-> ok       digitalocean: a server still booting is removed once, whoever asks and however often, and its machine goes with it
+
+== digitalocean: a provider that refuses to remove one is heard, the server stays listed, and goes when asked again
+$ weft --json servers create digitalocean
+$   (as mc-eli)
+  {
+   "id": "srv_<id>",
+   "provider": "digitalocean",
+   "region": "nyc1",
+   "machine": "<n>",
+   "ipv4": "203.0.113.<n>"
+  }
+  = 0
+$ weft servers destroy srv_<id>
+$   (as mc-eli)
+  error: the provider would not do it: Droplet already has a pending event.
+  = 3
+$ weft servers destroy srv_<id>
+$   (as mc-eli)
+  Destroyed srv_<id> in digitalocean.
+  = 0
+digitalocean holds no machine, and Weft lists none there
+-> ok       digitalocean: a provider that refuses to remove one is heard, the server stays listed, and goes when asked again
+
+== digitalocean: one whose making was never answered is not forgotten: its removal waits until the provider has been asked
+$ weft servers create digitalocean
+$   (as mc-eli)
+  error: digitalocean did not answer in time (DigitalOcean: io: Peer disconnected), so srv_<id> may have been made: it keeps its place under the limit, and the autoscaler asks digitalocean what it holds within 10 minutes. `weft activity` will say
+  = 7
+$ weft servers destroy srv_<id>
+$   (as mc-eli)
+  error: digitalocean has not said yet whether it made srv_<id>, so Weft cannot remove it: try again in 10 min, when Weft asks digitalocean what it holds
+  = 6
+(ten minutes later, by the reservation's own time) Weft finds it at the provider at its next look, and it is removed
+digitalocean holds no machine, and Weft lists none there
+-> ok       digitalocean: one whose making was never answered is not forgotten: its removal waits until the provider has been asked
+
+== vultr: a server still booting is removed once, whoever asks and however often, and its machine goes with it
+$ weft --json servers create vultr
+$   (as mc-eli)
+  {
+   "id": "srv_<id>",
+   "provider": "vultr",
+   "region": "ewr",
+   "machine": "<uuid>",
+   "ipv4": "203.0.113.<n>"
+  }
+  = 0
+$ weft --json servers create vultr
+$   (as mc-eli)
+  {
+   "id": "srv_<id>",
+   "provider": "vultr",
+   "region": "ewr",
+   "machine": "<uuid>",
+   "ipv4": "203.0.113.<n>"
+  }
+  = 0
+$ weft servers destroy srv_<id>
+$   (as mc-eli)
+  Destroyed srv_<id> in vultr.
+  = 0
+$ weft servers destroy srv_<id>
+$   (as mc-eli)
+  error: no server srv_<id> that Weft created in a cloud
+  = 5
+three who remove the other at once: it is gone, and nobody is told otherwise
+vultr holds no machine, and Weft lists none there
+-> ok       vultr: a server still booting is removed once, whoever asks and however often, and its machine goes with it
+
+== vultr: a provider that refuses to remove one is heard, the server stays listed, and goes when asked again
+$ weft --json servers create vultr
+$   (as mc-eli)
+  {
+   "id": "srv_<id>",
+   "provider": "vultr",
+   "region": "ewr",
+   "machine": "<uuid>",
+   "ipv4": "203.0.113.<n>"
+  }
+  = 0
+$ weft servers destroy srv_<id>
+$   (as mc-eli)
+  error: the provider would not do it: Server is currently locked
+  = 3
+$ weft servers destroy srv_<id>
+$   (as mc-eli)
+  Destroyed srv_<id> in vultr.
+  = 0
+vultr holds no machine, and Weft lists none there
+-> ok       vultr: a provider that refuses to remove one is heard, the server stays listed, and goes when asked again
+
+== vultr: one whose making was never answered is not forgotten: its removal waits until the provider has been asked
+$ weft servers create vultr
+$   (as mc-eli)
+  error: vultr did not answer in time (Vultr: io: Peer disconnected), so srv_<id> may have been made: it keeps its place under the limit, and the autoscaler asks vultr what it holds within 10 minutes. `weft activity` will say
+  = 7
+$ weft servers destroy srv_<id>
+$   (as mc-eli)
+  error: vultr has not said yet whether it made srv_<id>, so Weft cannot remove it: try again in 10 min, when Weft asks vultr what it holds
+  = 6
+(ten minutes later, by the reservation's own time) Weft finds it at the provider at its next look, and it is removed
+vultr holds no machine, and Weft lists none there
+-> ok       vultr: one whose making was never answered is not forgotten: its removal waits until the provider has been asked
+
+== one that a person removes at the provider's own is gone from Weft too, when asked
+$ weft --json servers create hetzner
+$   (as mc-eli)
+  {
+   "id": "srv_<id>",
+   "provider": "hetzner",
+   "region": "fsn1",
+   "machine": "<n>",
+   "ipv4": "203.0.113.<n>"
+  }
+  = 0
+$ weft servers destroy srv_<id>
+$   (as mc-eli)
+  Destroyed srv_<id> in hetzner.
+  = 0
+hetzner holds no machine, and Weft lists none there
+-> ok       one that a person removes at the provider's own is gone from Weft too, when asked
+
+== a server that has called in and runs an app is not removed; once it runs none it is, machine and key with it
+$ weft --json servers create hetzner
+$   (as mc-eli)
+  {
+   "id": "srv_<id>",
+   "provider": "hetzner",
+   "region": "fsn1",
+   "machine": "<n>",
+   "ipv4": "203.0.113.<n>"
+  }
+  = 0
+$ weft projects create mc-app --repo acme/shop
+$   (as mc-eli)
+  Created mc-app
+    repo    acme/shop
+    root    (the repository's root)
+    branch  main
+    url     https://mc-app-<scope>.weft.localhost
+    previews  on
+    auto-deploy  on
+    worker-only  off
+    freeze  previews after 15 idle minutes (default); production stays on (default)
+    build   (the repository's or its framework's)
+  = 0
+$ weft --json deploy mc-app
+$   (as mc-eli)
+  {
+   "id": "rev_<id>",
+   "branch": "main",
+   "status": "building",
+   "production": false,
+   "url": "https://main--mc-app-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy main",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+$ weft servers destroy srv_<id>
+$   (as mc-eli)
+  error: srv_<id> still runs 1 app(s): drain it first with `weft servers drain srv_<id>`, which moves them to the team's other servers
+  = 6
+$ weft projects delete mc-app --yes
+$   (as mc-eli)
+  error: unexpected argument '--yes' found
+
+    tip: to pass '--yes' as a value, use '-- --yes'
+
+  Usage: weft projects delete <NAME>
+
+  For more information, try '--help'.
+  = 2
+$ weft projects delete mc-app
+$   (as mc-eli)
+  Deleted mc-app. Its deployments, variables and domains are gone, its apps stop within seconds, and its servers get their memory back. Builds, caches and files it kept in a bucket of the team's own stay there.
+  = 0
+hetzner holds no machine, and Weft lists none there
+-> ok       a server that has called in and runs an app is not removed; once it runs none it is, machine and key with it
+
+== one that calls in while the provider lists no such server is not forgotten: it says which, and what to do
+$ weft servers create hetzner
+$   (as mc-eli)
+  error: hetzner did not answer in time (Hetzner: io: Peer disconnected), so srv_<id> may have been made: it keeps its place under the limit, and the autoscaler asks hetzner what it holds within 10 minutes. `weft activity` will say
+  = 7
+$ weft servers destroy srv_<id>
+$   (as mc-eli)
+  error: srv_<id> still calls in, and hetzner shows no such server in this account, so Weft cannot remove it: delete it in hetzner's console, then run this again once it has been quiet for a minute
+  = 6
+(its agent stopped, as it does when it is deleted in the console; a minute later the same command removes it)
+hetzner holds no machine, and Weft lists none there
+-> ok       one that calls in while the provider lists no such server is not forgotten: it says which, and what to do
+
+== a dry run gives up on no server: the log says which one it would, once; switched on, it does, and a provider that refuses holds nothing up
+$ weft --json servers create hetzner
+$   (as mc-eli)
+  {
+   "id": "srv_<id>",
+   "provider": "hetzner",
+   "region": "fsn1",
+   "machine": "<n>",
+   "ipv4": "203.0.113.<n>"
+  }
+  = 0
+$ weft clouds scaling hetzner dry-run
+$   (as mc-eli)
+  Autoscaling in hetzner is a dry run: `weft activity` says what it would do, and nothing is done.
+  = 0
+$ weft clouds scaling hetzner on
+$   (as mc-eli)
+  Autoscaling is on in hetzner: Weft adds and removes servers there as load changes.
+  = 0
+$ weft clouds scaling hetzner off
+$   (as mc-eli)
+  Autoscaling is off in hetzner: servers are made and removed only by hand.
+  = 0
+the log on it: 7 lines
+hetzner holds no machine, and Weft lists none there
+-> ok       a dry run gives up on no server: the log says which one it would, once; switched on, it does, and a provider that refuses holds nothing up
+
+== the autoscaler, switched on while one is removed, ends with as many machines as Weft lists
+$ weft --json servers create hetzner
+$   (as mc-eli)
+  {
+   "id": "srv_<id>",
+   "provider": "hetzner",
+   "region": "fsn1",
+   "machine": "<n>",
+   "ipv4": "203.0.113.<n>"
+  }
+  = 0
+$ weft clouds scaling hetzner on
+$   (as mc-eli)
+  Autoscaling is on in hetzner: Weft adds and removes servers there as load changes.
+  = 0
+$ weft servers destroy srv_<id>
+$   (as mc-eli)
+  Destroyed srv_<id> in hetzner.
+  = 0
+$ weft clouds scaling hetzner off
+$   (as mc-eli)
+  Autoscaling is off in hetzner: servers are made and removed only by hand.
+  = 0
+hetzner holds no machine, and Weft lists none there
+$ weft clouds disconnect hetzner
+$   (as mc-eli)
+  Disconnected hetzner: its token is forgotten.
+  = 0
+$ weft clouds disconnect digitalocean
+$   (as mc-eli)
+  Disconnected digitalocean: its token is forgotten.
+  = 0
+$ weft clouds disconnect vultr
+$   (as mc-eli)
+  Disconnected vultr: its token is forgotten.
+  = 0
+-> ok       the autoscaler, switched on while one is removed, ends with as many machines as Weft lists

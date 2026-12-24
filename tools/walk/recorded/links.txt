@@ -1,0 +1,590 @@
+# Files a build reaches through links
+
+== a build output: static files, a function, functions that are links to one, and pages rendered ahead
+$ weft projects create output --repo acme/output
+  Created output
+    repo    acme/output
+    root    (the repository's root)
+    branch  main
+    url     https://output-<scope>.weft.localhost
+    previews  on
+    auto-deploy  on
+    worker-only  off
+    freeze  previews after 15 idle minutes (default); production stays on (default)
+    build   (the repository's or its framework's)
+  = 0
+$ weft --json deploy output
+  {
+   "id": "rev_<id>",
+   "branch": "main",
+   "status": "building",
+   "production": false,
+   "url": "https://main--output-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy main",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+> GET http://output-<scope>.weft.localhost/
+>   (to 127.0.0.1:8080)
+< 200
+<   cache-control: public, max-age=0, must-revalidate
+<   content-type: text/html; charset=utf-8
+  <h1>home</h1>
+> GET http://output-<scope>.weft.localhost/
+>   (to 127.0.0.1:8080)
+< 200
+<   cache-control: public, max-age=0, must-revalidate
+<   content-type: text/html; charset=utf-8
+  <h1>home</h1>
+> GET http://output-<scope>.weft.localhost/linked.html
+>   (to 127.0.0.1:8080)
+< 200
+<   cache-control: public, max-age=0, must-revalidate
+<   content-type: text/html; charset=utf-8
+  <h1>home</h1>
+> GET http://output-<scope>.weft.localhost/photo.png
+>   (to 127.0.0.1:8080)
+< 200
+<   cache-control: public, max-age=0, must-revalidate
+<   content-type: image/png
+  (74 bytes)
+> GET http://output-<scope>.weft.localhost/pictures/first.png
+>   (to 127.0.0.1:8080)
+< 200
+<   cache-control: public, max-age=0, must-revalidate
+<   content-type: image/png
+  (74 bytes)
+> GET http://output-<scope>.weft.localhost/gallery/first.png
+>   (to 127.0.0.1:8080)
+< 200
+<   cache-control: public, max-age=0, must-revalidate
+<   content-type: image/png
+  (74 bytes)
+> GET http://output-<scope>.weft.localhost/anything
+>   (to 127.0.0.1:8080)
+< 200
+  rendered true /anything with a word kept once
+> GET http://output-<scope>.weft.localhost/same
+>   (to 127.0.0.1:8080)
+< 200
+  rendered true /same with a word kept once
+> GET http://output-<scope>.weft.localhost/ahead
+>   (to 127.0.0.1:8080)
+< 200
+<   content-type: text/html; charset=utf-8
+<   x-vercel-cache: PRERENDER
+  <h1>rendered ahead</h1>
+> GET http://output-<scope>.weft.localhost/late
+>   (to 127.0.0.1:8080)
+< 200
+<   content-type: text/html; charset=utf-8
+<   x-vercel-cache: PRERENDER
+  <h1>rendered ahead</h1>
+-> ok       a build output: static files, a function, functions that are links to one, and pages rendered ahead
+
+== a build output of functions alone, with no static/ beside them: they answer, and so do the pages rendered ahead
+$ weft projects create onlyfuncs --repo acme/onlyfuncs
+  Created onlyfuncs
+    repo    acme/onlyfuncs
+    root    (the repository's root)
+    branch  main
+    url     https://onlyfuncs-<scope>.weft.localhost
+    previews  on
+    auto-deploy  on
+    worker-only  off
+    freeze  previews after 15 idle minutes (default); production stays on (default)
+    build   (the repository's or its framework's)
+  = 0
+$ weft --json deploy onlyfuncs
+  {
+   "id": "rev_<id>",
+   "branch": "main",
+   "status": "building",
+   "production": false,
+   "url": "https://main--onlyfuncs-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy main",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+> GET http://onlyfuncs-<scope>.weft.localhost/anything
+>   (to 127.0.0.1:8080)
+< 200
+  rendered true /anything with a word kept once
+> GET http://onlyfuncs-<scope>.weft.localhost/same
+>   (to 127.0.0.1:8080)
+< 200
+  rendered true /same with a word kept once
+> GET http://onlyfuncs-<scope>.weft.localhost/ahead
+>   (to 127.0.0.1:8080)
+< 200
+<   content-type: text/html; charset=utf-8
+<   x-vercel-cache: PRERENDER
+  <h1>rendered ahead</h1>
+> GET http://onlyfuncs-<scope>.weft.localhost/late
+>   (to 127.0.0.1:8080)
+< 200
+<   content-type: text/html; charset=utf-8
+<   x-vercel-cache: PRERENDER
+  <h1>rendered ahead</h1>
+-> ok       a build output of functions alone, with no static/ beside them: they answer, and so do the pages rendered ahead
+
+== a build output whose functions/ leads back to a folder above it fails its own deploy, saying so, and the next one builds
+$ weft projects create again --repo acme/again
+  Created again
+    repo    acme/again
+    root    (the repository's root)
+    branch  main
+    url     https://again-<scope>.weft.localhost
+    previews  on
+    auto-deploy  on
+    worker-only  off
+    freeze  previews after 15 idle minutes (default); production stays on (default)
+    build   (the repository's or its framework's)
+  = 0
+$ weft --json deploy again
+  {
+   "id": "rev_<id>",
+   "branch": "main",
+   "status": "building",
+   "production": false,
+   "url": "https://main--again-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy main",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+failed: .vercel/output/config.json: functions/ goes more than 32 folders deep: a link in it may lead back to a folder above it
+$ weft --json deploy output
+  {
+   "id": "rev_<id>",
+   "branch": "main",
+   "status": "building",
+   "production": false,
+   "url": "https://main--output-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy main",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+-> ok       a build output whose functions/ leads back to a folder above it fails its own deploy, saying so, and the next one builds
+
+== a static site whose folder is a link to the one its build made, with files, folders and pictures that are links
+$ weft projects create linked --repo acme/linked
+  Created linked
+    repo    acme/linked
+    root    (the repository's root)
+    branch  main
+    url     https://linked-<scope>.weft.localhost
+    previews  on
+    auto-deploy  on
+    worker-only  off
+    freeze  previews after 15 idle minutes (default); production stays on (default)
+    build   (the repository's or its framework's)
+  = 0
+$ weft --json deploy linked
+  {
+   "id": "rev_<id>",
+   "branch": "main",
+   "status": "building",
+   "production": false,
+   "url": "https://main--linked-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy main",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+> GET http://linked-<scope>.weft.localhost/
+>   (to 127.0.0.1:8080)
+< 200
+<   cache-control: public, max-age=0, must-revalidate
+<   content-type: text/html; charset=utf-8
+  <h1>linked</h1>
+> GET http://linked-<scope>.weft.localhost/about
+>   (to 127.0.0.1:8080)
+< 200
+<   cache-control: public, max-age=0, must-revalidate
+<   content-type: text/html; charset=utf-8
+  <h1>linked</h1>
+> GET http://linked-<scope>.weft.localhost/img/photo.png
+>   (to 127.0.0.1:8080)
+< 200
+<   cache-control: public, max-age=0, must-revalidate
+<   content-type: image/png
+  (74 bytes)
+> GET http://linked-<scope>.weft.localhost/cover.png
+>   (to 127.0.0.1:8080)
+< 200
+<   cache-control: public, max-age=0, must-revalidate
+<   content-type: image/png
+  (74 bytes)
+> GET http://linked-<scope>.weft.localhost/assets/photo.png
+>   (to 127.0.0.1:8080)
+< 200
+<   cache-control: public, max-age=0, must-revalidate
+<   content-type: image/png
+  (74 bytes)
+> GET http://linked-<scope>.weft.localhost/_vercel/image?url=%2Fcover.png&w=64&q=75
+>   (to 127.0.0.1:8080)
+>   accept: image/webp
+< 200
+<   cache-control: public, max-age=60, must-revalidate
+<   content-type: image/webp
+<   vary: Accept
+  (160 bytes)
+> GET http://linked-<scope>.weft.localhost/_vercel/image?url=%2Fassets%2Fphoto.png&w=64&q=75
+>   (to 127.0.0.1:8080)
+>   accept: image/webp
+< 200
+<   cache-control: public, max-age=60, must-revalidate
+<   content-type: image/webp
+<   vary: Accept
+  (160 bytes)
+> GET http://linked-<scope>.weft.localhost/beside
+>   (to 127.0.0.1:8080)
+< 404
+<   content-type: text/plain; charset=utf-8
+  Not found.
+> GET http://linked-<scope>.weft.localhost/machine
+>   (to 127.0.0.1:8080)
+< 404
+<   content-type: text/plain; charset=utf-8
+  Not found.
+> GET http://linked-<scope>.weft.localhost/etc/hostname
+>   (to 127.0.0.1:8080)
+< 404
+<   content-type: text/plain; charset=utf-8
+  Not found.
+> GET http://linked-<scope>.weft.localhost/etc/passwd
+>   (to 127.0.0.1:8080)
+< 404
+<   content-type: text/plain; charset=utf-8
+  Not found.
+-> ok       a static site whose folder is a link to the one its build made, with files, folders and pictures that are links
+
+== a site whose whole folder is a link out of the build shows nothing of the server
+$ weft projects create leaves --repo acme/leaves
+  Created leaves
+    repo    acme/leaves
+    root    (the repository's root)
+    branch  main
+    url     https://leaves-<scope>.weft.localhost
+    previews  on
+    auto-deploy  on
+    worker-only  off
+    freeze  previews after 15 idle minutes (default); production stays on (default)
+    build   (the repository's or its framework's)
+  = 0
+$ weft --json deploy leaves
+  {
+   "id": "rev_<id>",
+   "branch": "main",
+   "status": "building",
+   "production": false,
+   "url": "https://main--leaves-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy main",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+the deployment is failed
+> GET http://leaves-<scope>.weft.localhost/hostname
+>   (to 127.0.0.1:8080)
+< 404
+<   content-type: text/plain; charset=utf-8
+  (in short) No app is deployed at leaves-<scope>.weft.localhost.
+  
+-> ok       a site whose whole folder is a link out of the build shows nothing of the server
+
+== an image whose app stands behind links of its own
+$ weft projects create current --repo acme/current
+  Created current
+    repo    acme/current
+    root    (the repository's root)
+    branch  main
+    url     https://current-<scope>.weft.localhost
+    previews  on
+    auto-deploy  on
+    worker-only  off
+    freeze  previews after 15 idle minutes (default); production stays on (default)
+    build   (the repository's or its framework's)
+  = 0
+$ weft --json deploy current
+  {
+   "id": "rev_<id>",
+   "branch": "main",
+   "status": "building",
+   "production": false,
+   "url": "https://main--current-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy main",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+> GET http://current-<scope>.weft.localhost/
+>   (to 127.0.0.1:8080)
+< 200
+  /srv/releases/1 | <h1>release one</h1> | current,index.html,releases
+-> ok       an image whose app stands behind links of its own
+
+== a repository that commits .weft-image, where its image's files go, as a link out of itself is built beside the others, which stay
+$ weft projects create crowd --repo acme/crowd
+  Created crowd
+    repo    acme/crowd
+    root    (the repository's root)
+    branch  main
+    url     https://crowd-<scope>.weft.localhost
+    previews  on
+    auto-deploy  on
+    worker-only  off
+    freeze  previews after 15 idle minutes (default); production stays on (default)
+    build   (the repository's or its framework's)
+  = 0
+$ weft --json deploy crowd
+  {
+   "id": "rev_<id>",
+   "branch": "main",
+   "status": "building",
+   "production": false,
+   "url": "https://main--crowd-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy main",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+> GET http://crowd-<scope>.weft.localhost/
+>   (to 127.0.0.1:8080)
+< 200
+  crowd v1
+> GET http://output-<scope>.weft.localhost/linked.html
+>   (to 127.0.0.1:8080)
+< 200
+<   cache-control: public, max-age=0, must-revalidate
+<   content-type: text/html; charset=utf-8
+  <h1>home</h1>
+-> ok       a repository that commits .weft-image, where its image's files go, as a link out of itself is built beside the others, which stay

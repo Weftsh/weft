@@ -1,0 +1,524 @@
+# What one caller may take of the control plane
+$ weft --json servers connect 127.0.0.13 --user deploy --port 2222
+$   (as in-iris)
+  {
+   "id": "srv_<id>",
+   "ssh": "deploy@127.0.0.13:<port>",
+   "public_key": "ssh-ed25519 <key> weft@srv_<id>",
+   "add_key": "ssh -p 2222 deploy@127.0.0.13 \"mkdir -p ~/.ssh && echo 'ssh-ed25519 <key> weft@srv_<id>' >> ~/.ssh/authorized_keys\"",
+   "install": "weft servers install srv_<id>"
+  }
+  = 0
+$ weft servers install-script srv_<id>
+$   (as in-iris)
+  (in short) a script of over a hundred lines that sets
+  WEFT_CONTROL_PLANE=http://127.0.0.1:4700
+  WEFT_SERVER_ID=srv_<id>
+  WEFT_AGENT_TOKEN=wse1.<key>
+  WEFT_DATA_DIR=/var/lib/weft
+  WEFT_RUNTIME_SOCKET=/run/weft-runtime/socket
+  WEFT_DATA_DIR=/var/lib/weft
+  WEFT_ROUTER_LISTEN=0.0.0.0:$http_port
+  WEFT_ROUTER_TLS_LISTEN=0.0.0.0:$https_port
+  = 0
+
+== two folders near the size limit, deployed at once, both go live whole, and other people's work goes on
+in-one: weft deploy --folder ended 0
+in-one is ready, and its 99 MB file is 200 and the same byte for byte
+in-two: weft deploy --folder ended 0
+in-two is ready, and its 99 MB file is 200 and the same byte for byte
+meanwhile in-ada's browser, session and CLI were each answered every time; the slowest took <n> ms
+-> ok       two folders near the size limit, deployed at once, both go live whole, and other people's work goes on
+
+== a folder over the limit is refused on the machine it is on, told what to leave out, and nothing is sent
+weft deploy --folder of 101 MB ended 3: error: /tmp/weft-e2e/walk/in-over/. packs to more than 100 MB, the most a deploy from a folder sends: leave out what need not ship (in a git checkout, with .gitignore), or deploy from the repository
+-> ok       a folder over the limit is refused on the machine it is on, told what to leave out, and nothing is sent
+
+== an upload is looked up for whoever sends it before any of it is read, and taken once, as it was promised
+> POST http://127.0.0.1:4700/v1/projects/in-room/uploads
+>   (as in-rosa)
+>   authorization: Bearer <the token of in-rosa>
+>   content-type: application/json
+>
+> {"bytes":57,"sha256":"<hash>"}
+< 201
+<   cache-control: no-store
+<   content-type: application/json
+<   server-timing: total;dur=60.1, db;dur=17.7;desc="10 statements"
+<   x-content-type-options: nosniff
+  {
+   "id": "upl_<id>",
+   "project": "in-room",
+   "place": "control-plane",
+   "method": "PUT",
+   "url": "/v1/projects/in-room/uploads/upl_<id>",
+   "bytes": 57,
+   "expires_at": <ms>
+  }
+(a socket) nobody begins PUT /v1/projects/in-room/uploads/upl_<id> with 0 of 104857600 bytes: answered 401 {"code":"unauthorized","message":"send `Authorization: Bearer <token>` with a valid token: run `weft login`, or use the operator's token"}
+(a socket) in-ada begins PUT /v1/projects/in-room/uploads/upl_<id> with 0 of 104857600 bytes: answered 404 {"code":"not_found","message":"no project called in-room"}
+(a socket) in-rosa begins PUT /v1/projects/in-room/uploads/upl_<id> with 0 of 104857600 bytes: answered 404 {"code":"not_found","message":"no upload upl_<id> for this project: upload the folder again with `weft deploy <project> --folder <dir>`"}
+(a socket) in-rosa begins PUT /v1/projects/in-room/uploads/upl_<id> with 0 of 104857600 bytes: answered 400 {"code":"invalid_input","message":"what arrived is not upload upl_<id>: its size or sha256 is not what the upload was made for"}
+(a socket) in-rosa begins PUT /v1/projects/in-room/uploads/upl_<id> with 5000 bytes and no length: answered 400 {"code":"invalid_input","message":"what arrived is not upload upl_<id>: its size or sha256 is not what the upload was made for"}
+> PUT http://127.0.0.1:4700/v1/projects/in-room/uploads/upl_<id>
+>   (as in-rosa)
+>   authorization: Bearer <the token of in-rosa>
+>
+> xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+< 400
+<   cache-control: no-store
+<   content-type: application/json
+<   server-timing: total;dur=12.4, db;dur=6.5;desc="5 statements"
+<   x-content-type-options: nosniff
+  {
+   "code": "invalid_input",
+   "message": "what arrived is not upload upl_<id>: its size or sha256 is not what the upload was made for"
+  }
+> PUT http://127.0.0.1:4700/v1/projects/in-room/uploads/upl_<id>
+>   (as in-rosa)
+>   authorization: Bearer <the token of in-rosa>
+>
+> not really an archive, but as many bytes as were promised
+< 200
+<   cache-control: no-store
+<   content-type: application/json
+<   server-timing: total;dur=19.8, db;dur=5.2;desc="7 statements"
+<   x-content-type-options: nosniff
+  {"id":"upl_<id>","bytes":57}
+> PUT http://127.0.0.1:4700/v1/projects/in-room/uploads/upl_<id>
+>   (as in-rosa)
+>   authorization: Bearer <the token of in-rosa>
+>
+> not really an archive, but as many bytes as were promised
+< 409
+<   cache-control: no-store
+<   content-type: application/json
+<   server-timing: total;dur=14.2, db;dur=5.5;desc="4 statements"
+<   x-content-type-options: nosniff
+  {
+   "code": "conflict",
+   "message": "upload upl_<id> has arrived already: one upload is sent once"
+  }
+-> ok       an upload is looked up for whoever sends it before any of it is read, and taken once, as it was promised
+
+== a team with no bucket has 20 folders kept at once and 500 MB of them, is told so, and another team goes on
+> POST http://127.0.0.1:4700/v1/projects/in-many/uploads
+>   (as in-otto)
+>   authorization: Bearer <the token of in-otto>
+>   content-type: application/json
+>
+> {"bytes":1000,"sha256":"<hash>"}
+< 409
+<   cache-control: no-store
+<   content-type: application/json
+<   server-timing: total;dur=37.3, db;dur=13.6;desc="8 statements"
+<   x-content-type-options: nosniff
+  {
+   "code": "conflict",
+   "message": "the control plane keeps at most 20 folders of a team at once, and 500 MB of them together: each goes once its build has ended, so wait for those of this team, or send folders to a bucket of its own, which has no such limit (`weft storage connect`)"
+  }
+in-iris, whose two folders of 99 MB were built, is given places for five of 100 MB
+> POST http://127.0.0.1:4700/v1/projects/in-one/uploads
+>   (as in-iris)
+>   authorization: Bearer <the token of in-iris>
+>   content-type: application/json
+>
+> {"bytes":104857600,"sha256":"<hash>"}
+< 409
+<   cache-control: no-store
+<   content-type: application/json
+<   server-timing: total;dur=64.5, db;dur=7.7;desc="8 statements"
+<   x-content-type-options: nosniff
+  {
+   "code": "conflict",
+   "message": "the control plane keeps at most 20 folders of a team at once, and 500 MB of them together: each goes once its build has ended, so wait for those of this team, or send folders to a bucket of its own, which has no such limit (`weft storage connect`)"
+  }
+> POST http://127.0.0.1:4700/v1/projects/in-calm/uploads
+>   (as in-ada)
+>   authorization: Bearer <the token of in-ada>
+>   content-type: application/json
+>
+> {"bytes":1000,"sha256":"<hash>"}
+< 201
+<   cache-control: no-store
+<   content-type: application/json
+<   server-timing: total;dur=28.6, db;dur=18.2;desc="10 statements"
+<   x-content-type-options: nosniff
+  {
+   "id": "upl_<id>",
+   "project": "in-calm",
+   "place": "control-plane",
+   "method": "PUT",
+   "url": "/v1/projects/in-calm/uploads/upl_<id>",
+   "bytes": 1000,
+   "expires_at": <ms>
+  }
+-> ok       a team with no bucket has 20 folders kept at once and 500 MB of them, is told so, and another team goes on
+
+== a caller that asks nothing, stops half way or reads nothing is let go of; one that keeps moving is not
+(a socket) a connection that says nothing: let go after about <n> s, answered nothing
+(a socket) half a request's head: let go after about <n> s, answered nothing
+(a socket) an upload that stops after 100 bytes: let go after about <n> s, answered 400 {"code":"invalid_input","message":"the folder's archive stopped on its way: the request's body stopped arriving"}
+(a socket) an upload of 400 bytes a second: let go after about <n> s, answered 400 {"code":"invalid_input","message":"the folder's archive stopped on its way: the request's body stopped arriving"}
+(a socket) an upload of 12 KB a second, for <n> s: answered 200
+(a socket) a hundred requests whose answers are not read for <n> s: let go, most of them never answered
+(a socket) a connection asked once, idle <n> s and asked again: 2 answers
+(a socket) in-rosa's third upload of 95 MB, two of hers on their way at 12 KB a second: answered 503 {"code":"unavailable","message":"the control plane is passing on as many folders as it has room for: send it again in <a while>"}
+meanwhile in-ada's upload of 5 MB: answered 200
+meanwhile in-ada's browser, session and CLI were each answered every time; the slowest took <n> ms
+-> ok       a caller that asks nothing, stops half way or reads nothing is let go of; one that keeps moving is not
+
+== an address that asks too much of the tools anyone may use waits, told for how long; others and signed-in people do not
+> POST http://127.0.0.1:4700/api/tools/vps-size
+>   (as anyone)
+>   content-type: application/json
+>
+> {"framework":"next","productions":1,"previews":2,"monthly_bandwidth_gb":50,"database":"none"}
+< 200
+<   access-control-allow-headers: content-type, x-weft-tool-source
+<   access-control-allow-methods: POST, OPTIONS
+<   access-control-allow-origin: *
+<   access-control-max-age: 86400
+<   cache-control: no-store
+<   content-type: application/json; charset=utf-8
+<   x-content-type-options: nosniff
+<   x-ratelimit-limit: 30
+<   x-ratelimit-remaining: 29
+  {
+   "input": {
+    "framework": "next",
+    "productions": 1,
+    "previews": 2,
+    "monthly_bandwidth_gb": 50,
+    "database": "none"
+   },
+   "fit": {
+    "reserved_mb": 1024,
+    "floor_mb": 512,
+    "need_mb": 1536,
+    "rationale": "1×512 MB production + 2×256 MB preview + 512 MB free for one more production."
+   },
+   "droplet": {
+    "slug": "s-2vcpu-4gb",
+    "vcpus": 2,
+    "memory_mb": 4096,
+    "disk_gb": 80,
+    "unit_usd": 24,
+    "count": 1,
+    "total_usd": 24
+   },
+   "weft": {
+    "servers": 1,
+    "platform_usd": 5
+   },
+   "database": {
+    "kind": "none",
+    "unit_usd": 0,
+    "note": "No managed database: apps use their own."
+   },
+   "total_usd": 29,
+   "stack": {
+    "title": "Next.js on Weft",
+    "lines": [
+     "1× s-2vcpu-4gb ($24/mo)",
+     "Weft hosted ($5/mo, 2 servers included)",
+     "$29 / month"
+    ]
+   },
+   "rates_note": "Weft $5/mo for 2 servers + $3/extra; DigitalOcean Basic x86 list prices; Managed Postgres starter ~$15. Memory reserves match Weft placement (512 MB production / 256 MB preview).",
+   "source": "agent-api"
+  }
+one address asks again and again: refused after 30 or a few more
+> POST http://127.0.0.1:4700/api/tools/domain-check
+>   (as anyone)
+>   content-type: application/json
+>
+> {"domain":"example.com"}
+< 200
+<   access-control-allow-headers: content-type, x-weft-tool-source
+<   access-control-allow-methods: POST, OPTIONS
+<   access-control-allow-origin: *
+<   access-control-max-age: 86400
+<   cache-control: no-store
+<   content-type: application/json; charset=utf-8
+<   x-content-type-options: nosniff
+<   x-ratelimit-limit: 30
+<   x-ratelimit-remaining: 29
+  {
+   "domain": "example.com",
+   "zone": "example.com",
+   "apex": true,
+   "can_have_public_certificate": true,
+   "recommended": {
+    "dns": {
+     "type": "A",
+     "name": "@",
+     "zone": "example.com",
+     "value": "<server-public-ip>",
+     "note": "Apex names cannot be a CNAME. Point an A (and AAAA if you have IPv6) at the server that runs production. When production moves, update the record."
+    },
+    "caa": [
+     {
+      "tag": "issue",
+      "value": "letsencrypt.org"
+     },
+     {
+      "tag": "issuewild",
+      "value": "letsencrypt.org"
+     }
+    ]
+   },
+   "https": "Weft issues certificates with Let's Encrypt over HTTP-01 once DNS points at the server. This tool never connects to your host.",
+   "looked_up": false,
+   "source": "agent-api"
+  }
+> POST http://127.0.0.1:4700/api/tools/vps-size
+>   (as anyone)
+>   content-type: application/json
+>
+> {"framework":"next","productions":1,"previews":2,"monthly_bandwidth_gb":50,"database":"none"}
+< 200
+<   access-control-allow-headers: content-type, x-weft-tool-source
+<   access-control-allow-methods: POST, OPTIONS
+<   access-control-allow-origin: *
+<   access-control-max-age: 86400
+<   cache-control: no-store
+<   content-type: application/json; charset=utf-8
+<   x-content-type-options: nosniff
+<   x-ratelimit-limit: 30
+<   x-ratelimit-remaining: 29
+  {
+   "input": {
+    "framework": "next",
+    "productions": 1,
+    "previews": 2,
+    "monthly_bandwidth_gb": 50,
+    "database": "none"
+   },
+   "fit": {
+    "reserved_mb": 1024,
+    "floor_mb": 512,
+    "need_mb": 1536,
+    "rationale": "1×512 MB production + 2×256 MB preview + 512 MB free for one more production."
+   },
+   "droplet": {
+    "slug": "s-2vcpu-4gb",
+    "vcpus": 2,
+    "memory_mb": 4096,
+    "disk_gb": 80,
+    "unit_usd": 24,
+    "count": 1,
+    "total_usd": 24
+   },
+   "weft": {
+    "servers": 1,
+    "platform_usd": 5
+   },
+   "database": {
+    "kind": "none",
+    "unit_usd": 0,
+    "note": "No managed database: apps use their own."
+   },
+   "total_usd": 29,
+   "stack": {
+    "title": "Next.js on Weft",
+    "lines": [
+     "1× s-2vcpu-4gb ($24/mo)",
+     "Weft hosted ($5/mo, 2 servers included)",
+     "$29 / month"
+    ]
+   },
+   "rates_note": "Weft $5/mo for 2 servers + $3/extra; DigitalOcean Basic x86 list prices; Managed Postgres starter ~$15. Memory reserves match Weft placement (512 MB production / 256 MB preview).",
+   "source": "agent-api"
+  }
+> GET http://127.0.0.1:4700/v1/me
+>   (as in-ada)
+>   cookie: weft_session=<value>; weft_mark=<value>
+< 200
+<   cache-control: no-store
+<   content-type: application/json
+<   server-timing: total;dur=1.5, db;dur=0.4;desc="1 statements"
+<   x-content-type-options: nosniff
+<   x-weft-team: team_gh_in-ada
+  {"login":"in-ada","operator":false,"team":"team_gh_in-ada","mails":true}
+> POST http://127.0.0.1:4700/api/tools/vps-size
+>   (as anyone)
+>   content-type: application/json
+>
+> {"framework":"next","productions":1,"previews":2,"monthly_bandwidth_gb":50,"database":"none"}
+< 200
+<   access-control-allow-headers: content-type, x-weft-tool-source
+<   access-control-allow-methods: POST, OPTIONS
+<   access-control-allow-origin: *
+<   access-control-max-age: 86400
+<   cache-control: no-store
+<   content-type: application/json; charset=utf-8
+<   x-content-type-options: nosniff
+<   x-ratelimit-limit: 30
+<   x-ratelimit-remaining: 0
+  {
+   "input": {
+    "framework": "next",
+    "productions": 1,
+    "previews": 2,
+    "monthly_bandwidth_gb": 50,
+    "database": "none"
+   },
+   "fit": {
+    "reserved_mb": 1024,
+    "floor_mb": 512,
+    "need_mb": 1536,
+    "rationale": "1×512 MB production + 2×256 MB preview + 512 MB free for one more production."
+   },
+   "droplet": {
+    "slug": "s-2vcpu-4gb",
+    "vcpus": 2,
+    "memory_mb": 4096,
+    "disk_gb": 80,
+    "unit_usd": 24,
+    "count": 1,
+    "total_usd": 24
+   },
+   "weft": {
+    "servers": 1,
+    "platform_usd": 5
+   },
+   "database": {
+    "kind": "none",
+    "unit_usd": 0,
+    "note": "No managed database: apps use their own."
+   },
+   "total_usd": 29,
+   "stack": {
+    "title": "Next.js on Weft",
+    "lines": [
+     "1× s-2vcpu-4gb ($24/mo)",
+     "Weft hosted ($5/mo, 2 servers included)",
+     "$29 / month"
+    ]
+   },
+   "rates_note": "Weft $5/mo for 2 servers + $3/extra; DigitalOcean Basic x86 list prices; Managed Postgres starter ~$15. Memory reserves match Weft placement (512 MB production / 256 MB preview).",
+   "source": "agent-api"
+  }
+-> ok       an address that asks too much of the tools anyone may use waits, told for how long; others and signed-in people do not
+
+== feedback is taken from someone signed in, on the dashboard, 20 a minute; what else they do goes on
+> POST http://127.0.0.1:4700/v1/feedback
+>   (as in-ada)
+>   cookie: weft_session=<value>; weft_mark=<value>
+>   origin: http://127.0.0.1:4700
+>   content-type: application/json
+>
+> {"category":"idea","message":"it works","page":"/projects?x=1"}
+< 204
+<   cache-control: no-store
+<   x-content-type-options: nosniff
+> POST http://127.0.0.1:4700/v1/feedback
+>   (as in-ada)
+>   cookie: weft_session=<value>; weft_mark=<value>
+>   origin: http://127.0.0.1:4700
+>   content-type: application/json
+>
+> {"category":"idea","message":"","page":"/projects?x=1"}
+< 400
+<   cache-control: no-store
+<   x-content-type-options: nosniff
+> POST http://127.0.0.1:4700/v1/feedback
+>   (as in-ada)
+>   cookie: weft_session=<value>; weft_mark=<value>
+>   origin: http://127.0.0.1:4700
+>   content-type: application/json
+>
+> (a body, 9055 bytes)
+< 413
+<   cache-control: no-store
+<   x-content-type-options: nosniff
+> POST http://127.0.0.1:4700/v1/feedback
+>   (as in-ada)
+>   cookie: weft_session=<value>; weft_mark=<value>
+>   origin: https://elsewhere.example
+>   content-type: application/json
+>
+> {"category":"idea","message":"x","page":"/projects?x=1"}
+< 403
+<   cache-control: no-store
+<   content-type: application/json
+<   x-content-type-options: nosniff
+  {
+   "code": "forbidden",
+   "message": "a change made with a browser's session must come from this control plane's own pages"
+  }
+> POST http://127.0.0.1:4700/v1/feedback
+>   (as nobody)
+>   content-type: application/json
+>   origin: http://127.0.0.1:4700
+>
+> {}
+< 401
+<   cache-control: no-store
+<   x-content-type-options: nosniff
+> POST http://127.0.0.1:4700/v1/feedback
+>   (as in-ada)
+>   cookie: weft_session=<value>; weft_mark=<value>
+>   origin: http://127.0.0.1:4700
+>   content-type: application/json
+>
+> {"category":"idea","message":"it works","page":"/projects?x=1"}
+< 429
+<   cache-control: no-store
+<   x-content-type-options: nosniff
+> POST http://127.0.0.1:4700/v1/feedback
+>   (as in-rosa)
+>   cookie: weft_session=<value>; weft_mark=<value>
+>   origin: http://127.0.0.1:4700
+>   content-type: application/json
+>
+> {"category":"idea","message":"it works","page":"/projects?x=1"}
+< 204
+<   cache-control: no-store
+<   x-content-type-options: nosniff
+> GET http://127.0.0.1:4700/v1/projects
+>   (as in-ada)
+>   cookie: weft_session=<value>; weft_mark=<value>
+< 200
+<   cache-control: no-store
+<   content-type: application/json
+<   server-timing: total;dur=13.4, db;dur=9.1;desc="6 statements"
+<   x-content-type-options: nosniff
+<   x-weft-team: team_gh_in-ada
+  [
+   {
+    "id": "prj_<id>",
+    "name": "in-calm",
+    "repo": "acme/in-calm",
+    "production_branch": "main",
+    "branch_previews_enabled": true,
+    "auto_deploy": true,
+    "url": "https://in-calm-<scope>.weft.localhost",
+    "freeze": {
+     "previews": "default",
+     "production": "default",
+     "previews_after_minutes": 15,
+     "default_previews_after_minutes": 15
+    },
+    "created_at": <ms>
+   }
+  ]
+$ weft projects list
+$   (as in-ada)
+  NAME     REPO          URL
+  in-calm  acme/in-calm  https://in-calm-<scope>.weft.localhost
+  = 0
+-> ok       feedback is taken from someone signed in, on the dashboard, 20 a minute; what else they do goes on
+
+== the Feedback dialog says when it is too many, keeps what was typed, and thanks someone it takes one from
+(browser) signed in as in-ada at /
+(browser) in-ada, at 1280: Send feedback Report a bug or suggest an improvement. Sent with your current page path only. Close Category Choose a category Bug report Feature idea Other Details Too many feedback submissions right now. Please try again in <a while>. Cancel Send feedback
+(browser) signed in as in-rosa at /
+(browser) in-rosa, at 375: Send feedback Report a bug or suggest an improvement. Sent with your current page path only. Close Thanks — your feedback has been sent. Done
+-> ok       the Feedback dialog says when it is too many, keeps what was typed, and thanks someone it takes one from
+
+== the Feedback dialog takes the keyboard as it opens, and gives it back as it closes
+(browser) signed in as in-rosa at /
+(browser) opened with Enter, the dialog has the keyboard; Escape closes it, and the Feedback button has it again
+-> ok       the Feedback dialog takes the keyboard as it opens, and gives it back as it closes

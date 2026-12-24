@@ -1,0 +1,419 @@
+# What this release cannot read, and how much a project may hold
+
+== two projects, live beside each other
+$ weft projects create unone --repo acme/unone --root-directory web
+  Created unone
+    repo    acme/unone
+    root    web
+    branch  main
+    url     https://unone-<scope>.weft.localhost
+    previews  on
+    auto-deploy  on
+    worker-only  off
+    freeze  previews after 15 idle minutes (default); production stays on (default)
+    build   (the repository's or its framework's)
+  = 0
+$ weft --json deploy unone
+  {
+   "id": "rev_<id>",
+   "branch": "main",
+   "status": "building",
+   "production": false,
+   "url": "https://main--unone-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy main",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+$ weft projects create unwell --repo acme/unwell --root-directory web
+  Created unwell
+    repo    acme/unwell
+    root    web
+    branch  main
+    url     https://unwell-<scope>.weft.localhost
+    previews  on
+    auto-deploy  on
+    worker-only  off
+    freeze  previews after 15 idle minutes (default); production stays on (default)
+    build   (the repository's or its framework's)
+  = 0
+$ weft --json deploy unwell
+  {
+   "id": "rev_<id>",
+   "branch": "main",
+   "status": "building",
+   "production": false,
+   "url": "https://main--unwell-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy main",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+-> ok       two projects, live beside each other
+
+== a firewall with a rule nobody can read refuses everyone and shows it, and the other project is served and listed
+$ weft firewall block unone 198.51.100.7
+  Blocked 198.51.100.7 from unone. Servers apply it within seconds.
+  = 0
+$ weft projects list
+  (in short) unone       acme/unone      https://unone-<scope>.weft.localhost
+  unwell      acme/unwell     https://unwell-<scope>.weft.localhost
+  = 0
+$ weft projects list
+  (in short) unone       acme/unone      https://unone-<scope>.weft.localhost
+  unwell      acme/unwell     https://unwell-<scope>.weft.localhost
+  = 0
+$ weft firewall show unone
+  unone's firewall:
+    block  198.51.100.7
+    block  0.0.0.0/0
+    block  ::/0
+    No rate limit.
+  = 0
+$ weft firewall remove unone 0.0.0.0/0
+  unone has no rule for 0.0.0.0/0 now. Servers apply it within seconds.
+  = 0
+$ weft firewall remove unone ::/0
+  unone has no rule for ::/0 now. Servers apply it within seconds.
+  = 0
+-> ok       a firewall with a rule nobody can read refuses everyone and shows it, and the other project is served and listed
+
+== a name in an access policy that nobody can read lets nobody in, is shown as it is, and is taken off in those words
+$ weft access allow unone user:un-friend
+  unone's previews are open to:
+    team-members
+    user:un-friend
+  Production is public.
+  = 0
+$ weft access show unone
+  unone's previews are open to:
+    team-members
+    user:un-friend
+    passkey:un-other
+  Production is public.
+  = 0
+$ weft projects list
+  (in short) unone       acme/unone      https://unone-<scope>.weft.localhost
+  unwell      acme/unwell     https://unwell-<scope>.weft.localhost
+  = 0
+$ weft access deny unone passkey:un-other
+  unone's previews are open to:
+    team-members
+    user:un-friend
+  Production is public.
+  = 0
+$ weft access show unone
+  unone's previews are open to:
+    team-members
+    user:un-friend
+  Production is public.
+  = 0
+-> ok       a name in an access policy that nobody can read lets nobody in, is shown as it is, and is taken off in those words
+
+== a root directory nobody can read builds nothing until it is set again, and production goes on
+$ weft --json deploy unone
+  {
+   "id": "rev_<id>",
+   "branch": "main",
+   "status": "building",
+   "production": false,
+   "url": "https://main--unone-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy main",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+$ weft projects update unone --root-directory 'web /'
+  Updated unone: from its next deploy
+    repo    acme/unone
+    root    web
+    branch  main
+    url     https://unone-<scope>.weft.localhost
+    previews  on
+    auto-deploy  on
+    worker-only  off
+    freeze  previews after 15 idle minutes (default); production stays on (default)
+    build   (the repository's or its framework's)
+  = 0
+$ weft --json projects get unone
+  {
+   "id": "prj_<id>",
+   "name": "unone",
+   "repo": "acme/unone",
+   "root_directory": "web",
+   "production_branch": "main",
+   "branch_previews_enabled": true,
+   "auto_deploy": true,
+   "url": "https://unone-<scope>.weft.localhost",
+   "freeze": {
+    "previews": "default",
+    "production": "default",
+    "previews_after_minutes": 15,
+    "default_previews_after_minutes": 15
+   },
+   "created_at": <ms>,
+   "production": {
+    "id": "rev_<id>",
+    "branch": "main",
+    "commit": "<hash>",
+    "commit_title": "v1",
+    "status": "ready",
+    "running": {
+     "site": {
+      "kind": "files"
+     }
+    },
+    "production": true,
+    "url": "https://unone-<scope>.weft.localhost",
+    "created_at": <ms>,
+    "timeline": {
+     "kind": "deploy",
+     "title": "Deploy main",
+     "steps": [
+      {
+       "id": "clone",
+       "name": "Clone",
+       "state": "complete"
+      },
+      {
+       "id": "build",
+       "name": "Build",
+       "state": "complete"
+      },
+      {
+       "id": "health",
+       "name": "Health check",
+       "state": "complete"
+      },
+      {
+       "id": "cutover",
+       "name": "Cutover",
+       "state": "complete"
+      }
+     ],
+     "started_at": <ms>,
+     "current_index": 3
+    }
+   },
+   "newest": {
+    "id": "rev_<id>",
+    "branch": "main",
+    "status": "failed",
+    "error": "the project's root directory (cannot be read: ..elsewhere) is kept in words this release of Weft does not know: set it again, in the project's settings or with `weft projects update --root-directory`",
+    "production": false,
+    "url": "https://main--unone-<scope>.preview.weft.localhost",
+    "created_at": <ms>,
+    "timeline": {
+     "kind": "deploy",
+     "title": "Deploy main",
+     "steps": [
+      {
+       "id": "clone",
+       "name": "Clone",
+       "state": "failed"
+      },
+      {
+       "id": "build",
+       "name": "Build",
+       "state": "pending"
+      },
+      {
+       "id": "health",
+       "name": "Health check",
+       "state": "pending"
+      },
+      {
+       "id": "cutover",
+       "name": "Cutover",
+       "state": "pending"
+      }
+     ],
+     "started_at": <ms>,
+     "current_index": 0
+    }
+   }
+  }
+  = 0
+$ weft projects update unone --root-directory '.. /'
+  error: the root directory must be a directory inside the repository, such as web/site: `.. /` is not
+  = 3
+$ weft --json deploy unone
+  {
+   "id": "rev_<id>",
+   "branch": "main",
+   "status": "building",
+   "production": false,
+   "url": "https://main--unone-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy main",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+-> ok       a root directory nobody can read builds nothing until it is set again, and production goes on
+
+== a project whose record says nothing of where its code is, is left out of the list and named to the operator
+$ weft projects list
+  (in short) unwell      acme/unwell     https://unwell-<scope>.weft.localhost
+  = 0
+$ weft projects list
+  (in short) unone       acme/unone      https://unone-<scope>.weft.localhost
+  unwell      acme/unwell     https://unwell-<scope>.weft.localhost
+  = 0
+-> ok       a project whose record says nothing of where its code is, is left out of the list and named to the operator
+
+== two people change who may open a project at the same moment, and both changes hold: nobody taken off is back in
+-> ok       two people change who may open a project at the same moment, and both changes hold: nobody taken off is back in
+
+== a project holds a hundred bypass tokens; one more is refused, saying what to do, and one taken away makes room
+of 110 asked for: {"201":100,"409":10}
+$ weft bypass create unwell
+  error: the project has 100 bypass tokens and may have no more: `weft bypass list` says when each was made, and `weft bypass revoke` takes one back
+  = 6
+$ weft --json tokens create --name un-ci --project unwell
+  {
+   "token": "wbt_<token>",
+   "id": "tok_<id>",
+   "name": "un-ci",
+   "project": "unwell",
+   "reach": "previews",
+   "created_at": <ms>,
+   "expires_at": <ms>
+  }
+  = 0
+$ weft bypass revoke unwell byp_<id>
+$   (as an agent's token for its previews)
+  Revoked byp_<id> on unwell.
+  = 0
+$ weft bypass create unwell
+  (in short) a token, shown once
+  = 0
+-> ok       a project holds a hundred bypass tokens; one more is refused, saying what to do, and one taken away makes room
+
+== its access policy holds two hundred names, and its share links seven hundred and fifty
+$ weft access allow unwell share-links
+  unwell's previews are open to:
+    team-members
+    share-links
+  Production is public.
+  = 0
+of 210 names: {"200":198,"409":12}
+of 760 links: {"201":750,"409":10}
+-> ok       its access policy holds two hundred names, and its share links seven hundred and fifty
+$ weft projects delete unone
+  Deleted unone. Its deployments, variables and domains are gone, its apps stop within seconds, and its servers get their memory back. Builds, caches and files it kept in a bucket of the team's own stay there.
+  = 0
+$ weft projects delete unwell
+  Deleted unwell. Its deployments, variables and domains are gone, its apps stop within seconds, and its servers get their memory back. Builds, caches and files it kept in a bucket of the team's own stay there.
+  = 0

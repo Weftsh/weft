@@ -1,0 +1,219 @@
+# What visitors may send a project's functions
+
+== a function that reads its request whole is given what visitors send it, and one that streams it any size
+$ weft projects create bodies --repo acme/bodies
+  Created bodies
+    repo    acme/bodies
+    root    (the repository's root)
+    branch  main
+    url     https://bodies-<scope>.weft.localhost
+    previews  on
+    auto-deploy  on
+    worker-only  off
+    freeze  previews after 15 idle minutes (default); production stays on (default)
+    build   (the repository's or its framework's)
+  = 0
+$ weft --json deploy bodies
+  {
+   "id": "rev_<id>",
+   "branch": "main",
+   "status": "building",
+   "production": false,
+   "url": "https://main--bodies-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy main",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+$ weft --json projects get bodies
+  {
+   "id": "prj_<id>",
+   "name": "bodies",
+   "repo": "acme/bodies",
+   "production_branch": "main",
+   "branch_previews_enabled": true,
+   "auto_deploy": true,
+   "url": "https://bodies-<scope>.weft.localhost",
+   "freeze": {
+    "previews": "default",
+    "production": "default",
+    "previews_after_minutes": 15,
+    "default_previews_after_minutes": 15
+   },
+   "created_at": <ms>,
+   "production": {
+    "id": "rev_<id>",
+    "branch": "main",
+    "commit": "<hash>",
+    "commit_title": "v1",
+    "status": "ready",
+    "running": {
+     "site": {
+      "kind": "files",
+      "directory": "public"
+     },
+     "toolchain": {
+      "node": "22.24.0"
+     },
+     "functions": [
+      "api/breaks",
+      "api/holds",
+      "api/large",
+      "api/slow",
+      "api/stray",
+      "api/stream"
+     ]
+    },
+    "production": true,
+    "url": "https://bodies-<scope>.weft.localhost",
+    "created_at": <ms>,
+    "timeline": {
+     "kind": "deploy",
+     "title": "Deploy main",
+     "steps": [
+      {
+       "id": "clone",
+       "name": "Clone",
+       "state": "complete"
+      },
+      {
+       "id": "build",
+       "name": "Build",
+       "state": "complete"
+      },
+      {
+       "id": "health",
+       "name": "Health check",
+       "state": "complete"
+      },
+      {
+       "id": "cutover",
+       "name": "Cutover",
+       "state": "complete"
+      }
+     ],
+     "started_at": <ms>,
+     "current_index": 3
+    }
+   }
+  }
+  = 0
+> GET http://bodies-<scope>.weft.localhost/
+>   (to 127.0.0.1:8080)
+< 200
+<   cache-control: public, max-age=0, must-revalidate
+<   content-type: text/html; charset=utf-8
+  <h1>bodies</h1>
+POST /api/large with 30 MB: 200 read 31457280
+POST /api/stream with 150 MB: 200 streamed 157286400
+-> ok       a function that reads its request whole is given what visitors send it, and one that streams it any size
+
+== an answer its function breaks off half way is cut off, not hung on to nor ended as a whole one, and costs no other request its own
+an answer that breaks off: 200 "the first half\n", cut off
+> GET http://bodies-<scope>.weft.localhost/api/stray
+>   (to 127.0.0.1:8080)
+< 200
+<   content-type: text/plain;charset=UTF-8
+  answered
+> GET http://bodies-<scope>.weft.localhost/api/slow
+>   (to 127.0.0.1:8080)
+< 200
+<   content-type: text/plain;charset=UTF-8
+  slow, and whole
+> GET http://bodies-<scope>.weft.localhost/api/slow
+>   (to 127.0.0.1:8080)
+< 200
+<   content-type: text/plain;charset=UTF-8
+  slow, and whole
+-> ok       an answer its function breaks off half way is cut off, not hung on to nor ended as a whole one, and costs no other request its own
+
+== one that carries more than its function may be sent is refused, by the memory there is and by the project's word
+POST /api/large with 120 MB: 413 This request carries more than the 112 MB its function takes.
+$ weft --json deploy bodies
+  {
+   "id": "rev_<id>",
+   "branch": "main",
+   "status": "building",
+   "production": false,
+   "url": "https://main--bodies-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy main",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+> GET http://bodies-<scope>.weft.localhost/api/small
+>   (to 127.0.0.1:8080)
+< 405
+  This function does not answer GET.
+POST /api/small with 1 MB: 200 read 1048576
+POST /api/small with 3 MB: 413 This request carries more than the 2 MB its function takes.
+-> ok       one that carries more than its function may be sent is refused, by the memory there is and by the project's word
+
+== while one holds the room another large one is asked to try again, and a small one gets through; one that stalls gives way
+POST /api/large with 40 MB: 503, Retry-After 5 This app is taking all it can hold. Try again in a moment.
+POST /api/large with 0.00095367431640625 MB: 200 read 1000
+POST /api/large with 40 MB: 200 read 41943040
+the one that stalled: 408 The rest of this request was a long time coming, and others need the room it holds.
+> GET http://bodies-<scope>.weft.localhost/
+>   (to 127.0.0.1:8080)
+< 200
+<   cache-control: public, max-age=0, must-revalidate
+<   content-type: text/html; charset=utf-8
+  <h1>bodies</h1>
+-> ok       while one holds the room another large one is asked to try again, and a small one gets through; one that stalls gives way

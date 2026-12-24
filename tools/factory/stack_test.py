@@ -72,6 +72,18 @@ for n in control-plane agent router; do
 done
 """
 
+# What bash 5.2 does now and then: every listed job has ended, and `wait -n` names none of them.
+NAMES_NONE = """wait() {
+  [ "$1" = -n ] || { builtin wait "$@"; return; }
+  local one
+  for one; do
+    case $one in *[!0-9]*) continue ;; esac
+    while kill -0 "$one" 2>/dev/null; do sleep 0.02; done
+  done
+  return 127
+}
+"""
+
 
 class Stack(unittest.TestCase):
     def setUp(self):
@@ -194,6 +206,26 @@ class Stack(unittest.TestCase):
         self.assertIn("cargo build", last)
         self.assertTrue(self.ends(self.pid("pnpm")))
         self.assertNotIn("up.sh", self.asked())
+        self.assertTrue((self.pg / "data").exists())
+
+    def wait_names_none(self):
+        (self.tmp / "names-none").write_text(NAMES_NONE)
+        self.env["BASH_ENV"] = str(self.tmp / "names-none")
+
+    def test_each_job_is_reported_once_though_bash_names_none_that_ended(self):
+        self.wait_names_none()
+        self.given("missing", "runc\n")
+        said, _ = self.run_it("up")
+        self.assertEqual(sorted(re.findall(r"(?m)^  (\w+): ready after \d+s$", said)), ["dashboard", "packages", "programs"])
+
+    def test_a_build_that_failed_is_told_with_its_own_exit_code_though_bash_names_none_that_ended(self):
+        self.wait_names_none()
+        (self.pg / "data").mkdir(parents=True)
+        self.given("cargo-fails")
+        said, last = self.run_it("up", code=1)
+        self.assertRegex(last, r"\bprograms, with exit code 101, .*\(it ran `.*cargo build ")
+        self.assertIn("\n100\nerror: could not compile `weft-domain`\n", said)
+        self.assertNotRegex(self.asked(), r"up\.sh|repos\.sh|pg_ctl")
         self.assertTrue((self.pg / "data").exists())
 
     def test_a_second_up_changes_nothing(self):

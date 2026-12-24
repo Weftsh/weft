@@ -1,0 +1,616 @@
+# Promotions, moves and takedowns: what follows an app
+
+== a team with a server for production and one for previews
+$ weft --json servers connect 127.0.0.21 --user deploy --port 2222
+$   (as pl-ora)
+  {
+   "id": "srv_<id>",
+   "ssh": "deploy@127.0.0.21:<port>",
+   "public_key": "ssh-ed25519 <key> weft@srv_<id>",
+   "add_key": "ssh -p 2222 deploy@127.0.0.21 \"mkdir -p ~/.ssh && echo 'ssh-ed25519 <key> weft@srv_<id>' >> ~/.ssh/authorized_keys\"",
+   "install": "weft servers install srv_<id>"
+  }
+  = 0
+$ weft servers install-script srv_<id>
+$   (as pl-ora)
+  (in short) a script of over a hundred lines that sets
+  WEFT_CONTROL_PLANE=http://127.0.0.1:4700
+  WEFT_SERVER_ID=srv_<id>
+  WEFT_AGENT_TOKEN=wse1.<key>
+  WEFT_DATA_DIR=/var/lib/weft
+  WEFT_RUNTIME_SOCKET=/run/weft-runtime/socket
+  WEFT_DATA_DIR=/var/lib/weft
+  WEFT_ROUTER_LISTEN=0.0.0.0:$http_port
+  WEFT_ROUTER_TLS_LISTEN=0.0.0.0:$https_port
+  = 0
+$ weft --json servers connect 127.0.0.22 --user deploy --port 2222
+$   (as pl-ora)
+  {
+   "id": "srv_<id>",
+   "ssh": "deploy@127.0.0.22:<port>",
+   "public_key": "ssh-ed25519 <key> weft@srv_<id>",
+   "add_key": "ssh -p 2222 deploy@127.0.0.22 \"mkdir -p ~/.ssh && echo 'ssh-ed25519 <key> weft@srv_<id>' >> ~/.ssh/authorized_keys\"",
+   "install": "weft servers install srv_<id>"
+  }
+  = 0
+$ weft servers install-script srv_<id>
+$   (as pl-ora)
+  (in short) a script of over a hundred lines that sets
+  WEFT_CONTROL_PLANE=http://127.0.0.1:4700
+  WEFT_SERVER_ID=srv_<id>
+  WEFT_AGENT_TOKEN=wse1.<key>
+  WEFT_DATA_DIR=/var/lib/weft
+  WEFT_RUNTIME_SOCKET=/run/weft-runtime/socket
+  WEFT_DATA_DIR=/var/lib/weft
+  WEFT_ROUTER_LISTEN=0.0.0.0:$http_port
+  WEFT_ROUTER_TLS_LISTEN=0.0.0.0:$https_port
+  = 0
+$ weft servers label srv_<id> prod
+$   (as pl-ora)
+  ID                    AGENT  STATUS  LAST SEEN  ADDRESS     MEMORY     HOST
+  srv_<id>  0.0.0  online  <ago>  127.0.0.21  0/8192 MB  deploy@127.0.0.21
+      room for 16 more productions; hygiene attention: SSH passwords on, unattended-upgrades inactive (patch status and firewall not known); takes prod
+      Weft holds an SSH key and keeps it: `weft servers revoke-key srv_<id>` takes it off
+  = 0
+$ weft servers label srv_<id> preview
+$   (as pl-ora)
+  ID                    AGENT  STATUS  LAST SEEN  ADDRESS     MEMORY     HOST
+  srv_<id>  0.0.0  online  <ago>  127.0.0.22  0/8192 MB  deploy@127.0.0.22
+      room for 32 more projects' previews, and no production; hygiene attention: SSH passwords on, unattended-upgrades inactive (patch status and firewall not known); takes preview
+      Weft holds an SSH key and keeps it: `weft servers revoke-key srv_<id>` takes it off
+  = 0
+-> ok       a team with a server for production and one for previews
+
+== a preview promoted is built where production runs, with visitors coming and jobs waiting
+$ weft projects create pl-shop --repo acme/pl-shop
+$   (as pl-ora)
+  Created pl-shop
+    repo    acme/pl-shop
+    root    (the repository's root)
+    branch  main
+    url     https://pl-shop-<scope>.weft.localhost
+    previews  on
+    auto-deploy  on
+    worker-only  off
+    freeze  previews after 15 idle minutes (default); production stays on (default)
+    build   (the repository's or its framework's)
+  = 0
+$ weft --json deploy pl-shop
+$   (as pl-ora)
+  {
+   "id": "rev_<id>",
+   "branch": "main",
+   "status": "building",
+   "production": false,
+   "url": "https://main--pl-shop-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy main",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+$ weft --json deploy pl-shop --branch next
+$   (as pl-ora)
+  {
+   "id": "rev_<id>",
+   "branch": "next",
+   "status": "building",
+   "production": false,
+   "url": "https://next--pl-shop-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy next",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+$ weft jobs enqueue pl-shop --path /api/late/1 --delay 6
+$   (as pl-ora)
+  Queued bgj_<id>: pl-shop's production gets POST /api/late/1 in <a while>, and again until it answers 2xx, 5 times at most.
+  = 0
+$ weft jobs enqueue pl-shop --path /api/late/2 --delay 6
+$   (as pl-ora)
+  Queued bgj_<id>: pl-shop's production gets POST /api/late/2 in <a while>, and again until it answers 2xx, 5 times at most.
+  = 0
+$ weft jobs enqueue pl-shop --path /api/late/3 --delay 6
+$   (as pl-ora)
+  Queued bgj_<id>: pl-shop's production gets POST /api/late/3 in <a while>, and again until it answers 2xx, 5 times at most.
+  = 0
+$ weft promote pl-shop rev_<id>
+$   (as pl-ora)
+  building next again as production's, with production's variables and key: rev_<id>
+    url   https://pl-shop-<scope>.weft.localhost
+    pl-shop serves what it served until that is ready: `weft deployments list pl-shop` says when
+  = 0
+$ weft rollback pl-shop
+$   (as pl-ora)
+  pl-shop now serves rev_<id> (main)
+    url   https://pl-shop-<scope>.weft.localhost
+  = 0
+the preview, built on the server for previews, answers as production on production's, and its jobs were delivered
+-> ok       a preview promoted is built where production runs, with visitors coming and jobs waiting
+
+== and no visitor of production's goes unanswered meanwhile
+-> ok       and no visitor of production's goes unanswered meanwhile
+
+== promoted on the dashboard, a preview is said to be on its way, at 1280 and 375; production then has its own variables, and the preview stays as it was
+$ weft projects create pl-page --repo acme/pl-page
+$   (as pl-ora)
+  Created pl-page
+    repo    acme/pl-page
+    root    (the repository's root)
+    branch  main
+    url     https://pl-page-<scope>.weft.localhost
+    previews  on
+    auto-deploy  on
+    worker-only  off
+    freeze  previews after 15 idle minutes (default); production stays on (default)
+    build   (the repository's or its framework's)
+  = 0
+$ weft env set pl-page GREETING 'in production' --environment production
+$   (as pl-ora)
+  Set GREETING for production on pl-page.
+  It applies from the next deploy.
+  = 0
+$ weft env set pl-page GREETING 'in previews' --environment preview
+$   (as pl-ora)
+  Set GREETING for preview on pl-page.
+  It applies from the next deploy.
+  = 0
+$ weft --json deploy pl-page
+$   (as pl-ora)
+  {
+   "id": "rev_<id>",
+   "branch": "main",
+   "status": "building",
+   "production": false,
+   "url": "https://main--pl-page-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy main",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+$ weft --json deploy pl-page --branch next
+$   (as pl-ora)
+  {
+   "id": "rev_<id>",
+   "branch": "next",
+   "status": "building",
+   "production": false,
+   "url": "https://next--pl-page-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy next",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+$ weft --json bypass create pl-page
+$   (as pl-ora)
+  {
+   "id": "byp_<id>",
+   "token": "wbt_<token>",
+   "scope": "previews"
+  }
+  = 0
+(browser) signed in as pl-ora at /
+-> ok       promoted on the dashboard, a preview is said to be on its way, at 1280 and 375; production then has its own variables, and the preview stays as it was
+
+== promoted in a project that never deployed production, it is placed: it answers, its jobs come and its cron runs
+$ weft projects create pl-first --repo acme/pl-first
+$   (as pl-ora)
+  Created pl-first
+    repo    acme/pl-first
+    root    (the repository's root)
+    branch  main
+    url     https://pl-first-<scope>.weft.localhost
+    previews  on
+    auto-deploy  on
+    worker-only  off
+    freeze  previews after 15 idle minutes (default); production stays on (default)
+    build   (the repository's or its framework's)
+  = 0
+$ weft --json deploy pl-first --branch idea
+$   (as pl-ora)
+  {
+   "id": "rev_<id>",
+   "branch": "idea",
+   "status": "building",
+   "production": false,
+   "url": "https://idea--pl-first-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy idea",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+$ weft promote pl-first rev_<id>
+$   (as pl-ora)
+  building idea again as production's, with production's variables and key: rev_<id>
+    url   https://pl-first-<scope>.weft.localhost
+    pl-first serves what it served until that is ready: `weft deployments list pl-first` says when
+  = 0
+$ weft jobs enqueue pl-first --path /api/one
+$   (as pl-ora)
+  Queued bgj_<id>: pl-first's production gets POST /api/one as soon as its server takes it, and again until it answers 2xx, 5 times at most.
+  = 0
+its cron ran
+$ weft --json deploy pl-first
+$   (as pl-ora)
+  {
+   "id": "rev_<id>",
+   "branch": "main",
+   "status": "building",
+   "production": false,
+   "url": "https://main--pl-first-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy main",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+-> ok       promoted in a project that never deployed production, it is placed: it answers, its jobs come and its cron runs
+
+== a release command runs before a deployment goes live; one that fails keeps the deployment off
+$ weft projects create pl-rel --repo acme/pl-rel
+$   (as pl-ora)
+  Created pl-rel
+    repo    acme/pl-rel
+    root    (the repository's root)
+    branch  main
+    url     https://pl-rel-<scope>.weft.localhost
+    previews  on
+    auto-deploy  on
+    worker-only  off
+    freeze  previews after 15 idle minutes (default); production stays on (default)
+    build   (the repository's or its framework's)
+  = 0
+$ weft --json deploy pl-rel
+$   (as pl-ora)
+  {
+   "id": "rev_<id>",
+   "branch": "main",
+   "status": "building",
+   "production": false,
+   "url": "https://main--pl-rel-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy main",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+$ weft --json deploy pl-rel
+$   (as pl-ora)
+  {
+   "id": "rev_<id>",
+   "branch": "main",
+   "status": "building",
+   "production": false,
+   "url": "https://main--pl-rel-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy main",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+a release that fails: `echo released-by-release >> released.txt; echo RELEASE RAN; exit 3` exited with 3:
+RELEASE RAN
+-> ok       a release command runs before a deployment goes live; one that fails keeps the deployment off
+
+== a server is drained to its end though one of its apps has no deployment that works, and another is taken down
+$ weft projects create pl-never --repo acme/pl-never
+$   (as pl-ora)
+  Created pl-never
+    repo    acme/pl-never
+    root    (the repository's root)
+    branch  main
+    url     https://pl-never-<scope>.weft.localhost
+    previews  on
+    auto-deploy  on
+    worker-only  off
+    freeze  previews after 15 idle minutes (default); production stays on (default)
+    build   (the repository's or its framework's)
+  = 0
+$ weft --json deploy pl-never
+$   (as pl-ora)
+  {
+   "id": "rev_<id>",
+   "branch": "main",
+   "status": "building",
+   "production": false,
+   "url": "https://main--pl-never-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy main",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+$ weft abuse takedown pl-shop --reason walked
+  Took pl-shop down: its names leave DNS and its servers stop serving it within a minute, and deploys are refused. Its team is shown: taken down by this control plane's operator: walked.
+  Put it back with `weft abuse restore team_gh_pl-ora/pl-shop`.
+  = 0
+$ weft servers label srv_<id> prod,preview
+$   (as pl-ora)
+  ID                    AGENT  STATUS  LAST SEEN  ADDRESS     MEMORY       HOST
+  srv_<id>  0.0.0  online  <ago>  127.0.0.22  768/8192 MB  deploy@127.0.0.22
+      pl-first previews, pl-page previews, pl-shop previews; <3 running or idle>; room for 14 more productions or 29 more projects' previews; hygiene attention: SSH passwords on, unattended-upgrades inactive (patch status and firewall not known); takes preview, prod
+      Weft holds an SSH key and keeps it: `weft servers revoke-key srv_<id>` takes it off
+  = 0
+$ weft servers drain srv_<id>
+$   (as pl-ora)
+  (in short) Moving one of its apps from srv_<id> to srv_<id>: srv_<id> is draining, and its other 4 apps move after it, one at a time.
+  
+  = 0
+every app it held is off it, the one with nothing to run and the one taken down too
+moved pl-never's production from srv_<id> to srv_<id>
+moved pl-shop's production from srv_<id> to srv_<id>
+-> ok       a server is drained to its end though one of its apps has no deployment that works, and another is taken down
+
+== what was released is not released again where it is built again
+what the release wrote in the build's folder, where it was built again: none
+-> ok       what was released is not released again where it is built again
+
+== a project taken down keeps its jobs; they are delivered once it is restored
+its job is waiting
+$ weft abuse restore pl-shop
+  Put pl-shop back: its names and routes return within a minute, and the reputation check leaves it alone from now.
+  = 0
+restored, it answers, and its job is done
+-> ok       a project taken down keeps its jobs; they are delivered once it is restored
+
+== a project deleted says what stays in the team's bucket
+$ weft projects delete pl-never
+$   (as pl-ora)
+  Deleted pl-never. Its deployments, variables and domains are gone, its apps stop within seconds, and its servers get their memory back. Builds, caches and files it kept in a bucket of the team's own stay there.
+  = 0
+$ weft projects list
+$   (as pl-ora)
+  NAME      REPO           URL
+  pl-first  acme/pl-first  https://pl-first-<scope>.weft.localhost
+  pl-page   acme/pl-page   https://pl-page-<scope>.weft.localhost
+  pl-rel    acme/pl-rel    https://pl-rel-<scope>.weft.localhost
+  pl-shop   acme/pl-shop   https://pl-shop-<scope>.weft.localhost
+  = 0
+-> ok       a project deleted says what stays in the team's bucket

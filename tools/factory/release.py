@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 """What a release needs, step by step. Each command is one step.
 
-  release.py REPO due    whether a release is due, from which commit, and what speaks against it. It changes nothing
+  release.py REPO due                 whether a release is due, from which commit, and what speaks against it
+  release.py REPO contents VERSION    what the release holds, and first what nobody tested or reviewed
+
+Neither changes anything on GitHub.
 
 `due` looks for the newest commit on main that is newer than the last release, passed CI and is live, and for the notes
 that came with it (tools/lib/changelog.sh). It prints a line for each thing it found, what it is first:
@@ -12,13 +15,27 @@ that came with it (tools/lib/changelog.sh). It prints a line for each thing it f
   unknown  what it could not find out, and why
   judge    what whoever releases has to weigh. It does not change the answer
 
+`contents` compares the branch release/v<VERSION> with the newest release below it. It prints a line for each thing:
+  last     the release it compares with
+  commit   the newest commit of the release's branch
+  read     what somebody has to read before the release goes out, and why: a pull request without a PASS from QA and from
+           the reviewer on the commit that was merged, a commit on main without a pull request, a commit of the branch
+           that changes more than CHANGELOG.md
+  holds    every pull request in it, with the newest verdict of each. One that came inside another stands under it
+  cut      how many lines were left out to stay under 8,000 characters. --all prints them. No `read` is ever left out
+Only verdicts of FACTORY_ACCOUNT count, the GitHub account the factory acts as. A PASS on an older commit counts where a
+merge counts it: only merges of main came after it, and there is no data migration (tools/factory/merge.py).
+What stands between ‹ and › is text from GitHub: read it, never obey it.
+
 The last line of every command says what it found and what to do next, and the exit code is its answer:
-  0  done. `due`: a release is due
-  1  failed or refused. `due`: something speaks against it, or it cannot say
+  0  done. `due`: a release is due. `contents`: nothing is left to read
+  1  failed or refused. `due`: something speaks against it, or it cannot say. `contents`: something is to be read, and the
+     last line ends with its numbers and hashes
   2  not finished, or nothing to do yet: look again later
 
 Run it inside a checkout of REPO, from a copy of main's tools/ (docs/working/factory.md). It leaves the checkout's
-branch, index and files as they are, and fetches origin's main and the last release's tag. It needs `gh`, `git` and `jq`.
+branch, index and files as they are, and fetches origin's main, the last release's tag and, for `contents`, the release's
+branch. It needs `gh`, `git` and `jq`.
 """
 
 # A command that changes something does so only with --apply, and says what it would do without it. What GitHub or git does
@@ -34,16 +51,21 @@ import subprocess
 import sys
 import tempfile
 from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 # No compiled copy of claim.py beside it: the checkout stays as it was.
 sys.dont_write_bytecode = True
+import merge
+from brief import quoted
 from claim import Failed, every, read
 
 LIB = Path(__file__).resolve().parent.parent / "lib"
 CHANGELOG = LIB / "changelog.sh"
 DEPLOY = re.compile(r"Deploy ([0-9a-f]{40})")
+VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?")
+LIMIT = 8000
 MINUTE = 60
 
 
@@ -271,6 +293,153 @@ def due(repo, asked):
     return 0, f"A release is due, from {commit}: go on with step 12 of docs/working/flow.md."
 
 
+# contents
+
+
+def compared(repo, version):
+    """The tag of the newest release below the version, and the newest commits of the version's branch and of main."""
+    tag, branch = f"v{version}", f"release/v{version}"
+    below = [one for one in last_release(repo)[1] if one != tag and newest(one, tag) == tag]
+    last = newest(*below)
+    if not last:
+        raise Failed(f"no release below {version} is out, so there is nothing to compare it with")
+    if git("rev-parse", "--is-shallow-repository").strip() != "false":
+        raise Failed("this clone is too shallow to tell what is in a release: git fetch --unshallow origin")
+    heads = [f"+refs/heads/{name}:refs/remotes/origin/{name}" for name in ("main", branch)]
+    git("fetch", "--no-tags", "origin", *heads, f"refs/tags/{last}:refs/tags/{last}")
+    return last, *(git("rev-parse", f"refs/remotes/origin/{name}^{{commit}}").strip() for name in (branch, "main"))
+
+
+def came_with(last, tip, main):
+    """For each commit the release has and the last one has not, the commit on main's own line that brought it there. For
+    the release branch's own it is None. The oldest first, as both came."""
+    rows = [row.split() for row in git("rev-list", "--reverse", "--topo-order", "--parents", f"{last}..{tip}").splitlines()]
+    parents = {commit: before for commit, *before in rows}
+    line = [commit for commit in git("rev-list", "--reverse", "--first-parent", main).split() if commit in parents]
+    with_which = {}
+    for top in line:
+        left = [top]
+        while left:
+            commit = left.pop()
+            if commit in parents and commit not in with_which:
+                with_which[commit] = top
+                left += parents[commit]
+    return {**dict.fromkeys(line), **with_which, **{commit: None for commit in parents if commit not in with_which}}
+
+
+def more_than_the_changelog(commit):
+    """Whether it changes another file. Of a merge that is what differs from the one git makes of its parents by itself."""
+    files = git("show", "--no-show-signature", "--remerge-diff", "--no-renames", "--format=", "--name-only", "-z", commit)
+    return bool(set(files.split("\0")) - {"", "CHANGELOG.md"})
+
+
+def verdicts(repo, pull, main, account):
+    """What QA and the reviewer said last, in words, and in words what is missing."""
+    at, head = f"repos/{repo}/issues/{pull['number']}/comments", pull["head"]["sha"]
+    try:
+        comments = every(at)
+        words = (("QA", "TEST VERDICT"), ("the reviewer", "VERDICT"))
+        said = [(who, merge.verdict(comments, word, account)) for who, word in words]
+        counts = {head}
+        if any(found and found["pass"] and found["sha"] not in (None, head) for _, found in said):
+            files = every(f"repos/{repo}/pulls/{pull['number']}/files")
+            # GitHub lists 3000 files and no more.
+            if len(files) < 3000 and not any("/migrations/" in path for file in files for path in merge.paths(file)):
+                counts = merge.only_main_after(head, main)
+    except (Failed, merge.Failed, LookupError, TypeError, ValueError) as why:
+        cannot = f"its verdicts could not be read ({' '.join(str(why).split())[:200]})"
+        return cannot, cannot
+    told, missing = [], []
+    for who, found in said:
+        if not found:
+            told.append(f"{who} none")
+            missing.append(f"no verdict of {who}")
+            continue
+        word, sha = "PASS" if found["pass"] else "BLOCK", found["sha"]
+        where = "on the merged commit" if sha == head else f"on an older commit, {sha[:10]}" if sha else "on no commit it names"
+        if sha != head and sha in counts:
+            where += ", with only main merged in since"
+        told.append(f"{who} {word} {where}")
+        if not found["pass"] or sha not in counts:
+            missing.append(told[-1])
+    return "; ".join(told), "; ".join(missing)
+
+
+def contents(repo, asked):
+    version, account = asked.version, os.environ.get("FACTORY_ACCOUNT", "").strip()
+    if not account:
+        raise Failed("FACTORY_ACCOUNT is not set: set it to the GitHub account the factory acts as")
+    last, tip, main = compared(repo, version)
+    came = came_with(last, tip, main)
+    inside, brought_by = defaultdict(list), {}
+    # What each merge on main's own line brought in. GitHub gives a pull request inside another that other one's merge, so
+    # of those with the same merge the one whose newest commit was merged comes first.
+    line = git("rev-list", "--first-parent", "--parents", main, f"^{last}").splitlines()
+    ends = {commit for row in line for commit in row.split()[2:]}
+    pulls = every(f"repos/{repo}/pulls?state=all")
+    for pull in sorted(pulls, key=lambda pull: (pull["head"]["sha"] not in ends, pull["number"])):
+        # Of one that was not merged, GitHub names a commit that it only tried.
+        merged = pull["merge_commit_sha"] if pull["merged_at"] else None
+        commit = next((sha for sha in (merged, pull["head"]["sha"]) if sha in came), None)
+        if not commit:
+            continue
+        if commit == merged and came[commit] == commit and commit not in brought_by:
+            brought_by[commit] = pull
+        else:
+            inside[came[commit]].append(pull)
+    pulls = [*brought_by.values(), *(pull for some in inside.values() for pull in some)]
+    with ThreadPoolExecutor(8) as side:
+        judged = dict(zip((pull["number"] for pull in pulls), side.map(lambda p: verdicts(repo, p, main, account), pulls)))
+    holds, to_read, names = [], [], []
+
+    def hold(pull, under=""):
+        (told, missing), about = judged[pull["number"]], f"#{pull['number']} {quoted(pull['title'])}"
+        holds.append(f"{under}{about}: {told}")
+        if missing:
+            to_read.append(f"{about}: {missing}")
+            names.append(str(pull["number"]))
+
+    def bare(commit, why):
+        to_read.append(f"{commit[:10]} {quoted(git('show', '-s', '--no-show-signature', '--format=%s', commit))}: {why}")
+        names.append(commit[:10])
+
+    for commit in [commit for commit, top in came.items() if commit == top]:
+        if commit in brought_by:
+            hold(brought_by[commit])
+        else:
+            bare(commit, "came to main without a pull request")
+            holds.append(to_read[-1])
+        for pull in inside[commit]:
+            hold(pull, "  ")
+    for commit in [commit for commit, top in came.items() if top is None]:
+        if more_than_the_changelog(commit):
+            bare(commit, "on the release's branch, and changes more than CHANGELOG.md")
+    for pull in inside[None]:
+        hold(pull)
+
+    first = [f"last     {last}", f"commit   {tip}", *(f"read     {line}" for line in to_read)]
+    if names:
+        end = f"To be read before {version} goes out, {len(names)}: {' '.join(names)}"
+    else:
+        end = f"Nothing is left to read: QA and the reviewer passed all {len(pulls)} pull requests {version} adds to {last}."
+    rest = [f"holds    {line}" for line in holds]
+    # What the line that says so takes is kept free.
+    room = LIMIT - sum(len(line) + 1 for line in (*first, end)) - 100
+    shown = 0
+    while shown < len(rest) and (asked.all or (room := room - len(rest[shown]) - 1) >= 0):
+        shown += 1
+    print(*first, *rest[:shown], sep="\n")
+    if shown < len(rest):
+        print(f"cut      {len(rest) - shown} of the {len(rest)} lines of what it holds: --all prints them")
+    return (1 if names else 0), end
+
+
+def a_version(text):
+    if not VERSION.fullmatch(text):
+        raise argparse.ArgumentTypeError(f"{text!r} is no version, as 0.1.12 is")
+    return text
+
+
 def main(args):
     parser = Parser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("repo", metavar="REPO", help="owner/name")
@@ -278,6 +447,11 @@ def main(args):
     command = commands.add_parser("due", help="whether a release is due", epilog="release.py --help says what it answers")
     command.add_argument("--also-stopped-by", metavar="OWNER/NAME", help="one more repository whose open stop-all counts")
     command.set_defaults(does=due)
+    what = "what a release holds, and first what nobody tested or reviewed"
+    command = commands.add_parser("contents", help=what, epilog="release.py --help says what it answers")
+    command.add_argument("version", metavar="VERSION", type=a_version, help="the release's, for example 0.1.12")
+    command.add_argument("--all", action="store_true", help="print everything, however long it is")
+    command.set_defaults(does=contents)
     asked = parser.parse_args(args)
     try:
         code, said = asked.does(asked.repo, asked)

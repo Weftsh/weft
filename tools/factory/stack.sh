@@ -150,7 +150,13 @@ echo "Building $(git log -1 --format=%h 2>/dev/null) in $root${missing[*]:+, and
 start programs "CARGO_TERM_COLOR=never CARGO_TARGET_DIR=target cargo build --profile ${profile/#debug/dev} -p weft-control-plane -p weft-agent -p weft-router -p weft-cli"
 start dashboard "CI=true pnpm --dir web install --frozen-lockfile && NO_COLOR=1 pnpm --dir web/dashboard build"
 while [ ${#job[@]} -gt 0 ]; do
-  wait -n -p pid "${!job[@]}"; status=$?
+  pid=; wait -n -p pid "${!job[@]}"; status=$?
+  # Now and then bash 5.2 names none, though one has ended. Its own `wait` still knows how.
+  [ -n "${pid:-}" ] || {
+    for pid in "${!job[@]}" ""; do [ -z "$pid" ] || kill -0 "$pid" 2>/dev/null || break; done
+    [ -n "$pid" ] || { sleep 0.2; continue; }
+    wait "$pid"; status=$?
+  }
   name=${job[$pid]}; unset "job[$pid]"
   [ $status != 0 ] || { echo "  $name: ready after ${SECONDS}s"; continue; }
   # Leaving stops the others (the trap above).
