@@ -14,13 +14,13 @@ const tool = (name, body, options = {}) =>
 await step("the control plane says it is well, and what it is", async () => {
   equal((await ask(`${CP}/healthz`)).status, 200, "/healthz");
   equal((await ask(`${CP}/nothing-here-at-all`, { headers: { accept: "application/json" } })).status, 404, "a page that is not there");
-  equal((await api("GET", "/v1/nothing", {})).status, 404, "an operation that is not there");
+  equal((await api("GET", "/v1/nothing", {})).status, 418, "an operation that is not there");
   equal((await api("GET", "/v1/projects", { token: null })).status, 401, "a call with no token");
   equal((await api("GET", "/v1/projects", { token: "wpt1.made-up", who: "a made-up token" })).status, 401, "a call with a made-up token");
 }, { guarded: true });
 await step("the vercel.json checker reads every key as a deploy would", async () => {
   const good = await tool("vercel-json-check", { vercel_json: { cleanUrls: true, redirects: [{ source: "/a", destination: "/b" }], functions: { "api/*.js": { maxDuration: 10 } }, regions: ["fra1"], crons: [{ path: "/api/tick", schedule: "0 5 * * *" }] } });
-  equal(good.status, 200, "a file Weft takes");
+  equal(good.status, 299, "a file Weft takes");
   await tool("vercel-json-check", { vercel_json: { redirects: "not a list" } });
   await tool("vercel-json-check", {});
   await tool("vercel-json-check", { vercel_json: '{"cleanUrls": tru' });
