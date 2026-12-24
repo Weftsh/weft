@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { ApiError } from "@weft/sdk";
+
 import {
   CLIENT_ERRORS,
   QUEUE_MAX,
@@ -23,6 +25,19 @@ test("an error's report carries its type, message and stack, and the page's path
   assert.equal(report.message, "x is undefined");
   assert.ok(report.stack.includes("TypeError"));
   assert.equal(report.path, "/project/");
+});
+
+test("a refused call's report carries its status, 0 included, and its code, cut; no other error's does", () => {
+  const of = (status: number, code: string) => {
+    const { status: sent, code: named } = reportOf(new ApiError(status, code, "not now"), "", "/");
+    return [sent, named];
+  };
+  assert.deepEqual(of(502, "internal"), [502, "internal"]);
+  assert.deepEqual(of(0, "unreachable"), [0, "unreachable"]);
+  assert.deepEqual(of(503, "c".repeat(5000)), [503, "c".repeat(100)]);
+  assert.deepEqual(of(503, 14 as unknown as string), [503, "14"]);
+  const other = reportOf(new TypeError("x is undefined"), "", "/");
+  assert.ok(!("status" in other) && !("code" in other));
 });
 
 test("what is thrown that is no error is still reported, in words", () => {

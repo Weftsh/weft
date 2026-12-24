@@ -277,6 +277,41 @@ Feature: Servers scale with load
     And it prints "srv_b has 85% of its memory set aside and srv_c 12%: moving an app evens them out"
     And it does not print "held at the limit"
 
+  Scenario: At the limit, with a server nearly empty and nothing that can move there, Weft says why and what would help
+    Given I ran `weft clouds connect hetzner --region fsn1 --max-servers 1` with the hetzner token "provider-token"
+    And I ran `weft servers create hetzner`
+    And the server Weft made, with 1024 MB, runs shop and blog
+    And I ran `weft domains add shop shop.example`
+    And another server, srv_c, with 4096 MB and 2 processors calls in
+    And I ran `weft servers label srv_c preview`
+    When I run `weft clouds list`
+    Then it prints "hetzner is at its limit of 1: Weft adds no servers"
+    And under it, indented, it says why apps stay, where <made> is the server Weft made:
+      """
+      srv_c has 100% of its memory free, and nothing can move there.
+      shop's production stays on <made>, because shop.example points at that server's address, and no other server takes productions.
+      srv_c takes only previews. `weft servers label srv_c prod,preview` lets production go there too.
+      """
+    When I run `weft clouds list --json`
+    Then its JSON has the same sentences
+    When I run `weft projects create docs --repo acme/docs`
+    And I run `weft deploy docs`
+    And the autoscaler looks at the pool
+    And I run `weft activity`
+    Then it prints "autoscaler: held at the limit of 1 server in hetzner"
+    And the reason has the same sentences
+    When I run `weft servers label srv_c prod,preview`
+    And I run `weft clouds list`
+    Then it does not print "nothing can move there"
+    When I run `weft domains add blog blog.example`
+    And I run `weft clouds list`
+    Then under it, indented, it says why apps stay, where <made> is the server Weft made:
+      """
+      srv_c has 100% of its memory free, and nothing can move there.
+      shop's production stays on <made>, because shop.example points at that server's address. `weft servers drain <made>` moves it, and says which record to change.
+      """
+    And running that drain empties the server Weft made
+
   Scenario: Only previews move to an empty server labelled for previews
     Given I ran `weft clouds connect hetzner --region fsn1 --max-servers 2` with the hetzner token "provider-token"
     And srv_a, with 1536 MB, runs shop and blog

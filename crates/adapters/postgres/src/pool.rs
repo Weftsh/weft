@@ -49,12 +49,32 @@ pub(crate) async fn locked(
     stores: &PgStores,
 ) -> Result<sqlx::Transaction<'static, sqlx::Postgres>, ServerStoreError> {
     let mut tx = stores.pool.begin().await.map_err(unavailable)?;
+    lock(&mut tx).await?;
+    Ok(tx)
+}
+
+async fn lock(tx: &mut sqlx::Transaction<'static, sqlx::Postgres>) -> Result<(), ServerStoreError> {
     sqlx::query("SELECT pg_advisory_xact_lock($1)")
         .bind(POOL)
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await
         .map_err(unavailable)?;
-    Ok(tx)
+    Ok(())
+}
+
+/// As `locked`, to write a placement, a move or a spread of `project`: none once the project was deleted (decision
+/// 0193). Its row is held before the pool's lock, so nobody waits for that while a deletion runs.
+pub(crate) async fn locked_for(
+    stores: &PgStores,
+    project: &ProjectId,
+) -> Result<Option<sqlx::Transaction<'static, sqlx::Postgres>>, ServerStoreError> {
+    let mut tx = stores.pool.begin().await.map_err(unavailable)?;
+    if !crate::project_deletion::held(&mut tx, project).await.map_err(unavailable)? {
+        tx.rollback().await.map_err(unavailable)?;
+        return Ok(None);
+    }
+    lock(&mut tx).await?;
+    Ok(Some(tx))
 }
 
 async fn standing_of(
@@ -72,13 +92,14 @@ async fn standing_of(
     .transpose()
 }
 
-/// Records `placement` where the app has none, its server stands active and, unless `regardless`, has the room.
+/// Records `placement` where the app has none, its project was not deleted, its server stands active and, unless
+/// `regardless`, has the room.
 pub(crate) async fn place(
     stores: &PgStores,
     placement: Placement,
     regardless: bool,
 ) -> Result<Option<Placement>, ServerStoreError> {
-    let mut tx = locked(stores).await?;
+    let Some(mut tx) = locked_for(stores, &placement.project).await? else { return Ok(None) };
     let existing: Option<PlacementRow> = sqlx::query_as(concat!(
         "SELECT ",
         placement_columns!(),

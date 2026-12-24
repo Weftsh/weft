@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use weft_domain::{FirewallChange, Project, ProjectId, ProjectSlug, RepoRef, RootDirectory, TeamId};
@@ -7,9 +8,9 @@ use weft_ports::{FirewallChanged, ProjectStore, ProjectStoreError, Settings};
 use crate::lock;
 
 /// Projects in memory, keyed by (team, name) so uniqueness is checked and enforced under one lock. Every clone is the
-/// same store.
+/// same store. `fail` makes finding one by its scope or id, and listing a team's, fail, as a database out of reach.
 #[derive(Debug, Clone, Default)]
-pub struct MemoryProjects(pub(crate) Arc<Mutex<BTreeMap<(TeamId, ProjectSlug), Project>>>);
+pub struct MemoryProjects(pub(crate) Arc<Mutex<BTreeMap<(TeamId, ProjectSlug), Project>>>, Arc<AtomicBool>);
 
 impl ProjectStore for MemoryProjects {
     async fn create(&self, project: Project) -> Result<(), ProjectStoreError> {
@@ -27,10 +28,12 @@ impl ProjectStore for MemoryProjects {
     }
 
     async fn by_scope(&self, scope: &str) -> Result<Option<Project>, ProjectStoreError> {
+        self.reached()?;
         Ok(lock(&self.0).values().find(|p| weft_domain::project_scope(&p.id) == scope).cloned())
     }
 
     async fn by_id(&self, id: &ProjectId) -> Result<Option<Project>, ProjectStoreError> {
+        self.reached()?;
         Ok(lock(&self.0).values().find(|p| p.id == *id).cloned())
     }
 
@@ -41,6 +44,7 @@ impl ProjectStore for MemoryProjects {
     }
 
     async fn list(&self, team: &TeamId) -> Result<Vec<Project>, ProjectStoreError> {
+        self.reached()?;
         Ok(lock(&self.0).iter().filter(|((t, _), _)| t == team).map(|(_, p)| p.clone()).collect())
     }
 
@@ -184,6 +188,18 @@ impl ProjectStore for MemoryProjects {
 }
 
 impl MemoryProjects {
+    /// Makes those reads fail (`true`), or work again (`false`).
+    pub fn fail(&self, failing: bool) {
+        self.1.store(failing, Ordering::SeqCst);
+    }
+
+    fn reached(&self) -> Result<(), ProjectStoreError> {
+        if self.1.load(Ordering::SeqCst) {
+            return Err(ProjectStoreError::Unavailable("the fake projects were told to fail".to_owned()));
+        }
+        Ok(())
+    }
+
     /// Forgets the team's project `name`, for deleting it (decision 0193); `None` when the team has none.
     pub fn forget_project(&self, team: &TeamId, name: &ProjectSlug) -> Option<Project> {
         lock(&self.0).remove(&(team.clone(), name.clone()))

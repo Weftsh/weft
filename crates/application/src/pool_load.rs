@@ -214,7 +214,8 @@ fn apps_on(
             name: name(minutes, project, environment),
             memory_mb,
             movable: false,
-            passed_over: false,
+            pinned_by: None,
+            passed_over: None,
             may_spread: may_spread(project, environment, minutes, whereabouts),
             spread: false,
             requests,
@@ -224,6 +225,7 @@ fn apps_on(
     };
     let placed = whereabouts.placements.iter().filter(|p| &p.server == server).map(|placement| AppLoad {
         movable: movable(placement, whereabouts),
+        pinned_by: pinned_by(placement, whereabouts),
         ..line(&placement.project, placement.environment, placement.memory_mb)
     });
     let spreads = whereabouts.spreads.iter().filter(|s| &s.server == server && s.phase.runs());
@@ -267,10 +269,15 @@ fn name(minutes: &Minutes, project: &ProjectId, environment: EnvTarget) -> Strin
 
 /// Whether the autoscaler may move it: not a production a custom domain pins (decision 0071), and not moving now.
 fn movable(placement: &Placement, whereabouts: &Whereabouts) -> bool {
-    let pinned =
-        placement.environment == EnvTarget::Production && whereabouts.pinned.contains_key(&placement.project);
     let moving = whereabouts.moving.iter().any(|m| m.phase.in_flight() && m.of(placement));
-    !pinned && !moving
+    pinned_by(placement, whereabouts).is_none() && !moving
+}
+
+/// The first by name of the custom domains that pin it to its server (decision 0071).
+fn pinned_by(placement: &Placement, whereabouts: &Whereabouts) -> Option<String> {
+    let domains = whereabouts.pinned.get(&placement.project);
+    let pinning = domains.filter(|_| placement.environment == EnvTarget::Production)?;
+    pinning.iter().map(|domain| domain.as_str()).min().map(str::to_owned)
 }
 
 #[cfg(test)]

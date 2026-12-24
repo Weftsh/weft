@@ -119,7 +119,8 @@ what the merge ships before a release. The Release workflow refuses a commit tha
 cannot wait for that is started with a reason in `unwalked`, which its notes then hold.
 
 What takes another machine, a public name or real time stays a flow run by hand: an install over SSH (11, 41, 42), an
-upgrade with the suites' own releases (101, 102), load (103), snapshots (31), edge mode (74).
+upgrade with the suites' own releases (101, 102), load (103), snapshots (31), edge mode (74), servers evened
+out (203).
 
 ## What is deployed
 
@@ -338,8 +339,10 @@ or the dashboard done. Nothing of it is counted: the browser cannot reach the an
 | 197 | What production is served by while its server builds the preview it was pointed at (decision 0222): `tools/e2e/promoted.sh`, this build's control plane in memory, srv_a labelled `prod` and srv_b `preview`, each with a router, apps as plain processes, shop's build held to 10 s, and a visitor asking production ten times a second. v2, built on srv_b, promoted: "srv_a serves it once it has its build" and not "now serves", and every request answered, by v1 and then by v2; `weft rollback shop`: "now serves", v1 at once, 41 of 41; v3, which srv_a could not build, promoted: "srv_a could not build it and tries again; until it can, it goes on serving rev_…" with why ("`npm run build` exited with 1: the registry refused shop's packages") in `weft deployments list`, once in the activity log and in the dashboard's Deployments tab at 1280 and 375 px, v1 served throughout, and v3 once srv_a could build it: 859 of 859; v4 promoted and shop made private 2 s later: 404 to the next request, and v4 to nobody | 2026-12-22 | Pass |
 | 198 | A promoted preview built again as production's (decision 0248): `tools/e2e/promoted.sh` (every request answered 200 through a promote, a rollback, a promote whose build srv_a refused and one asked again, 356 of 356, and 404 once shop was private), then `up.sh`'s stack with Postgres and acme/shop. `weft promote shop <the preview>`: "building feature/login again as production's"; once live, production's GREETING, and a queued job "with its own key", where it was "another key" before. The app's own enqueue 200 with production's key, 403 with the preview's. `weft app-key rotate shop` deployed feature/login again: the old key 401, the new 200, the next job "with its own key"; after `weft rollback shop`, "holds a key rotated since". The preview kept its own address. One deployed from a folder was refused, with what to do. Production pointed at the preview itself in the database, as before: `weft app-key show` said it holds no current key, and promoting it again ended that. The Deployments tab at 1280 and 375 px, nothing sideways. Apps as plain processes | 2026-12-23 | Pass |
 | 199 | An app moves off a full server onto an empty one to even them out (decision 0246): the e2e stack on Postgres (`WEFT_RUNTIME=processes WEFT_E2E_MEMORY_MB=1024 WEFT_E2E_HTTPS=1 WEFT_PUBLIC_ADDRESS=127.0.0.1 tools/e2e/up.sh`), shop and site filling srv_a, and srv_b (2048 MB), a second real agent and router at 127.0.0.2, empty; Hetzner's stand-in connected with `--max-servers 2`. In `dry-run` the activity said "would move an app off srv_a to srv_b" and nothing moved. Turned on at 14:26:30, by 14:27:00 "moving shop's production from srv_a to srv_b", "srv_a has 100% of its memory set aside and srv_b 0%: moving an app evens them out"; by 14:27:12 it was handed over (512/1024 and 512/2048 MB). Both apps were asked every second for 7.5 minutes, at srv_a's router throughout and at whichever address Weft's DNS gave: all 456 requests each at srv_a and all 453 each by DNS were answered 200, shop's slowest in 10.2 s, held while it changed servers. Past the cooldown nothing else moved | 2026-12-23 | Pass |
+| 203 | Apps spread over three servers at the limit, and deploys that do not wait (decisions 0246, 0094 and 0247): `tools/e2e/spread.sh`, main at e8d24a8f on Postgres, three servers in the Hetzner stand-in with `--max-servers 3`, each a real agent and router, moto's bucket. Two servers with four productions each and one with none: autoscaling moved two apps, five minutes apart, to 1536, 1536 and 1024 MB of 2048, and then nothing in half an hour. Two new apps deployed at once: both builds began after 0.6 s, on two servers. An app whose server was at a build of a minute: built on another server after 0.5 s and put live by its own; without a bucket after 60.3 s, once the long build was done. All 18,507 requests, one a second for each app, answered 200. The empty server labelled `preview`: nothing moved in twelve minutes. v0.1.11: both new apps on one server, the second's build after 21.3 s, and the app behind the long build after 60.7 s | 2026-12-24 | Pass |
 | 200 | Every app answers at the edge address while agents are cut off (decision 0086): `tools/e2e/edge.sh`, this build's control plane on Postgres, three servers in the Hetzner stand-in, each a real agent and router in a network of its own, one app on each, asked over HTTPS every second. The holder's and the standby's agents cut off for four minutes: nothing moved. For longer than five: the third server took the address and, its own agent cut off at once, passed on for the other two. All agents back: nothing moved. 828 of 828 requests for each app answered, and the access logs name the visitor. The holder and the standby stopped altogether, run five times: the third took the address after 85 s and its own app answered at once; the other two, started there after 35 s, had no certificate until 48 s after the move (#477) | 2026-12-23 | Pass but for the last, a fault that is open as #477 |
 | 201 | An app deployed from a folder moves and fails over (decision 0096): this build's control plane in memory, a moto bucket, srv_a at 127.0.0.1 and srv_b at 127.0.0.2, each a real agent and router, apps as plain processes, each project's branch holding another app than the folder. shop, from a folder, on srv_a; `weft servers drain srv_a` with a visitor there ten times a second: 132 of 132 answered 200 "shop, from my folder", srv_b's log "took the build from the team's bucket: nothing was cloned or built". Deployed anew on srv_b, whose agent, router and apps were then killed: srv_a answered the new one 43 s later. blog, its build deleted from the bucket, then srv_a drained: within a second `weft activity` said "stopped moving blog's production to srv_b: it stays on srv_a", as "the bucket does not hold it", and srv_a went on answering. Neither agent cloned anything | 2026-12-23 | Pass |
+| 202 | An account at its limit says why its apps stay (decision 0254): the e2e stack on Postgres (`WEFT_RUNTIME=processes WEFT_E2E_MEMORY_MB=2048 tools/e2e/up.sh`), shop and site on srv_a, srv_b (4096 MB), a second real agent, empty; Hetzner's stand-in connected with `--max-servers 1` and one server made. With srv_b labelled `build`, `weft clouds list` said "srv_b has 100% of its memory free, and nothing can move there." and that it only builds; labelled `preview`, with a domain on srv_a's address and site's preview deployed from a folder, the domain, the label and the folder. `--json` had the same list. Labelled `prod,preview` it said nothing; with autoscaling off, that alone. An agent started as the server Weft made (300 MB) and one production more than fits: `weft activity` had "held at the limit of 1 server in hetzner" with the same sentences. The Servers page in Chrome at 1280 and 375 px, with one reason and with three, a domain of 59 characters among them: nothing scrolled sideways. The drain is named only where it empties the server: walked again on 2026-12-24 with srv_b labelled `preview` and a domain on shop, the line ended "and no other server takes productions.", with no drain in it, and `weft servers drain srv_a` was refused (exit 6: "site's production fits on no other server"); labelled `prod,preview`, with a domain on site too, it named that drain, which then moved both, named the record to change and left srv_a at 0/2048 MB | 2026-12-24 | Pass |
 
 ### 1. A static site
 
@@ -6134,3 +6137,59 @@ or token from 95.217.0.251", the visitor's own address.
 other `WRONG` is something new.
 
 Last run 23 December 2026: see row 200.
+
+### 203. Apps spread over three servers at the limit, and deploys that do not wait
+
+A team whose cloud account runs all the servers its limit allows, two of them full and one empty (decision 0246), and what a
+deploy waits for there (decisions 0094 and 0247). `tools/e2e/spread.sh` starts from nothing, on `up.sh`'s stack without
+srv_a:
+
+```sh
+cargo build -p weft-control-plane -p weft-agent -p weft-router -p weft-cli
+sudo env "PATH=$PATH" tools/e2e/spread.sh evens     # steps 1 to 6, about forty minutes
+sudo env "PATH=$PATH" tools/e2e/spread.sh labels    # step 7, about thirteen
+sudo env "PATH=$PATH" tools/e2e/spread.sh deploys   # steps 4 to 6 alone, about three, the third server being empty
+sudo env "PATH=$PATH" WEFT_E2E_PROFILE=v0.1.11 tools/e2e/spread.sh deploys   # the same of a release, unpacked in target/v0.1.11
+```
+
+It needs root, Postgres and port 80, wipes `$WEFT_E2E` first, prints each command and what came back, says `ok` or `WRONG` of
+each thing that must hold, and exits 1 if one did not. `KEEP=1` leaves it all up, `tools/e2e/spread.sh down` stops it.
+Nothing of Weft's is shortened: the walk waits the five minutes between two moves, and no app has to move twice, so the 24
+hours an app rests never come into it.
+
+- **The servers** are made with `weft servers create hetzner` in the stand-in, connected with `--max-servers 3`, and each
+  boots with the id and the key it was made with: this build's agent and router at 127.0.0.1, .2 and .3
+  (`WEFT_E2E_CLOUD_NET=127.0.0`), the router on port 80, 2048 MB each, which is four productions. Their apps and builds are
+  plain processes (`WEFT_RUNTIME=processes`).
+- **The bucket** is moto's, on :5056, as in flow 81.
+- **The apps** are Node servers whose build says when it began and takes as long as the step wants: a minute for the long one.
+  Seconds after `weft deploy` are counted to that line in the build's log, so they hold for any release.
+- **The visitors** ask each app every second to the end (`tools/e2e/ask.py`): the first ones from when all of them are live,
+  which is before the third server is made, a new one from when it is. They ask over HTTP, where Weft's DNS says the app is,
+  looked up again once that answer has run out. Over HTTPS a move is not walked here (#610).
+
+What each step shows, and what came back:
+
+| Step | What came back |
+| --- | --- |
+| 1. A third server, empty, beside two with four productions each (2048/2048 MB); then `weft clouds scaling hetzner on` | cedar went from server 2 to server 3 within 25 seconds, and maple from server 1 five minutes later: 1536, 1536 and 1024 MB of 2048, no two servers 30 points apart. At no look was more than one move under way. `weft activity` had both, "autoscaler: moving cedar's production from srv_... to srv_...", "srv_... has 100% of its memory set aside and srv_... 0%: moving an app evens them out", and for maple 25% |
+| 2. Every app asked every second, through steps 1 to 6 | 18,507 requests: 2,282 for each of the eight apps, 126 for oak and 125 for pine, the two that came in step 4. All 18,507 were answered 200 by the app's own page. The slowest took 9.5 s, to maple, and 9.3 s, to cedar: each held while its app changed servers. No other app had one over 30 ms |
+| 3. Autoscaling on for half an hour more | Nothing moved, and `weft activity` had no other move |
+| 4. `weft deploy oak` and `weft deploy pine` at the same moment, each build taking 20 s | oak was built and started on server 3, pine on server 2 |
+| 5. `weft deploy birch` on server 1, a build of 60 s, and then `weft deploy elm`, which runs there too | elm's log: "built ahead on srv_... and kept in the team's bucket, for the server that runs it", server 2, and once birch was live, on server 1, "took the build from the team's bucket: nothing was cloned or built". Both answered v2, and both still ran on server 1 |
+| 6. `weft storage disconnect`, and step 5 again | `weft deployments list elm`: "waiting for a server: srv_... is building birch, and this build is next in line. With a bucket connected (`weft storage connect`), srv_... could build it now". It was built on server 1 when birch's was done |
+| 7. As step 1, the empty server labelled `preview` before autoscaling is on | Nothing moved in twelve minutes, over twice the wait between two moves, and `weft activity` had no move. All 5,808 requests to the eight apps were answered |
+
+How long after `weft deploy` a build began, against v0.1.11, which has none of #320, #322 and #324:
+
+| | This tree | v0.1.11 |
+| --- | --- | --- |
+| Step 4, from `deploys`: two servers with three apps each and one with none | 0.6 s and 0.6 s, on two servers | 0.5 s and 21.3 s: both on the empty server, one after the other |
+| Step 4, from `evens`: three, three and two apps | 0.6 s and 0.6 s, on two servers | 0.5 s and 0.5 s, on two servers too, with eight apps deployed onto three servers: it does not even servers out itself |
+| Step 5 | 0.5 s, on another server | 60.7 s, on its own once the long build was done |
+| Step 6, no bucket | 60.3 s | 59.5 s |
+
+On v0.1.11 `deploys` says `WRONG` three times, as it must: "they start on two servers", "it was built meanwhile" and
+"server 1 built nothing of it".
+
+Last run 24 December 2026: see row 203.

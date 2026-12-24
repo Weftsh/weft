@@ -69,9 +69,16 @@ fn bad_request() -> Response {
         .into_response()
 }
 
-pub(super) async fn session<S: Stores>(state: &AppState<S>, headers: &HeaderMap) -> Option<SignedIn> {
-    let token = cookies::read(headers, SESSION, &state.public_url)?;
-    state.accounts().signed_in(token).await.ok().flatten()
+/// Who the browser is signed in as, or `None` for nobody: no cookie, or a session that has ended. One that could not be
+/// read is neither, and each page answers that it could not look.
+pub(super) async fn session<S: Stores>(
+    state: &AppState<S>,
+    headers: &HeaderMap,
+) -> Result<Option<SignedIn>, AccountError> {
+    match cookies::read(headers, SESSION, &state.public_url) {
+        Some(token) => state.accounts().signed_in(token).await,
+        None => Ok(None),
+    }
 }
 
 /// `GET /v1/auth/cli?port=&state=&challenge=`: sign in first if needed, then ask the person to confirm.
@@ -86,9 +93,13 @@ pub(super) async fn confirm<S: Stores>(
     let CliAsked { port, state: cli_state, challenge } = &asked;
     let with_challenge = challenge.as_ref().map(|c| format!("&challenge={c}")).unwrap_or_default();
     let here = format!("/v1/auth/cli?port={port}&state={cli_state}{with_challenge}");
-    let Some(signed_in) = session(&state, &headers).await else {
-        let to = format!("/v1/auth/github?next={}", query_value(&here));
-        return (StatusCode::SEE_OTHER, [(header::LOCATION, to)]).into_response();
+    let signed_in = match session(&state, &headers).await {
+        Ok(Some(signed_in)) => signed_in,
+        Ok(None) => {
+            let to = format!("/v1/auth/github?next={}", query_value(&here));
+            return (StatusCode::SEE_OTHER, [(header::LOCATION, to)]).into_response();
+        }
+        Err(error) => return unavailable(&error),
     };
     if let Some(first) = join::asked_first(&state, &signed_in.user, &here).await {
         return first;
@@ -119,12 +130,13 @@ pub(super) async fn grant<S: Stores>(
     let Some(asked) = cli.checked() else {
         return bad_request();
     };
-    let Some(signed_in) = session(&state, &headers).await else {
-        return (
-            StatusCode::UNAUTHORIZED,
-            page("Not signed in", "<p>Run <code>weft login</code> again.</p>"),
-        )
-            .into_response();
+    let signed_in = match session(&state, &headers).await {
+        Ok(Some(signed_in)) => signed_in,
+        Ok(None) => {
+            let again = "<p>Run <code>weft login</code> again.</p>";
+            return (StatusCode::UNAUTHORIZED, page("Not signed in", again)).into_response();
+        }
+        Err(error) => return unavailable(&error),
     };
     let account = signed_in.user.account();
     let login = account.login();
@@ -214,3 +226,7 @@ pub(super) async fn exchange<S: Stores>(
 #[cfg(test)]
 #[path = "cli_login_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "session_unread_tests.rs"]
+mod session_unread_tests;

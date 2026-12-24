@@ -127,6 +127,8 @@ test("draws points as the minutes they start, and asks a link for a period", () 
 
 test("says why a server's part is missing", () => {
   assert.equal(whyMissing(new ApiError(404, "router", "its router answered 404")), "its router answered 404");
+  const unreadable = "its router's answer could not be read";
+  assert.equal(whyMissing(new ApiError(0, "unreadable", unreadable)), unreadable);
   assert.equal(whyMissing(new TypeError("Failed to fetch")), "its router did not answer");
 });
 

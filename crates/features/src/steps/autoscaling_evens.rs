@@ -3,6 +3,7 @@
 
 use std::time::Duration;
 
+use cucumber::gherkin::Step;
 use cucumber::{given, then, when};
 use weft_contracts::{MissingBuild, MoveReached, MoveReport, Work};
 use weft_domain::{Move, TeamId};
@@ -143,4 +144,56 @@ async fn shows_apps_on(world: &mut Weft, count: usize, server: String) {
 fn prints_times(world: &mut Weft, text: String, times: usize) {
     let printed = &world.last().stdout;
     assert_eq!(printed.matches(&text).count(), times, "{printed}");
+}
+
+/// The sentences `weft clouds list` prints under an account at its limit, indented.
+async fn sentences(world: &mut Weft) -> Vec<String> {
+    let listed = weft(world, "weft clouds list", TOKEN).await;
+    let under = listed.stdout.lines().skip_while(|line| !line.contains(" is at its limit of ")).skip(1);
+    let said: Vec<String> = under.map_while(|line| line.strip_prefix("  ")).map(str::to_owned).collect();
+    assert!(!said.is_empty(), "{}", listed.stdout);
+    said
+}
+
+#[then("under it, indented, it says why apps stay, where <made> is the server Weft made:")]
+async fn says_why_apps_stay(world: &mut Weft, step: &Step) {
+    let text = step.docstring.clone().expect("this step needs a \"\"\" block");
+    let expected = text.trim().replace("<made>", &created(world));
+    assert_eq!(sentences(world).await, expected.lines().map(str::trim).collect::<Vec<_>>());
+}
+
+#[then("its JSON has the same sentences")]
+async fn json_has_them(world: &mut Weft) {
+    let listed: serde_json::Value = serde_json::from_str(&world.last().stdout).unwrap();
+    assert_eq!(listed[0]["stays"], serde_json::json!(sentences(world).await), "{listed}");
+}
+
+#[then("the reason has the same sentences")]
+async fn reason_has_them(world: &mut Weft) {
+    let said = sentences(world).await.join(" ");
+    let printed = &world.last().stdout;
+    assert!(printed.contains(&format!(". {said}\n")), "{printed} lacks {said}");
+}
+
+#[then("running that drain empties the server Weft made")]
+async fn the_drain_empties_it(world: &mut Weft) {
+    let made = created(world);
+    let drained = weft(world, &format!("weft servers drain {made}"), TOKEN).await;
+    assert_eq!(drained.code, 0, "{drained:?}");
+    let state = world.control_plane.clone().expect("the control plane is not running");
+    let mut moved = 0;
+    for _ in 0..6 {
+        // The next app goes once the one before it runs there and the server it left forwards no more.
+        if let Some(moving) = under_way(world).await {
+            assert_eq!(moving.from.as_str(), made);
+            arrives(world, &moving).await;
+            moved += 1;
+        }
+        cooled_down(world).await;
+        weft_control_plane::moving::step_every_team(&state).await;
+    }
+    assert_eq!(moved, 2, "both of its apps moved");
+    let listed = weft(world, "weft servers list", TOKEN).await.stdout;
+    let of_made = listed.lines().find(|line| line.starts_with(&format!("{made} ")));
+    assert!(of_made.is_some_and(|line| line.contains(" draining ") && line.contains(" 0/")), "{listed}");
 }

@@ -64,6 +64,31 @@ pub(super) async fn two_teams(state: &AppState<Postgres>, size: usize) -> String
     ours.jar
 }
 
+/// Leaves `octocat`'s account at its limit, with an empty server beside `size` that are three quarters full, and no app
+/// that may go there: it takes no previews, and each production, asked whether it may, came from a folder (decision 0254).
+pub(super) async fn at_its_limit(state: &AppState<Postgres>, size: usize) {
+    let id = TeamId::parse("team_octocat").unwrap();
+    let jar = cookie(&signed_in(state, "octocat").await);
+    let team = Team { state, app: router(state.clone()), login: "octocat", id, jar };
+    team.ask(Method::PUT, "clouds/hetzner/limit", Some(json!({"max_servers": "1"}))).await;
+    team.ask(Method::POST, "clouds/hetzner/servers", None).await;
+    team.add_server(size).await;
+    let small = AgentReport { memory_mb: Some(1_024), ..report() };
+    for i in 0..size {
+        let server = ServerId::parse(&format!("srv_octocat_{i}")).unwrap();
+        let now = Timestamp::from_millis(NOW);
+        assert!(state.servers.seen(&server, &team.id, &small, now).await.unwrap());
+        let project = state.projects().get(&team.id, &format!("app-{i}")).await.unwrap().id;
+        let environment = EnvTarget::Preview;
+        let previews = Placement { project, environment, server, memory_mb: 256, placed_at: now };
+        assert_eq!(state.servers.place(previews.clone()).await.unwrap(), Some(previews));
+    }
+    let listed = team.ask(Method::GET, "clouds", None).await;
+    let said = &listed[0]["stays"];
+    assert!(said[1].as_str().is_some_and(|s| s.contains("was deployed from a folder")), "{listed}");
+    assert!(said[2].as_str().is_some_and(|s| s.contains(" takes only production. ")), "{listed}");
+}
+
 struct Team<'a> {
     state: &'a AppState<Postgres>,
     app: Router,

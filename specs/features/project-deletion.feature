@@ -78,3 +78,16 @@ Feature: Deleting a project
     And I ran `weft projects create shop --repo acme/other`
     When the agent runs `weft deployments list shop`
     Then the command fails with exit code 4
+
+  Scenario: A server is drained though a request under way places a project of its that was just deleted
+    Given I ran `weft projects create docs --repo acme/docs`
+    And I ran `weft projects create shop --repo acme/shop`
+    And the repository acme/shop is an app that answers "hello"
+    And srv_1 with 1024 MB runs shop's production
+    And srv_2 with 1024 MB is connected
+    When I run `weft projects delete docs`
+    And a request that read docs before it was deleted places prj_1 on srv_1
+    And I run `weft servers drain srv_1`
+    Then the command succeeds
+    And it prints "Moving shop from srv_1 to srv_2."
+    And shop's production is served by srv_2

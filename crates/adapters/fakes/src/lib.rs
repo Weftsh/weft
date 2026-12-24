@@ -82,7 +82,7 @@ mod webhook_poster;
 mod webhooks;
 
 pub use abuse::{FakeReputation, MemoryAbuse};
-pub use accounts::MemoryAccounts;
+pub use accounts::{AccountRead, MemoryAccounts};
 pub use activity::MemoryActivity;
 pub use allowances::MemoryAllowances;
 pub use analytics::RecordingAnalytics;

@@ -68,6 +68,12 @@ Given("a gateway answers 502, and no word, for the list of servers", async ({ pa
   await page.route("**/v1/servers", (route) => route.fulfill({ status: 502 }));
 });
 
+Given("a Wi-Fi's sign-in page comes in place of the list of servers", async ({ page }) => {
+  await page.route("**/v1/servers", (route) =>
+    route.fulfill({ status: 200, contentType: "text/html", body: "<h1>Sign in to this Wi-Fi</h1>" }),
+  );
+});
+
 When("posting client errors fails", async ({ page }) => {
   state.clientErrorsDown = true;
   await page.route("**/v1/client-errors", async (route) => {
