@@ -68,8 +68,9 @@ push_paths() {
 # one that starts with `!` leaves it out. `**/` stands for any folders or none and `*` for anything, as these patterns
 # use them.
 starts_run() {
-  local patterns file pattern glob starts left_out
-  mapfile -t patterns < <(push_paths)
+  local patterns=() file pattern glob starts left_out
+  # Not `mapfile`: a Mac's bash, 3.2, has none.
+  while IFS= read -r pattern; do patterns+=("$pattern"); done < <(push_paths)
   [ "${#patterns[@]}" -gt 0 ] || return 0
   while IFS= read -r file; do
     starts=false
@@ -106,7 +107,8 @@ expects_run() {
 
 # The failed jobs and steps of run $1, and the lines of their logs that say what failed.
 say_what_failed() {
-  local job name steps log
+  local job name steps log esc
+  esc=$(printf '\033') # A Mac's sed does not know `\x1b`.
   api "repos/$repo/actions/runs/$1/jobs" \
     --jq '.jobs[] | select(.conclusion == "failure") | "\(.id)\t\(.name)\t\([.steps[] | select(.conclusion == "failure") | .name] | join(", "))"' |
     while IFS=$'\t' read -r job name steps; do
@@ -114,7 +116,7 @@ say_what_failed() {
       # The failed step's output alone (from its `##[group]Run` to the error), without timestamps, colours, or the
       # lines that only say a failure is above (the test run's, and the features runner's own panic).
       log=$(api "repos/$repo/actions/jobs/$job/logs" |
-        sed -E 's/^[0-9-]+T[0-9:.]+Z //; s/\x1b\[[0-9;]*m//g' |
+        sed -E 's/^[0-9-]+T[0-9:.]+Z //; s/'"$esc"'\[[0-9;]*m//g' |
         awk '/^##\[group\]Run /{n=0} {line[n++]=$0} /^##\[error\]/{for(i=0;i<n;i++) print line[i]; exit}' |
         grep -v -E '^error: test run failed|every_user_promise_in_specs_features_holds.* panicked|step\(s\) failed, ' || true)
       {

@@ -287,7 +287,7 @@ def of_pull(say, repo, number, item, account, side):
     say("facts", f"#{number}", *facts)
     if not closes:
         say("done", "The issue it closes", "Its text closes no issue (`Closes #N`).")
-    for n, issue, said in zip(closes, issues, settled, strict=False):
+    for n, issue, said in zip(closes, issues, settled):
         try:
             wanted(say, issue.result(), said.result(), account)
         except Missing:
@@ -302,7 +302,7 @@ def of_pull(say, repo, number, item, account, side):
     say("findings", "Open findings on a line", remarks(findings))
     say("others", "Unanswered comments of others on a line", remarks([c for c in remarked if not ours(c, account)]))
     failed, over = checked(say, runs.result())
-    shared = overlap(files.result(), [(p, t.result()) for p, t in zip(rest, theirs, strict=True)])
+    shared = overlap(files.result(), [(p, t.result()) for p, t in zip(rest, theirs)])
     say("overlap", "Other open pull requests that change the same files", shared)
     total = f"{pull['changed_files']} files, +{pull['additions']} -{pull['deletions']}"
     say("files", f"Changed: {total}", by_folder(files.result(), pull["changed_files"]))

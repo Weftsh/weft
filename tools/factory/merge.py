@@ -29,6 +29,8 @@ FACTORY_ACCOUNT is the GitHub account the factory acts as: only its verdicts cou
 # It merges by the commit's name, and GitHub refuses when that is no longer the newest one. The order of the calls is
 # specs/tla/FactoryMerge.tla: change that first.
 
+from __future__ import annotations  # `str | None` in a class, on a Mac's own Python 3.9
+
 import argparse
 import json
 import os

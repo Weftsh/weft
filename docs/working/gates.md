@@ -89,8 +89,10 @@ not before the push (decision 0250).
   code, and does not count as CI. It takes seconds.
 - Beside CI on a pull request also `cla.yml`, a two-minute job that reads no code: whether the author signed `CLA.md`
   (decision 0110), and, for a change to what the build compiles with (a manifest, `Cargo.lock`, the toolchain,
-  `.cargo/`), `build-time.yml`: two clean builds, about eight minutes (decision 0163). On `main`, `deploy-build.yml`
-  builds what weft.sh runs beside CI, and `deploy.yml` ships it once CI is green (decision 0215).
+  `.cargo/`), `build-time.yml`: two clean builds, about eight minutes (decision 0163). For a change to the scripts or `xtask/` also
+  `mac.yml`: the static checks and `xtask`'s tests with a Mac's own bash, Python and tools. It is no job of `gates`,
+  because a Mac runner can be late. On `main`, `deploy-build.yml` builds what weft.sh runs beside CI, and `deploy.yml`
+  ships it once CI is green (decision 0215).
 - Deploying and releasing hold keys, so they follow rules of their own, all held by `cargo xtask check`: an action is
   named by its commit, a checkout keeps no token, a secret goes to the one step that uses it, and no job that can reach
   a key runs a dependency's code or restores a cache. A change to a workflow says in its commit how long it takes on
