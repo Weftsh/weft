@@ -13,6 +13,8 @@ use std::path::Path;
 use site_copy_paint::{FACES, Palette, styles};
 use site_copy_shown::{In, shown};
 
+use crate::security::without_tests;
+
 const SITE: &str = "web/site/src/";
 /// The keyless tools' answers, printed by the pages under /tools.
 const ANSWERS: &str = "bins/control-plane/src/http/tools/";
@@ -78,9 +80,10 @@ fn problems(sources: &BTreeMap<String, String>, open: bool) -> Vec<String> {
             found.extend(problems.into_iter().map(|(line, why)| format!("{file}:{line}: {why}")));
         };
         if let Some(language) = In::of(file) {
-            // A module's own tests are the last thing in it.
-            let source = if language == In::Rust { before_tests(source) } else { source };
-            let words = Words::of(&shown(source, language));
+            let words = Words::of(&match language {
+                In::Rust => shown(&without_tests(source), language),
+                In::Astro | In::TypeScript => shown(source, language),
+            });
             say(words.empty());
             say(words.dashes());
             say(words.decisions());
@@ -106,10 +109,6 @@ fn problems(sources: &BTreeMap<String, String>, open: bool) -> Vec<String> {
         format!("{}: every page closes with its own words, and these say {title} alike", pages.join(", "))
     }));
     found
-}
-
-fn before_tests(source: &str) -> &str {
-    source.split_once("#[cfg(test)]").map_or(source, |(before, _)| before)
 }
 
 /// What a file shows, and each word in it with where it starts.

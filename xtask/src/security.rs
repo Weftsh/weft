@@ -4,7 +4,12 @@
 
 use std::path::Path;
 
+use crate::scan::{blank_literals, strip_comments_preserving_newlines};
+
 include!(concat!(env!("OUT_DIR"), "/checks.rs"));
+
+/// What an item only tests build stands under.
+const TEST_ITEM: &str = "#[cfg(test)]";
 
 /// A file of what ships: its path, and its text with its comments and what only tests build blanked, so a check reads
 /// code alone and its line numbers are the file's.
@@ -26,24 +31,42 @@ fn code(root: &Path, files: &[String]) -> Vec<Code> {
         .collect()
 }
 
-/// `text` without its comments, nor each item under `#[cfg(test)]`: to the end of its line when it is one (`mod
-/// tests;`), else to the brace that closes it, which rustfmt puts under the item's first letter.
+/// What of `text` ships: without its comment lines, nor each item under `#[cfg(test)]`, which may stand anywhere in it.
+/// Each line taken out is left empty, so line numbers hold.
 pub(crate) fn without_tests(text: &str) -> String {
-    let mut lines = Vec::new();
+    let lines = text.lines().zip(in_tests(text)).map(|(line, test)| {
+        // Where a comment was taken out, the space before it is still there.
+        if test || line.trim_start().starts_with("//") { "" } else { line.trim_end() }
+    });
+    lines.collect::<Vec<_>>().join("\n")
+}
+
+/// The other half of `text`: each item under `#[cfg(test)]` as it is written, comments too, and each other line empty.
+pub(crate) fn only_tests(text: &str) -> String {
+    let lines = text.lines().zip(in_tests(text)).map(|(line, test)| if test { line } else { "" });
+    lines.collect::<Vec<_>>().join("\n")
+}
+
+/// Whether each line of `text` is one of a test item: to the end of its line when it is one (`mod tests;`), else to the
+/// brace that closes it, which rustfmt puts under the item's first letter. A brace in a string or a comment closes none.
+fn in_tests(text: &str) -> Vec<bool> {
+    // Most files hold no test item, and reading comments out of every one is most of what this would take.
+    if !text.contains(TEST_ITEM) {
+        return vec![false; text.lines().count()];
+    }
+    let code = blank_literals(&strip_comments_preserving_newlines(text));
     // The indentation of the test item being passed over, and whether its body has begun.
     let mut testing: Option<(&str, bool)> = None;
-    // Where a comment was taken out, the space before it is still there.
-    for line in text.lines().map(str::trim_end) {
+    let mut lines = Vec::new();
+    for line in code.lines().map(str::trim_end) {
         let code = line.trim_start();
         let indent = line.strip_suffix(code).unwrap_or_default();
+        let within = testing.is_some() || code.starts_with(TEST_ITEM);
+        lines.push(within);
         testing = match testing {
             // On one line with its item, it is over with it: what follows ships.
-            None if code.starts_with("#[cfg(test)]") && code.ends_with([';', ',', '}']) => None,
-            None if code.starts_with("#[cfg(test)]") => Some((indent, code.ends_with('{'))),
-            None => {
-                lines.push(if code.starts_with("//") { "" } else { line });
-                continue;
-            }
+            None if within && code.ends_with([';', ',', '}']) => None,
+            None => within.then_some((indent, code.ends_with('{'))),
             Some((of, false))
                 if indent == of && !code.starts_with('#') && code.ends_with([';', ',', '}']) =>
             {
@@ -53,9 +76,8 @@ pub(crate) fn without_tests(text: &str) -> String {
             Some((of, true)) if indent == of && code.starts_with('}') => None,
             Some(within) => Some(within),
         };
-        lines.push("");
     }
-    lines.join("\n")
+    lines
 }
 
 /// The line `at`, a byte offset into `text`, is on, counted from one.
@@ -66,6 +88,7 @@ fn line_of(text: &str, at: usize) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::scan::{Strings, at_the_edges};
 
     /// The build finds the checks: this holds that it found them, and that each is asked.
     #[test]
@@ -95,5 +118,23 @@ mod tests {
         let one_line =
             "#[cfg(test)] mod a;\nfn one() {}\n#[cfg(test)] mod b {\n    fn two() {}\n}\nfn three() {}";
         assert_eq!(without_tests(one_line), "\nfn one() {}\n\n\n\nfn three() {}");
+    }
+
+    #[test]
+    fn gives_each_line_to_one_half() {
+        let text = "fn one() {}\r\n#[cfg(test)]\r\nmod a; // why\r\nfn two() {}\r\n#[cfg(test)]\r\nmod tests {\r\n    \
+                    // said\r\n    const S: &str = r#\"{\r\n}\r\n\"#;\r\n}\r\nfn three() {}\r\n";
+        assert_eq!(without_tests(text), "fn one() {}\n\n\nfn two() {}\n\n\n\n\n\n\n\nfn three() {}");
+        assert_eq!(
+            only_tests(text),
+            "\n#[cfg(test)]\nmod a; // why\n\n#[cfg(test)]\nmod tests {\n    // said\n    const S: &str = r#\"{\n}\n\
+             \"#;\n}\n"
+        );
+    }
+
+    #[test]
+    fn is_asked_the_hard_cases() {
+        let item = "#[cfg(test)]\nfn early() {\n    let brace = 1;\n}";
+        at_the_edges(item, Strings::Skipped, |text| only_tests(text).contains("let brace"));
     }
 }

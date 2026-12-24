@@ -81,6 +81,15 @@ fn leaves_code_and_comments_their_own_words() {
     );
 }
 
+#[test]
+fn reads_a_tools_answer_below_a_test_item() {
+    let text = "#[cfg(test)]\nfn early() -> &'static str {\n    \"One \u{2014} two\"\n}\n\n\
+                fn answer() -> &'static str {\n    \"One \u{2014} two\"\n}\n";
+    let found = in_file("bins/control-plane/src/http/tools/x.rs", text);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(found.iter().all(|problem| problem.starts_with("7: ")), "{found:?}");
+}
+
 /// A quote nobody closes in a comment, and a character that is a quote, open no string: what comes after is still read.
 #[test]
 fn reads_on_after_a_quote_that_opens_nothing() {
