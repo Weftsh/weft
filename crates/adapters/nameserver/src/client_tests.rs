@@ -70,10 +70,10 @@ async fn a_question_whose_datagram_was_lost_is_asked_again() {
 #[tokio::test(start_paused = true)]
 async fn a_server_that_never_answers_is_given_up_after_a_minute_and_named() {
     let silent = Scripted::new(|_, _| None).await;
-    // Its A question is answered and its AAAA never: the minute is for both.
-    let half = Scripted::new(|_, question| {
+    // Its A question is answered the tenth time and its AAAA never: the minute is for both.
+    let half = Scripted::new(|n, question| {
         let is_a = question.queries[0].query_type() == RecordType::A;
-        is_a.then(|| reply(&question, ResponseCode::NoError))
+        (is_a && n >= 9).then(|| reply(&question, ResponseCode::NoError))
     })
     .await;
     let minute = Duration::from_secs(60)..Duration::from_secs(61);
@@ -91,8 +91,12 @@ async fn a_server_that_never_answers_is_given_up_after_a_minute_and_named() {
     assert_eq!((before, silent.asked()), (30, 60), "each question waits 2 seconds");
 }
 
-#[tokio::test]
+/// On a clock that stands still, so a machine that stops this test for 2 seconds has no question asked again.
+#[tokio::test(start_paused = true)]
 async fn whatever_a_server_does_answer_counts_at_once() {
+    // While a blocking task runs, tokio does not move a paused clock on by itself.
+    let (_held, hold) = std::sync::mpsc::channel::<()>();
+    tokio::task::spawn_blocking(move || hold.recv());
     for (code, expected) in [
         (ResponseCode::NXDomain, Answered::NoSuchName),
         (ResponseCode::Refused, Answered::Refused),
