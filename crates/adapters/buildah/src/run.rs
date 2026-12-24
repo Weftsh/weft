@@ -25,13 +25,32 @@ pub(crate) struct Printed<'a> {
     pub(crate) errors: &'a Path,
 }
 
-/// Runs `command`, whose program adds to the log, after a line naming it as `label`. At `timeout` it is stopped, with
+/// The time a build has, which its images and buildah itself share.
+pub(crate) struct Limit {
+    pub(crate) whole: Duration,
+    /// How much of it is over.
+    pub(crate) spent: Box<dyn Fn() -> Duration>,
+}
+
+impl Limit {
+    /// `whole`, counted from now.
+    pub(crate) fn from_now(whole: Duration) -> Self {
+        let started = Instant::now();
+        Self { whole, spent: Box::new(move || started.elapsed()) }
+    }
+
+    fn is_over(&self) -> bool {
+        (self.spent)() >= self.whole
+    }
+}
+
+/// Runs `command`, whose program adds to the log, after a line naming it as `label`. At its `limit` it is stopped, with
 /// everything it started: its process group, and what `stop` stops, which is where something that left that group is
 /// found.
 pub(crate) fn run(
     mut command: Command,
     label: &str,
-    timeout: Duration,
+    limit: &Limit,
     printed: &Printed<'_>,
     stop: &dyn Fn(),
 ) -> std::io::Result<Outcome> {
@@ -41,7 +60,7 @@ pub(crate) fn run(
     let errors = File::create(printed.errors)?;
     command.stdin(Stdio::null()).stdout(errors.try_clone()?).stderr(errors).process_group(0);
     let mut child = command.spawn()?;
-    let (status, timed_out) = wait(&mut child, timeout, stop)?;
+    let (status, timed_out) = wait(&mut child, limit, stop)?;
     Ok(Outcome {
         succeeded: !timed_out && status.is_some_and(|s| s.success()),
         timed_out,
@@ -49,17 +68,12 @@ pub(crate) fn run(
     })
 }
 
-fn wait(
-    child: &mut Child,
-    timeout: Duration,
-    stop: &dyn Fn(),
-) -> std::io::Result<(Option<ExitStatus>, bool)> {
-    let started = Instant::now();
+fn wait(child: &mut Child, limit: &Limit, stop: &dyn Fn()) -> std::io::Result<(Option<ExitStatus>, bool)> {
     loop {
         if let Some(status) = child.try_wait()? {
             return Ok((Some(status), false));
         }
-        if started.elapsed() >= timeout {
+        if limit.is_over() {
             signal_group(child.id(), Signal::KILL);
             stop();
             child.kill()?;

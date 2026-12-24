@@ -50,6 +50,16 @@ const PASSES_MINUTES = ["Literal[value>=60000]", "Identifier[name=/MINUTE/]"].ma
     "Minutes of `runFor` take as long as the page has timers, those of rows that earlier scenarios left among them. Pass them with `minutesPass` (dashboard/tests/page-clock.ts).",
 }));
 
+// "I pause the logs" installed the page's stand-in clock after the click. The page's timer had begun by then and was the
+// browser's own, so the 20 seconds "however long the page waits" passed were none to it, and the scenario went green
+// with a page that never paused (issue 849).
+const CLOCK_TOO_LATE = {
+  selector:
+    "CallExpression[callee.name=/^(When|Then)$/] CallExpression[callee.property.name='install'][callee.object.property.name='clock']",
+  message:
+    'Timers the page began before this do not follow the clock, and what they do is never seen. Install it before the page is opened, with the step "the page\'s timers run as the scenario says".',
+};
+
 export default defineConfig(
   {
     ignores: [
@@ -118,7 +128,7 @@ export default defineConfig(
   },
   {
     files: ["dashboard/tests/**/*.ts"],
-    rules: { "no-restricted-syntax": ["error", ...PASSES_MINUTES] },
+    rules: { "no-restricted-syntax": ["error", ...PASSES_MINUTES, CLOCK_TOO_LATE] },
   },
   {
     languageOptions: { globals: { ...globals.browser, ...globals.node } },

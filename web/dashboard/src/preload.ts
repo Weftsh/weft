@@ -68,6 +68,8 @@ function project(name: string, { tab, period }: Asked): void {
       break;
     case "settings":
       preload("app_key.get", { name });
+      // What the project's uptime mail follows where it sets nothing of its own.
+      preload("alerts.settings.get", {});
       Settings.preload();
       break;
   }

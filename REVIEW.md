@@ -141,4 +141,6 @@ differ. It is a few lines in the review's comment:
   nothing to `scrollWidth`.
 - Any new `xtask` static gate that parses code/SQL/config must ship adversarial parser-boundary unit tests:
   comments with unmatched quotes, char literals `'"'` / `b'"'`, trailing clauses (`RETURNING` / `ORDER BY` /
-  `LIMIT`), earliest-match clause ordering, and optional SQL keywords (`IF NOT EXISTS` / `IF EXISTS`).
+  `LIMIT`), earliest-match clause ordering, and optional SQL keywords (`IF NOT EXISTS` / `IF EXISTS`). One that reads
+  Rust through a reader of `scan.rs` gets the Rust ones from `at_the_edges`, which `cargo xtask check` asks for
+  (`hard_cases`); one that reads Rust in another way (`without_tests`, by line) calls it by itself.

@@ -7,7 +7,7 @@ use axum::Json;
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{Extension, State};
 use weft_contracts::DiskReport;
-use weft_domain::{DiskWrites, ProjectId};
+use weft_domain::{DiskWrites, ProjectId, Timestamp};
 use weft_ports::{Clock, DiskWriteStore, DiskWriteStoreError};
 
 use super::agent_caller::AgentCaller;
@@ -55,11 +55,7 @@ pub(super) async fn record<S: Stores>(
     Ok(Json(serde_json::json!({ "kept": kept })))
 }
 
-/// What each of `project`'s deployments wrote to its servers' disks, by the measures still fresh.
-pub(super) async fn writes_of<S: Stores>(
-    state: &AppState<S>,
-    project: &ProjectId,
-) -> Result<BTreeMap<String, DiskWrites>, Failure> {
-    let since = state.clock.now().as_millis().saturating_sub(FRESH_MS);
-    Ok(state.disk_writes.read(project, since).await?)
+/// Since when a server's measures still hold at `now`.
+pub(super) fn since(now: Timestamp) -> Timestamp {
+    Timestamp::from_millis(now.as_millis().saturating_sub(FRESH_MS))
 }

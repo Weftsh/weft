@@ -8,7 +8,7 @@ use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::{Extension, Json};
 use weft_adapter_postgres::Deletion;
-use weft_application::{AbuseError, NewProject};
+use weft_application::NewProject;
 use weft_contracts::{
     CreateProject, DeploymentView, ErrorCode, ProjectDeleted, ProjectView, TakedownView, UpdateProject,
 };
@@ -16,7 +16,7 @@ use weft_domain::abuse::Takedown;
 use weft_domain::allowance::Added;
 use weft_domain::reputation::{reads_like_a_sign_in, sign_in_refusal};
 use weft_domain::{Caller, Project, ProjectId, RepoRef, RevisionId, TeamId};
-use weft_ports::{AbuseStore, Standing};
+use weft_ports::Standing;
 
 use super::Team;
 use super::failure::Failure;
@@ -81,8 +81,7 @@ pub(super) async fn show<S: Stores>(
     Extension(caller): Extension<Caller>,
     Path(name): Path<String>,
 ) -> Result<Json<ProjectView>, Failure> {
-    let project = state.projects().get(&team, &name).await?;
-    Ok(Json(one(&state, project, &caller).await?))
+    Ok(Json(super::project_list::one(&state, &team, &name, &caller).await?))
 }
 
 pub(super) async fn update<S: Stores>(
@@ -124,8 +123,8 @@ pub(super) async fn update<S: Stores>(
         project = projects.set_build(&team, &name, &build).await?;
     }
     project = apply_deploy_toggles(&projects, &team, &name, project, toggles).await?;
-    project = apply_uptime_prefs(&projects, &team, &name, project, uptime).await?;
-    Ok(Json(one(&state, project, &caller).await?))
+    apply_uptime_prefs(&projects, &team, &name, project, uptime).await?;
+    Ok(Json(super::project_list::one(&state, &team, &name, &caller).await?))
 }
 
 struct DeployToggles {
@@ -242,21 +241,6 @@ where
         project = projects.set_pause_alerts_during_deploy(team, name, pause).await?;
     }
     Ok(project)
-}
-
-/// `project`'s view, with where it stands.
-pub(super) async fn one<S: Stores>(
-    state: &AppState<S>,
-    project: Project,
-    caller: &Caller,
-) -> Result<ProjectView, Failure> {
-    let ids = std::slice::from_ref(&project.id);
-    let stands = state.deployments().standing(ids).await?.pop();
-    let newest = stands.iter().filter_map(|stands| stands.newest.as_ref());
-    let mut waits = super::waits::of(state, &project.team, caller, newest).await?;
-    let down = state.reports.taken_down_of(ids).await.map_err(AbuseError::from)?;
-    let domain = super::canonical::last_known_domain(state, &project).await?;
-    Ok(view(state, &project, stands, &mut waits, down.first(), domain.as_deref()))
 }
 
 /// `project`'s view, with where it `stands`: the deployment production serves, and the newest when it is another (a build
