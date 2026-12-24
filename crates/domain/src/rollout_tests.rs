@@ -4,6 +4,8 @@ use super::*;
 mod any_order;
 #[path = "rollout_hour_tests.rs"]
 mod hour;
+#[path = "rollout_silent_tests.rs"]
+mod silent;
 
 fn server(n: u32) -> ServerId {
     ServerId::parse(&format!("srv_{n}")).unwrap()
