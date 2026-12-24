@@ -51,6 +51,9 @@ its own section, and no other change writes here: [decision 0110](docs/decisions
 
 - While an app moves to another server, a visitor can get a 502 for a moment, as in the releases before:
   <https://github.com/Weftsh/weft/issues/834>.
+- For a team with no bucket connected, `weft deploy --folder` of a large folder can fail with "uploads are unavailable"
+  when the control plane's database takes longer than 12.5 seconds to store it:
+  <https://github.com/Weftsh/weft/issues/869>.
 
 ## 0.1.16 (2026-12-24)
 
