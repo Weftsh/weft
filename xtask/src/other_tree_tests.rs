@@ -14,13 +14,14 @@ fn trees(name: &str) -> PathBuf {
 }
 
 #[test]
-fn another_tree_is_refused_with_both_folders_and_both_ways_out() {
+fn another_tree_is_refused_with_both_folders_and_every_way_out() {
     let dir = trees("other");
     let refused =
         refuse(&[&dir.join("first/xtask")], Some(&dir.join("second/xtask"))).unwrap_err().to_string();
     for says in [
         &format!("built in {},", dir.join("first").display()),
         &format!("run in {}:", dir.join("second").display()),
+        "`cargo build -p xtask` in the root of the second tree",
         "every other crate too",
         "unset CARGO_TARGET_DIR",
         "`git ls-files -z | xargs -0 touch -c`",
@@ -59,6 +60,6 @@ fn the_same_tree_passes_also_by_a_symlink() {
 }
 
 #[test]
-fn started_without_cargo_there_is_nothing_to_compare() {
+fn outside_any_tree_there_is_nothing_to_compare() {
     refuse(&[Path::new("/nowhere/xtask")], None).unwrap();
 }
