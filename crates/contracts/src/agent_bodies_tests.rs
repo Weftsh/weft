@@ -180,7 +180,12 @@ fn bodies() -> Vec<Body> {
         body(HYGIENE_ROUTE, &hygiene()),
         body(
             app_states::APPS_ROUTE,
-            &AppsReport { server: "srv_a".into(), apps: vec![app].into(), tls: certificates() },
+            &AppsReport {
+                server: "srv_a".into(),
+                apps: vec![app].into(),
+                tls: certificates(),
+                answers_sent_on_challenges: true,
+            },
         ),
         body(post("/v1/agent/smoke-tests"), &smoke),
         body(seals::SEAL_ROUTE, &seal),
@@ -261,4 +266,24 @@ fn a_report_that_says_too_much_is_cut_and_not_refused() {
     assert_eq!(read.detail.map(|why| why.len()), Some(8_192));
     assert_eq!(read.warnings.len(), agent::MOST_NAMED);
     assert_eq!(read.server.as_str(), "srv_a");
+}
+
+/// The router, the agent and the control plane move to a release at different times: a word without the field reads as
+/// "does not say", one that is false is not written, and a field a reader does not know costs nothing beside it.
+#[test]
+fn a_word_without_whether_it_answers_challenges_sent_on_reads_as_one_that_does_not_say() {
+    let old_router = json!({"generation": 1, "at": 2});
+    let load: RouterLoad = serde_json::from_value(old_router).unwrap();
+    assert!(!load.answers_sent_on_challenges, "a new agent beside an old router");
+    assert_eq!(json!(load).get("answers_sent_on_challenges"), None);
+    let old_agent = json!({"server": "srv_a", "apps": []});
+    let report: AppsReport = serde_json::from_value(old_agent.clone()).unwrap();
+    assert!(!report.answers_sent_on_challenges, "a new control plane and an old agent");
+    assert_eq!(json!(report), old_agent);
+    // What an old agent does with a new router's field is what this one does with a field from after it.
+    let newer =
+        json!({"generation": 1, "at": 2, "answers_sent_on_challenges": true, "from_a_later_release": true});
+    let load: RouterLoad = serde_json::from_value(newer).unwrap();
+    assert!(load.answers_sent_on_challenges);
+    assert_eq!((load.generation, load.at), (1, 2), "an old agent beside a new router reads the rest");
 }
