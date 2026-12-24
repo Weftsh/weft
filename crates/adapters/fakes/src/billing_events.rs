@@ -20,12 +20,13 @@ pub(crate) struct Endpoints {
     all: Vec<BillingEndpoint>,
     key: EndpointKey,
     out_of_reach: bool,
+    writes_out_of_reach: bool,
     asked: Vec<(String, BTreeSet<String>)>,
 }
 
 impl Endpoints {
-    fn answers(&self, allowed: bool) -> Result<(), BillingEventsError> {
-        if self.out_of_reach {
+    fn answers(&self, allowed: bool, out_of_reach: bool) -> Result<(), BillingEventsError> {
+        if out_of_reach {
             return Err(BillingEventsError::Unreachable("connection refused".to_owned()));
         }
         if allowed { Ok(()) } else { Err(BillingEventsError::NotAllowed) }
@@ -51,6 +52,12 @@ impl FakeStripe {
         lock(&self.0).endpoints.out_of_reach = out;
     }
 
+    /// Whether Stripe cannot be reached from now on when it is asked to set an endpoint's events, while it still lists
+    /// them: it stopped answering in between.
+    pub fn endpoint_writes_out_of_reach(&self, out: bool) {
+        lock(&self.0).endpoints.writes_out_of_reach = out;
+    }
+
     /// Every write of an endpoint's events that was asked for, refused ones too, oldest first: its id and the events.
     pub fn events_asked_for(&self) -> Vec<(String, BTreeSet<String>)> {
         lock(&self.0).endpoints.asked.clone()
@@ -60,7 +67,7 @@ impl FakeStripe {
 impl BillingEvents for FakeStripe {
     async fn endpoints(&self) -> Result<Vec<BillingEndpoint>, BillingEventsError> {
         let held = &lock(&self.0).endpoints;
-        held.answers(held.key != EndpointKey::Neither)?;
+        held.answers(held.key != EndpointKey::Neither, held.out_of_reach)?;
         Ok(held.all.clone())
     }
 
@@ -74,7 +81,7 @@ impl BillingEvents for FakeStripe {
         if events.is_empty() {
             return Err(BillingEventsError::Refused("an endpoint sends one event at least".to_owned()));
         }
-        held.answers(held.key == EndpointKey::Writes)?;
+        held.answers(held.key == EndpointKey::Writes, held.out_of_reach || held.writes_out_of_reach)?;
         let found = held.all.iter_mut().find(|endpoint| endpoint.id == id);
         let found = found.ok_or_else(|| BillingEventsError::NotFound(format!("webhook endpoint {id}")))?;
         found.events.clone_from(events);
@@ -113,8 +120,11 @@ mod tests {
         assert!(matches!(read, Some(BillingEventsError::Unreachable(_))), "{read:?}");
         assert_eq!(written, read);
         stripe.endpoints_out_of_reach(false);
+        stripe.endpoint_writes_out_of_reach(true);
+        assert_eq!(both(), (None, written));
+        stripe.endpoint_writes_out_of_reach(false);
         assert_eq!(block_on(stripe.endpoints()).unwrap()[0].events, events(&["*"]), "nothing was written");
         assert_eq!(both(), (None, None));
-        assert_eq!(stripe.events_asked_for(), vec![(id.clone(), paid.clone()); 4]);
+        assert_eq!(stripe.events_asked_for(), vec![(id.clone(), paid.clone()); 5]);
     }
 }
