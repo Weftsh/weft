@@ -2,13 +2,14 @@
 //! hands the control plane, and the control plane's name server answers (decision 0101).
 
 use std::sync::Arc;
-use std::time::Duration;
 
 use cucumber::{given, then, when};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use weft_contracts::{AgentAnswer, AgentCommand};
 
 use super::builds::connect_a_server;
+use super::comes_to::comes_to;
+use super::https::ANSWERED_WITHIN;
 use crate::world::Weft;
 
 /// Where the control plane's name server answers.
@@ -42,22 +43,14 @@ fn found_the_value(world: &mut Weft, name: String) {
     assert!(found.iter().any(|(at, _)| *at == name), "found {found:?}");
 }
 
-/// What the control plane's name server holds at `name`, once it holds nothing or two seconds have passed: values
-/// are published and taken down by the names loop, not by the request that asked.
+/// Waited for: values are published and taken down by the names loop, not by the request that asked.
 #[then(expr = "nothing is published at {string} any more")]
 #[then(expr = "nothing is published at {string}")]
 async fn nothing_is_published(world: &mut Weft, name: String) {
     let at = name_server(world);
-    let mut values = weft_adapter_nameserver::ask_txt(at, &name).await.unwrap();
-    // ast-grep-ignore: test-wait-counted-in-looks -- limited by looks, not by a time: #924.
-    for _ in 0..100 {
-        if values.is_empty() {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(20)).await;
-        values = weft_adapter_nameserver::ask_txt(at, &name).await.unwrap();
-    }
-    assert!(values.is_empty(), "{name} holds {values:?}");
+    let values = async || weft_adapter_nameserver::ask_txt(at, &name).await.unwrap();
+    let place = format!("{name}, where nothing should be published,");
+    comes_to(ANSWERED_WITHIN, &place, values, Vec::is_empty).await;
 }
 
 /// Asks the server's agent over its socket, as the router beside it does.

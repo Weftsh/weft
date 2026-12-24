@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 use cucumber::{given, then, when};
 
 use super::builds::ask;
+use super::https::ANSWERED_WITHIN;
 use crate::world::Weft;
 
 /// Sends `count` slow requests to `host` and waits until the router reports them all in flight at once.
@@ -26,7 +27,7 @@ async fn send_slow_requests(world: &mut Weft, count: u32, host: &str) {
         if busiest >= count {
             return;
         }
-        assert!(since.elapsed() < Duration::from_secs(10), "the router saw {busiest} in flight at most");
+        assert!(since.elapsed() < ANSWERED_WITHIN, "the router saw {busiest} in flight at most");
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
 }
@@ -43,11 +44,7 @@ async fn answers_reported(
         if let Some(answers) = report.answers.values().find(|answers| enough(answers)) {
             return *answers;
         }
-        assert!(
-            since.elapsed() < Duration::from_secs(10),
-            "{sent}; the router reported {:?}",
-            report.answers
-        );
+        assert!(since.elapsed() < ANSWERED_WITHIN, "{sent}; the router reported {:?}", report.answers);
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
 }
@@ -119,8 +116,7 @@ async fn answered_one_after_another(world: &mut Weft, count: u64, host: String) 
     let mut took = Vec::new();
     let since = Instant::now();
     for n in 0.. {
-        if n >= count && router_load(world).answers.values().any(enough)
-            || since.elapsed() > Duration::from_secs(60)
+        if n >= count && router_load(world).answers.values().any(enough) || since.elapsed() > ANSWERED_WITHIN
         {
             break;
         }
