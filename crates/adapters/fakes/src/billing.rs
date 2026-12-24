@@ -7,7 +7,8 @@ use std::task::Poll;
 
 use weft_domain::{PriceTiers, TeamId};
 use weft_ports::{
-    BalanceCredit, BillingError, BillingProvider, CheckoutSession, CheckoutState, NewCheckout, Subscription,
+    BalanceCredit, BillingError, BillingProvider, CheckoutSession, CheckoutState, CollectedInvoice,
+    NewCheckout, Subscription,
 };
 
 use crate::lock;
@@ -50,12 +51,14 @@ pub(crate) struct Held {
     balance_credits: BTreeMap<String, (Credited, String)>,
     /// Every credit made, oldest first, whether or not its key is still known.
     credits: Vec<(Credited, BalanceCredit)>,
+    /// Every paid invoice and whose it is, in the order they were made.
+    pub(crate) invoices: Vec<(String, CollectedInvoice)>,
     pub(crate) endpoints: crate::billing_events::Endpoints,
     next: u64,
 }
 
 impl Held {
-    fn id(&mut self, kind: &str) -> String {
+    pub(crate) fn id(&mut self, kind: &str) -> String {
         self.next += 1;
         format!("{kind}_test_{}", self.next)
     }
@@ -115,6 +118,7 @@ impl FakeStripe {
                 .map(|d| vec![d])
                 .unwrap_or_default(),
         };
+        held.collect_first_month(&subscription);
         held.subscriptions.insert(id.clone(), subscription);
         let done = CheckoutSession {
             url: None,
@@ -349,6 +353,12 @@ impl BillingProvider for FakeStripe {
         held.has_customer(customer)?;
         let theirs = held.credits.iter().rev().filter(|(credited, _)| credited.customer == customer);
         Ok(theirs.map(|(_, made)| made.clone()).collect())
+    }
+
+    async fn paid_invoices(&self, customer: &str) -> Result<Vec<CollectedInvoice>, BillingError> {
+        let held = lock(&self.0);
+        held.has_customer(customer)?;
+        Ok(held.paid_by(customer))
     }
 }
 

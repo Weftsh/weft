@@ -90,6 +90,17 @@ pub struct BalanceCredit {
     pub description: Option<String>,
 }
 
+/// An invoice as Stripe holds it once it is paid.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CollectedInvoice {
+    pub id: String,
+    /// The subscription it is for; none for one the operator made by hand.
+    pub subscription: Option<String>,
+    /// What was collected, in cents: 0 when a discount or the customer's balance covered all of it.
+    pub cents: u64,
+    pub paid_at: Timestamp,
+}
+
 /// Stripe, as hosted billing needs it.
 ///
 /// - Each answer holds what Stripe said, never a stand-in for what it left out: one that lacks what Weft acts on is
@@ -156,6 +167,13 @@ pub trait BillingProvider: Send + Sync {
         &self,
         customer: &str,
     ) -> impl Future<Output = Result<Vec<BalanceCredit>, BillingError>> + Send;
+
+    /// Every invoice `customer` has paid, whatever it was for, the one paid first at the front; `NoCustomer` for one
+    /// Stripe does not have.
+    fn paid_invoices(
+        &self,
+        customer: &str,
+    ) -> impl Future<Output = Result<Vec<CollectedInvoice>, BillingError>> + Send;
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]

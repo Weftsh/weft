@@ -16,6 +16,8 @@ use super::*;
 
 #[path = "customer_tests.rs"]
 mod customers;
+#[path = "invoice_tests.rs"]
+mod invoices;
 
 pub(super) const KEY: &str = "sk_test_stand_in";
 pub(super) const PLAN: &str = "price_plan";
@@ -29,6 +31,8 @@ pub(super) struct Account {
     balance_credits: BTreeMap<String, (String, String)>,
     /// Each customer's balance transactions, newest first, as Stripe lists them.
     pub(super) transactions: BTreeMap<String, Vec<Value>>,
+    /// Every invoice, newest made first, as Stripe lists them.
+    invoices: Vec<Value>,
     /// The customer made under each Idempotency-Key.
     customers_made: BTreeMap<String, String>,
     pub(super) promo_codes: Vec<Value>,
@@ -109,20 +113,6 @@ pub(super) fn form(body: &str) -> BTreeMap<String, String> {
         String::from_utf8(out).unwrap()
     };
     body.split('&').filter_map(|pair| pair.split_once('=')).map(|(k, v)| (decode(k), decode(v))).collect()
-}
-
-async fn price(State(_): State<Shared>, headers: HeaderMap, Path(id): Path<String>) -> Answer {
-    if let Err(no) = allowed(&headers) {
-        return no;
-    }
-    if id != PLAN {
-        return missing(&format!("price: '{id}'"));
-    }
-    ok(
-        json!({ "id": PLAN, "object": "price", "currency": "usd", "billing_scheme": "tiered", "tiers_mode": "graduated",
-        "recurring": { "interval": "month", "interval_count": 1, "usage_type": "licensed" },
-        "tiers": [{ "up_to": 2, "flat_amount": 500, "unit_amount": 0 }, { "up_to": null, "flat_amount": null, "unit_amount": 300 }] }),
-    )
 }
 
 async fn promotion_codes(
@@ -310,6 +300,12 @@ impl BillingProvider for Hosted {
     ) -> Result<Vec<weft_ports::BalanceCredit>, weft_ports::BillingError> {
         self.stripe.credits(customer).await
     }
+    async fn paid_invoices(
+        &self,
+        customer: &str,
+    ) -> Result<Vec<weft_ports::CollectedInvoice>, weft_ports::BillingError> {
+        self.stripe.paid_invoices(customer).await
+    }
 }
 
 impl StripeHost for Hosted {
@@ -329,6 +325,7 @@ impl StripeHost for Hosted {
         let subscription = json!({ "id": id, "object": "subscription", "customer": customer, "status": "active",
             "cancel_at_period_end": false, "metadata": { "weft_team": open["x_team"] },
             "items": { "data": [{ "id": item, "quantity": open["x_quantity"], "current_period_end": 1_767_225_600 }] } });
+        invoices::of_a_plan(&mut account, &subscription);
         account.subscriptions.insert(id.clone(), subscription);
         let done = account.sessions.get_mut(session).unwrap();
         done["status"] = json!("complete");
@@ -360,7 +357,8 @@ impl StripeHost for Hosted {
 
 pub(super) async fn serve(account: Shared) -> String {
     let app = Router::new()
-        .route("/v1/prices/{id}", get(price))
+        .route("/v1/prices/{id}", get(invoices::price))
+        .route("/v1/invoices", get(invoices::list))
         .route("/v1/promotion_codes", get(promotion_codes))
         .route("/v1/checkout/sessions", post(start_checkout))
         .route("/v1/checkout/sessions/{id}", get(read_checkout))
