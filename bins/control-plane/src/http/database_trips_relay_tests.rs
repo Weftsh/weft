@@ -15,6 +15,10 @@ const STARTUP: i32 = 3 << 16;
 /// The one statement a pool's connection runs as it is opened, which is no call's: the pool opens some by itself.
 const OPENING: &str = "SELECT set_config('lock_timeout', $1, false)";
 
+/// How often a connection is asked as it is given back: by the adapter, which waits only so long for the answer, and
+/// by sqlx itself, which has no limit (decision 0244).
+pub(super) const GIVEN_BACK_WITH: u8 = 2;
+
 /// What the control plane sent and waited for.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum Trip {
@@ -44,15 +48,15 @@ impl Counted {
 struct Connection {
     statements: HashMap<Vec<u8>, String>,
     said: Option<Trip>,
-    /// Whether a caller has it: from its first trip to the ping it is given back with.
-    out: bool,
+    /// The pings it is given back with that are still to come, none while no caller has it.
+    owed: u8,
     /// How many connections a caller has.
     all_out: watch::Sender<usize>,
 }
 
 impl Connection {
     fn new(all_out: watch::Sender<usize>) -> Self {
-        Self { statements: HashMap::new(), said: None, out: false, all_out }
+        Self { statements: HashMap::new(), said: None, owed: 0, all_out }
     }
 
     fn trip(&mut self, trip: Trip, counted: &mut Counted) {
@@ -60,14 +64,18 @@ impl Connection {
             return;
         }
         counted.trips.push(trip);
-        if !std::mem::replace(&mut self.out, true) {
+        if std::mem::replace(&mut self.owed, GIVEN_BACK_WITH) == 0 {
             self.all_out.send_modify(|out| *out += 1);
         }
     }
 
     fn ping(&mut self, counted: &mut Counted) {
         counted.pings += 1;
-        if std::mem::replace(&mut self.out, false) {
+        if self.owed == 0 {
+            return;
+        }
+        self.owed -= 1;
+        if self.owed == 0 {
             self.all_out.send_modify(|out| *out -= 1);
         }
     }
@@ -150,7 +158,7 @@ impl Relay {
         std::mem::take(&mut *self.counted.lock().unwrap())
     }
 
-    /// Waits until every connection that made a trip has been given back, with the ping that is part of it.
+    /// Waits until every connection that made a trip has been given back, with the pings that are part of it.
     pub(super) async fn all_given_back(&self) {
         self.out.clone().wait_for(|out| *out == 0).await.unwrap();
     }

@@ -5,10 +5,10 @@ use weft_domain::TeamId;
 use weft_ports::BillingStore;
 
 use super::MOST_CALLS;
-use super::relay::{Relay, Trip, new_database};
+use super::relay::{GIVEN_BACK_WITH, Relay, Trip, new_database};
 
-/// Counted until the connection is back in the pool, so the one ping is the one it is given back with, after the caller
-/// has its answer.
+/// Counted until the connection is back in the pool, so the pings are those it is given back with, after the caller has
+/// its answer.
 #[tokio::test]
 async fn a_read_on_a_connection_just_used_waits_for_one_trip() {
     let relay = Relay::to(&new_database("read").await).await;
@@ -22,7 +22,11 @@ async fn a_read_on_a_connection_just_used_waits_for_one_trip() {
         let made = relay.take();
         if !made.prepares() {
             assert!(matches!(made.trips.as_slice(), [Trip::Ran(_)]), "{made:?}");
-            assert_eq!(made.pings, 1, "one ping is the give-back; one more is before the read: {made:?}");
+            let given_back = usize::from(GIVEN_BACK_WITH);
+            assert_eq!(
+                made.pings, given_back,
+                "one more than it is given back with is before the read: {made:?}"
+            );
             return;
         }
     }

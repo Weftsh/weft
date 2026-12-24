@@ -16,6 +16,7 @@ mod bypass;
 mod challenges;
 mod changes;
 mod clouds;
+mod connections;
 mod deployments;
 mod deployments_row;
 mod disk_writes;
@@ -71,19 +72,20 @@ mod webhooks;
 use std::time::Duration;
 
 pub use changes::PgChangeFeed;
+use connections::{Connections, answered, asks_first};
 pub use locks::PgLock;
 pub use project_deletion::Deletion;
 use rows::readable;
 pub use shares::Shares;
+use sqlx::Connection;
 use sqlx::postgres::PgPoolOptions;
-use sqlx::{Connection, PgPool};
 pub use trouble::Trouble;
 use weft_domain::Timestamp;
 
 /// Every control-plane store, over one connection pool.
 #[derive(Debug, Clone)]
 pub struct PgStores {
-    pool: PgPool,
+    pool: Connections,
     locks: locks::Locks,
     /// The same, for deploys to go live under.
     deploy_locks: locks::Locks,
@@ -142,15 +144,20 @@ impl PgStores {
             .test_before_acquire(false)
             .before_acquire(move |connection, was| {
                 Box::pin(async move {
-                    if was.idle_for > times.trusted {
+                    if was.idle_for > times.trusted || asks_first() {
                         // One whose other end is gone without a word never answers: its caller still has time for another.
-                        let answers = tokio::time::timeout(times.gives_up / 4, connection.ping()).await;
-                        answers.map_err(|_| sqlx::Error::Io(std::io::ErrorKind::TimedOut.into()))??;
+                        answered(times.gives_up / 4, connection.ping()).await?;
                     }
                     Ok(true)
                 })
             })
-            .after_release(move |_, was| Box::pin(async move { Ok(was.age <= times.lives) }));
+            .after_release(move |connection, was| {
+                Box::pin(async move {
+                    // sqlx asks too, right after, and without a limit: a silent one would keep its place in the pool.
+                    answered(times.gives_up / 4, connection.ping()).await?;
+                    Ok(was.age <= times.lives)
+                })
+            });
         // Set once connected, not as it connects: poolers in front of a database refuse start-up settings.
         let options = options.after_connect(move |connection, _| {
             Box::pin(async move {
@@ -164,6 +171,7 @@ impl PgStores {
         // One connection is enough to start with; the pool opens the others it keeps meanwhile.
         let pool = options.connect_lazy(url)?;
         drop(pool.acquire().await?);
+        let pool = Connections::new(pool, times.gives_up);
         migrate::migrate(&pool).await?;
         let (locks, deploy_locks) = locks::Locks::sharing(&pool, shares);
         Ok(Self { pool, locks, deploy_locks, shares })
@@ -213,3 +221,6 @@ mod tests_idle_connections;
 #[cfg(test)]
 #[path = "tests_jobs_beside.rs"]
 mod tests_jobs_beside;
+#[cfg(test)]
+#[path = "tests_silent_connections.rs"]
+mod tests_silent_connections;

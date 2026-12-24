@@ -81,7 +81,7 @@ pub(super) async fn empty() -> String {
     let admin = std::env::var("WEFT_TEST_DATABASE_URL")
         .expect("set WEFT_TEST_DATABASE_URL to a Postgres where databases can be created (`cargo xtask` does this for you)");
     let name = format!("weft_test_{}_{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed));
-    let pool = PgPool::connect(&admin).await.unwrap();
+    let pool = sqlx::PgPool::connect(&admin).await.unwrap();
     // The name is ours (a prefix, a process id and a counter), so building the statement is safe.
     sqlx::query(sqlx::AssertSqlSafe(format!("CREATE DATABASE {name}"))).execute(&pool).await.unwrap();
     pool.close().await;
@@ -103,7 +103,7 @@ async fn reconnect(stores: &PgStores) -> PgStores {
 
 /// The address of the database `stores` uses.
 pub(super) fn database_url(stores: &PgStores) -> String {
-    let database = stores.pool.connect_options().get_database().map(str::to_owned).unwrap();
+    let database = stores.pool.pool().connect_options().get_database().map(str::to_owned).unwrap();
     let admin = std::env::var("WEFT_TEST_DATABASE_URL").unwrap();
     let base = admin.rsplit_once('/').map_or(admin.as_str(), |(base, _)| base);
     format!("{base}/{database}")
@@ -122,7 +122,7 @@ fn keeps_projects_deployments_and_jobs_across_a_restart() {
         alias.promote(&ready.id, RevisionStatus::Ready, 0).unwrap();
         before.save_alias(&project, &alias, 0).await.unwrap();
         let job = before.enqueue(weft_testkit::job_queue::build_job("job_1", "rev_2", 2)).await.unwrap();
-        before.pool.close().await;
+        before.pool.pool().close().await;
 
         let after = reconnect(&before).await;
         let team = TeamId::parse("team_1").unwrap();

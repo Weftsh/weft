@@ -1,0 +1,209 @@
+//! Connections whose other end is gone without a word, as when a database fails over or a network between forgets them:
+//! what is sent on one is never answered, nor refused (decision 0244).
+
+use std::future::pending;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use tokio::io::copy_bidirectional;
+use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::watch;
+use tokio::time::{Instant, sleep, timeout};
+use weft_domain::TeamId;
+use weft_ports::{ChangeFeed, Heard};
+
+use crate::shares::Shares;
+use crate::tests::{empty, run};
+use crate::tests_idle_connections::{SOON, beside, open_all, quiet, read};
+use crate::{PgStores, Times};
+
+/// A way to a database on which the first so many connections can be made to go silent. Those made after them pass.
+struct Silencer {
+    url: String,
+    first: watch::Sender<usize>,
+}
+
+impl Silencer {
+    async fn before(url: &str) -> Self {
+        let (base, name) = url.rsplit_once('/').unwrap();
+        let (user, server) = base.rsplit_once('@').unwrap();
+        let server = server.to_owned();
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let through = format!("{user}@{}/{name}", listener.local_addr().unwrap());
+        let (first, silent) = watch::channel(0);
+        tokio::spawn(async move {
+            let mut made = 0;
+            while let Ok((mut theirs, _)) = listener.accept().await {
+                let mut postgres = TcpStream::connect(&server).await.unwrap();
+                let (number, mut silent) = (made, silent.clone());
+                made += 1;
+                tokio::spawn(async move {
+                    tokio::select! {
+                        _ = copy_bidirectional(&mut theirs, &mut postgres) => return,
+                        _ = silent.wait_for(|first| number < *first) => {}
+                    }
+                    // Both ends stay open, and nothing passes.
+                    pending::<()>().await;
+                    drop((theirs, postgres));
+                });
+            }
+        });
+        Self { url: through, first }
+    }
+
+    fn silence(&self, first: u32) {
+        self.first.send(first as usize).unwrap();
+    }
+}
+
+#[test]
+fn a_connection_that_stopped_answering_is_replaced_while_its_caller_still_waits() {
+    run(async {
+        let way = Silencer::before(&empty().await).await;
+        let times = Times {
+            gives_up: Duration::from_secs(4),
+            trusted: Duration::from_millis(100),
+            ..Times::default()
+        };
+        let stores = PgStores::connect_timed(&way.url, Shares::default(), times).await.unwrap();
+        quiet(&stores, stores.shares.kept()).await;
+        way.silence(stores.shares.kept());
+        sleep(times.trusted * 2).await;
+        assert_eq!(read(&stores).await.unwrap(), 1);
+    });
+}
+
+/// Every connection there may be was used just before, so none is asked first: whoever gets one is refused while they
+/// still wait, its place is free again soon after, and nobody else meets it.
+#[test]
+fn a_call_on_a_connection_that_just_went_silent_is_refused_in_time_and_the_next_is_answered() {
+    run(async {
+        for begins in [false, true] {
+            let way = Silencer::before(&empty().await).await;
+            let times = Times { gives_up: Duration::from_secs(2), ..Times::default() };
+            let stores = PgStores::connect_timed(&way.url, Shares::default(), times).await.unwrap();
+            let all = stores.shares.all();
+            open_all(&stores).await;
+            way.silence(all);
+            let asked = Instant::now();
+            let calls: Vec<_> = (0..all)
+                .map(|_| {
+                    let stores = stores.clone();
+                    tokio::spawn(async move {
+                        if begins {
+                            stores.pool.begin().await.map(drop)
+                        } else {
+                            read(&stores).await.map(drop)
+                        }
+                    })
+                })
+                .collect();
+            for call in calls {
+                let refused = timeout(SOON, call).await.expect("a call hangs").unwrap();
+                let error = refused.expect_err("a silent connection answered").to_string();
+                assert_eq!(stores.trouble(&error), crate::Trouble::ConnectionRefused, "{error}");
+            }
+            assert!(asked.elapsed() < times.gives_up * 2, "refused after {:?}", asked.elapsed());
+            for _ in 0..all * 2 {
+                assert_eq!(read(&stores).await.unwrap(), 1);
+            }
+        }
+    });
+}
+
+/// Whoever leaves before the answer gives back a connection that will not answer the ping either.
+#[test]
+fn a_caller_who_leaves_a_silent_connection_leaves_its_place_free() {
+    run(async {
+        let way = Silencer::before(&empty().await).await;
+        let times = Times { gives_up: Duration::from_secs(2), ..Times::default() };
+        let stores = PgStores::connect_timed(&way.url, Shares::default(), times).await.unwrap();
+        let all = stores.shares.all();
+        open_all(&stores).await;
+        way.silence(all);
+        let mut held = Vec::new();
+        for _ in 0..all {
+            held.push(stores.pool.pool().acquire().await.unwrap());
+        }
+        drop(held);
+        assert_eq!(read(&stores).await.unwrap(), 1);
+    });
+}
+
+/// What `stores` hears of changes, from when it listens and for as long as the test runs.
+async fn listening(stores: &PgStores) -> Arc<Mutex<Vec<Heard>>> {
+    let heard = Arc::<Mutex<Vec<Heard>>>::default();
+    let kept = Arc::clone(&heard);
+    let feed = stores.change_feed();
+    let listens = feed.listen(Arc::new(move |news| kept.lock().unwrap().push(news)));
+    let listens = timeout(SOON, listens).await.expect("it hangs as it starts").unwrap();
+    tokio::spawn(listens);
+    heard
+}
+
+async fn hears(heard: &Mutex<Vec<Heard>>, news: &Heard) {
+    let hears = async {
+        while !heard.lock().unwrap().contains(news) {
+            sleep(Duration::from_millis(5)).await;
+        }
+    };
+    timeout(SOON, hears).await.unwrap_or_else(|_| panic!("never heard {news:?}"));
+}
+
+/// The listener's own statements have no limit, so it is given no connection that was not just asked.
+#[test]
+fn whoever_starts_to_listen_is_given_no_silent_connection() {
+    run(async {
+        let way = Silencer::before(&empty().await).await;
+        let times = Times { gives_up: Duration::from_secs(2), ..Times::default() };
+        let stores = PgStores::connect_timed(&way.url, Shares::default(), times).await.unwrap();
+        quiet(&stores, stores.shares.kept()).await;
+        way.silence(2);
+        listening(&stores).await;
+    });
+}
+
+/// As above, where the connection it had is cut.
+#[test]
+fn whoever_listens_again_is_given_no_silent_connection() {
+    run(async {
+        let url = empty().await;
+        let way = Silencer::before(&url).await;
+        let times = Times { gives_up: Duration::from_secs(1), ..Times::default() };
+        let stores = PgStores::connect_timed(&way.url, Shares::default(), times).await.unwrap();
+        quiet(&stores, stores.shares.kept()).await;
+        let others = stores.shares.all() - 1;
+        let mut held = Vec::new();
+        for _ in 0..others {
+            held.push(stores.pool.pool().acquire().await.unwrap());
+        }
+        // It listens on the newest, since every other is in use.
+        let heard = listening(&stores).await;
+        drop(held);
+        while stores.pool.pool().num_idle() < others as usize {
+            sleep(Duration::from_millis(5)).await;
+        }
+        way.silence(others);
+        let (admin, name) = beside(&url).await;
+        let listens = "SELECT count(pg_terminate_backend(pid)) FROM pg_stat_activity \
+                       WHERE datname = $1 AND query LIKE 'LISTEN%'";
+        let cut: i64 = sqlx::query_scalar(listens).bind(&name).fetch_one(&admin).await.unwrap();
+        assert_eq!(cut, 1);
+        hears(&heard, &Heard::Everyone).await;
+
+        // It listens again, whatever it takes until the silent ones are gone.
+        let told = Heard::Team(TeamId::parse("team_shop").unwrap());
+        let told_by = sqlx::PgPool::connect(&url).await.unwrap();
+        let tells = async {
+            loop {
+                let tell = sqlx::query("SELECT pg_notify($1, 'team_shop')").bind(crate::changes::CHANNEL);
+                tell.execute(&told_by).await.unwrap();
+                sleep(Duration::from_millis(50)).await;
+            }
+        };
+        tokio::select! {
+            () = tells => {}
+            () = hears(&heard, &told) => {}
+        }
+    });
+}

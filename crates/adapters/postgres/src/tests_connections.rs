@@ -43,9 +43,9 @@ fn ten_connections_are_opened_at_most_unless_told_otherwise() {
     run(async {
         let url = empty().await;
         let stores = PgStores::connect(&url).await.unwrap();
-        assert_eq!(stores.pool.options().get_max_connections(), 10);
+        assert_eq!(stores.pool.pool().options().get_max_connections(), 10);
         let stores = PgStores::connect_sharing(&url, Shares::of(6).unwrap()).await.unwrap();
-        assert_eq!(stores.pool.options().get_max_connections(), 6);
+        assert_eq!(stores.pool.pool().options().get_max_connections(), 6);
     });
 }
 
@@ -147,7 +147,7 @@ fn a_failure_is_known_for_the_kind_it_is() {
         let six = PgStores::connect_timed(&url, Shares::of(6).unwrap(), times).await.unwrap();
         let mut held = Vec::new();
         for _ in 0..6 {
-            held.push(six.pool.acquire().await.unwrap());
+            held.push(six.pool.pool().acquire().await.unwrap());
         }
         let refused = |stores: &PgStores, error: &dyn std::fmt::Display| stores.trouble(&error.to_string());
         let error = six.billing(&team(0)).await.unwrap_err();
@@ -159,7 +159,7 @@ fn a_failure_is_known_for_the_kind_it_is() {
         // Told that it may open ten where its database allows six.
         let ten = PgStores::connect_timed(&allowing(6).await, Shares::default(), times).await.unwrap();
         for _ in 0..6 {
-            held.push(ten.pool.acquire().await.unwrap());
+            held.push(ten.pool.pool().acquire().await.unwrap());
         }
         let error = ten.billing(&team(0)).await.unwrap_err();
         assert_eq!(refused(&ten, &error), Trouble::NoConnectionGiven, "{error}");

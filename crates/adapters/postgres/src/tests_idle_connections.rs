@@ -1,16 +1,12 @@
 //! When a connection is asked whether it is still there, and how many stay open while nobody asks (decision 0244): on
-//! databases whose connections are cut, that restart, or that stop answering without a word.
+//! databases whose connections are cut, or that restart. `tests_silent_connections` has those that stop answering.
 
 use std::collections::BTreeSet;
-use std::future::pending;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use sqlx::PgPool;
-use tokio::io::copy_bidirectional;
-use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::watch;
 use tokio::time::{sleep, timeout};
 
 use crate::shares::Shares;
@@ -18,10 +14,10 @@ use crate::tests::{empty, run};
 use crate::{PgStores, Times};
 
 /// Longer than anything here takes on a busy machine.
-const SOON: Duration = Duration::from_secs(20);
+pub(crate) const SOON: Duration = Duration::from_secs(20);
 
 /// Somebody else's connection to the server that the database at `url` is on, and that database's name.
-async fn beside(url: &str) -> (PgPool, String) {
+pub(crate) async fn beside(url: &str) -> (PgPool, String) {
     let name = url.rsplit_once('/').unwrap().1.to_owned();
     (PgPool::connect(&std::env::var("WEFT_TEST_DATABASE_URL").unwrap()).await.unwrap(), name)
 }
@@ -50,26 +46,26 @@ async fn accepts(admin: &PgPool, name: &str, yes: bool) {
     sqlx::query(sqlx::AssertSqlSafe(statement)).execute(admin).await.unwrap();
 }
 
-async fn read(stores: &PgStores) -> Result<i32, sqlx::Error> {
+pub(crate) async fn read(stores: &PgStores) -> Result<i32, sqlx::Error> {
     sqlx::query_scalar("SELECT 1").fetch_one(&stores.pool).await
 }
 
 /// Waits until no connection is in use and `many` are open, or more: a call that finds none idle opens another.
-async fn quiet(stores: &PgStores, many: u32) {
+pub(crate) async fn quiet(stores: &PgStores, many: u32) {
     let settled = async {
-        while stores.pool.size() < many || stores.pool.num_idle() != stores.pool.size() as usize {
+        while stores.pool.size() < many || stores.pool.pool().num_idle() != stores.pool.size() as usize {
             sleep(Duration::from_millis(5)).await;
         }
     };
     let settled = timeout(SOON, settled).await;
-    settled.unwrap_or_else(|_| panic!("{} open, {} idle", stores.pool.size(), stores.pool.num_idle()));
+    settled.unwrap_or_else(|_| panic!("{} open, {} idle", stores.pool.size(), stores.pool.pool().num_idle()));
 }
 
 /// Opens every connection there may be, and gives them all back.
-async fn open_all(stores: &PgStores) {
+pub(crate) async fn open_all(stores: &PgStores) {
     let mut held = Vec::new();
     for _ in 0..stores.shares.all() {
-        held.push(stores.pool.acquire().await.unwrap());
+        held.push(stores.pool.pool().acquire().await.unwrap());
     }
     drop(held);
     quiet(stores, stores.shares.all()).await;
@@ -107,48 +103,8 @@ fn a_maintenance_pass_does_not_make_a_connection_nobody_used_trusted_again() {
         for _ in 0..stores.shares.all() {
             assert_eq!(read(&stores).await.unwrap(), 1);
         }
-        let options = stores.pool.options();
+        let options = stores.pool.pool().options();
         assert_eq!((options.get_max_lifetime(), options.get_idle_timeout()), (None, None), "a pass is made");
-    });
-}
-
-/// A connection that a network between forgot: what is sent on it is never answered, nor refused.
-#[test]
-fn a_connection_that_stopped_answering_is_replaced_while_its_caller_still_waits() {
-    run(async {
-        let url = empty().await;
-        let (base, name) = url.rsplit_once('/').unwrap();
-        let (user, server) = base.rsplit_once('@').unwrap();
-        let server = server.to_owned();
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let through = format!("{user}@{}/{name}", listener.local_addr().unwrap());
-        let (silence, silent) = watch::channel(());
-        tokio::spawn(async move {
-            while let Ok((mut theirs, _)) = listener.accept().await {
-                let mut postgres = TcpStream::connect(&server).await.unwrap();
-                let mut silent = silent.clone();
-                silent.mark_unchanged();
-                tokio::spawn(async move {
-                    tokio::select! {
-                        _ = copy_bidirectional(&mut theirs, &mut postgres) => return,
-                        _ = silent.changed() => {}
-                    }
-                    // Both ends stay open, and nothing passes.
-                    pending::<()>().await;
-                    drop((theirs, postgres));
-                });
-            }
-        });
-        let times = Times {
-            gives_up: Duration::from_secs(4),
-            trusted: Duration::from_millis(100),
-            ..Times::default()
-        };
-        let stores = PgStores::connect_timed(&through, Shares::default(), times).await.unwrap();
-        quiet(&stores, stores.shares.kept()).await;
-        silence.send(()).unwrap();
-        sleep(times.trusted * 2).await;
-        assert_eq!(read(&stores).await.unwrap(), 1);
     });
 }
 
