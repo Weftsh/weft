@@ -35,12 +35,6 @@ fn signed_in(row: SessionRow) -> Result<SignedIn, AccountStoreError> {
     Ok(SignedIn { user, until: timestamp(until) })
 }
 
-impl PgStores {
-    async fn connection(&self) -> Result<sqlx::pool::PoolConnection<sqlx::Postgres>, AccountStoreError> {
-        self.pool.acquire().await.map_err(unavailable)
-    }
-}
-
 impl AccountStore for PgStores {
     async fn add_member(&self, team: &TeamId, member: Member) -> Result<bool, AccountStoreError> {
         let mut tx = self.pool.begin().await.map_err(unavailable)?;
@@ -68,11 +62,11 @@ impl AccountStore for PgStores {
     }
 
     async fn members(&self, team: &TeamId) -> Result<Vec<Member>, AccountStoreError> {
-        members::of(&mut *self.connection().await?, team).await
+        members::of(&self.pool, team).await
     }
 
     async fn memberships(&self, account: &GitHubAccount) -> Result<Vec<Membership>, AccountStoreError> {
-        members::teams(&mut *self.connection().await?, account).await
+        members::teams(&self.pool, account).await
     }
 
     async fn found_team(
