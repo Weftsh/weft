@@ -308,7 +308,7 @@ pub use lockdown::{KERNEL_SETTINGS, LOCKDOWN_TABLE, SECURITY_UPDATES, SSH_BY_KEY
 pub use machine_id::{MachineId, MachineIdError};
 pub use markdown::{CommentMarker, KeptComment, Markdown};
 pub use metric_route::{OTHER_ROUTES, metric_route, shortened};
-pub use metrics::{Latencies, MinuteTotals};
+pub use metrics::{Fullness, Latencies, MinuteTotals};
 pub use moves::{
     FORWARD_WINDOW, Move, MoveCause, MoveEvent, MovePart, MovePhase, START_DEADLINE, SWITCH_DEADLINE,
 };

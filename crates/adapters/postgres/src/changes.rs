@@ -5,14 +5,13 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use sqlx::PgPool;
-use sqlx::postgres::PgListener;
 use weft_domain::TeamId;
 use weft_ports::{ChangeFeed, ChangeFeedError, Heard, Listening};
 
 use crate::PgStores;
+use crate::connections::Connections;
 
-const CHANNEL: &str = "weft_changes";
+pub(crate) const CHANNEL: &str = "weft_changes";
 const EVERYONE: &str = "*";
 
 /// How long to wait before asking again when Postgres cannot be reached.
@@ -21,7 +20,7 @@ const RETRY: Duration = Duration::from_secs(1);
 /// Announcements over the stores' database.
 #[derive(Debug, Clone)]
 pub struct PgChangeFeed {
-    pool: PgPool,
+    pool: Connections,
 }
 
 impl PgStores {
@@ -59,12 +58,11 @@ impl ChangeFeed for PgChangeFeed {
     /// Holds one connection of the pool from when it answers. A dropped connection is made again on the next
     /// receive; what was said while it was down is unknown, so the listener hears `Everyone` then.
     async fn listen(&self, deliver: Arc<dyn Fn(Heard) + Send + Sync>) -> Result<Listening, ChangeFeedError> {
-        let mut listener = PgListener::connect_with(&self.pool).await.map_err(|e| unavailable(&e))?;
-        listener.listen(CHANNEL).await.map_err(|e| unavailable(&e))?;
+        let mut listener = self.pool.listen(CHANNEL).await.map_err(|e| unavailable(&e))?;
         Ok(Box::pin(async move {
             loop {
-                match listener.try_recv().await {
-                    Ok(Some(notification)) => deliver(heard(notification.payload())),
+                match Connections::hear(&mut listener).await {
+                    Ok(Some(payload)) => deliver(heard(&payload)),
                     Ok(None) => deliver(Heard::Everyone),
                     Err(error) => {
                         eprintln!("listening for changes: {error}; trying again");

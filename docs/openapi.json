@@ -1783,6 +1783,57 @@
         ],
         "type": "object"
       },
+      "FullestView": {
+        "description": "The instance nearest its own memory limit in the minutes read, and when.",
+        "properties": {
+          "at": {
+            "description": "When the minute it was read in began, in milliseconds since the Unix epoch: the newest of those as full.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "limit_mb": {
+            "description": "The memory it was held to, in megabytes.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "used_mb": {
+            "description": "The memory it used without its file cache, in megabytes.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "used_mb",
+          "limit_mb",
+          "at"
+        ],
+        "type": "object"
+      },
+      "Fullness": {
+        "description": "`weft_domain::Fullness`: what one instance of an app held, beside what it was held to.",
+        "properties": {
+          "limit_mb": {
+            "description": "The memory it was held to, in megabytes.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "used_mb": {
+            "description": "The memory it used without its file cache, in megabytes.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "used_mb",
+          "limit_mb"
+        ],
+        "type": "object"
+      },
       "GitHubRepositories": {
         "description": "What `weft github repos` says: every repository Weft can read for the team, and where to install the App on\nmore.",
         "properties": {
@@ -2645,6 +2696,28 @@
       "MetricsView": {
         "description": "What `metrics.get` answers: the minutes something was sent for, oldest first.",
         "properties": {
+          "fullest_previews": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FullestView",
+                "description": "The fullest instance of the other deployments that are routed now; absent where nothing measured one."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "fullest_production": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FullestView",
+                "description": "The fullest instance of the deployment production serves now; absent where nothing measured one."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "minutes": {
             "items": {
               "$ref": "#/components/schemas/MinuteView"
@@ -2679,6 +2752,17 @@
             "type": [
               "integer",
               "null"
+            ]
+          },
+          "fullest": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Fullness",
+                "description": "The fullest of its instances when read, the one nearest its own limit; absent where the runtime cannot tell."
+              },
+              {
+                "type": "null"
+              }
             ]
           },
           "memory_mb": {
@@ -5498,6 +5582,13 @@
               {
                 "type": "null"
               }
+            ]
+          },
+          "apps_domain": {
+            "description": "The domain this control plane's projects get their addresses under (`WEFT_PLATFORM_DOMAIN`): production answers at\n`<project>-<scope>.<domain>`. A control plane from before this said it leaves it out.",
+            "type": [
+              "string",
+              "null"
             ]
           },
           "bills": {

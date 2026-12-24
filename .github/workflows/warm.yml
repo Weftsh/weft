@@ -1,6 +1,7 @@
-# Keeps main's compiled dependencies as an attested file of the release `warm-dependencies`, for cloud sessions to start
-# with (decision 0253). A file is for one state of the toolchain and the manifests, which its name says
-# (tools/lib/warm-name.sh), so most pushes find theirs there and end in the first job. Nothing waits for this workflow.
+# Keeps main's compiled dependencies as a file of the release `warm-dependencies`, with the bundle of its attestation
+# beside it, for cloud sessions to start with (decision 0253). A file is for one state of the toolchain and the manifests,
+# which its name says (tools/lib/warm-name.sh), so most pushes find theirs there and end in the first job. Nothing waits
+# for this workflow.
 #
 # `build` runs what every dependency brought, so it holds no key and may change nothing, and it starts from no cache,
 # which any job on main can write. `publish` may write to releases and runs none of it. `cargo xtask check` holds both
@@ -39,7 +40,7 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
-      - name: Whether a whole file for this state of the manifests is there
+      - name: Whether a whole file for this state of the manifests is there, and its bundle
         id: ask
         env:
           GH_TOKEN: ${{ github.token }}
@@ -118,11 +119,13 @@ jobs:
         with:
           name: warm
           path: warm
-      # Before it is sent: a session that finds the file can always check it.
-      - uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2.4.0
+      - id: attest
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2.4.0
         with:
           subject-path: ${{ env.FILE }}
-      - name: Send it, and leave the newest three
+      # The bundle first: a session that finds the file can always check it, with no login.
+      - name: Send its bundle and then the file, and leave the newest three
         env:
           GH_TOKEN: ${{ github.token }}
-        run: tools/lib/warm-publish.sh up "$FILE"
+          BUNDLE: ${{ steps.attest.outputs.bundle-path }}
+        run: tools/lib/warm-publish.sh up "$FILE" "$BUNDLE"

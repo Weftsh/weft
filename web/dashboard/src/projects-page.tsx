@@ -139,7 +139,7 @@ const untilNext = (projects: readonly Project[] | undefined) =>
   !projects || projects.some((project) => project.newest?.status === "building") ? 3000 : undefined;
 
 /** Making a project: from a GitHub repository, or brought over from Vercel. */
-function NewOrImported({ onMade }: { onMade: () => void }) {
+function NewOrImported({ onMade, appsDomain }: { onMade: () => void; appsDomain: string | undefined }) {
   const [from, setFrom] = useState<"github" | "vercel">("github");
   if (from === "vercel") {
     const back = (
@@ -154,7 +154,7 @@ function NewOrImported({ onMade }: { onMade: () => void }) {
       Import from Vercel instead
     </Button>
   );
-  return <NewProject onMade={onMade} other={vercel} />;
+  return <NewProject onMade={onMade} other={vercel} appsDomain={appsDomain} />;
 }
 
 /** Whether the code of `part` is there, once it is `wanted`; true as well when it cannot be fetched, which drawing it says. */
@@ -224,7 +224,7 @@ function Projects({ me }: { me: WhoAmI }) {
         action="New project"
         openAtFirst={opens && formThere}
       >
-        <NewOrImported onMade={projects.reload} />
+        <NewOrImported onMade={projects.reload} appsDomain={me.apps_domain} />
       </Reveal>
       {guided ? (
         <FirstRunCard

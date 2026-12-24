@@ -264,6 +264,28 @@ Then("the repository picker fits without sideways scroll at 375, 390, 414, 768 a
   }
 });
 
+// `whoami` as this control plane answers it, but for the domain: an older one says none, and another has its own.
+async function saysDomain(page: Page, domain: string | undefined): Promise<void> {
+  await page.route("**/v1/me", async (route) => {
+    const response = await route.fetch();
+    if (!response.ok()) return route.fulfill({ response });
+    const { apps_domain: own, ...me } = (await response.json()) as Record<string, unknown>;
+    expect(own, "the test control plane's own domain").toBe("weft.localhost");
+    await route.fulfill({ response, json: domain ? { ...me, apps_domain: domain } : me });
+  });
+}
+
+Given("the control plane does not say the domain apps answer under", async ({ page }) => saysDomain(page, undefined));
+
+Given("the control plane says apps answer under {string}", async ({ page }, domain: string) =>
+  saysDomain(page, domain),
+);
+
+When("I name the new project {string}", async ({ page }, name: string) => {
+  await reveal(page, "New project");
+  await page.getByLabel("Name", { exact: true }).fill(name);
+});
+
 Then("the project name is {string}", async ({ page }, name: string) => {
   await expect(page.getByLabel("Name", { exact: true })).toHaveValue(name);
 });

@@ -5,7 +5,32 @@
 //! the agent adds CPU and memory. Minutes of one app on one server are summed across deployments and servers as
 //! they are read.
 
+use std::cmp::Ordering;
 use std::collections::BTreeMap;
+
+/// What one instance of an app held, beside what it was held to: how near its limit it is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Fullness {
+    /// The memory it used without its file cache, in megabytes.
+    pub used_mb: u64,
+    /// The memory it was held to, in megabytes.
+    pub limit_mb: u64,
+}
+
+impl Fullness {
+    /// Which of two is nearer its own limit.
+    #[must_use]
+    pub fn by_share(&self, other: &Self) -> Ordering {
+        let across = |used: u64, limit: u64| u128::from(used) * u128::from(limit);
+        across(self.used_mb, other.limit_mb).cmp(&across(other.used_mb, self.limit_mb))
+    }
+
+    /// The nearer its limit of two that may not have been measured.
+    #[must_use]
+    pub fn fuller(a: Option<Self>, b: Option<Self>) -> Option<Self> {
+        a.into_iter().chain(b).max_by(Self::by_share)
+    }
+}
 
 /// What one app did in one minute on one server, or several summed (`plus`).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -32,6 +57,9 @@ pub struct MinuteTotals {
     /// The most memory its processes held at once, in megabytes; absent where the runtime cannot tell.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub memory_mb: Option<u64>,
+    /// The fullest of its instances when read, the one nearest its own limit; absent where the runtime cannot tell.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fullest: Option<Fullness>,
 }
 
 impl MinuteTotals {
@@ -48,7 +76,7 @@ impl MinuteTotals {
     }
 
     /// Two minutes' worth as one: counts, bytes, CPU and memory add up; latencies are the higher of the two,
-    /// which is exact when only one of them saw requests (an app on one server).
+    /// which is exact when only one of them saw requests (an app on one server), and the fullest is the fuller.
     #[must_use]
     pub fn plus(self, other: Self) -> Self {
         let sum = |a: Option<u64>, b: Option<u64>| match (a, b) {
@@ -66,6 +94,7 @@ impl MinuteTotals {
             bytes_out: self.bytes_out.saturating_add(other.bytes_out),
             cpu_ms: sum(self.cpu_ms, other.cpu_ms),
             memory_mb: sum(self.memory_mb, other.memory_mb),
+            fullest: Fullness::fuller(self.fullest, other.fullest),
         }
     }
 }

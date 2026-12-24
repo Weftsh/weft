@@ -251,6 +251,20 @@ fn stops_git_when_its_host_never_answers() {
     assert!(matches!(&fetched, Err(SourceError::Failed(why)) if why.contains("was stopped")), "{fetched:?}");
 }
 
+/// Long before its time is up, git gives up by itself on a host that sends nothing.
+#[test]
+fn gives_up_on_a_silent_host_before_its_time_is_up() {
+    // It takes each connection, and says nothing on it.
+    let silent = TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://{}", silent.local_addr().unwrap());
+    let dir = TempDir::new("git-silence");
+    let (within, silence) = (std::time::Duration::from_secs(60), std::time::Duration::from_secs(1));
+    let source = GitSource { within, silence, ..GitSource::new(base) };
+    let fetched = source.fetch(&shop(), "main", None, None, &dir.path().join("checkout"));
+    let Err(SourceError::Failed(why)) = fetched else { panic!("{fetched:?}") };
+    assert!(why.contains("Operation too slow") && !why.contains("was stopped"), "{why}");
+}
+
 /// What a host said before it went quiet says why the deploy failed, and a host can say back what it was sent.
 #[test]
 fn says_what_git_had_said_when_its_time_ran_out_and_never_the_token() {

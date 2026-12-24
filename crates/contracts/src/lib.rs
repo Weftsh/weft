@@ -193,7 +193,7 @@ pub use marketplace::{
     MarketplaceServiceView, ProvisionMarketplaceService, RestoreMarketplaceService, UnlinkMarketplaceService,
 };
 pub use members::{AddMember, MemberAdded, MemberList, MemberRemoved, MemberView, TEAM_HEADER, WhoAmI};
-pub use metrics::{AgentMinute, MetricBatch, MetricsView, MinuteView, RouterMinute};
+pub use metrics::{AgentMinute, FullestView, MetricBatch, MetricsView, MinuteView, RouterMinute};
 pub use moves::{MoveView, ServerDrained, ServerUndrained};
 pub use networks::{AddToNetwork, CreateNetwork, NetworkDeleted, NetworkView, PreviewsReachProduction};
 pub use operations::{Guard, Input, Method, Operation, operation_at};

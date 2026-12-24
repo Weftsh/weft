@@ -29,6 +29,12 @@ operation get an event without anyone remembering, and what does a self-hosted c
   times are on the answer, in the `Server-Timing` header, for whoever has the browser's network panel open. Only a
   caller the token check let in is told: how long a refusal took is nobody's business. What a request leaves running
   after its answer is not counted (`bins/control-plane/src/timing.rs`).
+- **What a plan brings in** (added 2026-12-24, issue 556): `plan_started` and `plan_lapsed` (decision 0087) carry
+  `servers`, the team's connected servers; `monthly_usd`, the plan's price for that many before any discount (`5.00`,
+  `29.00`); `currency` (`USD`); `interval` (`month`); and `discounted` (`true` or `false`), whether the subscription has a
+  discount that still runs. They are sent as text, which PostHog reads as a number when it sums. They are read on the
+  side as the plan moves, so nobody who pays waits for them: what cannot be read is left out, the event is sent without
+  it, and the log says so (`bins/control-plane/src/plan_moved.rs`).
 - **By team, never by person**: events go under the team's id; no login, name or address is sent.
 - **Behind a port** (`Analytics`), with a recording fake and a PostHog adapter (`weft-adapter-posthog`, one
   `POST /batch/` per batch with the project's key, which is public by design). Sending is on the side: a

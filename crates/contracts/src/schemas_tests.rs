@@ -1,8 +1,8 @@
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use weft_domain::{
-    Cron, CronTask, DiskWrites, ManagerTool, ManagerVersion, MinuteTotals, ProgramVersion, ProjectBuild,
-    Running, ScreenshotToken, Site, SiteProgram, SmokeTest, Toolchain, Version, Worker,
+    Cron, CronTask, DiskWrites, Fullness, ManagerTool, ManagerVersion, MinuteTotals, ProgramVersion,
+    ProjectBuild, Running, ScreenshotToken, Site, SiteProgram, SmokeTest, Toolchain, Version, Worker,
 };
 
 use super::*;
@@ -122,9 +122,10 @@ fn a_minute_is_written_as_its_shape_says() {
         bytes_out: 12_345,
         cpu_ms: Some(80),
         memory_mb: Some(120),
+        fullest: Some(Fullness { used_mb: 84, limit_mb: 512 }),
     };
     same::<_, MinuteTotalsShape>(&full);
-    same::<_, MinuteTotalsShape>(&MinuteTotals { cpu_ms: None, memory_mb: None, ..full });
+    same::<_, MinuteTotalsShape>(&MinuteTotals { cpu_ms: None, memory_mb: None, fullest: None, ..full });
 }
 
 #[test]

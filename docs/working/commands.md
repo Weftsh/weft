@@ -33,6 +33,7 @@ cargo nextest run -p weft-domain    # one crate's tests
 INSTA_UPDATE=always cargo nextest run -p weft-features snapshots   # after changing what the CLI prints or the API answers: rewrite their snapshots, then read the diff (decision 0122)
 cargo nextest run -p weft-features --no-capture   # the Cucumber features in specs/features, step by step
 WEFT_FEATURE=replicas cargo nextest run -p weft-features --no-capture   # only the features whose file name holds it
+WEFT_FEATURE_PART=1/2 cargo nextest run -p weft-features   # the scenarios CI's first part of the rust leg runs (`crates/features/src/part.rs`)
 tools/warm.sh              # a fresh cloud session in about a minute: the cargo-nextest CI uses, ready-made, and main's compiled dependencies as `target`, when there is none and `warm.yml` made them on main for these manifests (decision 0253); else one line says why, and the build works as before. Also as a Claude cloud environment's setup script (the documentation does not say whether the repository is there before it runs: on 2026-12-23 it was; without it only cargo-nextest is put in place)
 git config core.hooksPath .githooks # once per clone: `cargo xtask pre-commit` before each commit, no push to a red main
 tools/pin-actions.sh       # each action the workflows and our own actions use at its newest release's commit, as they must name it (decision 0215)
@@ -77,8 +78,10 @@ later (every CI runner has it). The web packages (`web/site`, `web/dashboard`) n
 pnpm (`corepack enable`; the version is pinned in `web/package.json`) and Google Chrome (`CHROME_PATH`). A local
 `gates` run skips a gate or crate whose tool is missing and says so; CI never skips.
 
-`tools/lib/sigstore-trusted-root.jsonl` holds Sigstore's public keys, which `tools/warm.sh` checks an attestation with,
-because a session may not ask Sigstore's own hosts for them. It is `trusted_root.json` of PyPI's `sigstore` 4.6.0, on one
+`tools/warm.sh` checks `main`'s compiled dependencies with no login and without GitHub's API: the bundle of a file's
+attestation lies beside it in the release, as `<name>.jsonl`.
+`tools/lib/sigstore-trusted-root.jsonl` holds Sigstore's public keys, which it checks that with, because a session may not
+ask Sigstore's own hosts for them. It is `trusted_root.json` of PyPI's `sigstore` 4.6.0, on one
 line. When Sigstore changes its keys, the script refuses `main`'s file and sessions build as before: then take it from the
 newest release, and see `tools/warm.sh` say "are now in" in a checkout without `target`:
 

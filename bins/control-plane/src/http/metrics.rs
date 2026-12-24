@@ -6,9 +6,9 @@ use axum::Json;
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{Extension, Path, Query, State};
 use serde::Deserialize;
-use weft_application::{DeployError, Metrics};
-use weft_contracts::{ErrorCode, MetricBatch, MetricsView, MinuteView};
-use weft_domain::{ProjectId, RevisionId};
+use weft_application::{DeployError, Metrics, metrics};
+use weft_contracts::{ErrorCode, FullestView, MetricBatch, MetricsView, MinuteView};
+use weft_domain::{EnvTarget, ProjectId, RevisionId, routed_as};
 use weft_ports::{Clock, DeploymentStore, MetricRow};
 
 use super::Team;
@@ -42,9 +42,39 @@ pub(super) async fn get<S: Stores>(
         }
     };
     let metrics = Metrics { store: &*state.metrics };
-    let minutes = metrics.read(&project.id, revision.as_ref(), query.minutes, state.clock.now()).await?;
-    let minutes = minutes.into_iter().map(|m| MinuteView { at: m.at, totals: m.totals }).collect();
-    Ok(Json(MetricsView { minutes }))
+    let read = metrics.read(&project.id, revision.as_ref(), query.minutes, state.clock.now()).await?;
+    let (fullest_production, fullest_previews) = fullest(&state, &project.id, &read).await?;
+    let minutes = read.minutes.into_iter().map(|m| MinuteView { at: m.at, totals: m.totals }).collect();
+    Ok(Json(MetricsView { minutes, fullest_production, fullest_previews }))
+}
+
+/// The fullest instance of what production serves now, and that of the other deployments routed now. What is routed is
+/// asked only where a server measured one.
+async fn fullest<S: Stores>(
+    state: &AppState<S>,
+    project: &ProjectId,
+    read: &metrics::Read,
+) -> Result<(Option<FullestView>, Option<FullestView>), Failure> {
+    if !read.measured() {
+        return Ok((None, None));
+    }
+    let routed = state.deployments.routed(std::slice::from_ref(project)).await.map_err(DeployError::from)?;
+    let Some(routed) = routed.first() else { return Ok((None, None)) };
+    let live = routed.production.as_ref();
+    let named: BTreeSet<&str> = [EnvTarget::Production, EnvTarget::Preview]
+        .into_iter()
+        .flat_map(|app| routed_as(app, live, &routed.ready))
+        .map(|revision| revision.id.as_str())
+        .collect();
+    let live = live.map(RevisionId::as_str);
+    let view = |found: metrics::Fullest| FullestView {
+        used_mb: found.held.used_mb,
+        limit_mb: found.held.limit_mb,
+        at: found.at,
+    };
+    let production = read.fullest(|id| live == Some(id)).map(view);
+    let previews = read.fullest(|id| live != Some(id) && named.contains(id)).map(view);
+    Ok((production, previews))
 }
 
 /// Keeps an agent's minutes, grouped by project, each as from the server the agent runs on. Minutes of a

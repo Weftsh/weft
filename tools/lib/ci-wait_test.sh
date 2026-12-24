@@ -66,6 +66,23 @@ printf '%s\n' "$at ##[group]Run cargo" "$at $esc[31;1merror$esc[0m: it broke" "$
 waits 1 'job "rust" failed at: The tests'
 waits 1 "    error: it broke"
 
+# A scenario that failed in a part of the rust leg, whose scenarios are printed after the part's other tests: the step and
+# its file are said, and so is the gate.
+{
+  echo "$at ##[group]Run cargo xtask ci --leg rust --part 2/2"
+  echo "$at      Summary [  50.096s] 900 tests run: 900 passed, 13 skipped"
+  echo "$at the scenarios of specs/features, which ran beside the tests above:"
+  echo "$at        ✘  And monalisa is on 7 teams"
+  echo "$at           Step failed:"
+  echo "$at           Defined: specs/features/abuse-controls.feature:25:5"
+  echo "$at         FAIL [   0.468s] (1/1) weft-features run::every_user_promise_in_specs_features_holds"
+  echo "$at xtask: gate \`tests\` failed: the scenarios of specs/features, part 2/2, exited with exit status: 100"
+  echo "$at ##[error]exit code 1"
+} >"$tmp/log"
+waits 1 "✘  And monalisa is on 7 teams"
+waits 1 "Defined: specs/features/abuse-controls.feature:25:5"
+waits 1 "the scenarios of specs/features, part 2/2, exited with"
+
 # On main a push waits while a run is going, and a newer push takes its place: the wait goes on with that one's run, which
 # checked this commit too (decision 0264).
 newer=0123456789012345678901234567890123456789

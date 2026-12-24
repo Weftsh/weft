@@ -30,7 +30,7 @@ class Hub(GitHub):
 
     def pull(self, number, label, minutes=65, by="duet", repo=REPO, **more):
         """A pull request that got `label` so many minutes ago."""
-        whose = {"head": {"repo": {"full_name": repo}}, "base": {"repo": {"full_name": REPO}}}
+        whose = {"head": {"repo": {"full_name": repo}}, "base": {"repo": {"full_name": REPO}}, "mergeable": False}
         self.item(number, *([label] if label else []), **{"draft": False, "body": "", "pull_request": {}, **whose, **more})
         self.events[number] = [labeled(label, minutes, by=by)] if label else []
 

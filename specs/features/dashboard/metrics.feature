@@ -15,6 +15,32 @@ Feature: The dashboard: a project's metrics
     Then the figures say "120" requests, "2.5%" server errors and "42 ms" for the slowest minute
     And every minute's table shows a minute of 120 requests, 5 of them 4xx and 3 5xx
 
+  Scenario: Under the memory, the fullest instance of production beside its limit, and the CPU apart
+    Given the server found "metrics-fullest"'s fullest preview at 200 of 256 MB a minute ago
+    And the server found "metrics-fullest"'s fullest production instance at 84 of 512 MB a minute ago
+    When I open the metrics of "metrics-fullest" signed in as "octocat"
+    Then under "Memory" the figures note "fullest instance 84 of 512 MB"
+    And the figures say "240 ms" of CPU
+    And under "CPU" the figures note "used in the last hour"
+
+  Scenario: Where only previews were measured, the fullest of them is named as one
+    Given the server found "metrics-preview"'s fullest preview at 61 of 256 MB a minute ago
+    When I open the metrics of "metrics-preview" signed in as "octocat"
+    Then under "Memory" the figures note "fullest preview 61 of 256 MB"
+
+  Scenario: An instance close to its limit is called nearly full, on a desktop and on a phone
+    Given the server found "metrics-full"'s fullest production instance at 470 of 512 MB a minute ago
+    When I open the metrics of "metrics-full" signed in as "octocat"
+    Then under "Memory" the figures warn "fullest instance 470 of 512 MB, nearly full"
+    And axe finds nothing wrong at desktop and phone widths
+    And nothing scrolls sideways on a phone
+
+  Scenario: Minutes from a server that does not tell its fullest instance show as before
+    Given the server counted 10 requests to "metrics-untold" a minute ago
+    When I open the metrics of "metrics-untold" signed in as "octocat"
+    Then under "Memory" the figures note "latest"
+    And the figures say "120 ms" of CPU
+
   Scenario: Looking further back counts what the last hour leaves out, and the address keeps it
     Given the server counted 50 requests to "metrics-day" three hours ago
     And the server counted 7 requests to "metrics-day" a minute ago

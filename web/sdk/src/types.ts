@@ -241,6 +241,8 @@ export interface WhoAmI {
   readonly bills?: boolean;
   /** True when this control plane mails alerts (decision 0100). */
   readonly mails?: boolean;
+  /** The domain its projects get their addresses under; absent from a control plane that does not say it yet. */
+  readonly apps_domain?: string;
 }
 
 /** `MemberView` */
