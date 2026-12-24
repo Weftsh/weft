@@ -75,7 +75,10 @@ async fn a_drain_waits_while_the_bucket_connection_cannot_be_read() {
 async fn the_autoscaler_says_that_the_bucket_connection_cannot_be_read() {
     let plane = plane().await;
     plane.state.storage.fail(true);
-    let looked = crate::autoscaler::autoscale_once(&plane.state, &TeamId::first(), true).await.unwrap();
-    assert_eq!(looked.failed, ["storage connections are unavailable: the connection was lost"]);
-    assert_eq!(looked.wrote, []);
+    // A team with no cloud may spread a production across its servers, which asks it too (decision 0178).
+    for cloud in [true, false] {
+        let looked = crate::autoscaler::autoscale_once(&plane.state, &TeamId::first(), cloud).await.unwrap();
+        assert_eq!(looked.failed, ["storage connections are unavailable: the connection was lost"]);
+        assert_eq!(looked.wrote, []);
+    }
 }

@@ -15,13 +15,14 @@ const SPEC: &str = include_str!("../../../specs/tla/Autoscaler.tla");
 
 /// The rule as the model has it, word for word: `MayEven` below is these lines in Rust, so a change to them has to come
 /// here as well.
-const RULE: [&str; 7] = [
+const RULE: [&str; 8] = [
     "Apart(s, t) == 100 * Held(s) * Room[t] >= 100 * Held(t) * Room[s] + 30 * Room[s] * Room[t]",
     "NotTooFar(s, t) == (Held(t) + 1) * Room[s] + Room[t] <= Held(s) * Room[t]",
     "/\\ where[a] = s /\\ srv[s] = \"active\" /\\ srv[t] = \"active\" /\\ t # s /\\ Takes(t, a)",
     "/\\ Held(t) < Room[t]",
     "ELSE Apart(s, t) /\\ NotTooFar(s, t)",
-    "MayEven(a, s, t) == Evens(a, s, t) /\\ a \\notin rested /\\ \\A b \\in Apps : booked[b] = None",
+    "MayEvenButOnly(a, s, t) == Evens(a, s, t) /\\ a \\notin rested /\\ \\A b \\in Apps : booked[b] = None",
+    "MayEven(a, s, t) == MayEvenButOnly(a, s, t) /\\ a \\notin only",
     "/\\ \\A b \\in Apps : MayEven(b, s, t) => Order[a] <= Order[b]",
 ];
 
@@ -37,6 +38,8 @@ struct State {
     /// Each app's server; 3 is none.
     place: [usize; 3],
     rested: [bool; 3],
+    /// Which has its only build on its server.
+    only: [bool; 3],
 }
 
 impl State {
@@ -52,9 +55,11 @@ impl State {
         let room = [2, 4, if digit(2) == 0 { 2 } else { 4 }];
         let takes = [(); 3].map(|()| digit(2) == 0);
         let place = [(); 3].map(|()| digit(4));
-        let rested = [(); 3].map(|()| digit(2) == 1);
+        // One that rests and has its only build on its server as well stays for either.
+        let kept = [(); 3].map(|()| digit(3));
+        let (rested, only) = (kept.map(|why| why == 1), kept.map(|why| why == 2));
         let active = [true, true, digit(2) == 0];
-        (n == 0).then_some(Self { room, active, takes, place, rested })
+        (n == 0).then_some(Self { room, active, takes, place, rested, only })
     }
 
     fn held(&self, server: usize) -> u64 {
@@ -67,15 +72,21 @@ impl State {
         let apart = 100 * held_s * room_t >= 100 * held_t * room_s + 30 * room_s * room_t;
         let not_too_far = (held_t + 1) * room_s + room_t <= held_s * room_t;
         let evens = self.place[a] == s && self.active[s] && self.active[t] && t != s && self.takes[t];
-        evens && held_t < room_t && apart && not_too_far && !self.rested[a]
+        evens && held_t < room_t && apart && not_too_far && !self.rested[a] && !self.only[a]
     }
 
-    /// The same state as the code sees it: productions of 512 MB, one that rests as one passed over.
+    /// The same state as the code sees it: productions of 512 MB, one that rests as one passed over, and
+    /// one with its only build on its server as the application has it.
     fn pool(&self) -> Pool {
         let on = |s: usize| {
             let here = (0..3).filter(|a| self.place[*a] == s);
-            let rests = |a: usize| self.rested[a].then_some(PassedOver::Moved);
-            here.map(|a| AppLoad { passed_over: rests(a), ..app(APPS[a], Production) }).collect()
+            let why = |a: usize| {
+                let rests = self.rested[a].then_some(PassedOver::Moved);
+                rests.or(self.only[a].then_some(PassedOver::Folder))
+            };
+            let load =
+                |a| AppLoad { passed_over: why(a), movable: !self.only[a], ..app(APPS[a], Production) };
+            here.map(load).collect()
         };
         let server = |s: usize| PoolServer {
             state: if self.active[s] { PoolState::Active } else { PoolState::Draining },

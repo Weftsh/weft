@@ -37,8 +37,11 @@ pub(super) fn kind_and_provider<'a, S: Stores>(
     Ok((kind, provider))
 }
 
+fn headroom(account: &CloudAccount, servers: &[CloudServer]) -> Headroom {
+    Headroom::of(u32::try_from(servers.len()).unwrap_or(u32::MAX), account.max_servers)
+}
+
 fn view(account: &CloudAccount, servers: &[CloudServer], stays: Vec<String>) -> CloudView {
-    let kept = u32::try_from(servers.len()).unwrap_or(u32::MAX);
     let firewall_tags =
         (account.kind == CloudKind::DigitalOcean).then(|| weft_domain::do_firewall_tags(&account.team));
     CloudView {
@@ -50,7 +53,7 @@ fn view(account: &CloudAccount, servers: &[CloudServer], stays: Vec<String>) -> 
         price_cents: account.price.as_ref().map(|p| p.cents),
         currency: account.price.as_ref().map(|p| p.currency.clone()),
         most_a_month: account.most_a_month(servers, account.max_servers).map(|p| p.words()),
-        headroom: Headroom::of(kept, account.max_servers).as_str().to_owned(),
+        headroom: headroom(account, servers).as_str().to_owned(),
         raise_to: account.raised(),
         raised_a_month: account.raised().and_then(|to| account.most_a_month(servers, to)).map(|p| p.words()),
         stays,
@@ -147,7 +150,12 @@ pub(super) async fn list<S: Stores>(
     Team(team): Team,
 ) -> Result<Json<Vec<CloudView>>, Failure> {
     let accounts = state.clouds(&team).accounts().await?;
-    let mut stays = state.autoscaling(&team).stays(&accounts).await?;
+    let mut autoscaling = state.autoscaling(&team);
+    // Only an account at its limit has something to say, which may hang on where the team's builds are kept.
+    if accounts.iter().any(|(account, servers)| headroom(account, servers) == Headroom::AtLimit) {
+        autoscaling.bucket = Some(state.storage(&team).connection().await?.is_some());
+    }
+    let mut stays = autoscaling.stays(&accounts).await?;
     let views = accounts
         .iter()
         .map(|(account, servers)| view(account, servers, stays.remove(&account.kind).unwrap_or_default()));
