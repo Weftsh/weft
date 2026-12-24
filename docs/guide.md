@@ -297,6 +297,14 @@ through its router and takes a screenshot of it in headless Chrome, and the comm
 keeps how it answered (decision 0084). `WEFT_SCREENSHOT_IMAGE` on the agent names another Chrome image, or none
 when empty.
 
+A branch deleted on GitHub takes its preview with it 7 days later, also in a project whose auto-deploy or branch previews
+are off: its address then answers 404, `weft deployments list` says that `github` removed it, and the team's activity
+says why. Any push of the branch before that keeps the preview; at the commit it had, nothing is built. Until then a
+changed variable leaves that preview on the old values, and says so. Production, the project's production branch and what
+you deploy of the branch by hand in those 7 days are not touched (decision 0258). Weft hears of a deletion only from the
+GitHub App or the webhook: without either, and for a branch deleted before Weft did this, remove the preview yourself
+with `weft previews remove shop feature/login`.
+
 A project has at most 100 deploys and one-off commands waiting for a server or running at once (decision 0184). One more
 is refused, saying so, until one of them ends; a push past it deploys nothing, which the team's activity says.
 

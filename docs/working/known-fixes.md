@@ -679,3 +679,50 @@ A new one goes at the end, under 600 characters; what takes more goes to `docs/s
   `[profile.release]`: Cargo 1.100.1 forgets the profile's `strip` for a package with settings of its own
   (`profile.release.package.<crate>.codegen-units`), without a warning, and setting it on the profile again does not help.
   Set `profile.release.package.<crate>.strip` too; `cargo build --unit-graph` shows what each crate really gets.
+- `ls: cannot access 'target/debug/deps': No such file or directory`, or no `target/debug/deps/weft_agent-*`, when you look
+  for a built test program to run in a loop: cargo 1.100 puts it at `target/debug/build/<crate>/<hash>/out/<crate>-<hash>`.
+  `cargo test --no-run -p <crate>` prints its path, and `cargo nextest list -p <crate> --list-type binaries-only
+  --message-format json` has it as `binary-path`.
+- `could not read the root certificates in /root/.ccr/ca-bundle.crt: Permission denied` from an agent that was installed: it
+  runs as `weft`, and `/root` is closed to it. Copy the bundle to `/etc/weft-ca.crt` with mode 644, and name that as
+  `SSL_CERT_FILE` in `/etc/weft/agent.env`.
+- A test passes beside endless loops here, and others see it fail on a busy machine: Linux shares the processors out by
+  session (`/proc/sys/kernel/sched_autogroup_enabled`), so all loops of one shell count as one. Start each with `setsid -f`:
+  beside six loops of one session a seventh process had a whole processor of four, beside six with a session each 57%.
+- A router started by hand says `the agent did not answer a hello` with `No such file or directory`, and asks for no
+  certificate: it asks for none until an agent has answered (`bins/router/src/issuing.rs`). Start the agent beside it, or a
+  Unix socket at `<data>/agent.sock` that answers each line with `{"answer":"hello","frozen":[]}`.
+- Two routers by hand at `127.0.0.2` and `127.0.0.3` look like one server, and a certificate is ordered that should be refused:
+  a call between them comes from 127.0.0.1 whichever is asked. Give each a network namespace and an address of its own, joined
+  by a bridge.
+- A stand-in for `pasta` on the agent's `PATH` is never run, or `another program took each of the 3 ports picked for it` after
+  one: pasta is started with a `PATH` of its own (`crates/adapters/runc/src/network.rs`), and only what the system calls `pasta`
+  or `pasta.avx2` is ended. A stand-in that runs `/usr/bin/passt` is called `passt.avx2`, lives on and holds the port. Move the
+  real one to a folder of its own under the name `pasta`, have the stand-in at `/usr/bin/pasta` `exec` that, and put it back.
+- `mapfile: command not found` on a Mac alone: its bash is 3.2. To have one here, where `ftp.gnu.org` answers 403, take
+  `https://old-releases.ubuntu.com/ubuntu/pool/main/b/bash/bash_3.2.orig.tar.gz` (a tarball in a tarball), then
+  `./configure CFLAGS="-O1 -std=gnu89 -w" && make -j1`: two to four minutes.
+- `Could not open /proc/self/uid_map: Permission denied` from pasta when you try snapshots in the sandbox with the app as root
+  (`docs/solutions/criu-and-runc.md`, 4): pasta started as root turns itself into `nobody`, and has no network here either way.
+  QA (#711) went on by having `network::connect` return early, with the port file written and its own process as the holder, and
+  leaving out `isolation::join`: the app is then on the server's network. Never commit that.
+- `method not found: resources/read` from `/v1/mcp`: only MCP's newest revision has resources. Send the headers
+  `mcp-protocol-version: 2026-07-28`, `mcp-method: resources/read` and `mcp-name: <uri>`, and in `params._meta`
+  `"io.modelcontextprotocol/protocolVersion": "2026-07-28"` and `"io.modelcontextprotocol/clientCapabilities": {}`. The free
+  tools' pages (`ui://weft/domain-check.html`) are on `/v1/mcp/keyless`.
+- A `<style>` that a Playwright init script adds changes nothing on the dashboard: the page's content security policy drops it.
+  `const s = new CSSStyleSheet(); s.replaceSync("..."); document.adoptedStyleSheets = [s];` is let through.
+- Chromium with `--host-resolver-rules` shows the live site, or `ERR_TUNNEL_CONNECTION_FAILED`: it goes through `HTTPS_PROXY`,
+  which does not know the rule. Start it with `HTTPS_PROXY`, `https_proxy`, `HTTP_PROXY` and `http_proxy` unset, and look at
+  `response.serverAddr()`.
+- The "before" pictures show the pull request's dashboard, though main's build was copied to `web/dashboard/out`: `stack.sh up`
+  builds the dashboard at every start. Copy it in after `up`; no restart is needed.
+- `could not open '.git/worktrees/<name>/FETCH_HEAD'` from `git merge FETCH_HEAD`: it belongs to the worktree that fetched.
+  Merge the commit's id (`git rev-parse FETCH_HEAD` where you fetched), or fetch again in this one.
+- A router of the test stack never says `waiting for DNS`, and has a certificate for a name nobody made: with `WEFT_ACME_ROOT`
+  (`WEFT_E2E_ACME=1` sets it) it asks for any name and looks none up. To see the look, start it with
+  `SSL_CERT_FILE=<stack>/ca/ca.pem` in its place, for a name that is not under `.localhost` or `.test`: for those it never asks.
+  A line in `/etc/hosts` is an answer of DNS to it.
+- A spread that was put in the database by hand is gone, and `weft activity` says `stopped spreading <app>'s production to
+  <server>`: the autoscaler ends one whose servers all used 30% of their processors or less for three minutes, also for a team
+  with no cloud. Start the agents with `WEFT_CPUS=1`, and have the app keep one thread busy on its home.

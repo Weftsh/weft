@@ -1,5 +1,20 @@
 // A Node server in production: what reaches it and what comes back, its logs, replicas, crons, jobs, one-off commands,
 // metrics and uptime, and its own key.
+// Core: a server in production is what most apps are: the control plane, the agent and the router together
+// Covers: bins/router/src/{forward,proxy,routed,entry,kept_metrics,full_metrics,whole,origin_form,identity,meter}
+// Covers: bins/agent/src/{deliveries,one_off,crons,replicas,apps,app_ports,app_set,build_logs}
+// Covers: crates/domain/src/{background_job,job,cron,metrics,metric_route,app_key,app_ports,uptime,run,log_line}
+// Covers: crates/domain/src/replicas
+// Covers: crates/application/src/{background_jobs,crons,logs,metrics,runs,uptime,uptime_mail,app_keys,production_keys}
+// Covers: crates/*/src/{logs,metrics,runs,uptime,app_key,app_keys,background_jobs}
+// Covers: crates/contracts/src/{jobs,agent_jobs,full_metrics,catalog_logs,catalog_runs,catalog_jobs}
+// Covers: bins/control-plane/src/http/{logs,metrics,runs,uptime,app_key,jobs,production_key,deliveries}
+// Covers: bins/control-plane/src/{uptime,job_upkeep}
+// Covers: crates/adapters/postgres/src/{logs,metrics,uptime,app_keys,background_jobs}
+// Covers: bins/cli/src/{logs,metrics,runs,uptime,jobs,app_key,args_jobs,full_metrics}
+// Covers: web/dashboard/src/{logs,log-read,use-log,whole-log,metrics,jobs,job-words,uptime-alerts,uptime-words}
+// Covers: web/dashboard/src/{app-key-words,production-key} web/sdk/src/{job-types,metrics-types,app-key-types}
+// Covers: crates/adapters/fetch/src/uptime.rs tools/e2e/ws.mjs
 import crypto from "node:crypto";
 import fs from "node:fs";
 import { spawn } from "node:child_process";

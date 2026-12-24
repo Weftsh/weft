@@ -123,23 +123,74 @@ export async function drawnAsTheySay(page: Page): Promise<Drawn> {
 /** The least a thumb needs, in pixels, each way (REVIEW.md, "Design review"). */
 const THUMB = 24;
 
-/** Visible checkboxes and radio buttons hard to tap: the box and its label, which ticks it too, are under 24 by 24. */
-export async function smallTicks(page: Page): Promise<string[]> {
+/** Everything else a person taps by itself: buttons, folded lines and links. */
+const TAPS = 'button, summary, a[href], [role="button"], [role="link"]';
+
+/**
+ * What a person taps by itself and a thumb misses: visible boxes to tick, buttons, folded lines and links that a tap
+ * reaches on less than 24 by 24. The label around a box ticks it too, and a link may be stretched over its card by a
+ * `::before` or `::after`: either counts as its size. A link among words of its own line is as tall as they are, and is
+ * left out.
+ */
+export async function smallTargets(page: Page): Promise<string[]> {
   return page.evaluate(
-    ({ least, boxes }) => {
+    ({ least, ticks, taps }) => {
+      const display = (el: Element) => getComputedStyle(el).display;
+      const flows = (el: Element) => /^(inline|contents)$/.test(display(el));
+      /** Neither words of the line nor the end of it: not drawn, a badge or an icon, or lifted out of the line. */
+      const beside = (el: Element) =>
+        /^(none|inline-.+)$/.test(display(el)) || /^(absolute|fixed)$/.test(getComputedStyle(el).position);
+
+      /** Whether words that are no link or button stand on the link's own line of text, however often it wraps. */
+      const amongWords = (link: Element) => {
+        if (!display(link).startsWith("inline")) return false;
+        let block = link.parentElement;
+        while (block && flows(block)) block = block.parentElement;
+        let words = false;
+        let here = false;
+        /** Reads on until the line that holds the link has ended, and says whether it has. */
+        const read = (within: Element): boolean => {
+          for (const node of within.childNodes) {
+            if (node === link) here = true;
+            if (node instanceof Text) words ||= /\p{L}/u.test(node.data);
+            if (!(node instanceof Element) || node.matches(taps) || beside(node)) continue;
+            if (node.tagName !== "BR" && flows(node)) {
+              if (read(node)) return true;
+              continue;
+            }
+            // A line break or a block: the line ends here.
+            if (here) return true;
+            words = false;
+          }
+          return false;
+        };
+        if (block) read(block);
+        return words;
+      };
+
+      /** The sizes of what a tap on `el` lands on: itself, what it holds, and what it is stretched by. */
+      const sizes = (el: Element) => [
+        ...[el, ...el.querySelectorAll("*")].map((part) => part.getBoundingClientRect()),
+        ...["::before", "::after"]
+          .map((part) => getComputedStyle(el, part))
+          .filter((part) => part.content !== "none" && part.position === "absolute" && part.pointerEvents !== "none")
+          .map((part) => ({ width: parseFloat(part.width), height: parseFloat(part.height) })),
+      ];
+
       const found: string[] = [];
-      for (const el of document.querySelectorAll(boxes)) {
+      for (const el of document.querySelectorAll(`${ticks}, ${taps}`)) {
         const own = el.getBoundingClientRect();
-        // A box a pixel wide is one kept for the form, behind the one people see.
-        if (own.width <= 1 || own.height <= 1 || !el.checkVisibility()) continue;
-        const target = el.closest("label") ?? el;
+        // A box a pixel wide is one kept for the form, behind the one people see, or a link for the keyboard alone.
+        if (own.width <= 1 || own.height <= 1 || !el.checkVisibility({ visibilityProperty: true })) continue;
+        const target = (el.matches(ticks) && el.closest("label")) || el;
+        if (sizes(target).some(({ width, height }) => width >= least && height >= least)) continue;
+        if (el.matches('a, [role="link"]') && amongWords(el)) continue;
         const { width, height } = target.getBoundingClientRect();
-        if (width >= least && height >= least) continue;
-        const words = (el.getAttribute("aria-label") ?? target.textContent ?? "").trim();
+        const words = (el.getAttribute("aria-label") ?? target.textContent ?? "").replace(/\s+/g, " ").trim();
         found.push(`"${words}" is ${Math.round(width)} by ${Math.round(height)}px to tap`);
       }
       return found;
     },
-    { least: THUMB, boxes: TICKS },
+    { least: THUMB, ticks: TICKS, taps: TAPS },
   );
 }

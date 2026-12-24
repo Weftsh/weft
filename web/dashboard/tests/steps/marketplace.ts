@@ -96,7 +96,7 @@ Then("the marketplace page fits desktop and phone widths", async ({ page }) => {
 // them is what these steps hold.
 let backups: { id: string; status: string }[] = [];
 
-Given("the team has the service {string} with no backup yet", async ({ page }, name: string) => {
+async function runningService(page: Page, name: string, projects: readonly string[]) {
   backups = [];
   const service = {
     id: "svc_1",
@@ -105,7 +105,7 @@ Given("the team has the service {string} with no backup yet", async ({ page }, n
     status: "running",
     server: "srv_1",
     port: 5432,
-    projects: [],
+    projects,
     has_backup_config: true,
     detail: null,
   };
@@ -127,9 +127,23 @@ Given("the team has the service {string} with no backup yet", async ({ page }, n
     backups = [asked];
     return route.fulfill({ status: 202, json: kept(asked) });
   });
+}
+
+Given("the team has the service {string} with no backup yet", async ({ page }, name: string) => {
+  await runningService(page, name, []);
+});
+
+Given("the team has the service {string} linked to {string}", async ({ page }, name: string, project: string) => {
+  await runningService(page, name, [project]);
 });
 
 const serviceCard = (page: Page, name: string) => page.getByRole("region", { name });
+
+Then("{string} leads to the variables of {string}", async ({ page }, name: string, project: string) => {
+  const linked = serviceCard(page, name).getByRole("list", { name: `Projects linked to ${name}` });
+  const link = linked.getByRole("link", { name: project, exact: true });
+  await expect(link).toHaveAttribute("href", `/project/?name=${project}&tab=variables`);
+});
 
 When("I back up {string}", async ({ page }, name: string) => {
   await serviceCard(page, name).getByRole("button", { name: "Back up now" }).click();

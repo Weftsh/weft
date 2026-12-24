@@ -1,5 +1,8 @@
 // A server Weft made in a cloud account, removed at every moment of its life: whatever happens, the provider holds no
 // machine that Weft has forgotten, and Weft lists none that the provider has not. At each provider's stand-in.
+// Covers: crates/*/src/{cloud,clouds,cloud_errors,compute}
+// Covers: crates/application/src/{removing_made,server_removal,autoscaling} crates/adapters/cloud
+// Covers: bins/control-plane/src/autoscaler crates/adapters/postgres/src/clouds tools/e2e/cloud.mjs
 import { api, area, ask, check, deploy, done, equal, includes, quietly, run, sleep, step, together, until, write } from "../lib.mjs";
 import { newcomer, Server } from "../team.mjs";
 

@@ -1,5 +1,12 @@
 // A team's own bucket (moto standing in for S3): connecting it, a project's blobs, uploads through it, and builds
 // kept there and taken back by a server that lost its disk.
+// Covers: crates/*/src/{blobs,blob,storage,object_store} crates/application/src/{storage_check,builds_kept,build_cache}
+// Covers: crates/domain/src/{bucket,bucket_away,bucket_policy,build_cache}
+// Covers: crates/contracts/src/{catalog_blobs,catalog_storage} bins/control-plane/src/http/{blobs,storage}
+// Covers: bins/control-plane/src/buckets crates/adapters/postgres/src/storage bins/cli/src/{blobs,storage,args_blobs}
+// Covers: web/dashboard/src/{storage,storage-words,team-storage,connect-storage,bucket-degraded}
+// Covers: web/sdk/src/storage-types crates/adapters/s3 bins/agent/src/{bucket_watch,build_cache,shipping}
+// Covers: crates/ports/src/build_cache tools/e2e/s3.mjs
 import crypto from "node:crypto";
 import fs from "node:fs";
 import { address, area, ask, built, check, deploy, done, E, equal, includes, lacks, put, quietly, repo, run, SCRATCH, sha256, step, until, weft, write } from "../lib.mjs";

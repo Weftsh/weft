@@ -25,8 +25,9 @@ Each kind of test has one job. Prove a thing at the lowest level that can prove 
 - **A bug fix starts with a test that fails for the bug's reason.**
 - **Name a test for what the thing does**, in plain words: `refuses_a_preview_for_someone_outside_the_org`.
 - **Time and ids are injected** (a `Clock` port, an id generator). No sleeps; wait on a condition.
-- **A Rust test you add or edit holds on a busy machine**: run `cargo xtask shake` before you push it. One that fails there
-  waits for a time; let it wait for what the code itself says, or hold the clock (`ManualClock`). A wider limit is no fix.
+- **A Rust test or a `weft-features` scenario you add or edit holds on a busy machine**: run `cargo xtask shake` before you
+  push it, as CI does; `--scenario <file>:<line>` runs one scenario. One that fails there waits for a time; let it wait
+  for what the code itself says, or hold the clock (`ManualClock`). A wider limit is no fix.
 - **A step you change is tried in scenarios that use it**: `cargo xtask scenarios` names them after those the change adds
   or edits, at most 12 of `weft-features` and 4 of the dashboard. A step is its words, its function and the comments
   right above it; those come first. A change elsewhere in its file, such as in a helper, counts for every step there.

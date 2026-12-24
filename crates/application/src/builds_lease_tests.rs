@@ -61,7 +61,7 @@ fn fails_the_revision_of_a_deploy_the_queue_turns_away() {
     block_on(builds.deploy(&project, "main", None)).unwrap();
     let full = JobQueueError::Full(MOST_WAITING_JOBS);
     let id = builds.deployments().next_id().unwrap();
-    let refused = block_on(builds.start_as(&project, "main", None, false, id, None, None));
+    let refused = block_on(builds.start_as(&project, "main", None, id, None, None));
     assert_eq!(refused, Err(BuildError::Queue(full.clone())));
     let made = block_on(world.deployments.revisions(&project.id)).unwrap();
     let failed: Vec<_> = made.iter().filter(|r| r.status == RevisionStatus::Failed).collect();

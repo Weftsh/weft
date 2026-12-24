@@ -1,5 +1,8 @@
 // What a Dockerfile's build and the app it makes may reach, what one project's builds leave for another's, and how a
 // build ends: on a server of its own, whose builds may take half a minute.
+// Covers: crates/adapters/buildah crates/adapters/runc/src/{isolation,seccomp,limits,delegation,network,builds,procs}
+// Covers: crates/application/src/{image_build,build_policy} bins/agent/src/{limits,build_hooks}
+// Covers: crates/domain/src/image_config crates/ports/src/image_builds
 import http from "node:http";
 import { address, area, built, check, deploy, done, equal, includes, lacks, notHere, push, quietly, repo, run, serves, sleep, step, until, write } from "../lib.mjs";
 import { newcomer, server } from "../team.mjs";

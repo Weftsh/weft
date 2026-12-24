@@ -1,5 +1,11 @@
 // The marketplace (decision 0214) while everything in it is on its way: the same catalog from the CLI, the API, an agent
 // and the dashboard, and that nothing is started, linked, backed up or restored by any of them before it is there.
+// Covers: crates/*/src/marketplace crates/contracts/src/{catalog_marketplace,site_marketplace_catalog,secret_key}
+// Covers: bins/control-plane/src/http/{marketplace,secret_key} crates/adapters/postgres/src/marketplace
+// Covers: bins/cli/src/{marketplace,args_marketplace,secret_key}
+// Covers: web/dashboard/src/{marketplace-catalog,marketplace-page,marketplace-service-card,marketplace-words}
+// Covers: web/sdk/src/{marketplace-operations,marketplace-types} web/dashboard/app/marketplace
+// Covers: bins/control-plane/src/secret_keys
 import { api, area, check, done, equal, includes, lacks, quietly, repo, step, until, write } from "../lib.mjs";
 import { close, person, settled, shot, sideways, signIn, words } from "../browser.mjs";
 import { agentWith } from "../over-mcp.mjs";

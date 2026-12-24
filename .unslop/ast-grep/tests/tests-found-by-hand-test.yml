@@ -1,0 +1,18 @@
+id: tests-found-by-hand
+valid:
+  - 'fn f(text: &str) -> String { crate::security::without_tests(text) }'
+  - 'fn f(text: &str) -> String { crate::security::only_tests(text) }'
+  # A file made up for a test.
+  - 'const NAMED: &str = "#[cfg(test)]\nmod tests;\n";'
+invalid:
+  # Pull request 858 before its fix: a reader below a test item was not seen.
+  - 'fn f(code: &str) -> (&str, &str) { code.split_at(code.find("#[cfg(test)]").unwrap_or(code.len())) }'
+  # Pull request 335, in the check that keeps a `pkill pasta` out of what ships, and in the one of the site's words.
+  - |
+    fn f(text: &str) {
+        let code = text.lines().take_while(|line| !line.trim_start().starts_with("#[cfg(test)]"));
+    }
+  - |
+    fn before_tests(source: &str) -> &str {
+        source.split_once("#[cfg(test)]").map_or(source, |(before, _)| before)
+    }

@@ -2,6 +2,9 @@
 // a project whose queue is full while its server is away, and a routing table a server's agent cannot read. On a control
 // plane of its own (:4794, its data in the stack's Postgres), whose server reaches it through a wire of the walk's
 // (:4793, and :4787 for another server) that may cut it off or say something else.
+// Covers: bins/agent/src/{calling,client,client_again,client_answers,remembered,lasting,owed,claimed,unread}
+// Covers: crates/application/src/{builds_end,builds_unbuilt,ended} bins/control-plane/src/{stopping,stranded}
+// Covers: bins/router/src/load crates/domain/src/{route_table,waits} tools/e2e/relay.mjs
 import http from "node:http";
 import { area, built, commit, deliver, deployments, done, equal, git, hostOf, includes, PATIENCE, push, put, quietly, repo, sleep, step, until, write } from "../lib.mjs";
 import { database, ownControl } from "../own-control.mjs";

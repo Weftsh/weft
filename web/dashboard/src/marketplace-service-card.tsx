@@ -69,7 +69,7 @@ function Links({
         <li key={project} className="flex flex-wrap items-center gap-x-3">
           <a
             href={projectHref(project, "variables")}
-            className="min-w-0 truncate font-mono text-foreground underline-offset-4 hover:underline"
+            className="min-w-6 truncate py-0.5 font-mono text-foreground underline-offset-4 hover:underline"
           >
             {project}
           </a>

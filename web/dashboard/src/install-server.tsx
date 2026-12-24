@@ -24,7 +24,7 @@ export function Installed({ installed }: { installed: ServerInstalled }) {
         <Notice key={warning} tone="error">{`Warning: ${warning}`}</Notice>
       ))}
       <details className="text-sm">
-        <summary className="cursor-pointer text-muted-foreground">What it ran</summary>
+        <summary className="cursor-pointer py-0.5 text-muted-foreground">What it ran</summary>
         <pre className="mt-2 max-h-72 overflow-auto whitespace-pre-wrap break-all rounded-md border border-border bg-muted px-3 py-2 font-mono text-xs">
           {installed.log}
         </pre>

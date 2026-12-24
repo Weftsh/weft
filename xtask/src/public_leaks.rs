@@ -10,6 +10,7 @@
 //! every registered name can be hashed in minutes and compared. Those six count as known, and the table takes no more
 //! (a test holds it to them).
 
+use std::borrow::Cow;
 use std::path::Path;
 
 #[path = "public_leaks_ipv4.rs"]
@@ -21,6 +22,8 @@ mod sha256;
 
 use ipv4::public_ipv4_literals;
 use ipv6::public_ipv6_literals;
+
+use crate::security::only_tests;
 
 /// Finds public IPv4 literals and banned customer/internal domains in docs and tests.
 pub(crate) fn shape(root: &Path, files: &[String]) -> Vec<String> {
@@ -46,8 +49,7 @@ fn banned(private: &str) -> Vec<[u8; 32]> {
 /// Scan one file's text. `banned_hashes` is parameterized so tests can use a synthetic domain set.
 fn scan_file(file: &str, text: &str, banned_hashes: &[[u8; 32]]) -> Vec<String> {
     let mut problems = Vec::new();
-    let start = scan_from_line(file, text);
-    for (idx, line) in text.lines().enumerate().skip(start) {
+    for (idx, line) in docs_and_tests(file, text).lines().enumerate() {
         let number = idx + 1;
         for ip in public_ipv4_literals(line) {
             problems.push(format!(
@@ -73,7 +75,7 @@ fn scan_file(file: &str, text: &str, banned_hashes: &[[u8; 32]]) -> Vec<String> 
 }
 
 fn scanned(file: &str) -> bool {
-    // Full-file scans cover docs/tests trees; bins/crates production `.rs` are scanned only from `#[cfg(test)]`.
+    // Full-file scans cover docs/tests trees; bins/crates production `.rs` are scanned only in their test items.
     // Fixtures in this module's `*_tests.rs` build rejected public IPv4s in memory (no contiguous literals).
     full_file_scan(file)
         || ((file.starts_with("bins/") || file.starts_with("crates/")) && file.ends_with(".rs"))
@@ -128,13 +130,10 @@ fn web_package_test(file: &str) -> bool {
         || file.contains("/tests/")
 }
 
-/// First 0-based line index to scan. Production Rust under bins/crates starts at `#[cfg(test)]`.
-/// Uses `.lines()` so CRLF and UTF-8 never panic; reported numbers are exact 1-based file lines.
-fn scan_from_line(file: &str, text: &str) -> usize {
-    if full_file_scan(file) {
-        return 0;
-    }
-    text.lines().position(|line| line.trim_start().starts_with("#[cfg(test)]")).unwrap_or(usize::MAX)
+/// What of a file's `text` is scanned, each line where it was: all of it, or of production Rust under bins/crates only
+/// its test items.
+fn docs_and_tests<'a>(file: &str, text: &'a str) -> Cow<'a, str> {
+    if full_file_scan(file) { Cow::Borrowed(text) } else { Cow::Owned(only_tests(text)) }
 }
 
 /// SHA-256 of six registrable domains that must not appear in docs or tests, known to whoever asks: a new one goes in
