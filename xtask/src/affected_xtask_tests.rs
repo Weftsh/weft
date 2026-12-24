@@ -73,6 +73,24 @@ fn tests_xtask_for_every_script_of_the_walk() {
     }
 }
 
+/// `needs.sh` takes what it looks for from the code itself: what is written another way there fails here, not as a walk
+/// that refuses to start.
+#[test]
+fn tests_xtask_for_the_code_the_walk_reads() {
+    let needs = include_str!("../../tools/walk/needs.sh");
+    let read: Vec<&str> = needs
+        .split(|c: char| c.is_whitespace() || "=\"$();".contains(c))
+        .filter_map(|word| {
+            word.find("crates/").and_then(|at| word.get(at..)).filter(|file| file.ends_with(".rs"))
+        })
+        .collect();
+    assert_eq!(read.len(), 2, "{read:?}");
+    for file in read {
+        let plan = plan_for(&files(&[file]), &workspace());
+        assert!(matches!(&plan.rust, Scope::Packages(tested) if tested.contains("xtask")), "{file}");
+    }
+}
+
 #[test]
 fn every_rule_left_out_of_a_full_run_is_a_file_there_is() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
