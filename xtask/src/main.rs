@@ -19,6 +19,8 @@ mod deploy_scripts;
 #[cfg(test)]
 mod factory_check_history_tests;
 #[cfg(test)]
+mod factory_check_paths_tests;
+#[cfg(test)]
 mod factory_check_tests;
 mod factory_scripts;
 mod fuzz;

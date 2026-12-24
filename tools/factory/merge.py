@@ -57,14 +57,19 @@ NOT_CODE = re.compile(
     r"^(docs|specs|skills|web/site)/|_tests?\.rs$|\.test\.|/tests?/|/tests\.rs$|\.snap$|^crates/(features|testkit)/"
     r"|^crates/adapters/fakes/|\.md$"
 )
-CHECKS = re.compile(
-    r"^(xtask/|\.unslop/|\.githooks/|architecture\.json$"
-    r"|tools/(ci-wait|cla-check|factory-check|check-specs|pin-actions|program-pins)\.sh$)"
+# What agents work by, what holds a change to it, and what CI and a deploy run. The two left out first are lists that a
+# change adds its own line to.
+RULES = re.compile(
+    r"^(?!docs/working/known-fixes\.md$|\.github/cla-signatures\.txt$)("
+    r"(CLAUDE|AGENTS|REVIEW)\.md$|architecture\.json$|(rustfmt|rust-toolchain)\.toml$|\.semgrepignore$"
+    r"|web/(eslint\.config\.mjs|[^/]+/playwright\.config\.ts)$"
+    r"|(docs/working|\.claude|\.cargo|\.config|\.githooks|\.github|\.semgrep|\.unslop|xtask|tools/(lib|factory))/"
+    r"|tools/[^/]+\.sh$|tools/factory-check|tools/walk/[^/]+$)"
 )
+MIGRATION = re.compile(r"(^|/)migrations/")
 CI_RUNS = "CI is not finished"
 # Seconds. The pauses alone: with the calls it is about ten minutes, and a command may not run longer.
 PATIENCE, PAUSE, CI_PAUSE = 480, 20, 60
-PIPELINE = (".github/", "tools/factory/", "tools/factory-check", "xtask/src/factory_check")
 
 
 class Failed(Exception):
@@ -250,16 +255,31 @@ def paths(file):
 
 
 def asks_for_sound(file):
-    """What it changes that the reviewer has to call sound, or None."""
-    for path in paths(file):
-        if path == "CLAUDE.md" or (CHECKS.search(path) and file["status"] != "added"):
-            return "a rule or an existing check"
-    for path in paths(file):
-        if path.startswith(PIPELINE) or path == "REVIEW.md":
-            return "the pipeline or how changes are reviewed and merged"
-        if SENSITIVE.search(path) and not NOT_CODE.search(path):
-            return "sign-in, permissions, secrets or billing"
+    """What it changes that the reviewer has to call sound, or None. A new file asks for it as a changed one does."""
+    if any(RULES.search(path) for path in paths(file)):
+        return "the rules, the checks or the pipeline"
+    if any(SENSITIVE.search(path) and not NOT_CODE.search(path) for path in paths(file)):
+        return "sign-in, permissions, secrets or billing"
     return None
+
+
+def asked_of(files, count):
+    """What the changed files of a pull request, `count` by its own word, ask of the verdicts. tools/factory-check.sh asks
+    this too.
+
+    `sound`: what the reviewer has to call sound, and its files. `migration`: whether there is a data migration, or none
+    can be ruled out, because GitHub lists 3000 files and no more."""
+    cut, sound = len(files) != count, {}
+    for file in files:
+        if kind := asks_for_sound(file):
+            sound.setdefault(kind, []).append(file["filename"])
+    if cut:
+        sound["files that could not all be read"] = [f"{len(files)} of {count} were"]
+    return {"sound": sound, "migration": cut or any(map(is_migration, files))}
+
+
+def is_migration(file):
+    return any(MIGRATION.search(path) for path in paths(file))
 
 
 @dataclass
@@ -331,7 +351,7 @@ def look(number, account):
     files = every(f"{REPO}/pulls/{number}/files")
     if len(files) != p["changed_files"]:
         seen.no(f"has {p['changed_files']} changed files and only {len(files)} could be read: split it", "needs-fix")
-    moves = [f for f in files if any("/migrations/" in path for path in paths(f))]
+    moves = [f for f in files if is_migration(f)]
     if any(f["status"] != "added" for f in moves):
         seen.no(
             "edits or takes away a migration that already ran: keep the file, and undo what it did with a new one or in"
@@ -348,11 +368,7 @@ def look(number, account):
     review = said["VERDICT"]
     # A review that does not count, or says BLOCK, stands in the way already.
     if not revert and review and review["sha"] in counts and review["pass"] and not review["open"] and not review["sound"]:
-        kinds = {}
-        for f in files:
-            if kind := asks_for_sound(f):
-                kinds.setdefault(kind, []).append(f["filename"])
-        for kind, which in kinds.items():
+        for kind, which in asked_of(files, p["changed_files"])["sound"].items():
             more = f" and {len(which) - 6} more" if len(which) > 6 else ""
             seen.no(
                 f"changes {kind}, and the review of this commit has no line `Architecture: sound`: "

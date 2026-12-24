@@ -200,16 +200,19 @@ request from a stranger's fork, which the maintainer lets in before any agent ru
 Two kinds of change ask more of a verdict:
 
 - A data migration needs QA's `Migration tested: yes`, from a run on a stack with data in it.
-- A change to the rules, the checks or the pipeline needs the reviewer's `Architecture: sound`: what made it necessary, what
-  it lets through that was refused before, whether it keeps the layers, and whether we would still want it in two years.
-  `tools/factory-check.sh` holds the list: `CLAUDE.md`, `REVIEW.md`, `docs/working/`, `architecture.json`, `xtask/`, `.github/`, the
-  scripts in `tools/`, `tools/lib/`, `tools/factory/` and `tools/walk/` (not its areas and recordings), and what configures a
-  linter, a test run or the toolchain.
+- A change to the rules, the checks or the pipeline, or to the code of sign-in, permissions, secrets or billing, needs the
+  reviewer's `Architecture: sound`: what made it necessary, what it lets through that was refused before, whether it keeps
+  the layers, and whether we would still want it in two years. `merge.py` holds the list (`asks_for_sound`):
+  `CLAUDE.md`, `REVIEW.md`, `docs/working/`, `architecture.json`, `xtask/`, `.github/`, the scripts in `tools/`,
+  `tools/lib/`, `tools/factory/` and `tools/walk/` (not its areas and recordings), what configures a linter, a test run or
+  the toolchain, and code whose path names a session, a token, a secret, billing or the like.
 
 ## What holds it
 
 GitHub asks every pull request to `main` for `gates`, `signed` and `factory` (decision 0242). `factory` is green when
-`review-pass` is on and both verdicts pass the newest commit, with `Architecture: sound` where that is asked. A verdict on
+`review-pass` is on and both verdicts pass the newest commit, with `Architecture: sound` for a change to the rules, the
+checks or the pipeline, or to the code of sign-in, permissions, secrets or billing. The check and the merger read which
+files those are from one list, in `merge.py`, and when the check cannot ask it, it is red. A verdict on
 an earlier commit counts while all that came after it are merges of a commit `main` has been at, each exactly what git
 makes of its two parents. Only `CHANGELOG.md`, `skills/weft/reference.md` and `docs/openapi.json` may differ, because CI
 compares them. `merge.py` holds that rule for the check and the merger both (decision 0256). What cannot be found out does
