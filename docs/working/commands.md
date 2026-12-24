@@ -13,6 +13,7 @@ cargo run -p weft-cli -- reference > skills/weft/reference.md   # after changing
 WEFT_WRITE=1 cargo nextest run -p weft-contracts typescript   # after changing an operation: web/sdk's list of them, held by a test
 WEFT_WRITE=1 cargo nextest run -p weft-contracts openapi   # after changing an operation or what one answers: docs/openapi.json, held by a test
 WEFT_WRITE=1 cargo nextest run -p weft-contracts site_marketplace   # after changing the marketplace catalog: web/site's held JSON for /marketplace
+cargo xtask scenarios      # which scenarios of specs/features the change since origin/main (`--base <commit>`) adds or edits: `file:line name`, one a line; those a script, the site or nothing yet runs are said on stderr
 cargo xtask specs          # TLC on every TLA+ model in specs/tla (needs Java 11+)
 cargo xtask coverage       # each gated crate's own tests measured against its layer's floor; name crates to measure only them
 cargo xtask mutants        # the domain's mutation score, held to 70% (hours: `--shard k/n` runs a part; decision 0114)
