@@ -4,14 +4,15 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 [ $# -gt 0 ] || { echo "usage: tools/known.sh <word>..." >&2; exit 2; }
-awk -v words="$(printf '%s\n' "$@")" '
+# Not with `-v`: a Mac's awk refuses a line break in it, and every awk reads a backslash there as the start of an escape.
+WORDS=$(printf '%s\n' "$@") awk '
   function say(  i, low) {
     low = tolower(entry); gsub(/[ \n]+/, " ", low)
     for (i = 1; i <= n; i++) if (want[i] != "" && index(low, tolower(want[i])) == 0) return
     if (entry != "") { printf "%s", entry; found++ }
   }
-  BEGIN { n = split(words, want, "\n") }
+  BEGIN { n = split(ENVIRON["WORDS"], want, "\n") }
   /^- / { say(); entry = $0 "\n"; next }
   entry != "" { entry = entry $0 "\n" }
-  END { say(); if (!found) { print "no known fix holds all of: " words > "/dev/stderr"; exit 1 } }
+  END { say(); if (!found) { print "no known fix holds all of: " ENVIRON["WORDS"] > "/dev/stderr"; exit 1 } }
 ' docs/working/known-fixes.md

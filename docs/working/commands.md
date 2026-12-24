@@ -54,6 +54,10 @@ pnpm --dir web/app-sdk test && pnpm --dir web/app-sdk typecheck   # @weftsh/app,
 pnpm --dir web run lint    # ESLint, Prettier and Unslop's TS packs on every web package; `run format` writes Prettier's layout (decisions 0128, 0129)
 ```
 
+On a Mac: `cargo xtask check`, the tests of `xtask`, `tools/lib/`, `tools/factory/`, `tools/ci-wait.sh` and `tools/known.sh` work with
+what it comes with (bash 3.2, Python 3.9, BSD's tools), and `.github/workflows/mac.yml` holds them to it. Linux alone: what starts the
+real programs (`tools/e2e/`, `tools/factory/stack.sh`, `tools/walk.sh`, the `tools/*-test.sh`), `tools/warm.sh`, and tests that make containers.
+
 Tools: Rust (rustup installs the version pinned in `rust-toolchain.toml`), `cargo-nextest`, `cargo-deny`, `cargo-machete` (decision 0126), `cargo-llvm-cov` and
 the toolchain's `llvm-tools` (`rustup component add llvm-tools`) for coverage (decision 0113), `cargo-mutants` for the
 domain's mutation score (decision 0114), `cargo-fuzz` and the nightly toolchain `xtask/src/fuzz.rs` pins for fuzzing
