@@ -145,11 +145,15 @@ impl<S: InvitationStore, T: Tokens + ?Sized, C: Clock + ?Sized, I: Ids + ?Sized>
     /// of one's own may need a GitHub account so many days old, made when GitHub said: someone younger is refused with
     /// how long to wait.
     pub async fn team_of(&self, user: &GitHubUser) -> Result<Option<Membership>, AccountError> {
-        let account = user.account();
-        if let Some(first) = self.store.memberships(&account).await?.into_iter().next() {
-            return Ok(Some(first));
+        match self.store.memberships(&user.account()).await?.into_iter().next() {
+            Some(first) => Ok(Some(first)),
+            None => self.of_no_team(user).await,
         }
-        if let Some(asked) = self.store.invited(&account).await?.into_iter().next() {
+    }
+
+    /// `team_of` for someone who was just found to be on no team.
+    async fn of_no_team(&self, user: &GitHubUser) -> Result<Option<Membership>, AccountError> {
+        if let Some(asked) = self.store.invited(&user.account()).await?.into_iter().next() {
             return Err(AccountError::Invited(asked));
         }
         if !self.open_sign_up {
@@ -195,10 +199,18 @@ impl<S: InvitationStore, T: Tokens + ?Sized, C: Clock + ?Sized, I: Ids + ?Sized>
 
     /// Who a browser's session acts as on the API (decision 0042): the member it names, for the team they joined
     /// first, as `weft login`'s token does; or why it acts for nobody (on no team, too new for a team of their own,
-    /// or the session is over).
+    /// or the session is over). Every request of a browser asks this, so a member is let in on one read, and nothing of
+    /// it is remembered: signed out or removed, they are so on the next.
     pub async fn session_caller(&self, token: &str) -> Result<SessionCaller, AccountError> {
-        let Some(session) = self.signed_in(token).await? else { return Ok(SessionCaller::SignedOut) };
-        Ok(match self.team_of(&session.user).await {
+        let found = self.store.session_with_teams(&self.tokens.digest(token)).await?;
+        let Some((session, teams)) = found.filter(|(session, _)| self.clock.now() < session.until) else {
+            return Ok(SessionCaller::SignedOut);
+        };
+        let on = match teams.into_iter().next() {
+            Some(first) => Ok(Some(first)),
+            None => self.of_no_team(&session.user).await,
+        };
+        Ok(match on {
             Ok(Some(on)) => SessionCaller::Member(on.team, Caller::Member(on.login)),
             Ok(None) => SessionCaller::OnNoTeam(session.user.login),
             Err(AccountError::TooNew(too_new)) => SessionCaller::TooNew(too_new),
