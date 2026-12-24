@@ -29,6 +29,7 @@ pub fn revision(id: &str, project_id: &str, status: RevisionStatus, at: u64) -> 
         smoke: None,
         github: None,
         promoted_from: None,
+        removed: None,
         created_at: Timestamp::from_millis(at),
     }
 }

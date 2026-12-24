@@ -1,7 +1,8 @@
 use std::collections::{BTreeSet, HashMap};
 
 use weft_domain::{
-    ProductionAlias, ProjectId, Revision, RevisionId, RevisionStatus, Running, SmokeTest, without_nul,
+    ProductionAlias, ProjectId, Removed, Revision, RevisionId, RevisionStatus, Running, SmokeTest,
+    without_nul,
 };
 use weft_ports::{DeploymentStore, DeploymentStoreError, Routed, Standing};
 
@@ -12,7 +13,7 @@ use crate::{PgStores, corrupt, millis, readable};
 macro_rules! columns {
     () => {
         "id, project, branch, commit_sha, status, failure, warnings, created_at, environment, running, smoke, github, \
-         commit_message, promoted_from"
+         commit_message, promoted_from, removed_at, removed_by"
     };
 }
 
@@ -20,9 +21,19 @@ macro_rules! columns {
 macro_rules! joined_columns {
     () => {
         "r.id, r.project, r.branch, r.commit_sha, r.status, r.failure, r.warnings, r.created_at, r.environment, r.running, \
-         r.smoke, r.github, r.commit_message, r.promoted_from"
+         r.smoke, r.github, r.commit_message, r.promoted_from, r.removed_at, r.removed_by"
     };
 }
+
+/// The newest deployment of each branch of `$1` that its name may reach (`Revision::answers_for_its_branch`), read from
+/// the index `revisions_routed_by_branch`.
+pub(crate) const ROUTED: &str = concat!(
+    "SELECT ",
+    columns!(),
+    " FROM (SELECT DISTINCT ON (project, branch) * FROM revisions WHERE project = ANY($1)",
+    " AND status = 'ready' AND promoted_from IS NULL AND removed_at IS NULL",
+    " ORDER BY project, branch, seq DESC) newest ORDER BY seq DESC"
+);
 
 /// An alias as its row holds it: current, previous (oldest first), keep, version, whether it was rolled back, and the
 /// builds passed over.
@@ -33,7 +44,7 @@ impl DeploymentStore for PgStores {
         sqlx::query(concat!(
             "INSERT INTO revisions (",
             columns!(),
-            ") VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)"
+            ") VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)"
         ))
         .bind(r.id.as_str())
         .bind(r.project.as_str())
@@ -49,6 +60,8 @@ impl DeploymentStore for PgStores {
         .bind(r.github.as_ref().map(github_json).transpose()?)
         .bind(r.commit_message.map(without_nul))
         .bind(r.promoted_from.as_ref().map(RevisionId::as_str))
+        .bind(r.removed.as_ref().map(|removed| millis(removed.at)))
+        .bind(r.removed.map(|removed| removed.by))
         .execute(&self.pool)
         .await
         .map_err(unavailable)?;
@@ -249,6 +262,17 @@ impl DeploymentStore for PgStores {
         }
         Ok(())
     }
+
+    async fn remove_branch(
+        &self,
+        project: &ProjectId,
+        branch: &str,
+        newest: Option<&RevisionId>,
+        removed: Removed,
+    ) -> Result<Vec<RevisionId>, DeploymentStoreError> {
+        self.mark_removed(project, branch, newest, &removed).await
+    }
+
     /// Two reads whatever the number of projects: each one's newest revision, and the revision its alias serves.
     async fn standing(&self, projects: &[ProjectId]) -> Result<Vec<Standing>, DeploymentStoreError> {
         let ids: Vec<&str> = projects.iter().map(ProjectId::as_str).collect();
@@ -285,21 +309,12 @@ impl DeploymentStore for PgStores {
             .collect())
     }
 
-    /// Two reads whatever the number of projects: the newest ready revision of each of their branches, from an index
-    /// of ready revisions alone, and what each one's alias serves.
+    /// Two reads whatever the number of projects: the newest deployment of each of their branches (`ROUTED`), and what
+    /// each one's alias serves.
     async fn routed(&self, projects: &[ProjectId]) -> Result<Vec<Routed>, DeploymentStoreError> {
         let ids: Vec<&str> = projects.iter().map(ProjectId::as_str).collect();
-        let ready: Vec<Row> = sqlx::query_as(concat!(
-            "SELECT ",
-            columns!(),
-            " FROM (SELECT DISTINCT ON (project, branch) * FROM revisions",
-            " WHERE project = ANY($1) AND status = 'ready' AND promoted_from IS NULL ORDER BY project, branch, seq DESC) newest",
-            " ORDER BY seq DESC"
-        ))
-        .bind(&ids)
-        .fetch_all(&self.pool)
-        .await
-        .map_err(unavailable)?;
+        let ready: Vec<Row> =
+            sqlx::query_as(ROUTED).bind(&ids).fetch_all(&self.pool).await.map_err(unavailable)?;
         let serving: Vec<(String, String)> = sqlx::query_as(
             "SELECT project, current FROM aliases WHERE project = ANY($1) AND current IS NOT NULL",
         )

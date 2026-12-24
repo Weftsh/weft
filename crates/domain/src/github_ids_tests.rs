@@ -17,6 +17,7 @@ fn revision(id: &str, branch: &str, commit: Option<&str>, at: u64, github: Optio
         smoke: None,
         github,
         promoted_from: None,
+        removed: None,
         created_at: crate::time::Timestamp::from_millis(at),
     }
 }

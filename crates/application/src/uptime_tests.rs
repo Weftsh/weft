@@ -110,6 +110,7 @@ impl World {
                 smoke: None,
                 github: None,
                 promoted_from: None,
+                removed: None,
                 created_at: self.clock.now(),
             }))
             .unwrap();

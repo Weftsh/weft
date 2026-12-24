@@ -4,7 +4,6 @@
 //! one DNS label, so a single wildcard certificate covers every preview. The scope is eight characters from
 //! the project id, so two teams' projects of the same name never share a host (decision 0195).
 
-use crate::alias::RevisionStatus;
 use crate::env::EnvTarget;
 use crate::ids::{ProjectId, RevisionId};
 use crate::names::{BranchLabel, ProjectSlug, SEPARATOR, is_project_scope, project_scope};
@@ -181,15 +180,14 @@ pub fn only_build_here(bucket: Option<bool>, routed: &[&Revision]) -> Option<boo
     bucket.map(|connected| !connected)
 }
 
-/// The newest ready build of each branch (`revisions` newest first), by each label the branch answers at. Production's
-/// build of a promoted preview is none of its branch's: it holds production's key and variables (decision 0248).
+/// The newest build of each branch that its name may reach (`revisions` newest first), by each label the branch answers at.
 fn newest_of_each_branch(revisions: &[Revision]) -> impl Iterator<Item = (BranchLabel, &Revision)> {
     let mut seen = std::collections::BTreeSet::new();
     let labels = |branch: &str| {
         std::iter::once(BranchLabel::from_branch(branch)).chain(BranchLabel::given_before(branch))
     };
-    let ready = revisions.iter().filter(|r| r.status == RevisionStatus::Ready && r.promoted_from.is_none());
-    ready
+    let reachable = revisions.iter().filter(|r| r.answers_for_its_branch());
+    reachable
         .flat_map(move |revision| labels(&revision.branch).map(move |label| (label, revision)))
         .filter(move |(label, _)| seen.insert(label.clone()))
 }
@@ -199,6 +197,7 @@ mod tests {
     use proptest::prelude::*;
 
     use super::*;
+    use crate::alias::RevisionStatus;
     use crate::names::SCOPE_LEN;
 
     fn project(name: &str) -> ProjectSlug {
@@ -281,6 +280,7 @@ mod tests {
             smoke: None,
             github: None,
             promoted_from: None,
+            removed: None,
             created_at: crate::time::Timestamp::from_millis(0),
         }
     }
@@ -299,12 +299,14 @@ mod tests {
         let preview = format!("feature-login--shop-{scope}.preview.weft.cx");
         let main_preview = format!("main--shop-{scope}.preview.weft.cx");
         // Newest first, as the store lists them.
+        let removed = Some(crate::Removed { at: crate::Timestamp::from_millis(2), by: "ada".to_owned() });
         let revisions = [
             built("rev_5", "feature/login", RevisionStatus::Building),
             built("rev_4", "feature/login", RevisionStatus::Ready),
             built("rev_3", "Feature_Login", RevisionStatus::Ready),
             built("rev_2", "main", RevisionStatus::Failed),
             built("rev_1", "main", RevisionStatus::Ready),
+            Revision { removed, ..built("rev_0", "docs", RevisionStatus::Ready) },
         ];
         let live = RevisionId::parse("rev_1").unwrap();
         assert_eq!(
