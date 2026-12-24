@@ -200,6 +200,38 @@ async fn answers_a_challenge_marked_as_sent_on_where_it_lands_whoever_sent_it() 
     }
 }
 
+/// Shop moved from here to THERE, and a name still points here: with a part in the edge, which passes shop on, or none.
+#[tokio::test]
+async fn a_router_an_app_moved_away_from_asks_the_new_server_only_a_challenge_nobody_sent_on() {
+    for edge in [None, Some(passes_shop_to(THERE))] {
+        let new = TcpListener::bind((THERE, 0)).await.unwrap();
+        let port = new.local_addr().unwrap().port();
+        let new_asked =
+            counting(new, HERE, axum::Router::new().fallback(any(|| async { "the new server's" })));
+        let mut route = shop();
+        route["moving"] = json!({"part": "forwarding", "id": "mov_1", "to": THERE});
+        let (left, _dir) = holding(&json!({"routes": [route], "edge": edge}), port);
+        let unknown = "/.well-known/acme-challenge/other";
+        assert_eq!(
+            asked(&left, unknown, VISITOR.into(), true).await,
+            (StatusCode::NOT_FOUND, "No such challenge.".to_owned()),
+            "edge: {edge:?}: one sent on here goes no further"
+        );
+        assert_eq!(new_asked.load(Ordering::SeqCst), 0, "edge: {edge:?}: the new server is asked nothing");
+        assert_eq!(
+            asked(&left, unknown, VISITOR.into(), false).await,
+            (StatusCode::OK, "the new server's".to_owned()),
+            "edge: {edge:?}: the authority's own is asked there"
+        );
+        assert_eq!(new_asked.load(Ordering::SeqCst), 1, "edge: {edge:?}");
+        assert_eq!(
+            asked(&left, "/.well-known/acme-challenge/held", THERE, true).await,
+            (StatusCode::OK, "held.thumbprint".to_owned()),
+            "edge: {edge:?}: what it holds, it answers"
+        );
+    }
+}
+
 #[tokio::test]
 async fn a_spreads_answer_reaches_the_authority_through_a_home_that_has_no_part_in_the_edge() {
     let (here, there) = (listening(HERE).await, listening(THERE).await);

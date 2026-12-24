@@ -243,8 +243,7 @@ pub(crate) fn to_pass(state: &RouterState, host: &str, request: &Request) -> Opt
     };
     let passed = request.extensions().get::<Passed>().is_some() || peer.is_some_and(by_router);
     let turned = request.extensions().get::<Secure>().is_some() && takes_a_turn(state, host);
-    let sent_on =
-        crate::challenges::is_one(request) && request.headers().contains_key(crate::names::CHALLENGE_SENT_ON);
+    let sent_on = crate::challenges::sent_on(request);
     if passed || turned || sent_on || firewall::from_ourselves(state, host, request) {
         return None;
     }
