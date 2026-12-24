@@ -127,7 +127,8 @@ pub(crate) const DRAIN: Operation = Operation {
     mcp_tool: "drain_server",
     effect: Effect::OVERWRITES.outside(),
     summary: "Drain a server: it takes no new apps, and its apps move to the team's other servers one at a time, \
-              with no request failing; refused when its next app fits on no other server, or one is moving onto it",
+              with no request failing; refused when an app was deployed from a folder and the team has no bucket, when \
+              its next app fits on no other server, or when one is moving onto it",
     inputs: &[Input {
         name: "id",
         summary: "The server's id, from `weft servers list`",

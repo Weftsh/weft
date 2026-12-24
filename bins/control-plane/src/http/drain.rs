@@ -22,7 +22,9 @@ pub(super) async fn drain<S: Stores>(
     Extension(caller): Extension<Caller>,
     Path(id): Path<String>,
 ) -> Result<Json<ServerDrained>, Failure> {
-    let drained = state.moving(&team).drain(&id, &caller.named()).await?;
+    // Asked by a person: a connection that cannot be read is said, not taken for none.
+    let bucket = state.storage(&team).connection().await?.is_some();
+    let drained = state.moving(&team).drain(&id, &caller.named(), &state.builds_kept(Some(bucket))).await?;
     let (moving, repoint) = match &drained.moving {
         Some(booked) => {
             let (moving, repoint) = described(&state, &team, booked).await?;
