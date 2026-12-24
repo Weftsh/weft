@@ -199,8 +199,9 @@ impl Agent {
         tracing::warn!(
             project = note.project,
             revision = note.revision,
+            outcome = said,
             reason = %error.message,
-            "smoke test of a preview: {said}"
+            "smoke test of a preview: what it found was not taken"
         );
         report
     }

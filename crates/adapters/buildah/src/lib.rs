@@ -96,7 +96,7 @@ impl Buildah {
     pub fn stop_leftovers(&self) {
         let left = capped::stop_leftovers();
         if left > 0 {
-            eprintln!("buildah: stopped {left} build(s) an agent before this one left running");
+            tracing::info!(builds = left, "buildah: stopped builds an agent before this one left running");
         }
     }
 

@@ -1179,8 +1179,8 @@ Last run 3 December 2026.
 memory. `$W projects create counter --repo acme/counter && $W projects update counter --freeze-production 1 && $W
 deploy counter && ready counter`, then `r counter.weft.localhost /` twice: `1`, `2`.
 
-As `up.sh` runs it, the agent says "frozen apps are stopped, and started afresh when woken: the agent lacks
-CAP_SYS_RESOURCE, which CRIU needs" (this sandbox's root cannot have it). A minute idle, the counter is in
+As `up.sh` runs it, the agent says "frozen apps are stopped, and started afresh when woken" with
+`error="the agent lacks CAP_SYS_RESOURCE, which CRIU needs"` (this sandbox's root cannot have it). A minute idle, the counter is in
 `$E/data-a/frozen.json`, `runc list` has no container for it, and `$E/data-a/snapshots` was never made. The next
 request woke it in 0.69 s, answering `1`: started afresh.
 
@@ -1705,9 +1705,9 @@ This sandbox's cgroups are v1 and its first process is not systemd, so no cgroup
 `wefttry`, the agent said why, and ran its apps and builds in containers all the same:
 
 ```
-apps run in containers, isolated but held to no limits: the agent is not root, and the server's cgroups are not cgroup v2, where a cgroup can be handed to a user
-builds run in containers, isolated but held to no limits: the agent is not root, and the server's cgroups are not cgroup v2, where a cgroup can be handed to a user
-Dockerfiles are built with buildah
+ WARN apps run in containers, isolated but held to no limits: the agent is not root engine="runc" error="the server's cgroups are not cgroup v2, where a cgroup can be handed to a user"
+ WARN builds run in containers, isolated but held to no limits: the agent is not root engine="runc" error="the server's cgroups are not cgroup v2, where a cgroup can be handed to a user"
+ INFO Dockerfiles are built with buildah
 ```
 
 The deploy was ready, and box answered through the router, 200: "built with GREETING=hello from a build variable;
@@ -2062,7 +2062,8 @@ The install unpacked 0.2.0 into `/var/lib/weft/releases/0.2.0` with `current` po
 `/usr/local/bin/weft-agent`, and put the watchdog at `/usr/local/lib/weft/agent-trial` (root's, 0755); the agent's unit
 has `StartLimitIntervalSec=0`, the watchdog as `ExecStartPre` and `ExecStart=/var/lib/weft/releases/current/weft-agent`.
 Both ran as `weft` from 0.2.0, and the agent said "this agent takes the releases Weft signs, as the control plane names
-them". Named 0.2.1, it was running it 28 s later: "took release 0.2.1: stopping for it to start, the apps keep serving",
+them". Named 0.2.1, it was running it 28 s later: `took a release: stopping for it to start, the apps keep serving
+version="0.2.1"`,
 the stand-in starting it again (the watchdog counting the trial's first start), `current` at 0.2.1, `previous` at
 0.2.0, the process's executable under 0.2.1 and `trial` gone once its claim was answered; the router stayed on 0.2.0,
 and `weft agents rollout` said "0.2.1 reaches every server: 1 of 1 server(s) run it". Named 0.2.2, the
@@ -2073,8 +2074,8 @@ again, and 33 s after the control plane named 0.2.2 the rollout read "0.2.2 is h
 went. Taking 0.2.2 had pruned 0.2.0, leaving 0.2.1 and 0.2.2. Named 0.2.0 again, the server took it and called in (0.2.2
 pruned); `weft agents halt` answered "0.2.0 is halted (halted with `weft agents halt`)", and 41 s later the agent said
 "went back to the release before, as the control plane said" and ran 0.2.1, with no `previous` left. Named 0.2.3, the
-rollout halted within 5 s: "did not move: http://127.0.0.1:4798/v0.2.3/SHA256SUMS is not signed with Weft's release
-key", nothing of 0.2.3 kept and the agent still 0.2.1. `weft-uninstall` stopped both, removed `/var/lib/weft`,
+rollout halted within 5 s: `did not move error="http://127.0.0.1:4798/v0.2.3/SHA256SUMS is not signed with Weft's
+release key"`, nothing of 0.2.3 kept and the agent still 0.2.1. `weft-uninstall` stopped both, removed `/var/lib/weft`,
 `/usr/local/lib/weft`, both units and the `weft` user, and `/etc/weft`'s self-host files checked unchanged against their
 sums. As 0.2.1 first started the agent said "cannot keep apps.json: No such file or directory": two of its threads had
 saved it at once through the same temporary file. They now take turns, a test of eight threads saving
@@ -3613,9 +3614,9 @@ runsc --root /tmp/weft-e2e/data-a/gvisor/state exec <shop> node -e '...'   # wha
 $W deploy shop && ready shop                                            # built under gVisor
 ```
 
-Its first lines said "apps run in containers under gVisor (runsc), each held to its limits", "frozen apps are stopped,
-and started afresh when woken: gVisor cannot checkpoint an app on a network it was handed, as each app's own network
-is", and "builds run in containers under gVisor (runsc), each command held to its limits": on runsc 20261207.2 its
+Its first lines said "apps run in containers, each held to its limits" with `engine="gVisor (runsc)"`, "frozen apps are
+stopped, and started afresh when woken" with `error="gVisor cannot checkpoint an app on a network it was handed, as
+each app's own network is"`, and "builds run in containers, each command held to its limits", under gVisor too: on runsc 20261207.2 its
 default platform, systrap, ran here. It took the runc apps over (`runc list` was empty afterwards). Inside `shop`'s
 container the kernel was gVisor's 4.19.0 and the uid 65534; its own port answered, and `front`'s port, the router
 (8080), the control plane (4700) and Postgres (55432) were refused; `/etc/hosts` named `front.internal`,
@@ -3635,8 +3636,8 @@ curl -H 'Host: shop.weft.localhost' 127.0.0.1:8090/ ; curl -H 'Host: front.weft.
 setpriv --reuid wefttry ... runsc --root /tmp/wg/gvisor/state exec <app> node -e '...'   # what it reaches
 ```
 
-It said "apps run in containers under gVisor (runsc), isolated but held to no limits: the agent is not root, and the
-server's cgroups are not cgroup v2, where a cgroup can be handed to a user". Inside each app its own port answered,
+It said "apps run in containers, isolated but held to no limits: the agent is not root" with `engine="gVisor (runsc)"`
+and `error="the server's cgroups are not cgroup v2, where a cgroup can be handed to a user"`. Inside each app its own port answered,
 and the other app's port, the control plane, the router, the git stand-in (4701) and Postgres were refused;
 `shop.internal` and `front.internal` answered 200 from both. The app ran as uid 0 of its namespace with no
 capabilities and `/etc` read-only, and a file it wrote in its build was `wefttry`'s on the server; pasta and runsc
@@ -3815,7 +3816,7 @@ site and a Procfile app, built and run in runc's containers, and four visitors a
 upgrade, the new control plane started on :4761 and migrated the database (to 0060 on 0.0.2); the old one listed
 projects, created one, and started again on the migrated database; then the new one took :4760 and named its own
 release. The releases server logged the agent fetching `SHA256SUMS`, its signature and the archive of 0.0.2, then of
-0.0.3; the agent said "took release 0.0.2: stopping for it to start, the apps keep serving", came back from it ("this
+0.0.3; the agent said `took a release: stopping for it to start, the apps keep serving version="0.0.2"`, came back from it ("this
 agent takes the releases Weft signs"), and was online at 0.0.2 by `weft servers list`; the same for 0.0.3. Each
 upgrade took 28 s, the control planes' starts included.
 The router stayed at 0.0.1 throughout, as a router from before decision 0115 does until it next starts, and served
@@ -3878,9 +3879,9 @@ the requests it has had.
 
 ```sh
 # the service: "apps run in containers, each held to its limits"; "frozen apps are stopped, and started afresh when
-#   woken: runc runs here without CAP_SYS_RESOURCE, which CRIU needs" (this sandbox's root); "answering the agent of
-#   /tmp/weft-rs/data on /tmp/weft-rs/run/socket", a socket only ubuntu may open (srw------- ubuntu)
-# the agent: "apps run in the runtime service at /tmp/weft-rs/run/socket, and apps from an image in the agent's own"
+#   woken", error="runc runs here without CAP_SYS_RESOURCE, which CRIU needs" (this sandbox's root); "answering the agent"
+#   path=/tmp/weft-rs/data socket=/tmp/weft-rs/run/socket, a socket only ubuntu may open (srw------- ubuntu)
+# the agent: "apps run in the runtime service, and apps from an image in the agent's own" socket=/tmp/weft-rs/run/socket
 $W projects create hello --repo acme/hello && $W deploy hello && ready hello
 r hello.weft.localhost /    # hello from the runtime service, hit 1
 runc --root /tmp/weft-rs/home/containers/state list   # prj_….rev_….web running, owner root
@@ -3905,12 +3906,12 @@ them.
 
 ```sh
 runuser -u ubuntu -- ln -sfn 0.0.2 /tmp/weft-rs/data/releases/current   # what the agent's move leaves, and all the service reads
-# 45 s later: "moving to 0.0.2, the release the agent runs", "service exited 0", "weft runtime service 0.0.2"
+# 45 s later: moving to the release the agent runs version="0.0.2", "service exited 0", weft runtime service version="0.0.2"
 ls /tmp/weft-rs/programs   # 0.0.2 current: root's, 0755, the agent's program alone, 0.0.1's copy gone
 r hello.weft.localhost /   # hello from the runtime service, hit 2: the same container, pid 29676
 # the link back to 0.0.2 once the service ran 0.0.3: a minute later it still ran 0.0.3
-# 0.0.4 signed with another key: "cannot move to 0.0.4, the release the agent runs: .../SHA256SUMS is not signed with
-#   Weft's release key", and the service stayed on 0.0.3
+# 0.0.4 signed with another key: cannot move to the release the agent runs version="0.0.4" error=".../SHA256SUMS is not
+#   signed with Weft's release key", and the service stayed on 0.0.3
 ```
 
 The first move showed a fault: in the two seconds the service was gone, the agent read "no processes" from it and
@@ -4801,7 +4802,7 @@ sandbox's proxy, as a server reaches them.
 ```sh
 # acme/vjekyll: Gemfile (gem "jekyll", "~> 4.3"), _config.yml (destination: out), _layouts/default.html, index.md
 # acme/vmiddle: Gemfile (gem "middleman", "~> 4.5"), config.rb, source/index.html.erb
-grep "Ruby's system" $WEFT_E2E/agent-a.log       # "Jekyll and Middleman sites build on Ruby's system, from docker.io/..."
+grep "Ruby's system" $WEFT_E2E/agent-a.log       # Jekyll and Middleman sites build on Ruby's system image="docker.io/..."
 $W projects create vjekyll --repo acme/vjekyll && $W deploy vjekyll
 $W deployments list vjekyll && $W deployments logs vjekyll <rev> && r vjekyll.weft.localhost /
 $W deploy vjekyll                                # again: the image kept, no gem installed
@@ -5896,7 +5897,7 @@ an app that writes a megabyte a visit:
 
 ```sh
 mount -t tmpfs -o size=48m tmpfs /tmp/w186/a                  # the server's data folder
-WEFT_DATA_DIR=/tmp/w186/a weft-agent &                        # "keeps 10% of the space and 5% of the inodes ..."
+WEFT_DATA_DIR=/tmp/w186/a weft-agent &                        # "keeps some of the disk ... space_percent=10 inodes_percent=5"
 for i in $(seq 60); do curl -H 'Host: shop.weft.localhost' http://127.0.0.1:18680/; done   # 503 once under 10%
 weft deployments list shop                                    # failed: "its server stopped it ..."
 weft deploy shop                                              # failed while short: "... keeps 10% free ..."
