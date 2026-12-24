@@ -115,7 +115,7 @@ fn a_walk_that_failed_says_what_failed_on_its_own_run_and_keeps_no_keys() {
     let (walk, _) = walk.split_once("\n  report:\n").unwrap();
     let (_, after) = walk.split_once("uses: ./.github/actions/walk").unwrap();
     let steps: Vec<&str> = after.split("\n      - ").skip(1).collect();
-    let [page, kept] = steps[..] else { panic!("the page and what is kept: {steps:?}") };
+    let [page, kept, ended] = steps[..] else { panic!("the page and what is kept: {steps:?}") };
     assert!(page.contains("if: always()") && page.contains("tools/walk/page.mjs"), "{page}");
     assert!(page.contains(">> \"$GITHUB_STEP_SUMMARY\""), "{page}");
     assert!(kept.contains("if: always()") && kept.contains("retention-days: 14"), "{kept}");
@@ -124,6 +124,9 @@ fn a_walk_that_failed_says_what_failed_on_its_own_run_and_keeps_no_keys() {
         .filter_map(|line| line.trim().strip_prefix("${{ steps.walked.outputs.kept }}/"))
         .collect();
     assert_eq!(folders, ["steps.txt", "said", "norm", "shots", "stack"]);
+    // What a release reads of a walk that passed (`tools/lib/release-walk.sh`), kept as long as the rest and nothing more.
+    let steps_alone = "name: walk-steps\n          path: ${{ steps.walked.outputs.kept }}/steps.txt\n          retention-days: 14\n";
+    assert!(ended.contains(steps_alone), "{ended}");
 }
 
 /// Runs the walk's own step of the action, with a `sudo` that hands on what it is told to and nothing else, and a walk

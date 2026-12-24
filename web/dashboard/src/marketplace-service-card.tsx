@@ -168,6 +168,7 @@ function BackupBucket({ service, onChanged }: { service: MarketplaceService; onC
     });
   }
   const kept = service.has_backup_config;
+  const words = kept ? "Change bucket" : "Choose a bucket";
   return (
     <Setting
       label="Backup bucket"
@@ -177,7 +178,7 @@ function BackupBucket({ service, onChanged }: { service: MarketplaceService; onC
           {said}
         </div>
       }
-      change={{ words: kept ? "Change bucket" : "Choose a bucket", name: `Choose where ${service.name} is backed up` }}
+      change={{ words, name: `${words} for ${service.name}` }}
     >
       <form onSubmit={save} aria-label={`Where ${service.name} is backed up`} className="grid gap-3 sm:grid-cols-2">
         <TextField name="endpoint" label="S3 endpoint" required autoComplete="off" spellCheck={false} />

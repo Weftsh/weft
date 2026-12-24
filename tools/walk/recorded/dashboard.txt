@@ -291,7 +291,7 @@ project-deployments
   links: Weft | Projects | Servers | Marketplace | Team | ← Projects | gallery-<scope>.weft.localhost ↗ | Open · production | Deployments | Variables | Domains | Logs | Metrics | Jobs | Access | Settings | second--gallery-<scope>.preview.weft.localhost ↗ | Open · second | Open · main production
   fields: 
 project-variables
-  headings: gallery | Variables | Export encrypted .env
+  headings: gallery | Variables
   buttons: Sign out | Copy URL · production | Set a variable | Export encrypted .env | Edit API_KEY | Remove API_KEY | Edit GREETING | Remove GREETING | Feedback
   links: Weft | Projects | Servers | Marketplace | Team | ← Projects | gallery-<scope>.weft.localhost ↗ | Open · production | Deployments | Variables | Domains | Logs | Metrics | Jobs | Access | Settings
   fields: 
@@ -392,7 +392,7 @@ project-deployments
   links: Weft | Projects | Servers | Marketplace | Team | ← Projects | gallery-<scope>.weft.localhost ↗ | Open · production | Deployments | Variables | Domains | Logs | Metrics | Jobs | Access | Settings | second--gallery-<scope>.preview.weft.localhost ↗ | Open · second | Open · main production
   fields: 
 project-variables
-  headings: gallery | Variables | Export encrypted .env
+  headings: gallery | Variables
   buttons: Sign out | Copy URL · production | Set a variable | Export encrypted .env | Edit API_KEY | Remove API_KEY | Edit GREETING | Remove GREETING | Feedback
   links: Weft | Projects | Servers | Marketplace | Team | ← Projects | gallery-<scope>.weft.localhost ↗ | Open · production | Deployments | Variables | Domains | Logs | Metrics | Jobs | Access | Settings
   fields: 
@@ -493,7 +493,7 @@ project-deployments
   links: Weft | Projects | Servers | Marketplace | Team | ← Projects | gallery-<scope>.weft.localhost ↗ | Open · production | Deployments | Variables | Domains | Logs | Metrics | Jobs | Access | Settings | second--gallery-<scope>.preview.weft.localhost ↗ | Open · second | Open · main production
   fields: 
 project-variables
-  headings: gallery | Variables | Export encrypted .env
+  headings: gallery | Variables
   buttons: Sign out | Copy URL · production | Set a variable | Export encrypted .env | Edit API_KEY | Remove API_KEY | Edit GREETING | Remove GREETING | Feedback
   links: Weft | Projects | Servers | Marketplace | Team | ← Projects | gallery-<scope>.weft.localhost ↗ | Open · production | Deployments | Variables | Domains | Logs | Metrics | Jobs | Access | Settings
   fields: 
@@ -594,7 +594,7 @@ project-deployments
   links: Weft | Projects | Servers | Marketplace | Team | ← Projects | gallery-<scope>.weft.localhost ↗ | Open · production | Deployments | Variables | Domains | Logs | Metrics | Jobs | Access | Settings | second--gallery-<scope>.preview.weft.localhost ↗ | Open · second | Open · main production
   fields: 
 project-variables
-  headings: gallery | Variables | Export encrypted .env
+  headings: gallery | Variables
   buttons: Sign out | Copy URL · production | Set a variable | Export encrypted .env | Edit API_KEY | Remove API_KEY | Edit GREETING | Remove GREETING | Feedback
   links: Weft | Projects | Servers | Marketplace | Team | ← Projects | gallery-<scope>.weft.localhost ↗ | Open · production | Deployments | Variables | Domains | Logs | Metrics | Jobs | Access | Settings
   fields: 
@@ -733,7 +733,7 @@ $   (as da-own)
 < 200
 <   cache-control: no-store
 <   content-type: application/json
-<   server-timing: total;dur=8.5, db;dur=3.4;desc="11 statements"
+<   server-timing: total;dur=3.4, db;dur=1.9;desc="11 statements"
 <   x-content-type-options: nosniff
   {
    "id": "prj_<id>",

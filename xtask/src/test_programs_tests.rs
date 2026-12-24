@@ -1,8 +1,11 @@
-use super::{in_the_callers_language, program, shape};
+use super::{bash_in_the_callers_language, in_the_callers_language, program, shape};
 use crate::scan::{Strings, at_the_edges};
 
 /// As it stood in `workflows_gh_tests.rs`: a caller's language that is not installed turned its test red (#861).
 const SEEN: &str = r#"    let out = Command::new("bash")"#;
+
+/// As it stood in `install_apt_tests.rs`, where four tests turned red the same way (#868).
+const SEEN_IN_A_CRATE: &str = r#"    let out = Command::new("bash")"#;
 
 #[test]
 fn refuses_a_program_started_by_name_with_the_callers_language() {
@@ -34,6 +37,38 @@ fn is_asked_the_hard_cases() {
 }
 
 #[test]
+fn refuses_a_crates_bash_whose_language_is_not_the_first_thing_it_is_given() {
+    assert_eq!(bash_in_the_callers_language(SEEN_IN_A_CRATE), [1]);
+    for line in [
+        r#"let out = Command::new("bash").arg("-c").output();"#,
+        r#"let mut bash = std::process::Command::new("bash"); bash.arg("-c");"#,
+        r#"let out = Command::new("bash").env("LC_ALL", language).output();"#,
+        r#"let out = Command::new("bash").output(); // .env("LC_ALL", "C")"#,
+        r#"let out = Command::new("bash").arg(".env(\"LC_ALL\", \"C\")").output();"#,
+    ] {
+        assert_eq!(bash_in_the_callers_language(&format!("\n\n{line}\n")), [3], "{line}");
+    }
+    let second = "Command::new(\"bash\").env(\"LC_ALL\", \"C\");\nCommand::new(\"bash\").output();";
+    assert_eq!(bash_in_the_callers_language(second), [2]);
+}
+
+#[test]
+fn passes_a_crates_bash_given_a_language_that_is_there() {
+    for line in [
+        r#"let out = Command::new("bash").env("LC_ALL", "C").arg("-c").output();"#,
+        "let out = Command::new(\"bash\")\n    // Why.\n    .env(\"LC_ALL\", \"C\")\n    .output();",
+        "let mut bash = Command::new(\"bash\");\n    bash.env(\"LC_ALL\", \"C\").arg(\"-c\");",
+        "let mut bash = Command::new(\"bash\");\n    bash\n        .env(\"LC_ALL\", \"C\");",
+        r#"let out = Command::new("sh").arg("-c").output();"#,
+        r#"// let out = Command::new("bash")"#,
+        r##"const SEEN: &str = r#"Command::new("bash")"#;"##,
+    ] {
+        assert!(bash_in_the_callers_language(line).is_empty(), "{line}");
+    }
+    at_the_edges(SEEN_IN_A_CRATE, Strings::Skipped, |text| !bash_in_the_callers_language(text).is_empty());
+}
+
+#[test]
 fn names_the_file_the_line_and_the_helper_and_reads_only_what_is_for_tests() {
     let root = std::env::temp_dir().join(format!("weft-xtask-test-programs-{}", std::process::id()));
     std::fs::create_dir_all(root.join("xtask/src/security")).unwrap();
@@ -50,6 +85,31 @@ fn names_the_file_the_line_and_the_helper_and_reads_only_what_is_for_tests() {
         assert!(found[0].contains("`crate::test_programs::program(\"bash\")`"), "{found:?}");
     }
     assert_eq!(of("xtask/src/deploy_scripts.rs"), Vec::<String>::new());
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
+fn names_the_file_and_the_line_of_a_crates_test_and_leaves_what_the_product_starts() {
+    let root = std::env::temp_dir().join(format!("weft-xtask-crate-programs-{}", std::process::id()));
+    let of = |file: &str| {
+        std::fs::create_dir_all(root.join(file).parent().unwrap()).unwrap();
+        std::fs::write(root.join(file), format!("fn a() {{\n{SEEN_IN_A_CRATE};\n}}\n")).unwrap();
+        shape(&root, &[file.to_owned()])
+    };
+    for file in [
+        "crates/application/src/install_apt_tests.rs",
+        "bins/agent/src/screenshot_tests.rs",
+        "crates/adapters/ssh/src/tests.rs",
+        "crates/adapters/ssh/tests/real.rs",
+    ] {
+        let found = of(file);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(found[0].starts_with(&format!("{file}:2: starts `bash`")), "{found:?}");
+        assert!(found[0].contains("`.env(\"LC_ALL\", \"C\")`"), "{found:?}");
+    }
+    for file in ["bins/agent/src/screenshot.rs", "crates/application/src/install.rs"] {
+        assert_eq!(of(file), Vec::<String>::new());
+    }
     std::fs::remove_dir_all(&root).unwrap();
 }
 

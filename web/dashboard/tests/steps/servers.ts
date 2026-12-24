@@ -159,15 +159,23 @@ Then(
 
 /** Opens what a server takes, which its row folds into one line until asked. */
 async function changeTakes(page: Page, id: string) {
-  const change = row(page, id).getByRole("button", {
-    name: `Change what ${id} takes`,
-  });
-  if ((await change.getAttribute("aria-expanded")) === "false") await change.click();
+  await row(page, id)
+    .getByRole("button", { name: `Change what ${id} takes` })
+    .click();
   // The form's code loads when it is first asked for: wait for it, or its checkboxes are not there to list.
   const form = row(page, id).getByRole("form", { name: `What ${id} takes` });
   await expect(form.getByRole("checkbox").first()).toBeVisible();
   return form;
 }
+
+When("I open what {string} takes", async ({ page }, id: string) => {
+  await changeTakes(page, id);
+});
+
+Then("what {string} takes is folded away again", async ({ page }, id: string) => {
+  await expect(row(page, id).getByRole("form", { name: `What ${id} takes` })).toHaveCount(0);
+  await expect(row(page, id).getByRole("button", { name: `Change what ${id} takes` })).toBeVisible();
+});
 
 When(
   "I set {string} to take only {string} and {string}",

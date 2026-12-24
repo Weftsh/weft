@@ -65,6 +65,7 @@ fn swap_the_archive_and_its_sums(dir: &Path, folder: &Path) {
 fn published_script(dir: &Path, key: &str) -> PathBuf {
     let fill = RELEASE_WORKFLOW.lines().map(str::trim).find(|line| line.starts_with("fill=")).unwrap();
     let filled = Command::new("bash")
+        .env("LC_ALL", "C")
         .args(["-ec", &format!("{fill}\nsed \"$fill\" \"$0\""), INSTALLER])
         .env("VERSION", VERSION)
         .env("WEFT_RELEASE_PUBLIC_KEY", key)

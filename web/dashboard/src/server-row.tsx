@@ -132,7 +132,7 @@ function What({ server, onChanged }: { server: Server; onChanged: () => void }) 
         <Button
           variant="link"
           aria-expanded={changing}
-          aria-label={`Change what ${server.id} takes`}
+          aria-label={`${changing ? "Done changing" : "Change"} what ${server.id} takes`}
           onClick={() => setChanging(!changing)}
         >
           {changing ? "Done" : "Change"}

@@ -73,6 +73,7 @@ fn copy_release(programs: &std::path::Path, version: &str, agent: &str) {
     let unpacked = TempDir::new("unpacked");
     std::fs::write(unpacked.path().join("weft-agent"), agent).unwrap();
     let out = Command::new("bash")
+        .env("LC_ALL", "C")
         .args(["-c", &format!("set -euo pipefail\n{section}")])
         .env("runtime_programs", programs)
         .env("tmp", unpacked.path())

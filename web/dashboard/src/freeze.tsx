@@ -114,7 +114,7 @@ export function FreezeSettings({
           variant="primary"
           disabled={pending}
           focusableWhenDisabled
-          aria-label="Save when apps freeze"
+          aria-label={pending ? "Saving… when apps freeze" : "Save when apps freeze"}
         >
           {pending ? "Saving…" : "Save"}
         </Button>

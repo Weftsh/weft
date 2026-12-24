@@ -25,9 +25,11 @@
 # brings the section back to main, and names what else of the branch has to come back by a pull request of its own
 # (docs/working/flow.md, step 12): a release refuses a changelog without the section of the one before it. And the commit must have passed the heavy suites a release waits on
 # (decision 0174): run Heavy suites on it first with
-# `-f 'inputs[suites]=conformance upgrade load'`. What it ships must also have been walked as people use it
-# (`tools/walk.sh`, decision 0237): the first job holds the commit to `tools/walk/recorded/walked`. Where a release
-# cannot wait for that, `-f 'inputs[unwalked]=<why>'` goes on, and the reason goes in its notes.
+# `-f 'inputs[suites]=conformance upgrade load walk'`. The last is not one of those it waits on: what a release ships must
+# also have been walked as people use it, by the suite `walk` on this very commit or by a walk of `tools/walk.sh` that
+# somebody committed (`tools/walk/recorded/walked`, decision 0237), and either is enough (tools/lib/release-walk.sh). The
+# first job's page says which it was, and which steps nobody could walk. Where a release cannot wait for a walk,
+# `-f 'inputs[unwalked]=<why>'` goes on, and the reason goes in its notes.
 #
 # With `rehearse` ticked it makes, packs, sums and signs everything as a release would, installs the CLI from what it
 # packed, and keeps it all as the run's artifact, publishing nothing: no tag, no release, no attestation, nothing on
@@ -131,6 +133,7 @@ jobs:
             CHANGELOG.md
             tools/lib/changelog.sh
             tools/lib/release-before.sh
+            tools/lib/release-walk.sh
             tools/release-notes.sh
             tools/walk/walked.sh
             tools/walk/recorded/walked
@@ -155,16 +158,23 @@ jobs:
         if: ${{ !inputs.rehearse && env.BEFORE != '' }}
         run: sh tools/lib/changelog.sh check "$VERSION" "$BEFORE" HEAD
       # The heavy suites hold what they measure; a person's way through the app is held by the walk (docs/e2e.md).
-      - name: What this commit ships was walked, or somebody says why it goes out without (decision 0237)
+      # The suite `walk` on this commit counts, and so does a committed walk: either one, so it is not in WAITS_ON below.
+      - name: What this commit ships was walked, or somebody says why it goes out without (decisions 0174 and 0237)
+        id: walked
         if: ${{ !inputs.rehearse }}
-        run: sh tools/walk/walked.sh check "$UNWALKED"
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash tools/lib/release-walk.sh "$UNWALKED"
       # A rehearsal has no section yet: its notes are what the section is to be written from.
       - name: The release's notes, its section of the changelog
+        env:
+          WALKED_BY: ${{ steps.walked.outputs.by }}
         run: |
           mkdir -p notes
           if [ "$REHEARSE" != true ]; then
             sh tools/release-notes.sh "$VERSION" > notes/NOTES.md
-            sh tools/walk/walked.sh note "$UNWALKED" >> notes/NOTES.md
+            # walked.sh knows the committed walk alone: a reason given for what the suite walked is not true.
+            if [ "$WALKED_BY" != suite ]; then sh tools/walk/walked.sh note "$UNWALKED" >> notes/NOTES.md; fi
           else
             sh tools/release-notes.sh Unreleased > notes/NOTES.md
             if [ -n "$BEFORE" ]; then sh tools/lib/changelog.sh list "$BEFORE" HEAD >> notes/NOTES.md; fi
