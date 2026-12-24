@@ -55,6 +55,41 @@ fn refuses_an_agent_with_every_tool_or_a_long_brief() {
 }
 
 #[test]
+fn refuses_a_skill_of_sixty_lines() {
+    let skill = |lines: usize| "Look at the change.\n".repeat(lines);
+    assert!(found(".claude/skills/try-a-change/SKILL.md", &skill(59)).is_empty());
+    let long = found(".claude/skills/try-a-change/SKILL.md", &skill(60));
+    assert!(
+        matches!(long.as_slice(), [one] if one.starts_with(".claude/skills/try-a-change/SKILL.md: 60 lines")),
+        "{long:?}"
+    );
+    assert_eq!(found(".claude/skills/try-a-change/more.md", &skill(60)).len(), 1, "a file beside it");
+    assert!(found("skills/weft/SKILL.md", &skill(60)).is_empty(), "the one Weft's users install");
+}
+
+#[test]
+fn refuses_a_skill_that_names_a_script_that_is_not_there() {
+    let file = ".claude/skills/screen-pictures/SKILL.md";
+    let named = "Start it: `bash tools/factory/stack.sh up`; then [the page](tools/factory/pictures.py).\n";
+    let root = root_with(file, named);
+    std::fs::create_dir_all(root.join("tools/factory")).unwrap();
+    std::fs::write(root.join("tools/factory/stack.sh"), "").unwrap();
+    let missing = shape(&root, &[file.to_owned()]);
+    std::fs::remove_dir_all(root).unwrap();
+    assert_eq!(missing, [format!("{file} names tools/factory/pictures.py, which is not there")]);
+    for named in
+        ["Run ./tools/gone.sh.", "git show origin/main:tools/gone.sh", "tools/gone.sh; tools/gone.sh"]
+    {
+        assert_eq!(
+            found(file, named),
+            [format!("{file} names tools/gone.sh, which is not there")],
+            "{named}"
+        );
+    }
+    assert!(found(file, "web/tools/gone.sh is no path from the top, and `tools:` is no path.").is_empty());
+}
+
+#[test]
 fn holds_the_decisions_made_from_here_on_and_none_before() {
     let long = "Why. ".repeat(1_000);
     assert!(found("docs/decisions/0221-folders-someone-else-wrote.md", &long).is_empty());

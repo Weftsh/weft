@@ -20,19 +20,22 @@ pub(super) fn problems(name: &str, text: &str, jobs: &[Job]) -> Vec<(usize, Stri
     if SHIPS.contains(&name) {
         return Vec::new();
     }
+    jobs.iter().flat_map(|job| uncached(text, &job.steps)).collect()
+}
+
+/// The same for the steps of one job, or of an action, in `text`.
+pub(super) fn uncached(text: &str, steps: &[JobStep]) -> Vec<(usize, String)> {
     let text = strip_hash_comments(text);
     let lines: Vec<&str> = text.lines().collect();
     let mut found = Vec::new();
-    for job in jobs {
-        let mut before: Option<&JobStep> = None;
-        for step in &job.steps {
-            if downloads_a_release(step)
-                && let Some(problem) = not_cached(step, before, &lines)
-            {
-                found.push((step.line, format!("{problem} (docs/working/gates.md, \"CI budget\")")));
-            }
-            before = Some(step);
+    let mut before: Option<&JobStep> = None;
+    for step in steps {
+        if downloads_a_release(step)
+            && let Some(problem) = not_cached(step, before, &lines)
+        {
+            found.push((step.line, format!("{problem} (docs/working/gates.md, \"CI budget\")")));
         }
+        before = Some(step);
     }
     found
 }
@@ -116,7 +119,7 @@ fn body<'a>(step: &JobStep, lines: &'a [&'a str]) -> &'a [&'a str] {
 }
 
 /// A key of the step itself (`id`, `if`), not one under its `with:` or `env:`.
-fn own_key<'a>(step: &JobStep, lines: &'a [&'a str], name: &str) -> Option<&'a str> {
+pub(super) fn own_key<'a>(step: &JobStep, lines: &'a [&'a str], name: &str) -> Option<&'a str> {
     let lines = body(step, lines);
     let depth = lines.first().map_or(0, |line| indent(line)) + 2;
     lines.iter().enumerate().find_map(|(at, line)| {

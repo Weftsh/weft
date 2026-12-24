@@ -7,6 +7,8 @@ use std::path::Path;
 const GUIDE: usize = 10_000;
 /// The most a file in `.claude/agents/` may hold: a brief, sent with each of that agent's calls.
 const AGENT: usize = 2_000;
+/// A file in `.claude/skills/` has fewer lines than this: a skill leads to the scripts and repeats none.
+const SKILL_LINES: usize = 60;
 /// The most a decision may hold, from the first one made under this rule.
 const DECISION: usize = 4_000;
 const DECISIONS_FROM: u32 = 240;
@@ -14,6 +16,9 @@ const DECISIONS_FROM: u32 = 240;
 pub(crate) fn shape(root: &Path, files: &[String]) -> Vec<String> {
     let mut problems = Vec::new();
     for file in files {
+        if file.starts_with(".claude/skills/") {
+            problems.extend(skill(root, file));
+        }
         let Some(most) = most(file) else { continue };
         let Ok(text) = std::fs::read_to_string(root.join(file)) else { continue };
         if text.len() > most {
@@ -30,6 +35,24 @@ pub(crate) fn shape(root: &Path, files: &[String]) -> Vec<String> {
         }
     }
     problems.extend(share_a_number(files));
+    problems
+}
+
+/// What is wrong with a file of a skill: its length, and each script it names that is not there.
+fn skill(root: &Path, file: &str) -> Vec<String> {
+    let Ok(text) = std::fs::read_to_string(root.join(file)) else { return Vec::new() };
+    let mut problems = Vec::new();
+    let lines = text.lines().count();
+    if lines >= SKILL_LINES {
+        problems.push(format!(
+            "{file}: {lines} lines, and a skill has under {SKILL_LINES}: lead to what says the rest (decision 0240)"
+        ));
+    }
+    let words = text.split(|c: char| !(c.is_ascii_alphanumeric() || "._-/".contains(c)));
+    let paths = words.map(|word| word.trim_start_matches("./").trim_end_matches('.'));
+    let named: std::collections::BTreeSet<&str> = paths.filter(|path| path.starts_with("tools/")).collect();
+    let gone = named.into_iter().filter(|path| !root.join(path).exists());
+    problems.extend(gone.map(|path| format!("{file} names {path}, which is not there")));
     problems
 }
 

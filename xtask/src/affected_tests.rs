@@ -250,6 +250,7 @@ fn runs_only_the_tests_that_read_a_workflow_ci_never_runs() {
         (".github/workflows/cla.yml", &["xtask"]),
         (".github/workflows/build-time.yml", &["xtask"]),
         (".github/deploy/install.sh", &["xtask"]),
+        (".github/actions/walk/action.yml", &["xtask"]),
     ] {
         let plan = plan_for(&files(&[elsewhere]), &packages);
         assert_eq!(plan.rust, crates(tested), "{elsewhere}");
