@@ -44,6 +44,17 @@ Feature: Apps are placed on servers
     When srv_2 asks for work
     Then srv_2 is given the build of shop
 
+  Scenario: A dry run names the server that an app nothing runs yet is moving to
+    Given another server, srv_1, with 2048 MB calls in
+    And I ran `weft deploy shop`
+    When srv_1 asks for work
+    Then srv_1 is given the build of shop
+    Given another server, srv_2, with 2048 MB calls in
+    When I run `weft servers drain srv_1`
+    Then it prints "Moving shop from srv_1 to srv_2"
+    When I run `weft deploy shop --dry-run`
+    Then it prints "srv_2"
+
   Scenario: A new app waits for a server that is building when no other takes it
     Given another server, srv_big, with 8192 MB calls in
     And another server, srv_2, with 2048 MB calls in
