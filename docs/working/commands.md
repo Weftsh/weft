@@ -48,9 +48,15 @@ pnpm --dir web install && pnpm --dir web/site dev    # weft.sh, the marketing si
 pnpm --dir web/site run live   # every page of https://weft.sh and app.weft.sh's first, as deployed: a picture of each at 1280 and 375 in web/site/live, and what is broken named (or name a local site and dashboard after it)
 pnpm --dir web/dashboard build && WEFT_DASHBOARD_DIR=web/dashboard/out WEFT_TOKEN=... cargo run -p weft-control-plane   # the dashboard at 127.0.0.1:4700
 pnpm --dir web/dashboard test   # its features in Chrome against the real control plane (after the build and `cargo build -p weft-control-plane`)
+WEFT_E2E_DATABASE_DELAY_MS=70 tools/e2e/up.sh   # the stack with its database 70 ms a trip away, as production's is: what a visitor waits for there (tools/factory/stack.sh up takes it too)
+node web/dashboard/scripts/api-timing.mjs [base] [login]   # against that stack: each call a dashboard page makes when it opens, four times, lowest and highest in ms (flow-timing.mjs beside it times the pages)
 pnpm --dir web/app-sdk test && pnpm --dir web/app-sdk typecheck   # @weftsh/app, the SDK an app imports (decision 0105)
 pnpm --dir web run lint    # ESLint, Prettier and Unslop's TS packs on every web package; `run format` writes Prettier's layout (decisions 0128, 0129)
 ```
+
+On a Mac: `cargo xtask check`, the tests of `xtask`, `tools/lib/`, `tools/factory/`, `tools/ci-wait.sh` and `tools/known.sh` work with
+what it comes with (bash 3.2, Python 3.9, BSD's tools), and `.github/workflows/mac.yml` holds them to it. Linux alone: what starts the
+real programs (`tools/e2e/`, `tools/factory/stack.sh`, `tools/walk.sh`, the `tools/*-test.sh`), `tools/warm.sh`, and tests that make containers.
 
 Tools: Rust (rustup installs the version pinned in `rust-toolchain.toml`), `cargo-nextest`, `cargo-deny`, `cargo-machete` (decision 0126), `cargo-llvm-cov` and
 the toolchain's `llvm-tools` (`rustup component add llvm-tools`) for coverage (decision 0113), `cargo-mutants` for the

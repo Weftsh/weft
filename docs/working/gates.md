@@ -89,8 +89,10 @@ not before the push (decision 0250).
   code, and does not count as CI. It takes seconds.
 - Beside CI on a pull request also `cla.yml`, a two-minute job that reads no code: whether the author signed `CLA.md`
   (decision 0110), and, for a change to what the build compiles with (a manifest, `Cargo.lock`, the toolchain,
-  `.cargo/`), `build-time.yml`: two clean builds, about eight minutes (decision 0163). On `main`, `deploy-build.yml`
-  builds what weft.sh runs beside CI, and `deploy.yml` ships it once CI is green (decision 0215).
+  `.cargo/`), `build-time.yml`: two clean builds, about eight minutes (decision 0163). For a change to the scripts or
+  `xtask/` also `mac.yml`: the static checks and `xtask`'s tests with a Mac's own bash, Python and tools. It is no job of
+  `gates`, and a merge does not wait for a Mac that never comes: red counts only from one that ran. On `main`,
+  `deploy-build.yml` builds what weft.sh runs beside CI, and `deploy.yml` ships it once CI is green (decision 0215).
 - Deploying and releasing hold keys, so they follow rules of their own, all held by `cargo xtask check`: an action is
   named by its commit, a checkout keeps no token, a secret goes to the one step that uses it, and no job that can reach
   a key runs a dependency's code or restores a cache. A change to a workflow says in its commit how long it takes on
@@ -118,6 +120,8 @@ not before the push (decision 0250).
   download stopped a deploy (#628). `cargo xtask check` holds every such download to it (`xtask/src/workflows_downloads.rs`).
   Never build with the runner's floating stable: see "Known fixes".
 - No scheduled workflow without the maintainer's agreement, which the heavy suites have (decision 0243). A new one goes
-  to `workflow_dispatch` first. `factory-restarts.yml` has a schedule at once: decision 0255 says why.
+  to `workflow_dispatch` first, and keeps it: `cargo xtask check` refuses a `schedule` without one
+  (`xtask/src/workflows_triggers.rs`), because GitHub starts a schedule hours late or not at all.
+  `factory-restarts.yml` had a schedule at once (decision 0255), and that was not enough (decision 0260).
 - GitHub bills each job rounded up to a whole minute, so the target is every run under one minute. A change
   that adds more than 30 seconds to a warm run says why in its commit message.

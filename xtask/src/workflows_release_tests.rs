@@ -173,6 +173,11 @@ fn rejects_a_release_whose_files_are_replaced_once_it_is_out() {
 /// The Release workflow's own step, run on a Mac build that stands in for one.
 #[test]
 fn signs_the_mac_build_with_sums_that_name_it_alone() {
+    let why =
+        "the step runs on a Linux runner alone, with bash 4's `${name,,}` and OpenSSL's `pkeyutl -rawin`";
+    if crate::tools_lib::left_out_on_a_mac("release.yml's step that signs the Mac build", why) {
+        return;
+    }
     let text = include_str!("../../.github/workflows/release.yml");
     let jobs = super::super::jobs(text);
     let job = jobs.iter().find(|job| job.name == "publish-macos").unwrap();

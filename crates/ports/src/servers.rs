@@ -15,6 +15,16 @@ pub enum ServerStoreError {
     Unavailable(String),
 }
 
+/// What the caller of `swap_key` saw a connection hold.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeySeen<'a> {
+    /// The key with this public half.
+    Key(&'a str),
+    /// No key, and an install stamp taken after that was seen: every install made before has an older one, whether or
+    /// not its agent has called yet.
+    NoKey { stamp: u64 },
+}
+
 /// Servers, by id, each a team's (decision 0041).
 ///
 /// - `seen` records an agent's call for a server of `team`: a new server is added as that team's, a known
@@ -34,8 +44,9 @@ pub enum ServerStoreError {
 /// - `pin_host_key` keeps the key the server presented on its first SSH connection, which every later
 ///   connection is held to. Pinning a server that was never connected does nothing.
 /// - `swap_key` replaces the SSH key one of a team's connections holds with `to` (or none), only if it still
-///   holds the key whose public half is `from` (or none), and says whether it did: a compare-and-set, so of two
-///   rotations, or a rotation and a revocation, one wins (`specs/tla/SshKey.tla`).
+///   holds what the caller saw (`from`), and says whether it did: a compare-and-set, so of two rotations, or a rotation
+///   and a revocation, one wins (`specs/tla/SshKey.tla`). A key stored where none was held counts, in the same step, as
+///   not kept and from the caller's stamp on; one that replaces another changes neither (decision 0251).
 /// - `place` is a compare-and-set (`specs/tla/Placement.tla`): it records the placement only if the app (its
 ///   project and environment) has none, its server stands active (one never seen counts as active) and has room for
 ///   `memory_mb` beside what is placed on it, the moves booked onto it hold and is spread on it (room for anything while
@@ -111,7 +122,7 @@ pub trait ServerStore: Send + Sync {
         &self,
         team: &TeamId,
         server: &ServerId,
-        from: Option<&str>,
+        from: KeySeen<'_>,
         to: Option<ConnectionKey>,
     ) -> impl Future<Output = Result<bool, ServerStoreError>> + Send;
 

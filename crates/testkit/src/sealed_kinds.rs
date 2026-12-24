@@ -7,8 +7,8 @@ use weft_domain::{
     WebhookEndpoint, WebhookEndpointId, WebhookEventType, WebhookUrl,
 };
 use weft_ports::{
-    CloudStore, EnvStore, IdempotencyStore, SealedKind, SealedValues, ServerStore, StorageStore, StoredEnv,
-    Taken, WebhookStore,
+    CloudStore, EnvStore, IdempotencyStore, KeySeen, SealedKind, SealedValues, ServerStore, StorageStore,
+    StoredEnv, Taken, WebhookStore,
 };
 
 pub use crate::sealed_services::{BackupSecrets, ServicePasswords};
@@ -105,8 +105,9 @@ impl<S: ServerStore + SealedValues> Kind for SshKeys<'_, S> {
         };
         match self.0.connection(&team(1), &server(n)).await.unwrap() {
             Some(held) => {
-                let from = held.key.map(|held| held.public_key);
-                assert!(self.0.swap_key(&team(1), &server(n), from.as_deref(), Some(key)).await.unwrap());
+                let held = held.key.map(|held| held.public_key);
+                let from = held.as_deref().map_or(KeySeen::NoKey { stamp: 1 }, KeySeen::Key);
+                assert!(self.0.swap_key(&team(1), &server(n), from, Some(key)).await.unwrap());
             }
             None => {
                 let connection = ServerConnection {
@@ -115,6 +116,8 @@ impl<S: ServerStore + SealedValues> Kind for SshKeys<'_, S> {
                     target: SshTarget::parse("203.0.113.9", Some("deploy"), Some("2222")).unwrap(),
                     key: Some(key),
                     host_key: None,
+                    keep_key: true,
+                    key_mark: 0,
                     created_at: Timestamp::from_millis(7),
                 };
                 self.0.connect(connection, None).await.unwrap().unwrap();

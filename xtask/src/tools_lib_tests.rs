@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use super::shape;
+use super::{DIRS, LINUX_ONLY, left_out_on_a_mac, shape};
 
 fn repo_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("..")
@@ -21,6 +21,19 @@ fn temp_dir(label: &str) -> PathBuf {
 #[test]
 fn passes_the_repos_own_tools_lib() {
     assert_eq!(shape(&repo_root()), Vec::<String>::new());
+}
+
+/// What a Mac leaves out is there to be left out, and Linux leaves out nothing.
+#[test]
+fn only_a_mac_leaves_out_a_test_and_only_one_that_is_there() {
+    for (test, why) in LINUX_ONLY {
+        assert!(DIRS.iter().any(|dir| repo_root().join(dir).join(test).is_file()), "{test} is gone");
+        assert_eq!(left_out_on_a_mac(test, why), cfg!(target_os = "macos"));
+    }
+    let root = temp_dir("linux-only");
+    std::fs::write(root.join("tools/lib/warm_test.sh"), "exit 1\n").unwrap();
+    assert_eq!(shape(&root).len(), usize::from(!cfg!(target_os = "macos")));
+    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[test]

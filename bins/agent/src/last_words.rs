@@ -64,6 +64,7 @@ impl Apps {
     /// `id` begins a new output: nothing of it is sent, and how far the one before was says nothing of it.
     pub(super) fn begins_output(&self, id: &str) {
         self.outputs.begin(id);
+        self.memory.begin(id);
         self.sent.lock().unwrap_or_else(PoisonError::into_inner).remove(id);
     }
 
@@ -72,6 +73,7 @@ impl Apps {
         self.listening().remove(id);
         self.down().remove(id);
         self.retiring_now().remove(id);
+        self.tell_of_memory_at_last(id, false);
         self.keep_last_words(id);
         if let Err(reason) = self.runtime.stop(id) {
             let (project, revision, process) = super::split_id(id).unwrap_or_default();
@@ -79,6 +81,7 @@ impl Apps {
             return;
         }
         self.outputs.end(id);
+        self.memory.end(id);
         self.sent.lock().unwrap_or_else(PoisonError::into_inner).remove(id);
     }
 }

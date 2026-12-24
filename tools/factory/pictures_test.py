@@ -122,10 +122,10 @@ class Title(Asked):
 
 class Refused(Asked):
     def test_a_name_of_another_form_is_named_with_the_right_form(self):
-        self.put(home__empty__375__after="a", home="b", home__empty__800__after="c", Home__empty__375__after="d")
+        self.put(home__empty__375__after="a", home="b", home__empty__800__after="c", Shop__empty__375__after="d")
         (self.dir / "index.html.png").write_text("e")
         said = self.refused("screen__state__width__side.png")
-        for name in ("home.png", "home__empty__800__after.png", "Home__empty__375__after.png", "index.html.png"):
+        for name in ("home.png", "home__empty__800__after.png", "Shop__empty__375__after.png", "index.html.png"):
             self.assertIn(name, said)
         self.assertNotIn(" home__empty__375__after.png", said)
 

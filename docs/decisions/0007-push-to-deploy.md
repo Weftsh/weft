@@ -24,5 +24,5 @@ is already that branch's newest deployment (and did not fail) deploys nothing.
 ## What this leaves for later
 
 - The GitHub App itself: installation, installation tokens for cloning private repositories, check runs.
-- Removing a deleted branch's preview.
+- Removing a deleted branch's preview: decision 0258.
 - Telling apart deliveries by `X-GitHub-Delivery` for an audit log.

@@ -32,6 +32,7 @@ case "$*" in
   -h | --help) help; exit 0 ;;
   *) help; refuse "it does not know \`$*\`. Next: one of the three commands above" ;;
 esac
+[ "$(uname -s)" = Linux ] || refuse "the stack runs on Linux alone, and this is $(uname -s). Next: run it on a Linux machine"
 limit=${WEFT_STACK_WAIT:-180}
 [[ $limit =~ ^[1-9][0-9]*$ ]] || refuse "WEFT_STACK_WAIT is a number of seconds, not \`$limit\`"
 me="bash $(realpath "$0")"

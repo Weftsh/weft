@@ -12,7 +12,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use weft_domain::AppLimits;
-use weft_ports::{ProcessSpec, ProcessStatus, Runtime, RuntimeError, Usage};
+use weft_ports::{MemoryStops, ProcessSpec, ProcessStatus, Runtime, RuntimeError, Usage};
 
 use crate::service_wire::{self, Answer, Limits, Request, Spec};
 
@@ -160,6 +160,17 @@ impl Runtime for ServiceRuntime {
     fn usage(&self, id: &str) -> Option<Usage> {
         match self.ask(&Request::Usage(id.to_owned())) {
             Ok(Answer::Usage(Some((cpu_ms, memory_mb)))) => Some(Usage { cpu_ms, memory_mb }),
+            _ => None,
+        }
+    }
+
+    /// `None` too from a service of an earlier release, which cannot read the call: its apps' logs say nothing of
+    /// their memory until it is upgraded, with the agent.
+    fn memory_stops(&self, id: &str) -> Option<MemoryStops> {
+        match self.ask(&Request::MemoryStops(id.to_owned())) {
+            Ok(Answer::MemoryStops(stops)) => {
+                stops.map(|s| MemoryStops { stopped: s.stopped, at_limit: s.at_limit, limit_mb: s.limit_mb })
+            }
             _ => None,
         }
     }

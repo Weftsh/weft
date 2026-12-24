@@ -78,8 +78,10 @@ with 120,000 tokens, and half of what was written to the cache was written again
 - What a user can do decides whether a feature is done, not the technology the PRD named. A gap is built, not recorded.
 - Carry on through what is left without asking; ask only what the work cannot go on without.
 - Asked whether something exists, show it: screenshots at 1280 and 375 pixels, or the command and its output.
-- Screens: every pixel earns its keep; `@weft/ui` and the site's button classes; looked at in pictures at both widths; a
-  design review (`REVIEW.md`) for whatever has something to look at. No `web/site/api/*`.
+- Screens: before designing or changing what a person sees in `web/site`, `web/dashboard` or `web/ui`, load the skill
+  `frontend-design:frontend-design` (`docs/working/flow.md`, step 9). Every pixel earns its keep; `@weft/ui` and the
+  site's button classes; looked at in pictures at both widths; a design review (`REVIEW.md`) for whatever has something
+  to look at. No `web/site/api/*`.
 
 ## Architecture
 

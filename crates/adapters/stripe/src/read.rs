@@ -60,12 +60,33 @@ pub(crate) fn endpoint(value: &Value) -> Result<BillingEndpoint, BillingError> {
     })
 }
 
-/// A page of the account's webhook endpoints, and whether there is another after it.
-pub(crate) fn endpoints(value: &Value) -> Result<(Vec<BillingEndpoint>, bool), BillingError> {
-    const WHAT: &str = "its webhook endpoints";
-    let data = required(value.get("data").and_then(Value::as_array), WHAT, "data")?;
-    let more = required(value.get("has_more").and_then(Value::as_bool), WHAT, "has_more")?;
-    Ok((data.iter().map(endpoint).collect::<Result<_, _>>()?, more))
+/// A page of a list of `what`, each read by `one`, and whether there is another after it.
+pub(crate) fn page<T>(
+    value: &Value,
+    what: &str,
+    one: impl Fn(&Value) -> Result<T, BillingError>,
+) -> Result<(Vec<T>, bool), BillingError> {
+    let what = format!("its {what}");
+    let data = required(value.get("data").and_then(Value::as_array), &what, "data")?;
+    let more = required(value.get("has_more").and_then(Value::as_bool), &what, "has_more")?;
+    Ok((data.iter().map(one).collect::<Result<_, _>>()?, more))
+}
+
+/// What moved a customer's balance: a credit is below zero, what the customer came to owe above.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct Transaction {
+    pub(crate) id: String,
+    pub(crate) amount: i64,
+    pub(crate) description: Option<String>,
+}
+
+pub(crate) fn transaction(value: &Value) -> Result<Transaction, BillingError> {
+    const WHAT: &str = "a balance transaction";
+    Ok(Transaction {
+        id: required(text(value, "id"), WHAT, "id")?,
+        amount: required(value.get("amount").and_then(Value::as_i64), WHAT, "amount")?,
+        description: text(value, "description"),
+    })
 }
 
 /// A price as Stripe holds it. One that lacks a field the plan has (a price paid once has no `recurring`, one at one

@@ -45,6 +45,22 @@ Then("the live deploy timeline says {string}", async ({ page }, words: string) =
   await expect(deployTimeline(page).getByText(words, { exact: false })).toBeVisible();
 });
 
+/** How long the newest deployment's card says its run has taken. */
+const deployTimer = (page: Page) => deployTimeline(page).locator("[data-elapsed]");
+
+// Both need "the page's timers run as the scenario says": the page's clock moves only here.
+Then("the newest deployment's timer counts on", async ({ page }) => {
+  const before = await deployTimer(page).innerText();
+  await page.clock.runFor(2000);
+  await expect(deployTimer(page)).not.toHaveText(before);
+});
+
+Then("the newest deployment's timer stands still, however long no list comes", async ({ page }) => {
+  const before = await deployTimer(page).innerText();
+  await page.clock.runFor(3 * 60_000);
+  await expect(deployTimer(page)).toHaveText(before);
+});
+
 When("I expand the live deploy timeline on the newest deployment", async ({ page }) => {
   const card = deployTimeline(page);
   const toggle = card.getByRole("button").first();

@@ -3,12 +3,12 @@
 The logs are what the real programs printed when something was broken on purpose, shortened."""
 
 import hashlib
-import os
 import re
 import shutil
 import subprocess
 import tarfile
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -28,6 +28,8 @@ case "$*" in
     echo "error: the argument '--no-run' cannot be used with '--no-fail-fast'" >&2; exit 2 ;;
   'xtask affected') cat "$FAKE/log"; exit "$(cat "$FAKE/status")" ;;
   *) echo "in $PWD for $CARGO_TARGET_DIR" >>"$FAKE/asked"; echo "database: ${WEFT_TEST_DATABASE_URL:-none}" >>"$FAKE/asked"
+    # With a program of its own that goes on, as a build has.
+    [ ! -e "$FAKE/hangs" ] || { sleep 60 & echo "$!" >"$FAKE/hangs"; wait; }
     cat "$FAKE/on-main" 2>/dev/null; [ ! -e "$FAKE/fails-on-main" ] ;;
 esac
 """
@@ -40,13 +42,17 @@ while [ "$1" != -o ]; do shift; done; cp "$FAKE/archive" "$2"
 PYTHON = """#!/usr/bin/env bash
 [ "$1 $2" = '-m venv' ] || exec "$REAL_PYTHON" "$@"
 [ ! -e "$FAKE/no-pip" ] || { echo "ERROR: No matching distribution found" >&2; exit 1; }
-mkdir -p "$4/bin"; printf '#!/bin/sh\\necho "pip $*" >>"$FAKE/asked"; cp /bin/true "%s"' "$4/bin/${4##*/weft-}" >"$4/bin/pip"
+mkdir -p "$4/bin"; printf '#!/bin/sh\\necho "pip $*" >>"$FAKE/asked"; cp "$FAKE/nothing" "%s"' "$4/bin/${4##*/weft-}" >"$4/bin/pip"
 chmod +x "$4/bin/pip"
 """
 
 # initdb, pg_ctl and `id -u`: a Postgres that starts at once, for somebody who is not root.
 NOTHING = "#!/bin/sh\nexit 0\n"
 SOMEBODY = "#!/bin/sh\necho 1000\n"
+# What is ready-made is for Linux: a system of its own, so that a Mac runs the same test.
+UNAME = """#!/bin/sh
+[ "$1" = -m ] && echo x86_64 || cat "$FAKE/system" 2>/dev/null || echo Linux
+"""
 
 TESTS = """▶ static checks
 ✓ static checks (1.2s)
@@ -116,9 +122,12 @@ class Gates(unittest.TestCase):
         self.root, self.home, self.bin = self.fake / "checkout", self.fake / "home", self.fake / "bin"
         for made in (self.root / "xtask", self.home / ".cargo/bin", self.bin, self.fake / "tmp"):
             made.mkdir(parents=True)
-        for name, text in (("cargo", CARGO), ("curl", CURL), ("python3", PYTHON), ("initdb", NOTHING), ("pg_ctl", NOTHING), ("id", SOMEBODY)):
+        for name, text in (("cargo", CARGO), ("curl", CURL), ("python3", PYTHON), ("initdb", NOTHING), ("pg_ctl", NOTHING), ("id", SOMEBODY), ("uname", UNAME)):
             (self.bin / name).write_text(text)
             (self.bin / name).chmod(0o755)
+        # Not a copy of `true`, which has another place on a Mac.
+        (self.fake / "nothing").write_text(NOTHING)
+        (self.fake / "nothing").chmod(0o755)
         self.has("cargo-nextest", "cargo-machete", "ast-grep", "semgrep")
         # As agents have it (docs/working/factory.md): a copy that is not executable.
         self.script = self.fake / "copy of gates.sh"
@@ -133,13 +142,13 @@ class Gates(unittest.TestCase):
 
     def has(self, *programs):
         for name in programs:
-            shutil.copy("/bin/true", (self.home / ".cargo/bin" if name.startswith("cargo-") else self.bin) / name)
+            shutil.copy(self.fake / "nothing", (self.home / ".cargo/bin" if name.startswith("cargo-") else self.bin) / name)
 
     def lacks(self, *programs):
         for name in programs:
             ((self.home / ".cargo/bin" if name.startswith("cargo-") else self.bin) / name).unlink()
 
-    def run_it(self, log, status=0, on_main=None, script=None, args=()):
+    def run_it(self, log, status=0, on_main=None, script=None, args=(), **more):
         (self.fake / "log").write_text(log)
         (self.fake / "status").write_text(str(status))
         if on_main is not None:
@@ -148,7 +157,7 @@ class Gates(unittest.TestCase):
         shutil.rmtree(self.fake / "tmp")
         (self.fake / "tmp").mkdir()
         real = shutil.which("python3")
-        self.env = {"PATH": f"{self.bin}:/usr/bin:/bin", "HOME": str(self.home), "FAKE": str(self.fake), "REAL_PYTHON": real, "TMPDIR": str(self.fake / "tmp"), "CARGO_TARGET_DIR": "/mine", "WEFT_POSTGRES_BIN": str(self.bin)}
+        self.env = {"PATH": f"{self.bin}:/usr/bin:/bin", "HOME": str(self.home), "FAKE": str(self.fake), "REAL_PYTHON": real, "TMPDIR": str(self.fake / "tmp"), "CARGO_TARGET_DIR": "/mine", "WEFT_POSTGRES_BIN": str(self.bin), **more}
         ran = subprocess.run(["bash", str(script or self.script), *args], cwd=self.root, env=self.env, capture_output=True, text=True)
         self.asked = (self.fake / "asked").read_text() if (self.fake / "asked").exists() else ""
         # Whatever happened: the working tree is as it was, and nothing but the log is left behind.
@@ -216,6 +225,37 @@ class Gates(unittest.TestCase):
         self.assertRegex(self.asked, rf"in ({self.fake}/tmp/\S+/main) for \1/target\n")
         (self.fake / "fails-on-main").unlink()
         self.assertNotIn("(also on main)", self.run_it(TESTS, 1)[1])
+
+    def test_what_hangs_on_main_is_stopped_within_the_limit_with_all_it_started(self):
+        (self.fake / "hangs").touch()
+        began = time.monotonic()
+        code, said = self.run_it(STATIC.replace("  - tools/factory/x.sh: bash -n failed\n", ""), 1, WEFT_GATES_MAIN_LIMIT="1")
+        self.assertLess(time.monotonic() - began, 30)
+        self.assertEqual((code, re.findall(r"^FAILED .*", said, re.M)), (1, ["FAILED static checks"]), said)
+        started = int((self.fake / "hangs").read_text())
+        for _ in range(100):
+            if subprocess.run(["kill", "-0", str(started)], capture_output=True).returncode:
+                return
+            time.sleep(0.05)
+        self.fail("what the command started on main still runs")
+
+    def test_a_command_gets_a_database_and_its_own_exit_code(self):
+        command = ["--database", "sh", "-c", 'echo "$WEFT_TEST_DATABASE_URL"; exit 7']
+        code, said = self.run_it("", args=command)
+        self.assertEqual(code, 7, said)
+        self.assertRegex(said, r"^postgres://weft@127\.0\.0\.1:\d+/postgres\n$")
+        (self.bin / "initdb").write_text("#!/bin/sh\necho 'initdb: no room'\nexit 1\n")
+        code, said = self.run_it("", args=command)
+        self.assertEqual(code, 2)
+        self.assertRegex(said, "^could not start: Postgres did not start: initdb: no room")
+
+    def test_nothing_made_for_linux_is_installed_on_another_system(self):
+        self.lacks("cargo-nextest")
+        (self.fake / "system").write_text("Darwin\n")
+        code, said = self.run_it("  cargo-nextest not installed: falling back to cargo test\n")
+        self.assertEqual(code, 1)
+        self.assertIn("no ready-made cargo-nextest for Darwin on x86_64", said)
+        self.assertNotIn("curl", self.asked)
 
     def test_a_gate_is_marked_only_for_what_main_says_too(self):
         code, said = self.run_it(STATIC, 1, on_main=STATIC.replace("401", "409").replace("bash -n failed", "has no row"))
@@ -290,14 +330,14 @@ class Gates(unittest.TestCase):
 
     def test_it_installs_what_is_missing_and_only_with_the_right_checksum(self):
         self.lacks("cargo-nextest", "ast-grep", "semgrep")
-        shutil.copy("/bin/true", self.fake / "cargo-nextest")
+        shutil.copy(self.fake / "nothing", self.fake / "cargo-nextest")
         with tarfile.open(self.fake / "archive", "w:gz") as archive:
             archive.add(self.fake / "cargo-nextest", "cargo-nextest")
         got = hashlib.sha256((self.fake / "archive").read_bytes()).hexdigest()
         fallback = "  cargo-nextest not installed: falling back to cargo test\n✓ tests (1s)\n"
         code, said = self.run_it(fallback)
         self.assertEqual(code, 1, said)
-        pinned = next(sum_ for name, _, arch, sum_, _ in PINNED if (name, arch) == ("cargo-nextest", os.uname().machine))
+        pinned = next(sum_ for name, _, arch, sum_, _ in PINNED if (name, arch) == ("cargo-nextest", "x86_64"))
         self.assertIn(" https://github.com/nextest-rs/nextest/releases/download/cargo-nextest-", self.asked)
         self.assertIn(f"has another checksum: {got}, and not {pinned}", said)
         self.assertFalse((self.home / ".cargo/bin/cargo-nextest").exists())

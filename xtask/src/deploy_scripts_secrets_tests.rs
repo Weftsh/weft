@@ -74,7 +74,7 @@ fn shim_host(shims: &Path, host: &Host, in_group: &str, log: &Path) {
     shim(
         "stat",
         &format!(
-            "case \"$2\" in %U) echo root ;; %a) exec /usr/bin/stat \"$@\" ;; %G) case \"$3\" in\n  \
+            "case \"$2\" in %U) echo root ;; %a) /usr/bin/stat -c %a \"$3\" 2>/dev/null || /usr/bin/stat -f %Lp \"$3\" ;; %G) case \"$3\" in\n  \
              */agent.env|*/router.env|*/firewall.nft) echo weft ;;\n  *) if [ -d \"$3\" ]; then echo weft; else echo {in_group}; fi ;;\n\
              esac ;; esac"
         ),

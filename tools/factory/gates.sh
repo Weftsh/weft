@@ -32,30 +32,32 @@ stop() { echo "could not start: $1" >&2; exit 2; }
 
 # The throwaway Postgres of xtask/src/postgres.rs, for one command.
 with_database() {
+  # `${as[@]+...}`: under `set -u`, bash before 4.4 (a Mac's is 3.2) takes an empty array for one that is not set.
   local bin port status as=()
   [ $# -gt 0 ] || stop "--database needs the command to run"
   bin=${WEFT_POSTGRES_BIN:-$(find /usr/lib/postgresql/*/bin -maxdepth 0 2>/dev/null | sort -V | tail -1)}
   [ -x "$bin/initdb" ] || stop "no Postgres here: install it, or set WEFT_POSTGRES_BIN to the folder of initdb"
   if [ "$(id -u)" = 0 ]; then chown postgres "$work" && as=(runuser -u postgres --); fi
   port=$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
-  (cd "$work" && "${as[@]}" "$bin/initdb" -D "$work/data" -U weft --auth=trust -E UTF8 --no-sync &&
-    "${as[@]}" "$bin/pg_ctl" -D "$work/data" -l "$work/log" -w -s start \
+  (cd "$work" && ${as[@]+"${as[@]}"} "$bin/initdb" -D "$work/data" -U weft --auth=trust -E UTF8 --no-sync &&
+    ${as[@]+"${as[@]}"} "$bin/pg_ctl" -D "$work/data" -l "$work/log" -w -s start \
       -o "-p $port -k $work -c listen_addresses=127.0.0.1 -c max_connections=300 -c fsync=off") >"$work.said" 2>&1 ||
-    stop "Postgres did not start: $(tail -3 "$work.said" "$work/log" 2>/dev/null)"
+    stop "Postgres did not start: $(cat "$work.said" "$work/log" 2>/dev/null | tail -n 3)"
   WEFT_TEST_DATABASE_URL="postgres://weft@127.0.0.1:$port/postgres" "$@"
   status=$?
-  (cd "$work" && "${as[@]}" "$bin/pg_ctl" -D "$work/data" -m immediate -s stop)
+  (cd "$work" && ${as[@]+"${as[@]}"} "$bin/pg_ctl" -D "$work/data" -m immediate -s stop)
   return "$status"
 }
 
 # `ready_made <program>` and `with_pip <program> <requirements>` install one, or print why they could not.
 ready_made() {
-  local name release arch sum address got bin=${CARGO_HOME:-$HOME/.cargo}/bin
-  read -r name release arch sum address < <(grep -E "^$1 +[^ ]+ +$(uname -m) " <<<"$READY_MADE") ||
-    { echo "no ready-made $1 for $(uname -s) on $(uname -m)"; return 1; }
+  local name release arch sum address got system machine bin=${CARGO_HOME:-$HOME/.cargo}/bin
+  system=$(uname -s) machine=$(uname -m)
+  [ "$system" = Linux ] && read -r name release arch sum address < <(grep -E "^$1 +[^ ]+ +$machine " <<<"$READY_MADE") ||
+    { echo "no ready-made $1 for $system on $machine"; return 1; }
   curl -fsSL --retry 3 -o "$work/$name.tar.gz" "https://github.com/$address" 2>"$work/why" ||
     { echo "$name $release could not be downloaded: $(tail -1 "$work/why")"; return 1; }
-  got=$(sha256sum "$work/$name.tar.gz" | cut -d' ' -f1)
+  got=$({ sha256sum "$work/$name.tar.gz" 2>/dev/null || shasum -a 256 "$work/$name.tar.gz"; } | cut -d' ' -f1)
   [ "$got" = "$sum" ] ||
     { echo "$name $release has another checksum: $got, and not $sum. It was not installed"; return 1; }
   { mkdir -p "$work/$name" "$bin" && tar -xzf "$work/$name.tar.gz" -C "$work/$name" &&
@@ -85,7 +87,8 @@ case ${1:-} in
   -h | --help) help; exit 0 ;;
   *) help >&2; stop "it does not know $1" ;;
 esac
-work=$(mktemp -d) || stop "no folder for its work"
+# By its real path, as programs print it. A Mac's mktemp looks at TMPDIR only when it is given a name.
+work=$(mktemp -d "${TMPDIR:-/tmp}/weft-gates-work-XXXXXX") && work=$(cd "$work" && pwd -P) || stop "no folder for its work"
 trap 'rm -rf "$work" "$work.said"' EXIT
 if [ "${1:-}" = --database ]; then shift; with_database "$@"; exit; fi
 
@@ -113,12 +116,15 @@ cat >"$work/read.py" <<'PYTHON'
 import os
 import re
 import shlex
+import signal
 import subprocess
 import sys
 
 log, status, work, me = sys.argv[1], int(sys.argv[2]), sys.argv[3], shlex.quote(sys.argv[4])
 root = os.getcwd()
 MOST = 20
+# Seconds a command gets on main.
+LIMIT = float(os.environ.get("WEFT_GATES_MAIN_LIMIT", "900"))
 CHROME = "CHROME_PATH=" + shlex.quote(os.environ.get("CHROME_PATH", "/usr/bin/google-chrome"))
 # The line that names the fault, the surest first.
 FAULT = [r"^\s*✘", r"panicked at", r"^Diff in ", r"^error\b", r"^Error: ", r"^✖ (?!\d+ problem)|^\s*not ok ", r"\berror\b|\bError\b|\[warn\]|FAIL"]
@@ -261,8 +267,15 @@ def shell(command, folder):
     """How a command ended in `folder`, and what it printed."""
     env = {**os.environ, "CARGO_TARGET_DIR": f"{folder}/target"}
     out = f"{work}/tried"
+    # In a group of its own, so that what it started ends with it. Not `timeout`: a Mac has none.
     with open(out, "w") as file:
-        ran = subprocess.run(["timeout", "900", "bash", "-c", command], cwd=folder, env=env, stdin=subprocess.DEVNULL, stdout=file, stderr=file)
+        ran = subprocess.Popen(["bash", "-c", command], cwd=folder, env=env, stdin=subprocess.DEVNULL, stdout=file, stderr=file, start_new_session=True)
+        for seconds, then in ((LIMIT, signal.SIGTERM), (10, signal.SIGKILL), (None, None)):
+            try:
+                ran.wait(seconds)
+                break
+            except subprocess.TimeoutExpired:
+                os.killpg(ran.pid, then)
     return ran.returncode, read(out)
 
 

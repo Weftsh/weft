@@ -218,3 +218,22 @@ fn a_session_that_is_over_gives_no_link() {
         (CheckoutState::Open, Some("https://checkout.stripe.com/x"))
     );
 }
+
+#[test]
+fn refuses_a_balance_transaction_without_its_id_or_amount_by_name() {
+    let whole = json!({ "id": "cbt_1", "amount": -500, "description": "Weft referral" });
+    let read = transaction(&whole).unwrap();
+    assert_eq!(
+        (read.id.as_str(), read.amount, read.description.as_deref()),
+        ("cbt_1", -500, Some("Weft referral"))
+    );
+    for field in ["id", "amount"] {
+        let why = format!("Stripe answered a balance transaction without its {field}");
+        assert_eq!(
+            transaction(&with(whole.clone(), &format!("/{field}"), Value::Null)),
+            Err(BillingError::Refused(why))
+        );
+    }
+    assert_eq!(transaction(&with(whole, "/description", Value::Null)).unwrap().description, None);
+    assert_eq!(transaction(&json!({ "id": "cbt_1", "amount": -500 })).unwrap().description, None);
+}

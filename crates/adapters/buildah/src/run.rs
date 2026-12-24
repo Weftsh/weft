@@ -7,10 +7,8 @@ use std::path::Path;
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 
+use weft_os::output::{TAIL, ending};
 use weft_os::{Signal, signal_group};
-
-/// How much of the end of what buildah printed a failure carries.
-const TAIL_BYTES: u64 = 4096;
 
 pub(crate) struct Outcome {
     pub(crate) succeeded: bool,
@@ -74,14 +72,35 @@ fn wait(
     }
 }
 
-/// The last `TAIL_BYTES` the file gained after `start`.
+/// The end of what the file gained after `start`, beginning at a line (`ending`).
 fn tail(path: &Path, start: u64) -> String {
     let Ok(mut file) = File::open(path) else { return String::new() };
     let end = file.metadata().map_or(start, |m| m.len());
-    let from = end.saturating_sub(TAIL_BYTES).max(start);
+    // One byte more than is shown says whether that begins at a line.
+    let most = TAIL as u64 + 1;
+    let from = end.saturating_sub(most).max(start);
     let mut bytes = Vec::new();
-    if file.seek(SeekFrom::Start(from)).and_then(|_| file.take(TAIL_BYTES).read_to_end(&mut bytes)).is_err() {
+    if file.seek(SeekFrom::Start(from)).and_then(|_| file.take(most).read_to_end(&mut bytes)).is_err() {
         return String::new();
     }
-    String::from_utf8_lossy(&bytes).trim().to_owned()
+    ending(&bytes)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_end_of_a_long_output_begins_at_a_line() {
+        let dir = weft_testkit::TempDir::new("buildah-tail");
+        let log = dir.path().join("log");
+        let before = "an earlier build\n";
+        let lines: String = (0..1000).map(|n| format!("line {n:04}\n")).collect();
+        std::fs::write(&log, format!("{before}{lines}")).unwrap();
+        let end = tail(&log, before.len() as u64);
+        assert!(end.starts_with("line ") && end.ends_with("line 0999"), "{end}");
+        assert!(end.lines().all(|line| line.len() == "line 0000".len()), "{end}");
+        std::fs::write(&log, format!("{before}COPY . .\n")).unwrap();
+        assert_eq!(tail(&log, before.len() as u64), "COPY . .");
+    }
 }
