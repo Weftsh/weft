@@ -21,6 +21,7 @@ import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react"
 
 import { report } from "../errors/client-errors.ts";
 import { markNow } from "./mark.ts";
+import { pageOpenedAt } from "./page-opened.ts";
 import { arrived, looked, type Tab } from "./whose.ts";
 import { GIVE_UP_MS } from "./within.ts";
 
@@ -103,8 +104,6 @@ let tab: Tab = { mark: markNow(), began: 0 };
 /** How many questions were asked, of any operation. */
 let asked = 0;
 const frames = new Set<() => void>();
-/** When the page was opened last: its address loaded, until a link or the browser's back button opens another. */
-let opened = 0;
 /** Counts each change this tab sends, and again as it ends. */
 let changes = 0;
 let changesOnTheirWay = 0;
@@ -117,11 +116,6 @@ watchChanges(() => {
     changesOnTheirWay -= 1;
   };
 });
-
-/** A page is being opened: what was asked for before is not what its parts draw as current. */
-export function pageOpened(): void {
-  opened = Date.now();
-}
 
 /** How many times this tab began afresh. What was drawn before the last time is of another team or sign-in. */
 export function began(): number {
@@ -194,7 +188,7 @@ type Sharing = "never" | "on-its-way" | "as-first-drawn" | { readonly startedWit
 function isCurrent({ at, came, changes: before }: Latest, now: number): boolean {
   // Rule 4 in specs/README.md, as for `keptWithTime`: without a mark, nothing kept is drawn.
   if (tab.mark === undefined || came === undefined) return false;
-  return at >= opened - RECENT_MS && now - came <= FRESH_MS && changesOnTheirWay === 0 && before === changes;
+  return at >= pageOpenedAt() - RECENT_MS && now - came <= FRESH_MS && changesOnTheirWay === 0 && before === changes;
 }
 
 function shares(latest: Latest | undefined, sharing: Sharing, now: number): latest is Latest {

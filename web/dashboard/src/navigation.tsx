@@ -10,8 +10,8 @@ import { useRouter } from "next/navigation";
 import { useEffect } from "react";
 
 import { isDashboardPage, MARKETPLACE_HREF, NETWORKS_HREF, SERVERS_HREF, teamHref } from "./links.ts";
+import { pageOpened } from "./page-opened.ts";
 import { preloadFor, tabsOf } from "./preload.ts";
-import { pageOpened } from "./use-operation.ts";
 
 /** Runs `then` once the browser has nothing else to do (soon after, where it cannot say); returns a way to cancel. */
 function whenIdle(then: () => void): () => void {
@@ -59,23 +59,22 @@ export function Navigation() {
       event.preventDefault();
       const to = url.pathname + url.search + url.hash;
       if (url.href === window.location.href) return;
-      pageOpened();
       // Another tab of the same page changes only the query: Next's router follows the browser's own history, so
-      // nothing is fetched to draw it. Another page goes through the router, which has its code by now.
-      if (url.pathname === window.location.pathname) window.history.pushState(null, "", to);
-      else router.push(to);
+      // nothing is fetched to draw it. Another page goes through the router, which has its code by now, and which says
+      // itself that it opens one, as it does for the back and forward buttons (`instrumentation-client.ts`).
+      if (url.pathname === window.location.pathname) {
+        pageOpened();
+        window.history.pushState(null, "", to);
+      } else router.push(to);
     };
     document.addEventListener("pointerover", prefetch);
     document.addEventListener("focusin", prefetch);
     document.addEventListener("click", click);
-    // The browser's back and forward buttons. Before Next's own listener, which draws the page.
-    window.addEventListener("popstate", pageOpened, { capture: true });
     return () => {
       cancel();
       document.removeEventListener("pointerover", prefetch);
       document.removeEventListener("focusin", prefetch);
       document.removeEventListener("click", click);
-      window.removeEventListener("popstate", pageOpened, { capture: true });
     };
   }, [router]);
   return null;

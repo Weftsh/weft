@@ -34,14 +34,14 @@ const LATER: readonly { readonly read: SessionOperationId; readonly on?: string;
   { read: "metrics.full", waitsFor: "nothing: it makes links that last five minutes" },
 ];
 
-interface Opened {
+export interface Opened {
   readonly name: string;
   readonly href: string;
   /** Whether it is a tab, which its page's row of tabs says is open. */
   readonly tab?: boolean;
 }
 
-const pagesOf = (project: string): readonly Opened[] => [
+export const pagesOf = (project: string): readonly Opened[] => [
   { name: "Projects", href: "/" },
   { name: "Servers", href: SERVERS_HREF },
   { name: "Networks", href: NETWORKS_HREF },
@@ -84,8 +84,8 @@ interface Asked {
 }
 
 /** One page whose answers come when the scenario lets them. */
-class Held {
-  readonly asked: Asked[] = [];
+export class Held {
+  asked: Asked[] = [];
   private waiting: { readonly read: SessionOperationId; readonly go: () => Promise<void> }[] = [];
   /** All it asked for and has not got, its code too. */
   private readonly onTheirWay = new Set<Request>();
@@ -128,6 +128,12 @@ class Held {
   async releaseAll(): Promise<void> {
     this.letGo = true;
     await this.release(() => true);
+  }
+
+  /** Forgets what was asked so far, for a page that goes on to another. */
+  afresh(): void {
+    this.asked = [];
+    this.waits = 0;
   }
 
   private idle(): boolean {

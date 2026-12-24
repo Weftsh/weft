@@ -32,7 +32,7 @@ and what makes it safe and easy for an agent in a browser to drive?
   one whose person is on no team with `403`, naming them and the `weft members add` that would let them in, so
   the dashboard can tell the two apart. Signing out (`POST /v1/auth/sign-out`) ends the session in the
   store and clears the cookie; like signing in, it is a browser page, not an API operation.
-  *Changed 21 December 2026:* the `Origin` check goes round every route the control plane has, its own pages' included,
+  _Changed 21 December 2026:_ the `Origin` check goes round every route the control plane has, its own pages' included,
   and no longer each on its own (`auth::hold_sessions_to_own_pages`), so a route added later has it too.
 - **One more client of the contract.** The dashboard calls the API only through `web/sdk`, whose list of
   operations (id, method, path, inputs) is generated from `weft_contracts::OPERATIONS` and held to it by a test.
@@ -41,7 +41,7 @@ and what makes it safe and easy for an agent in a browser to drive?
 - **Look and behaviour.** `web/ui` wraps `@ui-sdk/react` and `@ui-sdk/core`, pinned to an exact version,
   styled with shadcn/ui's look in Tailwind. Nothing else imports them; `web/dashboard` writes no raw
   `<button>`, `<input>`, `<select>`, `<textarea>`, `<dialog>`, no `fetch` and no `/v1/` path. A static check
-  holds both lines. *Changed 22 December 2026:* a control in `web/ui` writes its own classes with `own:`, a Tailwind
+  holds both lines. _Changed 22 December 2026:_ a control in `web/ui` writes its own classes with `own:`, a Tailwind
   variant that gives them no weight, so what a page passes in `className` wins over what the control wears at
   rest. A state keeps its weight, so a page's background does not take a button's hover away: a page overrides
   a state's class under the same variant (`disabled:opacity-100`, `hover:no-underline`). Before, the order of the
@@ -116,18 +116,19 @@ and what makes it safe and easy for an agent in a browser to drive?
   of every page and of the open page's tabs is fetched, so a page opened for the first time waits only for its
   answers. A page's own reads go out beside the sign-in check, not after it.
 - **A page seen before shows what it showed, then catches up.** Answers are kept while the dashboard is open
-  (`src/use-operation.ts`): a page draws its last answer at once and reads again behind it. A page that opens
-  shares a read still on its way (its preload's), and a part of it that is drawn later takes the answer already in
-  and asks nothing, when all three hold: it was asked for since the page was opened (its address loaded, a link to
-  it clicked, the browser's back button) or at most a second before; it came at most ten seconds ago; and no change
-  was sent from this tab, or on its way, since it was asked for. So each read goes out once, whichever answer comes
-  first, and what a page ends on is never older than a second before it was opened. In every other case the part
-  reads afresh, as does every read after its first: one repeated, and `reload()` after a change. An answer taken so
-  keeps the time it came, and an older read answering late never replaces a newer one's answer. The first lines of a
-  project's logs, which only that tab reads, are cut short as the tab is left and given up after a minute, so a read
-  that never ends keeps nobody who comes back from the lines. What a page reads is
-  started by `src/preload.ts`; the reads that can only start later are listed, each with what it waits for, in
-  `tests/steps/page-reads.ts`, whose scenarios fail on any other. Measured on the e2e stack (`scripts/flow-timing.mjs`, each step to
+  (`src/use-operation.ts`): a page draws its last answer at once and reads again behind it. A page that opens shares a
+  read still on its way (its preload's), and a part of it that is drawn later takes the answer already in and asks
+  nothing, when all three hold: it was asked for since the page was opened (its address loaded, a link to it clicked,
+  the browser's back or forward button) or at most a second before; it came at most ten seconds ago; and no change was
+  sent from this tab, or on its way, since it was asked for. Next's router itself says that a page opens
+  (`instrumentation-client.ts`), before it draws any of it: a listener of ours beside its own runs after the part has
+  read. So each read goes out once, whichever answer comes first, and what a page ends on is never older than a second
+  before it was opened. In every other case the part reads afresh, as does every read after its first: one repeated,
+  and `reload()` after a change. An answer taken so keeps the time it came, and an older read answering late never
+  replaces a newer one's answer. The first lines of a project's logs, which only that tab reads, are cut short as the
+  tab is left and given up after a minute, so a read that never ends keeps nobody who comes back from the lines. What
+  a page reads is started by `src/preload.ts`; the reads that can only start later are listed, each with what it waits
+  for, in `tests/steps/page-reads.ts`, whose scenarios fail on any other. Measured on the e2e stack (`scripts/flow-timing.mjs`, each step to
   its data on screen, 9 Mbps with 60 ms round trips): a project opened from the list 320–520 ms to 120–140 ms,
   its variables tab 580–630 ms to 95–100 ms, back to the projects 240 ms to 48 ms; on 1.6 Mbps with 150 ms,
   230, 180–210 and 48 ms.
@@ -276,13 +277,13 @@ variable's value. A token that acts on the API is one that changes something or 
 
 **Refused** (`403`, with the command to run instead, in the activity log as refused; `weft_contracts::secrets`):
 
-| Operation | Why | Instead |
-| --- | --- | --- |
-| `env.pull` | It answers the variables' values | `weft env pull` |
-| `tokens.create` | The token goes on working once the browser is closed | `weft tokens create` |
-| `runs.create` | A command reads the variables it runs with | `weft run` |
-| `servers.install_script` | It holds the key that enrols a server | `weft servers install-script` |
-| `members.add` | Whoever is added sees and changes all the team has, for as long as they are on it | `weft members add`, or the Team page, by GitHub |
+| Operation                | Why                                                                               | Instead                                         |
+| ------------------------ | --------------------------------------------------------------------------------- | ----------------------------------------------- |
+| `env.pull`               | It answers the variables' values                                                  | `weft env pull`                                 |
+| `tokens.create`          | The token goes on working once the browser is closed                              | `weft tokens create`                            |
+| `runs.create`            | A command reads the variables it runs with                                        | `weft run`                                      |
+| `servers.install_script` | It holds the key that enrols a server                                             | `weft servers install-script`                   |
+| `members.add`            | Whoever is added sees and changes all the team has, for as long as they are on it | `weft members add`, or the Team page, by GitHub |
 
 What the operator's token alone may do is refused to a session as it is to every member.
 

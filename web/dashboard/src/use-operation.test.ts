@@ -3,9 +3,9 @@ import { test } from "node:test";
 
 import { call } from "@weft/sdk";
 
+import { pageOpened } from "./page-opened.ts";
 import {
   keptAnswer,
-  pageOpened,
   preload,
   read,
   readWithTime,
