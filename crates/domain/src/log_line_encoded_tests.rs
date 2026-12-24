@@ -75,6 +75,27 @@ fn an_encoded_credential_is_replaced() {
 }
 
 #[test]
+fn a_mark_before_a_secret_does_not_take_away_the_word_that_tells_of_it() {
+    for secret in [
+        "GET /x?size=12%22&WEFT_TOKEN=%22hunter2%22: 404",
+        "GET /x?size=12\"&WEFT_TOKEN=\"hunter2\": 404",
+        "q=%22&h=Bearer %22hunter2%22",
+        "a=%60&__Host-weft_session=%60hunter2",
+        "connecting to ada:hunter2%22x@db.internal.example.com failed",
+        "connecting to ada:hunter2%60x@db failed",
+        "dsn=ada:hunter2%22@10.0.0.5 refused",
+        "dsn=ada:hunter2%22x%40db refused",
+        // The space in the quote does not end what the quote is part of.
+        "GET https://shop.example/?q=\"a b\"&key=hunter2 failed",
+        "GET https://shop.example/?q=%22a b%22&key=hunter2 failed",
+        "WEFT_TOKEN=%22a b%22hunter2",
+    ] {
+        let out = message(secret);
+        assert!(!out.contains("hunter2"), "{secret:?} leaves as {out:?}");
+    }
+}
+
+#[test]
 fn a_percent_sign_that_encodes_nothing_is_left_alone() {
     let plain =
         ["disk 93% full", "100%", "5%2", "5%é", "%+1", "%zz", "5%ff", "5%e2%82", "%%", "a%20b", "%C3%A9"];
@@ -83,6 +104,11 @@ fn a_percent_sign_that_encodes_nothing_is_left_alone() {
     }
     becomes(&[("50%22", "50[quoted]"), ("50%27", "50%27")]);
 }
+
+/// A mark that quotes, as it is typed and as a URL writes it, or none.
+const MARK: &str = "([\"'`]|%22|%27|%60)?";
+/// The same, or a whole quote with a space in it.
+const AGAIN: &str = "([\"'`]|%22|%27|%60|\"a b\"|%22a b%22|%60a b%60)?";
 
 fn told() -> impl Strategy<Value = String> {
     let v6 = |bits: u128| core::net::Ipv6Addr::from(bits).to_string();
@@ -105,5 +131,22 @@ proptest! {
         let once = message(&format!("{before} {written} {after}"));
         prop_assert!(!once.contains(&told), "{told:?} is in {once:?}");
         prop_assert!(!once.contains(&written), "{written:?} is in {once:?}");
+    }
+
+    #[test]
+    fn a_credential_is_never_in_what_comes_out_whatever_mark_comes_before_it(
+        before in any_text(), mark in MARK, between in "[a-z&?/:;, =]{0,4}",
+        word in "Bearer |bearer%20|WEFT_A=|weft_a%3D|__Host-weft_session=", again in AGAIN, after in any_text(),
+    ) {
+        let once = message(&format!("{before}{mark}{between}{word}{again}hunter2{after}"));
+        prop_assert!(!once.contains("hunter2"), "{once:?}");
+    }
+
+    #[test]
+    fn a_password_with_an_encoded_mark_in_it_is_never_in_what_comes_out(
+        before in any_text(), mark in "%22|%27|%60", rest in "[a-z]{0,2}", at in "@|%40", after in any_text(),
+    ) {
+        let once = message(&format!("{before} ada:hunter2{mark}{rest}{at}db {after}"));
+        prop_assert!(!once.contains("hunter2"), "{once:?}");
     }
 }

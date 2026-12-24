@@ -19,7 +19,7 @@ nowhere else, so what sends lines cannot be handed one that was not cleaned. Not
   every variable's value by sight. A new field stays on the server until someone puts it on the list.
 - **`reason` and `why` never leave.** They hold what a build, an app or an agent said, which is the team's own output
   (decision 0172). `host`, `domain`, `login`, `name`, `repo`, `branch` and `path` do not either: they say whose line it is.
-- **The message, `error` and every other field of text are cleaned**, in this order:
+- **The message, `error` and every other field of text are cleaned**:
 
   | What | Becomes |
   | --- | --- |
@@ -34,9 +34,9 @@ nowhere else, so what sends lines cannot be handed one that was not cleaned. Not
   that does not close on its line hides the rest of that line. When a later line has a mark that could close it, all up to
   the end of the last such line goes, because which mark opens and which closes cannot be told. So does the rest of a line
   after a quote with an escaped mark in it.
-- **What follows `Bearer`, the value of a cookie or setting, a URL and an email are looked for in the same text**, and
-  those that overlap go as one. One after the other, an email in a query (`?as=ada%40example.com&auth=Bearer …`) takes
-  the word `Bearer` away with it, and the token after it stays.
+- **All but keys known by their shape, addresses and hosts are looked for in the same text**, and what overlaps goes as
+  one. Else an email in a query or a quote that a stray mark opens (`?size=12%22&WEFT_TOKEN=%22…`) takes the word away
+  that tells of a token. A space in a quote ends no URL (`?q="a b"&key=…`).
 - **Marks percent-encoded once are read**: each rule reads a text as typed and as decoded, and what either finds goes.
 - **One of Weft's own ids leaves as it is** in a field that holds ids. In a message it may be replaced.
 - **Cleaned until nothing changes.** What comes out is what another cleaning would leave alone, the cut at 1,000

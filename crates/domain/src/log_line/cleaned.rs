@@ -76,19 +76,9 @@ pub(super) fn holds_a_key(text: &str) -> bool {
     key(text, 0).is_some()
 }
 
-/// Quotes first, since what they hold can be anything; then what is made of other things on the list before those.
+/// What needs a word or a mark near it to be found goes first, then what is known by itself.
 fn round(text: &str) -> String {
-    let text = without(text, read_both_ways(text, quotes));
-    // These read the same text. One after the other, the first would take away the word the next one looks for: an email
-    // written into a query goes with all of it, and a `Bearer` at its end says that a token follows.
-    let named = |text: &str| {
-        let mut found = spans(text, KEY, bearer);
-        found.extend(spans(text, KEY, cookie));
-        found.extend(spans(text, URL, url));
-        found.extend(spans(text, EMAIL, email));
-        found
-    };
-    let text = without(&text, read_both_ways(&text, named));
+    let text = without(text, read_both_ways(text, quoted_or_named));
     let text = replaced(&text, KEY, key);
     let text = replaced(&text, KEY, long_run);
     let text = replaced(&text, ADDRESS, address);
@@ -98,6 +88,25 @@ fn round(text: &str) -> String {
 /// `text` with each span `next` finds from a place on replaced by `word`.
 fn replaced(text: &str, word: &'static str, next: impl Fn(&str, usize) -> Option<Span>) -> String {
     without(text, read_both_ways(text, |text| spans(text, word, &next)))
+}
+
+/// These read the same text, or the first would take away the word the next one looks for: a quote that a stray mark opens
+/// goes with the `WEFT_TOKEN=` in it, an email in a query with the `Bearer` at its end. A quote can also hold the space
+/// that would end a URL or a token, so all but quotes read the text with the quotes hidden as well.
+fn quoted_or_named(text: &str) -> Vec<Found> {
+    let mut found = quotes(text);
+    // Every byte a bracket, which the word for a quote ends with as well: all else keeps its place.
+    let mut hidden = text.to_owned();
+    for ((start, end), _) in &found {
+        hidden.replace_range(start..end, &"]".repeat(end - start));
+    }
+    for text in [text, &hidden] {
+        found.extend(spans(text, KEY, bearer));
+        found.extend(spans(text, KEY, cookie));
+        found.extend(spans(text, URL, url));
+        found.extend(spans(text, EMAIL, email));
+    }
+    found
 }
 
 fn quotes(text: &str) -> Vec<Found> {
