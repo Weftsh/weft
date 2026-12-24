@@ -42,7 +42,7 @@ function Projects({ network, onChanged }: { network: Network; onChanged: () => v
           <li key={project} className="flex items-center justify-between gap-3">
             <a
               href={projectHref(project, "access")}
-              className="min-w-0 truncate py-0.5 font-mono text-sm underline-offset-4 hover:underline"
+              className="min-w-6 truncate py-0.5 font-mono text-sm underline-offset-4 hover:underline"
             >
               {project}
             </a>

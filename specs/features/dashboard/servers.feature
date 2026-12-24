@@ -123,18 +123,19 @@ Feature: The dashboard: a team's servers
     And the API lists "srv_gone" as "removed"
 
   Scenario: A member drains a server after typing its id, and both servers' rows name the move as it goes
-    Given "drains" runs on the server "srv_drained", which has more room than any other
+    Given "dr" runs on the server "srv_drained", which has more room than any other
     When I open the servers signed in as "octocat"
-    Then the server "srv_drained" is "online", running "drains"
+    Then the server "srv_drained" is "online", running "dr"
+    And axe finds nothing wrong at desktop and phone widths
     When I start draining "srv_drained"
-    Then the drain dialog names "drains" as an app that will move
+    Then the drain dialog names "dr" as an app that will move
     And draining stays shut until "srv_drained" is typed
     When I type "srv_drained" and drain it
-    Then I see "Moving drains from srv_drained to srv_browser."
+    Then I see "Moving dr from srv_drained to srv_browser."
     And the API lists "srv_drained" as "draining"
-    And the servers "srv_drained" and "srv_browser" each say "Moving drains from srv_drained to srv_browser: srv_browser is getting its build."
-    When the test server says it staged "drains", "srv_drained" that it stopped it, and the test server that it runs it
-    Then the servers "srv_drained" and "srv_browser" each say "Moving drains from srv_drained to srv_browser: srv_drained forwards its requests until its names point at srv_browser."
+    And the servers "srv_drained" and "srv_browser" each say "Moving dr from srv_drained to srv_browser: srv_browser is getting its build."
+    When the test server says it staged "dr", "srv_drained" that it stopped it, and the test server that it runs it
+    Then the servers "srv_drained" and "srv_browser" each say "Moving dr from srv_drained to srv_browser: srv_drained forwards its requests until its names point at srv_browser."
     And the server "srv_drained" runs nothing, and says nothing of what it takes
 
   Scenario: A drain is refused in its dialog while an app's only build is on the server
