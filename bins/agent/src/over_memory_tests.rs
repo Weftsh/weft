@@ -168,10 +168,11 @@ fn an_app_stopped_for_its_memory_right_before_it_is_routed_no_more_says_so_too()
     assert_eq!(server.sends(), ["sending", over]);
 }
 
-/// Production's, it may use 512 MB; as a preview it keeps them until it next starts, though the table says 256.
+/// Production's, it may use 512 MB; as a preview it keeps them while it uses too much for the 256 the table says.
 #[test]
 fn names_the_limit_the_process_was_held_to_not_the_one_it_starts_with_next() {
     let server = Server::new();
+    server.runtime.set_used_mb(EMAILS, 500);
     server.routed("preview");
     server.turn();
     server.goes_over_its_memory();
@@ -288,7 +289,7 @@ fn a_deploy_that_goes_over_its_memory_before_it_listens_fails_saying_so() {
         let now = Box::new(ManualClock::at(1_000));
         let apps = Apps::new(data.path().to_path_buf(), runtime, Duration::from_millis(100), now);
         apps.building("prj_1/rev_1".to_owned());
-        let refused = apps.launch(("prj_1", "rev_1"), &spec, 1, true, false, None).unwrap_err();
+        let refused = apps.launch(("prj_1", "rev_1"), &spec, 1, crate::tests::LIVE, false, None).unwrap_err();
         let why =
             "the web process went over its 512 MB of memory before listening on its PORT:\nloading the model";
         assert_eq!(refused.trim_end(), why, "it ended by itself: {ends}");

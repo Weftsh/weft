@@ -287,7 +287,7 @@ fn every_log_line_is_sent_while_a_deploy_waits_for_its_app_to_listen() {
     std::thread::scope(|scope| {
         let launching = scope.spawn(|| {
             let log = agent.apps.build_logs.start(data.path(), "prj_1", "rev_2", &BTreeMap::new())?;
-            agent.apps.launch(("prj_1", "rev_2"), &spec, 1, true, false, Some(&log))
+            agent.apps.launch(("prj_1", "rev_2"), &spec, 1, crate::tests::LIVE, false, Some(&log))
         });
         soon("the new app never started", || runtime.spec("prj_1.rev_2.web").is_some());
         let port =

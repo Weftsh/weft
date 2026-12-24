@@ -71,8 +71,8 @@ fn a_spread_built_here_starts_its_web_alone() {
     let runtime = Arc::new(MemoryRuntime::default());
     let agent = stranded(&data, Arc::clone(&runtime));
     let spec = agent.apps.spec("prj_1", "rev_1").unwrap();
-    agent.apps.launch(("prj_1", "rev_1"), &spec, 1, true, true, None).unwrap();
+    agent.apps.launch(("prj_1", "rev_1"), &spec, 1, crate::tests::LIVE, true, None).unwrap();
     assert!(runtime.processes().unwrap().is_empty(), "built as a spread: its worker is its home's");
-    agent.apps.launch(("prj_1", "rev_1"), &spec, 1, true, false, None).unwrap();
+    agent.apps.launch(("prj_1", "rev_1"), &spec, 1, crate::tests::LIVE, false, None).unwrap();
     assert!(worker_runs(&runtime), "built at its home: its worker starts");
 }

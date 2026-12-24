@@ -193,6 +193,29 @@ fn a_production_woken_before_the_next_agent_s_first_turn_gets_productions_limits
     assert_eq!(limits(&runtime), AppLimits::for_environment(EnvTarget::Production));
 }
 
+/// Whether its snapshot is restored or it starts afresh.
+#[test]
+fn a_frozen_app_wakes_with_the_memory_its_route_says_by_then() {
+    for restored in [true, false] {
+        let data = TempDir::new("agent-snapshot-figure");
+        let runtime = Arc::new(MemoryRuntime::default());
+        let (agent, boot) = running_agent(&data, &runtime);
+        assert_eq!(freeze(&agent, &boot), AgentAnswer::Done);
+        let path = data.path().join("routes.json");
+        let mut table: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        table["routes"][0]["memory_mb"] = 128.into();
+        std::fs::write(&path, table.to_string()).unwrap();
+        let _ = agent.run_once();
+        assert!(stopped(&runtime), "a changed figure woke it");
+        if !restored {
+            runtime.refuse_restores("its port was taken meanwhile");
+        }
+        assert_eq!(wake(&agent, &boot), AgentAnswer::Done);
+        assert_eq!(runtime.restored().len(), usize::from(restored));
+        assert_eq!(limits(&runtime).memory_mb, 128);
+    }
+}
+
 /// With no table to read, the agent starts all the same, and knows nothing of the app until its first turn.
 #[test]
 fn an_agent_with_no_table_it_can_read_starts_and_wakes_apps() {
