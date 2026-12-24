@@ -253,6 +253,15 @@ impl DeploymentStore for AlwaysRacing {
     ) -> Result<(), DeploymentStoreError> {
         Err(DeploymentStoreError::Conflict)
     }
+    async fn remove_branch(
+        &self,
+        p: &ProjectId,
+        branch: &str,
+        newest: Option<&RevisionId>,
+        removed: weft_domain::Removed,
+    ) -> Result<Vec<RevisionId>, DeploymentStoreError> {
+        self.0.remove_branch(p, branch, newest, removed).await
+    }
 }
 
 #[test]

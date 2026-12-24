@@ -12,7 +12,8 @@ use weft_adapter_fakes::FixtureSource;
 use weft_adapter_process::ProcessRuntime;
 use weft_domain::{AppLimits, RepoRef, RepoToken};
 use weft_ports::{
-    Fetched, MemoryStops, ProcessSpec, ProcessStatus, Runtime, RuntimeError, Source, SourceError, Usage,
+    Fetched, HeldTo, MemoryStops, ProcessSpec, ProcessStatus, Runtime, RuntimeError, Source, SourceError,
+    Usage,
 };
 
 use super::over_memory::Memory;
@@ -64,6 +65,10 @@ impl<R: Runtime> Runtime for FeaturesRuntime<R> {
 
     fn memory_stops(&self, id: &str) -> Option<MemoryStops> {
         self.1.stops(id)
+    }
+
+    fn held_to(&self, id: &str) -> Option<HeldTo> {
+        self.0.held_to(id)
     }
 
     fn pids(&self, id: &str) -> Option<Vec<u32>> {
@@ -139,6 +144,10 @@ impl Runtime for TakingCalls {
 
     fn usage(&self, id: &str) -> Option<Usage> {
         self.0.usage(id)
+    }
+
+    fn held_to(&self, id: &str) -> Option<HeldTo> {
+        self.0.held_to(id)
     }
 
     fn pids(&self, id: &str) -> Option<Vec<u32>> {

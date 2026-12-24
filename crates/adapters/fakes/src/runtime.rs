@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use weft_domain::AppLimits;
-use weft_ports::{MemoryStops, ProcessSpec, ProcessStatus, Runtime, RuntimeError, Usage};
+use weft_ports::{HeldTo, MemoryStops, ProcessSpec, ProcessStatus, Runtime, RuntimeError, Usage};
 
 use crate::lock;
 
@@ -28,6 +28,8 @@ pub struct MemoryRuntime {
     restored: Mutex<Vec<String>>,
     /// What tests say each process has used.
     usage: Mutex<BTreeMap<String, Usage>>,
+    /// The memory tests say each process uses without its file cache, in MB.
+    used_mb: Mutex<BTreeMap<String, u64>>,
     /// How often tests said something of each process was stopped for memory, and its own limit reached.
     memory: Mutex<BTreeMap<String, (u64, u64)>>,
     /// The pids tests say each process runs as.
@@ -62,6 +64,11 @@ impl MemoryRuntime {
     /// Makes a process have used `usage` so far, until it stops.
     pub fn set_usage(&self, id: &str, usage: Usage) {
         lock(&self.usage).insert(id.to_owned(), usage);
+    }
+
+    /// Makes a process use `used_mb` of memory without its file cache, until it stops: none until then.
+    pub fn set_used_mb(&self, id: &str, used_mb: u64) {
+        lock(&self.used_mb).insert(id.to_owned(), used_mb);
     }
 
     /// Something of process `id` is stopped for memory, for reaching its own limit or (`own` false) because the server
@@ -158,6 +165,7 @@ impl Runtime for MemoryRuntime {
         lock(&self.processes).remove(id);
         lock(&self.output).remove(id);
         lock(&self.usage).remove(id);
+        lock(&self.used_mb).remove(id);
         lock(&self.memory).remove(id);
         Ok(())
     }
@@ -197,6 +205,13 @@ impl Runtime for MemoryRuntime {
         let limit_mb = lock(&self.processes).get(id)?.0.limits.memory_mb;
         let (stopped, at_limit) = lock(&self.memory).get(id).copied().unwrap_or_default();
         Some(MemoryStops { stopped, at_limit, limit_mb })
+    }
+
+    fn held_to(&self, id: &str) -> Option<HeldTo> {
+        let processes = lock(&self.processes);
+        let Some((spec, ProcessStatus::Running)) = processes.get(id) else { return None };
+        let used_mb = lock(&self.used_mb).get(id).copied().unwrap_or_default();
+        Some(HeldTo { limits: spec.limits, used_mb })
     }
 
     fn pids(&self, id: &str) -> Option<Vec<u32>> {
@@ -281,6 +296,20 @@ mod tests {
         assert_eq!(runtime.memory_stops(&spec.id), told(2, 1), "still there once it exited");
         runtime.start(&spec).unwrap();
         assert_eq!(runtime.memory_stops(&spec.id), told(0, 0));
+    }
+
+    #[test]
+    fn says_what_a_test_makes_a_process_use_while_it_runs() {
+        let runtime = MemoryRuntime::default();
+        let dir = weft_testkit::TempDir::new("memory-runtime");
+        let spec = weft_testkit::runtime::long_running("prj_1.rev_1.web", &dir);
+        runtime.start(&spec).unwrap();
+        let used = || runtime.held_to(&spec.id).map(|held| held.used_mb);
+        assert_eq!(used(), Some(0));
+        runtime.set_used_mb(&spec.id, 200);
+        assert_eq!(used(), Some(200));
+        runtime.exit(&spec.id, None, "");
+        assert_eq!(used(), None, "it runs no more");
     }
 
     #[test]

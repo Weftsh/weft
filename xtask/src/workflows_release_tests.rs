@@ -3,6 +3,11 @@ use crate::changelog::repo::{CHANGELOG, Repo};
 
 /// The shape release.yml must keep: Linux publish never waits on macos-latest (decision 0216).
 const GOOD: &str = r#"
+name: Release
+run-name: "${{ inputs.rehearse && 'Rehearse' || 'Release' }} ${{ inputs.version }}"
+concurrency:
+  group: ${{ inputs.rehearse && format('rehearse-{0}', github.run_id) || format('release-{0}', inputs.version) }}
+  cancel-in-progress: false
 jobs:
   check:
     runs-on: ubuntu-latest
@@ -165,7 +170,7 @@ fn rejects_a_release_whose_files_are_replaced_once_it_is_out() {
     assert_eq!(found.len(), 2, "{found:?}");
     assert!(found.iter().all(|(_, p)| p.contains("under a name of its own")), "{found:?}");
     let deleted = "      - run: gh release delete-asset v1.2.3 SHA256SUMS --yes\n";
-    assert_eq!(release_problems("heavy.yml", deleted).len(), 1, "in any workflow");
+    assert_eq!(release_problems("mac.yml", deleted).len(), 1, "in any workflow");
     let added = was.replace(" --clobber", "");
     assert_eq!(release_problems("release.yml", &format!("{GOOD}{added}")), Vec::new());
 }
@@ -215,6 +220,75 @@ fn signs_the_mac_build_with_sums_that_name_it_alone() {
     assert_eq!(names, ["weft-cli-9.9.9-aarch64-apple-darwin.tar.gz"]);
     assert!(!dist.join("SHA256SUMS").exists(), "what the agents read is not its business");
     std::fs::remove_dir_all(&root).unwrap();
+}
+
+/// What `cargo xtask check` says of the repository's own `file` once `from` in it is `to`.
+fn changed(file: &str, from: &str, to: &str) -> Vec<(usize, String)> {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../.github/workflows");
+    let text = std::fs::read_to_string(root.join(file)).expect(file);
+    assert_eq!(release_problems(file, &text), Vec::new(), "{file} as it is");
+    assert_eq!(text.matches(from).count(), 1, "{from} in {file}");
+    release_problems(file, &text.replace(from, to))
+}
+
+/// Each change to the group that a `must-fail` config of `specs/tla/ReleaseRuns.tla` breaks.
+#[test]
+fn refuses_a_release_that_does_not_wait_for_the_run_of_its_version_alone() {
+    let own = "${{ inputs.rehearse && format('rehearse-{0}', github.run_id) || format('release-{0}', inputs.version) }}";
+    let block = format!("concurrency:\n  group: {own}\n  cancel-in-progress: false\n");
+    for (from, to) in [
+        // `ReleaseRunsMC.must-fail.cfg`: release.yml as it was, with no group.
+        (block.as_str(), ""),
+        (block.as_str(), "# concurrency:\n"),
+        // `ReleaseRunsMC.must-fail-wide.cfg`: a release waits for another version's.
+        (own, "release"),
+        // `ReleaseRunsMC.must-fail-rehearsals.cfg`: a rehearsal waits, and is waited for.
+        (own, "release-${{ inputs.version }}"),
+    ] {
+        let found = changed("release.yml", from, to);
+        assert!(found.len() == 1 && found[0].1.contains("one run at a time"), "{to}: {found:?}");
+    }
+    // `ReleaseRunsMC.must-fail-cancels.cfg`, for the workflow, for one job of it, and by a condition.
+    for (from, to) in [
+        ("  cancel-in-progress: false\n", "  cancel-in-progress: true\n"),
+        ("  cancel-in-progress: false\n", "  cancel-in-progress: ${{ !inputs.rehearse }}\n"),
+        (
+            "  publish:\n",
+            "  publish:\n    concurrency:\n      group: publish\n      cancel-in-progress: true\n",
+        ),
+        ("  publish:\n", "  publish:\n    concurrency: { group: publish, cancel-in-progress: true }\n"),
+    ] {
+        let found = changed("release.yml", from, to);
+        assert!(found.len() == 1 && found[0].1.contains("ends a run that is going"), "{to}: {found:?}");
+    }
+}
+
+/// What the lists of runs said before: "Release", "Heavy suites" and "Deploy" on every line.
+#[test]
+fn refuses_a_run_whose_name_does_not_say_what_it_is_for() {
+    for (file, named) in [
+        (
+            "release.yml",
+            "run-name: \"${{ inputs.rehearse && 'Rehearse' || 'Release' }} ${{ inputs.version }}\"\n",
+        ),
+        ("heavy.yml", "run-name: \"Heavy suites: ${{ inputs.suites }}\"\n"),
+        (
+            "deploy.yml",
+            "run-name: Deploy ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}\n",
+        ),
+    ] {
+        for to in ["", "# run-name: soon\n", "run-name: A run\n"] {
+            let found = changed(file, named, to);
+            assert!(found.len() == 1 && found[0].1.contains("`run-name`"), "{file}, {to:?}: {found:?}");
+        }
+    }
+    // The commit GitHub shows, which is main as it was when the run was made: run 51223929110.
+    let found = changed(
+        "deploy.yml",
+        "run-name: Deploy ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}",
+        "run-name: Deploy ${{ github.sha }}",
+    );
+    assert!(found.len() == 1 && found[0].1.contains("`run-name`"), "{found:?}");
 }
 
 /// The Release workflow's first job, from its changelog on, for a commit of `repo` with 0.1.0 out and `unwalked` given as
