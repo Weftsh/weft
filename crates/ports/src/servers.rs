@@ -67,6 +67,11 @@ pub enum KeySeen<'a> {
 ///   its server; one that calls in after finds it retired, and nothing is placed on it.
 /// - `label` sets what one of a team's servers takes (a new server takes everything), and says whether the
 ///   team had such a server; an agent's call never changes its labels either.
+/// - `send_lines` switches whether Weft's own lines may be taken from one of a team's servers, and says whether the team
+///   has such a server that is not retired; for any other it writes nothing. It is where the consent to send something
+///   off a customer's server is kept: every server is off until this switches it on, and nothing else ever does, an
+///   agent's call neither. `sending_lines` answers which of a team's servers are on. A retired server is never among
+///   them, whatever was written before.
 /// - `retired` says whether a server is retired (removed, destroyed or buried): its key reaches nothing from then
 ///   on. A server with no record is not.
 /// - `team_of` says whose a server is: the team whose agent first called for it or that buried it, retired or not,
@@ -159,6 +164,18 @@ pub trait ServerStore: Send + Sync {
         server: &ServerId,
         labels: BTreeSet<ServerLabel>,
     ) -> impl Future<Output = Result<bool, ServerStoreError>> + Send;
+
+    fn send_lines(
+        &self,
+        team: &TeamId,
+        server: &ServerId,
+        on: bool,
+    ) -> impl Future<Output = Result<bool, ServerStoreError>> + Send;
+
+    fn sending_lines(
+        &self,
+        team: &TeamId,
+    ) -> impl Future<Output = Result<BTreeSet<ServerId>, ServerStoreError>> + Send;
 
     fn placements(&self) -> impl Future<Output = Result<Vec<Placement>, ServerStoreError>> + Send;
 
