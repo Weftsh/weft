@@ -31,6 +31,9 @@ rule. Which rules does the Rust pack hold, how do they run, and where does a rul
   - `task-nobody-holds` (added 21 December 2026): no `tokio::spawn` or `std::thread::spawn` in the control plane or in an
     adapter, but for `loops::aside`, for work of a moment. What lasts as long as the process is one of its `Loops`, which
     ends the process when one of them ends; an adapter hands its loop back as a future (decisions 0043 and 0050).
+  - `let-go-port-typescript`, `let-go-port-javascript` and `let-go-port-python` (added 24 December 2026), the first for
+    another language than Rust: a port read off a listener that is then closed, which another program may take before it
+    is used. In Rust `cargo xtask check` refuses it (`xtask/src/let_go_ports.rs`).
 - **It runs with the static checks**, the whole tree each time (a third of a second for every Rust file), the rules
   tested against their cases first: `cargo xtask check`, the pre-commit hook and every CI run. CI installs the release
   `.unslop/requirements.txt` pins (the PyPI wheel `ast-grep-cli`, prebuilt) in a virtualenv it caches by that file, as
@@ -52,6 +55,8 @@ rule. Which rules does the Rust pack hold, how do they run, and where does a rul
   `folder-by-path`, `read-without-a-limit` and `proc-off-linux`, each seen to find the code it was written for.
 - A new rule is a YAML file and its cases. `cargo xtask check` fails until every case holds, and until the tree passes
   it or says, line by line, why not.
+  A rule that reads what stands next to something (`follows`, `precedes`, `nthChild`) skips comments, which ast-grep
+  counts as neighbours, and one of its cases has a comment there.
 - `.unslop/` is a global input (`xtask/src/affected.rs`): a change to a rule runs every Rust gate, as a change to
   clippy's settings does.
 
