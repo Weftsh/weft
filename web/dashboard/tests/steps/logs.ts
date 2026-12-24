@@ -94,3 +94,18 @@ Then(
     expect(texts[at(first)]).toContain(process);
   },
 );
+
+/** Waits for the lines, then counts: a list given to `toContainText` alone may leave out some of what is there. */
+async function showsOnly(page: Page, texts: string[]) {
+  const shown = page.getByRole("log").getByRole("listitem");
+  await expect(shown).toContainText(texts);
+  await expect(shown).toHaveCount(texts.length);
+}
+
+Then("the logs show {string} and no other line", async ({ page }, text: string) => {
+  await showsOnly(page, [text]);
+});
+
+Then("the logs show {string}, then {string}, and no other line", async ({ page }, first: string, second: string) => {
+  await showsOnly(page, [first, second]);
+});

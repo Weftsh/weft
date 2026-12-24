@@ -92,6 +92,16 @@ export function withoutEnvChips(chips: readonly string[]): string[] {
   });
 }
 
+/** What a line the agent writes for this timeline starts with. */
+const PROGRESS = "weft:progress";
+
+/**
+ * A log's lines without those Weft writes to itself, for a view a person reads. The timeline reads the same lines whole.
+ */
+export function withoutProgress<L extends { readonly text: string }>(lines: readonly L[]): readonly L[] {
+  return lines.filter((line) => !line.text.startsWith(PROGRESS));
+}
+
 /**
  * The longest `weft:progress` line read, in characters. The agent writes about a hundred; a build's own commands print
  * into the same log, 4096 characters a line and 2000 lines of it kept, and the page reads every one again as more
@@ -162,8 +172,8 @@ function nextField(at: (index: number) => string | undefined, start: number): bo
 export function parseProgressLine(text: string, at = 0): ProgressEvent | undefined {
   if (text.length > MAX_PROGRESS_LINE) return undefined;
   const trimmed = text.trim();
-  if (!trimmed.startsWith("weft:progress")) return undefined;
-  const rest = trimmed.slice("weft:progress".length).trimStart();
+  if (!trimmed.startsWith(PROGRESS)) return undefined;
+  const rest = trimmed.slice(PROGRESS.length).trimStart();
   if (!rest) return undefined;
   let step: string | undefined;
   let subStatus: string | undefined;
