@@ -11,7 +11,7 @@ use weft_adapter_fakes::MemoryResolver;
 use weft_domain::{
     Awake, BuildEnd, DiskWrites, ProjectId, RevisionId, ServerApp, ServerApps, StandsInFor, Timestamp,
 };
-use weft_ports::{AppStateStore, DiskWriteStore};
+use weft_ports::{AppStateStore, DeletedBranches, DiskWriteStore};
 
 use super::project_list_teams_tests::{Deployed, plane};
 use super::server_list_teams_tests::NOW;
@@ -29,6 +29,8 @@ const PREFIX: &str = "acme";
 /// - `home` serves the older one, asleep;
 /// - `more` is catching up, and serves the newer in its place;
 /// - `far` says nothing of it, and sends its visitors on.
+///
+/// `later` has the preview of a branch deleted on GitHub.
 ///
 /// The older wrote to the disks of two servers, and the newer did longer ago than a measure holds.
 pub(super) struct Paged<'a, S: Stores> {
@@ -64,6 +66,16 @@ impl<'a, S: Stores> Paged<'a, S> {
             let measured = vec![(revision.to_string(), wrote)];
             state.disk_writes.record(shop, &server, measured, at.as_millis()).await.unwrap();
         }
+
+        let branch = "feature/login";
+        let later = state.projects().get(&team.id, &team.called("later")).await.unwrap();
+        let (preview, _) = state.builds().deploy(&later, branch, None).await.unwrap();
+        state
+            .deployments()
+            .finish(&later.id, &preview.id, BuildEnd::Ready, Vec::new(), None, None)
+            .await
+            .unwrap();
+        state.deployments.branch_deleted(&later.id, branch, NOW).await.unwrap();
 
         let mut paged = Self { deployed, moved: Vec::new() };
         for step in ["rollback".to_owned(), format!("deployments/{newer}/promote"), "rollback".to_owned()] {
@@ -138,6 +150,8 @@ async fn each_page_of_a_project_says_the_same_beside_a_team_whose_projects_have_
     assert_eq!(live["app"]["state"], "frozen", "{live}");
     assert_eq!(live["disk_writes"]["files"], 7, "{live}");
     assert_eq!(live["url"], "https://www.octocat-shop.example");
+    let later: Value = serde_json::from_str(line(&alone, "projects/acme-later/deployments")).unwrap();
+    assert_eq!(later[0]["goes_at"], NOW.as_millis(), "{later}");
     assert!(newer.get("disk_writes").is_none(), "{newer}");
     assert!(waiting["waits"].as_str().unwrap().starts_with("srv_octocat_home is building acme-blog"));
 }

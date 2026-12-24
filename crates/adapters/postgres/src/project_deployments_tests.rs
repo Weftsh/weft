@@ -2,7 +2,7 @@
 //! release cannot read, and another team's project of the same name.
 
 use weft_domain::{ProjectId, ProjectSlug, TeamId, Timestamp};
-use weft_ports::{AppStateStore, DeploymentStore, DiskWriteStore, ProjectStore};
+use weft_ports::{AppStateStore, DeletedBranches, DeploymentStore, DiskWriteStore, ProjectStore};
 use weft_testkit::project_store::project;
 use weft_testkit::{heard_on_every_thread, traced_through};
 
@@ -14,7 +14,7 @@ const SINCE: Timestamp = Timestamp::from_millis(5);
 
 /// For each table, rows that count, one that does not read back and, where that can be, one said too long ago. `#` is the
 /// team's number. `a` is its project `shop`, and `b` another of its projects.
-const ROWS: [&str; 5] = [
+const ROWS: [&str; 6] = [
     "INSERT INTO revisions (id, project, branch, status, created_at, environment) VALUES \
      ('rev_#old', 'prj_#a', 'main', 'ready', 1, 'production'), \
      ('bad #', 'prj_#a', 'main', 'ready', 2, 'production'), \
@@ -28,6 +28,8 @@ const ROWS: [&str; 5] = [
      ('prj_#a', 'rev_#new', 'srv_#a', 'not JSON', 9), \
      ('prj_#a', 'rev_#new', 'srv_#b', '{\"files\": 4, \"bytes\": 40}', 4), \
      ('prj_#b', 'rev_#other', 'srv_#a', '{\"files\": 8, \"bytes\": 80}', 9)",
+    "INSERT INTO preview_removals (project, branch, newest, due_at) VALUES \
+     ('prj_#a', 'login', 'rev_#old', 7), ('prj_#a', 'cart', 'bad #', 8), ('prj_#b', 'login', 'rev_#other', 9)",
     "INSERT INTO app_state_words (server, team, at, tls) VALUES \
      ('srv_#a', 'team_#', 5, 'not JSON'), ('srv_#b', 'team_#', 4, '{}'), ('srv_#c', 'team_#', 9, '{}')",
     "INSERT INTO app_states (server, project, revision, awake, stands_in_for, stands_in_failed) VALUES \
@@ -76,6 +78,7 @@ fn reads_what_each_table_s_own_read_does_for_the_one_project_and_says_the_rows_i
                 revisions: stores.revisions(&id).await.unwrap(),
                 alias: stores.alias(&id).await.unwrap(),
                 writes: DiskWriteStore::read(&stores, &id, SINCE.as_millis()).await.unwrap(),
+                waiting: stores.waiting_removals(&id).await.unwrap(),
                 words: AppStateStore::read(&stores, &team, SINCE).await.unwrap(),
             };
             assert_eq!(page, one_by_one);
@@ -86,8 +89,10 @@ fn reads_what_each_table_s_own_read_does_for_the_one_project_and_says_the_rows_i
             assert!(page.alias.rolled_back());
             let wrote: Vec<_> = page.writes.iter().map(|(id, writes)| (id.as_str(), writes.files)).collect();
             assert_eq!(wrote, [(old.as_str(), 3)]);
+            let waits: Vec<_> = page.waiting.iter().map(|(of, r)| (of.as_str(), r.newest.as_str())).collect();
+            assert_eq!(waits, [("login", old.as_str())]);
             assert_eq!(page.words.iter().map(|word| word.apps.len()).collect::<Vec<_>>(), [2, 0]);
-            for table in ["revisions", "app_states"] {
+            for table in ["revisions", "app_states", "preview_removals"] {
                 let of_it = |error: &String| error.contains(&format!("`{table}`"));
                 assert!(said.iter().any(|s| s.fields.get("error").is_some_and(of_it)), "{table}: {said:?}");
             }
@@ -127,7 +132,7 @@ fn every_table_is_asked_for_the_team_s_rows_alone() {
     let own = "project = (SELECT id FROM projects WHERE team = $1 AND name = $3)";
     let asked = PAGE.replace(own, "team = $1");
     let tables: Vec<&str> = asked.split(" FROM ").skip(1).filter(|read| !read.starts_with('(')).collect();
-    assert_eq!(tables.len(), 4, "{tables:#?}");
+    assert_eq!(tables.len(), 5, "{tables:#?}");
     for table in tables {
         assert!(table.contains("team = $1"), "{table}");
     }

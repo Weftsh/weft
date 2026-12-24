@@ -58,6 +58,8 @@ process.env.WEFT_TEST_APP_KEY ??= (() => {
   return path;
 })();
 const app = { WEFT_GITHUB_APP_ID: "1", WEFT_GITHUB_APP_KEY: process.env.WEFT_TEST_APP_KEY };
+// What the steps sign GitHub's deliveries with (tests/steps/deleted-branch.ts): made for this run.
+process.env.WEFT_TEST_GITHUB_WEBHOOK ??= randomBytes(32).toString("hex");
 // The SMTP stand-in's password, and an authority and the certificate it signed for the stand-in, made for this run in
 // a folder of its own, readable by this user alone (keys never in the repo); its mail lands in `mail/` there, where
 // the steps read it (WEFT_TEST_MAIL).
@@ -169,6 +171,7 @@ export default defineConfig({
         ...signIn,
         ...app,
         WEFT_GITHUB_APP_SLUG: "weft-test",
+        WEFT_GITHUB_WEBHOOK_SECRET: process.env.WEFT_TEST_GITHUB_WEBHOOK,
         WEFT_HETZNER_API_URL: hetzner,
         // Same stand-in speaks DigitalOcean's /v2 paths (tools/e2e/cloud.mjs).
         WEFT_DIGITALOCEAN_API_URL: hetzner,

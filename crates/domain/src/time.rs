@@ -62,7 +62,7 @@ impl Timestamp {
     }
 
     /// `2026-12-02`: its day in UTC (the proleptic Gregorian calendar).
-    fn date(self) -> String {
+    pub fn date(self) -> String {
         let days = self.0 / 86_400_000;
         // Days since 1970-01-01 to a civil date: Howard Hinnant's algorithm, for non-negative days.
         let z = days + 719_468;

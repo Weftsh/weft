@@ -181,7 +181,9 @@ pub fn only_build_here(bucket: Option<bool>, routed: &[&Revision]) -> Option<boo
 }
 
 /// The newest build of each branch that its name may reach (`revisions` newest first), by each label the branch answers at.
-fn newest_of_each_branch(revisions: &[Revision]) -> impl Iterator<Item = (BranchLabel, &Revision)> {
+pub(crate) fn newest_of_each_branch(
+    revisions: &[Revision],
+) -> impl Iterator<Item = (BranchLabel, &Revision)> {
     let mut seen = std::collections::BTreeSet::new();
     let labels = |branch: &str| {
         std::iter::once(BranchLabel::from_branch(branch)).chain(BranchLabel::given_before(branch))

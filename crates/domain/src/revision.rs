@@ -1,11 +1,14 @@
 //! A revision: one immutable build of a project at one commit. Deploys create them; promote and rollback
 //! only move the production alias between them.
 
+use std::collections::BTreeMap;
 use std::time::Duration;
 
 use crate::alias::{ProductionAlias, RevisionStatus};
 use crate::env::EnvTarget;
+use crate::hostname::newest_of_each_branch;
 use crate::ids::{ProjectId, RevisionId};
+use crate::names::BranchLabel;
 use crate::time::Timestamp;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -56,6 +59,38 @@ impl Removed {
     /// How long the preview of a branch deleted on GitHub stays (decision 0258): a link in a merged pull request is
     /// opened a while longer.
     pub const AFTER_ITS_BRANCH: Duration = Duration::from_secs(7 * 24 * 60 * 60);
+}
+
+/// The removal that waits for a branch deleted on GitHub (decision 0258; `waits` in `specs/tla/PreviewRemoval.tla`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WaitingRemoval {
+    /// The newest deployment it takes: one made since stays.
+    pub newest: RevisionId,
+    pub due: Timestamp,
+}
+
+/// When each deployment an address serves goes with its deleted branch: of `revisions` (a project's, newest first), the
+/// ones their branch's address serves that a removal of `waiting`, by branch, takes. Never the one production serves
+/// (`live`), nor one of the project's `production_branch`, whose removal is dropped.
+pub fn going(
+    waiting: &BTreeMap<String, WaitingRemoval>,
+    revisions: &[Revision],
+    live: Option<&RevisionId>,
+    production_branch: &str,
+) -> BTreeMap<RevisionId, Timestamp> {
+    if waiting.is_empty() {
+        return BTreeMap::new();
+    }
+    let goes = |revision: &Revision| {
+        let removal = waiting.get(&revision.branch)?;
+        let mut taken = revisions.iter().skip_while(|r| r.id != removal.newest);
+        taken.any(|r| r.id == revision.id).then_some(removal.due)
+    };
+    newest_of_each_branch(revisions)
+        .filter(|(label, r)| *label == BranchLabel::from_branch(&r.branch))
+        .filter(|(_, r)| live != Some(&r.id) && r.branch != production_branch)
+        .filter_map(|(_, r)| Some((r.id.clone(), goes(r)?)))
+        .collect()
 }
 
 impl Revision {
@@ -133,6 +168,10 @@ impl RevisionStatus {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "revision_going_tests.rs"]
+mod going_tests;
 
 #[cfg(test)]
 mod tests {

@@ -5,13 +5,32 @@
 //! wait for the older deployment, and the newest never go ("called-off-once"). The project's deletion locks that row
 //! first too, so neither waits for the other in a circle.
 
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 
-use weft_domain::{ProjectId, Removed, Revision, RevisionId, Timestamp};
+use weft_domain::{ProjectId, Removed, Revision, RevisionId, Timestamp, WaitingRemoval};
 use weft_ports::{DeletedBranches, DeploymentStoreError};
 
 use crate::deployments_row::unavailable;
-use crate::{PgStores, corrupt, millis, readable};
+use crate::{PgStores, corrupt, millis, readable, timestamp};
+
+/// A waiting removal as it is read: its branch, the newest deployment it takes, and when it is due.
+macro_rules! waiting_columns {
+    () => {
+        "branch, newest, due_at"
+    };
+}
+pub(crate) use waiting_columns;
+
+pub(crate) type WaitingRow = (String, String, i64);
+
+/// By their branches. One that does not read back is left out, and said.
+pub(crate) fn waiting(rows: Vec<WaitingRow>) -> BTreeMap<String, WaitingRemoval> {
+    let read = readable(rows, |(branch, newest, due)| {
+        let newest = RevisionId::parse(&newest).map_err(|e| corrupt("preview_removals", e));
+        newest.map(|newest| (branch, WaitingRemoval { newest, due: timestamp(due) }))
+    });
+    read.into_iter().collect()
+}
 
 const CALL_OFF: &str = "DELETE FROM preview_removals WHERE project = $1 AND branch = $2";
 
@@ -57,14 +76,14 @@ impl DeletedBranches for PgStores {
         called_off.map(|_| ()).map_err(unavailable)
     }
 
-    async fn waiting_removals(&self, project: &ProjectId) -> Result<BTreeSet<String>, DeploymentStoreError> {
-        let branches: Vec<String> =
-            sqlx::query_scalar("SELECT branch FROM preview_removals WHERE project = $1")
-                .bind(project.as_str())
-                .fetch_all(&self.pool)
-                .await
-                .map_err(unavailable)?;
-        Ok(branches.into_iter().collect())
+    async fn waiting_removals(
+        &self,
+        project: &ProjectId,
+    ) -> Result<BTreeMap<String, WaitingRemoval>, DeploymentStoreError> {
+        const OF: &str = concat!("SELECT ", waiting_columns!(), " FROM preview_removals WHERE project = $1");
+        let rows: Vec<WaitingRow> =
+            sqlx::query_as(OF).bind(project.as_str()).fetch_all(&self.pool).await.map_err(unavailable)?;
+        Ok(waiting(rows))
     }
 
     async fn add_pushed(&self, revision: Revision) -> Result<(), DeploymentStoreError> {

@@ -248,6 +248,32 @@ Feature: The dashboard: a project's deployments
     And on a phone, the newest deployment's buttons stand under its text, side by side
     And axe finds nothing wrong at desktop and phone widths
 
+  Scenario: A preview whose branch was deleted on GitHub says which day it goes, until the branch is pushed
+    Given the team has a project "larder" from "acme/larder"
+    And "larder" has a ready deployment of "main"
+    And "larder" has a ready deployment of "fix-update-express-and-all-of-its-middleware-to-latest-major"
+    When GitHub says that "fix-update-express-and-all-of-its-middleware-to-latest-major" of "acme/larder" was deleted
+    And I open the project "larder" signed in as "octocat"
+    Then the newest deployment says the day it goes, 7 days from now, under its address
+    And only the newest deployment offers to remove its preview
+    And nothing scrolls sideways at 1280px or 375px
+    And axe finds nothing wrong at desktop and phone widths
+    When GitHub says that "fix-update-express-and-all-of-its-middleware-to-latest-major" of "acme/larder" was pushed
+    And I load the page again
+    Then the newest deployment is of "fix-update-express-and-all-of-its-middleware-to-latest-major" and "building"
+    And the deployment before the newest shows its preview's address
+    And no deployment says a day it goes
+
+  Scenario: What production serves says no day when its branch was deleted on GitHub
+    Given the team has a project "cellar" from "acme/cellar"
+    And "cellar" has a ready deployment of "main"
+    And the production branch of "cellar" becomes "trunk"
+    When GitHub says that "main" of "acme/cellar" was deleted
+    And I open the project "cellar" signed in as "octocat"
+    Then the newest deployment serves production
+    And the newest deployment shows production's address
+    And no deployment says a day it goes
+
   Scenario: Moving production waits for a person when a browser agent asks
     Given the team has a project "kiosk" from "acme/kiosk"
     And "kiosk" has two ready deployments of "main"
