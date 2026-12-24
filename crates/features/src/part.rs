@@ -59,8 +59,7 @@ impl Share {
 
     /// Whether this run carries out `scenario` of `feature`.
     pub(crate) fn runs(&self, feature: &Feature, scenario: &Scenario) -> bool {
-        let tags = feature.tags.iter().chain(&scenario.tags);
-        if !feature.path.as_deref().is_some_and(|path| self.only.runs(path, tags)) {
+        if !self.only.runs(feature, scenario) {
             return false;
         }
         self.asked.fetch_add(1, Ordering::Relaxed);
@@ -101,7 +100,7 @@ mod tests {
             move |feature, _rule, scenario| {
                 let path = feature.path.as_deref().unwrap();
                 let holding = each.iter().filter(|share| share.runs(feature, scenario)).count();
-                if whole.runs(path, feature.tags.iter().chain(&scenario.tags)) {
+                if whole.runs(feature, scenario) {
                     let key = format!("{}:{} {}", path.display(), scenario.position.line, scenario.name);
                     assert!(seen.lock().unwrap().insert(key.clone(), holding).is_none(), "met twice: {key}");
                 }
@@ -149,7 +148,7 @@ mod tests {
         said.sort_by_key(|said| said.contains(": 1 of"));
         assert!(said[0].ends_with(": 0 of 1 scenarios are in it"), "{said:?}");
         assert!(said[1].ends_with(": 1 of 1 scenarios are in it"), "{said:?}");
-        assert!(shares.iter().all(|share| share.only.ran_nothing().is_none()));
+        assert!(shares.iter().all(|share| share.only.refused().is_none()));
     }
 
     #[test]
