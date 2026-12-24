@@ -19,10 +19,13 @@ Feature: The dashboard: moving between its pages
   Scenario: A page seen before shows at once, then catches up with what changed
     Given octocat is a member of the team
     And the team has a project "shop" from "acme/shop"
+    And the page's timers run as the scenario says
     When I open the dashboard
     And I sign in with GitHub as "octocat"
     And I open the project "shop" from the list
     And the team gets a project "blog" from "acme/blog" while the API is slow to answer
+    # Back within a second of the last answer being asked for, the page takes that one as it is.
+    And 2 seconds pass
     And I go back to the projects
     Then I see the project "shop" before the API has answered
     And then I see the project "blog"

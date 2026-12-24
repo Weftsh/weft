@@ -75,10 +75,10 @@ pub async fn run<S: Stores>(state: AppState<S>) {
         match pass(&state, &mut checked).await {
             Ok(pass) => {
                 for url in &pass.taken_down {
-                    eprintln!("reputation check: took {url} down: Google's Web Risk lists it");
+                    tracing::warn!(%url, "the reputation check took an address down: Google's Web Risk lists it");
                 }
             }
-            Err(error) => eprintln!("reputation check: {error}"),
+            Err(error) => tracing::error!(%error, "the reputation check was not made"),
         }
         tokio::time::sleep(EVERY).await;
     }

@@ -57,8 +57,11 @@ Feature: The dashboard: a project's page before the project's answer
 
   Scenario: A project seen before shows its last answer at once, not that it loads
     Given the team has a project "early-seen" from "acme/early-seen"
+    And the page's timers run as the scenario says
     When I open the project "early-seen" signed in as "octocat"
     And I go back to the projects
+    # An answer asked for less than a second before is still the page's own (decision 0042), and it asks for none.
+    And 2 seconds pass
     Given the "project" is slow to come
     When I open the project "early-seen" from the list
     Then the page asks for the "project"
