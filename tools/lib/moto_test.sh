@@ -42,7 +42,7 @@ for script in "e2e/route53.sh start" "e2e/route53.sh records" chaos-test.sh; do
   fi
   is "$script without moto" "$out" "$said"
 done
-for file in tools/e2e/route53.sh tools/chaos-test.sh docs/e2e.md docs/decisions/0121-chaos.md; do
+for file in tools/e2e/route53.sh tools/chaos-test.sh docs/e2e.md docs/working/commands.md docs/decisions/0121-chaos.md; do
   grep -qF "$command" "$root/$file" || fail "$file does not give the command: $command"
 done
 
