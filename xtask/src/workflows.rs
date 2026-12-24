@@ -68,6 +68,7 @@ pub(crate) fn shape(root: &Path) -> Vec<String> {
         }
     }
     found.extend(jobs::deploys_what_ci_passes(&files));
+    found.extend(jobs::actions_shape(root, &files));
     if files.iter().all(|(name, _)| name != CI_YML) {
         found.push(format!("{DIR}/{CI_YML} is missing: the rust job timeout budget cannot be checked"));
     }
@@ -360,3 +361,7 @@ mod tests;
 #[cfg(test)]
 #[path = "workflows_gates_tests.rs"]
 mod gates_tests;
+
+#[cfg(test)]
+#[path = "workflows_actions_tests.rs"]
+mod actions_tests;

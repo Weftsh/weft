@@ -116,7 +116,7 @@ fn body<'a>(step: &JobStep, lines: &'a [&'a str]) -> &'a [&'a str] {
 }
 
 /// A key of the step itself (`id`, `if`), not one under its `with:` or `env:`.
-fn own_key<'a>(step: &JobStep, lines: &'a [&'a str], name: &str) -> Option<&'a str> {
+pub(super) fn own_key<'a>(step: &JobStep, lines: &'a [&'a str], name: &str) -> Option<&'a str> {
     let lines = body(step, lines);
     let depth = lines.first().map_or(0, |line| indent(line)) + 2;
     lines.iter().enumerate().find_map(|(at, line)| {

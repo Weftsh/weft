@@ -4,6 +4,8 @@
 
 use super::{ends_yaml_block, indent, key_value, unquote};
 
+#[path = "workflows_actions.rs"]
+mod actions;
 #[path = "workflows_ci.rs"]
 mod ci;
 #[path = "workflows_downloads.rs"]
@@ -17,6 +19,11 @@ mod steps;
 #[path = "workflows_supply.rs"]
 mod supply;
 
+/// What our own actions are held to, and what names one.
+pub(super) use actions::shape as actions_shape;
+/// The steps of one, for a test that runs them.
+#[cfg(test)]
+pub(super) use actions::steps_of;
 pub(crate) use ci::trusts_a_forks_run;
 /// What two workflows say that must agree.
 pub(super) use steps::deploys_what_ci_passes;
