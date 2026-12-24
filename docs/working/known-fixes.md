@@ -639,3 +639,8 @@ A new one goes at the end, under 600 characters; what takes more goes to `docs/s
 - `net::ERR_CONNECTION_REFUSED` or "Connection refused" straight after `setsid bash tools/e2e/up.sh`: where `setsid`
   leads its process group, as the first command of a tool call may, it goes on in a child and returns at once, before
   the stack is up. `setsid -w bash tools/e2e/up.sh < /dev/null` waits for it, and ends with its exit code.
+- `Deleting certificates/local/<name> because key is empty`, then `Obtain: saving assets: … no such file or directory`
+  and `"retrying_in":60` in Caddy's log, or `no app.weft.sh` from `deploy_scripts::caddy_tests` (#677): on every start
+  Caddy 2.6 cleans its storage while it makes its certificates, and deletes the folder of one whose key is not saved yet.
+  Do not wait longer: give each site of the test `tls { on_demand }`, and ask only once the log says `finished cleaning
+  storage units`, as `Front::start` does.
