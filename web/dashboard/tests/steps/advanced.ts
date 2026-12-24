@@ -8,6 +8,9 @@ import { advanced, reveal, test } from "./fixtures.ts";
 
 const { When, Then } = createBdd(test);
 
+const DESKTOP = { width: 1280, height: 800 };
+const PHONE = { width: 375, height: 844 };
+
 const summary = (page: Page) => page.locator("summary", { hasText: /^Advanced:/ });
 
 /** The fields a person sees in `form` before opening anything, each by its label and nothing else. */
@@ -42,6 +45,15 @@ Then(
 
 Then("its {string} says {string}", async ({ page }, _advanced: string, text: string) => {
   await expect(summary(page)).toContainText(text);
+});
+
+Then("the line that opens {string} is big enough for a thumb", async ({ page }, _advanced: string) => {
+  // On a phone its words may take two lines, which are tall enough whatever one line is.
+  for (const size of [DESKTOP, PHONE]) {
+    await page.setViewportSize(size);
+    const line = await summary(page).boundingBox();
+    expect(line?.height, `pixels to tap at ${size.width}px`).toBeGreaterThanOrEqual(24);
+  }
 });
 
 When("I open its {string}", async ({ page }, _advanced: string) => {

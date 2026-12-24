@@ -1,11 +1,12 @@
 // Steps for specs/features/dashboard/ssh-keys.feature: rotating and revoking the SSH key Weft holds for a server, and
-// installing with a one-time password (decision 0070). "That server" is the one the scenario's last Given connected.
+// installing with a one-time password (decision 0070), and saying that Weft keeps the key (decision 0251). "That server"
+// is the one the scenario's last Given connected, or the one it connected with the form.
 
-import { expect } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import { createBdd } from "playwright-bdd";
 
 import { startConfirming, typeAndConfirm } from "./confirm.ts";
-import { asAgent, asOperator, heldByAField, test } from "./fixtures.ts";
+import { advanced, asAgent, asOperator, heldByAField, reveal, test } from "./fixtures.ts";
 import { connect, row, thatServer } from "./servers.ts";
 
 const { Given, When, Then } = createBdd(test);
@@ -13,6 +14,7 @@ const { Given, When, Then } = createBdd(test);
 interface ServerView {
   readonly id: string;
   readonly ssh_key?: string;
+  readonly keeps_ssh_key?: boolean;
 }
 
 /** The server the Given connected first, which the second Given of the axe scenario replaces as "that server". */
@@ -31,6 +33,55 @@ Given(
     });
   },
 );
+
+const connectForm = (page: Page) => page.getByRole("form", { name: "Connect a server" });
+
+/** Fills in the form that connects a server, and gives its one box, which nobody has touched yet. */
+async function fillIn(page: Page, host: string, port: string, label: string) {
+  await reveal(page, "Add a server");
+  const form = connectForm(page);
+  await form.getByRole("textbox", { name: "Host" }).fill(host);
+  await advanced(form);
+  await form.getByRole("textbox", { name: "Port" }).fill(port);
+  const box = form.getByRole("checkbox", { name: label, exact: true });
+  await expect(box).not.toBeChecked();
+  await expect(box).toHaveAccessibleDescription(
+    "Nothing routine needs it: builds, deploys and sleep go through the server's agent. " +
+      "For now Weft holds it either way, until you revoke it.",
+  );
+  return box;
+}
+
+When(
+  "I fill in the server {string} on port {string}, and tick {string}",
+  async ({ page }, host: string, port: string, label: string) => {
+    const box = await fillIn(page, host, port, label);
+    await box.click();
+    await expect(box).toBeChecked();
+  },
+);
+
+When(
+  "I fill in the server {string} on port {string}, and leave {string} as it is",
+  async ({ page }, host: string, port: string, label: string) => {
+    await fillIn(page, host, port, label);
+  },
+);
+
+When("I connect that server", async ({ page }) => {
+  const answer = page.waitForResponse(
+    (response) => response.request().method() === "POST" && new URL(response.url()).pathname === "/v1/servers",
+  );
+  await connectForm(page).getByRole("button", { name: "Connect the server" }).click();
+  const answered = await answer;
+  if (answered.ok()) keyed = ((await answered.json()) as ServerView).id;
+});
+
+When("that server's agent calls in, and I load the servers again", async ({ page, request }) => {
+  await asAgent(request, "/v1/agent/claim", { server: keyedServer(), memory_mb: 128 });
+  await page.reload();
+  await expect(row(page, keyedServer())).toBeVisible();
+});
 
 Given("the team revoked that server's SSH key", async ({ request }) => {
   await asOperator(request, "POST", `/v1/servers/${keyedServer()}/revoke-key`);
@@ -82,6 +133,25 @@ Then("that server says {string}", async ({ page }, words: string) => {
   await expect(row(page, keyedServer()).getByText(words)).toBeVisible();
 });
 
+Then("that server does not say {string}", async ({ page }, words: string) => {
+  await expect(row(page, keyedServer())).not.toContainText(words);
+});
+
+Then("I can rotate or revoke that server's SSH key", async ({ page }) => {
+  const id = keyedServer();
+  for (const name of [`Rotate key for ${id}`, `Revoke the key for ${id}`]) {
+    await expect(row(page, id).getByRole("button", { name })).toBeVisible();
+  }
+});
+
+Then("the {string} form is still open, and says why", async ({ page }, name: string) => {
+  await expect(page.getByRole("form", { name, exact: true }).getByRole("alert")).toContainText(/\S/);
+});
+
+Then("{string} is still ticked", async ({ page }, label: string) => {
+  await expect(connectForm(page).getByRole("checkbox", { name: label, exact: true })).toBeChecked();
+});
+
 Then("I am told Weft could not reach that server", async ({ page }) => {
   const id = keyedServer();
   await expect(row(page, id).getByRole("alert")).toContainText(id, {
@@ -123,6 +193,15 @@ Then("the API says that server's SSH key is {string}", async ({ request }, state
   const servers = (await asOperator(request, "GET", "/v1/servers")) as ServerView[];
   expect(servers.find((server) => server.id === keyedServer())?.ssh_key).toBe(state);
 });
+
+async function keeps(request: Parameters<typeof asOperator>[0], kept: boolean) {
+  const servers = (await asOperator(request, "GET", "/v1/servers")) as ServerView[];
+  expect(servers.find((server) => server.id === keyedServer())?.keeps_ssh_key).toBe(kept);
+}
+
+Then("the API says Weft keeps that server's SSH key", async ({ request }) => keeps(request, true));
+
+Then("the API says Weft does not keep that server's SSH key", async ({ request }) => keeps(request, false));
 
 Then("no field on the page holds {string}", async ({ page }, value: string) => {
   expect(await heldByAField(page, value)).toBe(false);
