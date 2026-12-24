@@ -4,11 +4,13 @@
 
 mod cleaned;
 mod encoded;
+mod level;
 mod spans;
 
 use crate::Timestamp;
 use crate::ids::is_id;
 use cleaned::{cleaned, holds_a_key};
+pub use level::Level;
 
 /// The most characters of a message, or of a field, that leave.
 pub const MOST_CHARS: usize = 1_000;
@@ -45,35 +47,6 @@ const FIELDS: [&str; 24] = [
 /// Those that hold one of Weft's own ids, which leaves as it is however long it is.
 const HOLD_IDS: [&str; 9] =
     ["request_id", "id", "project", "revision", "deployment", "server", "team", "webhook", "delivery"];
-
-/// How much a line matters, those that matter most first: `Level::Warn < Level::Info`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum Level {
-    Error,
-    Warn,
-    Info,
-    Debug,
-    Trace,
-}
-
-impl Level {
-    pub const ALL: [Self; 5] = [Self::Error, Self::Warn, Self::Info, Self::Debug, Self::Trace];
-
-    /// The word for it between a server and the control plane.
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Error => "error",
-            Self::Warn => "warn",
-            Self::Info => "info",
-            Self::Debug => "debug",
-            Self::Trace => "trace",
-        }
-    }
-
-    pub fn parse(text: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|level| level.as_str() == text)
-    }
-}
 
 /// What a field holds. A number or a yes or no says nothing that has to be cleaned.
 #[derive(Debug, Clone, PartialEq)]
