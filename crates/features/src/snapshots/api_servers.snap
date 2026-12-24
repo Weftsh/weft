@@ -17,16 +17,11 @@ GET /v1/servers
     "ssh_key": "held",
     "status": "not installed",
     "timeline": {
-      "current_index": 1,
+      "current_index": 0,
       "elapsed": "0s",
       "kind": "provision",
       "started_at": 1000,
       "steps": [
-        {
-          "id": "create",
-          "name": "Create droplet",
-          "state": "complete"
-        },
         {
           "id": "install",
           "name": "Install runtime",

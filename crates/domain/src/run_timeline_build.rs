@@ -9,6 +9,8 @@ use crate::time::Timestamp;
 /// - `provisioning` with address, or `not installed` → install active (create complete)
 /// - `online` / `active` → all complete, or edge active when `edge_pending`
 /// - `offline` while not yet ready → failed on the active step
+///
+/// A server a person connected (`not installed`) has no create step: Weft did not make it.
 #[allow(clippy::too_many_arguments)] // standing inputs are one argument each; a struct would only rename them
 pub fn provision_timeline(
     title: String,
@@ -20,13 +22,34 @@ pub fn provision_timeline(
     now: Timestamp,
     events: &[ProgressEvent],
 ) -> RunTimeline {
+    let status = server_status.trim().to_ascii_lowercase();
+    let mut timeline =
+        cloud_timeline(title, chips, &status, has_address, edge_pending, started_at, now, events);
+    if status == "not installed" {
+        timeline.steps.retain(|step| step.id != "create");
+        timeline.current_index = timeline.current_index.saturating_sub(1);
+    }
+    timeline
+}
+
+/// The timeline with every step, as a server Weft makes in a cloud has it.
+#[allow(clippy::too_many_arguments)] // as `provision_timeline`, whose arguments these are
+fn cloud_timeline(
+    title: String,
+    chips: Vec<String>,
+    status: &str,
+    has_address: bool,
+    edge_pending: bool,
+    started_at: Timestamp,
+    now: Timestamp,
+    events: &[ProgressEvent],
+) -> RunTimeline {
     if !events.is_empty() {
-        let terminal = provision_terminal(server_status, edge_pending);
+        let terminal = provision_terminal(status, edge_pending);
         return timeline_of(RunKind::Provision, title, chips, started_at, now, terminal, events, None);
     }
-    let status = server_status.trim().to_ascii_lowercase();
-    let (terminal, active, sub) = match status.as_str() {
-        "provisioning" if !has_address => (None, Some(0), Some("Waiting for the droplet")),
+    let (terminal, active, sub) = match status {
+        "provisioning" if !has_address => (None, Some(0), Some("Waiting for the server")),
         "provisioning" | "not installed" => (None, Some(1), Some("Installing the agent")),
         "online" | "active" if edge_pending => (None, Some(2), Some("Connecting edge")),
         "online" | "active" => (Some(Ok(())), None, None),
@@ -168,7 +191,7 @@ pub(super) fn fail_step(steps: &mut [TimelineStep], index: usize) {
 }
 
 fn provision_terminal(status: &str, edge_pending: bool) -> Option<Result<(), ()>> {
-    match status.trim().to_ascii_lowercase().as_str() {
+    match status {
         "online" | "active" if !edge_pending => Some(Ok(())),
         "offline" => Some(Err(())),
         _ => None,

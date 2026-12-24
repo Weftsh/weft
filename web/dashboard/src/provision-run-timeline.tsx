@@ -1,7 +1,8 @@
 "use client";
 
-// Live run timeline for a server still provisioning or not yet installed. Prefers API `timeline`
-// when present; otherwise seeds steps from status. Raw logs open the install log when passed.
+// Live run timeline for a server Weft makes, or one this page installs. Prefers API `timeline` when present; otherwise
+// seeds steps from status. Raw logs open the install log when passed. The row names the server and its provider right
+// above it, so its title is the step it is at.
 
 import type { Server } from "@weft/sdk";
 import { useMemo } from "react";
@@ -36,13 +37,14 @@ function seedEvents(status: string, hasAddress: boolean, at: number): ProgressEv
 
 export function ProvisionRunTimeline({
   server,
-  cloudProvider,
+  since,
   oldSince,
   installLog,
   onOpenLogs,
 }: {
   readonly server: Server;
-  readonly cloudProvider?: string;
+  /** When what it shows began: the press of an install button, or else when Weft first knew the server. */
+  readonly since?: number;
   /** When the server was read, once that is old. */
   readonly oldSince: number | undefined;
   readonly installLog?: string;
@@ -56,17 +58,18 @@ export function ProvisionRunTimeline({
       fromLog.length || server.timeline
         ? fromLog
         : seedEvents(server.status, Boolean(server.address), server.first_seen);
-    const chips = [cloudProvider, server.host].filter((c): c is string => Boolean(c));
-    return buildTimeline({
+    const built = buildTimeline({
       kind: "provision",
-      title: server.id,
-      chips,
+      connected: server.status === "not installed",
+      title: "",
+      chips: [],
       startedAt: server.first_seen,
       terminal: provisionTerminal(server.status),
       api: server.timeline,
       events,
     });
-  }, [server, cloudProvider, installLog]);
+    return { ...built, title: built.steps[built.stepOf - 1]?.name ?? "", startedAt: since ?? built.startedAt };
+  }, [server, since, installLog]);
 
   return <LiveRunTimelineCard timeline={timeline} oldSince={oldSince} onOpenLogs={onOpenLogs} />;
 }
