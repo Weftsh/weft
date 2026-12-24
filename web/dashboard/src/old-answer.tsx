@@ -39,6 +39,12 @@ export function useUnanswered({ since, error, last }: Read<unknown>): Unanswered
   return { error: error?.message, slow, at: last?.at };
 }
 
+/** Whether what stands under a read's answer waits for it no longer: it answered, was refused, or is so late that the
+ * page says so. */
+export function isIn({ last }: Read<unknown>, { error, slow }: Unanswered): boolean {
+  return (last ?? error ?? slow) !== undefined;
+}
+
 /** Why the newest read has not answered, in words. */
 const why = ({ error, slow }: Unanswered) => error ?? slow;
 
