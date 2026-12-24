@@ -2066,7 +2066,8 @@ writes late fails the next one.
 
 Taken as given: a pass's two reads, of the account and of the servers, are less than half a minute apart. The end of each
 scenario holds the steps to `OnlyItsOwn`: it fails if the activity log says the autoscaler did anything since it began but
-finish such a server (`web/dashboard/tests/scenario-clouds.test.ts` holds it to both).
+finish such a server (`web/dashboard/tests/scenario-clouds.test.ts` holds it to both). Since each scenario has a control
+plane of its own (`web/dashboard/tests/anew.mjs`), nothing here reaches the next one: the model allows more than happens.
 
 ## What `PreviewComment` claims
 

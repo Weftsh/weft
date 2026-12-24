@@ -188,6 +188,48 @@ Feature: The dashboard: a project's deployments
     And I open the newest deployment's build output
     Then I see "No build output is kept for this deployment"
 
+  Scenario: A finished deployment has one line to open, with all there is to read of it under it
+    Given the team has a project "folio" from "acme/folio"
+    And the newest deployment of "folio", of the branch "broken", failed
+    And a server is building a deployment of "folio" that has printed "$ npm ci" then "added 12 packages"
+    And the running build succeeds, running a web process and a cron calling "/api/nightly"
+    And the build logs the page reads are counted
+    When I open the project "folio" signed in as "octocat"
+    Then the newest deployment has one line to open, "Runs a web process and 1 cron job"
+    And the deployment before the newest has one line to open, "Run details"
+    And the deployment before the newest says why it failed, "the build exited with 1"
+    And the page has read no build log
+    When I open the newest deployment's line
+    Then it lists "A web process, python3 server.py"
+    And the live deploy timeline lists the steps "Clone", "Build", "Health check", "Cutover"
+    And its build output shows "$ npm ci" then "added 12 packages"
+    And the newest deployment has one line to open, "Runs a web process and 1 cron job"
+    And the newest deployment has no "Raw logs" button
+    And axe finds nothing wrong at desktop and phone widths
+    And nothing scrolls sideways at 1280px or 375px
+
+  Scenario: A build under way keeps its card, and one line that stays open once it is ready
+    Given the team has a project "forge" from "acme/forge"
+    And "forge" has two ready deployments of "main"
+    And a server is building a deployment of "forge" that has printed "$ npm ci" then "added 12 packages"
+    When I open the project "forge" signed in as "octocat"
+    Then the live deploy timeline is on the newest deployment
+    And the newest deployment has one line to open, "Build output"
+    When I open the newest deployment's line
+    Then its build output shows "$ npm ci" then "added 12 packages"
+    When the running build succeeds, running a web process and a cron calling "/api/nightly"
+    Then the newest deployment has one line to open, "Runs a web process and 1 cron job"
+    And it lists "A web process, python3 server.py"
+    And its build output shows "$ npm ci" then "added 12 packages"
+
+  Scenario: A build log that cannot be read says so under the deployment's line
+    Given the team has a project "vault" from "acme/vault"
+    And "vault" has two ready deployments of "main"
+    And the build logs of "vault" cannot be read
+    When I open the project "vault" signed in as "octocat"
+    And I open the newest deployment's line
+    Then the newest deployment says its build log could not be read
+
   Scenario: Each ready deployment says what it runs, and production where its background jobs go
     Given the team has a project "mailer" from "acme/mailer"
     And "mailer" has two ready deployments of "main"
@@ -224,6 +266,15 @@ Feature: The dashboard: a project's deployments
     And the deployment before the newest says nothing of its server's disk
     And axe finds nothing wrong at desktop and phone widths
     And nothing scrolls sideways on a phone
+
+  Scenario: The disk warning stands above the line that a first deployment opens by itself
+    Given the team has a project "abacus" from "acme/abacus"
+    And a server is building a deployment of "abacus" that has printed "$ npm ci" then "added 12 packages"
+    And the running build succeeds, running a web process and a cron calling "/api/nightly"
+    And the server says the newest deployment of "abacus" wrote 2 files of 8192 bytes, in "data/uploads/" and "db.sqlite3"
+    When I open the project "abacus" signed in as "octocat"
+    Then the newest deployment's build output is open
+    And the newest deployment's disk warning stands above its line at desktop and phone widths
 
   Scenario: A deployment says whether its app runs, when an idle one freezes, and that a frozen one wakes on the next visit
     Given the team has a project "naps" from "acme/naps"

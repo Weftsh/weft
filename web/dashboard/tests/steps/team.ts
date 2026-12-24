@@ -257,8 +257,8 @@ Then("the API refuses the token {string}", async ({ request }, name: string) => 
 });
 
 /**
- * The newest entry a person or their token made. The scenarios share a team, and Weft logs its own changes as they
- * happen (a server another scenario made, quiet for a minute, goes offline): the newest a person made is the one meant.
+ * The newest entry a person or their token made. Weft logs its own changes as they happen, beside those of the
+ * scenario (a server that is quiet for a minute goes offline): the newest a person made is the one meant.
  */
 function newestByAPerson(page: import("@playwright/test").Page) {
   const byWeft = page.locator("span.font-medium", { hasText: /^weft$/ });

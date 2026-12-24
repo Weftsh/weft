@@ -1,6 +1,6 @@
 // Steps for specs/features/dashboard/projects-draw.feature: what stands on the Projects page before the servers have
-// answered and after, and that nothing on it jumps. The page alone sees the lists a scenario says: the shard's team
-// keeps the servers and projects of other features.
+// answered and after, and that nothing on it jumps. The page alone sees the lists a scenario says, so none
+// of these projects and servers has to be made first.
 
 import { expect, type Page } from "@playwright/test";
 import type { Deployment, Project, Server } from "@weft/sdk";

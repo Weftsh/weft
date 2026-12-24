@@ -30,18 +30,30 @@ pub(crate) async fn answered<T>(
     answer.unwrap_or_else(|_| Err(Error::Io(ErrorKind::TimedOut.into())))
 }
 
+/// The slowest way to the database worth waiting on, in bytes a second. The largest archive has 200 seconds at it, so
+/// its server, which gives the whole fetch ten minutes, has most of them left.
+const SLOWEST: u64 = 512 * 1024;
+
 #[derive(Debug, Clone)]
 pub(crate) struct Connections {
     pool: PgPool,
     /// How long a call waits for a connection, and for a lock in Postgres.
     gives_up: Duration,
+    /// How long a statement may take to carry what it holds, beside its answer: nothing, but for one that is large.
+    carries: Duration,
 }
 
 impl Connections {
     pub(crate) fn new(pool: PgPool, gives_up: Duration) -> Self {
         #[cfg(test)]
         assert!(gives_up >= Duration::from_secs(1), "a busy machine may take longer to open a connection");
-        Self { pool, gives_up }
+        Self { pool, gives_up, carries: Duration::ZERO }
+    }
+
+    /// The same connections, for a statement that sends or reads `bytes`: nothing is answered before all of them have
+    /// passed, so it has time for them too.
+    pub(crate) fn carrying(&self, bytes: u64) -> Self {
+        Self { carries: Duration::from_secs(bytes / SLOWEST), ..self.clone() }
     }
 
     /// A transaction on a connection that has answered: what silences it later is met as it would be with a ping
@@ -87,9 +99,10 @@ impl Connections {
     }
 
     /// How long one statement's caller waits without a word: longer than Postgres lets it wait for a lock, so that
-    /// Postgres is the one to say so. One that is still at work then ends all the same, and its caller is not told.
-    fn silence(&self) -> Duration {
-        self.gives_up + self.gives_up / 4
+    /// Postgres is the one to say so, and with time for what it carries. One that is still at work then ends all the
+    /// same, and its caller is not told.
+    pub(crate) fn silence(&self) -> Duration {
+        self.gives_up + self.gives_up / 4 + self.carries
     }
 }
 
