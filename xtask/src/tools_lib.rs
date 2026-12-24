@@ -6,7 +6,6 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use crate::gates::command;
 use crate::scan::strip_hash_comments;
 
 /// Where scripts with tests beside them live.
@@ -20,6 +19,12 @@ const LINUX_ONLY: &[(&str, &str)] = &[
     ("stack_test.py", "stack.sh starts the real programs, which take /proc, apt and root's containers"),
     ("warm_test.sh", "warm.sh sets up a Linux cloud session, with GNU's stat, sha256sum and timeout"),
 ];
+
+/// Every variable a script test gets: the caller's own where there is no value here, if it is set there. One that needs
+/// another sets it itself, or it is added here with the reason. Whatever else a shell, a commit hook or an agent has set
+/// stays out, as it made tests fail, or write to the commit being made, for a reason CI never saw.
+const VARIABLES: [(&str, Option<&str>); 4] =
+    [("PATH", None), ("HOME", None), ("TMPDIR", None), ("LC_ALL", Some("C"))];
 
 /// Whether `test` is left out here because this is a Mac, which it says on a line of its own. Never on Linux.
 pub(crate) fn left_out_on_a_mac(test: &str, why: &str) -> bool {
@@ -136,23 +141,33 @@ fn run_tests(root: &Path) -> Vec<String> {
 fn run_test(root: &Path, script: &Path) -> Option<String> {
     let name = script.file_name().and_then(|n| n.to_str()).unwrap_or("");
     // `-B`: no `__pycache__` beside the scripts, which other checks would read.
-    let with: &[&str] = if name.ends_with("_test.sh") {
-        &["bash"]
+    let (program, options): (&str, &[&str]) = if name.ends_with("_test.sh") {
+        ("bash", &[])
     } else if name.ends_with("_test.py") {
-        &["python3", "-B"]
+        ("python3", &["-B"])
     } else {
         return None;
     };
-    let rel = script.strip_prefix(root).unwrap_or(script).display();
+    let rel = script.strip_prefix(root).unwrap_or(script).display().to_string();
     if let Some((_, why)) = LINUX_ONLY.iter().find(|(test, _)| *test == name)
-        && left_out_on_a_mac(&rel.to_string(), why)
+        && left_out_on_a_mac(&rel, why)
     {
         return None;
     }
-    let path = script.to_string_lossy();
-    let args = [with, &[path.as_ref()]].concat();
-    let ran = command(root, "env", &args, &[]).and_then(|mut test| Ok(test.output()?));
-    let output = match ran {
+    let mut test = Command::new(program);
+    test.args(options).arg(&rel).current_dir(root).env_clear();
+    let mut by_hand = "env -i".to_owned();
+    for (name, value) in VARIABLES {
+        if let Some(value) = value {
+            test.env(name, value);
+            by_hand.push_str(&format!(" {name}={value}"));
+        } else if let Some(value) = std::env::var_os(name) {
+            test.env(name, value);
+            by_hand.push_str(&format!(" {name}=\"${name}\""));
+        }
+    }
+    let words = [&[program], options, &[rel.as_str()]].concat().join(" ");
+    let output = match test.output() {
         Ok(output) if output.status.success() => return None,
         Ok(output) => output,
         Err(error) => return Some(format!("{rel}: could not run: {error}")),
@@ -168,7 +183,7 @@ fn run_test(root: &Path, script: &Path) -> Option<String> {
         detail.push_str("\n    stderr: ");
         detail.push_str(&stderr);
     }
-    Some(detail)
+    Some(format!("{detail}\n    the same by hand, from the top of the repository:\n    {by_hand} {words}"))
 }
 
 #[cfg(test)]
