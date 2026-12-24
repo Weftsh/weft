@@ -21,6 +21,10 @@
 (* that works for 15 minutes, given only for a deployment that is not      *)
 (* gone.                                                                   *)
 (*                                                                         *)
+(* A promoted preview is built again as production's (decision 0248), a    *)
+(* deployment of the same branch that production waits for. No removal     *)
+(* marks that one: it never answers at the branch's address.               *)
+(*                                                                         *)
 (* All but the server's work is done by the control planes, one thing at a *)
 (* time each here, and each may stop between any two steps. A write to the *)
 (* alias is a compare-and-set on its version: whatever moves the version   *)
@@ -31,6 +35,8 @@
 (*   name alone, whatever was deployed since.                              *)
 (* "trusting": that pass removes what it read as due a step before,        *)
 (*   without looking whether the removal still waits.                      *)
+(* "any-request": that pass takes as much as a person's request that is in  *)
+(*   hand at the same time.                                                *)
 (* "called-off-once": a push calls a waiting removal off as it arrives,    *)
 (*   and not again as it writes its deployment.                            *)
 (* "quiet": a push that builds nothing leaves a waiting removal waiting.   *)
@@ -44,96 +50,29 @@
 (*   removed.                                                              *)
 (* "hasty": a removed deployment's build is deleted though production      *)
 (*   keeps it.                                                             *)
+(* "marked": a removal marks production's builds of a promoted preview     *)
+(*   too.                                                                  *)
+(* "copied": production's build of a preview begins as that preview is     *)
+(*   now, removed with it.                                                 *)
 (* "once": the bucket is cleared once and never looked at again.           *)
 (* "since-removal": the day until the bucket's last pass is counted from   *)
 (*   the removal, not from the first pass that found it gone.              *)
 (***************************************************************************)
-EXTENDS Integers, Sequences, FiniteSets
-
-CONSTANTS
-    Most,       \* the most deployments the branch ever has
-    Planes,     \* the control planes
-    Keep,       \* earlier revisions the alias keeps for rollback
-    Parts,      \* what happens beside a person deploying and removing: any of "github", "production" and "builds"
-    Flaw
-
-VARIABLES
-    made,       \* how many deployments the branch has had: they are 1..made, in the order they were made
-    status,     \* status[r]: "none" (not made yet), "building", "ready", or "failed" (or skipped)
-    commit,     \* commit[r]: the first deployment that was of its commit
-    byhand,     \* byhand[r]: a person asked for it, or it is one such deployed again
-    removed,    \* removed[r]: it was marked removed
-    server,     \* server[r]: its build on the server is "none", "there" or "deleted"
-    archive,    \* archive[r]: its archive in the bucket is "none", "sending", "there" or "deleted"
-    swept,      \* swept[r]: the bucket's passes over it: "no", "once", "day" (one has passed since), or "done"
-    current,    \* the revision production serves, or None
-    previous,   \* those it served before, oldest first, at most Keep of them
-    waits,      \* the removal that waits: the newest deployment it takes, or 0
-    due,        \* its 7 days are over
-    job,        \* job[p]: what a control plane is doing, and of which deployment or commit
-    told,       \* a deployment the server was told is gone, which it is about to delete, or 0
-    word,       \* what GitHub last said of the branch: "none", "pushed", "quiet" (it builds nothing), "deleted"
-    stands,     \* the deployment the last word is answered by, once a push is answered, or 0
-    excused,    \* a person removed that one since
-    before      \* the newest deployment there was when the branch was last said to be deleted
-
-alias == <<current, previous>>
-builds == <<server, archive, swept>>
-deployments == <<made, status, commit, byhand>>
-github == <<word, stands, excused, before>>
-vars == <<deployments, removed, builds, alias, waits, due, job, told, github>>
-
-None == -1
-Main == 0       \* production's own deployment, of another branch: always ready, never removed
-Deployments == 1..Most
-Idle == [does |-> "idle", of |-> 0, saw |-> "no"]
-Doing(what, of) == [does |-> what, of |-> of, saw |-> "no"]
-
-Range(s) == {s[i] : i \in 1..Len(s)}
-Trim(s) == IF Len(s) > Keep THEN SubSeq(s, Len(s) - Keep + 1, Len(s)) ELSE s
-Max(S) == CHOOSE x \in S : \A y \in S : y <= x
-
-Retained == {current} \cup Range(previous)
-Gone(r) == r \in Deployments /\ removed[r] /\ r \notin Retained
-\* What the server and the bucket's passes take for gone.
-MayDelete(r) == IF Flaw = "hasty" THEN removed[r] ELSE Gone(r)
-
-Live == {r \in 1..made : ~removed[r]}
-\* What a routing table names at the branch's address: its newest ready deployment that is not removed.
-Named == {r \in 1..made : status[r] = "ready" /\ (Flaw = "unfiltered" \/ ~removed[r])}
-Address == IF Named = {} THEN None ELSE Max(Named)
-
-Init ==
-    /\ made = 0
-    /\ status = [r \in Deployments |-> "none"]
-    /\ commit = [r \in Deployments |-> 0]
-    /\ byhand = [r \in Deployments |-> FALSE]
-    /\ removed = [r \in Deployments |-> FALSE]
-    /\ server = [r \in Deployments |-> "none"]
-    /\ archive = [r \in Deployments |-> "none"]
-    /\ swept = [r \in Deployments |-> "no"]
-    /\ current = None
-    /\ previous = <<>>
-    /\ waits = 0
-    /\ due = FALSE
-    /\ job = [p \in Planes |-> Idle]
-    /\ told = 0
-    /\ word = "none"
-    /\ stands = 0
-    /\ excused = FALSE
-    /\ before = 0
+EXTENDS PreviewRemovalState
 
 -----------------------------------------------------------------------------
 \* GitHub says something, and deployments are made.
 
 \* A deployment is made if there is room for it beside those the pushes in hand may still make.
-Room == made + Cardinality({p \in Planes : job[p].does \in {"push", "add"}}) < Most
+Room == made + Cardinality({p \in Planes : job[p].does \in {"push", "add", "start"}}) < Most
 
-Make(of, hand) ==
+\* `preview` is what production's build is made of, or 0.
+Make(of, hand, preview) ==
     /\ made' = made + 1
     /\ status' = [status EXCEPT ![made + 1] = "building"]
     /\ commit' = [commit EXCEPT ![made + 1] = IF of = 0 THEN made + 1 ELSE of]
     /\ byhand' = [byhand EXCEPT ![made + 1] = hand]
+    /\ from' = [from EXCEPT ![made + 1] = preview]
 
 CallOff == waits' = 0 /\ due' = FALSE
 
@@ -151,7 +90,7 @@ Push(p, of) ==
 \* It looks at the branch's newest deployment that is not removed: if that is of its commit and did not fail, it is
 \* answered by that one; else it goes on to make its own.
 PushLooks(p) ==
-    LET among == IF Flaw = "same-commit" THEN 1..made ELSE Live
+    LET among == IF Flaw = "same-commit" THEN Previews ELSE Live
         same == among # {} /\ commit[Max(among)] = job[p].of /\ status[Max(among)] # "failed" IN
     /\ job[p].does = "push"
     /\ job' = [job EXCEPT ![p] = IF same THEN Idle ELSE Doing("add", job[p].of)]
@@ -164,7 +103,7 @@ PushLooks(p) ==
 \* two deliveries handled at once, the one that wrote last is the last word.
 PushAdds(p) ==
     /\ job[p].does = "add"
-    /\ Make(job[p].of, FALSE)
+    /\ Make(job[p].of, FALSE, 0)
     /\ IF Flaw = "called-off-once" THEN UNCHANGED <<waits, due>> ELSE CallOff
     /\ job' = [job EXCEPT ![p] = Idle]
     /\ word' = "pushed" /\ stands' = made + 1 /\ excused' = FALSE /\ before' = 0
@@ -189,7 +128,7 @@ Deletion ==
 \* A person deploys the branch by hand. It is theirs to remove: no waiting removal takes it.
 DeployByHand ==
     /\ Room
-    /\ Make(0, TRUE)
+    /\ Make(0, TRUE, 0)
     /\ UNCHANGED <<removed, builds, alias, waits, due, job, told, github>>
 
 \* A changed variable deploys the branch's newest deployment again, unless a removal waits for the branch.
@@ -198,7 +137,7 @@ DeployAgain ==
     /\ Room
     /\ Live # {}
     /\ waits = 0 \/ Flaw = "redeployed"
-    /\ Make(commit[Max(Live)], byhand[Max(Live)])
+    /\ Make(commit[Max(Live)], byhand[Max(Live)], 0)
     /\ UNCHANGED <<removed, builds, alias, waits, due, job, told, github>>
 
 \* A build ends, whether or not its deployment was removed meanwhile.
@@ -206,7 +145,7 @@ Build(r) ==
     /\ status[r] = "building"
     /\ \/ status' = [status EXCEPT ![r] = "ready"] /\ server' = [server EXCEPT ![r] = "there"]
        \/ status' = [status EXCEPT ![r] = "failed"] /\ UNCHANGED server
-    /\ UNCHANGED <<made, commit, byhand, removed, archive, swept, alias, waits, due, job, told, github>>
+    /\ UNCHANGED <<made, commit, byhand, from, removed, archive, swept, alias, waits, due, job, told, github>>
 
 -----------------------------------------------------------------------------
 \* Removing.
@@ -214,10 +153,10 @@ Build(r) ==
 \* The alias's version moves on: every promote and rollback that read it is refused its write, and starts over.
 Refused(jobs) == [p \in Planes |-> IF jobs[p].does \in {"look", "promote", "rollback"} THEN Idle ELSE jobs[p]]
 
-\* One transaction marks the deployments up to `newest`, and moves the alias's version on.
+\* One transaction marks the branch's previews up to `newest`, and moves the alias's version on.
 Remove(p, newest) ==
     LET after == [job EXCEPT ![p] = Idle] IN
-    /\ removed' = [r \in Deployments |-> removed[r] \/ r \in 1..newest]
+    /\ removed' = [r \in Deployments |-> removed[r] \/ (r \in 1..newest /\ (from[r] = 0 \/ Flaw = "marked"))]
     /\ job' = IF Flaw = "unnoticed" THEN after ELSE Refused(after)
 
 \* Asked again once all are removed, it marks nothing more.
@@ -244,11 +183,16 @@ PassReads(p) ==
     /\ job' = [job EXCEPT ![p] = Doing("pass", waits)]
     /\ UNCHANGED <<deployments, removed, builds, alias, waits, due, told, github>>
 
+Asking == {q \in Planes : job[q].does = "remove"}
+
 \* One transaction takes the removal if it still waits and is due, and removes the deployments up to the one it names.
 PassRemoves(p) ==
     /\ job[p].does = "pass"
     /\ IF Flaw = "trusting" \/ (waits # 0 /\ due)
-       THEN /\ Remove(p, CASE Flaw = "by-name" -> made [] Flaw = "trusting" -> job[p].of [] OTHER -> waits)
+       THEN /\ Remove(p, CASE Flaw = "by-name" -> made
+                             [] Flaw = "trusting" -> job[p].of
+                             [] Flaw = "any-request" -> Max({waits} \cup {job[q].of : q \in Asking})
+                             [] OTHER -> waits)
             /\ CallOff
        ELSE job' = [job EXCEPT ![p] = Idle] /\ UNCHANGED <<removed, waits, due>>
     /\ UNCHANGED <<deployments, builds, alias, told, github>>
@@ -258,8 +202,9 @@ PassRemoves(p) ==
 
 MayServe(r) == IF r = Main THEN TRUE ELSE status[r] = "ready" /\ ~Gone(r)
 
-\* A promote, or a build going live as it ends, reads the alias, then the deployment, then writes the alias. The model
-\* lets any deployment of the branch be promoted, as production's own build of one (decision 0248) or not.
+\* A promote, or a build going live as it ends, reads the alias, then the deployment, then writes the alias. Production
+\* is pointed at a deployment of the branch as it is when it was made as production's: its build of a preview, or one
+\* from when the branch was the production branch. Any one here may be such a one.
 PromoteReads(p, r) ==
     /\ "production" \in Parts
     /\ job[p] = Idle
@@ -277,6 +222,7 @@ PromoteWrites(p) ==
     /\ job[p].does = "promote"
     /\ current' = job[p].of
     /\ previous' = IF current = None THEN previous ELSE Trim(Append(previous, current))
+    /\ wanted' = IF job[p].of = wanted THEN wanted ELSE 0
     /\ job' = Refused(job)
     /\ UNCHANGED <<deployments, removed, builds, waits, due, told, github>>
 
@@ -291,8 +237,47 @@ RollbackWrites(p) ==
     /\ job[p].does = "rollback"
     /\ current' = job[p].of
     /\ previous' = SubSeq(previous, 1, Len(previous) - 1)
+    /\ wanted' = 0
     /\ job' = Refused(job)
     /\ UNCHANGED <<deployments, removed, builds, waits, due, told, github>>
+
+\* A person promotes a preview: its commit is built again as production's. One that is gone is refused.
+PreviewReads(p, r) ==
+    /\ "promotes" \in Parts
+    /\ job[p] = Idle
+    /\ Room
+    /\ from[r] = 0 /\ MayServe(r)
+    /\ job' = [job EXCEPT ![p] = Doing("start", r)]
+    /\ UNCHANGED <<deployments, removed, builds, alias, waits, due, told, github>>
+
+\* Production's build of a preview (`start_promoted`): of its commit and branch, and never removed, whatever became of
+\* the preview.
+MakeOf(preview) ==
+    /\ Make(commit[preview], FALSE, preview)
+    /\ removed' = IF Flaw = "copied" THEN [removed EXCEPT ![made + 1] = removed[preview]] ELSE removed
+
+PreviewStarts(p) ==
+    /\ job[p].does = "start"
+    /\ MakeOf(job[p].of)
+    /\ job' = [job EXCEPT ![p] = Doing("await", made + 1)]
+    /\ UNCHANGED <<builds, alias, waits, due, told, github>>
+
+\* One write of the alias says that production waits for the build (`await_build`), unless it serves a newer one by now.
+PreviewAwaits(p) ==
+    /\ job[p].does = "await"
+    /\ wanted' = IF current > job[p].of THEN 0 ELSE job[p].of
+    /\ job' = Refused([job EXCEPT ![p] = Idle])
+    /\ UNCHANGED <<deployments, removed, builds, current, previous, waits, due, told, github>>
+
+\* A changed variable, or a rotated key, deploys again what a person promoted, while that choice stands. It is made of
+\* the preview once more, which may be removed by now.
+DeployPromotedAgain ==
+    /\ "promotes" \in Parts
+    /\ Room
+    /\ wanted # 0
+    /\ MakeOf(from[wanted])
+    /\ wanted' = made + 1
+    /\ UNCHANGED <<builds, current, previous, waits, due, job, told, github>>
 
 -----------------------------------------------------------------------------
 \* Builds go: from the server, and from the bucket.
@@ -364,16 +349,17 @@ Stop(p) ==
 \* It takes the next step of what it does.
 GoesOn(p) ==
     \/ PushLooks(p) \/ PushAdds(p) \/ PersonRemoves(p) \/ PassRemoves(p)
-    \/ PromoteLooks(p) \/ PromoteWrites(p) \/ RollbackWrites(p) \/ SweepClears(p) \/ SweepNotes(p)
+    \/ PromoteLooks(p) \/ PromoteWrites(p) \/ RollbackWrites(p) \/ PreviewStarts(p) \/ PreviewAwaits(p)
+    \/ SweepClears(p) \/ SweepNotes(p)
 
 Next ==
     \/ \E p \in Planes :
         \/ \E of \in {0} \cup {commit[r] : r \in 1..made} : Push(p, of)
         \/ \E r \in {Main} \cup 1..made : PromoteReads(p, r)
-        \/ \E r \in 1..made : SweepReads(p, r)
+        \/ \E r \in 1..made : SweepReads(p, r) \/ PreviewReads(p, r)
         \/ PersonAsks(p) \/ PassReads(p) \/ RollbackReads(p)
         \/ GoesOn(p) \/ Stop(p)
-    \/ QuietPush \/ Deletion \/ DeployByHand \/ DeployAgain \/ WeekPasses
+    \/ QuietPush \/ Deletion \/ DeployByHand \/ DeployAgain \/ DeployPromotedAgain \/ WeekPasses
     \/ \E r \in Deployments : Build(r) \/ ServerAsks(r) \/ ServerSends(r) \/ Arrives(r) \/ DayPasses(r)
     \/ ServerDeletes
 
