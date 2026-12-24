@@ -40,8 +40,15 @@ async function look(page: Page, path: string) {
   await page.goto(path);
   const meta = (selector: string) => page.locator(selector).getAttribute("content");
   const footer: Record<string, string | null> = {};
-  for (const name of ["Report abuse", "Changelog", "Roadmap", "Marketplace", "Starter"]) {
+  for (const name of ["Report abuse", "Changelog", "Roadmap", "Marketplace", "Starter", "FSL licensed"]) {
     footer[name] = await page.locator("footer").getByRole("link", { name, exact: true }).getAttribute("href");
+  }
+  const columns: Record<string, string[]> = {};
+  for (const list of await page.getByRole("navigation", { name: "Footer" }).getByRole("list").all()) {
+    const heading = await list.evaluate(
+      (each) => document.getElementById(each.getAttribute("aria-labelledby") ?? "")?.textContent,
+    );
+    if (heading) columns[heading] = (await list.getByRole("link").allTextContents()).map((text) => text.trim());
   }
   state.seen.push({
     path,
@@ -52,6 +59,7 @@ async function look(page: Page, path: string) {
       card: await meta('meta[name="twitter:card"]'),
     },
     footer,
+    columns,
     // A link to sign-in by where it goes, not by its words: a guide links its own section on GitHub sign-in.
     signIn: await page
       .locator("a")
@@ -162,6 +170,11 @@ Then("each click sent the call to action's event, saying which page and where on
 // Anyone sent a link to an app on Weft's domains may need it, account or none (decision 0089).
 Then("each page's footer links {string} to {string}", ({}, name: string, href: string) => {
   for (const { path, value: footer } of gathered("footer")) expect(footer[name], path).toBe(href);
+});
+
+Then('each page\'s footer has a navigation called "Footer" with these columns', ({}, table: { raw(): string[][] }) => {
+  const wanted = Object.fromEntries(table.raw().map(([heading, links]) => [heading, links?.split(", ")]));
+  for (const { path, value: columns } of gathered("columns")) expect(columns, path).toEqual(wanted);
 });
 
 // PRD: "a public changelog and roadmap" (decision 0110), files in the repository the footer leads to.

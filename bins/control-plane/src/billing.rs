@@ -348,7 +348,7 @@ impl<S: Stores> AppState<S> {
             Some(PlanMoved::Lapsed) => "plan_lapsed",
             Some(PlanMoved::Declined) | None => return,
         };
-        self.capture(team, event, std::collections::BTreeMap::new());
+        self.capture_with_price(team, event);
     }
 }
 

@@ -44,7 +44,7 @@ mod tests {
     fn reads_who_is_at_work_through_the_index_of_open_jobs_by_project() {
         run(async {
             let (stores, ()) = fresh().await;
-            let mut asked = stores.pool.acquire().await.unwrap();
+            let mut asked = stores.pool.pool().acquire().await.unwrap();
             // An empty table is read whole, and the leases of every team are few here: neither says what a full one does.
             for planner in ["SET enable_seqscan = off", "DROP INDEX jobs_leased_until"] {
                 sqlx::query(planner).execute(&mut *asked).await.unwrap();
