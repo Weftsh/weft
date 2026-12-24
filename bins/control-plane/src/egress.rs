@@ -69,7 +69,13 @@ pub fn reaches(config: &Config, relay: Option<&str>, get: &impl Fn(&str) -> Opti
         );
     }
     if let Some(posthog) = &config.posthog {
-        add(&mut found, &posthog.host, "product analytics in PostHog");
+        let logs = crate::posthog_log_settings::sent_from(Some(posthog), get).ok().flatten().is_some();
+        let why = if logs {
+            "product analytics and the control plane's own log lines in PostHog"
+        } else {
+            "product analytics in PostHog"
+        };
+        add(&mut found, &posthog.host, why);
     }
     match get("WEFT_DOMAIN_RESOLVER").map(|v| v.trim().to_owned()).filter(|v| !v.is_empty()) {
         Some(resolver) => {

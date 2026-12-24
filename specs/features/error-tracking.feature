@@ -9,6 +9,8 @@ Feature: Errors are tracked in PostHog, labeled by where they came from
   a person's name or login. A self-hosted control plane with no key sends nothing.
   Each request has an id of its own. An answer of 500 or more writes one line in the control plane's own log, with that
   id and why it failed, whether there is a key or not; the `$exception` has the id, and never why.
+  An operator who sets `WEFT_POSTHOG_LOGS=1` beside the key gets the control plane's own log lines in the same PostHog
+  project (decisions 0252 and 0260), cleaned of what could be a value, an address or a key, so that why is found there too.
 
   Scenario: From an error in PostHog to the line that says why
     Given the control plane is running
@@ -28,3 +30,23 @@ Feature: Errors are tracked in PostHog, labeled by where they came from
     When a program asks for the domains of shop, calling its request "mine"
     Then the program is answered 503
     And the log has one line for it, which says why
+
+  Scenario: An operator who has the log lines sent finds in PostHog why a request failed
+    Given the control plane is running
+    And I ran `weft projects create shop --repo acme/shop`
+    And the control plane sends its errors to PostHog
+    And the operator set WEFT_POSTHOG_LOGS to "1"
+    And the database no longer answers for domains
+    When a program asks for the domains of shop, calling its request "mine"
+    Then the program is answered 503
+    And PostHog has the error, and a log line with the same request id that says why
+
+  Scenario: No log line goes to PostHog unless the operator says so
+    Given the control plane is running
+    And I ran `weft projects create shop --repo acme/shop`
+    And the control plane sends its errors to PostHog
+    And the operator set WEFT_POSTHOG_LOGS to "0"
+    And the database no longer answers for domains
+    When a program asks for the domains of shop, calling its request "mine"
+    Then the program is answered 503
+    And PostHog has the error, and no log line
