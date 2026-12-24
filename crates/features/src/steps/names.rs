@@ -79,6 +79,7 @@ async fn answer(world: &Weft, name: &str, expected: &Answered) -> Answered {
     let name = super::hosts::scoped_host(world, name).await;
     let at = world.dns.as_ref().expect("the control plane answers no DNS").address;
     let mut answered = ask(at, &name).await.unwrap();
+    // ast-grep-ignore: test-wait-counted-in-looks -- limited by looks, not by a time: #924.
     for _ in 0..100 {
         if &answered == expected {
             break;

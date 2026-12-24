@@ -3,6 +3,8 @@
 use cucumber::{given, then};
 use weft_ports::ObjectStore;
 
+use super::comes_to::comes_to;
+use super::https::ANSWERED_WITHIN;
 use crate::world::Weft;
 
 /// A site whose build counts its builds in a file in its home, and serves the count.
@@ -55,15 +57,12 @@ fn a_counting_gatsby_site(world: &mut Weft, repo: String, commits: String) {
 async fn comes_to_hold_the_cache(world: &mut Weft, _name: String, project: String, kind: String) {
     let state = world.control_plane.as_ref().expect("the control plane is not running");
     let id = state.projects().get(&weft_domain::TeamId::first(), &project).await.unwrap().id;
-    let bucket = std::sync::Arc::clone(world.bucket.as_ref().expect("no bucket in this scenario"));
+    let bucket = world.bucket.as_ref().expect("no bucket in this scenario");
     let name = if kind == "production" { "production" } else { "previews" };
     let key = format!("cache/{id}/{name}.tar.gz");
-    for _ in 0..500 {
-        if bucket.list(&format!("cache/{id}/")).await.is_ok_and(|kept| kept.iter().any(|k| k.as_str() == key))
-        {
-            return;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-    }
-    panic!("{project}'s {kind} cache never reached the bucket at {key}");
+    let look = async || bucket.list(&format!("cache/{id}/")).await;
+    comes_to(ANSWERED_WITHIN, &format!("{project}'s {kind} cache, {key},"), look, |kept| {
+        kept.as_ref().is_ok_and(|kept| kept.iter().any(|k| k.as_str() == key))
+    })
+    .await;
 }
