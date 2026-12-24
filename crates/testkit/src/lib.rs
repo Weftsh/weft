@@ -97,7 +97,7 @@ pub mod webhook_store;
 pub use account_store::github_account;
 pub use deep::deep_tree;
 pub use hostile::{HOSTILE, HOSTILE_KEPT};
-pub use local_ports::{ClosedPort, closed_port, free_port, free_ports, listener, listeners};
+pub use local_ports::{ClosedPort, closed_port, free_port, free_ports, kept_listener, listener, listeners};
 pub use project_settings::with_access;
 pub use run::{all_at_once, block_on};
 pub use temp_dir::TempDir;
