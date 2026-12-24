@@ -66,7 +66,8 @@ Feature: Builds on your servers
     Given the repository acme/shop builds with "mkdir -p dist && echo hello > dist/index.html" into "dist"
     And a server is connected and waiting for work
     When I run `weft deploy shop`
-    Then within 3 seconds the router serves "hello" at "shop.weft.test/"
+    Then the server is given the deploy in the claim it was waiting in
+    And the router comes to serve "hello" at "shop.weft.test/"
 
   Scenario: With nothing to build, a server waits
     Given a server is connected
