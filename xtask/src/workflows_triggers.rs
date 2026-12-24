@@ -1,12 +1,61 @@
 //! What starts a workflow. One with a `schedule` can be started by hand too: GitHub promises no time for a schedule, and
 //! factory-restarts.yml, due every ten minutes, was not run once in its first four hours, with no other way in (#671).
+//! And one that starts on a label ends no run for a label that changes nothing: build-time.yml did, and a green pull
+//! request counted as failed (#758).
 
 use super::{ends_yaml_block, indent, key_value, unquote};
 
 const WHY: &str = "has a `schedule` and no `workflow_dispatch`: GitHub starts a schedule hours late or not at all, and then nobody can start the workflow, nor try it. Add `workflow_dispatch:` under `on:`";
 
-/// A schedule that nothing can stand in for.
+const LABELS: &str = "starts on every label, and its `concurrency` ends the run that is going, whichever label it was: a check is then cancelled for nothing, and begun again. Give a label that changes nothing here a group of its own, with `github.event.label.name` in `group:` (build-time.yml does)";
+
+/// A schedule that nothing can stand in for, and a run that any label ends.
 pub(super) fn problems(text: &str) -> Vec<(usize, String)> {
+    let mut found = schedule(text);
+    if starts_on_a_label(text) {
+        found.extend(ends_whatever_runs(text).into_iter().map(|line| (line, LABELS.to_owned())));
+    }
+    found
+}
+
+/// Whether `on` names the `labeled` or `unlabeled` of a pull request or an issue.
+fn starts_on_a_label(text: &str) -> bool {
+    let plain = crate::scan::strip_hash_comments(text);
+    let mut within = false;
+    plain.lines().any(|line| {
+        if ends_yaml_block(line, 0) {
+            within = key_value(line).is_some_and(|(key, _)| unquote(key) == "on");
+        }
+        within
+            && line
+                .split(|c: char| !(c.is_alphanumeric() || c == '_' || c == '-'))
+                .any(|word| matches!(word, "labeled" | "unlabeled"))
+    })
+}
+
+/// The line of each `concurrency`, the workflow's or a job's, that may end a run and whose group is the same for every
+/// label. An expression after `cancel-in-progress` may say yes, so only a plain `false` ends none.
+fn ends_whatever_runs(text: &str) -> Vec<usize> {
+    let plain = crate::scan::strip_hash_comments(text);
+    let lines: Vec<&str> = plain.lines().collect();
+    let mut found = Vec::new();
+    for (at, line) in lines.iter().enumerate() {
+        let Some((_, value)) = key_value(line).filter(|(key, _)| unquote(key) == "concurrency") else {
+            continue;
+        };
+        let below = lines.iter().skip(at + 1).take_while(|next| !ends_yaml_block(next, indent(line)));
+        let block = std::iter::once(value).chain(below.copied()).collect::<Vec<_>>().join("\n");
+        let (before, cancel) = block.split_once("cancel-in-progress:").unwrap_or((&block, "false"));
+        // The group is what comes before it, or the `group:` after it.
+        let group = cancel.split_once("group:").map_or(before, |(_, after)| after);
+        if !cancel.trim_start().starts_with("false") && !group.contains("github.event.label.name") {
+            found.push(at + 1);
+        }
+    }
+    found
+}
+
+fn schedule(text: &str) -> Vec<(usize, String)> {
     let events = events(text);
     if events.iter().any(|(_, event)| event == "workflow_dispatch") {
         return Vec::new();
