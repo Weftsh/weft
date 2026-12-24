@@ -16,6 +16,8 @@ use weft_domain::{ProjectSlug, TeamId, base64url};
 use weft_ports::SignatureCheck as _;
 
 use super::builds::through_the_router_with;
+use super::comes_to::comes_to;
+use super::https::ANSWERED_WITHIN;
 use super::networked::{KEY, Repositories, TOLD, calling_app};
 use super::projects::weft;
 use crate::world::{TOKEN, Weft};
@@ -98,13 +100,16 @@ async fn caller_port(data: &Path, revision: &str) -> u16 {
             .and_then(|text| serde_json::from_slice(&text).ok())
             .unwrap_or_default()
     };
-    let deadline = Instant::now() + Duration::from_secs(10);
+    let deadline = Instant::now() + ANSWERED_WITHIN;
     loop {
-        let given = read(CALLERS_FILE).ports.into_iter().find(|port| port.revision == revision);
-        if let Some(given) = given.filter(|given| read(CALLERS_HELD_FILE).ports.contains(given)) {
-            return given.port;
+        let (given, held) = (read(CALLERS_FILE).ports, read(CALLERS_HELD_FILE).ports);
+        if let Some(port) = given.iter().find(|port| port.revision == revision && held.contains(port)) {
+            return port.port;
         }
-        assert!(Instant::now() < deadline, "the router never listened for {revision}'s calls");
+        assert!(
+            Instant::now() < deadline,
+            "the router never listened for {revision}'s calls: the agent gave {given:?}, and it listens on {held:?}"
+        );
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
 }
@@ -257,31 +262,17 @@ async fn production_is_frozen(world: &mut Weft, project: String) {
     router.freeze_idle_apps().await;
     world.clock.as_ref().expect("the control plane is not running").advance(Duration::from_secs(31 * 60));
     router.freeze_idle_apps().await;
-    assert_eq!(processes(world, &project).await, 0, "{project}'s production is still running");
+    comes_to_run(world, &project, 0).await;
 }
 
-/// How many processes of `project`'s the server runs, as the process runtime records them.
-async fn processes(world: &Weft, project: &str) -> usize {
+/// Waits until the server runs `expected` processes of `project`'s, as the process runtime records them.
+async fn comes_to_run(world: &Weft, project: &str, expected: usize) {
     let state = world.control_plane.as_ref().expect("the control plane is not running");
     let id = state.projects().get(&TeamId::first(), project).await.unwrap().id;
-    let run = world.agent_data.as_ref().expect("no server is connected").path().join("run");
-    let prefix = format!("{id}.");
-    let deadline = Instant::now() + Duration::from_secs(10);
-    let count = || {
-        std::fs::read_dir(&run).map_or(0, |entries| {
-            entries
-                .flatten()
-                .filter_map(|entry| entry.file_name().into_string().ok())
-                .filter(|name| name.starts_with(&prefix) && name.ends_with(".pid"))
-                .count()
-        })
-    };
-    let mut seen = count();
-    while seen > 0 && Instant::now() < deadline {
-        tokio::time::sleep(Duration::from_millis(20)).await;
-        seen = count();
-    }
-    seen
+    let data = world.agent_data.as_ref().expect("no server is connected").path();
+    let running = async || super::turns::processes_of(data, id.as_str());
+    let place = format!("{project}'s records of processes, of which there should be {expected},");
+    comes_to(ANSWERED_WITHIN, &place, running, |seen| seen.len() == expected).await;
 }
 
 #[then(regex = r"^the call is held while (\S+) wakes$")]
@@ -289,5 +280,5 @@ async fn the_call_is_held(world: &mut Weft, project: String) {
     let (status, body) = world.answer.clone().expect("nothing called");
     assert_eq!(status, 200, "the call was not held while {project} woke: {body}");
     assert!(body.starts_with(&format!("{project}'s production")), "{body}");
-    assert_eq!(processes(world, &project).await, 1, "{project} did not wake");
+    comes_to_run(world, &project, 1).await;
 }

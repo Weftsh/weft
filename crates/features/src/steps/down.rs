@@ -4,12 +4,12 @@
 
 use std::os::fd::AsFd;
 use std::sync::Arc;
-use std::time::Duration;
 
 use cucumber::when;
 use weft_contracts::ErrorCode;
 use weft_control_plane::{AppState, InMemory, router};
 
+use super::https::ANSWERED_WITHIN;
 use crate::world::Weft;
 
 /// The control plane's HTTP server, as a scenario may stop it.
@@ -108,9 +108,9 @@ async fn stop(world: &mut Weft) {
 async fn stopped(serving: Serving, address: std::net::SocketAddr) -> Down {
     let socket = hold(address);
     let _ = serving.stop.send(());
-    tokio::time::timeout(Duration::from_secs(15), serving.served)
+    tokio::time::timeout(ANSWERED_WITHIN, serving.served)
         .await
-        .expect("the control plane still had a connection open after 15 s")
+        .unwrap_or_else(|_| panic!("the control plane still had a connection open after {ANSWERED_WITHIN:?}"))
         .expect("the control plane's task failed");
     serving.socket.shutdown(std::net::Shutdown::Read).expect("the control plane's listening socket shuts");
     let refused = tokio::net::TcpStream::connect(address).await;
