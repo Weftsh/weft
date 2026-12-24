@@ -78,6 +78,20 @@ fn a_404_that_is_not_stripes_is_not_a_subscription_gone() {
     assert!(matches!(said, Err(weft_ports::BillingError::Unreachable(_))), "{said:?}");
 }
 
+/// Only what lowers a balance is a credit; a page is asked for after the last transaction, credit or not.
+#[test]
+fn lists_the_credit_behind_a_page_of_what_a_customer_was_charged() {
+    run(async {
+        let (hosted, ()) = make().await;
+        let customer = hosted.make_customer(&TeamId::parse("team_acme").unwrap(), None).await.unwrap();
+        let id = hosted.credit_balance(&customer, 500, "ref_1", "Weft referral").await.unwrap();
+        let charged = (0..100).map(|n| serde_json::json!({ "id": format!("cbt_charged_{n}"), "amount": n }));
+        super::tests::held(&hosted.account).transactions.get_mut(&customer).unwrap().splice(0..0, charged);
+        let credit = BalanceCredit { id, cents: 500, description: Some("Weft referral".to_owned()) };
+        assert_eq!(hosted.credits(&customer).await.unwrap(), [credit]);
+    });
+}
+
 #[test]
 fn refuses_an_id_that_is_not_one_stripe_gives_before_sending_it() {
     run(async {

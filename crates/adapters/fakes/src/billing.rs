@@ -6,7 +6,9 @@ use std::sync::Mutex;
 use std::task::Poll;
 
 use weft_domain::{PriceTiers, TeamId};
-use weft_ports::{BillingError, BillingProvider, CheckoutSession, CheckoutState, NewCheckout, Subscription};
+use weft_ports::{
+    BalanceCredit, BillingError, BillingProvider, CheckoutSession, CheckoutState, NewCheckout, Subscription,
+};
 
 use crate::lock;
 
@@ -46,6 +48,8 @@ pub(crate) struct Held {
     slow: bool,
     /// Idempotency key → what was credited under it, and the balance transaction's id (decision 0198).
     balance_credits: BTreeMap<String, (Credited, String)>,
+    /// Every credit made, oldest first, whether or not its key is still known.
+    credits: Vec<(Credited, BalanceCredit)>,
     pub(crate) endpoints: crate::billing_events::Endpoints,
     next: u64,
 }
@@ -319,7 +323,7 @@ impl BillingProvider for FakeStripe {
         customer: &str,
         cents: u64,
         idempotency_key: &str,
-        _description: &str,
+        description: &str,
     ) -> Result<String, BillingError> {
         let mut held = lock(&self.0);
         held.has_customer(customer)?;
@@ -334,12 +338,28 @@ impl BillingProvider for FakeStripe {
             return Ok(id.clone());
         }
         let id = held.id("cbt");
+        let made = BalanceCredit { id: id.clone(), cents, description: Some(description.to_owned()) };
+        held.credits.push((asked.clone(), made));
         held.balance_credits.insert(idempotency_key.to_owned(), (asked, id.clone()));
         Ok(id)
+    }
+
+    async fn credits(&self, customer: &str) -> Result<Vec<BalanceCredit>, BillingError> {
+        let held = lock(&self.0);
+        held.has_customer(customer)?;
+        let theirs = held.credits.iter().rev().filter(|(credited, _)| credited.customer == customer);
+        Ok(theirs.map(|(_, made)| made.clone()).collect())
     }
 }
 
 impl FakeStripe {
+    /// Every idempotency key is forgotten, as Stripe may after 24 hours: the same call then makes another.
+    pub fn forget_keys(&self) {
+        let mut held = lock(&self.0);
+        held.balance_credits.clear();
+        held.made_for.clear();
+    }
+
     /// Balance transaction ids credited under each idempotency key, for tests.
     pub fn balance_credits(&self) -> BTreeMap<String, String> {
         lock(&self.0).balance_credits.iter().map(|(key, (_, id))| (key.clone(), id.clone())).collect()
@@ -347,53 +367,10 @@ impl FakeStripe {
 
     /// Every credit made, whose and how much.
     pub fn credited(&self) -> Vec<Credited> {
-        lock(&self.0).balance_credits.values().map(|(credited, _)| credited.clone()).collect()
+        lock(&self.0).credits.iter().map(|(credited, _)| credited.clone()).collect()
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use weft_testkit::billing_provider::StripeHost;
-
-    use super::*;
-
-    impl StripeHost for FakeStripe {
-        fn plan_price(&self) -> String {
-            PLAN_PRICE.to_owned()
-        }
-        fn pay(&self, session: &str) {
-            FakeStripe::pay(self, session);
-        }
-        fn set_status(&self, subscription: &str, status: &str) {
-            FakeStripe::set_status(self, subscription, status);
-        }
-        fn expire(&self, session: &str) {
-            FakeStripe::expire(self, session);
-        }
-        fn delete_customer(&self, customer: &str) {
-            FakeStripe::delete_customer(self, customer);
-        }
-    }
-
-    weft_testkit::billing_provider_contract!((FakeStripe::default(), ()));
-
-    #[test]
-    fn a_session_is_paid_once_at_most() {
-        let stripe = FakeStripe::default();
-        let team = TeamId::parse("team_a").unwrap();
-        let asked = NewCheckout {
-            team: team.clone(),
-            price: PLAN_PRICE.to_owned(),
-            quantity: 1,
-            customer: None,
-            promo_code: None,
-            success_url: "https://weft.test/team".to_owned(),
-            cancel_url: "https://weft.test/team".to_owned(),
-        };
-        let session = weft_testkit::block_on(stripe.start_checkout(&asked)).unwrap();
-        stripe.pay(&session.id);
-        stripe.pay(&session.id);
-        assert_eq!(stripe.subscriptions_for(&team).len(), 1);
-        assert_eq!(stripe.sessions_for(&team).len(), 1);
-    }
-}
+#[path = "billing_tests.rs"]
+mod tests;

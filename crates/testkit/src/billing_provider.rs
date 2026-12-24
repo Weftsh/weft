@@ -3,7 +3,9 @@
 //! (decision 0087).
 
 use weft_domain::TeamId;
-use weft_ports::{BillingError, BillingProvider, CheckoutState, NewCheckout};
+use weft_ports::{BalanceCredit, BillingError, BillingProvider, CheckoutState, NewCheckout};
+
+use crate::real::random_hex;
 
 /// Stripe as a test drives it.
 pub trait StripeHost: BillingProvider {
@@ -185,6 +187,49 @@ pub async fn credits_a_customers_balance_idempotently(host: &impl StripeHost) {
     );
 }
 
+/// A customer of this case's own: Stripe answers a team and a key with what it first made for a day.
+async fn own_customer(host: &impl StripeHost) -> String {
+    host.make_customer(&TeamId::parse(&format!("team_{}", random_hex(6))).unwrap(), None).await.unwrap()
+}
+
+pub async fn lists_a_credit_as_it_was_made(host: &impl StripeHost) {
+    let customer = own_customer(host).await;
+    let said = "Weft referral: octocat signed up";
+    let id = host.credit_balance(&customer, 500, &random_hex(6), said).await.unwrap();
+    let made = BalanceCredit { id, cents: 500, description: Some(said.to_owned()) };
+    assert_eq!(host.credits(&customer).await.unwrap(), [made]);
+    host.delete_customer(&customer);
+}
+
+pub async fn lists_a_credit_asked_for_twice_under_one_key_once(host: &impl StripeHost) {
+    let customer = own_customer(host).await;
+    let key = random_hex(6);
+    let id = host.credit_balance(&customer, 500, &key, "Weft referral").await.unwrap();
+    host.credit_balance(&customer, 500, &key, "Weft referral").await.unwrap();
+    let listed: Vec<_> = host.credits(&customer).await.unwrap().into_iter().map(|c| c.id).collect();
+    assert_eq!(listed, [id]);
+    host.delete_customer(&customer);
+}
+
+pub async fn lists_no_credit_of_another_customer(host: &impl StripeHost) {
+    let (credited, other) = (own_customer(host).await, own_customer(host).await);
+    host.credit_balance(&credited, 500, &random_hex(6), "Weft referral").await.unwrap();
+    assert_eq!(host.credits(&other).await.unwrap(), [], "a customer without credits has none");
+    assert_eq!(host.credits(&credited).await.unwrap().len(), 1);
+    host.delete_customer(&credited);
+    host.delete_customer(&other);
+}
+
+pub async fn lists_no_credits_of_a_customer_that_is_gone(host: &impl StripeHost) {
+    let gone = own_customer(host).await;
+    host.credit_balance(&gone, 500, &random_hex(6), "Weft referral").await.unwrap();
+    host.delete_customer(&gone);
+    for customer in [gone.as_str(), "cus_none"] {
+        let said = host.credits(customer).await;
+        assert!(matches!(said, Err(BillingError::NoCustomer(_))), "{said:?}");
+    }
+}
+
 #[macro_export]
 macro_rules! billing_provider_contract {
     (async $make:expr, $run:path) => {
@@ -198,7 +243,9 @@ macro_rules! billing_provider_contract {
                 an_expired_session_has_no_link,
                 refuses_a_code_nobody_made_before_and_as_a_session_is, ends_a_session_so_that_nobody_can_pay_at_it,
                 ends_no_session_that_was_paid_first, makes_a_team_one_customer_however_often_it_is_asked, has_nothing_by_an_id_it_never_gave, opens_the_portal_for_a_customer,
-                credits_a_customers_balance_idempotently, says_apart_that_a_customer_is_gone);
+                credits_a_customers_balance_idempotently, says_apart_that_a_customer_is_gone,
+                lists_a_credit_as_it_was_made, lists_a_credit_asked_for_twice_under_one_key_once,
+                lists_no_credit_of_another_customer, lists_no_credits_of_a_customer_that_is_gone);
         }
     };
     ($make:expr) => {
@@ -212,7 +259,9 @@ macro_rules! billing_provider_contract {
                 an_expired_session_has_no_link,
                 refuses_a_code_nobody_made_before_and_as_a_session_is, ends_a_session_so_that_nobody_can_pay_at_it,
                 ends_no_session_that_was_paid_first, makes_a_team_one_customer_however_often_it_is_asked, has_nothing_by_an_id_it_never_gave, opens_the_portal_for_a_customer,
-                credits_a_customers_balance_idempotently, says_apart_that_a_customer_is_gone);
+                credits_a_customers_balance_idempotently, says_apart_that_a_customer_is_gone,
+                lists_a_credit_as_it_was_made, lists_a_credit_asked_for_twice_under_one_key_once,
+                lists_no_credit_of_another_customer, lists_no_credits_of_a_customer_that_is_gone);
         }
     };
 }
