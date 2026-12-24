@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { keptAnswer, preload, read, waitedSince } from "./use-operation.ts";
+import { keptAnswer, preload, read, type Round, roundAfter, waitedSince } from "./use-operation.ts";
 
 /** A control plane whose answers the test gives, one request at a time, in the order they were sent. */
 function controlPlane() {
@@ -102,4 +102,26 @@ test("a read that never ends fails once its time is up, for all who share it, an
   assert.equal(waitedSince("projects.get", inputs), undefined);
   await assert.rejects(read("projects.get", inputs, "on-its-way", 5), /cut short/);
   assert.equal(sent, 2);
+});
+
+test("a page reads again after its own wait, answered or refused, and not at all when it gives none", () => {
+  const round: Round = { sharing: "never" };
+  const next = { round: { sharing: "on-its-way" }, inMs: 2000 };
+  assert.deepEqual(roundAfter(round, true, 2000), next);
+  assert.deepEqual(roundAfter(round, false, 2000), next);
+  assert.equal(roundAfter(round, true, undefined), undefined);
+  assert.equal(roundAfter(round, false, undefined), undefined);
+});
+
+test("a page owed one more answer after a change asks until it has it, then goes back to its own wait", () => {
+  const change: Round = { sharing: "never", owed: { answers: 2, inMs: 3000 } };
+  const refused = roundAfter(change, false, undefined);
+  assert.deepEqual(refused, { round: { sharing: "on-its-way", owed: { answers: 2, inMs: 3000 } }, inMs: 3000 });
+  const more = roundAfter(change, true, 30_000);
+  assert.deepEqual(more, { round: { sharing: "on-its-way", owed: { answers: 1, inMs: 3000 } }, inMs: 3000 });
+  assert.ok(more);
+  assert.deepEqual(roundAfter(more.round, false, undefined), more, "a refusal is no answer");
+  assert.equal(roundAfter(more.round, true, undefined), undefined);
+  assert.equal(roundAfter(more.round, true, 30_000)?.inMs, 30_000);
+  assert.equal(roundAfter(change, true, 2000)?.inMs, 2000, "a shorter wait of the page's own is kept");
 });
