@@ -193,7 +193,7 @@ impl<S: ServerStore + MoveStore, X: Sealer + ?Sized, R: RemoteShell + ?Sized> Re
     /// Weft's key out of the SSH user's `authorized_keys`.
     async fn take_off(&self, server: &ServerId, connection: &ServerConnection) -> TakenOff {
         let Some(key) = &connection.key else {
-            return TakenOff::Not("Weft holds no SSH key for it since it was revoked".to_owned());
+            return TakenOff::Not("Weft holds no SSH key for it".to_owned());
         };
         let Ok(private) = self.sealer.open(&key.sealed_key, &ssh_key_context(server)) else {
             return TakenOff::Not(

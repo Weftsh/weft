@@ -12,7 +12,8 @@ use crate::world::Weft;
 #[when("Weft looks for SSH keys to give up")]
 async fn a_turn(world: &mut Weft) {
     let state = world.control_plane.as_ref().expect("the control plane is not running");
-    weft_control_plane::ssh_keys_given_up::turn(state).await;
+    let (_stop, stopping) = tokio::sync::watch::channel(false);
+    weft_control_plane::ssh_keys_given_up::turn(state, &stopping).await;
 }
 
 #[given(

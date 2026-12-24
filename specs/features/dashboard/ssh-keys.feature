@@ -101,6 +101,13 @@ Feature: The dashboard: the SSH key Weft holds for a server
     And nothing on the page says "correct horse battery staple"
     And that server is still "not installed"
 
+  Scenario: An install that worked says what becomes of Weft's key, with the command set as code
+    Given the team connected the server "127.0.0.1" on port "1"
+    When I open the servers signed in as "octocat"
+    And I install Weft on that server over SSH, and it works
+    Then that server says "Weft gives up its SSH key to"
+    And that server's command "weft servers rotate-key" is set as code, with no backticks around it
+
   Scenario: The SSH key controls have nothing axe finds wrong, and nothing scrolls sideways on a phone
     Given the team connected the server "127.0.0.1" on port "1", and its agent has called in
     And the team connected the server "203.0.113.11"

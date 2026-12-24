@@ -2148,7 +2148,9 @@ weft servers list; weft activity
 sshd stopped before a second server's agent called, its key went all the same, and the entry said "Connection refused" and
 the line to remove. The dashboard's two sentences after an install and the box's description were looked at at 1280 and 375
 px, the install's answer played: nothing scrolls sideways. Not walked: an install over SSH that works, since this machine
-has no systemd. Last run 24 December 2026.
+has no systemd. A control plane stopped (`kill -TERM`) while it signed in to a server that took the connection and never
+answered left after 4.8 s, `/healthz` still answering meanwhile, and its next start showed the entry with "Weft was stopped
+before the server had answered" and the line to remove. Last run 24 December 2026.
 
 ### 54. Moving apps off a server
 

@@ -48,7 +48,7 @@ Modelled first: `specs/tla/SshKeyGivenUp.tla`; its claims and broken versions ar
   the last accepted: refused, but the key goes. `rotate-key` and installing again mend it. The rule stays, and #458
   adds nothing: that would hold the key after harmless overlaps too. Moving the mark to `used` when such an
   install ends would close it, unless it ends after its 12 minutes.
-- **A control plane that stops between forgetting a key and taking its line off** leaves the line. Nobody holds its
-  private half, as decision 0070 says of a rotation.
+- **A control plane that is stopped** gives servers it signs in to 3 s more; the activity log names a slower
+  one's line. **One that crashes** leaves the line and no entry.
 - A call the old agent sent before an install can count for the new one, once that one's install key is accepted
   (decision 0180's corner case).

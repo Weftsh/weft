@@ -101,10 +101,8 @@ pub enum InstallError {
     Unsafe(#[from] UnsafeSetting),
     #[error("the server's key does not open: it was sealed under another WEFT_SECRET_KEY")]
     KeyDoesNotOpen,
-    /// Its key was revoked (decision 0070): a new one has to be made and added first.
-    #[error(
-        "Weft holds no SSH key for {0} since it was revoked: `weft servers rotate-key {0}` makes one to add"
-    )]
+    /// Its key was revoked (decision 0070) or given up (0251): a new one has to be made and added first.
+    #[error("Weft holds no SSH key for {0}: `weft servers rotate-key {0}` makes one to add")]
     NoKey(ServerId),
     /// The key was rotated between the moment the install read it and the moment it began.
     #[error(

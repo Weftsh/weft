@@ -8,7 +8,7 @@
 // (decision 0070): the field is emptied the moment it is sent, and nothing here keeps it.
 
 import { call, type ServerInstalled } from "@weft/sdk";
-import { Button, Command, Notice, TextField } from "@weft/ui";
+import { Button, Command, Notice, TextField, Words } from "@weft/ui";
 import { useState, type FormEvent } from "react";
 
 import { install, useInstall } from "./installs.ts";
@@ -22,7 +22,11 @@ export function Installed({ installed }: { installed: ServerInstalled }) {
       <Notice>
         {`Installed Weft on ${installed.id} (${installed.system}, ${installed.arch}). Its agent dials out to the control plane, and the server shows as online here within seconds.`}
       </Notice>
-      {key ? <p className="text-sm text-muted-foreground">{key}</p> : null}
+      {key ? (
+        <p className="text-sm text-muted-foreground">
+          <Words text={key} />
+        </p>
+      ) : null}
       {(installed.warnings ?? []).map((warning) => (
         <Notice key={warning} tone="error">{`Warning: ${warning}`}</Notice>
       ))}
