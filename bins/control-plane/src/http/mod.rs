@@ -100,6 +100,7 @@ mod uptime;
 mod waits;
 
 pub(crate) use self::agent_report::deploy_over;
+pub(crate) use self::app_states::lead_moves;
 pub(crate) use self::auth::BySession;
 pub(crate) use self::dashboard::page_at;
 pub(crate) use self::failure::Failure;
