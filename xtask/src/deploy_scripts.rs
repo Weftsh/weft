@@ -9,6 +9,9 @@ use std::process::Command;
 #[path = "deploy_scripts_settings.rs"]
 mod settings;
 
+#[path = "deploy_scripts_names.rs"]
+mod names;
+
 /// Where the deploy scripts live.
 pub(crate) const DIR: &str = ".github/deploy";
 const INSTALL: &str = ".github/deploy/install.sh";
@@ -86,6 +89,7 @@ pub(crate) fn shape(root: &Path) -> Vec<String> {
     problems.extend(file_has(root, DEPLOY_YML, DEPLOY_NEEDLES));
     problems.extend(file_has(root, VERIFY_LIVE, VERIFY_NEEDLES));
     problems.extend(settings::shape(root));
+    problems.extend(names::shape(root));
     problems
         .extend(std::fs::read_to_string(root.join(VERIFY_LIVE)).iter().flat_map(|text| asked_by_hand(text)));
     for rel in [DEPLOY_YML, INSTALL, ETC_WEFT, VERIFY_LIVE] {
@@ -185,6 +189,10 @@ mod etc_weft_tests;
 #[cfg(test)]
 #[path = "deploy_scripts_settings_tests.rs"]
 mod settings_tests;
+
+#[cfg(test)]
+#[path = "deploy_scripts_names_tests.rs"]
+mod names_tests;
 
 #[cfg(test)]
 #[path = "deploy_scripts_live_tests.rs"]
