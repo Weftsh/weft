@@ -9,6 +9,8 @@
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
 export WEFT_E2E=${WEFT_E2E:-/tmp/weft-e2e}
+# As tools/e2e/up.sh finds the programs of the Postgres it starts, which is stopped here.
+PGBIN=${WEFT_POSTGRES_BIN:-$(ls -d /usr/lib/postgresql/*/bin 2> /dev/null | sort -V | tail -1)}
 # Addresses Weft takes for public ones: a server's, a webhook's receiver's, and one a name points at with nothing there.
 # Weft refuses every address kept for tests or documents, so these are of the block its tests take for servers
 # (95.217.0.0/24), which others have. This machine's own for as long as the walk runs, so that nothing sent to them
@@ -20,7 +22,7 @@ stop() { # <tree>: everything the walk started, and nothing else
   pkill -f "^node $tree/tools/e2e/acme.mjs" 2>/dev/null
   # Agents and routers go before the apps they would start again; down.sh does the rest.
   "$tree/tools/e2e/down.sh"
-  runuser -u postgres -- "$(ls -d /usr/lib/postgresql/*/bin | tail -1)/pg_ctl" -D /tmp/weft-e2e-pg/data -m fast -w -s stop 2>/dev/null
+  runuser -u postgres -- "$PGBIN/pg_ctl" -D /tmp/weft-e2e-pg/data -m fast -w -s stop 2>/dev/null
   # An agent finishes what it holds first, and would write its folder anew once that is moved away.
   for _ in $(seq 100); do pgrep -f "^$tree/target/debug/weft-" > /dev/null || break; sleep 0.2; done
   pkill -KILL -f "^$tree/target/debug/weft-" 2>/dev/null; sleep 0.5
