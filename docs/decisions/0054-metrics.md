@@ -25,7 +25,9 @@ does the control plane keep?
   (`cpu.stat` and `memory.current` on cgroup v2, `cpuacct.usage` and `memory.usage_in_bytes` on v1), which counts
   the page cache the app's files fill as well; a plain process's `/proc` (its resident set, and CPU time read in
   `USER_HZ` ticks of 10 ms). A runtime that cannot tell says nothing: containers made by an agent that is not
-  root have no cgroup to read.
+  root have no cgroup to read. Since 24 December 2026 it also sends the app's fullest instance: of its processes, the one
+  nearest its own limit when it looked, with the memory that one used without the file cache the kernel can take back,
+  and the limit (`Runtime::held_to`), so a person sees whether the figure may go down or must go up (decision 0257).
 - **The agent sends a minute each time it changes**, on its turn (at least every 20 seconds), so the minute in
   progress is seen as it goes; the control plane keeps one row per app, server and minute, the last sent. Without
   a fresh report from the router (decision 0035) it sends nothing, since a minute's requests are not known, and
@@ -40,9 +42,12 @@ does the control plane keep?
 - **Read with `metrics.get`** (`weft metrics <project>`, the MCP tool `get_metrics`): the project's minutes, its
   deployments' summed, or one deployment's (`--deployment`), the last hour unless asked for more, oldest first.
   Counts, bytes, CPU and memory add up across deployments and servers; a minute's p50 and p95 are the highest of
-  theirs, which is exact for an app on one server (every app in v1, decision 0024).
-- **Shown on the project's Metrics tab** in the dashboard: four figures for the period (requests and the bytes
-  sent, the share answered 5xx, the slowest minute's p95, the newest memory and the CPU used), requests per bar
+  theirs, which is exact for an app on one server (every app in v1, decision 0024). It says the fullest instance of the
+  deployment production serves now, that of the others routed now, and when: nothing of what is routed no more, whose
+  figures would say nothing of what runs, and nothing where no server measured one.
+- **Shown on the project's Metrics tab** in the dashboard: five figures for the period (requests and the bytes
+  sent, the share answered 5xx, the slowest minute's p95, the newest memory over the fullest instance and its limit,
+  the CPU used), requests per bar
   stacked by how they were answered over the slowest answers' p95, on one time axis (two charts, never two
   scales on one), and every minute in a table, over the last hour, six hours or day (60, 72 or 96 bars), read
   again every 20 seconds. Its colours are checked for colour-blind separation and contrast in both themes.

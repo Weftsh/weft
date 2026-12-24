@@ -49,6 +49,14 @@ async fn the_json_says_latency_and_memory(world: &mut Weft) {
     assert!(totals.memory_mb.is_some_and(|mb| mb > 0), "{}", outcome.stdout);
 }
 
+#[given(regex = r"^the newest deployment's app uses (\d+) MB of memory$")]
+async fn the_newest_deployments_app_uses(world: &mut Weft, used_mb: u64) {
+    let state = world.control_plane.as_ref().expect("the control plane is not running");
+    let project = state.projects().get(&weft_domain::TeamId::first(), "shop").await.unwrap();
+    let newest = state.deployments().list(&project.id).await.unwrap().revisions.remove(0);
+    world.memory.uses(newest.id.as_str(), used_mb);
+}
+
 #[then(expr = "the newest deployment's metrics show {string}")]
 async fn the_newest_deployments_metrics_show(world: &mut Weft, text: String) {
     let state = world.control_plane.as_ref().expect("the control plane is not running");
