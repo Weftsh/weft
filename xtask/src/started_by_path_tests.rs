@@ -1,4 +1,4 @@
-use super::{as_typed, shape};
+use super::{as_encoded, as_typed, shape};
 use crate::test_programs::program;
 use std::io::{BufRead, BufReader};
 use std::path::Path;
@@ -22,7 +22,6 @@ fn refuses_the_path_as_typed_beside_the_programs_own() {
         "if (import.meta.url === `file://${process.argv[1]}`) {",
         "const started = path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);",
         "if (\n  process.argv[1] ===\n  fileURLToPath(import.meta.url)\n) {",
-        "if (fs.realpathSync(process.argv[1]) === new URL(import.meta.url).pathname) {",
     ] {
         let line = 2 + guard.split("==").next().unwrap().matches('\n').count();
         assert_eq!(as_typed(&format!("const at = \"https://weft.sh\";\n{guard}\n")), [line], "{guard}");
@@ -45,13 +44,52 @@ fn passes_a_path_without_links_and_a_comparison_of_something_else() {
 }
 
 #[test]
+fn refuses_a_urls_pathname_as_the_path_of_a_file() {
+    for line in [
+        // As `tools/walk/stack.mjs` had it: nothing in it names what the program was started by.
+        "export const HERE = path.dirname(new URL(import.meta.url).pathname);",
+        ENCODED,
+        "if (fs.realpathSync(process.argv[1]) === new URL(import.meta.url).pathname) {",
+        "const page = readFileSync(new URL(\"./page (1).html\", import.meta.url).pathname);",
+        "const at = new URL(import.meta.url)\n  .pathname;",
+    ] {
+        assert_eq!(
+            as_encoded(&format!("const asked = new URL(request.url).pathname;\n{line}\n")),
+            [2],
+            "{line}"
+        );
+    }
+}
+
+#[test]
+fn passes_a_file_read_by_its_url_and_the_path_of_an_address() {
+    for line in [
+        "export const HERE = import.meta.dirname;",
+        "const at = fileURLToPath(new URL(\"../page.html\", import.meta.url));",
+        "const page = readFileSync(new URL(\"./page.html\", import.meta.url)); const at = new URL(request.url).pathname;",
+        "// new URL(import.meta.url).pathname",
+    ] {
+        assert_eq!(as_encoded(&format!("{line}\n")), Vec::<usize>::new(), "{line}");
+    }
+}
+
+#[test]
 fn names_the_file_and_the_line_and_passes_this_tree() {
     let dir = std::env::temp_dir().join(format!("xtask-started-by-path-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(dir.join("a.mjs"), format!("\n{DECODED}\n")).unwrap();
+    std::fs::write(
+        dir.join("a.mjs"),
+        format!("\n{DECODED}\n{ENCODED}\nconst at = new URL(import.meta.url).pathname;\n"),
+    )
+    .unwrap();
     let found = shape(&dir, &["a.mjs".to_owned()]);
     std::fs::remove_dir_all(&dir).unwrap();
-    assert!(matches!(found.as_slice(), [one] if one.starts_with("a.mjs:2: ")), "{found:?}");
+    // A line with both mistakes is named once: what to write instead mends both.
+    let begins = ["a.mjs:2: compares", "a.mjs:3: compares", "a.mjs:4: takes"];
+    assert!(
+        found.len() == 3 && found.iter().zip(begins).all(|(one, begin)| one.starts_with(begin)),
+        "{found:?}"
+    );
 
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
     assert_eq!(shape(root, &crate::scan::repo_files(root).unwrap()), Vec::<String>::new());
