@@ -3,6 +3,9 @@ import { test } from "node:test";
 
 import { keptAnswer, preload, read, type Round, roundAfter, waitedSince } from "./use-operation.ts";
 
+// A browser with the mark of its sign-in: without one, nothing kept is drawn (use-operation-teams.test.ts).
+Object.assign(globalThis, { document: { cookie: "weft_mark=m1" }, location: { protocol: "http:" } });
+
 /** A control plane whose answers the test gives, one request at a time, in the order they were sent. */
 function controlPlane() {
   const waiting: { url: string; answer: (body: unknown) => void }[] = [];
