@@ -32,7 +32,7 @@ impl Dns for RemovesOnly<'_> {
     }
 }
 
-fn taken_down(world: &World, project: &ProjectId) {
+pub(super) fn taken_down(world: &World, project: &ProjectId) {
     let (by, reason) = (TakenDownBy::Operator, "Phishing".to_owned());
     let takedown = Takedown { project: project.clone(), by, reason, at: NOW };
     block_on(world.abuse.take_down(&takedown)).unwrap();

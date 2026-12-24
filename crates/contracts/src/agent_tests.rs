@@ -115,3 +115,25 @@ fn an_agent_and_a_control_plane_a_release_apart_understand_each_other_about_the_
         AgentHello { edge_address: None, ..says }
     );
 }
+
+/// Where Weft has published a route's host (decision 0210) is read past by an agent and a router from before the field:
+/// a name none of them knows is put in its place here. A table without it is read, and written, as it was before.
+#[test]
+fn where_a_name_is_published_is_read_by_who_knows_it_and_past_by_who_does_not() {
+    const BEFORE: &str = r#"{"routes":[{"host":"shop.weft.app","project":"prj_1","revision":"rev_1","environment":"production"}]}"#;
+    let before: RoutingTable = serde_json::from_str(BEFORE).unwrap();
+    assert!(before.routes[0].published.is_empty());
+    assert_eq!(serde_json::to_string(&before).unwrap(), BEFORE, "byte for byte");
+
+    let at = json!(["95.217.0.1", "2001:db8::1"]);
+    let mut said: serde_json::Value = serde_json::from_str(BEFORE).unwrap();
+    said["routes"][0]["published"] = at.clone();
+    let read: RoutingTable = serde_json::from_value(said.clone()).unwrap();
+    let addresses = ["95.217.0.1", "2001:db8::1"].map(|a| a.parse::<core::net::IpAddr>().unwrap());
+    assert_eq!(read.routes[0].published, addresses);
+    assert_eq!(serde_json::to_value(&read).unwrap(), said);
+
+    let mut later: serde_json::Value = serde_json::from_str(BEFORE).unwrap();
+    later["routes"][0]["published_of_a_later_release"] = at;
+    assert_eq!(serde_json::from_value::<RoutingTable>(later).unwrap(), before);
+}

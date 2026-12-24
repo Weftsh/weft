@@ -88,6 +88,7 @@ mod moving_target;
 mod moving_undrain;
 mod moving_words;
 pub mod names;
+mod names_recorded;
 pub mod networks;
 mod offers;
 pub mod offline;

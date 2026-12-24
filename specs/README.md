@@ -578,6 +578,9 @@ name, so it says what nobody published. In `CertificateOrdersMC.must-fail-unreco
 something at the provider records: the control plane that made the name dies before it does, every later pass finds
 nothing to change, and the name has no word for good.
 
+The control plane is held to it by `crates/application/src/names_recorded_tests.rs` (a pass cut off, a name refused, two
+control planes) and `bins/control-plane/src/names_rest_tests.rs` (their loops wake each other, and come to rest).
+
 Not claimed, because it does not hold: that the word is never out of date. A pass that read before another control plane
 wrote records what it knows, and the next pass puts it right. Not modelled: several servers that ask for one name, each
 of which counts its own orders; wildcard certificates; renewals, which go by no word; a router started again, which

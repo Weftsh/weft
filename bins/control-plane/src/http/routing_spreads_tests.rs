@@ -78,6 +78,7 @@ fn route(host: &str, revision: &str, environment: RouteEnvironment) -> HostRoute
         moving: None,
         spread_from: None,
         servers: Vec::new(),
+        published: Vec::new(),
     }
 }
 

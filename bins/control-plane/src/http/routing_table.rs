@@ -22,6 +22,7 @@ use super::failure::Failure;
 use super::routing_calls::calls;
 use super::routing_edge::EdgeParts;
 use super::routing_moves::Parts;
+use super::routing_published::mark_published;
 use super::routing_routers::{forwarding, routers};
 use super::routing_spreads::{SpreadParts, team_spreads};
 use crate::state::{AppState, Stores};
@@ -108,6 +109,7 @@ pub(super) async fn table_for<S: Stores>(
     let Sorted { mut routes, private, mut elsewhere, live_of } = sorted;
     on_domains(domains, &projects, &live_of, (edge.passes(), &parts), &mut routes, &mut elsewhere);
     spreads.mark(&mut routes);
+    mark_published(state, team, &mut routes).await?;
     let networks = state.networks.of_team(team).await.map_err(unavailable)?;
     // For a table no server asks for they are read only for a team with a network, which carries calls between them.
     if asking.is_none() && !networks.is_empty() {
@@ -231,6 +233,7 @@ impl Sorted {
                 moving,
                 spread_from: None,
                 servers: Vec::new(),
+                published: Vec::new(),
             });
         }
         if let Some(live) = &list.production {
@@ -274,6 +277,7 @@ fn on_domains(
                 moving: moving.clone(),
                 spread_from: None,
                 servers: Vec::new(),
+                published: Vec::new(),
             });
         }
     }
