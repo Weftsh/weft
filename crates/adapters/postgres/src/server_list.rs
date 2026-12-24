@@ -7,7 +7,7 @@ use weft_domain::{
 };
 use weft_ports::{CloudStoreError, ServerStoreError};
 
-use crate::app_states::{WordRow, word_rows};
+use crate::app_states::{WordRow, word_columns, word_order, word_rows};
 use crate::clouds::cloud_server_columns;
 use crate::gathered::{gathered, gathered_by_name, of_the_team, rows};
 use crate::moves::{MoveRow, in_flight, move_columns};
@@ -73,12 +73,7 @@ const LIST: &str = concat!(
         "id"
     ),
     ", ",
-    gathered!(
-        "server, at, tls, project, revision, awake, last_visit, freeze_after_seconds, stands_in_for, \
-         stands_in_failed",
-        concat!("(", word_rows!(), ") words"),
-        "server COLLATE \"C\", project COLLATE \"C\", revision COLLATE \"C\""
-    ),
+    gathered!(word_columns!(), concat!("(", word_rows!(), ") words"), word_order!()),
     ", ",
     gathered!("server, at, body", "server_hygiene WHERE team = $1 AND at >= $3", "server COLLATE \"C\""),
 );
