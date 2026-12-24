@@ -19,8 +19,9 @@
 (*                                                                         *)
 (* Pushes go on for ever, or stop for good at any moment. Commits are      *)
 (* numbered from the oldest that still matters: one whose runs have ended  *)
-(* and that is live, older than what is live, or refused by CI is          *)
-(* forgotten, and the rest move down by one.                               *)
+(* is forgotten when it is live or older than what is live, when CI        *)
+(* refused it, or when CI passed on a newer one, and the rest move down by *)
+(* one. So any number of pushes may come before a deploy ends.             *)
 (*                                                                         *)
 (* Variant "safe": CI on main lets the run that is going end, and keeps    *)
 (* the newest push waiting; every commit's build is a group of its own;    *)
@@ -28,8 +29,9 @@
 (* queue. The broken ones each change one thing: with "cancels" a push     *)
 (* ends the CI run that is going; with "builds" it ends the build that is  *)
 (* going; with "queue" every Deploy run takes its place in the queue       *)
-(* before it looks whether CI passed; with "older" the deploy does not     *)
-(* look at what is live.                                                   *)
+(* before it looks whether CI passed; with "supersede" a Deploy run ends   *)
+(* the one that is going; with "older" the deploy does not look at what is *)
+(* live.                                                                   *)
 (***************************************************************************)
 EXTENDS Naturals
 
@@ -128,8 +130,10 @@ EndBuild(c) ==
     /\ \E end \in {"built", "failed"} : build' = [build EXCEPT ![c] = end]
     /\ UNCHANGED <<pushed, stopped, ci, deploys, live, again, cut, wentBack, owed>>
 
+\* With "supersede" the run that is going is cancelled for the one that waits, and puts nothing live.
 StartDeploy ==
-    /\ deploying = 0 /\ waits # 0
+    /\ deploying = 0 \/ Variant = "supersede"
+    /\ waits # 0
     /\ deploying' = waits /\ waits' = 0
     /\ UNCHANGED <<pushed, stopped, ci, build, live, again, cut, wentBack, owed>>
 
@@ -145,22 +149,27 @@ EndDeploy ==
     /\ owed' = IF live' >= owed THEN 0 ELSE owed
     /\ UNCHANGED <<pushed, stopped, ci, build, waits, again, cut>>
 
-\* The oldest commit matters no more: nothing of it runs or waits, and nobody waits for it to be live.
-Forget ==
-    /\ pushed > 0 /\ 1 \notin {ciGoing, ciWaits, deploying, waits} /\ build[1] # "building"
-    /\ passed[1] => live >= 1
-    /\ LET Down(c) == IF c = 0 THEN 0 ELSE c - 1 IN
+\* A commit matters no more, whichever it is: nothing of it runs or waits, nobody waits for it to be live, and it is not
+\* live, unless it is the oldest. If CI passed on it, it or a newer one is live, or it was not red and CI passed on a
+\* newer one, which then says all it did. So pushes never have to wait for a deploy, and a queue in which newer commits
+\* keep a deploy from ending is caught (must-fail-supersede). The commits after it move down by one.
+Forget(c) ==
+    /\ c <= pushed /\ c \notin {ciGoing, ciWaits, deploying, waits, owed} /\ build[c] # "building"
+    /\ live = c => c = 1
+    /\ passed[c] => \/ live >= c
+                    \/ build[c] # "failed" /\ \E d \in (c + 1)..pushed : passed[d]
+    /\ LET Down(d) == IF d < c THEN d ELSE d - 1 IN
         /\ pushed' = pushed - 1
         /\ ciGoing' = Down(ciGoing) /\ ciWaits' = Down(ciWaits)
         /\ deploying' = Down(deploying) /\ waits' = Down(waits)
         /\ live' = Down(live) /\ owed' = Down(owed)
-    /\ passed' = [c \in All |-> IF c < Commits THEN passed[c + 1] ELSE FALSE]
-    /\ build' = [c \in All |-> IF c < Commits THEN build[c + 1] ELSE "none"]
+    /\ passed' = [d \in All |-> IF d < c THEN passed[d] ELSE IF d < Commits THEN passed[d + 1] ELSE FALSE]
+    /\ build' = [d \in All |-> IF d < c THEN build[d] ELSE IF d < Commits THEN build[d + 1] ELSE "none"]
     /\ UNCHANGED <<stopped, again, cut, wentBack>>
 
 Next ==
-    \/ Push \/ Stop \/ StartCi \/ EndCi \/ StartDeploy \/ EndDeploy \/ Forget
-    \/ \E c \in All : Again(c) \/ EndBuild(c)
+    \/ Push \/ Stop \/ StartCi \/ EndCi \/ StartDeploy \/ EndDeploy
+    \/ \E c \in All : Again(c) \/ EndBuild(c) \/ Forget(c)
 
 \* What was started ends, and what waits starts. Whether anyone pushes, or stops, is open.
 Fairness ==
