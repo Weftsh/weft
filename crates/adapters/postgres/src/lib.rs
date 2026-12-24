@@ -17,6 +17,7 @@ mod challenges;
 mod changes;
 mod clouds;
 mod connections;
+mod deleted_branches;
 mod deployments;
 mod deployments_removed;
 mod deployments_row;
@@ -46,6 +47,7 @@ mod migrate;
 mod moves;
 mod networks;
 mod pool;
+mod prepared;
 mod project_deletion;
 mod project_deployments;
 mod project_list;
@@ -75,6 +77,7 @@ mod uptime;
 mod webhook_outbox;
 mod webhooks;
 
+use std::sync::Arc;
 use std::time::Duration;
 
 pub use changes::PgChangeFeed;
@@ -88,6 +91,8 @@ pub use server_list::ServerList;
 pub use shares::Shares;
 use sqlx::Connection;
 use sqlx::postgres::PgPoolOptions;
+use tokio::sync::watch;
+use tokio::task::JoinSet;
 pub use trouble::Trouble;
 use weft_domain::Timestamp;
 
@@ -99,6 +104,8 @@ pub struct PgStores {
     /// The same, for deploys to go live under.
     deploy_locks: locks::Locks,
     shares: Shares,
+    /// What opens the connections that are kept and replaces the old ones, for as long as these stores are there.
+    _keeps: Arc<JoinSet<()>>,
 }
 
 /// How long the pool waits, and keeps a connection.
@@ -107,7 +114,7 @@ pub(crate) struct Times {
     /// How long a call waits for a connection of the pool, and for a lock another call holds in Postgres, before it is
     /// refused: a request that cannot be answered says so while its caller still waits.
     gives_up: Duration,
-    /// How old a connection grows before it is closed as it is given back.
+    /// How old a connection grows before it is closed as it is given back, by a caller or by `prepared::look_after`.
     lives: Duration,
     /// How long after its last use a connection is handed out without being asked whether it is still there.
     trusted: Duration,
@@ -164,26 +171,39 @@ impl PgStores {
                 Box::pin(async move {
                     // sqlx asks too, right after, and without a limit: a silent one would keep its place in the pool.
                     answered(times.gives_up / 4, connection.ping()).await?;
-                    Ok(was.age <= times.lives)
+                    if was.age > times.lives {
+                        return Ok(false);
+                    }
+                    answered(times.gives_up / 4, prepared::again(connection)).await?;
+                    Ok(true)
                 })
             });
-        // Set once connected, not as it connects: poolers in front of a database refuse start-up settings.
+        // Every connection but the one that migrates waits for the schema its statements are prepared against.
+        let (migrated, schema) = watch::channel(false);
         let options = options.after_connect(move |connection, _| {
+            let mut schema = schema.clone();
             Box::pin(async move {
-                sqlx::query("SELECT set_config('lock_timeout', $1, false)")
-                    .bind(times.gives_up.as_millis().to_string())
-                    .execute(connection)
-                    .await
-                    .map(|_| ())
+                // Where it never comes, the start failed, and nobody is handed this connection.
+                if prepared::migrates() || schema.wait_for(|there| *there).await.is_err() {
+                    return Ok(());
+                }
+                prepared::open(connection, times.gives_up).await
             })
         });
-        // One connection is enough to start with; the pool opens the others it keeps meanwhile.
+        // One connection is enough to start with. The others that are kept are opened while it migrates, and ready right
+        // after. Never before it is there: where the database allows few, they would have them all and wait for it.
         let pool = options.connect_lazy(url)?;
-        drop(pool.acquire().await?);
+        let mut first = prepared::MIGRATES.scope((), pool.acquire()).await?;
+        let mut keeps = prepared::beside(&pool, shares.kept().saturating_sub(1));
+        migrate::migrate(&mut first, times.gives_up).await?;
+        migrated.send_replace(true);
+        prepared::open(&mut first, times.gives_up).await?;
+        // Now and not in a task of its own, as dropping it would: the first call finds it there.
+        first.return_to_pool().await;
+        keeps.spawn(prepared::look_after(pool.clone(), times.lives));
         let pool = Connections::new(pool, times.gives_up);
-        migrate::migrate(&pool).await?;
         let (locks, deploy_locks) = locks::Locks::sharing(&pool, shares);
-        Ok(Self { pool, locks, deploy_locks, shares })
+        Ok(Self { pool, locks, deploy_locks, shares, _keeps: Arc::new(keeps) })
     }
 }
 
@@ -230,6 +250,9 @@ mod tests_idle_connections;
 #[cfg(test)]
 #[path = "tests_jobs_beside.rs"]
 mod tests_jobs_beside;
+#[cfg(test)]
+#[path = "tests_prepared.rs"]
+mod tests_prepared;
 #[cfg(test)]
 #[path = "tests_silent_connections.rs"]
 mod tests_silent_connections;

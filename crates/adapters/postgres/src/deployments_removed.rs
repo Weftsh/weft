@@ -41,16 +41,15 @@ impl PgStores {
         Ok(named.iter().filter(|id| removed.contains(id.as_str())).cloned().collect())
     }
 
-    /// One transaction. The deployments are written before the alias, as a project's deletion does, so neither waits for
-    /// the other in a circle.
+    /// In the transaction `tx`, which its caller commits. The deployments are written before the alias, as a project's
+    /// deletion does, so neither waits for the other in a circle.
     pub(crate) async fn mark_removed(
-        &self,
+        tx: &mut sqlx::PgConnection,
         project: &ProjectId,
         branch: &str,
         newest: Option<&RevisionId>,
         removed: &Removed,
     ) -> Result<Vec<RevisionId>, DeploymentStoreError> {
-        let mut tx = self.pool.begin().await.map_err(unavailable)?;
         let mut up_to: Option<i64> = None;
         if let Some(newest) = newest {
             let found = sqlx::query_scalar(
@@ -87,7 +86,6 @@ impl PgStores {
             .execute(&mut *tx)
             .await
             .map_err(unavailable)?;
-        tx.commit().await.map_err(unavailable)?;
         Ok(ids)
     }
 }

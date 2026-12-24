@@ -1,5 +1,8 @@
 // What a token held to one project's previews reaches, whichever words a request puts the rest in, and that a request
 // is read once: what its scope is judged by is what is done (decisions 0030, 0031, 0042).
+// Covers: bins/control-plane/src/{scopes,idempotency,readers} crates/*/src/idempotency
+// Covers: crates/adapters/postgres/src/{idempotency,project_scopes} crates/application/src/{agent_tokens,env_edit}
+// Covers: crates/domain/src/{agent_token,client_access} crates/contracts/src/{read_only,effect,mcp_request}
 import { agentWith } from "../over-mcp.mjs";
 import { activityOf } from "../reports.mjs";
 import { newcomer } from "../team.mjs";

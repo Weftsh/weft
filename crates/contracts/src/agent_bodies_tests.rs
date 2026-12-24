@@ -59,6 +59,7 @@ fn hello() -> AgentHello {
         runs: true,
         builds_ahead: true,
         takes_folders: true,
+        takes_memory: true,
         spreads: true,
         plain_processes: true,
         router_key: Some("ed25519:0f".into()),

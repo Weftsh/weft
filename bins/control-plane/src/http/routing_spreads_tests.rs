@@ -77,6 +77,7 @@ fn route(host: &str, revision: &str, environment: RouteEnvironment) -> HostRoute
         freeze_after_seconds: None,
         moving: None,
         spread_from: None,
+        memory_mb: None,
         servers: Vec::new(),
         published: Vec::new(),
     }

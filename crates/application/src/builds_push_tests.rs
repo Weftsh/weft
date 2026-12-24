@@ -1,5 +1,7 @@
 //! What a push deploys (decision 0032), and what GitHub said of it that the deploy keeps (decision 0142).
 
+use weft_ports::DeletedBranches;
+
 use super::*;
 
 #[path = "builds_unbuilt_tests.rs"]
@@ -31,6 +33,19 @@ fn deploys_a_pushed_commit_once_however_often_it_is_delivered() {
             .unwrap()
             .is_some()
     );
+}
+
+/// `PushAdds` of `specs/tla/PreviewRemoval.tla`: a deletion written down while the push asked GitHub for its pull request.
+#[test]
+fn a_pushed_deployment_calls_off_the_removal_of_its_branch() {
+    let world = World::new();
+    let said = GitHubIds::default;
+    let push = |commit| block_on(world.builds().deploy_push(&project(), "feature/x", commit, said(), None));
+    push(PUSHED).unwrap().expect("a deploy");
+    let shop = project().id;
+    block_on(world.deployments.branch_deleted(&shop, "feature/x", Timestamp::from_millis(9))).unwrap();
+    push(NEXT).unwrap().expect("a deploy");
+    assert!(block_on(world.deployments.waiting_removals(&shop)).unwrap().is_empty());
 }
 
 #[test]

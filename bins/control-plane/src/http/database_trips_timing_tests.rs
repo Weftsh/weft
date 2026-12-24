@@ -40,6 +40,8 @@ async fn ask(app: &Router, method: Method, path: &str, key: &str, body: Option<V
 
 #[tokio::test]
 async fn an_answer_and_its_event_say_the_statements_postgres_saw_and_none_of_their_words() {
+    // The pool opens connections beside the calls.
+    weft_testkit::heard_on_every_thread();
     let relay = Relay::to(&new_database("timing").await).await;
     let analytics = RecordingAnalytics::default();
     let app = router(plane(&relay.url).await.with_analytics(analytics.clone()));

@@ -38,3 +38,10 @@ Feature: The dashboard: marketplace catalog while Neon is Coming soon
     Then axe finds nothing wrong at desktop and phone widths
     When I press "Change bucket for shop-db"
     Then the form for where "shop-db" is backed up is open
+
+  Scenario: A service leads to each project linked to it, however short the project's name
+    Given the team has the service "shop-db" linked to "ui"
+    When I open the marketplace signed in as "octocat"
+    Then "shop-db" leads to the variables of "ui"
+    And axe finds nothing wrong at desktop and phone widths
+    And nothing scrolls sideways on a phone

@@ -1,7 +1,8 @@
 //! Weft's Rust rule pack (`.unslop/`, decision 0130): clippy's settings, and ast-grep's rules over the syntax tree for
 //! what a lint over one expression cannot see, such as a value named as a secret in a log line, or a lock taken in an
-//! `if let`'s condition and again in its block. Each rule is tested against its cases, then every Rust file is read:
-//! a third of a second for the whole tree, so it runs with the static checks, before each commit and in every run.
+//! `if let`'s condition and again in its block. Each rule is tested against its cases, then every Rust, TypeScript,
+//! JavaScript and Python file is read, with the rules of its own language: seconds for the whole tree, so it runs with
+//! the static checks, before each commit and in every run.
 
 use std::path::Path;
 use std::process::Command;
@@ -19,7 +20,7 @@ const CONFIG: &str = ".unslop/sgconfig.yml";
 const RULES: &str = ".unslop/ast-grep/rules";
 const CASES: &str = ".unslop/ast-grep/tests";
 
-/// Tests the rules against their cases, then reads every Rust file with them: what a rule finds fails the gate.
+/// Tests the rules against their cases, then reads every file in a language that has any: what a rule finds fails the gate.
 pub(crate) fn check(root: &Path, mode: Mode) -> Result {
     let bare = untested(&stems(&root.join(RULES))?, &stems(&root.join(CASES))?);
     if !bare.is_empty() {
@@ -40,8 +41,8 @@ pub(crate) fn check(root: &Path, mode: Mode) -> Result {
     if scanned.success() {
         return Ok(());
     }
-    Err("a rule of the Rust pack found the code above: change it, or put `// ast-grep-ignore: <rule>` on the line \
-         before with why (decision 0130)"
+    Err("a rule of the pack found the code above: change it, or put `// ast-grep-ignore: <rule>` (in Python \
+         `# ast-grep-ignore: <rule>`) on the line before with why (decision 0130)"
         .into())
 }
 

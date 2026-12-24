@@ -1,5 +1,9 @@
 // Connections that outlive the request they began as (a WebSocket, a stream of events), closed when who opened them is
 // let in no more; and what one visitor may hold of a server: readers of a log, connections.
+// Covers: bins/router/src/{let_in,connections,admitted,signed_pass,watched,whole_log,meter}
+// Covers: bins/agent/src/{held,last_words,restarts,whole_log} crates/domain/src/{held,share_links}
+// Covers: crates/*/src/{share_links,bypass} bins/control-plane/src/http/{share_links,bypass}
+// Covers: crates/contracts/src/whole_log
 import FS from "node:fs";
 import net from "node:net";
 import { address, api, area, check, commit, deploy, done, E, equal, git, hostOf, includes, PATIENCE, push, put, quietly, repo, serves, sleep, step, until, visit, weft, write } from "../lib.mjs";

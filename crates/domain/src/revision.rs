@@ -1,6 +1,8 @@
 //! A revision: one immutable build of a project at one commit. Deploys create them; promote and rollback
 //! only move the production alias between them.
 
+use std::time::Duration;
+
 use crate::alias::{ProductionAlias, RevisionStatus};
 use crate::env::EnvTarget;
 use crate::ids::{ProjectId, RevisionId};
@@ -48,6 +50,12 @@ pub struct Removed {
     pub at: Timestamp,
     /// Who asked: a person's login, or `github` for a branch deleted there.
     pub by: String,
+}
+
+impl Removed {
+    /// How long the preview of a branch deleted on GitHub stays (decision 0258): a link in a merged pull request is
+    /// opened a while longer.
+    pub const AFTER_ITS_BRANCH: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 }
 
 impl Revision {

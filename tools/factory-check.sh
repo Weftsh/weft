@@ -1,13 +1,13 @@
 #!/bin/sh
 # Whether a pull request may merge (decisions 0242, 0256): its newest commit was used by QA and read by the reviewer, and
-# both passed it, or passed one that only merges of `main` came after, each as git makes it by itself. A change to the
-# rules, the checks or the pipeline was also called sound by the reviewer. No person is waited for. A label alone is not
+# both passed it, or passed one that only merges of `main` came after, each as git makes it by itself. What the merger
+# wants the reviewer to call sound was called so (tools/factory/merge.py). No person is waited for. A label alone is not
 # enough, because it stays on when somebody pushes again. A refusal here is not a fault in the code.
 # It asks GitHub itself, so that a test sees what it does when GitHub does not answer. Each answer goes to a file by a
 # command of its own: `set -e` stops at one that fails, and does not see a `$(gh ...)` that fails inside another command.
 # Usage: tools/factory-check.sh <number of the pull request> <folder for the answers>
-# Needs `gh`, `jq` and GITHUB_REPOSITORY, and for a verdict on an earlier commit git 2.41, python3 and a checkout, which
-# it runs at the root of.
+# Needs `gh`, `jq`, python3, GITHUB_REPOSITORY and tools/factory/merge.py below the folder it runs in, and for a verdict on
+# an earlier commit git 2.41 and a checkout there.
 set -eu
 number=${1:?usage: tools/factory-check.sh <number> <folder>}
 dir=${2:?usage: tools/factory-check.sh <number> <folder>}
@@ -37,10 +37,21 @@ if [ "$(jq -r '.head.ref | startswith("claude/revert-")' "$dir/pull.json")" = tr
     gh api "$repo/commits/$before" > "$dir/before.json"
   fi
 fi
+# What the changed files ask for, by the function the merger asks: two lists did differ. Without an answer nothing merges.
+if ! python3 -I -B -c 'import json, sys
+sys.path.insert(0, "tools/factory")
+import merge
+pull, pages = (json.load(open(path, encoding="utf-8")) for path in sys.argv[1:])
+asked = merge.asked_of([file for page in pages for file in page], pull["changed_files"])
+print(json.dumps({"sound": dict(asked["sound"]), "migration": bool(asked["migration"])}))' \
+  "$dir/pull.json" "$dir/files.json" > "$dir/asked.json" 2> "$dir/why" || [ ! -s "$dir/asked.json" ]; then
+  echo "::error::What the changed files ask for could not be found out: $(tail -n 1 "$dir/why")"
+  exit 1
+fi
 : > "$dir/counts"
 answer() {
   jq -rn --rawfile counts "$dir/counts" --slurpfile pull "$dir/pull.json" --slurpfile comments "$dir/comments.json" \
-    --slurpfile files "$dir/files.json" --slurpfile people "$dir/people.json" \
+    --slurpfile asked "$dir/asked.json" --slurpfile people "$dir/people.json" \
     --slurpfile head "$dir/head.json" --slurpfile before "$dir/before.json" '
   def by_an_agent: (.performed_via_github_app.slug? // "") == "claude";
   # By what they may do here: author_association depends on who asks, and calls a member CONTRIBUTOR to a workflow.
@@ -54,21 +65,9 @@ answer() {
       | {pass: (first_line | endswith("PASS")), commit: ([scan("Commit `([0-9a-f]{40})`")[0]][0]),
           sound: ([lines[] | select(startswith("Architecture:"))] | unique == ["Architecture: sound"])}] | last;
   $pull[0] as $pr | $pr.head.sha as $commit | [$pr.labels[].name] as $labels
-  # Every path it touches, the old one of a file that moved too. GitHub lists 3000 files and no more: a list that is
-  # short of what the pull request counts may leave anything out.
-  | [$files[0][][] | .filename, (.previous_filename // empty)] as $paths
-  | (([$files[0][][]] | length) != $pr.changed_files) as $cut
-  | def touches($pattern): $cut or any($paths[]; test($pattern));
   # The commits a verdict may name: the newest, and what `still_counts` found. A data migration was tested on the `main` of
   # that day, so there only the newest counts, as for the merger.
-  [$commit, (if touches("(^|/)migrations/") then empty else $counts | split("\n")[] end)] as $current |
-  # What agents work by, what holds a change to it, and what CI and a deploy run. The two left out first are lists that
-  # a change adds its own line to.
-  touches("^(?!docs/working/known-fixes\\.md$|\\.github/cla-signatures\\.txt$)("
-    + "(CLAUDE|AGENTS|REVIEW)\\.md$|architecture\\.json$|(rustfmt|rust-toolchain)\\.toml$|\\.semgrepignore$"
-    + "|web/(eslint\\.config\\.mjs|[^/]+/playwright\\.config\\.ts)$"
-    + "|(docs/working|\\.claude|\\.cargo|\\.config|\\.githooks|\\.github|\\.semgrep|\\.unslop|xtask|tools/(lib|factory))/|tools/[^/]+\\.sh$"
-    + "|tools/walk/[^/]+$)") as $rules
+  | [$commit, (if $asked[0].migration then empty else $counts | split("\n")[] end)] as $current
   # Whether it is a revert whose tree is what `main` held before its newest merge. What is not known for sure is not one,
   # and goes the way of any other change: this only ever adds a way in, and never takes the one by the verdicts away.
   | [$head[0], $before[0] | .commit.tree.sha? // "" | select(test("^[0-9a-f]{40}$"))] as $trees
@@ -78,11 +77,11 @@ answer() {
         elif any($current[]; . == $v.commit) | not then "\($who) looked at an older commit"
         elif $v.pass | not then "\($who) found something to fix" else empty end;
   if $labels | index("review-pass") | not then "no: it has no review-pass label yet"
-  elif $exact and (touches("(^|/)migrations/") | not) then "yes: it undoes the newest merge and nothing else"
+  elif $exact and ($asked[0].migration | not) then "yes: it undoes the newest merge and nothing else"
   else [wants("TEST VERDICT"; "QA"), wants("VERDICT"; "the reviewer")] as $missing
     | if $missing != [] then "no: " + ($missing | join(", and "))
-      elif $rules and (verdict("VERDICT").sound | not) then
-        "no: it changes the rules, the checks or the pipeline, and the reviewer did not write `Architecture: sound`"
+      elif $asked[0].sound != {} and (verdict("VERDICT").sound | not) then
+        "no: it changes \($asked[0].sound | keys | join(", and ")), and the reviewer did not write `Architecture: sound`"
       else "yes: QA and the reviewer passed this commit, or one that only `main` was merged into since" end
   end'
 }

@@ -1,5 +1,10 @@
 // Signing in on the way to somewhere, in a browser that holds each page to its policy: from a terminal, by this `weft`
 // and by an older one, and from a preview of a team that has asked the person onto it.
+// Covers: bins/cli/src/login
+// Covers: bins/control-plane/src/http/{sign_in,cli_login,preview_sign_in,page_policy,codes,cookies,canonical}
+// Covers: crates/domain/src/{session,cookie_site,cli_code} crates/application/src/invitations
+// Covers: crates/adapters/postgres/src/invitations web/dashboard/src/{sign-in,sign-in-preview}
+// Covers: bins/control-plane/src/cookie_reach
 import fs from "node:fs";
 import net from "node:net";
 import { area, ask, check, CP, deploy, done, equal, git, hostOf, includes, lacks, notHere, PATIENCE, push, quietly, repo, run, sleep, step, W, weft, write } from "../lib.mjs";

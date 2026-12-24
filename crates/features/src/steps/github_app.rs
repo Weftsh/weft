@@ -203,6 +203,7 @@ async fn the_server_claims(world: &mut Weft, name: String) {
         runs: false,
         builds_ahead: false,
         takes_folders: false,
+        takes_memory: false,
         spreads: false,
         plain_processes: false,
         router_key: None,
@@ -251,6 +252,16 @@ async fn the_app_pushes(world: &mut Weft, branch: String, commit: String, repo: 
     let id = app(world).installed[&owner];
     let payload = serde_json::json!({
         "ref": format!("refs/heads/{branch}"), "after": commit, "deleted": false,
+        "repository": { "full_name": repo }, "installation": { "id": id },
+    });
+    deliver_event(world, "push", payload, WEBHOOK_SECRET).await;
+}
+
+#[when(regex = r#"^the App delivers the deletion of branch "([^"]+)" to (\S+)$"#)]
+async fn the_app_deletes_a_branch(world: &mut Weft, branch: String, repo: String) {
+    let id = app(world).installed[repo.split('/').next().unwrap_or_default()];
+    let payload = serde_json::json!({
+        "ref": format!("refs/heads/{branch}"), "after": "0".repeat(40), "deleted": true,
         "repository": { "full_name": repo }, "installation": { "id": id },
     });
     deliver_event(world, "push", payload, WEBHOOK_SECRET).await;

@@ -1,5 +1,7 @@
 // Where a deployment runs that no server can build again, and one that another server built ahead: a preview made from a
 // folder, which is not promoted, and a team whose builds are made on a server of their own and handed over in its bucket.
+// Covers: crates/application/src/{prebuilds,only_builds,build_place} crates/domain/src/prebuild
+// Covers: bins/agent/src/{ahead,shipping} bins/cli/src/ahead crates/contracts/src/work_needs
 import fs from "node:fs";
 import { address, area, ask, built, deploy, done, equal, heard, includes, put, quietly, repo, SCRATCH, sleep, step, until, weft, write } from "../lib.mjs";
 import { newcomer, server } from "../team.mjs";

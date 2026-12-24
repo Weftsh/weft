@@ -545,7 +545,7 @@ def verdicts(repo, pull, main, account):
         if any(found and found["pass"] and found["sha"] not in (None, head) for _, found in said):
             files = every(f"repos/{repo}/pulls/{pull['number']}/files")
             # GitHub lists 3000 files and no more.
-            if len(files) < 3000 and not any("/migrations/" in path for file in files for path in merge.paths(file)):
+            if len(files) < 3000 and not any(map(merge.is_migration, files)):
                 counts = merge.only_main_after(head, main)
     except (Failed, merge.Failed, LookupError, TypeError, ValueError) as why:
         cannot = f"its verdicts could not be read ({' '.join(str(why).split())[:200]})"

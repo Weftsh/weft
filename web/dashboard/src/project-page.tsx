@@ -37,7 +37,7 @@ function Uptime({ name }: { name: string }) {
       <summary
         title={said.title}
         aria-label={`${said.text}: show why`}
-        className="inline-flex cursor-pointer list-none rounded-full focus-visible:outline-2 [&::-webkit-details-marker]:hidden"
+        className="inline-flex cursor-pointer py-px list-none rounded-full focus-visible:outline-2 [&::-webkit-details-marker]:hidden"
       >
         <Badge tone={said.tone}>{said.text} ▾</Badge>
       </summary>
@@ -80,7 +80,7 @@ function Facts({ project }: { project: Project }) {
 function Header({ name, project }: { name: string; project: Project | undefined }) {
   return (
     <div className="grid min-w-0 gap-1 overflow-hidden">
-      <a href="/" className="text-sm text-muted-foreground hover:text-foreground">
+      <a href="/" className="py-0.5 text-sm text-muted-foreground hover:text-foreground">
         ← Projects
       </a>
       <h1 className="min-w-0 break-all font-mono text-2xl font-semibold tracking-tight">{name}</h1>

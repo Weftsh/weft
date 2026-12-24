@@ -12,7 +12,8 @@ use tokio::sync::watch;
 /// The one start-up message each connection sends, by its protocol number; what comes before it only asks for encryption.
 const STARTUP: i32 = 3 << 16;
 
-/// The one statement a pool's connection runs as it is opened, which is no call's: the pool opens some by itself.
+/// The statement a pool's connection runs first and last as it is opened. Neither it nor what comes between is a call's:
+/// the pool opens some by itself, and hands none out before.
 const OPENING: &str = "SELECT set_config('lock_timeout', $1, false)";
 
 /// How often a connection is asked as it is given back: by the adapter, which waits only so long for the answer, and
@@ -48,6 +49,8 @@ impl Counted {
 struct Connection {
     statements: HashMap<Vec<u8>, String>,
     said: Option<Trip>,
+    /// How often it is still to run `OPENING` until it is open.
+    opening: u8,
     /// The pings it is given back with that are still to come, none while no caller has it.
     owed: u8,
     /// How many connections a caller has.
@@ -56,11 +59,14 @@ struct Connection {
 
 impl Connection {
     fn new(all_out: watch::Sender<usize>) -> Self {
-        Self { statements: HashMap::new(), said: None, owed: 0, all_out }
+        Self { statements: HashMap::new(), said: None, opening: 2, owed: 0, all_out }
     }
 
     fn trip(&mut self, trip: Trip, counted: &mut Counted) {
-        if matches!(&trip, Trip::Prepared(words) | Trip::Ran(words) if words == OPENING) {
+        if self.opening > 0 {
+            if matches!(&trip, Trip::Ran(words) if words == OPENING) {
+                self.opening -= 1;
+            }
             return;
         }
         counted.trips.push(trip);
@@ -288,7 +294,14 @@ pub(super) async fn run(url: &str, statement: &str) {
 async fn a_known_number_of_statements_gives_that_number() {
     let relay = Relay::to(&new_database("relay").await).await;
     let mut client = Client::connect(&relay.url).await;
-    assert_eq!(relay.take(), Counted::default(), "connecting runs no statement");
+    client.send(&[(b'P', &format!("last\0{OPENING}\0\0\0")), (b'S', "")]).await;
+    let ten = "\0last\0\0\0\0\x01\0\0\0\x0210\0\0";
+    for statement in ["first\0SELECT 0\0\0\0", "second\0SELECT 0\0\0\0"] {
+        client.send(&[(b'B', ten), (b'E', "\0\0\0\0\0"), (b'S', "")]).await;
+        assert_eq!(relay.take(), Counted::default(), "what opens a connection is no call's");
+        client.send(&[(b'P', statement), (b'S', "")]).await;
+    }
+    assert_eq!(relay.take().trips.len(), 1, "the second was prepared once it was open");
 
     let run = |statement: &str| format!("\0{statement}\0\0\0\0\0\0\0");
     let (one, two) = (run("one"), run("two"));
