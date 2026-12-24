@@ -96,6 +96,20 @@ and passes only when each of these does:
   does not do today; what is not built yet is said to be, where it is read first.
 - **It is as good on a phone**, and next to the homepage neither looks like it came from somewhere else.
 
+**The pull request says whether the skill `frontend-design:frontend-design` was loaded**, in its template's line, beside the
+pictures at 1280px and 375px. A changed screen with no such line, or with "no screen changed", is a finding. "The skill was
+not available here" is not one.
+
+**Then the screen is critiqued from the side of the person who uses it.** For every new or changed screen the reviewer loads
+the skill `design:design-critique` and goes through its five parts: first impression, usability, hierarchy, consistency,
+accessibility. A reviewer that cannot load it says so and goes through the five all the same. The rules above win where they
+differ. It is a few lines in the review's comment:
+
+- **Critical, which blocks:** a person cannot finish what the screen is for, is told something wrong, may do harm without a
+  warning, cannot read a text (contrast under 4.5:1, large text 3:1), or cannot reach or name a control by keyboard, screen
+  reader or thumb (under 24 by 24 pixels; links inside a sentence aside).
+- **Anything smaller is a suggestion** and never holds up a merge. Taste is not a finding.
+
 ## Static gates already on
 
 - Each file in `xtask/src/security/` and each rule in `.unslop/ast-grep/rules/` and `.semgrep/` says at its head what it

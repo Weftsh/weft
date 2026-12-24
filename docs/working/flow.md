@@ -54,6 +54,13 @@ in this order, every time. None is optional because a change feels small or urge
    and every change to how one looks or reads (`web/site`, `web/dashboard`, `web/ui`). It is judged on screenshots at
    1280px and 375px next to the homepage, by the questions in `REVIEW.md`, "Design review". A page that would be as true
    under another company's name goes back.
+   **Before a screen is designed or changed, load the skill `frontend-design:frontend-design`**, and say so in the pull
+   request's line for it. An agent that cannot load it says that there and goes on. How it fits with our own rules:
+   - Ours win where the two differ: `@weft/ui`, the site's own parts and tokens, "Design review" in `REVIEW.md`, dead
+     simple.
+   - On weft.sh its push for a page that could only be ours applies in full.
+   - In the dashboard it is for hierarchy, spacing, wording, states and restraint, never a reason for a new look, font or
+     colour on one screen.
 10. **Walk what will land, not only the branch.** Put the newest `main` and every pull request about to be merged
     together in one tree, build the real binaries, and use what each one adds or changes in full: the way it is meant to
     go, each way it can be refused, and what stood beside it before. A feature that cannot be walked yet does not go out.
