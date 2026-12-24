@@ -47,7 +47,10 @@ connect the bucket again with it ([a secret has leaked](self-hosting.md#a-secret
 `weft servers rotate-key <id>` replaces the key
 Weft holds for a server: the new one goes on and is checked before the old one comes off, so Weft is never locked out,
 and the server's other keys are left as they were. `weft servers revoke-key <id>` forgets it and takes it off the
-server; the agent carries on over its own connection, and rotating afterwards makes a key to add by hand. A server that
+server; the agent carries on over its own connection, and rotating afterwards makes a key to add by hand.
+`weft servers connect` and `weft servers install` take `--keep-key`, which says that Weft keeps that key, and
+`weft servers list` says under each server whether Weft holds a key to it and keeps it (it gives none up by itself yet,
+decision 0251). A server that
 lets its user in by password is installed with `weft servers install <id> --password`, the password read from
 `WEFT_SSH_PASSWORD` or one piped line: Weft signs in with it once to add its key and keeps it nowhere (decision 0070).
 Every SSH session these open is in the team's activity log (`weft activity`, and the server's Diagnose) under whoever
