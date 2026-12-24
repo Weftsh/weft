@@ -141,7 +141,7 @@ jobs:
           persist-credentials: false
           fetch-depth: 1
       # The toolchain pinned in rust-toolchain.toml and the dependencies, from the caches main's CI saves; this
-      # workflow saves nothing.
+      # workflow saves only the tools it installs (#628).
       - name: Read the pinned toolchain
         run: |
           toolchain=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
@@ -155,9 +155,17 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: false
-      - uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
+      - id: tools
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
-          tool: cargo-nextest,cargo-mutants@27.1.0
+          path: |
+            ~/.cargo/bin/cargo-nextest
+            ~/.cargo/bin/cargo-mutants
+          key: tools-cargo-nextest@0.9.154-cargo-mutants@27.1.0
+      - if: steps.tools.outputs.cache-hit != 'true'
+        uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
+        with:
+          tool: cargo-nextest@0.9.154,cargo-mutants@27.1.0
       - name: Part ${{ matrix.part }} of ten
         run: cargo xtask mutants --shard ${{ matrix.part }}/10 --jobs 2 --out "$RUNNER_TEMP/mutants"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -222,7 +230,13 @@ jobs:
           key: rustup-${{ env.TOOLCHAIN }}-llvm-tools
       - name: The fuzzers' nightly
         run: rustup toolchain install "$NIGHTLY" --profile minimal
-      - uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
+      - id: tools
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/.cargo/bin/cargo-fuzz
+          key: tools-cargo-fuzz@0.13.2
+      - if: steps.tools.outputs.cache-hit != 'true'
+        uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
         with:
           tool: cargo-fuzz@0.13.2
       - name: ${{ matrix.target }} for twenty minutes
@@ -653,9 +667,15 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 1
-      - uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
+      - id: tools
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
-          tool: cargo-deny
+          path: ~/.cargo/bin/cargo-deny
+          key: tools-cargo-deny@0.22.3
+      - if: steps.tools.outputs.cache-hit != 'true'
+        uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
+        with:
+          tool: cargo-deny@0.22.3
       - name: The lockfile against RustSec's advisories as they are today
         run: cargo deny --config .unslop/deny.toml check advisories
 

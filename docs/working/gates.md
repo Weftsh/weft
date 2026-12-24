@@ -112,7 +112,9 @@ not before the push (decision 0250).
   contract). Those words are read in every run; only what weft.sh renders or serves builds the site.
 - Caches: the pinned toolchain (`rust-toolchain.toml`), Rust dependencies and the TLC jar come from caches;
   dependencies are saved only from `main`. Tools come as prebuilt binaries (`taiki-e/install-action`), never
-  `cargo install` in CI. Never build with the runner's floating stable: see "Known fixes".
+  `cargo install` in CI, and from their project's release only when a cache named by their version has none: one refused
+  download stopped a deploy (#628). `cargo xtask check` holds every such download to it (`xtask/src/workflows_downloads.rs`).
+  Never build with the runner's floating stable: see "Known fixes".
 - No scheduled workflow without the maintainer's agreement, which the heavy suites have (decision 0243). A new one goes
   to `workflow_dispatch` first. `factory-restarts.yml` has a schedule at once: decision 0255 says why.
 - GitHub bills each job rounded up to a whole minute, so the target is every run under one minute. A change
