@@ -93,6 +93,14 @@ A step that wants something of the app waits for the app's own word of it (`unti
 second has passed, says nothing of a busy machine. A fixed `sleep` stands only where a step looks that something does not
 happen, or where the app's own clock is what is walked. An area there is none of in `WALK_ONLY` is refused (exit 2).
 
+`node tools/walk/verdict.mjs part target/walk part.json` writes what anybody may read of a walk, and `verdict.mjs sum
+part.json` tells it in a few lines (`--main <steps.txt>`: what fails on `main` too is not held against the change). Two marks
+say what that is. An area whose steps may be told says `{ told: true }` where it starts; without it a step is told by its name
+alone. A step in such an area that is about who may read, reach or do something, or about what must stay hidden (another
+team's things, the server's own files, a secret, a wall around a build), says `{ guarded: true }`, and its name alone is told:
+what it heard would show a hole to everybody before it is closed. Read each step for it before an area is `told`, and when in
+doubt a step is `guarded`.
+
 Each area is a file in `tools/walk/areas` with projects, people and servers of its own, and its recording a file in
 `tools/walk/recorded`: what was sent (a request with its host, headers and body; a command as it is typed) and what came
 back, step by step, each step ending in `ok`, `known` (broken on main, and why), or `not-here` with what it would take.

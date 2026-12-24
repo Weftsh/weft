@@ -6,7 +6,7 @@ import { close, person, signIn } from "../browser.mjs";
 import { furnish, pages } from "../furnished.mjs";
 import { caught, every } from "../press.mjs";
 
-area("buttons", "Every button of the dashboard, by mouse and by keyboard");
+area("buttons", "Every button of the dashboard, by mouse and by keyboard", { told: true });
 let [own, machine] = [];
 const project = "atelier";
 const PAGES = pages(project).filter(([name]) => !/activity/.test(name));

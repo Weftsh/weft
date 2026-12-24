@@ -6,7 +6,7 @@
 import http from "node:http";
 import { area, check, commit, deploy, done, equal, hostOf, includes, PATIENCE, push, put, quietly, repo, serves, sleep, step, until, visit, weft, write } from "../lib.mjs";
 
-area("bodies", "What visitors may send a project's functions");
+area("bodies", "What visitors may send a project's functions", { told: true });
 const MB = 1024 * 1024;
 const chunk = Buffer.alloc(256 * 1024, "x");
 const reads = `export async function POST(request) { return new Response("read " + (await request.arrayBuffer()).byteLength + "\\n"); }\n`;

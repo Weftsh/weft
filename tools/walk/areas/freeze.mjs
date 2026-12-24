@@ -5,7 +5,7 @@
 import net from "node:net";
 import { address, area, check, deploy, deployments, done, equal, includes, PATIENCE, repo, serves, sleep, step, together, until, visit, weft, write } from "../lib.mjs";
 
-area("freeze", "Idle apps freeze and wake");
+area("freeze", "Idle apps freeze and wake", { told: true });
 const app = `const boot = Date.now();
 module.exports = require("node:http").createServer((q, r) => { r.setHeader("content-type", "text/plain"); r.end("nap v1 " + q.url + " pid"); });
 // Two seconds to start, in which a visitor may leave.
@@ -45,7 +45,7 @@ await step("its next visitor wakes it and is answered, not turned away; so are t
   const list = await deployments("nap");
   equal(list[0].id, live.id, "the deployment that woke");
   await until("nap to be said awake", async () => !/frozen|asleep/i.test((await weft("deployments list nap")).out), { timeout: 60_000 });
-});
+}, { guarded: true });
 await step("an app told never to freeze stays up", async () => {
   await weft("projects update nap --freeze-production never", { code: 0 });
   await sleep(75_000);

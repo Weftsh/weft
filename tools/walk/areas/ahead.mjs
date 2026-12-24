@@ -6,7 +6,7 @@ import fs from "node:fs";
 import { address, area, ask, built, deploy, done, equal, heard, includes, put, quietly, repo, SCRATCH, sleep, step, until, weft, write } from "../lib.mjs";
 import { newcomer, server } from "../team.mjs";
 
-area("ahead", "Folders not promoted, and builds made ahead on a server for builds");
+area("ahead", "Folders not promoted, and builds made ahead on a server for builds", { told: true });
 let [ivo, live, tries, builds] = [];
 const mine = () => ({ token: ivo.token, as: "ah-ivo" });
 const app = (version) => `require("http").createServer((q, r) => r.end("${version}\\n")).listen(process.env.PORT);\n`;

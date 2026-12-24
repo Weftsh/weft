@@ -9,7 +9,7 @@ import http from "node:http";
 import { address, area, built, check, commit, deploy, done, equal, git, heard, hostOf, includes, lacks, PATIENCE, push, put, quietly, repo, sleep, step, until, write } from "../lib.mjs";
 import { GITHUB, newcomer, server } from "../team.mjs";
 
-area("meanwhile", "What goes on while a server builds, and what is not waited for");
+area("meanwhile", "What goes on while a server builds, and what is not waited for", { told: true });
 // Its server clones through here: what one repository is asked for is never answered.
 const [CLONES, MUTE] = [4788, "mw-mute"];
 const between = http.createServer((q, r) => {
@@ -122,11 +122,11 @@ await step("a build that takes minutes is taken by that server", async () => {
   await until("the server to build it", async () => /working on 3$/m.test((await quietly(() => bea.weft(["deployments", "logs", "mw-long", long.id], { max: 1e7 }))).out), { timeout: 60_000 });
   await quietly(async () => begin());
 }, { timeout: 100_000 });
-await step("meanwhile a share link revoked lets nobody in", () => what("link", "within seconds"));
-await step("meanwhile an address the firewall now blocks is refused", () => what("gate", "within seconds, and another is let in"));
+await step("meanwhile a share link revoked lets nobody in", () => what("link", "within seconds"), { guarded: true });
+await step("meanwhile an address the firewall now blocks is refused", () => what("gate", "within seconds, and another is let in"), { guarded: true });
 await step("meanwhile a rollback is what production serves", () => what("back", "within seconds"));
 await step("meanwhile an app that crashes is started again, and its last words are in its log", () => what("falls", "within seconds"));
-await step("meanwhile a project deleted answers nobody", () => what("gone", "within seconds"));
+await step("meanwhile a project deleted answers nobody", () => what("gone", "within seconds"), { guarded: true });
 await step("meanwhile a cron runs each minute", () => what("ticks", "twice in the build's time"));
 await step("and the build goes on through all of it, to its end", async () => {
   const list = (await quietly(() => bea.weft("--json deployments list mw-long", { code: 0 }))).json();
@@ -193,7 +193,7 @@ await step("every line of a secret is taken out of what a build and an app print
   const making = (await quietly(() => bea.weft(["deployments", "logs", "mw-falls", one.id, "--lines", "1000"], { code: 0, max: 1e7 }))).out;
   // A key's first and last line say what it is, not what is in it: they are left to be read.
   for (const line of key.slice(1, 3)) { lacks(making, line, "the build's log"); lacks(said, line, "the app's log"); }
-}, { timeout: 200_000 });
+}, { timeout: 200_000, guarded: true });
 await step("what an app prints is let go of once it is sent, and all of it once the app is stopped", async () => {
   const kept = () => fs.readdirSync(`${box.data}/containers`).filter((f) => f.endsWith(".log")).map((f) => ({ f, on: fs.statSync(`${box.data}/containers/${f}`).blocks * 512 }));
   await at(gate.host, "/much", { timeout: 90_000 });

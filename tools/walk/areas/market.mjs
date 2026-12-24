@@ -12,7 +12,7 @@ import { agentWith } from "../over-mcp.mjs";
 import { database, ownControl } from "../own-control.mjs";
 import { newcomer } from "../team.mjs";
 
-area("market", "The marketplace: what there is, and that nothing on its way can be started");
+area("market", "The marketplace: what there is, and that nothing on its way can be started", { told: true });
 const mia = await newcomer("mk-mia");
 let templates = [];
 const SECRET = "walk-backup-word";
@@ -32,7 +32,7 @@ await step("the catalog is the same from the CLI, the API and an agent, each app
   equal(facts((await agent.call("list_marketplace_catalog")).json()), facts(templates), "the agent's catalog");
   agent.stop();
   equal((await api("GET", "/v1/marketplace/catalog", { token: "" })).status, 401, "the catalog, to nobody");
-});
+}, { guarded: true });
 await step("nothing on its way is started, by its name or by one there is not, and nothing is left behind", async () => {
   const answers = [];
   for (const { id } of templates) answers.push(await api("POST", "/v1/marketplace/services", { token: mia.token, who: "mk-mia", body: { template: id, name: `mk-${id}`.slice(0, 30) } }));
@@ -55,7 +55,7 @@ await step("of a service there is not, every command says so and changes nothing
   const ran = await mia.weft(["marketplace", "backup-config", "mk-db", "https://s3.walk.example", "eu-central-1", "walk", "AKIAWALK", "--secret-stdin"], { code: 5, input: `${SECRET}\n`, env: { WEFT_BACKUP_SECRET: SECRET } });
   lacks(ran.all, SECRET, "what it said");
   equal((await mia.weft("--json env list market", { code: 0 })).json().length ?? 0, 0, "variables of the project");
-});
+}, { guarded: true });
 await step("the activity log says of a service deleted that was not there that nothing was done", async () => {
   const lines = async () => (await quietly(() => mia.weft("activity", { code: 0, max: 1e6 }))).out.split("\n").filter((l) => /marketplace.*mk-db/.test(l)).map((l) => l.trim());
   const [line] = (await until("the log to name mk-db", async () => { const had = await lines(); return had.length > 0 && had; }).catch(() => [])) || [];
@@ -78,7 +78,7 @@ await step("weft secret-key status counts a service's password and its backups' 
     await stop();
     await gone();
   }
-});
+}, { guarded: true });
 await step("an agent asks for each of them over MCP and is told the same, and one held to a project may not ask", async () => {
   const agent = await agentWith(mia.token);
   equal((await agent.call("list_marketplace_services")).json(), [], "services");
@@ -104,7 +104,7 @@ await step("an agent asks for each of them over MCP and is told the same, and on
   const held = made.token ?? made.secret;
   check(held, `no token in ${Object.keys(made)}`);
   for (const [method, at] of [["GET", "/v1/marketplace/services"], ["DELETE", "/v1/marketplace/services/mk-db"]]) equal((await api(method, at, { token: held, who: "an agent held to market" })).status, 403, `${method} ${at}`);
-});
+}, { guarded: true });
 await step("from Projects a person reaches the marketplace, sees what is on its way and is offered nothing to press, at 1280 and at 375", async () => {
   const page = await person();
   await signIn(page, "mk-mia");

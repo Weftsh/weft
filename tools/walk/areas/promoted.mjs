@@ -8,7 +8,7 @@ import fs from "node:fs";
 import { area, done, E, equal, includes, notHere, step, TREE, until, write } from "../lib.mjs";
 import { beside } from "../own-control.mjs";
 
-area("promoted", "Production served while its server builds a promoted preview");
+area("promoted", "Production served while its server builds a promoted preview", { told: true });
 const SCRIPT = `${TREE}/tools/e2e/promoted.sh`;
 const parts = [];
 /** What visitors were told in one part, each run of the same answer once and in order, and whether each had a 200. */
@@ -19,10 +19,10 @@ const told = (part) => {
   return [answers, asked === good && Number(asked) > 0];
 };
 /** A step that reads the part of the script's words whose heading holds `words`. */
-const reads = (what, words, fn) => step(what, async () => {
+const reads = (what, words, fn, marks) => step(what, async () => {
   if (!fs.existsSync(SCRIPT)) notHere("this tree has no tools/e2e/promoted.sh");
   await fn(parts.find((part) => part.split("\n")[0].includes(words)) ?? "");
-});
+}, marks);
 
 await step("two servers, production's and previews', and a visitor who asks production ten times a second", async () => {
   if (!fs.existsSync(SCRIPT)) notHere("this tree has no tools/e2e/promoted.sh");
@@ -33,7 +33,7 @@ await step("two servers, production's and previews', and a visitor who asks prod
   equal(script.exitCode, 0, `how the script ended (${said.slice(-300)})`);
   parts.push(...said.split(/^== /m).slice(1));
   equal(parts.length, 4, "the parts it walked");
-}, { timeout: 420_000 });
+}, { timeout: 420_000, guarded: true });
 await reads("a preview built on the other server is promoted: visitors go from the version before to it, nobody turned away", "is promoted; production runs", (part) => {
   equal(told(part), [["200 shop v1", "200 shop v2"], true], "what visitors were told, and whether all were served");
   includes(part, /building .*\n +production's build of rev_\w+, promoted\n[^]*\* rev_\w+ +main +running/, "`weft deployments list` meanwhile");
@@ -48,5 +48,5 @@ await reads("a build that fails there is said, with why, and the version before 
 });
 await reads("a project made private while that build runs is private at once, not once it ends", "made private", (part) => {
   equal(told(part)[0], ["200 shop v1", "404 No app is deployed"], "what visitors were told");
-});
+}, { guarded: true });
 done();
