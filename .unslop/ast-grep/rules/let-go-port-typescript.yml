@@ -1,0 +1,46 @@
+id: let-go-port-typescript
+language: TypeScript
+severity: error
+message: A port is counted on after the listener that held it was closed, so another program may take it first
+note: |
+  A listener on port 0 holds the port it got only while it is open. Read its port, close it and use the number, and now
+  and then another program listens there first: the test fails with EADDRINUSE while the code is right. Instead, the first
+  of these that can be:
+  - let the program under test listen on port 0 itself and say which port it got, and read it there;
+  - keep the listener open for as long as the port is counted on, and close it in an `after(...)`;
+  - where neither can be, a fixed port that no other suite takes.
+  The rule finds a listener whose address is kept and which is closed next, with nothing awaited in between: whoever
+  asks it something first has to wait for the answer. It does not see one opened in one function and closed in another.
+  A line it is wrong for takes `// ast-grep-ignore: let-go-port-typescript` on the line before, with why.
+rule:
+  any:
+    # The listener is closed, waited for or not, and whatever comes once it is closed.
+    - kind: expression_statement
+      any:
+        - has: { pattern: $S.close($$$) }
+        - has:
+            kind: await_expression
+            any:
+              - has: { pattern: $S.close($$$) }
+              - has: { pattern: "once($S.close(), $EVENT)" }
+              - has: { matches: promise-that-closes }
+    - kind: return_statement
+      has: { matches: promise-that-closes }
+  follows:
+    stopBy: { matches: awaits }
+    matches: keeps-the-address
+    not: { matches: awaits }
+utils:
+  promise-that-closes:
+    kind: new_expression
+    regex: ^new Promise\b
+    has: { stopBy: end, pattern: $S.close($$$) }
+  keeps-the-address:
+    any:
+      - kind: lexical_declaration
+      - kind: variable_declaration
+      - kind: expression_statement
+        has: { kind: assignment_expression }
+    has: { stopBy: end, pattern: $S.address() }
+  awaits:
+    has: { stopBy: end, kind: await_expression }

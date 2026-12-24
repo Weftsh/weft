@@ -1,0 +1,106 @@
+id: let-go-port-typescript
+valid:
+  # web/dashboard/tests/browser/unanswered.test.ts: closed once the tests are over.
+  - |
+    before(async () => {
+      await new Promise((resolve) => site.listen(0, "127.0.0.1", resolve));
+      address = `http://127.0.0.1:${(site.address() as AddressInfo).port}/hung?grant=made-up`;
+    });
+    after(() => {
+      crowd.forEach((loop) => loop.kill());
+      site.closeAllConnections();
+      site.close();
+    });
+  - |
+    test("asks", async (t) => {
+      const { port } = server.address() as AddressInfo;
+      t.after(() => server.close());
+      await ask(port);
+    });
+  # web/dashboard/tests/steps/program.ts: the caller closes it.
+  - |
+    async function listening() {
+      const { port } = server.address() as AddressInfo;
+      const close = () => new Promise((resolve) => server.close(() => resolve()));
+      return { port, heard, close };
+    }
+  # Asked while it was open.
+  - |
+    async function asked() {
+      const { port } = server.address() as AddressInfo;
+      const answer = await ask(port);
+      server.close();
+      return answer;
+    }
+  - |
+    async function asked() {
+      const answer = await ask((server.address() as AddressInfo).port);
+      server.close();
+      return answer;
+    }
+  - |
+    async function closes() {
+      await new Promise((done) => server.close(done));
+      return heard;
+    }
+invalid:
+  # Pull request 870, web/dashboard/tests/anew.test.ts at a1985c92.
+  - |
+    async function freePort(): Promise<number> {
+      const server = createServer().listen(0, "127.0.0.1");
+      await once(server, "listening");
+      const { port } = server.address() as AddressInfo;
+      server.close();
+      await once(server, "close");
+      return port;
+    }
+  - |
+    server.listen(0, () => {
+      const port = (server.address() as AddressInfo).port;
+      server.close(() => resolve(port));
+    });
+  - |
+    server.listen(0, () => {
+      const { port } = server.address() as AddressInfo;
+      server.close(() => {
+        resolve(port);
+      });
+    });
+  - |
+    async function freePort() {
+      const { port } = server.address() as AddressInfo;
+      await new Promise((done) => server.close(done));
+      return port;
+    }
+  - |
+    async function freePort() {
+      const { port } = server.address() as AddressInfo;
+      await new Promise<void>((done, fail) => {
+        server.close((error) => (error ? fail(error) : done()));
+      });
+      return port;
+    }
+  - |
+    async function freePort() {
+      const { port } = server.address() as AddressInfo;
+      return new Promise((done) => server.close(() => done(port)));
+    }
+  - |
+    async function freePort() {
+      const { port } = server.address() as AddressInfo;
+      await once(server.close(), "close");
+      return port;
+    }
+  # Read in two steps, and used where it was picked.
+  - |
+    test("starts", async () => {
+      const address = server.address();
+      const port = typeof address === "object" ? address.port : 0;
+      server.close();
+      const program = spawn(process.execPath, ["program.mjs", String(port)]);
+    });
+  - |
+    before(() => {
+      port = (server.address() as AddressInfo).port;
+      server.close();
+    });

@@ -1,0 +1,47 @@
+id: let-go-port-python
+language: Python
+severity: error
+message: A port is counted on after the listener that held it was closed, so another program may take it first
+note: |
+  A listener on port 0 holds the port it got only while it is open. Read its port, close it and use the number, and now
+  and then another program listens there first: the test fails with EADDRINUSE while the code is right. Instead, the first
+  of these that can be:
+  - let the program under test listen on port 0 itself and say which port it got, and read it there;
+  - keep the listener open for as long as the port is counted on, and close it with `self.addCleanup(server.close)`;
+  - where neither can be, a fixed port that no other suite takes.
+  The rule finds a listener on port 0 whose port is read as the last thing before it is closed, or returned from its own
+  `with`. It does not see one opened in one function and closed in another.
+  A line it is wrong for takes `# ast-grep-ignore: let-go-port-python` on the line before, with why.
+rule:
+  any:
+    # `with` closes it at its end.
+    - kind: with_statement
+      has: { stopBy: end, matches: on-port-0 }
+      any:
+        - has:
+            field: body
+            has: { nthChild: { position: 1, reverse: true }, matches: reads-the-port }
+        - has:
+            field: body
+            has:
+              kind: return_statement
+              has: { pattern: $PORT, kind: identifier }
+              follows: { stopBy: end, matches: reads-the-port, has: { pattern: $PORT = $READ } }
+    - kind: expression_statement
+      has: { pattern: $S.close() }
+      # The statement right before it, on its own line or past a `;`.
+      follows:
+        stopBy: { not: { regex: ^;$ } }
+        matches: reads-the-port
+        follows: { stopBy: end, has: { stopBy: end, matches: on-port-0 } }
+utils:
+  on-port-0:
+    kind: argument_list
+    has: { kind: tuple, regex: ',\s*0\s*(,.*)?\)$' }
+  # Kept or returned as it is. What is given to a call is used while the listener is open.
+  reads-the-port:
+    any:
+      - kind: return_statement
+      - kind: expression_statement
+        has: { kind: assignment }
+    has: { stopBy: { kind: argument_list }, pattern: $S.getsockname() }
