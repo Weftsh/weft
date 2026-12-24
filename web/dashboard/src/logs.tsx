@@ -9,12 +9,13 @@ import { call, type LogLine, type Project } from "@weft/sdk";
 import { Button, Notice, Words } from "@weft/ui";
 import { useState } from "react";
 
+import { firstLines } from "./log-read.ts";
 import { useLog, useNewestInView } from "./use-log.ts";
+import { read } from "./use-operation.ts";
 import { at, clock, iso } from "./when.ts";
 import { WholeLog } from "./whole-log.tsx";
 
-/** The newest lines the page starts with; then up to this many more at a time. */
-const FIRST = "200";
+/** After the first lines, up to this many more at a time. */
 const MORE = "1000";
 
 function Line({ line }: { line: LogLine }) {
@@ -34,11 +35,14 @@ function Line({ line }: { line: LogLine }) {
 export function Logs({ project }: { project: Project }) {
   const [following, setFollowing] = useState(true);
   const name = project.name;
-  const read = (after: number | undefined, signal: AbortSignal) =>
-    after === undefined
-      ? call("logs.get", { name, lines: FIRST }, { signal })
-      : call("logs.get", { name, after: String(after), lines: MORE }, { signal });
-  const { lines, error } = useLog(name, read, following);
+  const readLog = async (after: number | undefined, signal: AbortSignal) => {
+    if (after !== undefined) return call("logs.get", { name, after: String(after), lines: MORE }, { signal });
+    const first = await read("logs.get", firstLines(name), "as-first-drawn");
+    // Others may share that read, so it is not cut short: its lines are only not drawn once this log is gone.
+    signal.throwIfAborted();
+    return first;
+  };
+  const { lines, error } = useLog(name, readLog, following);
   const { box, onScroll } = useNewestInView(lines);
 
   return (

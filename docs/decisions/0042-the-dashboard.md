@@ -117,9 +117,15 @@ and what makes it safe and easy for an agent in a browser to drive?
   answers. A page's own reads go out beside the sign-in check, not after it.
 - **A page seen before shows what it showed, then catches up.** Answers are kept while the dashboard is open
   (`src/use-operation.ts`): a page draws its last answer at once and reads again behind it. A page that opens
-  shares a read still on its way (its preload's) but never one already answered, so what it ends on is never
-  older than the moment it was asked for; `reload()` after a change always reads afresh; an older read answering
-  late never replaces a newer one's answer. Measured on the e2e stack (`scripts/flow-timing.mjs`, each step to
+  shares a read still on its way (its preload's), and a part of it that is drawn later takes the answer already in
+  and asks nothing, when all three hold: it was asked for since the page was opened (its address loaded, a link to
+  it clicked, the browser's back button) or at most a second before; it came at most ten seconds ago; and no change
+  was sent from this tab, or on its way, since it was asked for. So each read goes out once, whichever answer comes
+  first, and what a page ends on is never older than a second before it was opened. In every other case the part
+  reads afresh, as does every read after its first: one repeated, and `reload()` after a change. An answer taken so
+  keeps the time it came, and an older read answering late never replaces a newer one's answer. What a page reads is
+  started by `src/preload.ts`; the reads that can only start later are listed, each with what it waits for, in
+  `tests/steps/page-reads.ts`, whose scenarios fail on any other. Measured on the e2e stack (`scripts/flow-timing.mjs`, each step to
   its data on screen, 9 Mbps with 60 ms round trips): a project opened from the list 320–520 ms to 120–140 ms,
   its variables tab 580–630 ms to 95–100 ms, back to the projects 240 ms to 48 ms; on 1.6 Mbps with 150 ms,
   230, 180–210 and 48 ms.

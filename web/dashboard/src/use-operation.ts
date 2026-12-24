@@ -2,13 +2,22 @@
 
 // One operation's answer, read when a page opens and again on `reload()`: what it answered, or why it refused.
 // Answers are kept while the dashboard is open, so a page seen before draws its last answer at once and reads again
-// behind it; a read already on its way (a page's preload, another component's) is shared, never sent twice
-// (decision 0042, "Fast by construction"). They go, with all that shows, once any call's answer says that the session
-// acts for another team, for none, or is over (`whose.ts`).
+// behind it; a read already on its way (a page's preload, another component's) is shared, never sent twice, and so is
+// one made as the page opened and answered since (decision 0042, "Fast by construction"). They go, with all that shows,
+// once any call's answer says that the session acts for another team, for none, or is over (`whose.ts`).
 
-import { ApiError, call, DROPPED, type Inputs, type SessionOperationId, type Watch, watchCalls } from "@weft/sdk";
+import {
+  ApiError,
+  call,
+  DROPPED,
+  type Inputs,
+  type SessionOperationId,
+  type Watch,
+  watchCalls,
+  watchChanges,
+} from "@weft/sdk";
 import type { Outputs } from "@weft/sdk";
-import { useCallback, useEffect, useEffectEvent, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { report } from "../errors/client-errors.ts";
 import { markNow } from "./mark.ts";
@@ -58,10 +67,14 @@ export function asApiError(error: unknown): ApiError {
 
 /** A preload shares a read started this recently, so pointing at a link again and again reads once. */
 const RECENT_MS = 1000;
+/** A part being drawn takes no answer that came longer ago than this. */
+const FRESH_MS = 10_000;
 
 interface Latest {
   readonly answer: Promise<unknown>;
   readonly at: number;
+  /** What `changes` counted as it was sent. */
+  readonly changes: number;
   /** When the oldest of the reads nothing has answered since was sent: this one's `at`, unless it replaced one. */
   readonly since: number;
   /** Cuts it short, for everyone who shares it. */
@@ -69,6 +82,8 @@ interface Latest {
   /** What cuts it short, once someone will not wait for it for good. */
   limit?: ReturnType<typeof setTimeout>;
   settled: boolean;
+  /** When its answer came: never, for one on its way or refused. */
+  came?: number;
 }
 
 interface Kept {
@@ -88,6 +103,25 @@ let tab: Tab = { mark: markNow(), began: 0 };
 /** How many questions were asked, of any operation. */
 let asked = 0;
 const frames = new Set<() => void>();
+/** When the page was opened last: its address loaded, until a link or the browser's back button opens another. */
+let opened = 0;
+/** Counts each change this tab sends, and again as it ends. */
+let changes = 0;
+let changesOnTheirWay = 0;
+
+watchChanges(() => {
+  changes += 1;
+  changesOnTheirWay += 1;
+  return () => {
+    changes += 1;
+    changesOnTheirWay -= 1;
+  };
+});
+
+/** A page is being opened: what was asked for before is not what its parts draw as current. */
+export function pageOpened(): void {
+  opened = Date.now();
+}
 
 /** How many times this tab began afresh. What was drawn before the last time is of another team or sign-in. */
 export function began(): number {
@@ -151,12 +185,22 @@ export function waitedSince<Id extends SessionOperationId>(id: Id, inputs: Input
   return latest && !latest.settled ? latest.since : undefined;
 }
 
-/** How a read may share one already made: never, while it is on its way, or if it was started this recently. */
-type Sharing = "never" | "on-its-way" | { readonly startedWithinMs: number };
+/** How a read may share one already made: never, while it is on its way, then too if its answer is as good as one asked
+ * for now (`isCurrent`), or if it was started this recently. */
+type Sharing = "never" | "on-its-way" | "as-first-drawn" | { readonly startedWithinMs: number };
+
+/** Whether a part being drawn takes this answer and asks nothing: it was asked for as the page opened (or just before,
+ * as the link to it was pointed at), came moments ago, and nothing was changed from this tab since it was asked for. */
+function isCurrent({ at, came, changes: before }: Latest, now: number): boolean {
+  // Rule 4 in specs/README.md, as for `keptWithTime`: without a mark, nothing kept is drawn.
+  if (tab.mark === undefined || came === undefined) return false;
+  return at >= opened - RECENT_MS && now - came <= FRESH_MS && changesOnTheirWay === 0 && before === changes;
+}
 
 function shares(latest: Latest | undefined, sharing: Sharing, now: number): latest is Latest {
   if (!latest || sharing === "never") return false;
   if (!latest.settled) return true;
+  if (sharing === "as-first-drawn") return isCurrent(latest, now);
   return sharing !== "on-its-way" && now - latest.at < sharing.startedWithinMs;
 }
 
@@ -171,19 +215,19 @@ function giveUpAfter(latest: Latest, ms: number, now: number): void {
  * `withinMs`, a read that has not ended that long after it was sent fails, whether its page is still open or not. One
  * whose answer is dropped is made again, unless the page began afresh since and its parts have read for themselves.
  */
-export function read<Id extends SessionOperationId>(
+function readOf<Id extends SessionOperationId>(
   id: Id,
   inputs: Inputs[Id],
   sharing: Sharing,
   withinMs?: number,
-): Promise<Outputs[Id]> {
+): Latest {
   become(looked(tab, markNow()));
   const key = keyOf(id, inputs);
   const was = kept.get(key);
   const now = Date.now();
   if (shares(was?.latest, sharing, now)) {
     if (withinMs !== undefined) giveUpAfter(was.latest, withinMs, now);
-    return was.latest.answer as Promise<Outputs[Id]>;
+    return was.latest;
   }
   const stop = new AbortController();
   const watched: Watch = (asking) => {
@@ -203,7 +247,7 @@ export function read<Id extends SessionOperationId>(
     });
   };
   const answer = send();
-  const latest: Latest = { answer, at: now, since: waitedSince(id, inputs) ?? now, stop, settled: false };
+  const latest: Latest = { answer, at: now, changes, since: waitedSince(id, inputs) ?? now, stop, settled: false };
   if (withinMs !== undefined) giveUpAfter(latest, withinMs, now);
   kept.set(key, { answered: was?.answered, latest });
   const ended = () => {
@@ -213,13 +257,35 @@ export function read<Id extends SessionOperationId>(
   answer.then(
     (data) => {
       ended();
+      latest.came = Date.now();
       // An older read answering late never replaces a newer one's answer.
-      if (kept.get(key)?.latest === latest) kept.set(key, { answered: { data, at: Date.now() }, latest });
+      if (kept.get(key)?.latest === latest) kept.set(key, { answered: { data, at: latest.came }, latest });
     },
     // A refusal is the caller's to show; nothing is kept of it.
     ended,
   );
-  return answer;
+  return latest;
+}
+
+/** What `id` answers, its read shared with another as `sharing` allows. */
+export function read<Id extends SessionOperationId>(
+  id: Id,
+  inputs: Inputs[Id],
+  sharing: Sharing,
+): Promise<Outputs[Id]> {
+  return readOf(id, inputs, sharing).answer as Promise<Outputs[Id]>;
+}
+
+/** The same, with the time the answer came: before now, for one that was already in. */
+export async function readWithTime<Id extends SessionOperationId>(
+  id: Id,
+  inputs: Inputs[Id],
+  sharing: Sharing,
+  withinMs?: number,
+): Promise<Answered<Outputs[Id]>> {
+  const shared = readOf(id, inputs, sharing, withinMs);
+  const data = (await shared.answer) as Outputs[Id];
+  return { data, at: shared.came ?? Date.now() };
 }
 
 /** Starts a read a page is about to make, so its answer is on its way, or kept, when the page draws. */
@@ -251,6 +317,12 @@ export function roundAfter(
     return { round, inMs: Math.min(owed.inMs, waitMs ?? owed.inMs) };
   }
   return waitMs === undefined ? undefined : { round: { sharing: "on-its-way" }, inMs: waitMs };
+}
+
+/** How this reading shares: only the first a part makes of something, as it is drawn, takes an answer already in. One
+ * repeated would take its own last answer, and one owed after a change is asked for because of it. */
+export function sharingOf({ sharing, owed }: Round, first: boolean): Sharing {
+  return first && !owed && sharing === "on-its-way" ? "as-first-drawn" : sharing;
 }
 
 /**
@@ -287,6 +359,8 @@ export function useOperation<Id extends SessionOperationId>(
   const waitAfter = useEffectEvent((last: Answered<Outputs[Id]> | undefined) =>
     typeof wait === "function" ? wait((last ?? state.last)?.data) : wait,
   );
+  /** The inputs last read for: others are something this part has not read yet. */
+  const readFor = useRef<string>(undefined);
   useEffect(() => {
     let current = true;
     let next: ReturnType<typeof setTimeout> | undefined;
@@ -298,10 +372,12 @@ export function useOperation<Id extends SessionOperationId>(
       if (after) next = setTimeout(() => setRound((was) => (was === round ? after.round : was)), after.inMs);
     };
     const asked = JSON.parse(key) as Inputs[Id];
-    // A page opening shares a read still on its way (its preload's), so what it draws is never older than the
-    // moment it was asked for; `reload()`, after a change, reads afresh.
-    read(id, asked, round.sharing, repeats || round.owed ? GIVE_UP_MS : undefined).then(
-      (data) => current && ended({ data, last: { data, at: Date.now() } }),
+    // A page opening shares its preload's read, on its way or just answered, so what it draws is never older than the
+    // moment it was opened; `reload()`, after a change, reads afresh.
+    const sharing = sharingOf(round, readFor.current !== key);
+    readFor.current = key;
+    readWithTime(id, asked, sharing, repeats || round.owed ? GIVE_UP_MS : undefined).then(
+      (last) => current && ended({ data: last.data, last }),
       (error: unknown) => current && ended({ error: asApiError(error) }),
     );
     setState((was) => ({ ...was, loading: true, since: waitedSince(id, asked) }));

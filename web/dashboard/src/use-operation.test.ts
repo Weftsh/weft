@@ -1,17 +1,30 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { keptAnswer, preload, read, type Round, roundAfter, waitedSince } from "./use-operation.ts";
+import { call } from "@weft/sdk";
+
+import {
+  keptAnswer,
+  pageOpened,
+  preload,
+  read,
+  readWithTime,
+  type Round,
+  roundAfter,
+  sharingOf,
+  waitedSince,
+} from "./use-operation.ts";
 
 // A browser with the mark of its sign-in: without one, nothing kept is drawn (use-operation-teams.test.ts).
 Object.assign(globalThis, { document: { cookie: "weft_mark=m1" }, location: { protocol: "http:" } });
 
 /** A control plane whose answers the test gives, one request at a time, in the order they were sent. */
 function controlPlane() {
-  const waiting: { url: string; answer: (body: unknown) => void }[] = [];
+  const waiting: { url: string; answer: (body: unknown, status?: number) => void; lose: () => void }[] = [];
   globalThis.fetch = ((url: string) =>
-    new Promise<Response>((resolve) => {
-      waiting.push({ url, answer: (body) => resolve(new Response(JSON.stringify(body), { status: 200 })) });
+    new Promise<Response>((resolve, reject) => {
+      const answer = (body: unknown, status = 200) => resolve(new Response(JSON.stringify(body), { status }));
+      waiting.push({ url, answer, lose: () => reject(new TypeError("lost")) });
     })) as typeof fetch;
   return waiting;
 }
@@ -98,12 +111,12 @@ test("a read that never ends fails once its time is up, for all who share it, an
   const inputs = { name: "hung" };
   // A preload waits for good; the page that shares its read does not.
   const preloaded = assert.rejects(read("projects.get", inputs, "on-its-way"), /cut short/);
-  await assert.rejects(read("projects.get", inputs, "on-its-way", 5), /cut short/);
+  await assert.rejects(readWithTime("projects.get", inputs, "on-its-way", 5), /cut short/);
   await preloaded;
   await settle();
   assert.equal(sent, 1);
   assert.equal(waitedSince("projects.get", inputs), undefined);
-  await assert.rejects(read("projects.get", inputs, "on-its-way", 5), /cut short/);
+  await assert.rejects(readWithTime("projects.get", inputs, "on-its-way", 5), /cut short/);
   assert.equal(sent, 2);
 });
 
@@ -127,4 +140,133 @@ test("a page owed one more answer after a change asks until it has it, then goes
   assert.equal(roundAfter(more.round, true, undefined), undefined);
   assert.equal(roundAfter(more.round, true, 30_000)?.inMs, 30_000);
   assert.equal(roundAfter(change, true, 2000)?.inMs, 2000, "a shorter wait of the page's own is kept");
+});
+
+/** What a part of a page does as it is first drawn. */
+const drawn = (name: string) => readWithTime("projects.get", { name }, "as-first-drawn");
+
+/** The page is opened, and its preload asks for the project `name` and has its answer. */
+async function openedWith(sent: ReturnType<typeof controlPlane>, name: string) {
+  pageOpened();
+  preload("projects.get", { name });
+  sent.at(-1)?.answer({ name });
+  await settle();
+}
+
+test("parts of a page that draw one after the other share its answer, also once another answer let the second draw", async () => {
+  const sent = controlPlane();
+  await openedWith(sent, "parts");
+  const first = await drawn("parts");
+  const other = read("uptime.get", { name: "parts" }, "as-first-drawn");
+  sent[1]?.answer({});
+  await other;
+  assert.deepEqual(await drawn("parts"), first);
+  assert.equal(sent.length, 2, "the project and its uptime, each once");
+});
+
+test("an answer already in keeps the time it came, however much later the part that takes it is drawn", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: 1_000_000 });
+  const sent = controlPlane();
+  pageOpened();
+  preload("projects.get", { name: "time" });
+  t.mock.timers.tick(2000);
+  sent[0]?.answer({ name: "time" });
+  await settle();
+  t.mock.timers.tick(7000);
+  assert.deepEqual(await drawn("time"), { data: { name: "time" }, at: 1_002_000 });
+});
+
+test("an answer asked for before the page was opened is not taken, unless by a second at most", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: 2_000_000 });
+  const sent = controlPlane();
+  await openedWith(sent, "before");
+  t.mock.timers.tick(1000);
+  pageOpened();
+  await drawn("before");
+  assert.equal(sent.length, 1, "a link is pointed at just before it is clicked");
+  t.mock.timers.tick(1);
+  pageOpened();
+  drawn("before").catch(() => undefined);
+  assert.equal(sent.length, 2);
+});
+
+test("an answer that came more than ten seconds ago is not taken", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: 3_000_000 });
+  const sent = controlPlane();
+  await openedWith(sent, "old");
+  t.mock.timers.tick(10_000);
+  await drawn("old");
+  assert.equal(sent.length, 1);
+  t.mock.timers.tick(1);
+  drawn("old").catch(() => undefined);
+  assert.equal(sent.length, 2);
+});
+
+test("a change made since an answer was asked for keeps it from being taken, however the change ended", async () => {
+  for (const end of ["answer", "refuse", "lose"] as const) {
+    const sent = controlPlane();
+    const name = `changed-${end}`;
+    await openedWith(sent, name);
+    const change = call("projects.rollback", { name }).catch(() => undefined);
+    drawn(name).catch(() => undefined);
+    assert.equal(sent.length, 3, "the change is still on its way");
+    sent[2]?.answer({ name });
+    if (end === "lose") sent[1]?.lose();
+    else sent[1]?.answer({}, end === "refuse" ? 409 : 200);
+    await change;
+    await settle();
+    drawn(name).catch(() => undefined);
+    assert.equal(sent.length, 4, "that read too was asked for before the change had ended");
+    sent[3]?.answer({ name });
+    await settle();
+    await drawn(name);
+    assert.equal(sent.length, 4, "asked for after the change, the answer is taken");
+  }
+});
+
+test("an answer asked for while a change was on its way is not taken, before the change ends or after", async () => {
+  const sent = controlPlane();
+  const change = call("projects.rollback", { name: "during" });
+  await openedWith(sent, "during");
+  drawn("during").catch(() => undefined);
+  assert.equal(sent.length, 3);
+  sent[2]?.answer({ name: "during" });
+  sent[0]?.answer({});
+  await change;
+  await settle();
+  drawn("during").catch(() => undefined);
+  assert.equal(sent.length, 4);
+});
+
+test("a read that was refused is asked for again by the part that needs it, whatever was answered before", async () => {
+  const sent = controlPlane();
+  await openedWith(sent, "refused");
+  read("projects.get", { name: "refused" }, "never").catch(() => undefined);
+  sent[1]?.answer({ code: "internal", message: "no" }, 500);
+  await settle();
+  drawn("refused").catch(() => undefined);
+  assert.equal(sent.length, 3);
+});
+
+test("without the mark of a sign-in, no answer already in is taken", async (t) => {
+  const { cookie } = document;
+  t.after(() => Object.assign(document, { cookie }));
+  Object.assign(document, { cookie: "" });
+  const sent = controlPlane();
+  await openedWith(sent, "no-mark");
+  drawn("no-mark").catch(() => undefined);
+  assert.equal(sent.length, 2);
+});
+
+test("only the first read of a part takes an answer already in: one repeated, or owed after a change, is made", async () => {
+  assert.equal(sharingOf({ sharing: "on-its-way" }, true), "as-first-drawn");
+  assert.equal(sharingOf({ sharing: "never" }, true), "never");
+  assert.equal(sharingOf({ sharing: "on-its-way", owed: { answers: 1, inMs: 3000 } }, true), "on-its-way");
+  const repeated = roundAfter({ sharing: "on-its-way" }, true, 2000);
+  assert.ok(repeated);
+  assert.equal(sharingOf(repeated.round, false), "on-its-way");
+  const sent = controlPlane();
+  await openedWith(sent, "repeated");
+  read("projects.get", { name: "repeated" }, sharingOf(repeated.round, false)).catch(() => undefined);
+  assert.equal(sent.length, 2, "a list read every few seconds never takes its own last answer");
 });
