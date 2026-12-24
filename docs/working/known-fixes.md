@@ -572,7 +572,8 @@ A new one goes at the end, under 600 characters; what takes more goes to `docs/s
   reads them in three tabs, and a scenario's limit grows with the pages (`web/site/playwright.config.ts`).
 - `main` went red on a merge of two pull requests that were both green and conflicted in no line (#105 on top of #115, 22
   December 2026): #105 brought the check that lists what reads a request's body, and #115 had set four such limits
-  since #105's CI ran. Seconds of `cargo xtask check` on the two together find it: see "From a feature to main", step 10.
+  since #105's CI ran. Seconds of `cargo xtask check` on the two together find it, and `tools/factory/merge.py`
+  runs them before it merges when `main` has moved since CI (`docs/working/factory.md`, "What holds it").
 - `openat2` with `RESOLVE_IN_ROOT` or `RESOLVE_BENEATH` failed once in a coverage run with "Resource temporarily
   unavailable" on a link that climbs with `..`: the kernel answers `EAGAIN` when anything on the whole machine is renamed or
   mounted while it follows one, and means it: ask again (`crates/folders/src/rooted.rs`, whose test renames beside it).

@@ -1,4 +1,5 @@
 --------------------------- MODULE FactoryMergeMC ---------------------------
-(* Two pushes and two times stop-all, at any moment of the merger's calls.  *)
+(* A push, two times stop-all and two merges of others, at any moment of   *)
+(* the merger's calls and of its commands.                                 *)
 EXTENDS FactoryMerge
 =============================================================================
