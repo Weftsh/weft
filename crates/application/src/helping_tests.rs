@@ -329,6 +329,7 @@ fn an_app_with_no_server_and_one_moving_with_nothing_routed_are_not_built_ahead(
         booked_at: now,
         changed_at: now,
         names_at: None,
+        led_at: None,
         why: None,
     };
     assert!(block_on(world.servers.book(moving)).unwrap());

@@ -13,10 +13,13 @@ use crate::server_store::{ours, server, team};
 mod even;
 #[path = "move_store_failover.rs"]
 mod failover;
+#[path = "move_store_led.rs"]
+mod led;
 #[path = "move_store_room.rs"]
 mod room;
 pub use even::*;
 pub use failover::*;
+pub use led::*;
 pub use room::*;
 
 fn at(ms: u64) -> Timestamp {
@@ -42,6 +45,7 @@ pub(crate) fn booking(name: &str, project: &str, from: &str, to: &str, ms: u64) 
         booked_at: at(ms),
         changed_at: at(ms),
         names_at: None,
+        led_at: None,
         why: None,
     }
 }
@@ -353,7 +357,10 @@ macro_rules! __move_store_cases {
                 books_onto_a_server_labelled_for_the_app_alone,
                 advances_only_as_the_table_allows, takes_text_whatever_a_program_put_in_it,
                 records_why_a_move_was_cancelled, switches_the_placement_with_the_move_in_one_step,
-                records_when_the_names_moved_once, retires_no_server_a_move_in_flight_leaves_or_takes,
+                records_when_the_names_moved_once, leads_a_switched_move_once,
+                leads_a_started_move_and_keeps_when_to_its_end, leads_no_move_before_its_switch,
+                leads_no_move_that_is_done_or_was_never_booked,
+                retires_no_server_a_move_in_flight_leaves_or_takes,
                 lists_the_moves_off_a_server_over_or_not_newest_first,
                 lists_a_teams_moves_in_flight_and_no_other_teams,
                 finds_the_last_move_of_each_production_off_a_server,

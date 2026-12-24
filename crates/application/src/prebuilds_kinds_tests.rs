@@ -105,6 +105,7 @@ fn a_prebuild_of_an_app_on_its_way_is_for_the_server_it_moves_to() {
         booked_at: now,
         changed_at: now,
         names_at: None,
+        led_at: None,
         why: None,
     };
     assert!(block_on(world.servers.book(moving)).unwrap());
