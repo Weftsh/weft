@@ -6,11 +6,15 @@ note: |
   A message leaves for the operator's PostHog, cleaned only of what looks like a value (decision 0252), and one that
   differs each time cannot be counted or searched for. Keep the message fixed text and put what varies in a named
   field: `tracing::info!(domain = %name, "a name is removed")`. A field that is not on the list in
-  `crates/domain/src/log_line.rs` stays on the server.
+  `crates/domain/src/log_line.rs` stays on the server. How the agent says a job ended adds only Weft's own words, so it
+  may (`claimed.rs`).
 files:
   - bins/control-plane/src/**/*.rs
+  - bins/agent/src/**/*.rs
+  - crates/adapters/runc/src/**/*.rs
+  - crates/adapters/buildah/src/**/*.rs
 ignores:
-  - bins/control-plane/src/**/*_tests.rs
+  - '**/*_tests.rs'
 rule:
   kind: macro_invocation
   all:
@@ -24,3 +28,9 @@ rule:
             - kind: string_literal
             - kind: raw_string_literal
           regex: (^|[^{])(\{\{)*\{[^{}]*\}
+  not:
+    has:
+      kind: token_tree
+      has:
+        kind: string_literal
+        regex: ^"(succeeded|failed)\{unreported\}"$

@@ -31,6 +31,7 @@ mod service_pins;
 mod service_wire;
 mod snapshot;
 mod sources;
+mod taken_over;
 mod usage;
 
 #[cfg(test)]

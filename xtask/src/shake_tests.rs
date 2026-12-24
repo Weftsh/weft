@@ -1,4 +1,5 @@
 use super::*;
+use crate::changelog::repo::Repo;
 
 fn tests<C: FromIterator<Test>>(names: &[(&str, &str)]) -> C {
     names.iter().map(|(package, name)| ((*package).to_owned(), (*name).to_owned())).collect()
@@ -84,6 +85,66 @@ fn takes_the_tests_of_the_files_the_change_adds_or_edits_and_no_others() {
     assert_eq!(found, tests(&[("one", "added"), ("one", "edited")]));
 }
 
+/// Whether CI shakes a pull request that writes `text` to `file`, as its plan sees it: `HEAD` is the merge GitHub made of
+/// `main` and the branch, and `main` got a Rust test after the branch began, which `pull_request.base.sha` often lacks.
+fn wanted_for(name: &str, file: &str, text: &str) -> bool {
+    let repo = Repo::new(&format!("shake-{name}"));
+    repo.write("Cargo.toml", "[workspace]\nmembers = [\"one\", \"runc\"]\nresolver = \"2\"\n");
+    for (dir, package) in [("one", "one"), ("runc", containers::CRATE)] {
+        let manifest = format!("[package]\nname = \"{package}\"\nversion = \"0.0.0\"\nedition = \"2021\"\n");
+        repo.write(&format!("{dir}/Cargo.toml"), &manifest);
+        repo.write(&format!("{dir}/src/lib.rs"), "#[test] fn there() {}");
+    }
+    repo.commit("Two packages");
+    let base = repo.git(&["rev-parse", "main"]);
+    repo.git(&["checkout", "-q", "-b", "change"]);
+    repo.write(file, text);
+    repo.commit("The change");
+    repo.git(&["checkout", "-q", "main"]);
+    repo.write("one/src/mains.rs", "#[test] fn of_main() {}");
+    repo.commit("Main goes on");
+    repo.merge("main", 1, "change");
+    let behind = changed_files(&repo.dir, &base).unwrap().unwrap();
+    assert!(behind.contains(&"one/src/mains.rs".to_owned()), "{behind:?}");
+    for event in [None, Some("push"), Some("workflow_dispatch")] {
+        assert!(!wanted(&repo.dir, event).unwrap(), "{event:?}");
+    }
+    wanted(&repo.dir, Some("pull_request")).unwrap()
+}
+
+#[test]
+fn ci_shakes_a_pull_request_that_adds_or_edits_a_file_with_a_test_and_only_that() {
+    assert!(wanted_for("adds", "one/src/new.rs", "#[test] fn added() {}"));
+    assert!(wanted_for("edits", "one/src/lib.rs", "#[test] fn there() { }"));
+}
+
+/// The base GitHub names trailed `main` in five runs of eight: from it, #761 had 24 files with tests, all of them main's.
+#[test]
+fn ci_does_not_shake_a_pull_request_for_the_tests_main_got_meanwhile() {
+    assert!(!wanted_for("none", "one/src/new.rs", "pub fn no_test() {}"));
+    assert!(!wanted_for("words", "README.md", "#[test] fn in_words() {}"));
+}
+
+#[test]
+fn ci_does_not_shake_a_pull_request_whose_tests_would_not_run_there() {
+    assert!(!wanted_for("root", "runc/src/lib.rs", "#[test] fn there() { }"));
+    assert!(!wanted_for(
+        "macro",
+        "one/src/new.rs",
+        "macro_rules! m { ($case:ident) => { #[test] fn $case() {} } }"
+    ));
+}
+
+/// The job then stops on the commit it has not, and says so.
+#[test]
+fn ci_shakes_a_pull_request_whose_main_is_not_there() {
+    let repo = Repo::new("shake-shallow");
+    repo.branch("change", "main", &["The change"]);
+    let shallow = repo.shallow("change", "1");
+    assert!(wanted(&shallow.dir, Some("pull_request")).unwrap());
+    assert!(!wanted(&shallow.dir, Some("push")).unwrap());
+}
+
 #[test]
 fn refuses_what_it_cannot_run_and_says_why() {
     let unknown = refused(&["--base", "0123456789012345678901234567890123456789"]);
@@ -105,7 +166,7 @@ fn leaves_out_what_needs_root_or_builds_images_and_the_scenarios() {
     assert_eq!(left_out("weft-features", "any"), None);
 }
 
-/// Three tests as nextest 0.9.154 wrote them down, `slow` cut off in its second run: SIGTERM after three minutes.
+/// Three tests as nextest 0.9.154 wrote them down, `slow` cut off in its second run: SIGTERM at the limit.
 const JSON: &str = r#"
 {"type":"suite","event":"started","test_count":3}
 {"type":"test","event":"started","name":"toy::bin/toy@stress-0$tests::slow"}
@@ -142,7 +203,7 @@ fn a_test_stopped_at_the_limit_has_not_failed_and_one_that_failed_before_it_has(
     let (said, passed) = stopped.judge(&listed);
     assert!(!passed);
     for part in [
-        "3 tests ran, 1 to 2 times each; stopped at 180 seconds\nfewer than 5 runs say little",
+        "3 tests ran, 1 to 2 times each; stopped at 45 seconds\nfewer than 5 runs say little",
         "toy tests::bad failed in 2 of its 2 runs. The first time it said:\nthread 'tests::bad' panicked",
         "words of it",
         "`ManualClock`",

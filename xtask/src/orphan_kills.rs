@@ -60,6 +60,7 @@ fn pasta_process_kill(file: &str, line: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::scan::{Strings, at_the_edges};
     use std::path::PathBuf;
 
     fn temp_dir(label: &str) -> PathBuf {
@@ -99,6 +100,20 @@ mod tests {
         let found = shape(&root, &[file.to_owned()]);
         assert_eq!(found.len(), 1, "{found:?}");
         assert!(found[0].contains("decision 0207"), "{found:?}");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn is_asked_the_hard_cases() {
+        let root = temp_dir("edges");
+        let file = "bins/agent/src/x.rs";
+        std::fs::create_dir_all(root.join("bins/agent/src")).unwrap();
+        let strings =
+            Strings::Read("the `pkill` it looks for is in one: a program's name, or an install script");
+        at_the_edges(r#"Command::new("pkill").args(["-x", "pasta"]);"#, strings, |text| {
+            std::fs::write(root.join(file), text).unwrap();
+            !shape(&root, &[file.to_owned()]).is_empty()
+        });
         let _ = std::fs::remove_dir_all(&root);
     }
 }

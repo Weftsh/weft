@@ -12,6 +12,7 @@ import {
   parseProgressLine,
   provisionTerminal,
   withoutEnvChips,
+  withoutProgress,
 } from "./run-timeline.ts";
 import { serverNeedsTimeline } from "./server-needs-timeline.ts";
 
@@ -122,6 +123,17 @@ test("eventsFromLogs keeps only progress markers in order", () => {
   assert.equal(events.length, 2);
   assert.equal(events[0]?.subStatus, "Installing");
   assert.deepEqual(events[1]?.retry, { reason: "network", attempt: 2 });
+});
+
+test("withoutProgress leaves out the lines that start with the marker, read by the timeline or not", () => {
+  const own = [{ text: "$ npm ci" }, { text: "docs: weft:progress step=build is Weft's" }, { text: "" }];
+  const weft = [
+    { text: "weft:progress step=health sub=Waiting on 24668 retry=1 reason=not listening yet" },
+    { text: "weft:progress" },
+    { text: `weft:progress step=build sub=${"n".repeat(MAX_PROGRESS_LINE)}` },
+  ];
+  assert.deepEqual(withoutProgress([...weft, ...own, ...weft]), own);
+  assert.deepEqual(withoutProgress(weft), []);
 });
 
 test("a fresh building deploy starts on Clone with step 1 of 4", () => {

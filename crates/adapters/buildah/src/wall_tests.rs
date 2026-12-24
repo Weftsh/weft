@@ -12,6 +12,7 @@ use weft_os::PrivateDir;
 use weft_ports::ImageBuildError;
 use weft_testkit::TempDir;
 
+use super::super::run::Limit;
 use super::super::testing::{Own, SHOP, With};
 use super::{Behind, pasta};
 
@@ -82,7 +83,7 @@ fn no_base_image_is_pulled_from_the_servers_loopback() {
     let (port, asked) = secret();
     let log = own.dir.path().join("log");
     let image = format!("127.0.0.1:{port}/a/b");
-    own.buildah.pull(&own.store(SHOP), &image, Duration::from_secs(60), &log).unwrap();
+    own.buildah.pull(&own.store(SHOP), &image, &Limit::from_now(Duration::from_secs(60)), &log).unwrap();
     let said = std::fs::read_to_string(&log).unwrap();
     assert!(said.contains("connection refused"), "{said}");
     assert_eq!(asked.load(Ordering::SeqCst), 0);

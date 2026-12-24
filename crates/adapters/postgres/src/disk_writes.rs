@@ -13,6 +13,19 @@ fn signed(value: u64) -> i64 {
     i64::try_from(value).unwrap_or(i64::MAX)
 }
 
+/// What each revision wrote, on all its servers together, from a row for each server.
+pub(crate) fn by_revision(rows: Vec<(String, String)>) -> BTreeMap<String, DiskWrites> {
+    let mut read: BTreeMap<String, DiskWrites> = BTreeMap::new();
+    let measured = readable(rows, |(revision, writes)| {
+        serde_json::from_str::<DiskWrites>(&writes).map(|writes| (revision, writes))
+    });
+    for (revision, measure) in measured {
+        let merged = read.remove(&revision).unwrap_or_default().merged(measure);
+        read.insert(revision, merged);
+    }
+    read
+}
+
 impl DiskWriteStore for PgStores {
     /// The revisions measured with nothing written go and the others are kept in place of what was, each in one
     /// statement, in one transaction.
@@ -69,14 +82,6 @@ impl DiskWriteStore for PgStores {
         .fetch_all(&self.pool)
         .await
         .map_err(unavailable)?;
-        let mut read: BTreeMap<String, DiskWrites> = BTreeMap::new();
-        let measured = readable(rows, |(revision, writes)| {
-            serde_json::from_str::<DiskWrites>(&writes).map(|writes| (revision, writes))
-        });
-        for (revision, measure) in measured {
-            let merged = read.remove(&revision).unwrap_or_default().merged(measure);
-            read.insert(revision, merged);
-        }
-        Ok(read)
+        Ok(by_revision(rows))
     }
 }

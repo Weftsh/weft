@@ -16,6 +16,7 @@ import restart
 from claim_test import REPO, GitHub, ago, labeled
 
 SCRIPT = claim.ACTIONS
+HEAD = {"repo": {"full_name": REPO}, "sha": "a" * 40}
 
 
 class Stopped(BaseException):
@@ -39,7 +40,7 @@ class Hub(GitHub):
         self.comments[number] = []
 
     def says(self, number, body, by="duet"):
-        self.comments[number].append({"body": body, "user": {"login": by}})
+        self.comments[number].append({"body": body, "user": {"login": by}, "author_association": "MEMBER"})
 
     def answer(self, method, path, fields):
         bare, _, query = path.partition("?")
@@ -62,6 +63,8 @@ class Hub(GitHub):
                 self.says(int(of[1]), fields[0].removeprefix("body="), by=self.me)
                 return 201, self.comments[int(of[1])][-1]
             return 200, self.comments[int(of[1])]
+        if rest.endswith("/check-runs"):
+            return 200, {"total_count": 0, "check_runs": []}
         if (of := re.fullmatch(r"issues/(\d+)", rest)) and int(of[1]) not in self.items:
             return 404, None
         return super().answer(method, path, fields)
@@ -179,6 +182,25 @@ class LeftAlone(Restarting):
             self.left_alone()
             self.hub.items[5]["state"] = "closed"
             self.assertEqual(self.ran(), "again 7 needs-fix")
+
+    def test_the_line_may_begin_with_this_or_be_bold_or_name_more_than_one(self):
+        for line in ("**This waits for #5**, whose fix is #6.", "This pull request waits for #5.", "Waits for #404 and #5"):
+            with self.subTest(line=line):
+                self.hub.item(5, "bug")
+                self.hub.pull(7, "needs-fix")
+                self.hub.says(7, line)
+                self.left_alone()
+                self.hub.items[5]["state"] = "closed"
+                self.assertEqual(self.ran(), "again 7 needs-fix")
+
+    def test_a_fixer_told_to_wait_is_started_again_once_the_number_is_closed(self):
+        self.hub.item(5, "bug")
+        self.hub.pull(7, "needs-fix", body="**This waits for #5.** CI is red.", mergeable=True, head=HEAD)
+        self.assertEqual(self.an_agent("needs-fix", "7"), "waits")
+        self.left_alone()
+        self.hub.items[5]["state"] = "closed"
+        self.assertEqual(self.ran(), "again 7 needs-fix")
+        self.assertEqual(self.an_agent("needs-fix", "7"), "mine")
 
     def test_a_stranger_or_a_word_in_a_sentence_makes_none_wait(self):
         self.hub.item(5, "bug")
