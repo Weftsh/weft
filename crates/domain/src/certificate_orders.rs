@@ -7,6 +7,9 @@
 //! forbid it (`due`): at once where the name leads here, sparingly where DNS cannot tell, and once an hour all the same
 //! where it plainly leads elsewhere. A certificate in force is renewed whatever DNS says.
 //!
+//! A name Weft has published itself is not looked up: the routing table says at which addresses it is, and where they
+//! lead here it is asked for at once (`leads_by_word`): `specs/tla/CertificateOrders.tla`.
+//!
 //! A name at the team's edge address leads to the same address wherever that one is, so its refusals are held against the
 //! server the routing table says has it (`Edge`): `specs/tla/EdgeCertificates.tla`.
 
@@ -41,16 +44,18 @@ pub fn retry_after(failures: u32) -> Duration {
     RETRY_AFTER.get(step).or(RETRY_AFTER.last()).copied().unwrap_or(HELD_AT_MOST)
 }
 
-/// After the first refusal in a row of a name at the edge address, and after each later one: at 0, 1, 21 and 41 minutes,
-/// four in the first hour.
-const EDGE_RETRY: Duration = Duration::from_secs(60);
-const EDGE_RETRY_LATER: Duration = Duration::from_secs(20 * 60);
+/// After the first refusal in a row of a name that goes by the routing table's word, being at the edge address or
+/// published here by Weft, and after each later one: at 0, 1, 21 and 41 minutes, four in the first hour.
+const TOLD_RETRY: Duration = Duration::from_secs(60);
+const TOLD_RETRY_LATER: Duration = Duration::from_secs(20 * 60);
 
-/// What DNS says of where an authority asking for a host's challenge lands.
+/// What DNS, or the routing table in its place, says of where an authority asking for a host's challenge lands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Leads {
     /// At this server, or at one that passes the challenge on here.
     Here,
+    /// Weft has published the name at addresses that are not plainly another server's.
+    Published,
     /// It cannot tell: this server knows no public address of its own, or not in the family DNS gives; or the name is at
     /// Cloudflare, at an address only this server's own resolver would give, or at a server that forwards other apps.
     Unsure,
@@ -105,6 +110,15 @@ pub fn leads(resolved: &[IpAddr], reached: Reached<'_>) -> Leads {
     }
 }
 
+/// Where a host leads that Weft has published at the addresses `published`: the control plane made the record and knows
+/// more of it than this server's resolver, which may go on remembering that there was none.
+pub fn leads_by_word(published: &[IpAddr], reached: Reached<'_>) -> Leads {
+    match leads(published, reached) {
+        Leads::Elsewhere => Leads::Elsewhere,
+        Leads::Here | Leads::Unsure | Leads::Published => Leads::Published,
+    }
+}
+
 /// What the routing table says of the team's edge address (decision 0086), for one name.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Edge<'a> {
@@ -148,14 +162,15 @@ impl Refused {
         Self { at, failures, under: edge.server.map(str::to_owned), earlier }
     }
 
-    /// When a name at the edge address is asked for again: at once where the address is said to be at another server than
-    /// when the refused order began, and never while four refused orders lie in the last hour.
-    fn again_at_edge(&self, edge: Edge<'_>) -> Timestamp {
+    /// When a name that goes by the routing table's word is asked for again: at once where the edge address it is at is
+    /// said to be at another server than when the refused order began, and never while four refused orders lie in the
+    /// last hour.
+    fn again_as_told(&self, edge: Edge<'_>) -> Timestamp {
         let moved = edge.server.is_some() && edge.server != self.under.as_deref();
         let wait = match self.failures {
             _ if moved => Duration::ZERO,
-            0 | 1 => EDGE_RETRY,
-            _ => EDGE_RETRY_LATER,
+            0 | 1 => TOLD_RETRY,
+            _ => TOLD_RETRY_LATER,
         };
         let [_, _, fourth] = self.earlier;
         self.at.plus(wait).max(fourth.map_or(self.at, |fourth| fourth.plus(HELD_AT_MOST)))
@@ -179,7 +194,8 @@ pub fn due(
     };
     let due = match leads {
         _ if in_force => after(Duration::ZERO),
-        _ if edge.led_to => refused.map_or(now, |refused| refused.again_at_edge(edge)),
+        _ if edge.led_to => refused.map_or(now, |refused| refused.again_as_told(edge)),
+        Leads::Published => refused.map_or(now, |refused| refused.again_as_told(Edge::default())),
         Leads::Here => after(Duration::ZERO),
         Leads::Unsure => after(UNSURE_RETRY),
         Leads::Elsewhere => refused.map(|refused| refused.at).or(parked).unwrap_or(now).plus(HELD_AT_MOST),

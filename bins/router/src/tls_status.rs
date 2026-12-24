@@ -27,10 +27,12 @@ pub(crate) fn said(wait: Duration) -> String {
     }
 }
 
-/// Where a host leads, from the addresses DNS gave it and those this router is reached at.
+/// Where a host leads, from the addresses it is at and those this router is reached at.
 pub(crate) struct Looked {
     pub(crate) leads: Leads,
-    pub(crate) resolved: Vec<IpAddr>,
+    /// The addresses it is at: as DNS says or, where Weft has `published` it, as the routing table does.
+    pub(crate) at: Vec<IpAddr>,
+    pub(crate) published: bool,
     pub(crate) expected: BTreeSet<IpAddr>,
     /// The server the table said the team's edge address is at, and whether the host leads to that address.
     pub(crate) edge_server: Option<String>,
@@ -42,7 +44,8 @@ impl Looked {
     pub(crate) const fn here() -> Self {
         Self {
             leads: Leads::Here,
-            resolved: Vec::new(),
+            at: Vec::new(),
+            published: false,
             expected: BTreeSet::new(),
             edge_server: None,
             at_edge: false,
@@ -53,7 +56,7 @@ impl Looked {
         Edge { server: self.edge_server.as_deref(), led_to: self.at_edge }
     }
 
-    /// Whether DNS holds the host back.
+    /// Whether where the host leads holds it back.
     fn is_elsewhere(&self) -> bool {
         self.leads == Leads::Elsewhere && !self.at_edge
     }
@@ -67,12 +70,13 @@ impl Looked {
 
     /// Why the host is not asked for yet.
     fn waiting(&self) -> String {
-        let why = if self.resolved.is_empty() {
+        let why = if self.at.is_empty() {
             "waiting for DNS to resolve before asking the authority".to_owned()
         } else {
+            let is_at = if self.published { "Weft has published it at" } else { "resolves to" };
             format!(
-                "waiting for DNS to point here before asking the authority (resolves to {}; expected {})",
-                joined(&self.resolved),
+                "waiting for DNS to point here before asking the authority ({is_at} {}; expected {})",
+                joined(&self.at),
                 joined(&self.expected)
             )
         };
@@ -151,7 +155,7 @@ impl Pending {
             let parked = looked.is_elsewhere().then(|| Parked {
                 since: since.unwrap_or(now),
                 detail: format!("{host}: {}", looked.waiting()),
-                observed: looked.resolved.clone(),
+                observed: looked.at.clone(),
                 expected: looked.expected.iter().copied().collect(),
             });
             let why = parked.is_some().then(|| looked.waiting());

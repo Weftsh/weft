@@ -28,6 +28,17 @@ Feature: HTTPS, with certificates issued on the server
     Then "shop.example.com" answers over HTTPS telling the browser to use HTTPS alone there for two years
     And plain HTTP to "shop.example.com/cart" tells the browser nothing of the kind
 
+  Scenario: A new project's first deploy opens over HTTPS although the server's own resolver does not know its name yet
+    Given a control plane that names apps under "weft.example.com" is running
+    And the control plane answers DNS for its domains
+    And a server at 95.217.0.10 is connected, whose own resolver finds no app's name
+    And I ran `weft projects create shop --repo acme/shop`
+    When I run `weft deploy shop`
+    And the server takes its next job
+    And the server hears that Weft has published "shop.weft.example.com"
+    And the server's router asks for the certificates it needs
+    Then "shop.weft.example.com" answers over HTTPS with "<h1>Shop</h1>"
+
   Scenario: An app that failover started here opens over HTTPS as soon as the edge address leads here
     Given the team's edge address still leads to the server shop ran on, which stopped
     When the server's router asks for the certificates it needs

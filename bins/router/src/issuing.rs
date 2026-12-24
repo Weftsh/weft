@@ -20,10 +20,12 @@ impl RouterState {
         }
         // The newest table, waiting for another caller reading a change to it: the table before the change lacks the
         // hosts it adds, which would wait for the next pass. Where ACME's challenges reach this router comes with it
-        // (decision 0210): at its own addresses, at the servers that pass them on, and through Cloudflare.
+        // (decision 0210): at its own addresses, at the servers that pass them on, and through Cloudflare. So does where
+        // Weft has published its own names.
         let (routes, wildcard) = self.fresh_table(|table| {
             certificates.set_cloudflare(table.firewalls.iter().flat_map(|firewall| &firewall.cloudflare));
             certificates.set_passing(passing(table), table.forwarders.iter().copied());
+            certificates.set_published(published(table));
             certificates.set_edge_at(table.edge_at.clone());
             // An operator who named the proxies in front of this server (decision 0056) has said that DNS leads to
             // them, not to the address its agent calls from.
@@ -56,6 +58,15 @@ fn passing(table: &RoutingTable) -> HashMap<String, BTreeSet<IpAddr>> {
         passing.entry(route.host.to_ascii_lowercase()).or_default().extend(table.challenges_passed_by(route));
     }
     passing
+}
+
+/// By host, the addresses Weft has published it at: only names it has published are in it.
+fn published(table: &RoutingTable) -> HashMap<String, BTreeSet<IpAddr>> {
+    let mut published: HashMap<String, BTreeSet<IpAddr>> = HashMap::new();
+    for route in table.routes.iter().filter(|route| !route.published.is_empty()) {
+        published.entry(route.host.to_ascii_lowercase()).or_default().extend(&route.published);
+    }
+    published
 }
 
 fn tls_hosts_of<'a>(routes: impl Iterator<Item = &'a HostRoute>) -> Vec<String> {
