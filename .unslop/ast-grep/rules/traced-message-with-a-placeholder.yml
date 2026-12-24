@@ -11,6 +11,7 @@ note: |
 files:
   - bins/control-plane/src/**/*.rs
   - bins/agent/src/**/*.rs
+  - bins/router/src/**/*.rs
   - crates/adapters/runc/src/**/*.rs
   - crates/adapters/buildah/src/**/*.rs
 ignores:

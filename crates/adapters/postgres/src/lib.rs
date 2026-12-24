@@ -52,6 +52,7 @@ mod project_list;
 mod project_scopes;
 mod projects;
 mod projects_fields;
+mod published_names;
 mod referrals;
 mod rollouts;
 mod room;

@@ -1,7 +1,7 @@
 id: raw-line
 language: Rust
 severity: error
-message: A line of the control plane's or the agent's own is printed with no level, module or fields
+message: A line of the control plane's, the agent's or the router's own is printed with no level, module or fields
 note: |
   `eprintln!` and `println!` give a line no level, no module and no request, keep it from the operator's PostHog, and
   panic once the disk the output goes to is full (docs/working/known-fixes.md). Say it with `tracing`: `error!` when
@@ -10,6 +10,7 @@ note: |
 files:
   - bins/control-plane/src/**/*.rs
   - bins/agent/src/**/*.rs
+  - bins/router/src/**/*.rs
   - crates/adapters/runc/src/**/*.rs
   - crates/adapters/buildah/src/**/*.rs
 ignores:

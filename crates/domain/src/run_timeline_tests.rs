@@ -204,12 +204,14 @@ fn provision_timeline_from_server_standing() {
     let creating =
         provision_timeline("srv_1".into(), vec![], "provisioning", false, false, at(0), at(1_000), &[]);
     assert_eq!(creating.steps[0].state, StepState::Active);
-    assert_eq!(creating.steps[0].name, "Create droplet");
+    assert_eq!(creating.steps[0].name, "Create server");
+    assert_eq!(creating.steps[0].sub_status.as_deref(), Some("Waiting for the server"));
 
     let installing =
-        provision_timeline("srv_1".into(), vec![], "not installed", true, false, at(0), at(1_000), &[]);
+        provision_timeline("srv_1".into(), vec![], "provisioning", true, false, at(0), at(1_000), &[]);
     assert_eq!(installing.steps[0].state, StepState::Complete);
     assert_eq!(installing.steps[1].state, StepState::Active);
+    assert_eq!((installing.steps.len(), installing.current_index), (4, 1));
 
     let edge = provision_timeline("srv_1".into(), vec![], "online", true, true, at(0), at(1_000), &[]);
     assert_eq!(edge.steps[2].state, StepState::Active);
@@ -221,6 +223,23 @@ fn provision_timeline_from_server_standing() {
 
     let failed = provision_timeline("srv_1".into(), vec![], "offline", false, false, at(0), at(1_000), &[]);
     assert_eq!(failed.steps.iter().filter(|s| s.state == StepState::Failed).count(), 1);
+}
+
+#[test]
+fn a_connected_servers_timeline_does_not_say_weft_created_it() {
+    let names = |timeline: &RunTimeline| timeline.steps.iter().map(|s| s.name.clone()).collect::<Vec<_>>();
+    let timeline = |events: &[ProgressEvent]| {
+        provision_timeline("srv_1".into(), vec![], "not installed", false, false, at(0), at(1_000), events)
+    };
+
+    let coarse = timeline(&[]);
+    assert_eq!(names(&coarse), ["Install runtime", "Connect edge", "Ready"]);
+    assert_eq!((coarse.steps[0].state, coarse.current_index), (StepState::Active, 0));
+
+    let edge = parse_progress_line("weft:progress step=edge", at(500)).unwrap();
+    let from_events = timeline(&[edge]);
+    assert_eq!(names(&from_events), names(&coarse));
+    assert_eq!((from_events.steps[1].state, from_events.current_index), (StepState::Active, 1));
 }
 
 #[test]

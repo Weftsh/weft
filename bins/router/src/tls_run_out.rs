@@ -5,8 +5,8 @@ use std::sync::PoisonError;
 
 use weft_domain::Timestamp;
 
-use super::Certificates;
 use super::tls_keep::file_for;
+use super::{Certificates, Problem};
 
 impl Certificates {
     /// Forgets what ran out by `now` and is for none of `hosts`, nor for `wildcard`; says what it could not remove.
@@ -17,7 +17,7 @@ impl Certificates {
         hosts: &[String],
         wildcard: Option<&str>,
         now: Timestamp,
-    ) -> Vec<String> {
+    ) -> Vec<Problem> {
         let mut loaded = self.loaded.write().unwrap_or_else(PoisonError::into_inner);
         let served = |name: &str| wildcard == Some(name) || hosts.iter().any(|host| host == name);
         let gone: Vec<String> = loaded
@@ -30,7 +30,8 @@ impl Certificates {
             loaded.remove(&name);
             match std::fs::remove_file(self.dir.join(file_for(&name))) {
                 Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
-                    problems.push(format!("{name}: it ran out and could not be removed: {error}"));
+                    let why = format!("it ran out and could not be removed: {error}");
+                    problems.push(Problem { host: name, why });
                 }
                 _ => {}
             }

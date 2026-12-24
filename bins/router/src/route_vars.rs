@@ -10,7 +10,8 @@ pub(crate) fn read(builds: &Path, revision: &str) -> BTreeMap<String, String> {
     let path = builds.join(format!("{revision}.route-env.json"));
     match std::fs::read(&path) {
         Ok(bytes) => serde_json::from_slice(&bytes).unwrap_or_else(|_| {
-            eprintln!("{}: not a map of variables, so its routes fill none", path.display());
+            let path = path.display();
+            tracing::error!(revision, %path, "not a map of variables, so a revision's routes fill none");
             BTreeMap::new()
         }),
         Err(_) => BTreeMap::new(),

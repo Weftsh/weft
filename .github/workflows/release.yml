@@ -21,8 +21,9 @@
 # `## <version> (<date>)` in a commit before starting, from what `tools/lib/changelog.sh list <last tag> HEAD` prints,
 # with the pull request at each entry. The first job refuses one that leaves out a pull request with a note, or names one
 # that is not in this release. It is started on main, or on a branch named release/v<version> (main as it was, with that
-# section written, while main moves on), which is merged back into main right after: a release refuses a changelog
-# without the section of the one before it. And the commit must have passed the heavy suites a release waits on
+# section written, while main moves on). Right after, `tools/factory/release.py Weftsh/weft section <version> --apply`
+# brings the section back to main, and names what else of the branch has to come back by a pull request of its own
+# (docs/working/flow.md, step 12): a release refuses a changelog without the section of the one before it. And the commit must have passed the heavy suites a release waits on
 # (decision 0174): run Heavy suites on it first with
 # `-f 'inputs[suites]=conformance upgrade load'`. What it ships must also have been walked as people use it
 # (`tools/walk.sh`, decision 0237): the first job holds the commit to `tools/walk/recorded/walked`. Where a release

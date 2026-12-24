@@ -9,7 +9,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::net::{Ipv4Addr, SocketAddr};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -41,13 +41,8 @@ pub async fn keep(state: Arc<RouterState>, mut stop: Stop) {
         let wanted = asked.current(&state.data_dir().join(CALLERS_FILE));
         apply(&state, &wanted, &mut held, &mut failed, &stop).await;
         let holding = holding(&held);
-        if told.as_ref() != Some(&holding) {
-            let (dir, written) = (state.data_dir().to_owned(), holding.clone());
-            match tokio::task::spawn_blocking(move || write_held(&dir, &written)).await {
-                Ok(Ok(())) => told = Some(holding),
-                Ok(Err(error)) => eprintln!("cannot write {CALLERS_HELD_FILE}: {error}"),
-                Err(error) => eprintln!("the write of {CALLERS_HELD_FILE} stopped: {error}"),
-            }
+        if told.as_ref() != Some(&holding) && tell(state.data_dir().to_owned(), holding.clone()).await {
+            told = Some(holding);
         }
         tokio::select! {
             () = stop.asked() => break,
@@ -88,7 +83,8 @@ async fn apply(
             }
             Err(error) => {
                 if failed.insert(want.port) {
-                    eprintln!("cannot listen for {}'s calls on port {}: {error}", want.revision, want.port);
+                    let (revision, port) = (&want.revision, want.port);
+                    tracing::error!(revision, port, %error, "cannot listen for an app's calls");
                 }
             }
         }
@@ -126,6 +122,17 @@ fn write_held(data_dir: &Path, holding: &CallerPorts) -> std::io::Result<()> {
     let temp = data_dir.join(format!(".{CALLERS_HELD_FILE}.tmp"));
     std::fs::write(&temp, serde_json::to_vec(holding).map_err(std::io::Error::other)?)?;
     std::fs::rename(temp, data_dir.join(CALLERS_HELD_FILE))
+}
+
+/// Writes what is held for the agent, off the threads that answer requests; whether it was written.
+async fn tell(data_dir: PathBuf, holding: CallerPorts) -> bool {
+    let path = CALLERS_HELD_FILE;
+    match tokio::task::spawn_blocking(move || write_held(&data_dir, &holding)).await {
+        Ok(Ok(())) => return true,
+        Ok(Err(error)) => tracing::error!(path, %error, "cannot write the ports held for calls"),
+        Err(error) => tracing::error!(path, %error, "the write of the ports held for calls stopped"),
+    }
+    false
 }
 
 #[cfg(test)]

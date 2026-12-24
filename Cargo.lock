@@ -5198,6 +5198,8 @@ dependencies = [
  "tokio",
  "tokio-rustls",
  "tower",
+ "tracing",
+ "tracing-subscriber",
  "weft-adapter-acme",
  "weft-adapter-crypto",
  "weft-adapter-fakes",

@@ -105,7 +105,7 @@ async fn decide(
             }
         };
         if let Err(why) = vouched(state, read.get(..taken)?, peer) {
-            eprintln!("closed a connection {peer} passed on: its PROXY header is {why}");
+            tracing::warn!(%peer, error = why, "closed a connection passed on with a PROXY header not to be believed");
             return None;
         }
         read.drain(..taken);
@@ -211,10 +211,10 @@ fn second(state: &RouterState) -> u64 {
 /// then everything both ways until either side closes.
 async fn pass(mut stream: TcpStream, read: Vec<u8>, mut first: Vec<u8>, to: SocketAddr) {
     let connected = tokio::time::timeout(CONNECT_WITHIN, crate::serving::connect(to)).await;
-    let mut onward = match connected {
-        Ok(Ok(onward)) => onward,
-        Ok(Err(error)) => return eprintln!("cannot pass a connection on to {to}: {error}"),
-        Err(_) => return eprintln!("cannot pass a connection on to {to}: no answer within 5 seconds"),
+    let connected = connected.map_err(|_| "no answer within 5 seconds".to_owned());
+    let mut onward = match connected.and_then(|connected| connected.map_err(|error| error.to_string())) {
+        Ok(onward) => onward,
+        Err(error) => return tracing::error!(%to, error, "cannot pass a connection on"),
     };
     first.extend_from_slice(&read);
     if onward.write_all(&first).await.is_ok() {
@@ -282,7 +282,7 @@ pub(crate) async fn send_on(state: &RouterState, to: IpAddr, host: &str, mut req
     match crate::hopped::connect(state, to, host, plain).await {
         Ok(connected) => crate::hopped::send_on(connected, host, request).await,
         Err(why) => {
-            eprintln!("{host}: cannot pass a request on to the server its app runs on: {why}");
+            tracing::error!(host, %to, error = why, "cannot pass a request on to the server its app runs on");
             text(StatusCode::BAD_GATEWAY, "The server this app runs on is not answering.")
         }
     }

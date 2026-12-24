@@ -113,7 +113,8 @@ pub(crate) async fn for_route(
         Ok(compiled) => compiled,
         // The reason (a path on this server) is for the operator's log, never for a visitor.
         Err(reason) => {
-            eprintln!("{host}: this build cannot be served: {reason}");
+            let HostRoute { project, revision, .. } = &route;
+            tracing::error!(host, project, revision, reason, "this build cannot be served");
             return text(
                 StatusCode::SERVICE_UNAVAILABLE,
                 "This app is not ready on this server yet. Try again in a moment.",
@@ -268,7 +269,8 @@ impl<'a> Target<'a> {
                     Admission::StillWaking if browser => return waking::page(self.host),
                     Admission::StillWaking => return waking::still_waking(),
                     Admission::Failed(reason) => {
-                        eprintln!("{key} could not be woken: {reason}");
+                        let HostRoute { project, revision, .. } = self.route;
+                        tracing::error!(project, revision, reason, "an app could not be woken");
                         return waking::could_not_start();
                     }
                 }
@@ -281,7 +283,7 @@ impl<'a> Target<'a> {
             return moving::not_started(self.host, self.route, wants_a_page(&request));
         };
         let path_and_query = query.map_or_else(|| path.to_owned(), |query| format!("{path}?{query}"));
-        let app = (&self.state.client, upstream.as_str());
+        let app = (&self.state.client, upstream.as_str(), self.route);
         proxy::to_app(app, &path_and_query, self.host, request, (in_flight, at_replica)).await
     }
 }

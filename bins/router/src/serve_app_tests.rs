@@ -209,6 +209,32 @@ async fn says_an_app_is_not_answering_when_nothing_listens_where_it_should() {
 }
 
 #[tokio::test]
+async fn an_app_that_did_not_answer_is_a_warning_with_the_host_and_the_app_in_fields_alone() {
+    weft_testkit::traced::heard_on_every_thread();
+    let closed = weft_testkit::closed_port();
+    let at = closed.address().to_string();
+    let dir = data(Some(&at), None);
+    let mut asked = request("GET", "/", "");
+    let visitor: std::net::SocketAddr = "203.0.113.9:4000".parse().unwrap();
+    asked.extensions_mut().insert(axum::extract::ConnectInfo(visitor));
+
+    let ((status, ..), lines) = weft_testkit::traced::traced_through(send(&dir, asked)).await;
+
+    assert_eq!(status, StatusCode::BAD_GATEWAY);
+    let ours: Vec<_> = lines.iter().filter(|line| line.target.starts_with("weft")).collect();
+    let [line] = ours.as_slice() else { panic!("one line: {lines:?}") };
+    assert_eq!((line.level.as_str(), line.message()), ("WARN", "an app did not answer"));
+    let field = |name: &str| line.fields.get(name).map(String::as_str);
+    assert_eq!(field("host"), Some("api.weft.test"));
+    assert_eq!((field("project"), field("revision")), (Some("prj_1"), Some("rev_1")));
+    assert_eq!(field("at"), Some(at.as_str()));
+    assert!(field("error").is_some_and(|error| error.contains("refused")), "{line:?}");
+    for private in ["api.weft.test", "203.0.113.9"] {
+        assert!(!line.message().contains(private), "{private} is in the message");
+    }
+}
+
+#[tokio::test]
 async fn answers_in_the_visitors_http_version_whatever_the_app_speaks() {
     use std::io::{Read, Write};
     // An app that answers in HTTP/1.0, as Python's http.server does.

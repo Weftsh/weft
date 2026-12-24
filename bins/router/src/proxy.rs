@@ -14,6 +14,7 @@ use hyper::upgrade::OnUpgrade;
 use hyper_util::client::legacy::Client;
 use hyper_util::client::legacy::connect::HttpConnector;
 use hyper_util::rt::{TokioExecutor, TokioIo};
+use weft_contracts::HostRoute;
 
 use crate::admitted::Admitted;
 use crate::entry::{self, WebSocket, off_the_connection};
@@ -37,14 +38,21 @@ pub(crate) fn client() -> AppClient {
 
 /// Where a request goes on to.
 enum Via<'a> {
-    /// The app on this server at `127.0.0.1:<port>`.
-    App(&'a AppClient, &'a str),
+    /// The app on this server at `127.0.0.1:<port>`, and the route that leads to it.
+    App(&'a AppClient, &'a str, &'a HostRoute),
     /// Another of the team's routers, the one the app moved to (decision 0071), connected. It is sent the
     /// request whole, sign-in cookies and all: who may open the app is for that router to decide.
     Router(Sender),
     /// The router of another of the team's servers, over the channel between them, for a call to an app it runs
     /// (decision 0167), connected.
     Crossing(Sender),
+}
+
+/// Who a request was sent on to, once `Via` is used up: for what the log and the visitor are told of no answer.
+enum Asked<'a> {
+    App { at: &'a str, route: &'a HostRoute },
+    MovedTo,
+    RunsOn,
 }
 
 /// What `forward` holds while an answer is on its way, told when the answer has started to come back.
@@ -67,13 +75,13 @@ impl<Awake: Send + 'static> Held for (Option<Awake>, crate::load::InFlight) {
 /// back, or, for a WebSocket, until the socket closes: the replica counts as busy and the app is not frozen while it is
 /// in use.
 pub(crate) async fn to_app<H: Held>(
-    (client, upstream): (&AppClient, &str),
+    (client, upstream, route): (&AppClient, &str, &HostRoute),
     path_and_query: &str,
     host: &str,
     request: Admitted,
     held: H,
 ) -> Response {
-    forward(Via::App(client, upstream), path_and_query, host, request.into_request(), held).await
+    forward(Via::App(client, upstream, route), path_and_query, host, request.into_request(), held).await
 }
 
 /// Sends a visitor's `request` on whole to the router its app moved to, saying who asked, and whether over HTTPS, in
@@ -123,24 +131,14 @@ async fn forward<H: Held>(
     request: Request,
     held: H,
 ) -> Response {
-    let (whom, at, said) = match &via {
-        Via::App(_, upstream) => {
-            ("its app at ", *upstream, "This app is not answering. It may be restarting: try again.")
-        }
-        Via::Router(_) => (
-            "the router it moved to",
-            "",
-            "The server this app moved to is not answering: try again in a moment.",
-        ),
-        Via::Crossing(_) => (
-            "the router of the server it runs on",
-            "",
-            "The server this app runs on did not take the call: try again.",
-        ),
+    let asked = match &via {
+        Via::App(_, at, route) => Asked::App { at, route },
+        Via::Router(_) => Asked::MovedTo,
+        Via::Crossing(_) => Asked::RunsOn,
     };
-    let uri = OriginForm::new(path_and_query).and_then(|asked| match &via {
-        Via::App(_, upstream) => asked.at(upstream),
-        Via::Router(_) | Via::Crossing(_) => Some(asked.alone()),
+    let uri = OriginForm::new(path_and_query).and_then(|form| match &via {
+        Via::App(_, upstream, _) => form.at(upstream),
+        Via::Router(_) | Via::Crossing(_) => Some(form.alone()),
     });
     let (Some(uri), Ok(host_header)) = (uri, HeaderValue::from_str(host)) else {
         return plain(StatusCode::BAD_REQUEST, "That path cannot be passed on.");
@@ -163,20 +161,20 @@ async fn forward<H: Held>(
     let request = Request::from_parts(parts, body);
     let let_in = request.extensions().get::<LetIn>().cloned();
     let answered = match via {
-        Via::App(client, _) => crate::again::send(client, request).await.map_err(|error| why(&error)),
+        Via::App(client, ..) => crate::again::send(client, request).await.map_err(|error| why(&error)),
         Via::Router(mut sender) | Via::Crossing(mut sender) => {
             sender.send_request(request).await.map_err(|error| why(&error))
         }
     };
     let mut answer = match answered {
         Ok(answer) => answer,
-        Err(error) => return not_answering(host, (whom, at), said, &error),
+        Err(error) => return not_answering(host, &asked, &error),
     };
     held.answered();
     if answer.status() == StatusCode::SWITCHING_PROTOCOLS {
         // To nothing else, and to nobody who did not ask: what followed would be neither's.
         let Some(visitor_side) = visitor_side.filter(|_| entry::names_a_websocket(answer.headers())) else {
-            return not_answering(host, (whom, at), said, "it switched to a protocol it was not asked for");
+            return not_answering(host, &asked, "it switched to a protocol it was not asked for");
         };
         let app_side = hyper::upgrade::on(&mut answer);
         tokio::spawn(join(visitor_side, app_side, held, let_in));
@@ -216,11 +214,27 @@ fn why(error: &dyn std::error::Error) -> String {
     said
 }
 
-/// A 502 for a visitor whose request the app, or the router it moved to, did not answer, and why in the router's log,
-/// with the address the app was asked `at`.
-fn not_answering(host: &str, (whom, at): (&str, &str), said: &str, error: &str) -> Response {
-    eprintln!("weft router: {host} not answered by {whom}{at}: {error}");
+/// A 502 for a visitor whose request whoever was `asked` did not answer, and why in the router's log.
+fn not_answering(host: &str, asked: &Asked<'_>, error: &str) -> Response {
+    let said = match asked {
+        Asked::App { at, route } => {
+            app_did_not_answer(host, route, at, error);
+            "This app is not answering. It may be restarting: try again."
+        }
+        Asked::MovedTo => {
+            tracing::error!(host, error, "the router an app moved to did not answer");
+            "The server this app moved to is not answering: try again in a moment."
+        }
+        Asked::RunsOn => {
+            tracing::error!(host, error, "the router of the server an app runs on did not answer");
+            "The server this app runs on did not take the call: try again."
+        }
+    };
     plain(StatusCode::BAD_GATEWAY, said)
+}
+
+fn app_did_not_answer(host: &str, HostRoute { project, revision, .. }: &HostRoute, at: &str, error: &str) {
+    tracing::warn!(host, project, revision, at, error, "an app did not answer");
 }
 
 /// Joins the visitor's connection to the app's once both have switched, copying each way until either closes, or

@@ -437,8 +437,8 @@ A new one goes at the end, under 600 characters; what takes more goes to `docs/s
   loops that print (jobs, crons, house-keeping) and each ended alone, while two that print nothing while idle kept the
   process up, so systemd (`Restart=always`) never started it again. A loop meant to last as long as its process ends the
   process when it ends (`together` in `bins/agent/src/held.rs`; the control plane's tasks, `Loops` in
-  `bins/control-plane/src/loops.rs`; the router's, `Duties` in `bins/router/src/duties.rs`, which says why it stops
-  without `eprintln!`, as that would panic again). `gdb -batch -p <pid> -ex 'thread apply all bt 3'` shows which loops a process has
+  `bins/control-plane/src/loops.rs`; the router's, `Duties` in `bins/router/src/duties.rs`; none
+  prints with `eprintln!`, and a `tracing` line the output refuses is dropped). `gdb -batch -p <pid> -ex 'thread apply all bt 3'` shows which loops a process has
   left; to try a full disk, give a program its output on a 64 KB tmpfs (`mount -t tmpfs -o size=64k`), padded to a whole
   page (tmpfs fills a page it has already handed out, and pads the log again once start-up has written to it), then fill
   the rest.

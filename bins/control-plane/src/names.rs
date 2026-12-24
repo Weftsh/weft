@@ -41,13 +41,19 @@ fn names<'a, S: Stores, D: Dns>(
     }
 }
 
-/// One pass: what it changed in `dns`, or why it could not finish.
+/// One pass: what it changed in `dns`, or why it could not finish. The held claims of each team whose names it recorded
+/// anew are answered, here and on every other control plane (decision 0210). That wakes the names loops too, and they
+/// come to rest: the pass each makes then finds the record right, and tells nobody.
 pub async fn publish_once<S: Stores, D: Dns>(
     state: &AppState<S>,
     dns: &D,
     private: bool,
 ) -> Result<Pass, NamesError> {
-    names(state, dns, private).reconcile(state.clock.now()).await
+    let pass = names(state, dns, private).reconcile(state.clock.now()).await?;
+    for team in &pass.recorded {
+        state.changes.announce(Some(team)).await;
+    }
+    Ok(pass)
 }
 
 /// Passes until the process stops: one at once, then one every `EVERY` and one whenever something changes that would

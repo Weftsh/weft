@@ -117,7 +117,7 @@ When("I open the password form for that server", async ({ page }) => {
   ).toBeVisible();
 });
 
-When("I install Weft on that server with the password {string}", async ({ page }, password: string) => {
+export async function installWithPassword(page: Page, password: string): Promise<void> {
   const { id } = thatServer();
   await row(page, id).getByRole("button", { name: "Use a password instead" }).click();
   const form = row(page, id).getByRole("form", {
@@ -127,6 +127,10 @@ When("I install Weft on that server with the password {string}", async ({ page }
   await form.getByRole("button", { name: "Install with the password" }).click();
   // Emptied the moment it is sent, before Weft has answered.
   await expect(form.getByLabel("root's password on the server")).toHaveValue("");
+}
+
+When("I install Weft on that server with the password {string}", async ({ page }, password: string) => {
+  await installWithPassword(page, password);
 });
 
 Then("that server says {string}", async ({ page }, words: string) => {
