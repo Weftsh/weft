@@ -181,6 +181,8 @@ export interface ServerInstalled {
   readonly arch: string;
   readonly warnings?: readonly string[];
   readonly log: string;
+  /** Whether Weft keeps its SSH key to it. When it does not, the key goes once the server's agent has called in. */
+  readonly keeps_ssh_key?: boolean;
 }
 
 /** `CloudView`: a connected cloud account, never its token. `scaling` is `on`, `dry-run` or `off`. */

@@ -125,11 +125,19 @@ end showing a certificate it signed itself with its router key and pinning the o
 lists for that server (`calls.servers`), so no authority is trusted and no name or date is read. The sending router
 writes the revision that called in `x-weft-hop-caller`, replacing whatever the app wrote there. The receiving router
 takes the channel only from a key its own table lists, knows the sending server by that key, believes the revision only
-when its table says that server runs it, takes the header off, and decides the call again from its own table, as if the
+when its table says that server may run it (below), takes the header off, and decides the call again from its own table, as if the
 app had called it there: the same reach, the same signed `x-weft-caller` (with its own server's key, which is the one
 the target checks), the target's access log naming the caller, from the sending server's address. A call that came
 over the channel and does not find its target on this server either goes no further (503): a call crosses once. A
 visitor's `x-weft-hop-caller` is never read as a caller, and is taken off before an app sees it.
+
+An app may run on more than one server: its home, each server its production spreads to (decision 0178), and both ends of
+a move (decision 0071). Each app in the table names its home (`server`) and the others (`also_on`): a spread from its start
+until it is gone, both ends of a move from its booking until it is over, as each router reads the change at a moment of
+its own (`specs/tla/SpreadCallers.tla`). The new server of a move is believed before the switch, though it runs nothing
+yet: it is the team's own, and is to run that app. A spread's server is believed about the production alone, not about a
+preview of the project. A router from before `also_on` reads past it, and believes the home alone. (Changed 24 December
+2026: the table named the home alone, so an app's calls from a spread, or right after a move, were refused.)
 
 A router with no key, or serving no HTTPS, answers a call for another server 503 ("cannot be reached right now"). A
 router whose key the other's table does not list is refused in the handshake; TLS 1.3 tells a client its certificate

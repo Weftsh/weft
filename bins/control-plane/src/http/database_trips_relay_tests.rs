@@ -290,7 +290,7 @@ pub(super) async fn new_database(what: &str) -> String {
         "set WEFT_TEST_DATABASE_URL to a Postgres where databases can be created without a password \
          (`cargo xtask affected` does this for you)",
     );
-    let name = format!("weft_trips_{what}_{}", std::process::id());
+    let name = format!("weft_test_trips_{what}_{}", weft_testkit::real::random_hex(8));
     let mut client = Client::connect(&admin).await;
     client.send(&[(b'Q', &format!("CREATE DATABASE {name}\0"))]).await;
     let Place { user, server, .. } = Place::of(&admin);

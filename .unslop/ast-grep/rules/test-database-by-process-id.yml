@@ -1,0 +1,21 @@
+id: test-database-by-process-id
+language: Rust
+severity: error
+message: "process ids start over, and a test's database stays: name it with `weft_testkit::real::random_hex(8)`"
+note: |
+  nextest starts a process for each test and a machine has some 32,768 process ids, so within a few runs, or in one, a
+  test is given the id of an earlier one. That one's database is still there, as nothing drops it, and
+  `CREATE DATABASE` fails with "already exists" while the code is right. A counter beside the id starts over with it.
+  The rule sees a name made in the function that creates the database, not one handed to it.
+rule:
+  any:
+    # In `format!`, whose arguments are tokens and no calls to ast-grep.
+    - kind: macro_invocation
+      regex: 'process::id\(\)'
+    # Read before the name is put together: `let pid = std::process::id();`.
+    - kind: call_expression
+      regex: '^(::)?(std::)?process::id\(\)$'
+  inside:
+    stopBy: end
+    kind: function_item
+    has: { stopBy: end, kind: string_literal, regex: '^"CREATE DATABASE' }

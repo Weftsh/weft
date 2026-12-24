@@ -26,8 +26,8 @@ pub(crate) const CONNECT: Operation = Operation {
         Input { name: "port", summary: "The SSH port [default: 22]", required: false, flag: false },
         Input {
             name: "keep_key",
-            summary: "Whether Weft keeps its SSH key to the server: true keeps it, false does not \
-                      [default: true]. `weft servers revoke-key` takes a kept key off",
+            summary: "Weft keeps its SSH key to the server. Left out or false, Weft takes the key off again once the \
+                      server's agent has called in after the install",
             required: false,
             flag: true,
         },

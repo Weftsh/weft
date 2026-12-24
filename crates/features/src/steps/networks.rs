@@ -2,6 +2,7 @@
 //! `http://<project>.internal` as its own network would carry the call, to the caller port the agent gave its revision,
 //! where the real router decides and signs (`networked` says what stands in for the network).
 
+use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -88,9 +89,9 @@ pub(super) async fn revision(world: &Weft, project: &str, side: &str) -> (weft_d
     (found.id, revision)
 }
 
-/// The caller port the agent gave `revision`, once the router listens on it for that revision.
-async fn caller_port(world: &Weft, revision: &str) -> u16 {
-    let data = world.agent_data.as_ref().expect("no server is connected").path().to_owned();
+/// The caller port the agent that keeps its files in `data` gave `revision`, once its router listens on it for that
+/// revision.
+async fn caller_port(data: &Path, revision: &str) -> u16 {
     let read = |file: &str| -> CallerPorts {
         std::fs::read(data.join(file))
             .ok()
@@ -110,9 +111,21 @@ async fn caller_port(world: &Weft, revision: &str) -> u16 {
 
 /// What `project`'s `side` is answered when it calls `host` at `path`, as its network brings the call to the router.
 async fn call(world: &Weft, project: &str, side: &str, host: &str, path: &str) -> (u16, String) {
+    let data = world.agent_data.as_ref().expect("no server is connected").path();
+    call_from(world, data, (project, side), host, path).await
+}
+
+/// The same, from where it runs on the server whose agent keeps its files in `data`.
+pub(super) async fn call_from(
+    world: &Weft,
+    data: &Path,
+    (project, side): (&str, &str),
+    host: &str,
+    path: &str,
+) -> (u16, String) {
     let host = super::hosts::scoped_host(world, host).await;
     let (_, revision) = revision(world, project, side).await;
-    let port = caller_port(world, &revision).await;
+    let port = caller_port(data, &revision).await;
     let mut stream = tokio::net::TcpStream::connect(("127.0.0.1", port)).await.unwrap();
     let request = format!("GET {path} HTTP/1.0\r\nHost: {host}\r\n\r\n");
     stream.write_all(request.as_bytes()).await.unwrap();
