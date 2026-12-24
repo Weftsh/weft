@@ -1,8 +1,10 @@
-//! What a step's wait for the bucket does when what it looks for is late, and when it never comes.
+//! What a step's wait for the bucket does when what it looks for is late, and when it never comes. The clock is the
+//! test's own (`start_paused`), so no hold-up of a busy machine counts against a limit.
 
 use std::cell::Cell;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
+use tokio::time::Instant;
 use weft_adapter_fakes::MemoryStore;
 use weft_domain::ObjectKey;
 use weft_ports::ObjectStore;
@@ -10,7 +12,7 @@ use weft_ports::ObjectStore;
 use super::comes_to;
 use crate::steps::https::ANSWERED_WITHIN;
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn ends_as_soon_as_what_it_looks_for_is_there() {
     let looks = Cell::new(0);
     let look = async || {
@@ -24,18 +26,18 @@ async fn ends_as_soon_as_what_it_looks_for_is_there() {
 }
 
 /// A thread that was held up past the whole limit looks once more before it says that nothing came.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn looks_once_more_after_a_look_that_took_all_the_time() {
     let looks = Cell::new(0);
     let look = async || {
         looks.set(looks.get() + 1);
-        std::thread::sleep(Duration::from_millis(20));
+        tokio::time::advance(Duration::from_millis(20)).await;
         looks.get()
     };
     comes_to(Duration::from_millis(10), "the bucket", look, |seen| *seen == 2).await;
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 #[should_panic(
     expected = "images/shop/ never came to hold what was looked for, in 50ms: it lists Ok([ObjectKey(\"images/shop/half\")])"
 )]

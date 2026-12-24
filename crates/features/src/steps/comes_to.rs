@@ -1,7 +1,9 @@
 //! The wait of a step for what a server's agent does on a thread of its own, such as sending to the team's bucket.
 
 use std::fmt::Debug;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+
+use tokio::time::Instant;
 
 /// Looks until `holds` says that what `look` sees is what the step waits for. When `limit` has passed without it the step
 /// fails, saying what `look` saw last at `place`: a limit no busy machine needs, as one that finds it sooner goes on.
