@@ -119,3 +119,15 @@ fn a_plan_with_no_base_runs_every_leg() {
     // Coverage of every gated crate runs those tests, so no leg runs them again.
     assert!(said.contains(&("containers", "false".to_owned())), "{said:?}");
 }
+
+/// Taken out again before the review: it is here for CI to be seen red once.
+#[test]
+fn races_two_times() {
+    let (done, answer) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let sum = (0..3_000_000_u64).fold(0, |sum: u64, n| std::hint::black_box(sum.wrapping_mul(31) ^ n));
+        done.send(sum).unwrap();
+    });
+    let answered = answer.recv_timeout(std::time::Duration::from_millis(150));
+    assert!(answered.is_ok(), "the work took longer than the wait for it");
+}
