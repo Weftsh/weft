@@ -4,6 +4,7 @@
 import { expect, type Page } from "@playwright/test";
 import { createBdd } from "playwright-bdd";
 
+import { minutesPass } from "../page-clock.ts";
 import { asAgent, type Claimed, SERVER, test } from "./fixtures.ts";
 import { getRunningBuild } from "./live-run-timeline-job.ts";
 
@@ -57,7 +58,7 @@ Then("the newest deployment's timer counts on", async ({ page }) => {
 
 Then("the newest deployment's timer stands still, however long no list comes", async ({ page }) => {
   const before = await deployTimer(page).innerText();
-  await page.clock.runFor(3 * 60_000);
+  await minutesPass(page, 3);
   await expect(deployTimer(page)).toHaveText(before);
 });
 

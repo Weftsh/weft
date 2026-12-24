@@ -57,9 +57,22 @@ const around = beside(functions);
 
 const loaded = await import(pathToFileURL(entry).href);
 // What a module that listens does at once has been done by now; a server that waits on something first is not
-// served twice, as its port is already taken by the time it listens.
-await new Promise((resolve) => setTimeout(resolve, 50));
-if (!listened && !(await answering(port))) serve(unwrap(loaded));
+// served twice, as its port is already taken by the time it listens. What answers on the port may be another program's,
+// often one that holds it for a moment only (`specs/tla/AppPorts.tla`), so the host looks again for a second.
+const pause = () => new Promise((resolve) => setTimeout(resolve, 50));
+await pause();
+let looks = 20;
+while (!listened && (await answering(port)) && --looks > 0) await pause();
+if (!listened && looks > 0) serve(unwrap(loaded));
+// A server the entry started some other way keeps this process going. With nothing left to do, and the port still
+// answering, it was never this app's; when nobody answers, the app closed its own server, and ends as it meant to.
+if (looks === 0) {
+  process.once('beforeExit', async () => {
+    if (listened || !(await answering(port))) return;
+    console.error(`EADDRINUSE: another program listens on PORT (${port}), so ${path.basename(entry)} is not served`);
+    process.exitCode = 1;
+  });
+}
 
 /**
  * What an Oxygen worker's `fetch` is given as `env`: the app's variables, with the defaults Vercel's builder gives the two

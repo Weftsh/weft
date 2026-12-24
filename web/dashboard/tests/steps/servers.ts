@@ -4,6 +4,7 @@
 import { expect, type Page } from "@playwright/test";
 import { createBdd } from "playwright-bdd";
 
+import { minutesPass } from "../page-clock.ts";
 import { URL, advanced, asAgent, asOperator, reveal, test } from "./fixtures.ts";
 import { ownToken } from "./own-token.ts";
 
@@ -304,7 +305,7 @@ async function saysTheTime(page: Page, id: string, what: string): Promise<void> 
   const said = heard(page, id, what);
   await expect(said).toHaveText(new RegExp(`^${what} at (\\w{3} \\d+ \\w+ )?\\d\\d:\\d\\d$`));
   const time = (await said.innerText()).slice(-5);
-  await page.clock.runFor(3 * 60_000);
+  await minutesPass(page, 3);
   await expect(said).toHaveText(new RegExp(`^${what} at .*${time}$`));
 }
 

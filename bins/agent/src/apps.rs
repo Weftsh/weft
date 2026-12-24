@@ -125,7 +125,7 @@ pub(crate) struct Apps {
     minutes: Mutex<minutes::Ledger>,
     /// Keeps apps.json, one save at a time.
     keeper: remembered::Keeper,
-    /// The apps a move keeps from running here (`moved`).
+    /// The apps a move keeps from running here (`moved`), from the start as the last table said.
     held_back: Mutex<BTreeSet<String>>,
     /// The revision a job builds here, which no routing table names yet (`building`).
     building: Mutex<Option<String>>,
@@ -147,6 +147,8 @@ impl Apps {
     ) -> Self {
         // What the agent before this one ran and sent: its processes are taken over as they are.
         let remembered = remembered::load(&data_dir);
+        // And the table it wrote last: a wake may come before this one's first look at it.
+        let table = crate::last_routes(&data_dir).unwrap_or_default();
         Self {
             frozen: AppSet::load(&data_dir, "frozen.json"),
             filled: AppSet::load(&data_dir, "filled-disk.json"),
@@ -164,7 +166,7 @@ impl Apps {
             retiring: Mutex::default(),
             published: Mutex::default(),
             generation: Mutex::new(0),
-            held: Held::default(),
+            held: Held::at_start(&table),
             clock,
             crashes: Mutex::default(),
             memory: over_memory::Watch::new(remembered.memory),
@@ -173,7 +175,7 @@ impl Apps {
             unlisted: AtomicBool::new(false),
             minutes: Mutex::default(),
             keeper: remembered::Keeper::default(),
-            held_back: Mutex::default(),
+            held_back: Mutex::new(crate::moves::held_back(&table)),
             building: Mutex::default(),
             toolchains: None,
         }
