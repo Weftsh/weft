@@ -277,9 +277,10 @@ fn drawn_by(chrome: &str) -> (std::process::Output, Option<Vec<u8>>) {
     (ended, std::fs::read(shot).ok())
 }
 
-/// A Chrome on DevTools' pipe: answers each message as Chrome does, with events in between, as `answer` has it.
+/// A Chrome on DevTools' pipe: answers each message as Chrome does, with events in between, as `answer` has it. What the
+/// page does is `page`, set on a line before it: nothing, or what each test says.
 const DEVTOOLS: &str = r#"
-import base64, json, os, select, sys
+import base64, json, os, select, sys, time
 asked, left, loaded = [], b"", False
 def say(message):
     os.write(4, json.dumps(message, separators=(",", ":")).encode() + b"\0")
@@ -306,20 +307,68 @@ while True:
             say({"method": "Page.loadEventFired", "params": {"timestamp": 1.0}, "sessionId": "S1"})
         if method == "Page.captureScreenshot":
             assert not select.select([3], [], [], 0)[0] and loaded, "drawn before it had loaded"
-            assert asked[-2:] == ["Page.navigate", method]
-            answer = {"data": base64.b64encode(b"\x89PNG\r\n\x1a\n" + url.encode() * 9000).decode()}
+            first = asked.count(method) == 1
+            assert first or page != "stays", "asked once is enough"
+            if page == "moves" and first:
+                url = "http://x--shop.preview.test/next"
+                say({"method": "Page.loadEventFired", "params": {"timestamp": 2.0}, "sessionId": "S1"})
+                continue
+            if page == "leaves" and first:
+                url = "http://x--shop.preview.test/next"
+                error = {"code": -32000, "message": "Not attached to an active page"}
+                say({"id": message["id"], "error": error, "sessionId": "S1"})
+                continue
+            drawn = url if first or page != "large" else "asked again"
+            answer = {"data": base64.b64encode(b"\x89PNG\r\n\x1a\n" + drawn.encode() * 9000).decode()}
+            if page == "large" and first:
+                whole = json.dumps({"id": message["id"], "result": answer}, separators=(",", ":")).encode() + b"\0"
+                os.write(4, whole[:50000])
+                time.sleep(6)
+                os.write(4, whole[50000:])
+                continue
         say({"id": message["id"], "result": answer})
         if method == "Page.navigate":
-            url, loaded = message["params"]["url"], True
+            url, loaded = message["params"]["url"], page != "asks"
+            if page == "asks":
+                words = {"type": "alert", "message": '"id":5,"result":{"data":"AAAA"'}
+                say({"method": "Page.javascriptDialogOpening", "params": words, "sessionId": "S1"})
+                continue
+        if method == "Page.handleJavaScriptDialog":
+            assert message["params"] == {"accept": False}
+            loaded = True
+        if method in ("Page.navigate", "Page.handleJavaScriptDialog"):
             say({"method": "Page.loadEventFired", "params": {"timestamp": 1.5}, "sessionId": "S1"})
 "#;
 
+/// Holds the picture of a page that does `page` to be the whole one of `address`.
+fn draws(page: &str, address: &str) {
+    let (ended, picture) = drawn_by(&format!("page = '{page}'\n{DEVTOOLS}"));
+    assert!(ended.status.success(), "{page}: {ended:?}");
+    let whole = [PNG, address.repeat(9000).as_bytes()].concat();
+    assert!(picture.is_some_and(|png| png == whole), "{page}: the whole picture");
+}
+
+/// A redirect in the browser: Chrome never answers for the page it left, or refuses to.
+#[test]
+fn draws_the_page_a_preview_moves_on_to() {
+    draws("moves", "http://x--shop.preview.test/next");
+    draws("leaves", "http://x--shop.preview.test/next");
+}
+
+#[test]
+fn answers_a_page_that_opens_a_dialog() {
+    draws("asks", "http://x--shop.preview.test/?weft-smoke=1.a");
+}
+
+/// It is asked for again after five seconds, and what came of the first by then is no less a part of it.
+#[test]
+fn cuts_no_picture_that_takes_long_to_read() {
+    draws("large", "http://x--shop.preview.test/?weft-smoke=1.a");
+}
+
 #[test]
 fn asks_chrome_for_the_picture_over_devtools() {
-    let (ended, picture) = drawn_by(DEVTOOLS);
-    let page = "http://x--shop.preview.test/?weft-smoke=1.a".repeat(9000);
-    assert!(ended.status.success(), "{ended:?}");
-    assert!(picture.is_some_and(|png| png == [PNG, page.as_bytes()].concat()), "the whole picture");
+    draws("stays", "http://x--shop.preview.test/?weft-smoke=1.a");
     let (ended, picture) = drawn_by("import sys; sys.exit('cannot start')");
     assert!(!ended.status.success() && picture.is_none());
     assert_eq!(

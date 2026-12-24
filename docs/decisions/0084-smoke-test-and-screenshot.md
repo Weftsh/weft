@@ -66,8 +66,8 @@ what browser, how do they get past its sign-in, and where does the picture live 
   screenshots off. When `GET /` answered but there is no screenshot, the comment and the CLI say why ("…; no
   screenshot: Chrome took longer than 60 s").
 - A preview frozen when its turn comes is woken by its smoke test, and freezes again when idle.
-- Nothing here can happen at once in a way that matters: each deployment's result is its own, a later report replaces
-  an earlier one, and the comment already shows only the branch's newest deployment. No model is needed.
+- Each deployment's result is its own, and a later report replaces an earlier one. The comment is written by whoever was
+  told of a change, several at once: which of them GitHub takes last does not matter (below).
 
 ## 24 December 2026: why chromedp's Chrome never drew, and what one picture held back (#724)
 
@@ -89,6 +89,14 @@ longer than 60 s", on GitHub's runner and in the development sandbox, idle or bu
   own, one at a time. A preview's note belongs to the first loop until the control plane has taken the first report, and
   to the second from then on, so a report without a picture never replaces one with it, and an agent started again in
   between still takes the picture.
+- **Two reports, two writers of one comment.** Each report brings the pull request's comment up to date on the side, and
+  GitHub may take the first one's words last, without the picture. So whoever wrote the comment reads the deployment
+  again, and writes again for as long as it has changed: in any control plane, with no lock.
+  `specs/tla/PreviewComment.tla` holds it, and breaks for a writer that stops after a set number of times.
+- **A page that moves on, or asks something.** Chrome never answers for a page on its way to another (a redirect by
+  `<meta http-equiv="refresh">` or by script), so the picture is asked for again when the next page has loaded, when
+  Chrome refuses, or after five seconds. A dialog (`alert`, `confirm`, `prompt`) is dismissed: the page and its picture
+  wait for that. A page that loads itself again and again, or never stops running, may still get no picture.
 - **It draws on servers**: fresh Ubuntu 24.04, Ubuntu 26.04 and Debian 13 that Weft's install made, on x86-64 and arm64,
   each drew a preview with the default image, and so did GitHub's runner (heavy suites, run 51562190922). About 15 s
   after the first deploy on x86-64, the image's pull included; one to three minutes on arm64, which is emulated there.

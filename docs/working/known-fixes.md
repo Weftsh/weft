@@ -255,6 +255,12 @@ A new one goes at the end, under 600 characters; what takes more goes to `docs/s
 - A script that read Chrome's DevTools pipe hung once in 60 runs, each time on the last answer: `grep -z -m 1` on the
   pipe never said what it had read. Bash's `read -r -d ""` did, 900 times of 900. One run that works proves little of a
   script that talks with Chrome: run it some hundred times, four at once, each with a `--user-data-dir` of its own.
+- Chrome over DevTools gave no picture of some pages, without an error: `Page.captureScreenshot` is never answered (or
+  `Not attached to an active page`) when the page goes on to another meanwhile, and with `Page.enable` on, a page that
+  opens an `alert` waits for `Page.handleJavaScriptDialog`. Ask again after the next `Page.loadEventFired`, and answer
+  `Page.javascriptDialogOpening` (`bins/agent/src/screenshot.sh`).
+- Bash's `read -t` took a big message apart: on a timeout, what it had read is in the variable and gone from the pipe, so
+  keep it and add the next read to it. And `$?` after `if ! read` is always 0: use `read ... || code=$?`.
 - The features test aborted with "has overflowed its stack" after a change that grew nothing near it: the step that checks
   every operation has a `weft` command built clap's whole command tree (`Cli::command()`, deep in a debug build) on the
   test thread, which also polls every scenario, and it had been a hair under that thread's 2 MiB. A step that builds the
