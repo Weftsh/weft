@@ -115,7 +115,7 @@ export async function shot(page, name, options = {}) {
   const from = Date.now();
   try {
     const got = await page.screenshot({ path: `${OUT}/shots/${name}.png`, fullPage: true, animations: "disabled", ...options });
-    if (Date.now() - from > 2500) log("slow picture", page.url(), page.viewportSize()?.width, Date.now() - from, "ms");
+    if (Date.now() - from > 1500) log("slow picture", page.url(), page.viewportSize()?.width, Date.now() - from, "ms");
     return got;
   } catch (error) {
     if (/Timeout/.test(error.message)) await autopsy(page, name).catch((e) => log("autopsy", e.message));

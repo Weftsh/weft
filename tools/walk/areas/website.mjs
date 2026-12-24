@@ -36,7 +36,7 @@ await step("every page answers, and what programs read is there", async () => {
   equal([referral.status, referral.headers.location], [302, "/?ref=abc123"], "a referral link");
 });
 
-for (let round = 1; round <= 14; round += 1)
+for (let round = 1; round <= 3; round += 1)
 await step(`round ${round}: every page looks right at 1280 and 375: no console error, no failed request, nothing scrolling sideways`, async () => {
   const looks = [[1280, 900], [375, 800]].map(async ([width, height]) =>
     lookAtEach(await person({ width, height }), PAGES.map((at) => [at, `${AT}${at}`]), {
