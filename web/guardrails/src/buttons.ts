@@ -117,3 +117,24 @@ export async function drawnAsTheySay(page: Page): Promise<Drawn> {
     return { filled: filled.length, ticks: ticks.length, lost };
   });
 }
+
+/** The least a thumb needs, in pixels, each way (REVIEW.md, "Design review"). */
+const THUMB = 24;
+
+/** Visible checkboxes that are hard to tap: the box with its label, which ticks it too, is under 24 by 24 pixels. */
+export async function smallCheckboxes(page: Page): Promise<string[]> {
+  return page.evaluate((least) => {
+    const found: string[] = [];
+    for (const el of document.querySelectorAll('[role="checkbox"], input[type="checkbox"]')) {
+      const own = el.getBoundingClientRect();
+      // A box a pixel wide is one kept for the form, behind the one people see.
+      if (own.width <= 1 || own.height <= 1 || !el.checkVisibility()) continue;
+      const target = el.closest("label") ?? el;
+      const { width, height } = target.getBoundingClientRect();
+      if (width >= least && height >= least) continue;
+      const words = (el.getAttribute("aria-label") ?? target.textContent ?? "").trim();
+      found.push(`"${words}" is ${Math.round(width)} by ${Math.round(height)}px to tap`);
+    }
+    return found;
+  }, THUMB);
+}

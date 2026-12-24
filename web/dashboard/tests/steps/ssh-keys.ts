@@ -46,7 +46,8 @@ async function fillIn(page: Page, host: string, port: string, label: string) {
   const box = form.getByRole("checkbox", { name: label, exact: true });
   await expect(box).not.toBeChecked();
   await expect(box).toHaveAccessibleDescription(
-    "Nothing routine needs it: builds, deploys and sleep go through the server's agent.",
+    "Nothing routine needs it: builds, deploys and sleep go through the server's agent. " +
+      "For now Weft holds it either way, until you revoke it.",
   );
   return box;
 }

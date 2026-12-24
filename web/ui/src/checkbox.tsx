@@ -1,7 +1,8 @@
 "use client";
 
 // A labelled checkbox: the UI SDK's, which submits `name=value` with its form while checked. A description stands under
-// the label and describes the box, without being part of its name.
+// the label and describes the box, without being part of its name. The label ticks the box too, and is never lower than
+// the 24 pixels a thumb needs.
 
 import { Checkbox, CheckboxIndicator } from "@ui-sdk/react/checkbox";
 
@@ -27,7 +28,7 @@ export function CheckboxField({
 }) {
   const described = useId();
   const box = (
-    <label className="inline-flex cursor-pointer items-center gap-2 text-sm">
+    <label className="inline-flex min-h-6 cursor-pointer items-center gap-2 text-sm">
       <Checkbox
         name={name}
         value={value}

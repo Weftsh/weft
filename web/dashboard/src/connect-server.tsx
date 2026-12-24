@@ -75,7 +75,7 @@ export function ConnectServer({ onConnected }: { onConnected: (said: string) => 
             name="keep_key"
             value="yes"
             label="Keep Weft's SSH key after the install"
-            description="Nothing routine needs it: builds, deploys and sleep go through the server's agent."
+            description="Nothing routine needs it: builds, deploys and sleep go through the server's agent. For now Weft holds it either way, until you revoke it."
           />
         </div>
       </Advanced>
