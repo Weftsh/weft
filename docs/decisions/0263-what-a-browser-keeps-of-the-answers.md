@@ -12,9 +12,13 @@ person's computer. Which ones, what of them never, how much, for whom, and until
 - **A list says what is kept** (`web/dashboard/src/kept-list.ts`): the thirteen reads that fill the pages opened most. An
   operation that is not on it is never kept, so a new one is not until somebody has looked at what it answers.
 - **Not kept**: any answer that hands out a secret (`secrets::HANDS_OUT`; a test holds the list to it), nor logs, build
-  output, the activity log, members and tokens. Of what is kept, three fields are left out: a server's `add_key` and
-  `install_command`, the commands that let Weft in and install it, and the `access_key_id` of the bucket. None is a
-  secret, but each is a part of how to get in, and no page needs one before it has a fresh answer.
+  output, the activity log, members and tokens. Left out of what is kept:
+  - a server's `add_key` and `install_command`, and the bucket's `access_key_id`: no secrets, but parts of how to get in;
+  - of a deployment, also inside a project: `error`, `failed` of `moving_over` and `also_moving_over`, and `note` of
+    `smoke`. They hold what a build, an app or Chrome printed, which may be a secret that is no variable. That
+    it failed is kept. The types refuse a new field the test does not name.
+
+  No page needs one at first.
 - **One entry of `localStorage`, `weft_kept`**, holds it all: the mark (0259), the newest word on the team (which one, or
   that there is none) with the time it was asked, the shape, and the answers, each with the time it was asked. So each
   change is one write, and the team's answers go in the same step as the word that ends them.
@@ -32,10 +36,10 @@ person's computer. Which ones, what of them never, how much, for whom, and until
 - **The shape, a text the caller hands in, says which answers fit the code.** The word on the team holds under any shape,
   or a tab of an older deploy could bring an old team's answers back.
 - **A time ahead of the clock counts as nothing kept**, so a clock that was put back never holds newer answers off.
-- **Storage that is missing, full, refused or unreadable is as if nothing was kept.** Nobody is told: the page reads as it
-  always did. Where it is full, the old answers go, and the word on the team is kept alone if there is room for that.
+- **Storage that is missing, full, refused or unreadable is as if nothing was kept.** Nobody is told. Where it
+  is full, the old answers go, and the word on the team is kept alone if there is room for that.
 
-Someone who adds a field to those left out need not empty browsers for it: what was kept before goes within 12 hours.
+Leaving out one more field empties no browser: what was kept before goes within 12 hours.
 
 ## Other ways
 

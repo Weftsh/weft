@@ -112,12 +112,15 @@ test("rule 3: two tabs' answers to different questions are both kept", async () 
   one.holds = false;
   const both = [
     keepAnswer(projects("acme", 5), one.tab()),
-    keepAnswer(projects("acme", 6, { id: "projects.get", inputs: { name: "shop" }, data: "shop" }), one.tab()),
+    keepAnswer(
+      projects("acme", 6, { id: "projects.get", inputs: { name: "shop" }, data: { name: "shop" } }),
+      one.tab(),
+    ),
   ];
   one.waiting.forEach((grant) => grant());
   await Promise.all(both);
   assert.deepEqual(drawn(one.tab()), found("acme", 5));
-  assert.deepEqual(drawKept("projects.get", { name: "shop" }, one.tab()), { at: 6, data: "shop" });
+  assert.deepEqual(drawKept("projects.get", { name: "shop" }, one.tab()), { at: 6, data: { name: "shop" } });
   assert.equal(drawKept("projects.get", { name: "blog" }, one.tab()), undefined);
 });
 
@@ -226,7 +229,7 @@ test("a kept time ahead of the clock is as if nothing was kept", async () => {
 });
 
 const page = (name: string, at: number, length: number) =>
-  projects("acme", at, { id: "projects.get", inputs: { name }, data: "x".repeat(length) });
+  projects("acme", at, { id: "projects.get", inputs: { name }, data: { name: "x".repeat(length) } });
 const holds = (tab: Browser, names: string[]) =>
   names.filter((name) => drawKept("projects.get", { name }, tab) !== undefined).join("");
 

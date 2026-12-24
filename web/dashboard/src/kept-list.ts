@@ -1,7 +1,7 @@
 // Which answers a browser may keep between visits (decision 0263), and what is left out of them. What is not here is
 // never kept, so a new operation is not until somebody adds it, having looked at what it answers.
 
-import type { Outputs, Server, SessionOperationId, StorageView } from "@weft/sdk";
+import type { Deployment, MovingOver, Outputs, Project, Server, SessionOperationId, StorageView } from "@weft/sdk";
 
 const whole = <T>(answer: T): T => answer;
 
@@ -15,16 +15,39 @@ function keyless({ access_key_id: _id, ...bucket }: StorageView) {
   return bucket;
 }
 
+function untold({ note: _note, ...smoke }: NonNullable<Deployment["smoke"]>) {
+  return smoke;
+}
+
+function unsaid({ failed: _failed, ...moving }: MovingOver) {
+  return moving;
+}
+
+/** Without what a program printed, which may be anything: why its build failed, here and on each server that has no build
+ * of it, and what Chrome said of its screenshot. */
+function quiet({ error: _error, smoke, moving_over, also_moving_over, ...deployment }: Deployment) {
+  return {
+    ...deployment,
+    ...(smoke && { smoke: untold(smoke) }),
+    ...(moving_over && { moving_over: unsaid(moving_over) }),
+    ...(also_moving_over && { also_moving_over: also_moving_over.map(unsaid) }),
+  };
+}
+
+function quietly({ production, newest, ...project }: Project) {
+  return { ...project, ...(production && { production: quiet(production) }), ...(newest && { newest: quiet(newest) }) };
+}
+
 /** What is kept of each operation's answer. */
 export const KEPT = {
   "auth.whoami": whole<Outputs["auth.whoami"]>,
-  "projects.list": whole<Outputs["projects.list"]>,
-  "projects.get": whole<Outputs["projects.get"]>,
+  "projects.list": (projects: Outputs["projects.list"]) => projects.map(quietly),
+  "projects.get": quietly,
   "servers.list": (servers: Outputs["servers.list"]) => servers.map(unlocked),
   "clouds.list": whole<Outputs["clouds.list"]>,
   "edge.show": whole<Outputs["edge.show"]>,
   "storage.show": ({ bucket, ...rest }: Outputs["storage.show"]) => ({ ...rest, bucket: bucket && keyless(bucket) }),
-  "deployments.list": whole<Outputs["deployments.list"]>,
+  "deployments.list": (deployments: Outputs["deployments.list"]) => deployments.map(quiet),
   "uptime.get": whole<Outputs["uptime.get"]>,
   "domains.list": whole<Outputs["domains.list"]>,
   "env.list": whole<Outputs["env.list"]>,
