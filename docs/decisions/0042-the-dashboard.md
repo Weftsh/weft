@@ -123,7 +123,9 @@ and what makes it safe and easy for an agent in a browser to drive?
   was sent from this tab, or on its way, since it was asked for. So each read goes out once, whichever answer comes
   first, and what a page ends on is never older than a second before it was opened. In every other case the part
   reads afresh, as does every read after its first: one repeated, and `reload()` after a change. An answer taken so
-  keeps the time it came, and an older read answering late never replaces a newer one's answer. What a page reads is
+  keeps the time it came, and an older read answering late never replaces a newer one's answer. The first lines of a
+  project's logs, which only that tab reads, are cut short as the tab is left and given up after a minute, so a read
+  that never ends keeps nobody who comes back from the lines. What a page reads is
   started by `src/preload.ts`; the reads that can only start later are listed, each with what it waits for, in
   `tests/steps/page-reads.ts`, whose scenarios fail on any other. Measured on the e2e stack (`scripts/flow-timing.mjs`, each step to
   its data on screen, 9 Mbps with 60 ms round trips): a project opened from the list 320–520 ms to 120–140 ms,

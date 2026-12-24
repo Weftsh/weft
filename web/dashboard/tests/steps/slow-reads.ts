@@ -153,6 +153,13 @@ When(
   },
 );
 
+When(
+  "I open the logs of {string} signed in as {string}, and they are still coming",
+  async ({ page }, name: string, login: string) => {
+    await openComing(page, `/project/?name=${encodeURIComponent(name)}&tab=logs`, login, "Loading logs…");
+  },
+);
+
 When("I go to the projects and back to the servers", async ({ page }) => {
   await page.getByRole("link", { name: "Projects", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Projects", level: 1 })).toBeVisible();

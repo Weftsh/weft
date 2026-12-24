@@ -199,7 +199,8 @@ function isCurrent({ at, came, changes: before }: Latest, now: number): boolean 
 
 function shares(latest: Latest | undefined, sharing: Sharing, now: number): latest is Latest {
   if (!latest || sharing === "never") return false;
-  if (!latest.settled) return true;
+  // One cut short answers nobody any more, also in the moment before it ends.
+  if (!latest.settled) return !latest.stop.signal.aborted;
   if (sharing === "as-first-drawn") return isCurrent(latest, now);
   return sharing !== "on-its-way" && now - latest.at < sharing.startedWithinMs;
 }
@@ -276,14 +277,17 @@ export function read<Id extends SessionOperationId>(
   return readOf(id, inputs, sharing).answer as Promise<Outputs[Id]>;
 }
 
-/** The same, with the time the answer came: before now, for one that was already in. */
+/** The same, with the time the answer came: before now, for one that was already in. As `gone` is aborted, a read still
+ * on its way is cut short for all who share it: only for a part that nothing else on a page reads the same as. */
 export async function readWithTime<Id extends SessionOperationId>(
   id: Id,
   inputs: Inputs[Id],
   sharing: Sharing,
   withinMs?: number,
+  gone?: AbortSignal,
 ): Promise<Answered<Outputs[Id]>> {
   const shared = readOf(id, inputs, sharing, withinMs);
+  gone?.addEventListener("abort", () => shared.settled || shared.stop.abort(), { once: true });
   const data = (await shared.answer) as Outputs[Id];
   return { data, at: shared.came ?? Date.now() };
 }

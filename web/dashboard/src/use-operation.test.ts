@@ -120,6 +120,45 @@ test("a read that never ends fails once its time is up, for all who share it, an
   assert.equal(sent, 2);
 });
 
+/** A control plane that never answers: a read of it ends only as it is cut short. Says how many were sent. */
+function silent() {
+  const sent = { count: 0 };
+  globalThis.fetch = ((_url: string, { signal }: RequestInit) => {
+    sent.count += 1;
+    return new Promise((_, reject) => signal?.addEventListener("abort", () => reject(new Error("cut short"))));
+  }) as typeof fetch;
+  return sent;
+}
+
+test("a read cut short as its part goes is shared by nobody who asks after that, not even at once", async () => {
+  const sent = silent();
+  const inputs = { name: "left" };
+  preload("projects.get", inputs);
+  const part = new AbortController();
+  const left = assert.rejects(readWithTime("projects.get", inputs, "as-first-drawn", 5000, part.signal), /cut short/);
+  assert.equal(sent.count, 1, "the part shares its preload's read");
+  part.abort();
+  const back = new AbortController();
+  const again = assert.rejects(readWithTime("projects.get", inputs, "as-first-drawn", 5000, back.signal), /cut short/);
+  assert.equal(sent.count, 2, "who comes back asks anew");
+  await left;
+  back.abort();
+  await again;
+});
+
+test("a part that goes once its read has answered leaves the answer to be taken", async () => {
+  const sent = controlPlane();
+  pageOpened();
+  const part = new AbortController();
+  const first = readWithTime("projects.get", { name: "answered" }, "as-first-drawn", 5000, part.signal);
+  sent[0]?.answer({ name: "answered" });
+  await first;
+  await settle();
+  part.abort();
+  await readWithTime("projects.get", { name: "answered" }, "as-first-drawn");
+  assert.equal(sent.length, 1);
+});
+
 test("a page reads again after its own wait, answered or refused, and not at all when it gives none", () => {
   const round: Round = { sharing: "never" };
   const next = { round: { sharing: "on-its-way" }, inMs: 2000 };

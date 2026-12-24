@@ -11,9 +11,10 @@ import { useState } from "react";
 
 import { firstLines } from "./log-read.ts";
 import { useLog, useNewestInView } from "./use-log.ts";
-import { read } from "./use-operation.ts";
+import { readWithTime } from "./use-operation.ts";
 import { at, clock, iso } from "./when.ts";
 import { WholeLog } from "./whole-log.tsx";
+import { GIVE_UP_MS } from "./within.ts";
 
 /** After the first lines, up to this many more at a time. */
 const MORE = "1000";
@@ -37,10 +38,11 @@ export function Logs({ project }: { project: Project }) {
   const name = project.name;
   const readLog = async (after: number | undefined, signal: AbortSignal) => {
     if (after !== undefined) return call("logs.get", { name, after: String(after), lines: MORE }, { signal });
-    const first = await read("logs.get", firstLines(name), "as-first-drawn");
-    // Others may share that read, so it is not cut short: its lines are only not drawn once this log is gone.
+    // Only this tab and its page's preload make this read. One that never ends is cut short as the tab is left, so that
+    // whoever comes back has it made again, and given up for whoever stays.
+    const first = await readWithTime("logs.get", firstLines(name), "as-first-drawn", GIVE_UP_MS, signal);
     signal.throwIfAborted();
-    return first;
+    return first.data;
   };
   const { lines, error } = useLog(name, readLog, following);
   const { box, onScroll } = useNewestInView(lines);
