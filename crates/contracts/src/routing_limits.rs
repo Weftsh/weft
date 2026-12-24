@@ -61,6 +61,8 @@ mod tests {
             spread_from: None,
             servers: Vec::new(),
             published: Vec::new(),
+            // The most an app may have (decision 0257).
+            memory_mb: std::num::NonZeroU64::new(65_536),
         };
         RoutingTable {
             // One for each custom domain, and each branch that was ever built: as many as somebody builds (`ROUTES`).

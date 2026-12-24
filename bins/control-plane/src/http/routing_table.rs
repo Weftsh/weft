@@ -236,6 +236,7 @@ impl Sorted {
                 freeze_after_seconds,
                 moving,
                 spread_from: None,
+                memory_mb: None,
                 servers: Vec::new(),
                 published: Vec::new(),
             });
@@ -280,6 +281,7 @@ fn on_domains(
                 freeze_after_seconds: *freeze_after_seconds,
                 moving: moving.clone(),
                 spread_from: None,
+                memory_mb: None,
                 servers: Vec::new(),
                 published: Vec::new(),
             });

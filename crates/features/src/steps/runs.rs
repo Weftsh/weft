@@ -70,6 +70,7 @@ async fn claim(world: &Weft) -> Claimed {
         runs: true,
         builds_ahead: false,
         takes_folders: false,
+        takes_memory: false,
         spreads: false,
         plain_processes: false,
         router_key: None,

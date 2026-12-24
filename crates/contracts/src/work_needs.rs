@@ -70,6 +70,8 @@ impl Work {
             previous: _,
             github: _,
             related: _,
+            // The same app, held to what every app of its environment gets (decision 0257).
+            memory_mb: _,
             // Handed only to an agent that says it builds ahead.
             ahead: _,
             // One that must be built after all runs its release command again, as every agent before it did.
