@@ -201,8 +201,10 @@ async function openEach(
   order: (held: Held) => Promise<void>,
   before = false,
 ): Promise<ReadonlyMap<Opened, readonly Asked[]>> {
+  const stored = async () => JSON.stringify((await context.storageState()).origins);
+  // Who I am is written a moment after the page has drawn it.
+  if (before) await expect.poll(stored, "what the browser kept").toMatch(new RegExp(`${ENTRY}.*auth\\.whoami`));
   const { cookies, origins } = await context.storageState();
-  if (before) expect(JSON.stringify(origins), "what the browser kept").toContain(ENTRY);
   const storageState = { cookies, origins: before ? origins : [] };
   const made = new Map<Opened, readonly Asked[]>();
   const left = [...pagesOf(project)];

@@ -3,8 +3,8 @@
 // Who this browser is signed in as, and the frame every page sits in: the header, and what to show instead of the
 // page when nobody is signed in (sign in with GitHub) or the person is on no team (how to be added).
 
-import { JOIN_URL, SIGN_OUT_URL, type WhoAmI } from "@weft/sdk";
-import { Button, buttonClass, Card, Notice, Words } from "@weft/ui";
+import { SIGN_OUT_URL, type WhoAmI } from "@weft/sdk";
+import { Button, Notice } from "@weft/ui";
 import { useEffect, useLayoutEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 
 import { AgentBridge } from "./agent-bridge.tsx";
@@ -56,6 +56,8 @@ export function useSession(): Session {
   return session;
 }
 
+// Few are ever on no team: every page would carry what it says to them (decision 0042).
+const OnNoTeam = later(() => import("./on-no-team.tsx").then((m) => m.OnNoTeam));
 const FeedbackModal = later(() => import("./feedback-modal.tsx").then((m) => m.FeedbackModal), true);
 
 function SignOut() {
@@ -109,32 +111,6 @@ function Header({ login, signedIn, page }: { login?: string | undefined; signedI
         ) : null}
       </div>
     </header>
-  );
-}
-
-/** Someone signed in and on no team: how to be on one, or the way to answer a team that asked them. */
-function OnNoTeam({ message }: { message: string }) {
-  if (message.includes(JOIN_URL)) {
-    return (
-      <Card className="mx-auto max-w-lg" title="You are asked onto a team">
-        <p className="text-sm">
-          Say yes to it, or start a team of your own: either way, you say before anything is made.
-        </p>
-        <a href={JOIN_URL} className={`${buttonClass("primary")} mt-4`}>
-          See who asked
-        </a>
-      </Card>
-    );
-  }
-  return (
-    <Card className="mx-auto max-w-lg" title="You are not on a team yet">
-      <p className="text-sm">
-        <Words text={message} />
-      </p>
-      <p className="mt-2 text-sm text-muted-foreground">
-        Once you are added, reload this page. Each team has its own servers; nothing is shared between teams.
-      </p>
-    </Card>
   );
 }
 
