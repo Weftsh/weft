@@ -89,5 +89,8 @@ longer than 60 s", on GitHub's runner and in the development sandbox, idle or bu
   own, one at a time. A preview's note belongs to the first loop until the control plane has taken the first report, and
   to the second from then on, so a report without a picture never replaces one with it, and an agent started again in
   between still takes the picture.
+- **It draws on servers**: fresh Ubuntu 24.04, Ubuntu 26.04 and Debian 13 that Weft's install made, on x86-64 and arm64,
+  each drew a preview with the default image, and so did GitHub's runner (heavy suites, run 51562190922). About 15 s
+  after the first deploy on x86-64, the image's pull included; one to three minutes on arm64, which is emulated there.
 - **Held by** the walk's `previews` area on GitHub's runner and by the `vms` suite, which draws a preview with the
   default image on each supported system.
