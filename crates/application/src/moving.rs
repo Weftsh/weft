@@ -290,7 +290,8 @@ where
         let now = self.clock.now();
         let took = self.servers.advance(id, event, now, None).await?;
         if took && event == MoveEvent::Switch {
-            self.servers.lead(id, now).await?;
+            // The switch is kept, so it is told whatever comes of this: the loop leads it if this fails, or says why not.
+            self.servers.lead(id, now).await.ok();
         }
         Ok(took)
     }

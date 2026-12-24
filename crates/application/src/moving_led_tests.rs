@@ -38,6 +38,24 @@ fn a_move_is_led_right_after_the_old_servers_word_switched_it() {
     assert_eq!(led_at(&world, &docs), Some(switched), "once");
 }
 
+/// The switch is kept by then: a report that failed would keep it from the server that is to start the app.
+#[test]
+fn a_switch_is_told_also_when_the_move_could_not_be_led_and_the_loop_leads_it() {
+    let world = pool();
+    let docs = world.drain("srv_1").unwrap().moving.unwrap().id;
+    world.report("srv_2", &docs, MoveStep::Staged);
+    world.servers.fail_leads(true);
+    let told = block_on(world.moving().report(&server("srv_1"), &docs, MoveStep::Stopped));
+    assert_eq!(told.map_err(|e| e.to_string()), Ok(true), "it switched, and is announced");
+    assert_eq!((world.phase(&docs), led_at(&world, &docs)), (MovePhase::Switched, None));
+    let turn = block_on(world.moving().step(true, &world.builds()));
+    assert!(matches!(turn, Err(MoveError::Unavailable(_))), "the loop says that it cannot be led: {turn:?}");
+    world.servers.fail_leads(false);
+    world.clock.advance(Duration::from_secs(30));
+    world.step();
+    assert_eq!(led_at(&world, &docs), Some(world.clock.now()));
+}
+
 #[test]
 fn a_move_found_switched_or_started_and_not_led_is_led_at_the_loops_next_turn() {
     for phase in [MovePhase::Switched, MovePhase::Started] {

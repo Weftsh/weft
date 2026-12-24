@@ -113,8 +113,8 @@ where
         Ok(true)
     }
 
-    /// Leads a move that has switched and was not led then: whoever switched it stopped right after, or is of a release
-    /// that leads no move.
+    /// Leads a move that has switched and was not led then: whoever switched it stopped right after or could not write
+    /// it, or is of a release that leads no move.
     pub(crate) async fn lead_unled(&self, moving: &Move, now: Timestamp) -> Result<(), MoveError> {
         if moving.waits_to_be_led() {
             self.servers.lead(&moving.id, now).await?;

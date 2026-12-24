@@ -2,6 +2,7 @@
 //! locks, servers first, then placements, then moves, then spreads, as one transaction would.
 
 use std::collections::BTreeMap;
+use std::sync::atomic::Ordering;
 
 use weft_domain::autoscale_even::EvenSeen;
 use weft_domain::moves::busy;
@@ -83,6 +84,13 @@ impl MemoryServers {
     }
 }
 
+impl MemoryServers {
+    /// Makes every later `lead` fail (`true`), or work again (`false`).
+    pub fn fail_leads(&self, failing: bool) {
+        self.14.store(failing, Ordering::SeqCst);
+    }
+}
+
 impl MoveStore for MemoryServers {
     async fn book(&self, booking: Move) -> Result<bool, ServerStoreError> {
         Ok(self.book_if(booking, None))
@@ -143,6 +151,9 @@ impl MoveStore for MemoryServers {
     }
 
     async fn lead(&self, id: &MoveId, at: Timestamp) -> Result<bool, ServerStoreError> {
+        if self.14.load(Ordering::SeqCst) {
+            return Err(ServerStoreError::Unavailable("it does not answer".to_owned()));
+        }
         let mut moves = lock(&self.3);
         let Some(moving) = moves.get_mut(id).filter(|m| m.waits_to_be_led()) else { return Ok(false) };
         moving.led_at = Some(at);
