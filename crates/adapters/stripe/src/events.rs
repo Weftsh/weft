@@ -4,15 +4,12 @@
 use std::collections::BTreeSet;
 
 use serde_json::Value;
-use weft_ports::{BillingEndpoint, BillingEvents, BillingEventsError, MOST_PAGES};
+use weft_ports::{BillingEndpoint, BillingEvents, BillingEventsError};
 
-use super::api::{Api, Call};
+use super::api::{Api, Call, every};
 use super::{Stripe, read, segment};
 
 const PATH: &str = "/v1/webhook_endpoints";
-
-/// The most Stripe lists on one page.
-const PAGE: &str = "100";
 
 fn call(api: &Api, call: Call<'_>, path: &str, what: &str) -> Result<Value, BillingEventsError> {
     let answer = api.send(call, path)?;
@@ -25,17 +22,12 @@ fn call(api: &Api, call: Call<'_>, path: &str, what: &str) -> Result<Value, Bill
 }
 
 fn every_endpoint(api: &Api) -> Result<Vec<BillingEndpoint>, BillingEventsError> {
-    let mut all: Vec<BillingEndpoint> = Vec::new();
-    for _ in 0..MOST_PAGES {
-        let mut query = vec![("limit", PAGE)];
-        query.extend(all.last().map(|last| ("starting_after", last.id.as_str())));
-        let (page, more) = read::endpoints(&call(api, Call::Get(&query), PATH, "webhook endpoints")?)?;
-        all.extend(page);
-        if !more {
-            return Ok(all);
-        }
-    }
-    Err(BillingEventsError::Refused(format!("it listed more than {MOST_PAGES} pages of webhook endpoints")))
+    const WHAT: &str = "webhook endpoints";
+    every(
+        WHAT,
+        |endpoint: &BillingEndpoint| &endpoint.id,
+        |query| Ok(read::page(&call(api, Call::Get(query), PATH, WHAT)?, WHAT, read::endpoint)?),
+    )
 }
 
 impl BillingEvents for Stripe {

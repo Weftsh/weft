@@ -4,9 +4,12 @@
 use std::time::Duration;
 
 use serde_json::Value;
-use weft_ports::{BillingError, MOST_ANSWER, text_at_most};
+use weft_ports::{BillingError, MOST_ANSWER, MOST_PAGES, text_at_most};
 
 const CALL_LIMIT: Duration = Duration::from_secs(30);
+
+/// The most Stripe lists on one page.
+const PAGE: &str = "100";
 
 /// The API version every call names, so what each field means never moves with the account's default
 /// (decision 0087). Moving to a newer one is a change of its own, tested on its own.
@@ -149,6 +152,26 @@ fn message(body: Option<&Value>, status: u16) -> String {
     body.and_then(|body| body.pointer("/error/message"))
         .and_then(Value::as_str)
         .map_or_else(|| format!("Stripe answered {status}"), str::to_owned)
+}
+
+/// All that a list of Stripe's holds: `page` asks for one page with the query it is given and says whether there is
+/// another, which starts after the last `id`. `what` names the list when it does not end.
+pub(crate) fn every<T, E: From<BillingError>>(
+    what: &str,
+    id: impl Fn(&T) -> &str,
+    page: impl Fn(&[(&str, &str)]) -> Result<(Vec<T>, bool), E>,
+) -> Result<Vec<T>, E> {
+    let mut all: Vec<T> = Vec::new();
+    for _ in 0..MOST_PAGES {
+        let mut query = vec![("limit", PAGE)];
+        query.extend(all.last().map(|last| ("starting_after", id(last))));
+        let (listed, more) = page(&query)?;
+        all.extend(listed);
+        if !more {
+            return Ok(all);
+        }
+    }
+    Err(BillingError::Refused(format!("it listed more than {MOST_PAGES} pages of {what}")).into())
 }
 
 /// A blocking call on tokio's blocking pool.

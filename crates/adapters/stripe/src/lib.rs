@@ -8,9 +8,11 @@ mod read;
 use std::sync::Arc;
 
 use weft_domain::{PriceTiers, TeamId};
-use weft_ports::{BillingError, BillingProvider, CheckoutSession, CheckoutState, NewCheckout, Subscription};
+use weft_ports::{
+    BalanceCredit, BillingError, BillingProvider, CheckoutSession, CheckoutState, NewCheckout, Subscription,
+};
 
-use api::{Api, Call, blocking};
+use api::{Api, Call, blocking, every};
 use read::TEAM_KEY;
 
 /// Read each discount's coupon with the subscription: unexpanded, `discounts` is only ids.
@@ -50,6 +52,14 @@ fn segment(id: &str) -> Result<&str, BillingError> {
         Ok(id)
     } else {
         Err(BillingError::NotFound(format!("{id:?}")))
+    }
+}
+
+/// Why a call whose path names `customer`, and nothing else, was not done: what is not found is the customer.
+fn of_customer(customer: &str, error: BillingError) -> BillingError {
+    match error {
+        BillingError::NotFound(_) => BillingError::NoCustomer(format!("No such customer: '{customer}'")),
+        error => error,
     }
 }
 
@@ -230,17 +240,35 @@ impl BillingProvider for Stripe {
                 [("amount", amount.as_str()), ("currency", "usd"), ("description", description.as_str())];
             let made = api
                 .call(Call::PostIdempotent { form: &form, key: &idempotency_key }, &path, "customer")
-                .map_err(|error| match error {
-                    // The path names the customer and nothing else.
-                    BillingError::NotFound(_) => {
-                        BillingError::NoCustomer(format!("No such customer: '{customer}'"))
-                    }
-                    error => error,
-                })?;
+                .map_err(|error| of_customer(&customer, error))?;
             made.get("id")
                 .and_then(serde_json::Value::as_str)
                 .map(str::to_owned)
                 .ok_or_else(|| BillingError::Refused("Stripe gave no balance transaction id".to_owned()))
+        })
+        .await
+    }
+
+    async fn credits(&self, customer: &str) -> Result<Vec<BalanceCredit>, BillingError> {
+        const WHAT: &str = "balance transactions";
+        let customer = segment(customer)?.to_owned();
+        self.call(move |api| {
+            let path = format!("/v1/customers/{customer}/balance_transactions");
+            let all = every(
+                WHAT,
+                |transaction: &read::Transaction| &transaction.id,
+                |query| read::page(&api.call(Call::Get(query), &path, "customer")?, WHAT, read::transaction),
+            )
+            .map_err(|error| of_customer(&customer, error))?;
+            Ok(all
+                .into_iter()
+                .filter(|transaction| transaction.amount < 0)
+                .map(|read::Transaction { id, amount, description }| BalanceCredit {
+                    id,
+                    cents: amount.unsigned_abs(),
+                    description,
+                })
+                .collect())
         })
         .await
     }
