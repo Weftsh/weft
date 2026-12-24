@@ -195,12 +195,17 @@ export function LiveRunTimelineCard({
       >
         <StateIcon state={timeline.state} />
         <span className="grid min-w-0 flex-1 gap-0.5">
-          <span className="flex min-w-0 flex-nowrap items-baseline gap-x-2 overflow-hidden">
+          <span
+            className={cx(
+              "flex min-w-0 items-baseline gap-x-2",
+              // A branch may be any length, so it is cut off; a server's title is a step's short name, read whole.
+              timeline.kind === "deploy" ? "flex-nowrap overflow-hidden" : "flex-wrap",
+            )}
+          >
             <span
               className={cx(
-                "truncate text-sm font-semibold text-foreground",
-                // A branch and commit; a server's is the name of a step.
-                timeline.kind === "deploy" && "font-mono",
+                "text-sm font-semibold text-foreground",
+                timeline.kind === "deploy" && "truncate font-mono",
               )}
             >
               {timeline.title}

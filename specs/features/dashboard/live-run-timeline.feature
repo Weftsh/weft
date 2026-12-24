@@ -62,6 +62,8 @@ Feature: The dashboard: live run timeline
     And the live provision timeline on the new server says "Step 2 of 4"
     When I expand the live provision timeline on the new server
     Then the live provision timeline on the new server lists the steps "Create server, Install runtime, Connect edge, Ready"
+    When the new server's agent calls in
+    Then the new server's row says it is online, "Made in Hetzner" with no region, and shows no timeline
 
   Scenario: A connected server says what it waits for, and shows a timeline only while this page installs it
     Given the team connected the server "127.0.0.1" on port "1"

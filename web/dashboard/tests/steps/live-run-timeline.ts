@@ -244,6 +244,25 @@ Then("the new server's row says {string}, and its id once", async ({ page }, wor
   expect((await row.innerText()).split(id), `how often the row says ${id}`).toHaveLength(2);
 });
 
+let calledIn = "";
+
+When("the new server's agent calls in", async ({ page, request }) => {
+  const row = serverRows(page).filter({ has: page.locator('[data-live-run-timeline="provision"]') });
+  calledIn = (await row.getAttribute("aria-label")) ?? "";
+  // With so little memory it is given no work.
+  await asAgent(request, "/v1/agent/claim", { server: calledIn, memory_mb: 256 });
+});
+
+Then(
+  "the new server's row says it is online, {string} with no region, and shows no timeline",
+  async ({ page }, words: string) => {
+    const row = serverRow(page, calledIn);
+    await expect(row.getByText("online", { exact: true })).toBeVisible({ timeout: 15_000 });
+    await expect(row.getByText(new RegExp(`^${words}( · agent .*)?$`))).toBeVisible();
+    await expect(row.locator("[data-live-run-timeline]")).toHaveCount(0);
+  },
+);
+
 const thatRow = (page: Page) => serverRow(page, thatServer().id);
 
 Then("no live run timeline is on that server", async ({ page }) => {
