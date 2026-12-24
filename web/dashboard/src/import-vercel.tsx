@@ -59,7 +59,10 @@ function Report({ from, report }: { from: string; report: ImportReport }) {
         </div>
       ) : null}
       <p className="text-sm">
-        <a href={projectHref(name)} className="font-medium text-accent underline-offset-4 hover:underline">
+        <a
+          href={projectHref(name)}
+          className="inline-block py-0.5 font-medium text-accent underline-offset-4 hover:underline"
+        >
           Open {name}
         </a>
         {/* With steps to follow, the first says how to deploy it. */}

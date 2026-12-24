@@ -50,7 +50,7 @@ export function WholeLog({ name }: { name: string }) {
             href={link.url}
             target="_blank"
             rel="noreferrer"
-            className="text-accent underline-offset-4 hover:underline"
+            className="py-0.5 text-accent underline-offset-4 hover:underline"
           >
             {links.length === 1 ? "Open the whole log" : `Whole log on ${link.server}`}
           </a>
