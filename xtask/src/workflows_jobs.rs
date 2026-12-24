@@ -14,6 +14,8 @@ mod downloads;
 mod named_ref;
 #[path = "workflows_npm.rs"]
 mod npm;
+#[path = "workflows_queues.rs"]
+mod queues;
 #[path = "workflows_steps.rs"]
 mod steps;
 #[path = "workflows_supply.rs"]
@@ -42,6 +44,7 @@ pub(crate) fn problems(name: &str, text: &str) -> Vec<(usize, String)> {
     found.extend(supply::problems(name, text));
     found.extend(downloads::problems(name, text, &jobs(text)));
     found.extend(named_ref::problems(text));
+    found.extend(queues::problems(name, text));
     found
 }
 

@@ -189,7 +189,7 @@ pub use networks::{Networks, NetworksError};
 pub use offline::{Looked, Offline, OfflineError, Told, WATCHER};
 pub use only_builds::BuildsKept;
 pub use pinned::{Pinned, pinned_among, pinned_productions};
-pub use placing::{Placing, app_of};
+pub use placing::{Placing, WhereTo, app_of};
 pub use pool::pool_of;
 pub use preview_comments::{PreviewComments, PreviewNote};
 pub use processes::{
@@ -218,6 +218,5 @@ pub use stripe_events::{Handled, NotHandled};
 pub use unrouted_moves::Unrouted;
 pub use uploads::{FetchFrom, SendTo, Uploads, UploadsError};
 pub use uptime::{CanonicalProduction, Checked, PlatformOnly, UPTIME, Uptime, UptimeError, UptimeReport};
-pub use waiting::WhereTo;
 pub use webhooks::{DeliveryPass, ShownSecret, Webhooks, WebhooksError, secret_context};
 pub use whereabouts::Whereabouts;

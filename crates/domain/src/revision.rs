@@ -1,7 +1,7 @@
 //! A revision: one immutable build of a project at one commit. Deploys create them; promote and rollback
 //! only move the production alias between them.
 
-use crate::alias::RevisionStatus;
+use crate::alias::{ProductionAlias, RevisionStatus};
 use crate::env::EnvTarget;
 use crate::ids::{ProjectId, RevisionId};
 use crate::time::Timestamp;
@@ -55,6 +55,14 @@ impl Revision {
     /// which holds production's key and variables (decision 0248). The newest such one of a branch has the name.
     pub fn answers_for_its_branch(&self) -> bool {
         self.status == RevisionStatus::Ready && self.promoted_from.is_none() && self.removed.is_none()
+    }
+
+    /// Whether it is gone, for good (decision 0258; `Gone` in `specs/tla/PreviewRemoval.tla`): it was removed, and
+    /// production, standing as `alias`, neither serves it nor can go back to it. Production is never pointed at it
+    /// again, so its build may be deleted. Whoever points production at it reads `alias` first and the deployment after
+    /// it: a removal in between moves the alias on, and their write is refused.
+    pub fn gone(&self, alias: &ProductionAlias) -> bool {
+        self.removed.is_some() && !alias.retains(&self.id)
     }
 
     /// The apps it runs as while production serves `live`, the one it was deployed as first: that one, whose
@@ -132,6 +140,33 @@ mod tests {
         assert!(RevisionStatus::Skipped.finish(RevisionStatus::Ready).is_err());
         assert!(RevisionStatus::Ready.finish(RevisionStatus::Skipped).is_err());
         assert!(RevisionStatus::Building.finish(RevisionStatus::Building).is_err());
+    }
+
+    #[test]
+    fn is_gone_once_it_is_removed_and_production_cannot_go_back_to_it() {
+        let id = |n: u8| RevisionId::parse(&format!("rev-{n}")).unwrap();
+        let of = |n: u8, removed: bool| Revision {
+            id: id(n),
+            project: ProjectId::parse("prj_1").unwrap(),
+            branch: "feature/x".to_owned(),
+            environment: EnvTarget::Preview,
+            promoted_from: None,
+            commit: None,
+            commit_message: None,
+            status: RevisionStatus::Ready,
+            failure: None,
+            warnings: Vec::new(),
+            running: None,
+            smoke: None,
+            github: None,
+            created_at: Timestamp::from_millis(0),
+            removed: removed.then(|| Removed { at: Timestamp::from_millis(1), by: "ana".to_owned() }),
+        };
+        let alias = ProductionAlias::from_parts(Some(id(2)), vec![id(1)], 10, 2, false);
+        assert!(!of(1, true).gone(&alias), "a rollback goes back to it");
+        assert!(!of(2, true).gone(&alias), "production serves it");
+        assert!(of(3, true).gone(&alias));
+        assert!(!of(3, false).gone(&alias), "nobody removed it");
     }
 
     #[test]

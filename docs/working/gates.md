@@ -106,15 +106,17 @@ not before the push (decision 0250).
   (`xtask/src/workflows_actions.rs`).
 - Coverage measures only the gated crates a change has files of, in a leg of its own, in place of their plain test run.
 - Only what a change affects runs (`cargo xtask ci --base <commit>`, see "Quality gates"). The base is the
-  pull request's base, or the newest commit on `main` whose run passed, so the changes of a run cancelled by the
-  next push, or of a red one, are checked by the next run rather than never; CI fetches only that one commit,
+  pull request's base, or the newest commit on `main` whose run passed, so the changes of a run that gave its place to
+  the next push, or of a red one, are checked by the next run rather than never; CI fetches only that one commit,
   never the history. An unknown base runs everything. Nothing is skipped because it is slow: it is skipped only because its inputs
   did not change.
 - Runs on pushes to `main` and on pull requests only; work-branch pushes run nothing. Before
   pushing, run `cargo xtask check` and the tests of what you changed (decision 0250). CI runs every gate the change reaches, in minutes
   and on a warm cache, and nothing merges before it is green. `cargo xtask affected` is the same set here, for when CI's
   answer has to be repeated by hand.
-- `concurrency` cancels a superseded run on the same branch.
+- `concurrency`: on a pull request a new push cancels the run of the one before. On `main` the run that is going ends;
+  the newest push waits, in the place of an older one that waited, and its run checks that one's changes too (decision
+  0264, `specs/tla/MainDeploys.tla`).
 - Changes that touch only markdown outside `docs/` (`**/*.md`) do not start CI, except `CLAUDE.md`, whose map is
   checked, `CHANGELOG.md`, whose shape is checked, `skills/`, whose agent skill the CLI's tests hold to the contract,
   the other copy whose words the static checks read (`CONTRIBUTING.md`, `ROADMAP.md`, `README.md`, `.md` under
