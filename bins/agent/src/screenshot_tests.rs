@@ -137,15 +137,17 @@ fn draws_the_front_page_in_chrome_from_its_own_image_past_sign_in() {
     assert_eq!(ran.env, [("PATH".to_owned(), ImageConfig::PATH.to_owned())], "nothing of the agent's own");
     assert_eq!(ran.timeout, SHOT_LIMIT);
     assert_eq!(ran.reach, [8080], "the router's port on the server's loopback, and nothing else there");
-    assert!(ran.command.starts_with("exec '/headless-shell/headless-shell' '--headless' '--no-sandbox'"));
-    for word in [
+    assert!(ran.command.starts_with("exec '/bin/bash' '-c' '# <where the picture goes>"), "{}", ran.command);
+    for words in [
+        "' 'chrome' '/weft-shot.png' '/headless-shell/headless-shell' '--headless' '--no-sandbox'",
         "'--window-size=1280,800'",
-        "'--timeout=10000'",
+        "'--remote-debugging-pipe'",
         "'--host-resolver-rules=MAP x--shop.preview.test 127.0.0.1'",
-        "'--screenshot=/weft-shot.png'",
     ] {
-        assert!(ran.command.contains(word), "{word} in {}", ran.command);
+        assert!(ran.command.contains(words), "{words} in {}", ran.command);
     }
+    // chromedp builds its Chrome without it: given it, that Chrome opens the page and waits for ever.
+    assert!(!ran.command.contains("'--screenshot"), "{}", ran.command);
     // The page, by its own name on the router's port, with a grant for that name alone, for two minutes.
     let url = ran.command.rsplit(' ').next().unwrap().trim_matches('\'');
     let grant = url.strip_prefix("http://x--shop.preview.test:8080/?weft-smoke=").unwrap();
@@ -200,6 +202,7 @@ fn runs_another_images_entrypoint_as_chrome_and_says_when_there_is_none() {
     let Ran { command, reach, .. } = chrome.last();
     assert_eq!(reach, [80]);
     assert!(command.starts_with("exec 'chromium-browser' '--headless'"), "{command}");
+    assert!(command.contains("'--timeout=10000' '--screenshot=/weft-shot.png'"), "{command}");
     assert!(command.contains("'http://x--shop.preview.test/?weft-smoke="), "no port on 80: {command}");
     let other = TempDir::new("agent-screenshot-none");
     let images = Images { files: &[], image: ImageConfig::default(), built: AtomicUsize::new(0) };
@@ -261,4 +264,67 @@ fn reads_the_routers_address_and_port() {
     assert!(address("http://127.0.0.1:port").is_err());
     assert!(address("unix:/run/weft.sock").is_err());
     assert_eq!(quote("it's"), r"'it'\''s'");
+}
+
+/// Runs `screenshot.sh` with `chrome`, a Python program, as Chrome: how it ended, and the picture it left.
+fn drawn_by(chrome: &str) -> (std::process::Output, Option<Vec<u8>>) {
+    let folder = TempDir::new("agent-screenshot-draw");
+    let (program, shot) = (folder.path().join("chrome.py"), folder.path().join(SHOT));
+    std::fs::write(&program, chrome).unwrap();
+    let mut bash = std::process::Command::new("bash");
+    bash.args(["-c", DRAW, "chrome"]).arg(&shot).arg("python3").arg(&program);
+    let ended = bash.args(["--headless", "http://x--shop.preview.test/?weft-smoke=1.a"]).output().unwrap();
+    (ended, std::fs::read(shot).ok())
+}
+
+/// A Chrome on DevTools' pipe: answers each message as Chrome does, with events in between, as `answer` has it.
+const DEVTOOLS: &str = r#"
+import base64, json, os, select, sys
+asked, left, loaded = [], b"", False
+def say(message):
+    os.write(4, json.dumps(message, separators=(",", ":")).encode() + b"\0")
+while True:
+    read = os.read(3, 65536)
+    if not read:
+        sys.exit()
+    left += read
+    *whole, left = left.split(b"\0")
+    for message in map(json.loads, whole):
+        method, answer = message["method"], {}
+        asked.append(method)
+        if method == "Target.createTarget":
+            say({"method": "Target.targetCreated", "params": {"targetInfo": {"targetId": "OTHER"}}})
+            answer = {"targetId": "T1"}
+        elif method == "Target.attachToTarget":
+            assert message["params"] == {"targetId": "T1", "flatten": True}
+            answer = {"sessionId": "S1"}
+        else:
+            assert message["sessionId"] == "S1"
+        if method == "Page.enable" and select.select([3], [], [], 0.2)[0]:
+            sys.exit("the page was opened before its events were on, and loaded unheard")
+        if method == "Page.navigate":
+            say({"method": "Page.loadEventFired", "params": {"timestamp": 1.0}, "sessionId": "S1"})
+        if method == "Page.captureScreenshot":
+            assert not select.select([3], [], [], 0)[0] and loaded, "drawn before it had loaded"
+            assert asked[-2:] == ["Page.navigate", method]
+            answer = {"data": base64.b64encode(b"\x89PNG\r\n\x1a\n" + url.encode() * 9000).decode()}
+        say({"id": message["id"], "result": answer})
+        if method == "Page.navigate":
+            url, loaded = message["params"]["url"], True
+            say({"method": "Page.loadEventFired", "params": {"timestamp": 1.5}, "sessionId": "S1"})
+"#;
+
+#[test]
+fn asks_chrome_for_the_picture_over_devtools() {
+    let (ended, picture) = drawn_by(DEVTOOLS);
+    let page = "http://x--shop.preview.test/?weft-smoke=1.a".repeat(9000);
+    assert!(ended.status.success(), "{ended:?}");
+    assert!(picture.is_some_and(|png| png == [PNG, page.as_bytes()].concat()), "the whole picture");
+    let (ended, picture) = drawn_by("import sys; sys.exit('cannot start')");
+    assert!(!ended.status.success() && picture.is_none());
+    assert_eq!(
+        String::from_utf8(ended.stderr).unwrap().lines().next(),
+        Some("cannot start"),
+        "Chrome's words"
+    );
 }

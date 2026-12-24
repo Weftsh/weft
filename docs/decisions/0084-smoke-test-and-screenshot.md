@@ -17,7 +17,7 @@ what browser, how do they get past its sign-in, and where does the picture live 
 - **The smoke test** is `GET /` on the preview's host through the router beside the agent, as a visitor's request goes
   (its routes, files, functions, and a wake if it is frozen), within 30 seconds, following no redirect: the status it
   answered and how long it took, or why nothing answered.
-- **The screenshot** is the same page at 1280×800 in headless Chrome, given 10 seconds to settle. Chrome runs as a
+- **The screenshot** is the same page at 1280×800 in headless Chrome, once it has loaded or after 10 seconds. Chrome runs as a
   build command does (decision 0062), in a container as `nobody` on the server's network, with a pinned Chrome image's
   filesystem as its whole root (none of the server's programs, folders or settings), as `weft run` runs against an image
   (decision 0083). The image is `chromedp/headless-shell`, pinned by its digest, built once on each server by the same
@@ -40,7 +40,8 @@ what browser, how do they get past its sign-in, and where does the picture live 
   proxy, which signs in to nothing. The control plane keeps the address, never the picture.
 - **The deployment keeps the result** (`smoke` on each deployment in `deployments.list`, and so in the MCP tools), from
   the report of a server of the deployment's own team, for a preview deployment of one of its projects
-  (`POST /v1/agent/smoke-tests`); a second report replaces the first. `weft deployments list` prints a `smoke test:`
+  (`POST /v1/agent/smoke-tests`); a second report replaces the first. What `GET /` answered is
+  told at once, and the picture, or why there is none, in a second report (24 December 2026, below). `weft deployments list` prints a `smoke test:`
   line under it. **The comment** shows it under the table, "Smoke test: `GET /` answered 200 in 312 ms", with the
   screenshot, linked to the preview.
 
@@ -64,9 +65,29 @@ what browser, how do they get past its sign-in, and where does the picture live 
   entrypoint, taken to be Chrome; one with neither has no screenshot, and says so. `WEFT_SCREENSHOT_IMAGE=""` turns
   screenshots off. When `GET /` answered but there is no screenshot, the comment and the CLI say why ("…; no
   screenshot: Chrome took longer than 60 s").
-- chromedp's builds of Chrome (158 and 159) never draw in Weft's cloud development sandbox: every process waits, while
-  Chrome for Testing 158 on the same machine draws in a fraction of a second. Hand runs there use a local image made
-  from that Chrome (`tools/e2e/chrome-image.sh`), so chromedp's own image has not been seen drawing a preview yet.
 - A preview frozen when its turn comes is woken by its smoke test, and freezes again when idle.
 - Nothing here can happen at once in a way that matters: each deployment's result is its own, a later report replaces
   an earlier one, and the comment already shows only the branch's newest deployment. No model is needed.
+
+## 24 December 2026: why chromedp's Chrome never drew, and what one picture held back (#724)
+
+Until this day no server had drawn a preview with the default image: each smoke test ended "no screenshot: Chrome took
+longer than 60 s", on GitHub's runner and in the development sandbox, idle or busy.
+
+- **Why.** `--screenshot`, `--dump-dom` and `--print-to-pdf` are a part of the headless shell that Chromium can be built
+  without, and chromedp builds it without: it imports Chromium's `build/args/headless.gn`, which has
+  `headless_enable_commands = false`. The words are not in the program (`grep -c dump-dom headless-shell` is 0). Such a
+  Chrome takes the flag without a word, opens the page and waits to be asked over DevTools. It is the program and not the
+  machine, so it was so on every server.
+- **The image stays, and is asked over DevTools**: `bins/agent/src/screenshot.sh`, run by the image's own bash in the
+  container Chrome runs in, starts it with `--remote-debugging-pipe`, opens the page, waits until it has loaded and
+  writes the picture where `--screenshot` was to. The container gets nothing it did not have: no port, no folder, and the
+  agent still reads one file. Not from the agent: it would then speak with a browser that holds a customer's page.
+- **Another image** (`WEFT_SCREENSHOT_IMAGE`) with chromedp's `/headless-shell/headless-shell` is asked the same way and
+  needs bash; one without it is run by its entrypoint with `--screenshot`, as before.
+- **Two reports.** The agent tells what `GET /` answered as soon as it knows, and takes the pictures in a loop of their
+  own, one at a time. A preview's note belongs to the first loop until the control plane has taken the first report, and
+  to the second from then on, so a report without a picture never replaces one with it, and an agent started again in
+  between still takes the picture.
+- **Held by** the walk's `previews` area on GitHub's runner and by the `vms` suite, which draws a preview with the
+  default image on each supported system.

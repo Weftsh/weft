@@ -248,11 +248,13 @@ A new one goes at the end, under 600 characters; what takes more goes to `docs/s
   allowance was spent, 18 GB of it in `target/debug/build/<crate>/<hash>/`, one folder per build ever made. Free
   it with `find target/debug/build -mindepth 2 -maxdepth 2 -type d -mmin +240 -exec rm -rf {} +` (cargo rebuilds
   any it needs) and `rm -rf target/debug/incremental`, then remove `/tmp/weft-postgres-*` no Postgres runs in.
-- A preview's smoke test said "no screenshot: Chrome took longer than 60 s": chromedp's headless shell (158 and 159, in
-  runc, in a chroot or straight on the host, whatever flags) never draws in this cloud sandbox; every process just
-  waits. The sandbox's Chrome for Testing (`/opt/pw-browsers`) draws in 0.1 s. For a hand run, make a local image from
-  it with `tools/e2e/chrome-image.sh` and start the agent with `WEFT_SCREENSHOT_IMAGE=localhost/weft-try-cft:158`.
-  Build containers here have no DNS, so an image cannot be made with `RUN apt-get`.
+- A preview's smoke test said "no screenshot: Chrome took longer than 60 s" on every machine: chromedp builds its headless
+  shell without `--screenshot`, `--dump-dom` and `--print-to-pdf` (`headless_enable_commands = false`), and such a Chrome
+  takes the flag without a word and waits to be asked over DevTools. The agent asks it (`bins/agent/src/screenshot.sh`,
+  decision 0084). To see whether a Chrome has them: `grep -c dump-dom <the program>`.
+- A script that read Chrome's DevTools pipe hung once in 60 runs, each time on the last answer: `grep -z -m 1` on the
+  pipe never said what it had read. Bash's `read -r -d ""` did, 900 times of 900. One run that works proves little of a
+  script that talks with Chrome: run it some hundred times, four at once, each with a `--user-data-dir` of its own.
 - The features test aborted with "has overflowed its stack" after a change that grew nothing near it: the step that checks
   every operation has a `weft` command built clap's whole command tree (`Cli::command()`, deep in a debug build) on the
   test thread, which also polls every scenario, and it had been a hair under that thread's 2 MiB. A step that builds the

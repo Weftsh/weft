@@ -156,6 +156,12 @@ http.server.ThreadingHTTPServer(("127.0.0.1", int(os.environ["PORT"])), Handler)
 
 #[when("the server smoke-tests its new previews")]
 async fn the_server_smoke_tests(world: &mut Weft) {
+    the_server_requests_their_front_pages(world).await;
+    chrome_has_drawn_them(world).await;
+}
+
+#[when("the server has requested its new previews' front pages, and Chrome has drawn none of them yet")]
+async fn the_server_requests_their_front_pages(world: &mut Weft) {
     // The server's clock is brought to the control plane's, which the router tells time by, so its grant holds there.
     let (ours, theirs) = (world.server_clock.clone(), world.clock.clone());
     if let (Some(ours), Some(theirs)) = (ours, theirs) {
@@ -169,6 +175,12 @@ async fn the_server_smoke_tests(world: &mut Weft) {
     })
     .await
     .unwrap();
+}
+
+#[when("Chrome has drawn them")]
+async fn chrome_has_drawn_them(world: &mut Weft) {
+    let agent = Arc::clone(world.agent.as_ref().expect("no server is connected"));
+    tokio::task::spawn_blocking(move || agent.photograph_previews()).await.unwrap();
 }
 
 #[then(regex = r"^pull request #(\d+) has one comment from Weft showing the preview's screenshot$")]
