@@ -60,6 +60,9 @@ pub struct ServerRecord {
     /// web processes for visitors alone, with none of its crons, workers or release command. Only such a server is
     /// spread to.
     pub takes_spreads: bool,
+    /// Whether its agent said, when it last called, that it holds each app to the memory figure it is told (decision
+    /// 0257). One that does not holds it to 512 MB for production and 256 for a preview.
+    pub takes_memory: bool,
     /// The public half of its router's own key (`ed25519:<hex>`), as its agent last said (decision 0167): the team's
     /// other routers pin it in the channel that carries calls between their apps. `None` from an agent that does not
     /// say, whose server no call reaches from another.
@@ -105,6 +108,8 @@ pub struct AgentReport {
     pub plain_processes: bool,
     /// Whether the agent takes spreads (decision 0178). An agent that does not say takes none.
     pub takes_spreads: bool,
+    /// Whether the agent takes memory figures (decision 0257). An agent that does not say takes none.
+    pub takes_memory: bool,
     /// The public half of its router's key (decision 0167); `None` from an agent that does not say.
     pub router_key: Option<String>,
     /// The release its router runs; `None` from an agent or a router that does not say.
@@ -131,6 +136,7 @@ impl AgentReport {
             builds_ahead: false,
             plain_processes: false,
             takes_spreads: false,
+            takes_memory: false,
             router_key: None,
             router_version: None,
             bucket_away: None,
@@ -194,6 +200,7 @@ impl ServerRecord {
             builds_ahead: report.builds_ahead,
             plain_processes: report.plain_processes,
             takes_spreads: report.takes_spreads,
+            takes_memory: report.takes_memory,
             router_key: report.router_key.clone(),
             router_version: report.router_version.clone(),
             held: Held::first(report, at),

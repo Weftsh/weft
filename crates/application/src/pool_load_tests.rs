@@ -65,6 +65,7 @@ fn record(id: &str, cpus: Option<u32>) -> ServerRecord {
         builds_ahead: false,
         plain_processes: false,
         takes_spreads: false,
+        takes_memory: false,
         router_key: None,
         held: Default::default(),
         offline_since: None,

@@ -1,12 +1,17 @@
-//! How a project's freeze, build settings and access grantees are kept in the projects table.
+//! How a project's freeze, memory, build settings and access grantees are kept in the projects table.
 
 use sqlx::PgConnection;
-use weft_domain::{AccessPolicy, FreezeAfter, Grantee, ProjectBuild, ProjectId, RootDirectory};
+use weft_domain::{AccessPolicy, FreezeAfter, Grantee, MemoryFigure, ProjectBuild, ProjectId, RootDirectory};
 use weft_ports::Settings;
 
 /// When an environment freezes, as kept: a week of minutes fits an `integer` many times over.
 pub(crate) fn stored(after: FreezeAfter) -> Option<i32> {
     after.stored().map(|minutes| i32::try_from(minutes).unwrap_or(i32::MAX))
+}
+
+/// The memory an environment gets, as kept: 65,536 megabytes fit an `integer` many times over.
+pub(crate) fn megabytes(figure: MemoryFigure) -> Option<i32> {
+    figure.stored().map(|megabytes| i32::try_from(megabytes).unwrap_or(i32::MAX))
 }
 
 /// A project's own build settings, as kept: JSON with a key for each one set, or null for none.
@@ -75,6 +80,14 @@ pub(crate) async fn keep(
         .bind(stored(now.freeze.production))
         .execute(&mut *tx)
         .await?;
+    }
+    if now.memory != had.memory {
+        sqlx::query("UPDATE projects SET memory_production_mb = $2, memory_previews_mb = $3 WHERE id = $1")
+            .bind(project.as_str())
+            .bind(megabytes(now.memory.production))
+            .bind(megabytes(now.memory.previews))
+            .execute(&mut *tx)
+            .await?;
     }
     if now.build != had.build {
         sqlx::query("UPDATE projects SET build_settings = $2 WHERE id = $1")
