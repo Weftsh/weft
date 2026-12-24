@@ -35,6 +35,11 @@ impl Memory {
         counted.limits.insert(spec.id.clone(), spec.limits);
     }
 
+    /// Process `id` is held to `limits` from now on, in place.
+    pub(super) fn limited(&self, id: &str, limits: AppLimits) {
+        self.counted().limits.insert(id.to_owned(), limits);
+    }
+
     pub(super) fn stops(&self, id: &str) -> Option<MemoryStops> {
         self.counted().of.get(id).copied()
     }

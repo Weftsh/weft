@@ -55,3 +55,64 @@ fn leaves_the_settings_nobody_changed_as_they_are_kept() {
         assert_eq!(found.access.github_users.len(), 1);
     });
 }
+
+/// The columns hold what `MemoryFigure` reads and nothing else, whoever writes them.
+#[test]
+fn keeps_no_memory_figure_outside_what_weft_gives_an_app() {
+    run(async {
+        let (stores, ()) = fresh().await;
+        let project = weft_testkit::project_store::project("prj_a", "team_1", "shop");
+        weft_ports::ProjectStore::create(&stores, project).await.unwrap();
+        for (update, taken) in [
+            ("UPDATE projects SET memory_production_mb = 127", false),
+            ("UPDATE projects SET memory_production_mb = 65537", false),
+            ("UPDATE projects SET memory_previews_mb = 127", false),
+            ("UPDATE projects SET memory_previews_mb = 65537", false),
+            ("UPDATE projects SET memory_production_mb = 128, memory_previews_mb = 65536", true),
+        ] {
+            assert_eq!(sqlx::query(update).execute(&stores.pool).await.is_ok(), taken, "{update}");
+        }
+    });
+}
+
+/// During a deploy the control plane of the release before runs beside this one, on the same tables. What it writes names
+/// none of the new columns, in its own words here: what it adds reads as the default, and what it changes leaves them.
+#[test]
+fn the_release_before_writes_beside_the_memory_figures() {
+    run(async {
+        let (stores, ()) = fresh().await;
+        let before = async |statement: &'static str| {
+            let done = sqlx::query(statement).execute(&stores.pool).await.unwrap();
+            assert_eq!(done.rows_affected(), 1, "{statement}");
+        };
+        before("INSERT INTO projects (id, team, name, repo, created_at) VALUES ('prj_a', 'team_1', 'shop', 'acme/shop', 1)").await;
+        let id = weft_domain::ProjectId::parse("prj_a").unwrap();
+        let kept = async || weft_ports::ProjectStore::by_id(&stores, &id).await.unwrap().unwrap();
+        assert_eq!(kept().await.memory, weft_domain::MemoryFigures::default());
+        let figure = weft_domain::MemoryFigure::parse("2048").unwrap();
+        let mut set = |settings: &mut weft_ports::Settings| {
+            settings.memory.production = figure;
+            true
+        };
+        weft_ports::ProjectStore::change_settings(&stores, &id, &mut set).await.unwrap();
+        before("UPDATE projects SET freeze_previews_minutes = 0, freeze_production_minutes = NULL WHERE id = 'prj_a'").await;
+        assert_eq!(kept().await.memory.production, figure);
+        assert_eq!(kept().await.freeze.previews, weft_domain::FreezeAfter::Never);
+
+        let call = "INSERT INTO servers (id, team, agent_version, first_seen, last_seen, takes_spreads) \
+                    VALUES ('srv_1', 'team_1', '0.4.0', 1, 1, true) ON CONFLICT (id) DO UPDATE SET \
+                    agent_version = EXCLUDED.agent_version, last_seen = EXCLUDED.last_seen, \
+                    takes_spreads = EXCLUDED.takes_spreads WHERE servers.team = EXCLUDED.team";
+        before(call).await;
+        let team = weft_domain::TeamId::parse("team_1").unwrap();
+        let server = async || weft_ports::ServerStore::list(&stores, &team).await.unwrap().remove(0);
+        assert!(!server().await.takes_memory, "it says nothing of figures, so the server takes none");
+        let report =
+            weft_domain::AgentReport { takes_memory: true, ..weft_domain::AgentReport::new("0.5.0", None) };
+        let id = weft_domain::ServerId::parse("srv_1").unwrap();
+        let now = weft_domain::Timestamp::from_millis(2);
+        weft_ports::ServerStore::seen(&stores, &id, &team, &report, now).await.unwrap();
+        before(call).await;
+        assert!(server().await.takes_memory, "as the agent said to this release");
+    });
+}

@@ -7,7 +7,7 @@ import { area, ask, check, CP, done, E, equal, includes, step, TREE, until, writ
 import { close, person, settled, shot, sideways, words } from "../browser.mjs";
 import { every } from "../press.mjs";
 
-area("website", "weft.sh, the marketing site");
+area("website", "weft.sh, the marketing site", { told: true });
 const PORT = 4789;
 const AT = `http://127.0.0.1:${PORT}`;
 const served = spawn("node", ["--no-warnings", "--experimental-strip-types", "tests/serve.mjs"], { cwd: `${TREE}/web/site`, env: { ...process.env, PORT: String(PORT), WEFT_TOOLS_ORIGIN: CP }, stdio: "ignore" });

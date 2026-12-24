@@ -71,7 +71,8 @@ const TRUSTING: &str = "::trusting(";
 const MANIFEST: &str = "/Cargo.toml";
 
 pub(super) fn shape(root: &Path, files: &[String], code: &[Code]) -> Vec<String> {
-    let manifests = files.iter().filter(|file| file.starts_with("crates/adapters/") && file.ends_with(MANIFEST));
+    let manifests =
+        files.iter().filter(|file| file.starts_with("crates/adapters/") && file.ends_with(MANIFEST));
     let read = |file: &String| Some((file.clone(), std::fs::read_to_string(root.join(file)).ok()?));
     let manifests: Vec<Code> = manifests.filter_map(read).collect();
     judge(&manifests, code, &ADAPTERS)
@@ -152,7 +153,8 @@ fn dependencies(manifest: &str) -> Vec<(String, String)> {
         if let Some((_, said)) = open {
             said.push_str(&line);
         } else if let Some(table) = line.strip_prefix('[').and_then(|line| line.strip_suffix(']')) {
-            let one = table.strip_prefix("dependencies.").or(table.split_once(".dependencies.").map(|(_, of)| of));
+            let one =
+                table.strip_prefix("dependencies.").or(table.split_once(".dependencies.").map(|(_, of)| of));
             lists = table == "dependencies" || table.ends_with(".dependencies");
             of_one = one.is_some();
             found.extend(one.map(|name| (name.to_owned(), String::new())));

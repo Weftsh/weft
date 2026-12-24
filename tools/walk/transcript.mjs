@@ -32,6 +32,16 @@ export function lacks(text, unwanted, what = "the answer") {
 }
 
 const state = { name: "", raw: [], results: [] };
+/**
+ * The area's results so far, whole at every moment: it may end before its end. `told`, `guarded` (a guarded step has begun)
+ * and each step's own `guarded` say what of it verdict.mjs may tell, and `ended` that it came to its end.
+ */
+function save(ended = false) {
+  const file = `${OUT}/results/${state.name}.json`;
+  const { name: area, told, guarded, started, results } = state;
+  fs.writeFileSync(`${file}.new`, JSON.stringify({ area, told, guarded, ended, took: Date.now() - started, results }, null, 1));
+  fs.renameSync(`${file}.new`, file);
+}
 const flush = () => {
   const raw = state.raw.join("\n") + "\n";
   fs.writeFileSync(`${OUT}/raw/${state.name}.txt`, raw);
@@ -55,28 +65,39 @@ export async function together(fns) {
  * beside it is written down all the same.
  */
 export const quietly = async (fn) => hush.run(true, fn);
-/** Starts an area: its transcript, and its line in the summary. */
-export function area(name, title) {
-  state.name = name;
+/**
+ * Starts an area: its transcript, and its line in the summary. `told`: what its steps say may be read by anybody, but for
+ * those that are `guarded`. Without it their names alone are told (docs/e2e.md, "The walk").
+ */
+export function area(name, title, { told = false } = {}) {
+  Object.assign(state, { name, told, guarded: false });
   fs.mkdirSync(`${OUT}/raw`, { recursive: true });
   fs.mkdirSync(`${OUT}/norm`, { recursive: true });
   fs.mkdirSync(`${OUT}/shots`, { recursive: true });
+  fs.mkdirSync(`${OUT}/results`, { recursive: true });
   fs.mkdirSync(SCRATCH, { recursive: true });
   state.raw = [`# ${title}`];
   state.started = Date.now();
+  save();
 }
-const record = (how, what, why, took) => {
+const record = (how, what, why, took, guarded) => {
   const line = `${how.padEnd(8)} ${what}${why ? `: ${why}` : ""}`;
-  state.results.push({ area: state.name, how, what, why: why ?? "", took });
+  state.results.push({ area: state.name, how, what, why: why ?? "", took, guarded });
   state.raw.push(`-> ${line}`);
   console.log(`[${state.name}] ${line} (${(took / 1000).toFixed(1)} s)`);
   flush();
+  save();
 };
 /**
  * One step: what it checks in plain words, and what does it. `known`: broken on main already, with why; the step
- * still runs, and says so if it now works.
+ * still runs, and says so if it now works. `guarded`: it is about who may read, reach or do something, or what must stay
+ * hidden, and its name alone is told of it.
  */
-export async function step(what, fn, { known, timeout = 150_000 } = {}) {
+export async function step(what, fn, { known, timeout = 150_000, guarded = false, ...unknown } = {}) {
+  // A mark misspelt would have what it guards told.
+  if (Object.keys(unknown).length) throw new Error(`a step takes no ${Object.keys(unknown)}`);
+  if (guarded) state.guarded = true;
+  save();
   state.raw.push("", `== ${what}`);
   const from = Date.now();
   timeout *= PATIENCE;
@@ -86,14 +107,14 @@ export async function step(what, fn, { known, timeout = 150_000 } = {}) {
   });
   try {
     const answer = await Promise.race([fn(), late]);
-    record(known ? "ok-now" : "ok", what, known ? `known broken on main (${known}), and it works here` : "", Date.now() - from);
+    record(known ? "ok-now" : "ok", what, known ? `known broken on main (${known}), and it works here` : "", Date.now() - from, guarded);
     return answer;
   } catch (error) {
-    if (error instanceof NotHere) record("not-here", what, `not run here: ${error.message}`, Date.now() - from);
+    if (error instanceof NotHere) record("not-here", what, `not run here: ${error.message}`, Date.now() - from, guarded);
     else {
       const why = (error instanceof Failed ? error.message : (error.stack ?? String(error))).split("\n").slice(0, 6).join(" | ");
-      if (known) record("known", what, `known broken on main: ${known} [${why}]`, Date.now() - from);
-      else record("FAIL", what, why, Date.now() - from);
+      if (known) record("known", what, `known broken on main: ${known} [${why}]`, Date.now() - from, guarded);
+      else record("FAIL", what, why, Date.now() - from, guarded);
     }
     return undefined;
   } finally {
@@ -102,10 +123,8 @@ export async function step(what, fn, { known, timeout = 150_000 } = {}) {
 }
 export function done() {
   flush();
-  const took = Date.now() - state.started;
-  fs.mkdirSync(`${OUT}/results`, { recursive: true });
-  fs.writeFileSync(`${OUT}/results/${state.name}.json`, JSON.stringify({ area: state.name, took, results: state.results }, null, 1));
-  console.log(`[${state.name}] finished in ${(took / 1000).toFixed(0)} s`);
+  save(true);
+  console.log(`[${state.name}] finished in ${((Date.now() - state.started) / 1000).toFixed(0)} s`);
   process.exit(0);
 }
 process.on("unhandledRejection", (error) => {

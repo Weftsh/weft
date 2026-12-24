@@ -21,7 +21,7 @@ use std::time::Duration;
 
 use weft_application::{plan_processes, wanted_processes};
 use weft_contracts::{AgentLogLine, RoutingTable, Upstreams};
-use weft_domain::{DeploySpec, Timestamp};
+use weft_domain::{AppLimits, DeploySpec, Timestamp};
 use weft_ports::{Clock, ProcessStatus, Runtime};
 
 #[path = "app_set.rs"]
@@ -223,7 +223,7 @@ impl Apps {
     /// all of them are stopped and the reason is the build's failure.
     /// `replicas` of its web process, each healthy before the build counts as ready: as many as the revision it
     /// replaces runs, so a rolling deploy meets the same load with the same capacity.
-    /// `production` says whose limits they are held to until the routing table says; a spread runs its web alone.
+    /// They are held to `limits` until a routing table names them; a spread runs its web alone.
     /// `progress` is the build's log, when this launch is part of a build job: health and cutover markers go there
     /// (decision 0224).
     pub(crate) fn launch(
@@ -231,7 +231,7 @@ impl Apps {
         (project, revision): (&str, &str),
         spec: &DeploySpec,
         replicas: u32,
-        production: bool,
+        limits: AppLimits,
         spread: bool,
         progress: Option<&std::path::Path>,
     ) -> Result<(), String> {
@@ -242,7 +242,7 @@ impl Apps {
             ));
         }
         let key = Upstreams::key(project, revision);
-        self.held.launched(key.clone(), production);
+        self.held.launched(key.clone(), limits);
         self.replica_states().insert(key, ReplicaState { count: replicas.max(1), ..ReplicaState::default() });
         let mut wanted = wanted_processes([(project, revision, spec)], |_, _| replicas.max(1));
         wanted.retain(|wanted| wanted.is_web() || !spread);
@@ -316,15 +316,8 @@ impl Apps {
             problems.push(reason);
         }
         let plan = plan_processes(&wanted, &self.beside_the_build(&actual));
-        let raised = self.held.follow(table, &keys);
-        for process in wanted.iter().filter(|w| !plan.start.contains(&w.id)) {
-            let key = Upstreams::key(&process.project, &process.revision);
-            if raised.contains(&key)
-                && let Err(e) = self.runtime.limit(&process.id, self.held.limits(&key))
-            {
-                problems.push(e.to_string());
-            }
-        }
+        self.held.follow(table, &keys);
+        problems.extend(self.hold(wanted.iter().filter(|w| !plan.start.contains(&w.id))));
         // Out of service the way `specs/tla/Replicas.tla` holds safe: unpublished, then stopped once drained.
         for id in &plan.stop {
             self.retire(id, &routed_keys, load.as_ref());

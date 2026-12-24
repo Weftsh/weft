@@ -11,8 +11,8 @@ macro_rules! server_columns {
     () => {
         "id, team, ARRAY[agent_version, router_version, arch, edge_address], first_seen, last_seen, memory_mb, standing, \
          labels, address, \
-         ARRAY[updates_itself, router_down, edge_ready, builds_ahead, plain_processes, takes_spreads], offline_since, \
-         cpus, router_key, bucket_away_since, bucket_away_why, \
+         ARRAY[updates_itself, router_down, edge_ready, builds_ahead, plain_processes, takes_spreads, \
+         takes_memory], offline_since, cpus, router_key, bucket_away_since, bucket_away_why, \
          ARRAY[address_held, address_since::text, router_key_held, router_key_since::text]"
     };
 }
@@ -45,7 +45,7 @@ pub(crate) type ServerRow = (
 
 /// What an agent said yes or no to, in the order `server_columns!` reads them: whether it updates itself, whether
 /// its router is down, whether it can add an edge address, whether it builds for other servers, whether it runs
-/// apps as plain processes, and whether it takes spreads.
+/// apps as plain processes, whether it takes spreads, and whether it takes memory figures.
 struct Said {
     updates_itself: bool,
     router_down: bool,
@@ -53,21 +53,29 @@ struct Said {
     builds_ahead: bool,
     plain_processes: bool,
     takes_spreads: bool,
+    takes_memory: bool,
 }
 
 impl Said {
     fn read(flags: &[bool]) -> Result<Self, ServerStoreError> {
         match *flags {
-            [updates_itself, router_down, edge_ready, builds_ahead, plain_processes, takes_spreads] => {
-                Ok(Self {
-                    updates_itself,
-                    router_down,
-                    edge_ready,
-                    builds_ahead,
-                    plain_processes,
-                    takes_spreads,
-                })
-            }
+            [
+                updates_itself,
+                router_down,
+                edge_ready,
+                builds_ahead,
+                plain_processes,
+                takes_spreads,
+                takes_memory,
+            ] => Ok(Self {
+                updates_itself,
+                router_down,
+                edge_ready,
+                builds_ahead,
+                plain_processes,
+                takes_spreads,
+                takes_memory,
+            }),
             _ => Err(unavailable(corrupt("servers", format!("{} of its agent's flags", flags.len())))),
         }
     }
@@ -131,6 +139,7 @@ pub(crate) fn record(
         builds_ahead: said.builds_ahead,
         plain_processes: said.plain_processes,
         takes_spreads: said.takes_spreads,
+        takes_memory: said.takes_memory,
         router_key,
         held: held_of(&held),
         offline_since: offline.map(timestamp),

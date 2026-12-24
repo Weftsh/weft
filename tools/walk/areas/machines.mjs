@@ -6,7 +6,7 @@
 import { api, area, ask, check, deploy, done, equal, includes, quietly, run, sleep, step, together, until, write } from "../lib.mjs";
 import { newcomer, Server } from "../team.mjs";
 
-area("machines", "Servers in a cloud account, removed at every moment of their lives");
+area("machines", "Servers in a cloud account, removed at every moment of their lives", { told: true });
 const AT = "http://127.0.0.1:4702";
 const CLOUDS = [
   { kind: "hetzner", region: "fsn1", env: "HCLOUD_TOKEN", list: "/v1/servers", held: "servers" },
@@ -124,7 +124,7 @@ await step("a server that has called in and runs an app is not removed; once it 
   await none(cloud);
   await until("its agent's calls to be refused", async () => /was removed from its team/.test(up.said().split("\n").slice(-6).join("\n")), { timeout: 30_000 });
   await up.stop();
-}, { timeout: 200_000 });
+}, { timeout: 200_000, guarded: true });
 await step("one that calls in while the provider lists no such server is not forgotten: it says which, and what to do", async () => {
   const [cloud] = CLOUDS;
   await next(cloud, { create: "lost" });

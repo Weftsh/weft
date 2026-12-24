@@ -69,7 +69,10 @@ fn stops_an_app_with_its_files_and_nothing_starts_it_again_not_even_the_next_age
     assert!(woken.contains("filling its server's disk"), "{woken}");
     assert!(next.running_apps().unwrap().is_empty(), "nothing woke it");
     let spec = next.spec("prj_1", "rev_1").unwrap();
-    assert!(next.launch(("prj_1", "rev_1"), &spec, 1, true, false, None).is_err(), "nor a launch");
+    assert!(
+        next.launch(("prj_1", "rev_1"), &spec, 1, crate::tests::LIVE, false, None).is_err(),
+        "nor a launch"
+    );
     assert_eq!(told_the_router(&data), ["prj_1/rev_1"]);
 }
 

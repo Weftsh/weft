@@ -10,7 +10,7 @@ import { area, built, commit, deliver, deployments, done, equal, git, hostOf, in
 import { database, ownControl } from "../own-control.mjs";
 import { server } from "../team.mjs";
 
-area("cutoff", "A control plane that stops half way, a queue that is full, a table an agent cannot read");
+area("cutoff", "A control plane that stops half way, a queue that is full, a table an agent cannot read", { told: true });
 const [WIRE, OTHER, SECRET] = [4793, 4787, "walk-push-secret"];
 const { at: AT, start, op, token } = ownControl(4794);
 const { url, psql, gone } = await database("weft_walk_cutoff");

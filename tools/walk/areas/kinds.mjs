@@ -11,7 +11,7 @@
 // Covers: skills/weft/{platform.schema.json,vercel-json-keys.json}
 import { area, built, check, commit, deliver, deploy, deployments, done, E, equal, git, hostOf, includes, lacks, push, put, quietly, repo, serves, step, until, visit, weft, write } from "../lib.mjs";
 
-area("kinds", "The kinds of app a repository can hold");
+area("kinds", "The kinds of app a repository can hold", { told: true });
 const hostname = async (project) => hostOf((await weft(["--json", "projects", "get", project], { code: 0 })).json().url);
 const buildLog = async (project, id) => (await quietly(() => weft(["deployments", "logs", project, id, "--lines", "1000"], { code: 0, max: 1e6 }))).out;
 const warnings = (one) => (one.warnings ?? []).map((w) => (typeof w === "string" ? w : JSON.stringify(w)));
@@ -34,7 +34,7 @@ await step("a build output with middleware: it redirects, refuses, rewrites, and
   equal((await visit(host, "/api/edge", { headers: { cookie: "member=ada" } })).text, "edge /api/edge member=ada\n", "an edge function");
   equal((await visit(host, "/anything")).text, "rendered /anything for a visitor\n", "a function, for a path middleware does not watch");
   equal((await visit(host, "/account", { headers: { "x-middleware-subrequest": "_middleware", "x-middleware-next": "1" } })).status, 401, "a visitor's own middleware headers, which skip nothing");
-});
+}, { guarded: true });
 await step("functions in api/ answer beside the site's files, called as Vercel calls them", async () => {
   await repo("funcs", {
     "package.json": { name: "funcs", private: true },
@@ -63,7 +63,7 @@ await step("functions in api/ answer beside the site's files, called as Vercel c
   equal((await visit(host, "/api/broken")).status, 500, "a function that throws");
   equal((await visit(host, "/api/hello.js")).json().hello, "world", "/api/hello.js, the function and not its source");
   for (const path of ["/api/_lib/db", "/package.json", "/vercel.json", "/api/_lib/db.js", "/api/thing"]) equal((await visit(host, path)).status, 404, path);
-});
+}, { guarded: true });
 await step("a folder of a workspace is built and served on its own, with the workspace's package manager", async () => {
   await repo("mono", {
     "package.json": { name: "mono", private: true, packageManager: "pnpm@9.15.0" },
@@ -165,7 +165,7 @@ require("http").createServer((req, res) => {
   includes(log, /STEP 5/i, "the build's output");
   const ran = await weft(["run", "box", "cat /app/built.txt"], { timeout: 90_000 });
   equal(ran.code, 0, "weft run in a copy of the image");
-}, { timeout: 200_000 });
+}, { timeout: 200_000, guarded: true });
 await step("a repository says which Node it runs on, and gets it", async () => {
   await repo("asked", {
     "package.json": { name: "asked", private: true, engines: { node: "20.x" }, scripts: { start: "node server.js" } },

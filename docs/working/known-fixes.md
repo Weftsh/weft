@@ -687,8 +687,10 @@ A new one goes at the end, under 600 characters; what takes more goes to `docs/s
   runs as `weft`, and `/root` is closed to it. Copy the bundle to `/etc/weft-ca.crt` with mode 644, and name that as
   `SSL_CERT_FILE` in `/etc/weft/agent.env`.
 - A test passes beside endless loops here, and others see it fail on a busy machine: Linux shares the processors out by
-  session (`/proc/sys/kernel/sched_autogroup_enabled`), so all loops of one shell count as one. Start each with `setsid -f`:
-  beside six loops of one session a seventh process had a whole processor of four, beside six with a session each 57%.
+  session (`/proc/sys/kernel/sched_autogroup_enabled`), so all loops of one shell count as one. Start each with
+  `setsid -f timeout 420 sh -c 'while :; do :; done'`: beside six loops of one session a seventh process had a whole
+  processor of four, beside six with a session each 57%. The `timeout` ends them: they are no jobs of the shell, so
+  `kill $(jobs -p)` leaves them running.
 - A router started by hand says `the agent did not answer a hello` with `No such file or directory`, and asks for no
   certificate: it asks for none until an agent has answered (`bins/router/src/issuing.rs`). Start the agent beside it, or a
   Unix socket at `<data>/agent.sock` that answers each line with `{"answer":"hello","frozen":[]}`.

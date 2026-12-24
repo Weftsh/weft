@@ -30,7 +30,7 @@ fn keeps_what_a_build_launched_as_it_was_until_a_table_read_after_its_job() {
     let apps = Apps::new(data.path().to_path_buf(), runs, Duration::from_secs(1), clock);
 
     apps.building("prj_1/rev_2".to_owned());
-    apps.launch(("prj_1", "rev_2"), &spec(), 3, true, false, None).unwrap();
+    apps.launch(("prj_1", "rev_2"), &spec(), 3, crate::tests::LIVE, false, None).unwrap();
     let limits = || apps.held.limits("prj_1/rev_2");
     for _ in 0..2 {
         assert!(apps.keep_routed(false).is_empty());

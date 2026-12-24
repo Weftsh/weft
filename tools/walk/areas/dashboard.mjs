@@ -8,7 +8,7 @@ import { close, github, person, settled, shot, sideways, signIn, words } from ".
 import { asked, removing, reveal } from "../forms.mjs";
 import { furnish, pages } from "../furnished.mjs";
 
-area("dashboard", "The dashboard, page by page and form by form");
+area("dashboard", "The dashboard, page by page and form by form", { told: true });
 let [own, e, gallery, easel] = [];
 let visitor;
 await step("a team with a project in production, a preview, a failed build, a domain, variables, jobs and tokens", async () => {
@@ -62,7 +62,7 @@ await step("someone asked onto the team reads who asks and who is on it, says ye
   } });
   includes(await words(page), "gallery", "their first page");
   await page.context().close();
-});
+}, { guarded: true });
 await step("every page and tab, as the owner and as someone they added, at 1280 and 375: no error, no failed request, nothing sideways", async () => {
   const looks = [["da-own", 1280, 900], ["da-own", 375, 800], ["da-mem", 1280, 900], ["da-mem", 375, 800]].map(([login, width, height]) => ({ login, width, height, lines: [] }));
   const faults = await Promise.all(looks.map((l) => look(l.login, l.width, l.height, l.lines)));
@@ -92,7 +92,7 @@ await step("a variable is set, seen in the list without its value, and removed o
   equal(kept.environments, ["production"], "the environments PAINT is in");
   await removing(page, "Remove", "PAINT");
   await until("PAINT to be gone", async () => !(await mine("/v1/projects/gallery/env")).variables.some((v) => v.name === "PAINT"));
-});
+}, { guarded: true });
 await step("a button, a field and a box to tick look like what they are: apart from the page around them", async () => {
   await go("/project/?name=gallery&tab=variables");
   await reveal(page, "Set a variable");
@@ -174,7 +174,7 @@ await step("a member is added and removed, and an agent's token, made with the c
   also(new RegExp(id, "g"), "tok_<id>");
   await removing(page, "Revoke", id);
   equal((await api("GET", "/v1/projects/gallery", { token: made, who: "da-form" })).status, 401, "the token once revoked");
-});
+}, { guarded: true });
 await step("a project is made from the form, deployed at once, and deleted once its name is typed", async () => {
   await repo("easel", { "index.html": "<h1>easel</h1>" });
   await go("/");
@@ -234,7 +234,7 @@ await step("someone removed from the team has no page of it from their next look
   lacks(await words(theirs), "Hang two more pictures", "the project's page");
   await shot(theirs, "removed-member");
   await theirs.context().close();
-});
+}, { guarded: true });
 await step("signing out ends it: the page asks to sign in, and Back shows nothing of the team", async () => {
   equal(page.met.filter((m) => !/40[04]|422/.test(m) && !/401 (GET .*\/v1\/(me|projects)|\(Unauthorized\) \(.*\/v1\/(me|projects)\))$/.test(m)), [], "errors in the owner's browser through all of this");
   await go("/project/?name=gallery");
@@ -244,7 +244,7 @@ await step("signing out ends it: the page asks to sign in, and Back shows nothin
   await settled(page);
   lacks(await words(page), "Hang two more pictures", "the page Back leads to");
   await page.context().close();
-});
+}, { guarded: true });
 await close();
 await e?.die();
 

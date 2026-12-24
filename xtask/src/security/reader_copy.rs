@@ -68,7 +68,10 @@ mod tests {
         let making: Vec<&str> = text.lines().filter(|line| line.contains("weft projects create")).collect();
         assert_eq!(making.len(), 3, "a project for each app: {making:?}");
         assert!(making.iter().all(|line| line.contains("--repo YOUR-LOGIN/YOUR-REPO ")), "{making:?}");
-        assert!(!text.to_ascii_lowercase().contains("git clone https://github.com/weftsh/"), "nor clones ours");
+        assert!(
+            !text.to_ascii_lowercase().contains("git clone https://github.com/weftsh/"),
+            "nor clones ours"
+        );
     }
 
     /// The lines as `da5f4340` shipped them.

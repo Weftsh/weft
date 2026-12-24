@@ -11,7 +11,7 @@ import fs from "node:fs";
 import { address, area, built, check, commit, deploy, done, equal, git, heard, includes, lacks, push, put, quietly, repo, run, sleep, step, until, write } from "../lib.mjs";
 import { newcomer, server } from "../team.mjs";
 
-area("drains", "A server drained, with production on a promoted preview");
+area("drains", "A server drained, with production on a promoted preview", { told: true });
 const app = (version) => `require("http").createServer((q, r) => r.end("${version}\\n")).listen(process.env.PORT);\n`;
 const pkg = { name: "dr", private: true, scripts: { start: "node server.js" } };
 /** A build longer than the ten seconds a killed process has to be back in (`moves`): until it ends, only that process answers. */

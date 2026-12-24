@@ -22,7 +22,11 @@ const LISTED: &[Listed] = &[
     ("clouds.rs", "teams", "the autoscaler's pass"),
     ("domains.rs", "all", "the names' pass"),
     ("edges.rs", "edges", "the edge's pass"),
-    ("edges.rs", "addresses_asked", "the edge's pass: what a provider was asked and has not settled, few at once"),
+    (
+        "edges.rs",
+        "addresses_asked",
+        "the edge's pass: what a provider was asked and has not settled, few at once",
+    ),
     ("moves.rs", "moving", "members, agents and passes: the moves in flight, few at once"),
     ("pool.rs", "placements", "members, agents and passes: a row for each app that runs"),
     ("projects.rs", "all", "the names', uptime and reputation passes, and the operator"),

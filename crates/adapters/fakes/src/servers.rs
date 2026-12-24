@@ -82,6 +82,7 @@ impl ServerStore for MemoryServers {
         record.builds_ahead = report.builds_ahead;
         record.plain_processes = report.plain_processes;
         record.takes_spreads = report.takes_spreads;
+        record.takes_memory = report.takes_memory;
         let since = record.bucket_away.as_ref().map_or(now, |away| away.since);
         record.bucket_away =
             report.bucket_away.clone().map(|why| BucketAway { since, why: without_nul(why) });
@@ -270,6 +271,7 @@ impl ServerStore for MemoryServers {
             builds_ahead: false,
             plain_processes: false,
             takes_spreads: false,
+            takes_memory: false,
             router_key: None,
             held: Held::default(),
             offline_since: None,

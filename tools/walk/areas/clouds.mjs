@@ -10,7 +10,7 @@ import { close, person, settled, shot, sideways, signIn, words } from "../browse
 import { reveal } from "../forms.mjs";
 import { newcomer } from "../team.mjs";
 
-area("clouds", "Servers made in the team's own cloud account");
+area("clouds", "Servers made in the team's own cloud account", { told: true });
 const TOKEN = { HCLOUD_TOKEN: "walk-hetzner-token" };
 let uma;
 await step("a cloud account is connected only with a token the provider takes, in a region it has", async () => {
@@ -21,7 +21,7 @@ await step("a cloud account is connected only with a token the provider takes, i
   await uma.weft("clouds connect nowhere --region fsn1 --max-servers 2", { env: TOKEN });
   await uma.weft("clouds connect hetzner --region fsn1 --max-servers 2", { env: TOKEN, code: 0 });
   lacks((await uma.weft("--json clouds list", { code: 0 })).out, "walk-hetzner-token");
-});
+}, { guarded: true });
 await step("a team with no server gets its first from the autoscaler, at its next look, and the log says why", async () => {
   const got = await until("the autoscaler to add one", async () => { const list = (await uma.weft("--json servers list", { code: 0 })).json(); return (list.servers ?? list).length === 1; }, { timeout: 60_000 });
   equal(got, true, "one server");
@@ -48,7 +48,7 @@ await step("servers are made up to the limit and no further, and what each is sh
 });
 await step("another team sees none of it", async () => {
   lacks((await weft("clouds list", { code: 0 })).out, "hetzner fsn1");
-});
+}, { guarded: true });
 await step("edge mode asks for a server that could hold the address, and says so when there is none", async () => {
   await uma.weft("edge", { code: 0 });
   const refused = await uma.weft("edge enable hetzner");
@@ -110,6 +110,6 @@ await step("connected again with a token that sees none of the servers Weft made
   await page.context().close();
   await vic.weft("servers list", { code: 0 });
   await vic.weft("clouds list", { code: 0 });
-});
+}, { guarded: true });
 await close();
 done();

@@ -8,7 +8,7 @@ import { address, area, check, commit, CP, deploy, done, equal, git, heard, host
 import { close, person, settled, shot, sideways, signIn } from "../browser.mjs";
 import { newcomer, server } from "../team.mjs";
 
-area("places", "Promotions, moves and takedowns: what follows an app");
+area("places", "Promotions, moves and takedowns: what follows an app", { told: true });
 let ora, live, tries, released;
 let unanswered;
 const mine = () => ({ token: ora.token, as: "pl-ora" });
@@ -123,7 +123,7 @@ await step("promoted on the dashboard, a preview is said to be on its way, at 12
   equal(await previewed(), itsOwn, "the preview at its own address, once promoted");
   equal(page.met, [], "errors in their browser");
   await page.context().close();
-}, { timeout: 200_000 });
+}, { timeout: 200_000, guarded: true });
 await step("promoted in a project that never deployed production, it is placed: it answers, its jobs come and its cron runs", async () => {
   await branch("pl-first", { main: { "a.txt": "x" }, branch: { "package.json": pkg, "server.js": app("first v1"), "vercel.json": crons } }, "idea");
   await ora.weft("projects create pl-first --repo acme/pl-first", { code: 0 });
@@ -188,7 +188,7 @@ await step("a project taken down keeps its jobs; they are delivered once it is r
   await answers(tries, "pl-shop", "shop v1");
   await until("the job to be done", async () => ((await jobsOf("pl-shop")).find((j) => j.path === "/api/after") ?? {}).state === "done" || /done/.test(JSON.stringify((await jobsOf("pl-shop")).find((j) => j.path === "/api/after"))), { timeout: 120_000, every: 1000 });
   write("restored, it answers, and its job is done");
-}, { timeout: 250_000 });
+}, { timeout: 250_000, guarded: true });
 await step("a project deleted says what stays in the team's bucket", async () => {
   const gone = await ora.weft("projects delete pl-never", { code: 0 });
   includes(gone.all, /bucket/, "what it says");

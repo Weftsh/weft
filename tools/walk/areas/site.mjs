@@ -11,7 +11,7 @@ import zlib from "node:zlib";
 import { area, ask, check, deploy, done, E, equal, hostOf, includes, lacks, repo, serves, step, until, visit, weft, write, put, commit, push, ZONE } from "../lib.mjs";
 import fs from "node:fs";
 
-area("site", "A static site: what its visitors get");
+area("site", "A static site: what its visitors get", { told: true });
 const long = Array.from({ length: 400 }, (_, i) => `<p>line ${i} of a page worth compressing</p>`).join("\n");
 const config = {
   outputDirectory: "public",
@@ -98,7 +98,7 @@ await step("conditions: a redirect only with a query, and one only without a coo
   equal((await visit(host, "/team?lang=es")).status, 404, "/team?lang=es, which no rule matches");
   equal((await visit(host, "/private")).status, 307, "/private without the cookie");
   equal((await visit(host, "/private", { headers: { cookie: "member=1" } })).status, 200, "/private with the cookie");
-});
+}, { guarded: true });
 await step("rewrites to a path answer there without a redirect, and with a header asked for only where it is sent", async () => {
   const docs = await visit(host, "/docs/any/page");
   equal(docs.status, 200, "/docs/any/page");
@@ -106,7 +106,7 @@ await step("rewrites to a path answer there without a redirect, and with a heade
   equal((await visit(host, "/hello/ada")).status, 200, "/hello/ada");
   equal((await visit(host, "/beta", { headers: { "x-beta": "yes" } })).status, 200, "/beta with its header");
   equal((await visit(host, "/beta")).status, 404, "/beta without it");
-});
+}, { guarded: true });
 await step("a rewrite to another site is passed on there", async () => {
   const answer = await visit(host, "/outside/page");
   check(answer.status === 200, `answered ${answer.status} ${answer.text.trim()}`);
@@ -135,7 +135,7 @@ await step("files outside the output are never served, whatever the path says", 
     check([400, 404].includes(raw.status), `${path} answered ${raw.status}`);
     lacks(raw.text, /root:|not in public|outputDirectory/, path);
   }
-});
+}, { guarded: true });
 await step("HEAD answers as GET does, with no body", async () => {
   const head = await visit(host, "/about", { method: "HEAD" });
   equal([head.status, head.bytes.length], [200, 0], "HEAD /about");
@@ -174,7 +174,7 @@ await step("/_vercel/image fetches no remote picture its patterns do not allow, 
     const answer = await visit(host, `/_vercel/image?url=${encodeURIComponent(url)}&w=64&q=75`);
     check(answer.status >= 400 && answer.status < 500, `${url} answered ${answer.status}`);
   }
-});
+}, { guarded: true });
 await step("a name nobody deployed says so, and so does one with a strange Host", async () => {
   equal((await visit(`nobody.${ZONE}`, "/")).status, 404, "a name nobody has");
   const odd = await ask("http://x/", { to: "127.0.0.1:8080", host: `${host}.evil.test` });

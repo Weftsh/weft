@@ -72,6 +72,7 @@ mod tests {
             root: None,
             access: crate::access::AccessPolicy::default(),
             freeze: crate::freeze::FreezePolicy::default(),
+            memory: crate::placement::MemoryFigures::default(),
             firewall: crate::firewall::Firewall::default(),
             production_branch: "main".to_owned(),
             branch_previews_enabled: true,

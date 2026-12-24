@@ -5,7 +5,8 @@
 # <tree> is a checkout of Weft with its debug binaries (weft-control-plane, weft-agent, weft-router, weft) and
 # web/dashboard/out built, and web/site/dist (built here when missing). What each area sent and got back goes to
 # <out-dir>/raw/<area>.txt, the same with what changes from run to run taken out to <out-dir>/norm/<area>.txt,
-# screenshots to <out-dir>/shots, the stack's logs to <out-dir>/stack, and every step's result to <out-dir>/steps.txt.
+# screenshots to <out-dir>/shots, the stack's logs to <out-dir>/stack, and every step's result to <out-dir>/steps.txt. Of a
+# walk that could not start, what was said until then is in <out-dir>/why.txt.
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
 export WEFT_E2E=${WEFT_E2E:-/tmp/weft-e2e}
@@ -41,6 +42,16 @@ stop() { # <tree>: everything the walk started, and nothing else
   if [ "${2:-}" = later ]; then rm -rf "$gone" & else rm -rf "$gone"; fi
 }
 if [ "${1:-}" = --stop ]; then stop "$(cd "$2" && pwd)"; exit 0; fi
+# What an older walk left would be read as this one's (verdict.mjs), so it goes before anything can fail. One that ends with
+# nothing walked leaves why.
+if [ -z "${WALK_KEPT:-}" ]; then
+  [ $# -eq 2 ] || { echo "usage: run.sh <tree> <out-dir>"; exit 2; }
+  mkdir -p "$2" && rm -rf "$2"/{said,results,why.txt} || { echo "cannot remove what an older walk left in $2"; exit 2; }
+  kept=$(mktemp)
+  WALK_KEPT=1 "$HERE/$(basename "$0")" "$@" 2>&1 | tee -i "$kept"; code=${PIPESTATUS[0]}
+  [ "$code" -eq 0 ] || compgen -G "$2/said/*.txt" > /dev/null || cp "$kept" "$2/why.txt"
+  rm -f "$kept"; exit "$code"
+fi
 # A name that is no area's would leave a walk of nothing, and one of nothing has no step that failed.
 read -ra only <<< "${WALK_ONLY:-}"
 for area in "${only[@]}"; do

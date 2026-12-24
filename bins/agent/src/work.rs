@@ -14,7 +14,7 @@ use weft_adapter_fs::FsRepo;
 use weft_application::build_system::PrepareSystem;
 use weft_application::{BuildOutcome, BuildRequest, BuildTools, ReleaseCommand, redact, run_build, secrets};
 use weft_contracts::{AssignedJob, Work};
-use weft_domain::{BuildHook, ConfigKind, DeploySpec, RepoRef, RootDirectory};
+use weft_domain::{AppLimits, BuildHook, ConfigKind, DeploySpec, EnvTarget, RepoRef, RootDirectory};
 use weft_ports::{ConfigSource, RepoFiles, Source};
 
 use crate::Agent;
@@ -72,7 +72,8 @@ impl Agent {
     }
 
     fn build_and_launch(&self, job: &AssignedJob, log: &Path, worked: &mut Worked) -> Result<(), String> {
-        let Work::Build { project, revision, env, production, ahead, again, .. } = &job.work else {
+        let Work::Build { project, revision, env, production, ahead, again, memory_mb, .. } = &job.work
+        else {
             return Err("not a build".to_owned());
         };
         let builds = self.config.data_dir.join("builds").join(project);
@@ -127,7 +128,9 @@ impl Agent {
         }
         let replicas = self.apps.replicas_of_live(self.last_routes().as_ref(), project, *production);
         let spread = crate::apps::is_spread(table.as_ref(), project, revision);
-        self.apps.launch((project, revision), &spec, replicas, *production, spread, Some(log))?;
+        let environment = if *production { EnvTarget::Production } else { EnvTarget::Preview };
+        let limits = AppLimits::with_memory(environment, *memory_mb);
+        self.apps.launch((project, revision), &spec, replicas, limits, spread, Some(log))?;
         say(log, "weft:progress step=cutover done");
         // A preview is smoke-tested once it is routed to the server that runs it (decision 0084).
         if crate::smoke::due(*production, worked.fresh, *again) {

@@ -1,6 +1,6 @@
 //! `ProjectStore::change_settings`, in its contract: each change is made to what stands.
 
-use weft_domain::{AccessPolicy, FreezeAfter, FreezePolicy, Grantee, ProjectId};
+use weft_domain::{AccessPolicy, FreezeAfter, FreezePolicy, Grantee, MemoryFigures, ProjectId};
 use weft_ports::{ProjectStore, ProjectStoreError, Settings};
 
 use crate::project_store::project;
@@ -20,6 +20,14 @@ pub(crate) async fn with_freeze(
     freeze: FreezePolicy,
 ) -> Result<bool, ProjectStoreError> {
     with(store, project, |settings| settings.freeze = freeze).await
+}
+
+pub(crate) async fn with_memory(
+    store: &impl ProjectStore,
+    project: &ProjectId,
+    memory: MemoryFigures,
+) -> Result<bool, ProjectStoreError> {
+    with(store, project, |settings| settings.memory = memory).await
 }
 
 pub(crate) async fn with_build(

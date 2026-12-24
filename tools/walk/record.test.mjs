@@ -78,15 +78,16 @@ exports.chromium = { launch: async ({ executablePath: named = process.env.PLAYWR
 } };`);
   put("home/.cache/ms-playwright/chromium-1/chrome", "");
   for (const name of ["initdb", "pg_ctl"]) put(`postgres/${name}`, "#!/bin/sh\n");
-  const machine = { npm: `echo ${at}/packages`, pasta: `echo "pasta 0.0~git${since}.238c69f-1"`, runc: ":", buildah: ":", ...programs };
+  // Nothing was walked on it before, so there is nothing to remove: verdict.test.mjs has a folder that holds an older walk.
+  const machine = { npm: `echo ${at}/packages`, pasta: `echo "pasta 0.0~git${since}.238c69f-1"`, runc: ":", buildah: ":", rm: ":", ...programs };
   for (const [name, does] of Object.entries(machine)) if (does !== null) put(`path/${name}`, `#!/bin/sh\n${does}\n`);
   // Of this machine's own programs, those alone that the scripts themselves are written with.
-  for (const name of ["bash", "sh", "basename", "cut", "dirname", "getent", "head", "ls", "sed", "sort", "tail"]) {
+  for (const name of ["bash", "sh", "basename", "cp", "cut", "dirname", "getent", "head", "id", "ls", "mkdir", "mktemp", "sed", "sort", "tail", "tee"]) {
     const found = spawnSync("sh", ["-c", `command -v ${name}`], { encoding: "utf8" }).stdout.trim();
     if (found && !(name in programs)) fs.symlinkSync(found, path.join(at, "path", name));
   }
   fs.symlinkSync(process.execPath, path.join(at, "path/node"));
-  const handed = { PATH: path.join(at, "path"), HOME: path.join(at, "home"), WALK_ONLY: "shop", WEFT_POSTGRES_BIN: path.join(at, "postgres") };
+  const handed = { PATH: path.join(at, "path"), HOME: path.join(at, "home"), TMPDIR: at, WALK_ONLY: "shop", WEFT_POSTGRES_BIN: path.join(at, "postgres") };
   for (const [name, value] of Object.entries(env)) handed[name] = value.replace("<at>", at);
   const ran = spawnSync("bash", [path.join(at, "tools/walk.sh"), "steps"], { cwd: at, encoding: "utf8", env: handed });
   const [started, tested] = [fs.existsSync(path.join(at, "started")) ? fs.readFileSync(path.join(at, "started"), "utf8") : "", fs.existsSync(path.join(at, "tested"))];
