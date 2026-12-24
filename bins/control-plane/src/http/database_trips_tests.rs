@@ -74,6 +74,23 @@ async fn an_account_at_its_limit_says_why_apps_stay_in_as_many_trips_for_fifty_p
     assert!(wrong.is_empty(), "{wrong}");
 }
 
+/// What `metrics.get` makes once a server measured an app's fullest instance: two more than without, for what is routed.
+const MEASURED: usize = 5;
+
+#[tokio::test]
+async fn the_fullest_instance_is_read_in_as_many_trips_for_fifty_projects_as_for_one() {
+    let mut wrong = String::new();
+    for size in [1, 50] {
+        let database = new_database(&format!("fullest_{size}")).await;
+        let state = teams::plane(&database).await;
+        let jar = teams::two_teams(&state, size).await;
+        teams::measured(&state).await;
+        let (_, made) = count(&database, &jar, "metrics.get").await;
+        wrong.extend(verdict(&format!("metrics.get, measured, of a team of {size}"), MEASURED, &made));
+    }
+    assert!(wrong.is_empty(), "{wrong}");
+}
+
 /// The rows of every team grow with each customer: where a team's projects stand is read from its own alone.
 #[tokio::test]
 async fn where_projects_stand_is_read_from_the_rows_of_their_own_team() {

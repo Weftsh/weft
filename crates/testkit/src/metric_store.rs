@@ -1,6 +1,6 @@
 //! The `MetricStore` contract: `weft_testkit::metric_store_contract!((store, guard))`.
 
-use weft_domain::{CLOCK_AHEAD, MinuteTotals, ProjectId, Timestamp};
+use weft_domain::{CLOCK_AHEAD, Fullness, MinuteTotals, ProjectId, Timestamp};
 use weft_ports::{KEPT_METRIC_MINUTES, MINUTE_MS, MetricRow, MetricStore};
 
 fn project(id: &str) -> ProjectId {
@@ -27,6 +27,7 @@ pub fn row(revision: &str, server: &str, minute: u64, requests: u64) -> MetricRo
             bytes_out: requests * 512,
             cpu_ms: Some(340),
             memory_mb: Some(96),
+            fullest: Some(Fullness { used_mb: 84, limit_mb: 512 }),
         },
     }
 }
@@ -45,6 +46,7 @@ pub async fn keeps_each_minute_whole_and_reads_them_in_order(store: &impl Metric
     let mut unknown = row("rev_1", "srv_a", 2, 7);
     unknown.totals.cpu_ms = None;
     unknown.totals.memory_mb = None;
+    unknown.totals.fullest = None;
     store.record(&shop, vec![row("rev_1", "srv_a", 3, 30), unknown.clone()], at(5)).await.unwrap();
     store.record(&shop, vec![row("rev_1", "srv_a", 1, 10)], at(5)).await.unwrap();
     let read = store.read(&shop, None, 0).await.unwrap();
@@ -56,6 +58,23 @@ pub async fn keeps_the_last_sent_of_a_minute(store: &impl MetricStore) {
     store.record(&shop, vec![row("rev_1", "srv_a", 1, 5)], at(5)).await.unwrap();
     store.record(&shop, vec![row("rev_1", "srv_a", 1, 9)], at(5)).await.unwrap();
     assert_eq!(store.read(&shop, None, 0).await.unwrap(), [row("rev_1", "srv_a", 1, 9)]);
+}
+
+pub async fn keeps_the_fullest_instance_last_sent_of_a_minute(store: &impl MetricStore) {
+    let shop = project("prj_shop");
+    let held = |fullest: Option<(u64, u64)>| {
+        let mut row = row("rev_1", "srv_a", 1, 5);
+        row.totals.fullest = fullest.map(|(used_mb, limit_mb)| Fullness { used_mb, limit_mb });
+        row
+    };
+    for sent in [Some((84, 512)), Some((61, 256)), None, Some((90, 512))] {
+        store.record(&shop, vec![held(sent)], at(5)).await.unwrap();
+        assert_eq!(
+            store.read(&shop, None, 0).await.unwrap(),
+            [held(sent)],
+            "both in place of what was there"
+        );
+    }
 }
 
 pub async fn keeps_each_deployment_and_server_apart(store: &impl MetricStore) {
@@ -148,6 +167,7 @@ macro_rules! metric_store_contract {
             use super::*;
             $crate::__contract_cases!(metric_store; async $make, $run;
                 keeps_each_minute_whole_and_reads_them_in_order, keeps_the_last_sent_of_a_minute,
+                keeps_the_fullest_instance_last_sent_of_a_minute,
                 keeps_each_deployment_and_server_apart, reads_from_a_minute_on, keeps_projects_apart,
                 reads_several_projects_at_once, forgets_minutes_more_than_a_day_before_the_control_planes_clock,
                 a_minute_a_server_dates_ahead_has_no_other_forgotten,
@@ -160,6 +180,7 @@ macro_rules! metric_store_contract {
             use super::*;
             $crate::__contract_cases!(metric_store; sync $make;
                 keeps_each_minute_whole_and_reads_them_in_order, keeps_the_last_sent_of_a_minute,
+                keeps_the_fullest_instance_last_sent_of_a_minute,
                 keeps_each_deployment_and_server_apart, reads_from_a_minute_on, keeps_projects_apart,
                 reads_several_projects_at_once, forgets_minutes_more_than_a_day_before_the_control_planes_clock,
                 a_minute_a_server_dates_ahead_has_no_other_forgotten,

@@ -10,7 +10,7 @@ use crate::gates::{Mode, missing, run_with, skip};
 use crate::legs::Part;
 use crate::metadata::cargo;
 use crate::postgres::{self, Throwaway};
-use crate::{Result, images};
+use crate::{Result, images, parted};
 
 /// The crates of a scope this machine can test, and how.
 pub(crate) struct Prepared {
@@ -22,6 +22,8 @@ pub(crate) struct Prepared {
     sudo: Option<&'static str>,
     /// Tests to leave out, by the module they are in.
     leave_out: Vec<&'static str>,
+    /// Whether the scenarios of `specs/features` are among the crates that run plain.
+    scenarios: bool,
 }
 
 /// How nextest runs the tests.
@@ -51,7 +53,8 @@ pub(crate) fn prepare(scope: &Scope, mode: Mode) -> Result<Prepared> {
     .into_iter()
     .flatten()
     .collect();
-    Ok(Prepared { database, plain: selection(&scope), sudo, leave_out })
+    let scenarios = scope.has(parted::SCENARIOS_CRATE);
+    Ok(Prepared { database, plain: selection(&scope), sudo, leave_out, scenarios })
 }
 
 impl Prepared {
@@ -70,7 +73,12 @@ impl Prepared {
             env.push((postgres::URL_VAR, database.url.as_str()));
         }
         if let Some(selected) = &self.plain {
-            nextest(root, selected, &env, mode, how, &self.leave_out)?;
+            match how {
+                How::Part(part) if part != Part::WHOLE && self.scenarios => {
+                    parted::run(root, selected, &env, part, &self.leave_out)?;
+                }
+                _ => nextest(root, selected, &env, mode, how, &self.leave_out)?,
+            }
         }
         if let Some(sudo) = self.sudo {
             // The container tests alone run under sudo, each binary as root.
@@ -88,8 +96,8 @@ pub(crate) fn tests(root: &Path, scope: &Scope, mode: Mode) -> Result {
     prepare(scope, mode)?.run(root, mode, How::Plain, &[])
 }
 
-/// The plain tests of `scope` that fall in `part`: nextest puts each test in one part by a hash of its name, so the
-/// parts together run every test, and each once.
+/// The plain tests of `scope` that fall in `part`: nextest puts each test in one part by a hash of its name, and the
+/// scenarios, which are one test, divide themselves (`parted.rs`). So the parts together run everything, and each once.
 pub(crate) fn part(root: &Path, scope: &Scope, mode: Mode, part: Part) -> Result {
     prepare(scope, mode)?.run(root, mode, How::Part(part), &[])
 }
@@ -142,7 +150,7 @@ fn left_out(
 
 /// nextest's filter that leaves out every test in one of the modules `skip` names, wherever it is in the test's path, as
 /// `cargo test --skip` reads them: `delegation::on_systemd::with_runsc::` needs systemd and runsc both.
-fn leaving_out(skip: &[&str]) -> Option<String> {
+pub(crate) fn leaving_out(skip: &[&str]) -> Option<String> {
     (!skip.is_empty())
         .then(|| skip.iter().map(|module| format!("not test(/{module}/)")).collect::<Vec<_>>().join(" and "))
 }
@@ -166,7 +174,7 @@ fn nextest(
         _ if crate::gates::has_tool(&cargo(), &["nextest", "--version"]) => vec!["nextest", "run"],
         How::Plain => return plain_cargo_test(root, &selected, env, mode, skip),
         // `cargo test` has no parts: running every test in each would hide that the split is not one.
-        How::Part(_) => return Err("a part of the tests needs cargo-nextest".into()),
+        How::Part(_) => return Err(parted::NEEDS_NEXTEST.into()),
     };
     let partition = match how {
         How::Part(part) if part != Part::WHOLE => Some(format!("hash:{part}")),

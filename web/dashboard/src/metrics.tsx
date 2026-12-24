@@ -7,7 +7,7 @@
 // hour. The control plane is read again 20 seconds after it answers, the servers a minute after they do; when either is
 // late or fails, the last figures stay, and say that they are old. Which period is in the address.
 
-import type { MinuteView, Project } from "@weft/sdk";
+import type { MetricsView, MinuteView, Project } from "@weft/sdk";
 import { cx, Words } from "@weft/ui";
 
 import { asMinutes } from "./full-metrics.ts";
@@ -17,7 +17,7 @@ import { metricsRead, type Period, PERIODS } from "./metrics-periods.ts";
 import { MissingServers, RoutesAndSlowest } from "./metrics-routes.tsx";
 import { Table } from "./metrics-table.tsx";
 import { Coming, isOld, Old, useUnanswered, type Unanswered } from "./old-answer.tsx";
-import { bars, count, cpu, edges, latency, share, size, totals } from "./metrics-words.ts";
+import { bars, count, cpu, edges, latency, memoryNote, share, size, totals, type Totals } from "./metrics-words.ts";
 import { useFullMetrics } from "./use-full-metrics.ts";
 import { useNow } from "./use-now.ts";
 import { useOperation } from "./use-operation.ts";
@@ -50,36 +50,50 @@ function Periods({ name, current }: { name: string; current: Period }) {
   );
 }
 
-function Figure({ label, value, note }: { label: string; value: string; note: string }) {
+function Figure({ label, value, note, warns }: { label: string; value: string; note: string; warns?: boolean }) {
   return (
-    <div className="grid content-start gap-0.5 rounded-lg border border-border bg-card p-3">
+    <div className="grid content-start gap-0.5 rounded-lg border border-border bg-card p-3 max-lg:last:odd:col-span-2">
       <dt className="text-xs text-muted-foreground">{label}</dt>
       <dd className="text-2xl font-semibold tabular-nums">{value}</dd>
-      <dd className="text-xs text-muted-foreground">{note}</dd>
+      <dd className={cx("text-xs text-balance", warns ? "text-busy" : "text-muted-foreground")}>{note}</dd>
     </div>
   );
 }
 
-/** The period at a glance; what the apps held of their server only from the control plane, which alone keeps it. */
-function Figures({ minutes, hours = false }: { minutes: readonly MinuteView[]; hours?: boolean }) {
+/** What the apps used of their server, which the control plane alone keeps. */
+function Used({ view, all, period }: { view: MetricsView; all: Totals; period: Period }) {
+  const memory = memoryNote(view, all.memoryNow);
+  return (
+    <>
+      <Figure
+        label="Memory"
+        value={all.memoryNow === undefined ? "–" : `${all.memoryNow} MB`}
+        note={memory.text}
+        warns={memory.nearlyFull}
+      />
+      <Figure
+        label="CPU"
+        value={all.cpuMs === undefined ? "–" : cpu(all.cpuMs)}
+        note={all.cpuMs === undefined ? "not measured on this server" : `used in ${period.phrase}`}
+      />
+    </>
+  );
+}
+
+/** The period at a glance; with the control plane's answer, `view`, also what the apps used of their server. */
+function Figures({ minutes, period, view }: { minutes: readonly MinuteView[]; period: Period; view?: MetricsView }) {
   const all = totals(minutes);
   const failed = `${count(all.serverErrors)} answered 5xx, ${count(all.clientErrors)} 4xx`;
   return (
-    <dl className={cx("grid grid-cols-2 gap-3", hours ? "lg:grid-cols-3" : "lg:grid-cols-4")}>
+    <dl className={cx("grid grid-cols-2 gap-3", view ? "lg:grid-cols-5" : "lg:grid-cols-3")}>
       <Figure label="Requests" value={count(all.requests)} note={`${size(all.bytesOut)} sent`} />
       <Figure label="Server errors" value={share(all.serverErrors, all.requests)} note={failed} />
       <Figure
-        label={hours ? "Slowest hour, p95" : "Slowest minute, p95"}
+        label={view ? "Slowest minute, p95" : "Slowest hour, p95"}
         value={all.slowestP95 === undefined ? "–" : latency(all.slowestP95)}
         note="95 in 100 answered within it"
       />
-      {hours ? null : (
-        <Figure
-          label="Memory"
-          value={all.memoryNow === undefined ? "–" : `${all.memoryNow} MB`}
-          note={all.cpuMs === undefined ? "not measured on this server" : `latest; ${cpu(all.cpuMs)} of CPU in all`}
-        />
-      )}
+      {view ? <Used view={view} all={all} period={period} /> : null}
     </dl>
   );
 }
@@ -104,7 +118,8 @@ function Drawn({ minutes, period, read }: { minutes: readonly MinuteView[]; peri
 function Counted({ project, period }: { project: Project; period: Period }) {
   const read = useOperation("metrics.get", metricsRead(project.name, period), EVERY_MS);
   const servers = useFullMetrics(project.name, period.hours * 60);
-  const minutes = read.last?.data.minutes;
+  const view = read.last?.data;
+  const minutes = view?.minutes;
   const going = useUnanswered(read);
   return (
     <>
@@ -120,7 +135,7 @@ function Counted({ project, period }: { project: Project; period: Period }) {
       ) : null}
       {minutes?.length ? (
         <>
-          <Figures minutes={minutes} />
+          <Figures minutes={minutes} period={period} view={view} />
           <Drawn minutes={minutes} period={period} read={going} />
           <Old of={servers} what="The busiest routes and slowest requests are" above={[going]} />
           <MissingServers missing={servers.missing} what="the busiest routes and slowest requests" />
@@ -159,7 +174,7 @@ function Kept({ project, period }: { project: Project; period: Period }) {
       ) : null}
       {metrics && points?.length ? (
         <>
-          <Figures minutes={points} hours />
+          <Figures minutes={points} period={period} />
           <Drawn minutes={points} period={period} read={read} />
           <RoutesAndSlowest name={project.name} metrics={metrics} />
           <Table name={project.name} minutes={points} hours={metrics.step >= 3_600_000} />

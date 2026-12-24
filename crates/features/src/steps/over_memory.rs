@@ -6,8 +6,8 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use cucumber::{given, when};
-use weft_domain::TeamId;
-use weft_ports::{MemoryStops, ProcessSpec};
+use weft_domain::{AppLimits, TeamId};
+use weft_ports::{HeldTo, MemoryStops, ProcessSpec};
 
 use crate::world::Weft;
 
@@ -18,6 +18,10 @@ pub(crate) struct Memory(Arc<Mutex<Counted>>);
 #[derive(Debug, Default)]
 struct Counted {
     of: BTreeMap<String, MemoryStops>,
+    /// What each process is held to.
+    limits: BTreeMap<String, AppLimits>,
+    /// The memory a scenario says a process uses without its file cache, in MB.
+    used: BTreeMap<String, u64>,
     /// Whether each process goes over its memory as it starts.
     at_start: bool,
 }
@@ -28,10 +32,26 @@ impl Memory {
         let stops = u64::from(counted.at_start);
         let stops = MemoryStops { stopped: stops, at_limit: stops, limit_mb: spec.limits.memory_mb };
         counted.of.insert(spec.id.clone(), stops);
+        counted.limits.insert(spec.id.clone(), spec.limits);
     }
 
     pub(super) fn stops(&self, id: &str) -> Option<MemoryStops> {
         self.counted().of.get(id).copied()
+    }
+
+    /// What process `id` is held to and uses, once a scenario says what it uses.
+    pub(super) fn held_to(&self, id: &str) -> Option<HeldTo> {
+        let counted = self.counted();
+        Some(HeldTo { limits: *counted.limits.get(id)?, used_mb: *counted.used.get(id)? })
+    }
+
+    /// Has every process of the deployment `revision` use `used_mb`.
+    pub(super) fn uses(&self, revision: &str, used_mb: u64) {
+        let mut counted = self.counted();
+        let its: Vec<String> =
+            counted.limits.keys().filter(|id| id.split('.').nth(1) == Some(revision)).cloned().collect();
+        assert!(!its.is_empty(), "no process of {revision} was started");
+        counted.used.extend(its.into_iter().map(|id| (id, used_mb)));
     }
 
     fn counted(&self) -> MutexGuard<'_, Counted> {
