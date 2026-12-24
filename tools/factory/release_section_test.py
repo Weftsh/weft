@@ -194,6 +194,74 @@ class ComesBack(Section):
         self.assertEqual(self.file(), TOP + ENTRY + "\n" + OLDER)
 
 
+class LeftBehind(Section):
+    """0.1.16's branch held the recordings of its walk (7d562b7e0), which came to main only as the branch was merged back."""
+
+    FIX, WALK = "bins/fix.rs", ["tools/walk/recorded/walked", "tools/walk/recorded/webhooks.txt"]
+
+    def setUp(self):
+        super().setUp()
+        self.write({self.FIX: "old", "gone.txt": "x", "same.txt": "x", "mains.txt": "x"})
+        self.git("checkout", "-q", "-B", "release/v0.1.15")
+        self.git("rm", "-q", "gone.txt")
+        (self.there / "CHANGELOG.md").write_text(SECTION)
+        self.write({self.FIX: "new", "same.txt": "y", **dict.fromkeys(self.WALK, "0.1.15")})
+        self.git("tag", "-f", "v0.1.15")
+        self.git("checkout", "-q", "main")
+        # What main did by itself since, and what it did as the release did, is not left behind.
+        self.write({"mains.txt": "z", "same.txt": "y"})
+        self.clone()
+
+    def write(self, files):
+        for name, text in files.items():
+            (self.there / name).parent.mkdir(parents=True, exist_ok=True)
+            (self.there / name).write_text(text)
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "Files")
+
+    def left(self, said):
+        return re.findall("^left     ‹(.*)›$", said, re.M)
+
+    def test_the_other_files_of_the_release_are_named_until_main_has_them(self):
+        files = [self.FIX, "gone.txt", *self.WALK]
+        for more in ((), ("--apply",), ("--apply",)):
+            said = self.said(2, *more)
+            self.assertEqual(self.left(said), files)
+            self.assertIn("Not on main as v0.1.15 has them, more files: 4.", said.splitlines()[-1])
+        body = self.hub.calls[0][1]["body"]
+        self.assertEqual(re.findall("^- `(.*)`$", body, re.M), files)
+        self.assertIn("more files: 4.", body)
+        self.assertEqual(self.git("diff", "--name-only", f"{NAME}^", NAME), "CHANGELOG.md")
+        # The section alone is not all of it.
+        self.git("merge", "-q", NAME)
+        said = self.said(0)
+        self.assertEqual(self.left(said), files)
+        self.assertIn("Not on main as v0.1.15 has them, more files: 4.", said.splitlines()[-1])
+        # Merged back, and main goes on from there.
+        self.git("merge", "-q", "-X", "ours", "v0.1.15", "-m", "Merge v0.1.15")
+        self.write({self.WALK[0]: "0.1.16"})
+        said = self.said(0)
+        self.assertEqual(self.left(said), [])
+        self.assertNotIn("more files", said)
+
+    def test_a_long_list_is_cut_in_the_pull_request_alone(self):
+        self.git("checkout", "-q", "release/v0.1.15")
+        self.write({f"many/{number:03}": "x" for number in range(100)})
+        self.git("tag", "-f", "v0.1.15")
+        self.git("checkout", "-q", "main")
+        self.assertEqual(len(self.left(self.said(2, "--apply"))), 104)
+        body = self.hub.calls[0][1]["body"]
+        self.assertEqual(len(re.findall("^- `", body, re.M)), 50)
+        self.assertIn("- and 54 more", body)
+
+    def test_a_clone_too_shallow_to_tell_opens_nothing(self):
+        shutil.rmtree(self.here)
+        self.git("clone", "-q", "--no-tags", "--depth=1", f"file://{self.there}", str(self.here))
+        os.chdir(self.here)
+        self.assertIn("git fetch --unshallow origin", self.said(1, "--apply"))
+        self.nothing()
+
+
 class NothingToOpen(Section):
     def test_what_is_no_version_or_not_out(self):
         with self.assertRaises(SystemExit) as end, contextlib.redirect_stderr(io.StringIO()):
