@@ -59,26 +59,33 @@ impl Mechanism {
     fn log(&self, caps: &Caps) {
         match self {
             Self::DelegatedCgroup => {
-                eprintln!(
-                    "buildah: capping build with delegated-cgroup \
-                     (cpu.max={} {PERIOD_US}, cpu.weight={BUILD_WEIGHT}, memory.high={}, memory.max={}, \
-                     pids.max={}, agent cpu.weight={AGENT_WEIGHT})",
-                    quota_us(caps),
-                    caps.memory_high_bytes,
-                    caps.memory_max_bytes,
-                    caps.pids
+                tracing::info!(
+                    cpu_max = %format!("{} {PERIOD_US}", quota_us(caps)),
+                    cpu_weight = BUILD_WEIGHT,
+                    memory_high = caps.memory_high_bytes,
+                    memory_max = caps.memory_max_bytes,
+                    pids_max = caps.pids,
+                    agent_cpu_weight = AGENT_WEIGHT,
+                    "buildah: capping build with delegated-cgroup"
                 );
             }
-            Self::SystemdRun => eprintln!(
-                "buildah: capping build with systemd-run --scope \
-                 (CPUQuota={}%, CPUWeight={BUILD_WEIGHT}, nice 10, MemoryHigh={}, MemoryMax={}, TasksMax={})",
-                caps.cpu_quota_percent, caps.memory_high_bytes, caps.memory_max_bytes, caps.pids
+            Self::SystemdRun => tracing::info!(
+                cpu_quota_percent = caps.cpu_quota_percent,
+                cpu_weight = BUILD_WEIGHT,
+                nice = 10,
+                memory_high = caps.memory_high_bytes,
+                memory_max = caps.memory_max_bytes,
+                pids_max = caps.pids,
+                "buildah: capping build with systemd-run --scope"
             ),
-            Self::NiceFallback { why } => {
-                eprintln!("buildah: capping build with nice-fallback only ({why})");
-            }
+            Self::NiceFallback { why } => say_nice(why),
         }
     }
+}
+
+/// Says that a build is held by its niceness alone, and why.
+fn say_nice(why: &str) {
+    tracing::warn!(error = why, "buildah: capping build with nice-fallback only");
 }
 
 /// `program` wrapped so its process tree stays below `caps`, plus a guard that removes a temporary build cgroup

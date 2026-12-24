@@ -10,7 +10,7 @@ Feature: The dashboard: signing in and projects
     And I see "Your app, live on your own servers"
     And I see "First deploy in about 5 minutes"
     And I see "Already use Weft?"
-    And I see "acme/web-app → web-app.weft.cx"
+    And I see "acme/web-app → a URL of its own"
 
   Scenario: A member signs in and sees their team's projects
     Given octocat is a member of the team
@@ -120,6 +120,7 @@ Feature: The dashboard: signing in and projects
 
   Scenario: A member makes a project from a repository, and it deploys at once
     Given octocat is a member of the team
+    And a server is connected
     When I open the dashboard
     And I sign in with GitHub as "octocat"
     And I make a project "journal" from "acme/journal"

@@ -97,7 +97,7 @@ const READ_BY: [(&str, &str); 13] = [
 ];
 
 /// Files only a crate's own tests read: that crate is tested, and nothing that depends on it.
-const READ_BY_TESTS: [(&str, &str); 14] = [
+const READ_BY_TESTS: [(&str, &str); 16] = [
     // Its lines on what a browser's session is given and refused are held to the contract's lists.
     ("docs/decisions/0042-the-dashboard.md", "weft-contracts"),
     // `weft install`'s tests hold the script to what a release publishes, and to the heavy suites that try it.
@@ -117,6 +117,9 @@ const READ_BY_TESTS: [(&str, &str); 14] = [
     ("tools/e2e/stripe", "xtask"),
     ("crates/adapters/runc/src/network_version.rs", "xtask"),
     ("crates/application/src/install_pasta_keepalive.rs", "xtask"),
+    // The test that runs the scenarios, and the part it is told: `parted.rs` names both.
+    ("crates/features/src/lib.rs", "xtask"),
+    ("crates/features/src/part.rs", "xtask"),
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -317,7 +320,7 @@ pub(crate) fn plan_for(changed: &[String], packages: &[Package]) -> Plan {
 }
 
 /// The package whose directory holds `file`; the deepest one wins, so nested crates are told apart.
-fn owner<'a>(file: &str, packages: &'a [Package]) -> Option<&'a str> {
+pub(crate) fn owner<'a>(file: &str, packages: &'a [Package]) -> Option<&'a str> {
     packages
         .iter()
         .filter(|p| !p.dir.is_empty() && file.starts_with(&format!("{}/", p.dir)))

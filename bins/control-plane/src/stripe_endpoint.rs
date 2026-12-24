@@ -38,8 +38,8 @@ impl<T: BillingEvents> ListEndpoints for T {
 /// What a check has to say, and when the next one is.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Checked {
-    /// The line for the log.
-    pub line: String,
+    /// What the log says of it: an `Err` for whatever a person has to see to, or that could not be checked.
+    pub line: Result<String, String>,
     pub next: Duration,
 }
 
@@ -55,9 +55,10 @@ pub async fn pass<S: Stores>(state: &AppState<S>) -> Option<Checked> {
     };
     let line = match found {
         Ok(found) => said(&found, &url),
-        Err(error) => {
-            format!("could not check which events Stripe sends, and tries again in a day: {}", why(&error))
-        }
+        Err(error) => Err(format!(
+            "could not check which events Stripe sends, and tries again in a day: {}",
+            why(&error)
+        )),
     };
     Some(Checked { line, next })
 }
@@ -66,23 +67,27 @@ pub async fn pass<S: Stores>(state: &AppState<S>) -> Option<Checked> {
 pub async fn run<S: Stores>(state: AppState<S>) {
     loop {
         let checked = pass(&state).await;
-        if let Some(checked) = &checked {
-            eprintln!("{}", checked.line);
+        match checked.as_ref().map(|checked| &checked.line) {
+            Some(Ok(found)) => tracing::info!(%found, "checked the events Stripe sends"),
+            Some(Err(error)) => tracing::warn!(%error, "the events Stripe sends need a look"),
+            None => {}
         }
         tokio::time::sleep(checked.map_or(EVERY, |checked| checked.next)).await;
     }
 }
 
-fn said(found: &StripeEndpoint, url: &str) -> String {
+fn said(found: &StripeEndpoint, url: &str) -> Result<String, String> {
     let all = STRIPE_EVENTS.join(", ");
-    match found {
+    Err(match found {
         StripeEndpoint::SendsAll => {
-            format!("Stripe's webhook endpoint at {url} sends every event Weft acts on: {all}")
+            return Ok(format!("Stripe's webhook endpoint at {url} sends every event Weft acts on: {all}"));
         }
-        StripeEndpoint::Added(events) => format!(
-            "Stripe's webhook endpoint at {url} did not send {}, which Weft acts on: Weft added what was missing",
-            events.join(", ")
-        ),
+        StripeEndpoint::Added(events) => {
+            return Ok(format!(
+                "Stripe's webhook endpoint at {url} did not send {}, which Weft acts on: Weft added what was missing",
+                events.join(", ")
+            ));
+        }
         StripeEndpoint::NotAdded(events, why) => not_added(&events.join(", "), why, url),
         StripeEndpoint::Disabled => format!(
             "Stripe's webhook endpoint at {url} is disabled, so Stripe tells Weft nothing: enable it in Stripe's \
@@ -96,7 +101,7 @@ fn said(found: &StripeEndpoint, url: &str) -> String {
             "Stripe has {how_many} enabled webhook endpoints at {url}: keep the one whose signing secret Weft was given \
              (WEFT_STRIPE_WEBHOOK_SECRET), and delete the rest in Stripe's Dashboard"
         ),
-    }
+    })
 }
 
 /// That `events` are missing, and what became of adding them: like [`why`], in Weft's words alone.

@@ -88,11 +88,13 @@ use it. `cargo xtask check` holds this table to what is there.
 | Script | Who uses it | When |
 | --- | --- | --- |
 | `brief.py` | Every agent that works on one issue or pull request, and anybody who wants to know how one stands | First, in place of asking GitHub for its labels, "Done when", verdicts, findings, checks, conflicts and who else changes the same files |
-| `claim.py` | Every agent that a label starts, except the reviewer when `needs-qa` starts it beside QA: an item has one claim, and there it is QA's. That reviewer neither claims nor moves | Before it begins, to claim the issue or pull request (`mine`, or stop), and as the last thing it does, to move it to its next label |
+| `claim.py` | Every agent that a label starts, except the reviewer when `needs-qa` starts it beside QA: an item has one claim, and there it is QA's. That reviewer neither claims nor moves | Before it begins, to claim the issue or pull request (`mine`, or stop), and as the last thing it does, to move it to its next label. To `needs-fix` only with something to fix: a BLOCK with no "Fixed:" after it, a failed check, a conflict, or `--why "<reason>"`, which it writes as a comment. Else it answers `no-reason` and changes nothing |
 | `gates.sh` | Builder, fixer | When CI's answer has to be repeated here, in the background, and not before each push (decision 0250): it installs the tools the gates need, runs every gate the change reaches (`cargo xtask affected`), and says only what failed, why, and what repeats it |
 | `merge.py` | The merger | On each pull request it claimed: `--act` to merge the commit it looked at or hand it on, `--to-fixer "why"` when it cannot repair it. Its last line says what to do next |
 | `pictures.py` | QA tester | When a change has something to look at: it makes the page of the before and after pictures, and lists the files to publish. The pictures lie in a folder outside the repository |
 | `stack.sh` | Builder, fixer, QA tester, and anybody who uses a change by hand | When the real programs are needed, in the background: `up` takes a machine to a running stack (`tools/e2e/`) and says when it is ready, `up --keep-data` puts the checkout's programs on the data that is there, as a migration is tested, `down` stops it |
+| `main_again.py` | A workflow, `main-again.yml`, when a CI run on `main` fails. No agent | It runs the failed jobs again, once, and starts the deploy when they pass and GitHub does not (decision 0267). The deploy watcher opens its issue for the first attempt either way. It needs `claim.py` beside it and `tools/lib/main-runs.sh` |
+| `release.py` | Whoever releases | `due`, before anything else of a release (step 12 of `docs/working/flow.md`): whether one is due, from which commit, and what speaks against it. Its exit code is the answer: 0 yes, 1 no or it cannot say, 2 nothing to do yet. `contents <version>`, once the release's branch is there: every pull request in it with both verdicts, and first what somebody has to read because QA or the reviewer did not pass it as it was merged. 0 nothing is left to read, 1 something is. `suites <version>` starts the heavy suites and the rehearsal the release waits on, those that are missing on its newest commit, and says how each stands. `publish <version>` starts the Release workflow once all of them passed and `--read` names what `contents` lists to read, and says when the release is out. Both start a run only with `--apply`, and what failed only with `--again`: 0 all passed, or it is out, 1 something failed or speaks against it, 2 look again later. `contents` and `publish` need `FACTORY_ACCOUNT`. All need all of `tools/`: see below |
 | `restart.py` | A workflow, `factory-restarts.yml`, whenever a CI run ends. No agent | An agent did not come: see below. By hand without `--act` it only says what it would do. It needs `claim.py` beside it |
 | `usage.py` | A hook at the end of every run. Every agent whose session has more than one repository | There no hook runs, so it is the last command of all, after the next label: see below. It records how many tokens the run used (decision 0249) |
 
@@ -102,6 +104,13 @@ reviewed, and all agents must claim by the same rules for a claim to hold. Each 
 ```sh
 git fetch -q origin main && dir=$(mktemp -d) && git show origin/main:tools/factory/claim.py > "$dir/claim.py"
 FACTORY_ACCOUNT=<the account the factory acts as> python3 "$dir/claim.py" --help
+```
+
+`release.py` uses `tools/lib/` too, so it takes a copy of the folder, and runs inside a checkout with its whole history:
+
+```sh
+git fetch -q origin main && dir=$(mktemp -d) && git archive origin/main tools | tar -x -C "$dir"
+python3 "$dir/tools/factory/release.py" Weftsh/weft due
 ```
 
 Claude Code reads a repository's hooks only in a cloud session that has that one repository. With a second one beside it,

@@ -1,0 +1,175 @@
+# The hosted plan, however much is asked at once
+
+== six servers added at once with no card: two are kept, and four are told that a third needs the plan
+refused: error: A third server needs a plan: $5 a month with 2 servers, $3 for each after (weft billing checkout)
+-> ok       six servers added at once with no card: two are kept, and four are told that a third needs the plan
+
+== three projects deployed before any is live, on two servers: one goes live, and the others end for want of a card
+$ weft projects create bl-one --repo acme/bl-app
+$   (WEFT_API_URL=http://127.0.0.1:<port>)
+  Created bl-one
+    repo    acme/bl-app
+    root    (the repository's root)
+    branch  main
+    url     https://bl-one-<scope>.weft.localhost
+    previews  on
+    auto-deploy  on
+    worker-only  off
+    freeze  previews after 15 idle minutes (default); production stays on (default)
+    build   (the repository's or its framework's)
+  = 0
+$ weft projects create bl-two --repo acme/bl-app
+$   (WEFT_API_URL=http://127.0.0.1:<port>)
+  Created bl-two
+    repo    acme/bl-app
+    root    (the repository's root)
+    branch  main
+    url     https://bl-two-<scope>.weft.localhost
+    previews  on
+    auto-deploy  on
+    worker-only  off
+    freeze  previews after 15 idle minutes (default); production stays on (default)
+    build   (the repository's or its framework's)
+  = 0
+$ weft projects create bl-three --repo acme/bl-app
+$   (WEFT_API_URL=http://127.0.0.1:<port>)
+  Created bl-three
+    repo    acme/bl-app
+    root    (the repository's root)
+    branch  main
+    url     https://bl-three-<scope>.weft.localhost
+    previews  on
+    auto-deploy  on
+    worker-only  off
+    freeze  previews after 15 idle minutes (default); production stays on (default)
+    build   (the repository's or its framework's)
+  = 0
+the others: Your first app is live. Add a card to keep deploying: $5 a month with 2 servers (weft billing checkout)
+$ weft billing
+$   (WEFT_API_URL=http://127.0.0.1:<port>)
+  Plan: no plan yet: your first app is live, so new deploys wait for a card (weft billing checkout)
+  Servers: 2 connected, $5.00 a month at that count
+  Deploys: waiting. Your first app is live. Add a card to keep deploying: $5 a month with 2 servers (weft billing checkout)
+  = 0
+-> ok       three projects deployed before any is live, on two servers: one goes live, and the others end for want of a card
+
+== with one app live every new deploy waits for a card; with that app deleted, another takes its place
+one app at a time is free, whichever it is
+-> ok       with one app live every new deploy waits for a card; with that app deleted, another takes its place
+
+== the link to pay at stays while a code is mistyped; one with a code takes its place, and the old one cannot be paid
+> POST http://127.0.0.1:<port>/v1/billing/checkout
+>   (as the operator)
+>   authorization: Bearer <the token of the operator>
+>   content-type: application/json
+>
+> {}
+< 200
+<   cache-control: no-store
+<   content-type: application/json
+<   server-timing: total;dur=61.5, db;dur=0.0;desc="0 statements"
+<   x-content-type-options: nosniff
+  {"url":"http://127.0.0.1:<port>/c/pay/cs_test_<n>"}
+> POST http://127.0.0.1:<port>/v1/billing/checkout
+>   (as the operator)
+>   authorization: Bearer <the token of the operator>
+>   content-type: application/json
+>
+> {}
+< 200
+<   cache-control: no-store
+<   content-type: application/json
+<   server-timing: total;dur=68.7, db;dur=0.0;desc="0 statements"
+<   x-content-type-options: nosniff
+  {"url":"http://127.0.0.1:<port>/c/pay/cs_test_<n>"}
+> POST http://127.0.0.1:<port>/v1/billing/checkout
+>   (as the operator)
+>   authorization: Bearer <the token of the operator>
+>   content-type: application/json
+>
+> {"promo_code":"NOSUCH"}
+< 400
+<   cache-control: no-store
+<   content-type: application/json
+<   server-timing: total;dur=13.2, db;dur=0.0;desc="0 statements"
+<   x-content-type-options: nosniff
+  {"code":"invalid_input","message":"Stripe refused: Promotion code not found or inactive"}
+> POST http://127.0.0.1:<port>/v1/billing/checkout
+>   (as the operator)
+>   authorization: Bearer <the token of the operator>
+>   content-type: application/json
+>
+> {}
+< 200
+<   cache-control: no-store
+<   content-type: application/json
+<   server-timing: total;dur=16.5, db;dur=0.0;desc="0 statements"
+<   x-content-type-options: nosniff
+  {"url":"http://127.0.0.1:<port>/c/pay/cs_test_<n>"}
+> POST http://127.0.0.1:<port>/v1/billing/checkout
+>   (as the operator)
+>   authorization: Bearer <the token of the operator>
+>   content-type: application/json
+>
+> {"promo_code":"EARLY25"}
+< 200
+<   cache-control: no-store
+<   content-type: application/json
+<   server-timing: total;dur=151.4, db;dur=0.0;desc="0 statements"
+<   x-content-type-options: nosniff
+  {"url":"http://127.0.0.1:<port>/c/pay/cs_test_<n>"}
+$ weft billing
+$   (WEFT_API_URL=http://127.0.0.1:<port>)
+  Plan: on: 2 servers, $1.00 a month (80% off forever)
+  Servers: 2 connected, $1.00 a month at that count
+  Renews: <date>
+  Deploys: go ahead
+  = 0
+$ weft billing checkout
+$   (WEFT_API_URL=http://127.0.0.1:<port>)
+  error: Already on a plan: weft billing portal
+  = 6
+-> ok       the link to pay at stays while a code is mistyped; one with a code takes its place, and the old one cannot be paid
+
+== on the plan, another app goes live and a third server is added
+$ weft --json servers connect 203.0.113.7 --user deploy
+$   (WEFT_API_URL=http://127.0.0.1:<port>)
+  {
+   "id": "srv_<id>",
+   "ssh": "deploy@203.0.113.7:22",
+   "public_key": "ssh-ed25519 <key> weft@srv_<id>",
+   "add_key": "ssh deploy@203.0.113.7 \"mkdir -p ~/.ssh && echo 'ssh-ed25519 <key> weft@srv_<id>' >> ~/.ssh/authorized_keys\"",
+   "install": "weft servers install srv_<id>"
+  }
+  = 0
+-> ok       on the plan, another app goes live and a third server is added
+
+== the plan ended at Stripe: what is live stays, deploys and servers wait for a card, and paid again it is all on
+$ weft billing
+$   (WEFT_API_URL=http://127.0.0.1:<port>)
+  Plan: lapsed: new deploys and servers wait for a card (weft billing checkout)
+  Servers: 3 connected, $8.00 a month at that count
+  Deploys: waiting. Your plan has lapsed: new deploys and servers wait for a card (weft billing checkout)
+  = 0
+$ weft servers connect 203.0.113.8 --user deploy
+$   (WEFT_API_URL=http://127.0.0.1:<port>)
+  error: Your plan has lapsed: new deploys and servers wait for a card (weft billing checkout)
+  = 8
+> POST http://127.0.0.1:<port>/v1/billing/checkout
+>   (as the operator)
+>   authorization: Bearer <the token of the operator>
+>   content-type: application/json
+>
+> {}
+< 200
+<   cache-control: no-store
+<   content-type: application/json
+<   server-timing: total;dur=13.4, db;dur=0.0;desc="0 statements"
+<   x-content-type-options: nosniff
+  {"url":"http://127.0.0.1:<port>/c/pay/cs_test_<n>"}
+-> ok       the plan ended at Stripe: what is live stays, deploys and servers wait for a card, and paid again it is all on
+
+== a referral earns what the friend paid: nothing for a plan that is free, and five dollars for one of five
+bl-free, on a plan that is free: signed up 1, paid 0, earned 0 cents
+bl-paid, who paid $5.00: signed up 2, paid 1, earned 500 cents
+-> ok       a referral earns what the friend paid: nothing for a plan that is free, and five dollars for one of five

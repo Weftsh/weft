@@ -63,9 +63,10 @@ const fonts = [
     <link rel="preload" href={sansMedium} as="font" type="font/woff2" crossorigin fetchpriority="low" />
     {/* nosemgrep: astro-set-html -- the page's own font faces, written in this file */}
     <style is:inline set:html={fonts}></style>
-    {/* The first paint waits for the footer, so it holds the whole page: a page that came in two pieces
-    (4G, a busy machine) painted its header alone, and its content a frame later. */}
-    <link rel="expect" href="#site-footer" blocking="render" />
+    {/* The first paint waits for the footer's links, so it holds the whole page: a page that came in two pieces
+    (4G, a busy machine) painted its header alone, and its content a frame later. Not for the name woven under
+    them, which nothing moves for and which may come a round trip later. */}
+    <link rel="expect" href="#footer-links" blocking="render" />
   </head>
   <body>
     <a class="skip" href="#main">
@@ -78,6 +79,7 @@ const fonts = [
     <Footer />
     <script>
       import "../scripts/analytics.ts";
+      import "../scripts/woven-name.ts";
     </script>
   </body>
 </html>

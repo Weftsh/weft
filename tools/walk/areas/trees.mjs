@@ -104,7 +104,7 @@ await step("a server whose disk is under its floor builds nothing new and keeps 
     notHere(`the disk is ${100 - Number(free)}% free, above any floor an agent takes`);
   }
   await box.starts();
-  await until("the agent to say its floor", async () => /keeps 50% of the space/.test(box.said()), { timeout: 20_000 });
+  await until("the agent to say its floor", async () => / space_percent=50 /.test(box.said()), { timeout: 20_000 });
   await repo("heavy", { "package.json": pkg(), "server.js": page, "page.txt": "built once there was room\n" });
   const full = await deploy("heavy", [], { ...mine(), status: "failed" });
   includes(said(full), "disk is nearly full", "why");

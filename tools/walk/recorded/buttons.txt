@@ -1,0 +1,840 @@
+# Every button of the dashboard, by mouse and by keyboard
+
+== a team with something of everything, and a cloud account with a server made in it
+$ weft members add bu-mem
+$   (as bu-own)
+  bu-mem is asked onto your team: they are on it once they say yes at http://127.0.0.1:4700/v1/auth/join
+  = 0
+$ weft projects create atelier --repo acme/atelier
+$   (as bu-own)
+  Created atelier
+    repo    acme/atelier
+    root    (the repository's root)
+    branch  main
+    url     https://atelier-<scope>.weft.localhost
+    previews  on
+    auto-deploy  on
+    worker-only  off
+    freeze  previews after 15 idle minutes (default); production stays on (default)
+    build   (the repository's or its framework's)
+  = 0
+$ weft --json servers connect 127.0.0.10 --user deploy --port 2222
+$   (as bu-own)
+  {
+   "id": "srv_<id>",
+   "ssh": "deploy@127.0.0.10:<port>",
+   "public_key": "ssh-ed25519 <key> weft@srv_<id>",
+   "add_key": "ssh -p 2222 deploy@127.0.0.10 \"mkdir -p ~/.ssh && echo 'ssh-ed25519 <key> weft@srv_<id>' >> ~/.ssh/authorized_keys\"",
+   "install": "weft servers install srv_<id>"
+  }
+  = 0
+$ weft servers install-script srv_<id>
+$   (as bu-own)
+  (in short) a script of over a hundred lines that sets
+  WEFT_CONTROL_PLANE=http://127.0.0.1:4700
+  WEFT_SERVER_ID=srv_<id>
+  WEFT_AGENT_TOKEN=wse1.<key>
+  WEFT_DATA_DIR=/var/lib/weft
+  WEFT_RUNTIME_SOCKET=/run/weft-runtime/socket
+  WEFT_DATA_DIR=/var/lib/weft
+  WEFT_ROUTER_LISTEN=0.0.0.0:$http_port
+  WEFT_ROUTER_TLS_LISTEN=0.0.0.0:$https_port
+  = 0
+$ weft env set atelier GREETING
+$   (as bu-own)
+$   (given "hello" on its input)
+  Set GREETING for production and preview on atelier.
+  It applies from the next deploy.
+  = 0
+$ weft env set atelier API_KEY --environment production
+$   (as bu-own)
+$   (given "sealed-value" on its input)
+  Set API_KEY for production on atelier.
+  It applies from the next deploy.
+  = 0
+$ weft --json deploy atelier
+$   (as bu-own)
+  {
+   "id": "rev_<id>",
+   "branch": "main",
+   "status": "building",
+   "production": false,
+   "url": "https://main--atelier-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy main",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+$ weft --json deploy atelier
+$   (as bu-own)
+  {
+   "id": "rev_<id>",
+   "branch": "main",
+   "status": "building",
+   "production": false,
+   "url": "https://main--atelier-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy main",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+$ weft --json deploy atelier --branch second
+$   (as bu-own)
+  {
+   "id": "rev_<id>",
+   "branch": "second",
+   "status": "building",
+   "production": false,
+   "url": "https://second--atelier-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy second",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+$ weft --json deploy atelier --branch broken
+$   (as bu-own)
+  {
+   "id": "rev_<id>",
+   "branch": "broken",
+   "status": "building",
+   "production": false,
+   "url": "https://broken--atelier-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy broken",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+$ weft domains add atelier atelier.walk.example.edu
+$   (as bu-own)
+  Added atelier.walk.example.edu to atelier. Make this record at the DNS provider for example.edu:
+    CNAME  atelier.walk  atelier-<scope>.weft.localhost
+  Production answers on https://atelier.walk.example.edu once it resolves.
+  DNS has no record for it yet: make the record shown.
+  = 0
+$ weft jobs enqueue atelier --path /api/work --attempts 1
+$   (as bu-own)
+  Queued bgj_<id>: atelier's production gets POST /api/work as soon as its server takes it, and again until it answers 2xx, once at most.
+  = 0
+$ weft bypass create atelier
+$   (as bu-own)
+  wbt_<token>
+  A bypass token for atelier's previews, shown this once: keep it in your CI's secrets. It opens them within seconds, once each server's router has it.
+  Send it in the x-weft-protection-bypass header, to them alone. For a browser, send it once with x-weft-set-bypass-cookie: true and open pages with the cookie that comes back.
+    id    byp_<id>
+  = 0
+$ weft access allow atelier share-links
+$   (as bu-own)
+  atelier's previews are open to:
+    team-members
+    share-links
+  Production is public.
+  = 0
+$ weft share atelier --branch second
+$   (as bu-own)
+  https://second--atelier-<scope>.preview.weft.localhost/.weft/share?link=<value>
+  Anyone with this link can open the preview for 7 days. Revoke it alone with `weft share-links revoke atelier shl_<id>`; stop every link at once with `weft access deny atelier share-links`.
+  = 0
+$ weft tokens create --name bu-own-agent --project atelier
+$   (as bu-own)
+  Made bu-own-agent (tok_<id>): it reaches previews of atelier, for 30 more days.
+  Give it to the agent as WEFT_TOKEN. It is shown this once:
+
+    wbt_<token>
+  = 0
+$ weft networks create attic
+$   (as bu-own)
+  Created the network attic. Add projects with `weft networks add attic <project>...`.
+  = 0
+$ weft networks add attic atelier
+$   (as bu-own)
+  attic holds atelier alone: add another for it to reach. Servers apply it within seconds.
+  = 0
+$ weft alerts add bu-own@example.test
+$   (as bu-own)
+  bu-own@example.test will get alerts once it confirms: a link is on its way, which works for a day, and nothing is mailed there until someone opens it and presses Confirm.
+  = 0
+$ weft clouds connect hetzner --region fsn1 --max-servers 3
+$   (as bu-own)
+$   (HCLOUD_TOKEN=walk-hetzner-token)
+  Connected hetzner in fsn1: Weft may run up to 3 servers there, about €13.53 a month at most: €4.51 each. Create one with `weft servers create hetzner`.
+  = 0
+$ weft clouds scaling hetzner off
+$   (as bu-own)
+  Autoscaling is off in hetzner: servers are made and removed only by hand.
+  = 0
+$ weft servers create hetzner
+$   (as bu-own)
+  Created srv_<id> in hetzner fsn1 at 203.0.113.<n> (<n>). It installs Weft as it first boots and shows as online in `weft servers list` once its agent calls, in a few minutes.
+  = 0
+$ weft firewall block atelier 198.51.100.7
+$   (as bu-own)
+  Blocked 198.51.100.7 from atelier. Servers apply it within seconds.
+  = 0
+-> ok       a team with something of everything, and a cloud account with a server made in it
+
+== every button of projects, project-deployments, project-variables: what it opens, asks and sends, by mouse and by keyboard
+(browser) signed in as bu-own at /
+(browser) signed in as bu-own at /
+(browser) signed in as bu-own at /
+(browser) signed in as bu-own at /
+(browser) signed in as bu-own at /
+(browser) signed in as bu-own at /
+projects
+  "New project"
+    shows: From a GitHub repository / Import from Vercel instead / Name / Lowercase letters, digits and single hyphens: it is part of every address the project gets. / GitHub repository / Private? Install Weft's GitHub App on it first. / Advanced: the repository's default branch deploys to production, built from its root / Deploy
+      in it, "Import from Vercel instead" sends nothing
+    and the same by keyboard
+  "Dismiss"
+    takes away: Worth doing next / Optional polish once your first app is live. / Dismiss / ✓ / First deploy / · / Add a custom domain / Freeze production when idle / Invite a teammate
+    and the same by keyboard
+  "Feedback"
+    opens a dialog: Send feedback Report a bug or suggest an improvement. Sent with your current page path only. Close Category Choose a category Bug report Feature idea Other Details Cancel Send feedback
+      the keyboard is in it, and it is wholly on the screen
+      Escape closes it
+      filled in, "Send feedback" sends POST /v1/feedback {"category":"bug","message":"pressed","page":"/"}
+    and the same by keyboard
+project-deployments
+  "Copy URL · production"
+    copies https://atelier-<scope>.weft.localhost
+    and the same by keyboard
+  "Deploy a branch"
+    shows: Branch / main deploys to production; any other branch gets a preview of its own. / Advanced: the branch's latest commit / Deploy
+      in it, "Advanced: the branch's latest commit" sends nothing
+      in it, "Deploy" sends POST /v1/projects/atelier/deployments {"branch":"main","commit":"pressed"}
+    and the same by keyboard
+  "Run details"
+    shows: Clone / Build / Health check / Cutover / Raw logs
+      in it, "Raw logs" sends nothing
+    and the same by keyboard
+  "Build output"
+    shows: <clock> / weft:progress step=clone / <clock> / weft:progress step=clone done / <clock> / weft:progress step=build / <clock> / Node 22.<n>, <fetched or kept> / <clock> / started from what the last preview's build kept on this server / <clock> / $ npm install / <clock> / <clock> / up to date, audited 1 package in <a while> / <clock> / <clock> / found 0 vulnerabilities / <clock> / $ npm run build / <clock> / <clock> / <clock> / <clock> / <clock>
+    and the same by keyboard
+  "1 configuration warning"
+    shows: vercel.json: regions: ignored: autoscaling decides placement
+    and the same by keyboard
+  "Copy URL · second"
+    copies https://second--atelier-<scope>.preview.weft.localhost
+    and the same by keyboard
+  "Run details" (2)
+    shows: Clone / Build / Health check / ↻ 1 / Cutover / Raw logs
+      in it, "Raw logs" sends nothing
+    and the same by keyboard
+  "Runs a web process and 1 cron job"
+    shows: A web process, npm run start / On Node 22.24.0 with npm / A cron job calling /api/tick at 0 5 * * *
+    and the same by keyboard
+  "Build output" (2)
+    shows: <clock> / weft:progress step=clone / <clock> / weft:progress step=clone done / <clock> / weft:progress step=build / <clock> / Node 22.<n>, <fetched or kept> / <clock> / started from what production's last build kept on this server, as previews have kept nothing yet / <clock> / $ npm install / <clock> / <clock> / up to date, audited 1 package in <a while> / <clock> / <clock> / found 0 vulnerabilities / <clock> / weft:progress step=build done / <clock> / weft:progress step=health sub=Waiting on <port> / <clock> / weft:progress step=health sub=Waiting on <port> retry=1 reason=not listening yet / <clock> / weft:progress step=health done / <clock> / weft:progress step=cutover / <clock> / weft:progress step=cutover done
+    and the same by keyboard
+  "2 configuration warnings"
+    shows: vercel.json: regions: ignored: autoscaling decides placement / vercel.json: functions: applies to the functions a build leaves in .vercel/output; this app runs as a process, with no time limit per request
+    and the same by keyboard
+  "Promote second f983ff9 rev_<id>" [a person's: Moves production to this deployment. A preview is built again as production's first]
+    sends POST /v1/projects/atelier/deployments/rev_<id>/promote {}
+    shows: caught by the walk
+    and the same by keyboard
+  "Copy URL · main production"
+    copies https://atelier-<scope>.weft.localhost
+    and the same by keyboard
+  "Run details" (3)
+    shows: Clone / Build / Health check / ↻ 1 / Cutover / Raw logs
+      in it, "Raw logs" sends nothing
+    and the same by keyboard
+  "Runs a web process, 1 cron job and background jobs"
+    shows: A web process, npm run start / On Node 22.24.0 with npm / A cron job calling /api/tick at 0 5 * * * / Background jobs the app queues, to /api/work See jobs
+    and the same by keyboard
+  "Build output" (3)
+    shows: <clock> / weft:progress step=clone / <clock> / weft:progress step=clone done / <clock> / weft:progress step=build / <clock> / Node 22.<n>, <fetched or kept> / <clock> / started from what production's last build kept on this server / <clock> / $ npm install / <clock> / <clock> / up to date, audited 1 package in <a while> / <clock> / <clock> / found 0 vulnerabilities / <clock> / weft:progress step=build done / <clock> / weft:progress step=health sub=Waiting on <port> / <clock> / weft:progress step=health sub=Waiting on <port> retry=1 reason=not listening yet / <clock> / weft:progress step=health done / <clock> / weft:progress step=cutover / <clock> / weft:progress step=cutover done
+    and the same by keyboard
+  "2 configuration warnings" (2)
+    shows: vercel.json: regions: ignored: autoscaling decides placement / vercel.json: functions: applies to the functions a build leaves in .vercel/output; this app runs as a process, with no time limit per request
+    and the same by keyboard
+  "Roll back" [a person's: Moves production back to the deployment it served before, and holds it there]
+    sends POST /v1/projects/atelier/rollback {}
+    shows: caught by the walk
+    and the same by keyboard
+  "Run details" (4)
+    shows: Clone / Build / Health check / ↻ 1 / Cutover / Raw logs
+      in it, "Raw logs" sends nothing
+    and the same by keyboard
+  "Runs a web process and 1 cron job" (2)
+    shows: A web process, npm run start / On Node 22.24.0 with npm / A cron job calling /api/tick at 0 5 * * *
+    and the same by keyboard
+  "Build output" (4)
+    shows: <clock> / weft:progress step=clone / <clock> / weft:progress step=clone done / <clock> / weft:progress step=build / <clock> / Node 22.<n>, <fetched or kept> / <clock> / started from nothing: no build of this project has kept anything yet / <clock> / $ npm install / <clock> / <clock> / up to date, audited 1 package in <a while> / <clock> / <clock> / found 0 vulnerabilities / <clock> / weft:progress step=build done / <clock> / weft:progress step=health sub=Waiting on <port> / <clock> / weft:progress step=health sub=Waiting on <port> retry=1 reason=not listening yet / <clock> / weft:progress step=health done / <clock> / weft:progress step=cutover / <clock> / weft:progress step=cutover done
+    and the same by keyboard
+  "2 configuration warnings" (3)
+    shows: vercel.json: regions: ignored: autoscaling decides placement / vercel.json: functions: applies to the functions a build leaves in .vercel/output; this app runs as a process, with no time limit per request
+    and the same by keyboard
+  "Promote main f983ff9 rev_<id>" [a person's: Moves production to this deployment. A preview is built again as production's first]
+    sends POST /v1/projects/atelier/deployments/rev_<id>/promote {}
+    shows: caught by the walk
+    and the same by keyboard
+project-variables
+  "Copy URL · production"
+    copies https://atelier-<scope>.weft.localhost
+    and the same by keyboard
+  "Set a variable"
+    shows: Name / Value / Kept encrypted; never revealed in the browser. / Where it applies / ✓ / Production / ✓ / Previews / Save variable
+      in it, "Save variable" sends PUT /v1/projects/atelier/env/pressed {"value":"pressed","environments":"production,preview"}
+    and the same by keyboard
+  "Export encrypted .env"
+    shows: Environment / Production / Previews / Email encrypted .env
+      in it, "Email encrypted .env" sends POST /v1/projects/atelier/env/export {"environment":"production"}
+    and the same by keyboard
+  "Edit API_KEY"
+    takes away: Production only
+    shows: Name / Name stays the same when you edit. / Value / Leave blank to keep the sealed value. Values stay encrypted and are never revealed in the browser. / Where it applies / ✓ / Production / Previews / Untick one to remove the value there. / Save changes / Cancel
+      in it, "Save changes" sends PUT /v1/projects/atelier/env/API_KEY {"value":"pressed","environments":"production","only":true}
+    and the same by keyboard
+  "Remove API_KEY"
+    opens a dialog: Remove API_KEY? Removes API_KEY from every environment of atelier, and deploys again what runs so it goes without it. This cannot be undone. Type API_KEY to confirm Cancel Remove API_KEY
+      the keyboard is in it, and it is wholly on the screen
+      Escape closes it
+      filled in, "Remove API_KEY" sends DELETE /v1/projects/atelier/env/API_KEY
+    and the same by keyboard
+  "Edit GREETING"
+    takes away: Production and previews
+    shows: Name / Name stays the same when you edit. / Value / Leave blank to keep the sealed value. Values stay encrypted and are never revealed in the browser. / Where it applies / ✓ / Production / ✓ / Previews / Untick one to remove the value there. / Save changes / Cancel
+      in it, "Save changes" sends PUT /v1/projects/atelier/env/GREETING {"value":"pressed","environments":"production,preview","only":true}
+    and the same by keyboard
+  "Remove GREETING"
+    opens a dialog: Remove GREETING? Removes GREETING from every environment of atelier, and deploys again what runs so it goes without it. This cannot be undone. Type GREETING to confirm Cancel Remove GREETING
+      the keyboard is in it, and it is wholly on the screen
+      Escape closes it
+      filled in, "Remove GREETING" sends DELETE /v1/projects/atelier/env/GREETING
+    and the same by keyboard
+-> ok       every button of projects, project-deployments, project-variables: what it opens, asks and sends, by mouse and by keyboard
+
+== every button of project-domains, project-logs, project-metrics: what it opens, asks and sends, by mouse and by keyboard
+(browser) signed in as bu-own at /
+(browser) signed in as bu-own at /
+(browser) signed in as bu-own at /
+(browser) signed in as bu-own at /
+(browser) signed in as bu-own at /
+(browser) signed in as bu-own at /
+project-domains
+  "Copy URL · production"
+    copies https://atelier-<scope>.weft.localhost
+    and the same by keyboard
+  "Add a domain"
+    shows: Domain / Weft then says the one DNS record to make for it. / Add domain
+      in it, "Add domain" sends POST /v1/projects/atelier/domains {"domain":"pressed.walk.example.edu"}
+    and the same by keyboard
+  "Remove atelier.walk.example.edu"
+    opens a dialog: Remove atelier.walk.example.edu? atelier's production stops answering on atelier.walk.example.edu at once, for everyone who visits it. Type atelier.walk.example.edu to confirm Cancel Remove atelier.walk.example.edu
+      the keyboard is in it, and it is wholly on the screen
+      Escape closes it
+      filled in, "Remove atelier.walk.example.edu" sends DELETE /v1/projects/atelier/domains/atelier.walk.example.edu
+    and the same by keyboard
+  "Copy the name of the CNAME record for atelier.walk.example.edu"
+    copies atelier.walk
+    and the same by keyboard
+  "Copy the value of the CNAME record for atelier.walk.example.edu"
+    copies atelier-<scope>.weft.localhost
+    and the same by keyboard
+project-logs
+  "Copy URL · production"
+    copies https://atelier-<scope>.weft.localhost
+    and the same by keyboard
+  "Whole log"
+    takes away: Whole log
+    shows: Open the whole log
+    and the same by keyboard
+  "Pause"
+    takes away: Following new lines / Pause
+    shows: Paused: new lines wait until you resume / Resume
+      in it, "Resume" sends nothing
+    and the same by keyboard
+project-metrics
+  "Copy URL · production"
+    copies https://atelier-<scope>.weft.localhost
+    and the same by keyboard
+  "Every minute"
+    shows: Time Requests 4xx 5xx p95 Sent CPU Memory / <a minute's figures>
+    and the same by keyboard
+-> ok       every button of project-domains, project-logs, project-metrics: what it opens, asks and sends, by mouse and by keyboard
+
+== every button of project-jobs, project-access, project-settings: what it opens, asks and sends, by mouse and by keyboard
+(browser) signed in as bu-own at /
+(browser) signed in as bu-own at /
+(browser) signed in as bu-own at /
+(browser) signed in as bu-own at /
+(browser) signed in as bu-own at /
+(browser) signed in as bu-own at /
+project-jobs
+  "Copy URL · production"
+    copies https://atelier-<scope>.weft.localhost
+    and the same by keyboard
+project-access
+  "Copy URL · production"
+    copies https://atelier-<scope>.weft.localhost
+    and the same by keyboard
+  "Make private" [a person's: Takes atelier's public address away at once: its names leave DNS, every visitor is answered 404, and only the projects in its networks reach it, at http://atelier.internal.]
+    sends PUT /v1/projects/atelier/access/private {"private":"on"}
+    shows: caught by the walk
+    and the same by keyboard
+  "Change who may open previews"
+    shows: team-members / Stop letting in / Who / team-members, org:<org>, team:<org>/<team> or user:<login>. / Let in
+      in it, "Stop letting in team-members" opens a dialog: Stop letting in team-members? Your team's members (team-members) can no longer open atelier's previews. Anyone already signed in is checked again on their next request. Type team-members to confirm Cancel Stop letting in team-members
+      in it, "Let in" sends POST /v1/projects/atelier/access/allow {"who":"pressed"}
+    and the same by keyboard
+  "Ask for sign-in on production" [a person's: Asks everyone who opens atelier's production to sign in with GitHub, and lets in only those its previews let in.]
+    sends PUT /v1/projects/atelier/access/production {"protect":"on"}
+    shows: caught by the walk
+    and the same by keyboard
+  "Manage share links"
+    shows: shl_<id> / second · made by bu-own <ago> · runs out in 7 days / Revoke / Branch / Whose preview it opens. / Advanced: it lasts 7 days / Make a link / Every link stops at once when share links are off. / Turn share links off
+      in it, "Revoke shl_<id>" opens a dialog: Revoke shl_<id>? Whoever has this link can no longer open second's preview of atelier, from each router's next refresh, in browsers that already opened it too. atelier's other links go on working. This cannot be undone. Type shl_<id> to confirm Cancel Revoke shl_<id>
+      in it, "Advanced: it lasts 7 days" sends nothing
+      in it, "Make a link" sends POST /v1/projects/atelier/share {"branch":"second","days":"pressed"}
+      in it, "Turn share links off" opens a dialog: Turn share links off? Every share link for atelier stops working at once. New links cannot be made until share links are turned on again. Type share-links to confirm Cancel Turn share links off
+    and the same by keyboard
+  "Manage bypass tokens"
+    shows: byp_<id> / Previews · made <ago> / Revoke / Open production too / Make a token
+      in it, "Revoke byp_<id>" opens a dialog: Revoke byp_<id>? Whatever sends byp_<id> (CI, a test run, an agent) can no longer open atelier's protected pages, from each router's next refresh. This cannot be undone. Type byp_<id> to confirm Cancel Revoke byp_<id>
+      in it, "Make a token" sends POST /v1/projects/atelier/bypass-tokens {}
+    and the same by keyboard
+  "Change which addresses reach it"
+    shows: Blocked 198.51.100.7 / Take away / Address or range / Once any range is let in, every address no rule lets in is refused. A block always wins. / Block / Let in
+      in it, "Take away the rule for 198.51.100.7" sends POST /v1/projects/atelier/firewall/remove {"range":"198.51.100.7"}
+      in it, "Block" sends POST /v1/projects/atelier/firewall/block {"range":"203.0.113.9"}
+      in it, "Let in" sends POST /v1/projects/atelier/firewall/allow {"range":"203.0.113.9"}
+    and the same by keyboard
+  "Change the rate limit"
+    shows: Requests / In seconds / Set the limit / An address may send them all at once; each counts again after its share of the seconds. Each server counts on its own.
+      in it, "Set the limit" sends PUT /v1/projects/atelier/firewall/limit {"requests":"100","per":"60"}
+    and the same by keyboard
+  "Put Cloudflare in front" [a person's: atelier's custom domains answer Cloudflare's addresses alone (403 to anyone else), and Cloudflare is believed about who each visitor is.]
+    sends PUT /v1/projects/atelier/firewall/cloudflare {"state":"on"}
+    shows: caught by the walk
+    and the same by keyboard
+project-settings
+  "Copy URL · production"
+    copies https://atelier-<scope>.weft.localhost
+    and the same by keyboard
+  "Change the production branch"
+    shows: Its deploys go to production; every other branch deploys a preview of its own. / Save
+      in it, "Save production branch" sends PUT /v1/projects/atelier {"production_branch":"main"}
+    and the same by keyboard
+  "Turn off auto-deploy"
+    sends PUT /v1/projects/atelier {"auto_deploy":"off"}
+    shows: caught by the walk
+    and the same by keyboard
+  "Turn on worker-only"
+    sends PUT /v1/projects/atelier {"worker_only":"on"}
+    shows: caught by the walk
+    and the same by keyboard
+  "Turn off branch previews"
+    sends PUT /v1/projects/atelier {"branch_previews_enabled":"off"}
+    shows: caught by the walk
+    and the same by keyboard
+  "Change the root directory"
+    shows: The folder in acme/atelier the app lives in; empty for the repository's root. / Save
+      in it, "Save root directory" sends PUT /v1/projects/atelier {"root_directory":"pressed"}
+    and the same by keyboard
+  "Change the build settings"
+    shows: CONTAINER BUILD (BUILDAH) / Dockerfile / Auto-detect / Custom path / Native builder (skip Dockerfile) / Uses a root Dockerfile when present, or native framework detection otherwise. / RUNTIME / Node.js version / Auto-detect (Node 22 LTS) / Override / Uses engines.node, else .nvmrc, else .node-version, else Node 22 LTS. / FRAMEWORK & COMMAND OVERRIDES / Leave one empty to use what the repository or its framework says. / Install command / Build command / Output directory / Development command / Save
+      in it, "Save build settings" sends PUT /v1/projects/atelier {"install_command":"pressed","build_command":"pressed","output_directory":"pressed","dev_command":"pressed","dockerfile_path":"","node_version":""}
+    and the same by keyboard
+  "Change when apps freeze"
+    shows: A frozen app holds no memory, and the next request wakes it. / Previews / Weft's default: after 15 idle minutes / Always on / Freeze after… / Production / Always on / Freeze after… / Save
+      in it, "Save when apps freeze" sends PUT /v1/projects/atelier {"freeze_previews":"default"}
+    and the same by keyboard
+  "Mute uptime alerts"
+    sends PUT /v1/projects/atelier {"uptime_alerts_enabled":"off"}
+    shows: caught by the walk
+    and the same by keyboard
+  "Turn off recovery emails"
+    sends PUT /v1/projects/atelier {"uptime_recovery_alerts":"off"}
+    shows: caught by the walk
+    and the same by keyboard
+  "Change the downtime delay"
+    shows: Downtime before mail / Team default / 2 minutes / 5 minutes / 10 minutes / 15 minutes / Custom… / Save
+      in it, "Save downtime delay" sends PUT /v1/projects/atelier {"downtime_alert_delay_seconds":"default"}
+    and the same by keyboard
+  "Change pause during deploys"
+    shows: During deploys / Team default / Do not pause / Save
+      in it, "Save pause during deploys" sends PUT /v1/projects/atelier {"pause_alerts_during_deploy":"default"}
+    and the same by keyboard
+  "Rotate atelier"
+    opens a dialog: Rotate atelier's production key? The key atelier's production app was given as WEFT_TOKEN is refused at once, and production is deployed again so its app is given a new one. Until that deploy is live, its app queues no job and keeps no blob. Previews keep their keys. Type atelier to confirm Cancel Rotate atelier
+      the keyboard is in it, and it is wholly on the screen
+      Escape closes it
+      filled in, "Rotate atelier" sends POST /v1/projects/atelier/app-key/rotate {}
+    and the same by keyboard
+  "Delete atelier"
+    opens a dialog: Delete atelier? atelier's deployments, variables, custom domains, logs and the rest are deleted, its apps stop within seconds, and its servers get their memory back. Builds, caches and files it kept in a bucket of the team's own stay there. This cannot be undone. Type atelier to confirm Cancel Delete atelier
+      the keyboard is in it, and it is wholly on the screen
+      Escape closes it
+      filled in, "Delete atelier" sends DELETE /v1/projects/atelier
+    and the same by keyboard
+-> ok       every button of project-jobs, project-access, project-settings: what it opens, asks and sends, by mouse and by keyboard
+
+== every button of team-members, team-tokens, team-alerts: what it opens, asks and sends, by mouse and by keyboard
+(browser) signed in as bu-own at /
+(browser) signed in as bu-own at /
+(browser) signed in as bu-own at /
+(browser) signed in as bu-own at /
+(browser) signed in as bu-own at /
+(browser) signed in as bu-own at /
+team-members
+  "Add a member"
+    shows: GitHub login / They sign in with GitHub, and see and change everything the team has. GitHub asks you to confirm. / Add
+      in it, "Add" sends POST /v1/auth/members login=pressed
+    and the same by keyboard
+  "Remove bu-own"
+    opens a dialog: Remove bu-own? You can no longer sign in to this team, and this browser is signed out of it on its next request. Type bu-own to confirm Cancel Remove bu-own
+      the keyboard is in it, and it is wholly on the screen
+      Escape closes it
+      filled in, "Remove bu-own" sends DELETE /v1/members/bu-own
+    and the same by keyboard
+  "Remove bu-mem"
+    opens a dialog: Remove bu-mem? bu-mem is not on the team yet, and can no longer say yes to it. Type bu-mem to confirm Cancel Remove bu-mem
+      the keyboard is in it, and it is wholly on the screen
+      Escape closes it
+      filled in, "Remove bu-mem" sends DELETE /v1/members/bu-mem
+    and the same by keyboard
+team-tokens
+  "New token"
+    shows: For an agent: it reaches one project, for some days, and nothing else of the team's. An agent with it cannot add members, make tokens or touch another project. Name it and pick its project for the command that makes one. / Name / Project / Pick one / atelier / Advanced: it stops in 30 days / Production too
+      in it, "Advanced: it stops in 30 days" sends nothing
+    and the same by keyboard
+  "Revoke tok_<id>"
+    opens a dialog: Revoke (weft login)? Whatever uses tok_<id> is refused from its next request. This cannot be undone. Type tok_<id> to confirm Cancel Revoke tok_<id>
+      the keyboard is in it, and it is wholly on the screen
+      Escape closes it
+      filled in, "Revoke tok_<id>" sends DELETE /v1/tokens/tok_<id>
+    and the same by keyboard
+  "Revoke tok_<id>"
+    opens a dialog: Revoke bu-own-agent? Whatever uses tok_<id> is refused from its next request. This cannot be undone. Type tok_<id> to confirm Cancel Revoke tok_<id>
+      the keyboard is in it, and it is wholly on the screen
+      Escape closes it
+      filled in, "Revoke tok_<id>" sends DELETE /v1/tokens/tok_<id>
+    and the same by keyboard
+team-alerts
+  "Add an address"
+    shows: Email address / A shared inbox or a chat channel's address works best. It gets a link to confirm first. / Mail a link
+      in it, "Mail a link" sends POST /v1/alerts {"address":"someone@walk.example"}
+    and the same by keyboard
+  "Remove bu-own@example.test"
+    opens a dialog: Stop mailing bu-own@example.test? bu-own@example.test gets no more of the team's alerts. They stay in the activity log. Type bu-own@example.test to confirm Cancel Remove bu-own@example.test
+      the keyboard is in it, and it is wholly on the screen
+      Escape closes it
+      filled in, "Remove bu-own@example.test" sends DELETE /v1/alerts/bu-own%40example.test
+    and the same by keyboard
+  "2 minutes"
+    is ticked now
+    and the same by keyboard
+  "5 minutes"
+    is ticked now
+    and the same by keyboard
+  "10 minutes"
+    is ticked now
+    and the same by keyboard
+  "15 minutes"
+    is ticked now
+    and the same by keyboard
+  "Custom…"
+    is ticked now
+    shows: Custom minutes
+    and the same by keyboard
+  "✓ Pause alerts during deploys and promotions"
+    is not ticked now
+    takes away: ✓
+    and the same by keyboard
+  "Save uptime alert defaults"
+    sends PUT /v1/alerts/settings {"downtime_alert_delay_seconds":"300","pause_alerts_during_deploy":"on"}
+    shows: caught by the walk
+    and the same by keyboard
+-> ok       every button of team-members, team-tokens, team-alerts: what it opens, asks and sends, by mouse and by keyboard
+
+== every button of team-webhooks, team-storage, team-plan: what it opens, asks and sends, by mouse and by keyboard
+(browser) signed in as bu-own at /
+(browser) signed in as bu-own at /
+(browser) signed in as bu-own at /
+(browser) signed in as bu-own at /
+(browser) signed in as bu-own at /
+(browser) signed in as bu-own at /
+team-webhooks
+  "Add an endpoint"
+    takes away: URL / HTTPS, with no username or password, and not a private or local address. / Events / deploy.started / deploy.succeeded / deploy.failed / server.offline / server.hygiene_alert / Add endpoint
+    and the same by keyboard
+  "deploy.started"
+    is ticked now
+    shows: ✓
+    and the same by keyboard
+  "deploy.succeeded"
+    is ticked now
+    shows: ✓
+    and the same by keyboard
+  "deploy.failed"
+    is ticked now
+    shows: ✓
+    and the same by keyboard
+  "server.offline"
+    is ticked now
+    shows: ✓
+    and the same by keyboard
+  "server.hygiene_alert"
+    is ticked now
+    shows: ✓
+    and the same by keyboard
+  "Add endpoint" [a person's: Weft POSTs the team's deploy and server events to this address, signed with a secret shown once.]
+    shows: Choose at least one event.
+    and the same by keyboard
+team-storage
+  "Connect a bucket"
+    shows: Endpoint / AWS S3, DigitalOcean Spaces, Cloudflare R2, Backblaze B2 or MinIO. / Bucket / Bucket region / auto for R2. / Access key id / Secret access key / Kept sealed, and never shown again. / Advanced: Weft keeps everything under weft/ in the bucket / The policy the key needs / Connect the bucket
+      in it, "Advanced: Weft keeps everything under weft/ in the bucket" sends nothing
+      in it, "The policy the key needs" sends nothing
+      in it, "Connect the bucket" sends PUT /v1/storage {"endpoint":"https://s3.walk.example.edu","region":"pressed","bucket":"pressed","prefix":"weft","access_key_id":"pressed","secret_access_key":"pressed"}
+    and the same by keyboard
+team-plan
+  "Add a member"
+    shows: GitHub login / They sign in with GitHub, and see and change everything the team has. GitHub asks you to confirm. / Add
+      in it, "Add" sends POST /v1/auth/members login=pressed
+    and the same by keyboard
+  "Remove bu-own"
+    opens a dialog: Remove bu-own? You can no longer sign in to this team, and this browser is signed out of it on its next request. Type bu-own to confirm Cancel Remove bu-own
+      the keyboard is in it, and it is wholly on the screen
+      Escape closes it
+      filled in, "Remove bu-own" sends DELETE /v1/members/bu-own
+    and the same by keyboard
+  "Remove bu-mem"
+    opens a dialog: Remove bu-mem? bu-mem is not on the team yet, and can no longer say yes to it. Type bu-mem to confirm Cancel Remove bu-mem
+      the keyboard is in it, and it is wholly on the screen
+      Escape closes it
+      filled in, "Remove bu-mem" sends DELETE /v1/members/bu-mem
+    and the same by keyboard
+-> ok       every button of team-webhooks, team-storage, team-plan: what it opens, asks and sends, by mouse and by keyboard
+
+== every button of servers, networks, marketplace: what it opens, asks and sends, by mouse and by keyboard
+(browser) signed in as bu-own at /
+(browser) signed in as bu-own at /
+(browser) signed in as bu-own at /
+(browser) signed in as bu-own at /
+(browser) signed in as bu-own at /
+(browser) signed in as bu-own at /
+servers
+  "Add a server"
+    shows: Which kind / A server you have / Servers Weft makes in your cloud / Any Linux box Weft can reach over SSH. Weft makes it a key of its own; you add the key, then install Weft from its row. / Host / Its address or host name. / Advanced: as root, on SSH's port 22 / Connect the server
+      in it, "Advanced: as root, on SSH's port 22" sends nothing
+      in it, "Connect the server" sends POST /v1/servers {"host":"pressed","user":"pressed","port":"pressed"}
+    and the same by keyboard
+  "Change what srv_<id> takes"
+    takes away: Change
+    shows: Done / What it takes / Weft places each app only on a server that takes its kind. With a bucket connected, servers that take builds build for the others, which take each build from the bucket. / ✓ / Production apps / ✓ / Previews / ✓ / Builds / Save
+      in it, "Save what srv_<id> takes" sends PUT /v1/servers/srv_<id>/labels {"labels":"prod,preview,build"}
+    and the same by keyboard
+  "Rotate key for srv_<id>" [a person's: Changes the SSH key that lets Weft in to srv_<id>.]
+    sends POST /v1/servers/srv_<id>/rotate-key {}
+    shows: caught by the walk
+    and the same by keyboard
+  "Revoke the key for srv_<id>"
+    opens a dialog: Revoke the SSH key for srv_<id>? Weft forgets the key and takes it off the server. The agent carries on over its own connection. Install and rotate need a new key added by hand after. Type srv_<id> to confirm Cancel Revoke key
+      the keyboard is in it, and it is wholly on the screen
+      Escape closes it
+      filled in, "Revoke key" sends POST /v1/servers/srv_<id>/revoke-key {}
+    and the same by keyboard
+  "Diagnose srv_<id>"
+    downloads weft-srv_<id>-<date>.json
+    shows: Saved weft-srv_<id>-<date>.json. Send it to support: nothing in it is secret.
+    and the same by keyboard
+  "Drain srv_<id>"
+    opens a dialog: Drain srv_<id>? What draining does srv_<id> takes no new apps. Each app below moves to another of your team's servers one at a time, with no request failing. Weft refuses when an app was deployed from a folder and your team has no bucket, or when its next app fits on no other server. Stop draining at any time: apps already moved stay moved. Apps that will move atelier previews — only on this server today atelier — only on this server today It takes no new apps, and its apps move to your team's other servers one at a time, with no request failing. Weft refuses when an app was deployed from a folder and your team has no bucket, or when its next app fits on no other server. Stop draining it at any time: the apps already moved stay moved. Type srv_<id> to confirm Cancel Drain srv_<id>
+      the keyboard is in it, and it is wholly on the screen
+      Escape closes it
+      filled in, "Drain srv_<id>" sends POST /v1/servers/srv_<id>/drain {}
+    and the same by keyboard
+  "Remove srv_<id>"
+    opens a dialog: Remove srv_<id>? Hosted apps atelier previews — no other server hosts it; Weft refuses until it is drained atelier — no other server hosts it; Weft refuses until it is drained Drain it first: Weft refuses while an app still runs here, and atelier previews, atelier have no other server. Infrastructure Weft takes itself off this server (its agent, its router, every app and all they kept) and forgets the SSH key it made to reach it. The underlying machine is yours: Weft does not delete the VM or its disk. Billing Your team's Weft server count goes down by one. Any cloud bill for this machine is unchanged. Weft takes itself off the server (its agent, its router, every app and all they kept), forgets the key it made to reach it, and answers its agent no more. Weft refuses while an app runs on it. The machine itself stays. Type srv_<id> to confirm Cancel Remove srv_<id>
+      the keyboard is in it, and it is wholly on the screen
+      Escape closes it
+      filled in, "Remove srv_<id>" sends POST /v1/servers/srv_<id>/remove {}
+    and the same by keyboard
+  "Server srv_<id> Step 2 of 4 <a while> Details"
+    takes away: Details
+    shows: Hide
+      in it, "Server srv_<id> Step 2 of 4 <a while> Hide" sends nothing
+    and the same by keyboard
+  "Diagnose srv_<id>"
+    downloads weft-srv_<id>-<date>.json
+    shows: Saved weft-srv_<id>-<date>.json. Send it to support: nothing in it is secret.
+    and the same by keyboard
+  "Destroy srv_<id>"
+    opens a dialog: Destroy srv_<id>? Hosted apps Runs no apps right now. Infrastructure hetzner permanently deletes the cloud VM (droplet or equivalent) and everything on its disk. Local builds, logs and frozen snapshots on that disk are gone. It does not hold the team's edge address. Billing hetzner goes from 1 to 0 servers Weft made. At most €13.53 at the current limit. hetzner deletes the server and everything on its disk. Weft refuses while an app is still placed there. This cannot be undone. Type srv_<id> to confirm Cancel Destroy server
+      the keyboard is in it, and it is wholly on the screen
+      Escape closes it
+      filled in, "Destroy server" sends DELETE /v1/servers/srv_<id>
+    and the same by keyboard
+  "Make a server in hetzner" [a person's: Makes a server in the team's hetzner account, which bills the team for it.]
+    sends POST /v1/clouds/hetzner/servers {}
+    shows: caught by the walk
+    and the same by keyboard
+  "Change size in hetzner"
+    takes away: Change size / in hetzner
+    shows: Server size in hetzner / cx22 · €4.51 a month · 2 vCPUs · 4 GB · 40 GB disk (default) / cx32 · €8.99 a month · 4 vCPUs · 8 GB · 80 GB disk / cx42 · €17.49 a month · 8 vCPUs · 16 GB · 160 GB disk / Applies to the servers Weft makes there from now on; those already made keep their size. / Save the size / Cancel
+      in it, "Save the size" sends PUT /v1/clouds/hetzner/size {"size":"cx22"}
+    and the same by keyboard
+  "Disconnect hetzner"
+    opens a dialog: Disconnect Hetzner? Weft forgets hetzner's token and makes no more servers there. It is refused while Weft still runs servers there, or holds the edge address there. Type hetzner to confirm Cancel Disconnect hetzner
+      the keyboard is in it, and it is wholly on the screen
+      Escape closes it
+      filled in, "Disconnect hetzner" sends DELETE /v1/clouds/hetzner
+    and the same by keyboard
+  "On" [a person's: Decides whether Weft makes and removes servers in the account by itself.]
+    sends PUT /v1/clouds/hetzner/scaling {"mode":"on"}
+    is ticked now
+    shows: caught by the walk
+    and the same by keyboard
+  "Dry run" [a person's: Decides whether Weft makes and removes servers in the account by itself.]
+    sends PUT /v1/clouds/hetzner/scaling {"mode":"dry-run"}
+    is ticked now
+    shows: caught by the walk
+    and the same by keyboard
+  "Off" [a person's: Decides whether Weft makes and removes servers in the account by itself.]
+    is ticked now
+    and the same by keyboard
+  "Turn on in Hetzner" [a person's: Every app answers at one address the account holds, and Weft's names point there.]
+    sends POST /v1/edge {"cloud":"hetzner"}
+    shows: caught by the walk
+    and the same by keyboard
+  "Connect a bucket"
+    shows: Endpoint / AWS S3, DigitalOcean Spaces, Cloudflare R2, Backblaze B2 or MinIO. / Bucket / Bucket region / auto for R2. / Access key id / Secret access key / Kept sealed, and never shown again. / Advanced: Weft keeps everything under weft/ in the bucket / The policy the key needs / Connect the bucket
+      in it, "Advanced: Weft keeps everything under weft/ in the bucket" sends nothing
+      in it, "The policy the key needs" sends nothing
+      in it, "Connect the bucket" sends PUT /v1/storage {"endpoint":"https://s3.walk.example.edu","region":"pressed","bucket":"pressed","prefix":"weft","access_key_id":"pressed","secret_access_key":"pressed"}
+    and the same by keyboard
+networks
+  "New network"
+    shows: Name / Make network
+      in it, "Make network" sends POST /v1/networks {"name":"pressed"}
+    and the same by keyboard
+  "Delete attic"
+    opens a dialog: Delete the network attic? Its projects stop reaching each other through attic at once. Type attic to confirm Cancel Delete attic
+      the keyboard is in it, and it is wholly on the screen
+      Escape closes it
+      filled in, "Delete attic" sends DELETE /v1/networks/attic
+    and the same by keyboard
+  "Take out atelier from attic" [a person's: atelier and the other projects in attic stop reaching each other through it at once.]
+    sends DELETE /v1/networks/attic/projects/atelier
+    shows: caught by the walk
+    and the same by keyboard
+  "Let previews reach production" [a person's: A preview in attic whose branch another project lacks reaches that project's production.]
+    sends PUT /v1/networks/attic/previews-reach-production {"state":"on"}
+    shows: caught by the walk
+    and the same by keyboard
+marketplace
+-> ok       every button of servers, networks, marketplace: what it opens, asks and sends, by mouse and by keyboard

@@ -86,7 +86,7 @@ async fn check_in_turns<S: Stores, B: UptimeProbe + 'static>(
     let due = match state.uptime().due().await {
         Ok(due) => due,
         Err(error) => {
-            eprintln!("uptime: {error}");
+            tracing::error!(%error, "no production was checked this minute");
             return Vec::new();
         }
     };
@@ -95,7 +95,7 @@ async fn check_in_turns<S: Stores, B: UptimeProbe + 'static>(
     let taken_down: BTreeSet<ProjectId> = match state.reports.taken_down().await {
         Ok(taken_down) => taken_down.into_iter().map(|t| t.project).collect(),
         Err(error) => {
-            eprintln!("uptime: {error}");
+            tracing::error!(%error, "no production was checked this minute");
             return Vec::new();
         }
     };
@@ -145,6 +145,17 @@ fn tell<S: Stores>(state: &AppState<S>, project: &Project, change: &UptimeChange
     state.capture(&project.team, event, properties);
 }
 
+/// Says what changed at `project`'s check, or why it was not made.
+fn say(project: &Project, checked: CameTo) {
+    match checked {
+        Ok(Some(Checked { change: Some(change), .. })) => {
+            tracing::info!(name = %project.name, ?change, "a production went down or came back");
+        }
+        Ok(_) => {}
+        Err(error) => tracing::error!(name = %project.name, error, "a production was not checked"),
+    }
+}
+
 /// Checks every production a second into each minute until the process stops, saying in its log what
 /// changed.
 pub async fn run<S: Stores, B: UptimeProbe + 'static>(state: AppState<S>, probe: B) {
@@ -154,16 +165,13 @@ pub async fn run<S: Stores, B: UptimeProbe + 'static>(state: AppState<S>, probe:
         let into = state.clock.now().as_millis() % CHECK_MINUTE_MS;
         tokio::time::sleep(Duration::from_millis(CHECK_MINUTE_MS - into + 1_000)).await;
         for (project, checked) in check_in_turns(&state, &probe, &turns, &mut late).await {
-            match checked {
-                Ok(Some(Checked { change: Some(change), .. })) => {
-                    eprintln!("uptime: {}: {change:?}", project.name);
-                }
-                Ok(_) => {}
-                Err(error) => eprintln!("uptime: {}: {error}", project.name),
-            }
+            say(&project, checked);
         }
         if !late.is_empty() {
-            eprintln!("uptime: no time this minute for {} productions: first in the next", late.len());
+            tracing::warn!(
+                productions = late.len(),
+                "no time this minute for some productions: first in the next"
+            );
         }
     }
 }

@@ -1,0 +1,629 @@
+# The team's own bucket
+
+== a team with no bucket is told where its files are kept, and its blobs say to connect one
+$ weft projects create album --repo acme/album
+$   (as st-zoe)
+  Created album
+    repo    acme/album
+    root    (the repository's root)
+    branch  main
+    url     https://album-<scope>.weft.localhost
+    previews  on
+    auto-deploy  on
+    worker-only  off
+    freeze  previews after 15 idle minutes (default); production stays on (default)
+    build   (the repository's or its framework's)
+  = 0
+$ weft storage show
+$   (as st-zoe)
+  No bucket is connected: each server keeps its builds on its own disk, so an app moves to another server by building again. Connect one with `weft storage connect`.
+  = 0
+$ weft blobs list album
+$   (as st-zoe)
+  error: blobs live in the team's own bucket, and none is connected: connect one with `weft storage connect`
+  = 6
+$ weft storage disconnect
+$   (as st-zoe)
+  error: no bucket is connected: servers keep everything on disk
+  = 5
+-> ok       a team with no bucket is told where its files are kept, and its blobs say to connect one
+
+== a bucket that is not there, a wrong endpoint, a forbidden address or a missing secret are each refused with why
+> PUT http://127.0.0.1:<port>/walk-weft
+< 200
+<   access-control-allow-origin: *
+<   content-type: text/html; charset=utf-8
+<   location: /walk-weft
+<   server: Werkzeug/3.1.9 Python/3.13.18
+<   status: 200
+<   x-amzn-requestid: <id>
+$ weft storage connect --region us-east-1 --access-key-id walk-key --endpoint http://127.0.0.1:<port> --bucket not-there
+$   (as st-zoe)
+$   (given "walk-secret\n" on its input)
+  error: the bucket could not be reached: 404 NoSuchBucket: The specified bucket does not exist
+  = 3
+$ weft storage connect --region us-east-1 --access-key-id walk-key --endpoint s3.amazonaws.com --bucket walk-weft
+$   (as st-zoe)
+$   (given "walk-secret\n" on its input)
+  error: `s3.amazonaws.com` is not an S3 endpoint: give its address with https:// and no path, such as https://s3.eu-central-1.amazonaws.com
+  = 3
+$ weft storage connect --region us-east-1 --access-key-id walk-key --endpoint http://127.0.0.1:<port> --bucket walk-weft
+$   (as st-zoe)
+$   (given "" on its input)
+  error: no secret access key: set AWS_SECRET_ACCESS_KEY, or pipe it in (never on the command line)
+  = 3
+$ weft storage connect --region us-east-1 --access-key-id walk-key --endpoint ftp://127.0.0.1/ --bucket walk-weft
+$   (as st-zoe)
+$   (given "walk-secret\n" on its input)
+  error: `ftp://127.0.0.1` is not an S3 endpoint: give its address with https:// and no path, such as https://s3.eu-central-1.amazonaws.com
+  = 3
+$ weft storage policy --bucket walk-weft
+$   (as st-zoe)
+  The key Weft is given needs to write, read, delete and list in walk-weft/weft/, and nothing else. On AWS S3 or MinIO, attach this policy to it:
+
+  {
+    "Version": "<date>",
+    "Statement": [
+      {
+        "Sid": "WeftObjects",
+        "Effect": "Allow",
+        "Action": ["s3:PutObject", "s3:GetObject", "s3:DeleteObject"],
+        "Resource": "arn:aws:s3:::walk-weft/weft/*"
+      },
+      {
+        "Sid": "WeftListing",
+        "Effect": "Allow",
+        "Action": "s3:ListBucket",
+        "Resource": "arn:aws:s3:::walk-weft",
+        "Condition": { "StringLike": { "s3:prefix": ["weft/*"] } }
+      }
+    ]
+  }
+
+  Elsewhere:
+    Cloudflare R2: an API token with Object Read & Write, for walk-weft only.
+    DigitalOcean Spaces: a limited access key with Read/Write/Delete on walk-weft only.
+    Backblaze B2: an application key for walk-weft, with the file name prefix weft/, that may list, read, write and delete files.
+  = 0
+$ weft storage policy --bucket 'a"b'
+$   (as st-zoe)
+  error: `a"b` is not a bucket name: 3 to 63 lowercase letters, digits, dots and hyphens, starting and ending with a letter or digit
+  = 3
+-> ok       a bucket that is not there, a wrong endpoint, a forbidden address or a missing secret are each refused with why
+
+== connecting a bucket tries a write, a read and a delete, leaves nothing behind, and never shows the secret again
+$ weft storage connect --endpoint http://127.0.0.1:<port> --region us-east-1 --bucket walk-weft --access-key-id walk-key
+$   (as st-zoe)
+$   (given "walk-secret\n" on its input)
+  Connected walk-weft/weft/: writing, reading and deleting all worked. Servers keep each build they make there from now on.
+    endpoint     http://127.0.0.1:<port>
+    region       us-east-1
+    access key   walk-key
+  = 0
+> GET http://127.0.0.1:<port>/walk-weft?list-type=2&prefix=
+< 200
+<   access-control-allow-origin: *
+<   content-type: application/xml
+<   server: Werkzeug/3.1.9 Python/3.13.18
+<   status: 200
+<   x-amzn-requestid: <id>
+  (in short) the keys
+  
+$ weft --json storage show
+$   (as st-zoe)
+  {
+   "bucket": {
+    "endpoint": "http://127.0.0.1:<port>",
+    "region": "us-east-1",
+    "bucket": "walk-weft",
+    "prefix": "weft",
+    "access_key_id": "walk-key",
+    "connected_at": <ms>
+   },
+   "degraded": []
+  }
+  = 0
+-> ok       connecting a bucket tries a write, a read and a delete, leaves nothing behind, and never shows the secret again
+
+== files go straight to the bucket and come back whole; signed links open without a token, for as long as asked
+$ weft blobs put album --file avatar.txt --path avatars/ada.txt
+$   (in /tmp/weft-e2e/walk/blobs)
+$   (as st-zoe)
+  Put avatars/ada.txt (16 bytes)
+  = 0
+$ weft blobs put album --file export.bin --path exports/2026.bin
+$   (in /tmp/weft-e2e/walk/blobs)
+$   (as st-zoe)
+  Put exports/2026.bin (3 MiB)
+  = 0
+$ weft blobs list album
+$   (in /tmp/weft-e2e/walk/blobs)
+$   (as st-zoe)
+  PATH              SIZE      WRITTEN
+  avatars/ada.txt   16 bytes  <ago>
+  exports/2026.bin  3 MiB     <ago>
+  = 0
+$ weft --json blobs list album --prefix avatars/
+$   (in /tmp/weft-e2e/walk/blobs)
+$   (as st-zoe)
+  {
+   "project": "album",
+   "prefix": "avatars/",
+   "blobs": [
+    {
+     "path": "avatars/ada.txt",
+     "size": 16,
+     "modified": <ms>
+    }
+   ],
+   "more": false
+  }
+  = 0
+$ weft blobs get album --path exports/2026.bin --out copy.bin
+$   (in /tmp/weft-e2e/walk/blobs)
+$   (as st-zoe)
+  Got exports/2026.bin (3 MiB) into copy.bin
+  = 0
+$ weft blobs url album --path avatars/ada.txt --expires 60
+$   (in /tmp/weft-e2e/walk/blobs)
+$   (as st-zoe)
+  http://127.0.0.1:<port>/walk-weft/weft/blobs/prj_<id>/avatars/ada.txt?X-Amz-Algorithm=<value>&X-Amz-Credential=<value>&X-Amz-Date=<value>&X-Amz-Expires=<value>&X-Amz-SignedHeaders=<value>&X-Amz-Signature=<value>
+  = 0
+> GET http://127.0.0.1:<port>/walk-weft/weft/blobs/prj_<id>/avatars/ada.txt?X-Amz-Algorithm=<value>&X-Amz-Credential=<value>&X-Amz-Date=<value>&X-Amz-Expires=<value>&X-Amz-SignedHeaders=<value>&X-Amz-Signature=<value>
+< 200
+<   accept-ranges: bytes
+<   access-control-allow-origin: *
+<   content-type: binary/octet-stream
+<   server: Werkzeug/3.1.9 Python/3.13.18
+<   x-amzn-requestid: <id>
+  a picture of ada
+> GET http://127.0.0.1:<port>/walk-weft?list-type=2&prefix=weft%2Fblobs%2F
+< 200
+<   access-control-allow-origin: *
+<   content-type: application/xml
+<   server: Werkzeug/3.1.9 Python/3.13.18
+<   status: 200
+<   x-amzn-requestid: <id>
+  (in short) the keys
+  weft/blobs/prj_<id>/avatars/ada.txt
+  weft/blobs/prj_<id>/exports/2026.bin
+-> ok       files go straight to the bucket and come back whole; signed links open without a token, for as long as asked
+
+== a blob's path cannot climb out, a link cannot outlast a week, and what is gone is gone
+$ weft blobs url album --path ../blog/secrets.txt
+$   (as st-zoe)
+  error: `..` is not a part of a blob's path: use letters, digits, `.`, `_`, `-` and `=`, with parts separated by `/`, none empty or starting with `.`
+  = 3
+$ weft blobs url album --path a.txt --expires 604801
+$   (as st-zoe)
+  error: a signed URL lasts from <n> seconds to 7 days (<n> seconds)
+  = 3
+$ weft blobs rm album --path avatars/ada.txt
+$   (as st-zoe)
+  Removed avatars/ada.txt
+  = 0
+$ weft blobs get album --path avatars/ada.txt --out /tmp/weft-e2e/walk/blobs/gone.txt
+$   (as st-zoe)
+  error: there is no blob at avatars/ada.txt
+  = 5
+-> ok       a blob's path cannot climb out, a link cannot outlast a week, and what is gone is gone
+
+== an agent token for previews is refused the project's blobs; one for production has them
+$ weft --json tokens create --name blobs-ci --project album
+$   (as st-zoe)
+  {
+   "token": "wbt_<token>",
+   "id": "tok_<id>",
+   "name": "blobs-ci",
+   "owner": "st-zoe",
+   "project": "album",
+   "reach": "previews",
+   "created_at": <ms>,
+   "expires_at": <ms>
+  }
+  = 0
+$ weft --json tokens create --name blobs-live --project album --reach production
+$   (as st-zoe)
+  {
+   "token": "wbt_<token>",
+   "id": "tok_<id>",
+   "name": "blobs-live",
+   "owner": "st-zoe",
+   "project": "album",
+   "reach": "production",
+   "created_at": <ms>,
+   "expires_at": <ms>
+  }
+  = 0
+$ weft blobs list album
+$   (as blobs-ci)
+  error: this token reaches the previews of album only: this changes or reads production. Make a token with `--reach production` for that
+  = 4
+$ weft blobs list album
+$   (as blobs-live)
+  PATH              SIZE   WRITTEN
+  exports/2026.bin  3 MiB  <ago>
+  = 0
+$ weft storage show
+$   (as blobs-live)
+  error: an agent token cannot do this: it needs a person's token or the operator's
+  = 4
+-> ok       an agent token for previews is refused the project's blobs; one for production has them
+
+== a build is kept in the team's bucket, with nothing secret in it
+$ weft --json servers connect 127.0.0.4 --user deploy --port 2222
+$   (as st-zoe)
+  {
+   "id": "srv_<id>",
+   "ssh": "deploy@127.0.0.4:<port>",
+   "public_key": "ssh-ed25519 <key> weft@srv_<id>",
+   "add_key": "ssh -p 2222 deploy@127.0.0.4 \"mkdir -p ~/.ssh && echo 'ssh-ed25519 <key> weft@srv_<id>' >> ~/.ssh/authorized_keys\"",
+   "install": "weft servers install srv_<id>"
+  }
+  = 0
+$ weft servers install-script srv_<id>
+$   (as st-zoe)
+  (in short) a script of over a hundred lines that sets
+  WEFT_CONTROL_PLANE=http://127.0.0.1:4700
+  WEFT_SERVER_ID=srv_<id>
+  WEFT_AGENT_TOKEN=wse1.<key>
+  WEFT_DATA_DIR=/var/lib/weft
+  WEFT_RUNTIME_SOCKET=/run/weft-runtime/socket
+  WEFT_DATA_DIR=/var/lib/weft
+  WEFT_ROUTER_LISTEN=0.0.0.0:$http_port
+  WEFT_ROUTER_TLS_LISTEN=0.0.0.0:$https_port
+  = 0
+$ weft env set album SECRET_WORD
+$   (as st-zoe)
+$   (given "swordfish-9041" on its input)
+  Set SECRET_WORD for production and preview on album.
+  It applies from the next deploy.
+  = 0
+$ weft --json deploy album
+$   (as st-zoe)
+  {
+   "id": "rev_<id>",
+   "branch": "main",
+   "status": "building",
+   "production": false,
+   "url": "https://main--album-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy main",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+> GET http://album-<scope>.weft.localhost/a
+>   (to 127.0.0.4:8080)
+< 200
+<   content-type: text/plain
+  album v1 /a
+> GET http://127.0.0.1:<port>/walk-weft/weft/images/prj_<id>/rev_<id>.tar.gz
+< 403
+<   access-control-allow-origin: *
+<   content-type: text/html; charset=utf-8
+<   server: Werkzeug/3.1.9 Python/3.13.18
+<   x-amzn-requestid: <id>
+> GET http://127.0.0.1:<port>/walk-weft/weft/images/prj_<id>/rev_<id>.tar.gz?X-Amz-Algorithm=<value>&X-Amz-Credential=<value>&X-Amz-Date=<value>&X-Amz-Expires=<value>&X-Amz-SignedHeaders=<value>&X-Amz-Signature=<value>
+< 200
+<   accept-ranges: bytes
+<   access-control-allow-origin: *
+<   content-type: binary/octet-stream
+<   server: Werkzeug/3.1.9 Python/3.13.18
+<   x-amzn-requestid: <id>
+  (in short) an archive
+$ tar tzf /tmp/weft-e2e/walk/image.tar.gz
+  (in short) build/package-lock.json
+  build/package.json
+  build/server.js
+  weft.json
+  = 0
+$ tar xzOf /tmp/weft-e2e/walk/image.tar.gz
+  (in short) every file's contents
+  = 0
+-> ok       a build is kept in the team's bucket, with nothing secret in it
+
+== a server that lost its disk takes the build back from the bucket, with no clone and no build
+$ weft servers install-script srv_<id>
+$   (as st-zoe)
+  (in short) a script of over a hundred lines that sets
+  WEFT_CONTROL_PLANE=http://127.0.0.1:4700
+  WEFT_SERVER_ID=srv_<id>
+  WEFT_AGENT_TOKEN=wse1.<key>
+  WEFT_DATA_DIR=/var/lib/weft
+  WEFT_RUNTIME_SOCKET=/run/weft-runtime/socket
+  WEFT_DATA_DIR=/var/lib/weft
+  WEFT_ROUTER_LISTEN=0.0.0.0:$http_port
+  WEFT_ROUTER_TLS_LISTEN=0.0.0.0:$https_port
+  = 0
+> GET http://album-<scope>.weft.localhost/b
+>   (to 127.0.0.4:8080)
+< 200
+<   content-type: text/plain
+  album v1 /b
+$ weft --json deployments list album
+$   (as st-zoe)
+  [
+   {
+    "id": "rev_<id>",
+    "branch": "main",
+    "commit": "<hash>",
+    "commit_title": "v1",
+    "status": "ready",
+    "running": {
+     "site": {
+      "kind": "server",
+      "command": "npm run start",
+      "framework": "node"
+     },
+     "toolchain": {
+      "node": "22.24.0"
+     }
+    },
+    "production": true,
+    "url": "https://album-<scope>.weft.localhost",
+    "created_at": <ms>,
+    "app": {
+     "state": "running",
+     "server": "srv_<id>"
+    },
+    "timeline": {
+     "kind": "deploy",
+     "title": "Deploy main",
+     "steps": [
+      {
+       "id": "clone",
+       "name": "Clone",
+       "state": "complete"
+      },
+      {
+       "id": "build",
+       "name": "Build",
+       "state": "complete"
+      },
+      {
+       "id": "health",
+       "name": "Health check",
+       "state": "complete"
+      },
+      {
+       "id": "cutover",
+       "name": "Cutover",
+       "state": "complete"
+      }
+     ],
+     "started_at": <ms>,
+     "current_index": 3
+    }
+   }
+  ]
+  = 0
+-> ok       a server that lost its disk takes the build back from the bucket, with no clone and no build
+
+== what someone else puts in the build's place in the bucket is never run: it is built again from its commit, and the log says why
+> PUT http://127.0.0.1:<port>/walk-weft/weft/images/prj_<id>/rev_<id>.tar.gz?X-Amz-Algorithm=<value>&X-Amz-Credential=<value>&X-Amz-Date=<value>&X-Amz-Expires=<value>&X-Amz-SignedHeaders=<value>&X-Amz-Signature=<value>
+>
+> (the build, its server.js changed, 823 bytes)
+< 200
+<   access-control-allow-origin: *
+<   content-type: text/html; charset=utf-8
+<   server: Werkzeug/3.1.9 Python/3.13.18
+<   x-amzn-requestid: <id>
+$ weft servers install-script srv_<id>
+$   (as st-zoe)
+  (in short) a script of over a hundred lines that sets
+  WEFT_CONTROL_PLANE=http://127.0.0.1:4700
+  WEFT_SERVER_ID=srv_<id>
+  WEFT_AGENT_TOKEN=wse1.<key>
+  WEFT_DATA_DIR=/var/lib/weft
+  WEFT_RUNTIME_SOCKET=/run/weft-runtime/socket
+  WEFT_DATA_DIR=/var/lib/weft
+  WEFT_ROUTER_LISTEN=0.0.0.0:$http_port
+  WEFT_ROUTER_TLS_LISTEN=0.0.0.0:$https_port
+  = 0
+> GET http://album-<scope>.weft.localhost/c
+>   (to 127.0.0.4:8080)
+< 200
+<   content-type: text/plain
+  album v1 /c
+-> ok       what someone else puts in the build's place in the bucket is never run: it is built again from its commit, and the log says why
+
+== a folder deployed by a team with a bucket goes through the bucket, and is not left there
+$ weft projects create sleeve --repo acme/sleeve
+$   (as st-zoe)
+  Created sleeve
+    repo    acme/sleeve
+    root    (the repository's root)
+    branch  main
+    url     https://sleeve-<scope>.weft.localhost
+    previews  on
+    auto-deploy  on
+    worker-only  off
+    freeze  previews after 15 idle minutes (default); production stays on (default)
+    build   (the repository's or its framework's)
+  = 0
+$ weft --json deploy sleeve --folder /tmp/weft-e2e/walk/album-folder
+$   (as st-zoe)
+  {
+   "id": "rev_<id>",
+   "branch": "main",
+   "status": "building",
+   "production": false,
+   "url": "https://main--sleeve-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy main",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+weft deploy sleeve --folder album-folder ended 0
+-> ok       a folder deployed by a team with a bucket goes through the bucket, and is not left there
+
+== a project deleted takes the folders sent for it out of the bucket, and leaves everybody else's things there
+$ weft projects create liner --repo acme/liner
+$   (as st-zoe)
+  Created liner
+    repo    acme/liner
+    root    (the repository's root)
+    branch  main
+    url     https://liner-<scope>.weft.localhost
+    previews  on
+    auto-deploy  on
+    worker-only  off
+    freeze  previews after 15 idle minutes (default); production stays on (default)
+    build   (the repository's or its framework's)
+  = 0
+$ weft --json uploads create liner --bytes 172 --sha256 <hash>
+$   (as st-zoe)
+  {
+   "id": "upl_<id>",
+   "project": "liner",
+   "place": "bucket",
+   "method": "PUT",
+   "url": "http://127.0.0.1:<port>/walk-weft/weft/uploads/prj_<id>/upl_<id>.tar.gz?X-Amz-Algorithm=<value>&X-Amz-Credential=<value>&X-Amz-Date=<value>&X-Amz-Expires=<value>&X-Amz-SignedHeaders=<value>&X-Amz-Signature=<value>",
+   "bytes": 172,
+   "expires_at": <ms>
+  }
+  = 0
+> PUT http://127.0.0.1:<port>/walk-weft/weft/uploads/prj_<id>/upl_<id>.tar.gz?X-Amz-Algorithm=<value>&X-Amz-Credential=<value>&X-Amz-Date=<value>&X-Amz-Expires=<value>&X-Amz-SignedHeaders=<value>&X-Amz-Signature=<value>
+>   content-type: application/gzip
+>
+> (a folder, never deployed, 172 bytes)
+< 200
+<   access-control-allow-origin: *
+<   content-type: text/html; charset=utf-8
+<   server: Werkzeug/3.1.9 Python/3.13.18
+<   x-amzn-requestid: <id>
+> GET http://127.0.0.1:<port>/walk-weft?list-type=2&prefix=
+< 200
+<   access-control-allow-origin: *
+<   content-type: application/xml
+<   server: Werkzeug/3.1.9 Python/3.13.18
+<   status: 200
+<   x-amzn-requestid: <id>
+  (in short) the keys
+  weft/blobs/prj_<id>/exports/2026.bin
+  weft/cache/prj_<id>/production.tar.gz
+  weft/images/prj_<id>/rev_<id>.tar.gz
+  weft/images/prj_<id>/rev_<id>.tar.gz
+  weft/uploads/prj_<id>/upl_<id>.tar.gz
+> GET http://127.0.0.1:<port>/walk-weft?list-type=2&prefix=weft%2Fuploads%2F
+< 200
+<   access-control-allow-origin: *
+<   content-type: application/xml
+<   server: Werkzeug/3.1.9 Python/3.13.18
+<   status: 200
+<   x-amzn-requestid: <id>
+  (in short) the keys
+  weft/uploads/prj_<id>/upl_<id>.tar.gz
+$ weft projects delete liner
+$   (as st-zoe)
+  Deleted liner. Its deployments, variables and domains are gone, its apps stop within seconds, and its servers get their memory back. Builds, caches and files it kept in a bucket of the team's own stay there.
+  = 0
+> GET http://127.0.0.1:<port>/walk-weft?list-type=2&prefix=
+< 200
+<   access-control-allow-origin: *
+<   content-type: application/xml
+<   server: Werkzeug/3.1.9 Python/3.13.18
+<   status: 200
+<   x-amzn-requestid: <id>
+  (in short) the keys
+  weft/blobs/prj_<id>/exports/2026.bin
+  weft/cache/prj_<id>/production.tar.gz
+  weft/images/prj_<id>/rev_<id>.tar.gz
+  weft/images/prj_<id>/rev_<id>.tar.gz
+-> ok       a project deleted takes the folders sent for it out of the bucket, and leaves everybody else's things there
+
+== disconnecting leaves what is in the bucket where it is, and the app serving
+> GET http://127.0.0.1:<port>/walk-weft?list-type=2&prefix=
+< 200
+<   access-control-allow-origin: *
+<   content-type: application/xml
+<   server: Werkzeug/3.1.9 Python/3.13.18
+<   status: 200
+<   x-amzn-requestid: <id>
+  (in short) the keys
+  weft/blobs/prj_<id>/exports/2026.bin
+  weft/cache/prj_<id>/production.tar.gz
+  weft/images/prj_<id>/rev_<id>.tar.gz
+  weft/images/prj_<id>/rev_<id>.tar.gz
+$ weft storage disconnect
+$   (as st-zoe)
+  Disconnected the bucket: servers keep new builds on their own disk. What is in it stays there.
+  = 0
+$ weft storage disconnect
+$   (as st-zoe)
+  error: no bucket is connected: servers keep everything on disk
+  = 5
+> GET http://127.0.0.1:<port>/walk-weft?list-type=2&prefix=
+< 200
+<   access-control-allow-origin: *
+<   content-type: application/xml
+<   server: Werkzeug/3.1.9 Python/3.13.18
+<   status: 200
+<   x-amzn-requestid: <id>
+  (in short) the keys
+  weft/blobs/prj_<id>/exports/2026.bin
+  weft/cache/prj_<id>/production.tar.gz
+  weft/images/prj_<id>/rev_<id>.tar.gz
+  weft/images/prj_<id>/rev_<id>.tar.gz
+> GET http://album-<scope>.weft.localhost/
+>   (to 127.0.0.4:8080)
+< 200
+<   content-type: text/plain
+  album v1 /
+-> ok       disconnecting leaves what is in the bucket where it is, and the app serving

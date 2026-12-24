@@ -6,8 +6,9 @@
 #
 # 1. The cargo-nextest CI uses, where `cargo nextest` finds it: the ready-made release, held to the checksum below.
 # 2. main's compiled dependencies as this checkout's `target` (decision 0253), so a build compiles only our own crates:
-#    the file tools/lib/warm-name.sh names, unpacked only when .github/workflows/warm.yml made it on main. It is the
-#    session of specs/tla/WarmDependencies.tla, and specs/tla/WarmCheckout.tla has several runs in one checkout.
+#    the file tools/lib/warm-name.sh names, unpacked only when .github/workflows/warm.yml made it on main, which the
+#    bundle beside it proves: it asks GitHub's API nothing and needs no login. It is the session of
+#    specs/tla/WarmDependencies.tla, and specs/tla/WarmCheckout.tla has several runs in one checkout.
 #
 # It can be a Claude cloud environment's setup script, which runs as root before a session starts: so the first needs no
 # checkout around it, both together never take five minutes, after which what a setup script did is not kept, and it
@@ -22,6 +23,12 @@ cargo-nextest 0.9.154 aarch64 991bd6d0abb41769429936b95e3ae3f925e61a6098cc205d73
 # Each part runs in a shell of its own, which `say` ends.
 say() { echo "warm: $1"; exit 0; }
 why() { tail -n 1 "$work/why"; }
+
+# `fetch <seconds> <to> <address>`. curl gives up a little earlier by itself, because only then it says what went wrong.
+fetch() {
+  timeout "$1" curl -fsSL --connect-timeout 10 --max-time $(($1 - 5)) --retry 3 --retry-max-time $(($1 / 2)) -o "$2" "$3" \
+    2>"$work/why" || { [ $? != 124 ] || echo "$1 seconds were not enough" >"$work/why"; return 1; }
+}
 
 nextest() (
   trap 'rm -rf "$work" "$half"' EXIT
@@ -39,10 +46,8 @@ nextest() (
   if is_pinned "$at"; then say "$name $release is already in ${at%/*}"; fi
 
   work=$(mktemp -d) || say "no temporary folder could be made: $name $release was not installed"
-  timeout 120 curl -fsSL --connect-timeout 10 --retry 3 -o "$work/archive" "https://github.com/$address" 2>"$work/why" || {
-    [ $? != 124 ] || echo "two minutes were not enough" >"$work/why"
+  fetch 120 "$work/archive" "https://github.com/$address" ||
     say "$name $release could not be downloaded, and was not installed: $(why)"
-  }
   got=$(sha256sum "$work/archive" | cut -d' ' -f1)
   [ "$got" = "$sum" ] || say "$name $release has another checksum, $got and not $sum: it was not installed"
 
@@ -72,17 +77,15 @@ dependencies() (
 
   name=$("$tree/tools/lib/warm-name.sh" 2>"$work/why") || say "the dependencies have no name here: $(why)"
   from=https://github.com/Weftsh/weft/releases/download/warm-dependencies/$name
-  timeout 90 curl -fsSL --connect-timeout 10 --retry 3 -o "$work/archive" "$from" 2>"$work/why" || {
-    [ $? != 124 ] || echo "90 seconds were not enough" >"$work/why"
+  fetch 90 "$work/archive" "$from" || {
     if grep -q ' 404$' "$work/why"; then say "main has no compiled dependencies for this machine and these manifests: $name"; fi
     say "$name could not be downloaded: $(why)"
   }
 
-  # Without --signer-workflow, what release.yml attests would do too. The hosts `gh` takes the bundle and the trusted
-  # root from by itself are refused in a session, so it is given both (docs/working/commands.md).
-  digest=$(sha256sum "$work/archive" | cut -d' ' -f1)
-  timeout 15 gh api "repos/Weftsh/weft/attestations/sha256:$digest" --jq '.attestations[].bundle' \
-    >"$work/bundle.jsonl" 2>"$work/why" || say "$name was refused, no attestation of it could be had: $(why)"
+  # The bundle is there before its archive (tools/lib/warm-publish.sh). Without --signer-workflow, what release.yml
+  # attests would do too. `gh` would ask GitHub's API for the bundle, which takes a login, and Sigstore's hosts for the
+  # trusted root, which a session may not reach: it is given both (docs/working/commands.md).
+  fetch 15 "$work/bundle.jsonl" "$from.jsonl" || say "$name was refused, no attestation of it could be had: $(why)"
   timeout 15 gh attestation verify "$work/archive" --repo Weftsh/weft --bundle "$work/bundle.jsonl" \
     --custom-trusted-root "$tree/tools/lib/sigstore-trusted-root.jsonl" \
     --signer-workflow Weftsh/weft/.github/workflows/warm.yml --source-ref refs/heads/main >"$work/why" 2>&1 ||

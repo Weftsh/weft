@@ -348,7 +348,7 @@ impl<S: Stores> AppState<S> {
             Some(PlanMoved::Lapsed) => "plan_lapsed",
             Some(PlanMoved::Declined) | None => return,
         };
-        self.capture(team, event, std::collections::BTreeMap::new());
+        self.capture_with_price(team, event);
     }
 }
 
@@ -362,23 +362,28 @@ pub async fn run<S: Stores>(state: AppState<S>) {
         let passed = match plan.pass(&mut reads).await {
             Ok(passed) => passed,
             Err(error) => {
-                eprintln!("billing: {error}");
+                tracing::error!(%error, "no team's plan was looked after");
                 continue;
             }
         };
         for (team, outcome) in passed {
             match outcome {
                 Ok(Passed { quantity, moved }) => {
-                    if let Some(quantity) = quantity {
-                        eprintln!("billing: {team}: quantity set to {quantity}");
-                    }
-                    if let Some(moved) = moved {
-                        eprintln!("billing: {team}: read again, its plan had {}", moved.as_str());
-                    }
+                    say(&team, quantity, moved);
                     state.capture_plan(&team, moved);
                 }
-                Err(error) => eprintln!("billing: {team}: {error}"),
+                Err(error) => tracing::error!(%team, %error, "a team's plan was not looked after"),
             }
         }
+    }
+}
+
+/// Says what a pass did for `team`: the quantity it set, and what its plan had moved to.
+fn say(team: &TeamId, quantity: Option<u64>, moved: Option<PlanMoved>) {
+    if let Some(quantity) = quantity {
+        tracing::info!(%team, quantity, "a plan's quantity was set");
+    }
+    if let Some(moved) = moved {
+        tracing::info!(%team, moved = moved.as_str(), "a plan read again had moved");
     }
 }

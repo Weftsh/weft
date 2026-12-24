@@ -39,6 +39,9 @@ const WRITES: &[(&str, &str, &str)] = &[
     // of main, over what GitHub's API answers, and no pull request's code (decision 0255).
     ("factory-restarts.yml", "again", "issues"),
     ("factory-restarts.yml", "again", "pull-requests"),
+    // Runs the failed jobs of a red CI run on main again, once, and starts the deploy after it. It runs one script of main,
+    // and nothing of the run that started it (decision 0267).
+    ("main-again.yml", "again", "actions"),
     // Puts main's compiled dependencies up in a release of their own, attested. It runs one script of main, which names
     // no other release, and nothing of a dependency (decision 0253).
     ("warm.yml", "publish", "contents"),

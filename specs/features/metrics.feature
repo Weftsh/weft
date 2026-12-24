@@ -31,6 +31,15 @@ Feature: Metrics
     Then `weft metrics shop` shows "5 requests (5 2xx, 0 3xx, 0 4xx, 0 5xx)"
     And the newest deployment's metrics show "3 requests (3 2xx, 0 3xx, 0 4xx, 0 5xx)"
 
+  Scenario: The fullest instance shows how near its memory limit an app comes
+    Given the newest deployment's app uses 84 MB of memory
+    And I ran `weft deploy shop --branch feature/login`
+    And the server took its next job
+    And the newest deployment's app uses 61 MB of memory
+    When the server takes its next turn
+    Then `weft metrics shop` shows "Fullest instance: production 84 of 512 MB, previews 61 of 256 MB"
+    And the newest deployment's metrics show "Fullest instance: previews 61 of 256 MB"
+
   Scenario: A project nothing has asked for yet says so
     When I run `weft projects create blog --repo acme/blog`
     Then `weft metrics blog` shows "Nothing counted for blog in the last 60 minutes"

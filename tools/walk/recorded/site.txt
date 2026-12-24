@@ -1,0 +1,1692 @@
+# A static site: what its visitors get
+
+== a project is made from the CLI and its first deploy goes live
+$ weft projects create pages --repo acme/pages
+  Created pages
+    repo    acme/pages
+    root    (the repository's root)
+    branch  main
+    url     https://pages-<scope>.weft.localhost
+    previews  on
+    auto-deploy  on
+    worker-only  off
+    freeze  previews after 15 idle minutes (default); production stays on (default)
+    build   (the repository's or its framework's)
+  = 0
+$ weft --json deploy pages
+  {
+   "id": "rev_<id>",
+   "branch": "main",
+   "status": "building",
+   "production": false,
+   "url": "https://main--pages-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy main",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+$ weft --json projects get pages
+  {
+   "id": "prj_<id>",
+   "name": "pages",
+   "repo": "acme/pages",
+   "production_branch": "main",
+   "branch_previews_enabled": true,
+   "auto_deploy": true,
+   "url": "https://pages-<scope>.weft.localhost",
+   "freeze": {
+    "previews": "default",
+    "production": "default",
+    "previews_after_minutes": 15,
+    "default_previews_after_minutes": 15
+   },
+   "created_at": <ms>,
+   "production": {
+    "id": "rev_<id>",
+    "branch": "main",
+    "commit": "<hash>",
+    "commit_title": "v1",
+    "status": "ready",
+    "warnings": [
+     "vercel.json: regions: ignored: autoscaling decides placement"
+    ],
+    "running": {
+     "site": {
+      "kind": "files",
+      "directory": "public"
+     }
+    },
+    "production": true,
+    "url": "https://pages-<scope>.weft.localhost",
+    "created_at": <ms>,
+    "timeline": {
+     "kind": "deploy",
+     "title": "Deploy main",
+     "steps": [
+      {
+       "id": "clone",
+       "name": "Clone",
+       "state": "complete"
+      },
+      {
+       "id": "build",
+       "name": "Build",
+       "state": "complete"
+      },
+      {
+       "id": "health",
+       "name": "Health check",
+       "state": "complete"
+      },
+      {
+       "id": "cutover",
+       "name": "Cutover",
+       "state": "complete"
+      }
+     ],
+     "started_at": <ms>,
+     "current_index": 3
+    }
+   }
+  }
+  = 0
+> GET http://pages-<scope>.weft.localhost/
+>   (to 127.0.0.1:8080)
+< 200
+<   cache-control: public, max-age=0, must-revalidate
+<   content-type: text/html; charset=utf-8
+<   x-walk: site
+  <h1>pages v1</h1>
+-> ok       a project is made from the CLI and its first deploy goes live
+
+== a deploy says which keys of vercel.json it does not apply
+$ weft deployments list pages
+    ID                    BRANCH  STATUS    URL
+  * rev_<id>  main    running   https://pages-<scope>.weft.localhost
+      warning: vercel.json: regions: ignored: autoscaling decides placement
+      runs: the router, serving the files in `public`
+  * production
+  = 0
+-> ok       a deploy says which keys of vercel.json it does not apply
+
+== clean URLs: /about serves about.html, and /about.html is sent to /about
+> GET http://pages-<scope>.weft.localhost/about
+>   (to 127.0.0.1:8080)
+< 200
+<   cache-control: public, max-age=60
+<   content-type: text/html; charset=utf-8
+<   x-frame-options: DENY
+<   x-walk: site
+  <h1>about</h1>
+> GET http://pages-<scope>.weft.localhost/about.html
+>   (to 127.0.0.1:8080)
+< 308
+<   location: /about
+<   x-walk: site
+> GET http://pages-<scope>.weft.localhost/about/
+>   (to 127.0.0.1:8080)
+< 308
+<   location: /about
+<   x-walk: site
+-> ok       clean URLs: /about serves about.html, and /about.html is sent to /about
+
+== redirects: permanent, temporary, with a status of its own, to another site, and with a parameter
+> GET http://pages-<scope>.weft.localhost/old
+>   (to 127.0.0.1:8080)
+< 308
+<   location: /about
+<   x-walk: site
+> GET http://pages-<scope>.weft.localhost/moved
+>   (to 127.0.0.1:8080)
+< 307
+<   location: /about
+<   x-walk: site
+> GET http://pages-<scope>.weft.localhost/gone
+>   (to 127.0.0.1:8080)
+< 301
+<   location: https://example.com/new
+<   x-walk: site
+> GET http://pages-<scope>.weft.localhost/posts/hello
+>   (to 127.0.0.1:8080)
+< 307
+<   location: /blog/hello
+<   x-walk: site
+> GET http://pages-<scope>.weft.localhost/old?from=mail
+>   (to 127.0.0.1:8080)
+< 308
+<   location: /about
+<   x-walk: site
+-> ok       redirects: permanent, temporary, with a status of its own, to another site, and with a parameter
+
+== conditions: a redirect only with a query, and one only without a cookie
+> GET http://pages-<scope>.weft.localhost/team?lang=de
+>   (to 127.0.0.1:8080)
+< 307
+<   location: /de/team
+<   x-walk: site
+> GET http://pages-<scope>.weft.localhost/team?lang=es
+>   (to 127.0.0.1:8080)
+< 404
+<   content-type: text/html; charset=utf-8
+<   x-walk: site
+  <h1>nothing here</h1>
+> GET http://pages-<scope>.weft.localhost/private
+>   (to 127.0.0.1:8080)
+< 307
+<   location: /about
+<   x-walk: site
+> GET http://pages-<scope>.weft.localhost/private
+>   (to 127.0.0.1:8080)
+>   cookie: member=<value>
+< 200
+<   cache-control: public, max-age=0, must-revalidate
+<   content-type: text/html; charset=utf-8
+<   x-walk: site
+  <h1>members</h1>
+-> ok       conditions: a redirect only with a query, and one only without a cookie
+
+== rewrites to a path answer there without a redirect, and with a header asked for only where it is sent
+> GET http://pages-<scope>.weft.localhost/docs/any/page
+>   (to 127.0.0.1:8080)
+< 200
+<   cache-control: public, max-age=0, must-revalidate
+<   content-type: text/html; charset=utf-8
+<   vary: Accept-Encoding
+<   x-walk: site
+  <h1>guide</h1>
+  <p>line 0 of a page worth compressing</p>
+  <p>line 1 of a page worth compressing</p>
+  <p>line 2 of a page worth compressing</p>
+  <p>line 3 of a page worth compressing</p>
+  <p>line 4 of a page worth compressing</p>
+  <p>line 5 of a page worth compressing</p>
+  <p>line 6 of a page worth compressing</p>
+  <p>line 7 of a page worth compressing</p>
+  <p>line 8 of a page worth compressing</p>
+  <p>line 9 of a page worth compressing</p>
+  <p>line 10 of a page worth compressing</p>
+  <p>line 11 of a page worth compressing</p>
+  <p>line 12 of a page worth compressing</p>
+  <p>line 13 of a page worth compressing</p>
+  <p>line 14 of a page worth compressing</p>
+  <p>line 15 of a page worth compressing</p>
+  <p>line 16 of a page worth compressing</p>
+  <p>line 17 of a page worth compressing</p>
+  <p>line 18 of a page worth compressing</p>
+  <p>line 19 of a page worth compressing</p>
+  <p>line 20 of a page worth compressing</p>
+  <p>line 21 of a page worth compressing</p>
+  <p>line 22 of a page worth compressing</p>
+  <p>line 23 of a page worth compressing</p>
+  <p>line 24 of a page worth compressing</p>
+  <p>line 25 of a page worth compressing</p>
+  <p>line 26 of a page worth compressing</p>
+  <p>line 27 of a page worth compressing</p>
+  <p>line 28 of a page worth compressing</p>
+  <p>line 29 of a page worth compressing</p>
+  <p>line 30 of a page worth compressing</p>
+  <p>line 31 of a page worth compressing</p>
+  <p>line 32 of a page worth compressing</p>
+  <p>line 33 of a page worth compressing</p>
+  <p>line 34 of a page worth compressing</p>
+  <p>line 35 of a page worth compressing</p>
+  <p>line 36 of a page worth compressing</p>
+  <p>line 37 of a page worth compressing</p>
+  <p>line 38 of a page worth compressing</p>
+  <p>line 39 of a page worth compressing</p>
+  <p>line 40 of a page worth compressing</p>
+  <p>line 41 of a page worth compressing</p>
+  <p>line 42 of a page worth compressing</p>
+  <p>line 43 of a page worth compressing</p>
+  <p>line 44 of a page worth compressing</p>
+  <p>line 45 of a page worth compressing</p>
+  <p>line 46 of a page worth compressing</p>
+  <p>line 47 of a page worth compressing</p>
+  <p>line 48 of a page worth compressing</p>
+  <p>line 49 of a page worth compressing</p>
+  <p>line 50 of a page worth compressing</p>
+  <p>line 51 of a page worth compressing</p>
+  <p>line 52 of a page worth compressing</p>
+  <p>line 53 of a page worth compressing</p>
+  <p>line 54 of a page worth compressing</p>
+  <p>line 55 of a page worth compressing</p>
+  <p>line 56 of a page worth compressing</p>
+  <p>line 57 of a page worth compressing</p>
+  <p>line 58 of a page worth compressing</p>
+  <p>line 59 of a page worth compressing</p>
+  <p>line 60 of a page worth compressing</p>
+  <p>line 61 of a page worth compressing</p>
+  <p>line 62 of a page worth compressing</p>
+  <p>line 63 of a page worth compressing</p>
+  <p>line 64 of a page worth compressing</p>
+  <p>line 65 of a page worth compressing</p>
+  <p>line 66 of a page worth compressing</p>
+  <p>line 67 of a page worth compressing</p>
+  <p>line 68 of a page worth compressing</p>
+  <p>line 69 of a page worth compressing</p>
+  <p>line 70 of a page worth compressing</p>
+  <p>line 71 of a page worth compressing</p>
+  <p>line 72 of a page worth compressing</p>
+  <p>line 73 of a page worth compressing</p>
+  <p>line 74 of a page worth compressing</p>
+  <p>line 75 of a page worth compressing</p>
+  <p>line 76 of a page worth compressing</p>
+  <p>line 77 of a page worth compressing</p>
+  <p>line 78 of a page worth compressing</p>
+  <p>line 79 of a page worth compressing</p>
+  <p>line 80 of a page worth compressing</p>
+  <p>line 81 of a page worth compressing</p>
+  <p>line 82 of a page worth compressing</p>
+  <p>line 83 of a page worth compressing</p>
+  <p>line 84 of a page worth compressing</p>
+  <p>line 85 of a page worth compressing</p>
+  <p>line 86 of a page worth compressing</p>
+  <p>line 87 of a page worth compressing</p>
+  <p>line 88 of a page worth compressing</p>
+  <p>line 89 of a page worth compressing</p>
+  <p>line 90 of a page worth compressing</p>
+  <p>line 91 of a page worth compressing</p>
+  <p>line 92 of a page worth compressing</p>
+  <p>line 93 of a page worth compressing</p>
+  <p>line 94 of a page worth compressing</p>
+  <p>line 95 of a page worth compressing</p>
+  <p>line 96 of a page worth compressing</p>
+  <p>line 97 of a page worth compressing</p>
+  <p>line 98 of a page worth compressing</p>
+  <p>line 99 of a page worth compressing</p>
+  <p>line 100 of a page worth compressing</p>
+  <p>line 101 of a page worth compressing</p>
+  <p>line 102 of a page worth compressing</p>
+  <p>line 103 of a page worth compressing</p>
+  <p>line 104 of a page worth compressing</p>
+  <p>line 105 of a page worth compressing</p>
+  <p>line 106 of a page worth compressing</p>
+  <p>line 107 of a page worth compressing</p>
+  <p>line 108 of a page worth compressing</p>
+  <p>line 109 of a page worth compressing</p>
+  <p>line 110 of a page worth compressing</p>
+  <p>line 111 of a page worth compressing</p>
+  <p>line 112 of a page worth compressing</p>
+  <p>line 113 of a page worth compressing</p>
+  <p>line 114 of a page worth compressing</p>
+  <p>line 115 of a page worth compressing</p>
+  <p>line 116 of a page worth compressing</p>
+  <p>line 117 of a page worth compressing</p>
+  <p>line 118 of a page worth compressing</p>
+  <p>line 119 of a page worth compressing</p>
+  <p>line 120 of a page worth compressing</p>
+  <p>line 121 of a page worth compressing</p>
+  <p>line 122 of a page worth compressing</p>
+  <p>line 123 of a page worth compressing</p>
+  <p>line 124 of a page worth compressing</p>
+  <p>line 125 of a page worth compressing</p>
+  <p>line 126 of a page worth compressing</p>
+  <p>line 127 of a page worth compressing</p>
+  <p>line 128 of a page worth compressing</p>
+  <p>line 129 of a page worth compressing</p>
+  <p>line 130 of a page worth compressing</p>
+  <p>line 131 of a page worth compressing</p>
+  <p>line 132 of a page worth compressing</p>
+  <p>line 133 of a page worth compressing</p>
+  <p>line 134 of a page worth compressing</p>
+  <p>line 135 of a page worth compressing</p>
+  <p>line 136 of a page worth compressing</p>
+  <p>line 137 of a page worth compressing</p>
+  <p>line 138 of a page worth compressing</p>
+  <p>line 139 of a page worth compressing</p>
+  <p>line 140 of a page worth compressing</p>
+  <p>line 141 of a page worth compressing</p>
+  <p>line 142 of a page worth compressing</p>
+  <p>line 143 of a page worth compressing</p>
+  <p>line 144 of a page worth compressing</p>
+  <p>line 145 of a page worth compressing</p>
+  <p>line 146 of a page worth compressing</p>
+  <p>line 147 of a page worth compressing</p>
+  <p>line 148 of a page worth compressing</p>
+  <p>line 149 of a page worth compressing</p>
+  <p>line 150 of a page worth compressing</p>
+  <p>line 151 of a page worth compressing</p>
+  <p>line 152 of a page worth compressing</p>
+  <p>line 153 of a page worth compressing</p>
+  <p>line 154 of a page worth compressing</p>
+  <p>line 155 of a page worth compressing</p>
+  <p>line 156 of a page worth compressing</p>
+  <p>line 157 of a page worth compressing</p>
+  <p>line 158 of a page worth compressing</p>
+  <p>line 159 of a page worth compressing</p>
+  <p>line 160 of a page worth compressing</p>
+  <p>line 161 of a page worth compressing</p>
+  <p>line 162 of a page worth compressing</p>
+  <p>line 163 of a page worth compressing</p>
+  <p>line 164 of a page worth compressing</p>
+  <p>line 165 of a page worth compressing</p>
+  <p>line 166 of a page worth compressing</p>
+  <p>line 167 of a page worth compressing</p>
+  <p>line 168 of a page worth compressing</p>
+  <p>line 169 of a page worth compressing</p>
+  <p>line 170 of a page worth compressing</p>
+  <p>line 171 of a page worth compressing</p>
+  <p>line 172 of a page worth compressing</p>
+  <p>line 173 of a page worth compressing</p>
+  <p>line 174 of a page worth compressing</p>
+  <p>line 175 of a page worth compressing</p>
+  <p>line 176 of a page worth compressing</p>
+  <p>line 177 of a page worth compressing</p>
+  <p>line 178 of a page worth compressing</p>
+  <p>line 179 of a page worth compressing</p>
+  <p>line 180 of a page worth compressing</p>
+  <p>line 181 of a page worth compressing</p>
+  <p>line 182 of a page worth compressing</p>
+  <p>line 183 of a page worth compressing</p>
+  (and more)
+> GET http://pages-<scope>.weft.localhost/hello/ada
+>   (to 127.0.0.1:8080)
+< 200
+<   cache-control: public, max-age=0, must-revalidate
+<   content-type: text/html; charset=utf-8
+<   x-walk: site
+  <h1>about</h1>
+> GET http://pages-<scope>.weft.localhost/beta
+>   (to 127.0.0.1:8080)
+>   x-beta: yes
+< 200
+<   cache-control: public, max-age=0, must-revalidate
+<   content-type: text/html; charset=utf-8
+<   vary: Accept-Encoding
+<   x-walk: site
+  <h1>guide</h1>
+  <p>line 0 of a page worth compressing</p>
+  <p>line 1 of a page worth compressing</p>
+  <p>line 2 of a page worth compressing</p>
+  <p>line 3 of a page worth compressing</p>
+  <p>line 4 of a page worth compressing</p>
+  <p>line 5 of a page worth compressing</p>
+  <p>line 6 of a page worth compressing</p>
+  <p>line 7 of a page worth compressing</p>
+  <p>line 8 of a page worth compressing</p>
+  <p>line 9 of a page worth compressing</p>
+  <p>line 10 of a page worth compressing</p>
+  <p>line 11 of a page worth compressing</p>
+  <p>line 12 of a page worth compressing</p>
+  <p>line 13 of a page worth compressing</p>
+  <p>line 14 of a page worth compressing</p>
+  <p>line 15 of a page worth compressing</p>
+  <p>line 16 of a page worth compressing</p>
+  <p>line 17 of a page worth compressing</p>
+  <p>line 18 of a page worth compressing</p>
+  <p>line 19 of a page worth compressing</p>
+  <p>line 20 of a page worth compressing</p>
+  <p>line 21 of a page worth compressing</p>
+  <p>line 22 of a page worth compressing</p>
+  <p>line 23 of a page worth compressing</p>
+  <p>line 24 of a page worth compressing</p>
+  <p>line 25 of a page worth compressing</p>
+  <p>line 26 of a page worth compressing</p>
+  <p>line 27 of a page worth compressing</p>
+  <p>line 28 of a page worth compressing</p>
+  <p>line 29 of a page worth compressing</p>
+  <p>line 30 of a page worth compressing</p>
+  <p>line 31 of a page worth compressing</p>
+  <p>line 32 of a page worth compressing</p>
+  <p>line 33 of a page worth compressing</p>
+  <p>line 34 of a page worth compressing</p>
+  <p>line 35 of a page worth compressing</p>
+  <p>line 36 of a page worth compressing</p>
+  <p>line 37 of a page worth compressing</p>
+  <p>line 38 of a page worth compressing</p>
+  <p>line 39 of a page worth compressing</p>
+  <p>line 40 of a page worth compressing</p>
+  <p>line 41 of a page worth compressing</p>
+  <p>line 42 of a page worth compressing</p>
+  <p>line 43 of a page worth compressing</p>
+  <p>line 44 of a page worth compressing</p>
+  <p>line 45 of a page worth compressing</p>
+  <p>line 46 of a page worth compressing</p>
+  <p>line 47 of a page worth compressing</p>
+  <p>line 48 of a page worth compressing</p>
+  <p>line 49 of a page worth compressing</p>
+  <p>line 50 of a page worth compressing</p>
+  <p>line 51 of a page worth compressing</p>
+  <p>line 52 of a page worth compressing</p>
+  <p>line 53 of a page worth compressing</p>
+  <p>line 54 of a page worth compressing</p>
+  <p>line 55 of a page worth compressing</p>
+  <p>line 56 of a page worth compressing</p>
+  <p>line 57 of a page worth compressing</p>
+  <p>line 58 of a page worth compressing</p>
+  <p>line 59 of a page worth compressing</p>
+  <p>line 60 of a page worth compressing</p>
+  <p>line 61 of a page worth compressing</p>
+  <p>line 62 of a page worth compressing</p>
+  <p>line 63 of a page worth compressing</p>
+  <p>line 64 of a page worth compressing</p>
+  <p>line 65 of a page worth compressing</p>
+  <p>line 66 of a page worth compressing</p>
+  <p>line 67 of a page worth compressing</p>
+  <p>line 68 of a page worth compressing</p>
+  <p>line 69 of a page worth compressing</p>
+  <p>line 70 of a page worth compressing</p>
+  <p>line 71 of a page worth compressing</p>
+  <p>line 72 of a page worth compressing</p>
+  <p>line 73 of a page worth compressing</p>
+  <p>line 74 of a page worth compressing</p>
+  <p>line 75 of a page worth compressing</p>
+  <p>line 76 of a page worth compressing</p>
+  <p>line 77 of a page worth compressing</p>
+  <p>line 78 of a page worth compressing</p>
+  <p>line 79 of a page worth compressing</p>
+  <p>line 80 of a page worth compressing</p>
+  <p>line 81 of a page worth compressing</p>
+  <p>line 82 of a page worth compressing</p>
+  <p>line 83 of a page worth compressing</p>
+  <p>line 84 of a page worth compressing</p>
+  <p>line 85 of a page worth compressing</p>
+  <p>line 86 of a page worth compressing</p>
+  <p>line 87 of a page worth compressing</p>
+  <p>line 88 of a page worth compressing</p>
+  <p>line 89 of a page worth compressing</p>
+  <p>line 90 of a page worth compressing</p>
+  <p>line 91 of a page worth compressing</p>
+  <p>line 92 of a page worth compressing</p>
+  <p>line 93 of a page worth compressing</p>
+  <p>line 94 of a page worth compressing</p>
+  <p>line 95 of a page worth compressing</p>
+  <p>line 96 of a page worth compressing</p>
+  <p>line 97 of a page worth compressing</p>
+  <p>line 98 of a page worth compressing</p>
+  <p>line 99 of a page worth compressing</p>
+  <p>line 100 of a page worth compressing</p>
+  <p>line 101 of a page worth compressing</p>
+  <p>line 102 of a page worth compressing</p>
+  <p>line 103 of a page worth compressing</p>
+  <p>line 104 of a page worth compressing</p>
+  <p>line 105 of a page worth compressing</p>
+  <p>line 106 of a page worth compressing</p>
+  <p>line 107 of a page worth compressing</p>
+  <p>line 108 of a page worth compressing</p>
+  <p>line 109 of a page worth compressing</p>
+  <p>line 110 of a page worth compressing</p>
+  <p>line 111 of a page worth compressing</p>
+  <p>line 112 of a page worth compressing</p>
+  <p>line 113 of a page worth compressing</p>
+  <p>line 114 of a page worth compressing</p>
+  <p>line 115 of a page worth compressing</p>
+  <p>line 116 of a page worth compressing</p>
+  <p>line 117 of a page worth compressing</p>
+  <p>line 118 of a page worth compressing</p>
+  <p>line 119 of a page worth compressing</p>
+  <p>line 120 of a page worth compressing</p>
+  <p>line 121 of a page worth compressing</p>
+  <p>line 122 of a page worth compressing</p>
+  <p>line 123 of a page worth compressing</p>
+  <p>line 124 of a page worth compressing</p>
+  <p>line 125 of a page worth compressing</p>
+  <p>line 126 of a page worth compressing</p>
+  <p>line 127 of a page worth compressing</p>
+  <p>line 128 of a page worth compressing</p>
+  <p>line 129 of a page worth compressing</p>
+  <p>line 130 of a page worth compressing</p>
+  <p>line 131 of a page worth compressing</p>
+  <p>line 132 of a page worth compressing</p>
+  <p>line 133 of a page worth compressing</p>
+  <p>line 134 of a page worth compressing</p>
+  <p>line 135 of a page worth compressing</p>
+  <p>line 136 of a page worth compressing</p>
+  <p>line 137 of a page worth compressing</p>
+  <p>line 138 of a page worth compressing</p>
+  <p>line 139 of a page worth compressing</p>
+  <p>line 140 of a page worth compressing</p>
+  <p>line 141 of a page worth compressing</p>
+  <p>line 142 of a page worth compressing</p>
+  <p>line 143 of a page worth compressing</p>
+  <p>line 144 of a page worth compressing</p>
+  <p>line 145 of a page worth compressing</p>
+  <p>line 146 of a page worth compressing</p>
+  <p>line 147 of a page worth compressing</p>
+  <p>line 148 of a page worth compressing</p>
+  <p>line 149 of a page worth compressing</p>
+  <p>line 150 of a page worth compressing</p>
+  <p>line 151 of a page worth compressing</p>
+  <p>line 152 of a page worth compressing</p>
+  <p>line 153 of a page worth compressing</p>
+  <p>line 154 of a page worth compressing</p>
+  <p>line 155 of a page worth compressing</p>
+  <p>line 156 of a page worth compressing</p>
+  <p>line 157 of a page worth compressing</p>
+  <p>line 158 of a page worth compressing</p>
+  <p>line 159 of a page worth compressing</p>
+  <p>line 160 of a page worth compressing</p>
+  <p>line 161 of a page worth compressing</p>
+  <p>line 162 of a page worth compressing</p>
+  <p>line 163 of a page worth compressing</p>
+  <p>line 164 of a page worth compressing</p>
+  <p>line 165 of a page worth compressing</p>
+  <p>line 166 of a page worth compressing</p>
+  <p>line 167 of a page worth compressing</p>
+  <p>line 168 of a page worth compressing</p>
+  <p>line 169 of a page worth compressing</p>
+  <p>line 170 of a page worth compressing</p>
+  <p>line 171 of a page worth compressing</p>
+  <p>line 172 of a page worth compressing</p>
+  <p>line 173 of a page worth compressing</p>
+  <p>line 174 of a page worth compressing</p>
+  <p>line 175 of a page worth compressing</p>
+  <p>line 176 of a page worth compressing</p>
+  <p>line 177 of a page worth compressing</p>
+  <p>line 178 of a page worth compressing</p>
+  <p>line 179 of a page worth compressing</p>
+  <p>line 180 of a page worth compressing</p>
+  <p>line 181 of a page worth compressing</p>
+  <p>line 182 of a page worth compressing</p>
+  <p>line 183 of a page worth compressing</p>
+  (and more)
+> GET http://pages-<scope>.weft.localhost/beta
+>   (to 127.0.0.1:8080)
+< 404
+<   content-type: text/html; charset=utf-8
+<   x-walk: site
+  <h1>nothing here</h1>
+-> ok       rewrites to a path answer there without a redirect, and with a header asked for only where it is sent
+
+== a rewrite to another site is passed on there
+> GET http://pages-<scope>.weft.localhost/outside/page
+>   (to 127.0.0.1:8080)
+< 502
+<   content-type: text/plain; charset=utf-8
+<   x-walk: site
+  Rewrites to other hosts are not supported on Weft yet.
+-> known    a rewrite to another site is passed on there: known broken on main: the router answers 502 "Rewrites to other hosts are not supported on Weft yet." (bins/router/src/routed.rs); a PRD gap, as Vercel proxies them [answered 502 Rewrites to other hosts are not supported on Weft yet.]
+
+== a header rule with a condition sets its header only when the condition holds
+> GET http://pages-<scope>.weft.localhost/guide?print=1
+>   (to 127.0.0.1:8080)
+< 200
+<   cache-control: public, max-age=0, must-revalidate
+<   content-type: text/html; charset=utf-8
+<   vary: Accept-Encoding
+<   x-print: 1
+<   x-walk: site
+  <h1>guide</h1>
+  <p>line 0 of a page worth compressing</p>
+  <p>line 1 of a page worth compressing</p>
+  <p>line 2 of a page worth compressing</p>
+  <p>line 3 of a page worth compressing</p>
+  <p>line 4 of a page worth compressing</p>
+  <p>line 5 of a page worth compressing</p>
+  <p>line 6 of a page worth compressing</p>
+  <p>line 7 of a page worth compressing</p>
+  <p>line 8 of a page worth compressing</p>
+  <p>line 9 of a page worth compressing</p>
+  <p>line 10 of a page worth compressing</p>
+  <p>line 11 of a page worth compressing</p>
+  <p>line 12 of a page worth compressing</p>
+  <p>line 13 of a page worth compressing</p>
+  <p>line 14 of a page worth compressing</p>
+  <p>line 15 of a page worth compressing</p>
+  <p>line 16 of a page worth compressing</p>
+  <p>line 17 of a page worth compressing</p>
+  <p>line 18 of a page worth compressing</p>
+  <p>line 19 of a page worth compressing</p>
+  <p>line 20 of a page worth compressing</p>
+  <p>line 21 of a page worth compressing</p>
+  <p>line 22 of a page worth compressing</p>
+  <p>line 23 of a page worth compressing</p>
+  <p>line 24 of a page worth compressing</p>
+  <p>line 25 of a page worth compressing</p>
+  <p>line 26 of a page worth compressing</p>
+  <p>line 27 of a page worth compressing</p>
+  <p>line 28 of a page worth compressing</p>
+  <p>line 29 of a page worth compressing</p>
+  <p>line 30 of a page worth compressing</p>
+  <p>line 31 of a page worth compressing</p>
+  <p>line 32 of a page worth compressing</p>
+  <p>line 33 of a page worth compressing</p>
+  <p>line 34 of a page worth compressing</p>
+  <p>line 35 of a page worth compressing</p>
+  <p>line 36 of a page worth compressing</p>
+  <p>line 37 of a page worth compressing</p>
+  <p>line 38 of a page worth compressing</p>
+  <p>line 39 of a page worth compressing</p>
+  <p>line 40 of a page worth compressing</p>
+  <p>line 41 of a page worth compressing</p>
+  <p>line 42 of a page worth compressing</p>
+  <p>line 43 of a page worth compressing</p>
+  <p>line 44 of a page worth compressing</p>
+  <p>line 45 of a page worth compressing</p>
+  <p>line 46 of a page worth compressing</p>
+  <p>line 47 of a page worth compressing</p>
+  <p>line 48 of a page worth compressing</p>
+  <p>line 49 of a page worth compressing</p>
+  <p>line 50 of a page worth compressing</p>
+  <p>line 51 of a page worth compressing</p>
+  <p>line 52 of a page worth compressing</p>
+  <p>line 53 of a page worth compressing</p>
+  <p>line 54 of a page worth compressing</p>
+  <p>line 55 of a page worth compressing</p>
+  <p>line 56 of a page worth compressing</p>
+  <p>line 57 of a page worth compressing</p>
+  <p>line 58 of a page worth compressing</p>
+  <p>line 59 of a page worth compressing</p>
+  <p>line 60 of a page worth compressing</p>
+  <p>line 61 of a page worth compressing</p>
+  <p>line 62 of a page worth compressing</p>
+  <p>line 63 of a page worth compressing</p>
+  <p>line 64 of a page worth compressing</p>
+  <p>line 65 of a page worth compressing</p>
+  <p>line 66 of a page worth compressing</p>
+  <p>line 67 of a page worth compressing</p>
+  <p>line 68 of a page worth compressing</p>
+  <p>line 69 of a page worth compressing</p>
+  <p>line 70 of a page worth compressing</p>
+  <p>line 71 of a page worth compressing</p>
+  <p>line 72 of a page worth compressing</p>
+  <p>line 73 of a page worth compressing</p>
+  <p>line 74 of a page worth compressing</p>
+  <p>line 75 of a page worth compressing</p>
+  <p>line 76 of a page worth compressing</p>
+  <p>line 77 of a page worth compressing</p>
+  <p>line 78 of a page worth compressing</p>
+  <p>line 79 of a page worth compressing</p>
+  <p>line 80 of a page worth compressing</p>
+  <p>line 81 of a page worth compressing</p>
+  <p>line 82 of a page worth compressing</p>
+  <p>line 83 of a page worth compressing</p>
+  <p>line 84 of a page worth compressing</p>
+  <p>line 85 of a page worth compressing</p>
+  <p>line 86 of a page worth compressing</p>
+  <p>line 87 of a page worth compressing</p>
+  <p>line 88 of a page worth compressing</p>
+  <p>line 89 of a page worth compressing</p>
+  <p>line 90 of a page worth compressing</p>
+  <p>line 91 of a page worth compressing</p>
+  <p>line 92 of a page worth compressing</p>
+  <p>line 93 of a page worth compressing</p>
+  <p>line 94 of a page worth compressing</p>
+  <p>line 95 of a page worth compressing</p>
+  <p>line 96 of a page worth compressing</p>
+  <p>line 97 of a page worth compressing</p>
+  <p>line 98 of a page worth compressing</p>
+  <p>line 99 of a page worth compressing</p>
+  <p>line 100 of a page worth compressing</p>
+  <p>line 101 of a page worth compressing</p>
+  <p>line 102 of a page worth compressing</p>
+  <p>line 103 of a page worth compressing</p>
+  <p>line 104 of a page worth compressing</p>
+  <p>line 105 of a page worth compressing</p>
+  <p>line 106 of a page worth compressing</p>
+  <p>line 107 of a page worth compressing</p>
+  <p>line 108 of a page worth compressing</p>
+  <p>line 109 of a page worth compressing</p>
+  <p>line 110 of a page worth compressing</p>
+  <p>line 111 of a page worth compressing</p>
+  <p>line 112 of a page worth compressing</p>
+  <p>line 113 of a page worth compressing</p>
+  <p>line 114 of a page worth compressing</p>
+  <p>line 115 of a page worth compressing</p>
+  <p>line 116 of a page worth compressing</p>
+  <p>line 117 of a page worth compressing</p>
+  <p>line 118 of a page worth compressing</p>
+  <p>line 119 of a page worth compressing</p>
+  <p>line 120 of a page worth compressing</p>
+  <p>line 121 of a page worth compressing</p>
+  <p>line 122 of a page worth compressing</p>
+  <p>line 123 of a page worth compressing</p>
+  <p>line 124 of a page worth compressing</p>
+  <p>line 125 of a page worth compressing</p>
+  <p>line 126 of a page worth compressing</p>
+  <p>line 127 of a page worth compressing</p>
+  <p>line 128 of a page worth compressing</p>
+  <p>line 129 of a page worth compressing</p>
+  <p>line 130 of a page worth compressing</p>
+  <p>line 131 of a page worth compressing</p>
+  <p>line 132 of a page worth compressing</p>
+  <p>line 133 of a page worth compressing</p>
+  <p>line 134 of a page worth compressing</p>
+  <p>line 135 of a page worth compressing</p>
+  <p>line 136 of a page worth compressing</p>
+  <p>line 137 of a page worth compressing</p>
+  <p>line 138 of a page worth compressing</p>
+  <p>line 139 of a page worth compressing</p>
+  <p>line 140 of a page worth compressing</p>
+  <p>line 141 of a page worth compressing</p>
+  <p>line 142 of a page worth compressing</p>
+  <p>line 143 of a page worth compressing</p>
+  <p>line 144 of a page worth compressing</p>
+  <p>line 145 of a page worth compressing</p>
+  <p>line 146 of a page worth compressing</p>
+  <p>line 147 of a page worth compressing</p>
+  <p>line 148 of a page worth compressing</p>
+  <p>line 149 of a page worth compressing</p>
+  <p>line 150 of a page worth compressing</p>
+  <p>line 151 of a page worth compressing</p>
+  <p>line 152 of a page worth compressing</p>
+  <p>line 153 of a page worth compressing</p>
+  <p>line 154 of a page worth compressing</p>
+  <p>line 155 of a page worth compressing</p>
+  <p>line 156 of a page worth compressing</p>
+  <p>line 157 of a page worth compressing</p>
+  <p>line 158 of a page worth compressing</p>
+  <p>line 159 of a page worth compressing</p>
+  <p>line 160 of a page worth compressing</p>
+  <p>line 161 of a page worth compressing</p>
+  <p>line 162 of a page worth compressing</p>
+  <p>line 163 of a page worth compressing</p>
+  <p>line 164 of a page worth compressing</p>
+  <p>line 165 of a page worth compressing</p>
+  <p>line 166 of a page worth compressing</p>
+  <p>line 167 of a page worth compressing</p>
+  <p>line 168 of a page worth compressing</p>
+  <p>line 169 of a page worth compressing</p>
+  <p>line 170 of a page worth compressing</p>
+  <p>line 171 of a page worth compressing</p>
+  <p>line 172 of a page worth compressing</p>
+  <p>line 173 of a page worth compressing</p>
+  <p>line 174 of a page worth compressing</p>
+  <p>line 175 of a page worth compressing</p>
+  <p>line 176 of a page worth compressing</p>
+  <p>line 177 of a page worth compressing</p>
+  <p>line 178 of a page worth compressing</p>
+  <p>line 179 of a page worth compressing</p>
+  <p>line 180 of a page worth compressing</p>
+  <p>line 181 of a page worth compressing</p>
+  <p>line 182 of a page worth compressing</p>
+  <p>line 183 of a page worth compressing</p>
+  (and more)
+> GET http://pages-<scope>.weft.localhost/guide
+>   (to 127.0.0.1:8080)
+< 200
+<   cache-control: public, max-age=0, must-revalidate
+<   content-type: text/html; charset=utf-8
+<   vary: Accept-Encoding
+<   x-walk: site
+  <h1>guide</h1>
+  <p>line 0 of a page worth compressing</p>
+  <p>line 1 of a page worth compressing</p>
+  <p>line 2 of a page worth compressing</p>
+  <p>line 3 of a page worth compressing</p>
+  <p>line 4 of a page worth compressing</p>
+  <p>line 5 of a page worth compressing</p>
+  <p>line 6 of a page worth compressing</p>
+  <p>line 7 of a page worth compressing</p>
+  <p>line 8 of a page worth compressing</p>
+  <p>line 9 of a page worth compressing</p>
+  <p>line 10 of a page worth compressing</p>
+  <p>line 11 of a page worth compressing</p>
+  <p>line 12 of a page worth compressing</p>
+  <p>line 13 of a page worth compressing</p>
+  <p>line 14 of a page worth compressing</p>
+  <p>line 15 of a page worth compressing</p>
+  <p>line 16 of a page worth compressing</p>
+  <p>line 17 of a page worth compressing</p>
+  <p>line 18 of a page worth compressing</p>
+  <p>line 19 of a page worth compressing</p>
+  <p>line 20 of a page worth compressing</p>
+  <p>line 21 of a page worth compressing</p>
+  <p>line 22 of a page worth compressing</p>
+  <p>line 23 of a page worth compressing</p>
+  <p>line 24 of a page worth compressing</p>
+  <p>line 25 of a page worth compressing</p>
+  <p>line 26 of a page worth compressing</p>
+  <p>line 27 of a page worth compressing</p>
+  <p>line 28 of a page worth compressing</p>
+  <p>line 29 of a page worth compressing</p>
+  <p>line 30 of a page worth compressing</p>
+  <p>line 31 of a page worth compressing</p>
+  <p>line 32 of a page worth compressing</p>
+  <p>line 33 of a page worth compressing</p>
+  <p>line 34 of a page worth compressing</p>
+  <p>line 35 of a page worth compressing</p>
+  <p>line 36 of a page worth compressing</p>
+  <p>line 37 of a page worth compressing</p>
+  <p>line 38 of a page worth compressing</p>
+  <p>line 39 of a page worth compressing</p>
+  <p>line 40 of a page worth compressing</p>
+  <p>line 41 of a page worth compressing</p>
+  <p>line 42 of a page worth compressing</p>
+  <p>line 43 of a page worth compressing</p>
+  <p>line 44 of a page worth compressing</p>
+  <p>line 45 of a page worth compressing</p>
+  <p>line 46 of a page worth compressing</p>
+  <p>line 47 of a page worth compressing</p>
+  <p>line 48 of a page worth compressing</p>
+  <p>line 49 of a page worth compressing</p>
+  <p>line 50 of a page worth compressing</p>
+  <p>line 51 of a page worth compressing</p>
+  <p>line 52 of a page worth compressing</p>
+  <p>line 53 of a page worth compressing</p>
+  <p>line 54 of a page worth compressing</p>
+  <p>line 55 of a page worth compressing</p>
+  <p>line 56 of a page worth compressing</p>
+  <p>line 57 of a page worth compressing</p>
+  <p>line 58 of a page worth compressing</p>
+  <p>line 59 of a page worth compressing</p>
+  <p>line 60 of a page worth compressing</p>
+  <p>line 61 of a page worth compressing</p>
+  <p>line 62 of a page worth compressing</p>
+  <p>line 63 of a page worth compressing</p>
+  <p>line 64 of a page worth compressing</p>
+  <p>line 65 of a page worth compressing</p>
+  <p>line 66 of a page worth compressing</p>
+  <p>line 67 of a page worth compressing</p>
+  <p>line 68 of a page worth compressing</p>
+  <p>line 69 of a page worth compressing</p>
+  <p>line 70 of a page worth compressing</p>
+  <p>line 71 of a page worth compressing</p>
+  <p>line 72 of a page worth compressing</p>
+  <p>line 73 of a page worth compressing</p>
+  <p>line 74 of a page worth compressing</p>
+  <p>line 75 of a page worth compressing</p>
+  <p>line 76 of a page worth compressing</p>
+  <p>line 77 of a page worth compressing</p>
+  <p>line 78 of a page worth compressing</p>
+  <p>line 79 of a page worth compressing</p>
+  <p>line 80 of a page worth compressing</p>
+  <p>line 81 of a page worth compressing</p>
+  <p>line 82 of a page worth compressing</p>
+  <p>line 83 of a page worth compressing</p>
+  <p>line 84 of a page worth compressing</p>
+  <p>line 85 of a page worth compressing</p>
+  <p>line 86 of a page worth compressing</p>
+  <p>line 87 of a page worth compressing</p>
+  <p>line 88 of a page worth compressing</p>
+  <p>line 89 of a page worth compressing</p>
+  <p>line 90 of a page worth compressing</p>
+  <p>line 91 of a page worth compressing</p>
+  <p>line 92 of a page worth compressing</p>
+  <p>line 93 of a page worth compressing</p>
+  <p>line 94 of a page worth compressing</p>
+  <p>line 95 of a page worth compressing</p>
+  <p>line 96 of a page worth compressing</p>
+  <p>line 97 of a page worth compressing</p>
+  <p>line 98 of a page worth compressing</p>
+  <p>line 99 of a page worth compressing</p>
+  <p>line 100 of a page worth compressing</p>
+  <p>line 101 of a page worth compressing</p>
+  <p>line 102 of a page worth compressing</p>
+  <p>line 103 of a page worth compressing</p>
+  <p>line 104 of a page worth compressing</p>
+  <p>line 105 of a page worth compressing</p>
+  <p>line 106 of a page worth compressing</p>
+  <p>line 107 of a page worth compressing</p>
+  <p>line 108 of a page worth compressing</p>
+  <p>line 109 of a page worth compressing</p>
+  <p>line 110 of a page worth compressing</p>
+  <p>line 111 of a page worth compressing</p>
+  <p>line 112 of a page worth compressing</p>
+  <p>line 113 of a page worth compressing</p>
+  <p>line 114 of a page worth compressing</p>
+  <p>line 115 of a page worth compressing</p>
+  <p>line 116 of a page worth compressing</p>
+  <p>line 117 of a page worth compressing</p>
+  <p>line 118 of a page worth compressing</p>
+  <p>line 119 of a page worth compressing</p>
+  <p>line 120 of a page worth compressing</p>
+  <p>line 121 of a page worth compressing</p>
+  <p>line 122 of a page worth compressing</p>
+  <p>line 123 of a page worth compressing</p>
+  <p>line 124 of a page worth compressing</p>
+  <p>line 125 of a page worth compressing</p>
+  <p>line 126 of a page worth compressing</p>
+  <p>line 127 of a page worth compressing</p>
+  <p>line 128 of a page worth compressing</p>
+  <p>line 129 of a page worth compressing</p>
+  <p>line 130 of a page worth compressing</p>
+  <p>line 131 of a page worth compressing</p>
+  <p>line 132 of a page worth compressing</p>
+  <p>line 133 of a page worth compressing</p>
+  <p>line 134 of a page worth compressing</p>
+  <p>line 135 of a page worth compressing</p>
+  <p>line 136 of a page worth compressing</p>
+  <p>line 137 of a page worth compressing</p>
+  <p>line 138 of a page worth compressing</p>
+  <p>line 139 of a page worth compressing</p>
+  <p>line 140 of a page worth compressing</p>
+  <p>line 141 of a page worth compressing</p>
+  <p>line 142 of a page worth compressing</p>
+  <p>line 143 of a page worth compressing</p>
+  <p>line 144 of a page worth compressing</p>
+  <p>line 145 of a page worth compressing</p>
+  <p>line 146 of a page worth compressing</p>
+  <p>line 147 of a page worth compressing</p>
+  <p>line 148 of a page worth compressing</p>
+  <p>line 149 of a page worth compressing</p>
+  <p>line 150 of a page worth compressing</p>
+  <p>line 151 of a page worth compressing</p>
+  <p>line 152 of a page worth compressing</p>
+  <p>line 153 of a page worth compressing</p>
+  <p>line 154 of a page worth compressing</p>
+  <p>line 155 of a page worth compressing</p>
+  <p>line 156 of a page worth compressing</p>
+  <p>line 157 of a page worth compressing</p>
+  <p>line 158 of a page worth compressing</p>
+  <p>line 159 of a page worth compressing</p>
+  <p>line 160 of a page worth compressing</p>
+  <p>line 161 of a page worth compressing</p>
+  <p>line 162 of a page worth compressing</p>
+  <p>line 163 of a page worth compressing</p>
+  <p>line 164 of a page worth compressing</p>
+  <p>line 165 of a page worth compressing</p>
+  <p>line 166 of a page worth compressing</p>
+  <p>line 167 of a page worth compressing</p>
+  <p>line 168 of a page worth compressing</p>
+  <p>line 169 of a page worth compressing</p>
+  <p>line 170 of a page worth compressing</p>
+  <p>line 171 of a page worth compressing</p>
+  <p>line 172 of a page worth compressing</p>
+  <p>line 173 of a page worth compressing</p>
+  <p>line 174 of a page worth compressing</p>
+  <p>line 175 of a page worth compressing</p>
+  <p>line 176 of a page worth compressing</p>
+  <p>line 177 of a page worth compressing</p>
+  <p>line 178 of a page worth compressing</p>
+  <p>line 179 of a page worth compressing</p>
+  <p>line 180 of a page worth compressing</p>
+  <p>line 181 of a page worth compressing</p>
+  <p>line 182 of a page worth compressing</p>
+  <p>line 183 of a page worth compressing</p>
+  (and more)
+-> ok       a header rule with a condition sets its header only when the condition holds
+
+== a path with no file gets the site's own 404 page
+> GET http://pages-<scope>.weft.localhost/nothing/here
+>   (to 127.0.0.1:8080)
+< 404
+<   content-type: text/html; charset=utf-8
+<   x-walk: site
+  <h1>nothing here</h1>
+-> ok       a path with no file gets the site's own 404 page
+
+== files outside the output are never served, whatever the path says
+> GET pages-<scope>.weft.localhost/secret.txt
+< 404
+<h1>nothing here</h1>
+> GET pages-<scope>.weft.localhost/vercel.json
+< 404
+<h1>nothing here</h1>
+> GET pages-<scope>.weft.localhost/../vercel.json
+< 404
+<h1>nothing here</h1>
+> GET pages-<scope>.weft.localhost/%2e%2e/vercel.json
+< 404
+<h1>nothing here</h1>
+> GET pages-<scope>.weft.localhost/..%2fvercel.json
+< 404
+<h1>nothing here</h1>
+> GET pages-<scope>.weft.localhost/%2e%2e%2f%2e%2e%2f%2e%2e%2fetc%2fpasswd
+< 404
+<h1>nothing here</h1>
+> GET pages-<scope>.weft.localhost/.git/config
+< 404
+<h1>nothing here</h1>
+> GET pages-<scope>.weft.localhost/%00
+< 404
+<h1>nothing here</h1>
+-> ok       files outside the output are never served, whatever the path says
+
+== HEAD answers as GET does, with no body
+> HEAD http://pages-<scope>.weft.localhost/about
+>   (to 127.0.0.1:8080)
+< 200
+<   cache-control: public, max-age=60
+<   content-type: text/html; charset=utf-8
+<   x-frame-options: DENY
+<   x-walk: site
+> GET http://pages-<scope>.weft.localhost/about
+>   (to 127.0.0.1:8080)
+< 200
+<   cache-control: public, max-age=60
+<   content-type: text/html; charset=utf-8
+<   x-frame-options: DENY
+<   x-walk: site
+  <h1>about</h1>
+-> ok       HEAD answers as GET does, with no body
+
+== a browser that has a page already is answered 304
+> GET http://pages-<scope>.weft.localhost/about
+>   (to 127.0.0.1:8080)
+< 200
+<   cache-control: public, max-age=60
+<   content-type: text/html; charset=utf-8
+<   x-frame-options: DENY
+<   x-walk: site
+  <h1>about</h1>
+> GET http://pages-<scope>.weft.localhost/about
+>   (to 127.0.0.1:8080)
+>   if-none-match: "f-<hex>"
+< 304
+<   cache-control: public, max-age=60
+<   content-type: text/html; charset=utf-8
+<   x-frame-options: DENY
+<   x-walk: site
+-> ok       a browser that has a page already is answered 304
+
+== text is compressed for browsers that take gzip, and only for them
+> GET http://pages-<scope>.weft.localhost/guide
+>   (to 127.0.0.1:8080)
+>   accept-encoding: gzip, br
+< 200
+<   cache-control: public, max-age=0, must-revalidate
+<   content-encoding: gzip
+<   content-type: text/html; charset=utf-8
+<   vary: Accept-Encoding
+<   x-walk: site
+  (1115 bytes)
+> GET http://pages-<scope>.weft.localhost/guide
+>   (to 127.0.0.1:8080)
+< 200
+<   cache-control: public, max-age=0, must-revalidate
+<   content-type: text/html; charset=utf-8
+<   vary: Accept-Encoding
+<   x-walk: site
+  <h1>guide</h1>
+  <p>line 0 of a page worth compressing</p>
+  <p>line 1 of a page worth compressing</p>
+  <p>line 2 of a page worth compressing</p>
+  <p>line 3 of a page worth compressing</p>
+  <p>line 4 of a page worth compressing</p>
+  <p>line 5 of a page worth compressing</p>
+  <p>line 6 of a page worth compressing</p>
+  <p>line 7 of a page worth compressing</p>
+  <p>line 8 of a page worth compressing</p>
+  <p>line 9 of a page worth compressing</p>
+  <p>line 10 of a page worth compressing</p>
+  <p>line 11 of a page worth compressing</p>
+  <p>line 12 of a page worth compressing</p>
+  <p>line 13 of a page worth compressing</p>
+  <p>line 14 of a page worth compressing</p>
+  <p>line 15 of a page worth compressing</p>
+  <p>line 16 of a page worth compressing</p>
+  <p>line 17 of a page worth compressing</p>
+  <p>line 18 of a page worth compressing</p>
+  <p>line 19 of a page worth compressing</p>
+  <p>line 20 of a page worth compressing</p>
+  <p>line 21 of a page worth compressing</p>
+  <p>line 22 of a page worth compressing</p>
+  <p>line 23 of a page worth compressing</p>
+  <p>line 24 of a page worth compressing</p>
+  <p>line 25 of a page worth compressing</p>
+  <p>line 26 of a page worth compressing</p>
+  <p>line 27 of a page worth compressing</p>
+  <p>line 28 of a page worth compressing</p>
+  <p>line 29 of a page worth compressing</p>
+  <p>line 30 of a page worth compressing</p>
+  <p>line 31 of a page worth compressing</p>
+  <p>line 32 of a page worth compressing</p>
+  <p>line 33 of a page worth compressing</p>
+  <p>line 34 of a page worth compressing</p>
+  <p>line 35 of a page worth compressing</p>
+  <p>line 36 of a page worth compressing</p>
+  <p>line 37 of a page worth compressing</p>
+  <p>line 38 of a page worth compressing</p>
+  <p>line 39 of a page worth compressing</p>
+  <p>line 40 of a page worth compressing</p>
+  <p>line 41 of a page worth compressing</p>
+  <p>line 42 of a page worth compressing</p>
+  <p>line 43 of a page worth compressing</p>
+  <p>line 44 of a page worth compressing</p>
+  <p>line 45 of a page worth compressing</p>
+  <p>line 46 of a page worth compressing</p>
+  <p>line 47 of a page worth compressing</p>
+  <p>line 48 of a page worth compressing</p>
+  <p>line 49 of a page worth compressing</p>
+  <p>line 50 of a page worth compressing</p>
+  <p>line 51 of a page worth compressing</p>
+  <p>line 52 of a page worth compressing</p>
+  <p>line 53 of a page worth compressing</p>
+  <p>line 54 of a page worth compressing</p>
+  <p>line 55 of a page worth compressing</p>
+  <p>line 56 of a page worth compressing</p>
+  <p>line 57 of a page worth compressing</p>
+  <p>line 58 of a page worth compressing</p>
+  <p>line 59 of a page worth compressing</p>
+  <p>line 60 of a page worth compressing</p>
+  <p>line 61 of a page worth compressing</p>
+  <p>line 62 of a page worth compressing</p>
+  <p>line 63 of a page worth compressing</p>
+  <p>line 64 of a page worth compressing</p>
+  <p>line 65 of a page worth compressing</p>
+  <p>line 66 of a page worth compressing</p>
+  <p>line 67 of a page worth compressing</p>
+  <p>line 68 of a page worth compressing</p>
+  <p>line 69 of a page worth compressing</p>
+  <p>line 70 of a page worth compressing</p>
+  <p>line 71 of a page worth compressing</p>
+  <p>line 72 of a page worth compressing</p>
+  <p>line 73 of a page worth compressing</p>
+  <p>line 74 of a page worth compressing</p>
+  <p>line 75 of a page worth compressing</p>
+  <p>line 76 of a page worth compressing</p>
+  <p>line 77 of a page worth compressing</p>
+  <p>line 78 of a page worth compressing</p>
+  <p>line 79 of a page worth compressing</p>
+  <p>line 80 of a page worth compressing</p>
+  <p>line 81 of a page worth compressing</p>
+  <p>line 82 of a page worth compressing</p>
+  <p>line 83 of a page worth compressing</p>
+  <p>line 84 of a page worth compressing</p>
+  <p>line 85 of a page worth compressing</p>
+  <p>line 86 of a page worth compressing</p>
+  <p>line 87 of a page worth compressing</p>
+  <p>line 88 of a page worth compressing</p>
+  <p>line 89 of a page worth compressing</p>
+  <p>line 90 of a page worth compressing</p>
+  <p>line 91 of a page worth compressing</p>
+  <p>line 92 of a page worth compressing</p>
+  <p>line 93 of a page worth compressing</p>
+  <p>line 94 of a page worth compressing</p>
+  <p>line 95 of a page worth compressing</p>
+  <p>line 96 of a page worth compressing</p>
+  <p>line 97 of a page worth compressing</p>
+  <p>line 98 of a page worth compressing</p>
+  <p>line 99 of a page worth compressing</p>
+  <p>line 100 of a page worth compressing</p>
+  <p>line 101 of a page worth compressing</p>
+  <p>line 102 of a page worth compressing</p>
+  <p>line 103 of a page worth compressing</p>
+  <p>line 104 of a page worth compressing</p>
+  <p>line 105 of a page worth compressing</p>
+  <p>line 106 of a page worth compressing</p>
+  <p>line 107 of a page worth compressing</p>
+  <p>line 108 of a page worth compressing</p>
+  <p>line 109 of a page worth compressing</p>
+  <p>line 110 of a page worth compressing</p>
+  <p>line 111 of a page worth compressing</p>
+  <p>line 112 of a page worth compressing</p>
+  <p>line 113 of a page worth compressing</p>
+  <p>line 114 of a page worth compressing</p>
+  <p>line 115 of a page worth compressing</p>
+  <p>line 116 of a page worth compressing</p>
+  <p>line 117 of a page worth compressing</p>
+  <p>line 118 of a page worth compressing</p>
+  <p>line 119 of a page worth compressing</p>
+  <p>line 120 of a page worth compressing</p>
+  <p>line 121 of a page worth compressing</p>
+  <p>line 122 of a page worth compressing</p>
+  <p>line 123 of a page worth compressing</p>
+  <p>line 124 of a page worth compressing</p>
+  <p>line 125 of a page worth compressing</p>
+  <p>line 126 of a page worth compressing</p>
+  <p>line 127 of a page worth compressing</p>
+  <p>line 128 of a page worth compressing</p>
+  <p>line 129 of a page worth compressing</p>
+  <p>line 130 of a page worth compressing</p>
+  <p>line 131 of a page worth compressing</p>
+  <p>line 132 of a page worth compressing</p>
+  <p>line 133 of a page worth compressing</p>
+  <p>line 134 of a page worth compressing</p>
+  <p>line 135 of a page worth compressing</p>
+  <p>line 136 of a page worth compressing</p>
+  <p>line 137 of a page worth compressing</p>
+  <p>line 138 of a page worth compressing</p>
+  <p>line 139 of a page worth compressing</p>
+  <p>line 140 of a page worth compressing</p>
+  <p>line 141 of a page worth compressing</p>
+  <p>line 142 of a page worth compressing</p>
+  <p>line 143 of a page worth compressing</p>
+  <p>line 144 of a page worth compressing</p>
+  <p>line 145 of a page worth compressing</p>
+  <p>line 146 of a page worth compressing</p>
+  <p>line 147 of a page worth compressing</p>
+  <p>line 148 of a page worth compressing</p>
+  <p>line 149 of a page worth compressing</p>
+  <p>line 150 of a page worth compressing</p>
+  <p>line 151 of a page worth compressing</p>
+  <p>line 152 of a page worth compressing</p>
+  <p>line 153 of a page worth compressing</p>
+  <p>line 154 of a page worth compressing</p>
+  <p>line 155 of a page worth compressing</p>
+  <p>line 156 of a page worth compressing</p>
+  <p>line 157 of a page worth compressing</p>
+  <p>line 158 of a page worth compressing</p>
+  <p>line 159 of a page worth compressing</p>
+  <p>line 160 of a page worth compressing</p>
+  <p>line 161 of a page worth compressing</p>
+  <p>line 162 of a page worth compressing</p>
+  <p>line 163 of a page worth compressing</p>
+  <p>line 164 of a page worth compressing</p>
+  <p>line 165 of a page worth compressing</p>
+  <p>line 166 of a page worth compressing</p>
+  <p>line 167 of a page worth compressing</p>
+  <p>line 168 of a page worth compressing</p>
+  <p>line 169 of a page worth compressing</p>
+  <p>line 170 of a page worth compressing</p>
+  <p>line 171 of a page worth compressing</p>
+  <p>line 172 of a page worth compressing</p>
+  <p>line 173 of a page worth compressing</p>
+  <p>line 174 of a page worth compressing</p>
+  <p>line 175 of a page worth compressing</p>
+  <p>line 176 of a page worth compressing</p>
+  <p>line 177 of a page worth compressing</p>
+  <p>line 178 of a page worth compressing</p>
+  <p>line 179 of a page worth compressing</p>
+  <p>line 180 of a page worth compressing</p>
+  <p>line 181 of a page worth compressing</p>
+  <p>line 182 of a page worth compressing</p>
+  <p>line 183 of a page worth compressing</p>
+  (and more)
+-> ok       text is compressed for browsers that take gzip, and only for them
+
+== a range of a file is answered as HTTP lets it be: the part (206), or the whole file
+> GET http://pages-<scope>.weft.localhost/style.css
+>   (to 127.0.0.1:8080)
+>   range: bytes=0-9
+< 200
+<   cache-control: public, max-age=0, must-revalidate
+<   content-type: text/css; charset=utf-8
+<   vary: Accept-Encoding
+<   x-walk: site
+  body { color: red }
+  body { color: red }
+  body { color: red }
+  body { color: red }
+  body { color: red }
+  body { color: red }
+  body { color: red }
+  body { color: red }
+  body { color: red }
+  body { color: red }
+  body { color: red }
+  body { color: red }
+  body { color: red }
+  body { color: red }
+  body { color: red }
+  body { color: red }
+  body { color: red }
+  body { color: red }
+  body { color: red }
+  body { color: red }
+  body { color: red }
+  body { color: red }
+  body { color: red }
+  body { color: red }
+  body { color: red }
+  body { color: red }
+  body { color: red }
+  body { color: red }
+  body { color: red }
+  body { color: red }
+  body { color: red }
+  body { color: red }
+  body { color: red }
+  body { color: red }
+  body { color: red }
+  body { color: red }
+  body { color: red }
+  body { color: red }
+  body { color: red }
+  body { color: red }
+  body { color: red }
+  body { color: red }
+  body { color: red }
+  body { color: red }
+  body { color: red }
+  body { color: red }
+  body { color: red }
+  body { color: red }
+  body { color: red }
+  body { color: red }
+  body { color: red }
+  body { color: red }
+  body { color: red }
+  body { color: red }
+  body { color: red }
+  body { color: red }
+  body { color: red }
+  body { color: red }
+  body { color: red }
+  body { color: red }
+  body { color: red }
+  body { color: red }
+  body { color: red }
+  body { color: red }
+  body { color: red }
+  body { color: red }
+  body { color: red }
+  body { color: red }
+  body { color: red }
+  body { color: red }
+  body { color: red }
+  body { color: red }
+  body { color: red }
+  body { color: red }
+  body { color: red }
+  body { color: red }
+  body { color: red }
+  body { color: red }
+  body { color: red }
+  body { color: red }
+a range of 10 bytes answered 200, 1600 bytes
+-> ok       a range of a file is answered as HTTP lets it be: the part (206), or the whole file
+
+== /_vercel/image resizes a picture the site holds, to the sizes and formats it lists
+> GET http://pages-<scope>.weft.localhost/_vercel/image?url=%2Fphoto.png&w=64&q=75
+>   (to 127.0.0.1:8080)
+>   accept: image/webp
+< 200
+<   cache-control: public, max-age=60, must-revalidate
+<   content-type: image/webp
+<   vary: Accept
+  (160 bytes)
+> GET http://pages-<scope>.weft.localhost/_vercel/image?url=%2Fphoto.png&w=65&q=75
+>   (to 127.0.0.1:8080)
+< 400
+<   content-type: text/plain; charset=utf-8
+  w must be one of this deployment's image sizes: 64, 128
+> GET http://pages-<scope>.weft.localhost/_vercel/image?url=%2Fmissing.png&w=64&q=75
+>   (to 127.0.0.1:8080)
+< 404
+<   content-type: text/plain; charset=utf-8
+  No such image in this deployment.
+> GET http://pages-<scope>.weft.localhost/_vercel/image?url=%2Faaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.png&w=64&q=75
+>   (to 127.0.0.1:8080)
+< 400
+<   content-type: text/plain; charset=utf-8
+  url is longer than 3072 characters
+-> ok       /_vercel/image resizes a picture the site holds, to the sizes and formats it lists
+
+== /_vercel/image fetches no remote picture its patterns do not allow, and none at a private address
+> GET http://pages-<scope>.weft.localhost/_vercel/image?url=https%3A%2F%2Fevil.example.net%2Fa.png&w=64&q=75
+>   (to 127.0.0.1:8080)
+< 400
+<   content-type: text/plain; charset=utf-8
+  url is not one this deployment's images.remotePatterns or images.domains allow
+> GET http://pages-<scope>.weft.localhost/_vercel/image?url=http%3A%2F%2F127.0.0.1%3A4700%2Fhealthz&w=64&q=75
+>   (to 127.0.0.1:8080)
+< 400
+<   content-type: text/plain; charset=utf-8
+  url is not one this deployment's images.remotePatterns or images.domains allow
+> GET http://pages-<scope>.weft.localhost/_vercel/image?url=http%3A%2F%2F169.254.169.254%2Flatest%2Fmeta-data%2F&w=64&q=75
+>   (to 127.0.0.1:8080)
+< 400
+<   content-type: text/plain; charset=utf-8
+  url is not one this deployment's images.remotePatterns or images.domains allow
+> GET http://pages-<scope>.weft.localhost/_vercel/image?url=%2F%2Fevil.example.net%2Fa.png&w=64&q=75
+>   (to 127.0.0.1:8080)
+< 400
+<   content-type: text/plain; charset=utf-8
+  url is not one this deployment's images.remotePatterns or images.domains allow
+-> ok       /_vercel/image fetches no remote picture its patterns do not allow, and none at a private address
+
+== a name nobody deployed says so, and so does one with a strange Host
+> GET http://nobody.weft.localhost/
+>   (to 127.0.0.1:8080)
+< 404
+<   content-type: text/plain; charset=utf-8
+  No app is deployed at nobody.weft.localhost.
+> GET http://pages-<scope>.weft.localhost.evil.test/
+>   (to 127.0.0.1:8080)
+< 404
+<   content-type: text/plain; charset=utf-8
+  No app is deployed at pages-<scope>.weft.localhost.evil.test.
+-> ok       a name nobody deployed says so, and so does one with a strange Host
+
+== a new deploy is served in place of the last, and old pages go
+$ weft --json deploy pages
+  {
+   "id": "rev_<id>",
+   "branch": "main",
+   "status": "building",
+   "production": false,
+   "url": "https://main--pages-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy main",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+> GET http://pages-<scope>.weft.localhost/
+>   (to 127.0.0.1:8080)
+< 200
+<   cache-control: public, max-age=0, must-revalidate
+<   content-type: text/html; charset=utf-8
+<   x-walk: site
+  <h1>pages v2</h1>
+> GET http://pages-<scope>.weft.localhost/new
+>   (to 127.0.0.1:8080)
+< 200
+<   cache-control: public, max-age=0, must-revalidate
+<   content-type: text/html; charset=utf-8
+<   x-walk: site
+  <h1>new</h1>
+> GET http://pages-<scope>.weft.localhost/blog/hello
+>   (to 127.0.0.1:8080)
+< 404
+<   content-type: text/html; charset=utf-8
+<   x-walk: site
+  <h1>nothing here</h1>
+-> ok       a new deploy is served in place of the last, and old pages go
+
+== a deploy whose vercel.json cannot be read fails, says why, and leaves the site as it was
+$ weft --json deploy pages
+  {
+   "id": "rev_<id>",
+   "branch": "main",
+   "status": "building",
+   "production": false,
+   "url": "https://main--pages-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy main",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+failed: vercel.json: `redirects[0].destination` is required and must be a string
+> GET http://pages-<scope>.weft.localhost/
+>   (to 127.0.0.1:8080)
+< 200
+<   cache-control: public, max-age=0, must-revalidate
+<   content-type: text/html; charset=utf-8
+<   x-walk: site
+  <h1>pages v2</h1>
+-> ok       a deploy whose vercel.json cannot be read fails, says why, and leaves the site as it was
+
+== the repository of flow 1 (docs/e2e.md): clean URLs, a redirect, a header, an image
+$ weft projects create site --repo acme/site
+  Created site
+    repo    acme/site
+    root    (the repository's root)
+    branch  main
+    url     https://site-<scope>.weft.localhost
+    previews  on
+    auto-deploy  on
+    worker-only  off
+    freeze  previews after 15 idle minutes (default); production stays on (default)
+    build   (the repository's or its framework's)
+  = 0
+$ weft --json deploy site
+  {
+   "id": "rev_<id>",
+   "branch": "main",
+   "status": "building",
+   "production": false,
+   "url": "https://main--site-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy main",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+$ weft --json projects get site
+  {
+   "id": "prj_<id>",
+   "name": "site",
+   "repo": "acme/site",
+   "production_branch": "main",
+   "branch_previews_enabled": true,
+   "auto_deploy": true,
+   "url": "https://site-<scope>.weft.localhost",
+   "freeze": {
+    "previews": "default",
+    "production": "default",
+    "previews_after_minutes": 15,
+    "default_previews_after_minutes": 15
+   },
+   "created_at": <ms>,
+   "production": {
+    "id": "rev_<id>",
+    "branch": "main",
+    "commit": "<hash>",
+    "commit_title": "v1",
+    "status": "ready",
+    "running": {
+     "site": {
+      "kind": "files",
+      "directory": "public"
+     }
+    },
+    "production": true,
+    "url": "https://site-<scope>.weft.localhost",
+    "created_at": <ms>,
+    "timeline": {
+     "kind": "deploy",
+     "title": "Deploy main",
+     "steps": [
+      {
+       "id": "clone",
+       "name": "Clone",
+       "state": "complete"
+      },
+      {
+       "id": "build",
+       "name": "Build",
+       "state": "complete"
+      },
+      {
+       "id": "health",
+       "name": "Health check",
+       "state": "complete"
+      },
+      {
+       "id": "cutover",
+       "name": "Cutover",
+       "state": "complete"
+      }
+     ],
+     "started_at": <ms>,
+     "current_index": 3
+    }
+   }
+  }
+  = 0
+> GET http://site-<scope>.weft.localhost/
+>   (to 127.0.0.1:8080)
+< 200
+<   cache-control: public, max-age=0, must-revalidate
+<   content-type: text/html; charset=utf-8
+<   x-weft-e2e: site
+  <h1>site v1</h1>
+> GET http://site-<scope>.weft.localhost/old
+>   (to 127.0.0.1:8080)
+< 308
+<   location: /about
+<   x-weft-e2e: site
+-> ok       the repository of flow 1 (docs/e2e.md): clean URLs, a redirect, a header, an image

@@ -100,6 +100,16 @@ fn tests_xtask_for_the_code_the_walk_reads() {
     }
 }
 
+/// `parted.rs` names the test that runs the scenarios and the variable it reads. A rename there ran none of xtask's tests,
+/// and failed the next change that did.
+#[test]
+fn tests_xtask_for_the_code_that_runs_the_scenarios_in_parts() {
+    for file in ["crates/features/src/lib.rs", "crates/features/src/part.rs"] {
+        let plan = plan_for(&files(&[file]), &workspace());
+        assert!(matches!(&plan.rust, Scope::Packages(tested) if tested.contains("xtask")), "{file}");
+    }
+}
+
 #[test]
 fn every_rule_left_out_of_a_full_run_is_a_file_there_is() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");

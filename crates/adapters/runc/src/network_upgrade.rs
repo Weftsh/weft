@@ -86,8 +86,9 @@ pub(crate) fn ensure(host: &Host) -> Result<bool, String> {
     };
     let deb = format!("passt_{PACKAGE}_{arch}.deb");
     let url = format!("{mirror}/pool/universe/p/passt/{deb}");
-    eprintln!(
-        "Ubuntu 24.04's pasta drops TCP keep-alives: installing Ubuntu 26.04's {PACKAGE} (decision 0202)"
+    tracing::info!(
+        package = PACKAGE,
+        "Ubuntu 24.04's pasta drops TCP keep-alives: installing Ubuntu 26.04's (decision 0202)"
     );
     install_deb(&host.path, &url, sum, &deb)?;
     let after = version_line(&host.path)?;

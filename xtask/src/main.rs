@@ -36,6 +36,7 @@ mod migrations;
 mod mutants;
 mod orphan_kills;
 mod other_tree;
+mod parted;
 mod postgres;
 mod posthog;
 mod public_leaks;
@@ -46,6 +47,8 @@ mod scan;
 mod secret_shapes;
 mod security;
 mod semgrep;
+mod shake;
+mod shake_loops;
 mod site;
 mod site_buttons;
 mod site_cli;
@@ -58,6 +61,7 @@ mod tool_hosts;
 mod tools_lib;
 mod tools_proxy;
 mod tools_schema;
+mod unnamed_files;
 mod upgrade_wiring;
 mod web_graph;
 mod web_lint;
@@ -82,6 +86,8 @@ cargo xtask <command>
   coverage     each gated crate's own tests measured and held to its layer's floor; name crates to measure only them
   mutants      the domain's mutation score, held to 70% (hours: `--shard k/n` runs a part, `--judge dir...` judges parts)
   semgrep      Weft's Semgrep rules against their fixtures, then every file (needs .semgrep/requirements.txt's release)
+  shake        the Rust tests the change since --base (default origin/main) adds or edits, or the one `--test <name>`,
+               ten runs each beside loops that want every processor: which of them fail on a busy machine
   fuzz         every fuzz target under cargo-fuzz, five minutes each (`--time s`, or name targets; needs the pinned nightly)
   leave-behind takes every file with what looks like a credential out of the folder a failed CI job leaves as an
                artifact, and says which
@@ -119,6 +125,8 @@ fn main() -> ExitCode {
         Some("specs") => gates::specs(&root, gates::Mode::Ci),
         Some("coverage") => coverage::standalone(&root, args.get(1..).unwrap_or_default()),
         Some("mutants") => mutants::run(&root, args.get(1..).unwrap_or_default()),
+        Some("shake") => shake::run(&root, args.get(1..).unwrap_or_default()),
+        Some(shake_loops::COMMAND) => shake_loops::turn(args.get(1).map(String::as_str)),
         Some("fuzz") => fuzz::run(&root, args.get(1..).unwrap_or_default()),
         Some("build-time") => build_time::run(&root, args.get(1..).unwrap_or_default()),
         Some("leave-behind") => leave_behind::clean(&root, args.get(1).map(String::as_str)),

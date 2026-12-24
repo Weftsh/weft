@@ -1,0 +1,1155 @@
+# The keyless tools, the API's document, and writes that happen once
+
+== the control plane says it is well, and what it is
+> GET http://127.0.0.1:4700/healthz
+< 200
+<   cache-control: no-store
+<   content-type: text/plain; charset=utf-8
+<   x-content-type-options: nosniff
+  ok
+> GET http://127.0.0.1:4700/nothing-here-at-all
+>   accept: application/json
+< 404
+<   cache-control: no-cache
+<   content-security-policy: default-src 'self'; script-src 'self' 'sha256:<hash>' 'sha256:<hash>' 'sha256:<hash>' 'sha256:<hash>' 'sha256:<hash>' 'sha256:<hash>'; style-src 'self'; connect-src 'self' https://*.weft.localhost https://*.preview.weft.localhost; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: same-origin
+<   x-content-type-options: nosniff
+  (in short) a page titled "Weft", its heading "There is no page here"
+> GET http://127.0.0.1:4700/v1/nothing
+>   (as the operator)
+>   authorization: Bearer <the token of the operator>
+< 404
+<   cache-control: no-store
+<   content-type: application/json
+<   x-content-type-options: nosniff
+  {"code":"not_found","message":"no operation at /v1/nothing: `weft --help` lists them"}
+> GET http://127.0.0.1:4700/v1/projects
+>   (as nobody)
+< 401
+<   cache-control: no-store
+<   content-type: application/json
+<   x-content-type-options: nosniff
+  {
+   "code": "unauthorized",
+   "message": "send `Authorization: Bearer <token>` with a valid token: run `weft login`, or use the operator's token"
+  }
+> GET http://127.0.0.1:4700/v1/projects
+>   (as a made-up token)
+>   authorization: Bearer <the token of a made-up token>
+< 401
+<   cache-control: no-store
+<   content-type: application/json
+<   x-content-type-options: nosniff
+  {
+   "code": "unauthorized",
+   "message": "send `Authorization: Bearer <token>` with a valid token: run `weft login`, or use the operator's token"
+  }
+-> ok       the control plane says it is well, and what it is
+
+== the vercel.json checker reads every key as a deploy would
+> POST http://127.0.0.1:4700/api/tools/vercel-json-check
+>   (as anyone)
+>   content-type: application/json
+>
+> {"vercel_json":{"cleanUrls":true,"redirects":[{"source":"/a","destination":"/b"}],"functions":{"api/*.js":{"maxDuration":10}},"regions":["fra1"],"crons":[{"path":"/api/tick","schedule":"0 5 * * *"}]}}
+< 200
+<   access-control-allow-headers: content-type, x-weft-tool-source
+<   access-control-allow-methods: POST, OPTIONS
+<   access-control-allow-origin: *
+<   access-control-max-age: 86400
+<   cache-control: no-store
+<   content-type: application/json; charset=utf-8
+<   x-content-type-options: nosniff
+<   x-ratelimit-limit: 30
+<   x-ratelimit-remaining: 29
+  {
+   "supported": [
+    {
+     "path": "cleanUrls",
+     "message": "applied as Vercel documents it"
+    },
+    {
+     "path": "crons",
+     "message": "applied as Vercel documents it"
+    },
+    {
+     "path": "functions",
+     "message": "applied as Vercel documents it"
+    },
+    {
+     "path": "functions.api/*.js.maxDuration",
+     "message": "applied as Vercel documents it"
+    },
+    {
+     "path": "redirects",
+     "message": "applied as Vercel documents it"
+    }
+   ],
+   "mapped": [
+    {
+     "path": "regions",
+     "message": "ignored: autoscaling decides placement",
+     "weft": "Autoscaling places apps; there is no regions pin"
+    }
+   ],
+   "warnings": [],
+   "unsupported": [],
+   "fatal": null,
+   "grade": "A",
+   "summary": "Fully compatible (5 supported, 1 mapped to Weft equivalents).",
+   "counts": {
+    "supported": 5,
+    "mapped": 1,
+    "warnings": 0,
+    "unsupported": 0
+   },
+   "source": "agent-api"
+  }
+> POST http://127.0.0.1:4700/api/tools/vercel-json-check
+>   (as anyone)
+>   content-type: application/json
+>
+> {"vercel_json":{"redirects":"not a list"}}
+< 200
+<   access-control-allow-headers: content-type, x-weft-tool-source
+<   access-control-allow-methods: POST, OPTIONS
+<   access-control-allow-origin: *
+<   access-control-max-age: 86400
+<   cache-control: no-store
+<   content-type: application/json; charset=utf-8
+<   x-content-type-options: nosniff
+<   x-ratelimit-limit: 30
+<   x-ratelimit-remaining: 28
+  {
+   "supported": [
+    {
+     "path": "redirects",
+     "message": "applied as Vercel documents it"
+    }
+   ],
+   "mapped": [],
+   "warnings": [],
+   "unsupported": [],
+   "fatal": null,
+   "grade": "A",
+   "summary": "Fully compatible (1 supported).",
+   "counts": {
+    "supported": 1,
+    "mapped": 0,
+    "warnings": 0,
+    "unsupported": 0
+   },
+   "source": "agent-api"
+  }
+> POST http://127.0.0.1:4700/api/tools/vercel-json-check
+>   (as anyone)
+>   content-type: application/json
+>
+> {}
+< 200
+<   access-control-allow-headers: content-type, x-weft-tool-source
+<   access-control-allow-methods: POST, OPTIONS
+<   access-control-allow-origin: *
+<   access-control-max-age: 86400
+<   cache-control: no-store
+<   content-type: application/json; charset=utf-8
+<   x-content-type-options: nosniff
+<   x-ratelimit-limit: 30
+<   x-ratelimit-remaining: 27
+  {
+   "supported": [],
+   "mapped": [],
+   "warnings": [],
+   "unsupported": [],
+   "fatal": null,
+   "grade": "A",
+   "summary": "Fully compatible (empty vercel.json).",
+   "counts": {
+    "supported": 0,
+    "mapped": 0,
+    "warnings": 0,
+    "unsupported": 0
+   },
+   "source": "agent-api"
+  }
+> POST http://127.0.0.1:4700/api/tools/vercel-json-check
+>   (as anyone)
+>   content-type: application/json
+>
+> {"vercel_json":"{\"cleanUrls\": tru"}
+< 400
+<   access-control-allow-headers: content-type, x-weft-tool-source
+<   access-control-allow-methods: POST, OPTIONS
+<   access-control-allow-origin: *
+<   access-control-max-age: 86400
+<   cache-control: no-store
+<   content-type: application/json; charset=utf-8
+<   x-content-type-options: nosniff
+<   x-ratelimit-limit: 30
+<   x-ratelimit-remaining: 26
+  {
+   "error": "`vercel_json` must be valid JSON when sent as a string.",
+   "fields": {
+    "vercel_json": "invalid JSON string"
+   },
+   "schema": {
+    "description": "Pass a vercel.json object as `vercel_json`, or the whole body as the vercel.json object. A raw JSON string in `vercel_json` is also accepted.",
+    "properties": {
+     "vercel_json": {
+      "description": "A vercel.json object, or a JSON string of one",
+      "oneOf": [
+       {
+        "type": "object"
+       },
+       {
+        "type": "string"
+       }
+      ]
+     }
+    },
+    "type": "object"
+   }
+  }
+-> ok       the vercel.json checker reads every key as a deploy would
+
+== the savings, server size, domain and Dockerfile tools answer an agent with no key
+> POST http://127.0.0.1:4700/api/tools/vercel-savings
+>   (as anyone)
+>   content-type: application/json
+>
+> {"team_seats":3,"monthly_bandwidth_gb":200,"function_gb_hours":40,"function_invocations":2000000,"image_optimizations":8000,"build_minutes":120}
+< 200
+<   access-control-allow-headers: content-type, x-weft-tool-source
+<   access-control-allow-methods: POST, OPTIONS
+<   access-control-allow-origin: *
+<   access-control-max-age: 86400
+<   cache-control: no-store
+<   content-type: application/json; charset=utf-8
+<   x-content-type-options: nosniff
+<   x-ratelimit-limit: 30
+<   x-ratelimit-remaining: 29
+  {
+   "input": {
+    "team_seats": 3,
+    "monthly_bandwidth_gb": 200,
+    "function_gb_hours": 40,
+    "function_invocations": 2000000,
+    "image_optimizations": 8000,
+    "build_minutes": 120
+   },
+   "vercel": {
+    "seats_usd": 60,
+    "bandwidth_usd": 0,
+    "compute_usd": 0,
+    "images_usd": 0,
+    "builds_usd": 0,
+    "usage_credit_applied_usd": 3.45,
+    "total_usd": 60,
+    "lines": [
+     {
+      "label": "3 Pro seats × $20",
+      "amount_usd": 60
+     },
+     {
+      "label": "Bandwidth overage (0 GB)",
+      "amount_usd": 0
+     },
+     {
+      "label": "Functions (GB-hours + invocations, after credit)",
+      "amount_usd": 0
+     },
+     {
+      "label": "Image Optimization (after credit)",
+      "amount_usd": 0
+     },
+     {
+      "label": "Build minutes (after credit)",
+      "amount_usd": 0
+     }
+    ]
+   },
+   "weft": {
+    "platform_usd": 5,
+    "servers": 1,
+    "droplet": {
+     "slug": "s-2vcpu-4gb",
+     "count": 1,
+     "unit_usd": 24,
+     "total_usd": 24,
+     "rationale": "Sized from max(1, ceil(bandwidth/500GB), ceil(gb-hours/100)) → 1."
+    },
+    "total_usd": 29,
+    "lines": [
+     {
+      "label": "Weft hosted (2 servers included)",
+      "amount_usd": 5
+     },
+     {
+      "label": "1 × DigitalOcean s-2vcpu-4gb @ $24/mo",
+      "amount_usd": 24
+     }
+    ]
+   },
+   "savings": {
+    "monthly_usd": 31,
+    "annual_usd": 372,
+    "percent": 51.67
+   },
+   "rates_note": "Vercel Pro public rates (seat, Flat Rate CDN 1 TB, Fast Data Transfer overage, Fluid compute, images, $20 usage credit) vs Weft $5/mo for 2 servers + $3/extra and DigitalOcean s-2vcpu-4gb at list price.",
+   "source": "agent-api"
+  }
+> POST http://127.0.0.1:4700/api/tools/vps-size
+>   (as anyone)
+>   content-type: application/json
+>
+> {"framework":"next","productions":1,"previews":2,"monthly_bandwidth_gb":50,"database":"none"}
+< 200
+<   access-control-allow-headers: content-type, x-weft-tool-source
+<   access-control-allow-methods: POST, OPTIONS
+<   access-control-allow-origin: *
+<   access-control-max-age: 86400
+<   cache-control: no-store
+<   content-type: application/json; charset=utf-8
+<   x-content-type-options: nosniff
+<   x-ratelimit-limit: 30
+<   x-ratelimit-remaining: 29
+  {
+   "input": {
+    "framework": "next",
+    "productions": 1,
+    "previews": 2,
+    "monthly_bandwidth_gb": 50,
+    "database": "none"
+   },
+   "fit": {
+    "reserved_mb": 1024,
+    "floor_mb": 512,
+    "need_mb": 1536,
+    "rationale": "1×512 MB production + 2×256 MB preview + 512 MB free for one more production."
+   },
+   "droplet": {
+    "slug": "s-2vcpu-4gb",
+    "vcpus": 2,
+    "memory_mb": 4096,
+    "disk_gb": 80,
+    "unit_usd": 24,
+    "count": 1,
+    "total_usd": 24
+   },
+   "weft": {
+    "servers": 1,
+    "platform_usd": 5
+   },
+   "database": {
+    "kind": "none",
+    "unit_usd": 0,
+    "note": "No managed database: apps use their own."
+   },
+   "total_usd": 29,
+   "stack": {
+    "title": "Next.js on Weft",
+    "lines": [
+     "1× s-2vcpu-4gb ($24/mo)",
+     "Weft hosted ($5/mo, 2 servers included)",
+     "$29 / month"
+    ]
+   },
+   "rates_note": "Weft $5/mo for 2 servers + $3/extra; DigitalOcean Basic x86 list prices; Managed Postgres starter ~$15. Memory reserves match Weft placement (512 MB production / 256 MB preview).",
+   "source": "agent-api"
+  }
+> POST http://127.0.0.1:4700/api/tools/domain-check
+>   (as anyone)
+>   content-type: application/json
+>
+> {"domain":"www.shop.example.com"}
+< 200
+<   access-control-allow-headers: content-type, x-weft-tool-source
+<   access-control-allow-methods: POST, OPTIONS
+<   access-control-allow-origin: *
+<   access-control-max-age: 86400
+<   cache-control: no-store
+<   content-type: application/json; charset=utf-8
+<   x-content-type-options: nosniff
+<   x-ratelimit-limit: 30
+<   x-ratelimit-remaining: 29
+  {
+   "domain": "www.shop.example.com",
+   "zone": "example.com",
+   "apex": false,
+   "can_have_public_certificate": true,
+   "recommended": {
+    "dns": {
+     "type": "CNAME",
+     "name": "www.shop",
+     "zone": "example.com",
+     "value": "<project>-<scope>.weft.localhost",
+     "note": "The address your production answers at on Weft, which stays when production moves to another server. Add the domain to the project and weft domains list <project> prints this record with that address in it."
+    },
+    "caa": [
+     {
+      "tag": "issue",
+      "value": "letsencrypt.org"
+     },
+     {
+      "tag": "issuewild",
+      "value": "letsencrypt.org"
+     }
+    ]
+   },
+   "https": "Weft issues certificates with Let's Encrypt over HTTP-01 once DNS points at the server. This tool never connects to your host.",
+   "looked_up": false,
+   "source": "agent-api"
+  }
+> POST http://127.0.0.1:4700/api/tools/nextjs-dockerfile
+>   (as anyone)
+>   content-type: application/json
+>
+> {"package_manager":"pnpm","node_major":22}
+< 200
+<   access-control-allow-headers: content-type, x-weft-tool-source
+<   access-control-allow-methods: POST, OPTIONS
+<   access-control-allow-origin: *
+<   access-control-max-age: 86400
+<   cache-control: no-store
+<   content-type: application/json; charset=utf-8
+<   x-content-type-options: nosniff
+<   x-ratelimit-limit: 30
+<   x-ratelimit-remaining: 29
+  {
+   "dockerfile": "# syntax=docker/dockerfile:1\n# Generated for Weft (FSL-1.1-ALv2). Listens on PORT; Weft injects it.\nFROM node:22-alpine AS deps\nWORKDIR /app\nCOPY package.json pnpm-lock.yaml ./\nRUN corepack enable && pnpm i --frozen-lockfile\n\nFROM node:22-alpine AS builder\nWORKDIR /app\nCOPY --from=deps /app/node_modules ./node_modules\nCOPY . .\nENV NEXT_TELEMETRY_DISABLED=1\n# Requires next.config output: 'standalone' (snippet below).\nRUN corepack enable && pnpm run build\n\nFROM node:22-alpine AS runner\nWORKDIR /app\nENV NODE_ENV=production\nENV NEXT_TELEMETRY_DISABLED=1\nENV HOSTNAME=0.0.0.0\n# Weft injects PORT; pasta maps it. Default 3000 matches Next standalone.\nENV PORT=3000\nEXPOSE 3000\nCOPY --from=builder /app/public ./public\nCOPY --from=builder /app/.next/standalone ./\nCOPY --from=builder /app/.next/static ./.next/static\n# No USER (Weft ignores it). No HEALTHCHECK (Weft checks the port).\nCMD [\"node\", \"server.js\"]\n",
+   "next_config_snippet": "/** @type {import('next').NextConfig} */\nconst nextConfig = { output: 'standalone' };\nmodule.exports = nextConfig;\n",
+   "notes": [
+    "A Dockerfile in the project root makes this an image app; platform.json, vercel.json and a Procfile win over it.",
+    "Weft sets PORT; the image must listen on it (HOSTNAME=0.0.0.0).",
+    "Do not add USER or HEALTHCHECK; Weft ignores both.",
+    "Without a Dockerfile, Weft already runs Next.js with next build && next start."
+   ],
+   "source": "agent-api"
+  }
+-> ok       the savings, server size, domain and Dockerfile tools answer an agent with no key
+
+== a wrong body is refused with the shape wanted, a huge one and one that is not JSON are refused too
+> POST http://127.0.0.1:4700/api/tools/vercel-savings
+>   (as anyone)
+>   content-type: application/json
+>
+> {"team_seats":-1}
+< 400
+<   access-control-allow-headers: content-type, x-weft-tool-source
+<   access-control-allow-methods: POST, OPTIONS
+<   access-control-allow-origin: *
+<   access-control-max-age: 86400
+<   cache-control: no-store
+<   content-type: application/json; charset=utf-8
+<   x-content-type-options: nosniff
+<   x-ratelimit-limit: 30
+<   x-ratelimit-remaining: 28
+  {
+   "error": "Invalid savings input.",
+   "fields": {
+    "monthly_bandwidth_gb": "must be a number from 0 to 10000000",
+    "team_seats": "must be an integer from 1 to 10000"
+   },
+   "schema": {
+    "properties": {
+     "build_minutes": {
+      "maximum": 1000000,
+      "minimum": 0,
+      "type": "number"
+     },
+     "function_gb_hours": {
+      "maximum": 10000000,
+      "minimum": 0,
+      "type": "number"
+     },
+     "function_invocations": {
+      "maximum": 1000000000000,
+      "minimum": 0,
+      "type": "integer"
+     },
+     "image_optimizations": {
+      "maximum": 1000000000,
+      "minimum": 0,
+      "type": "integer"
+     },
+     "monthly_bandwidth_gb": {
+      "maximum": 10000000,
+      "minimum": 0,
+      "type": "number"
+     },
+     "server_count": {
+      "maximum": 10000,
+      "minimum": 1,
+      "type": "integer"
+     },
+     "team_seats": {
+      "maximum": 10000,
+      "minimum": 1,
+      "type": "integer"
+     }
+    },
+    "required": [
+     "team_seats",
+     "monthly_bandwidth_gb"
+    ],
+    "type": "object"
+   }
+  }
+> POST http://127.0.0.1:4700/api/tools/vps-size
+>   (as anyone)
+>   content-type: application/json
+>
+> {"framework":"next","productions":0}
+< 400
+<   access-control-allow-headers: content-type, x-weft-tool-source
+<   access-control-allow-methods: POST, OPTIONS
+<   access-control-allow-origin: *
+<   access-control-max-age: 86400
+<   cache-control: no-store
+<   content-type: application/json; charset=utf-8
+<   x-content-type-options: nosniff
+<   x-ratelimit-limit: 30
+<   x-ratelimit-remaining: 28
+  {
+   "error": "Invalid VPS sizing input.",
+   "fields": {
+    "productions": "must be an integer from 1 to 100"
+   },
+   "schema": {
+    "properties": {
+     "database": {
+      "enum": [
+       "none",
+       "managed-postgres"
+      ]
+     },
+     "framework": {
+      "enum": [
+       "next",
+       "node",
+       "static",
+       "dockerfile",
+       "other"
+      ]
+     },
+     "monthly_bandwidth_gb": {
+      "maximum": 10000000,
+      "minimum": 0,
+      "type": "number"
+     },
+     "previews": {
+      "maximum": 500,
+      "minimum": 0,
+      "type": "integer"
+     },
+     "productions": {
+      "maximum": 100,
+      "minimum": 1,
+      "type": "integer"
+     }
+    },
+    "required": [
+     "framework",
+     "productions"
+    ],
+    "type": "object"
+   }
+  }
+> POST http://127.0.0.1:4700/api/tools/domain-check
+>   (as anyone)
+>   content-type: application/json
+>
+> {}
+< 400
+<   access-control-allow-headers: content-type, x-weft-tool-source
+<   access-control-allow-methods: POST, OPTIONS
+<   access-control-allow-origin: *
+<   access-control-max-age: 86400
+<   cache-control: no-store
+<   content-type: application/json; charset=utf-8
+<   x-content-type-options: nosniff
+<   x-ratelimit-limit: 30
+<   x-ratelimit-remaining: 28
+  {
+   "error": "Invalid domain-check input.",
+   "fields": {
+    "domain": "must be a non-empty string ≤ 253 characters"
+   },
+   "schema": {
+    "properties": {
+     "domain": {
+      "description": "Custom hostname, e.g. www.shop.example",
+      "maxLength": 253,
+      "minLength": 1,
+      "type": "string"
+     }
+    },
+    "required": [
+     "domain"
+    ],
+    "type": "object"
+   }
+  }
+> POST http://127.0.0.1:4700/api/tools/nextjs-dockerfile
+>   (as anyone)
+>   content-type: application/json
+>
+> {"package_manager":"bower"}
+< 400
+<   access-control-allow-headers: content-type, x-weft-tool-source
+<   access-control-allow-methods: POST, OPTIONS
+<   access-control-allow-origin: *
+<   access-control-max-age: 86400
+<   cache-control: no-store
+<   content-type: application/json; charset=utf-8
+<   x-content-type-options: nosniff
+<   x-ratelimit-limit: 30
+<   x-ratelimit-remaining: 28
+  {
+   "error": "Invalid Next.js Dockerfile input.",
+   "fields": {
+    "package_manager": "must be npm, pnpm, or yarn"
+   },
+   "schema": {
+    "properties": {
+     "node_major": {
+      "default": 22,
+      "enum": [
+       20,
+       22
+      ]
+     },
+     "output": {
+      "default": "standalone",
+      "enum": [
+       "standalone"
+      ]
+     },
+     "package_manager": {
+      "default": "npm",
+      "enum": [
+       "npm",
+       "pnpm",
+       "yarn"
+      ]
+     }
+    },
+    "type": "object"
+   }
+  }
+> POST http://127.0.0.1:4700/api/tools/domain-check
+>   (as anyone)
+>   content-type: application/json
+>
+> {not json
+< 400
+<   access-control-allow-headers: content-type, x-weft-tool-source
+<   access-control-allow-methods: POST, OPTIONS
+<   access-control-allow-origin: *
+<   access-control-max-age: 86400
+<   cache-control: no-store
+<   content-type: application/json; charset=utf-8
+<   x-content-type-options: nosniff
+<   x-ratelimit-limit: 30
+<   x-ratelimit-remaining: 27
+  {
+   "error": "Body must be valid JSON.",
+   "schema": {
+    "properties": {
+     "domain": {
+      "description": "Custom hostname, e.g. www.shop.example",
+      "maxLength": 253,
+      "minLength": 1,
+      "type": "string"
+     }
+    },
+    "required": [
+     "domain"
+    ],
+    "type": "object"
+   }
+  }
+> POST http://127.0.0.1:4700/api/tools/domain-check
+>   (as anyone)
+>   content-type: application/json
+>
+> (a body, 200013 bytes)
+< 413
+<   cache-control: no-store
+<   content-type: text/plain; charset=utf-8
+<   x-content-type-options: nosniff
+<   x-ratelimit-limit: 30
+<   x-ratelimit-remaining: 26
+  Failed to buffer the request body: length limit exceeded
+> POST http://127.0.0.1:4700/api/tools/domain-check
+>   (as anyone)
+>   content-type: application/json
+>
+> {"domain":"x\"; rm -rf /; echo \""}
+< 400
+<   access-control-allow-headers: content-type, x-weft-tool-source
+<   access-control-allow-methods: POST, OPTIONS
+<   access-control-allow-origin: *
+<   access-control-max-age: 86400
+<   cache-control: no-store
+<   content-type: application/json; charset=utf-8
+<   x-content-type-options: nosniff
+<   x-ratelimit-limit: 30
+<   x-ratelimit-remaining: 25
+  {
+   "error": "`x\"; rm -rf /; echo \"` is not a domain name such as www.example.com",
+   "fields": {
+    "domain": "`x\"; rm -rf /; echo \"` is not a domain name such as www.example.com"
+   },
+   "schema": {
+    "properties": {
+     "domain": {
+      "description": "Custom hostname, e.g. www.shop.example",
+      "maxLength": 253,
+      "minLength": 1,
+      "type": "string"
+     }
+    },
+    "required": [
+     "domain"
+    ],
+    "type": "object"
+   }
+  }
+-> ok       a wrong body is refused with the shape wanted, a huge one and one that is not JSON are refused too
+
+== another site's page may call the tools, and only them
+> OPTIONS http://127.0.0.1:4700/api/tools/domain-check
+>   origin: https://weft.sh
+>   access-control-request-method: POST
+>   access-control-request-headers: content-type
+< 204
+<   access-control-allow-headers: content-type, x-weft-tool-source
+<   access-control-allow-methods: POST, OPTIONS
+<   access-control-allow-origin: *
+<   access-control-max-age: 86400
+<   cache-control: no-store
+<   x-content-type-options: nosniff
+> OPTIONS http://127.0.0.1:4700/v1/projects
+>   origin: https://evil.example
+>   access-control-request-method: GET
+>   access-control-request-headers: authorization
+< 401
+<   allow: POST,GET,HEAD
+<   cache-control: no-store
+<   content-type: application/json
+<   x-content-type-options: nosniff
+  {
+   "code": "unauthorized",
+   "message": "send `Authorization: Bearer <token>` with a valid token: run `weft login`, or use the operator's token"
+  }
+-> ok       another site's page may call the tools, and only them
+
+== the API's OpenAPI document is the one in the repository, and needs no token
+> GET http://127.0.0.1:4700/v1/openapi.json
+< 200
+<   cache-control: public, max-age=300
+<   content-type: application/json
+<   x-content-type-options: nosniff
+  (in short) the document, its operations below
+OpenAPI 3.1.0: 103 paths, 133 operations
+DELETE /v1/abuse/takedowns/{project}
+DELETE /v1/alerts/{address}
+DELETE /v1/clouds/{provider}
+DELETE /v1/edge
+DELETE /v1/hooks/{id}
+DELETE /v1/marketplace/services/{service}
+DELETE /v1/marketplace/services/{service}/links/{project}
+DELETE /v1/members/{login}
+DELETE /v1/networks/{network}
+DELETE /v1/networks/{network}/projects/{project}
+DELETE /v1/projects/{name}
+DELETE /v1/projects/{name}/blobs
+DELETE /v1/projects/{name}/bypass-tokens/{id}
+DELETE /v1/projects/{name}/domains/{domain}
+DELETE /v1/projects/{name}/env/{key}
+DELETE /v1/projects/{name}/share-links/{id}
+DELETE /v1/servers/{id}
+DELETE /v1/storage
+DELETE /v1/tokens/{id}
+GET /v1/abuse
+GET /v1/activity
+GET /v1/agents/rollout
+GET /v1/alerts
+GET /v1/alerts/settings
+GET /v1/billing
+GET /v1/clouds
+GET /v1/clouds/{provider}/sizes
+GET /v1/edge
+GET /v1/github/repositories
+GET /v1/hooks
+GET /v1/hooks/{id}
+GET /v1/hooks/{id}/deliveries
+GET /v1/marketplace/catalog
+GET /v1/marketplace/services
+GET /v1/marketplace/services/{service}
+GET /v1/marketplace/services/{service}/backups
+GET /v1/me
+GET /v1/members
+GET /v1/networks
+GET /v1/networks/{network}
+GET /v1/projects
+GET /v1/projects/{name}
+GET /v1/projects/{name}/access
+GET /v1/projects/{name}/app-key
+GET /v1/projects/{name}/blobs
+GET /v1/projects/{name}/blobs/url
+GET /v1/projects/{name}/bypass-tokens
+GET /v1/projects/{name}/deployments
+GET /v1/projects/{name}/deployments/{id}/logs
+GET /v1/projects/{name}/domains
+GET /v1/projects/{name}/env
+GET /v1/projects/{name}/env/values/{environment}
+GET /v1/projects/{name}/firewall
+GET /v1/projects/{name}/jobs
+GET /v1/projects/{name}/logs
+GET /v1/projects/{name}/logs/whole
+GET /v1/projects/{name}/metrics
+GET /v1/projects/{name}/metrics/full
+GET /v1/projects/{name}/runs/{id}
+GET /v1/projects/{name}/share-links
+GET /v1/projects/{name}/uptime
+GET /v1/referrals
+GET /v1/secret-key
+GET /v1/servers
+GET /v1/servers/{id}/diagnose
+GET /v1/servers/{id}/install-script
+GET /v1/storage
+GET /v1/storage/policy
+GET /v1/tokens
+POST /v1/abuse/reports/{report}/dismiss
+POST /v1/abuse/takedowns/{project}
+POST /v1/agents/rollout/halt
+POST /v1/alerts
+POST /v1/billing/checkout
+POST /v1/billing/portal
+POST /v1/clouds
+POST /v1/clouds/sizes
+POST /v1/clouds/{provider}/servers
+POST /v1/edge
+POST /v1/hooks
+POST /v1/hooks/{id}/rotate
+POST /v1/hooks/{id}/test
+POST /v1/import/vercel
+POST /v1/marketplace/services
+POST /v1/marketplace/services/{service}/backups
+POST /v1/marketplace/services/{service}/restore
+POST /v1/members
+POST /v1/networks
+POST /v1/networks/{network}/projects
+POST /v1/projects
+POST /v1/projects/{name}/access/allow
+POST /v1/projects/{name}/access/deny
+POST /v1/projects/{name}/app-key/rotate
+POST /v1/projects/{name}/blobs
+POST /v1/projects/{name}/bypass-tokens
+POST /v1/projects/{name}/deployments
+POST /v1/projects/{name}/deployments/{id}/promote
+POST /v1/projects/{name}/domains
+POST /v1/projects/{name}/env/copy-from
+POST /v1/projects/{name}/env/export
+POST /v1/projects/{name}/firewall/allow
+POST /v1/projects/{name}/firewall/block
+POST /v1/projects/{name}/firewall/remove
+POST /v1/projects/{name}/jobs
+POST /v1/projects/{name}/rollback
+POST /v1/projects/{name}/runs
+POST /v1/projects/{name}/share
+POST /v1/projects/{name}/uploads
+POST /v1/referrals/copied
+POST /v1/servers
+POST /v1/servers/{id}/drain
+POST /v1/servers/{id}/install
+POST /v1/servers/{id}/remove
+POST /v1/servers/{id}/revoke-key
+POST /v1/servers/{id}/rotate-key
+POST /v1/servers/{id}/undrain
+POST /v1/tokens
+PUT /v1/alerts/settings
+PUT /v1/clouds/{provider}/limit
+PUT /v1/clouds/{provider}/scaling
+PUT /v1/clouds/{provider}/size
+PUT /v1/hooks/{id}
+PUT /v1/marketplace/services/{service}/backup
+PUT /v1/marketplace/services/{service}/links/{project}
+PUT /v1/networks/{network}/previews-reach-production
+PUT /v1/projects/{name}
+PUT /v1/projects/{name}/access/private
+PUT /v1/projects/{name}/access/production
+PUT /v1/projects/{name}/env/{key}
+PUT /v1/projects/{name}/firewall/cloudflare
+PUT /v1/projects/{name}/firewall/limit
+PUT /v1/servers/{id}/labels
+PUT /v1/storage
+-> ok       the API's OpenAPI document is the one in the repository, and needs no token
+
+== a write sent twice with one Idempotency-Key happens once; another body under it is refused
+> POST http://127.0.0.1:4700/v1/projects
+>   (as the operator)
+>   authorization: Bearer <the token of the operator>
+>   content-type: application/json
+>   idempotency-key: walk-create
+>
+> {"name":"once","repo":"acme/once"}
+< 201
+<   cache-control: no-store
+<   content-type: application/json
+<   server-timing: total;dur=132.7, db;dur=15.9;desc="9 statements"
+<   x-content-type-options: nosniff
+  {
+   "id": "prj_<id>",
+   "name": "once",
+   "repo": "acme/once",
+   "production_branch": "main",
+   "branch_previews_enabled": true,
+   "auto_deploy": true,
+   "url": "https://once-<scope>.weft.localhost",
+   "freeze": {
+    "previews": "default",
+    "production": "default",
+    "previews_after_minutes": 15,
+    "default_previews_after_minutes": 15
+   },
+   "created_at": <ms>
+  }
+> POST http://127.0.0.1:4700/v1/projects
+>   (as the operator)
+>   authorization: Bearer <the token of the operator>
+>   content-type: application/json
+>   idempotency-key: walk-create
+>
+> {"name":"once","repo":"acme/once"}
+< 201
+<   cache-control: no-store
+<   content-type: application/json
+<   idempotent-replayed: true
+<   server-timing: total;dur=103.8, db;dur=10.9;desc="4 statements"
+<   x-content-type-options: nosniff
+  {
+   "id": "prj_<id>",
+   "name": "once",
+   "repo": "acme/once",
+   "production_branch": "main",
+   "branch_previews_enabled": true,
+   "auto_deploy": true,
+   "url": "https://once-<scope>.weft.localhost",
+   "freeze": {
+    "previews": "default",
+    "production": "default",
+    "previews_after_minutes": 15,
+    "default_previews_after_minutes": 15
+   },
+   "created_at": <ms>
+  }
+> POST http://127.0.0.1:4700/v1/projects
+>   (as the operator)
+>   authorization: Bearer <the token of the operator>
+>   content-type: application/json
+>   idempotency-key: walk-create
+>
+> {"name":"twice","repo":"acme/twice"}
+< 400
+<   cache-control: no-store
+<   content-type: application/json
+<   server-timing: total;dur=95.1, db;dur=15.4;desc="3 statements"
+<   x-content-type-options: nosniff
+  {
+   "code": "invalid_input",
+   "message": "idempotency key `walk-create` was used for another request: use a new key for a new request"
+  }
+> POST http://127.0.0.1:4700/v1/projects
+>   (as the operator)
+>   authorization: Bearer <the token of the operator>
+>   content-type: application/json
+>   idempotency-key: walk-create-2
+>
+> {"name":"once","repo":"acme/once"}
+< 409
+<   cache-control: no-store
+<   content-type: application/json
+<   server-timing: total;dur=201.4, db;dur=34.6;desc="5 statements"
+<   x-content-type-options: nosniff
+  {"code":"conflict","message":"once is taken in this team: pick another name"}
+$ weft --idempotency-key walk-cli projects create once-cli --repo acme/once
+  Created once-cli
+    repo    acme/once
+    root    (the repository's root)
+    branch  main
+    url     https://once-cli-<scope>.weft.localhost
+    previews  on
+    auto-deploy  on
+    worker-only  off
+    freeze  previews after 15 idle minutes (default); production stays on (default)
+    build   (the repository's or its framework's)
+  = 0
+$ weft --idempotency-key walk-cli projects create once-cli --repo acme/once
+  Created once-cli
+    repo    acme/once
+    root    (the repository's root)
+    branch  main
+    url     https://once-cli-<scope>.weft.localhost
+    previews  on
+    auto-deploy  on
+    worker-only  off
+    freeze  previews after 15 idle minutes (default); production stays on (default)
+    build   (the repository's or its framework's)
+  = 0
+$ weft --json projects list
+  (in short) those named once*: once once-cli
+  = 0
+-> ok       a write sent twice with one Idempotency-Key happens once; another body under it is refused
+
+== the CLI says what it is, its commands, and what is mistyped
+$ weft --version
+  weft 0.0.0
+  = 0
+$ weft --help
+  Weft Deploy: Vercel simplicity on your own servers
+
+  Usage: weft [OPTIONS] <COMMAND>
+
+  Commands:
+    projects     Create, list and inspect projects
+    deploy       Deploy a branch of a project, or a folder on this machine; production's branch goes live when its build is ready
+    deployments  List a project's deployments
+    promote      Point production at a ready deployment: one of production's without rebuilding while its server has its build; a preview built again first, with production's variables and key
+    rollback     Move production back to the deployment it served before, without rebuilding while its server has its build
+    share        Make a link that opens a branch's preview for someone without GitHub, until it runs out
+    share-links  The share links a project's team made that have not run out, and one revoked alone
+    app-key      How a project's production key (WEFT_TOKEN) stands, and the key rotated alone when it leaked
+    logs         Read what a project's processes printed, every process in one stream, with secrets redacted
+    metrics      Read what a project's apps did by the minute: requests, latency, bytes sent, CPU and memory
+    uptime       Say whether a project's production is up and since when, its outages and its newest checks
+    bypass       Make, list and revoke tokens that open a project's protected previews from CI and agents
+    domains      Add, list and remove a project's custom domains
+    env          Set, list, remove and pull a project's environment variables
+    servers      List the servers whose agents have connected
+    agents       The operator's: move every server's agent to the control plane's release in stages, or halt it
+    secret-key   The operator's: where a change of the control plane's secret key stands, and when the key before may go
+    abuse        The operator's: reports of abuse from anyone, and taking a project down or putting it back
+    mcp          Serve every operation as an MCP tool over stdin and stdout, for coding agents
+    link         Link this folder to a project, so commands here may leave it out; unnamed, the one of its GitHub remote
+    dev          Run the app here with the project's preview variables, at a local URL named like its preview
+    reference    Print every command and MCP tool as Markdown: what each does, its route, inputs and the token it needs
+    login        Sign in with GitHub in the browser, and keep a token of your own for this control plane
+    logout       Forget the token `weft login` kept for this control plane
+    whoami       Say who the API takes you to be: a member's GitHub login, the operator's token, or an agent token
+    members      Add, list and remove the team's members, by GitHub login
+    tokens       Make, list and revoke tokens for agents: one project, its previews or production too, for some days
+    access       Who may open a project's previews, and whether production asks for sign-in too
+    firewall     The addresses a project refuses or lets in alone, and how many requests each may send
+    networks     The team's private networks: the projects one holds reach each other at http://<project>.internal
+    marketplace  Curated services for the team's servers, all Coming soon: the catalog lists them, and none can be provisioned yet
+    jobs         Queue and list a project's background jobs, POSTed to its production app once due
+    run          Run a shell command once against a deployment (a migration, a seed script), on the server that runs its app, in a copy of its build with its variables: prints what it prints, and exits with its exit code
+    runs         Read a run started with `weft run`
+    blobs        Put, fetch, list and remove a project's files, kept in the team's own bucket and moved by signed URLs
+    uploads      Send a folder's packed archive to deploy it yourself; `weft deploy --folder` does it all in one command
+    clouds       Connect DigitalOcean, Hetzner or Vultr accounts so Weft can create servers in them
+    storage      The team's own S3 bucket: where builds and snapshots are kept, so an app moves between servers
+    edge         One permanent address for every app of the team in a connected cloud, with automatic failover standby once a second server joins
+    billing      The team's plan on a hosted control plane: where it stands, a link to pay, and Stripe's portal
+    referrals    This member's referral link and free months earned
+    activity     What the platform did on its own, or would have done, and why: every autoscaling action
+    alerts       The addresses the team's alerts are mailed to: a server offline or back, production down or back up
+    webhooks     The team's outbound webhooks: HTTPS endpoints told when a deploy ends or a server goes offline
+    github       Weft's GitHub App: the repositories it reads for the team, private ones included
+    import       Move a project here from another host
+    help         Print this message or the help of the given subcommand(s)
+
+  Options:
+        --json
+            Print machine-readable JSON instead of text (errors too, on stdout)
+        --api <API>
+            The control plane's URL [env: WEFT_API_URL] [default: http://127.0.0.1:4700]
+        --token <TOKEN>
+            The API token [env: WEFT_TOKEN]
+        --idempotency-key <IDEMPOTENCY_KEY>
+            Send a write with this idempotency key: the same command run again with the same key happens once, and answers as it did the first time
+    -h, --help
+            Print help
+    -V, --version
+            Print version
+  = 0
+$ weft deplyo shop
+  error: unrecognized subcommand 'deplyo'
+
+    tip: some similar subcommands exist: 'deployments', 'deploy'
+
+  Usage: weft [OPTIONS] <COMMAND>
+
+  For more information, try '--help'.
+  = 2
+$ weft projects create
+  error: the following required arguments were not provided:
+    --repo <REPO>
+    <NAME>
+
+  Usage: weft projects create --repo <REPO> <NAME>
+
+  For more information, try '--help'.
+  = 2
+$ weft projects list
+$   (WEFT_API_URL=http://127.0.0.1:9)
+  error: cannot reach the control plane at http://127.0.0.1:9: io: Connection refused (os error 111)
+  = 7
+$ weft projects list
+$   (as a wrong token)
+  error: send `Authorization: Bearer <token>` with a valid token: run `weft login`, or use the operator's token
+  = 4
+$ weft projects get nothing-here
+  error: no project called nothing-here
+  = 5
+$ weft whoami
+  the operator's token (WEFT_TOKEN)
+  = 0
+$ weft --json projects get nothing-here
+  {
+    "code": "not_found",
+    "message": "no project called nothing-here"
+  }
+  error: no project called nothing-here
+  = 5
+-> ok       the CLI says what it is, its commands, and what is mistyped
+
+== a request Weft's own pages would not send is refused, and its pages say what a browser may load
+> GET http://127.0.0.1:4700/
+< 200
+<   cache-control: no-cache
+<   content-security-policy: default-src 'self'; script-src 'self' 'sha256:<hash>' 'sha256:<hash>' 'sha256:<hash>' 'sha256:<hash>' 'sha256:<hash>' 'sha256:<hash>'; style-src 'self'; connect-src 'self' https://*.weft.localhost https://*.preview.weft.localhost; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: same-origin
+<   vary: Accept-Encoding
+<   x-content-type-options: nosniff
+  (in short) a page titled "Weft", its heading "none"
+the dashboard's policy: default-src 'self'; script-src 'self' 'sha256:<hash>' 'sha256:<hash>' 'sha256:<hash>' 'sha256:<hash>' 'sha256:<hash>' 'sha256:<hash>'; style-src 'self'; connect-src 'self' https://*.weft.localhost https://*.preview.weft.localhost; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'
+> GET http://127.0.0.1:4700/..%2f..%2fetc/passwd
+< 404
+<   cache-control: no-cache
+<   content-security-policy: default-src 'self'; script-src 'self' 'sha256:<hash>' 'sha256:<hash>' 'sha256:<hash>' 'sha256:<hash>' 'sha256:<hash>' 'sha256:<hash>'; style-src 'self'; connect-src 'self' https://*.weft.localhost https://*.preview.weft.localhost; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: same-origin
+<   x-content-type-options: nosniff
+  (in short) a page titled "Weft", its heading "There is no page here"
+> POST http://127.0.0.1:4700/v1/projects
+>   (as the operator)
+>   authorization: Bearer <the token of the operator>
+>   content-type: application/json
+>
+> {broken
+< 400
+<   cache-control: no-store
+<   content-type: application/json
+<   server-timing: total;dur=13.8, db;dur=0.0;desc="0 statements"
+<   x-content-type-options: nosniff
+  {
+   "code": "invalid_input",
+   "message": "the request's body is not JSON: key must be a string at line 1 column 2"
+  }
+-> ok       a request Weft's own pages would not send is refused, and its pages say what a browser may load

@@ -1,0 +1,28 @@
+---
+// The site's name, woven across the end of every page (`src/weave.ts`): a picture, so nothing reads it out. It is
+// whole as it is served; `scripts/woven-name.ts` weaves it once as a visitor comes to it.
+import { NARROW, weave, WIDE } from "../weave";
+
+const cloths = [
+  { name: "wide", ...weave(WIDE) },
+  { name: "narrow", ...weave(NARROW) },
+];
+---
+
+<div class="woven-name" aria-hidden="true">
+  {cloths.map((cloth) => (
+    <svg class={cloth.name} viewBox={`0 0 ${cloth.width} ${cloth.height}`} data-rows={cloth.rows} focusable="false">
+      {cloth.ends.map((end) => (
+        <path class="end" d={end.d} opacity={end.opacity} />
+      ))}
+      {cloth.warp.map((d, i) => (
+        <path class="warp" id={`${cloth.name}-${i}`} d={d} />
+      ))}
+      {cloth.wefts.map((weft) => (
+        <path class={`weft ${weft.tone}`} d={weft.d} />
+      ))}
+      <use class="over" href={`#${cloth.name}-0`} />
+      <use class="over late" href={`#${cloth.name}-1`} />
+    </svg>
+  ))}
+</div>
