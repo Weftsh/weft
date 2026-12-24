@@ -372,10 +372,13 @@ keys nobody is billed, and a self-hosted control plane never is. The webhook rea
 subscription it is sent, and credits whoever referred a team when that team first pays, so its endpoint sends
 `checkout.session.completed`, `customer.subscription.created`, `customer.subscription.updated`,
 `customer.subscription.deleted` and `invoice.paid` (the control plane lists them as it starts). As the control plane
-starts, and once a day after, it reads Stripe's list of endpoints and says in its log which of these the one at that
-address does not send, or that there is none, that it is disabled or that there are several, and what to set. It changes
-nothing at Stripe, and billing goes on whatever it finds. A restricted key needs "Webhook Endpoints, Event Destinations:
-Read" for it, as Stripe's Dashboard calls it; without, the log says so. Stripe's account needs
+starts, and once a day after, it reads Stripe's list of endpoints. Which of these the one at that address does not send
+it adds there by itself when its key may, leaves every other as it is, says so in its log, and looks again ten minutes
+later. That there is no endpoint there, that it is disabled or that there are several is for you to put right: the log
+says what to set, and billing goes on whatever it finds. A restricted key needs "Webhook Endpoints, Event Destinations:
+Read" for the check, as Stripe's Dashboard calls it, and "Webhook Endpoints, Event Destinations: Write" to add events;
+without Read, the log says so. Write is optional. A reason to leave it out: a key with it can make an endpoint that is
+sent any event of the account. Without it, Weft names in its log the events to add by hand. Stripe's account needs
 a business name before Checkout opens, and its customer portal's settings saved once before a portal link does. The e2e stack runs one against a stand-in for Stripe with
 `WEFT_E2E_STRIPE=1 tools/e2e/up.sh` (`tools/e2e/stripe.mjs`), and `tools/stripe-test.sh` runs the whole plan against
 Stripe itself with a test mode key and Stripe's CLI.
