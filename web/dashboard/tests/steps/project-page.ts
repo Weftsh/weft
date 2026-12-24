@@ -140,6 +140,8 @@ async function comeOneByOne(
     // Long enough for what came to be drawn: what is drawn together is counted as one move.
     await page.waitForTimeout(60);
   };
+  // Leaves the page before first: what it still asks for would be held too, and never answered once it is gone.
+  await page.goto("about:blank");
   await page.route("**/*", hold);
   await page.goto(address);
   const loading = page.getByText(`Loading ${name}…`);
