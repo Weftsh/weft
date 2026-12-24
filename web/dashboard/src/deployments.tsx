@@ -307,14 +307,17 @@ export function Deployments({ project, onProductionMoved }: { project: Project; 
         <Reveal heading={heading} action="Deploy a branch" openAtFirst={data?.length === 0}>
           {(done) => (
             <Card>
-              <DeployForm
-                name={name}
-                branch={project.production_branch}
-                onDeployed={() => {
-                  reload();
-                  done();
-                }}
-              />
+              {/* The least the form takes, there before its code: what stands below is not pushed down by it. */}
+              <div className="min-h-43 sm:min-h-30">
+                <DeployForm
+                  name={name}
+                  branch={project.production_branch}
+                  onDeployed={() => {
+                    reload();
+                    done();
+                  }}
+                />
+              </div>
             </Card>
           )}
         </Reveal>
