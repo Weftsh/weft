@@ -204,6 +204,34 @@ async fn refuses_a_call_naming_an_app_the_server_that_sent_it_does_not_run() {
     );
 }
 
+/// What web's production is answered when it calls api from srv_a, where api runs on srv_b, whose table says web's home
+/// is `home` and that it may call from `also_on` too.
+async fn called_from_beside(home: &str, also_on: &[&str]) -> (StatusCode, String) {
+    let (here_dir, there_dir) = (TempDir::new("router-crossing-keys"), TempDir::new("router-crossing-keys"));
+    let ((here_key, here_public), (there_key, there_public)) = (key(&here_dir), key(&there_dir));
+    let servers = [("srv_a", HERE, here_public.as_str()), ("srv_b", THERE, there_public.as_str())];
+    let mut listed = calls(home, "srv_b", &servers);
+    listed["apps"][0]["also_on"] = json!(also_on);
+    let there = server(&[], &[(API, "prj_api", "rev_api_1")], &listed).await;
+    let port = serve_there(&there, router_at(&there, 1, Some(&there_key))).await;
+    let here = server(&[(WEB, "prj_web", "rev_web_1")], &[], &calls("srv_a", "srv_b", &servers)).await;
+    called(&router_at(&here, port, Some(&here_key)), &[]).await
+}
+
+/// A spread, a move's new server by a table from before the switch, and its old one by a table from after it, each stand
+/// beside the home the table names (`specs/tla/SpreadCallers.tla`).
+#[tokio::test]
+async fn a_call_from_a_server_the_app_runs_on_beside_its_home_is_answered_as_from_its_home() {
+    let (status, told) = called_from_beside("srv_c", &["srv_a", "srv_d"]).await;
+    assert_eq!((status, told.split(' ').next()), (StatusCode::OK, Some(API)), "{told}");
+    let (status, told) = called_from_beside("srv_c", &["srv_d"]).await;
+    assert_eq!(
+        (status, told.as_str()),
+        (StatusCode::FORBIDDEN, "The server that sent this call does not run the app it names."),
+        "srv_a runs no copy of it"
+    );
+}
+
 #[tokio::test]
 async fn a_call_that_crossed_once_crosses_no_further() {
     let (here_dir, there_dir) = (TempDir::new("router-crossing-keys"), TempDir::new("router-crossing-keys"));
@@ -285,4 +313,18 @@ fn believes_a_call_only_from_the_server_that_runs_the_app_it_names() {
     assert!(runs_on(&calls, "rev_web_1", "srv_a"));
     assert!(!runs_on(&calls, "rev_web_1", "srv_b"), "another of the team's servers");
     assert!(!runs_on(&calls, "rev_gone", "srv_a"), "a revision the table does not list");
+}
+
+#[test]
+fn believes_a_spreads_server_of_the_production_it_runs_and_of_no_other_app() {
+    let mut listed = calls("srv_a", "srv_b", &[]);
+    listed["apps"][0]["also_on"] = json!(["srv_c"]);
+    let mut preview = app_entry("prj_web", "web", "rev_web_2", "srv_d", "cart--web.weft.test");
+    preview["environment"] = "preview".into();
+    preview["branch"] = "cart".into();
+    listed["apps"].as_array_mut().unwrap().push(preview);
+    let calls: Calls = serde_json::from_value(listed).unwrap();
+    assert!(runs_on(&calls, "rev_web_1", "srv_c") && runs_on(&calls, "rev_web_1", "srv_a"));
+    assert!(!runs_on(&calls, "rev_web_2", "srv_c"), "a preview of the same project");
+    assert!(!runs_on(&calls, "rev_api_1", "srv_c"), "another project's app");
 }

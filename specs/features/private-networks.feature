@@ -110,6 +110,17 @@ Feature: Private networks between a team's apps
     Then web's production gets "api's production, called by web's production" from "http://api.internal/"
     And a program on the first server that is not its router gets refused by the second server's router, saying it is web's production calling
 
+  Scenario: An app that spreads calls from the other server as from its home
+    Given a second server whose apps have networks of their own is connected
+    And I ran `weft networks create shop` and `weft networks add shop web api`
+    And api's production runs on the second server
+    And web's production spreads to a third server
+    When both servers refresh their routes
+    Then web's production gets "api's production, called by web's production" from "http://api.internal/"
+    And web's production on the third server gets "api's production, called by web's production" from "http://api.internal/"
+    When web's spread on the third server is gone
+    Then the second server's router takes no more calls from the third server, saying it is web's production calling
+
   Scenario: A server whose apps share its network gives them no private network
     Given a server whose apps run as plain processes is connected
     When I run `weft servers diagnose srv_2`
