@@ -6,13 +6,13 @@
 
 use std::collections::BTreeSet;
 
-use sqlx::PgPool;
 use weft_domain::{
     AgentGrant, AgentScope, ApiToken, ClientAccess, ClientGrant, GitHubLogin, ProjectId, ProjectSlug, Reach,
     Readable, TeamId, personal_token_expires,
 };
 use weft_ports::AccountStoreError;
 
+use crate::connections::Connections;
 use crate::{corrupt, millis, readable, timestamp};
 
 macro_rules! columns {
@@ -50,7 +50,7 @@ fn broken(what: impl std::fmt::Display) -> AccountStoreError {
 
 /// Keeps a token, a member's only while they are one: their row is held until the token is there, so removing them
 /// comes before it, and it is not kept, or after, and takes it too (`members::remove`).
-pub(crate) async fn add(pool: &PgPool, token: ApiToken) -> Result<bool, AccountStoreError> {
+pub(crate) async fn add(pool: &Connections, token: ApiToken) -> Result<bool, AccountStoreError> {
     let agent = token.agent.as_ref();
     let reads = match token.client.as_ref().map(|client| &client.access) {
         Some(ClientAccess::Read(reads)) => Some(reads),
@@ -85,7 +85,10 @@ pub(crate) async fn add(pool: &PgPool, token: ApiToken) -> Result<bool, AccountS
     Ok(kept.rows_affected() > 0)
 }
 
-pub(crate) async fn by_digest(pool: &PgPool, digest: &str) -> Result<Option<ApiToken>, AccountStoreError> {
+pub(crate) async fn by_digest(
+    pool: &Connections,
+    digest: &str,
+) -> Result<Option<ApiToken>, AccountStoreError> {
     let row: Option<Row> =
         sqlx::query_as(concat!("SELECT ", columns!(), " FROM api_tokens WHERE digest = $1"))
             .bind(digest)
@@ -95,14 +98,14 @@ pub(crate) async fn by_digest(pool: &PgPool, digest: &str) -> Result<Option<ApiT
     row.map(token).transpose()
 }
 
-pub(crate) async fn all(pool: &PgPool, team: &TeamId) -> Result<Vec<ApiToken>, AccountStoreError> {
+pub(crate) async fn all(pool: &Connections, team: &TeamId) -> Result<Vec<ApiToken>, AccountStoreError> {
     let sql = concat!("SELECT ", columns!(), " FROM api_tokens WHERE team = $1 ORDER BY id COLLATE \"C\"");
     let rows: Vec<Row> =
         sqlx::query_as(sql).bind(team.as_str()).fetch_all(pool).await.map_err(unavailable)?;
     Ok(readable(rows, token))
 }
 
-pub(crate) async fn revoke(pool: &PgPool, team: &TeamId, id: &str) -> Result<bool, AccountStoreError> {
+pub(crate) async fn revoke(pool: &Connections, team: &TeamId, id: &str) -> Result<bool, AccountStoreError> {
     let done = sqlx::query("DELETE FROM api_tokens WHERE id = $1 AND team = $2")
         .bind(id)
         .bind(team.as_str())

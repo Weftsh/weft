@@ -3,10 +3,10 @@
 //! this release cannot read fails whole, unlike every other list: the operator changing the secret key is told, where a
 //! value left out would be lost with the key it is still sealed under.
 
-use sqlx::PgPool;
 use weft_domain::{BucketPlace, CloudKind, EnvName, EnvTarget, ProjectId, ServerId, ServiceId, TeamId};
 use weft_ports::{SealedAt, SealedKind, SealedStoreError, SealedValue, SealedValues};
 
+use crate::connections::Connections;
 use crate::{PgStores, corrupt};
 
 fn unavailable(error: impl std::fmt::Display) -> SealedStoreError {
@@ -22,7 +22,7 @@ fn limit(limit: usize) -> i64 {
 }
 
 async fn variables(
-    pool: &PgPool,
+    pool: &Connections,
     after: Option<(&str, &str, &str)>,
     n: usize,
 ) -> Result<Vec<SealedValue>, SealedStoreError> {
@@ -52,7 +52,7 @@ async fn variables(
 }
 
 async fn ssh_keys(
-    pool: &PgPool,
+    pool: &Connections,
     after: Option<&str>,
     n: usize,
 ) -> Result<Vec<SealedValue>, SealedStoreError> {
@@ -77,7 +77,7 @@ async fn ssh_keys(
 }
 
 async fn cloud_tokens(
-    pool: &PgPool,
+    pool: &Connections,
     after: Option<(&str, &str)>,
     n: usize,
 ) -> Result<Vec<SealedValue>, SealedStoreError> {
@@ -107,7 +107,7 @@ async fn cloud_tokens(
 type BucketRow = (String, String, String, String, String, String, Vec<u8>);
 
 async fn bucket_secrets(
-    pool: &PgPool,
+    pool: &Connections,
     after: Option<&str>,
     n: usize,
 ) -> Result<Vec<SealedValue>, SealedStoreError> {
@@ -136,7 +136,7 @@ async fn bucket_secrets(
 }
 
 async fn service_passwords(
-    pool: &PgPool,
+    pool: &Connections,
     after: Option<&str>,
     n: usize,
 ) -> Result<Vec<SealedValue>, SealedStoreError> {
@@ -164,7 +164,7 @@ async fn service_passwords(
 type BackupRow = (String, String, String, String, String, String, String, Vec<u8>);
 
 async fn backup_secrets(
-    pool: &PgPool,
+    pool: &Connections,
     after: Option<&str>,
     n: usize,
 ) -> Result<Vec<SealedValue>, SealedStoreError> {
@@ -194,7 +194,7 @@ async fn backup_secrets(
 }
 
 async fn answers(
-    pool: &PgPool,
+    pool: &Connections,
     after: Option<(&str, &str)>,
     n: usize,
 ) -> Result<Vec<SealedValue>, SealedStoreError> {
@@ -342,7 +342,7 @@ impl SealedValues for PgStores {
 }
 
 async fn webhook_secrets(
-    pool: &PgPool,
+    pool: &Connections,
     after: Option<(&str, &str)>,
     n: usize,
 ) -> Result<Vec<SealedValue>, SealedStoreError> {

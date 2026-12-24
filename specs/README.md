@@ -1824,6 +1824,8 @@ of it.
   would not see that claim, so it would never run out.
 - `MineInState`: nobody is told `mine` of an item that had left the state by then.
 - `OneState`: an item never has two state labels, so of two that move it from one label only one adds its own.
+- `ReasonIsActedOn`: a mover that writes down why the fixer gets it has the item to move, so no reason is of a move that
+  another made.
 - `ClaimedAgain`: the item of a claimer that is gone is claimed again, while it stays in its state and somebody asks
   who was told the right account.
 
@@ -1835,6 +1837,7 @@ run out. `FactoryClaimsAccountMC.must-fail-trusting.cfg` does not look whose rea
 `FactoryClaimsMovesMC.must-fail-answer.cfg` has no lock and goes by GitHub's answer: two are told that they took the old
 label off, and both add theirs. `FactoryClaimsMovesMC.must-fail-any.cfg` removes whatever lock is there, and
 `FactoryClaimsMovesMC.must-fail-unread.cfg` does not read the item again once it has the lock.
+`FactoryClaimsMovesMC.must-fail-unread-reason.cfg` is that one too: it writes down why for a move that is another's.
 `FactoryClaimsMovesMC.must-fail-again.cfg` ends a lock when the label is put on again, as a claim: its mover is still at
 work. `FactoryClaimsMovesMC.must-fail-first.cfg` adds the new label before the old one is off.
 

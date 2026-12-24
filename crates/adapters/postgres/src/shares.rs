@@ -21,6 +21,8 @@ impl Shares {
     /// The most locks held at once for a deploy to go live under. Their holders ask Postgres alone and are done in
     /// milliseconds, so a few are enough.
     const MOST_DEPLOY_LOCKS: u32 = 4;
+    /// The most kept open while nobody asks: the one that listens, and three for the first visitor's page.
+    const MOST_KEPT: u32 = 4;
 
     /// `all` connections shared, or none where they are fewer than [`FEWEST`](Self::FEWEST).
     #[must_use]
@@ -50,6 +52,12 @@ impl Shares {
     pub fn deploy_locks(self) -> u32 {
         self.deploy_locks
     }
+
+    /// How many stay open while nobody asks: of those no lock may take, so keeping them takes none from the locks.
+    #[must_use]
+    pub fn kept(self) -> u32 {
+        self.all.saturating_sub(self.locks).saturating_sub(self.deploy_locks).min(Self::MOST_KEPT)
+    }
 }
 
 /// Ten connections, which is what a control plane opens unless told otherwise.
@@ -70,6 +78,8 @@ mod tests {
             let shares = Shares::of(all).unwrap();
             assert!(shares.locks() >= 2 && shares.deploy_locks() >= 1, "{shares:?}");
             assert!(shares.locks() + shares.deploy_locks() + 2 <= all, "{shares:?}");
+            assert!(shares.kept() >= 2, "{shares:?}");
+            assert!(shares.locks() + shares.deploy_locks() + shares.kept() <= all, "{shares:?}");
         }
     }
 

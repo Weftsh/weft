@@ -1,11 +1,11 @@
 //! Beginning an install and giving a key up from two sessions at once, and a connection an older release wrote.
 
-use sqlx::PgPool;
 use tokio::task::JoinHandle;
 use weft_domain::{ServerId, TeamId, Timestamp};
 use weft_ports::{InstallBegun, InstallKeyStore, KeySeen, ServerStore, SshInstallStore};
 
 use crate::PgStores;
+use crate::connections::Connections;
 use crate::tests::{empty, fresh, run};
 
 const NOW: Timestamp = Timestamp::from_millis(1_797_811_200_000);
@@ -19,7 +19,7 @@ fn srv_1() -> ServerId {
     ServerId::parse("srv_1").unwrap()
 }
 
-async fn sql(pool: &PgPool, statement: &'static str) {
+async fn sql(pool: &Connections, statement: &'static str) {
     sqlx::query(statement).execute(pool).await.unwrap();
 }
 
@@ -130,7 +130,7 @@ fn a_new_install_clears_the_older_ones_that_ended() {
 #[test]
 fn a_connection_the_release_before_wrote_counts_as_kept() {
     run(async {
-        let pool = PgPool::connect(&empty().await).await.unwrap();
+        let pool = Connections::to(&empty().await).await;
         crate::migrate::migrate_before(&pool, "ssh_installs").await;
         sql(&pool, CONNECT).await;
         crate::migrate::migrate(&pool).await.unwrap();
