@@ -75,8 +75,12 @@ fn run_with(system: &str, machine: &str, says: &str, package: &str, deb: Option<
         "set -euo pipefail\nPATH='{}:/usr/bin:/bin'\n{PASTA_KEEPALIVE}\npasta_keeps_tcp_alive \"$1\" \"$2\"\n",
         bin.display()
     );
-    let out =
-        Command::new("bash").args(["-c", &body, "pasta-keepalive"]).args([system, machine]).output().unwrap();
+    let out = Command::new("bash")
+        .env("LC_ALL", "C")
+        .args(["-c", &body, "pasta-keepalive"])
+        .args([system, machine])
+        .output()
+        .unwrap();
     Ran {
         status: out.status.code().unwrap_or(1),
         said: String::from_utf8_lossy(&out.stderr).into_owned(),

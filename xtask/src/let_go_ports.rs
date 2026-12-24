@@ -6,6 +6,7 @@
 use std::path::Path;
 
 use crate::scan::{blank_literals, strip_comments_preserving_newlines};
+use crate::security::only_tests;
 
 const PICKED: &str = "free_port()";
 const BIND: &str = "bind(";
@@ -39,14 +40,10 @@ pub(crate) fn shape(root: &Path, files: &[String]) -> Vec<String> {
 }
 
 /// `text` as code alone, without its comments and what its strings hold, and with nothing but the newlines of what
-/// comes before its tests.
+/// ships.
 fn test_code(file: &str, text: &str) -> String {
     let code = blank_literals(&strip_comments_preserving_newlines(text));
-    if only_tests(file) {
-        return code;
-    }
-    let (before, tests) = code.split_at(code.find("#[cfg(test)]").unwrap_or(code.len()));
-    "\n".repeat(before.matches('\n').count()) + tests
+    if a_tests_file(file) { code } else { only_tests(&code) }
 }
 
 /// The lines of `code` on which a `bind` starts that has a `free_port()` inside the call.
@@ -84,7 +81,7 @@ fn asked_for_its_address(mut rest: &str) -> bool {
 }
 
 /// Whether all of `file` is test code: a test's own file, or one of the crates only tests use.
-fn only_tests(file: &str) -> bool {
+fn a_tests_file(file: &str) -> bool {
     file.ends_with("_tests.rs")
         || file.ends_with("/tests.rs")
         || file.contains("/tests/")

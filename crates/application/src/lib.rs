@@ -213,7 +213,7 @@ pub use server_removal::{Removal, RemoveError, TakenOff, UNINSTALL_BY_HAND};
 pub use server_upkeep::LookedAfter;
 pub use servers::{LabelServerError, Servers};
 pub use share_links::{LinkRevoked, ShareLinks};
-pub use spreads_served::{ServedError, SpreadsServed};
+pub use spreads_served::{Said, ServedError, SpreadsServed};
 pub use ssh_key::{KeyError, Revoked, Rotated, SshKey};
 pub use ssh_key_given_up::KeysGivenUp;
 pub use ssh_sessions::Audited;

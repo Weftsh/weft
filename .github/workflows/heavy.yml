@@ -55,6 +55,8 @@
 # - Walk: the whole of Weft run on one machine and used as people, their agents and their apps' visitors use it, in a
 #   browser too (tools/walk.sh, docs/e2e.md, "The walk"); a step that does not do what it says fails it. The run's
 #   summary says which, and its transcripts, pictures and logs are kept as an artifact, without those that hold keys.
+#   A release of a commit this passed on needs no other walk (tools/lib/release-walk.sh, decision 0174): what each step
+#   came to is an artifact of its own, `walk-steps`, for the release's page.
 name: Heavy suites
 # What GitHub's lists of runs say, and its API as `display_title`: it gives a run's inputs in no other way.
 run-name: "Heavy suites: ${{ inputs.suites }}"
@@ -725,6 +727,12 @@ jobs:
             ${{ steps.walked.outputs.kept }}/norm
             ${{ steps.walked.outputs.kept }}/shots
             ${{ steps.walked.outputs.kept }}/stack
+          retention-days: 14
+      # What a release reads of a walk that passed: `walk` holds every screen, too much for its first job's two minutes.
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: walk-steps
+          path: ${{ steps.walked.outputs.kept }}/steps.txt
           retention-days: 14
 
   # A suite nobody started by hand goes red with nobody looking, so it says so in an issue: which jobs, and where. Never

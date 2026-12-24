@@ -170,7 +170,10 @@ function start(program, env, log, { dns, host, cgroups } = {}) {
   return child;
 }
 const gone = (child) => child.exitCode !== null || child.signalCode !== null;
-/** One agent of the walk's starts at a time: each tries a container called weft-check first, and cgroups are one here. */
+/**
+ * One agent of the walk's starts at a time: each makes a container and a build first, to see whether it can, and has 40
+ * seconds to say so on a machine every area works on. Their names are no reason: no two checks share one.
+ */
 export async function alone(fn) {
   const at = `${E}/walk/starting`;
   await until("the other agents to have started", async () => { fs.mkdirSync(at); return true; }, { timeout: 60_000, every: 50 });

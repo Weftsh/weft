@@ -272,7 +272,8 @@ fn drawn_by(clock: &str, chrome: &str) -> (std::process::Output, Option<Vec<u8>>
     let (program, shot) = (folder.path().join("chrome.py"), folder.path().join(SHOT));
     std::fs::write(&program, chrome).unwrap();
     let mut bash = std::process::Command::new("bash");
-    bash.args(["-c", &[clock, DRAW].concat(), "chrome"]).arg(&shot).arg("python3").arg(&program);
+    bash.env("LC_ALL", "C").args(["-c", &[clock, DRAW].concat(), "chrome"]);
+    bash.arg(&shot).arg("python3").arg(&program);
     let ended = bash.args(["--headless", "http://x--shop.preview.test/?weft-smoke=1.a"]).output().unwrap();
     (ended, std::fs::read(shot).ok())
 }
@@ -377,9 +378,9 @@ fn leaves_it_to_the_runner_to_say_that_time_is_up() {
     let program = folder.path().join("chrome.py");
     std::fs::write(&program, format!("page = 'never'\n{DEVTOOLS}")).unwrap();
     let mut bash = std::process::Command::new("bash");
-    bash.env("SECONDS", (SHOT_LIMIT.as_secs() - 1).to_string()).args(["-c", DRAW, "chrome"]);
-    bash.arg(folder.path().join(SHOT)).arg("python3").arg(&program).arg("http://x--shop.preview.test/");
-    let mut run = bash.spawn().unwrap();
+    bash.env("LC_ALL", "C").env("SECONDS", (SHOT_LIMIT.as_secs() - 1).to_string());
+    bash.args(["-c", DRAW, "chrome"]).arg(folder.path().join(SHOT)).arg("python3").arg(&program);
+    let mut run = bash.arg("http://x--shop.preview.test/").spawn().unwrap();
     std::thread::sleep(Duration::from_secs(4));
     let ended = run.try_wait().unwrap();
     let _ = run.kill();
@@ -392,9 +393,6 @@ fn asks_chrome_for_the_picture_over_devtools() {
     draws("stays", "http://x--shop.preview.test/?weft-smoke=1.a");
     let (ended, picture) = drawn_by("", "import sys; sys.exit('cannot start')");
     assert!(!ended.status.success() && picture.is_none());
-    assert_eq!(
-        String::from_utf8(ended.stderr).unwrap().lines().next(),
-        Some("cannot start"),
-        "Chrome's words"
-    );
+    let words = String::from_utf8(ended.stderr).unwrap();
+    assert_eq!(words.lines().next(), Some("cannot start"), "Chrome's words");
 }

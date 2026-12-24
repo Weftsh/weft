@@ -141,7 +141,7 @@ $   (as sc-ada)
 < 400
 <   cache-control: no-store
 <   content-type: application/json
-<   server-timing: total;dur=34.3, db;dur=0.2;desc="2 statements"
+<   server-timing: total;dur=15.8, db;dur=15.2;desc="2 statements"
 <   x-content-type-options: nosniff
   {
    "code": "invalid_input",
@@ -156,7 +156,7 @@ $   (as sc-ada)
 < 400
 <   cache-control: no-store
 <   content-type: application/json
-<   server-timing: total;dur=8.7, db;dur=6.4;desc="2 statements"
+<   server-timing: total;dur=2.3, db;dur=0.1;desc="2 statements"
 <   x-content-type-options: nosniff
   {
    "code": "invalid_input",
@@ -171,7 +171,7 @@ $   (as sc-ada)
 < 400
 <   cache-control: no-store
 <   content-type: application/json
-<   server-timing: total;dur=6.8, db;dur=0.2;desc="2 statements"
+<   server-timing: total;dur=1.2, db;dur=0.8;desc="2 statements"
 <   x-content-type-options: nosniff
   {"code":"invalid_input","message":"`environments` is given twice"}
 > PUT http://127.0.0.1:4700/v1/projects/sc-one/env/SNEAKED
@@ -183,7 +183,7 @@ $   (as sc-ada)
 < 400
 <   cache-control: no-store
 <   content-type: application/json
-<   server-timing: total;dur=51.5, db;dur=6.8;desc="2 statements"
+<   server-timing: total;dur=18.6, db;dur=18.0;desc="2 statements"
 <   x-content-type-options: nosniff
   {"code":"invalid_input","message":"`environments` is given twice"}
 > PUT http://127.0.0.1:4700/v1/projects/sc-one/env/SNEAKED
@@ -195,7 +195,7 @@ $   (as sc-ada)
 < 400
 <   cache-control: no-store
 <   content-type: application/json
-<   server-timing: total;dur=14.3, db;dur=0.2;desc="2 statements"
+<   server-timing: total;dur=0.8, db;dur=0.5;desc="2 statements"
 <   x-content-type-options: nosniff
   {"code":"invalid_input","message":"the request's body is not a JSON object"}
 > PUT http://127.0.0.1:4700/v1/projects/sc-one/env/SNEAKED
@@ -207,7 +207,7 @@ $   (as sc-ada)
 < 403
 <   cache-control: no-store
 <   content-type: application/json
-<   server-timing: total;dur=15.9, db;dur=7.0;desc="2 statements"
+<   server-timing: total;dur=6.6, db;dur=5.7;desc="2 statements"
 <   x-content-type-options: nosniff
   {
    "code": "forbidden",
@@ -222,7 +222,7 @@ $   (as sc-ada)
 < 400
 <   cache-control: no-store
 <   content-type: application/json
-<   server-timing: total;dur=29.9, db;dur=18.9;desc="2 statements"
+<   server-timing: total;dur=0.7, db;dur=0.1;desc="2 statements"
 <   x-content-type-options: nosniff
   {
    "code": "invalid_input",
@@ -237,7 +237,7 @@ $   (as sc-ada)
 < 400
 <   cache-control: no-store
 <   content-type: application/json
-<   server-timing: total;dur=12.9, db;dur=0.9;desc="2 statements"
+<   server-timing: total;dur=3.3, db;dur=2.5;desc="2 statements"
 <   x-content-type-options: nosniff
   {"code":"invalid_input","message":"the request's body is not a JSON object"}
 > GET http://127.0.0.1:4700/v1/projects/sc-one/env/values/production%2
@@ -246,7 +246,7 @@ $   (as sc-ada)
 < 400
 <   cache-control: no-store
 <   content-type: application/json
-<   server-timing: total;dur=17.1, db;dur=5.0;desc="2 statements"
+<   server-timing: total;dur=23.3, db;dur=9.6;desc="2 statements"
 <   x-content-type-options: nosniff
   {
    "code": "invalid_input",
@@ -367,7 +367,7 @@ $   (as agent previews)
 < 200
 <   cache-control: no-store
 <   content-type: application/json
-<   server-timing: total;dur=56.0, db;dur=21.1;desc="3 statements"
+<   server-timing: total;dur=1.4, db;dur=0.8;desc="3 statements"
 <   x-content-type-options: nosniff
 <   x-weft-team: team_gh_sc-ada
   {
@@ -401,7 +401,7 @@ $   (as agent previews)
 < 403
 <   cache-control: no-store
 <   content-type: application/json
-<   server-timing: total;dur=68.4, db;dur=21.6;desc="2 statements"
+<   server-timing: total;dur=4.1, db;dur=2.8;desc="2 statements"
 <   x-content-type-options: nosniff
 <   x-weft-team: team_gh_sc-ada
   {
@@ -423,7 +423,7 @@ $   (as sc-ada)
 < 200
 <   cache-control: no-store
 <   content-type: application/json
-<   server-timing: total;dur=89.0, db;dur=22.2;desc="10 statements"
+<   server-timing: total;dur=28.3, db;dur=19.3;desc="10 statements"
 <   x-content-type-options: nosniff
   {"name":"GOES","environments":[],"removed":true,"dry_run":true}
 > DELETE http://127.0.0.1:4700/v1/projects/sc-one/env/GOES?no_redeploy=true
@@ -433,7 +433,7 @@ $   (as sc-ada)
 < 400
 <   cache-control: no-store
 <   content-type: application/json
-<   server-timing: total;dur=5.9, db;dur=1.0;desc="5 statements"
+<   server-timing: total;dur=9.0, db;dur=2.5;desc="5 statements"
 <   x-content-type-options: nosniff
   {
    "code": "invalid_input",
@@ -457,7 +457,7 @@ $   (as sc-ada)
 < 200
 <   cache-control: no-store
 <   content-type: application/json
-<   server-timing: total;dur=93.5, db;dur=57.7;desc="10 statements"
+<   server-timing: total;dur=40.9, db;dur=37.3;desc="10 statements"
 <   x-content-type-options: nosniff
   {"name":"GOES","environments":[],"removed":true}
 > DELETE http://127.0.0.1:4700/v1/projects/sc-one/env/GOES?no_redeploy=true
@@ -468,7 +468,7 @@ $   (as sc-ada)
 <   cache-control: no-store
 <   content-type: application/json
 <   idempotent-replayed: true
-<   server-timing: total;dur=78.6, db;dur=11.1;desc="6 statements"
+<   server-timing: total;dur=73.7, db;dur=24.2;desc="6 statements"
 <   x-content-type-options: nosniff
   {"name":"GOES","environments":[],"removed":true}
 $ weft --json env pull sc-one --environment production
