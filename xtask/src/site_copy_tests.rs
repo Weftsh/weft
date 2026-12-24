@@ -90,6 +90,16 @@ fn reads_a_tools_answer_below_a_test_item() {
     assert!(found.iter().all(|problem| problem.starts_with("7: ")), "{found:?}");
 }
 
+/// A line that starts with `//` inside a string is words, not a comment, also when the string closes on it.
+#[test]
+fn reads_a_line_of_a_string_that_looks_like_a_comment() {
+    let text = "const A: &str = r#\"\n// one \u{2014} two\n\"#;\nconst B: &str = r#\"x\n// one \u{2014} two\"#;\n\
+                // said \u{2014} so\nconst C: &str = \"One \u{2014} two\";\n";
+    let found = in_file("bins/control-plane/src/http/tools/x.rs", text);
+    let lines: Vec<_> = found.iter().filter_map(|problem| problem.split(": ").next()).collect();
+    assert_eq!(lines, ["2", "5", "7"], "{found:?}");
+}
+
 /// A quote nobody closes in a comment, and a character that is a quote, open no string: what comes after is still read.
 #[test]
 fn reads_on_after_a_quote_that_opens_nothing() {

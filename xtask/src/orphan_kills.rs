@@ -120,6 +120,20 @@ mod tests {
         assert!(found[0].starts_with(&format!("{file}:7: ")), "{found:?}");
     }
 
+    /// Comments are out before the lines are read, so a line that still starts with `//` is one of a string.
+    #[test]
+    fn finds_a_kill_on_a_line_of_a_string_that_looks_like_a_comment() {
+        let root = temp_dir("slashes");
+        let file = "bins/agent/src/caller_ports.rs";
+        std::fs::create_dir_all(root.join("bins/agent/src")).unwrap();
+        let text = "// pkill -x pasta\nconst END: &str = r#\"\n//usr/bin/pkill -x pasta\n\"#;\n";
+        std::fs::write(root.join(file), text).unwrap();
+        let found = shape(&root, &[file.to_owned()]);
+        let _ = std::fs::remove_dir_all(&root);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(found[0].starts_with(&format!("{file}:3: ")), "{found:?}");
+    }
+
     #[test]
     fn is_asked_the_hard_cases() {
         let root = temp_dir("edges");

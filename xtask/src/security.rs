@@ -26,18 +26,25 @@ fn code(root: &Path, files: &[String]) -> Vec<Code> {
         .iter()
         .filter(ours)
         .filter_map(|file| {
-            Some((file.clone(), without_tests(&std::fs::read_to_string(root.join(file)).ok()?)))
+            Some((file.clone(), without_comment_lines(&std::fs::read_to_string(root.join(file)).ok()?)))
         })
         .collect()
 }
 
-/// What of `text` ships: without its comment lines, nor each item under `#[cfg(test)]`, which may stand anywhere in it.
-/// Each line taken out is left empty, so line numbers hold.
+/// `text` without the lines that are a comment and nothing else, nor its test items. By its lines alone, so a line of a
+/// string that starts with `//` goes too: a check that reads strings takes the comments out first, by
+/// `strip_comments_preserving_newlines`, and then asks `without_tests`.
+fn without_comment_lines(text: &str) -> String {
+    let ships = without_tests(text);
+    let lines =
+        ships.lines().map(|line| if line.trim_start().starts_with("//") { "" } else { line.trim_end() });
+    lines.collect::<Vec<_>>().join("\n")
+}
+
+/// What of `text` ships: all but each item under `#[cfg(test)]`, which may stand anywhere in it. Each line taken out is
+/// left empty, so line numbers hold, and each other line is as it is written, comments too.
 pub(crate) fn without_tests(text: &str) -> String {
-    let lines = text.lines().zip(in_tests(text)).map(|(line, test)| {
-        // Where a comment was taken out, the space before it is still there.
-        if test || line.trim_start().starts_with("//") { "" } else { line.trim_end() }
-    });
+    let lines = text.lines().zip(in_tests(text)).map(|(line, test)| if test { "" } else { line });
     lines.collect::<Vec<_>>().join("\n")
 }
 
@@ -112,12 +119,12 @@ mod tests {
     fn reads_the_code_after_a_test_module_and_none_of_the_tests() {
         let text = "#[cfg(test)]\n#[path = \"a_tests.rs\"]\nmod a;\nfn one() {} // said\n// two\n\
                     #[cfg(test)]\nmod tests {\n    fn three() {\n    }\n}\nfn four() {}";
-        assert_eq!(without_tests(text), "\n\n\nfn one() {} // said\n\n\n\n\n\n\nfn four() {}");
+        assert_eq!(without_comment_lines(text), "\n\n\nfn one() {} // said\n\n\n\n\n\n\nfn four() {}");
         let field = "struct A {\n    #[cfg(test)]\n    b: B,\n    c: C,\n}";
-        assert_eq!(without_tests(field), "struct A {\n\n\n    c: C,\n}");
+        assert_eq!(without_comment_lines(field), "struct A {\n\n\n    c: C,\n}");
         let one_line =
             "#[cfg(test)] mod a;\nfn one() {}\n#[cfg(test)] mod b {\n    fn two() {}\n}\nfn three() {}";
-        assert_eq!(without_tests(one_line), "\nfn one() {}\n\n\n\nfn three() {}");
+        assert_eq!(without_comment_lines(one_line), "\nfn one() {}\n\n\n\nfn three() {}");
     }
 
     #[test]
