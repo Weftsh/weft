@@ -11,7 +11,8 @@ use std::sync::OnceLock;
 
 use weft_domain::AppLimits;
 use weft_domain::build_headroom::{cpu_quota_percent, memory_high_bytes, memory_max_bytes};
-use weft_os::status_within;
+use weft_os::output::ending;
+use weft_os::output_within;
 
 pub(crate) use cgroup::BuildCgroup;
 
@@ -70,7 +71,7 @@ impl Mechanism {
             }
             Self::SystemdRun => eprintln!(
                 "buildah: capping build with systemd-run --scope \
-                 (CPUQuota={}%, CPUWeight={BUILD_WEIGHT}, Nice=10, MemoryHigh={}, MemoryMax={}, TasksMax={})",
+                 (CPUQuota={}%, CPUWeight={BUILD_WEIGHT}, nice 10, MemoryHigh={}, MemoryMax={}, TasksMax={})",
                 caps.cpu_quota_percent, caps.memory_high_bytes, caps.memory_max_bytes, caps.pids
             ),
             Self::NiceFallback { why } => {
@@ -91,25 +92,33 @@ pub(crate) struct Wrapped {
 
 /// `program` under the host's build caps: delegated cgroup, else systemd-run, else nice.
 pub(crate) fn command(program: &Path, caps: &Caps) -> Wrapped {
-    match wrap_delegated(Path::new(ROOT), &own_cgroup(), uid(), program, caps) {
-        Ok(wrapped) => {
-            wrapped.mechanism.log(caps);
-            wrapped
+    let wrapped = wrap(Path::new(ROOT), &own_cgroup(), uid(), program, caps, || use_systemd_run(caps));
+    wrapped.mechanism.log(caps);
+    wrapped
+}
+
+/// `systemd` says whether a scope can be had here, or why not; asked only where no delegated cgroup is.
+fn wrap(
+    root: &Path,
+    own: &str,
+    uid: u32,
+    program: &Path,
+    caps: &Caps,
+    systemd: impl FnOnce() -> Result<(), String>,
+) -> Wrapped {
+    let why_delegated = match wrap_delegated(root, own, uid, program, caps) {
+        Ok(wrapped) => return wrapped,
+        Err(why) => why,
+    };
+    let (command, mechanism) = match systemd() {
+        Ok(()) => (systemd_command(program, caps), Mechanism::SystemdRun),
+        Err(why) => {
+            let why =
+                format!("delegated cgroup unavailable: {why_delegated}; systemd-run unavailable: {why}");
+            (nice_command(program), Mechanism::NiceFallback { why })
         }
-        Err(why_delegated) => {
-            if use_systemd_run() {
-                let mechanism = Mechanism::SystemdRun;
-                mechanism.log(caps);
-                Wrapped { command: systemd_command(program, caps), mechanism, cgroup: None }
-            } else {
-                let mechanism = Mechanism::NiceFallback {
-                    why: format!("delegated cgroup unavailable: {why_delegated}; systemd-run unavailable"),
-                };
-                mechanism.log(caps);
-                Wrapped { command: nice_command(program), mechanism, cgroup: None }
-            }
-        }
-    }
+    };
+    Wrapped { command, mechanism, cgroup: None }
 }
 
 /// As `command`, but under an injected cgroup root and `/proc/self/cgroup` text (tests).
@@ -122,21 +131,7 @@ pub(crate) fn command_under(
     caps: &Caps,
     systemd: bool,
 ) -> Wrapped {
-    match wrap_delegated(root, own, uid, program, caps) {
-        Ok(wrapped) => wrapped,
-        Err(_why_delegated) if systemd => Wrapped {
-            command: systemd_command(program, caps),
-            mechanism: Mechanism::SystemdRun,
-            cgroup: None,
-        },
-        Err(why_delegated) => Wrapped {
-            command: nice_command(program),
-            mechanism: Mechanism::NiceFallback {
-                why: format!("delegated cgroup unavailable: {why_delegated}; systemd-run unavailable"),
-            },
-            cgroup: None,
-        },
-    }
+    wrap(root, own, uid, program, caps, || systemd.then_some(()).ok_or("forced off".to_owned()))
 }
 
 fn wrap_delegated(root: &Path, own: &str, uid: u32, program: &Path, caps: &Caps) -> Result<Wrapped, String> {
@@ -158,20 +153,22 @@ fn joining_command(program: &Path, procs: &Path) -> Command {
 /// container is made beside the one buildah is in, which has to be in the scope too. Where it cannot be made the build
 /// goes on: its steps are then limited by what buildah gives them alone, as they were.
 const INSIDE_THE_SCOPE: &str = "inside=/sys/fs/cgroup$(sed -n 's/^0:://p' /proc/self/cgroup)/buildah; \
-    { mkdir \"$inside\" && echo $$ >\"$inside/cgroup.procs\"; } 2>/dev/null; exec \"$@\"";
+    { mkdir \"$inside\" && echo $$ >\"$inside/cgroup.procs\"; } 2>/dev/null; exec nice -n 10 -- \"$@\"";
 
+/// `program` in a scope of its own. Its niceness is not a setting of the scope's: systemd refuses a scope one, as it
+/// starts none of the processes in it. The words after `--` are the program's as they are: a newer `systemd-run` (Ubuntu
+/// 26.04's) puts the environment's values where they have a `$`, which the scripts among them are full of.
 fn systemd_command(program: &Path, caps: &Caps) -> Command {
     let mut command = Command::new("systemd-run");
     command.args([
         "--scope",
         "--collect",
         "--quiet",
+        "--expand-environment=no",
         "-p",
         &format!("CPUQuota={}%", caps.cpu_quota_percent),
         "-p",
         "CPUWeight=20",
-        "-p",
-        "Nice=10",
         "-p",
         "IOWeight=20",
         "-p",
@@ -223,17 +220,23 @@ pub(crate) fn stop_leftovers() -> usize {
     delegated_base(root, &own_cgroup(), uid()).map_or(0, |base| cgroup::stop_leftovers(root, &base, running))
 }
 
-/// Whether `systemd-run --scope` works here: systemd is PID 1's manager, and this user may start a transient scope.
-fn use_systemd_run() -> bool {
-    static USABLE: OnceLock<bool> = OnceLock::new();
-    *USABLE.get_or_init(|| {
-        if !std::path::Path::new("/run/systemd/system").is_dir() {
-            return false;
+/// Whether a build can be run in a scope here, or why not: systemd runs this machine, and starts one for this user with
+/// the settings a build's has. Looked at once.
+fn use_systemd_run(caps: &Caps) -> Result<(), String> {
+    static USABLE: OnceLock<Result<(), String>> = OnceLock::new();
+    let look = || {
+        if !Path::new("/run/systemd/system").is_dir() {
+            return Err("systemd does not run this machine".to_owned());
         }
-        let mut scope = Command::new("systemd-run");
-        scope.args(["--scope", "--collect", "--quiet", "/bin/true"]);
-        status_within(&mut scope, super::QUICK).is_ok_and(|status| status.success())
-    })
+        starts(&mut systemd_command(Path::new("true"), caps))
+    };
+    USABLE.get_or_init(look).clone()
+}
+
+/// Whether `look` runs and succeeds; if not, what it said.
+fn starts(look: &mut Command) -> Result<(), String> {
+    let ran = output_within(look, super::QUICK).map_err(|error| error.to_string())?;
+    if ran.status.success() { Ok(()) } else { Err(format!("{}: {}", ran.status, ending(&ran.stderr))) }
 }
 
 /// Total RAM from `/proc/meminfo`, in bytes.
@@ -246,11 +249,6 @@ fn memory_bytes() -> Option<u64> {
 
 #[cfg(test)]
 pub(crate) use self::cgroup::delegated_base as test_delegated_base;
-
-#[cfg(test)]
-pub(crate) fn systemd_run_works() -> bool {
-    use_systemd_run()
-}
 
 #[cfg(test)]
 #[path = "capped_tests.rs"]

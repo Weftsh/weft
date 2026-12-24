@@ -5,6 +5,8 @@ use super::*;
 impl World {
     /// `server`, on `runs`, claims saying that release 1.4.0 broke `apps` of its apps.
     fn says_silent(&self, server: &ServerId, runs: &str, apps: usize) -> Option<Instruction> {
+        let apps: Vec<String> = (0..apps).map(|n| format!("prj_{n}")).collect();
+        let apps: Vec<&str> = apps.iter().map(String::as_str).collect();
         self.called_in(std::slice::from_ref(server), runs);
         let calling = Calling {
             server,
@@ -13,7 +15,7 @@ impl World {
             updates_itself: true,
             went_back: None,
             unanswered: false,
-            apps_silent: Some(("1.4.0", apps)),
+            apps_silent: Some(("1.4.0", &apps)),
         };
         block_on(self.updates().heard(calling)).unwrap().map(|told| told.instruction)
     }

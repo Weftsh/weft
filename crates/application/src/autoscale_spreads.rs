@@ -47,7 +47,7 @@ where
         }
         let now = self.clock.now();
         let projects = self.projects.list(self.team).await?;
-        let whereabouts = self.moving().whereabouts().await?;
+        let whereabouts = self.whereabouts(&projects).await?;
         let mut pool = pool_of(0, &[], &records, &whereabouts, None, Waiting::default(), now);
         let minutes =
             Minutes::read((self.metrics, self.deployments), &self.policy, &projects, &whereabouts, now)
@@ -75,7 +75,8 @@ where
         }
     }
 
-    /// Spreads `project`'s production from busy `from` to `to`: a spread starting there, with the room the app takes.
+    /// Spreads `project`'s production from busy `from` to `to`: a spread starting there, with the room the app takes. None
+    /// is made of one that was deployed from a folder since the look began, whose build `to` could never get.
     async fn spread(
         &self,
         pool: &Pool,
@@ -88,6 +89,9 @@ where
         else {
             return Ok(None);
         };
+        if self.builds().only_here(project, EnvTarget::Production).await? != Some(false) {
+            return Ok(None);
+        }
         let now = self.clock.now();
         let spread = Spread {
             team: self.team.clone(),

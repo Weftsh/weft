@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use super::*;
 use crate::OPERATIONS;
@@ -178,4 +178,116 @@ fn every_input_that_reads_like_a_secret_is_said_to_be_one_or_why_not() {
             "{id} takes no {name}"
         );
     }
+}
+
+const DECISION: &str = "docs/decisions/0042-the-dashboard.md";
+
+fn decision_0042() -> String {
+    std::fs::read_to_string(format!("{}/../../{DECISION}", env!("CARGO_MANIFEST_DIR"))).unwrap()
+}
+
+/// What decision 0042 says of each operation it has a line on, `true` for refused: a line starts with
+/// "- `<operation>` is given" or "- `<operation>` is refused", and the last one counts, as a later "Changed" section
+/// corrects the earlier ones.
+fn said_by(decision: &str) -> BTreeMap<&str, bool> {
+    let lines = decision.lines().filter_map(|line| line.strip_prefix("- `")?.split_once("` is "));
+    lines
+        .filter_map(|(operation, said)| match said {
+            said if said.starts_with("refused") => Some((operation, true)),
+            said if said.starts_with("given") => Some((operation, false)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The line decision 0042 needs on `operation` to say what the contract says.
+fn line_on(operation: &str) -> String {
+    let instead = NO_SESSION.iter().find(|no| no.operation == operation).map(|no| no.instead);
+    match (instead, handed_out_by(operation).map(|out| out.to_a_session)) {
+        (Some(instead), _) | (None, Some(ToASession::Refused { instead })) => {
+            format!("- `{operation}` is refused to a session (`403`), and says to run `{instead}`.")
+        }
+        (None, Some(ToASession::Given(why))) => format!("- `{operation}` is given to a session: {why}."),
+        (None, None) => format!("- `{operation}` is given to a session: <why it may be>."),
+    }
+}
+
+/// Where `decision` says something else than the contract of what a browser's session is refused, by operation, each with
+/// the line to write.
+fn at_odds(decision: &str) -> BTreeMap<&str, String> {
+    let said = said_by(decision);
+    let listed = HANDS_OUT.iter().map(|out| out.operation).chain(NO_SESSION.iter().map(|no| no.operation));
+    let refused_there = said.iter().filter(|(_, refused)| **refused).map(|(operation, _)| *operation);
+    let in_words = |refused: bool| if refused { "is refused" } else { "is given" };
+    listed
+        .chain(refused_there)
+        .filter_map(|operation| {
+            let refused = refused_to_a_session(operation).is_some();
+            let there = said.get(operation).copied();
+            (there != Some(refused)).then(|| {
+                let message = format!(
+                    "`{operation}` {} by the contract (weft_contracts::secrets), and {DECISION} says {}. Write there, \
+                     in a section \"## Changed <day> <month> <year>: <what changed>\" at the end:\n{}",
+                    in_words(refused),
+                    there.map_or("nothing of it".to_owned(), |there| format!("it {}", in_words(there))),
+                    line_on(operation)
+                );
+                (operation, message)
+            })
+        })
+        .collect()
+}
+
+/// #336 and #370 changed what a session is refused and left the decision as it was: somebody could later put the old way
+/// back "per the decision".
+#[test]
+fn decision_0042_says_what_the_contract_says_a_session_is_refused() {
+    let decision = decision_0042();
+    let at_odds: Vec<String> = at_odds(&decision).into_values().collect();
+    assert!(at_odds.is_empty(), "{}", at_odds.join("\n\n"));
+}
+
+/// `decision` is at odds with the contract on `operations` alone, and on none once each has the line its message gives.
+fn is_put_right_by_the_lines_it_is_told(decision: &str, operations: &[&str]) {
+    let found = at_odds(decision);
+    assert_eq!(found.keys().copied().collect::<Vec<_>>(), operations);
+    let lines: Vec<&str> = found.values().filter_map(|message| message.lines().last()).collect();
+    let corrected = format!("{decision}\n## Changed 1 January 2027: put right\n\n{}\n", lines.join("\n"));
+    assert_eq!(at_odds(&corrected), BTreeMap::new());
+}
+
+/// As #336 left it.
+#[test]
+fn a_decision_silent_on_what_a_session_is_refused_is_at_odds() {
+    let decision = decision_0042();
+    let silent_on =
+        |line: &&str| ["- `tokens.create` is", "- `runs.create` is"].iter().any(|on| line.starts_with(on));
+    let silent = decision.lines().filter(|line| !silent_on(line)).collect::<Vec<_>>().join("\n");
+    is_put_right_by_the_lines_it_is_told(&silent, &["runs.create", "tokens.create"]);
+    assert_eq!(
+        at_odds(&silent)["tokens.create"],
+        "`tokens.create` is refused by the contract (weft_contracts::secrets), and docs/decisions/0042-the-dashboard.md \
+         says nothing of it. Write there, in a section \"## Changed <day> <month> <year>: <what changed>\" at the end:\n\
+         - `tokens.create` is refused to a session (`403`), and says to run `weft tokens create`."
+    );
+}
+
+/// As #370 left it, and the other way round.
+#[test]
+fn a_decision_whose_last_word_is_the_other_one_is_at_odds() {
+    let decision = decision_0042();
+    let given =
+        decision.replace("- `servers.install_script` is refused", "- `servers.install_script` is given");
+    is_put_right_by_the_lines_it_is_told(&given, &["servers.install_script"]);
+    assert!(at_odds(&given)["servers.install_script"].contains("0042-the-dashboard.md says it is given."));
+
+    let refused = format!("{decision}\n- `env.export` is refused to a session (`403`).\n");
+    is_put_right_by_the_lines_it_is_told(&refused, &["env.export"]);
+}
+
+#[test]
+fn a_decision_that_refuses_what_the_contract_lists_nowhere_is_at_odds() {
+    let refused = format!("{}\n- `tokens.list` is refused to a session (`403`).\n", decision_0042());
+    is_put_right_by_the_lines_it_is_told(&refused, &["tokens.list"]);
+    assert!(at_odds(&refused)["tokens.list"].starts_with("`tokens.list` is given by the contract"));
 }

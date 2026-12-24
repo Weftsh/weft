@@ -4,7 +4,8 @@
 //! say so with `eprintln!`, which panics once the disk is full (CLAUDE.md, "Known fixes"). A telemetry event (target
 //! `weft::telemetry`) is a line too, and, where the operator set a PostHog key, product analytics under its project's
 //! team (decision 0028): the layer here hands each to a loop that looks the team up and sends it. Weft's own lines go
-//! to the operator's PostHog project too where they turned that on: `posthog_logs.rs`.
+//! to the operator's PostHog project too where they turned that on: `posthog_logs.rs`. sqlx's word of each statement is
+//! only counted, for the request that ran it: `timing.rs`.
 
 use std::collections::BTreeMap;
 use std::fmt::Debug;
@@ -60,8 +61,9 @@ pub fn subscriber() -> (impl Subscriber + Send + Sync, Events, Switch) {
         .with_writer(std::io::stderr)
         .log_internal_errors(false);
     let logs = Switch::default();
-    let subscriber =
-        tracing_subscriber::registry().with(lines).with(PassOn(sender)).with(logs.clone()).with(said());
+    // The filter is these three's own: what counts statements is told of each, and the log is not.
+    let told = lines.and_then(PassOn(sender)).and_then(logs.clone()).with_filter(said());
+    let subscriber = tracing_subscriber::registry().with(told).with(crate::timing::statements());
     (subscriber, Events(receiver), logs)
 }
 

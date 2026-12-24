@@ -107,11 +107,14 @@ fn keeps_a_server_whose_app_has_room_only_on_another_kind_of_processor_and_says_
     assert!(block_on(world.servers.moving()).unwrap().is_empty());
 }
 
-/// prj_1 was deployed from a folder, and the team has no bucket: no other server can get its build.
+/// prj_1 was deployed from a folder, and the team has no bucket: no other server can get its build. What was decided
+/// before that is refused as it is applied, and says why; a look decides nothing of the kind, and says nothing.
 #[test]
-fn keeps_a_server_that_runs_an_app_with_its_only_build_there_and_says_why_once() {
+fn refuses_to_move_an_app_with_its_only_build_there_that_came_from_a_folder_since_it_was_decided() {
     let world = World::new(4096, "2", ScalingMode::On);
     let made = world.made_running_an_app().id;
+    let shop = weft_testkit::project_store::project("prj_1", world.team.as_str(), "shop");
+    block_on(world.projects.create(shop)).unwrap();
     let folder = weft_domain::Revision {
         commit: None,
         ..revision("rev_1", "prj_1", weft_domain::RevisionStatus::Ready, 1)
@@ -122,24 +125,23 @@ fn keeps_a_server_that_runs_an_app_with_its_only_build_there_and_says_why_once()
         block_on(world.autoscaling().relieve(&made, &to, &project, EnvTarget::Production)).unwrap();
     assert_eq!(relieved, None);
     assert!(
-        block_on(world.activity.recent(&world.team, 5)).unwrap().iter().all(|e| !e.what.contains("prj_1"))
+        block_on(world.activity.recent(&world.team, 5)).unwrap().iter().all(|e| !e.what.contains("shop"))
     );
-    let entry = world.tick().expect("it says");
     assert_eq!(
-        (entry.what, entry.done),
-        (
+        block_on(world.autoscaling().drain_with_apps(&made)).unwrap(),
+        Some((
             format!(
-                "kept {made}: no other server can get the build of prj_1's production, which was deployed from a \
+                "kept {made}: no other server can get the build of shop's production, which was deployed from a \
                  folder (connect a bucket with `weft storage connect` and deploy it again, or deploy it from its \
                  repository): {made} keeps its apps"
             ),
             false
-        )
+        ))
     );
     assert_eq!(
         (world.standing(&made), world.tick(), world.tick()),
         (Standing::Active, None, None),
-        "said once"
+        "no look chooses it"
     );
     assert!(block_on(world.servers.moving()).unwrap().is_empty());
     let unread = Autoscaling { bucket: None, ..world.autoscaling() };

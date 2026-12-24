@@ -110,16 +110,25 @@ async fn closes_a_connection_idle_between_requests_once_as_long_has_passed() {
     let within = Duration::from_millis(300);
     let (mut visitor, server) = tokio::io::duplex(4096);
     let (_stopper, stop) = Stop::new();
-    let serving =
-        tokio::spawn(connection_within(server, hyper::service::service_fn(answering), stop, within));
+    // The moment it answers, before the router begins to count: read by the visitor, once it has the answer, a busy
+    // machine had it too late, and the connection closed 0.01 ms too soon by that clock.
+    let answered = std::sync::Arc::new(std::sync::OnceLock::new());
+    let at = std::sync::Arc::clone(&answered);
+    let service = hyper::service::service_fn(move |request| {
+        at.get_or_init(std::time::Instant::now);
+        answering(request)
+    });
+    let serving = tokio::spawn(connection_within(server, service, stop, within));
+    // Asked a while after it connected, so that a limit counted from then would close it too soon.
+    tokio::time::sleep(Duration::from_millis(100)).await;
     visitor.write_all(b"GET / HTTP/1.1\r\nHost: shop.weft.test\r\n\r\n").await.unwrap();
     let mut answer = [0_u8; 256];
     let read = visitor.read(&mut answer).await.unwrap();
     assert!(answer[..read].starts_with(b"HTTP/1.1 200"));
     // Kept alive, and then nothing more is asked.
-    let answered = std::time::Instant::now();
     tokio::time::timeout(Duration::from_secs(5), serving).await.expect("the connection closed").unwrap();
-    assert!(answered.elapsed() >= within, "{:?}", answered.elapsed());
+    let idle = answered.get().unwrap().elapsed();
+    assert!(idle >= within, "{idle:?}");
 }
 
 #[tokio::test]

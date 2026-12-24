@@ -40,3 +40,12 @@ A visitor's first request to a name, before any answer over HTTPS reached their 
 HTTP by someone on the path: only the browsers' preload list closes that, and it is the domain owner's to join (with
 `includeSubDomains; preload` in the project's own headers). A browser that was told keeps to HTTPS for two years, so a
 domain moved off Weft to a host with no HTTPS stays unreachable in it until then, as a domain moved off Vercel does.
+
+## Added 24 December 2026: where our own Caddy is in front, it alone says so
+
+app.weft.sh and mcp.weft.sh sent the header twice, and weft.sh's tools too: the control plane's, and Caddy's (#274).
+Caddy says it there, and `X-Content-Type-Options` with it, as its own answers (mcp.weft.sh's 404, a 502 while the
+control plane is away) need them as well; it takes the control plane's out of what it passes on (`said_once` in
+`.github/deploy/Caddyfile`). The control plane says both as before, for whoever runs one behind a proxy of their own.
+weft.sh's pages also send a `Referrer-Policy`, and a policy that lets no site frame them and no form post elsewhere.
+`verify-live.sh` asks the three names for each after a deploy, and puts back one that lost any.

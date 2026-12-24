@@ -3,7 +3,7 @@
 #   curl -fsSL https://github.com/Weftsh/weft/releases/latest/download/install.sh | sh
 # It picks the build for this system and processor, checks it against the release's SHA256SUMS and those against Weft's
 # signature (decision 0189), and puts `weft` in /usr/local/bin when it may write there, or ~/.local/bin. A Mac's build
-# is added to a release once that is out, with sums of its own (decision 0216).
+# is added to a release once that is out, with sums of its own (decision 0216): until it is, a Mac gets the release before.
 #   WEFT_VERSION       the release to install (the one this script came with, unless set)
 #   WEFT_INSTALL_DIR   the folder to put weft in
 #   WEFT_RELEASES_URL  where releases are: <url>/v<version>/<file> (a mirror, or a folder as a file:// URL)
@@ -58,7 +58,12 @@ case "$(uname -m)" in
   *) fail "weft runs on x86-64 and arm64 processors, not $(uname -m)" ;;
 esac
 target="$processor-$system"
-file="weft-cli-$version-$target.tar.gz"
+
+# The highest release below this one that had a Mac build as this one was published, written in beside its version. A Mac
+# gets it while this one has none yet (decision 0216), unless somebody said which release they want.
+before="@WEFT_VERSION_BEFORE@"
+case "$before" in @*) before="" ;; esac
+if [ "$system" != apple-darwin ] || [ -n "${WEFT_VERSION:-}" ]; then before=""; fi
 
 command -v curl >/dev/null || fail "curl is needed to download weft, and it is not here"
 if command -v sha256sum >/dev/null; then
@@ -109,11 +114,38 @@ checker() {
 
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT INT TERM
-echo "Downloading weft $version for $target"
 later=
 [ "$system" != apple-darwin ] ||
   later=": the Mac build follows a new release by a while, so try again later, or name the release before with WEFT_VERSION"
-curl -fsSL "$releases/v$version/$file" -o "$tmp/$file" || fail "no $file in $releases/v$version$later"
+
+# Downloads this system's build of $version, and keeps how that went for `absent` and `not_downloaded`.
+download() {
+  file="weft-cli-$version-$target.tar.gz"
+  echo "Downloading weft $version for $target"
+  ended=0
+  status="$(curl -fsSL -w '%{http_code}' "$releases/v$version/$file" -o "$tmp/$file" 2>"$tmp/curl")" || ended=$?
+  return "$ended"
+}
+# Whether the build is not there, which a server that fails or cannot be reached does not say: a 404, or curl's 37 for a
+# file:// it finds no file at.
+absent() { [ "$status" = 404 ] || [ "$ended" -eq 37 ]; }
+not_downloaded() {
+  cat "$tmp/curl" >&2
+  fail "no $file in $releases/v$version$later"
+}
+
+if ! download; then
+  if [ -z "$before" ] || ! absent; then not_downloaded; fi
+  echo "weft $version has no Mac build yet: it follows a new release by a while. This installs weft $before, the release" \
+    "before; run the same command later to get $version."
+  newest="$version"
+  version="$before"
+  if ! download; then
+    absent || not_downloaded
+    fail "neither weft $newest nor weft $version has a Mac build in $releases: try again later, or name another" \
+      "release with WEFT_VERSION"
+  fi
+fi
 # A release from before that, or builds of your own, may list the Mac's in SHA256SUMS.
 sums=SHA256SUMS
 if [ "$system" = apple-darwin ] &&

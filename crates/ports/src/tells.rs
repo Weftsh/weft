@@ -1,5 +1,5 @@
 //! What a team is told as something of its goes down and comes back: a server (decisions 0074 and 0177), a production
-//! (decision 0055), an app taken down for abuse (decision 0089). Each is told once however many control planes look,
+//! (decision 0055), an app taken down for abuse (decision 0089), a server whose apps a release broke (decision 0069). Each is told once however many control planes look,
 //! because the store keeps what it was last told and lets one of them alone change it. So the telling is written with
 //! that change, in one step: made first, a store that failed before the entry was written, or a control plane that
 //! stopped, left an outage nobody was ever told of, since every later look found it told already.
@@ -7,9 +7,12 @@
 use std::future::Future;
 
 use weft_domain::abuse::Takedown;
-use weft_domain::{Activity, Check, ProjectId, ServerId, Timestamp, UptimeChange};
+use weft_domain::{Activity, Check, ProjectId, Rollout, ServerId, Timestamp, UptimeChange};
 
-use crate::{AbuseStore, AbuseStoreError, ServerStoreError, UptimeStore, UptimeStoreError};
+use crate::{
+    AbuseStore, AbuseStoreError, RolloutStore, RolloutStoreError, ServerStoreError, UptimeStore,
+    UptimeStoreError,
+};
 
 /// What a team is told: its entry in the activity log, and what becomes of its mail.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -147,4 +150,19 @@ pub trait TellsOfTakedowns<A: ?Sized>: AbuseStore {
         project: &ProjectId,
         word: &Word,
     ) -> impl Future<Output = Result<bool, AbuseStoreError>> + Send;
+}
+
+/// The agent rollout saved with the word of what the save changes: a server that turned unhealthy because the release
+/// broke its apps (`specs/tla/RolloutTold.tla`). `A` is the activity log, kept in the same store.
+///
+/// `save_telling` saves as `RolloutStore::save` does, and writes `word` in the same step, both or neither: a save that
+/// another came before tells nobody, and a word that cannot be written leaves the rollout as it was.
+pub trait TellsOfRollout<A: ?Sized>: RolloutStore {
+    fn save_telling(
+        &self,
+        activity: &A,
+        rollout: &Rollout,
+        revision: Option<u64>,
+        word: &Word,
+    ) -> impl Future<Output = Result<Option<u64>, RolloutStoreError>> + Send;
 }

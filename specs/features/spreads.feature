@@ -107,3 +107,12 @@ Feature: A busy production spreads across the team's servers
     When the autoscaler looks at the pool
     Then `weft activity` says nothing of spreading
     And shop's production is served by srv_1 alone
+
+  Scenario: A production deployed from a folder never spreads while the team has no bucket
+    Given a folder holding an app whose message.txt says "hello at /"
+    And srv_1 with 2048 MB and 2 processors runs shop's production, deployed from the folder, taking spreads
+    And srv_2 with 2048 MB and 2 processors is connected, taking spreads
+    And shop used 90% of srv_1's processors in each of the last 15 minutes
+    When the autoscaler looks at the pool
+    Then `weft activity` says nothing of spreading
+    And shop's production is served by srv_1 alone

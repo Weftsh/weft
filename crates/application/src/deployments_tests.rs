@@ -242,6 +242,13 @@ impl DeploymentStore for AlwaysRacing {
     ) -> Result<std::collections::BTreeSet<RevisionId>, DeploymentStoreError> {
         self.0.building(p, named).await
     }
+    async fn removed(
+        &self,
+        p: &[ProjectId],
+        named: &std::collections::BTreeSet<RevisionId>,
+    ) -> Result<std::collections::BTreeSet<RevisionId>, DeploymentStoreError> {
+        self.0.removed(p, named).await
+    }
     async fn alias(&self, p: &ProjectId) -> Result<ProductionAlias, DeploymentStoreError> {
         self.0.alias(p).await
     }

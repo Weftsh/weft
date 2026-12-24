@@ -11,7 +11,10 @@
 #
 # A sign-off on a push to main is a `Build-time-signed-off-by: <who>, <why>` trailer on one of its commits: only
 # maintainers, and agents a maintainer has told so, push to main. On a pull request it is the `build-time-signed-off`
-# label, which only a maintainer can add; its author's trailers count for nothing there.
+# label, which only a maintainer can add; its author's trailers count for nothing there. That label, put on or taken off,
+# starts the builds again. The factory puts others on every pull request, and those change nothing here: their run ends
+# no other, builds nothing, and its check has another name, since one called `clean-build`, even a skipped one, would
+# be read in place of the one that built (specs/tla/BuildTime.tla).
 name: Build time
 
 on:
@@ -45,7 +48,10 @@ permissions:
   contents: read
 
 concurrency:
-  group: build-time-${{ github.ref }}
+  # One for the pull request or branch, but for a label that does not matter one of its own. The same words as in the job.
+  group: >-
+    build-time-${{ github.ref }}${{ github.event.label && github.event.label.name != 'build-time-signed-off' &&
+    format('-{0}', github.run_id) || '' }}
   cancel-in-progress: true
 
 # `bash -eo pipefail`: a step fails when any part of a pipe does, not only its last (decision 0215).
@@ -55,14 +61,23 @@ defaults:
 
 jobs:
   clean-build:
+    name: >-
+      ${{ (!github.event.label || github.event.label.name == 'build-time-signed-off')
+      && 'clean-build' || 'clean-build (not for this label)' }}
+    # The same words as the name: a step runs only when the job is the check.
+    env:
+      BUILDS: >-
+        ${{ !github.event.label || github.event.label.name == 'build-time-signed-off' }}
     runs-on: ${{ vars.WEFT_LINUX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        if: env.BUILDS == 'true'
         with:
           fetch-depth: 1
           persist-credentials: false
       - name: Fetch the base
+        if: env.BUILDS == 'true'
         # From the event, through the environment, never written into the script. Both with some history, so that
         # base..HEAD is the commits this change adds, whose sign-offs count, and no older one's.
         env:
@@ -76,10 +91,12 @@ jobs:
           base=$(git rev-parse FETCH_HEAD)
           echo "BASE=$base" >> "$GITHUB_ENV"
       - name: Read the pinned toolchain
+        if: env.BUILDS == 'true'
         run: |
           toolchain=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
           echo "TOOLCHAIN=$toolchain-x86_64-unknown-linux-gnu" >> "$GITHUB_ENV"
       - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        if: env.BUILDS == 'true'
         with:
           path: |
             ~/.rustup/toolchains/${{ env.TOOLCHAIN }}
@@ -88,9 +105,11 @@ jobs:
       # The crates.io downloads and xtask's own build from main's cache; each clean build is made in a folder of its
       # own, which nothing restores.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: env.BUILDS == 'true'
         with:
           save-if: false
       - name: This tree's clean build against its base's
+        if: env.BUILDS == 'true'
         env:
           EVENT: ${{ github.event_name }}
           LABELLED: ${{ contains(github.event.pull_request.labels.*.name, 'build-time-signed-off') }}

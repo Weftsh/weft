@@ -133,7 +133,8 @@ export function Alerts() {
               Alerts
             </h2>
             <p className="text-sm text-muted-foreground">
-              A server gone offline or back, production down or back up, the servers limit near, and a takedown.
+              A server gone offline or back, production down or back up, a Weft release that broke apps, the servers
+              limit near, and a takedown.
             </p>
           </div>
         }
