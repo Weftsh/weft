@@ -1,11 +1,11 @@
 //! People on Postgres (decision 0219): what the upgrade makes of members and sessions from the
 //! release before, and what one process of that release may still write beside this one.
 
-use sqlx::PgPool;
 use weft_domain::{ApiToken, GitHubAccount, GitHubLogin, ProjectId, TeamId, Timestamp};
 use weft_ports::{AccountStore, Removal};
 
 use super::{empty, fresh, run};
+use crate::connections::Connections;
 use crate::members::remove_unless_last;
 use crate::{PgStores, migrate};
 
@@ -17,7 +17,7 @@ fn team(id: &str) -> TeamId {
     TeamId::parse(id).unwrap()
 }
 
-async fn sql(pool: &PgPool, statements: &[&'static str]) {
+async fn sql(pool: &Connections, statements: &[&'static str]) {
     for statement in statements {
         sqlx::query(*statement).execute(pool).await.unwrap_or_else(|e| panic!("{statement}: {e}"));
     }
@@ -35,7 +35,7 @@ async fn teams(stores: &PgStores, of: &GitHubAccount) -> Vec<String> {
 fn an_upgrade_knows_whose_each_login_was_from_the_sessions_kept() {
     run(async {
         let url = empty().await;
-        let pool = PgPool::connect(&url).await.unwrap();
+        let pool = Connections::to(&url).await;
         migrate::migrate_before(&pool, "people_by_github_account").await;
         sql(
             &pool,

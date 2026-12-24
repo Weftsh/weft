@@ -1,7 +1,7 @@
 # 0215: The pipeline gives no key to code it did not write, and gets faster doing it
 
 Date: 2026-12-21. Status: accepted. Amends 0060, 0069, 0105, 0113 and 0208. Which runs wait
-for which changed by decision 0264.
+for which changed by decision 0264; how the deploy's control plane is compiled, by decision 0266.
 
 ## Question
 

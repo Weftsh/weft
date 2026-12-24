@@ -89,7 +89,9 @@ not before the push (decision 0250).
   code, and does not count as CI. It takes seconds.
 - Beside CI on a pull request also `cla.yml`, a two-minute job that reads no code: whether the author signed `CLA.md`
   (decision 0110), and, for a change to what the build compiles with (a manifest, `Cargo.lock`, the toolchain,
-  `.cargo/`), `build-time.yml`: two clean builds, about eight minutes (decision 0163). For a change to the scripts or
+  `.cargo/`), `build-time.yml`: two clean builds, about eight minutes (decision 0163), again for each push and for its
+  sign-off's label, and for no other: a workflow that starts on labels and ends the run that is going keeps them apart
+  in its `concurrency` group (`xtask/src/workflows_triggers.rs`). For a change to the scripts or
   `xtask/` also `mac.yml`: the static checks and `xtask`'s tests with a Mac's own bash, Python and tools. It is no job of
   `gates`, and a merge does not wait for a Mac that never comes: red counts only from one that ran. On `main`,
   `deploy-build.yml` builds what weft.sh runs beside CI, and `deploy.yml` ships it once CI is green (decision 0215).
@@ -100,7 +102,8 @@ not before the push (decision 0250).
 - An action of ours (`.github/actions/<name>`, `walk` for one) is held to what a workflow's steps are: actions named by
   their commit, checkouts that keep no token, `bash` with `pipefail` (each `run` says `shell: bash`, as an action has no
   `defaults:`), no line that loses a failure, nothing read of a step (`steps.<id>`) that did not run before, releases that come from a cache first, pnpm from `web/`, no bash script
-  started with `sh`. `$(gh ...)`, `pkill -f` and Semgrep's rule for expressions in a script are looked for in both,
+  started with `sh`. `$(gh ...)`, `pkill -f`, a `pip install` into the system's Python (`xtask/src/workflows_pip.rs`,
+  in the scripts under `tools/` and `.github/` too) and Semgrep's rule for expressions in a script are looked for in both,
   since each check that reads steps picks its files with `holds_steps` (`xtask/src/workflows.rs`). An action that is not
   there is refused, and so is any in a workflow that ships, whose rules read its own steps alone
   (`xtask/src/workflows_actions.rs`).

@@ -4753,6 +4753,8 @@ dependencies = [
 name = "weft-adapter-postgres"
 version = "0.0.0"
 dependencies = [
+ "futures-util",
+ "serde",
  "serde_json",
  "sqlx",
  "tokio",

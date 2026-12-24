@@ -2,8 +2,9 @@
 //! so the index `projects_by_scope` (the migration of that name) holds what each scope starts with, and a host anyone may
 //! ask about costs one read by that index, never a read of every team's projects.
 
-use sqlx::PgPool;
 use weft_domain::{ProjectId, is_project_scope, project_scope};
+
+use crate::connections::Connections;
 
 /// The first eight letters and digits of a project's id after its prefix, exactly as the index has it: Postgres takes the
 /// index only for the same expression.
@@ -18,7 +19,7 @@ macro_rules! scope_start {
 /// An id of eight letters and digits or more, as every generated one is, has them for its scope. A shorter one's scope
 /// goes on with a hash, so what it starts with is some beginning of the scope: each is asked for, and the scope itself
 /// settles it.
-pub(crate) async fn with_scope(pool: &PgPool, scope: &str) -> Result<Option<ProjectId>, sqlx::Error> {
+pub(crate) async fn with_scope(pool: &Connections, scope: &str) -> Result<Option<ProjectId>, sqlx::Error> {
     if !is_project_scope(scope) {
         return Ok(None);
     }
@@ -44,7 +45,7 @@ mod tests {
     fn finds_a_project_by_its_scope_through_the_index() {
         run(async {
             let (stores, ()) = fresh().await;
-            let mut asked = stores.pool.acquire().await.unwrap();
+            let mut asked = stores.pool.pool().acquire().await.unwrap();
             sqlx::query("SET enable_seqscan = off").execute(&mut *asked).await.unwrap();
             let plan: Vec<String> = sqlx::query_scalar(concat!(
                 "EXPLAIN SELECT id FROM projects WHERE ",

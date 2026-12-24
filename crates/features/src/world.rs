@@ -204,6 +204,8 @@ pub(crate) struct Weft {
     pub(crate) memory: crate::steps::over_memory::Memory,
     /// The PostHog the control plane sends its errors to, and a request that failed with the lines written for it.
     pub(crate) errors: crate::steps::errors::Errors,
+    /// What the last answer said of its times in whole numbers: in all, at the database, and its statements.
+    pub(crate) answer_times: Option<[u64; 3]>,
 }
 
 impl Drop for Weft {

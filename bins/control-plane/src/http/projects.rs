@@ -300,7 +300,7 @@ async fn standing<S: Stores>(
         .into_iter()
         .map(|t| (t.project.clone(), t))
         .collect();
-    let verified = super::canonical::verified_domains(state, projects).await?;
+    let verified = super::canonical::last_known_domains(state, projects).await?;
     let mut views = Vec::with_capacity(projects.len());
     for (project, stands) in projects.iter().zip(stands) {
         let serving = stands.production.as_ref().map(|r| r.id.clone());
@@ -358,6 +358,9 @@ pub(super) async fn delete<S: Stores + crate::project_deletion::DeleteProject>(
             ));
         }
     };
+    if let Some(checks) = &state.domain_checks {
+        checks.forget(&domains);
+    }
     // Whatever a bucket that does not answer keeps, the uploads' sweep removes.
     let _ = tokio::time::timeout(BUCKET_ANSWERS_WITHIN, take_uploads_out(&state, &team, &project.id)).await;
     Ok(Json(ProjectDeleted { name: project.name.to_string(), domains }))

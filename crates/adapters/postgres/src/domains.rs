@@ -17,7 +17,7 @@ fn project(text: &str) -> Result<ProjectId, DomainStoreError> {
     ProjectId::parse(text).map_err(|e| unavailable(corrupt("domains", e)))
 }
 
-fn owned((name, owner): (String, String)) -> Result<(CustomDomain, ProjectId), DomainStoreError> {
+pub(crate) fn owned((name, owner): (String, String)) -> Result<(CustomDomain, ProjectId), DomainStoreError> {
     Ok((domain(&name)?, project(&owner)?))
 }
 

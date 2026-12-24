@@ -1,13 +1,14 @@
 use std::time::Duration;
 
 use weft_adapter_fakes::{
-    ManualClock, MemoryActivity, MemoryDeployments, MemoryDomains, MemoryProjects, MemoryServers,
-    SequentialIds,
+    ManualClock, MemoryActivity, MemoryAppStates, MemoryDeployments, MemoryDomains, MemoryProjects,
+    MemoryServers, SequentialIds,
 };
 use weft_domain::{AgentReport, EnvTarget, ProjectId, ProjectSlug, RepoRef, Timestamp};
 use weft_testkit::block_on;
 
 use super::*;
+use crate::moves_led::LedBy;
 
 struct World {
     team: TeamId,
@@ -17,6 +18,8 @@ struct World {
     domains: MemoryDomains,
     deployments: MemoryDeployments,
     bucket: Option<bool>,
+    /// What each server last said of its certificates.
+    said: MemoryAppStates,
     ids: SequentialIds,
     clock: ManualClock,
 }
@@ -35,6 +38,7 @@ impl World {
             domains: MemoryDomains::default(),
             deployments: MemoryDeployments::default(),
             bucket: Some(false),
+            said: MemoryAppStates::default(),
             ids: SequentialIds::default(),
             clock: ManualClock::at(1_000_000),
         }
@@ -104,9 +108,10 @@ impl World {
         block_on(self.moving().report(&server(from), id, step)).unwrap()
     }
 
-    /// One turn of the loop: whether it changed where an app runs or is going.
+    /// One turn of the loop: whether it changed where an app runs, is going or leads its visitors.
     fn step(&self) -> bool {
-        block_on(self.moving().step(true, &self.builds())).unwrap()
+        let led = self.lead(LedBy::Anything);
+        block_on(self.moving().step(true, &self.builds())).unwrap() || led
     }
 
     fn standing(&self, id: &str) -> Standing {
@@ -286,6 +291,7 @@ fn with_no_names_published_the_window_runs_from_the_switch() {
     world.report("srv_2", &docs, MoveStep::Staged);
     world.clock.advance(Duration::from_secs(60));
     world.report("srv_1", &docs, MoveStep::Stopped);
+    assert!(world.lead(LedBy::Anything));
     world.clock.advance(Duration::from_secs(30));
     block_on(world.moving().step(false, &world.builds())).unwrap();
     let names_at = block_on(world.servers.find_move(&docs)).unwrap().unwrap().names_at;
@@ -363,6 +369,8 @@ mod kinds;
 mod labels;
 #[path = "moving_led_tests.rs"]
 mod led;
+#[path = "moves_led_tests.rs"]
+mod led_as_modelled;
 #[path = "lingering_tests.rs"]
 mod lingering_forwards;
 #[path = "moving_reports_tests.rs"]
