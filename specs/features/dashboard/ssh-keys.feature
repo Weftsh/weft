@@ -31,10 +31,11 @@ Feature: The dashboard: the SSH key Weft holds for a server
     And that server does not say "and keeps it"
     And I can rotate or revoke that server's SSH key
 
-  Scenario: A server connected without a word about its key shows as kept
+  Scenario: A server connected without a word about its key shows as held and not kept
     Given the team connected the server "127.0.0.1" on port "1", and its agent has called in
     When I open the servers signed in as "octocat"
-    Then that server says "Weft holds an SSH key of its own for it, and keeps it"
+    Then that server says "Weft holds an SSH key of its own for it"
+    And that server does not say "and keeps it"
     And I can rotate or revoke that server's SSH key
 
   Scenario: A refused connect says why, and the box stays as it was chosen

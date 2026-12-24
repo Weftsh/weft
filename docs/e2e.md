@@ -2128,6 +2128,23 @@ now takes it out, signing in with the key one last time (decision 0063). Run aga
 srv_kv5dtrvmwp3wxw48 and took Weft off it." and left the user's own line alone in `authorized_keys`. Last run 5
 December 2026.
 
+Weft gives the key up by itself (decision 0251), on `up.sh`'s stack, with a real sshd on 127.0.0.1:2223 for `wefttest` and
+two servers' agents started by hand with their install scripts' keys, as plain processes:
+
+```sh
+weft servers connect 127.0.0.1 --port 2223 --user wefttest      # then its line into authorized_keys; again with --keep-key
+weft servers install srv_q5fjy0mw29gr1ecs                       # exit 6, "systemd is not running": the key stays
+weft servers install-script srv_q5fjy0mw29gr1ecs                # its agent started with the script's WEFT_AGENT_TOKEN
+weft servers list; weft activity
+```
+
+18 s after the agent started, Weft's line was gone from `authorized_keys` and the user's own was still there; the list said
+"no SSH key" with the server online, and the activity log had the SSH session and "weft: gave up its SSH key to srv_…". With
+sshd stopped before a second server's agent called, its key went all the same, and the entry said "Connection refused" and
+the line to remove. The dashboard's two sentences after an install and the box's description were looked at at 1280 and 375
+px, the install's answer played: nothing scrolls sideways. Not walked: an install over SSH that works, since this machine
+has no systemd. Last run 24 December 2026.
+
 ### 54. Moving apps off a server
 
 A control plane on :4790 with data in memory, pointed at the Hetzner stand-in (`tools/e2e/cloud.mjs` on :4792), and two

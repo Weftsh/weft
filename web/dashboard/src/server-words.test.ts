@@ -10,6 +10,7 @@ import {
   drained,
   forwards,
   inTeam,
+  keyAfterInstall,
   moving,
   offlineWords,
   removed,
@@ -146,6 +147,20 @@ test("rotating a key says what Weft did, the command that adds a key made after 
     "Weft could not take the key off srv_a (no route to host): remove this line from ~/.ssh/authorized_keys there:",
   );
   assert.equal(left.command, LINE, "the line alone, to copy");
+});
+
+test("an install says what becomes of Weft's key, as the CLI does, and nothing where the API does not say", () => {
+  const installed = { id: "srv_a", system: "Ubuntu", arch: "x86_64", log: "" };
+  assert.equal(
+    keyAfterInstall({ ...installed, keeps_ssh_key: false }),
+    "Weft gives up its SSH key to srv_a once the server's agent has called in, within about a minute. " +
+      "To give Weft a new one later: `weft servers rotate-key srv_a`.",
+  );
+  assert.equal(
+    keyAfterInstall({ ...installed, keeps_ssh_key: true }),
+    "Weft keeps its SSH key to srv_a. `weft servers revoke-key srv_a` takes it off.",
+  );
+  assert.equal(keyAfterInstall(installed), undefined);
 });
 
 test("revoking a key says it is forgotten, and the line to remove by hand when Weft could not reach the server", () => {

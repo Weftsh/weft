@@ -274,8 +274,13 @@ async fn handed_its_own_key(world: &mut Weft, server: String) {
 #[when(regex = r"^the agent asks for work as (\S+) with the key it was handed$")]
 async fn asks_with_its_own_key(world: &mut Weft, server: String) {
     let install = installed_key(world);
-    let handed = asked(world, install, &server, Some(&AGENT)).await.handed.expect("no key was handed over");
-    let answer = asked(world, handed.clone(), &server, Some(&AGENT)).await;
+    calls_in_with(world, install, &server).await;
+}
+
+/// The agent of an install whose key is `install` calls in as `server`, and again with the key it is handed.
+pub(crate) async fn calls_in_with(world: &mut Weft, install: String, server: &str) {
+    let handed = asked(world, install, server, Some(&AGENT)).await.handed.expect("no key was handed over");
+    let answer = asked(world, handed.clone(), server, Some(&AGENT)).await;
     assert_eq!((answer.status, answer.handed), (200, None), "{}", answer.said);
     world.handed_key = Some(handed);
 }
@@ -320,6 +325,7 @@ async fn own_key_copy_refused(world: &mut Weft) {
 }
 
 #[then(regex = r"^the server's agent may still ask for work as (\S+)$")]
+#[when(regex = r"^the server's agent asks for work as (\S+) again$")]
 async fn agent_still_asks(world: &mut Weft, server: String) {
     let own = world.handed_key.clone().expect("no agent was handed the server's own key");
     let answer = asked(world, own, &server, Some(&AGENT)).await;

@@ -1,7 +1,6 @@
 # 0251: Weft gives up its SSH key to a server once the server's agent has called in
 
-Date: 2026-12-23. Status: accepted, built by #457 to #461. Once #461 is, it changes the "until a person revokes it" of
-decision 0070.
+Date: 2026-12-23. Status: accepted (#457 to #461). It changes the "until a person revokes it" of decision 0070.
 
 ## Question
 
@@ -20,7 +19,7 @@ Weft gives a server's key up when all of this is true:
 
 - **The mark** is 0 for the key made at the connect. A key `rotate-key` stores where none was held gets a new install
   stamp, taken after the rotation saw that none is held and before it stores the key. Replacing a held key keeps it.
-- **The choice to keep** counts from the moment the install that says so begins, stays when one held key replaces
+- **The choice to keep** (left out: no) counts from the moment the install that says so begins, stays when one held key replaces
   another, and ends when the key is revoked.
 - **One step each in the store**: an install begins only while the key it read is still held; giving up checks all four
   again and forgets the key. Then Weft signs in with it once, to take its line off. If it cannot, the line can stay.

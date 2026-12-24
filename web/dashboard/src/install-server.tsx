@@ -12,14 +12,17 @@ import { Button, Command, Notice, TextField } from "@weft/ui";
 import { useState, type FormEvent } from "react";
 
 import { install, useInstall } from "./installs.ts";
+import { keyAfterInstall } from "./server-words.ts";
 
 /** What installing did, in the CLI's words, with what it ran. */
 export function Installed({ installed }: { installed: ServerInstalled }) {
+  const key = keyAfterInstall(installed);
   return (
     <div className="grid gap-2">
       <Notice>
         {`Installed Weft on ${installed.id} (${installed.system}, ${installed.arch}). Its agent dials out to the control plane, and the server shows as online here within seconds.`}
       </Notice>
+      {key ? <p className="text-sm text-muted-foreground">{key}</p> : null}
       {(installed.warnings ?? []).map((warning) => (
         <Notice key={warning} tone="error">{`Warning: ${warning}`}</Notice>
       ))}

@@ -42,6 +42,7 @@ impl Loops {
         loops.start("background jobs' upkeep", crate::job_upkeep::run(state.clone()));
         loops.start("uploads' sweep", crate::upload_sweep::run(state.clone()));
         loops.start("deleted projects' sweep", crate::left_behind::run(state.clone()));
+        loops.start("SSH keys given up", crate::ssh_keys_given_up::run(state.clone()));
         loops.start("moves", crate::moving::run(state.clone()));
         loops.start("servers' standing", crate::offline::run(state.clone(), probe.direct()));
         if state.mails() {

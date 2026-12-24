@@ -65,6 +65,7 @@ mod server_list_reads;
 pub mod serving;
 mod shell;
 pub mod side_by_side;
+pub mod ssh_keys_given_up;
 pub mod state;
 mod state_copy;
 mod state_uses;

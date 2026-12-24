@@ -4,7 +4,7 @@ use std::sync::atomic::Ordering;
 
 use weft_application::{
     Accounts, AgentUpdates, Allowances, Audited, Autoscaling, Builds, BuildsKept, Bypass, Clouds, Connect,
-    Deployments, DomainRecords, Domains as CustomDomains, EnvVars, Idempotency, Install, Logs,
+    Deployments, DomainRecords, Domains as CustomDomains, EnvVars, Idempotency, Install, KeysGivenUp, Logs,
     ProductionKeys, Projects, ReferralRewards, Referrals, Removal, Servers, ShareLinks, SshKey,
 };
 use weft_domain::{CloudKind, OurDomains, TeamId};
@@ -242,6 +242,17 @@ impl<S: Stores> AppState<S> {
             sealer: &*self.sealer,
             shell: ssh,
             stamp: || crate::install_stamp::install_stamp(self.clock.now()),
+        }
+    }
+
+    /// Weft's own keys given up by themselves (decision 0251), each SSH session of that in its team's audit trail.
+    pub fn keys_given_up(&self) -> KeysGivenUp<'_, S::Servers, dyn Sealer, Shell, S::Activity, dyn Clock> {
+        KeysGivenUp {
+            installs: &self.servers,
+            sealer: &*self.sealer,
+            shell: &self.shell,
+            activity: &*self.activity,
+            clock: &*self.clock,
         }
     }
 
