@@ -2,7 +2,8 @@
 //! changes no session may ask for. The control plane refuses a session what these lists say, the activity log writes each
 //! secret handed out down (decision 0190), and the TypeScript SDK gives the dashboard no route to what a session is
 //! refused. A test reads every answer's schema for a field that reads like a secret, so an operation that hands one out is
-//! either here or said there to hand out none; and one that answers a token for the API is refused to a session.
+//! either here or said there to hand out none; and one that answers a token for the API is refused to a session. Another
+//! holds decision 0042 to these lists.
 
 /// An operation that hands out a secret Weft keeps.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

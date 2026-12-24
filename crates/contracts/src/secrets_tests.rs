@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use super::*;
 use crate::OPERATIONS;
@@ -178,4 +178,126 @@ fn every_input_that_reads_like_a_secret_is_said_to_be_one_or_why_not() {
             "{id} takes no {name}"
         );
     }
+}
+
+/// What the contract says a session is given and refused, by operation: `HANDS_OUT` and `NO_SESSION` together.
+fn said_by_the_contract() -> BTreeMap<&'static str, ToASession> {
+    let handed_out = HANDS_OUT.iter().map(|out| (out.operation, out.to_a_session));
+    let refused = NO_SESSION.iter().map(|no| (no.operation, ToASession::Refused { instead: no.instead }));
+    handed_out.chain(refused).collect()
+}
+
+/// Where `decision` says something else than `contract` of what a session is given: a sentence for each operation, with
+/// the line that puts it right. Of an operation's lines the last counts, for a later "Changed" section corrects an
+/// earlier one.
+fn said_otherwise(contract: &BTreeMap<&str, ToASession>, decision: &str) -> Vec<String> {
+    let mut decided = BTreeMap::new();
+    for (operation, said) in decision.lines().filter_map(|line| line.strip_prefix("- `")?.split_once("` is "))
+    {
+        if let Some(word) = ["given", "refused"].into_iter().find(|word| said.starts_with(word)) {
+            decided.insert(operation, word);
+        }
+    }
+    let unlisted = decided.iter().filter(|(id, word)| **word == "refused" && !contract.contains_key(*id));
+    let operations: BTreeSet<&str> = contract.keys().chain(unlisted.map(|(id, _)| id)).copied().collect();
+    let mut wrong = Vec::new();
+    for id in operations {
+        let (contract_says, word, rest) = match contract.get(id) {
+            Some(ToASession::Refused { instead }) => {
+                ("is refused", "refused", format!(" to a session (`403`), and says to run `{instead}`."))
+            }
+            Some(ToASession::Given(why)) => ("is given", "given", format!(": {why}.")),
+            None => ("is given (on neither list)", "given", " to a session: <why>.".to_owned()),
+        };
+        let decision_says = match decided.get(id) {
+            Some(said) if *said == word => continue,
+            Some(said) => format!("says it is {said}"),
+            None => "says nothing of it".to_owned(),
+        };
+        wrong.push(format!(
+            "`{id}` {contract_says} in the contract, and the decision {decision_says}: write \
+             \"- `{id}` is {word}{rest}\" there, in a new section \"## Changed <day>: <what changed>\""
+        ));
+    }
+    wrong
+}
+
+#[test]
+fn decision_0042_says_what_a_session_is_given_and_refused_as_the_contract_does() {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/decisions/0042-the-dashboard.md");
+    let decision = std::fs::read_to_string(path).unwrap();
+    let wrong = said_otherwise(&said_by_the_contract(), &decision);
+    assert!(wrong.is_empty(), "docs/decisions/0042-the-dashboard.md:\n{}", wrong.join("\n"));
+}
+
+/// Decision 0042's own lines as #336 and #370 found them (`25760446`, `a099fdf5`), and the ones that put them right
+/// (`92733fec`, `c67ae201`).
+#[test]
+fn a_decision_left_as_it_was_is_told_which_line_to_write() {
+    const BEFORE: &str = "\
+- `env.pull` is refused to a session (`403`), which says to run `weft env pull`. A person's own token, the operator's
+  and an agent's in its scope read them as before.
+- `servers.install_script` is given: the Servers page shows it to copy, and the key it holds enrols that one server.
+- `env.export` is given: its key opens only the file mailed to an address the team confirmed (decision 0200).
+";
+    const TOKENS_AND_RUNS: &str = "\
+- `tokens.create` is refused to a session (`403`), for every reach, and says to run `weft tokens create`.
+- `runs.create` is refused to a session (`403`), with or without a deployment, and says to run `weft run`.
+- A request refused so takes no part in idempotency keys (decision 0031): a member's keys are shared by their token and
+";
+    const INSTALL_SCRIPT: &str = "\
+- `servers.install_script` is refused to a session (`403`), before the server is installed and after, and says to run
+";
+    let mut contract = BTreeMap::from([
+        ("env.pull", ToASession::Refused { instead: "weft env pull" }),
+        ("env.export", ToASession::Given("the key opens only the file")),
+        ("servers.install_script", ToASession::Given("the Servers page shows it")),
+        ("tokens.create", ToASession::Refused { instead: "weft tokens create" }),
+        ("runs.create", ToASession::Refused { instead: "weft run" }),
+    ]);
+    let write = "there, in a new section \"## Changed <day>: <what changed>\"";
+    assert_eq!(
+        said_otherwise(&contract, BEFORE),
+        [
+            format!(
+                "`runs.create` is refused in the contract, and the decision says nothing of it: write \"- `runs.create` \
+                 is refused to a session (`403`), and says to run `weft run`.\" {write}"
+            ),
+            format!(
+                "`tokens.create` is refused in the contract, and the decision says nothing of it: write \"- \
+                 `tokens.create` is refused to a session (`403`), and says to run `weft tokens create`.\" {write}"
+            ),
+        ]
+    );
+    let decision = format!("{BEFORE}{TOKENS_AND_RUNS}");
+    assert_eq!(said_otherwise(&contract, &decision), [""; 0]);
+
+    contract.insert("servers.install_script", ToASession::Refused { instead: "weft servers install-script" });
+    assert_eq!(
+        said_otherwise(&contract, &decision),
+        [format!(
+            "`servers.install_script` is refused in the contract, and the decision says it is given: write \"- \
+             `servers.install_script` is refused to a session (`403`), and says to run `weft servers \
+             install-script`.\" {write}"
+        )]
+    );
+    let decision = format!("{decision}{INSTALL_SCRIPT}");
+    assert_eq!(said_otherwise(&contract, &decision), [""; 0], "the last line counts");
+
+    // The other way round: a refusal the contract dropped, or gives.
+    contract.remove("runs.create");
+    contract.insert("env.pull", ToASession::Given("nothing in it is secret"));
+    assert_eq!(
+        said_otherwise(&contract, &decision),
+        [
+            format!(
+                "`env.pull` is given in the contract, and the decision says it is refused: write \"- `env.pull` is \
+                 given: nothing in it is secret.\" {write}"
+            ),
+            format!(
+                "`runs.create` is given (on neither list) in the contract, and the decision says it is refused: \
+                 write \"- `runs.create` is given to a session: <why>.\" {write}"
+            ),
+        ]
+    );
 }

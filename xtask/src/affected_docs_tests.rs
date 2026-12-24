@@ -302,3 +302,10 @@ fn every_licence_copy_path_is_read_by_the_static_checks_and_is_in_ci_paths() {
         );
     }
 }
+
+/// Decision 0042 is held to the contract by a test of the contract's, which nothing that depends on it has.
+#[test]
+fn a_change_to_decision_0042_alone_runs_the_contracts_tests() {
+    let plan = plan_for(&files(&["docs/decisions/0042-the-dashboard.md"]), &workspace());
+    assert_eq!(plan.rust, crates(&["weft-contracts"]));
+}
