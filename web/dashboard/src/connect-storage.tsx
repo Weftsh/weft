@@ -36,7 +36,7 @@ export function Policy({ bucket, prefix }: { bucket: string; prefix: string }) {
   }, [open, bucket, prefix]);
   return (
     <details className="grid gap-3 text-sm" onToggle={(event) => setOpen(event.currentTarget.open)}>
-      <summary className="cursor-pointer font-medium">The policy the key needs</summary>
+      <summary className="cursor-pointer py-0.5 font-medium">The policy the key needs</summary>
       <div className="mt-3 grid gap-3">
         {!bucket ? (
           <p className="text-muted-foreground">Type the bucket&apos;s name, and its policy shows here.</p>

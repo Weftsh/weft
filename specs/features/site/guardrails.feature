@@ -20,6 +20,6 @@ Feature: weft.sh UI and API guardrails
     And no button is stretched past its own words, but a plan's, which fills its column
 
   Scenario: The guardrails see each fault on a page that has it, and none on a page set as it should be
-    When a page is set with a header on two lines, words run together, a stretched button and small boxes to tick
+    When a page is set with a header on two lines, words run together, a stretched button and small things to tap
     Then the guardrails name each of them
     And they find nothing on the same page set as it should be

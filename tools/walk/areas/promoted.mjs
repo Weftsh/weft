@@ -1,6 +1,9 @@
 // Production while its server builds what it was pointed at: tools/e2e/promoted.sh (docs/e2e.md, flow 197), a stack of
 // its own on :4830 to :4832 whose visitor asks production ten times a second, read here part by part. `places` promotes
 // a preview too, with the app in a container and jobs waiting; this has the build that fails, and the rules meanwhile.
+// Covers: crates/application/src/{promoting,rebuilds,turns} bins/control-plane/src/{serving,team_turns}
+// Covers: bins/agent/src/{app_set,shelf,starting} crates/domain/src/running tools/e2e/promoted.sh
+// Covers: web/dashboard/src/deployments
 import fs from "node:fs";
 import { area, done, E, equal, includes, notHere, step, TREE, until, write } from "../lib.mjs";
 import { beside } from "../own-control.mjs";

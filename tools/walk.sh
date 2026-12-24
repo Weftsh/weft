@@ -3,7 +3,10 @@
 #
 #   tools/walk.sh                  walks this tree; every step says whether the app did what it says (the same as `steps`)
 #                                  exit 0: no step failed; 1: one did; 2: the walk could not start
-#   tools/walk.sh check            the same, and then what answers otherwise than recorded: a report to read, not a verdict
+#   tools/walk.sh changed          walks only the areas that what differs from origin/main reaches, committed or not, and says
+#                                  first which and for which files; with none, says so and ends in 0
+#   tools/walk.sh changed --list   only prints those areas, one a line, and why on stderr; needs no root and builds no app
+#   tools/walk.sh check            the same as steps, and then what answers otherwise than recorded: a report to read, not a verdict
 #   tools/walk.sh record           walks it and records every answer in tools/walk/recorded/<area>.txt
 #   tools/walk.sh calls [area]...  every recorded call as a line of JSON, to send again or to read with a program
 #   tools/walk.sh compare <a> <b>  what differs between the walks kept in two folders
@@ -13,7 +16,7 @@
 #   WALK_OUT=<folder>     where this walk is kept, target/walk unless said: its transcripts, screens and logs
 #   WALK_KEEP=1           leave the stack up afterwards           WALK_PATIENCE=3       longer waits, on a busy machine
 #
-# A whole walk builds the programs and screens it walks; one of some areas takes those that are there. It needs root,
+# A whole walk and `changed` build the programs and screens they walk; WALK_ONLY takes those that are there. It needs root,
 # runc, Chromium and what builds them (docs/e2e.md, "The walk"), and about fifteen minutes; one area takes one to four.
 # Two walks must not run at once: the stack's ports are fixed.
 set -u
@@ -23,16 +26,26 @@ OUT=${WALK_OUT:-$TREE/target/walk}
 
 # A walk of every area builds what it walks, and with no step failing is written down, for the Release workflow to ask
 # after. It is built as who called sudo, so that their checkout stays theirs to build in.
-whole() { [ -n "${WALK_ONLY:-}" ] || (cd "$TREE" && "$@" "$TREE"); }
+whole() { [ -n "${WALK_ONLY:-}" ] || in_tree "$@"; }
+in_tree() { (cd "$TREE" && "$@" "$TREE"); }
+builds=whole
 
 mode=${1:-steps}; [ $# -eq 0 ] || shift
 case $mode in
   steps | check | record) ;;
+  changed)
+    [ -z "${WALK_ONLY:-}" ] && [ "$TREE" = "$ROOT" ] || { echo "tools/walk.sh changed chooses the areas, and of this checkout: leave out WALK_ONLY and WALK_TREE"; exit 2; }
+    [ $# -eq 0 ] || [ "$*" = --list ] || { echo "tools/walk.sh changed: no \`$*\`: --list, or nothing"; exit 2; }
+    areas=$(cd "$ROOT" && "$WALK/as-caller.sh" --over target "${WALK_CARGO:-cargo}" xtask walk-areas) || { echo "nothing walked: which areas the change reaches is not known"; exit 2; }
+    [ $# -eq 0 ] || { [ -z "$areas" ] || printf '%s\n' "$areas"; exit 0; }
+    [ -n "$areas" ] || { echo "nothing to walk"; exit 0; }
+    # What is built there may be of before the change. Named areas are never written down as a whole walk, were they all.
+    WALK_ONLY=$(printf '%s' "$areas" | tr '\n' ' '); export WALK_ONLY; builds=in_tree; mode=steps ;;
   calls) exec node "$WALK/calls.mjs" "$RECORDED" "$@" ;;
   compare) exec node "$WALK/compare.mjs" "$@" ;;
   --stop) exec "$WALK/run.sh" --stop "$TREE" ;;
   -h | --help | help) sed -n '2,/^set/{/^set/d;s/^# \{0,1\}//;p}' "$0"; exit 0 ;;
-  *) echo "tools/walk.sh: no \`$mode\`: steps, check, record, calls, compare or --stop"; exit 2 ;;
+  *) echo "tools/walk.sh: no \`$mode\`: steps, changed, check, record, calls, compare or --stop"; exit 2 ;;
 esac
 
 tests() { local said; said=$(node --test "$@" 2>&1) || { echo "$said"; return 1; }; }
@@ -41,7 +54,7 @@ for test in "$WALK"/*.test.mjs; do [ "$mode" = record ] && [ "${test##*/}" = rec
 # What the machine lacks is said before anything is built.
 bash "$WALK/needs.sh" machine || exit 2
 # Built before its own tests run: one of them opens a browser with the Playwright the build installs.
-whole "$WALK/as-caller.sh" --over web --over target sh "$WALK/walked.sh" build || exit 2
+"$builds" "$WALK/as-caller.sh" --over web --over target sh "$WALK/walked.sh" build || exit 2
 # sudo hands on neither where Node finds a Playwright of the machine's nor where that finds its browsers: where this
 # machine has them, unless the caller says. The last is a cloud session's.
 export NODE_PATH=${NODE_PATH:-$(npm root -g 2> /dev/null)}

@@ -6,7 +6,8 @@ Feature: Deploy on push
   the commit the branch last went live with, what the pushed commit says of itself and what GitHub says of the push: the
   repository's id, the login of the commit's author and the pull request open from the branch (decision 0142). A deploy
   someone asks for builds whatever they say. A project can turn auto-deploy off so every push is skipped while a
-  deploy someone asks for still builds (decision 0203).
+  deploy someone asks for still builds (decision 0203). A branch deleted on GitHub takes its preview with it 7 days
+  later, unless it is pushed again before that (decision 0258).
 
   Background:
     Given the control plane is running
@@ -156,3 +157,67 @@ Feature: Deploy on push
     And the server takes its next job
     Then the server built it and reported back
     And production serves the latest deployment
+
+  Scenario: A branch deleted on GitHub takes its preview with it after 7 days
+    Given the repository acme/shop is an app that answers "Hello from the app"
+    And a server is connected
+    And I ran `weft bypass create shop`
+    When GitHub delivers a push of "feature/login" at commit "1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d" to acme/shop
+    And the server takes its next job
+    And GitHub delivers the deletion of branch "feature/login" to acme/shop
+    Then GitHub's delivery is accepted
+    When 6 days pass
+    And the control plane looks for previews of deleted branches
+    And the server refreshes its routes
+    And an agent opens "feature-login--shop.preview.test/hello" with the bypass token
+    Then it gets "Hello from the app at /hello"
+    When 1 days pass
+    And the control plane looks for previews of deleted branches
+    And the control plane looks for previews of deleted branches
+    And the server refreshes its routes
+    Then the router on that server answers "feature-login--shop.preview.test/" with status 404
+    And the server runs no process for shop
+    And `weft deployments list shop` shows 1 deployment removed by "github", with no address
+    And `weft activity` says once "removed the preview of feature/login of shop"
+
+  Scenario: A push of a deleted branch on day 3 keeps its preview, and builds nothing for a commit it had
+    Given the repository acme/shop is an app that answers "Hello from the app"
+    And a server is connected
+    And I ran `weft bypass create shop`
+    When GitHub delivers a push of "feature/login" at commit "1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d" to acme/shop
+    And the server takes its next job
+    And GitHub delivers the deletion of branch "feature/login" to acme/shop
+    And 3 days pass
+    And GitHub delivers a push of "feature/login" at commit "1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d" to acme/shop
+    And 5 days pass
+    And the control plane looks for previews of deleted branches
+    And the server refreshes its routes
+    Then shop has 1 deployment
+    When an agent opens "feature-login--shop.preview.test/hello" with the bypass token
+    Then it gets "Hello from the app at /hello"
+
+  Scenario: The production branch deleted on GitHub leaves production as it is
+    Given the repository acme/shop is an app that answers "Hello from the app"
+    And a server is connected
+    When GitHub delivers a push of "main" at commit "1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d" to acme/shop
+    And the server takes its next job
+    And GitHub delivers the deletion of branch "main" to acme/shop
+    And 8 days pass
+    And the control plane looks for previews of deleted branches
+    And the server refreshes its routes
+    Then the router on that server answers "shop.weft.test/hello" with "Hello from the app at /hello"
+    And production serves the latest deployment
+
+  Scenario: A deletion the App delivers takes no preview of another team's project on the same repository
+    Given the control plane is running with Weft's GitHub App
+    And the App is installed on the GitHub account "acme" with the repositories "acme/shop" and "acme/secret"
+    And octocat is an admin of the GitHub organisation "acme"
+    And octocat linked the App on "acme" to their team
+    And octocat's team has a project "shop" from "acme/shop"
+    And monalisa's team has a project "copy" from "acme/shop"
+    When GitHub delivers a push of "feature/login" at commit "1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d" to acme/shop
+    And the App delivers the deletion of branch "feature/login" to acme/shop
+    And 7 days pass
+    And the control plane looks for previews of deleted branches
+    Then shop has 1 deployment, 1 of them removed
+    And copy has 1 deployment, 0 of them removed

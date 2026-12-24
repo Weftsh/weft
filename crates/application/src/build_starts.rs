@@ -28,23 +28,22 @@ impl<
     }
 
     /// A deploy as the revision `id`, made beforehand, of a project just found to have room for it (`room_for`).
-    #[allow(clippy::too_many_arguments)] // pushed, github and commit_message stay named beside the revision id
     pub(crate) async fn start_as(
         &self,
         project: &Project,
         branch: &str,
         commit: Option<String>,
-        pushed: bool,
         id: RevisionId,
         github: Option<GitHubIds>,
         commit_message: Option<String>,
     ) -> Result<(Revision, Job), BuildError> {
-        let revision =
-            self.deployments().start_as(project, branch, commit, id, github, commit_message).await?;
-        self.queue(project, revision, pushed).await
+        let deployments = self.deployments();
+        let revision = deployments.made(project, branch, commit, id, github, commit_message)?;
+        let revision = deployments.add(revision).await?;
+        self.queue(project, revision, false).await
     }
 
-    /// The build of `revision`, just made, queued.
+    /// The build of `revision`, just made, queued, `pushed` when a push started it (may skip).
     pub(crate) async fn queue(
         &self,
         project: &Project,

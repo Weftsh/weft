@@ -4,6 +4,7 @@
 use std::path::Path;
 
 use crate::scan::strip_comments_preserving_newlines;
+use crate::security::without_tests;
 
 #[path = "orphan_kills_shells.rs"]
 mod shells;
@@ -16,9 +17,8 @@ pub(crate) fn shape(root: &Path, files: &[String]) -> Vec<String> {
         if !kills_by_name(&text) {
             continue;
         }
-        let text = strip_comments_preserving_newlines(&text);
-        let code = text.lines().take_while(|line| !line.trim_start().starts_with("#[cfg(test)]"));
-        for (number, line) in code.enumerate() {
+        let code = without_tests(&strip_comments_preserving_newlines(&text));
+        for (number, line) in code.lines().enumerate() {
             if pasta_process_kill(file, line) {
                 problems.push(format!(
                     "{file}:{}: bare kill of pasta under live containers is forbidden (decision 0207): restart \
@@ -101,6 +101,37 @@ mod tests {
         assert_eq!(found.len(), 1, "{found:?}");
         assert!(found[0].contains("decision 0207"), "{found:?}");
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn finds_a_kill_below_a_test_function_but_none_inside_a_test_item() {
+        let root = temp_dir("below");
+        let file = "bins/agent/src/caller_ports.rs";
+        std::fs::create_dir_all(root.join("bins/agent/src")).unwrap();
+        let kill = r#"Command::new("pkill").args(["-x", "pasta"]);"#;
+        let text = format!(
+            "#[cfg(test)]\nfn early() {{\n    {kill}\n}}\n\nfn late() {{\n    {kill}\n}}\n\n#[cfg(test)]\n\
+             mod tests {{\n    {kill}\n}}\n"
+        );
+        std::fs::write(root.join(file), text).unwrap();
+        let found = shape(&root, &[file.to_owned()]);
+        let _ = std::fs::remove_dir_all(&root);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(found[0].starts_with(&format!("{file}:7: ")), "{found:?}");
+    }
+
+    /// Comments are out before the lines are read, so a line that still starts with `//` is one of a string.
+    #[test]
+    fn finds_a_kill_on_a_line_of_a_string_that_looks_like_a_comment() {
+        let root = temp_dir("slashes");
+        let file = "bins/agent/src/caller_ports.rs";
+        std::fs::create_dir_all(root.join("bins/agent/src")).unwrap();
+        let text = "// pkill -x pasta\nconst END: &str = r#\"\n//usr/bin/pkill -x pasta\n\"#;\n";
+        std::fs::write(root.join(file), text).unwrap();
+        let found = shape(&root, &[file.to_owned()]);
+        let _ = std::fs::remove_dir_all(&root);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(found[0].starts_with(&format!("{file}:3: ")), "{found:?}");
     }
 
     #[test]

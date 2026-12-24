@@ -1,5 +1,7 @@
 // What a later release wrote that this one cannot read: each such word is put into the stack's own database, as after
 // going back a release, and costs the one project that has it. And how much of a thing one project may hold.
+// Covers: crates/adapters/postgres/src/{rows,trouble,projects,projects_fields,room} bins/control-plane/src/left_behind
+// Covers: crates/domain/src/{stored_text,access,firewall} crates/contracts/src/bounded crates/ports/src/bounded
 import { address, api, area, built, check, deploy, done, equal, includes, lacks, quietly, repo, run, step, until, visit, weft, write } from "../lib.mjs";
 
 area("unread", "What this release cannot read, and how much a project may hold");

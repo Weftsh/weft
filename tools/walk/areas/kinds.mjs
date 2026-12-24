@@ -1,5 +1,14 @@
 // The kinds of app a repository can hold: a build output with middleware, functions in api/, a workspace's folder, a
 // platform.json with a release, a worker and crons, a Dockerfile, and one the project itself says how to build.
+// Covers: crates/adapters/{frameworks,config-dockerfile,config-procfile,config-vercel,toolchains}
+// Covers: bins/agent/src/{building,build_hooks,functions.mjs,node-helpers.mjs,on-bun.mjs,preload,runtimes,toolchains}
+// Covers: bins/agent/src/{crons,cron_commands}
+// Covers: crates/application/src/{api_functions,build_commands,build_hook,build_system,deploy_config,image_build,skip}
+// Covers: crates/application/src/crons
+// Covers: crates/domain/src/{api_functions,api_routes,build_system,bun,cron,deploy_spec,gatsby,preset,project_build}
+// Covers: crates/domain/src/{processes,toolchain,version_range,build_output} bins/router/src/{middleware,prerender}
+// Covers: crates/ports/src/{toolchains,config} web/dashboard/src/{build-settings,build-words}
+// Covers: skills/weft/{platform.schema.json,vercel-json-keys.json}
 import { area, built, check, commit, deliver, deploy, deployments, done, E, equal, git, hostOf, includes, lacks, push, put, quietly, repo, serves, step, until, visit, weft, write } from "../lib.mjs";
 
 area("kinds", "The kinds of app a repository can hold");

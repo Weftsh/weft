@@ -17,7 +17,7 @@ cargo xtask scenarios      # which scenarios of specs/features the change since 
 cargo xtask specs          # TLC on every TLA+ model in specs/tla (needs Java 11+)
 cargo xtask coverage       # each gated crate's own tests measured against its layer's floor; name crates to measure only them
 cargo xtask mutants        # the domain's mutation score, held to 70% (hours: `--shard k/n` runs a part; decision 0114)
-cargo xtask shake          # the Rust tests the change since origin/main (`--base <commit>`) adds or edits, or one (`--test <name>`), ten runs each beside ten endless loops a processor: which of them fail on a busy machine (45 seconds at most, after the build; Linux)
+cargo xtask shake          # the Rust tests the change since origin/main (`--base <commit>`) adds or edits and the `weft-features` scenarios `cargo xtask scenarios` names for it, or one test (`--test <name>`), or some scenarios (`--scenario <file>:<line>`, as often as you like), ten runs each beside ten endless loops a processor: which of them fail on a busy machine (45 seconds, half for each when there are both, or until the first of it came to its end, three minutes at most; after the build; Linux)
 cargo xtask fuzz           # every fuzz target under cargo-fuzz, 5 minutes each (`--time s`, or name targets; decision 0117)
 cargo xtask semgrep        # Weft's Semgrep rules against their fixtures, then every file (decision 0119; the gates read only what changed)
 tools/upgrade-test.sh <ref>...   # older releases, oldest first, upgraded to this tree with every app serving (decision 0116)
@@ -30,6 +30,7 @@ tools/timed-test.sh build && sudo tools/timed-test.sh ssh-install   # on a fresh
 tools/vm-test.sh build && tools/vm-test.sh ubuntu-24.04   # a fresh VM of a supported system (ubuntu-26.04, debian-13): SSH install to wake (decision 0124)
 tools/conformance-test.sh   # every folder with a vercel.json in tools/conformance/sources.tsv deployed with no edits, held to deployed.txt (`--part k/n`; decision 0131)
 sudo env "PATH=$PATH" tools/walk.sh steps   # all of Weft on this machine, used as people, their agents and a browser do: 1 when a step does not do what it says (docs/e2e.md, "The walk"; every night in heavy.yml, decision 0243)
+sudo env "PATH=$PATH" tools/walk.sh changed   # the same, of only the areas that what differs from origin/main reaches; `tools/walk.sh changed --list` prints them and why, and needs no root
 WEFT_OPENSSH_USER=root WEFT_OPENSSH_PASSWORD="$(cat password-file)" cargo nextest run -p weft-adapter-ssh --features openssh --test-threads 1 openssh   # a port's contract against its real vendor (decision 0125; .github/workflows/vendors.yml)
 cargo nextest run -p weft-domain    # one crate's tests
 INSTA_UPDATE=always cargo nextest run -p weft-features snapshots   # after changing what the CLI prints or the API answers: rewrite their snapshots, then read the diff (decision 0122)

@@ -1,4 +1,10 @@
 // Servers Weft makes in a cloud account, through the stand-in for the providers' APIs; and edge mode, as far as here.
+// Covers: crates/*/src/{clouds,cloud,cloud_sizes,cloud_tokens,cloud_errors,compute,edge}
+// Covers: crates/application/src/autoscaling crates/domain/src/autoscale
+// Covers: crates/contracts/src/{catalog_clouds,catalog_edge} bins/control-plane/src/http/{clouds,cloud_sizes}
+// Covers: bins/control-plane/src/{cloud,autoscaler} bins/cli/src/clouds
+// Covers: web/dashboard/src/{clouds,cloud-words,connect-cloud,size-picker,size-words} web/sdk/src/clouds.ts
+// Covers: crates/adapters/cloud crates/adapters/postgres/src/clouds tools/e2e/cloud.mjs
 import { area, check, CP, done, equal, includes, lacks, notHere, step, until, weft, write } from "../lib.mjs";
 import { close, person, settled, shot, sideways, signIn, words } from "../browser.mjs";
 import { reveal } from "../forms.mjs";
