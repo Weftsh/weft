@@ -28,7 +28,7 @@ pub(super) async fn connect<S: Stores>(
     let cap = state.may_add_server(&team).await?;
     let connecting = state.connect();
     let (user, port) = (input.user.as_deref(), input.port.as_deref());
-    let keep_key = input.keep_key.unwrap_or(true);
+    let keep_key = input.keep_key.unwrap_or(false);
     let connect = connecting.connect(&team, cap, &input.host, user, port, keep_key);
     let connection = writing(super::allowance::within(&state, &team, Added::Server, connect)).await?;
     let connection = ShownConnection::from(connection);
@@ -118,6 +118,7 @@ pub(super) async fn install<S: Stores>(
         arch: installed.check.arch.as_str().to_owned(),
         warnings: installed.check.warnings,
         log: installed.log,
+        keeps_ssh_key: Some(installed.keeps_key),
     }))
 }
 

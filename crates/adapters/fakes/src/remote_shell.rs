@@ -121,6 +121,13 @@ impl FakeServers {
         }
     }
 
+    /// Has every command on `host` end within its wait again.
+    pub fn in_time(&self, host: &str) {
+        if let Some(server) = lock(&self.inner).hosts.get_mut(host) {
+            server.outlasting.clear();
+        }
+    }
+
     /// Lets `user` sign in to `host` with `password`.
     pub fn set_password(&self, host: &str, user: &str, password: &str) {
         if let Some(server) = lock(&self.inner).hosts.get_mut(host) {

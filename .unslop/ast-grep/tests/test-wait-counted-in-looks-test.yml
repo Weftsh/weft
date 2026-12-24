@@ -1,0 +1,30 @@
+id: test-wait-counted-in-looks
+valid:
+  # A time ends it.
+  - |
+    async fn comes() {
+        let deadline = Instant::now() + ANSWERED_WITHIN;
+        loop {
+            if holds(&look().await) { return; }
+            assert!(Instant::now() < deadline, "it never came");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    }
+  # Rounds, with no wait between them.
+  - 'async fn twice(world: &mut Weft) { for _ in 0..2 { turn(world).await; } }'
+  - 'async fn each(servers: &[Server]) { for server in servers { tokio::time::sleep(server.pause).await; } }'
+invalid:
+  # `build_cache.rs` as it was.
+  - |
+    async fn comes_to_hold_the_cache(world: &mut Weft, _name: String, project: String, kind: String) {
+        for _ in 0..500 {
+            if bucket.list(&format!("cache/{id}/")).await.is_ok_and(|kept| kept.iter().any(|k| k.as_str() == key))
+            {
+                return;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        panic!("{project}'s {kind} cache never reached the bucket at {key}");
+    }
+  - 'fn waits() { for _ in 0..1_000 { if there() { return; } std::thread::sleep(Duration::from_millis(5)); } }'
+  - 'fn waits() { for look in 1..=50u32 { if there(look) { break; } thread::sleep(LOOK); } }'

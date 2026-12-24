@@ -1,7 +1,7 @@
 //! Held claims and builds made ahead (decision 0094): an idle server hears of a deploy it may build for one at work as
 //! soon as there is one, without its hold running out.
 
-use weft_ports::ServerStore;
+use weft_ports::{Clock as _, ServerStore, SpreadStore as _};
 
 use super::*;
 
@@ -130,11 +130,35 @@ async fn an_idle_server_is_given_the_second_deploy_of_an_app_as_the_first_ends()
     team.reports("srv_2", &ahead).await;
     let first = team.asks(APP).await;
     assert_eq!(first["job"]["work"]["built_ahead"], true, "{first}");
+    assert_eq!(first["job"]["work"]["memory_mb"], 512, "it runs on srv_app: {first}");
     tokio::time::sleep(Duration::from_millis(100)).await;
     assert!(!held.is_finished(), "the first is not live yet");
     team.reports(APP, &first).await;
     assert_eq!(team.asks(APP).await, json!({}), "it hands the second over");
     assert_eq!(given(held).await, (true, "acme/shop".to_owned()));
+}
+
+/// srv_2 runs a spread of shop, so it sets memory aside for it: a build it makes ahead is not what runs there.
+#[tokio::test]
+async fn a_build_made_ahead_says_nothing_of_memory_also_where_its_app_runs() {
+    let team = Team::new("prod,preview").await;
+    let shop = team.state.projects().get(&TeamId::first(), "shop").await.unwrap().id;
+    let now = team.state.clock.now();
+    let spread = weft_domain::Spread {
+        team: TeamId::first(),
+        project: shop,
+        server: ServerId::parse("srv_2").unwrap(),
+        memory_mb: 512,
+        phase: weft_domain::SpreadPhase::Starting,
+        made_at: now,
+        left_at: None,
+    };
+    assert!(team.state.servers.spread(spread, weft_domain::failover::cutoff(now)).await.unwrap());
+    team.deploy("shop").await;
+    assert_eq!(team.asks(APP).await, json!({}), "it waits for a build server");
+    let ahead = team.asks("srv_2").await;
+    assert_eq!(ahead["job"]["work"]["ahead"], true, "{ahead}");
+    assert_eq!(ahead["job"]["work"].get("memory_mb"), None, "{ahead}");
 }
 
 /// The first ends as it fails on srv_2, with srv_app still at work: the second is srv_3's then and there.

@@ -7,6 +7,8 @@ use std::time::Duration;
 use cucumber::{given, then, when};
 use weft_ports::ObjectStore;
 
+use super::comes_to::comes_to;
+use super::https::ANSWERED_WITHIN;
 use crate::world::Weft;
 
 /// An app that renders its one page again on every request, as Next.js renders a page whose time is up: it reads how
@@ -85,22 +87,10 @@ async fn listed(world: &Weft, area: &str, id: &str) -> Vec<String> {
 }
 
 /// The agent sends caches on a thread of its own: wait, a while at most, for what `holds` looks for to be listed.
-async fn comes_to_list(
-    world: &Weft,
-    area: &str,
-    project: &str,
-    holds: impl Fn(&[String]) -> bool,
-) -> Vec<String> {
+async fn comes_to_list(world: &Weft, area: &str, project: &str, holds: impl Fn(&[String]) -> bool) {
     let id = id(world, project).await;
-    let mut files = Vec::new();
-    for _ in 0..500 {
-        files = listed(world, area, &id).await;
-        if holds(&files) {
-            return files;
-        }
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
-    panic!("the bucket's {area}/{id}/ never came to list what was looked for: {files:?}");
+    let look = async || listed(world, area, &id).await;
+    comes_to(ANSWERED_WITHIN, &format!("the bucket's {area}/{id}/"), look, |files| holds(files)).await;
 }
 
 #[then(regex = r#"^the bucket "(.+)" comes to hold (\d+) files? of (\S+)'s image cache$"#)]

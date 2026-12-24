@@ -106,7 +106,8 @@ release's SBOM lists every dependency, Rust and JavaScript. Its `SHA256SUMS` is 
 every agent checks before it takes the release (decision 0069): the workflow needs the `WEFT_RELEASE_SIGNING_KEY`
 secret (an Ed25519 private key, PEM, `openssl genpkey -algorithm ed25519`) and the `WEFT_RELEASE_PUBLIC_KEY` variable
 (its raw public key in hex, `openssl pkey -in key.pem -pubout -outform DER | tail -c 32 | od -An -tx1 | tr -d ' \n'`),
-and refuses to start without them.
+and refuses to start without them. Once a release is out, the same run installs it with the documented command on a clean
+Linux machine and a clean Mac, and is red when that does not work (`tools/lib/try-release.sh <version>` does it by hand).
 
 A server's install script downloads a release, which the hand-started
 Release workflow publishes; set `WEFT_RELEASES_URL` and `WEFT_RELEASE_VERSION` to use your own builds, with a
@@ -531,7 +532,7 @@ its own and the wildcard is asked for again an hour later ([the guide](guide.md#
 | An agent token | `weft tokens revoke <id>` |
 | A preview bypass token | `weft bypass list <project>`, then `weft bypass revoke <project> <id>` |
 | A share link | `weft share-links list <project>` shows each link, who made it and until when, and the project's logs name the link each visitor came in by; `weft share-links revoke <project> <id>` (or Revoke beside it on the project's Access tab) stops that one within seconds, in browsers that already opened it too. `weft access deny <project> share-links` stops every link at once, those made before links had ids too (decision 0186) |
-| Weft's SSH key for a server | `weft servers rotate-key <id>` puts a new key on and takes the old one off; `weft servers revoke-key <id>` takes it off and forgets it. The agent carries on over its own connection |
+| Weft's SSH key for a server | Weft gives it up by itself once the server's agent has called in after the install, unless the server was connected or installed with `--keep-key`, or connected before Weft did so (decision 0251); `weft servers list` says where it holds one. `weft servers rotate-key <id>` puts a new key on and takes the old one off; `weft servers revoke-key <id>` takes it off and forgets it. The agent carries on over its own connection |
 | A server's own key (`/var/lib/weft/server-key` on the server) | Alone it opens nothing: every call with it must be signed by the key pair its agent made (`call-key`, beside it), and the control plane logs each call that is not. If both files were taken, install the server again: its agent makes a new key pair, which the new install's first call binds, and the old pair opens nothing from then on. `weft servers remove <id>` stops both at once (decisions 0180, 0181) |
 | A whole server was broken into, or was never yours to keep | `weft servers remove <id>` stops its key and hands it nothing more. What it was handed before still works, so replace each: the bucket's key, which the removal names, as below; the value of each variable of the apps it ran, at its source and with `weft env set`; and those apps' own keys with `weft app-key rotate <project>` |
 | A cloud account's token | Make a new token at the provider, in the same account and, on Hetzner, the same project, `weft clouds connect` again with it (how the account is scaled is kept), then delete the old one there. A token that does not see the servers Weft made is refused |

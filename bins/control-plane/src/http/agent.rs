@@ -8,8 +8,8 @@ use std::time::Duration;
 use weft_application::{BuildError, Ended, MoveStep};
 use weft_contracts::{AgentHello, AssignedJob, Claimed, ErrorCode, MAX_HOLD_SECONDS, MoveReached};
 use weft_domain::{
-    BuildEnd, DeployUrls, JobId, JobKind, LeaseError, OurDomains, Project, RevisionId, ServerId, TeamId,
-    previous_commit,
+    BuildEnd, DeployUrls, EnvTarget, JobId, JobKind, LeaseError, OurDomains, Project, RevisionId, ServerId,
+    TeamId, previous_commit,
 };
 use weft_ports::{JobQueueError, ServerStore};
 
@@ -159,10 +159,14 @@ async fn claim_one<S: Stores>(
     if let Some(why) = assigned.work.too_new_for(hello) {
         return refused(state, team, server, &job, why).await;
     }
+    // What is set aside for it on this server, as its routes will say (decision 0257).
+    let memory =
+        super::routing_memory::for_job(state, projects.get(project), server, &job.kind, &told.runs_as)
+            .await?;
     if let Some(found) = projects.get(project).filter(|_| job.kind.is_deploy()) {
         crate::hooks::deploy_started(state, found, revision.as_str(), branch, target.as_str()).await;
     }
-    Ok(Some(assigned.reached_at(told.urls, told.previous).with_github(told.github)))
+    Ok(Some(assigned.with_memory(memory).reached_at(told.urls, told.previous).with_github(told.github)))
 }
 
 /// `job`, claimed by `server` and not handed to it, for `why`: it ends as one its agent reports failed.
@@ -188,10 +192,11 @@ struct Told {
     urls: Option<DeployUrls>,
     previous: Option<String>,
     github: Option<weft_domain::GitHubIds>,
+    runs_as: Vec<EnvTarget>,
 }
 
 /// Where a deploy of `branch` of `project` is reached, the commit that branch last went live with before `revision`,
-/// and what GitHub said of `revision`.
+/// what GitHub said of `revision`, and the apps it runs as.
 async fn told<S: Stores>(
     state: &AppState<S>,
     project: &Project,
@@ -208,7 +213,9 @@ async fn told<S: Stores>(
         urls.branch.clone_from(&urls.production);
     }
     let github = this.and_then(|r| r.github.clone());
-    Ok(Told { urls: Some(urls), previous: previous_commit(&revisions.revisions, branch, revision), github })
+    let runs_as = this.map(|r| r.runs_as(revisions.production.as_ref()).collect()).unwrap_or_default();
+    let previous = previous_commit(&revisions.revisions, branch, revision);
+    Ok(Told { urls: Some(urls), previous, github, runs_as })
 }
 
 /// Queues a build, for this server alone, of each routed revision it says it has no build for (decision 0036):

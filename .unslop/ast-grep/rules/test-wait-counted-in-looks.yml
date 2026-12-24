@@ -1,0 +1,30 @@
+id: test-wait-counted-in-looks
+language: Rust
+severity: error
+message: A step waits for a number of looks, which nobody can read as a time, so a busy machine may run out of them
+note: |
+  500 looks 20 ms apart read as ten seconds and were sized for a quiet machine: on a busy one a step fails while the code
+  is right (#913, #922). Wait with `comes_to` (`crates/features/src/steps/comes_to.rs`), up to `ANSWERED_WITHIN`: it ends
+  as soon as what it looks for is there, and says what it saw last when that never comes. A counted loop that sleeps and
+  is no such wait takes `// ast-grep-ignore: test-wait-counted-in-looks` on the line before, with why.
+files:
+  - crates/features/src/**/*.rs
+rule:
+  kind: for_expression
+  all:
+    - has:
+        field: value
+        any:
+          - &counted
+            kind: range_expression
+            regex: ^[0-9][0-9_]*(\.\.=?)[0-9][0-9_]*([iu](8|16|32|64|128|size))?$
+          - kind: parenthesized_expression
+            has: *counted
+    - has:
+        field: body
+        has:
+          stopBy: end
+          kind: call_expression
+          has:
+            field: function
+            regex: ^((tokio::time|std::thread|time|thread)::)?sleep$

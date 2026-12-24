@@ -9,6 +9,7 @@ import type {
   Move,
   Server,
   ServerDrained,
+  ServerInstalled,
   ServerUndrained,
 } from "@weft/sdk";
 
@@ -211,6 +212,14 @@ export interface KeySaid {
 function byHand(left: string): Pick<KeySaid, "caption" | "command"> {
   const [why = left, line] = left.split("\n");
   return line ? { caption: why, command: line.trim() } : { caption: why };
+}
+
+/** What becomes of Weft's SSH key after an install, in the words `weft servers install` uses, where the API says so. */
+export function keyAfterInstall({ id, keeps_ssh_key: kept }: ServerInstalled): string | undefined {
+  if (kept === undefined) return undefined;
+  return kept
+    ? `Weft keeps its SSH key to ${id}. \`weft servers revoke-key ${id}\` takes it off.`
+    : `Weft gives up its SSH key to ${id} once the server's agent has called in, within about a minute. To give Weft a new one later: \`weft servers rotate-key ${id}\`.`;
 }
 
 /** What rotating a server's SSH key did, in the words `weft servers rotate-key` uses. */

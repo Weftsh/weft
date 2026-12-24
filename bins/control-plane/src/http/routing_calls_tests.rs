@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 
 use weft_domain::network::NetworkName;
-use weft_domain::{Revision, RevisionId, RevisionStatus, ServerId, TeamId, Timestamp};
+use weft_domain::{Revision, RevisionId, RevisionStatus, ServerId, SpreadPhase, TeamId, Timestamp};
 
 use super::*;
 use crate::fixtures::project;
@@ -78,7 +78,7 @@ fn says_nothing_of_calls_for_a_team_without_networks() {
         calls(
             std::slice::from_ref(&web),
             &[routed(&web, &["main"], Some("rev_web_0"))],
-            (&[], &[]),
+            Places::default(),
             &[],
             (&[], NOW),
             OURS
@@ -99,7 +99,15 @@ fn lists_each_app_of_the_projects_a_network_holds_once_with_where_it_runs_and_is
     let placements =
         [placed(&web, EnvTarget::Production, "srv_a"), placed(&web, EnvTarget::Preview, "srv_b")];
     let shop = network("shop", &[&web, &api], true);
-    let calls = calls(&projects, &lists, (&placements, &[]), &[shop], (&[], NOW), OURS).unwrap();
+    let calls = calls(
+        &projects,
+        &lists,
+        Places { placements: &placements, ..Places::default() },
+        &[shop],
+        (&[], NOW),
+        OURS,
+    )
+    .unwrap();
     assert_eq!(calls.team, "team_a", "what a caller's claims name the team by");
     let names: Vec<_> = calls.projects.iter().map(|p| (p.id.as_str(), p.name.as_str())).collect();
     assert_eq!(names, [("prj_web", "web"), ("prj_api", "api"), ("prj_admin", "admin")], "for the hosts file");
@@ -130,6 +138,91 @@ fn lists_each_app_of_the_projects_a_network_holds_once_with_where_it_runs_and_is
     );
 }
 
+/// web in a network with api: its production on srv_a, its preview of feature/login on srv_b.
+fn listed(moving: &[Move], spreads: &[Spread]) -> Calls {
+    let (web, api) = (project("web"), project("api"));
+    let lists = [
+        routed(&web, &["feature/login", "main"], Some("rev_web_1")),
+        routed(&api, &["main"], Some("rev_api_0")),
+    ];
+    let placements =
+        [placed(&web, EnvTarget::Production, "srv_a"), placed(&web, EnvTarget::Preview, "srv_b")];
+    let shop = network("shop", &[&web, &api], false);
+    let key = |n: u8| format!("ed25519:{}", format!("{n:02x}").repeat(32));
+    let servers: Vec<ServerRecord> = (1..=5u8)
+        .zip(["srv_a", "srv_b", "srv_c", "srv_d", "srv_e"])
+        .map(|(n, id)| server(id, Some(&format!("203.0.113.{n}")), Some(&key(n))))
+        .collect();
+    let places = Places { placements: &placements, moving, spreads };
+    calls(&[web, api], &lists, places, &[shop], (&servers, NOW), OURS).unwrap()
+}
+
+/// Where each of web's apps may call from, its home first, and the servers whose keys the table lists.
+fn callers(calls: &Calls) -> (Vec<Vec<&str>>, Vec<&str>) {
+    let web = calls.apps.iter().filter(|app| app.name == "web");
+    let from = web.map(|app| app.server.iter().chain(&app.also_on).map(String::as_str).collect());
+    (from.collect(), calls.servers.iter().map(|server| server.id.as_str()).collect())
+}
+
+fn spread(project: &str, server: &str, phase: SpreadPhase) -> Spread {
+    let (server, team) = (ServerId::parse(server).unwrap(), TeamId::parse("team_a").unwrap());
+    let project = ProjectId::parse(project).unwrap();
+    let made_at = Timestamp::from_millis(0);
+    Spread { team, project, server, memory_mb: 256, phase, made_at, left_at: None }
+}
+
+#[test]
+fn a_spreads_server_may_call_as_the_production_it_runs_in_every_phase_and_as_no_other_app() {
+    let model = include_str!("../../../../specs/tla/SpreadCallers.tla");
+    for rule in [
+        "[] OTHER -> {t.home} \\cup OfMove(t) \\cup OfSpread(t)",
+        "Ends(t) == IF t.stage = \"none\" THEN {} ELSE {A, B}",
+    ] {
+        assert!(model.contains(rule), "the model says otherwise: {rule}");
+    }
+    for phase in SpreadPhase::ALL {
+        let calls = listed(&[], &[spread("prj_web", "srv_c", phase), spread("prj_admin", "srv_d", phase)]);
+        let (from, keys) = callers(&calls);
+        let expected = if phase.runs() {
+            (vec![vec!["srv_a", "srv_c"], vec!["srv_b"]], vec!["srv_a", "srv_b", "srv_c"])
+        } else {
+            (vec![vec!["srv_a"], vec!["srv_b"]], vec!["srv_a", "srv_b"])
+        };
+        assert_eq!((from, keys), expected, "{phase:?}");
+    }
+}
+
+#[test]
+fn both_ends_of_a_move_may_call_as_the_app_that_moves_and_as_no_other() {
+    for (environment, production, preview) in [
+        (EnvTarget::Production, vec!["srv_a", "srv_d", "srv_e"], vec!["srv_b"]),
+        (EnvTarget::Preview, vec!["srv_a"], vec!["srv_b", "srv_d", "srv_e"]),
+    ] {
+        let [from, to] = ["srv_d", "srv_e"].map(|id| ServerId::parse(id).unwrap());
+        let web = placed(&project("web"), environment, "srv_d");
+        let id = weft_domain::MoveId::parse("mov_1").unwrap();
+        let moving = Move {
+            id,
+            team: TeamId::parse("team_a").unwrap(),
+            project: web.project,
+            environment,
+            from,
+            to,
+            memory_mb: 256,
+            phase: weft_domain::MovePhase::Booked,
+            cause: weft_domain::MoveCause::Drain,
+            booked_at: NOW,
+            changed_at: NOW,
+            names_at: None,
+            led_at: None,
+            why: None,
+        };
+        let calls = listed(&[moving], &[]);
+        assert_eq!(callers(&calls).0, [production, preview], "{environment:?}");
+        assert_eq!(callers(&calls).1, ["srv_a", "srv_b", "srv_d", "srv_e"], "{environment:?}");
+    }
+}
+
 #[test]
 fn a_build_of_the_production_branch_production_does_not_serve_calls_as_production_and_is_never_called() {
     let web = project("web");
@@ -138,7 +231,7 @@ fn a_build_of_the_production_branch_production_does_not_serve_calls_as_productio
     let calls = calls(
         std::slice::from_ref(&web),
         &[list],
-        (&[], &[]),
+        Places::default(),
         &[network("solo", &[&web], false)],
         (&[], NOW),
         OURS,
@@ -172,7 +265,15 @@ fn lists_the_servers_its_apps_run_on_that_said_where_their_router_is_and_its_key
         server("srv_d", Some("203.0.113.4"), Some(&key(4))),
     ];
     let shop = network("shop", &[&web, &api], false);
-    let calls = calls(&projects, &lists, (&placements, &[]), &[shop], (&servers, NOW), OURS).unwrap();
+    let calls = calls(
+        &projects,
+        &lists,
+        Places { placements: &placements, ..Places::default() },
+        &[shop],
+        (&servers, NOW),
+        OURS,
+    )
+    .unwrap();
     let listed: Vec<_> =
         calls.servers.iter().map(|s| (s.id.as_str(), s.address.to_string(), s.router_key.clone())).collect();
     assert_eq!(
@@ -198,7 +299,15 @@ fn lists_the_server_that_was_at_an_address_first_before_another_that_says_it() {
         later.held.address = later.address.map(|address| (address, NOW));
         let servers = [later, server("srv_b", Some("10.0.0.2"), first_key)];
         let shop = network("shop", &[&web, &api], false);
-        let calls = calls(&projects, &lists, (&placements, &[]), &[shop], (&servers, NOW), OURS).unwrap();
+        let calls = calls(
+            &projects,
+            &lists,
+            Places { placements: &placements, ..Places::default() },
+            &[shop],
+            (&servers, NOW),
+            OURS,
+        )
+        .unwrap();
         calls.servers.into_iter().map(|server| server.id).collect()
     };
     assert_eq!(listed(Some(&key(2))), ["srv_b", "srv_a"]);

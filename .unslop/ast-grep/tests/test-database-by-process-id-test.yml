@@ -1,0 +1,62 @@
+id: test-database-by-process-id
+valid:
+  # Both functions as they are now.
+  - |
+    pub(super) async fn empty() -> String {
+        let admin = std::env::var("WEFT_TEST_DATABASE_URL")
+            .expect("set WEFT_TEST_DATABASE_URL to a Postgres where databases can be created (`cargo xtask` does this for you)");
+        let name = format!("weft_test_{}", weft_testkit::real::random_hex(8));
+        let pool = sqlx::PgPool::connect(&admin).await.unwrap();
+        // The name is ours (a prefix and random hex), so building the statement is safe.
+        sqlx::query(sqlx::AssertSqlSafe(format!("CREATE DATABASE {name}"))).execute(&pool).await.unwrap();
+        pool.close().await;
+        let base = admin.rsplit_once('/').map_or(admin.as_str(), |(base, _)| base);
+        format!("{base}/{name}")
+    }
+  - |
+    pub(super) async fn new_database(what: &str) -> String {
+        let admin = std::env::var("WEFT_TEST_DATABASE_URL").expect(
+            "set WEFT_TEST_DATABASE_URL to a Postgres where databases can be created without a password \
+             (`cargo xtask affected` does this for you)",
+        );
+        let name = format!("weft_test_trips_{what}_{}", weft_testkit::real::random_hex(8));
+        let mut client = Client::connect(&admin).await;
+        client.send(&[(b'Q', &format!("CREATE DATABASE {name}\0"))]).await;
+        let Place { user, server, .. } = Place::of(&admin);
+        format!("postgres://{user}@{server}/{name}")
+    }
+  # A process id in the name of something else.
+  - 'fn table() -> String { format!("weft_test_{}", std::process::id()) }'
+invalid:
+  # Both as they were: "database "weft_test_<pid>_0" already exists", 2 tests of pull request 890 and 7 of 810.
+  - |
+    pub(super) async fn empty() -> String {
+        static NEXT: AtomicU32 = AtomicU32::new(0);
+        let admin = std::env::var("WEFT_TEST_DATABASE_URL")
+            .expect("set WEFT_TEST_DATABASE_URL to a Postgres where databases can be created (`cargo xtask` does this for you)");
+        let name = format!("weft_test_{}_{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed));
+        let pool = sqlx::PgPool::connect(&admin).await.unwrap();
+        // The name is ours (a prefix, a process id and a counter), so building the statement is safe.
+        sqlx::query(sqlx::AssertSqlSafe(format!("CREATE DATABASE {name}"))).execute(&pool).await.unwrap();
+        pool.close().await;
+        let base = admin.rsplit_once('/').map_or(admin.as_str(), |(base, _)| base);
+        format!("{base}/{name}")
+    }
+  - |
+    pub(super) async fn new_database(what: &str) -> String {
+        let admin = std::env::var("WEFT_TEST_DATABASE_URL").expect(
+            "set WEFT_TEST_DATABASE_URL to a Postgres where databases can be created without a password \
+             (`cargo xtask affected` does this for you)",
+        );
+        let name = format!("weft_trips_{what}_{}", std::process::id());
+        let mut client = Client::connect(&admin).await;
+        client.send(&[(b'Q', &format!("CREATE DATABASE {name}\0"))]).await;
+        let Place { user, server, .. } = Place::of(&admin);
+        format!("postgres://{user}@{server}/{name}")
+    }
+  - |
+    async fn made(client: &mut Client) {
+        let pid = std::process::id();
+        client.run(&format!("CREATE DATABASE weft_{pid}")).await;
+    }
+  - 'async fn made(client: &mut Client) { client.run(&format!("CREATE DATABASE weft_{}", process::id())).await; }'

@@ -326,6 +326,8 @@ async fn serve<S: Stores>(
         if ended.is_none() {
             eprintln!("weft control plane stopping: answering what is in flight");
         }
+        // Requests are still taken meanwhile, so a loop that finishes its work keeps nobody waiting.
+        loops.finish().await;
         changes.close();
         // Names are answered for as long as anything is.
         drop(stopped.send((ended, name_server)));

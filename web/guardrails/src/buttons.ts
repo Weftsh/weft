@@ -130,7 +130,7 @@ const TAPS = 'button, summary, a[href], [role="button"], [role="link"]';
  * What a person taps by itself and a thumb misses: visible boxes to tick, buttons, folded lines and links that a tap
  * reaches on less than 24 by 24. The label around a box ticks it too, and a link may be stretched over its card by a
  * `::before` or `::after`: either counts as its size. A link among words of its own line is as tall as they are, and is
- * left out.
+ * left out; one that a "·" parts from them, as in "Tools · Badge", stands by itself.
  */
 export async function smallTargets(page: Page): Promise<string[]> {
   return page.evaluate(
@@ -141,7 +141,8 @@ export async function smallTargets(page: Page): Promise<string[]> {
       const beside = (el: Element) =>
         /^(none|inline-.+)$/.test(display(el)) || /^(absolute|fixed)$/.test(getComputedStyle(el).position);
 
-      /** Whether words that are no link or button stand on the link's own line of text, however often it wraps. */
+      /** Whether words that are no link or button stand on the link's own line of text, however often it wraps, with no
+       * "·" between them and it. */
       const amongWords = (link: Element) => {
         if (!display(link).startsWith("inline")) return false;
         let block = link.parentElement;
@@ -152,7 +153,13 @@ export async function smallTargets(page: Page): Promise<string[]> {
         const read = (within: Element): boolean => {
           for (const node of within.childNodes) {
             if (node === link) here = true;
-            if (node instanceof Text) words ||= /\p{L}/u.test(node.data);
+            if (node instanceof Text) {
+              const parts = node.data.split("·");
+              const parted = parts.length > 1;
+              const near = (here ? parts[0] : parts.at(-1)) ?? "";
+              words = (words && (here || !parted)) || /\p{L}/u.test(near);
+              if (here && parted) return true;
+            }
             if (!(node instanceof Element) || node.matches(taps) || beside(node)) continue;
             if (node.tagName !== "BR" && flows(node)) {
               if (read(node)) return true;
