@@ -182,6 +182,18 @@ fn deleting_a_project_takes_every_row_kept_for_it_and_nothing_of_another() {
     });
 }
 
+#[test]
+fn forgets_the_memory_of_a_deleted_project() {
+    run(async {
+        let (stores, ()) = fresh().await;
+        let delete = async |project: &weft_domain::Project| {
+            let gone = stores.delete_project(&project.team, &project.name, NOW).await.unwrap();
+            assert_eq!(gone, Deletion::Gone { domains: Vec::new() });
+        };
+        weft_testkit::project_memory::forgets_the_memory_of_a_deleted_project(&stores, delete).await;
+    });
+}
+
 /// An archive in the team's bucket is found by its upload's record alone, so that outlives the project until the sweep has
 /// removed both.
 #[test]

@@ -135,6 +135,8 @@ pub struct Project {
     pub access: crate::access::AccessPolicy,
     /// When its previews and its production freeze once idle (decision 0051).
     pub freeze: crate::freeze::FreezePolicy,
+    /// How much memory its production and its previews get (decision 0257).
+    pub memory: crate::placement::MemoryFigures,
     /// The addresses it refuses or lets in alone, and its rate limit per address (decision 0056).
     pub firewall: crate::firewall::Firewall,
     /// The branch whose deploys go to production; any other branch's are previews (decision 0065). A branch
@@ -214,6 +216,7 @@ mod tests {
             root: None,
             access: crate::access::AccessPolicy::default(),
             freeze: crate::freeze::FreezePolicy::default(),
+            memory: crate::placement::MemoryFigures::default(),
             firewall: crate::firewall::Firewall::default(),
             production_branch: "main".to_owned(),
             branch_previews_enabled: enabled,

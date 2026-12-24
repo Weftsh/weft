@@ -9,6 +9,7 @@ use weft_domain::{
 };
 use weft_ports::{FirewallChanged, ProjectStore, ProjectStoreError};
 
+pub use crate::project_memory::keeps_the_memory_a_projects_apps_get;
 pub use crate::project_settings::makes_each_change_to_the_settings_that_stand;
 use crate::project_settings::{with_access, with_build, with_freeze};
 
@@ -21,6 +22,7 @@ pub fn project(id: &str, team: &str, name: &str) -> Project {
         root: None,
         access: AccessPolicy::default(),
         freeze: weft_domain::FreezePolicy::default(),
+        memory: weft_domain::MemoryFigures::default(),
         firewall: weft_domain::Firewall::default(),
         production_branch: "main".to_owned(),
         branch_previews_enabled: true,
@@ -354,7 +356,7 @@ macro_rules! project_store_contract {
                 keeps_whether_branch_previews_deploy,
                 keeps_whether_auto_deploy_runs,
                 keeps_whether_a_dockerfile_project_is_worker_only,
-                keeps_when_a_projects_apps_freeze,
+                keeps_when_a_projects_apps_freeze, keeps_the_memory_a_projects_apps_get,
                 keeps_a_projects_build_settings,
                 keeps_the_vercel_project_a_project_was_imported_from,
                 keeps_a_projects_firewall_change_by_change,
@@ -379,7 +381,7 @@ macro_rules! project_store_contract {
                 keeps_whether_branch_previews_deploy,
                 keeps_whether_auto_deploy_runs,
                 keeps_whether_a_dockerfile_project_is_worker_only,
-                keeps_when_a_projects_apps_freeze,
+                keeps_when_a_projects_apps_freeze, keeps_the_memory_a_projects_apps_get,
                 keeps_a_projects_build_settings,
                 keeps_the_vercel_project_a_project_was_imported_from,
                 keeps_a_projects_firewall_change_by_change,

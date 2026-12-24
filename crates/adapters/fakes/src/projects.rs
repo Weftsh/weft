@@ -211,4 +211,15 @@ mod tests {
     use super::*;
 
     weft_testkit::project_store_contract!((MemoryProjects::default(), ()));
+
+    #[test]
+    fn forgets_the_memory_of_a_deleted_project() {
+        let projects = MemoryProjects::default();
+        let delete = async |project: &Project| {
+            projects.forget_project(&project.team, &project.name).unwrap();
+        };
+        weft_testkit::block_on(weft_testkit::project_memory::forgets_the_memory_of_a_deleted_project(
+            &projects, delete,
+        ));
+    }
 }

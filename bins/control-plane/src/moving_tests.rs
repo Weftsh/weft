@@ -29,6 +29,7 @@ fn server(team_id: &str, id: &str, standing: Standing) -> ServerRecord {
         builds_ahead: false,
         plain_processes: false,
         takes_spreads: true,
+        takes_memory: false,
         router_key: None,
         offline_since: None,
         bucket_away: None,

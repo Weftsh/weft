@@ -1,7 +1,8 @@
 use sqlx::postgres::PgRow;
 use weft_domain::FirewallChange;
 use weft_domain::{
-    FreezeAfter, FreezePolicy, Project, ProjectId, ProjectSlug, RepoRef, RootDirectory, TeamId,
+    FreezeAfter, FreezePolicy, MemoryFigure, MemoryFigures, Project, ProjectId, ProjectSlug, RepoRef,
+    RootDirectory, TeamId,
 };
 use weft_ports::{FirewallChanged, ProjectStore, ProjectStoreError, Settings};
 
@@ -16,7 +17,8 @@ macro_rules! project_columns {
          freeze_previews_minutes, freeze_production_minutes, firewall_rules, rate_limit_requests, \
          rate_limit_seconds, production_branch, branch_previews_enabled, auto_deploy, worker_only, \
          uptime_alerts_enabled, uptime_recovery_alerts, downtime_alert_delay_seconds, \
-         pause_alerts_during_deploy, build_settings, private, imported_from"
+         pause_alerts_during_deploy, build_settings, private, imported_from, \
+         memory_production_mb, memory_previews_mb"
     };
 }
 pub(crate) use project_columns;
@@ -33,6 +35,9 @@ pub(crate) fn project<R: Columns>(row: &R) -> Result<Project, ProjectStoreError>
     let after = |name: &str| -> Result<FreezeAfter, ProjectStoreError> {
         Ok(FreezeAfter::from_stored(number(name)?.and_then(|minutes| u32::try_from(minutes).ok())))
     };
+    let memory = |name: &str| -> Result<MemoryFigure, ProjectStoreError> {
+        Ok(MemoryFigure::from_stored(number(name)?.and_then(|megabytes| u32::try_from(megabytes).ok())))
+    };
     Ok(Project {
         id: ProjectId::parse(&text("id")?).map_err(|e| bad(&e))?,
         team: TeamId::parse(&text("team")?).map_err(|e| bad(&e))?,
@@ -43,6 +48,10 @@ pub(crate) fn project<R: Columns>(row: &R) -> Result<Project, ProjectStoreError>
         freeze: FreezePolicy {
             previews: after("freeze_previews_minutes")?,
             production: after("freeze_production_minutes")?,
+        },
+        memory: MemoryFigures {
+            previews: memory("memory_previews_mb")?,
+            production: memory("memory_production_mb")?,
         },
         firewall: crate::firewall::read(
             &text("firewall_rules")?,
@@ -79,9 +88,9 @@ impl ProjectStore for PgStores {
              rate_limit_requests, rate_limit_seconds, production_branch, branch_previews_enabled, \
              auto_deploy, worker_only, uptime_alerts_enabled, uptime_recovery_alerts, \
              downtime_alert_delay_seconds, pause_alerts_during_deploy, build_settings, private, \
-             imported_from) \
+             imported_from, memory_production_mb, memory_previews_mb) \
              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, \
-             $19, $20, $21, $22, $23, $24)",
+             $19, $20, $21, $22, $23, $24, $25, $26)",
         )
         .bind(project.id.as_str())
         .bind(project.team.as_str())
@@ -107,6 +116,8 @@ impl ProjectStore for PgStores {
         .bind(crate::projects_fields::build_settings(&project.build))
         .bind(project.access.private)
         .bind(project.imported_from.as_deref())
+        .bind(crate::projects_fields::megabytes(project.memory.production))
+        .bind(crate::projects_fields::megabytes(project.memory.previews))
         .execute(&mut *tx)
         .await;
         match inserted {
