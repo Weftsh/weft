@@ -7,6 +7,8 @@
 mod relay;
 #[path = "database_trips_teams_tests.rs"]
 mod teams;
+#[path = "database_trips_two_copies_tests.rs"]
+mod two_copies;
 #[path = "database_trips_waits_tests.rs"]
 mod waits;
 
@@ -20,19 +22,19 @@ use super::session_tests::send;
 
 /// Each call with the trips it makes for a team of 1 server and 1 project, and of 50 and 50.
 const CALLS: [(&str, usize, usize); 13] = [
-    ("auth.whoami", 2, 2),
-    ("servers.list", 16, 16),
-    ("projects.list", 16, 61),
-    ("clouds.list", 4, 4),
-    ("edge.show", 3, 3),
-    ("storage.show", 4, 4),
-    ("projects.get", 16, 16),
-    ("deployments.list", 19, 19),
-    ("uptime.get", 13, 13),
-    ("domains.list", 21, 21),
-    ("env.list", 4, 4),
-    ("jobs.list", 4, 4),
-    ("metrics.get", 4, 4),
+    ("auth.whoami", 1, 1),
+    ("servers.list", 15, 15),
+    ("projects.list", 15, 60),
+    ("clouds.list", 3, 3),
+    ("edge.show", 2, 2),
+    ("storage.show", 3, 3),
+    ("projects.get", 15, 15),
+    ("deployments.list", 18, 18),
+    ("uptime.get", 12, 12),
+    ("domains.list", 20, 20),
+    ("env.list", 3, 3),
+    ("jobs.list", 3, 3),
+    ("metrics.get", 3, 3),
 ];
 
 /// The most times a call is made before every connection it gets has seen its statements.
@@ -50,7 +52,7 @@ async fn each_call_of_a_team_of_fifty_makes_its_number_of_trips() {
 
 /// What `clouds.list` makes for an account at its limit, whose every app is asked why it stays (decision 0254): as many
 /// for a team of 50 projects as for one of 1.
-const AT_ITS_LIMIT: usize = 15;
+const AT_ITS_LIMIT: usize = 14;
 
 #[tokio::test]
 async fn an_account_at_its_limit_says_why_apps_stay_in_as_many_trips_for_fifty_projects_as_for_one() {

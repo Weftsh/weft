@@ -7,6 +7,7 @@
 #   B=$(weft_release_bins weft-control-plane weft-agent weft-router weft)
 # Optional extras (verified on the prebuilt path too): weft_release_bins --also weft-load -- weft-control-plane ...
 weft_release_bins() {
+  # `${also[@]+...}`: under `set -u`, bash before 4.4 (a Mac's is 3.2) takes an empty array for one that is not set.
   local also=() bins=()
   while [ $# -gt 0 ]; do
     case "$1" in
@@ -18,7 +19,7 @@ weft_release_bins() {
   bins+=("$@")
   if [ -n "${WEFT_BIN_DIR:-}" ]; then
     local bin
-    for bin in "${bins[@]}" "${also[@]}"; do
+    for bin in "${bins[@]}" ${also[@]+"${also[@]}"}; do
       [ -x "$WEFT_BIN_DIR/$bin" ] || {
         echo "WEFT_BIN_DIR=$WEFT_BIN_DIR is missing executable $bin" >&2
         return 1
@@ -29,7 +30,7 @@ weft_release_bins() {
     return 0
   fi
   local packages=() p
-  for p in "${bins[@]}" "${also[@]}"; do
+  for p in "${bins[@]}" ${also[@]+"${also[@]}"}; do
     case "$p" in
       weft) packages+=(-p weft-cli) ;;
       weft-load) packages+=(-p weft-load) ;;

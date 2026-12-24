@@ -3,10 +3,11 @@
 use std::path::Path;
 use std::process::Command;
 
-use super::jobs;
+use super::{jobs, steps_of};
 
 const HEAVY: &str = include_str!("../../.github/workflows/heavy.yml");
 const NIGHTLY: &str = include_str!("../../.github/workflows/nightly.yml");
+const WALK: &str = include_str!("../../.github/actions/walk/action.yml");
 
 /// The one script of `job`, as its workflow writes it.
 fn script(text: &str, job: &str) -> String {
@@ -112,15 +113,74 @@ fn a_red_night_opens_one_issue_and_the_next_one_adds_to_it() {
 fn a_walk_that_failed_says_what_failed_on_its_own_run_and_keeps_no_keys() {
     let (_, walk) = HEAVY.split_once("\n  walk:\n").unwrap();
     let (walk, _) = walk.split_once("\n  report:\n").unwrap();
-    let (_, after) = walk.split_once("tools/walk.sh steps").unwrap();
+    let (_, after) = walk.split_once("uses: ./.github/actions/walk").unwrap();
     let steps: Vec<&str> = after.split("\n      - ").skip(1).collect();
     let [page, kept] = steps[..] else { panic!("the page and what is kept: {steps:?}") };
     assert!(page.contains("if: always()") && page.contains("tools/walk/page.mjs"), "{page}");
     assert!(page.contains(">> \"$GITHUB_STEP_SUMMARY\""), "{page}");
     assert!(kept.contains("if: always()") && kept.contains("retention-days: 14"), "{kept}");
-    let folders: Vec<&str> =
-        kept.lines().filter_map(|line| line.trim().strip_prefix("target/walk/")).collect();
+    let folders: Vec<&str> = kept
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix("${{ steps.walked.outputs.kept }}/"))
+        .collect();
     assert_eq!(folders, ["steps.txt", "said", "norm", "shots", "stack"]);
+}
+
+/// Runs the walk's own step of the action, with a `sudo` that hands on what it is told to and nothing else, and a walk
+/// that says which areas it was given and ends with `code`: the step's code, its log, what it kept and its outputs.
+fn walk(name: &str, log: &str, code: i32) -> (Option<i32>, String, String, String) {
+    let dir = std::env::temp_dir().join(format!("xtask-walk-step-{}-{name}", std::process::id()));
+    std::fs::create_dir_all(dir.join("tools")).unwrap();
+    let sudo = r#"#!/usr/bin/env bash
+names=${1#--preserve-env=}; shift
+kept=("PATH=$PATH"); for name in ${names//,/ }; do kept+=("$name=${!name}"); done
+exec env -i "${kept[@]}" "$@"
+"#;
+    write_program(&dir.join("sudo"), sudo);
+    let said =
+        format!("#!/bin/sh\necho \"heard: $1 of $WALK_ONLY\"\necho 'heard: a warning' >&2\nexit {code}\n");
+    write_program(&dir.join("tools/walk.sh"), &said);
+    let step =
+        steps_of(WALK).into_iter().filter_map(|step| step.run).find(|run| run.contains("tools/walk.sh"));
+    let out = Command::new("bash")
+        .args(["--noprofile", "--norc", "-eo", "pipefail", "-c", &step.unwrap()])
+        .current_dir(&dir)
+        .env("PATH", format!("{}:{}", dir.display(), std::env::var("PATH").unwrap()))
+        .env("GITHUB_OUTPUT", dir.join("outputs"))
+        .envs([("MODE", "steps"), ("WALK_ONLY", "shop env"), ("LOG", log)])
+        .output()
+        .unwrap();
+    let printed = [out.stdout, out.stderr].concat();
+    let kept = std::fs::read_to_string(dir.join("target/walk/walk.log")).unwrap();
+    let outputs = std::fs::read_to_string(dir.join("outputs")).unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+    (out.status.code(), String::from_utf8(printed).unwrap(), kept, outputs)
+}
+
+const HEARD: &str = "heard: steps of shop env\nheard: a warning\n";
+
+/// A step about access may say what it heard, and a job's log is anybody's to read.
+#[test]
+fn a_walk_told_to_keep_quiet_prints_nothing_and_keeps_what_it_said() {
+    for code in [0, 1] {
+        let (ended, log, kept, _) = walk(&format!("quiet-{code}"), "false", code);
+        assert_eq!((ended, log.as_str(), kept.as_str()), (Some(code), "", HEARD));
+    }
+}
+
+#[test]
+fn a_walk_says_what_it_does_and_how_it_ended() {
+    for (code, how) in [(0, "passed"), (1, "failed"), (2, "not-started"), (137, "stopped")] {
+        let (ended, log, kept, outputs) = walk(&format!("loud-{code}"), "true", code);
+        assert_eq!((ended, log.as_str(), kept.as_str()), (Some(code), HEARD, HEARD));
+        assert_eq!(outputs.lines().last(), Some(format!("ended={how}").as_str()));
+    }
+}
+
+/// What may be shown of a walk is for the job that uses the action to say.
+#[test]
+fn the_walks_action_publishes_nothing_itself() {
+    assert!(!WALK.contains("GITHUB_STEP_SUMMARY") && !WALK.contains("upload-artifact"));
 }
 
 /// The page itself: what it says of each result, and of a walk that never started.

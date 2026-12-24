@@ -35,7 +35,7 @@ cargo nextest run -p weft-features --no-capture   # the Cucumber features in spe
 WEFT_FEATURE=replicas cargo nextest run -p weft-features --no-capture   # only the features whose file name holds it
 tools/warm.sh              # a fresh cloud session in about a minute: the cargo-nextest CI uses, ready-made, and main's compiled dependencies as `target`, when there is none and `warm.yml` made them on main for these manifests (decision 0253); else one line says why, and the build works as before. Also as a Claude cloud environment's setup script (the documentation does not say whether the repository is there before it runs: on 2026-12-23 it was; without it only cargo-nextest is put in place)
 git config core.hooksPath .githooks # once per clone: `cargo xtask pre-commit` before each commit, no push to a red main
-tools/pin-actions.sh       # each action the workflows use at its newest release's commit, as they must name it (decision 0215)
+tools/pin-actions.sh       # each action the workflows and our own actions use at its newest release's commit, as they must name it (decision 0215)
 tools/second-tree.sh <ref> <folder>   # `main`, or any commit, beside a change: a worktree with a `target/` of its own that never runs what this tree built (build there before you start a program: it brings none); one that shares `CARGO_TARGET_DIR` or is given a copy of `target/` by hand does
 tools/ci-wait.sh           # after every push to main: waits for its CI run; when red, says what failed and exits 1
 WEFT_TOKEN=$(openssl rand -hex 32) cargo run -p weft-control-plane   # the API on 127.0.0.1:4700, data in memory
@@ -53,6 +53,10 @@ node web/dashboard/scripts/api-timing.mjs [base] [login]   # against that stack:
 pnpm --dir web/app-sdk test && pnpm --dir web/app-sdk typecheck   # @weftsh/app, the SDK an app imports (decision 0105)
 pnpm --dir web run lint    # ESLint, Prettier and Unslop's TS packs on every web package; `run format` writes Prettier's layout (decisions 0128, 0129)
 ```
+
+On a Mac: `cargo xtask check`, the tests of `xtask`, `tools/lib/`, `tools/factory/`, `tools/ci-wait.sh` and `tools/known.sh` work with
+what it comes with (bash 3.2, Python 3.9, BSD's tools), and `.github/workflows/mac.yml` holds them to it. Linux alone: what starts the
+real programs (`tools/e2e/`, `tools/factory/stack.sh`, `tools/walk.sh`, the `tools/*-test.sh`), `tools/warm.sh`, and tests that make containers.
 
 Tools: Rust (rustup installs the version pinned in `rust-toolchain.toml`), `cargo-nextest`, `cargo-deny`, `cargo-machete` (decision 0126), `cargo-llvm-cov` and
 the toolchain's `llvm-tools` (`rustup component add llvm-tools`) for coverage (decision 0113), `cargo-mutants` for the

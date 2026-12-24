@@ -230,6 +230,19 @@ class Waiting(Asked):
         asked = [{call.partition("?")[0] for call in calls} for calls in asked]
         self.assertEqual(asked, [{runs}, {runs, status}])
 
+    def test_a_job_that_no_mac_took_holds_up_no_merge_and_one_that_ran_counts(self):
+        for conclusion, status, answer in (
+            (None, "queued", "yes"), ("cancelled", "completed", "yes"), ("success", "completed", "yes"),
+            (None, "in_progress", "no"), ("failure", "completed", "no"),
+        ):  # fmt: skip
+            with self.subTest(conclusion=conclusion, status=status):
+                self.hub.runs[3:] = [self.hub.check("mac", conclusion, status)]
+                self.assertRegex(self.ask(), f"^{answer} 7: ")
+        # Of every other job both say no.
+        for conclusion, status in ((None, "queued"), ("cancelled", "completed")):
+            self.hub.runs[3:] = [self.hub.check("rust", conclusion, status)]
+            self.assertRegex(self.ask(), "^no 7: ")
+
     def test_what_came_during_the_wait_stops_the_merge(self):
         # specs/tla/FactoryMergeMC.must-fail-stale.cfg: a merge on what the look before the wait said.
         came = {

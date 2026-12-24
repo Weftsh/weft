@@ -170,7 +170,10 @@ fn a_release_asks_first_whether_what_it_ships_was_walked() {
 #[test]
 fn what_a_release_asks_of_the_walk_passes_its_own_tests() {
     let walk = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tools/walk");
-    let tests = ["walked.test.mjs", "record.test.mjs"].map(|tests| walk.join(tests));
+    let why = "the walk runs the real programs, which takes root, /proc and GNU's stat and touch";
+    let mut tests = vec!["walked.test.mjs", "record.test.mjs"];
+    tests.retain(|test| *test != "walked.test.mjs" || !crate::tools_lib::left_out_on_a_mac(test, why));
+    let tests = tests.iter().map(|test| walk.join(test));
     let ran = Command::new("node").arg("--test").args(tests).output().unwrap();
     assert!(ran.status.success(), "{}", String::from_utf8_lossy(&ran.stdout));
 }

@@ -10,6 +10,20 @@ use crate::gates::command;
 /// Where scripts with tests beside them live.
 const DIRS: [&str; 2] = ["tools/lib", "tools/factory"];
 
+/// Tests of scripts that only ever run on Linux, by the script's name, and why a Mac cannot run them.
+const LINUX_ONLY: &[(&str, &str)] = &[
+    ("stack_test.py", "stack.sh starts the real programs, which take /proc, apt and root's containers"),
+    ("warm_test.sh", "warm.sh sets up a Linux cloud session, with GNU's stat, sha256sum and timeout"),
+];
+
+/// Whether `test` is left out here because this is a Mac, which it says on a line of its own. Never on Linux.
+pub(crate) fn left_out_on_a_mac(test: &str, why: &str) -> bool {
+    if cfg!(target_os = "macos") {
+        eprintln!("  not run on a Mac: {test}: {why}");
+    }
+    cfg!(target_os = "macos")
+}
+
 /// What is wrong with the scripts in `DIRS`: syntax errors, or a failing test.
 pub(crate) fn shape(root: &Path) -> Vec<String> {
     let mut problems = bash_syntax(root);
@@ -83,6 +97,11 @@ fn run_test(root: &Path, script: &Path) -> Option<String> {
         return None;
     };
     let rel = script.strip_prefix(root).unwrap_or(script).display();
+    if let Some((_, why)) = LINUX_ONLY.iter().find(|(test, _)| *test == name)
+        && left_out_on_a_mac(&rel.to_string(), why)
+    {
+        return None;
+    }
     let path = script.to_string_lossy();
     let args = [with, &[path.as_ref()]].concat();
     let ran = command(root, "env", &args, &[]).and_then(|mut test| Ok(test.output()?));

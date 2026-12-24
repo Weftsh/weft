@@ -35,11 +35,19 @@ pub enum ImageBuildError {
     /// The Dockerfile did not build: the end of what the builder printed says why.
     #[error("the image did not build: {0}")]
     Failed(String),
-    #[error("the image took longer than {0} seconds to build, and was stopped")]
-    TimedOut(u64),
+    /// Stopped after `seconds`, with the end of what the builder had `said` by then, if anything.
+    #[error("{}", took_longer(*seconds, said))]
+    TimedOut { seconds: u64, said: String },
     /// The builder could not be run at all (it is not installed, or this server cannot run it).
     #[error("could not build the image: {0}")]
     Unavailable(String),
+}
+
+/// That a build was stopped is the first line and the last: a pull request's comment shows only the first of a failure,
+/// and a list of failures only the last.
+fn took_longer(seconds: u64, said: &str) -> String {
+    let stopped = format!("the image took longer than {seconds} seconds to build, and was stopped");
+    if said.is_empty() { stopped } else { format!("{stopped}\n{said}\n{stopped}") }
 }
 
 /// Builds images from Dockerfiles on the server, with no daemon.
