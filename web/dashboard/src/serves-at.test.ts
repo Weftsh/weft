@@ -49,3 +49,28 @@ test("production's build of a promoted preview shows production's address while 
   assert.deepEqual([...servesAt(list(true))], [["rev_2", "https://shop.weft.sh"], preview]);
   assert.deepEqual([...servesAt(list(false))], [preview]);
 });
+
+test("a removed preview shows no address, and neither do the deployments removed with it", () => {
+  const list = [
+    { ...deployment("rev_3", "login", "ready"), removed_at: 9, removed_by: "ada" },
+    { ...deployment("rev_2", "login", "ready"), removed_at: 9, removed_by: "ada" },
+    deployment("rev_1", "main", "ready", true),
+  ];
+  assert.deepEqual([...servesAt(list)], [["rev_1", "https://shop.weft.sh"]]);
+});
+
+test("production's deployment keeps production's address when it is removed from its branch's", () => {
+  const list = [
+    { ...deployment("rev_2", "main", "ready"), removed_at: 9, removed_by: "ada" },
+    { ...deployment("rev_1", "main", "ready", true), removed_at: 9, removed_by: "ada" },
+  ];
+  assert.deepEqual([...servesAt(list)], [["rev_1", "https://shop.weft.sh"]]);
+});
+
+test("a branch deployed again after its preview was removed shows its address on the new deployment", () => {
+  const list = [
+    deployment("rev_2", "login", "ready"),
+    { ...deployment("rev_1", "login", "ready"), removed_at: 9, removed_by: "ada" },
+  ];
+  assert.deepEqual([...servesAt(list)], [["rev_2", "https://login--shop.preview.weft.sh"]]);
+});

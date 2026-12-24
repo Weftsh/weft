@@ -6262,6 +6262,7 @@ $W previews remove shop main                # refused, exit 6; a branch never de
 
 The preview's address answers 404 within a second, and `pgrep -af server.js` has production's process alone. The same
 holds for one that was frozen (`weft projects update shop --freeze-previews 1`, then a minute), by the MCP tool
-`remove_preview`, and while the project is taken down, which it stays.
+`remove_preview`, and while the project is taken down, which it stays. On the project's Deployments tab in the dashboard,
+at 1280 and 375 pixels, no row of the removed preview offers an address, and production's row keeps its own.
 
 Last run 24 December 2026: see row 206.
