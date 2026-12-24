@@ -1,5 +1,5 @@
 // The lints that keep the page's frame from hiding what is too wide for it, a long word from being told not to wrap,
-// a refusal from squeezing the text beside it, a page from reading itself again on a timer of its own, a scenario from
+// a refusal from squeezing the text beside it, a button from keeping one name while its words change, a page from reading itself again on a timer of its own, a scenario from
 // firing every timer of minutes in turn, and a step from a clock the page's timers do not follow (eslint.config.mjs): on the text that made each necessary, and on what they must leave alone.
 
 import assert from "node:assert/strict";
@@ -89,6 +89,39 @@ test("what is always short may keep its width", async () => {
     '<span className="size-2.5 shrink-0 rounded-full" />',
     '<time className="shrink-0 text-xs">{wide}</time>',
     '<div className="min-w-0 shrink">{wide}</div>',
+  ]) {
+    assert.deepEqual(await said(element), [], element);
+  }
+});
+
+test("a button whose words change may not keep one name", async () => {
+  for (const [element, file] of [
+    ['<Button aria-label="Save build settings">{pending ? "Saving…" : "Save"}</Button>', "dashboard/src/freeze.tsx"],
+    [
+      "<Button aria-label={`Change what ${server.id} takes`}>{changing ? `Done` : `Change`}</Button>",
+      "dashboard/src/server-row.tsx",
+    ],
+    [
+      '<Button aria-label={`Diagnose ${id}`}>{(state) => (state.pending ? "Diagnosing…" : "Diagnose")}</Button>',
+      "dashboard/src/diagnose-server.tsx",
+    ],
+    ['<Button aria-label={`Copy ${what}`}><b>{copied ? "Copied" : "Copy"}</b></Button>', "ui/src/command.tsx"],
+  ]) {
+    const [message, ...more] = await said(element, file);
+    assert.match(message ?? "", /words change.*name does not.*same condition/i, element);
+    assert.deepEqual(more, [], element);
+  }
+});
+
+test("a button whose name follows its words, or whose words stay, is left alone", async () => {
+  for (const element of [
+    '<Button aria-label={pending ? "Saving… build settings" : "Save build settings"}>{pending ? "Saving…" : "Save"}</Button>',
+    '<Button aria-label={`${pending ? "Saving…" : "Save"} ${label}`}>{pending ? "Saving…" : "Save"}</Button>',
+    '<Button>{pending ? "Saving…" : "Save"}</Button>',
+    "<Button aria-label={`${power} ${hook.url}`}>{power}</Button>",
+    '<Button aria-label="Close"><Cross className={wide ? "size-4" : "size-3"} />Close</Button>',
+    '<Button aria-label="Close">{wide ? <Cross /> : null}Close</Button>',
+    '<li aria-label="shop">{pending ? "Saving…" : "Saved"}</li>',
   ]) {
     assert.deepEqual(await said(element), [], element);
   }

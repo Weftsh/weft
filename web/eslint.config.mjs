@@ -41,6 +41,22 @@ const READS_ON_ITS_OWN = ["callee.name", "callee.property.name"].map((called) =>
     "A timer on `reload` drops a late answer or stops after a refusal. Give `useOperation` the wait as its third argument: a number, or a function of the last answer.",
 }));
 
+// `<Button aria-label="Save build settings">{pending ? "Saving…" : "Save"}</Button>`: who speaks the word they see,
+// "Saving…", cannot find the button by it. Twelve buttons were written so (issues 814, 816). Words held in a variable
+// are not seen here.
+const ONE_NAME =
+  "JSXElement[openingElement.name.name='Button']:has(> JSXOpeningElement:has(> JSXAttribute[name.name='aria-label']:not(:has(ConditionalExpression))))";
+const PICKS_WORDS = `ConditionalExpression:matches(${["consequent", "alternate"]
+  .flatMap((branch) => [`[${branch}.value=/\\S/]`, `[${branch}.type='TemplateLiteral']`])
+  .join(", ")})`;
+const NAMED_BY_ITS_WORDS = [ONE_NAME, `${ONE_NAME} :matches(JSXElement, JSXFragment)`]
+  .flatMap((around) => ["", " > ArrowFunctionExpression"].map((state) => `${around} > JSXExpressionContainer${state}`))
+  .map((written) => ({
+    selector: `${written} > ${PICKS_WORDS}`,
+    message:
+      'This button\'s words change and its name does not: nobody can press it by the word they see. Pick the `aria-label` by the same condition, each with its own words first: `pending ? "Saving… build settings" : "Save build settings"`.',
+  }));
+
 // `clock.runFor` fires every timer in turn and waits a few real milliseconds after each. Two steps passed three minutes of
 // it each, with a row on the page that counts seconds for every server earlier scenarios had left: 13 of the 21 seconds
 // that scenario took, and past its 30 on a busy runner (issue 733).
@@ -97,6 +113,7 @@ export default defineConfig(
             "The page's className joined to the control's own classes may lose to them. Write dressed(own(\"own:h-10 own:px-4\"), className), from ./cx.ts.",
         })),
         ...KEEPS_WRAPPING,
+        ...NAMED_BY_ITS_WORDS,
       ],
     },
   },
@@ -117,6 +134,7 @@ export default defineConfig(
         })),
         ...KEEPS_WRAPPING,
         ...LEAVES_ROOM,
+        ...NAMED_BY_ITS_WORDS,
         ...READS_ON_ITS_OWN,
       ],
     },
