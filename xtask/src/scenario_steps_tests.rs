@@ -15,10 +15,11 @@ fn finds_a_definition_for_every_step_the_runners_run() {
         let steps: Vec<Definition> = of_steps
             .flat_map(|file| read(file, &std::fs::read_to_string(root.join(file)).unwrap()).unwrap().steps)
             .collect();
-        let used: Vec<&(String, Scenario)> = all.iter().filter(|(named, _)| runner.runs(named)).collect();
+        let used: Vec<&(String, Scenario)> = all.iter().filter(|(file, _)| runner.runs(file)).collect();
         assert!(!used.is_empty(), "{}", runner.name);
         let mut known = BTreeSet::new();
-        for (named, scenario) in used {
+        for (file, scenario) in used {
+            let named = scenario.named(file);
             for step in &scenario.steps {
                 let is_known =
                     known.contains(&(step.kind, &step.text)) || steps.iter().any(|s| s.is_of(step));
@@ -58,6 +59,11 @@ fn says(_: &mut World) {}
         two lines")]
 fn two() {
     helper();
+    match told() {
+        Some(it) => it.runs(),
+        None => {}
+    }
+    last();
 }
 "##;
 
@@ -112,6 +118,8 @@ fn refuses_a_step_whose_words_or_end_it_cannot_read() {
         ("a.rs", "#[given(regex = OPENS)]\nfn a() {}\n"),
         ("a.rs", "#[given(expr = \"the {colour} shop\")]\nfn a() {}\n"),
         ("a.rs", "#[given(\"a shop\")]\nfn a() {\n"),
+        ("a.rs", "#[given(\"a shop\")]\nfn a() {\n}\n\n    late();\n}\n"),
+        ("a.ts", "Given(\"a shop\", () => {\nopen();\n  late();\n});\n"),
         ("a.ts", "\nGiven(`I open ${where()}`, () => {});\n"),
         ("a.ts", "Given(\"a \" + shop, () => {});\n"),
     ] {
@@ -149,12 +157,12 @@ fn a_step_is_changed_from_the_comment_above_it_to_its_end_and_by_anything_beside
         assert_eq!(rust(old, new), [vec![7, 8], vec![]], "{old:?} to {new:?}");
     }
     assert_eq!(rust("    helper();\n", ""), [vec![20], vec![]]);
+    // Its end is that of its function, not of an arm that does nothing.
+    assert_eq!(rust("last()", "the_last()"), [vec![20], vec![]]);
     // One that is gone, or only moved, changes none.
     let none = [Vec::<usize>::new(), Vec::new()];
-    assert_eq!(
-        rust("#[then(\"a text of \\\n        two lines\")]\nfn two() {\n    helper();\n}\n", ""),
-        none
-    );
+    let (_, two) = RUST_STEPS.split_once("fn says(_: &mut World) {}\n").unwrap();
+    assert_eq!(rust(two, ""), none);
     assert_eq!(rust("// Why it waits.", "\n\n// Why it waits."), none);
     assert_eq!(rust("fn helper() {}", "fn helper() { wait(); }"), [vec![], vec![7, 8, 16, 20]]);
     assert_eq!(rust("// Why it waits.\n", "// Why it waits.\n\n"), [vec![8, 9], vec![17, 21]]);

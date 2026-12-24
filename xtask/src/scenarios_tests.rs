@@ -321,9 +321,10 @@ fn names_after_them_some_that_use_a_step_whose_code_changed_and_says_what_is_lef
     repo.git(&["checkout", "-q", "-b", "change"]);
     // Its own line changed, and it stands in a `Background`.
     repo.write(steps, &text("lit"));
+    let three = "specs/features/shop.feature:39 Three";
+    assert_eq!(since(&repo.0, "main").unwrap().run, [three], "no feature file changed");
     repo.write("specs/features/new.feature", "Feature: New\n  Scenario: New\n    Given a shop\n");
     repo.write("crates/features/src/world.rs", "struct World;\n");
-    let three = "specs/features/shop.feature:39 Three";
     let found = since(&repo.0, "main").unwrap();
     assert_eq!(found.run, ["specs/features/new.feature:2 New", three]);
     let unused = format!("no scenario that weft-features run uses `a cellar` ({steps}:9)");

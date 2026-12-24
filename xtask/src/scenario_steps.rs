@@ -60,8 +60,8 @@ impl Runner {
         file.starts_with(self.beside) && file.ends_with(self.extension) && !file.ends_with(self.tests)
     }
 
-    fn runs(&self, named: &str) -> bool {
-        named.starts_with("specs/features/dashboard/") == self.dashboard
+    fn runs(&self, file: &str) -> bool {
+        file.starts_with("specs/features/dashboard/") == self.dashboard
     }
 }
 
@@ -100,7 +100,8 @@ struct Changed {
 
 #[derive(Debug, Default)]
 pub(crate) struct ForSteps {
-    pub(crate) run: Vec<String>,
+    /// Each with its file.
+    pub(crate) run: Vec<(String, Scenario)>,
     /// What is not run, in words.
     pub(crate) unrun: Vec<String>,
 }
@@ -131,8 +132,8 @@ pub(crate) fn since(root: &Path, began: &str, files: &[String], named: &[String]
             let before = git(root, &["show", &format!("{began}:{file}")])?.unwrap_or_default();
             let before = read(file, &before).unwrap_or_default();
             for (step, itself) in differing(&before, now) {
-                let used = |(_, (named, scenario)): &(usize, &(String, Scenario))| {
-                    runner.runs(named) && scenario.steps.iter().any(|used| step.is_of(used))
+                let used = |(_, (file, scenario)): &(usize, &(String, Scenario))| {
+                    runner.runs(file) && scenario.steps.iter().any(|used| step.is_of(used))
                 };
                 let uses = all.iter().enumerate().filter(used).map(|(at, _)| at).collect();
                 let said = format!("`{}` ({file}:{})", step.words, step.line);
@@ -140,10 +141,11 @@ pub(crate) fn since(root: &Path, began: &str, files: &[String], named: &[String]
                 if itself { own } else { others }.push(Changed { said, uses });
             }
         }
-        let mut taken: BTreeSet<usize> =
-            all.iter().enumerate().filter(|(_, (name, _))| named.contains(name)).map(|(at, _)| at).collect();
+        let is_named =
+            |(_, (file, scenario)): &(usize, &(String, Scenario))| named.contains(&scenario.named(file));
+        let mut taken: BTreeSet<usize> = all.iter().enumerate().filter(is_named).map(|(at, _)| at).collect();
         let chosen = choose(&changed, runner.most, &mut taken);
-        found.run.extend(chosen.iter().filter_map(|at| all.get(*at)).map(|(name, _)| name.clone()));
+        found.run.extend(chosen.iter().filter_map(|at| all.get(*at)).cloned());
         for Changed { said, uses } in changed.iter().flatten() {
             let left = uses.iter().filter(|at| !taken.contains(at)).count();
             if uses.is_empty() {
@@ -207,7 +209,7 @@ fn read(file: &str, text: &str) -> Result<Read> {
         }
     };
     let ends = |line: &str| match is_rust {
-        true => line == "}" || line.ends_with("{}"),
+        true => line == "}" || (line.ends_with("{}") && !line.starts_with(' ')),
         false => line.ends_with(");") && !line.starts_with(' '),
     };
     let mut found = Read::default();
@@ -226,6 +228,11 @@ fn read(file: &str, text: &str) -> Result<Read> {
         };
         let long = code.iter().skip(next).position(|line| ends(line));
         let block: Range<usize> = next..next + long.ok_or_else(|| refused(next, "this step has no end"))? + 1;
+        // Cut short, a change to the rest of it would pass for one beside the steps.
+        let after = code.iter().skip(block.end).find(|line| !line.trim().is_empty());
+        if after.is_some_and(|line| line.starts_with([' ', '}', ')'])) {
+            return Err(refused(block.end, "this goes on after the step above it seemed to end").into());
+        }
         let mut above = Vec::new();
         while let Some(line) = found.rest.pop_if(|line| is_above(line)) {
             // An empty line between them was not kept: only what stands right above is the step's.
