@@ -92,7 +92,6 @@
 
 .mkt-back {
   color: var(--clay-ink);
-  line-height: 24px;
   text-decoration: none;
   background: linear-gradient(var(--clay), var(--clay)) 0 100% / 0 1.5px no-repeat;
   transition: background-size 0.3s var(--ease);
