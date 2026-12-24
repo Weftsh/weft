@@ -104,14 +104,19 @@ Feature: The dashboard: a project's deployments
     And the page's timers run as the scenario says
     When I open the project "ferry" signed in as "octocat"
     Then the newest deployment is of "main" and "building"
+    And the newest deployment's timer counts on
     Given the "deployments list" is slow to come
     When 3 seconds pass
     And the "deployments list" is refused, saying "the database did not answer"
     Then "the database did not answer" is on the page once
     And I am told "This list is" old
     And the newest deployment is of "main" and "building"
+    And the newest deployment's timer stands still, however long no list comes
     And axe finds nothing wrong at desktop and phone widths
     And nothing scrolls sideways on a phone
+    When the "deployments list" comes
+    Then I am not told "This list is" old
+    And the newest deployment's timer counts on
     When a server builds every waiting deployment
     And 3 seconds pass
     And the "deployments list" comes

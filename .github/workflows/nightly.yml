@@ -3,13 +3,16 @@
 # what passed in it (decision 0174). What fails is an issue (heavy.yml, `report`).
 #
 # At 06:23 UTC, the maintainer's night: the suites take most of the runners GitHub gives at once for about half an hour,
-# on Sunday for about an hour, and whatever is pushed meanwhile waits for one.
+# on Sunday for about an hour, and whatever is pushed meanwhile waits for one. GitHub may start it hours later. By hand it
+# starts what a night from Monday to Saturday does:
+#   gh api -X POST repos/Weftsh/weft/actions/workflows/nightly.yml/dispatches -f ref=main
 name: Nightly
 
 on:
   schedule:
     - cron: "23 6 * * 1-6"
     - cron: "23 6 * * 0"
+  workflow_dispatch:
 
 permissions: {}
 

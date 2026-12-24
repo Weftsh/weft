@@ -77,6 +77,9 @@ fn every_suite_runs_each_night_but_the_mutants_which_run_once_a_week() {
     but_mutants.retain(|suite| suite != "mutants");
     assert_eq!(asked.split(' ').collect::<Vec<_>>(), but_mutants);
 
+    // By hand there is no schedule, and it is a night like any other.
+    assert_eq!(run("hand", &start, &[("SCHEDULE", "")], ""), nightly);
+
     let weekly = run("week", &start, &[("SCHEDULE", week)], "");
     assert!(weekly.contains("inputs[suites]=all"), "{weekly}");
 }

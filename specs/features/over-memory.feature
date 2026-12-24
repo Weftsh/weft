@@ -1,0 +1,38 @@
+Feature: An app that goes over its memory says so
+  An app may use so much of its server's memory and no more: past it, the kernel stops the app, which can say nothing
+  itself. Its log says it was stopped, for which limit, and that it is started again; a deploy that goes over it before
+  it listens fails with the same reason.
+
+  Background:
+    Given the control plane is running
+    And I ran `weft projects create shop --repo acme/shop`
+
+  Scenario: An app stopped for going over its memory says so in its log and is started again
+    Given the repository acme/shop is an app that answers "hello"
+    And a server is connected
+    And I ran `weft deploy shop`
+    And the server took its next job
+    When shop's app takes more memory than it may
+    And the server takes its next turn
+    Then `weft logs shop` shows "shop's web process went over its 512 MB of memory and was stopped. It is started again." from "memory"
+    And the router on that server answers "shop.weft.test/" with "hello at /"
+
+  Scenario: An app that ends for any other reason says nothing of memory
+    Given the repository acme/shop is an app that answers "hello"
+    And a server is connected
+    And I ran `weft deploy shop`
+    And the server took its next job
+    When the app's process on that server dies
+    And the server takes its next turn
+    Then the router on that server answers "shop.weft.test/" with "hello at /"
+    And `weft logs shop` does not show "memory"
+
+  Scenario: A deploy whose app goes over its memory before it listens fails and says why
+    Given the repository acme/shop is an app whose web process says "loading the model" and exits
+    And a server is connected
+    And each app takes more memory than it may as it starts
+    When I run `weft deploy shop`
+    And the server takes its next job
+    Then the server reported "the web process went over its 512 MB of memory before listening on its PORT"
+    And the server reported "loading the model"
+    And nothing is in production

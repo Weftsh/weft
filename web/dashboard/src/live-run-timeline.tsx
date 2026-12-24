@@ -16,14 +16,20 @@ import {
   type TimelineStepView,
 } from "./run-timeline.ts";
 
-function useElapsed(startedAt: number, endedAt: number | undefined, running: boolean): string | undefined {
+/** How long the run has taken: counting up while it runs, up to `oldSince` once what is known of it is that old. */
+function useElapsed(
+  startedAt: number,
+  endedAt: number | undefined,
+  running: boolean,
+  oldSince: number | undefined,
+): string | undefined {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
-    if (!running) return;
+    if (!running || oldSince !== undefined) return;
     const id = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(id);
-  }, [running, startedAt]);
-  return displayElapsed(startedAt, endedAt, running, now);
+  }, [running, startedAt, oldSince]);
+  return displayElapsed(startedAt, endedAt, running, oldSince ?? now);
 }
 
 function StateIcon({ state }: { state: RunTimelineView["state"] }) {
@@ -137,6 +143,7 @@ const SURFACE = "min-w-0 overflow-hidden rounded-md border border-border bg-mute
 
 export function LiveRunTimelineCard({
   timeline,
+  oldSince,
   onOpenLogs,
   defaultOpen = false,
   /** When false, steps show at once (finished "Run details") with no nested Details toggle. */
@@ -144,6 +151,8 @@ export function LiveRunTimelineCard({
   logsSlot,
 }: {
   readonly timeline: RunTimelineView;
+  /** When the run was read, once that is old: whether it still runs is not known. */
+  readonly oldSince: number | undefined;
   /** Opens the raw build / install log (Build output, What it ran, …). */
   readonly onOpenLogs?: () => void;
   readonly defaultOpen?: boolean;
@@ -154,7 +163,7 @@ export function LiveRunTimelineCard({
   const panelId = useId();
   const [open, setOpen] = useState(defaultOpen || !collapsible);
   const running = timeline.state === "running";
-  const elapsed = useElapsed(timeline.startedAt, timeline.finishedAt, running);
+  const elapsed = useElapsed(timeline.startedAt, timeline.finishedAt, running, oldSince);
   const chips = withoutEnvChips(timeline.chips);
 
   if (!collapsible) {
@@ -194,7 +203,7 @@ export function LiveRunTimelineCard({
             {elapsed ? (
               <span
                 className="shrink-0 font-mono text-xs tabular-nums text-muted-foreground"
-                data-elapsed={running ? "live" : "frozen"}
+                data-elapsed={running && oldSince === undefined ? "live" : "frozen"}
                 aria-live="polite"
               >
                 {elapsed}

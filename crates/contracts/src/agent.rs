@@ -5,6 +5,8 @@
 //! one (decision 0030): agents and the control plane move to a release at different times (the agent rollout), so each
 //! hears from one that is newer. Nothing judges an agent's call by a field of its body, only by the key it carries.
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 use weft_domain::{OneLine, SaidReason, SaidVersion};
 
@@ -333,6 +335,9 @@ pub struct RoutingTable {
     /// The team's private networks and the apps in them, for calls between them; absent while it has none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub calls: Option<crate::Calls>,
+    /// What each project routed here is called, by its id: what its agent's own lines in the project's logs call it.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub names: BTreeMap<String, String>,
 }
 
 impl RoutingTable {
