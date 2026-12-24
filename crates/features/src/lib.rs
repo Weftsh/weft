@@ -26,6 +26,8 @@ mod answers;
 #[cfg(test)]
 mod browser;
 #[cfg(test)]
+mod failed;
+#[cfg(test)]
 mod only;
 #[cfg(test)]
 mod part;
@@ -47,6 +49,7 @@ mod run {
     use cucumber::World as _;
     use cucumber::writer::Stats as _;
 
+    use crate::failed::Failed;
     use crate::only::Only;
     use crate::part::{Part, Share};
     use crate::world::Weft;
@@ -61,16 +64,21 @@ mod run {
     #[test]
     fn every_user_promise_in_specs_features_holds() {
         // `WEFT_FEATURE=replicas` runs only the features whose file name holds it: the quick loop on one.
-        let only = Only::named(&std::env::var("WEFT_FEATURE").unwrap_or_default());
+        // `WEFT_SCENARIO=replicas.feature:46` runs that scenario alone.
+        let feature = std::env::var("WEFT_FEATURE").unwrap_or_default();
+        let scenarios = std::env::var_os("WEFT_SCENARIO").map(|places| places.to_string_lossy().into_owned());
+        let only = Only::asked(&feature, scenarios.as_deref()).unwrap();
         // `WEFT_FEATURE_PART=1/2` runs the first half of them: CI's Rust tests are in two parts, each on its own runner.
         let part = Part::named(&std::env::var("WEFT_FEATURE_PART").unwrap_or_default()).unwrap();
         let share = Share::new(only.clone(), part);
         let asked = share.clone();
+        let failed = Failed::default();
         // Scenarios run side by side, and one of them reads what the control plane logs.
         weft_testkit::heard_on_every_thread();
         let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build().unwrap();
         let summary = runtime.block_on(
             Weft::cucumber()
+                .with_writer(failed.beside_the_usual())
                 .with_default_cli()
                 .fail_on_skipped()
                 .filter_run(crate::FEATURES, move |feature, _rule, scenario| asked.runs(feature, scenario)),
@@ -78,17 +86,21 @@ mod run {
         if let Some(said) = share.said() {
             println!("{said}");
         }
+        for line in failed.lines() {
+            println!("{line}");
+        }
+        let refused = only.refused();
         let unfit = crate::answers::unfit();
         assert!(unfit.is_empty(), "answers docs/openapi.json does not describe:\n{}", unfit.join("\n"));
         assert!(
             !summary.execution_has_failed(),
-            "{} step(s) failed, {} parsing error(s), {} hook error(s): see the steps marked ✘ above",
+            "{} step(s) failed, {} parsing error(s), {} hook error(s): see the steps marked ✘ above{}",
             summary.failed_steps(),
             summary.parsing_errors(),
-            summary.hook_errors()
+            summary.hook_errors(),
+            refused.map(|refused| format!("\n{refused}")).unwrap_or_default()
         );
-        let nothing = only.ran_nothing();
-        assert!(nothing.is_none(), "{}", nothing.unwrap_or_default());
+        assert!(refused.is_none(), "{}", refused.unwrap_or_default());
         let held = memory_held_mb();
         assert!(
             held < 2_048,

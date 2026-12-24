@@ -33,6 +33,7 @@ cargo nextest run -p weft-domain    # one crate's tests
 INSTA_UPDATE=always cargo nextest run -p weft-features snapshots   # after changing what the CLI prints or the API answers: rewrite their snapshots, then read the diff (decision 0122)
 cargo nextest run -p weft-features --no-capture   # the Cucumber features in specs/features, step by step
 WEFT_FEATURE=replicas cargo nextest run -p weft-features --no-capture   # only the features whose file name holds it
+WEFT_SCENARIO=replicas.feature:46,spreads.feature:13 cargo nextest run -p weft-features   # only the scenarios that stand there: the line of `Scenario:`, or of a row of `Examples`. However a run was started, each scenario that failed has a line at its end that begins with `scenario-failed: `
 WEFT_FEATURE_PART=1/2 cargo nextest run -p weft-features   # the scenarios CI's first part of the rust leg runs (`crates/features/src/part.rs`)
 tools/warm.sh              # a fresh cloud session in about a minute: the cargo-nextest CI uses, ready-made, and main's compiled dependencies as `target`, when there is none and `warm.yml` made them on main for these manifests (decision 0253); else one line says why, and the build works as before. Also as a Claude cloud environment's setup script (the documentation does not say whether the repository is there before it runs: on 2026-12-23 it was; without it only cargo-nextest is put in place)
 git config core.hooksPath .githooks # once per clone: `cargo xtask pre-commit` before each commit, no push to a red main
