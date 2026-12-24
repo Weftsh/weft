@@ -171,10 +171,12 @@ def failed(runs):
     """Whether the newest run of a check failed. As checked() in brief.py; to ci() in merge.py one that failed counts also
     when it ran again (claim_fixer_test.py)."""
     newest = {run["name"]: run for run in sorted(runs, key=lambda run: run["id"])}
-    # GitHub can be out of Macs, and ends a job no Mac took as cancelled. `factory` waits for the verdicts.
+    # GitHub can be out of Macs, and ends a job no Mac took as cancelled. `factory` waits for the verdicts, and
+    # `walk` is for QA to read: what the change broke comes to the fixer as QA's BLOCK.
     if newest.get("mac", {}).get("conclusion") == "cancelled":
         del newest["mac"]
-    newest.pop("factory", None)
+    for name in ("factory", "walk"):
+        newest.pop(name, None)
     ended = (run["conclusion"] for run in newest.values() if run["status"] == "completed")
     return any(how not in ("success", "neutral", "skipped") for how in ended)
 
