@@ -57,7 +57,7 @@ async fn step_team<S: Stores>(
     let bucket = match state.storage(team).connection().await {
         Ok(connected) => Some(connected.is_some()),
         Err(error) => {
-            eprintln!("moves: {team}: {error}");
+            tracing::warn!(%team, %error, "whether a team has a bucket is read again on its next turn");
             None
         }
     };
@@ -94,7 +94,7 @@ pub async fn run<S: Stores>(state: AppState<S>) {
         tokio::time::sleep(EVERY).await;
         for (team, outcome) in turns(&state, led_by(started, state.clock.now())).await {
             if let Err(error) = outcome {
-                eprintln!("moves: {team}: {error}");
+                tracing::error!(%team, error, "a team's moves were not taken on");
             }
         }
     }

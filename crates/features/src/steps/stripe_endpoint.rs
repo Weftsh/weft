@@ -77,7 +77,8 @@ fn answers_again(world: &mut Weft) {
 #[when("the control plane checks which events Stripe sends")]
 async fn checks_the_endpoint(world: &mut Weft) {
     let state = world.control_plane.as_ref().expect("the control plane is not running");
-    world.stripe_said = weft_control_plane::stripe_endpoint::pass(state).await.map(|checked| checked.line);
+    let checked = weft_control_plane::stripe_endpoint::pass(state).await;
+    world.stripe_said = checked.map(|checked| checked.line.unwrap_or_else(|to_see_to| to_see_to));
 }
 
 #[then(expr = "its log says of Stripe {string}")]

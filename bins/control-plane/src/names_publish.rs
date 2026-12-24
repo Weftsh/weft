@@ -24,16 +24,16 @@ pub async fn publish_names<S: Stores>(
         Settings::from_env(|key| std::env::var(key).ok(), &config.public_url).map_err(anyhow::Error::msg)?;
     let domains = [config.platform_domain.as_str(), config.previews_domain.as_str()];
     let Some(settings) = settings else {
-        eprintln!(
-            "app names are not published: set WEFT_DNS_LISTEN to answer for {} and {} here, or WEFT_CLOUDFLARE_TOKEN, \
-             WEFT_ROUTE53_ACCESS_KEY_ID or WEFT_DIGITALOCEAN_DNS_TOKEN to publish them in their Cloudflare, Route 53 \
-             or DigitalOcean zones",
-            domains[0], domains[1]
+        tracing::info!(
+            domains = %domains.join(", "),
+            "app names are not published: set WEFT_DNS_LISTEN to answer for them here, or WEFT_CLOUDFLARE_TOKEN, \
+             WEFT_ROUTE53_ACCESS_KEY_ID or WEFT_DIGITALOCEAN_DNS_TOKEN to publish them in the domains' Cloudflare, \
+             Route 53 or DigitalOcean zones"
         );
         return Ok(Loops::default());
     };
     let (settle, private) = (settings.settle(), settings.private);
-    let also = if private { "; private addresses are published too" } else { "" };
+    let under = domains.join(", ");
     match settings.publisher {
         Publisher::Answer { listen, nameservers } => {
             let named: Vec<&str> = nameservers.iter().map(String::as_str).collect();
@@ -42,21 +42,15 @@ pub async fn publish_names<S: Stores>(
             let server = NameServer::new(authority);
             let serving =
                 server.serve(listen).await.map_err(|e| anyhow::anyhow!("WEFT_DNS_LISTEN {listen}: {e}"))?;
-            eprintln!(
-                "app names under {} and {} are answered at {} over UDP and TCP; name servers: {}{also}",
-                domains[0],
-                domains[1],
-                serving.address,
-                nameservers.join(", ")
+            tracing::info!(
+                domains = %under, address = %serving.address, name_servers = %nameservers.join(", "),
+                private_addresses = private, "app names are answered here over UDP and TCP"
             );
             loops.start("names", names::run(state.clone(), server, private, settle));
             Ok(answering(serving))
         }
         Publisher::Route53 { credentials, api } => {
-            eprintln!(
-                "app names under {} and {} are published in their Route 53 hosted zones{also}",
-                domains[0], domains[1]
-            );
+            say_published(&under, private, "Route 53");
             loops.start(
                 "names",
                 names::run(state.clone(), Route53::at(&api, credentials, &domains), private, settle),
@@ -64,10 +58,7 @@ pub async fn publish_names<S: Stores>(
             Ok(Loops::default())
         }
         Publisher::Cloudflare { token, api } => {
-            eprintln!(
-                "app names under {} and {} are published in their Cloudflare zones{also}",
-                domains[0], domains[1]
-            );
+            say_published(&under, private, "Cloudflare");
             loops.start(
                 "names",
                 names::run(state.clone(), Cloudflare::at(&api, &token, &domains), private, settle),
@@ -75,10 +66,7 @@ pub async fn publish_names<S: Stores>(
             Ok(Loops::default())
         }
         Publisher::DigitalOcean { token, api } => {
-            eprintln!(
-                "app names under {} and {} are published in their DigitalOcean domains{also}",
-                domains[0], domains[1]
-            );
+            say_published(&under, private, "DigitalOcean");
             loops.start(
                 "names",
                 names::run(state.clone(), DigitalOcean::at(&api, &token, &domains), private, settle),
@@ -86,6 +74,11 @@ pub async fn publish_names<S: Stores>(
             Ok(Loops::default())
         }
     }
+}
+
+/// Says that the names of apps under `domains` are published at `provider`.
+fn say_published(domains: &str, private_addresses: bool, provider: &str) {
+    tracing::info!(domains, private_addresses, provider, "app names are published in their domains' zones");
 }
 
 /// The name server's two loops, held: one that ended would leave every name with half its answers, or none, and a
