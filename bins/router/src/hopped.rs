@@ -92,10 +92,10 @@ pub(crate) fn taken(
     let named = named?;
     let runs_the_app = crate::spread_on::sends_here(state, request.headers(), &from.server);
     if !peers::forwards_here(state, &from.server) && !runs_the_app {
-        eprintln!(
-            "{} named a visitor over the channel, but neither forwards here nor runs the app it asked for: \
-             taken as a call",
-            from.server
+        tracing::warn!(
+            server = from.server,
+            "a server named a visitor over the channel, but neither forwards here nor runs the app it asked for: \
+             taken as a call"
         );
         return None;
     }

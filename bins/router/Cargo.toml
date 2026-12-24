@@ -28,6 +28,8 @@ tikv-jemallocator.workspace = true
 tokio = { workspace = true, features = ["io-util", "net", "process", "sync", "time"] }
 tokio-rustls.workspace = true
 tower.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
 weft-adapter-acme.workspace = true
 weft-adapter-crypto.workspace = true
 weft-adapter-fetch.workspace = true

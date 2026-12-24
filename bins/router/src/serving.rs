@@ -41,7 +41,7 @@ pub fn raise_open_files() {
     if limit.current.is_some_and(|now| now < most) {
         limit.current = Some(most);
         if let Err(error) = setrlimit(Resource::Nofile, limit) {
-            eprintln!("this process may have few connections open: raising its limit failed: {error}");
+            tracing::warn!(%error, "this process may have few connections open: raising its limit failed");
         }
     }
 }
@@ -82,7 +82,7 @@ pub(crate) async fn taken(
     match accepted {
         Ok((stream, peer)) => {
             if let Err(error) = stream.set_nodelay(true) {
-                eprintln!("weft router cannot turn Nagle's algorithm off for {peer}: {error}");
+                tracing::warn!(%peer, %error, "cannot turn Nagle's algorithm off for a connection");
             }
             Some((stream, peer))
         }
@@ -95,7 +95,7 @@ pub(crate) async fn taken(
             None
         }
         Err(error) => {
-            eprintln!("weft router cannot take a connection: {error}");
+            tracing::error!(%error, "cannot take a connection");
             tokio::time::sleep(std::time::Duration::from_secs(1)).await;
             None
         }
