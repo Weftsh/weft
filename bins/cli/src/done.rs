@@ -36,6 +36,7 @@ pub(crate) enum Done {
     DeployPlan(String, DeployPlan),
     Deployments(Vec<DeploymentView>),
     Live(String, DeploymentView),
+    PreviewRemoved(weft_contracts::PreviewRemoved),
     /// The servers, and the time now (milliseconds since the epoch) for "last seen".
     Servers(Vec<ServerView>, u64),
     EnvList(String, EnvList),

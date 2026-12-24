@@ -11,7 +11,7 @@ import { call, type ServerInstalled } from "@weft/sdk";
 import { Button, Command, Notice, TextField } from "@weft/ui";
 import { useState, type FormEvent } from "react";
 
-import { asApiError } from "./use-operation.ts";
+import { install, useInstall } from "./installs.ts";
 
 /** What installing did, in the CLI's words, with what it ran. */
 export function Installed({ installed }: { installed: ServerInstalled }) {
@@ -46,33 +46,28 @@ export function InstallServer({
   addKey: string;
   /** The command that installs Weft over the person's own SSH, as the API gives it. */
   installCommand?: string | undefined;
-  onInstalled: (installed: ServerInstalled) => void;
+  onInstalled: () => void;
 }) {
-  const [refused, setRefused] = useState<string>();
+  const known = useInstall(id);
   const [byHand, setByHand] = useState(false);
-  const [withPassword, setWithPassword] = useState(false);
-  const [pending, setPending] = useState(false);
+  // Back on the page, the form it was sent from is open again: its button says how that goes.
+  const [withPassword, setWithPassword] = useState(known?.way === "password");
+  // One at a time, whichever button began it: neither can be pressed until it ends.
+  const running = known?.state === "running" ? known.way : undefined;
 
-  async function install(password?: string) {
-    setRefused(undefined);
-    try {
-      onInstalled(await call("servers.install", password ? { id, password } : { id }));
-    } catch (thrown) {
-      setRefused(asApiError(thrown).message);
-    }
+  async function installWith(password?: string) {
+    const send = () => call("servers.install", password ? { id, password } : { id });
+    if (await install(id, password ? "password" : "key", send)) onInstalled();
   }
 
   async function installWithPassword(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    // Enter in the field asks too: what was typed stays until it can be sent.
+    if (running) return;
     const form = event.currentTarget;
     const password = String(new FormData(form).get("password") ?? "");
     form.reset();
-    setPending(true);
-    try {
-      await install(password);
-    } finally {
-      setPending(false);
-    }
+    await installWith(password);
   }
 
   return (
@@ -86,12 +81,14 @@ export function InstallServer({
         {/* An install takes several seconds: the button says it is under way rather than looking pressed. */}
         <Button
           variant="primary"
-          onClick={() => install()}
+          onClick={() => installWith()}
+          disabled={running !== undefined}
+          focusableWhenDisabled
           data-agent-confirm={`Runs Weft's install as root on ${id}.`}
-          aria-label={`Install over SSH on ${id}`}
+          aria-label={running === "key" ? `Installing… on ${id}` : `Install over SSH on ${id}`}
           pendingAnnouncement={`Installing Weft on ${id}…`}
         >
-          {(state) => (state.pending ? "Installing…" : "Install over SSH")}
+          {running === "key" ? "Installing…" : "Install over SSH"}
         </Button>
         {installCommand && !byHand ? (
           <Button onClick={() => setByHand(true)} aria-label={`Show the install command for ${id}`}>
@@ -123,19 +120,19 @@ export function InstallServer({
           />
           <Button
             type="submit"
-            disabled={pending}
+            disabled={running !== undefined}
             focusableWhenDisabled
             className="sm:mt-6"
             data-agent-confirm={`Runs Weft's install as root on ${id}.`}
           >
-            {pending ? "Installing…" : "Install with the password"}
+            {running === "password" ? "Installing…" : "Install with the password"}
           </Button>
         </form>
       ) : null}
       {/* The API's reasons can run to several lines: a list of what the server lacks, or the script's output. */}
-      {refused ? (
+      {known?.state === "refused" ? (
         <div className="whitespace-pre-line">
-          <Notice tone="error">{refused}</Notice>
+          <Notice tone="error">{known.why}</Notice>
         </div>
       ) : null}
       {installCommand && byHand ? (

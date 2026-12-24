@@ -45,6 +45,7 @@ mod metrics;
 mod networks;
 mod output;
 mod output_env;
+mod previews;
 mod project_commands;
 mod project_words;
 mod reference;
@@ -72,7 +73,8 @@ use weft_contracts::{ApiError, ErrorCode, ImportVercel, StartRun};
 pub use args::{
     AccessCommand, BlobsCommand, BypassCommand, Cli, CloudsCommand, Command, DeploymentsCommand,
     DomainsCommand, EnvCommand, FirewallCommand, GithubCommand, ImportCommand, JobsCommand,
-    MarketplaceCommand, MembersCommand, NetworksCommand, ProjectsCommand, TokensCommand, command_for,
+    MarketplaceCommand, MembersCommand, NetworksCommand, PreviewsCommand, ProjectsCommand, TokensCommand,
+    command_for,
 };
 use client::{Client, segment};
 pub(crate) use clock::now_millis;
@@ -316,6 +318,7 @@ fn execute(
         Command::Deployments(DeploymentsCommand::Logs { project, deployment, lines, after }) => {
             project_commands::build_log(&client, &project, deployment, lines, after)
         }
+        Command::Previews(command) => previews::execute(&client, command),
         Command::Promote { project, deployment } => project_commands::promote(&client, project, &deployment),
         Command::Mcp | Command::Reference | Command::Dev(_) => Err(ApiError::new(
             ErrorCode::Internal,

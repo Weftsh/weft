@@ -182,11 +182,7 @@ impl PageCache {
     /// its mark alone gone, a rollback to its revision would find a stale answer and take it for a fresh one.
     pub(crate) fn keep_only(&self, revisions: &Revisions) {
         let kept = |dir: &Path| {
-            let mut names = dir.components().rev().filter_map(|name| name.as_os_str().to_str());
-            let (revision, project) = (names.next(), names.next());
-            project
-                .zip(revision)
-                .is_some_and(|(project, revision)| revisions.keep(&Upstreams::key(project, revision)))
+            app_of(dir).is_some_and(|(project, revision)| revisions.keep(&Upstreams::key(project, revision)))
         };
         self.tallies.lock().unwrap_or_else(PoisonError::into_inner).retain(|dir, _| kept(dir));
         let let_go = |file: &PathBuf| !file.parent().is_some_and(kept);
@@ -245,7 +241,8 @@ impl PageCache {
         let Some(room) = self.take(dir, name, old, new) else { return false };
         let path = file.clone();
         if !tokio::task::spawn_blocking(move || room.fill(&path, &bytes)).await.unwrap_or(false) {
-            eprintln!("cannot keep a prerendered answer in {}", file.display());
+            let (project, revision) = app_of(dir).unzip();
+            tracing::warn!(project, revision, path = %file.display(), "cannot keep a prerendered answer");
             return false;
         }
         self.marked.lock().unwrap_or_else(PoisonError::into_inner).remove(file);
@@ -289,10 +286,14 @@ impl PageCache {
         if answers > MOST_ANSWERS || bytes > MOST_BYTES {
             if !tally.said {
                 tally.said = true;
-                eprintln!(
-                    "{} keeps {MOST_ANSWERS} prerendered answers and {} MB of them at most: answers past that are served, not kept",
-                    dir.display(),
-                    MOST_BYTES / 1024 / 1024
+                let (project, revision) = app_of(dir).unzip();
+                tracing::warn!(
+                    project,
+                    revision,
+                    path = %dir.display(),
+                    most_answers = MOST_ANSWERS,
+                    most_mb = MOST_BYTES / 1024 / 1024,
+                    "a revision keeps as many prerendered answers as it may: answers past that are served, not kept"
                 );
             }
             return None;
@@ -302,6 +303,13 @@ impl PageCache {
         let (tallies, dir) = (Arc::clone(&self.tallies), dir.to_owned());
         Some(Room { tallies, dir, name: name.to_owned(), old, new, written: false })
     }
+}
+
+/// The project and the revision whose answers `dir` keeps.
+fn app_of(dir: &Path) -> Option<(&str, &str)> {
+    let mut names = dir.components().rev().filter_map(|name| name.as_os_str().to_str());
+    let (revision, project) = (names.next()?, names.next()?);
+    Some((project, revision))
 }
 
 #[cfg(test)]

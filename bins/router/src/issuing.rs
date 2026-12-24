@@ -7,6 +7,7 @@ use std::net::IpAddr;
 use weft_contracts::{HostRoute, RouteMove, RoutingTable};
 
 use super::RouterState;
+use crate::tls::Problem;
 
 impl RouterState {
     /// Asks for the certificates the hosts whose builds are on this server lack (decision 0018).
@@ -37,8 +38,8 @@ impl RouterState {
         let agent = self.lifecycle.as_ref().map(|lifecycle| crate::dns01::ThroughAgent(lifecycle.agent()));
         let dns01 = agent.as_ref().map(|agent| agent as &dyn weft_ports::Dns01);
         let previews = wildcard.as_deref().and_then(|wildcard| wildcard.strip_prefix("*.")).zip(dns01);
-        for problem in certificates.issue_for(&hosts, previews, self.clock.as_ref()).await {
-            eprintln!("certificate for {problem}");
+        for Problem { host, why } in certificates.issue_for(&hosts, previews, self.clock.as_ref()).await {
+            tracing::warn!(host, error = why, "a certificate was not issued, kept or removed");
         }
     }
 

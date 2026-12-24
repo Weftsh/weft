@@ -9,14 +9,16 @@ use core::net::IpAddr;
 use weft_domain::{
     Connection, EdgeRecord, EnvTarget, MoveId, OurDomains, Placement, ProjectId, ServerId, ServerRecord,
     Spread, SpreadPhase, Standing, TeamId, Timestamp, Zone, ZoneChange, app_names, failover,
-    moves::led::as_led, spreads, wanted_zone, zone_changes,
+    moves::led::as_led, spreads, wanted_zone, zone_changes, zone_name,
 };
 use weft_ports::{
     AbuseStore, AbuseStoreError, ChallengeStore, DeploymentStore, DeploymentStoreError, Dns, DnsError,
-    EdgeStore, MoveStore, ProjectStore, ProjectStoreError, ServerStore, ServerStoreError, SpreadStore,
+    EdgeStore, MoveStore, ProjectStore, ProjectStoreError, PublishedNameStore, ServerStore, ServerStoreError,
+    SpreadStore,
 };
 
 use crate::challenges::{ChallengesPass, kept_challenges, publish_challenges};
+use crate::names_recorded::ToRecord;
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum NamesError {
@@ -60,6 +62,8 @@ pub struct Pass {
     pub challenges: ChallengesPass,
     /// The zone it brought what is published to.
     pub wanted: Zone,
+    /// The teams of the names whose record in the store it changed: their servers' routing tables say so (decision 0210).
+    pub recorded: BTreeSet<TeamId>,
     /// The calls to the provider's API that listing what was published took.
     pub calls: u32,
 }
@@ -91,7 +95,7 @@ impl<P, D, S, N, A> Names<'_, P, D, S, N, A>
 where
     P: ProjectStore,
     D: DeploymentStore,
-    S: ServerStore + MoveStore + SpreadStore + EdgeStore + ChallengeStore,
+    S: ServerStore + MoveStore + SpreadStore + EdgeStore + ChallengeStore + PublishedNameStore,
     N: Dns,
     A: AbuseStore,
 {
@@ -114,13 +118,18 @@ where
     /// changed since: the address is given back, and the last server that carried it destroyed, only once no name leads
     /// there.
     ///
+    /// Last, it brings the store's record of where each name is published to what it found or wrote at the provider, with
+    /// no record of a name refused, and writes nothing where that is what the record says already (decision 0210,
+    /// `specs/tla/CertificateOrders.tla`). Nothing after it can fail, so whoever is told of the pass hears whose record
+    /// it changed.
+    ///
     /// The values of DNS-01 challenges go first, since a router waits on them: what is published is read, then
     /// what servers keep, and each value brought in or taken out on its own (`crate::challenges`).
     pub async fn reconcile(&self, now: Timestamp) -> Result<Pass, NamesError> {
         let published = self.dns.listed().await?;
         let challenges = publish_challenges(self.dns, self.servers, published.challenges, now).await?;
         let unrecorded = self.to_record().await?;
-        let wanted = self.wanted(now).await?;
+        let (wanted, teams) = self.wanted_by_team(now).await?;
         let mut pass = Pass { challenges, calls: published.calls, ..Pass::default() };
         let changes = zone_changes(&published.names, &wanted, self.domains);
         let (removed, set): (Vec<_>, Vec<_>) = changes.into_iter().partition(ZoneChange::removes);
@@ -142,6 +151,12 @@ where
         for edge in &unrecorded.edges {
             self.servers.edge_names_left(edge, now).await?;
         }
+        let refused = pass.refused.iter().map(|(change, _)| change.name.as_str()).collect();
+        let to = ToRecord::between(self.servers.published_names().await?, &wanted, &teams, &refused);
+        if !to.teams.is_empty() {
+            self.servers.record_published(&to.kept, &to.gone).await?;
+        }
+        pass.recorded = to.teams;
         pass.wanted = wanted;
         Ok(pass)
     }
@@ -195,6 +210,11 @@ where
     /// before the takedown and published after it is put right by the next (`specs/tla/Takedown.tla`). Nor has a
     /// private one, which answers only calls from inside its networks (decision 0167).
     pub async fn wanted(&self, now: Timestamp) -> Result<Zone, NamesError> {
+        Ok(self.wanted_by_team(now).await?.0)
+    }
+
+    /// The zone as it should be, and whose each of its names is.
+    async fn wanted_by_team(&self, now: Timestamp) -> Result<(Zone, BTreeMap<String, TeamId>), NamesError> {
         let down: BTreeSet<ProjectId> =
             self.abuse.taken_down().await?.into_iter().map(|t| t.project).collect();
         let mut projects = self.projects.all().await?;
@@ -213,7 +233,7 @@ where
         // The moves last: an app read on its new server then always comes with a move that has switched.
         let placements = self.servers.placements().await?;
         let placements = as_led(placements, &self.servers.moving().await?);
-        let mut names = Vec::new();
+        let (mut names, mut teams) = (Vec::new(), BTreeMap::new());
         for project in &projects {
             let revisions = self.deployments.revisions(&project.id).await?;
             let alias = self.deployments.alias(&project.id).await?;
@@ -223,10 +243,11 @@ where
                     Some(edge) => BTreeSet::from([*edge]),
                     None => named_at(team, &placements, &spreads, &project.id, name.runs_as, now),
                 };
+                teams.insert(zone_name(&name.host), project.team.clone());
                 names.push((name.host, at));
             }
         }
-        Ok(wanted_zone(names, self.domains, self.private))
+        Ok((wanted_zone(names, self.domains, self.private), teams))
     }
 }
 

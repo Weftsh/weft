@@ -1,3 +1,4 @@
+use crate::test_programs::program;
 use std::path::Path;
 
 use super::{key_ok, key_problem, shape};
@@ -49,12 +50,7 @@ fn shell_validator_agrees_on_valid_empty_and_malformed_fixture() {
     assert!(script.is_file(), "{}", script.display());
 
     let run = |key: &str| {
-        std::process::Command::new("bash")
-            .arg(&script)
-            .arg("validate")
-            .arg(key)
-            .output()
-            .expect("run posthog-key.sh validate")
+        program("bash").arg(&script).arg("validate").arg(key).output().expect("run posthog-key.sh validate")
     };
 
     assert!(run(VALID).status.success(), "valid key must pass the shell validator");

@@ -88,7 +88,7 @@ impl<T: DeserializeOwned> Watched<T> {
         // A file that does not parse will not until it changes, so it is parsed, and said, once: every request looks
         // here. One that could not be read may be the next time.
         let value = serde_json::from_slice(&bytes).map(Arc::new).unwrap_or_else(|error| {
-            eprintln!("{}: cannot be read, so what it said before stands: {error}", path.display());
+            tracing::warn!(path = %path.display(), %error, "a file cannot be read, so what it said before stands");
             held
         });
         let mut kept = self.held.write().unwrap_or_else(PoisonError::into_inner);

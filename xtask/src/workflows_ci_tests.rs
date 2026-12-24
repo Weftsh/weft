@@ -1,7 +1,7 @@
 //! CI's workflow against what broke it, and the script of its `gates` job run as GitHub runs it.
 
+use crate::test_programs::program;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use super::super::jobs;
 use super::*;
@@ -30,7 +30,7 @@ fn gates(plan: &str, lint: &str, said: [&str; 6], ended: [&str; 6]) -> bool {
     let text = ci();
     let jobs = jobs(&text);
     let step = jobs.iter().find(|job| job.name == "gates").unwrap().steps.first().unwrap();
-    let mut command = Command::new("bash");
+    let mut command = program("bash");
     command.args(["-eo", "pipefail", "-c", step.run.as_deref().unwrap()]);
     for (name, value) in &step.env {
         let from = value.trim_start_matches("${{ needs.").trim_end_matches(" }}");
@@ -104,7 +104,7 @@ fn the_tests_of_a_pull_request_are_shaken_from_the_main_it_is_merged_into() {
     repo.git(&["config", "uploadpack.allowAnySHA1InWant", "true"]);
     let clone = repo.shallow("main", "1");
     let env = clone.dir.join(".git/env");
-    let ran = Command::new("bash")
+    let ran = program("bash")
         .args(["-eo", "pipefail", "-c", run("git fetch").unwrap()])
         .current_dir(&clone.dir)
         .env("BASE", &base)
@@ -204,7 +204,7 @@ fn the_plan_gets_the_history_of_a_branch_that_merged_the_newest_main() {
     clone.git(&["fetch", "-q", "--depth=1", "origin", &merged]);
     clone.git(&["checkout", "-q", "FETCH_HEAD"]);
     for step in plans_fetches() {
-        let ran = Command::new("bash")
+        let ran = program("bash")
             .args(["-eo", "pipefail", "-c", &step])
             .current_dir(&clone.dir)
             .env("BASE", &base)
@@ -227,7 +227,7 @@ fn the_mac_reads_one_caddy_from_cis_workflow() {
     let mut steps = jobs.iter().flat_map(|job| &job.steps).filter_map(|step| step.run.as_deref());
     let step = steps.find(|run| run.contains("ci.yml")).unwrap();
     let env = std::env::temp_dir().join(format!("weft-xtask-mac-caddy-{}", std::process::id()));
-    let mut command = Command::new("bash");
+    let mut command = program("bash");
     command.args(["-eo", "pipefail", "-c", step]).current_dir(root()).env("GITHUB_ENV", &env);
     assert!(command.output().unwrap().status.success());
     let said = std::fs::read_to_string(&env).unwrap();

@@ -1,6 +1,5 @@
-use std::process::Command;
-
 use super::found_in;
+use crate::test_programs::program;
 
 fn refused(script: &str) -> usize {
     found_in("tools/a.sh", script).len()
@@ -107,7 +106,7 @@ fn passes_the_assignments_that_bash_stops_at() {
     ] {
         assert_eq!(refused(line), 0, "{line}");
         let script = format!("gh() {{ return 1; }}; y() {{ :; }}; b=b\n{line}\necho went on");
-        let out = Command::new("bash").args(["-eo", "pipefail", "-c", &script]).output().unwrap();
+        let out = program("bash").args(["-eo", "pipefail", "-c", &script]).output().unwrap();
         let said = String::from_utf8([out.stdout, out.stderr].concat()).unwrap();
         assert!(!out.status.success() && !said.contains("went on"), "{line}: {said}");
         assert!(!said.contains("bash:"), "bash cannot read {line}: {said}");
@@ -138,7 +137,7 @@ fn heavy_suites_passed(answers: &str) -> (String, bool) {
     let gh = format!(
         "gh() {{ case \"$2\" in {answers} *) echo 'gh: Bad gateway (HTTP 502)' >&2; return 1;; esac; }}"
     );
-    let out = Command::new("bash")
+    let out = program("bash")
         .args(["-eo", "pipefail", "-c", &format!("{gh}\n{step}")])
         .env("GITHUB_REPOSITORY", "Weftsh/weft")
         .env("GITHUB_SHA", "aaaaaaaa")
