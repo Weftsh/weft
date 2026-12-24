@@ -216,17 +216,21 @@ async fn callback<S: Stores>(
         signed_in_event(&state, team, from);
     }
     let next = landing(&next, &on);
-    let session = cookies::set(SESSION, &token, SESSION_LENGTH.as_secs(), &state.public_url);
-    let cleared = cookies::set(OAUTH, "", 0, &state.public_url);
+    let length = SESSION_LENGTH.as_secs();
+    let set = [
+        cookies::set(SESSION, &token, length, &state.public_url),
+        cookies::set_mark(state.tokens.as_ref(), &token, length, &state.public_url),
+        cookies::set(OAUTH, "", 0, &state.public_url),
+    ];
     match linked {
-        Ok(()) => redirect(&next, &[session, cleared]),
+        Ok(()) => redirect(&next, &set),
         // Signed in all the same: the page says why the installation is not the team's, and leads on.
         Err(why) => {
             let body =
                 format!("<p>{}</p><p><a href=\"{}\">Carry on to Weft</a></p>", escape(&why), escape(&next));
             let mut response =
                 (StatusCode::FORBIDDEN, page("The App was not connected", &body)).into_response();
-            for cookie in [session, cleared] {
+            for cookie in set {
                 if let Ok(value) = cookie.parse() {
                     response.headers_mut().append(header::SET_COOKIE, value);
                 }
@@ -236,9 +240,9 @@ async fn callback<S: Stores>(
     }
 }
 
-/// `POST /v1/auth/sign-out`: ends this browser's session, wherever its cookie is kept, clears the cookie, and
-/// goes back to the dashboard (decision 0042). Only this control plane's own pages may sign a browser out: a form on
-/// another site comes without the cookie, and the answer would clear it all the same.
+/// `POST /v1/auth/sign-out`: ends this browser's session, wherever its cookie is kept, clears the cookie and
+/// its mark, and goes back to the dashboard (decision 0042). Only this control plane's own pages may sign a browser out:
+/// a form on another site comes without the cookie, and the answer would clear it all the same.
 async fn sign_out<S: Stores>(State(state): State<AppState<S>>, headers: HeaderMap) -> Response {
     if !super::auth::from_here(&headers, &state.public_url) {
         let why = "Signing out must come from this control plane's own pages.";
@@ -249,7 +253,8 @@ async fn sign_out<S: Stores>(State(state): State<AppState<S>>, headers: HeaderMa
     {
         return unavailable("Not signed out", &error);
     }
-    redirect("/", &[cookies::set(SESSION, "", 0, &state.public_url)])
+    let cleared = [cookies::set(SESSION, "", 0, &state.public_url), cookies::clear_mark(&state.public_url)];
+    redirect("/", &cleared)
 }
 
 /// Whether a team `user` is on after this sign-in is a new one. Not known is not new: a referral may be lost to a failed
