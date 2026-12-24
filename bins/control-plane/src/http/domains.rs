@@ -123,5 +123,8 @@ pub(super) async fn remove<S: Stores>(
     let project = state.projects().get(&team, &name).await?;
     let removed = state.custom_domains().remove(&project, &domain).await?;
     let domain = domain.trim().trim_end_matches('.').to_ascii_lowercase();
+    if let Some(checks) = state.domain_checks.as_ref().filter(|_| removed) {
+        checks.forget(std::slice::from_ref(&domain));
+    }
     Ok(removal(removed, DomainRemoved { domain, removed }))
 }

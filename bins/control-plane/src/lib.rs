@@ -18,6 +18,7 @@ pub mod cookie_reach;
 pub mod database_settings;
 pub mod domain_check_settings;
 pub mod domain_checks;
+mod domain_verdicts;
 pub mod edge;
 pub mod egress;
 pub mod errors;
