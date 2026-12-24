@@ -113,8 +113,13 @@ impl LetIn {
         let mut rounds = self.0.rounds.clone();
         while rounds.changed().await.is_ok() {
             if !self.still(endless) {
-                let host = &self.0.route.host;
-                eprintln!("weft router closed a connection to {host}: whoever opened it is no longer let in");
+                let HostRoute { host, project, revision, .. } = &self.0.route;
+                tracing::info!(
+                    host,
+                    project,
+                    revision,
+                    "closed a connection whose visitor is no longer let in"
+                );
                 return;
             }
         }

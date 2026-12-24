@@ -65,13 +65,13 @@ impl Looked {
         if known { ask_at } else { ask_at.min(now.plus(DNS_RETRY)) }
     }
 
-    /// Why `host` is not asked for yet.
-    fn waiting(&self, host: &str) -> String {
+    /// Why the host is not asked for yet.
+    fn waiting(&self) -> String {
         let why = if self.resolved.is_empty() {
-            format!("{host}: waiting for DNS to resolve before asking the authority")
+            "waiting for DNS to resolve before asking the authority".to_owned()
         } else {
             format!(
-                "{host}: waiting for DNS to point here before asking the authority (resolves to {}; expected {})",
+                "waiting for DNS to point here before asking the authority (resolves to {}; expected {})",
                 joined(&self.resolved),
                 joined(&self.expected)
             )
@@ -150,11 +150,11 @@ impl Pending {
             let ask_at = due(certificate, last, since, looked.leads, looked.edge(), now);
             let parked = looked.is_elsewhere().then(|| Parked {
                 since: since.unwrap_or(now),
-                detail: looked.waiting(host),
+                detail: format!("{host}: {}", looked.waiting()),
                 observed: looked.resolved.clone(),
                 expected: looked.expected.iter().copied().collect(),
             });
-            let why = parked.as_ref().map(|parked| parked.detail.clone());
+            let why = parked.is_some().then(|| looked.waiting());
             let look_again = looked.look_again(ask_at, now);
             let edge_server = looked.edge_server.clone();
             hosts.insert(host.to_owned(), Waits { refused, parked, look_again, ask_at, edge_server });

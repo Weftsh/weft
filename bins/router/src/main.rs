@@ -29,7 +29,9 @@ const LOAD_REPORT: Duration = Duration::from_secs(1);
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    // First, as the state holds each address to its part of these (decision 0204).
+    // Before anything that may have something to say, a router taking over included.
+    tracing::subscriber::set_global_default(weft_router::lines::subscriber())?;
+    // Then this, as the state holds each address to its part of these (decision 0204).
     weft_router::serving::raise_open_files();
     let config = Config::from_env(|key| std::env::var(key).ok())?;
     // Started to take over from the router before it (decision 0115): its sockets first, before anything else.
@@ -43,7 +45,8 @@ async fn main() -> anyhow::Result<()> {
     let (state, certificates) = state(&config)?;
     let (listener, tls, predecessor) = listeners(&config, certificates.is_some(), taken).await?;
     let sockets = Arc::new(Sockets::of(&listener, tls.as_ref())?);
-    eprintln!("weft router on http://{} serving {}", listener.local_addr()?, config.data_dir.display());
+    let (address, path) = (listener.local_addr()?, config.data_dir.display());
+    tracing::info!(%address, %path, "weft router serves over HTTP");
     // Its duties beside answering: on at once, or once the router it took over from is done.
     let duties_on = Arc::new(watch::channel(predecessor.is_none()).0);
     let reports = Arc::new(Mutex::new(()));
@@ -55,7 +58,7 @@ async fn main() -> anyhow::Result<()> {
     duties.start("callers", weft_router::callers::keep(Arc::clone(&state), stop.clone()));
     let mut https = None;
     if let (Some(tls), Some(certificates)) = (tls, certificates) {
-        eprintln!("weft router on https://{}", tls.local_addr()?);
+        tracing::info!(address = %tls.local_addr()?, "weft router serves over HTTPS");
         let serving = weft_router::https::serve_until(tls, Arc::clone(&state), certificates, stop.clone());
         https = Some(tokio::spawn(serving));
     }
@@ -63,7 +66,7 @@ async fn main() -> anyhow::Result<()> {
         tokio::spawn(weft_router::serving::serve_until(listener, Arc::clone(&state), stop.clone()));
     if let Some(mut predecessor) = predecessor {
         predecessor.serving().map_err(anyhow::Error::msg)?;
-        eprintln!("weft router serving in place of the router before it");
+        tracing::info!("weft router serving in place of the router before it");
         let (state, duties_on) = (Arc::clone(&state), Arc::clone(&duties_on));
         tokio::spawn(async move {
             predecessor.done().await;
@@ -98,7 +101,7 @@ async fn main() -> anyhow::Result<()> {
         }
     };
     if tokio::time::timeout(DRAIN, drained).await.is_err() {
-        say(format_args!("weft router stopping with requests still in flight after {} s", DRAIN.as_secs()));
+        tracing::warn!(seconds = DRAIN.as_secs(), "weft router stopping with requests still in flight");
     }
     {
         // A report under way is written first: one writer at a time.
@@ -122,16 +125,11 @@ impl Why {
     /// Says why the router is stopping.
     fn say(&self) {
         match self {
-            Self::Asked => say(format_args!("weft router stopping: answering what is in flight")),
+            Self::Asked => tracing::info!("weft router stopping: answering what is in flight"),
             Self::Handed(handed) => {
-                say(format_args!(
-                    "weft router handed over to process {}: answering what is in flight",
-                    handed.pid
-                ));
+                tracing::info!(pid = handed.pid, "weft router handed over: answering what is in flight");
             }
-            Self::Failed(ended) => {
-                say(format_args!("weft router stopping, as {ended}: answering what is in flight"));
-            }
+            Self::Failed(ended) => say_it_failed(ended),
         }
     }
 
@@ -148,6 +146,10 @@ impl Why {
     }
 }
 
+fn say_it_failed(ended: &str) {
+    tracing::error!(error = ended, "weft router stopping: answering what is in flight");
+}
+
 /// Waits for the HTTPS listener to end; without one, for ever.
 async fn ended(https: &mut Option<JoinHandle<()>>) {
     match https {
@@ -156,13 +158,6 @@ async fn ended(https: &mut Option<JoinHandle<()>>) {
         }
         None => std::future::pending().await,
     }
-}
-
-/// Says `words` on the router's output, or nothing if it cannot be written: on a full disk, where `eprintln!` panics,
-/// a router stopping because a duty panicked so stops all the same.
-fn say(words: std::fmt::Arguments<'_>) {
-    use std::io::Write as _;
-    let _unsaid = writeln!(std::io::stderr(), "{words}");
 }
 
 /// The router's state, and its certificates when it serves HTTPS.
@@ -260,8 +255,8 @@ fn start_duties(
             });
             match written.await {
                 Ok(Ok(())) => {}
-                Ok(Err(error)) => eprintln!("cannot write all of the load report: {error}"),
-                Err(error) => eprintln!("the load report stopped: {error}"),
+                Ok(Err(error)) => tracing::error!(%error, "cannot write all of the load report"),
+                Err(error) => tracing::error!(%error, "the load report stopped"),
             }
         }
     });
@@ -294,7 +289,7 @@ fn forwarder(config: &Config) -> Forwarder {
     let mut roots = rustls::RootCertStore::empty();
     let native = rustls_native_certs::load_native_certs();
     for error in &native.errors {
-        eprintln!("a system certificate root could not be read: {error}");
+        tracing::warn!(%error, "a system certificate root could not be read");
     }
     roots.add_parsable_certificates(native.certs);
     if let Some(root) = &config.acme_root {
@@ -305,7 +300,7 @@ fn forwarder(config: &Config) -> Forwarder {
                     certs.collect::<Vec<rustls::pki_types::CertificateDer<'static>>>(),
                 );
             }
-            Err(error) => eprintln!("cannot read WEFT_ACME_ROOT {}: {error}", root.display()),
+            Err(error) => tracing::error!(path = %root.display(), %error, "cannot read WEFT_ACME_ROOT"),
         }
     }
     with_hop(Forwarder::tls(plain, tls.port(), roots), config)
@@ -319,7 +314,10 @@ fn with_hop(forwarder: Forwarder, config: &Config) -> Forwarder {
     match key.and_then(|key| HopKey::of(&key)) {
         Ok(hop) => forwarder.with_hop(hop),
         Err(error) => {
-            eprintln!("the router's key could not be kept, so calls reach no app on another server: {error}");
+            tracing::error!(
+                error,
+                "the router's key could not be kept, so calls reach no app on another server"
+            );
             forwarder
         }
     }
