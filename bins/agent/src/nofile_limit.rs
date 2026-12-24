@@ -106,6 +106,8 @@ pub(crate) fn ensure_dropin(units: &Path, unit: &str) -> Result<bool, String> {
 
 #[cfg(test)]
 mod tests {
+    use std::os::unix::fs::PermissionsExt;
+
     use super::*;
     use weft_testkit::{TempDir, traced};
 
@@ -146,9 +148,7 @@ mod tests {
         }
     }
 
-    /// The router's was missing here and in its unit: it served with systemd's 1,024 (decision 0204).
-    #[test]
-    fn every_service_that_lasts_may_have_as_many_files_open_newly_installed_or_not() {
+    fn install_script() -> String {
         let server = weft_domain::ServerId::parse("srv_1").unwrap();
         let settings = weft_application::InstallSettings {
             server: &server,
@@ -159,7 +159,79 @@ mod tests {
             release_key: None,
             locked_down: false,
         };
-        let script = weft_application::install_script(&settings).unwrap();
+        weft_application::install_script(&settings).unwrap()
+    }
+
+    /// Runs the uninstall the install leaves on a server, on the folder `root`, with `bin` to keep its stand-ins in:
+    /// of what it calls only `rm` and `rmdir` are real.
+    fn uninstall(root: &Path, bin: &Path) {
+        let script = install_script();
+        let (_, rest) = script.split_once("<<'WEFT_UNINSTALL'\n").unwrap();
+        let (uninstall, _) = rest.split_once("WEFT_UNINSTALL\n").unwrap();
+        std::fs::create_dir_all(bin).unwrap();
+        for (name, body) in [
+            ("id", "[ \"$1\" = -u ] && echo 0; exit 0"),
+            ("pgrep", "exit 1"),
+            ("grep", "exit 1"),
+            ("rm", "exec /bin/rm \"$@\""),
+            ("rmdir", "exec /bin/rmdir \"$@\""),
+        ]
+        .into_iter()
+        .chain(
+            ["awk", "chgrp", "chmod", "chown", "getent", "nft", "pkill", "runc", "systemctl", "userdel"]
+                .map(|name| (name, "")),
+        ) {
+            std::fs::write(bin.join(name), format!("#!/bin/sh\n{body}\n")).unwrap();
+            std::fs::set_permissions(bin.join(name), std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let out = Command::new("/bin/sh")
+            .args(["-c", uninstall])
+            .env_clear()
+            .env("PATH", bin)
+            .env("WEFT_UNINSTALL_ROOT", root)
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&out.stderr);
+        assert!(out.status.success() && said.is_empty(), "{said}");
+    }
+
+    fn names(dir: &Path) -> Vec<String> {
+        let entries = std::fs::read_dir(dir).unwrap();
+        entries.map(|entry| entry.unwrap().file_name().into_string().unwrap()).collect()
+    }
+
+    /// The uninstall left all three: whatever is written here, it takes away, and nothing an operator put beside it.
+    #[test]
+    fn the_uninstall_takes_every_dropin_away_and_leaves_an_operators_own() {
+        for control_plane in [false, true] {
+            let dir = TempDir::new("nofile-uninstall");
+            let (root, bin) = (dir.path().join("server"), dir.path().join("bin"));
+            let units = root.join("etc/systemd/system");
+            std::fs::create_dir_all(&units).unwrap();
+            std::fs::create_dir_all(root.join("etc/weft")).unwrap();
+            if control_plane {
+                std::fs::write(root.join("etc/weft/control-plane.env"), "").unwrap();
+            }
+            reconcile_at(&units, true);
+            assert_eq!(names(&units).len(), UNITS.len(), "a folder for each unit");
+            uninstall(&root, &bin);
+            assert_eq!(names(&units), Vec::<String>::new(), "control plane beside it: {control_plane}");
+            // Again, on a server that has none of them.
+            uninstall(&root, &bin);
+
+            reconcile_at(&units, true);
+            let theirs = units.join("weft-agent.service.d");
+            std::fs::write(theirs.join("override.conf"), "[Service]\nNice=0\n").unwrap();
+            uninstall(&root, &bin);
+            assert_eq!(names(&units), ["weft-agent.service.d"], "control plane beside it: {control_plane}");
+            assert_eq!(names(&theirs), ["override.conf"]);
+        }
+    }
+
+    /// The router's was missing here and in its unit: it served with systemd's 1,024 (decision 0204).
+    #[test]
+    fn every_service_that_lasts_may_have_as_many_files_open_newly_installed_or_not() {
+        let script = install_script();
         let units = script.split("cat > /etc/systemd/system/").skip(1);
         let mut lasting: Vec<&str> = units
             .filter_map(|unit| unit.split_once(" <<'WEFT_UNIT'\n"))

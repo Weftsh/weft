@@ -65,3 +65,12 @@ What another server runs is no longer in that key's reach (decision 0227); readi
 the bucket holds still is, which would end only with servers that are handed a signed URL for one object at a time. The
 other things a server was handed, and what ends each, are listed beside a test that reads the agent's answers for them
 (`LEFT_WITH_A_SERVER`, crates/contracts/src/left_with_a_server_tests.rs), and in the self-hosting guide under "A secret has leaked".
+
+## Changed 24 December 2026: the uninstall is held to what is written
+
+Four files stayed after `weft-uninstall`: where buildah looks for an image named without a registry
+(`/etc/containers/registries.conf.d/99-weft-dockerhub.conf`), which the server's own podman reads too, and the open-file
+limits the runtime service adds to three units (decision 0204). They go now, and a unit's `.d` folder with them unless the
+operator keeps a setting of their own there. Two tests hold it, neither with a list of paths: one runs the whole install
+in a folder that stands in for a server, then the uninstall, and looks at what is left (`install_uninstall_left_tests.rs`);
+the other does the same with what the runtime service writes (`nofile_limit.rs`). Only what decision 0108 says stays may.
