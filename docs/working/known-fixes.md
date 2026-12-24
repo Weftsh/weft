@@ -644,3 +644,10 @@ A new one goes at the end, under 600 characters; what takes more goes to `docs/s
   Caddy 2.6 cleans its storage while it makes its certificates, and deletes the folder of one whose key is not saved yet.
   Do not wait longer: give each site of the test `tls { on_demand }`, and ask only once the log says `finished cleaning
   storage units`, as `Front::start` does.
+- `never happened: it serves` in the agent's tests of its hosts, with nothing logged: another program held the port when the
+  server host looked, which took it for the app's own server and ended with status 0. It now looks again for a second,
+  and then says `EADDRINUSE` (`hosts_port_tests.rs`, issue 733).
+- A dashboard scenario that takes 4 s alone and 20 to 30 on CI: look for `clock.runFor` over minutes. It waits after each
+  timer it fires, and every server not installed that earlier scenarios left is a timer a second. `minutesPass`
+  (`web/dashboard/tests/page-clock.ts`) passes them, and ESLint refuses the other. To see which steps take the time, give
+  Playwright a reporter that prints each `onStepEnd`'s duration, and run the same shard (issue 733).
