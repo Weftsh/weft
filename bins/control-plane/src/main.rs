@@ -35,7 +35,7 @@ async fn main() -> anyhow::Result<()> {
     // Its own lines go to PostHog too where the operator says so: those from here on (decision 0262).
     let sent_from = posthog_log_settings::sent_from(config.posthog.as_ref(), |key| std::env::var(key).ok())
         .map_err(anyhow::Error::msg)?;
-    let logs = sent_from.and_then(|level| logs.on(level));
+    let logs = sent_from.and_then(|level| Some((level, logs.on(level)?)));
     eprintln!("{}", posthog_log_settings::said(config.posthog.as_ref(), sent_from));
     // Panics go to error tracking too, where a PostHog key is set.
     if let Some(posthog) = &config.posthog {
@@ -279,7 +279,7 @@ async fn serve<S: Stores>(
     state: AppState<S>,
     config: &Config,
     telemetry: Events,
-    logs: Option<Kept>,
+    logs: Option<(tracing::Level, Kept)>,
 ) -> anyhow::Result<()> {
     let (state, relay) = mail(check_domains(check_reputation(bill(state, config).await?, config))?)?;
     let env = |key: &str| std::env::var(key).ok();
@@ -300,6 +300,7 @@ async fn serve<S: Stores>(
             .map_err(|e| anyhow::anyhow!("reading the sealed values to check the secret key: {e}"))?;
         eprintln!("{}", weft_control_plane::rekeying::said(keys, &standing).map_err(anyhow::Error::msg)?);
     }
+    let (state, logs) = weft_control_plane::server_lines::beside(state, logs);
     let asked_to_stop = signalled();
     let listener = tokio::net::TcpListener::bind(config.listen).await?;
     eprintln!("weft control plane on http://{}", listener.local_addr()?);
@@ -310,9 +311,11 @@ async fn serve<S: Stores>(
         .map_err(anyhow::Error::msg)?;
     let mut loops = Loops::of(&state, probe);
     weft_control_plane::telemetry::start(&state, telemetry, &mut loops);
-    if let (Some(logs), Some(posthog)) = (logs, &config.posthog) {
-        let posthog = weft_adapter_posthog::PostHog::new(&posthog.host, &posthog.key);
-        loops.start("PostHog logs", weft_control_plane::posthog_logs::send_on(logs, posthog));
+    if let Some(posthog) = &config.posthog {
+        for (name, kept) in logs {
+            let posthog = weft_adapter_posthog::PostHog::new(&posthog.host, &posthog.key);
+            loops.start(name, weft_control_plane::posthog_logs::send_on(kept, posthog));
+        }
     }
     let mut name_server = publish_names(&state, config, &mut loops).await?;
     let changes = state.changes.clone();

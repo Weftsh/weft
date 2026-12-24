@@ -235,7 +235,7 @@ pub(crate) async fn report_server_errors<S: Stores>(
     // Read first: whether every connection is in use is asked of the pool as it is now.
     let cause = state.database.trouble.as_ref().map(|trouble| cause(trouble, response.extensions().get()));
     let now = state.clock.now();
-    if state.quotas.take(&SERVER_ERRORS, &format!("{method} {route}"), now).is_err() {
+    if state.counted.quotas.take(&SERVER_ERRORS, &format!("{method} {route}"), now).is_err() {
         return response;
     }
     let kind = cause.map_or_else(String::new, |cause| format!(": {cause}"));
@@ -326,7 +326,7 @@ pub(crate) async fn client_error<S: Stores>(
     }
     let now = state.clock.now();
     let visitor = rate_key(state.visitors.address(&seen, &headers)).to_string();
-    if state.quotas.take(&BROWSER_ERRORS, &visitor, now).is_err() {
+    if state.counted.quotas.take(&BROWSER_ERRORS, &visitor, now).is_err() {
         return StatusCode::TOO_MANY_REQUESTS.into_response();
     }
     if let Some(analytics) = state.analytics.clone() {

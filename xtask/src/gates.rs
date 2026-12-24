@@ -12,8 +12,8 @@ use crate::legs::{self, Leg, Part};
 use crate::metadata::{self, cargo};
 use crate::specs::Specs;
 use crate::{
-    Result, astro_css, changelog, map, migrations, rule_pack, rust_tests, scan, tlc, web_graph, web_lint,
-    web_rules,
+    Result, astro_css, changelog, layout, map, migrations, rule_pack, rust_tests, scan, tlc, web_graph,
+    web_lint, web_rules,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -55,7 +55,7 @@ pub(crate) fn affected(root: &Path, mode: Mode, base: Option<&str>, leg: Leg, pa
 }
 
 pub(crate) fn pre_commit(root: &Path) -> Result {
-    step("format", || run(root, &cargo(), &["fmt", "--all", "--check"]))?;
+    step("format", || layout::check(root))?;
     step("static checks", || static_checks(root))?;
     step("Rust rule pack", || rule_pack::check(root, Mode::Local))?;
     // ESLint, Prettier and Unslop's TypeScript packs when the commit holds a web file, beside clippy, which takes longer.
@@ -69,6 +69,22 @@ pub(crate) fn pre_commit(root: &Path) -> Result {
         step("web lint", || web_lint::finish(web_lint))?;
     }
     Ok(())
+}
+
+/// `cargo xtask check`: what can be said of the tree in seconds, without compiling it. The layout is looked at beside the
+/// rest, so it adds little wait, and what either finds is said.
+pub(crate) fn check(root: &Path) -> Result {
+    let (laid_out, checked) = std::thread::scope(|threads| {
+        let layout = threads.spawn(|| layout::check(root).map_err(|error| error.to_string()));
+        let checked = static_checks(root);
+        (layout.join().unwrap_or_else(|_| Err("the look at the layout stopped short".to_owned())), checked)
+    });
+    match (laid_out, checked) {
+        (Ok(()), Ok(())) => rule_pack::check(root, Mode::Local),
+        (Err(layout), Err(checks)) => Err(format!("{checks}, and {layout}").into()),
+        (Err(problem), Ok(())) => Err(problem.into()),
+        (Ok(()), Err(problems)) => Err(problems),
+    }
 }
 
 /// The files the commit being made holds.
