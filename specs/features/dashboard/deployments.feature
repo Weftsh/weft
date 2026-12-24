@@ -158,6 +158,79 @@ Feature: The dashboard: a project's deployments
     Then the newest deployment shows no address
     And the deployment before the newest shows production's address
 
+  Scenario: A member removes a branch's preview, and its deployments say who did
+    Given the team has a project "attic" from "acme/attic"
+    And "attic" has a ready deployment of "main"
+    And "attic" has two ready deployments of "feature/login"
+    When I open the project "attic" signed in as "octocat"
+    Then only the newest deployment offers to remove its preview
+    When I start removing the preview of "feature/login"
+    Then the dialog asks "Remove the preview of feature/login?"
+    And the dialog holds its words and its buttons, on a phone and on a desktop
+    And removing the preview stays shut until "feature/login" is typed
+    When I type "feature/login" and remove the preview
+    Then the newest deployment was removed by "octocat", with no address and nothing to promote
+    And the deployment before the newest was removed by "octocat", with no address and nothing to promote
+    And no deployment offers to remove its preview
+    And production is served by the oldest deployment, at production's address
+    When I open the newest deployment's line
+    Then the newest deployment has one line to open, "Run details"
+    And I see "No build output is kept for this deployment"
+    And axe finds nothing wrong at desktop and phone widths
+    And nothing scrolls sideways at 1280px or 375px
+
+  Scenario: A preview stays when its removal is cancelled
+    Given the team has a project "porch" from "acme/porch"
+    And "porch" has a ready deployment of "main"
+    And "porch" has a ready deployment of "feature/login"
+    When I open the project "porch" signed in as "octocat"
+    And I start removing the preview of "feature/login"
+    And I cancel
+    Then the button that removes the preview of "feature/login" has the focus
+    And the newest deployment shows the address of its preview
+    And the API says no deployment of "porch" was removed
+
+  Scenario: A preview that may not be removed any more says why in the dialog
+    Given the team has a project "lodge" from "acme/lodge"
+    And "lodge" has a ready deployment of "main"
+    And "lodge" has a ready deployment of "trunk"
+    When I open the project "lodge" signed in as "octocat"
+    And I start removing the preview of "trunk"
+    And the production branch of "lodge" becomes "trunk"
+    And I type "trunk" and am refused
+    Then the dialog says "trunk is the project's production branch, which has no preview to remove"
+    And the API says no deployment of "lodge" was removed
+
+  Scenario: What production serves stays production's row when its branch's preview is removed
+    Given the team has a project "mantel" from "acme/mantel"
+    And "mantel" has two ready deployments of "main"
+    And the production branch of "mantel" becomes "trunk"
+    And the preview of "main" in "mantel" is removed
+    When I open the project "mantel" signed in as "octocat"
+    Then the newest deployment is of "main" and "ready"
+    And the newest deployment serves production
+    And the newest deployment shows production's address
+    And the newest deployment offers "Roll back"
+    And the deployment before the newest was removed by "the operator's token", with no address and nothing to promote
+
+  Scenario: Removing a preview waits for a person when a browser agent asks
+    Given the team has a project "shed" from "acme/shed"
+    And "shed" has a ready deployment of "main"
+    And "shed" has a ready deployment of "feature/login"
+    When I open the project "shed" signed in as "octocat"
+    Then the button "Remove preview feature/login" is marked for a person to confirm
+    When I start removing the preview of "feature/login"
+    Then removing is marked for a person to confirm
+
+  Scenario: A preview of a long branch is removed on a phone, with nothing sideways
+    Given the team has a project "ladder" from "acme/ladder"
+    And "ladder" has a ready deployment of "main"
+    And "ladder" has a ready deployment of "fix-update-express-and-all-of-its-middleware-to-latest-major"
+    When I open the project "ladder" signed in as "octocat"
+    Then nothing scrolls sideways at 1280px or 375px
+    And on a phone, the newest deployment's buttons stand under its text, side by side
+    And axe finds nothing wrong at desktop and phone widths
+
   Scenario: Moving production waits for a person when a browser agent asks
     Given the team has a project "kiosk" from "acme/kiosk"
     And "kiosk" has two ready deployments of "main"

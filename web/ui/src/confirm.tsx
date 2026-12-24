@@ -41,6 +41,10 @@ export interface ConfirmProps {
   readonly name?: string;
   /** Confirm button label; defaults to `${verb} ${subject}`. */
   readonly confirmLabel?: string;
+  /** Whether it is open, where the page draws the button that opens it itself: no trigger is drawn here then. */
+  readonly open?: boolean;
+  /** It asks to be opened or closed: where `open` is given, the page does so. */
+  readonly onOpenChange?: (open: boolean) => void;
 }
 
 export function Confirm({
@@ -53,16 +57,24 @@ export function Confirm({
   triggerVariant = "ghost",
   name,
   confirmLabel,
+  open,
+  onOpenChange,
 }: ConfirmProps) {
   const [typed, setTyped] = useState("");
   const ready = typed === subject;
   const triggerName = name ?? `${verb} ${subject}`;
   const confirmName = confirmLabel ?? `${verb} ${subject}`;
+  const changed = (now: boolean) => {
+    setTyped("");
+    onOpenChange?.(now);
+  };
   return (
-    <AlertDialog pendingAnnouncement={`${verb} ${subject}…`} onOpenChange={(open) => open && setTyped("")}>
-      <AlertDialogTrigger className={buttonClass(triggerVariant, "sm")} aria-label={triggerName}>
-        {verb}
-      </AlertDialogTrigger>
+    <AlertDialog pendingAnnouncement={`${verb} ${subject}…`} open={open} onOpenChange={changed}>
+      {open === undefined ? (
+        <AlertDialogTrigger className={buttonClass(triggerVariant, "sm")} aria-label={triggerName}>
+          {verb}
+        </AlertDialogTrigger>
+      ) : null}
       <AlertDialogBackdrop className="fixed inset-0 bg-black/40" />
       <AlertDialogContent
         className={cx(
