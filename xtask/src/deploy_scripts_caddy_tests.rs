@@ -22,6 +22,9 @@ const UPLOAD: &str = "/v1/projects/shop/uploads/upl_1";
 const NAMES: [(&str, &str); 3] =
     [(APP, "/v1/projects"), ("mcp.weft.sh", "/v1/mcp"), ("weft.sh", "/api/tools/vps-size")];
 
+/// What the control plane says of every answer itself, where nothing of ours is in front of it (`page_policy::guard`).
+const ITS_OWN: &str = "Strict-Transport-Security: max-age=63072000\r\nX-Content-Type-Options: nosniff\r\n";
+
 /// What Caddy logs once it has cleaned its storage, which it does on every start.
 const CLEANED: &str = "\"msg\":\"finished cleaning storage units\"";
 
@@ -219,7 +222,8 @@ fn serve(mut stream: TcpStream, arrived: &Arrived, answers: bool) -> Option<()> 
         arrived.lock().ok()?.entry(asked).or_default().push(body);
     }
     if health || answers {
-        stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok").ok()?;
+        let answer = format!("HTTP/1.1 200 OK\r\n{ITS_OWN}Content-Length: 2\r\nConnection: close\r\n\r\nok");
+        stream.write_all(answer.as_bytes()).ok()?;
     }
     Some(())
 }
@@ -335,3 +339,6 @@ fn a_certificate_asked_for_before_the_cleaning_is_over_is_seen_in_caddys_log() {
     assert!(!made_after_cleaning(&format!("{cleaned}\n{asked}\n"), "weft.sh"), "another's");
     assert!(!made_after_cleaning(asked, APP), "not cleaned yet");
 }
+
+#[path = "deploy_scripts_headers_tests.rs"]
+mod headers;
