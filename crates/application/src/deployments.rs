@@ -92,7 +92,7 @@ impl<S: DeploymentStore, I: Ids + ?Sized, C: Clock + ?Sized> Deployments<'_, S, 
         branch: &str,
         commit: Option<String>,
     ) -> Result<Revision, DeployError> {
-        self.start_as(project, branch, commit, self.next_id()?, None, None).await
+        self.add(self.made(project, branch, commit, self.next_id()?, None, None)?).await
     }
 
     /// A new revision's id.
@@ -100,9 +100,15 @@ impl<S: DeploymentStore, I: Ids + ?Sized, C: Clock + ?Sized> Deployments<'_, S, 
         RevisionId::parse(&self.ids.next("rev")).map_err(|e| DeployError::Unavailable(e.to_string()))
     }
 
-    /// Starts a deploy of `branch` as the revision `id`, made beforehand (a folder's upload is marked with it first),
-    /// with what GitHub said of it (decision 0142) and its commit's message when known (decision 0199).
-    pub(crate) async fn start_as(
+    /// Writes a revision just `made`.
+    pub(crate) async fn add(&self, revision: Revision) -> Result<Revision, DeployError> {
+        self.store.add_revision(revision.clone()).await?;
+        Ok(revision)
+    }
+
+    /// The revision `id` of `branch`, not yet written: its id made beforehand (a folder's upload is marked with it
+    /// first), with what GitHub said of it (decision 0142) and its commit's message when known (decision 0199).
+    pub(crate) fn made(
         &self,
         project: &Project,
         branch: &str,
@@ -113,7 +119,7 @@ impl<S: DeploymentStore, I: Ids + ?Sized, C: Clock + ?Sized> Deployments<'_, S, 
     ) -> Result<Revision, DeployError> {
         check(branch, commit.as_deref())?;
         let commit_message = commit_message.map(|m| held_message(&m)).filter(|m| !m.is_empty());
-        let revision = Revision {
+        Ok(Revision {
             id,
             project: project.id.clone(),
             branch: branch.to_owned(),
@@ -129,9 +135,7 @@ impl<S: DeploymentStore, I: Ids + ?Sized, C: Clock + ?Sized> Deployments<'_, S, 
             promoted_from: None,
             removed: None,
             created_at: self.clock.now(),
-        };
-        self.store.add_revision(revision.clone()).await?;
-        Ok(revision)
+        })
     }
 
     /// Records what a revision's build found it runs (decision 0080), held to what a deployment keeps. Only a ready

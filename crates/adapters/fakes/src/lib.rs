@@ -29,6 +29,7 @@ mod cloud_accounts;
 mod clouds;
 mod compute;
 mod control_plane_log;
+mod deleted_branches;
 mod deployments;
 mod disk_writes;
 mod dns;

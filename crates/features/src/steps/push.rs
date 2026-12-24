@@ -142,3 +142,20 @@ async fn the_project_has_deployments(world: &mut Weft, name: String, count: usiz
     let revisions = state.deployments().list(&project.id).await.unwrap().revisions;
     assert_eq!(revisions.len(), count, "GitHub's delivery was answered {:?}", world.delivery);
 }
+
+/// One look of the loop that every control plane runs every ten minutes.
+#[when("the control plane looks for previews of deleted branches")]
+async fn looks_for_deleted_branches(world: &mut Weft) {
+    let state = world.control_plane.as_ref().expect("the control plane is not running");
+    weft_control_plane::deleted_branches::look(state).await;
+}
+
+#[then(regex = r"^(\S+) has (\d+) deployments?, (\d+) of them removed$")]
+async fn deployments_removed(world: &mut Weft, name: String, count: usize, removed: usize) {
+    let state = world.control_plane.as_ref().expect("the control plane is not running");
+    let team = super::github_app::team_of_project(world, &name).unwrap_or_else(weft_domain::TeamId::first);
+    let project = state.projects().get(&team, &name).await.unwrap();
+    let revisions = state.deployments().list(&project.id).await.unwrap().revisions;
+    let gone = revisions.iter().filter(|revision| revision.removed.is_some()).count();
+    assert_eq!((revisions.len(), gone), (count, removed));
+}

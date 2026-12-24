@@ -17,6 +17,7 @@ use weft_contracts::ErrorCode;
 use weft_ports::{ActivityStore, JobQueueError};
 
 use super::failure::Failure;
+use super::github_deleted;
 use crate::state::{AppState, Stores};
 
 #[derive(Debug, Deserialize)]
@@ -118,12 +119,17 @@ pub(super) async fn deliver<S: Stores>(
 async fn push<S: Stores>(state: &AppState<S>, body: &[u8]) -> Result<(StatusCode, Json<Value>), Failure> {
     let push: Push = serde_json::from_slice(body)
         .map_err(|e| Failure::new(ErrorCode::InvalidInput, format!("not a push GitHub sends: {e}")))?;
-    // Tags and deleted branches build nothing (a deleted branch's preview stays until its project goes).
-    let Some(branch) = push.reference.strip_prefix("refs/heads/").filter(|_| !push.deleted) else {
-        return Ok((StatusCode::ACCEPTED, Json(json!({ "deployments": [], "ignored": push.reference }))));
-    };
-    let (mut started, mut held, mut skipped) = (Vec::new(), Vec::new(), Vec::new());
+    // Tags and deleted branches build nothing, and are answered alike.
+    let ignored = || (StatusCode::ACCEPTED, Json(json!({ "deployments": [], "ignored": push.reference })));
+    let Some(branch) = push.reference.strip_prefix("refs/heads/") else { return Ok(ignored()) };
     let projects = reached(state, &push.repository.full_name, push.installation.as_ref()).await?;
+    if push.deleted {
+        github_deleted::deleted(state, &projects, branch).await?;
+        return Ok(ignored());
+    }
+    // Before anything else is decided about it, also where it builds nothing.
+    github_deleted::pushed(state, &projects, branch).await?;
+    let (mut started, mut held, mut skipped) = (Vec::new(), Vec::new(), Vec::new());
     // What GitHub says of the push and git does not, for the deploy to be told (decision 0142).
     let login = push.head_commit.as_ref().and_then(|c| c.author.as_ref()).and_then(|a| a.username.as_deref());
     let pull = if projects.is_empty() { None } else { state.open_pull_request(&projects, branch).await };

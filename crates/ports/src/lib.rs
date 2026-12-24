@@ -29,6 +29,7 @@ pub mod commands;
 pub mod compute;
 pub mod config;
 pub mod control_plane_log;
+pub mod deleted_branches;
 pub mod deployments;
 pub mod disk_writes;
 pub mod dns;
@@ -109,6 +110,7 @@ pub use commands::{CommandError, CommandOutcome, CommandRunner, CommandSpec, dep
 pub use compute::{ComputeProvider, FloatingAddress, Machine, NewMachine, OfferedSize, ProviderError};
 pub use config::{ConfigError, ConfigSource, FrameworkDetector, LARGEST_REPO_FILE, RepoFiles};
 pub use control_plane_log::{ControlPlaneLog, ControlPlaneLogError};
+pub use deleted_branches::DeletedBranches;
 pub use deployments::{DeploymentStore, DeploymentStoreError, Routed, Standing};
 pub use disk_writes::{DiskWriteStore, DiskWriteStoreError};
 pub use dns::{Allowance, Dns, DnsError, DnsListing};

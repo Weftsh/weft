@@ -3,7 +3,7 @@ use std::time::Duration;
 use weft_adapter_fakes::{ManualClock, MemoryDeployments, MemoryJobs, MemoryServers, SequentialIds};
 use weft_domain::redeploys::KeptBecause;
 use weft_domain::{BuildEnd, ProjectId, ProjectSlug, RepoRef, RevisionStatus, ServerId, TeamId, Timestamp};
-use weft_ports::DeploymentStore;
+use weft_ports::{DeletedBranches, DeploymentStore, JobQueue};
 use weft_testkit::block_on;
 
 use super::*;
@@ -124,4 +124,40 @@ fn leaves_production_on_its_old_values_when_its_branch_has_moved_and_says_so() {
         done.kept.iter().map(|k| &k.because).collect::<Vec<_>>(),
         [&KeptBecause::BranchChanged { now: "release".to_owned() }]
     );
+}
+
+/// `DeployAgain` of `specs/tla/PreviewRemoval.tla`; "redeployed" is what goes wrong.
+#[test]
+fn deploys_no_preview_again_whose_branch_was_deleted_and_says_so() {
+    let world = World::default();
+    world.deployed("main", MAIN);
+    world.deployed("feature", FEATURE);
+    let later = Timestamp::from_millis(u64::MAX);
+    block_on(world.deployments.branch_deleted(&project().id, "feature", later)).unwrap();
+    let both = [EnvTarget::Production, EnvTarget::Preview];
+    let plan = block_on(world.builds().would_redeploy(&project(), &both)).unwrap();
+    let done = block_on(world.builds().redeploy(&project(), &both)).unwrap();
+    assert_eq!(plan.kept, done.kept, "a dry run says the same");
+    let said: Vec<_> = done.kept.iter().map(ToString::to_string).collect();
+    assert_eq!(
+        said,
+        [
+            "The preview of feature keeps the old values: its branch was deleted on GitHub, which removes it within 7 \
+          days. A push of feature keeps it, and a new commit takes the new values"
+        ]
+    );
+    assert_eq!(done.made.iter().map(|(_, r)| r.branch.as_str()).collect::<Vec<_>>(), ["main"]);
+    assert_eq!(block_on(world.deployments.revisions(&project().id)).unwrap().len(), 3);
+}
+
+/// The branch is deleted once the previews to deploy again were chosen: the store says so as the deployment is written.
+#[test]
+fn deploys_no_preview_again_whose_branch_is_deleted_meanwhile() {
+    let world = World::default();
+    let before = world.deployed("feature", FEATURE);
+    let deploys = || block_on(world.builds().deploy_preview_again(&project(), "feature", FEATURE));
+    assert_eq!(deploys().unwrap().unwrap().commit, before.commit);
+    block_on(world.deployments.branch_deleted(&project().id, "feature", Timestamp::from_millis(9))).unwrap();
+    assert_eq!(deploys(), Ok(None));
+    assert_eq!(block_on(world.jobs.open(&project().id)), Ok(1), "nor is a build queued");
 }
