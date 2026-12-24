@@ -88,7 +88,14 @@ fn rewrites_the_secret_keys_and_keeps_every_other_setting_where_it_was() {
             "set -euo pipefail\nenv_file='{}'\n{function}write_secret_keys \"$0\" \"$1\"\n",
             settings.display()
         );
-        let out = Command::new("bash").arg("-c").arg(body).arg(key).arg(before).output().unwrap();
+        let out = Command::new("bash")
+            .env("LC_ALL", "C")
+            .arg("-c")
+            .arg(body)
+            .arg(key)
+            .arg(before)
+            .output()
+            .unwrap();
         assert!(out.status.success(), "{}", said(&out));
         let mode = std::fs::metadata(&settings).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode, 0o600, "readable by root alone");
@@ -123,7 +130,7 @@ fn told_the_install(address: Option<&str>) -> String {
         function("install_this_server() {").replace("/etc/weft", dir.path().to_str().unwrap()),
     );
     let mut bash = Command::new("bash");
-    bash.arg("-c").arg(body).env_remove("WEFT_ADDRESS").env_remove("WEFT_PUBLIC_ADDRESS");
+    bash.env("LC_ALL", "C").arg("-c").arg(body).env_remove("WEFT_ADDRESS").env_remove("WEFT_PUBLIC_ADDRESS");
     if let Some(address) = address {
         bash.env("WEFT_ADDRESS", address);
     }
@@ -149,6 +156,7 @@ fn last_words(domain: &str, previews_domain: &str) -> String {
     let words = from(&script, "  cat <<DONE\n");
     let words = &words[..in_self_host(words, "\nDONE\n") + "\nDONE\n".len()];
     let out = Command::new("bash")
+        .env("LC_ALL", "C")
         .args(["-euo", "pipefail", "-c", words])
         .env("domain", domain)
         .env("previews_domain", previews_domain)

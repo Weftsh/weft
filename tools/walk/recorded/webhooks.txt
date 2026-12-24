@@ -38,7 +38,7 @@ $   (as wh-ann)
 < 200
 <   cache-control: no-store
 <   content-type: application/json
-<   server-timing: total;dur=132.2, db;dur=12.3;desc="3 statements"
+<   server-timing: total;dur=18.3, db;dur=4.3;desc="3 statements"
 <   x-content-type-options: nosniff
   (in short) the activity log
 -> ok       an address is named with the events it is told of, and its secret is shown then and never again

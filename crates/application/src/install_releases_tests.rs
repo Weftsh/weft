@@ -30,6 +30,7 @@ fn lay_out(releases: &Path, agent: &str, as_weft: bool) -> (Output, String, Stri
     std::fs::set_permissions(&runuser, std::fs::Permissions::from_mode(0o755)).unwrap();
     let path = format!("{}:{}", bin.path().display(), std::env::var("PATH").unwrap_or_default());
     let out = Command::new("bash")
+        .env("LC_ALL", "C")
         .arg("-c")
         .arg(format!("set -euo pipefail\n{section}"))
         .env("PATH", path)

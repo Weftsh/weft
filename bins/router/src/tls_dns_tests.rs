@@ -108,7 +108,11 @@ async fn an_unresolvable_public_domain_does_not_ask_the_authority_yet() {
     // Eight certificate passes, each after the 20 s DNS wait: DNS looked up, ACME never.
     assert!(dns.asked() >= 6, "DNS re-checked across poll ticks, got {}", dns.asked());
     assert_eq!(authority.asked(), 0, "zero Let's Encrypt failed-validation budget burned");
-    assert!(!state.certificates.as_ref().unwrap().has("shop.example.com"));
+    let certificates = state.certificates.as_ref().unwrap();
+    assert!(!certificates.has("shop.example.com"));
+    // A spread waits no longer than two minutes for a name with this said of it (decision 0178).
+    let status = certificates.status(&["shop.example.com".into()], clock.now());
+    assert_eq!((status[0].state.as_str(), status[0].observed.len()), ("waiting_dns", 0));
 }
 
 #[tokio::test]

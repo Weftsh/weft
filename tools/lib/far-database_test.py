@@ -75,13 +75,13 @@ class FarDatabase(unittest.TestCase):
         server = socket.create_server(("127.0.0.1", 0))
         self.addCleanup(server.close)
         threading.Thread(target=database, args=(server, pause), daemon=True).start()
-        with socket.create_server(("127.0.0.1", 0)) as free:
-            port = free.getsockname()[1]
         relay = subprocess.Popen(
-            ["node", script, str(port), str(server.getsockname()[1]), str(DELAY)], stdout=subprocess.PIPE, text=True
+            ["node", script, "0", str(server.getsockname()[1]), str(DELAY)], stdout=subprocess.PIPE, text=True
         )
         self.addCleanup(lambda: (relay.kill(), relay.wait(), relay.stdout.close()))
-        self.assertIn("listening", relay.stdout.readline())
+        said = relay.stdout.readline()
+        self.assertRegex(said, "^listening on :[1-9][0-9]*, ")
+        port = int(said.split(":")[1].split(",")[0])
         self.sock = socket.create_connection(("127.0.0.1", port), timeout=30)
         self.addCleanup(self.sock.close)
         self.answer = self.sock.makefile("rb")

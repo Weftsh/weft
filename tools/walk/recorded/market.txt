@@ -35,7 +35,7 @@ $   (as mk-mia)
 < 200
 <   cache-control: no-store
 <   content-type: application/json
-<   server-timing: total;dur=28.2, db;dur=5.4;desc="2 statements"
+<   server-timing: total;dur=24.3, db;dur=0.5;desc="2 statements"
 <   x-content-type-options: nosniff
   (in short) 21 templates, the first {"id":"neon","name":"Self-Hosted Neon","summary":"Postgres 16, backed up to your own bucket","category":"database","category_label":"Database","status":"coming_soon","exports":["DATABASE_URL"],"backup_byo_s3":true,"backup_scheduled":true,"backup_restore":true,"recommended":true}
 mcp> list_marketplace_catalog {}
@@ -339,7 +339,7 @@ mcp< answered
 < 400
 <   cache-control: no-store
 <   content-type: application/json
-<   server-timing: total;dur=36.4, db;dur=0.9;desc="2 statements"
+<   server-timing: total;dur=11.5, db;dur=0.5;desc="2 statements"
 <   x-content-type-options: nosniff
   {"code":"invalid_input","message":"`neon` is listed as coming soon: it cannot be provisioned yet"}
 > POST http://127.0.0.1:4700/v1/marketplace/services
@@ -351,7 +351,7 @@ mcp< answered
 < 400
 <   cache-control: no-store
 <   content-type: application/json
-<   server-timing: total;dur=120.2, db;dur=10.8;desc="2 statements"
+<   server-timing: total;dur=17.5, db;dur=8.2;desc="2 statements"
 <   x-content-type-options: nosniff
   {"code":"invalid_input","message":"`logto` is listed as coming soon: it cannot be provisioned yet"}
 > POST http://127.0.0.1:4700/v1/marketplace/services
@@ -363,7 +363,7 @@ mcp< answered
 < 400
 <   cache-control: no-store
 <   content-type: application/json
-<   server-timing: total;dur=23.6, db;dur=2.2;desc="2 statements"
+<   server-timing: total;dur=15.1, db;dur=7.3;desc="2 statements"
 <   x-content-type-options: nosniff
   {
    "code": "invalid_input",
@@ -378,7 +378,7 @@ mcp< answered
 < 400
 <   cache-control: no-store
 <   content-type: application/json
-<   server-timing: total;dur=51.9, db;dur=8.2;desc="2 statements"
+<   server-timing: total;dur=32.3, db;dur=6.9;desc="2 statements"
 <   x-content-type-options: nosniff
   {"code":"invalid_input","message":"`valkey` is listed as coming soon: it cannot be provisioned yet"}
 > POST http://127.0.0.1:4700/v1/marketplace/services
@@ -390,7 +390,7 @@ mcp< answered
 < 400
 <   cache-control: no-store
 <   content-type: application/json
-<   server-timing: total;dur=109.6, db;dur=1.3;desc="2 statements"
+<   server-timing: total;dur=13.4, db;dur=3.4;desc="2 statements"
 <   x-content-type-options: nosniff
   {"code":"invalid_input","message":"`garage` is listed as coming soon: it cannot be provisioned yet"}
 > POST http://127.0.0.1:4700/v1/marketplace/services
@@ -402,7 +402,7 @@ mcp< answered
 < 400
 <   cache-control: no-store
 <   content-type: application/json
-<   server-timing: total;dur=73.6, db;dur=3.9;desc="2 statements"
+<   server-timing: total;dur=3.5, db;dur=1.0;desc="2 statements"
 <   x-content-type-options: nosniff
   {
    "code": "invalid_input",
@@ -417,7 +417,7 @@ mcp< answered
 < 400
 <   cache-control: no-store
 <   content-type: application/json
-<   server-timing: total;dur=18.9, db;dur=1.5;desc="2 statements"
+<   server-timing: total;dur=11.2, db;dur=10.6;desc="2 statements"
 <   x-content-type-options: nosniff
   {"code":"invalid_input","message":"`lago` is listed as coming soon: it cannot be provisioned yet"}
 > POST http://127.0.0.1:4700/v1/marketplace/services
@@ -429,7 +429,7 @@ mcp< answered
 < 400
 <   cache-control: no-store
 <   content-type: application/json
-<   server-timing: total;dur=18.4, db;dur=2.0;desc="2 statements"
+<   server-timing: total;dur=2.3, db;dur=1.7;desc="2 statements"
 <   x-content-type-options: nosniff
   {"code":"invalid_input","message":"`svix` is listed as coming soon: it cannot be provisioned yet"}
 > POST http://127.0.0.1:4700/v1/marketplace/services
@@ -441,7 +441,7 @@ mcp< answered
 < 400
 <   cache-control: no-store
 <   content-type: application/json
-<   server-timing: total;dur=46.4, db;dur=5.3;desc="2 statements"
+<   server-timing: total;dur=1.9, db;dur=1.7;desc="2 statements"
 <   x-content-type-options: nosniff
   {"code":"invalid_input","message":"`umami` is listed as coming soon: it cannot be provisioned yet"}
 > POST http://127.0.0.1:4700/v1/marketplace/services
@@ -453,7 +453,7 @@ mcp< answered
 < 400
 <   cache-control: no-store
 <   content-type: application/json
-<   server-timing: total;dur=68.2, db;dur=35.2;desc="2 statements"
+<   server-timing: total;dur=1.3, db;dur=1.0;desc="2 statements"
 <   x-content-type-options: nosniff
   {
    "code": "invalid_input",
@@ -468,7 +468,7 @@ mcp< answered
 < 400
 <   cache-control: no-store
 <   content-type: application/json
-<   server-timing: total;dur=76.9, db;dur=8.3;desc="2 statements"
+<   server-timing: total;dur=1.2, db;dur=0.5;desc="2 statements"
 <   x-content-type-options: nosniff
   {
    "code": "invalid_input",
@@ -483,7 +483,7 @@ mcp< answered
 < 400
 <   cache-control: no-store
 <   content-type: application/json
-<   server-timing: total;dur=13.3, db;dur=0.1;desc="2 statements"
+<   server-timing: total;dur=1.3, db;dur=1.0;desc="2 statements"
 <   x-content-type-options: nosniff
   {
    "code": "invalid_input",
@@ -498,7 +498,7 @@ mcp< answered
 < 400
 <   cache-control: no-store
 <   content-type: application/json
-<   server-timing: total;dur=74.3, db;dur=39.5;desc="2 statements"
+<   server-timing: total;dur=0.8, db;dur=0.5;desc="2 statements"
 <   x-content-type-options: nosniff
   {
    "code": "invalid_input",
@@ -513,7 +513,7 @@ mcp< answered
 < 400
 <   cache-control: no-store
 <   content-type: application/json
-<   server-timing: total;dur=38.5, db;dur=12.0;desc="2 statements"
+<   server-timing: total;dur=1.8, db;dur=1.4;desc="2 statements"
 <   x-content-type-options: nosniff
   {
    "code": "invalid_input",
@@ -528,7 +528,7 @@ mcp< answered
 < 400
 <   cache-control: no-store
 <   content-type: application/json
-<   server-timing: total;dur=37.5, db;dur=1.1;desc="2 statements"
+<   server-timing: total;dur=1.2, db;dur=0.7;desc="2 statements"
 <   x-content-type-options: nosniff
   {"code":"invalid_input","message":"`n8n` is listed as coming soon: it cannot be provisioned yet"}
 > POST http://127.0.0.1:4700/v1/marketplace/services
@@ -540,7 +540,7 @@ mcp< answered
 < 400
 <   cache-control: no-store
 <   content-type: application/json
-<   server-timing: total;dur=44.8, db;dur=4.0;desc="2 statements"
+<   server-timing: total;dur=2.0, db;dur=0.4;desc="2 statements"
 <   x-content-type-options: nosniff
   {
    "code": "invalid_input",
@@ -555,7 +555,7 @@ mcp< answered
 < 400
 <   cache-control: no-store
 <   content-type: application/json
-<   server-timing: total;dur=22.9, db;dur=7.6;desc="2 statements"
+<   server-timing: total;dur=4.6, db;dur=4.0;desc="2 statements"
 <   x-content-type-options: nosniff
   {
    "code": "invalid_input",
@@ -570,7 +570,7 @@ mcp< answered
 < 400
 <   cache-control: no-store
 <   content-type: application/json
-<   server-timing: total;dur=98.1, db;dur=83.4;desc="2 statements"
+<   server-timing: total;dur=2.3, db;dur=1.8;desc="2 statements"
 <   x-content-type-options: nosniff
   {"code":"invalid_input","message":"`soketi` is listed as coming soon: it cannot be provisioned yet"}
 > POST http://127.0.0.1:4700/v1/marketplace/services
@@ -582,7 +582,7 @@ mcp< answered
 < 400
 <   cache-control: no-store
 <   content-type: application/json
-<   server-timing: total;dur=28.0, db;dur=6.5;desc="2 statements"
+<   server-timing: total;dur=3.5, db;dur=3.0;desc="2 statements"
 <   x-content-type-options: nosniff
   {
    "code": "invalid_input",
@@ -597,7 +597,7 @@ mcp< answered
 < 400
 <   cache-control: no-store
 <   content-type: application/json
-<   server-timing: total;dur=19.2, db;dur=2.5;desc="2 statements"
+<   server-timing: total;dur=15.5, db;dur=14.7;desc="2 statements"
 <   x-content-type-options: nosniff
   {
    "code": "invalid_input",
@@ -612,7 +612,7 @@ mcp< answered
 < 400
 <   cache-control: no-store
 <   content-type: application/json
-<   server-timing: total;dur=4.3, db;dur=0.5;desc="2 statements"
+<   server-timing: total;dur=5.4, db;dur=1.2;desc="2 statements"
 <   x-content-type-options: nosniff
   {
    "code": "invalid_input",
@@ -765,7 +765,7 @@ $   (as mk-mia)
 < 403
 <   cache-control: no-store
 <   content-type: application/json
-<   server-timing: total;dur=75.4, db;dur=2.8;desc="3 statements"
+<   server-timing: total;dur=61.3, db;dur=55.5;desc="3 statements"
 <   x-content-type-options: nosniff
   {
    "code": "forbidden",
@@ -777,7 +777,7 @@ $   (as mk-mia)
 < 403
 <   cache-control: no-store
 <   content-type: application/json
-<   server-timing: total;dur=108.0, db;dur=38.9;desc="3 statements"
+<   server-timing: total;dur=33.1, db;dur=31.6;desc="3 statements"
 <   x-content-type-options: nosniff
   {
    "code": "forbidden",

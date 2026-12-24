@@ -73,14 +73,14 @@ fn a_request_finds_the_name_a_change_another_is_reading_adds() {
     let state = RouterState::new(dir.path());
     let routes = dir.path().join("routes.json");
     std::fs::write(&routes, r#"{"routes": []}"#).unwrap();
-    assert!(state.match_route("shop.weft.test", false).is_none(), "nothing is deployed yet");
+    assert!(state.match_route("shop.weft.test", false).is_err(), "nothing is deployed yet");
 
     std::fs::write(&routes, serde_json::json!({ "routes": [route()] }).to_string()).unwrap();
     let reading = state.routes.hold_reading();
     let (sent, answer) = mpsc::channel();
     std::thread::scope(|scope| {
         scope.spawn(|| {
-            let found = state.match_route("shop.weft.test", false).map(|(route, ..)| route.host);
+            let found = state.match_route("shop.weft.test", false).ok().map(|(route, ..)| route.host);
             sent.send(found).unwrap();
         });
         let early = answer.recv_timeout(Duration::from_millis(200));
@@ -89,7 +89,7 @@ fn a_request_finds_the_name_a_change_another_is_reading_adds() {
         assert_eq!(found.as_deref(), Some("shop.weft.test"), "the name the change adds");
     });
     let unknown = state.match_route("elsewhere.weft.test", false);
-    assert!(unknown.is_none(), "a name the newest table lacks is still unknown");
+    assert!(unknown.is_err(), "a name the newest table lacks is still unknown");
 }
 
 /// A peer a change to routes.json adds is let in over the channel while another caller reads the change. The table

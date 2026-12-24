@@ -6,11 +6,11 @@ use std::collections::BTreeMap;
 use axum::Json;
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{Extension, State};
-use weft_application::{LedBy, MovesLed, SpreadsServed};
+use weft_application::{LedBy, MovesLed, Said, ServedError, SpreadsServed};
 use weft_contracts::{AppView, AppsReport, ErrorCode, StatesView};
 use weft_domain::{
-    Awake, OurDomains, ProjectId, ServerApp, ServerApps, ServerId, ServerRecord, Standing, TeamId, Timestamp,
-    failover, most_awake,
+    Awake, OurDomains, Project, ProjectId, ServerApp, ServerApps, ServerId, ServerRecord, Standing, TeamId,
+    Timestamp, failover, most_awake,
 };
 use weft_ports::{AppStateStore, AppStateStoreError, Clock, ServerStore};
 
@@ -31,8 +31,8 @@ impl From<AppStateStoreError> for Failure {
 /// Keeps an agent's word on the apps its server serves, in place of what that server said before. An app of a
 /// project that is not its team's (decision 0041), of a revision that is not one of the project's deployments, or in
 /// a state that is not one, is left out; the answer counts those kept. A spread starting on the server serves once
-/// its word says the production's current revision runs there, and a move onto it is led once its word says that it
-/// has the last certificate that was lacking.
+/// its word says that the production's current revision runs there and that it lacks no certificate the home has, and a
+/// move onto it is led once its word says that it has the last certificate that was lacking.
 pub(super) async fn record<S: Stores>(
     State(state): State<AppState<S>>,
     Extension(agent): Extension<AgentCaller>,
@@ -67,18 +67,40 @@ pub(super) async fn record<S: Stores>(
     let kept = apps.len();
     let said = ServerApps { server, at: state.clock.now(), apps, tls: report.tls };
     state.app_states.record(&agent.team, said.clone()).await?;
-    // A spread starting here serves once its production's current revision runs here (decision 0178): the names and
-    // the app's other routers then send to it, so every server of the team reads its table again.
-    let spreads = SpreadsServed { servers: &*state.servers, deployments: &*state.deployments };
-    let served =
-        spreads.said(&said).await.map_err(|error| Failure::new(ErrorCode::Unavailable, error.to_string()))?;
-    if !served.is_empty() {
+    // A spread that serves is one that the names and the app's other routers send to: every server of the team reads its
+    // table again.
+    if serve_spreads(&state, &agent.team, &said, report.answers_sent_on_challenges, &ours).await? {
         state.changes.announce(Some(&agent.team)).await;
     }
     if lead_moves(&state, &agent.team, Some(&said.server), LedBy::Certificates).await? {
         state.changes.announce(Some(&agent.team)).await;
     }
     Ok(Json(serde_json::json!({ "kept": kept })))
+}
+
+/// Makes each spread starting on the server that `said` this serve once it may (decision 0178), and says whether any
+/// does now. Where none starts, that takes one read.
+async fn serve_spreads<S: Stores>(
+    state: &AppState<S>,
+    team: &TeamId,
+    said: &ServerApps,
+    answers_sent_on: bool,
+    projects: &[Project],
+) -> Result<bool, Failure> {
+    let spreads = SpreadsServed {
+        servers: &*state.servers,
+        deployments: &*state.deployments,
+        domains: &*state.custom_domains,
+        ours: OurDomains { platform: &state.domains.platform, previews: &state.domains.previews },
+    };
+    let unavailable = |error: ServedError| Failure::new(ErrorCode::Unavailable, error.to_string());
+    let starting = spreads.starting(said).await.map_err(unavailable)?;
+    if starting.is_empty() {
+        return Ok(false);
+    }
+    let words = fresh(state, team).await?;
+    let said = Said { word: said, answers_sent_on, projects, words: &words };
+    Ok(!spreads.said(said, &starting).await.map_err(unavailable)?.is_empty())
 }
 
 /// Leads the visitors of each of `team`'s moving apps to its new server where `by` allows it (decision 0071), of moves

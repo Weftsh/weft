@@ -5,6 +5,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 
 /** A transcript's steps: each with the line that names it, what follows, and whether this machine could run it. */
 export function steps(transcript) {
@@ -36,7 +37,8 @@ const transcripts = (at) => {
   return Object.fromEntries((fs.existsSync(dir) ? fs.readdirSync(dir) : []).filter((f) => f.endsWith(".txt")).map((f) => [path.basename(f, ".txt"), fs.readFileSync(`${dir}/${f}`, "utf8")]));
 };
 
-if (process.argv[1] === new URL(import.meta.url).pathname) {
+// Started, not imported: by whatever path, so without its links, as node gives this file's own.
+if (fs.existsSync(process.argv[1] ?? "") && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const [from, to, ...wanted] = process.argv.slice(2);
   if (!to) {
     console.error("compare.mjs <before> <after> [area]...");

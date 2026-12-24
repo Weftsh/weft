@@ -49,14 +49,14 @@ $ weft servers label srv_<id> prod
 $   (as ah-ivo)
   ID                    AGENT  STATUS  LAST SEEN  ADDRESS     MEMORY     HOST
   srv_<id>  0.0.0  online  <ago>  127.0.0.41  0/8192 MB  deploy@127.0.0.41
-      room for 16 more productions; hygiene attention: SSH passwords on, unattended-upgrades inactive (patch status and firewall not known); takes prod
+      room for 16 more productions; hygiene attention: unattended-upgrades inactive (patch status, SSH passwords and firewall not known); takes prod
       Weft holds an SSH key and keeps it: `weft servers revoke-key srv_<id>` takes it off
   = 0
 $ weft servers label srv_<id> preview
 $   (as ah-ivo)
   ID                    AGENT  STATUS  LAST SEEN  ADDRESS     MEMORY     HOST
   srv_<id>  0.0.0  online  <ago>  127.0.0.42  0/8192 MB  deploy@127.0.0.42
-      room for 32 more projects' previews, and no production; hygiene attention: SSH passwords on, unattended-upgrades inactive (patch status and firewall not known); takes preview
+      room for 32 more projects' previews, and no production; hygiene attention: unattended-upgrades inactive (patch status, SSH passwords and firewall not known); takes preview
       Weft holds an SSH key and keeps it: `weft servers revoke-key srv_<id>` takes it off
   = 0
 -> ok       a team with a server for production and one for previews
@@ -360,7 +360,7 @@ $ weft servers label srv_<id> build
 $   (as ah-ivo)
   ID                    AGENT  STATUS  LAST SEEN  ADDRESS     MEMORY     HOST
   srv_<id>  0.0.0  online  <ago>  127.0.0.43  0/8192 MB  deploy@127.0.0.43
-      hygiene attention: SSH passwords on, unattended-upgrades inactive (patch status and firewall not known); takes build
+      hygiene attention: unattended-upgrades inactive (patch status, SSH passwords and firewall not known); takes build
       Weft holds an SSH key and keeps it: `weft servers revoke-key srv_<id>` takes it off
   = 0
 $ weft projects create ah-rel --repo acme/ah-rel

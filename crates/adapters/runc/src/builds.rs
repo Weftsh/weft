@@ -60,6 +60,9 @@ pub struct BuildContainers {
     certificates: Vec<PathBuf>,
     pub(crate) limits: AppLimits,
     inner: Box<dyn CommandRunner + Send + Sync>,
+    /// What the name of each command's container starts with: no other runner's does, whose cgroups may be made beside
+    /// this one's.
+    named: String,
     next: AtomicU64,
     /// Its engine, runc or gVisor's runsc (decision 0107).
     pub(crate) oci: Oci,
@@ -106,6 +109,7 @@ impl BuildContainers {
             certificates,
             limits: AppLimits::BUILD,
             inner,
+            named: format!("build-{}", crate::check::only_ours()?),
             next: AtomicU64::new(0),
             oci,
             dir,
@@ -231,7 +235,7 @@ impl CommandRunner for BuildContainers {
         {
             return Err(error(format!("{} is not in its checkout", spec.dir.display())));
         }
-        let id = format!("build-{}-{}", std::process::id(), self.next.fetch_add(1, Ordering::SeqCst));
+        let id = format!("{}-{}", self.named, self.next.fetch_add(1, Ordering::SeqCst));
         // As root: the build is nobody's, and so is the checkout it changes (git made it the agent's). Not root:
         // the root of pasta's user namespace, which is the agent's own user, under runc and gVisor alike.
         let user = if self.host.root { NOBODY } else { (0, 0) };

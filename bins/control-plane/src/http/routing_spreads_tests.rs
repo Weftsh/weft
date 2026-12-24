@@ -88,8 +88,8 @@ fn team() -> Vec<ServerRecord> {
 
 fn parts_of(asking: &str, spreads: &[Spread], records: &[ServerRecord], words: &[ServerApps]) -> SpreadParts {
     let placements = [home("srv_a")];
-    let homes = touched(&id(asking), &placements, spreads);
-    parted(&id(asking), &homes, spreads, records, words, Timestamp::from_millis(NOW))
+    let homes = touched(&id(asking), &placements, spreads, &[]);
+    parted(&id(asking), &homes, (spreads, &[]), records, words, Timestamp::from_millis(NOW))
 }
 
 fn named(parts: &SpreadParts) -> Vec<String> {
@@ -159,8 +159,8 @@ fn a_leaving_or_starting_spread_still_runs_its_production_and_knows_where_it_is_
 fn a_server_that_neither_homes_nor_spreads_a_production_has_no_part_in_it() {
     let spreads = [spread("srv_b", SpreadPhase::Serving, 1)];
     let placements = [home("srv_a")];
-    assert!(touched(&id("srv_c"), &placements, &spreads).is_empty());
-    assert!(touched(&id("srv_a"), &placements, &[]).is_empty(), "a production with no spread has none");
+    assert!(touched(&id("srv_c"), &placements, &spreads, &[]).is_empty());
+    assert!(touched(&id("srv_a"), &placements, &[], &[]).is_empty(), "a production with no spread has none");
 }
 
 #[test]
@@ -178,7 +178,7 @@ fn leaves_out_a_server_quiet_as_long_as_a_failover_waits_or_with_no_address() {
 }
 
 #[test]
-fn marks_each_route_of_the_live_build_but_not_another_branchs_preview_nor_one_forwarded_on() {
+fn marks_each_route_of_the_live_build_but_not_another_branchs_preview_and_one_forwarded_on_as_no_spreads() {
     let spreads = [spread("srv_b", SpreadPhase::Serving, 1)];
     let parts = parts_of("srv_b", &spreads, &team(), &[]);
     let mut forwarded = route("shop.example.com", "rev_live", RouteEnvironment::Production);
@@ -194,5 +194,6 @@ fn marks_each_route_of_the_live_build_but_not_another_branchs_preview_nor_one_fo
     let marked: Vec<_> = routes.iter().map(|r| r.spread_from.as_deref()).collect();
     assert_eq!(marked, [Some("srv_a"), Some("srv_a"), None, None]);
     assert_eq!(routes[1].servers.len(), 1, "the live build at its branch's name is the same process");
-    assert!(routes[2].servers.is_empty() && routes[3].servers.is_empty());
+    assert!(routes[2].servers.is_empty());
+    assert_eq!(routes[3].servers, routes[0].servers, "whose visitors it sends on still");
 }

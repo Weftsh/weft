@@ -900,7 +900,7 @@ PUT /v1/storage
 < 201
 <   cache-control: no-store
 <   content-type: application/json
-<   server-timing: total;dur=132.7, db;dur=15.9;desc="9 statements"
+<   server-timing: total;dur=184.4, db;dur=12.5;desc="9 statements"
 <   x-content-type-options: nosniff
   {
    "id": "prj_<id>",
@@ -929,7 +929,7 @@ PUT /v1/storage
 <   cache-control: no-store
 <   content-type: application/json
 <   idempotent-replayed: true
-<   server-timing: total;dur=103.8, db;dur=10.9;desc="4 statements"
+<   server-timing: total;dur=74.0, db;dur=7.6;desc="4 statements"
 <   x-content-type-options: nosniff
   {
    "id": "prj_<id>",
@@ -957,7 +957,7 @@ PUT /v1/storage
 < 400
 <   cache-control: no-store
 <   content-type: application/json
-<   server-timing: total;dur=95.1, db;dur=15.4;desc="3 statements"
+<   server-timing: total;dur=64.1, db;dur=9.7;desc="3 statements"
 <   x-content-type-options: nosniff
   {
    "code": "invalid_input",
@@ -973,7 +973,7 @@ PUT /v1/storage
 < 409
 <   cache-control: no-store
 <   content-type: application/json
-<   server-timing: total;dur=201.4, db;dur=34.6;desc="5 statements"
+<   server-timing: total;dur=81.6, db;dur=50.4;desc="5 statements"
 <   x-content-type-options: nosniff
   {"code":"conflict","message":"once is taken in this team: pick another name"}
 $ weft --idempotency-key walk-cli projects create once-cli --repo acme/once
@@ -1146,7 +1146,7 @@ the dashboard's policy: default-src 'self'; script-src 'self' 'sha256:<hash>' 's
 < 400
 <   cache-control: no-store
 <   content-type: application/json
-<   server-timing: total;dur=13.8, db;dur=0.0;desc="0 statements"
+<   server-timing: total;dur=0.4, db;dur=0.0;desc="0 statements"
 <   x-content-type-options: nosniff
   {
    "code": "invalid_input",

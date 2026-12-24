@@ -1,0 +1,70 @@
+id: let-go-port-python
+language: Python
+severity: error
+message: A port is counted on after the listener that held it was closed, so another program may take it first
+note: |
+  A listener on port 0 holds the port it got only while it is open. Read its port, close it and use the number, and now
+  and then another program listens there first: the test fails with EADDRINUSE while the code is right. Instead, the first
+  of these that can be:
+  - let the program under test listen on port 0 itself and say which port it got, and read it there;
+  - keep the listener open for as long as the port is counted on, and close it with `self.addCleanup(server.close)`;
+  - where neither can be, a fixed port that no other suite takes.
+  The rule finds a listener on port 0 whose port is read as the last thing before it is closed, or read last in, or
+  returned from, its own `with` or a `try` whose `finally` closes it. It does not see one opened in one function and
+  closed in another, nor a server's own socket (`server.socket.getsockname()`).
+  A line it is wrong for takes `# ast-grep-ignore: let-go-port-python` on the line before, with why.
+rule:
+  any:
+    # `with` closes it at its end. One that closes something else, a lock or a folder, does not.
+    - all:
+        - kind: with_statement
+        - has: { field: body, matches: ends-by-reading-the-port }
+        - has: { kind: with_clause, has: { stopBy: end, kind: identifier, pattern: $S } }
+        - matches: opened-in-it-or-before
+    # `finally` closes it before the caller has the number.
+    - all:
+        - kind: try_statement
+        - has: { field: body, matches: ends-by-reading-the-port }
+        - has: { kind: finally_clause, has: { stopBy: end, pattern: $S.close() } }
+        - matches: opened-in-it-or-before
+    - kind: expression_statement
+      has: { pattern: $S.close() }
+      # The statement right before it, on its own line or past a `;`. A comment between the two is no statement.
+      follows:
+        stopBy: { not: { any: [{ regex: ^;$ }, { kind: comment }] } }
+        matches: reads-the-port
+        follows: { stopBy: end, has: { stopBy: end, matches: listens-on-port-0 } }
+utils:
+  opened-in-it-or-before:
+    any:
+      - has: { stopBy: end, matches: listens-on-port-0 }
+      - follows: { stopBy: end, has: { stopBy: end, matches: listens-on-port-0 } }
+  # The listener whose port is read, not another one near it: `$S = ...`, `... as $S` or `$S.bind(...)`.
+  listens-on-port-0:
+    all:
+      - any:
+          - kind: assignment
+            has: { field: left, pattern: $S }
+          - kind: as_pattern
+            has: { kind: as_pattern_target, has: { pattern: $S } }
+          - pattern: $S.bind($$$)
+      - has: { stopBy: end, matches: port-0 }
+  port-0:
+    kind: argument_list
+    has: { kind: tuple, regex: ',\s*0\s*(,.*)?\)$' }
+  ends-by-reading-the-port:
+    any:
+      - has:
+          nthChild: { position: 1, reverse: true, ofRule: { not: { kind: comment } } }
+          matches: reads-the-port
+      - has:
+          kind: return_statement
+          has: { pattern: $PORT, kind: identifier }
+          follows: { stopBy: end, matches: reads-the-port, has: { pattern: $PORT = $READ } }
+  # Kept or returned as it is. What is given to a call is used while the listener is open.
+  reads-the-port:
+    any:
+      - kind: return_statement
+      - kind: expression_statement
+        has: { kind: assignment }
+    has: { stopBy: { kind: argument_list }, pattern: $S.getsockname() }

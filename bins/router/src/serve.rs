@@ -46,8 +46,9 @@ pub(crate) async fn handle(State(state): State<Arc<RouterState>>, mut request: R
     };
     firewall::note_visitor(&mut request, &state.trusted());
     let ours = firewall::from_ourselves(&state, &host, &request);
-    let Some((route, matched, guard)) = state.match_route(&host, ours) else {
-        return moving::not_here(&host);
+    let (route, matched, guard) = match state.match_route(&host, ours) {
+        Ok(matched) => matched,
+        Err(pass) => return crate::edge::pass_late(&state, pass, &host, request).await,
     };
     let app = Upstreams::key(&route.project, &route.revision);
     // The project's firewall first (decision 0056): before sign-in, the build's routes or a wake, or a move's hold.

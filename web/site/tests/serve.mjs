@@ -9,7 +9,7 @@
 // `serve(port, { split: true })` sends each page in two pieces for Lighthouse first-paint checks.
 
 import { createServer } from "node:http";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { readFile, stat } from "node:fs/promises";
 import { extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -200,7 +200,8 @@ export function serve(port, { split = false } = {}) {
   return new Promise((done) => server.listen(port, "127.0.0.1", () => done(server)));
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+// Started, not imported: by whatever path, so without its links, as node gives this file's own.
+if (existsSync(process.argv[1] ?? "") && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const port = Number(process.env.PORT ?? 4410);
   await serve(port);
   console.log(`serving dist on http://127.0.0.1:${port} (tools → ${TOOLS_ORIGIN})`);

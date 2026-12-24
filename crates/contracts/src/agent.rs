@@ -277,8 +277,9 @@ pub struct HostRoute {
     pub spread_from: Option<String>,
     /// The app's other servers serving this production (decision 0178), the home first: a router whose own replicas
     /// of the routed revision are not up sends a visitor's request on, once, to one that runs it. Then those of its
-    /// spreads starting or leaving, named running nothing: none is sent to, but the visitor each sends on is
-    /// believed. Empty while the production runs on one server.
+    /// spreads starting or leaving, and the server it moves to, named running nothing: none is sent to, but the visitor
+    /// each sends on is believed. A server the production moves to or off names its spreads alone, on a route it
+    /// forwards too. Empty while the production runs on one server.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub servers: Vec<crate::RouteServer>,
     /// The addresses Weft has published this host at (decision 0210), for one of its own names that a names pass has

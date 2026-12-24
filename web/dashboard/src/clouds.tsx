@@ -80,7 +80,7 @@ function Account({ cloud, onChanged }: { cloud: Cloud; onChanged: () => void }) 
             focusableWhenDisabled
             onClick={make}
             data-agent-confirm={`Makes a server in the team's ${cloud.provider} account, which bills the team for it.`}
-            aria-label={`Make a server in ${cloud.provider}`}
+            aria-label={`${making ? "Making…" : "Make"} a server in ${cloud.provider}`}
           >
             {making ? "Making…" : "Make a server"}
           </Button>

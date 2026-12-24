@@ -42,7 +42,7 @@ $ weft servers list
 $   (as sv-kai)
   ID                    AGENT  STATUS  LAST SEEN  ADDRESS    MEMORY     HOST
   srv_<id>  0.0.0  online  <ago>  127.0.0.2  0/8192 MB  deploy@127.0.0.2
-      room for 16 more productions or 32 more projects' previews; hygiene attention: SSH passwords on, unattended-upgrades inactive (patch status and firewall not known)
+      room for 16 more productions or 32 more projects' previews; hygiene attention: unattended-upgrades inactive (patch status, SSH passwords and firewall not known)
       Weft holds an SSH key and keeps it: `weft servers revoke-key srv_<id>` takes it off
   = 0
 online: online, 8192 MB, address 127.0.0.2
@@ -94,7 +94,7 @@ $ weft servers label srv_<id> prod,preview
 $   (as sv-kai)
   ID                    AGENT  STATUS  LAST SEEN  ADDRESS    MEMORY     HOST
   srv_<id>  0.0.0  online  <ago>  127.0.0.2  0/8192 MB  deploy@127.0.0.2
-      room for 16 more productions or 32 more projects' previews; hygiene attention: SSH passwords on, unattended-upgrades inactive (patch status and firewall not known); takes preview, prod
+      room for 16 more productions or 32 more projects' previews; hygiene attention: unattended-upgrades inactive (patch status, SSH passwords and firewall not known); takes preview, prod
       Weft holds an SSH key and keeps it: `weft servers revoke-key srv_<id>` takes it off
   = 0
 $ weft servers label srv_<id> nonsense
@@ -251,7 +251,7 @@ $   (as sv-kai)
   512 of 8192 MB set aside for its apps.
   Runs roam (512 MB).
   Builds are kept on each server's own disk: the team has connected no bucket.
-  Server Hygiene & Patch Status is attention: SSH passwords on, unattended-upgrades inactive (patch status and firewall not known).
+  Server Hygiene & Patch Status is attention: unattended-upgrades inactive (patch status, SSH passwords and firewall not known).
   Recent activity that names it, newest first:
     <ago>  sv-kai  servers.label /v1/servers/srv_<id>/labels
     <ago>  sv-kai  servers.install_script /v1/servers/srv_<id>/install-script
@@ -261,7 +261,7 @@ $   (as sv-kai)
 -> ok       diagnose says what it finds of a server, and what it could not ask over SSH
 
 == the servers list tells each server's hygiene: its disk, memory, agent and key
-hygiene has {"checked_at":"number","standing":"string","unknown":["string"],"summary":"string","reboot_required":"boolean","unattended_upgrades":"string","ssh_password_auth":"boolean","agent_version":"string","target_version":"string","version_drift":"boolean","cve_summary":{"source":"string","findings":"number","note":"string"}}
+hygiene has {"checked_at":"number","standing":"string","unknown":["string"],"summary":"string","reboot_required":"boolean","unattended_upgrades":"string","agent_version":"string","target_version":"string","version_drift":"boolean","cve_summary":{"source":"string","findings":"number","note":"string"}}
 -> ok       the servers list tells each server's hygiene: its disk, memory, agent and key
 
 == a second server joins, the first is drained, and its app moves without missing a visitor

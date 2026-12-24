@@ -92,6 +92,16 @@ Feature: The dashboard: a team's cloud accounts
     Then I see that the new server was destroyed in hetzner
     And the API lists no servers in hetzner
 
+  Scenario: While a server is being made, its button is named by the words it shows
+    Given the team has a Hetzner account in "nbg1"
+    When I open the servers signed in as "octocat"
+    And I press "Make a server" in hetzner's account, and Weft takes its time
+    Then the button says "Making…" while Weft works
+    And axe finds nothing wrong at desktop and phone widths
+    And the name of the button that says "Making…" holds "hetzner" too
+    When Weft answers
+    Then I see "It installs Weft as it first boots"
+
   Scenario: Destroy is a danger action, apart from Diagnose, with no sideways scroll on a phone
     Given the team has a Hetzner account in "nbg1" with a server in it
     When I open the servers signed in as "octocat"

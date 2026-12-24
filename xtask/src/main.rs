@@ -58,6 +58,7 @@ mod site_cli;
 mod site_copy;
 mod site_prose;
 mod specs;
+mod started_by_path;
 mod team_sql;
 mod test_programs;
 mod tlc;
@@ -96,8 +97,9 @@ cargo xtask <command>
   coverage     each gated crate's own tests measured and held to its layer's floor; name crates to measure only them
   mutants      the domain's mutation score, held to 70% (hours: `--shard k/n` runs a part, `--judge dir...` judges parts)
   semgrep      Weft's Semgrep rules against their fixtures, then every file (needs .semgrep/requirements.txt's release)
-  shake        the Rust tests the change since --base (default origin/main) adds or edits, or the one `--test <name>`,
-               ten runs each beside loops that want every processor: which of them fail on a busy machine
+  shake        the Rust tests the change since --base (default origin/main) adds or edits, and the scenarios of
+               weft-features that `scenarios` names for it, or the one `--test <name>`, or each `--scenario
+               <file>:<line>`, ten runs each beside loops that want every processor: which of them fail on a busy machine
   fuzz         every fuzz target under cargo-fuzz, five minutes each (`--time s`, or name targets; needs the pinned nightly)
   leave-behind takes every file with what looks like a credential out of the folder a failed CI job leaves as an
                artifact, and says which
@@ -109,9 +111,10 @@ cargo xtask <command>
 pub(crate) type Result<T = ()> = std::result::Result<T, Box<dyn std::error::Error>>;
 
 fn main() -> ExitCode {
-    let run_in = std::env::var_os("CARGO_MANIFEST_DIR").map(PathBuf::from);
     let built_in = [env!("CARGO_MANIFEST_DIR"), env!("WEFT_XTASK_CHECKS_OF")].map(Path::new);
-    if let Err(error) = other_tree::refuse(&built_in, run_in.as_deref()) {
+    if let Err(error) =
+        other_tree::run_in().and_then(|run_in| other_tree::refuse(&built_in, run_in.as_deref()))
+    {
         eprintln!("xtask: {error}");
         return ExitCode::FAILURE;
     }
