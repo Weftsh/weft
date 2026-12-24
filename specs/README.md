@@ -402,7 +402,8 @@ notice a repeat.
   previous version, one whose answer to take it was on its way included, and one held back from a team with every one
   of that team's: where a control plane has one team, one unhealthy server sends every server back.
 - `LateGoesBack`: a server that took the release once the rollout had finished, and said that it broke its apps, ends on
-  its previous version too, though the release is held back from nobody.
+  its previous version too, though the release is held back from nobody. Checked in `AgentUpdateAppsMC` alone: no second
+  control plane or absence changes what one server is told.
 - `ReachesAllItRunsOn`: a release not halted reaches every server it runs on that asks for work, but for the teams it is
   held back from and the servers that said it broke their apps.
 
