@@ -164,6 +164,56 @@ fn refuses_a_secret_read_outside_an_environment() {
     assert_eq!(said("deploy.yml", &workflow(public)), "");
 }
 
+const WARM: &str = include_str!("../../.github/workflows/warm.yml");
+
+/// warm.yml with `step` as the first step of its job `job`.
+fn warm_with(job: &str, step: &str) -> String {
+    let (before, body) = WARM.split_once(&format!("\n  {job}:\n")).unwrap();
+    let (head, steps) = body.split_once("    steps:\n").unwrap();
+    format!("{before}\n  {job}:\n{head}    steps:\n{step}{steps}")
+}
+
+/// What every cloud session starts with is built from nothing, and put up by a job that runs no dependency's code
+/// (decision 0253).
+#[test]
+fn holds_the_warm_dependencies_to_what_is_shipped() {
+    assert_eq!(said("warm.yml", WARM), "");
+    let cache = "      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3\n";
+    assert!(said("warm.yml", &warm_with("build", cache)).contains("build it from nothing"));
+    let cargo = "      - run: cargo test --workspace --no-run\n";
+    assert!(
+        said("warm.yml", &warm_with("publish", cargo)).contains("`publish` holds a key and runs `cargo`")
+    );
+    let action =
+        "      - uses: softprops/action-gh-release@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.0.0\n";
+    assert!(said("warm.yml", &warm_with("publish", action)).contains("which is not GitHub's own"));
+    let grant = "    permissions:\n      contents: write\n";
+    let build = WARM.replace("\n  build:\n", &format!("\n  build:\n{grant}"));
+    assert!(said("warm.yml", &build).contains("job `build` may write `contents`"));
+}
+
+/// The rule of `specs/tla/WarmDependencies.tla` that no script can keep: a run asks, builds and puts up in one turn. Its
+/// steps in that turn are `tools/lib/warm-publish_test.sh`'s.
+#[test]
+fn one_run_at_a_time_keeps_the_warm_dependencies() {
+    let top = |key: &str| {
+        let (_, block) = WARM.split_once(&format!("\n{key}:\n")).unwrap();
+        block.lines().take_while(|line| line.starts_with(' ')).map(str::trim).collect::<Vec<_>>()
+    };
+    assert_eq!(top("on"), ["push:", "branches: [main]"]);
+    assert_eq!(top("concurrency"), ["group: warm-dependencies", "cancel-in-progress: false"]);
+    let order: Vec<_> = super::jobs(WARM).into_iter().map(|job| (job.name, job.needs)).collect();
+    let needs = |names: &[&str]| names.iter().map(|name| (*name).to_owned()).collect::<Vec<_>>();
+    assert_eq!(
+        order,
+        [
+            ("ask".to_owned(), needs(&[])),
+            ("build".to_owned(), needs(&["ask"])),
+            ("publish".to_owned(), needs(&["ask", "build"])),
+        ]
+    );
+}
+
 #[test]
 fn holds_this_repositorys_own_workflows() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../.github/workflows");

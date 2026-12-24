@@ -32,6 +32,15 @@ const LEAVES_ROOM = written(
     "This is as wide as all it may come to hold, such as why an action was refused, and squeezes the text beside it to one letter a line. Give it a share of the row instead, as Setting does: `sm:grid-cols-[1fr_fit-content(50%)]`.",
 }));
 
+// Servers, Metrics and the tokens each read themselves again with `setInterval(reload, ...)`: an answer slower than the
+// timer was dropped for the next, and "Loading…" stood there for good. Projects and a project's deployments set one
+// after each answer, and one refused read, as while the control plane was deployed, was the last.
+const READS_ON_ITS_OWN = ["callee.name", "callee.property.name"].map((called) => ({
+  selector: `CallExpression[${called}=/^set(Timeout|Interval)$/] Identifier[name=/reload/i]`,
+  message:
+    "A timer on `reload` drops a late answer or stops after a refusal. Give `useOperation` the wait as its third argument: a number, or a function of the last answer.",
+}));
+
 export default defineConfig(
   {
     ignores: [
@@ -89,8 +98,14 @@ export default defineConfig(
         })),
         ...KEEPS_WRAPPING,
         ...LEAVES_ROOM,
+        ...READS_ON_ITS_OWN,
       ],
     },
+  },
+  {
+    // The same rule for these files again would replace the one above, so this is for those it does not reach.
+    files: ["dashboard/src/**/*.ts"],
+    rules: { "no-restricted-syntax": ["error", ...READS_ON_ITS_OWN] },
   },
   {
     languageOptions: { globals: { ...globals.browser, ...globals.node } },

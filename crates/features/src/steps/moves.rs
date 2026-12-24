@@ -213,6 +213,16 @@ async fn listed_running_nothing(world: &mut Weft, id: String, status: String) {
     assert!(row["apps"].as_array().is_none_or(Vec::is_empty), "{row}");
 }
 
+#[then(regex = r#"^(srv_\d+) is "([^"]+)", and no app moves$"#)]
+async fn no_app_moves(world: &mut Weft, id: String, status: String) {
+    let outcome = weft(world, "weft --json servers list", TOKEN).await;
+    let list: serde_json::Value = serde_json::from_str(&outcome.stdout).expect(&outcome.stdout);
+    let servers = list.as_array().unwrap();
+    let row = servers.iter().find(|s| s["id"] == id.as_str()).expect(&outcome.stdout);
+    assert_eq!(row["status"], status.as_str(), "{row}");
+    assert!(servers.iter().all(|s| s["moving"].as_array().is_none_or(Vec::is_empty)), "{list}");
+}
+
 #[then(regex = r#"^`weft servers list` says "([^"]+)" under (srv_\d+) and (srv_\d+)$"#)]
 async fn the_list_says_under_both(world: &mut Weft, text: String, one: String, other: String) {
     for id in [one, other] {

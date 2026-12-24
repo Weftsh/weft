@@ -34,6 +34,15 @@ while the app's names still point at the server it is leaving?
   placement itself still never changes a placement (`specs/tla/Placement.tla`). Changed 23 December 2026: the autoscaler
   also moves an app off a busy server (decision 0093) and from a full server to an emptier one, to even them out
   (decision 0246), and a failover starts a failed server's apps elsewhere (decision 0177).
+- **An app with its only build on its server.** Changed 23 December 2026 (`UnroutedMoves.tla`, `BooksWhatCanGo`). An app
+  deployed from a folder has no commit another server could build, so with no bucket the only build is where it was
+  made. A drain booked its move by room alone, and the server it was to go to waited 45 minutes for a build it could
+  never get. Now every booking asks first. A person's drain and the autoscaler's look at every app on the server before
+  they move any, and are refused as a whole, naming each such app and what to do; one that becomes such an app after the
+  drain began stops it at its turn, as an app that fits nowhere does; and the autoscaler moves none off a busy server or
+  to even two out. While whether the team has a bucket cannot be read, that is not taken for "none": a person's drain is
+  refused with that reason, one under way waits at such an app, and the next turn asks again. A move that is booked
+  already is not cancelled by this: an app with nothing routed yet is built by the server it moves to.
 - **How a move goes** (`specs/tla/Moves.tla`):
   1. **Booked.** The control plane books the move with a compare-and-set on the app's placement: still on the server
      it leaves, the target still active and with room. The booking counts against the target's memory at once, so
