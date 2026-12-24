@@ -10,6 +10,9 @@
 
 use std::path::Path;
 
+#[cfg(test)]
+#[path = "workflows_again_tests.rs"]
+mod again_tests;
 #[path = "workflows_gh.rs"]
 mod gh;
 #[path = "workflows_jobs.rs"]

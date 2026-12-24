@@ -1,8 +1,5 @@
-//! All that `servers.list` shows of a team, in two statements however much the team has (decision 0265). Each table's rows
-//! come gathered into one JSON array, a column of the only row there is, and go through the function that reads that table
-//! everywhere else.
+//! All that `servers.list` shows of a team, in two statements however much the team has (decision 0265, `crate::gathered`).
 
-use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 use weft_domain::{
     CloudKind, CloudServer, CustomDomain, EnvTarget, Move, Placement, Project, ProjectId, ServerApps,
@@ -10,8 +7,9 @@ use weft_domain::{
 };
 use weft_ports::{CloudStoreError, ServerStoreError};
 
-use crate::app_states::{WordRow, word_rows};
+use crate::app_states::{WordRow, word_columns, word_order, word_rows};
 use crate::clouds::cloud_server_columns;
+use crate::gathered::{gathered, gathered_by_name, of_the_team, rows};
 use crate::moves::{MoveRow, in_flight, move_columns};
 use crate::pool::{PlacementRow, placement_columns};
 use crate::projects::project_columns;
@@ -39,37 +37,14 @@ pub struct ServerList {
     pub hygiene: Vec<ServerHygiene>,
 }
 
-/// A table's rows as the text of one JSON array, an array of its columns each; null for no rows.
-macro_rules! gathered {
-    ($columns:expr, $from:expr, $order:expr) => {
-        concat!(
-            "(SELECT json_agg(json_build_array(",
-            $columns,
-            ") ORDER BY ",
-            $order,
-            ")::text FROM ",
-            $from,
-            ")"
-        )
-    };
-}
-
-/// The team's projects, for the tables whose rows name a project and no team. As an array, whose rows are looked up by the
-/// table's index: joined, a table of a few thousand rows is read whole.
-macro_rules! of_the_team {
-    () => {
-        "project = ANY (ARRAY(SELECT id FROM projects WHERE team = $1))"
-    };
-}
-
 /// The team is `$1`. Whether Weft holds a key for a connected server is asked as yes or no: neither the sealed key nor
 /// the server's own leaves the database for a list.
 const LIST: &str = concat!(
     "SELECT ",
     gathered!(server_columns!(), "servers WHERE team = $1", "id"),
-    ", (SELECT json_agg(p ORDER BY p.name)::text FROM (SELECT ",
-    project_columns!(),
-    " FROM projects WHERE team = $1) p), ",
+    ", ",
+    gathered_by_name!(project_columns!(), "projects WHERE team = $1", "o.name"),
+    ", ",
     gathered!(placement_columns!(), concat!("placements WHERE ", of_the_team!()), "project, environment"),
     ", ",
     gathered!(spread_columns!(), concat!("spreads WHERE ", of_the_team!()), "made_at, project, server"),
@@ -98,12 +73,7 @@ const LIST: &str = concat!(
         "id"
     ),
     ", ",
-    gathered!(
-        "server, at, tls, project, revision, awake, last_visit, freeze_after_seconds, stands_in_for, \
-         stands_in_failed",
-        concat!("(", word_rows!(), ") words"),
-        "server COLLATE \"C\", project COLLATE \"C\", revision COLLATE \"C\""
-    ),
+    gathered!(word_columns!(), concat!("(", word_rows!(), ") words"), word_order!()),
     ", ",
     gathered!("server, at, body", "server_hygiene WHERE team = $1 AND at >= $3", "server COLLATE \"C\""),
 );
@@ -139,10 +109,6 @@ type ShownRow = (String, String, String, String, i32, Option<String>, bool, i64,
 
 /// An account without its token.
 type KindRow = (String, String, String, i32, i64, String);
-
-fn rows<R: DeserializeOwned>(gathered: Option<&str>) -> Result<Vec<R>, serde_json::Error> {
-    gathered.map_or_else(|| Ok(Vec::new()), serde_json::from_str)
-}
 
 /// Read as `connection` reads one, with nothing where the sealed key is.
 fn shown(

@@ -41,8 +41,8 @@ export function Jobs({ project }: { project: Project }) {
         Jobs
       </h2>
       <p className="text-sm text-muted-foreground">
-        Each is POSTed to its path on {project.name}&apos;s production, and again after a backoff until the app answers
-        2xx.
+        Work {project.name} left for later. Weft sends each to its path on production, and again, waiting longer each
+        time, until the app answers that it is done (2xx).
       </p>
       {list.error ? <Notice tone="error">{list.error.message}</Notice> : null}
       {!jobs && !list.error ? (

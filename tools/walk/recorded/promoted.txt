@@ -1,0 +1,20 @@
+# Production served while its server builds a promoted preview
+
+== two servers, production's and previews', and a visitor who asks production ten times a second
+-> ok       two servers, production's and previews', and a visitor who asks production ten times a second
+
+== a preview built on the other server is promoted: visitors go from the version before to it, nobody turned away
+visitors were told: 200 shop v1, then 200 shop v2
+-> ok       a preview built on the other server is promoted: visitors go from the version before to it, nobody turned away
+
+== a rollback to a build that is there is served at once
+visitors were told: 200 shop v2, then 200 shop v1
+-> ok       a rollback to a build that is there is served at once
+
+== a build that fails there is said, with why, and the version before goes on being served until it is asked for again
+visitors were told: 200 shop v1, then 200 shop v3
+-> ok       a build that fails there is said, with why, and the version before goes on being served until it is asked for again
+
+== a project made private while that build runs is private at once, not once it ends
+visitors were told: 200 shop v1, then 404 No app is deployed
+-> ok       a project made private while that build runs is private at once, not once it ends

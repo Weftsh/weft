@@ -17,12 +17,18 @@ VERDICT or TEST VERDICT is BLOCK and no "Fixed:" came after it, the newest run o
 it conflicts. Anything else is a reason in words: --why. A cancelled run that a newer one replaced is no failure, nor is
 `mac` that waits or was cancelled, nor `factory`. When GitHub does not know yet whether it conflicts, it is moved.
 
+A fixer is not given one that only waits: its text, or a comment by one of us, has a line that begins "Waits for #N", and
+#N is open. "This waits for" and "This pull request waits for" do too, in bold or not, with one number or more ("#1 and
+#2"). A check that failed is no work then. A BLOCK, a reason in words or a conflict is, and so is not knowing of one.
+
 It prints one line, the answer and then the item:
   mine   it is yours, for an hour or until its label is put on again
   taken  somebody else has it, or is moving it right now: stop. Asked to put LABEL on again: it was put on, or claimed,
          less than ten minutes ago
   gone   it is closed, a draft, an epic, or no longer has LABEL: stop. Nothing was changed
   none   "next" found nothing that is free
+  waits  for a fixer: it only waits for the number named, which is open. Stop, change nothing, and leave needs-fix on:
+         restart.py starts a fixer once that is closed. No claim was left. "next" goes on to the next one instead
   moved  LABEL is off and NEW is on
   no-reason  there is nothing to fix that GitHub shows, and no --why. Nothing was changed, and the exit code is 1: leave
          the label as it is, or say why. After "mine" it is a second line, for the fixer: it is yours, and unless a
@@ -63,6 +69,10 @@ ACTIONS = "github-actions[bot]"
 TEN_MINUTES = timedelta(minutes=10)
 FIXER = "needs-fix"
 IDLE = "mine, and there is nothing to fix"
+# The number comes after it.
+WAITS = "it only waits for #"
+# A line that says so, as builders and fixers write it (docs/working/factory.md, "When a start is lost").
+WAITING = re.compile(r"^(?:\*\*)?(?:Waits|This(?: pull request)? waits) for (#[0-9]+(?:(?:,| and|, and) #[0-9]+)*)", re.M)
 TEAM = ("OWNER", "MEMBER", "COLLABORATOR")
 NOTHING = (
     'no VERDICT or TEST VERDICT is BLOCK since the last "Fixed:", no check failed on the newest commit, and there is no '
@@ -169,31 +179,50 @@ def failed(runs):
     return any(how not in ("success", "neutral", "skipped") for how in ended)
 
 
-def something_to_fix(repo, number, in_words=False):
-    """Whether GitHub shows what the fixer could do, or cannot say yet. `in_words`: a reason somebody wrote counts too."""
+def waits_for(text):
+    """The numbers of the issues and pull requests a text says that its pull request waits for."""
+    return [number for line in WAITING.findall(text or "") for number in re.findall("[0-9]+", line)]
+
+
+def still_waits_for(repo, texts):
+    """The first of the numbers these texts wait for that is open, or None."""
+    for number in dict.fromkeys(number for text in texts for number in waits_for(text)):
+        _, other = github("GET", f"repos/{repo}/issues/{number}", missing_is_fine=True)
+        if other and other["state"] == "open":
+            return number
+    return None
+
+
+def nothing_to_fix(repo, number, claims=False):
+    """None when GitHub shows what the fixer could do, or cannot say yet, and else IDLE. `claims`: it is the fixer who
+    asks. Then a reason somebody wrote counts too, and for one that has no more than a failed check and says that it waits
+    for something open, it is WAITS and that number."""
     comments = every(f"repos/{repo}/issues/{number}/comments")
-    said = [(c["body"] or "").lstrip() for c in comments if c["author_association"] in TEAM]
+    ours = [c["body"] for c in comments if c["author_association"] in TEAM]
+    said = [(body or "").lstrip() for body in ours]
     fixed = max((at for at, body in enumerate(said) if body.startswith("Fixed:")), default=-1)
     said = said[fixed + 1 :]
     verdicts = filter(None, (re.match(r"((?:TEST )?VERDICT): (PASS|BLOCK)\s*$", body, re.M) for body in said))
     if "BLOCK" in {verdict[1]: verdict[2] for verdict in verdicts}.values():
-        return True
+        return None
     # The second is what merge.py writes when it hands one on.
     handed = re.compile(rf"Needs fix:|Not merged\..*^Next: `{FIXER}`", re.M | re.S)
-    if in_words and any(handed.match(body) for body in said):
-        return True
+    if claims and any(handed.match(body) for body in said):
+        return None
     for _ in range(6):
         pull = read(f"repos/{repo}/pulls/{number}", dict)
         if pull["mergeable"] is not None:
             break
         time.sleep(4)
     if pull["mergeable"] is not True:
-        return True
-    return failed(every(f"repos/{repo}/commits/{pull['head']['sha']}/check-runs", "check_runs"))
+        return None
+    if claims and (other := still_waits_for(repo, [pull["body"], *ours])):
+        return f"{WAITS}{other}"
+    return None if failed(every(f"repos/{repo}/commits/{pull['head']['sha']}/check-runs", "check_runs")) else IDLE
 
 
 def claim(repo, label, number, account):
-    """The answer, or IDLE."""
+    """The answer, or IDLE, or WAITS and the number."""
     item = f"repos/{repo}/issues/{number}"
     if not claimable(read(item, dict), label):
         return "gone"
@@ -208,6 +237,10 @@ def claim(repo, label, number, account):
             return "taken"
         for reaction in ours:
             take_back(item, reaction)
+    # Before there is a claim: to restart.py one that was made since the label was put on is an agent that came.
+    idle = nothing_to_fix(repo, number, claims=True) if label == FIXER else None
+    if idle and idle != IDLE:
+        return idle
     code, mine = github("POST", f"{item}/reactions", "content=eyes")
     if by(mine).lower() != account.lower():
         # No claim made this way would ever be seen to run out, so the item would be held for good.
@@ -217,8 +250,6 @@ def claim(repo, label, number, account):
     if code != 201:
         return "taken"
     try:
-        # Before the last look at the label, so that nothing comes between that and "mine".
-        idle = label == FIXER and not something_to_fix(repo, number, in_words=True)
         answer = settle(item, label, mine, account)
         return IDLE if answer == "mine" and idle else answer
     except Failed as why:
@@ -275,7 +306,7 @@ def move(repo, old, number, new, holds=lambda account: account == ACTIONS, still
     item = f"repos/{repo}/issues/{number}"
     if not in_state(read(item, dict), old):
         return "gone"
-    if new == FIXER != old and not why and not something_to_fix(repo, number):
+    if new == FIXER != old and not why and nothing_to_fix(repo, number):
         return "no-reason"
     code, lock = github("POST", f"{item}/reactions", "content=rocket")
     # That the label was put on again ends no lock: its mover may still be at work.
@@ -342,6 +373,11 @@ def main(args):
             if answer == IDLE:
                 print("mine", number)
                 print("no-reason", number, f"{NOTHING}. Unless a comment asks for something, put needs-qa back")
+                return 0
+            if answer.startswith(WAITS):
+                if asked.which == "next":
+                    continue
+                print("waits", number, f"{answer}, which is open. Stop, change nothing, and leave {FIXER} on")
                 return 0
             if answer == "mine" or asked.which != "next":
                 print(answer, number)

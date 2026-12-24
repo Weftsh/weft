@@ -102,7 +102,6 @@ export function AccessWho({
                 subject={who}
                 title={`Stop letting in ${who}?`}
                 consequence={`${describeGrantee(who)} (${who}) can no longer open ${name}'s previews. Anyone already signed in is checked again on their next request.`}
-                triggerVariant="danger"
                 action={deny(who)}
               />
             </li>

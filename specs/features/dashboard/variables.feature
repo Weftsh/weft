@@ -6,7 +6,8 @@ Feature: The dashboard: a project's variables
   it yet. Edit pre-fills the name and scopes: with the value left empty each environment ticked keeps its own, and
   one unticked loses it. Values stay encrypted and are never revealed in the browser. Copy from another project on
   the same team previews names only. Export encrypted .env emails the ciphertext and shows the one-time key once, to
-  an address confirmed 12 hours ago or longer (decision 0200). Removing a variable cannot be undone, so it asks for
+  an address confirmed 12 hours ago or longer (decision 0200). Both are used once in a project's life, so they stand
+  under the variables, seen without opening anything. Removing a variable cannot be undone, so it asks for
   the variable's name to be typed, and a browser agent leaves it to a person (decision 0042).
 
   Background:
@@ -19,6 +20,43 @@ Feature: The dashboard: a project's variables
     Then I see the variable "API_URL" set for "production" only
     And the page does not show "https://api.example.com"
     And the API has "API_URL" on "vars" for production only
+
+  Scenario: Setting a variable is the one thing that stands out, and what is needed rarely does not
+    Given the team has a project "vars-plain" with a variable "API_URL" for production only
+    And the team has a project "vars-other" from "acme/vars-other"
+    When I open the variables of "vars-plain" signed in as "octocat"
+    Then "Set a variable" is the page's one filled button
+    And "Copy from project" is a quiet button
+    And "Export encrypted .env" is a quiet button
+    And I see "One environment, by mail"
+
+  Scenario: The variables come right under the form to set one, and what is needed rarely under them
+    Given the team has a project "vars-order" with a variable "API_URL"
+    And the team has a project "vars-order-other" from "acme/vars-other"
+    When I open the variables of "vars-order" signed in as "octocat"
+    Then on a desktop and a phone I see "Set a variable", the variables, "Copy from project", "Export encrypted .env", from the top
+    When I press "Copy from project" of the variables
+    Then on a desktop and a phone I see the variables, "Copy from project", the copy form, "Export encrypted .env", from the top
+    When I press "Copy from project" of the variables
+    And I press "Export encrypted .env" of the variables
+    Then on a desktop and a phone I see the variables, "Copy from project", "Export encrypted .env", the export form, from the top
+    When I press "Export encrypted .env" of the variables
+    Then I see no copy form and no export form
+
+  Scenario: A project with no variables shows copying and exporting under the form to set one
+    Given the team has a project "vars-none" from "acme/vars"
+    And the team has a project "vars-none-other" from "acme/vars-other"
+    When I open the variables of "vars-none" signed in as "octocat"
+    Then on a desktop and a phone I see "Set a variable", the set form, "No variables yet", "Copy from project", "Export encrypted .env", from the top
+
+  Scenario: Copying and exporting wait for the variables, and stand under why they could not be read
+    Given the team has a project "vars-refused" with a variable "API_URL"
+    And the team has a project "vars-refused-other" from "acme/vars-other"
+    And the variables of "vars-refused" are held back, then refused, saying "the variables cannot be read now"
+    When I open the variables of "vars-refused" signed in as "octocat", and they are still coming
+    Then "Copy from project" and "Export encrypted .env" are not there yet
+    When the variables held back are refused
+    Then on a desktop and a phone I see "Set a variable", "the variables cannot be read now", "Copy from project", "Export encrypted .env", from the top
 
   Scenario: Edit pre-fills the name and scopes so a member updates without retyping the name
     Given the team has a project "vars-edit" with a variable "API_URL" for production only

@@ -24,8 +24,11 @@ use crate::pinned::Pinned;
 pub(crate) const DEFAULT_IMAGE: &str = "docker.io/chromedp/headless-shell:159.0.8154.13@sha256:\
      381353d3530ab9d579d2fe8b9c0f4519c995617f5a71daf6bb649e2d12005bd9";
 
-/// Chrome in chromedp's image; another image's entrypoint is taken to be Chrome.
+/// Chrome in chromedp's image, which draws only when asked over DevTools (`DRAW`); another image's entrypoint is taken
+/// to be a Chrome that knows `--screenshot`.
 const HEADLESS_SHELL: &str = "headless-shell/headless-shell";
+/// Asks chromedp's Chrome for the picture, inside its container.
+const DRAW: &str = include_str!("screenshot.sh");
 /// Where Chrome writes the picture: at the root of its copy, which outlives the container, unlike its `/tmp`.
 const SHOT: &str = "weft-shot.png";
 const PNG: &[u8] = b"\x89PNG\r\n\x1a\n";
@@ -63,10 +66,12 @@ impl Camera<'_> {
         }
         let (router, port) = address(self.router)?;
         let (rootfs, image) = self.chrome()?;
-        let program = if rootfs.join(HEADLESS_SHELL).is_file() {
-            vec![format!("/{HEADLESS_SHELL}")]
+        let shot = format!("/{SHOT}");
+        let (program, asked) = if rootfs.join(HEADLESS_SHELL).is_file() {
+            let draw = ["/bin/bash", "-c", DRAW, "chrome", &shot, &format!("/{HEADLESS_SHELL}")];
+            (draw.map(str::to_owned).to_vec(), vec!["--remote-debugging-pipe".to_owned()])
         } else if !image.entrypoint.is_empty() {
-            image.entrypoint
+            (image.entrypoint, vec!["--timeout=10000".to_owned(), format!("--screenshot={shot}")])
         } else {
             return Err(format!("no screenshot: {} names no Chrome to run", self.image));
         };
@@ -85,13 +90,9 @@ impl Camera<'_> {
             "--no-first-run",
             "--user-data-dir=/tmp/chrome",
             "--window-size=1280,800",
-            "--timeout=10000",
         ];
-        let words = program.iter().map(String::as_str).chain(flags).map(str::to_owned).chain([
-            format!("--host-resolver-rules=MAP {host} {router}"),
-            format!("--screenshot=/{SHOT}"),
-            url,
-        ]);
+        let resolved = format!("--host-resolver-rules=MAP {host} {router}");
+        let words = program.into_iter().chain(flags.map(str::to_owned)).chain(asked).chain([resolved, url]);
         let line = format!("exec {}", words.map(|word| quote(&word)).collect::<Vec<_>>().join(" "));
         self.shoot(&rootfs, &line, revision, port)
     }

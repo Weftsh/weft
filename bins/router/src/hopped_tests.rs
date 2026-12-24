@@ -4,6 +4,7 @@
 
 use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
+use std::time::Duration;
 
 use axum::body::Body;
 use axum::extract::{ConnectInfo, Request};
@@ -45,6 +46,30 @@ async fn shop_on(
     runs: bool,
 ) -> TempDir {
     let dir = TempDir::new("router-hopped");
+    told(&dir, moving, forwarders, routers);
+    std::fs::create_dir_all(dir.path().join("builds/prj_1/rev_1")).unwrap();
+    let spec = json!({
+        "source": "Procfile", "build": {"output_directory": null, "env": {}},
+        "services": [{"name": "web", "command": "python3 server.py", "kind": "Web"}],
+        "redirects": [], "rewrites": [], "headers": [], "url_style": {"clean_urls": false, "trailing_slash": null},
+        "crons": [], "functions": [], "images": null,
+        "branches": {"ignore_command": null, "deployments_enabled": true, "per_branch": {}}, "warnings": []
+    });
+    std::fs::write(dir.path().join("builds/prj_1/rev_1.deploy.json"), spec.to_string()).unwrap();
+    if runs {
+        starts(&dir).await;
+    }
+    dir
+}
+
+/// shop's app starts on the server whose data is `dir`.
+async fn starts(dir: &TempDir) {
+    let upstreams = json!({"upstreams": {"prj_1/rev_1": app().await}, "generation": 1});
+    std::fs::write(dir.path().join("upstreams.json"), upstreams.to_string()).unwrap();
+}
+
+/// The agent of the server whose data is `dir` writes the table it read, as `shop_on` has it.
+fn told(dir: &TempDir, moving: Option<Value>, forwarders: &[IpAddr], routers: &[(&str, IpAddr, &str)]) {
     let mut route =
         json!({"host": HOST, "project": "prj_1", "revision": "rev_1", "environment": "production"});
     if let Some(moving) = moving {
@@ -56,20 +81,6 @@ async fn shop_on(
         .collect();
     let table = json!({"routes": [route], "forwarders": forwarders, "routers": routers});
     std::fs::write(dir.path().join("routes.json"), table.to_string()).unwrap();
-    std::fs::create_dir_all(dir.path().join("builds/prj_1/rev_1")).unwrap();
-    let spec = json!({
-        "source": "Procfile", "build": {"output_directory": null, "env": {}},
-        "services": [{"name": "web", "command": "python3 server.py", "kind": "Web"}],
-        "redirects": [], "rewrites": [], "headers": [], "url_style": {"clean_urls": false, "trailing_slash": null},
-        "crons": [], "functions": [], "images": null,
-        "branches": {"ignore_command": null, "deployments_enabled": true, "per_branch": {}}, "warnings": []
-    });
-    std::fs::write(dir.path().join("builds/prj_1/rev_1.deploy.json"), spec.to_string()).unwrap();
-    if runs {
-        let upstreams = json!({"upstreams": {"prj_1/rev_1": app().await}, "generation": 1});
-        std::fs::write(dir.path().join("upstreams.json"), upstreams.to_string()).unwrap();
-    }
-    dir
 }
 
 /// A request for shop to `state`'s router from `from`, with `headers` as the one asking wrote them.
@@ -109,6 +120,29 @@ async fn a_moved_apps_visitor_reaches_it_over_the_channel_as_who_they_are() {
         (StatusCode::OK, "198.51.100.7 http -"),
         "the visitor who connected, over what they asked over, and no hop header: never what they wrote"
     );
+}
+
+/// There's router goes by its table from before the switch, while here's has the switch already: it knows here's key
+/// from the booking on, so it takes the request and holds it until the app is there. A table with another router's key
+/// alone has it refuse the channel once the request is on its way, and the visitor gets a 502.
+#[tokio::test]
+async fn a_visitor_sent_on_before_the_new_server_has_read_the_switch_waits_and_is_answered() {
+    let (here_keys, there_keys) = (TempDir::new("router-hopped-keys"), TempDir::new("router-hopped-keys"));
+    let ((here_key, here_public), (there_key, there_public)) = (key(&here_keys), key(&there_keys));
+    let part = |part: &str| Some(json!({"part": part, "id": "mov_1"}));
+    let listed = [("srv_a", HERE, here_public.as_str())];
+    let there = shop_on(part("arriving"), &[HERE], &listed, false).await;
+    let port = serve_there(&there, router_at(&there, 1, Some(&there_key))).await;
+    let forwarding = json!({"part": "forwarding", "id": "mov_1", "to": THERE});
+    let here = shop_on(Some(forwarding), &[], &[("srv_b", THERE, &there_public)], false).await;
+    let router = router_at(&here, port, Some(&here_key));
+    let waiting = tokio::spawn(async move { visit(&router, SocketAddr::from((VISITOR, 50_000)), &[]).await });
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert!(!waiting.is_finished(), "held there until the app has arrived: {:?}", waiting.await);
+    told(&there, part("arrived"), &[HERE], &listed);
+    starts(&there).await;
+    let (status, told) = waiting.await.unwrap();
+    assert_eq!((status, told.as_str()), (StatusCode::OK, "198.51.100.7 http -"));
 }
 
 #[tokio::test]

@@ -1,9 +1,11 @@
 //! A revision as its row holds it.
 
-use weft_domain::{GitHubIds, ProjectId, Removed, Revision, RevisionId, RevisionStatus, Running, SmokeTest};
-use weft_ports::DeploymentStoreError;
+use std::collections::HashMap;
 
-use crate::{corrupt, timestamp};
+use weft_domain::{GitHubIds, ProjectId, Removed, Revision, RevisionId, RevisionStatus, Running, SmokeTest};
+use weft_ports::{DeploymentStoreError, Standing};
+
+use crate::{corrupt, readable, timestamp};
 
 pub(crate) type Row = (
     String,
@@ -106,4 +108,23 @@ pub(crate) fn revision(
         created_at: timestamp(created_at),
         removed: removed_at.map(|at| Removed { at: timestamp(at), by: removed_by.unwrap_or_default() }),
     })
+}
+
+/// Where each of `projects` stands, in their order, by the rows of the `newest` revision of each and of the one its
+/// `production` serves.
+pub(crate) fn stood<'a>(
+    projects: impl IntoIterator<Item = &'a ProjectId>,
+    newest: Vec<Row>,
+    production: Vec<Row>,
+) -> Vec<Standing> {
+    let by_project = |rows: Vec<Row>| -> HashMap<ProjectId, Revision> {
+        readable(rows, revision).into_iter().map(|r| (r.project.clone(), r)).collect()
+    };
+    let (newest, production) = (by_project(newest), by_project(production));
+    let stands = |project: &ProjectId| Standing {
+        project: project.clone(),
+        newest: newest.get(project).cloned(),
+        production: production.get(project).cloned(),
+    };
+    projects.into_iter().map(stands).collect()
 }

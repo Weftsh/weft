@@ -121,7 +121,7 @@ pub(super) async fn table_for<S: Stores>(
     // While the secret key changes, a grant signed under either key is good at every router (decision 0176).
     let keys = state.secret_keys.as_ref().map(|keys| keys.signer.public_keys()).filter(|keys| keys.len() > 1);
     let team_edge = edge.team_address;
-    let forwarders = parts.forwarding(edge.passes());
+    let forwarders = parts.forwarding();
     let (edge, forwarders) = edge.role(&routes, &elsewhere, (&parts.led, &servers), forwarders);
     let wildcard = state.wildcard().offered_to(team, &state.domains.previews);
     let addresses = reachable(asking, &servers, team_edge);

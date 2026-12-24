@@ -9,8 +9,10 @@ export {
   onCallSuccess,
   request,
   watchCalls,
+  watchChanges,
   type Answer,
   type CallOptions,
+  type ChangeWatch,
   type Watch,
 } from "./client.ts";
 export { TOKEN_NEEDS } from "./clouds.ts";

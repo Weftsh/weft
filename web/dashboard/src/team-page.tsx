@@ -42,10 +42,7 @@ export function TeamPage() {
             <div className="grid gap-1">
               <h1 className="text-2xl font-semibold tracking-tight">Team</h1>
               <p className="text-sm text-muted-foreground">
-                Who may sign in, the tokens agents use, where events are sent,{" "}
-                {me.mails ? "where alerts are mailed, " : null}
-                {me.bills ? "every change made and the plan" : "and every change made"}. Your team&apos;s servers and
-                projects are its own: no other team sees them.
+                Your team&apos;s servers and projects are its own: no other team sees them.
               </p>
             </div>
             <TabLinks label="The team's pages" tabs={tabs} current={tab} />

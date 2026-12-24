@@ -33,15 +33,9 @@ pub fn serve_runtime(get: impl Fn(&str) -> Option<String>) -> Result<(), String>
     let socket = path("WEFT_RUNTIME_SOCKET", SOCKET);
     let service = RuntimeService::new(&home, crate::runtimes::CGROUPS, &data)?;
     let (limits, snapshots) = service.abilities();
-    match limits {
-        Ok(()) => eprintln!("apps run in containers, each held to its limits"),
-        Err(why) => eprintln!("apps run in containers held to no limits: {why}"),
-    }
-    match snapshots {
-        Ok(()) => eprintln!("frozen apps are snapshotted with CRIU, and woken where they were"),
-        Err(why) => eprintln!("frozen apps are stopped, and started afresh when woken: {why}"),
-    }
-    eprintln!("answering the agent of {} on {}", data.display(), socket.display());
+    say_limits(limits);
+    crate::runtimes::say_freezes(snapshots);
+    tracing::info!(path = %data.display(), socket = %socket.display(), "answering the agent");
     let service = Arc::new(service);
     let exe = std::env::current_exe().ok();
     let update = RuntimeUpdate::new(
@@ -64,9 +58,16 @@ pub fn serve_runtime(get: impl Fn(&str) -> Option<String>) -> Result<(), String>
             lasting("weft-update", move || follow(&update, &follows), leave)
                 .map_err(|e| format!("cannot start the thread that follows the agent's release: {e}"))?;
         }
-        Err(why) => eprintln!("this runtime service does not update itself: {why}"),
+        Err(why) => tracing::warn!(error = why, "this runtime service does not update itself"),
     }
     service.serve(&socket)
+}
+
+fn say_limits(limits: Result<(), String>) {
+    match limits {
+        Ok(()) => tracing::info!("apps run in containers, each held to its limits"),
+        Err(why) => tracing::warn!(error = why, "apps run in containers held to no limits"),
+    }
 }
 
 /// Moves the service to each release the agent moves to: once it has its own copy, it waits for the calls under way
@@ -77,12 +78,12 @@ fn follow(update: &RuntimeUpdate, service: &RuntimeService) {
             None => LOOK_EVERY,
             Some(version) => match update.take(&version) {
                 Ok(()) => {
-                    eprintln!("moving to {version}, the release the agent runs");
+                    tracing::info!(version, "moving to the release the agent runs");
                     let _quiet = service.quiet();
                     std::process::exit(0);
                 }
                 Err(why) => {
-                    eprintln!("cannot move to {version}, the release the agent runs: {why}");
+                    tracing::error!(version, error = why, "cannot move to the release the agent runs");
                     AFTER_FAILING
                 }
             },

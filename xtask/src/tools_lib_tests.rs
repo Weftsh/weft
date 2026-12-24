@@ -1,4 +1,5 @@
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use super::{DIRS, LINUX_ONLY, left_out_on_a_mac, shape};
@@ -62,6 +63,29 @@ fn catches_a_failing_tools_lib_test_script() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// The line that made `stack.sh` stop with `pid: unbound variable`, on a machine where bash named no job.
+#[test]
+fn only_stack_sh_waits_for_whichever_job_ends_next() {
+    let root = temp_dir("wait-n");
+    let line = r#"wait -n -p pid "${!job[@]}"; status=$?"#;
+    std::fs::create_dir_all(root.join("tools/walk")).unwrap();
+    std::fs::write(root.join("tools/factory/stack.sh"), format!("{line}\n")).unwrap();
+    std::fs::write(
+        root.join("tools/walk/named.sh"),
+        format!("# Not `{line}`\nwait \"$pid\" # nor wait -n\nwait\n"),
+    )
+    .unwrap();
+    assert_eq!(shape(&root), Vec::<String>::new());
+
+    std::fs::write(root.join("tools/walk/any.sh"), format!("true\n  {line}\n")).unwrap();
+    std::fs::write(root.join("tools/top.sh"), "sleep 1 & wait -p pid -fn || exit\n").unwrap();
+    let found = shape(&root);
+    assert_eq!(found.len(), 2, "{found:?}");
+    assert!(found[0].starts_with("tools/top.sh:1: `wait -n`"), "{found:?}");
+    assert!(found[1].starts_with("tools/walk/any.sh:2: `wait -n`"), "{found:?}");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 #[test]
 fn a_passing_tools_lib_test_script_is_silent() {
     let root = temp_dir("passing-test");
@@ -80,6 +104,54 @@ fn catches_a_failing_test_of_a_factory_script() {
     let found = shape(&root);
     assert_eq!(found.len(), 1, "{found:?}");
     assert!(found[0].contains("bad_test.py") && found[0].contains("deliberate failure"), "{found:?}");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// `usage_test.py`, started by the commit hook, wrote to the index of the commit being made, and `release_test.py`, which
+/// waited for git's English words, failed where git speaks Swedish.
+#[test]
+fn a_script_test_gets_what_is_named_and_nothing_else_of_its_caller() {
+    // No test may set a variable of its own process, so this one starts itself again as the caller.
+    if let Some(root) = std::env::var_os("WEFT_MADE_UP") {
+        assert_eq!(shape(Path::new(&root)), Vec::<String>::new());
+        return;
+    }
+    for (tmpdir, named) in [(true, "HOME LC_ALL PATH TMPDIR"), (false, "HOME LC_ALL PATH")] {
+        let root = temp_dir("caller");
+        // The names left out are those bash sets itself.
+        let script = format!(
+            "got=$(compgen -e | grep -vxE 'PWD|OLDPWD|SHLVL|_' | LC_ALL=C sort | xargs)\n\
+             echo \"it got: $got\"\n[ \"$got\" = '{named}' ] && [ \"$LC_ALL\" = C ]\n"
+        );
+        std::fs::write(root.join("tools/lib/sees_test.sh"), script).unwrap();
+        let name = "tools_lib::tests::a_script_test_gets_what_is_named_and_nothing_else_of_its_caller";
+        let mut caller = Command::new(std::env::current_exe().unwrap());
+        caller.args(["--exact", name]).env("WEFT_MADE_UP", &root).env("LANG", "sv_SE.UTF-8");
+        caller.env("GIT_INDEX_FILE", root.join("index")).env("HOME", &root).env_remove("TMPDIR");
+        if tmpdir {
+            caller.env("TMPDIR", &root);
+        }
+        let ran = caller.output().unwrap();
+        let said = String::from_utf8_lossy(&ran.stdout).into_owned() + &String::from_utf8_lossy(&ran.stderr);
+        assert!(ran.status.success() && said.contains("1 passed"), "{said}");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+}
+
+#[test]
+fn a_failing_script_test_says_how_to_run_it_the_same_way_by_hand() {
+    let root = temp_dir("by-hand");
+    std::fs::write(root.join("tools/factory/bad_test.py"), "import sys\nsys.exit(f'as {sys.argv}')\n")
+        .unwrap();
+    let found = shape(&root).concat();
+    let by_hand = found.lines().map(str::trim).find(|line| line.starts_with("env -i ")).expect(&found);
+    assert!(by_hand.starts_with("env -i PATH=\"$PATH\" "), "{by_hand}");
+    assert!(by_hand.ends_with(" LC_ALL=C python3 -B tools/factory/bad_test.py"), "{by_hand}");
+    // In a language that is there: bash warns of one that is not before it runs anything.
+    let mut shell = Command::new("bash");
+    let ran = shell.args(["-c", by_hand]).env("LC_ALL", "C").current_dir(&root).output().unwrap();
+    let said = String::from_utf8_lossy(&ran.stderr);
+    assert!(said.starts_with("as [") && found.contains(said.trim()), "{said}\n{found}");
     let _ = std::fs::remove_dir_all(&root);
 }
 

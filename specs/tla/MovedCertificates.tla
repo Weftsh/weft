@@ -16,6 +16,12 @@
 (* that is told anything has read a table from after the lead, and every   *)
 (* resolver has forgotten what the names said before they moved.           *)
 (*                                                                         *)
+(* New takes the channel only from the routers whose keys its table lists, *)
+(* and refuses any other once the request is on its way: the visitor is    *)
+(* then told that New is not answering. So its table lists Old from the    *)
+(* booking on, as Old may read the switch before New does, until the move  *)
+(* is over. A server that holds the edge address is always listed.         *)
+(*                                                                         *)
 (* A challenge, from the authority or from anybody who opens its path,     *)
 (* goes the way a visitor goes, and from Old on to New. New answers it or  *)
 (* says it cannot. As the holder it passes on what comes from outside      *)
@@ -46,6 +52,8 @@
 (* a names pass records by a lead it reads after it has published.         *)
 (* "bounced": New passes a challenge it cannot answer back to Old.         *)
 (* "unnamed": a word of Old's that names nothing leads the move at once.   *)
+(* "unlisted": New's table lists Old from the switch on, not before,       *)
+(* unless New holds the edge address.                                      *)
 (*                                                                         *)
 (* Left out: the steps before the switch, a cancelled move, New's start    *)
 (* and its death (`Moves.tla`); the times between refused orders           *)
@@ -261,9 +269,15 @@ TypeOK ==
 EndsWhereCertified ==
     old = "calls" /\ ~day => \A door \in Doors : EndsAt(door) = Old \/ (EndsAt(door) = New /\ cert)
 
-\* A server knows the app while its table has it: Old until the move is over, New from the booking on.
+\* New's router takes what Old's sends on over the channel: New's table lists Old's key.
+ListsOld ==
+    \/ table[New] \in {"switched", "led"} \/ edge = Old
+    \/ table[New] = "booked" /\ (Mode # "unlisted" \/ edge = New)
+
+\* A server knows the app while its table has it: Old until the move is over, though from the switch on only to send
+\* its visitors on to a New that takes them, and New from the booking on.
 Knows(s) == CASE s = Old -> table[Old] \in {"none", "booked"}
-                              \/ (table[Old] \in {"switched", "led"} /\ table[New] # "none")
+                              \/ (table[Old] \in {"switched", "led"} /\ ListsOld)
               [] s = New -> table[New] # "none"
               [] OTHER -> FALSE
 

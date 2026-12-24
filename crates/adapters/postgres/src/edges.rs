@@ -22,8 +22,9 @@ macro_rules! edge_columns {
          names_left, routes"
     };
 }
+pub(crate) use edge_columns;
 
-type EdgeRow = (
+pub(crate) type EdgeRow = (
     String,
     String,
     String,
@@ -40,7 +41,7 @@ type EdgeRow = (
 
 type Tx = sqlx::Transaction<'static, sqlx::Postgres>;
 
-fn edge(
+pub(crate) fn edge(
     (team, cloud, address_id, address, region, holder, standby, revision, since, ending, names_left, routes): EdgeRow,
 ) -> Result<EdgeRecord, ServerStoreError> {
     let bad = |e: &dyn std::fmt::Display| unavailable(corrupt("edges", e));

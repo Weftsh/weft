@@ -44,9 +44,12 @@ mod readme_status;
 mod rule_pack;
 mod rust_tests;
 mod scan;
+mod scenarios;
 mod secret_shapes;
 mod security;
 mod semgrep;
+mod shake;
+mod shake_loops;
 mod site;
 mod site_buttons;
 mod site_cli;
@@ -80,10 +83,14 @@ cargo xtask <command>
   check        the static checks only, no compiling: architecture, file sizes, crate map, secrets, the Rust rule pack
   pre-commit   formatting, the static checks, clippy, and the web lint when a web file is staged: what the git hook runs
   map          print the crate map in full; `map --write` rewrites the short one in CLAUDE.md
+  scenarios    each scenario of specs/features that the change since --base (default origin/main) adds or edits, as
+               `file:line name`; one that neither weft-features nor the dashboard's tests run is said on stderr
   specs        model-check every TLA+ spec in specs/tla (needs Java)
   coverage     each gated crate's own tests measured and held to its layer's floor; name crates to measure only them
   mutants      the domain's mutation score, held to 70% (hours: `--shard k/n` runs a part, `--judge dir...` judges parts)
   semgrep      Weft's Semgrep rules against their fixtures, then every file (needs .semgrep/requirements.txt's release)
+  shake        the Rust tests the change since --base (default origin/main) adds or edits, or the one `--test <name>`,
+               ten runs each beside loops that want every processor: which of them fail on a busy machine
   fuzz         every fuzz target under cargo-fuzz, five minutes each (`--time s`, or name targets; needs the pinned nightly)
   leave-behind takes every file with what looks like a credential out of the folder a failed CI job leaves as an
                artifact, and says which
@@ -118,9 +125,12 @@ fn main() -> ExitCode {
         }
         Some("pre-commit") => gates::pre_commit(&root),
         Some("map") => map::run(&root, args.get(1).is_some_and(|flag| flag == "--write")),
+        Some("scenarios") => scenarios::run(&root, flag(&args, "--base").unwrap_or("origin/main")),
         Some("specs") => gates::specs(&root, gates::Mode::Ci),
         Some("coverage") => coverage::standalone(&root, args.get(1..).unwrap_or_default()),
         Some("mutants") => mutants::run(&root, args.get(1..).unwrap_or_default()),
+        Some("shake") => shake::run(&root, args.get(1..).unwrap_or_default()),
+        Some(shake_loops::COMMAND) => shake_loops::turn(args.get(1).map(String::as_str)),
         Some("fuzz") => fuzz::run(&root, args.get(1..).unwrap_or_default()),
         Some("build-time") => build_time::run(&root, args.get(1..).unwrap_or_default()),
         Some("leave-behind") => leave_behind::clean(&root, args.get(1).map(String::as_str)),
@@ -156,7 +166,8 @@ fn plan(root: &Path, base: Option<&str>, event: Option<&str>) -> Result {
     if let Some(change) = changelog::Change::of_event(event) {
         changelog::hold(root, change)?;
     }
-    for (name, value) in legs::outputs(root, &affected::plan_since(root, base)?)? {
+    let shake = shake::wanted(root, event)?;
+    for (name, value) in legs::outputs(root, &affected::plan_since(root, base)?, shake)? {
         println!("{name}={value}");
     }
     Ok(())
