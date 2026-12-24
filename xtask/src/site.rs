@@ -79,9 +79,7 @@ pub(crate) fn gate(root: &Path, mode: Mode, pages: &Pages) -> Result {
     match pages {
         Pages::Every => pnpm(&site, &["run", "lighthouse"], &env),
         Pages::Only(pages) if pages.is_empty() => {
-            println!(
-                "Lighthouse: no page this change can move (no page Lighthouse measures is built from it)"
-            );
+            println!("Lighthouse: none of the pages it measures is built from what changed");
             Ok(())
         }
         Pages::Only(pages) => {
