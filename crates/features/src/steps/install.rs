@@ -19,11 +19,12 @@ const CENTOS: &str = "PRETTY_NAME=\"CentOS Linux 7 (Core)\"\nVERSION_ID=\"7\"\nI
 const JAMMY: &str = "PRETTY_NAME=\"Ubuntu 22.04.5 LTS\"\nVERSION_ID=\"22.04\"\nID=ubuntu\n";
 const BOOKWORM: &str = "PRETTY_NAME=\"Debian GNU/Linux 12 (bookworm)\"\nVERSION_ID=\"12\"\nID=debian\n";
 
-/// The public key the scenario's `weft servers connect` printed.
+/// The public key the scenario's last `weft servers connect` printed.
 pub(crate) fn printed_key(world: &Weft) -> String {
     world
         .history
         .iter()
+        .rev()
         .filter(|(command, _)| command.contains("servers connect"))
         .find_map(|(_, outcome)| {
             let start = outcome.stdout.find("ssh-ed25519 ")?;

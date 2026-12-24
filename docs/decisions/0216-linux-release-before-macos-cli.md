@@ -31,6 +31,15 @@ macOS runners, while keeping signing and checksums sound? And which macOS CLI ta
   one, then uploads the new. The first form of this decision extended `SHA256SUMS`, signed it again and replaced both
   on the live release, minutes after its publish, when agents are fetching. Nothing an agent reads changes now once it
   is out.
+- **Until the Mac build is there, a Mac gets the release before** (added 2026-12-24, #527). 0.1.13 had no Mac build for
+  three hours, since `macos-latest` had no runner, and the documented command failed on every Mac meanwhile. `latest`
+  still moves with the Linux files: holding it back would hold back Linux and `self-host.sh` too. Instead `pack` writes
+  into `install.sh` the highest release below this one that has all three Mac files, and the script takes that one,
+  checked as any other, when its own archive is not there (a 404), nobody set `WEFT_VERSION`, and in no other case. So
+  whoever can hide a file can hold a Mac at that one release, signed by Weft, and at no other.
+- **A Mac build that did not come is reported, not tried again** (added 2026-12-24, #527). `mac-report` opens an issue
+  with the command that starts the failed jobs again, and closes it once a later attempt added the files. With the line
+  above a late Mac build stops nobody, and a report needs no right to start runs.
 - **Held by xtask.** `cargo xtask check` refuses a `release.yml` whose `publish` waits on a macOS job, or that
   lacks `build-linux` / `build-macos` / `publish-macos` in that shape, and any workflow with `--clobber` or
   `gh release delete` in it: without them `gh` itself refuses a name that is out (see

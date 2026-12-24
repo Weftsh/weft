@@ -259,6 +259,8 @@ mod runs_tests;
 #[cfg(test)]
 mod scope_attack_tests;
 #[cfg(test)]
+mod server_list_teams_tests;
+#[cfg(test)]
 mod server_list_tests;
 #[cfg(test)]
 mod smoke_tests;
@@ -266,6 +268,8 @@ mod smoke_tests;
 mod spreads_tests;
 #[cfg(test)]
 mod standing_in_tests;
+#[cfg(test)]
+mod standing_tests;
 #[cfg(test)]
 mod uploads_tests;
 #[cfg(test)]

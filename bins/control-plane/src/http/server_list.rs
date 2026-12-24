@@ -10,8 +10,8 @@ use axum::Json;
 use axum::extract::State;
 use weft_contracts::{DomainView, MoveView, RoomView, ServerView};
 use weft_domain::{
-    CloudServer, Connection, EnvTarget, Move, Project, Room, ServerConnection, ServerId, ServerRecord,
-    SpreadPhase, Standing, TeamId,
+    CloudServer, Connection, EnvTarget, Move, Project, ProjectId, Room, ServerConnection, ServerId,
+    ServerRecord, SpreadPhase, Standing, TeamId,
 };
 use weft_ports::{Clock, MoveStore, ProjectStore, ServerStore, SpreadStore};
 
@@ -61,11 +61,17 @@ struct Held {
     forwards: Vec<DomainView>,
 }
 
-async fn held<S: Stores>(state: &AppState<S>, team: &TeamId) -> Result<BTreeMap<ServerId, Held>, Failure> {
-    let spreads = state.servers.spreads().await.map_err(unavailable)?;
-    let placements = state.servers.placements().await.map_err(unavailable)?;
+/// What each of `team`'s `servers` holds, read from its own rows alone.
+async fn held<S: Stores>(
+    state: &AppState<S>,
+    team: &TeamId,
+    servers: &[ServerRecord],
+) -> Result<BTreeMap<ServerId, Held>, Failure> {
     let projects = state.projects.list(team).await.map_err(unavailable)?;
-    let moving = state.servers.moving().await.map_err(unavailable)?;
+    let ids: Vec<ProjectId> = projects.iter().map(|p| p.id.clone()).collect();
+    let spreads = state.servers.spreads_of(&ids).await.map_err(unavailable)?;
+    let placements = state.servers.placements_of(&ids).await.map_err(unavailable)?;
+    let moving = state.servers.moving_in(team).await.map_err(unavailable)?;
     let mut held: BTreeMap<ServerId, Held> = BTreeMap::new();
     for placement in &placements {
         let Some(project) = projects.iter().find(|p| p.id == placement.project) else { continue };
@@ -74,7 +80,7 @@ async fn held<S: Stores>(state: &AppState<S>, team: &TeamId) -> Result<BTreeMap<
         entry.reserved_mb += placement.memory_mb;
     }
     // A production spread across the team's servers is under each of them too, by its home (decision 0178).
-    for spread in spreads.iter().filter(|s| &s.team == team && s.phase.runs()) {
+    for spread in spreads.iter().filter(|s| s.phase.runs()) {
         let Some(project) = projects.iter().find(|p| p.id == spread.project) else { continue };
         let home =
             placements.iter().find(|p| p.project == spread.project && p.environment == EnvTarget::Production);
@@ -83,7 +89,7 @@ async fn held<S: Stores>(state: &AppState<S>, team: &TeamId) -> Result<BTreeMap<
         entry.apps.push(spread_name(project, &home.server, spread.phase));
         entry.reserved_mb += spread.memory_mb;
     }
-    for moved in moving.iter().filter(|m| &m.team == team) {
+    for moved in &moving {
         let Some(view) = move_view(&projects, moved) else { continue };
         let target = held.entry(moved.to.clone()).or_default();
         if moved.phase.holds_room() {
@@ -92,7 +98,7 @@ async fn held<S: Stores>(state: &AppState<S>, team: &TeamId) -> Result<BTreeMap<
         target.moving.push(view.clone());
         held.entry(moved.from.clone()).or_default().moving.push(view);
     }
-    for (server, domains) in forwarded(state, team).await? {
+    for (server, domains) in forwarded(state, team, &projects, servers, &placements).await? {
         held.entry(server).or_default().forwards = domains;
     }
     Ok(held)
@@ -109,24 +115,25 @@ pub(super) async fn list<S: Stores>(
 
 /// Every server of `team` as `servers.list` shows it, by id.
 pub(super) async fn views<S: Stores>(state: &AppState<S>, team: &TeamId) -> Result<Vec<ServerView>, Failure> {
-    let servers = state.servers().list(team).await.map_err(unavailable)?;
-    let mut held = held(state, team).await?;
+    let servers = state.servers.list(team).await.map_err(unavailable)?;
+    let mut held = held(state, team, &servers).await?;
     let connections = state.servers.connections(team).await.map_err(unavailable)?;
     let ssh = |id: &ServerId| connections.iter().find(|c| c.id == *id);
-    let mut states =
-        super::app_states::states_of(&super::app_states::fresh(state, team).await?, state.clock.now());
+    let words = super::app_states::fresh_among(state, team, &servers).await?;
+    let now = state.clock.now();
+    let mut states = super::app_states::states_of(&words, now);
     let mut hygiene = super::hygiene::fresh(state, team).await?;
     let mut views: Vec<ServerView> = servers
         .iter()
-        .map(|(record, connection)| {
-            let mut view =
-                of_record(record, *connection, ssh(&record.id), held.remove(&record.id).unwrap_or_default());
+        .map(|record| {
+            let held = held.remove(&record.id).unwrap_or_default();
+            let mut view = of_record(record, record.connection(now), ssh(&record.id), held);
             view.states = states.remove(&view.id);
             view.hygiene = hygiene.remove(&record.id).filter(|_| record.standing != Standing::Retired);
             view
         })
         .collect();
-    views.extend(connections.iter().filter(|c| servers.iter().all(|(r, _)| r.id != c.id)).map(not_installed));
+    views.extend(connections.iter().filter(|c| servers.iter().all(|r| r.id != c.id)).map(not_installed));
     // Servers made in a cloud account are installing themselves until their agent calls.
     let made = state
         .clouds(team)
@@ -134,7 +141,7 @@ pub(super) async fn views<S: Stores>(state: &AppState<S>, team: &TeamId) -> Resu
         .await
         .map(|accounts| accounts.into_iter().flat_map(|(_, s)| s).collect());
     let made: Vec<CloudServer> = made.unwrap_or_default();
-    views.extend(made.iter().filter(|c| servers.iter().all(|(r, _)| r.id != c.id)).map(provisioning));
+    views.extend(made.iter().filter(|c| servers.iter().all(|r| r.id != c.id)).map(provisioning));
     views.sort_by(|a, b| a.id.cmp(&b.id));
     Ok(views)
 }
@@ -182,6 +189,7 @@ fn of_record(
         add_key: None,
         install_command: None,
         ssh_key: ssh.map(key_held),
+        keeps_ssh_key: ssh.and_then(key_kept),
         moving: held.moving,
         forwards: held.forwards,
         states: None,
@@ -225,6 +233,7 @@ fn not_installed(c: &ServerConnection) -> ServerView {
         add_key: add_key(c),
         install_command: install_command(c),
         ssh_key: Some(key_held(c)),
+        keeps_ssh_key: key_kept(c),
         moving: Vec::new(),
         forwards: Vec::new(),
         states: None,
@@ -254,6 +263,7 @@ fn provisioning(c: &CloudServer) -> ServerView {
         add_key: None,
         install_command: None,
         ssh_key: None,
+        keeps_ssh_key: None,
         moving: Vec::new(),
         forwards: Vec::new(),
         states: None,
@@ -290,4 +300,9 @@ fn provision_view(
 /// `held` while Weft holds a key for a server connected over SSH, `revoked` once it holds none.
 fn key_held(connection: &ServerConnection) -> String {
     if connection.key.is_some() { "held" } else { "revoked" }.to_owned()
+}
+
+/// Whether its team wants the key kept, while Weft holds one.
+fn key_kept(connection: &ServerConnection) -> Option<bool> {
+    connection.key.as_ref().map(|_| connection.keep_key)
 }

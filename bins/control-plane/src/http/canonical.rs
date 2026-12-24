@@ -14,20 +14,25 @@ use crate::state::{AppState, Stores};
 
 /// For each of `projects` that is public and has a verified custom domain, that domain: the shortest verified one,
 /// then the first by name. A private project has no public address (decision 0167), and where custom domains are not
-/// checked none can be known verified, so neither is named here.
+/// checked none can be known verified, so neither is named here. All of `projects` are one team's, and where they are
+/// reached is read once.
 pub(crate) async fn verified_domains<S: Stores>(
     state: &AppState<S>,
     projects: &[Project],
 ) -> Result<BTreeMap<ProjectId, String>, Failure> {
     let Some(checks) = &state.domain_checks else { return Ok(BTreeMap::new()) };
     let public: Vec<&Project> = projects.iter().filter(|p| !p.access.private).collect();
-    if public.is_empty() {
-        return Ok(BTreeMap::new());
-    }
+    let Some(team) = public.first().map(|project| &project.team) else { return Ok(BTreeMap::new()) };
     let ids: Vec<ProjectId> = public.iter().map(|p| p.id.clone()).collect();
     let domains = state.custom_domains.of_projects(&ids).await.map_err(unavailable)?;
+    let with_own: Vec<ProjectId> =
+        ids.into_iter().filter(|id| domains.iter().any(|(_, of)| of == id)).collect();
+    if with_own.is_empty() {
+        return Ok(BTreeMap::new());
+    }
     let now = state.clock.now();
     let records = state.domain_records();
+    let reached = records.reached(team, &with_own).await.map_err(unavailable)?;
     let mut found = BTreeMap::new();
     for project in public {
         let own: Vec<_> =
@@ -35,8 +40,8 @@ pub(crate) async fn verified_domains<S: Stores>(
         if own.is_empty() {
             continue;
         }
-        let (host, reached) = records.production(project, now).await.map_err(unavailable)?;
-        let statuses = checks.statuses(&project.team, &own, &host, &reached, now, false).await;
+        let (host, at) = (records.host(project), reached.production(&project.id, now));
+        let statuses = checks.statuses(team, &own, &host, &at, now, false).await;
         let verified = own.iter().zip(&statuses).map(|(domain, status)| (domain, status.verified()));
         if let Some(domain) = canonical_domain(verified) {
             found.insert(project.id.clone(), domain.to_owned());

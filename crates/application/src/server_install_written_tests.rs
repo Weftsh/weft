@@ -31,11 +31,19 @@ struct Watched<'a> {
     wrote: Mutex<Vec<Wrote>>,
     meanwhile: Mutex<Option<Change>>,
     down: (bool, bool),
+    /// Whether its installs say to keep the key.
+    keep: bool,
 }
 
 impl<'a> Watched<'a> {
     fn new(world: &'a World) -> Self {
-        Self { world, wrote: Mutex::default(), meanwhile: Mutex::default(), down: (false, false) }
+        Self {
+            world,
+            wrote: Mutex::default(),
+            meanwhile: Mutex::default(),
+            down: (false, false),
+            keep: false,
+        }
     }
 
     fn meanwhile(world: &'a World, change: impl FnOnce(&World) + Send + 'static) -> Self {
@@ -45,7 +53,12 @@ impl<'a> Watched<'a> {
     fn install_with(&self, password: Option<&str>) -> Result<Installed, InstallError> {
         let World { store, sealer, servers, clock, .. } = self.world;
         let install = Install { store, installs: self, sealer, shell: servers, clock };
-        block_on(install.install(self.world.connection.id.as_str(), &self.world.release(), password))
+        block_on(install.install(
+            self.world.connection.id.as_str(),
+            &self.world.release(),
+            password,
+            self.keep,
+        ))
     }
 
     fn install(&self) -> Result<Installed, InstallError> {
@@ -120,6 +133,18 @@ fn swap_key(world: &World) {
     let (team, seen) = (TeamId::first(), held(world));
     let swap = world.store.swap_key(&team, &world.connection.id, KeySeen::Key(&seen), Some(new));
     assert!(block_on(swap).unwrap());
+}
+
+/// So a turn that gives keys up while the install runs, or after one that failed, finds the choice there.
+#[test]
+fn a_choice_to_keep_the_key_is_written_down_as_the_install_begins() {
+    for script in [0, 22] {
+        let world = world(UBUNTU, (script, "what the script said"));
+        let watched = Watched { keep: true, ..Watched::new(&world) };
+        assert_eq!(watched.install().is_ok(), script == 0);
+        let began = Wrote::Began { stamp: 1, key: held(&world), keep: true, at: world.clock.now(), sent: 0 };
+        assert_eq!(watched.wrote().first(), Some(&began));
+    }
 }
 
 #[test]
@@ -246,7 +271,10 @@ impl RemoteShell for During<'_> {
     ) -> Result<Ran, RemoteError> {
         if command == INSTALL_COMMAND {
             let server = self.first.connection.id.as_str();
-            self.second.install(server, &self.first.release(), None).await.expect("the second install");
+            self.second
+                .install(server, &self.first.release(), None, false)
+                .await
+                .expect("the second install");
         }
         self.first.servers.run(on, command, stdin, limit).await
     }
@@ -260,7 +288,7 @@ fn two_installs_at_once_both_run_each_written_down_by_its_own_stamp() {
     let second = Install { store, installs: &watched, sealer, shell: servers, clock };
     let during = During { first: &world, second };
     let first = Install { store, installs: &watched, sealer, shell: &during, clock };
-    block_on(first.install(world.connection.id.as_str(), &world.release(), None)).unwrap();
+    block_on(first.install(world.connection.id.as_str(), &world.release(), None, false)).unwrap();
     let ends =
         [Wrote::Ended { stamp: 2, worked: true, sent: 3 }, Wrote::Ended { stamp: 1, worked: true, sent: 4 }];
     let second = Wrote::Began { stamp: 2, key: held(&world), keep: false, at: world.clock.now(), sent: 1 };

@@ -2,12 +2,15 @@
 //! plane, with the server and its `authorized_keys` in memory (decision 0070).
 
 use cucumber::{given, then, when};
+use http_body_util::BodyExt;
+use tower::ServiceExt;
+use weft_contracts::ServerConnected;
 use weft_domain::{ServerId, TeamId};
 use weft_ports::ServerStore;
 
 use super::install::{UBUNTU, add_server, printed_key};
 use super::projects::{weft, weft_piped};
-use crate::world::{TOKEN, Weft};
+use crate::world::{Outcome, TOKEN, Weft};
 
 /// deploy's own key, which nothing Weft does may touch.
 const OWN: &str = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDeployOwnKey deploy@laptop";
@@ -31,6 +34,25 @@ async fn held(world: &Weft, server: &str) -> Option<String> {
 #[given(regex = r"^deploy has a key of their own on the server at (\S+)$")]
 fn own_key(world: &mut Weft, host: String) {
     world.ssh.as_ref().unwrap().authorize(&host, "deploy", OWN);
+}
+
+/// `keep_key: false`, which the CLI has no flag for. The key made is the one a `weft servers connect` would print.
+#[given(regex = r"^a program connected (\S+) as deploy, saying that Weft need not keep its key$")]
+async fn connected_not_kept(world: &mut Weft, host: String) {
+    let state = *world.control_plane.clone().expect("the control plane is not running");
+    let asked = serde_json::json!({"host": host, "user": "deploy", "keep_key": false});
+    let request = axum::http::Request::post("/v1/servers")
+        .header("authorization", format!("Bearer {TOKEN}"))
+        .header("content-type", "application/json")
+        .body(axum::body::Body::from(asked.to_string()))
+        .unwrap();
+    let response = weft_control_plane::router(state).oneshot(request).await.unwrap();
+    let status = response.status();
+    let body = response.into_body().collect().await.unwrap().to_bytes();
+    assert_eq!(status, 201, "{}", String::from_utf8_lossy(&body));
+    let made: ServerConnected = serde_json::from_slice(&body).unwrap();
+    let outcome = Outcome { code: 0, stdout: made.public_key, stderr: String::new() };
+    world.history.push((format!("servers connect {host}"), outcome));
 }
 
 #[given(regex = r"^the server at (\S+) no longer lets in Weft's key$")]

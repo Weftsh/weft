@@ -208,7 +208,7 @@ impl Changes {
         if let Some(feed) = &self.feed
             && let Err(error) = feed.announce(team).await
         {
-            eprintln!("could not tell the other control planes of a change: {error}");
+            tracing::warn!(%error, "could not tell the other control planes of a change");
         }
     }
 }

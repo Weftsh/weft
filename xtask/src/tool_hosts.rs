@@ -4,6 +4,9 @@
 
 use std::path::{Path, PathBuf};
 
+#[path = "tool_hosts_docs.rs"]
+mod docs;
+
 /// Files under `tools/` the check reads.
 const ROOT: &str = "tools";
 
@@ -13,8 +16,15 @@ const ALLOWED_LABELS: &[&str] = &[
     "www", // platform-zone record the e2e Route 53 stand-in keeps for the operator
 ];
 
-/// Scans `tools/` for hardcoded unscoped customer-app hosts.
+/// Scans `tools/` for hardcoded unscoped customer-app hosts, and what tells people an app's address for the form
+/// without a scope.
 pub(crate) fn shape(root: &Path) -> Vec<String> {
+    let mut problems = in_tools(root);
+    problems.extend(docs::shape(root));
+    problems
+}
+
+fn in_tools(root: &Path) -> Vec<String> {
     let dir = root.join(ROOT);
     let files = match collect_files(&dir) {
         Ok(files) => files,

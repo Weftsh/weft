@@ -3,13 +3,16 @@
 // One operation's answer, read when a page opens and again on `reload()`: what it answered, or why it refused.
 // Answers are kept while the dashboard is open, so a page seen before draws its last answer at once and reads again
 // behind it; a read already on its way (a page's preload, another component's) is shared, never sent twice
-// (decision 0042, "Fast by construction").
+// (decision 0042, "Fast by construction"). They go, with all that shows, once any call's answer says that the session
+// acts for another team, for none, or is over (`whose.ts`).
 
-import { ApiError, call, type Inputs, type SessionOperationId } from "@weft/sdk";
+import { ApiError, call, DROPPED, type Inputs, type SessionOperationId, type Watch, watchCalls } from "@weft/sdk";
 import type { Outputs } from "@weft/sdk";
 import { useCallback, useEffect, useEffectEvent, useState } from "react";
 
 import { report } from "../errors/client-errors.ts";
+import { markNow } from "./mark.ts";
+import { arrived, looked, type Tab } from "./whose.ts";
 import { GIVE_UP_MS } from "./within.ts";
 
 /** An answer, and when it came. */
@@ -40,7 +43,8 @@ function isConnectionFailure(error: ApiError): boolean {
 /** An `ApiError` for whatever a call threw: the API's refusal, or the network's failure in words. */
 export function asApiError(error: unknown): ApiError {
   if (error instanceof ApiError) {
-    if (isConnectionFailure(error)) report(error);
+    // A dropped answer is no failure: whoever asked for it is gone from the page.
+    if (error.code !== DROPPED && isConnectionFailure(error)) report(error);
     return error;
   }
   const unavailable = new ApiError(
@@ -80,11 +84,63 @@ function keyOf(id: SessionOperationId, inputs: unknown): string {
   return `${id} ${JSON.stringify(inputs)}`;
 }
 
+let tab: Tab = { mark: markNow(), began: 0 };
+/** How many questions were asked, of any operation. */
+let asked = 0;
+const frames = new Set<() => void>();
+
+/** How many times this tab began afresh. What was drawn before the last time is of another team or sign-in. */
+export function began(): number {
+  return tab.began;
+}
+
+/** Runs `frame` each time the tab begins afresh; returns a function that stops it. */
+export function onBeganAfresh(frame: () => void): () => void {
+  frames.add(frame);
+  return () => {
+    frames.delete(frame);
+  };
+}
+
+function become(now: Tab): void {
+  const afresh = now.began !== tab.began;
+  tab = now;
+  if (!afresh) return;
+  kept.clear();
+  for (const frame of frames) frame();
+}
+
+/** Asks who is signed in, as an operation was refused for want of a session: that answer decides. One on its way may
+ * have been given before the session ended, so it is asked `again` after it. */
+function askWho(again = true): void {
+  const onItsWay = waitedSince("auth.whoami", {}) !== undefined;
+  read("auth.whoami", {}, "on-its-way").then(
+    () => onItsWay && again && askWho(false),
+    () => undefined,
+  );
+}
+
+/** Every call's question, and what its answer makes of the tab, a button's as much as a page's read. */
+const watch: Watch = (id) => {
+  become(looked(tab, markNow()));
+  asked += 1;
+  const question = { id, at: asked, under: tab.mark, began: tab.began };
+  return (answer) => {
+    const { tab: now, takes } = arrived(tab, question, answer, markNow());
+    become(now);
+    if (takes && answer.status === 401 && id !== "auth.whoami") askWho();
+    return takes;
+  };
+};
+watchCalls(watch);
+
 function keptWithTime<Id extends SessionOperationId>(id: Id, inputs: Inputs[Id]): Answered<Outputs[Id]> | undefined {
+  // Rule 4 in specs/README.md: what is kept is drawn under the mark it was kept under, and without one not at all.
+  if (tab.mark === undefined || tab.mark !== markNow()) return undefined;
   return kept.get(keyOf(id, inputs))?.answered as Answered<Outputs[Id]> | undefined;
 }
 
-/** The answer kept for a read, if one came. */
+/** The answer kept for a read, if one came and this browser is still signed in as it was then. */
 export function keptAnswer<Id extends SessionOperationId>(id: Id, inputs: Inputs[Id]): Outputs[Id] | undefined {
   return keptWithTime(id, inputs)?.data;
 }
@@ -112,7 +168,8 @@ function giveUpAfter(latest: Latest, ms: number, now: number): void {
 
 /**
  * Reads `id`, or shares a read of the same inputs as `sharing` allows, and keeps the newest read's answer. With
- * `withinMs`, a read that has not ended that long after it was sent fails, whether its page is still open or not.
+ * `withinMs`, a read that has not ended that long after it was sent fails, whether its page is still open or not. One
+ * whose answer is dropped is made again, unless the page began afresh since and its parts have read for themselves.
  */
 export function read<Id extends SessionOperationId>(
   id: Id,
@@ -120,6 +177,7 @@ export function read<Id extends SessionOperationId>(
   sharing: Sharing,
   withinMs?: number,
 ): Promise<Outputs[Id]> {
+  become(looked(tab, markNow()));
   const key = keyOf(id, inputs);
   const was = kept.get(key);
   const now = Date.now();
@@ -128,7 +186,23 @@ export function read<Id extends SessionOperationId>(
     return was.latest.answer as Promise<Outputs[Id]>;
   }
   const stop = new AbortController();
-  const answer = call(id, inputs, { signal: stop.signal });
+  const watched: Watch = (asking) => {
+    const arrives = watch(asking);
+    return (came) => {
+      const takes = arrives(came);
+      // The answer that had everything taken down is of the new team: whoever reads the same now shares it.
+      if (takes && !kept.has(key)) kept.set(key, { latest });
+      return takes;
+    };
+  };
+  const send = (): Promise<Outputs[Id]> => {
+    const since = tab.began;
+    return call(id, inputs, { signal: stop.signal, watch: watched }).catch((error: unknown) => {
+      if (error instanceof ApiError && error.code === DROPPED && since === tab.began) return send();
+      throw error;
+    });
+  };
+  const answer = send();
   const latest: Latest = { answer, at: now, since: waitedSince(id, inputs) ?? now, stop, settled: false };
   if (withinMs !== undefined) giveUpAfter(latest, withinMs, now);
   kept.set(key, { answered: was?.answered, latest });

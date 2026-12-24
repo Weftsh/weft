@@ -8,7 +8,8 @@ import { REQUEST_SCHEMA_HINT as DOCKERFILE_SCHEMA } from "./nextjs-dockerfile/sc
 
 const site = "https://weft.sh";
 
-function block(title: string, ui: string, schema: unknown, exampleReq: string, exampleRes: string): string {
+/** `note` is what a reader has to know of the example beyond its words, each line ended. */
+function block(title: string, ui: string, schema: unknown, exampleReq: string, exampleRes: string, note = ""): string {
   return `### POST ${site}${title}
 
 UI: ${site}${ui}
@@ -31,7 +32,7 @@ ${exampleReq}
 ${exampleRes}
 \`\`\`
 
-Validation errors are HTTP 400 with \`error\`, optional \`fields\`, and the same \`schema\` object.
+${note}Validation errors are HTTP 400 with \`error\`, optional \`fields\`, and the same \`schema\` object.
 Rate limits are HTTP 429 with \`Retry-After\`.
 `;
 }
@@ -150,12 +151,16 @@ X-Weft-Tool-Source: agent-api
   "domain": "www.shop.example.com",
   "apex": false,
   "recommended": {
-    "dns": { "type": "CNAME", "name": "www", "value": "<project>-<scope>.weft.cx" },
+    "dns": { "type": "CNAME", "name": "www.shop", "value": "<project>-<scope>.weft.cx" },
     "caa": [{ "tag": "issue", "value": "letsencrypt.org" }]
   },
   "looked_up": false,
   "source": "agent-api"
 }`,
+      `The value ends in the control plane's \`WEFT_PLATFORM_DOMAIN\`, which is \`weft.cx\` on the hosted Weft. A control plane
+that publishes no names in DNS answers an A record to \`<server-public-ip>\` instead.
+
+`,
     ),
     block(
       "/api/tools/nextjs-dockerfile",

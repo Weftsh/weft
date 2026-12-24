@@ -28,9 +28,9 @@ pub struct Waiting<'a> {
 /// made there that have not called in yet. Only those Weft made may be removed, and only they count against the
 /// account's limit. An app moving off a server counts as one of its apps
 /// until its move is over, and a pinned production that moved off it for as long as it forwards its domains, so
-/// the server is not destroyed while it still forwards (decision 0071); a server running a pinned production keeps
-/// its apps. A server the team's `edge` names, or whose address may lead visitors to it, is kept as well (decision
-/// 0086). A spread holds its room and counts as
+/// the server is not destroyed while it still forwards (decision 0071); a server running a pinned production, or
+/// an app with its only build there, keeps its apps. A server the team's `edge` names, or whose address may lead
+/// visitors to it, is kept as well (decision 0086). A spread holds its room and counts as
 /// one of its server's apps until it is gone (decision 0178), and a server takes spreads where it takes productions and
 /// its agent says it takes spreads. What each server is labelled for says which apps may move to it.
 pub fn pool_of(
@@ -45,7 +45,8 @@ pub fn pool_of(
     let Whereabouts { placements, moving, pinned, spreads, .. } = whereabouts;
     let keeps = |server: &ServerId| {
         placements.iter().any(|p| {
-            &p.server == server && p.environment == EnvTarget::Production && pinned.contains_key(&p.project)
+            let is_pinned = p.environment == EnvTarget::Production && pinned.contains_key(&p.project);
+            &p.server == server && (is_pinned || whereabouts.only_here(&p.project, p.environment))
         })
     };
     let online: Vec<ServerRecord> = records

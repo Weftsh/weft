@@ -1941,8 +1941,8 @@ the restart, had `main`: its build failed ("acme/legacy at main was not found: c
 App reads it if it is private"), and `weft projects update legacy --production-branch master` and a deploy put master
 live. The branch given wins over GitHub's (`legacy2` got `release`); `plain`, from a repository the installation did
 not cover, got `main`. With GitHub down, `offline` was made in 13 ms with `branch  main`, and the control plane's log
-said "acme/legacy: GitHub did not say its default branch, so production's is main: GitHub could not say: GitHub could
-not be reached".
+said "GitHub did not say the default branch, so production's is main", with `repo=acme/legacy` and `error=GitHub could not
+say: GitHub could not be reached`.
 
 Then in the dashboard, signed in as octocat through the GitHub stand-in, on `offline` (main, which acme/legacy does not
 have, and no deployments): Settings listed "Production branch" first with `main`. Saving `-x` was refused ("-x is not a
@@ -2948,11 +2948,11 @@ Pull request #7 had one comment, by `weft-e2e[bot]`, saying "Ready" at
 App's installation for a token that writes acme/shop's pull requests alone. Such a token reads no code here: the
 stand-in serves a private repository's git only to a token asked for its contents. `counter`, made from acme/counter
 (which the installation did not cover), with pull request #8 open from `feature/x`, got no comment, and the control
-plane logged "pull request comment for counter (acme/counter): Weft's GitHub App could not give a token for it (GitHub
-said: There is at least one repository that does not exist or is not accessible to the parent installation.):
-commenting nothing". Started again with `WEFT_GITHUB_TOKEN=stand-in` (and its environment otherwise as it was), a
-`pull_request` `synchronize` for #8 was commented by `weft-operator`, the log ending "commenting with WEFT_GITHUB_TOKEN
-instead", while #7's comment stayed one, by the App. With the App installed on acme again for `shop site counter`, the
+plane logged "Weft's GitHub App could not give a token for a pull request's comment", with `name=counter`,
+`repo=acme/counter`, `error=GitHub said: There is at least one repository that does not exist or is not accessible to the
+parent installation.` and `commenting="nothing"`. Started again with `WEFT_GITHUB_TOKEN=stand-in` (and its environment
+otherwise as it was), a `pull_request` `synchronize` for #8 was commented by `weft-operator`, the log ending
+`commenting="with WEFT_GITHUB_TOKEN instead"`, while #7's comment stayed one, by the App. With the App installed on acme again for `shop site counter`, the
 next update of #8 added a comment by `weft-e2e[bot]` beside the operator's, which the App may not edit, and the one
 after edited the App's, still two. `grep ghs_` over the control plane's and agent's logs finds nothing. Last run 6
 December 2026.

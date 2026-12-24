@@ -21,3 +21,4 @@ sdk/src/webhook-events.ts
 sdk/src/webhook-operations.ts
 sdk/src/operator-routes.ts
 sdk/src/clouds.ts
+sdk/src/hands-out.ts
