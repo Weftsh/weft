@@ -93,6 +93,7 @@ use it. `cargo xtask check` holds this table to what is there.
 | `merge.py` | The merger | On each pull request it claimed: `--act` to merge the commit it looked at or hand it on, `--to-fixer "why"` when it cannot repair it. Its last line says what to do next |
 | `pictures.py` | QA tester | When a change has something to look at: it makes the page of the before and after pictures, and lists the files to publish. The pictures lie in a folder outside the repository |
 | `stack.sh` | Builder, fixer, QA tester, and anybody who uses a change by hand | When the real programs are needed, in the background: `up` takes a machine to a running stack (`tools/e2e/`) and says when it is ready, `up --keep-data` puts the checkout's programs on the data that is there, as a migration is tested, `down` stops it |
+| `release.py` | Whoever releases | `due`, before anything else of a release (step 12 of `docs/working/flow.md`): whether one is due, from which commit, and what speaks against it. Its exit code is the answer: 0 yes, 1 no or it cannot say, 2 nothing to do yet. It needs all of `tools/`: see below |
 | `restart.py` | A workflow, `factory-restarts.yml`, whenever a CI run ends. No agent | An agent did not come: see below. By hand without `--act` it only says what it would do. It needs `claim.py` beside it |
 | `usage.py` | A hook at the end of every run. Every agent whose session has more than one repository | There no hook runs, so it is the last command of all, after the next label: see below. It records how many tokens the run used (decision 0249) |
 
@@ -102,6 +103,13 @@ reviewed, and all agents must claim by the same rules for a claim to hold. Each 
 ```sh
 git fetch -q origin main && dir=$(mktemp -d) && git show origin/main:tools/factory/claim.py > "$dir/claim.py"
 FACTORY_ACCOUNT=<the account the factory acts as> python3 "$dir/claim.py" --help
+```
+
+`release.py` uses `tools/lib/` too, so it takes a copy of the folder, and runs inside a checkout with its whole history:
+
+```sh
+git fetch -q origin main && dir=$(mktemp -d) && git archive origin/main tools | tar -x -C "$dir"
+python3 "$dir/tools/factory/release.py" Weftsh/weft due
 ```
 
 Claude Code reads a repository's hooks only in a cloud session that has that one repository. With a second one beside it,
