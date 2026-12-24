@@ -15,9 +15,10 @@ export function slugifyRepo(repo: string): string {
     .replace(/-{2,}/g, "-");
 }
 
-/** Calm preview of the free host a name will get once the project exists (scope is filled in on create). */
-export function futureHost(name: string): string | undefined {
+/** Calm preview of the free host a name will get once the project exists (scope is filled in on create), under the
+ * domain `whoami` said. None where it has not said one: a guess would name an address that never answers. */
+export function futureHost(name: string, appsDomain: string | undefined): string | undefined {
   const slug = name.trim().toLowerCase();
-  if (!slug) return undefined;
-  return `${slug}-…….weft.cx`;
+  if (!slug || !appsDomain) return undefined;
+  return `${slug}-…….${appsDomain}`;
 }

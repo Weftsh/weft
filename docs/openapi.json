@@ -5456,6 +5456,13 @@
               }
             ]
           },
+          "apps_domain": {
+            "description": "The domain this control plane's projects get their addresses under (`WEFT_PLATFORM_DOMAIN`): production answers at\n`<project>-<scope>.<domain>`. A control plane from before this said it leaves it out.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "bills": {
             "description": "True when this control plane bills each team for its plan (decision 0087): `weft billing` has one to show.",
             "type": "boolean"
