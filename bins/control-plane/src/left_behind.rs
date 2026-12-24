@@ -1,6 +1,7 @@
 //! Rows written for a project after it was deleted (decision 0193): a push's deploy, a variable set or a domain added
 //! that read the project just before it went. Every ten minutes they are deleted, for each project deleted within the
-//! last day. Every control plane runs it, and two at once delete each row once.
+//! last day. A placement, a move or a spread is never among them: the store refuses it. Every control plane runs this,
+//! and two at once delete each row once.
 
 use std::time::Duration;
 

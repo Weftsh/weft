@@ -16,6 +16,16 @@ mod invitations;
 type Members = BTreeMap<(TeamId, GitHubLogin), Member>;
 type Invitations = BTreeMap<(TeamId, GitHubLogin), Invitation>;
 
+/// A read a test can have fail while every other works (`MemoryAccounts::fail_read`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AccountRead {
+    Session,
+    Members,
+    Memberships,
+    Named,
+    Invited,
+}
+
 /// Members, sessions and tokens in memory. What takes more than one of its locks takes them in the order they are
 /// here.
 #[derive(Debug, Default)]
@@ -28,6 +38,7 @@ pub struct MemoryAccounts {
     named: Mutex<BTreeMap<(ProjectId, GitHubLogin), u64>>,
     failing: AtomicBool,
     failing_once: AtomicBool,
+    failing_read: Mutex<Option<AccountRead>>,
 }
 
 /// The teams `account` is on, the one it joined first first.
@@ -85,6 +96,20 @@ impl MemoryAccounts {
         self.failing_once.store(true, Ordering::SeqCst);
     }
 
+    /// Makes `read`, and no other, fail from now on; `None` lets every read work again.
+    pub fn fail_read(&self, read: impl Into<Option<AccountRead>>) {
+        *lock(&self.failing_read) = read.into();
+    }
+
+    fn read(&self, read: AccountRead) -> Result<(), AccountStoreError> {
+        if *lock(&self.failing_read) == Some(read) {
+            return Err(AccountStoreError::Unavailable(format!(
+                "the fake accounts were told to fail {read:?}"
+            )));
+        }
+        Ok(())
+    }
+
     fn reached(&self) -> Result<(), AccountStoreError> {
         if self.failing_once.swap(false, Ordering::SeqCst) || self.failing.load(Ordering::SeqCst) {
             return Err(AccountStoreError::Unavailable("the fake accounts were told to fail".to_owned()));
@@ -137,11 +162,13 @@ impl AccountStore for MemoryAccounts {
     }
 
     async fn members(&self, team: &TeamId) -> Result<Vec<Member>, AccountStoreError> {
+        self.read(AccountRead::Members)?;
         Ok(lock(&self.members).iter().filter(|((t, _), _)| t == team).map(|(_, m)| m.clone()).collect())
     }
 
     async fn memberships(&self, account: &GitHubAccount) -> Result<Vec<Membership>, AccountStoreError> {
         self.reached()?;
+        self.read(AccountRead::Memberships)?;
         Ok(on_teams(&lock(&self.members), account))
     }
 
@@ -168,6 +195,7 @@ impl AccountStore for MemoryAccounts {
         project: &ProjectId,
         account: &GitHubAccount,
     ) -> Result<bool, AccountStoreError> {
+        self.read(AccountRead::Named)?;
         let mut named = lock(&self.named);
         let key = (project.clone(), account.login().clone());
         Ok(*named.entry(key).or_insert_with(|| account.id()) == account.id())
@@ -191,6 +219,7 @@ impl AccountStore for MemoryAccounts {
     }
 
     async fn session(&self, digest: &str) -> Result<Option<SignedIn>, AccountStoreError> {
+        self.read(AccountRead::Session)?;
         Ok(lock(&self.sessions).get(digest).cloned())
     }
 

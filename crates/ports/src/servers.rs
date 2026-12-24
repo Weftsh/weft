@@ -41,7 +41,8 @@ pub enum ServerStoreError {
 ///   `memory_mb` beside what is placed on it, the moves booked onto it hold and is spread on it (room for anything while
 ///   its agent has not said its memory), all judged in one step, and returns the placement the app has afterwards,
 ///   whichever won, or `None` if it has none. `place_regardless` does the same but for the room, for an app that
-///   nothing but that server can run.
+///   nothing but that server can run. Nothing is placed for a project that was deleted (`specs/tla/GoneProject.tla`),
+///   nor is a move of it booked (`MoveStore`) or a spread of it started (`SpreadStore`), whoever read it before.
 ///   `placements` lists them all, by project, then environment by name, and `placements_of` those of them that are
 ///   of one of `projects`.
 /// - `stand` and `retire` are the autoscaler's compare-and-sets (`specs/tla/Autoscaler.tla`): `stand` moves a

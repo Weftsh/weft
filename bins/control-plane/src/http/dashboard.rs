@@ -123,6 +123,14 @@ async fn file(root: &Path, relative: &str, asked: &HeaderMap, domains: &Domains)
     Some((StatusCode::OK, headers, bytes).into_response())
 }
 
+/// The dashboard's own page at `path`, as `/project/`, or none: an address typed wrong can hold anything.
+pub(crate) async fn page_at(root: Option<&Path>, path: &str) -> Option<String> {
+    let relative = relative(path)?;
+    let page = relative.trim_end_matches('/');
+    metadata(&root?.join(page).join("index.html")).await?;
+    Some(if page.is_empty() { "/".to_owned() } else { format!("/{page}/") })
+}
+
 async fn metadata(path: &Path) -> Option<std::fs::Metadata> {
     tokio::fs::metadata(path).await.ok().filter(std::fs::Metadata::is_file)
 }

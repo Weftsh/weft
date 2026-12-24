@@ -4,6 +4,8 @@
 use std::sync::Arc;
 
 use cucumber::{given, then, when};
+use weft_domain::{EnvTarget, Placement, ProjectId, ServerId, Timestamp};
+use weft_ports::ServerStore;
 
 use super::projects::weft;
 use crate::world::{TOKEN, Weft};
@@ -64,4 +66,18 @@ async fn json_says_deleted(world: &mut Weft, name: String, domain: String) {
 async fn servers_do_not_show(world: &mut Weft, app: String) {
     let outcome = weft(world, "weft servers list", TOKEN).await;
     assert!(!outcome.stdout.contains(&app), "{}", outcome.stdout);
+}
+
+/// A claim that read the project just before it was deleted, and writes its placement just after.
+#[when(regex = r"^a request that read docs before it was deleted places (prj_\d+) on (srv_\d+)$")]
+async fn a_late_request_places(world: &mut Weft, project: String, server: String) {
+    let state = world.control_plane.as_ref().expect("the control plane is not running");
+    let late = Placement {
+        project: ProjectId::parse(&project).unwrap(),
+        environment: EnvTarget::Production,
+        server: ServerId::parse(&server).unwrap(),
+        memory_mb: 128,
+        placed_at: Timestamp::from_millis(1),
+    };
+    state.servers.place(late).await.unwrap();
 }
