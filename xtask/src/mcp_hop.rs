@@ -7,7 +7,7 @@
 
 use std::path::Path;
 
-use crate::scan::{split_rust_statements, strip_comments_preserving_newlines};
+use crate::scan::{blank_literals, split_rust_statements, strip_comments_preserving_newlines};
 
 const MCP_HTTP: &str = "bins/control-plane/src/http/mcp_http.rs";
 
@@ -89,7 +89,9 @@ pub(crate) fn disjunctive_error_contains(file: &str, text: &str) -> Vec<String> 
 }
 
 fn is_disjunctive_error_contains(stmt: &str) -> bool {
-    stmt.contains("||") && count_contains(stmt) >= 2 && has_error_code_contains(stmt)
+    let either = |code: &str| code.contains("||") && count_contains(code) >= 2;
+    // The error code is in a string, but an assert that a string quotes is none.
+    either(stmt) && has_error_code_contains(stmt) && either(&blank_literals(stmt))
 }
 
 fn has_error_code_contains(code: &str) -> bool {

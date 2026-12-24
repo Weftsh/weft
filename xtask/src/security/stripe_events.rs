@@ -68,6 +68,7 @@ fn quoted(text: &str, quote: char) -> BTreeSet<&str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::scan::{Strings, at_the_edges};
 
     const HANDLED: &str = r#"pub const STRIPE_EVENTS: [&str; 2] = [
     "checkout.session.completed",
@@ -118,5 +119,13 @@ mod tests {
         let found = differ(HANDLED, guide, &more);
         assert!(found.len() == 1 && found[0].contains("names [invoice.voided]"), "{found:?}");
         assert!(differ("", guide, suite)[0].contains("no `STRIPE_EVENTS`"));
+    }
+
+    #[test]
+    fn is_asked_the_hard_cases() {
+        let strings = Strings::Read("each event it looks for is one");
+        at_the_edges(HANDLED, strings, |text| {
+            differ(text, "", "").iter().any(|said| said.contains("invoice.paid"))
+        });
     }
 }

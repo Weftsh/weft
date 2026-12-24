@@ -3,13 +3,15 @@
 // A project's logs: every process in one stream (its builds, web, workers, crons), secrets already redacted, as
 // `weft logs` shows them. The newest lines first come in, oldest at the top; then, while following, whatever is
 // printed after the last line read, every two seconds. Pausing holds the view still; resuming catches up. What the
-// stream has let go of is in the whole log, on the servers (`whole-log.tsx`).
+// stream has let go of is in the whole log, on the servers (`whole-log.tsx`). The lines Weft writes to itself for a
+// deploy's timeline are left out here, and only here and in a build's output (decision 0224).
 
 import { call, type LogLine, type Project } from "@weft/sdk";
 import { Button, Notice, Words } from "@weft/ui";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 
 import { firstLines } from "./log-read.ts";
+import { withoutProgress } from "./run-timeline.ts";
 import { useLog, useNewestInView } from "./use-log.ts";
 import { readWithTime } from "./use-operation.ts";
 import { at, clock, iso } from "./when.ts";
@@ -44,7 +46,8 @@ export function Logs({ project }: { project: Project }) {
     signal.throwIfAborted();
     return first.data;
   };
-  const { lines, error } = useLog(name, readLog, following);
+  const { lines: all, error } = useLog(name, readLog, following);
+  const lines = useMemo(() => all && withoutProgress(all), [all]);
   const { box, onScroll } = useNewestInView(lines);
 
   return (
