@@ -7,9 +7,7 @@ use axum::Json;
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{Extension, State};
 use weft_contracts::{ErrorCode, HygieneReport, HygieneView};
-use weft_domain::{
-    CveSummary, HYGIENE_FRESH_MS, ServerHygiene, ServerId, TeamId, Timestamp, UnattendedStanding,
-};
+use weft_domain::{CveSummary, HYGIENE_FRESH_MS, ServerHygiene, ServerId, Timestamp, UnattendedStanding};
 use weft_ports::{Clock, HygieneStore, HygieneStoreError};
 
 use super::agent_caller::AgentCaller;
@@ -60,20 +58,18 @@ pub(super) async fn record<S: Stores>(
     Ok(Json(serde_json::json!({ "kept": true })))
 }
 
-/// Fresh hygiene reports for `team`, with the control plane's target release filled in. Those listing its servers show
-/// none for one that was removed (`server_list::views`): what it last said is of a machine that is no longer there.
-pub(super) async fn fresh<S: Stores>(
+/// Since when a server's hygiene report still holds at `now`.
+pub(super) fn since(now: Timestamp) -> Timestamp {
+    Timestamp::from_millis(now.as_millis().saturating_sub(HYGIENE_FRESH_MS))
+}
+
+/// A team's hygiene reports since `since`, by server, with the control plane's target release filled in. Those listing
+/// its servers show none for one that was removed (`server_list::views`): what it last said is of a machine that is no
+/// longer there.
+pub(super) fn shown<S: Stores>(
     state: &AppState<S>,
-    team: &TeamId,
-) -> Result<BTreeMap<ServerId, HygieneView>, Failure> {
-    let since = state.clock.now().as_millis().saturating_sub(HYGIENE_FRESH_MS);
-    let words = state.hygiene.read(team, Timestamp::from_millis(since)).await?;
+    reports: Vec<ServerHygiene>,
+) -> BTreeMap<ServerId, HygieneView> {
     let target = state.release_version.as_str();
-    Ok(words
-        .into_iter()
-        .map(|said| {
-            let id = said.server.clone();
-            (id, HygieneView::from(said.with_target(target)))
-        })
-        .collect())
+    reports.into_iter().map(|said| (said.server.clone(), said.with_target(target).into())).collect()
 }

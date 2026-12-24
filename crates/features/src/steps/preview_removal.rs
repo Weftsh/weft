@@ -1,12 +1,13 @@
 //! `preview-removal.feature`: a branch's preview removed (decision 0258). Nobody can ask for it yet, so the store is told
 //! as whoever asks will tell it.
 
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use cucumber::when;
 use weft_domain::{Removed, RevisionStatus, TeamId};
-use weft_ports::{Clock, DeploymentStore, JobQueue};
+use weft_ports::{Clock, DeploymentStore};
 
 use crate::world::Weft;
 
@@ -20,21 +21,42 @@ async fn is_removed(world: &mut Weft, branch: String) {
     state.changes.announce(Some(&TeamId::first())).await;
 }
 
-/// The server takes the build, and has not reported it when the preview is removed.
+/// Gives shop a build that writes the first of these files on the server as it begins, and goes on until the second is
+/// there.
+fn build_that_waits(world: &Weft) -> (PathBuf, PathBuf) {
+    let data = world.agent_data.as_ref().expect("no server is connected").path();
+    let (began, removed) = (data.join("build-began"), data.join("preview-removed"));
+    let build =
+        format!("touch '{}'; until [ -e '{}' ]; do sleep 0.02; done", began.display(), removed.display());
+    let platform =
+        serde_json::json!({ "buildCommand": build, "processes": { "web": "python3 server.py" } }).to_string();
+    let server = super::apps::app_answering("Hello from the app");
+    let files = [("platform.json", platform.as_str()), ("server.py", server.as_str())];
+    world.source.as_ref().expect("no server is connected").commit(&files);
+    (began, removed)
+}
+
+/// The server takes the build, and has not reported it when the preview is removed. The build waits for this step, never
+/// the step for the build: one that ended by itself was over in a fifth of a second, and a step that looked for it from a
+/// busy thread never saw it.
 #[when(regex = r"^the preview of (\S+) is removed while the server builds it$")]
 async fn is_removed_while_it_is_built(world: &mut Weft, branch: String) {
     let agent = Arc::clone(world.agent.as_ref().expect("no server is connected"));
     let state = world.control_plane.clone().expect("the control plane is not running");
     let project = state.projects().get(&TeamId::first(), "shop").await.unwrap().id;
+    let (began, removed) = build_that_waits(world);
     let building = tokio::task::spawn_blocking(move || agent.run_once());
     let deadline = Instant::now() + Duration::from_secs(30);
-    while state.jobs.leased(std::slice::from_ref(&project), state.clock.now()).await.unwrap().is_empty() {
-        assert!(Instant::now() < deadline, "the server took no build");
+    while !began.exists() {
+        assert!(!building.is_finished(), "the server's turn ended, and no build waited for this step");
+        assert!(Instant::now() < deadline, "the server began no build");
         tokio::time::sleep(Duration::from_millis(2)).await;
     }
     let newest = state.deployments().list(&project).await.unwrap().revisions.remove(0);
     assert_eq!(newest.status, RevisionStatus::Building, "it was built before it could be removed");
     is_removed(world, branch).await;
+    assert!(!building.is_finished(), "the build ended before its preview was removed");
+    std::fs::write(removed, "").unwrap();
     let done = building.await.unwrap().unwrap().expect("the server had a build");
     assert_eq!((done.outcome, done.reported), (Ok(()), true));
 }

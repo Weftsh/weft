@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use tokio::time::Instant;
 use weft_adapter_fetch::HttpProbe;
-use weft_application::{Checked, Uptime};
+use weft_application::{CanonicalProduction, Checked, Uptime};
 use weft_domain::{CHECK_MINUTE_MS, Project, ProjectId, UptimeChange};
 use weft_ports::{AbuseStore, Clock, UptimeProbe};
 
@@ -31,24 +31,24 @@ const ALL_TEAMS: usize = 500;
 const STARTS_WITHIN: Duration = Duration::from_secs(48);
 
 /// The uptime use case over this control plane's stores.
-pub type UptimeOf<'a, S> = Uptime<
-    'a,
-    <S as Stores>::Projects,
-    <S as Stores>::Deployments,
-    <S as Stores>::Uptime,
-    dyn Clock,
-    AppState<S>,
->;
+pub type UptimeOf<'a, S, N = AppState<S>> =
+    Uptime<'a, <S as Stores>::Projects, <S as Stores>::Deployments, <S as Stores>::Uptime, dyn Clock, N>;
 
 impl<S: Stores> AppState<S> {
+    /// The use case as the loop runs it, which has a domain looked at before production is checked there.
     pub fn uptime(&self) -> UptimeOf<'_, S> {
+        self.uptime_at(self)
+    }
+
+    /// The use case with production where `canonical` says.
+    pub(crate) fn uptime_at<'a, N: CanonicalProduction>(&'a self, canonical: &'a N) -> UptimeOf<'a, S, N> {
         Uptime {
             projects: &*self.projects,
             deployments: &*self.deployments,
             store: &*self.uptime,
             clock: &*self.clock,
             platform_domain: &self.domains.platform,
-            canonical: self,
+            canonical,
         }
     }
 }

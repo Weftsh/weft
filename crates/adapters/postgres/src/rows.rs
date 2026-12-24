@@ -7,8 +7,10 @@ use std::fmt::Display;
 use std::hash::{Hash, Hasher};
 use std::sync::{Mutex, PoisonError};
 
-use sqlx::Row as _;
+use serde::de::DeserializeOwned;
+use serde_json::{Map, Value};
 use sqlx::postgres::PgRow;
+use sqlx::{Decode, Postgres, Row as _, Type};
 
 /// A row that names itself by its first column, for the operator to look up.
 pub(crate) trait Named {
@@ -18,6 +20,37 @@ pub(crate) trait Named {
 impl Named for &PgRow {
     fn name(&self) -> String {
         self.try_get(0).unwrap_or_default()
+    }
+}
+
+/// A value both a column and JSON hold.
+pub(crate) trait Kept: DeserializeOwned + Type<Postgres> + for<'r> Decode<'r, Postgres> {}
+
+impl<T: DeserializeOwned + Type<Postgres> + for<'r> Decode<'r, Postgres>> Kept for T {}
+
+/// A row read by its columns' names: one of a query of its table, or one gathered as JSON with other tables' (decision
+/// 0265).
+pub(crate) trait Columns {
+    fn column<T: Kept>(&self, name: &str) -> Result<T, String>;
+}
+
+impl Columns for PgRow {
+    fn column<T: Kept>(&self, name: &str) -> Result<T, String> {
+        self.try_get(name).map_err(|e| e.to_string())
+    }
+}
+
+impl Columns for Map<String, Value> {
+    fn column<T: Kept>(&self, name: &str) -> Result<T, String> {
+        let value = self.get(name).ok_or_else(|| format!("no column {name}"))?;
+        T::deserialize(value).map_err(|e| format!("column {name}: {e}"))
+    }
+}
+
+/// One gathered as JSON has its columns in no order.
+impl Named for &Map<String, Value> {
+    fn name(&self) -> String {
+        self.column("id").unwrap_or_default()
     }
 }
 
