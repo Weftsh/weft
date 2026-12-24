@@ -11,9 +11,9 @@ import {
   MAX_PROGRESS_LINE,
   parseProgressLine,
   provisionTerminal,
-  serverNeedsTimeline,
   withoutEnvChips,
 } from "./run-timeline.ts";
+import { serverNeedsTimeline } from "./server-needs-timeline.ts";
 
 test("elapsedWords formats seconds, then minutes, then hours", () => {
   assert.equal(elapsedWords(0, 14_000), "14s");

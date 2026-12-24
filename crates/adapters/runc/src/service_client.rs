@@ -12,7 +12,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use weft_domain::AppLimits;
-use weft_ports::{MemoryStops, ProcessSpec, ProcessStatus, Runtime, RuntimeError, Usage};
+use weft_ports::{HeldTo, MemoryStops, ProcessSpec, ProcessStatus, Runtime, RuntimeError, Usage};
 
 use crate::service_wire::{self, Answer, Limits, Request, Spec};
 
@@ -171,6 +171,14 @@ impl Runtime for ServiceRuntime {
             Ok(Answer::MemoryStops(stops)) => {
                 stops.map(|s| MemoryStops { stopped: s.stopped, at_limit: s.at_limit, limit_mb: s.limit_mb })
             }
+            _ => None,
+        }
+    }
+
+    /// `None` too from a service of an earlier release, which cannot read the call.
+    fn held_to(&self, id: &str) -> Option<HeldTo> {
+        match self.ask(&Request::HeldTo(id.to_owned())) {
+            Ok(Answer::HeldTo(held)) => held.map(|h| HeldTo { limits: h.limits.app(), used_mb: h.used_mb }),
             _ => None,
         }
     }

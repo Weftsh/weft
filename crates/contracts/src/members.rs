@@ -3,6 +3,10 @@
 use serde::{Deserialize, Serialize};
 use weft_domain::{Invitation, Member};
 
+/// On every answer of an operation to a browser's session whose team is known: that team's id, as `auth.whoami` says it
+/// (decision 0259). On a request it says nothing.
+pub const TEAM_HEADER: &str = "x-weft-team";
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AddMember {

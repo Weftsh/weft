@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 
 use weft_domain::AppLimits;
 use weft_os::output;
-use weft_ports::{MemoryStops, ProcessSpec, ProcessStatus, Runtime, RuntimeError, Usage};
+use weft_ports::{HeldTo, MemoryStops, ProcessSpec, ProcessStatus, Runtime, RuntimeError, Usage};
 
 use crate::cli::{self, Engine, Oci};
 use crate::config::fingerprint;
@@ -288,6 +288,17 @@ impl Runtime for RuncRuntime {
         usage::memory_stops(&format!("{parent}/{id}"))
     }
 
+    /// Its limits as they are kept beside it, and its memory from its cgroup, which outlives what ran in it: one with no
+    /// process left is held to nothing.
+    fn held_to(&self, id: &str) -> Option<HeldTo> {
+        let parent = self.cgroups.as_ref().ok()?;
+        if self.pids(id)?.is_empty() {
+            return None;
+        }
+        let used_mb = usage::without_file_cache(&format!("{parent}/{id}"))?;
+        Some(HeldTo { limits: held_to::remembered(self, id)?, used_mb })
+    }
+
     /// Every process in its cgroup; none known without cgroups of its own.
     fn pids(&self, id: &str) -> Option<Vec<u32>> {
         let parent = self.cgroups.as_ref().ok()?;
@@ -364,6 +375,10 @@ mod kept;
 #[cfg(test)]
 #[path = "memory_stops_tests.rs"]
 mod memory_stops;
+
+#[cfg(test)]
+#[path = "held_to_tests.rs"]
+mod held_to_now;
 
 #[cfg(test)]
 #[path = "unlisted_tests.rs"]

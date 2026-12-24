@@ -152,6 +152,7 @@ fn moves_to_s3(world: &World, from: &str) {
         booked_at: Timestamp::from_millis(0),
         changed_at: Timestamp::from_millis(0),
         names_at: None,
+        led_at: None,
         why: None,
     };
     assert!(block_on(world.servers.book(booking)).unwrap());

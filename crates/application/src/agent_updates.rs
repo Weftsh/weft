@@ -37,6 +37,8 @@ pub struct Calling<'a> {
     pub went_back: Option<(&'a str, &'a str)>,
     /// It went back because no control plane answered it, as its agent says.
     pub unanswered: bool,
+    /// The release it says broke apps of its, and how many of them.
+    pub apps_silent: Option<(&'a str, usize)>,
 }
 
 /// The rollout as the operator sees it: the release named last, its rollout once a server has it or is to have it, why no
@@ -77,7 +79,7 @@ pub struct AgentUpdates<'a, R: ?Sized, S: ?Sized, C: ?Sized> {
 
 impl<R: RolloutStore + ?Sized, S: ServerStore + ?Sized, C: Clock + ?Sized> AgentUpdates<'_, R, S, C> {
     /// What to tell a server that claims work: to take the release, to go back, or nothing. What it said is
-    /// recorded first (healthy on the release, unhealthy if it went back from it), then any server silent too
+    /// recorded first (healthy on the release, unhealthy if it went back from it or it broke its apps), then any server silent too
     /// long after taking it, then the stages move on as far as they may. "Take it" is answered only once the
     /// rollout records that the server took it. What came of nobody being here to answer is held against no server.
     pub async fn heard(&self, calling: Calling<'_>) -> Result<Option<UpdateAnswer>, AgentUpdateError> {
@@ -93,6 +95,9 @@ impl<R: RolloutStore + ?Sized, S: ServerStore + ?Sized, C: Clock + ?Sized> Agent
                 calling.unanswered && rollout.excuse(calling.server, version, now, listening_since)
             });
             rollout.heard(calling.server, calling.runs, calling.went_back.filter(|_| !excused), now);
+            if let Some(said) = calling.apps_silent {
+                rollout.silent(calling.server, calling.runs, said, now);
+            }
             rollout.overdue(now, &listening);
             let moved = self.moved(&rollout, &calling).await?;
             rollout.settle(&moved, now);

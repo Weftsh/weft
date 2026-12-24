@@ -10,6 +10,8 @@ use super::*;
 
 #[path = "agent_updates_named_tests.rs"]
 mod named;
+#[path = "agent_updates_silent_tests.rs"]
+mod silent;
 
 const UNANSWERED: &str = "no claim was answered";
 
@@ -63,7 +65,9 @@ impl<R: RolloutStore> World<R> {
         let report = AgentReport { updates_itself, ..AgentReport::new(runs, None) };
         block_on(self.servers.seen(server, &TeamId::first(), &report, self.clock.now())).unwrap();
         let unanswered = went_back.is_some_and(|(_, why)| why == UNANSWERED);
-        let calling = Calling { server, team: &TeamId::first(), runs, updates_itself, went_back, unanswered };
+        let team = &TeamId::first();
+        let calling =
+            Calling { server, team, runs, updates_itself, went_back, unanswered, apps_silent: None };
         block_on(self.updates().heard(calling)).unwrap().map(|told| told.instruction)
     }
 
@@ -370,6 +374,7 @@ fn a_server_gone_quiet_that_asks_for_a_release_alone_is_told_of_it() {
         updates_itself: true,
         went_back: None,
         unanswered: false,
+        apps_silent: None,
     };
     let told = block_on(world.updates().heard(calling)).unwrap().map(|told| told.instruction);
     assert_eq!(told, Some(Instruction::Take));

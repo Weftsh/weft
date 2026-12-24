@@ -56,6 +56,8 @@
 #   browser too (tools/walk.sh, docs/e2e.md, "The walk"); a step that does not do what it says fails it. The run's
 #   summary says which, and its transcripts, pictures and logs are kept as an artifact, without those that hold keys.
 name: Heavy suites
+# What GitHub's lists of runs say, and its API as `display_title`: it gives a run's inputs in no other way.
+run-name: "Heavy suites: ${{ inputs.suites }}"
 
 on:
   workflow_dispatch:

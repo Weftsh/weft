@@ -62,6 +62,7 @@ fn problems(root: &Path, text: &str) -> Vec<(usize, String)> {
     found.extend(no_bash(text, &own));
     found.extend(uncached(text, &own));
     found.extend(steps::loses_a_failure(text));
+    found.extend(steps::reads_no_step(text, &own));
     found.extend(pnpm_problems(text));
     found.extend(sh_scripts::problems(root, text));
     found

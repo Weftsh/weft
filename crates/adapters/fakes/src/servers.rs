@@ -40,6 +40,8 @@ pub struct MemoryServers(
     pub(crate) Mutex<BTreeSet<ProjectId>>,
     /// Each server's installs over SSH, taken after the connections.
     pub(crate) Mutex<crate::ssh_installs::SshInstalls>,
+    /// Whether no move can be led (`MemoryServers::fail_leads`).
+    pub(crate) std::sync::atomic::AtomicBool,
 );
 
 /// A placement's key, in the order `placements` lists them: by project, then environment by name.

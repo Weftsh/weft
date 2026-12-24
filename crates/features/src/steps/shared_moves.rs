@@ -68,6 +68,7 @@ async fn the_autoscaler_moves(world: &mut Weft, app: String, from: String, to: S
         booked_at: now,
         changed_at: now,
         names_at: None,
+        led_at: None,
         why: None,
     };
     assert!(state.servers.book(booking).await.unwrap(), "the move was not booked");

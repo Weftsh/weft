@@ -15,6 +15,7 @@ mod background_jobs;
 mod between;
 mod billing;
 mod billing_events;
+mod billing_invoices;
 mod billing_store;
 mod blobs;
 mod build_cache;

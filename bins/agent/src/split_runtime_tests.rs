@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use weft_adapter_fakes::MemoryRuntime;
 use weft_domain::{AppLimits, EnvTarget, ImageConfig};
-use weft_ports::{ImageProcess, ProcessSpec, ProcessStatus, Runtime, Usage};
+use weft_ports::{HeldTo, ImageProcess, ProcessSpec, ProcessStatus, Runtime, Usage};
 
 use super::SplitRuntime;
 
@@ -99,6 +99,20 @@ fn reads_each_process_from_the_runtime_that_runs_it() {
     split.runtime.limit("prj_2.rev_1.web", AppLimits::for_environment(EnvTarget::Production)).unwrap();
     let limits = split.own.spec("prj_2.rev_1.web").map(|spec| spec.limits);
     assert_eq!(limits, Some(AppLimits::for_environment(EnvTarget::Production)));
+}
+
+#[test]
+fn says_what_a_process_on_either_side_is_held_to() {
+    let split = split();
+    split.runtime.start(&app("prj_1.rev_1.web")).unwrap();
+    split.runtime.start(&image("prj_2.rev_1.web")).unwrap();
+    split.service.set_used_mb("prj_1.rev_1.web", 40);
+    split.own.set_used_mb("prj_2.rev_1.web", 200);
+    let [preview, production] = [EnvTarget::Preview, EnvTarget::Production].map(AppLimits::for_environment);
+    split.runtime.limit("prj_2.rev_1.web", production).unwrap();
+    let in_service = split.runtime.held_to("prj_1.rev_1.web");
+    assert_eq!(in_service, Some(HeldTo { limits: preview, used_mb: 40 }));
+    assert_eq!(split.runtime.held_to("prj_2.rev_1.web"), Some(HeldTo { limits: production, used_mb: 200 }));
 }
 
 #[test]

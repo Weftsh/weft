@@ -3,7 +3,8 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use weft_domain::{
-    ProductionAlias, ProjectId, Revision, RevisionId, RevisionStatus, Running, SmokeTest, without_nul,
+    ProductionAlias, ProjectId, Removed, Revision, RevisionId, RevisionStatus, Running, SmokeTest,
+    without_nul,
 };
 use weft_ports::{DeploymentStore, DeploymentStoreError};
 
@@ -156,6 +157,35 @@ impl DeploymentStore for MemoryDeployments {
         data.aliases.insert(project.clone(), alias.clone());
         Ok(())
     }
+
+    async fn remove_branch(
+        &self,
+        project: &ProjectId,
+        branch: &str,
+        newest: Option<&RevisionId>,
+        removed: Removed,
+    ) -> Result<Vec<RevisionId>, DeploymentStoreError> {
+        let mut data = lock(&self.0);
+        let all = data.revisions.get_mut(project).map(Vec::as_mut_slice).unwrap_or_default();
+        let up_to = match newest {
+            None => all.len(),
+            Some(id) => all
+                .iter()
+                .position(|r| &r.id == id && r.branch == branch)
+                .map(|found| found + 1)
+                .ok_or_else(|| DeploymentStoreError::UnknownRevision(id.clone()))?,
+        };
+        let there = all.iter_mut().take(up_to).filter(|r| r.branch == branch);
+        let mut marked = Vec::new();
+        for revision in there.filter(|r| r.promoted_from.is_none() && r.removed.is_none()) {
+            revision.removed = Some(removed.clone());
+            marked.insert(0, revision.id.clone());
+        }
+        if !marked.is_empty() {
+            data.aliases.entry(project.clone()).or_default().move_on();
+        }
+        Ok(marked)
+    }
 }
 
 impl MemoryDeployments {
@@ -176,5 +206,6 @@ mod tests {
     use super::*;
 
     weft_testkit::deployment_store_contract!((MemoryDeployments::default(), ()));
+    weft_testkit::removed_deployments_contract!((MemoryDeployments::default(), ()));
     weft_testkit::keyed_revisions_contract!((MemoryDeployments::default(), ()));
 }

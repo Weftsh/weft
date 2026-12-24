@@ -99,6 +99,7 @@ impl World {
                 smoke: None,
                 github: None,
                 promoted_from: None,
+                removed: None,
                 created_at: Timestamp::from_millis(i as u64),
             }))
             .unwrap();
@@ -285,6 +286,7 @@ fn a_pass_records_that_a_moved_apps_names_point_at_its_new_server() {
         booked_at: NOW,
         changed_at: NOW,
         names_at: None,
+        led_at: None,
         why: None,
     };
     assert!(block_on(world.servers.book(booking)).unwrap());

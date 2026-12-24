@@ -92,3 +92,11 @@ Four of the tools calculate as their page opens, and after every deploy each pag
 page's `web-widget`. The control plane answers it as it answers anyone, so a tool that is down is still seen, and counts
 nothing. Keeping the look's questions from the control plane would have hidden that. Whoever else sends the word is not
 counted either, which costs us a number and them nothing; the limit of requests per address holds for it too.
+
+## Changed 24 December 2026: the domain check follows the control plane's settings
+
+It had the hosted Weft's domain written in, so another control plane sent people to `<project>-<scope>.weft.cx`, where
+none of its apps answer. The CNAME now ends in `WEFT_PLATFORM_DOMAIN`, names at or under it or `WEFT_PREVIEWS_DOMAIN`
+are refused (as `weft.sh` and `weft.page` are everywhere), and a control plane that publishes no names in DNS advises an
+A record to the server that runs production, as `weft domains list` gives (decision 0064). It is advice only, as before:
+it reads settings, and looks nothing up.

@@ -37,9 +37,26 @@ pub struct Revision {
     /// What GitHub said of it, when a push made it or it deploys again a commit a push did (decision 0142).
     pub github: Option<crate::github_ids::GitHubIds>,
     pub created_at: Timestamp,
+    /// When it was removed and by whom (decision 0258): its branch's name reaches it no more, and production goes on
+    /// serving it while it is what production was pointed at. Never set on production's build of a promoted preview.
+    pub removed: Option<Removed>,
+}
+
+/// The removal of a deployment, which happens once (decision 0258).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Removed {
+    pub at: Timestamp,
+    /// Who asked: a person's login, or `github` for a branch deleted there.
+    pub by: String,
 }
 
 impl Revision {
+    /// Whether its branch's name may reach it: ready, not removed, and not production's build of a promoted preview,
+    /// which holds production's key and variables (decision 0248). The newest such one of a branch has the name.
+    pub fn answers_for_its_branch(&self) -> bool {
+        self.status == RevisionStatus::Ready && self.promoted_from.is_none() && self.removed.is_none()
+    }
+
     /// The apps it runs as while production serves `live`, the one it was deployed as first: that one, whose
     /// variables it has and which its branch's name reaches, and production, while production serves it, whatever it
     /// was made as (a promoted preview, `specs/tla/Promotion.tla`). Where any of them is placed, it runs.

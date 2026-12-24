@@ -121,6 +121,9 @@ impl MoveStore for ReadBeforeAnotherPlaced {
     async fn names_moved(&self, id: &MoveId, at: Timestamp) -> Result<bool, ServerStoreError> {
         self.0.names_moved(id, at).await
     }
+    async fn lead(&self, id: &MoveId, at: Timestamp) -> Result<bool, ServerStoreError> {
+        self.0.lead(id, at).await
+    }
     async fn moving(&self) -> Result<Vec<Move>, ServerStoreError> {
         self.0.moving().await
     }
