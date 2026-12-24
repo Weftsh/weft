@@ -343,3 +343,27 @@ fn a_move_led_late_ends_ten_minutes_after_it_was_led() {
     world.step();
     assert_eq!(world.phase(&docs), MovePhase::Done);
 }
+
+/// With no names published the loop says itself that they have moved: not while visitors are led to the old server.
+#[test]
+fn with_no_names_published_the_window_runs_from_the_later_of_the_switch_and_the_lead() {
+    let (world, docs) = switched();
+    let switched_at = world.clock.now();
+    let names_at = || block_on(world.servers.find_move(&docs)).unwrap().unwrap().names_at;
+    // Its loop leads nothing here, so that the test says when the move is led.
+    let turn = || block_on(world.moving().step(false, &world.builds())).unwrap();
+    turn();
+    assert!(world.report("srv_2", &docs, MoveStep::Running));
+    world.clock.advance(Duration::from_secs(20 * 60));
+    turn();
+    assert_eq!(names_at(), None, "twenty minutes on, and not led");
+    assert!(world.lead(LedBy::Anything));
+    turn();
+    assert_eq!(names_at(), Some(switched_at), "the app's own names point where they did all along");
+    world.clock.advance(Duration::from_secs(10 * 60 - 1));
+    turn();
+    assert_eq!(world.phase(&docs), MovePhase::Started, "it was led less than ten minutes ago");
+    world.clock.advance(Duration::from_secs(1));
+    turn();
+    assert_eq!(world.phase(&docs), MovePhase::Done);
+}
