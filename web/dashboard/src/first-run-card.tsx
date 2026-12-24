@@ -1,17 +1,25 @@
 "use client";
 
 // Guided first-run on Projects: Add a server → Connect GitHub & pick a repo → Deploy → Live. Driven by real
-// server and project lists; Skip for now is kept in localStorage per signed-in login.
+// server and project lists: until the servers have answered, no step is marked and none has a button. Skip for now is
+// kept in localStorage per signed-in login.
 
 import type { WhoAmI } from "@weft/sdk";
 import { Button, Card } from "@weft/ui";
 import { useState } from "react";
 
-import { browserStorage, dismissWorthNext, showWorthNext, skipFirstRun, type FirstRunState } from "./first-run.ts";
+import {
+  browserStorage,
+  dismissWorthNext,
+  showWorthNext,
+  skipFirstRun,
+  type FirstRunState,
+  type FirstRunStep,
+} from "./first-run.ts";
 import { SERVERS_HREF, teamHref } from "./links.ts";
 
 const STEPS: readonly {
-  id: FirstRunState["step"];
+  id: FirstRunStep;
   title: string;
   body: string;
 }[] = [
@@ -63,8 +71,8 @@ export function FirstRunCard({
   onOpenProject: () => void;
   onSkip: () => void;
 }) {
-  const order = STEPS.map((s) => s.id);
-  const at = order.indexOf(state.step);
+  // Before the first step while it is not known which one is next.
+  const at = STEPS.findIndex((step) => step.id === state.step);
   return (
     <Card className="min-w-0">
       <div className="flex min-w-0 flex-wrap items-start justify-between gap-3">
@@ -93,6 +101,7 @@ export function FirstRunCard({
           return (
             <li
               key={step.id}
+              aria-current={current ? "step" : undefined}
               className={`grid min-w-0 grid-cols-[auto_1fr] gap-3 rounded-md border px-3 py-3 ${
                 current ? "border-accent/30 bg-accent/5" : "border-border"
               }`}

@@ -54,13 +54,14 @@ macro_rules! move_columns {
          names_at, led_at, why"
     };
 }
+pub(crate) use move_columns;
 
 #[path = "moves_booking.rs"]
 mod booking;
 #[path = "moves_of_team.rs"]
 mod of_team;
 
-type MoveRow = (
+pub(crate) type MoveRow = (
     String,
     String,
     String,
@@ -77,7 +78,7 @@ type MoveRow = (
     Option<String>,
 );
 
-fn read(
+pub(crate) fn read(
     (
         id,
         team,

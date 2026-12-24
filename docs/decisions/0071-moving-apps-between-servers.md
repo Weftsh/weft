@@ -138,7 +138,8 @@ while the app's names still point at the server it is leaving?
   - The new server says it has a certificate in force for each of the app's names that the old one says it has one for.
   - The old server's agent has been quiet as long as a failover waits (decision 0177), a control plane's first minute not
     counted, as every agent is quiet after an outage of its own.
-  - 24 hours have passed since the booking.
+  - 24 hours have passed since the booking. In a control plane's first minute this waits too: the new server may not
+    have said yet what it has.
 
   Until then both lead to the old server, which ends the TLS, and serves the app, holds the request or forwards it over
   the channel between routers (decision 0167). It stops forwarding ten minutes after both `led_at` and the names' move. A
@@ -160,8 +161,9 @@ while the app's names still point at the server it is leaving?
     read that the app was switched. It would hold every visitor and pass no challenge on, for up to the 24 hours. So a
     server whose agent alone is cut off has its visitors led away too, and they may be refused until the new one has its
     certificates, which it can then get by itself.
-  - *An agent from before decision 0210* says nothing of certificates. A move off its server lacks none, so it is led at
-    once and goes as it does today. A move onto its server is led after the 24 hours, and the old server answers until
+  - *An agent from before decision 0210* says nothing of certificates. A move off its server lacks none, so it is led a
+    minute after its switch. Not at once, as a router names no host of an app it is handing over: a word from before
+    the old server read the switch says nothing of the app's certificates either. A move onto its server is led after the 24 hours, and the old server answers until
     then.
 - **A deploy during a move** builds where the app is placed when its build is claimed: on the leaving server before
   the hand-over, which the target then builds again from the same commit or takes from the bucket (decision 0036),

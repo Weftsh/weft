@@ -85,7 +85,9 @@ proptest! {
                 }
                 2 => rollout.heard(&s, "0.0.1", Some(("1.4.0", "no")), now),
                 3 => rollout.heard(&s, "1.4.0", None, now),
-                4 => rollout.silent(&s, "1.4.0", ("1.4.0", 1), now),
+                4 => {
+                    rollout.silent(&s, "1.4.0", ("1.4.0", 1), now);
+                }
                 _ => others_ask(&mut rollout, now),
             }
             rollout.overdue(now, &all_along(now));

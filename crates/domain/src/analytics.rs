@@ -14,6 +14,8 @@ pub struct Captured {
     /// Whose it is: the team, never a person's name or login.
     pub distinct_id: String,
     pub properties: BTreeMap<String, String>,
+    /// What is sent as numbers, beside `properties`: how long an operation took.
+    pub numbers: BTreeMap<String, u64>,
     pub at: Timestamp,
 }
 

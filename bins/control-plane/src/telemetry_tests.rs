@@ -3,6 +3,7 @@
 use std::process::{Command, Stdio};
 use std::sync::Mutex;
 
+use tracing::instrument::WithSubscriber;
 use weft_adapter_fakes::MemoryProjects;
 use weft_ports::ProjectStore;
 
@@ -91,6 +92,39 @@ fn a_line_a_full_disk_refuses_is_dropped_and_nothing_panics() {
         .status()
         .unwrap();
     assert!(ran.success(), "writing a line to a full disk ended the test with {ran}");
+}
+
+/// Set in the copy of the next test that it starts to have what its standard error got.
+const TO_BE_READ: &str = "WEFT_LINES_TO_BE_READ";
+
+#[tokio::test]
+async fn the_log_has_a_librarys_warnings_and_no_word_of_the_statements_a_request_ran() {
+    if std::env::var_os(TO_BE_READ).is_some() {
+        let request = async {
+            let (summary, elapsed_secs) = ("SELECT counted", 0.5);
+            tracing::debug!(target: "sqlx::query", summary, elapsed_secs);
+            tracing::info!(target: "sqlx::query", summary, elapsed_secs);
+            tracing::warn!(target: "sqlx::query", elapsed_secs, "slow statement");
+            tracing::info!("a line of Weft's own");
+        };
+        let (subscriber, _events, _logs) = subscriber();
+        let ((), waited) = crate::timing::counted(request).with_subscriber(subscriber).await;
+        assert_eq!(waited.statements, 3, "each is counted all the same");
+        return;
+    }
+    let ran = Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "--nocapture"])
+        .arg("telemetry::tests::the_log_has_a_librarys_warnings_and_no_word_of_the_statements_a_request_ran")
+        .env(TO_BE_READ, "1")
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&ran.stderr);
+    assert!(ran.status.success(), "{said}");
+    let lines: Vec<&str> =
+        said.lines().filter(|line| line.contains("INFO") || line.contains("WARN")).collect();
+    let [slow, own] = lines.as_slice() else { panic!("two lines: {said}") };
+    assert!(slow.contains("slow statement") && own.contains("a line of Weft's own"), "{said}");
+    assert!(!said.contains("SELECT"), "{said}");
 }
 
 #[test]

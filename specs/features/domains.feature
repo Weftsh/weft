@@ -148,6 +148,20 @@ Feature: Custom domains
     When I run `weft domains add shop www.shop.example`
     Then `weft domains list shop` shows "http" for "www.shop.example"
 
+  Scenario: A domain that stops pointing at production is off the project's address after the next look
+    Given the control plane answers DNS for its domains
+    And the repository acme/shop builds with "mkdir -p dist && echo '<h1>Shop</h1>' > dist/index.html" into "dist"
+    And a server at 95.217.0.10 is connected
+    And I ran `weft deploy shop`
+    And the server took its next job
+    And DNS points "www.shop.example" at "shop.weft.test"
+    When I run `weft domains add shop www.shop.example`
+    Then `weft projects list --json` shows "https://www.shop.example"
+    When DNS points "www.shop.example" at 198.51.100.7
+    And 20 seconds pass and the projects are listed once
+    Then `weft projects list --json` shows "https://shop.weft.test"
+    And `weft projects list` does not show "https://www.shop.example"
+
   Scenario: A domain Cloudflare proxies says it is through Cloudflare, and whether production serves its certificate
     Given the control plane answers DNS for its domains
     And the repository acme/shop builds with "mkdir -p dist && echo '<h1>Shop</h1>' > dist/index.html" into "dist"

@@ -3,6 +3,7 @@
 
 use std::net::IpAddr;
 use std::sync::Arc;
+use std::time::Duration;
 
 use cucumber::{given, then, when};
 use weft_adapter_fakes::{MemoryCertificates, MemoryResolver};
@@ -52,6 +53,22 @@ fn dns_holds_the_record(world: &mut Weft) {
     let (name, value, zone) = (after("TXT", 1), after("TXT", 2), after("provider", 2).trim_end_matches(','));
     let host = format!("{name}.{zone}");
     resolver(world).answer_txt(&host, &[value]);
+}
+
+/// The listing answers with what was last known and has the domain looked at on the side, which nothing tells of but the
+/// resolver: it was asked, and in memory the rest of the look is done in the same turn.
+#[when("20 seconds pass and the projects are listed once")]
+async fn listed_once_later(world: &mut Weft) {
+    world.clock.as_ref().expect("the control plane is not running").advance(Duration::from_secs(20));
+    let asked = resolver(world).asked().len();
+    let outcome = weft(world, "weft projects list", TOKEN).await;
+    assert_eq!(outcome.code, 0, "{outcome:?}");
+    let looked = async {
+        while resolver(world).asked().len() == asked {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(10), looked).await.expect("the domain was not looked at again");
 }
 
 #[when(regex = r#"^HTTPS at ([0-9a-f.:]+) answers with a certificate for "([^"]+)"$"#)]

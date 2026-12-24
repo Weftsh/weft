@@ -97,7 +97,9 @@ const READ_BY: [(&str, &str); 13] = [
 ];
 
 /// Files only a crate's own tests read: that crate is tested, and nothing that depends on it.
-const READ_BY_TESTS: [(&str, &str); 15] = [
+const READ_BY_TESTS: [(&str, &str); 16] = [
+    // Its lines on what a browser's session is given and refused are held to the contract's lists.
+    ("docs/decisions/0042-the-dashboard.md", "weft-contracts"),
     // `weft install`'s tests hold the script to what a release publishes, and to the heavy suites that try it.
     (".github/workflows/release.yml", "weft-cli"),
     (".github/workflows/heavy.yml", "weft-cli"),

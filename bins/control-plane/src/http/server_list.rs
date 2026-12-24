@@ -5,15 +5,18 @@
 //! with the room it holds (decision 0178).
 
 use std::collections::BTreeMap;
+use std::sync::atomic::Ordering;
 
 use axum::Json;
 use axum::extract::State;
+use weft_adapter_postgres::ServerList;
+use weft_application::{lingering_by, pinned_among};
 use weft_contracts::{DomainView, MoveView, RoomView, ServerView};
 use weft_domain::{
-    CloudServer, Connection, EnvTarget, Move, Project, ProjectId, Room, ServerConnection, ServerId,
-    ServerRecord, SpreadPhase, Standing, TeamId,
+    CloudServer, Connection, EnvTarget, Move, Project, Room, ServerId, ServerRecord, ShownConnection,
+    SpreadPhase, Standing, TeamId,
 };
-use weft_ports::{Clock, MoveStore, ProjectStore, ServerStore, SpreadStore};
+use weft_ports::Clock;
 
 use super::Team;
 use super::agent::unavailable;
@@ -61,19 +64,11 @@ struct Held {
     forwards: Vec<DomainView>,
 }
 
-/// What each of `team`'s `servers` holds, read from its own rows alone.
-async fn held<S: Stores>(
-    state: &AppState<S>,
-    team: &TeamId,
-    servers: &[ServerRecord],
-) -> Result<BTreeMap<ServerId, Held>, Failure> {
-    let projects = state.projects.list(team).await.map_err(unavailable)?;
-    let ids: Vec<ProjectId> = projects.iter().map(|p| p.id.clone()).collect();
-    let spreads = state.servers.spreads_of(&ids).await.map_err(unavailable)?;
-    let placements = state.servers.placements_of(&ids).await.map_err(unavailable)?;
-    let moving = state.servers.moving_in(team).await.map_err(unavailable)?;
+/// What each of the team's servers holds.
+fn held<S: Stores>(state: &AppState<S>, read: &ServerList) -> BTreeMap<ServerId, Held> {
+    let ServerList { servers, projects, placements, spreads, moving, .. } = read;
     let mut held: BTreeMap<ServerId, Held> = BTreeMap::new();
-    for placement in &placements {
+    for placement in placements {
         let Some(project) = projects.iter().find(|p| p.id == placement.project) else { continue };
         let entry = held.entry(placement.server.clone()).or_default();
         entry.apps.push(app_name(project, placement.environment));
@@ -89,8 +84,8 @@ async fn held<S: Stores>(
         entry.apps.push(spread_name(project, &home.server, spread.phase));
         entry.reserved_mb += spread.memory_mb;
     }
-    for moved in &moving {
-        let Some(view) = move_view(&projects, moved) else { continue };
+    for moved in moving {
+        let Some(view) = move_view(projects, moved) else { continue };
         let target = held.entry(moved.to.clone()).or_default();
         if moved.phase.holds_room() {
             target.reserved_mb += moved.memory_mb;
@@ -98,10 +93,12 @@ async fn held<S: Stores>(
         target.moving.push(view.clone());
         held.entry(moved.from.clone()).or_default().moving.push(view);
     }
-    for (server, domains) in forwarded(state, team, &projects, servers, &placements).await? {
+    let pinned = pinned_among(&read.domains, state.names_published.load(Ordering::Relaxed));
+    let lingering = lingering_by(read.last_off.clone(), &pinned, placements, servers);
+    for (server, domains) in forwarded(state, lingering, projects, servers) {
         held.entry(server).or_default().forwards = domains;
     }
-    Ok(held)
+    held
 }
 
 /// Every server whose agent has called, every server connected over SSH whose agent has not yet, and every server
@@ -115,14 +112,19 @@ pub(super) async fn list<S: Stores>(
 
 /// Every server of `team` as `servers.list` shows it, by id.
 pub(super) async fn views<S: Stores>(state: &AppState<S>, team: &TeamId) -> Result<Vec<ServerView>, Failure> {
-    let servers = state.servers.list(team).await.map_err(unavailable)?;
-    let mut held = held(state, team, &servers).await?;
-    let connections = state.servers.connections(team).await.map_err(unavailable)?;
-    let ssh = |id: &ServerId| connections.iter().find(|c| c.id == *id);
-    let words = super::app_states::fresh_among(state, team, &servers).await?;
     let now = state.clock.now();
+    // Asked at once: neither waits for the other.
+    let (read, made) = tokio::join!(
+        S::server_list(state, team, super::app_states::since(now), super::hygiene::since(now)),
+        S::made_in_clouds(state, team)
+    );
+    let read = read.map_err(unavailable)?;
+    let mut held = held(state, &read);
+    let ServerList { servers, connections, words, hygiene, .. } = read;
+    let ssh = |id: &ServerId| connections.iter().find(|c| c.id == *id);
+    let words = super::app_states::fresh_among(words, &servers, now);
     let mut states = super::app_states::states_of(&words, now);
-    let mut hygiene = super::hygiene::fresh(state, team).await?;
+    let mut hygiene = super::hygiene::shown(state, hygiene);
     let mut views: Vec<ServerView> = servers
         .iter()
         .map(|record| {
@@ -135,12 +137,7 @@ pub(super) async fn views<S: Stores>(state: &AppState<S>, team: &TeamId) -> Resu
         .collect();
     views.extend(connections.iter().filter(|c| servers.iter().all(|r| r.id != c.id)).map(not_installed));
     // Servers made in a cloud account are installing themselves until their agent calls.
-    let made = state
-        .clouds(team)
-        .accounts()
-        .await
-        .map(|accounts| accounts.into_iter().flat_map(|(_, s)| s).collect());
-    let made: Vec<CloudServer> = made.unwrap_or_default();
+    let made = made.unwrap_or_default();
     views.extend(made.iter().filter(|c| servers.iter().all(|r| r.id != c.id)).map(provisioning));
     views.sort_by(|a, b| a.id.cmp(&b.id));
     Ok(views)
@@ -149,7 +146,7 @@ pub(super) async fn views<S: Stores>(state: &AppState<S>, team: &TeamId) -> Resu
 fn of_record(
     record: &ServerRecord,
     connection: Connection,
-    ssh: Option<&ServerConnection>,
+    ssh: Option<&ShownConnection>,
     held: Held,
 ) -> ServerView {
     let status = match (record.standing, connection) {
@@ -214,7 +211,7 @@ fn room(record: &ServerRecord, connection: Connection, reserved_mb: u64) -> Opti
     Some(RoomView { productions, previews })
 }
 
-fn not_installed(c: &ServerConnection) -> ServerView {
+fn not_installed(c: &ShownConnection) -> ServerView {
     let status = "not installed";
     ServerView {
         id: c.id.to_string(),
@@ -298,11 +295,11 @@ fn provision_view(
 }
 
 /// `held` while Weft holds a key for a server connected over SSH, `revoked` once it holds none.
-fn key_held(connection: &ServerConnection) -> String {
-    if connection.key.is_some() { "held" } else { "revoked" }.to_owned()
+fn key_held(connection: &ShownConnection) -> String {
+    if connection.public_key.is_some() { "held" } else { "revoked" }.to_owned()
 }
 
 /// Whether its team wants the key kept, while Weft holds one.
-fn key_kept(connection: &ServerConnection) -> Option<bool> {
-    connection.key.as_ref().map(|_| connection.keep_key)
+fn key_kept(connection: &ShownConnection) -> Option<bool> {
+    connection.public_key.as_ref().map(|_| connection.keep_key)
 }

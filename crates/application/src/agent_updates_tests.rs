@@ -1,22 +1,27 @@
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use weft_adapter_fakes::{ManualClock, MemoryRollouts, MemoryServers};
+use weft_adapter_fakes::{ManualClock, MemoryActivity, MemoryProjects, MemoryRollouts, MemoryServers};
 use weft_domain::{AgentReport, Instruction, Rollout, ServerId, Stage, TeamId};
-use weft_ports::{RolloutStore, RolloutStoreError, ServerStore};
+use weft_ports::ServerStore;
 use weft_testkit::block_on;
 
 use super::*;
 
+#[path = "agent_updates_between_tests.rs"]
+mod between;
 #[path = "agent_updates_named_tests.rs"]
 mod named;
 #[path = "agent_updates_silent_tests.rs"]
 mod silent;
+#[path = "agent_updates_told_tests.rs"]
+mod told;
 
 const UNANSWERED: &str = "no claim was answered";
 
 struct World<R = MemoryRollouts> {
     rollouts: R,
+    activity: MemoryActivity,
+    projects: MemoryProjects,
     servers: MemoryServers,
     clock: ManualClock,
     listening: Mutex<Listening>,
@@ -29,6 +34,8 @@ fn world() -> World {
 fn with_store<R>(rollouts: R) -> World<R> {
     World {
         rollouts,
+        activity: MemoryActivity::default(),
+        projects: MemoryProjects::default(),
         servers: MemoryServers::default(),
         clock: ManualClock::at(1_000_000_000),
         listening: Mutex::default(),
@@ -39,10 +46,14 @@ fn server(n: usize) -> ServerId {
     ServerId::parse(&format!("srv_{n}")).unwrap()
 }
 
-impl<R: RolloutStore> World<R> {
-    fn updates(&self) -> AgentUpdates<'_, R, MemoryServers, ManualClock> {
+type Updates<'a, R> = AgentUpdates<'a, R, MemoryActivity, MemoryProjects, MemoryServers, ManualClock>;
+
+impl<R: TellsOfRollout<MemoryActivity>> World<R> {
+    fn updates(&self) -> Updates<'_, R> {
         AgentUpdates {
             rollouts: &self.rollouts,
+            activity: &self.activity,
+            projects: &self.projects,
             servers: &self.servers,
             clock: &self.clock,
             release: "1.4.0",
@@ -324,39 +335,6 @@ fn passes_over_a_server_that_never_asks_for_work_after_an_hour() {
     world.clock.advance(Duration::from_secs(weft_domain::QUIET_SECONDS));
     world.called_in(&servers, "1.3.0");
     assert_eq!(world.every_claim(&asks, "1.3.0").len(), 1, "another takes its place");
-}
-
-/// A store in which another control plane presses the kill switch between this one's read and its first save.
-struct KilledBetween {
-    inner: MemoryRollouts,
-    killed: AtomicBool,
-}
-
-impl RolloutStore for KilledBetween {
-    async fn current(&self) -> Result<Option<(Rollout, u64)>, RolloutStoreError> {
-        self.inner.current().await
-    }
-
-    async fn save(&self, rollout: &Rollout, revision: Option<u64>) -> Result<Option<u64>, RolloutStoreError> {
-        if !self.killed.swap(true, Ordering::SeqCst) {
-            let stored = self.inner.current().await?.map(|(r, _)| r);
-            let mut theirs =
-                stored.unwrap_or_else(|| Rollout::new(rollout.version.clone(), rollout.started_at));
-            theirs.kill();
-            self.inner.save(&theirs, revision).await?;
-        }
-        self.inner.save(rollout, revision).await
-    }
-}
-
-#[test]
-fn never_tells_a_server_to_take_a_release_another_control_plane_halted_in_the_meantime() {
-    let world =
-        with_store(KilledBetween { inner: MemoryRollouts::default(), killed: AtomicBool::new(false) });
-    assert_eq!(world.claim(&server(1), "1.3.0", None), None, "read again after losing the save: halted");
-    let (stored, _) = block_on(world.rollouts.current()).unwrap().unwrap();
-    assert!(stored.halted);
-    assert!(stored.taken().is_empty(), "the server is not recorded as having taken it, and was not told to");
 }
 
 /// An agent that cannot read its routing table asks for a release alone, which is no heartbeat, for as long as it takes:
