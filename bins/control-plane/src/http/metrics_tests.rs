@@ -55,6 +55,42 @@ async fn reads_an_agents_minutes_by_minute_and_one_deployment_alone() {
 }
 
 #[tokio::test]
+async fn says_the_fullest_instance_of_production_and_of_the_previews_routed_now() {
+    let (app, ids) =
+        project_with_builds(&[("main", true), ("login", true), ("main", true), ("login", true)]).await;
+    let shop = project_id(&app, "shop").await;
+    let held = |revision: &str, at, used_mb, limit_mb| {
+        let mut minute = minute(&shop, revision, at, 1);
+        minute["totals"]["fullest"] = json!({"used_mb": used_mb, "limit_mb": limit_mb});
+        minute
+    };
+    // The two builds each branch had first are routed no more: theirs are never the fullest.
+    let [old, old_preview, live, preview] = [0, 1, 2, 3].map(|i| ids[i].as_str());
+    let minutes = [
+        held(old, 0, 511, 512),
+        held(old_preview, 0, 255, 256),
+        held(live, 0, 84, 512),
+        held(live, 60_000, 80, 512),
+        held(preview, 60_000, 61, 256),
+    ];
+    let read = async |query: &str| {
+        let path = format!("/v1/projects/shop/metrics{query}");
+        let (_, view) = authed(&app, Method::GET, &path, None).await;
+        (view["fullest_production"].clone(), view["fullest_previews"].clone())
+    };
+    let before = [minute(&shop, live, 0, 1)];
+    agent(&app, "/v1/agent/metrics", json!({"server": "srv_1", "minutes": before})).await;
+    assert_eq!(read("").await, (Value::Null, Value::Null), "an agent of the release before measured none");
+    agent(&app, "/v1/agent/metrics", json!({"server": "srv_1", "minutes": minutes})).await;
+    let production = json!({"used_mb": 84, "limit_mb": 512, "at": 0});
+    let previews = json!({"used_mb": 61, "limit_mb": 256, "at": 60_000});
+    assert_eq!(read("").await, (production.clone(), previews.clone()));
+    assert_eq!(read(&format!("?deployment={live}")).await, (production, Value::Null));
+    assert_eq!(read(&format!("?deployment={preview}")).await, (Value::Null, previews));
+    assert_eq!(read(&format!("?deployment={old}")).await, (Value::Null, Value::Null), "routed no more");
+}
+
+#[tokio::test]
 async fn reads_no_metrics_through_a_project_the_deployment_is_not_of() {
     let (app, ids) = project_with_builds(&[("main", true)]).await;
     authed(&app, Method::POST, "/v1/projects", Some(json!({"name": "blog", "repo": "acme/blog"}))).await;

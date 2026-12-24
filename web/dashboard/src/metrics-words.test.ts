@@ -10,6 +10,7 @@ import {
   cpu,
   edges,
   latency,
+  memoryNote,
   MINUTE_MS,
   per,
   readout,
@@ -225,4 +226,24 @@ test("names a bar by its time of day, and what was counted in it", () => {
   assert.equal(readout(quiet, periodOf("1"), "UTC"), "14:00 · 1 request · p50 400 µs → p95 640 µs");
   const none = { ...bar, requests: 0, answered: 0, clientErrors: 0, serverErrors: 0, p50: undefined, p95: undefined };
   assert.equal(readout(none, periodOf("1"), "UTC"), "14:00 · no requests");
+});
+
+test("says the fullest instance beside its limit, production's before the previews'", () => {
+  const of = (used_mb: number, limit_mb: number) => ({ used_mb, limit_mb, at: TWO });
+  const [production, previews] = [of(84, 512), of(61, 256)];
+  const note = (fullest: object, memoryNow?: number) => memoryNote({ minutes: [], ...fullest }, memoryNow);
+  assert.deepEqual(note({ fullest_production: production, fullest_previews: previews }, 90), {
+    text: "fullest instance 84 of 512 MB",
+    nearlyFull: false,
+  });
+  assert.equal(note({ fullest_previews: previews }, 90).text, "fullest preview 61 of 256 MB");
+  assert.equal(note({}, 90).text, "latest", "an agent of the release before measured none");
+  assert.equal(note({}).text, "not measured on this server");
+});
+
+test("calls an instance nearly full from nine tenths of its limit on", () => {
+  const note = (used_mb: number) =>
+    memoryNote({ minutes: [], fullest_production: { used_mb, limit_mb: 500, at: TWO } }, 90);
+  assert.deepEqual(note(449), { text: "fullest instance 449 of 500 MB", nearlyFull: false });
+  assert.deepEqual(note(450), { text: "fullest instance 450 of 500 MB, nearly full", nearlyFull: true });
 });

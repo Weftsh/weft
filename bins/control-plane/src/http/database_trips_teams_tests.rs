@@ -12,10 +12,10 @@ use weft_adapter_fakes::{
 };
 use weft_adapter_postgres::PgStores;
 use weft_domain::{
-    AgentReport, BucketPlace, BuildEnd, CloudKind, EnvTarget, Placement, RevisionId, ServerId, ServerLabel,
-    StorageConnection, TeamId, Timestamp,
+    AgentReport, BucketPlace, BuildEnd, CloudKind, EnvTarget, Fullness, MinuteTotals, Placement, RevisionId,
+    ServerId, ServerLabel, StorageConnection, TeamId, Timestamp,
 };
-use weft_ports::{ServerStore, StorageStore};
+use weft_ports::{MINUTE_MS, MetricRow, MetricStore as _, ServerStore, StorageStore};
 
 use super::super::session_tests::{cookie, send, signed_in};
 use super::super::{
@@ -87,6 +87,20 @@ pub(super) async fn at_its_limit(state: &AppState<Postgres>, size: usize) {
     let said = &listed[0]["stays"];
     assert!(said[1].as_str().is_some_and(|s| s.contains("was deployed from a folder")), "{listed}");
     assert!(said[2].as_str().is_some_and(|s| s.contains(" takes only production. ")), "{listed}");
+}
+
+/// Has the server of `octocat`'s `PROJECT` say what its fullest instance held in the minute it is.
+pub(super) async fn measured(state: &AppState<Postgres>) {
+    let id = state.projects().get(&TeamId::parse("team_octocat").unwrap(), PROJECT).await.unwrap().id;
+    let revision = state.deployments().list(&id).await.unwrap().revisions.pop().unwrap().id.to_string();
+    let fullest = Some(Fullness { used_mb: 84, limit_mb: 512 });
+    let row = MetricRow {
+        revision,
+        server: "srv_octocat_0".to_owned(),
+        minute: NOW - NOW % MINUTE_MS,
+        totals: MinuteTotals { requests: 1, fullest, ..MinuteTotals::default() },
+    };
+    state.metrics.record(&id, vec![row], Timestamp::from_millis(NOW)).await.unwrap();
 }
 
 struct Team<'a> {

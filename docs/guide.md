@@ -763,6 +763,9 @@ it was answered, how long the answer took and the bytes it sent, the agent adds 
 processes used and sends each minute as it goes, and the control plane keeps a day of them:
 `weft metrics hello` (the last hour; `--minutes`, `--deployment <id>`, `--json`), the
 `get_metrics` MCP tool, or the project's Metrics tab in the dashboard, which charts the last hour, six hours or day.
+Each says how near its memory limit an app came ("Fullest instance: production 84 of 512 MB, previews 61 of 256 MB"):
+of the instances of what is routed now, the one nearest its own limit, without the files' cache the kernel can take
+back. Where a server's runtime cannot tell, it is left out.
 Each server's router keeps more, two weeks of it (decision 0099): its requests by the minute with their latencies, the
 routes they were for (with ids made `:id`, never a query) and each minute's five slowest requests.
 `weft metrics hello --full` reads them from each server that routes one of the project's apps, through a link the
