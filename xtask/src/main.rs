@@ -36,6 +36,7 @@ mod migrations;
 mod mutants;
 mod orphan_kills;
 mod other_tree;
+mod parted;
 mod postgres;
 mod posthog;
 mod public_leaks;

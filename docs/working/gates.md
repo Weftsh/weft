@@ -10,7 +10,7 @@
 | No migration the base has edited or removed (decision 0112) | | Yes |
 | clippy with `-D warnings` and the deny lints | Yes | Affected crates |
 | Unit, property, contract (fakes, and Postgres on a throwaway server), conformance tests (nextest) | | Affected crates |
-| Cucumber features in `specs/features` (one nextest test in `weft-features`) | | When a scenario or anything the runner uses changed |
+| Cucumber features in `specs/features` (one nextest test in `weft-features`, which divides its scenarios over CI's parts itself) | | When a scenario or anything the runner uses changed |
 | Coverage (decision 0113): each gated crate's own tests run at least 90% of its lines (domain, application) or 75% (adapters), cargo-llvm-cov, last, in place of those crates' plain test run | | The gated crates a change has files of; every one with no base |
 | Changelog (decision 0110): `CHANGELOG.md`'s shape in `cargo xtask check`, and nothing under `## Unreleased` that a merge left there (an entry twice, the end of an old one under a new one); a change to a scenario or the contract's catalog with no `Changelog:` line in its own commits fails the run, and so does a change to the file that is not a release's new section (`xtask/src/changelog_gate.rs`; CI asks it in its plan job, the one with the history) | Its shape | Yes |
 | Semgrep with Weft's own rules (`.semgrep/`, decision 0119): a secret in a derived `Debug`, a blocking call in async code, TLS checks off, shell or SQL built from values, a world-writable mode, randomness not from the OS, a secret compared with `==`, a workflow running what a pull request wrote, HTML from a string; an exception is a `nosemgrep` that says why | | The files a change touches that it reads, beside clippy and the tests; every file, and each rule against its fixture, when `.semgrep/` or `.semgrepignore` changed |
@@ -75,7 +75,8 @@ CI minutes are a cost we keep as low as possible without lowering the bar. What 
 not before the push (decision 0250).
 
 - Legs side by side, each a runner of its own (`xtask/src/legs.rs`, decisions 0208 and 0215): `lint` (every gate that
-  runs no Rust test and no browser), `rust` (the crates' tests, in two parts), `containers`, `coverage`, `site`, and
+  runs no Rust test and no browser), `rust` (the crates' tests, in two parts, each with its share of the
+  scenarios beside its other tests, `xtask/src/parted.rs`), `containers`, `coverage`, `site`, and
   `dashboard` (two runners of three shards each, split scenario by scenario, `web/dashboard/tests/shards.mjs`). `cargo
   xtask plan --base <commit>` says once which of them the change reaches, and the rest do not start. The required job
   is still named `gates`, for the ruleset that requires `gates` and `signed`: it always runs, and passes a skipped leg
@@ -83,6 +84,9 @@ not before the push (decision 0250).
   minutes when it runs crate tests, fourteen otherwise, and its job twenty-five, so that a green run is never killed
   for the time its caches take (run 50892613474); the check holds both floors. A laptop still runs every gate in one
   process (`cargo xtask gates` / `affected`). Linux jobs take `vars.WEFT_LINUX_RUNNER` when set, else `ubuntu-latest`.
+- The rust leg's two parts, on runs that test every crate: with all scenarios in the second (run 51537379887) their tests
+  took 106 and 219 s and their jobs 304 and 441 s; with the scenarios divided (run 51543043073), 143 and 161 s, and 365
+  and 376 s.
 - `factory` (`factory.yml`, decision 0242) is what a merge waits for besides: `review-pass` on, and QA's and the
   reviewer's PASS on the newest commit, or on one that only merges of `main` came after, with `Architecture: sound` for a
   change to the rules, the checks or the pipeline. Until the label is on, the check is not there. Red is no fault in the
