@@ -17,6 +17,8 @@ mod relay;
 mod routes;
 #[path = "database_trips_servers_tests.rs"]
 mod servers;
+#[path = "database_trips_tabs_tests.rs"]
+mod tabs;
 #[path = "database_trips_teams_tests.rs"]
 mod teams;
 #[path = "database_trips_timing_tests.rs"]
@@ -34,7 +36,8 @@ use axum::http::{Method, StatusCode, header};
 use self::relay::{Counted, Relay, Trip, new_database};
 use super::session_tests::send;
 
-/// Each call with the trips it makes for a team of 1 server and 1 project, and of 50 and 50.
+/// Each call with the trips it makes for a team of 1 server and 1 project, and of 50 and 50. The one exception is
+/// `domains.list` where a server says that a certificate is in trouble (`IN_TROUBLE`).
 const CALLS: [(&str, usize, usize); 13] = [
     ("auth.whoami", 1, 1),
     ("servers.list", 3, 3),
@@ -44,11 +47,11 @@ const CALLS: [(&str, usize, usize); 13] = [
     ("storage.show", 3, 3),
     ("projects.get", 2, 2),
     ("deployments.list", 3, 3),
-    ("uptime.get", 11, 11),
-    ("domains.list", 17, 17),
+    ("uptime.get", 3, 3),
+    ("domains.list", 3, 3),
     ("env.list", 3, 3),
     ("jobs.list", 3, 3),
-    ("metrics.get", 3, 3),
+    ("metrics.get", 2, 2),
 ];
 
 /// The calls that make their number on a connection just opened too: the pool prepares what they run as it opens one
@@ -86,8 +89,14 @@ async fn an_account_at_its_limit_says_why_apps_stay_in_as_many_trips_for_fifty_p
     assert!(wrong.is_empty(), "{wrong}");
 }
 
-/// What `metrics.get` makes once a server measured an app's fullest instance: two more than without, for what is routed.
-const MEASURED: usize = 5;
+/// What `metrics.get` makes once a server measured an app's fullest instance: as many as without, though it then asks
+/// what is routed.
+const MEASURED: usize = 2;
+
+/// What `domains.list` makes where a server says that the certificate of one of the project's domains is in trouble: that
+/// server's routing table is read too, to believe it only of what it serves (decision 0210). As many for 30 domains as
+/// for one.
+const IN_TROUBLE: usize = 18;
 
 #[tokio::test]
 async fn the_fullest_instance_is_read_in_as_many_trips_for_fifty_projects_as_for_one() {
@@ -109,7 +118,10 @@ async fn the_fullest_instance_is_read_in_as_many_trips_for_fifty_projects_as_for
 #[tokio::test]
 async fn where_projects_stand_is_read_from_the_rows_of_their_own_team() {
     let database = new_database("own_rows").await;
-    let jar = teams::two_teams(&teams::plane(&database).await, 1).await;
+    let state = teams::plane(&database).await;
+    let jar = teams::two_teams(&state, 1).await;
+    // `clouds.list` then asks why each app stays, table by table.
+    teams::at_its_limit(&state, 1).await;
     let mut read = Vec::new();
     for (call, ..) in CALLS {
         let (_, made) = count(&database, &jar, call).await;
@@ -154,17 +166,21 @@ async fn count(database: &str, jar: &str, call: &str) -> (Counted, Counted) {
     count_of(database, jar, call, teams::PROJECT).await
 }
 
-/// What `call` costs the first time a control plane is asked for it, and once every connection it gets has prepared its
-/// statements. Each call has a control plane of its own, so none finds what another left.
 async fn count_of(database: &str, jar: &str, call: &str, project: &str) -> (Counted, Counted) {
+    let op = weft_contracts::OPERATIONS.iter().find(|op| op.id == call).unwrap();
+    count_at(database, jar, &op.path.replace("{name}", project), StatusCode::OK).await
+}
+
+/// What asking for `path`, which answers with `status`, costs the first time a control plane is asked for it, and once
+/// every connection it gets has prepared its statements. Each has a control plane of its own, so none finds what another
+/// left.
+async fn count_at(database: &str, jar: &str, path: &str, status: StatusCode) -> (Counted, Counted) {
     let relay = Relay::to(database).await;
     let app = super::router(teams::plane(&relay.url).await);
     relay.take();
-    let op = weft_contracts::OPERATIONS.iter().find(|op| op.id == call).unwrap();
-    let path = op.path.replace("{name}", project);
     let ask = || async {
-        let sent = send(&app, Method::GET, &path, &[(header::COOKIE, jar)], None).await;
-        assert_eq!(sent.status, StatusCode::OK, "{call}: {}", String::from_utf8_lossy(&sent.body));
+        let sent = send(&app, Method::GET, path, &[(header::COOKIE, jar)], None).await;
+        assert_eq!(sent.status, status, "{path}: {}", String::from_utf8_lossy(&sent.body));
         relay.take()
     };
     let fresh = ask().await;
@@ -174,7 +190,7 @@ async fn count_of(database: &str, jar: &str, call: &str, project: &str) -> (Coun
             return (fresh, made);
         }
     }
-    panic!("{call} still prepares a statement after {MOST_CALLS} calls: is its text another each time?");
+    panic!("{path} still prepares a statement after {MOST_CALLS} calls: is its text another each time?");
 }
 
 /// What is wrong with `call` making the trips `made` where its number is `number`, if anything.

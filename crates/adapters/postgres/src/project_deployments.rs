@@ -13,7 +13,7 @@ use crate::deleted_branches::{WaitingRow, waiting, waiting_columns};
 use crate::deployments::{AliasRow, alias, alias_columns, revision_columns};
 use crate::deployments_row::{Row, revision, unavailable};
 use crate::disk_writes;
-use crate::gathered::{gathered, rows};
+use crate::gathered::{gathered, of_the_project, rows};
 use crate::{PgStores, millis, readable};
 
 /// The deployments of a project of a team, and what the team's servers say. Where the team has no project of the name,
@@ -29,13 +29,6 @@ pub struct ProjectDeployments {
     pub waiting: BTreeMap<String, WaitingRemoval>,
     /// What the team's servers said of all their apps.
     pub words: Vec<ServerApps>,
-}
-
-/// The one project the statement is about: the team's (`$1`), by its name (`$3`).
-macro_rules! of_the_project {
-    () => {
-        "project = (SELECT id FROM projects WHERE team = $1 AND name = $3)"
-    };
 }
 
 /// What servers said counts since `$2`, and what was measured of their disks since `$4`.

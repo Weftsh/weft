@@ -18,6 +18,15 @@ pub struct StoredEnv {
     pub updated_at: Timestamp,
 }
 
+/// The same with no value in it: what a list shows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NamedEnv {
+    pub name: EnvName,
+    pub target: EnvTarget,
+    pub write_only: bool,
+    pub updated_at: Timestamp,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum EnvStoreError {
     #[error("the variable store is unavailable: {0}")]
@@ -32,6 +41,7 @@ pub enum EnvStoreError {
 /// - `unset` removes a name from every environment, and says whether it was there.
 /// - `unset_target` removes a name from one environment only.
 /// - `list` returns every stored value, sorted by name, then production before preview.
+/// - `names` returns the same in the same order without the values, which it does not read, sealed or not.
 pub trait EnvStore: Send + Sync {
     fn set(
         &self,
@@ -54,4 +64,7 @@ pub trait EnvStore: Send + Sync {
 
     fn list(&self, project: &ProjectId)
     -> impl Future<Output = Result<Vec<StoredEnv>, EnvStoreError>> + Send;
+
+    fn names(&self, project: &ProjectId)
+    -> impl Future<Output = Result<Vec<NamedEnv>, EnvStoreError>> + Send;
 }
