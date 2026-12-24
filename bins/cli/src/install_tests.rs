@@ -379,6 +379,13 @@ fn a_release_waits_on_the_conformance_upgrade_and_load_suites() {
     }
 }
 
+/// The walk counts for a release by its job's name (`tools/lib/release-walk.sh`), and is of the whole app: it names no area.
+#[test]
+fn the_walk_a_release_takes_is_the_whole_one_of_the_job_named_walk() {
+    let (_, walk) = HEAVY_WORKFLOW.split_once("\n  walk:\n").expect("heavy.yml has a job walk");
+    assert!(walk.contains("uses: ./.github/actions/walk\n      - name:"), "it asks for a part of the walk");
+}
+
 #[path = "self_host_tests.rs"]
 mod self_host_tests;
 

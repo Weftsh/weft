@@ -35,6 +35,9 @@ had been run on what a release ships. What makes a release wait for it, without 
   ships. It reads no history and builds nothing, so it takes no time.
 - **`unwalked` goes ahead anyway**, with a reason (spaces alone are none), which the release's notes then hold. The
   heavy suites a release waits on (decision 0174) have no such way round, and this gives them none.
+- **The suite's walk of the commit counts as well** (added 2026-12-24, #365): the first job goes on for a commit this
+  record does not fit when the job `walk` of the heavy suites succeeded on exactly that commit (decision 0174,
+  `tools/lib/release-walk.sh`). A reason in `unwalked` is then not needed, and the notes leave it out.
 - **A rehearsal is not asked**, as it is not for the heavy suites: it publishes nothing.
 
 ## What it does not hold
@@ -56,5 +59,6 @@ had been run on what a release ships. What makes a release wait for it, without 
   answered with the command that has them. Its made-up tree starts without the folder of recordings, as a fresh clone
   does: with it, a walk that passed and was not written down went unseen.
 - `xtask/src/security/shipped_and_walked.rs`: nothing that is said never to ship is compiled into a program.
-- `xtask/src/workflows_release_tests.rs`: the first job's own steps, run on a clone one commit deep: refused unwalked,
-  released with a reason that its notes hold, and a rehearsal that is not asked.
+- `xtask/src/workflows_first_job_tests.rs`: the first job's own steps, run on a clone one commit deep: refused unwalked,
+  released with a reason that its notes hold, or by the suite's walk with notes that say nothing of it, and a rehearsal
+  that is not asked.
