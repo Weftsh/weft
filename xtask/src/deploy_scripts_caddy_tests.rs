@@ -1,6 +1,6 @@
 //! The real Caddy, of the version weft.sh runs, with the repository's Caddyfile, in front of a stand-in control plane
 //! that is away, comes back, or drops what it read (#328). Each test has a loopback address of its own, so the ports are
-//! the Caddyfile's.
+//! the Caddyfile's. A Mac has only 127.0.0.1, so there they run one after the other.
 
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -8,7 +8,7 @@ use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicU8, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -24,6 +24,18 @@ const NAMES: [(&str, &str); 3] =
 
 fn caddyfile() -> String {
     std::fs::read_to_string(repo_root().join(".github/deploy/Caddyfile")).expect("the Caddyfile")
+}
+
+/// The one address a Mac has, once no other test has it. Until the process ends, which is the test's (cargo-nextest):
+/// its stand-in control plane listens until then.
+fn the_macs_address() -> String {
+    static HELD: OnceLock<std::fs::File> = OnceLock::new();
+    HELD.get_or_init(|| {
+        let lock = std::fs::File::create(std::env::temp_dir().join("weft-caddy-tests.lock")).expect("a lock");
+        lock.lock().expect("the lock");
+        lock
+    });
+    "127.0.0.1".to_owned()
 }
 
 /// Caddy, running until dropped.
@@ -45,7 +57,11 @@ impl Front {
         );
         static NEXT: AtomicU8 = AtomicU8::new(1);
         let [_, _, high, low] = std::process::id().to_be_bytes();
-        let address = format!("127.{}.{high}.{low}", NEXT.fetch_add(1, Ordering::Relaxed));
+        let address = if cfg!(target_os = "macos") {
+            the_macs_address()
+        } else {
+            format!("127.{}.{high}.{low}", NEXT.fetch_add(1, Ordering::Relaxed))
+        };
         let dir = temp_dir("caddy");
         let own = format!(
             "{{\n\tadmin off\n\tlocal_certs\n\tskip_install_trust\n\tstorage file_system {}\n",

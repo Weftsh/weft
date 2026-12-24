@@ -87,7 +87,8 @@ case ${1:-} in
   -h | --help) help; exit 0 ;;
   *) help >&2; stop "it does not know $1" ;;
 esac
-work=$(mktemp -d) || stop "no folder for its work"
+# By its real path, as programs print it. A Mac's mktemp looks at TMPDIR only when it is given a name.
+work=$(mktemp -d "${TMPDIR:-/tmp}/weft-gates-work-XXXXXX") && work=$(cd "$work" && pwd -P) || stop "no folder for its work"
 trap 'rm -rf "$work" "$work.said"' EXIT
 if [ "${1:-}" = --database ]; then shift; with_database "$@"; exit; fi
 
