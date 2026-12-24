@@ -9,8 +9,9 @@ use crate::Result;
 use crate::affected::{Plan, Scope};
 use crate::background::Background;
 use crate::gates::{self, Mode, step};
-use crate::metadata::cargo;
-use crate::{app_sdk, containers, coverage, dashboard, rule_pack, rust_tests, semgrep, site, tlc, web_lint};
+use crate::{
+    app_sdk, containers, coverage, dashboard, layout, rule_pack, rust_tests, semgrep, site, tlc, web_lint,
+};
 
 /// Which gates a `ci` / `affected` / `gates` run carries out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -135,7 +136,7 @@ struct Beside {
 
 /// The gates that fail soonest, and the start of those that run beside the rest.
 fn first(root: &Path, mode: Mode, plan: &Plan) -> Result<Beside> {
-    step("format", || gates::run(root, &cargo(), &["fmt", "--all", "--check"]))?;
+    step("format", || layout::check(root))?;
     step("static checks", || gates::static_checks(root))?;
     step("Rust rule pack", || rule_pack::check(root, mode))?;
     // Beside clippy and what follows it, and waited for after them: seconds of one processor, and in CI the time it

@@ -281,13 +281,14 @@ class Gates(unittest.TestCase):
     def test_the_line_that_names_the_fault_is_among_those_it_says(self):
         noise = "".join(f"Checking crate {n}\n" for n in range(40))
         lint = f"{noise}/x/web/ui/src/index.ts\n  3:5  error  'unused' is never used\n{noise}✖ 1 problem (1 error, 0 warnings)\n"
+        layout = "1 Rust file(s) not laid out as rustfmt does. Repair: `rustfmt a.rs` (`cargo fmt` does not see every file)"
         for gate, log, first, again in (
-            ("format", f"{noise}Diff in /x/a.rs:1:\n-fn  b() {{}}\n", "Diff in /x/a.rs:1:", "cargo fmt --all --check"),
+            ("format", "", f"xtask: gate `format` failed: {layout}", "cargo xtask check"),
             ("web lint", lint, "/x/web/ui/src/index.ts", "pnpm --dir web run lint"),
             ("Semgrep", f"{noise}  hex\n", "Checking crate 23", "cargo xtask semgrep"),
         ):
             with self.subTest(gate):
-                ran = "`/root/bin/cargo fmt --all --check` exited with 1" if gate == "format" else "it exited with 1"
+                ran = layout if gate == "format" else "it exited with 1"
                 _, said = self.run_it(f"▶ {gate}\n{log}\nxtask: gate `{gate}` failed: {ran}\n", 1)
                 self.assertIn(f"FAILED {gate}\n  | {first}\n", said)
                 self.assertIn(f"  again: {again}\n", said)

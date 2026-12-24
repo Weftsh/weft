@@ -1,0 +1,60 @@
+use std::path::PathBuf;
+
+use super::*;
+
+/// A folder with `files` in it and rustfmt's settings as they are here.
+fn folder(label: &str, files: &[(&str, &str)]) -> (PathBuf, Vec<String>) {
+    let dir = std::env::temp_dir().join(format!("weft-layout-{}-{label}", std::process::id()));
+    std::fs::remove_dir_all(&dir).ok();
+    for (file, text) in files.iter().chain([&("rustfmt.toml", include_str!("../../rustfmt.toml"))]) {
+        let path = dir.join(file);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+    (dir, files.iter().map(|(file, _)| (*file).to_owned()).collect())
+}
+
+/// Two ways to write one line, the second as rustfmt has it.
+const OTHERWISE: &str = "fn one() { let _ =  1; }\n";
+const AS_IT_SHOULD: &str = "fn one() {\n    let _ = 1;\n}\n";
+
+#[test]
+fn names_a_file_that_no_module_names_and_how_to_repair_it() {
+    let files = [
+        ("src/lib.rs", "mod named;\n"),
+        ("src/named.rs", AS_IT_SHOULD),
+        ("src/checks/found_by_the_build.rs", OTHERWISE),
+    ];
+    let (dir, files) = folder("unnamed", &files);
+    let said = problem(&dir, &files).unwrap();
+    assert!(said.contains("1 Rust file(s)"), "{said}");
+    assert!(said.contains("`rustfmt src/checks/found_by_the_build.rs`"), "{said}");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn names_a_file_once_though_another_names_it_as_its_module() {
+    let (dir, files) = folder("named", &[("src/lib.rs", "mod named;\n"), ("src/named.rs", OTHERWISE)]);
+    let said = problem(&dir, &files).unwrap();
+    assert!(said.contains("1 Rust file(s)") && said.contains("`rustfmt src/named.rs`"), "{said}");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn has_nothing_to_say_of_files_laid_out_right_a_deleted_one_or_semgreps_fixtures() {
+    let (dir, mut files) = folder(
+        "right",
+        &[("src/lib.rs", AS_IT_SHOULD), (".semgrep/a-rule.rs", OTHERWISE), ("notes.md", "x")],
+    );
+    files.push("src/deleted.rs".to_owned());
+    assert_eq!(problem(&dir, &files), None);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn says_that_a_file_could_not_be_read_and_does_not_pass_it() {
+    let (dir, files) = folder("broken", &[("src/lib.rs", "fn one( {\n")]);
+    let said = problem(&dir, &files).unwrap();
+    assert!(said.starts_with("rustfmt could not read every file") && said.contains("src/lib.rs"), "{said}");
+    std::fs::remove_dir_all(dir).unwrap();
+}

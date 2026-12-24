@@ -28,6 +28,7 @@ mod gates;
 mod hard_cases;
 mod hygiene_root;
 mod images;
+mod layout;
 mod leave_behind;
 mod legs;
 mod let_go_ports;
@@ -88,7 +89,8 @@ cargo xtask <command>
   ci           what CI runs: `affected` against --base, or everything without one; missing tools fail
                `--leg lint|rust|containers|coverage|site|dashboard` runs one CI leg (decisions 0208, 0215), and
                `--part k/n` a part of the rust or the dashboard one; default all
-  check        the static checks only, no compiling: architecture, file sizes, crate map, secrets, the Rust rule pack
+  check        the static checks only, no compiling: the layout of Rust files, architecture, file sizes, crate map,
+               secrets, the Rust rule pack
   pre-commit   formatting, the static checks, clippy, and the web lint when a web file is staged: what the git hook runs
   map          print the crate map in full; `map --write` rewrites the short one in CLAUDE.md
   scenarios    each scenario of specs/features that the change since --base (default origin/main) adds or edits, as
@@ -132,9 +134,7 @@ fn main() -> ExitCode {
             let base = flag(&args, "--base").filter(|base| !base.is_empty());
             gates::affected(&root, gates::Mode::Ci, base, leg, part)
         }),
-        Some("check") => {
-            gates::static_checks(&root).and_then(|()| rule_pack::check(&root, gates::Mode::Local))
-        }
+        Some("check") => gates::check(&root),
         Some("pre-commit") => gates::pre_commit(&root),
         Some("map") => map::run(&root, args.get(1).is_some_and(|flag| flag == "--write")),
         Some("scenarios") => scenarios::run(&root, flag(&args, "--base").unwrap_or("origin/main")),
