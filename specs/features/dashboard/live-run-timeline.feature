@@ -50,8 +50,7 @@ Feature: The dashboard: live run timeline
     Then I see "Nothing printed yet."
     When the running build succeeds
     Then I see "No build output is kept for this deployment."
-    When I open Run details on the newest deployment
-    Then the live deploy timeline lists the steps "Clone", "Build", "Health check", "Cutover"
+    And the live deploy timeline lists the steps "Clone", "Build", "Health check", "Cutover"
 
   Scenario: Idle ready deployments do not show the live timeline until Run details is opened
     Given the team has a project "calm" from "acme/calm"

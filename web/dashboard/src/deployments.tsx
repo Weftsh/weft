@@ -137,6 +137,8 @@ function Row({ name, deployment, oldSince, address, isPrivate, openAtFirst = fal
         {building ? (
           <DeployRunTimeline name={name} deployment={deployment} oldSince={oldSince} onOpenLogs={() => setOpen(true)} />
         ) : null}
+        {/* Above the line: what opens under it would push the warning off the screen. */}
+        {deployment.disk_writes ? <DiskWarning writes={deployment.disk_writes} /> : null}
         <DeploymentDetails
           name={name}
           deployment={deployment}
@@ -145,7 +147,6 @@ function Row({ name, deployment, oldSince, address, isPrivate, openAtFirst = fal
           open={open}
           onOpen={setOpen}
         />
-        {deployment.disk_writes ? <DiskWarning writes={deployment.disk_writes} /> : null}
         {deployment.warnings?.length ? <ConfigWarnings warnings={deployment.warnings} /> : null}
       </div>
       {move ? (

@@ -256,6 +256,15 @@ Feature: The dashboard: a project's deployments
     And axe finds nothing wrong at desktop and phone widths
     And nothing scrolls sideways on a phone
 
+  Scenario: The disk warning stands above the line that a first deployment opens by itself
+    Given the team has a project "abacus" from "acme/abacus"
+    And a server is building a deployment of "abacus" that has printed "$ npm ci" then "added 12 packages"
+    And the running build succeeds, running a web process and a cron calling "/api/nightly"
+    And the server says the newest deployment of "abacus" wrote 2 files of 8192 bytes, in "data/uploads/" and "db.sqlite3"
+    When I open the project "abacus" signed in as "octocat"
+    Then the newest deployment's build output is open
+    And the newest deployment's disk warning stands above its line at desktop and phone widths
+
   Scenario: A deployment says whether its app runs, when an idle one freezes, and that a frozen one wakes on the next visit
     Given the team has a project "naps" from "acme/naps"
     And "naps" has two ready deployments of "main"
