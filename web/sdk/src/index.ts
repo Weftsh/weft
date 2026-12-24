@@ -15,6 +15,7 @@ export {
 } from "./client.ts";
 export { TOKEN_NEEDS } from "./clouds.ts";
 export { decoded } from "./decoded.ts";
+export { HANDS_OUT } from "./hands-out.ts";
 export {
   OPERATIONS,
   ROUTES,
