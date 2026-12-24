@@ -9,10 +9,16 @@ cookies: weft_mark httpOnly=false sameSite=Lax path=/; weft_session httpOnly=tru
 < 200
 <   cache-control: no-store
 <   content-type: application/json
-<   server-timing: total;dur=1.5, db;dur=0.9;desc="1 statements"
+<   server-timing: total;dur=4.8, db;dur=0.4;desc="1 statements"
 <   x-content-type-options: nosniff
 <   x-weft-team: team_gh_pp-browser
-  {"login":"pp-browser","operator":false,"team":"team_gh_pp-browser","mails":true}
+  {
+   "login": "pp-browser",
+   "operator": false,
+   "team": "team_gh_pp-browser",
+   "mails": true,
+   "apps_domain": "weft.localhost"
+  }
 > GET http://127.0.0.1:4700/v1/me
 >   (as the session signed out)
 >   cookie: weft_session=<value>; weft_mark=<value>
@@ -86,7 +92,7 @@ $   (as pp-bob)
 < 200
 <   cache-control: no-store
 <   content-type: application/json
-<   server-timing: total;dur=36.1, db;dur=18.0;desc="6 statements"
+<   server-timing: total;dur=45.3, db;dur=7.4;desc="2 statements"
 <   x-content-type-options: nosniff
 <   x-weft-team: team_gh_pp-ada
   [
@@ -125,7 +131,7 @@ $   (as pp-bob, removed)
 < 404
 <   cache-control: no-store
 <   content-type: application/json
-<   server-timing: total;dur=612.9, db;dur=227.3;desc="10 statements"
+<   server-timing: total;dur=10.9, db;dur=8.0;desc="10 statements"
 <   x-content-type-options: nosniff
 <   x-weft-team: team_gh_pp-bob
   {"code":"not_found","message":"no project called pp-blog"}
@@ -283,7 +289,7 @@ $   (as pp-eve)
 < 200
 <   cache-control: no-store
 <   content-type: application/json
-<   server-timing: total;dur=17.5, db;dur=4.9;desc="3 statements"
+<   server-timing: total;dur=66.7, db;dur=10.1;desc="3 statements"
 <   x-content-type-options: nosniff
 <   x-weft-team: team_gh_pp-eve
   {"variables":[]}
@@ -331,7 +337,7 @@ her session reads 200
 < 201
 <   cache-control: no-store
 <   content-type: application/json
-<   server-timing: total;dur=34.1, db;dur=22.7;desc="7 statements"
+<   server-timing: total;dur=145.2, db;dur=16.8;desc="7 statements"
 <   x-content-type-options: nosniff
 <   x-weft-team: team_gh_pp-mallory
   {

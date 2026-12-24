@@ -189,3 +189,27 @@ it held room on a server and never served. The autoscaler makes none, and spread
 instead. The same is asked again as a spread is made. So the look at a team with no cloud reads whether it has a bucket too.
 A production that is spread already and is then deployed from a folder keeps its spread, which sends requests on to the home
 until the app is quiet.
+
+## Changed 24 December 2026: a spread serves only once its server has the certificates the home has
+
+A spread served as soon as its app ran. Its router had asked for the app's certificates since the spread started, but
+nothing looked at whether they came. With an authority that is slow or refuses, every second or third visitor got a
+refused connection. Now a starting spread serves once its server says that the production's current revision runs there
+and that it lacks no certificate the home has. The names looked at are those that show the live build: the production's
+own name, its custom domains, and the preview name of its branch while that build is the branch's newest. In four cases
+no certificate holds it up, and it serves as soon as the app runs, as before:
+
+1. The home says nothing of certificates, or has none in force for the app: an agent from before decision 0210, or
+   routers that serve no TLS.
+2. The home has been quiet as long as a failover waits. The spread may have to take its place.
+3. The spread's server does not say that it answers a challenge another router sent on to it
+   (`answers_sent_on_challenges`). In edge mode its router may get no certificate until the spread serves, so waiting
+   could last for good.
+4. DNS gives the name other addresses, so its visitors come to neither server. The same goes for a name DNS gives no
+   address, a custom domain whose record was removed, once the spread is two minutes old: a lookup that failed says the
+   same as a name with no record, and the router looks again every 20 seconds.
+
+A server's word keeps 1,000 hosts (decision 0210). One that is full holds no spread up for a name it leaves out.
+A spread that waits holds its room on the server until the autoscaler or a drain ends it, as one whose app never starts
+does. One that serves goes on serving, whatever its server says of a certificate later. `specs/tla/Spreads.tla` says it as
+`ServesCertified` and `CertifiedServes`, and its broken version `uncertified` serves as soon as the app runs.

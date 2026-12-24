@@ -164,7 +164,7 @@ fn in_self_host(script: &str, needle: &str) -> usize {
 #[test]
 fn self_host_is_read_whole_before_any_of_it_runs() {
     let script = std::fs::read_to_string(SELF_HOST).unwrap();
-    let checked = Command::new("bash").arg("-n").arg(SELF_HOST).output().unwrap();
+    let checked = Command::new("bash").env("LC_ALL", "C").arg("-n").arg(SELF_HOST).output().unwrap();
     assert!(checked.status.success(), "{}", said(&checked));
     // Piped into bash, the last thing it reads is one command, read whole before any of it runs.
     let last = &script[in_self_host(&script, "\ncase \"${1:-}\" in\n")..];
@@ -216,6 +216,7 @@ fn self_host_says_of(os_release: &str, systemd: &str) -> String {
     let file = dir.path().join("os-release");
     std::fs::write(&file, os_release).unwrap();
     let out = Command::new("bash")
+        .env("LC_ALL", "C")
         .args(["-euo", "pipefail", "-c"])
         .arg(format!("{function}system_problem \"$1\" \"$2\""))
         .arg("check")
@@ -323,6 +324,7 @@ fn self_host_previews(kept: &str, told: Option<&str>, domain: &str) -> String {
     std::fs::write(&settings, kept).unwrap();
     let mut command = Command::new("bash");
     command
+        .env("LC_ALL", "C")
         .args(["-euo", "pipefail", "-c"])
         .arg(format!(
             "env_file=\"$1\"\n{}{}previews_domain_for \"$2\"",
@@ -377,6 +379,13 @@ fn a_release_waits_on_the_conformance_upgrade_and_load_suites() {
     for job in waits {
         assert!(HEAVY_WORKFLOW.contains(&format!("\n  {job}:\n")), "heavy.yml has no job {job}");
     }
+}
+
+/// The walk counts for a release by its job's name (`tools/lib/release-walk.sh`), and is of the whole app: it names no area.
+#[test]
+fn the_walk_a_release_takes_is_the_whole_one_of_the_job_named_walk() {
+    let (_, walk) = HEAVY_WORKFLOW.split_once("\n  walk:\n").expect("heavy.yml has a job walk");
+    assert!(walk.contains("uses: ./.github/actions/walk\n      - name:"), "it asks for a part of the walk");
 }
 
 #[path = "self_host_tests.rs"]

@@ -135,8 +135,10 @@ impl RuncRuntime {
     /// now refuses (`network::refuse_again`); a container it did not record is removed. A container whose pasta still
     /// maps a replaced binary (package upgraded under it) is stopped cleanly so the agent starts it again with the new
     /// pasta — never a bare `pkill` of every pasta at once (decision 0207). Fails, touching none, when the engine will
-    /// not say which there are: taken for none, each would be stopped and made again as the agent next looked.
+    /// not say which there are: taken for none, each would be stopped and made again as the agent next looked. The checks
+    /// earlier ones left are no apps, and go first.
     fn take_over(&self) -> Result<(), String> {
+        self.remove_left_checks();
         for id in self.oci.list_at_start()?.into_keys() {
             if self.record(&id).exists() && delegation::held(self, &id) && taken_over::runs_on(self, &id) {
                 self.known().insert(id);
@@ -150,7 +152,7 @@ impl RuncRuntime {
 
     /// Removes what is kept of a container that runs no more: its bundle, its records and its output, which would
     /// otherwise stay on the disk for every revision this server ever ran.
-    fn forget(&self, id: &str) {
+    pub(crate) fn forget(&self, id: &str) {
         drop(weft_folders::remove(&self.bundle(id)));
         drop(std::fs::remove_file(self.record(id)));
         drop(std::fs::remove_file(self.log(id)));

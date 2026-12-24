@@ -10,8 +10,10 @@ use std::time::{Duration, Instant};
 
 use cucumber::{given, then, when};
 use weft_contracts::{HostRoute, RouteEnvironment, RoutingTable};
-use weft_domain::{EnvTarget, ProjectId, ServerId, Spread, SpreadPhase, TeamId};
-use weft_ports::{Clock as _, ServerStore, SpreadStore};
+use weft_domain::{
+    Awake, EnvTarget, ProjectId, ServerApps, ServerId, Spread, SpreadPhase, TeamId, Timestamp,
+};
+use weft_ports::{AppStateStore, Clock as _, ServerStore, SpreadStore};
 
 use super::builds::{answer_from, ask};
 use super::moves::{ANSWER, SHOP, deploy_shop};
@@ -105,6 +107,68 @@ async fn spreads_unstarted(world: &mut Weft, to: String) {
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
     assert!(!runs_a_process_of(world, &to, shop(world).await.as_str()), "{to} started shop");
+}
+
+/// `id`'s router asks its test authority for the certificates its table needs, and its agent has said that it has `host`'s
+/// once this returns.
+#[given(regex = r"^(srv_\d+) gets a certificate for (\S+)$")]
+#[when(regex = r"^(srv_\d+) gets a certificate for (\S+)$")]
+async fn gets_a_certificate(world: &mut Weft, id: String, host: String) {
+    let router = Arc::clone(&server(world, &id).router);
+    eventually(&format!("{id} never said that it has a certificate for {host}"), async || {
+        router.issue_certificates().await;
+        let word = word_of(world, &id).await;
+        word.is_some_and(|word| word.tls.iter().any(|said| said.host() == host && said.until().is_some()))
+    })
+    .await;
+}
+
+#[when(regex = r"^shop's production spreads to (srv_\d+), which runs it and has no certificate for it yet$")]
+async fn spreads_uncertified(world: &mut Weft, to: String) {
+    spread_to(world, &to).await;
+    let project = shop(world).await;
+    eventually(&format!("{to} never said that it runs shop"), async || {
+        let word = word_of(world, &to).await;
+        word.is_some_and(|w| w.apps.iter().any(|app| app.project == project && app.awake == Awake::Running))
+    })
+    .await;
+    assert!(runs_a_process_of(world, &to, project.as_str()), "{to} runs no process of shop's");
+}
+
+/// What `id`'s agent last said of its apps and its certificates.
+async fn word_of(world: &Weft, id: &str) -> Option<ServerApps> {
+    let state = world.control_plane.as_ref().expect("the control plane is not running");
+    let words = state.app_states.read(&TeamId::first(), Timestamp::from_millis(0)).await.unwrap();
+    words.into_iter().find(|word| word.server.as_str() == id)
+}
+
+async fn eventually(never: &str, mut seen: impl AsyncFnMut() -> bool) {
+    let deadline = Instant::now() + WITHIN;
+    while !seen().await {
+        assert!(Instant::now() < deadline, "{never}");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+/// Where Weft's names lead, by the servers' addresses.
+async fn led_to(world: &Weft) -> Vec<String> {
+    let state = world.control_plane.as_ref().expect("the control plane is not running");
+    let dns = weft_adapter_fakes::MemoryDns::default();
+    // The servers are on the loopback, which only a private zone may name.
+    weft_control_plane::names::publish_once(state, &dns, true).await.unwrap();
+    let addresses = dns.addresses(&super::hosts::scoped_host(world, SHOP).await);
+    let servers = pool(world).servers.iter().filter(|server| addresses.contains(&server.address));
+    servers.map(|server| server.id.clone()).collect()
+}
+
+#[then(regex = r"^shop's visitors are sent to (srv_\d+) alone$")]
+async fn visitors_sent_to_one(world: &mut Weft, id: String) {
+    assert_eq!(led_to(world).await, [id]);
+}
+
+#[then(regex = r"^shop's visitors are sent to (srv_\d+) and (srv_\d+)$")]
+async fn visitors_sent_to_both(world: &mut Weft, home: String, spread: String) {
+    assert_eq!(led_to(world).await, [home, spread]);
 }
 
 #[when(regex = r"^a visitor asks (srv_\d+)'s router for shop$")]

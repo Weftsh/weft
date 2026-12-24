@@ -31,3 +31,10 @@ Feature: The dashboard: marketplace catalog while Neon is Coming soon
     When the backup of "shop-db" is done
     And I refresh the backups of "shop-db"
     Then "shop-db" can be restored from its newest backup
+
+  Scenario: The button that changes where a service's backups go is named by the words it shows
+    Given the team has the service "shop-db" with no backup yet
+    When I open the marketplace signed in as "octocat"
+    Then axe finds nothing wrong at desktop and phone widths
+    When I press "Change bucket for shop-db"
+    Then the form for where "shop-db" is backed up is open
