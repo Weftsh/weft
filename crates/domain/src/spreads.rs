@@ -177,7 +177,7 @@ pub fn choose_target(
         .filter(|c| may_take(&c.id) && spreadable(home, spreads, c).is_ok())
         .cloned()
         .collect();
-    let need = Need { memory_mb: home.memory_mb, ..Need::for_environment(home.environment) };
+    let need = Need::set_aside(home.environment, home.memory_mb);
     place(&need, &fit).ok()
 }
 

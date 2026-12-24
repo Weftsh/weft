@@ -3,9 +3,11 @@
 //! One app runs on one server: a project's production is one app, its previews another. Among the online
 //! servers that carry the label and have room, the one with the most free memory wins, so load spreads; ties
 //! go to the lowest id, so placement is deterministic. A new app goes to a server with nothing to do before one that
-//! is at work, however much memory that one has free (decision 0247). A placement, once made, stays
+//! is at work, however much memory that one has free (decision 0247). How much an app needs is asked of each server, since
+//! only a newer agent holds it to its project's figure (decision 0257). A placement, once made, stays
 //! (`specs/tla/Placement.tla`): moving an app is the autoscaler's drain.
 
+use std::cmp::Reverse;
 use std::collections::BTreeSet;
 
 use crate::env::EnvTarget;
@@ -17,6 +19,9 @@ use crate::time::Timestamp;
 #[path = "memory.rs"]
 mod memory;
 pub use memory::{LEAST_MEMORY_MB, MOST_MEMORY_MB, MemoryFigure, MemoryFigureError, MemoryFigures};
+#[path = "need.rs"]
+mod need;
+pub use need::Need;
 #[path = "waits.rs"]
 mod waits;
 pub use waits::{Behind, WorksOn};
@@ -95,6 +100,8 @@ pub struct ServerCapacity {
     pub memory_total_mb: u64,
     /// Memory promised to apps already placed (their limits, not their current use).
     pub memory_reserved_mb: u64,
+    /// Whether its agent holds each app to the figure its project says (decision 0257).
+    pub takes_memory: bool,
 }
 
 impl ServerCapacity {
@@ -103,25 +110,7 @@ impl ServerCapacity {
     }
 
     fn fits(&self, need: &Need) -> bool {
-        self.online && self.labels.contains(&need.label) && self.free_mb() >= need.memory_mb
-    }
-}
-
-/// What an app needs from a server.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Need {
-    pub label: ServerLabel,
-    pub memory_mb: u64,
-}
-
-impl Need {
-    /// What an app of this environment needs: production on a `prod` server, previews on a `preview` one.
-    pub fn for_environment(environment: EnvTarget) -> Self {
-        let (label, memory_mb) = match environment {
-            EnvTarget::Production => ("prod", PRODUCTION_MEMORY_MB),
-            EnvTarget::Preview => ("preview", PREVIEW_MEMORY_MB),
-        };
-        Self { label: ServerLabel(label.to_owned()), memory_mb }
+        self.online && self.labels.contains(&need.label) && self.free_mb() >= need.memory_on(self)
     }
 }
 
@@ -147,24 +136,28 @@ pub fn capacities(
     now: Timestamp,
 ) -> Vec<ServerCapacity> {
     let reserved = |id: &ServerId| placements.iter().filter(|p| &p.server == id).map(|p| p.memory_mb).sum();
-    let capacity =
-        |id: &ServerId, labels: BTreeSet<ServerLabel>, online: bool, memory_mb: Option<u64>| ServerCapacity {
-            id: id.clone(),
-            labels,
-            online,
-            memory_total_mb: memory_mb.unwrap_or(UNKNOWN_MEMORY_MB),
-            memory_reserved_mb: reserved(id),
-        };
+    let capacity = |id: &ServerId, labels: BTreeSet<ServerLabel>, online: bool| ServerCapacity {
+        id: id.clone(),
+        labels,
+        online,
+        memory_total_mb: UNKNOWN_MEMORY_MB,
+        memory_reserved_mb: reserved(id),
+        takes_memory: false,
+    };
     let mut known: Vec<ServerCapacity> = servers
         .iter()
         .map(|s| {
             let calling = Some(&s.id) == asking || s.connection(now) == Connection::Online;
             let online = calling && s.standing == Standing::Active;
-            capacity(&s.id, s.labels.clone(), online, s.memory_mb)
+            ServerCapacity {
+                memory_total_mb: s.memory_mb.unwrap_or(UNKNOWN_MEMORY_MB),
+                takes_memory: s.takes_memory,
+                ..capacity(&s.id, s.labels.clone(), online)
+            }
         })
         .collect();
     if let Some(asking) = asking.filter(|id| !servers.iter().any(|s| &s.id == *id)) {
-        known.push(capacity(asking, ServerLabel::every(), true, None));
+        known.push(capacity(asking, ServerLabel::every(), true));
     }
     known
 }
@@ -180,6 +173,25 @@ pub enum NoPlacement {
     AllOffline(String),
     #[error("no server labelled `{label}` has {need_mb} MB free (the most free is {most_free_mb} MB)")]
     NotEnoughMemory { label: String, need_mb: u64, most_free_mb: u64 },
+    /// Every agent that could take it is from before memory settings, where the app needs another amount than its own.
+    #[error(
+        "no server labelled `{label}` has {need_mb} MB free (the most free is {most_free_mb} MB), which is what an app \
+         needs on an agent from before memory settings"
+    )]
+    NotEnoughOnOlderAgents { label: String, need_mb: u64, most_free_mb: u64 },
+    /// Some are, and each kind of server has too little for what the app needs there.
+    #[error(
+        "no server labelled `{label}` has {need_mb} MB free (the most free is {most_free_mb} MB), and none whose agent \
+         is from before memory settings has the {older_need_mb} MB it needs there (the most free is \
+         {older_most_free_mb} MB)"
+    )]
+    NotEnoughOnEither {
+        label: String,
+        need_mb: u64,
+        most_free_mb: u64,
+        older_need_mb: u64,
+        older_most_free_mb: u64,
+    },
 }
 
 /// What a server is doing as a new app looks for one, in the order a new app goes to them (decision 0247).
@@ -198,16 +210,18 @@ pub fn place(need: &Need, servers: &[ServerCapacity]) -> Result<ServerId, NoPlac
     place_new(need, servers, |_| Work::Nothing)
 }
 
-/// Where an app that was never placed goes: of the servers that take it, the one with the least to do, as `doing` says
-/// of each, then the most free memory, then the lowest id.
+/// Where an app that was never placed goes, of the servers that take it, with what each is `doing`. One that holds a job
+/// comes last (decision 0247), or an app could wait for ever behind it. Then come those whose agent holds the app to its
+/// figure, where another would not (decision 0257). Then the least to do, the most free memory, the lowest id.
 pub fn place_new(
     need: &Need,
     servers: &[ServerCapacity],
     doing: impl Fn(&ServerId) -> Work,
 ) -> Result<ServerId, NoPlacement> {
-    let chosen = servers.iter().filter(|server| server.fits(need)).min_by(|a, b| {
-        let by_work = doing(&a.id).cmp(&doing(&b.id));
-        by_work.then_with(|| b.free_mb().cmp(&a.free_mb())).then_with(|| a.id.cmp(&b.id))
+    let chosen = servers.iter().filter(|server| server.fits(need)).min_by_key(|server| {
+        let work = doing(&server.id);
+        let without_its_figure = need.differs_by_agent() && !server.takes_memory;
+        (work == Work::HoldsJob, without_its_figure, work, Reverse(server.free_mb()), &server.id)
     });
     if let Some(server) = chosen {
         return Ok(server.id.clone());
@@ -220,12 +234,11 @@ pub fn place_new(
     if labelled.is_empty() {
         return Err(NoPlacement::NoServerWithLabel(label));
     }
-    let online: Vec<&&ServerCapacity> = labelled.iter().filter(|s| s.online).collect();
+    let online: Vec<&ServerCapacity> = labelled.into_iter().filter(|s| s.online).collect();
     if online.is_empty() {
         return Err(NoPlacement::AllOffline(label));
     }
-    let most_free_mb = online.iter().map(|s| s.free_mb()).max().unwrap_or(0);
-    Err(NoPlacement::NotEnoughMemory { label, need_mb: need.memory_mb, most_free_mb })
+    Err(need.not_met_by(&online))
 }
 
 #[cfg(test)]
