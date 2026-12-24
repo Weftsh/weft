@@ -13,7 +13,7 @@ fn root() -> std::path::PathBuf {
 fn planned(files: &[&str]) -> std::collections::BTreeMap<&'static str, String> {
     let files: Vec<String> = files.iter().map(|file| (*file).to_owned()).collect();
     let plan = plan_for(&files, &workspace_packages(&root()).unwrap());
-    outputs(&root(), &plan).unwrap().into_iter().collect()
+    outputs(&root(), &plan, false).unwrap().into_iter().collect()
 }
 
 #[test]
@@ -59,7 +59,7 @@ fn no_crates_tests_fall_between_two_legs() {
         let plan = plan_for(&files, &packages);
         let floors = crate::coverage::names(&root(), &plan.measure).unwrap();
         let rust = split_off(&plan.rust, &floors);
-        let said: BTreeSet<_> = outputs(&root(), &plan).unwrap().into_iter().collect();
+        let said: BTreeSet<_> = outputs(&root(), &plan, false).unwrap().into_iter().collect();
         let containers = said.contains(&("containers", "true".to_owned()));
         for package in &packages {
             let name = package.name.as_str();
@@ -98,13 +98,21 @@ fn a_change_to_a_few_crates_waits_for_one_build_of_them_and_no_more() {
 #[test]
 fn prints_every_output_ci_reads_by_its_name() {
     let said: Vec<&str> =
-        outputs(&root(), &Plan::EVERYTHING).unwrap().into_iter().map(|(name, _)| name).collect();
+        outputs(&root(), &Plan::EVERYTHING, false).unwrap().into_iter().map(|(name, _)| name).collect();
     assert_eq!(said, OUTPUTS);
 }
 
 #[test]
+fn says_whether_the_changes_own_tests_are_shaken_whatever_else_runs() {
+    for shaken in [true, false] {
+        let said = outputs(&root(), &Plan::EVERYTHING, shaken).unwrap();
+        assert!(said.contains(&("shake", shaken.to_string())), "{said:?}");
+    }
+}
+
+#[test]
 fn a_plan_with_no_base_runs_every_leg() {
-    let said = outputs(&root(), &Plan::EVERYTHING).unwrap();
+    let said = outputs(&root(), &Plan::EVERYTHING, false).unwrap();
     for leg in ["rust", "coverage", "site", "dashboard", "node", "semgrep", "coverage_containers"] {
         assert!(said.contains(&(leg, "true".to_owned())), "{leg}: {said:?}");
     }
