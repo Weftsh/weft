@@ -41,6 +41,7 @@ fn capacity(id: &str, reserved: u64) -> ServerCapacity {
         online: true,
         memory_total_mb: 1024,
         memory_reserved_mb: reserved,
+        takes_memory: false,
     }
 }
 
