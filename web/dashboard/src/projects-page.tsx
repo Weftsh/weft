@@ -2,9 +2,10 @@
 
 // The home page: the team's projects, each a row that says whether it is up and opens it, and "New project", which
 // opens a form to make one from a GitHub repository or to bring one over from Vercel (its code loaded only when asked
-// for). A brand-new team sees a guided first-run checklist before a cold empty form. The list is read again every few
-// seconds while a build is under way, so a row moves on by itself; one that cannot be read again stays, and says that it
-// is old.
+// for). A brand-new team sees a guided first-run checklist before a cold empty form. The list never waits for the servers,
+// and what is on screen is not moved by what comes after it: the title is first, and a card comes in one step with the
+// list. The list is read again every few seconds while a build is under way, so a row moves on by itself; one that cannot
+// be read again stays, and says that it is old.
 
 import type { Project, WhoAmI } from "@weft/sdk";
 import { Badge, Button, Card, Notice, Words } from "@weft/ui";
@@ -89,11 +90,19 @@ function ProjectRow({ project }: { project: Project }) {
   );
 }
 
-function ProjectList({ read }: { read: Read<readonly Project[]> }) {
+/** `waits`: the answer is there, and is not drawn yet, since what comes above it would move it. */
+function ProjectList({ read, waits }: { read: Read<readonly Project[]>; waits: boolean }) {
   const going = useUnanswered(read);
   const projects = read.last?.data;
-  if (!projects)
-    return read.error ? <Old of={going} what="This list is" /> : <Coming what="projects" slow={going.slow} />;
+  if (!projects || waits) {
+    if (read.error) return <Old of={going} what="This list is" />;
+    return (
+      // The page's footer is not seen until the list is there to stand above it, or late (`globals.css`).
+      <div data-coming={going.slow ? undefined : ""}>
+        <Coming what="projects" slow={going.slow} />
+      </div>
+    );
+  }
   return (
     <>
       <Old of={going} what="This list is" />
@@ -148,6 +157,15 @@ function NewOrImported({ onMade }: { onMade: () => void }) {
   return <NewProject onMade={onMade} other={vercel} />;
 }
 
+/** Whether the code of `part` is there, once it is `wanted`; true as well when it cannot be fetched, which drawing it says. */
+function useCodeOf(part: { there(): Promise<void> }, wanted: boolean): boolean {
+  const [there, setThere] = useState(false);
+  useEffect(() => {
+    if (wanted) void part.there().then(() => setThere(true));
+  }, [part, wanted]);
+  return there;
+}
+
 /** What the page says, once, of a project just deleted from its Settings tab. */
 function JustDeleted() {
   // Read after the page is on screen: the static export is built with nothing to read.
@@ -166,14 +184,22 @@ function Projects({ me }: { me: WhoAmI }) {
   const data = projects.last?.data;
   const [skipped, setSkipped] = useState(false);
 
-  const serverList = servers.data ?? [];
-  const projectList = data ?? [];
-  const ready = Boolean(servers.data && data);
-  const state = firstRunOf(serverList, projectList);
-  const guided = ready && !skipped && showFirstRun(state, me, browserStorage());
-  const worthNext = ready && showWorthNext(state, me, browserStorage());
+  const state = firstRunOf(servers.last?.data, data ?? []);
+  // Which card is due is the projects' to say. The servers only say which step of the first is next.
+  const guided = Boolean(data) && !skipped && showFirstRun(state, me, browserStorage());
+  const worthNext = Boolean(data) && showWorthNext(state, me, browserStorage());
   // Open New project by itself only once a server exists and there is still no project — never before a server.
-  const openNewAtFirst = ready && state.hasServer && !state.hasProject && !guided;
+  const mayOpen = Boolean(data) && !state.hasProject && !guided;
+  const formThere = useCodeOf(NewProject, mayOpen);
+  const opens = mayOpen && Boolean(state.hasServer);
+  // "No projects yet" stands under that form, so it comes with it, or once it is known that none opens. Servers that
+  // are refused, or late, hold it back no longer.
+  const serversLate = useUnanswered(servers).slow !== undefined;
+  const serversComing = !servers.last && !servers.error && !serversLate;
+  const listWaits = mayOpen && (serversComing || (opens && !formThere));
+
+  // What stands under the list is drawn with it, or with why there is none.
+  const listDrawn = Boolean(data ?? projects.error) && !listWaits;
 
   function openProjectForm() {
     // Prefer the New project control: Reveal's button carries the action text.
@@ -188,6 +214,13 @@ function Projects({ me }: { me: WhoAmI }) {
     // (`<project>-<scope>.…`) and the page scrolls sideways on a phone (decision 0195).
     <div className="grid grid-cols-1 gap-6">
       <JustDeleted />
+      <Reveal
+        heading={<h1 className="text-2xl font-semibold tracking-tight">Projects</h1>}
+        action="New project"
+        openAtFirst={opens && formThere}
+      >
+        <NewOrImported onMade={projects.reload} />
+      </Reveal>
       {guided ? (
         <FirstRunCard
           state={state}
@@ -198,14 +231,7 @@ function Projects({ me }: { me: WhoAmI }) {
         />
       ) : null}
       {worthNext ? <WorthNextCard me={me} /> : null}
-      <Reveal
-        heading={<h1 className="text-2xl font-semibold tracking-tight">Projects</h1>}
-        action="New project"
-        openAtFirst={openNewAtFirst}
-      >
-        <NewOrImported onMade={projects.reload} />
-      </Reveal>
-      <ProjectList read={projects} />
+      <ProjectList read={projects} waits={listWaits} />
       {/* A network needs two projects to mean anything. */}
       {data && data.length > 1 ? (
         <p className="min-w-0 text-sm text-muted-foreground">
@@ -215,12 +241,14 @@ function Projects({ me }: { me: WhoAmI }) {
           </a>
         </p>
       ) : null}
-      <p className="min-w-0 text-sm text-muted-foreground">
-        Databases and other services on your own servers, coming soon:{" "}
-        <a href={MARKETPLACE_HREF} className="font-medium text-accent underline-offset-4 hover:underline">
-          Marketplace
-        </a>
-      </p>
+      {listDrawn ? (
+        <p className="min-w-0 text-sm text-muted-foreground">
+          Databases and other services on your own servers, coming soon:{" "}
+          <a href={MARKETPLACE_HREF} className="font-medium text-accent underline-offset-4 hover:underline">
+            Marketplace
+          </a>
+        </p>
+      ) : null}
     </div>
   );
 }
