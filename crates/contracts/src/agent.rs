@@ -104,6 +104,10 @@ pub struct AgentHello {
     /// checked. Said on every call until the server next takes a release.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub went_back: Option<WentBack>,
+    /// On a claim: apps of this server stopped answering after it took the release it runs (decision 0069). It is told
+    /// to go back from it, and its team's servers with it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub apps_silent: Option<AppsSilent>,
     /// How far each move its routing table gives it a part in has got (decision 0071), in claims and renewals alike.
     #[serde(default, skip_serializing_if = "First::is_empty")]
     pub moves: First<crate::MoveReport, MOST_NAMED>,
@@ -162,6 +166,15 @@ pub struct WentBack {
     /// says it in words alone.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub unanswered: bool,
+}
+
+/// A release a server runs and that broke apps of its.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AppsSilent {
+    pub version: SaidVersion,
+    /// The projects whose apps answered before the server took the release and no longer do; naming none says nothing.
+    #[serde(default, skip_serializing_if = "First::is_empty")]
+    pub projects: First<Name, MOST_NAMED>,
 }
 
 /// The longest a claim is held (decision 0043): a server counts as offline after a minute without one.
