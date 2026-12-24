@@ -1,16 +1,13 @@
 //! Steps for the control plane answering DNS for Weft's domains (decision 0050).
 
-use std::future::Future;
-use std::io;
 use std::net::IpAddr;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use cucumber::{given, then};
 use weft_adapter_nameserver::{Answered, Authority, NameServer, ask};
 use weft_control_plane::loops::Loops;
 
 use super::builds::a_server_is_connected;
-use super::https::ANSWERED_WITHIN;
 use crate::world::Weft;
 
 /// The control plane's name server and its names loop, both stopped with the scenario.
@@ -25,21 +22,6 @@ impl Answering {
     /// Where the name server answers.
     pub(crate) fn address(&self) -> std::net::SocketAddr {
         self.address
-    }
-}
-
-/// What `question` is answered, asked again while nobody answers it, as a resolver does: a datagram that was lost, or a
-/// name server that a busy machine did not run for the 2 seconds one question waits, says nothing about the name.
-pub(super) async fn asked_until_answered<T, F>(question: impl Fn() -> F) -> io::Result<T>
-where
-    F: Future<Output = io::Result<T>>,
-{
-    let deadline = Instant::now() + ANSWERED_WITHIN;
-    loop {
-        match question().await {
-            Err(error) if error.kind() == io::ErrorKind::TimedOut && Instant::now() < deadline => {}
-            answered => return answered,
-        }
     }
 }
 
