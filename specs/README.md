@@ -86,6 +86,7 @@ Two kinds of specification live here, and both are executable.
 | `WarmDependencies.tla` | `main`'s compiled dependencies, kept as files of one GitHub release for cloud sessions (decision 0253; `tools/lib/warm-name.sh` names a file): pushes that change the toolchain and the manifests, go back to an earlier state of them or leave them, each starting a run; one run at a time asking whether its file is there, building it, clearing away one whose sending broke off, sending its own and removing the old ones, cut off at any step; and a session looking for a file, downloading it while it may go, and unpacking it or building without it | **Yes**, every CI run that touches a spec: every state of `WarmDependenciesMC` (63,214 of them: four pushes, up to three names, two files kept), with liveness, deadlock checking on. Four naive versions must break: runs that put up at the same time, a broken-off file that counts as there, a session that unpacks what it got without looking, and a run that asks before its turn |
 | `WarmCheckout.tla` | Runs of `tools/warm.sh` in one checkout, which share `target` and the folder `target.warm` beside it: each taking the lock or ending, looking for a `target`, clearing away what lies beside it, downloading, checking, unpacking and renaming; each program that breaks off; a run stopped at any step, with what it started, without it, or by a signal at which it clears away first; and a build that makes a `target` of its own meanwhile | **Yes**, every CI run that touches a spec: every state of `WarmCheckoutMC` (25,293 of them: three runs), with liveness, deadlock checking on. Five naive versions must break: no lock, a lock that what a run starts does not hold, unpacking as `target` itself, looking for a `target` only before the lock (in two ways), and heeding a signal during the rename |
 | `LiveLook.tla` | Looks at the site after each deploy (`.github/workflows/live.yml`, `.github/deploy/live-look.sh`) while others push and their deploys go out: CI passing or failing each commit, Deploy runs one at a time that let go to a newer push, succeed, or fail and put the site back, and looks that start any time later, take a while, and ask for the newer Deploy runs only once they failed | **Yes**, every CI run that touches a spec: every state of `LiveLookMC` (7,240 of them: three commits, each broken or not), with liveness. Five naive versions must break: a look with the newest `main`, one after a run that put nothing live, one whose every failure counts, one that takes a newer deploy that put the site back for one that was never there, and looks that end one another |
+| `MainDeploys.tla` | What happens between a push to `main` and weft.sh (decision 0215; `.github/workflows/{ci,deploy-build,deploy}.yml`, `.github/deploy/{find-build,not-older}.sh`): pushes at any moment, for ever or until they stop; CI and the build of each commit, which take any time, end in any order and may fail; a Deploy run after every CI run, whatever its verdict, that waits for the build; and GitHub's queues, where one run goes, one waits, and a newer one takes the place of the one that waits | **Yes**, every CI run that touches a spec: every state of `MainDeploysMC` (7,554 of them: three commits that matter at once), with liveness, and of `MainDeploysAgainMC` (173,416: a person runs CI again twice, on any of them). Four broken versions must break: a push that ends the CI run that is going, one that ends the build of a commit CI passed, a Deploy run with nothing to deploy that takes the place of one that waits, and a deploy that does not look at what is live |
 | `ScenarioClouds.tla` | The cloud account a dashboard scenario connects, beside the autoscaler (`noClouds` in `web/dashboard/tests/steps/fixtures.ts`): scenarios one after another in one team, each connecting an account whose autoscaler is on and turned off a call later or left on, the test server going quiet, and passes that read the account at any time and add a server any time after, to whichever account is there by then | **Yes**, every CI run that touches a spec: every state of `ScenarioCloudsMC` (13 of them), with liveness. Two naive versions must break: turning the account off and nothing else, and an account that stays on after its scenario |
 
 ## What `Idempotency` claims
@@ -1726,6 +1727,33 @@ answer to it.
 
 Taken from GitHub: Deploy runs go one at a time, and a run's number grows with its start. Taken as given: an older commit
 never goes out after a newer one (`not-older.sh`). Not modelled: a person who runs a workflow again.
+
+## What `MainDeploys` claims
+
+It has the queues as they are to be: CI on `main` lets the run that is going end and keeps the newest push waiting, every
+commit's build is a queue of its own, and a Deploy run with nothing to deploy takes no place in the deploys' queue.
+
+- `RunsWhatPassed`: weft.sh runs only a commit that CI passed and that was built.
+- `NeverBack`: weft.sh never goes back to an older commit, also when a person runs an older commit's CI again.
+- `StartedCiEnds`: on `main`, no push ends a CI run that has started.
+- `PassedGoesLive`: once CI passed on a commit, that one or a newer one goes live, also while pushes go on for ever and
+  when newer commits fail CI.
+- `NewestIsLive`: when pushes stop, the newest commit CI passed is live, and stays.
+
+`MainDeploysMC.must-fail-cancels.cfg`, `MainDeploysMC.must-fail-builds.cfg` and `MainDeploysMC.must-fail-queue.cfg` are the
+three workflows as they were when this was written: a push cancels the CI run that is going; it cancels the build of a
+commit CI passed; and the Deploy run of a CI run that failed takes the place of a deploy that waits, then deploys nothing.
+`MainDeploysAgainMC.must-fail-older.cfg` deploys without a look at what is live.
+
+Two things the last two claims do not promise. A build that fails of itself, though CI passed: its Deploy run is red, a
+deploy whose place it took while that one waited is gone too, and both go live with the next commit that does. And a person
+who runs an older commit's CI again: that run or its deploy may take the place of a newer one that waits, so
+`MainDeploysAgainMC` holds only what must never happen.
+
+Taken from GitHub: a CI run that ends starts a Deploy run in seconds, in the order CI runs end, also one that was cancelled
+before it began. Taken as given: every run ends, and a deploy that has its build goes live. Not modelled: a push of nothing
+but documents that neither CI nor the build runs for, a deploy or a build started by hand, and what `install.sh` does on the
+server, with its rollback.
 
 ## What `ScenarioClouds` claims
 
