@@ -14,7 +14,7 @@ import { address, area, ask, check, deploy, done, E, equal, hostOf, includes, la
 import { chromium, close, github, person, words } from "../browser.mjs";
 import { newcomer, server } from "../team.mjs";
 
-area("domains", "Custom domains, their certificates, and Weft's own names in DNS");
+area("domains", "Custom domains, their certificates, and Weft's own names in DNS", { told: true });
 /** A record at the DNS stand-in, as someone makes it at their provider. */
 const dns = (record) => ask("http://127.0.0.1:4708/_stand-in/records", { method: "POST", body: JSON.stringify(record), headers: { "content-type": "application/json" }, who: "the domain's owner", show: true });
 const page = `const http = require("node:http");
@@ -96,7 +96,7 @@ await step("HTTPS answers on the project's own name too, and refuses a name Weft
   write(`nobody.walk.example.com over HTTPS: ${refused}`);
   includes(refused, "refused");
   equal((await visit("nobody.walk.example.com")).status, 404, "a name nobody has, over HTTP");
-});
+}, { guarded: true });
 await step("a WebSocket, a POST and an HTTP/1.0 visitor work over a custom domain as over Weft's", async () => {
   const posted = await secure("www.walk.example.com", "/save", { method: "POST", body: "x=1" });
   equal(posted.status, 200, "a POST over HTTPS");
@@ -128,7 +128,7 @@ await step("a preview over HTTPS asks who is there, and a share link's and a byp
   const kept = [shared.headers["set-cookie"] ?? []].flat();
   check(kept.length > 0 && kept.every((c) => /; ?Secure/i.test(c)), "a share link's cookie without Secure");
   equal((await secure(preview, "/", { headers: { cookie: kept.map((c) => c.split(";")[0]).join("; ") } })).status, 200, "with the link's cookie");
-}, { timeout: 170_000 });
+}, { timeout: 170_000, guarded: true });
 await step("someone opens a preview over HTTPS in a browser by signing in with GitHub, and comes back to it over HTTPS", async () => {
   const preview = hostOf((await quietly(() => weft("--json deployments list names", { code: 0 }))).json().find((d) => d.branch === "side").url);
   await chromium(G);
@@ -142,7 +142,7 @@ await step("someone opens a preview over HTTPS in a browser by signing in with G
   write(`cookies: ${kept.map((c) => `${c.name} secure=${c.secure} httpOnly=${c.httpOnly} sameSite=${c.sameSite}`).sort().join("; ")}`);
   check(kept.length > 0 && kept.every((c) => c.secure && c.httpOnly), "a cookie without Secure and HttpOnly");
   await close();
-});
+}, { guarded: true });
 await step("the previews' one wildcard certificate, by a DNS-01 value the control plane publishes", async () =>
   notHere("only a control plane closed to sign-up offers it, and this one is open so that people here have teams of their own"));
 await step("names that are not domains, and Weft's own, are refused", async () => {
@@ -152,7 +152,7 @@ await step("names that are not domains, and Weft's own, are refused", async () =
   }
   await weft("domains add names www.walk.example.com");
   await weft("domains add nothing-here a.walk.example.com", { code: 5 });
-});
+}, { guarded: true });
 await step("the same domain asked for by another team is refused until its DNS proves it theirs, then moves", async () => {
   const lin = await newcomer("dm-lin");
   await repo("rival", { "index.html": "<h1>rival</h1>" });
@@ -171,13 +171,13 @@ await step("the same domain asked for by another team is refused until its DNS p
   check(!back.all.includes(value), "the other team was shown the same value");
   await dns({ name: "_weft.moved.walk.example.com", servfail: true });
   await lin.weft("domains add rival moved.walk.example.com", { code: 7 });
-});
+}, { guarded: true });
 await step("Weft's own name server answers the names it serves, and refuses the rest", async () => {
   const resolve = (name) => run("node", [`${TREE}/tools/e2e/resolve.mjs`, name]);
   includes((await resolve(names)).all, G);
   await resolve(`nobody-has-this.${ZONE}`);
   await resolve("www.walk.example.com");
-});
+}, { guarded: true });
 await step("a domain taken off stops answering, and one that was never there is no such thing", async () => {
   await weft("domains remove names www.walk.example.com", { code: 0 });
   await until("the domain to be nobody's", async () => (await secure("www.walk.example.com", "/cart")).status === 404, { timeout: 45_000 });

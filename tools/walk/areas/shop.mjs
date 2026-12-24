@@ -20,7 +20,7 @@ import fs from "node:fs";
 import { spawn } from "node:child_process";
 import { api, area, check, deploy, built, done, equal, hostOf, includes, lacks, quietly, repo, run, serves, sha256, sleep, step, TREE, until, visit, W, weft, write, operator, CP, SCRATCH } from "../lib.mjs";
 
-area("shop", "A Node server in production");
+area("shop", "A Node server in production", { told: true });
 const server = `
 const http = require("http");
 const crypto = require("crypto");
@@ -98,7 +98,7 @@ await step("the app sees the request as it was sent: its host, scheme, the visit
   equal(seen["x-custom"], "kept", "a header of the visitor's own");
   equal([seen["x-weft-identity"], seen["x-weft-caller"]], [undefined, undefined], "the headers only Weft sets");
   equal(answer.headers["set-cookie"], ["a=1; Path=/", "b=2; Path=/"], "each cookie the app sets");
-});
+}, { guarded: true });
 await step("the app's own statuses and methods pass through", async () => {
   equal((await visit(host, "/teapot")).status, 418, "/teapot");
   equal((await visit(host, "/cart", { method: "HEAD" })).bytes.length, 0, "HEAD's body");
@@ -141,7 +141,7 @@ await step("the logs hold what the app printed, the build's output with the depl
   const build = await weft(["deployments", "logs", P, one.id], { code: 0 });
   check(build.out.trim().split("\n").length >= 1, "the build's output is empty");
   await weft(["deployments", "logs", P, "rev_nothere"], { code: 5 });
-});
+}, { guarded: true });
 await step("weft logs --whole reads every line its server keeps, by a link only that project's router answers", async () => {
   const whole = await until("the whole log to hold the first request", async () => {
     const ran = await weft(["logs", P, "--whole"], { env: { WEFT_LINKS_VIA: "http://127.0.0.1:8080" }, max: 1e7 });
@@ -149,7 +149,7 @@ await step("weft logs --whole reads every line its server keeps, by a link only 
   });
   lacks(whole.out, password, "the whole log");
   equal((await visit(host, "/.weft/logs?grant=forged")).status === 200, false, "a made-up link opened it");
-});
+}, { guarded: true });
 await step("weft logs --follow prints new lines as they come", async () => {
   const child = spawn(W, ["logs", P, "--follow"], { env: { ...process.env, WEFT_API_URL: CP, WEFT_TOKEN: operator(), WEFT_CONFIG_DIR: `${SCRATCH}/no-config` } });
   let out = "";
@@ -176,7 +176,7 @@ await step("a background job is delivered to the app with its own key, and one t
   for (const j of [...jobs].sort((a, b) => a.path.localeCompare(b.path))) write(`${j.path}: ${j.state ?? j.status}, ${j.attempts_made ?? j.attempt ?? j.deliveries ?? "?"} deliveries`);
   await said("the app", /job attempt 1 as weft-jobs\/1\.0 with its own key/);
   await said("the app", /job attempt 2 as weft-jobs/);
-});
+}, { guarded: true });
 await step("as many as want an app get replicas of it: thirty slow requests at once are all answered, by more than one process", async () => {
   const answers = await quietly(() => Promise.all(Array.from({ length: 30 }, () => visit(host, "/slow", { timeout: 40_000 }))));
   equal(answers.filter((a) => a.status === 200).length, 30, "answered 200");
@@ -200,11 +200,11 @@ await step("weft run runs a command once with the app's variables, and ends with
     return got.out.includes("detached") && /exit|code 0|succeeded|done/i.test(got.all) && got;
   });
   await weft(["runs", "get", P, id]);
-});
+}, { guarded: true });
 await step("a cron calls the app each minute as Vercel's does, with the project's CRON_SECRET", async () => {
   await said("cron", /\/api\/tick answered 200/, { timeout: 90_000, every: 1000 });
   await said("one of the app's replicas", "tick as vercel-cron/1.0 authorization right", { timeout: 20_000 });
-}, { timeout: 130_000 });
+}, { timeout: 130_000, guarded: true });
 await step("metrics count its requests, and --full reads its busiest routes and slowest requests from its server", async () => {
   const metrics = await until("the minutes to arrive", async () => {
     const got = await weft(["--json", "metrics", P, "--minutes", "30"], { code: 0 });
@@ -244,7 +244,7 @@ await step("an app's own key queues its jobs and does nothing else, and once rot
     return now.startsWith("wak") && now !== key && now;
   }, { timeout: 90_000 });
   equal((await api("POST", "/v1/projects/store/jobs", { token: next, who: "the app with its new key", body: { path: "/api/own" } })).status, 200, "a job with the new key");
-});
+}, { guarded: true });
 await step("the activity log says who changed what", async () => {
   const ran = await until("the rotation in the activity log", async () => {
     const got = await weft("activity", { code: 0, max: 1e6 });
