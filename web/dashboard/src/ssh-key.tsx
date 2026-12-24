@@ -1,9 +1,10 @@
 "use client";
 
-// The SSH key Weft holds for a server it reaches over SSH (decision 0070), on one line of the server's row. Rotating
-// takes one press: Weft puts the new key on and checks it before the old one comes off, so it never locks itself out.
-// Revoking asks for the server id first: Weft forgets the key and takes it off the server, and the agent carries on
-// over its own connection. A server whose key was revoked says so, and a new key is made for its owner to add by hand.
+// The SSH key Weft holds for a server it reaches over SSH (decision 0070), on one line of the server's row, which also
+// says when the team wants it kept after the install (decision 0251). Rotating takes one press: Weft puts the new key on
+// and checks it before the old one comes off, so it never locks itself out. Revoking asks for the server id first: Weft
+// forgets the key and takes it off the server, and the agent carries on over its own connection. A server whose key was
+// revoked says so, and a new key is made for its owner to add by hand.
 
 import { call, type Server } from "@weft/sdk";
 import { Button, Command, Confirm, Notice } from "@weft/ui";
@@ -34,7 +35,9 @@ export function SshKey({ server, onChanged }: { server: Server; onChanged: () =>
   return (
     <div className="grid gap-2">
       <p className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm text-muted-foreground">
-        {held ? "Weft holds an SSH key of its own for it" : "Weft holds no SSH key for it"}
+        {held
+          ? `Weft holds an SSH key of its own for it${server.keeps_ssh_key ? ", and keeps it" : ""}`
+          : "Weft holds no SSH key for it"}
         <Button
           variant="link"
           onClick={rotate}

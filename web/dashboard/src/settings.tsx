@@ -1,19 +1,21 @@
 "use client";
 
-// A project's Settings tab, in the Access tab's lines: where in its repository the project lives (Vercel's Root
-// Directory) and which branch deploys to production (decision 0065), as `weft projects update --root-directory` and
-// `--production-branch` set them, both from the project's next deploy, changed in place. What a build runs comes from
-// vercel.json in that folder, or the framework Weft finds there, and the project's own build settings fill what
-// vercel.json leaves unset (decision 0098, build-settings.tsx); each deploy lists what it did not apply. Then when the
-// project's apps freeze once nobody opens them, changed at once (freeze.tsx), whether GitHub pushes deploy at all
-// (auto-deploy.tsx, decision 0203), whether a Dockerfile runs as a worker only (worker-only.tsx, decision 0206),
-// whether branch previews deploy on push (branch-previews.tsx), uptime mail mute / recovery / delay / deploy-pause
-// (decision 0197, uptime-alerts.tsx), and production's own key, rotated when it leaked (decision 0187,
-// production-key.tsx). Under that, the project is deleted, after typing its name, as `weft projects delete` does
-// (decision 0193, delete-project.tsx).
+// A project's Settings tab, in the Access tab's lines, under four headings.
+// - Deploys: which branch deploys to production (decision 0065), whether GitHub pushes deploy at all (auto-deploy.tsx,
+//   decision 0203), and whether branch previews deploy on push (branch-previews.tsx).
+// - Build: where in its repository the project lives (Vercel's Root Directory). What a build runs comes from
+//   vercel.json in that folder, or the framework Weft finds there, and the project's own build settings fill what
+//   vercel.json leaves unset (decision 0098, build-settings.tsx); each deploy lists what it did not apply. Then whether
+//   a Dockerfile runs as a worker only (worker-only.tsx, decision 0206).
+// - Running: when the project's apps freeze once nobody opens them, changed at once (freeze.tsx), and production's own
+//   key, rotated when it leaked (decision 0187, production-key.tsx).
+// - Alerts: uptime mail's mute, recovery, delay and deploy-pause (decision 0197, uptime-alerts.tsx).
+// Last, in a box of its own, the project is deleted, after typing its name, as `weft projects delete` does (decision
+// 0193, delete-project.tsx).
 
 import { call, type Project } from "@weft/sdk";
 import { Words } from "@weft/ui";
+import { useId, type ReactNode } from "react";
 
 import { AutoDeploy } from "./auto-deploy.tsx";
 import { BranchPreviews } from "./branch-previews.tsx";
@@ -75,85 +77,112 @@ function ProductionBranch({ project, onSaved }: { project: Project; onSaved: () 
   );
 }
 
+const BOX = "divide-y divide-border rounded-lg border border-border bg-card";
+
+/** Settings that belong together, under their heading. Each group has a row that is always there. */
+function Group({ heading, children }: { heading: string; children: ReactNode }) {
+  const id = useId();
+  return (
+    <section aria-labelledby={id} className="grid gap-3">
+      <h2 id={id} className="text-base font-semibold">
+        {heading}
+      </h2>
+      <ul aria-labelledby={id} className={BOX}>
+        {children}
+      </ul>
+    </section>
+  );
+}
+
 export function Settings({ project, onChanged }: { project: Project; onChanged: () => void }) {
   const root = project.root_directory;
   const branchPreviews = project.branch_previews_enabled !== false;
   const autoDeploy = project.auto_deploy !== false;
   const workerOnly = project.worker_only === true;
   return (
-    <ul aria-label="Settings" className="divide-y divide-border rounded-lg border border-border bg-card">
-      <Setting
-        label="Production branch"
-        state={<Words text={`\`${project.production_branch}\``} />}
-        change={{ words: "Change", name: "Change the production branch" }}
-      >
-        <ProductionBranch project={project} onSaved={onChanged} />
-      </Setting>
-      <Setting
-        label="Auto-deploy"
-        state={
-          <Words
-            text={
-              autoDeploy
-                ? "On: GitHub pushes deploy automatically."
-                : "Off: pushes do nothing; deploy a branch or commit by hand."
-            }
-          />
-        }
-        action={<AutoDeploy project={project} onChanged={onChanged} />}
-      />
-      <Setting
-        label="Worker-only"
-        state={
-          <Words
-            text={
-              workerOnly
-                ? "On: the next Dockerfile deploy is a background worker with no HTTP PORT."
-                : "Off: a Dockerfile deploy is a web process that listens on PORT."
-            }
-          />
-        }
-        action={<WorkerOnly project={project} onChanged={onChanged} />}
-      />
-      <Setting
-        label="Branch previews"
-        state={
-          <Words
-            text={
-              branchPreviews
-                ? "On: every other branch gets a preview on push."
-                : `Off: only \`${project.production_branch}\` deploys on push.`
-            }
-          />
-        }
-        action={<BranchPreviews project={project} onChanged={onChanged} />}
-      />
-      <Setting
-        label="Root directory"
-        state={<Words text={root ? `\`${root}\`` : "The repository's root"} />}
-        change={{ words: "Change", name: "Change the root directory" }}
-      >
-        <RootDirectory project={project} onSaved={onChanged} />
-      </Setting>
-      <Setting
-        label="Builds with"
-        state={<Words text={buildsWith(project.build)} />}
-        change={{ words: "Change", name: "Change the build settings" }}
-      >
-        <BuildSettings project={project} onSaved={onChanged} />
-      </Setting>
-      {project.freeze ? (
+    <div className="grid gap-8">
+      <Group heading="Deploys">
         <Setting
-          label="Freezes"
-          state={freezes(project.freeze)}
-          change={{ words: "Change", name: "Change when apps freeze" }}
+          label="Production branch"
+          state={<Words text={`\`${project.production_branch}\``} />}
+          change={{ words: "Change", name: "Change the production branch" }}
         >
-          <FreezeSettings project={project} freeze={project.freeze} onSaved={onChanged} />
+          <ProductionBranch project={project} onSaved={onChanged} />
         </Setting>
-      ) : null}
-      <UptimeAlertSettings project={project} onChanged={onChanged} />
-      <ProductionKey project={project} onChanged={onChanged} />
-      <DeleteProject project={project} />
-    </ul>
+        <Setting
+          label="Auto-deploy"
+          state={
+            <Words
+              text={
+                autoDeploy
+                  ? "On: GitHub pushes deploy automatically."
+                  : "Off: pushes do nothing; deploy a branch or commit by hand."
+              }
+            />
+          }
+          action={<AutoDeploy project={project} onChanged={onChanged} />}
+        />
+        <Setting
+          label="Branch previews"
+          state={
+            <Words
+              text={
+                branchPreviews
+                  ? "On: every other branch gets a preview on push."
+                  : `Off: only \`${project.production_branch}\` deploys on push.`
+              }
+            />
+          }
+          action={<BranchPreviews project={project} onChanged={onChanged} />}
+        />
+      </Group>
+      <Group heading="Build">
+        <Setting
+          label="Root directory"
+          state={<Words text={root ? `\`${root}\`` : "The repository's root"} />}
+          change={{ words: "Change", name: "Change the root directory" }}
+        >
+          <RootDirectory project={project} onSaved={onChanged} />
+        </Setting>
+        <Setting
+          label="Builds with"
+          state={<Words text={buildsWith(project.build)} />}
+          change={{ words: "Change", name: "Change the build settings" }}
+        >
+          <BuildSettings project={project} onSaved={onChanged} />
+        </Setting>
+        <Setting
+          label="Worker-only"
+          state={
+            <Words
+              text={
+                workerOnly
+                  ? "On: the next Dockerfile deploy is a background worker with no HTTP PORT."
+                  : "Off: a Dockerfile deploy is a web process that listens on PORT."
+              }
+            />
+          }
+          action={<WorkerOnly project={project} onChanged={onChanged} />}
+        />
+      </Group>
+      <Group heading="Running">
+        {project.freeze ? (
+          <Setting
+            label="Freezes"
+            state={freezes(project.freeze)}
+            change={{ words: "Change", name: "Change when apps freeze" }}
+          >
+            <FreezeSettings project={project} freeze={project.freeze} onSaved={onChanged} />
+          </Setting>
+        ) : null}
+        <ProductionKey project={project} onChanged={onChanged} />
+      </Group>
+      <Group heading="Alerts">
+        <UptimeAlertSettings project={project} onChanged={onChanged} />
+      </Group>
+      <ul className={BOX}>
+        <DeleteProject project={project} />
+      </ul>
+    </div>
   );
 }

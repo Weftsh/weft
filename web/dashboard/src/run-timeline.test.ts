@@ -12,6 +12,7 @@ import {
   parseProgressLine,
   provisionTerminal,
   withoutEnvChips,
+  withoutProgress,
 } from "./run-timeline.ts";
 import { serverNeedsTimeline } from "./server-needs-timeline.ts";
 
@@ -122,6 +123,17 @@ test("eventsFromLogs keeps only progress markers in order", () => {
   assert.equal(events.length, 2);
   assert.equal(events[0]?.subStatus, "Installing");
   assert.deepEqual(events[1]?.retry, { reason: "network", attempt: 2 });
+});
+
+test("withoutProgress leaves out the lines that start with the marker, read by the timeline or not", () => {
+  const own = [{ text: "$ npm ci" }, { text: "docs: weft:progress step=build is Weft's" }, { text: "" }];
+  const weft = [
+    { text: "weft:progress step=health sub=Waiting on 24668 retry=1 reason=not listening yet" },
+    { text: "weft:progress" },
+    { text: `weft:progress step=build sub=${"n".repeat(MAX_PROGRESS_LINE)}` },
+  ];
+  assert.deepEqual(withoutProgress([...weft, ...own, ...weft]), own);
+  assert.deepEqual(withoutProgress(weft), []);
 });
 
 test("a fresh building deploy starts on Clone with step 1 of 4", () => {
@@ -317,9 +329,12 @@ test("terminal API timeline without finished_at omits a ticking elapsed", () => 
 });
 
 test("provision steps; idle online needs no card", () => {
-  assert.equal(serverNeedsTimeline("online"), false);
-  assert.equal(serverNeedsTimeline("provisioning"), true);
-  assert.equal(serverNeedsTimeline("not installed"), true);
+  assert.equal(serverNeedsTimeline("online", false), false);
+  assert.equal(serverNeedsTimeline("online", true), false);
+  assert.equal(serverNeedsTimeline("provisioning", false), true);
+  // Connected, it waits for a person, until this page installs it.
+  assert.equal(serverNeedsTimeline("not installed", false), false);
+  assert.equal(serverNeedsTimeline("not installed", true), true);
   assert.equal(provisionTerminal("provisioning"), undefined);
   assert.equal(provisionTerminal("online"), "ready");
 
@@ -328,9 +343,23 @@ test("provision steps; idle online needs no card", () => {
     title: "srv_new",
     chips: ["hetzner"],
     startedAt: 10,
-    waiting: "Waiting for the droplet",
+    waiting: "Waiting for the server",
   });
   assert.equal(provisioning.steps[0]?.state, "active");
-  assert.equal(provisioning.steps[0]?.name, "Create droplet");
+  assert.equal(provisioning.steps[0]?.name, "Create server");
   assert.equal(provisioning.steps[2]?.id, "edge");
+
+  const connected = buildTimeline({
+    kind: "provision",
+    connected: true,
+    title: "srv_new",
+    chips: [],
+    startedAt: 10,
+    events: eventsFromLogs([{ at: 11, text: "weft:progress step=edge" }]),
+  });
+  assert.deepEqual(
+    connected.steps.map((step) => step.name),
+    ["Install runtime", "Connect edge", "Ready"],
+  );
+  assert.equal(connected.stepOf, 2);
 });

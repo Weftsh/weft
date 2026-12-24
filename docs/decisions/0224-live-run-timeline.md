@@ -32,10 +32,28 @@ chooses these lines too. A marker longer than 512 characters is not read (the ag
 what is read is read in time that grows with the line: a run of spaces is passed over once, where it was read again
 from each of its spaces, and a build printing a thousand lines of them froze the page that shows it for minutes.
 
+Changed 24 December 2026: the dashboard's Logs tab and a deployment's Build output leave out every line that starts with
+`weft:progress`, whether the timeline can read it or not. Nobody outside Weft can read them, and Run details tells the
+same steps in words. Only those two views do: `logs.get`, `deployments.logs`, `weft logs`, MCP and the whole log keep
+the lines, since a program or an agent that follows a deploy may read its steps from them.
+
 Changed 23 December 2026: the last deploy step is called Cutover, no longer "Cutover & TLS", and its id stays
 `cutover`. A step says only what the deploy itself has seen: visitors were switched to the new version. The
 certificate is the router's work and may come later, so the step said complete while a new project's visitors were
 still refused.
+
+Changed 24 December 2026: the first provision step is called Create server, no longer "Create droplet", and its id stays
+`create`. A droplet is DigitalOcean's word, and Weft makes servers in Hetzner and Vultr too. A server a person connected
+has three steps, Install runtime, Connect edge and Ready: Weft did not create it, so nothing says it did.
+
+A connected server that is `not installed` waits for a person to add Weft's key, so its row draws no timeline: a
+spinner and a clock said Weft was at work when nothing happened until somebody acted. The page that pressed an install
+button draws it, counting from the press, until the server is online or the install is refused. The browser tab keeps it,
+not the row: somebody who opens another page of the dashboard and comes back still finds it, or why it was refused. One
+install at a time runs for a server from that tab, so while one does, neither button can be pressed. The control plane
+keeps no record that an install runs, and none was added for this: another tab, the page loaded again, or an install by
+`weft servers install` or by hand, shows the server as `not installed` until its agent calls. The API's `timeline` is there either way, in the same
+shape. A server's timeline is headed by the step it is at, since the row says its id and provider right above it.
 
 ## Held by
 

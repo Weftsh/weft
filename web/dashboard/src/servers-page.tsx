@@ -7,14 +7,14 @@
 // late or fails, the last one stays, and says that it is old. A removed server leaves the list,
 // and what removing it said (what is left to run on it, when anything is) stays above the list. The forms (adding, installing,
 // what a server takes) load after the list, which is what most visits are for, so the page keeps to its JavaScript
-// budget (decision 0042).
+// budget (decision 0042). The page fills from the top, each part once all above it is there, so nothing on it jumps.
 
 import type { Cloud, Edge, Server } from "@weft/sdk";
 import { Card, Notice, Words } from "@weft/ui";
 import { useCallback, useState } from "react";
 
-import { later } from "./later.tsx";
-import { Coming, isOld, Old, useUnanswered } from "./old-answer.tsx";
+import { later, useCodeOf } from "./later.tsx";
+import { Coming, isIn, isOld, Old, useUnanswered } from "./old-answer.tsx";
 import { Reveal } from "./reveal.tsx";
 import { HygieneNote } from "./server-hygiene.tsx";
 import { ServerRow } from "./server-row.tsx";
@@ -23,8 +23,8 @@ import { Shell } from "./session.tsx";
 import { useOperation } from "./use-operation.ts";
 
 const AddServer = later(() => import("./add-server.tsx").then((m) => m.AddServer));
-const Clouds = later(() => import("./clouds.tsx").then((m) => m.Clouds));
-const Storage = later(() => import("./storage.tsx").then((m) => m.Storage));
+const Clouds = later(() => import("./clouds.tsx").then((m) => m.Clouds), true);
+const Storage = later(() => import("./storage.tsx").then((m) => m.Storage), true);
 
 /** How long after each answer the page reads again, in milliseconds. */
 const EVERY_MS = 5000;
@@ -91,9 +91,28 @@ function Servers() {
   }, [reloadServers, reloadClouds, reloadEdge]);
   const going = useUnanswered(servers);
   const listed = servers.last && inTeam(servers.last.data);
-  const empty = listed?.length === 0 && clouds.last?.data.length === 0;
+  const accounts = clouds.last?.data.length;
+  const none = listed?.length === 0;
+  const empty = none && accounts === 0;
+  const formHere = useCodeOf(AddServer, none);
+  const cloudsHere = useCodeOf(Clouds);
+  const storageHere = useCodeOf(Storage);
+  const cloudsIn = isIn(clouds, useUnanswered(clouds));
+  const edgeIn = isIn(edge, useUnanswered(edge));
+  const storageIn = isIn(storage, useUnanswered(storage));
+  // A part is drawn for the first time once everything above it is there, so that nothing on screen is pushed down.
+  // "No servers yet" stands under the form that opens by itself: it waits until it is known whether that opens.
+  const listNow = isIn(servers, going) && !(none && (!cloudsIn || (empty && !formHere)));
+  // The edge address stands under the cloud accounts, and only when there is one.
+  const restNow = listNow && cloudsIn && cloudsHere && (!accounts || edgeIn);
+  // A part once drawn is never taken back.
+  const [drawn, setDrawn] = useState({ list: listNow, rest: restNow });
+  const list = drawn.list || listNow;
+  const rest = drawn.rest || restNow;
+  if (list !== drawn.list || rest !== drawn.rest) setDrawn({ list, rest });
   return (
-    <div className="grid gap-6">
+    // The page's footer is not seen until all above it is there (`globals.css`).
+    <div className="grid gap-6" data-coming={rest && storageHere && storageIn ? undefined : ""}>
       {/* What removing a server said replaces what adding one did, which would point at a row that has gone. */}
       <Reveal
         key={said ?? ""}
@@ -104,7 +123,7 @@ function Servers() {
           </div>
         }
         action="Add a server"
-        openAtFirst={empty}
+        openAtFirst={empty && formHere}
       >
         {(done) => (
           <Card>
@@ -118,8 +137,8 @@ function Servers() {
         )}
       </Reveal>
       {said ? <Notice>{said}</Notice> : null}
-      {listed || servers.error ? <Old of={going} what="This list is" /> : null}
-      {listed ? (
+      {list && (listed || servers.error) ? <Old of={going} what="This list is" /> : null}
+      {list && listed ? (
         <ServerList
           servers={listed}
           clouds={madeIn(clouds.last?.data)}
@@ -132,9 +151,9 @@ function Servers() {
           }}
         />
       ) : null}
-      {!listed && !servers.error ? <Coming what="servers" slow={going.slow} /> : null}
-      <Clouds read={clouds} edge={edge} above={[going]} onChanged={reload} />
-      <Storage read={storage} onChanged={storage.reload} />
+      {!list || (!listed && !servers.error) ? <Coming what="servers" slow={going.slow} /> : null}
+      {list ? <Clouds read={clouds} edge={edge} above={[going]} onChanged={reload} /> : null}
+      {rest ? <Storage read={storage} onChanged={storage.reload} /> : null}
     </div>
   );
 }

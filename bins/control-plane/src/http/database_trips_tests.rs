@@ -3,12 +3,16 @@
 //! projects is a page that gets slower with every project. Nobody sees that beside a local database, so it is counted
 //! here, over the real router and a real Postgres, by a relay between them (`relay`).
 
+#[path = "database_trips_pages_tests.rs"]
+mod pages;
 #[path = "database_trips_projects_tests.rs"]
 mod projects;
 #[path = "database_trips_read_tests.rs"]
 mod read;
 #[path = "database_trips_relay_tests.rs"]
 mod relay;
+#[path = "database_trips_routes_tests.rs"]
+mod routes;
 #[path = "database_trips_servers_tests.rs"]
 mod servers;
 #[path = "database_trips_teams_tests.rs"]
@@ -36,8 +40,8 @@ const CALLS: [(&str, usize, usize); 13] = [
     ("clouds.list", 3, 3),
     ("edge.show", 2, 2),
     ("storage.show", 3, 3),
-    ("projects.get", 15, 15),
-    ("deployments.list", 18, 18),
+    ("projects.get", 2, 2),
+    ("deployments.list", 3, 3),
     ("uptime.get", 11, 11),
     ("domains.list", 17, 17),
     ("env.list", 3, 3),
@@ -93,15 +97,16 @@ async fn the_fullest_instance_is_read_in_as_many_trips_for_fifty_projects_as_for
     assert!(wrong.is_empty(), "{wrong}");
 }
 
-/// The rows of every team grow with each customer: where a team's projects stand is read from its own alone. What
-/// `projects.list` reads is one statement, whose every table is held to that beside it (`project_list` in the adapter).
+/// The rows of every team grow with each customer: where a team's projects stand is read from its own alone. The
+/// statements that read a page in one go, as alone read `spreads`, are held to that beside them in the adapter, table by
+/// table.
 #[tokio::test]
 async fn where_projects_stand_is_read_from_the_rows_of_their_own_team() {
     let database = new_database("own_rows").await;
     let jar = teams::two_teams(&teams::plane(&database).await, 1).await;
-    for call in ["projects.get", "deployments.list"] {
+    let mut read = Vec::new();
+    for (call, ..) in CALLS {
         let (_, made) = count(&database, &jar, call).await;
-        let mut read = Vec::new();
         for trip in &made.trips {
             let Trip::Ran(words) = trip else { continue };
             for table in ["placements", "spreads", "moves", "takedowns"] {
@@ -111,9 +116,9 @@ async fn where_projects_stand_is_read_from_the_rows_of_their_own_team() {
                 read.push(table);
             }
         }
-        for table in ["placements", "spreads", "moves"] {
-            assert!(read.contains(&table), "{call} reads no {table}: {made:?}");
-        }
+    }
+    for table in ["placements", "moves"] {
+        assert!(read.contains(&table), "no call reads {table}: {read:?}");
     }
 }
 
@@ -131,14 +136,19 @@ async fn hold(name: &str, size: usize, number: fn((&'static str, usize, usize)) 
     assert!(wrong.is_empty(), "{wrong}");
 }
 
+/// `count_of`, a call about one project being about `PROJECT`.
+async fn count(database: &str, jar: &str, call: &str) -> (Counted, Counted) {
+    count_of(database, jar, call, teams::PROJECT).await
+}
+
 /// What `call` costs the first time a control plane is asked for it, and once every connection it gets has prepared its
 /// statements. Each call has a control plane of its own, so none finds what another left.
-async fn count(database: &str, jar: &str, call: &str) -> (Counted, Counted) {
+async fn count_of(database: &str, jar: &str, call: &str, project: &str) -> (Counted, Counted) {
     let relay = Relay::to(database).await;
     let app = super::router(teams::plane(&relay.url).await);
     relay.take();
     let op = weft_contracts::OPERATIONS.iter().find(|op| op.id == call).unwrap();
-    let path = op.path.replace("{name}", teams::PROJECT);
+    let path = op.path.replace("{name}", project);
     let ask = || async {
         let sent = send(&app, Method::GET, &path, &[(header::COOKIE, jar)], None).await;
         assert_eq!(sent.status, StatusCode::OK, "{call}: {}", String::from_utf8_lossy(&sent.body));

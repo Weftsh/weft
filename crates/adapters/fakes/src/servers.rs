@@ -42,6 +42,8 @@ pub struct MemoryServers(
     pub(crate) Mutex<crate::ssh_installs::SshInstalls>,
     /// Whether no move can be led (`MemoryServers::fail_leads`).
     pub(crate) std::sync::atomic::AtomicBool,
+    /// Where each of Weft's names is published (`crate::published_names`).
+    pub(crate) crate::published_names::Published,
 );
 
 /// A placement's key, in the order `placements` lists them: by project, then environment by name.

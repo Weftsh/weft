@@ -17,6 +17,7 @@ fn route() -> HostRoute {
         moving: None,
         spread_from: None,
         servers: Vec::new(),
+        published: Vec::new(),
     }
 }
 

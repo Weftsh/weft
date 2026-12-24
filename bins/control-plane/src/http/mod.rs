@@ -80,6 +80,7 @@ mod routing_calls;
 mod routing_edge;
 mod routing_edge_spreads;
 mod routing_moves;
+mod routing_published;
 mod routing_routers;
 mod routing_spreads;
 mod routing_table;
@@ -258,6 +259,8 @@ mod posthog_logs_tests;
 mod project_limits_tests;
 #[cfg(test)]
 mod project_list_teams_tests;
+#[cfg(test)]
+mod project_pages_teams_tests;
 #[cfg(test)]
 mod router_links_tests;
 #[cfg(test)]

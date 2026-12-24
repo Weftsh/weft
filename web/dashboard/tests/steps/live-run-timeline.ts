@@ -1,12 +1,13 @@
 // Steps for specs/features/dashboard/live-run-timeline.feature: the Live Run Timeline card on
 // active deploys and provisioning servers, driven by `weft:progress` lines the agent posts.
 
-import { expect, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 import { createBdd } from "playwright-bdd";
 
 import { minutesPass } from "../page-clock.ts";
 import { asAgent, type Claimed, SERVER, test } from "./fixtures.ts";
 import { getRunningBuild } from "./live-run-timeline-job.ts";
+import { installOverSsh, row as serverRow, thatServer } from "./servers.ts";
 
 const { When, Then } = createBdd(test);
 
@@ -14,6 +15,8 @@ const { When, Then } = createBdd(test);
 const deployRows = (page: Page) => page.getByRole("list", { name: "Deployments" }).locator(":scope > li");
 const newestDeploy = (page: Page) => deployRows(page).first();
 const deployTimeline = (page: Page) => newestDeploy(page).locator('[data-live-run-timeline="deploy"]');
+
+const serverRows = (page: Page) => page.getByRole("list", { name: "Servers" }).getByRole("listitem");
 
 const provisionTimeline = (page: Page) =>
   page.getByRole("list", { name: "Servers" }).locator('[data-live-run-timeline="provision"]');
@@ -36,6 +39,16 @@ When("the build prints the progress {string}", async ({ request }, text: string)
 
 When("the build prints the progress {string} then {string}", async ({ request }, first: string, second: string) => {
   await printBuild(request, runningJob(), [first, second]);
+});
+
+When("the build prints the line {string}", async ({ request }, text: string) => {
+  await printBuild(request, runningJob(), [text]);
+});
+
+Then("the newest deployment's build output is {string} and no other line", async ({ page }, text: string) => {
+  const lines = newestDeploy(page).getByRole("log").getByRole("listitem");
+  await expect(lines.filter({ hasText: text })).toBeVisible();
+  await expect(lines).toHaveCount(1);
 });
 
 Then("the live deploy timeline is on the newest deployment", async ({ page }) => {
@@ -63,10 +76,7 @@ Then("the newest deployment's timer stands still, however long no list comes", a
 });
 
 When("I expand the live deploy timeline on the newest deployment", async ({ page }) => {
-  const card = deployTimeline(page);
-  const toggle = card.getByRole("button").first();
-  if ((await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click();
-  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await expand(deployTimeline(page));
 });
 
 Then(
@@ -217,22 +227,101 @@ Then("the live provision timeline on the new server says {string}", async ({ pag
   await expect(provisionTimeline(page).getByText(words, { exact: false })).toBeVisible();
 });
 
-When("I expand the live provision timeline on the new server", async ({ page }) => {
-  const card = provisionTimeline(page);
+async function expand(card: Locator) {
   const toggle = card.getByRole("button").first();
   if ((await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click();
   await expect(toggle).toHaveAttribute("aria-expanded", "true");
+}
+
+async function listsSteps(card: Locator, names: string) {
+  const steps = card.getByRole("list", { name: "Run steps" }).getByRole("listitem");
+  await expect(steps.locator("p:first-child > span:first-child")).toHaveText(names.split(", "));
+}
+
+When("I expand the live provision timeline on the new server", async ({ page }) => {
+  await expand(provisionTimeline(page));
+});
+
+Then("the live provision timeline on the new server lists the steps {string}", async ({ page }, names: string) => {
+  await listsSteps(provisionTimeline(page), names);
+});
+
+Then("the new server's row says {string}, and its id once", async ({ page }, words: string) => {
+  const row = serverRows(page).filter({ has: page.locator('[data-live-run-timeline="provision"]') });
+  await expect(row).toContainText(words);
+  const id = (await row.getAttribute("aria-label")) ?? "";
+  expect(id).toMatch(/^srv_/);
+  expect((await row.innerText()).split(id), `how often the row says ${id}`).toHaveLength(2);
+});
+
+let calledIn = "";
+
+When("the new server's agent calls in", async ({ page, request }) => {
+  const row = serverRows(page).filter({ has: page.locator('[data-live-run-timeline="provision"]') });
+  calledIn = (await row.getAttribute("aria-label")) ?? "";
+  // With so little memory it is given no work.
+  await asAgent(request, "/v1/agent/claim", { server: calledIn, memory_mb: 256 });
 });
 
 Then(
-  "the live provision timeline on the new server lists the steps {string}, {string}, {string}, {string}",
-  async ({ page }, a: string, b: string, c: string, d: string) => {
-    const steps = provisionTimeline(page).getByRole("list", { name: "Run steps" });
-    for (const name of [a, b, c, d]) {
-      await expect(steps.getByText(name, { exact: true }).first()).toBeVisible();
-    }
+  "the new server's row says it is online, {string} with no region, and shows no timeline",
+  async ({ page }, words: string) => {
+    const row = serverRow(page, calledIn);
+    await expect(row.getByText("online", { exact: true })).toBeVisible({ timeout: 15_000 });
+    await expect(row.getByText(new RegExp(`^${words}( · agent .*)?$`))).toBeVisible();
+    await expect(row.locator("[data-live-run-timeline]")).toHaveCount(0);
   },
 );
+
+const thatRow = (page: Page) => serverRow(page, thatServer().id);
+
+Then("no live run timeline is on that server", async ({ page }) => {
+  // The install box is there once the row is drawn, so an absent timeline is not one still to come.
+  await expect(thatRow(page).getByRole("button", { name: /^Install over SSH on / })).toBeVisible();
+  await expect(thatRow(page).locator("[data-live-run-timeline], [data-elapsed], .animate-spin")).toHaveCount(0);
+});
+
+Then(
+  "right under that server's name and host stands the command that adds its key, then its install button",
+  async ({ page }) => {
+    const { add_key: addKey } = thatServer();
+    const command = thatRow(page).getByRole("figure").filter({ hasText: addKey });
+    await expect(command).toBeVisible();
+    const said = await thatRow(page).innerText();
+    const places = ["not installed", "root@127.0.0.1", "First add Weft's key", addKey, "Install over SSH", "Diagnose"];
+    const at = places.map((words) => said.indexOf(words));
+    expect(at, said).not.toContain(-1);
+    expect(at, said).toEqual([...at].sort((one, other) => one - other));
+  },
+);
+
+const thatTimeline = (page: Page) => thatRow(page).locator('[data-live-run-timeline="provision"]');
+
+Then("the live provision timeline on that server says {string}", async ({ page }, words: string) => {
+  await expect(thatTimeline(page)).toContainText(words);
+});
+
+When("I expand the live provision timeline on that server", async ({ page }) => {
+  await expand(thatTimeline(page));
+});
+
+Then("the live provision timeline on that server lists the steps {string}", async ({ page }, names: string) => {
+  await listsSteps(thatTimeline(page), names);
+});
+
+When("{int} minutes pass before I install Weft on that server over SSH", async ({ page }, minutes: number) => {
+  await minutesPass(page, minutes);
+  await installOverSsh(page);
+});
+
+Then("its timer counts from the press, not from when the server was connected", async ({ page }) => {
+  const timer = thatTimeline(page).locator("[data-elapsed]");
+  // Seconds alone: from when it was connected it would say minutes.
+  await expect(timer).toHaveText(/^\d+s$/);
+  const before = await timer.innerText();
+  await page.clock.runFor(2000);
+  await expect(timer).not.toHaveText(before);
+});
 
 Then("no live run timeline is on the server {string}", async ({ page }, id: string) => {
   const row = page.getByRole("list", { name: "Servers" }).getByRole("listitem", { name: id });

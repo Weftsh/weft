@@ -221,3 +221,18 @@ pub(crate) fn to_kebab(pascal: &str) -> String {
     }
     out
 }
+
+#[cfg(test)]
+mod tests {
+    use super::commands_from_args;
+    use crate::scan::{Strings, at_the_edges};
+
+    #[test]
+    fn is_asked_the_hard_cases() {
+        let strings = Strings::Read("a command's own name and its aliases are in them");
+        let commands = "pub enum Command {\n    #[command(name = \"who-am-i\")]\n    Whoami,\n}";
+        at_the_edges(commands, strings, |text| {
+            commands_from_args(text).is_ok_and(|names| names.contains("who-am-i"))
+        });
+    }
+}

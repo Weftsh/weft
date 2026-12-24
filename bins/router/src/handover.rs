@@ -84,9 +84,7 @@ impl Handed {
     /// This router has drained and written its last report: the new one reports from here on.
     pub async fn done(mut self) {
         if let Err(error) = self.stream.write_all(b"done\n").await {
-            eprintln!(
-                "weft router: could not tell the next router it is done ({error}); it carries on regardless"
-            );
+            tracing::warn!(%error, "could not tell the next router this one is done: it carries on regardless");
         }
     }
 }
@@ -94,9 +92,7 @@ impl Handed {
 /// Follows the release this router was started from: returns once the router `current` leads to serves, or never.
 pub async fn follow(data_dir: PathBuf, exe: PathBuf, sockets: Arc<Sockets>) -> Handed {
     if let Some(why) = cannot_hand_over(|key| std::env::var(key).ok()) {
-        if exe.parent().and_then(Path::parent).is_some_and(|releases| releases.join("current").exists()) {
-            eprintln!("weft router: it will not move to a new release by itself: {why}");
-        }
+        say_it_stays(&exe, why);
         return std::future::pending().await;
     }
     let mut failed: Option<(PathBuf, Instant)> = None;
@@ -106,15 +102,27 @@ pub async fn follow(data_dir: PathBuf, exe: PathBuf, sockets: Arc<Sockets>) -> H
         if failed.as_ref().is_some_and(|(path, at)| *path == next && at.elapsed() < TRY_AGAIN_AFTER) {
             continue;
         }
-        eprintln!("weft router: the release changed: handing over to {}", next.display());
+        tracing::info!(path = %next.display(), "the release changed: handing over to its router");
         match offer(&data_dir, &next, &sockets).await {
             Ok(handed) => return handed,
             Err(why) => {
-                eprintln!("weft router: {} did not take over ({why}): this router serves on", next.display());
+                say_it_serves_on(&next, &why);
                 failed = Some((next, Instant::now()));
             }
         }
     }
+}
+
+/// Says that this router, started from a release, will not follow the next.
+fn say_it_stays(exe: &Path, why: &str) {
+    if exe.parent().and_then(Path::parent).is_some_and(|releases| releases.join("current").exists()) {
+        tracing::warn!(error = why, "this router will not move to a new release by itself");
+    }
+}
+
+fn say_it_serves_on(next: &Path, why: &str) {
+    let path = next.display();
+    tracing::error!(%path, error = why, "the next router did not take over: this one serves on");
 }
 
 /// A started router, stopped if the handover goes no further.
