@@ -2,6 +2,7 @@
 //! a word for what it was. In doubt more is replaced, never less: `main.rs` reads like a host's name, so it goes.
 
 use super::MOST_CHARS;
+use super::encoded::read_both_ways;
 use crate::text::kept_chars;
 
 const QUOTED: &str = "[quoted]";
@@ -52,6 +53,9 @@ const LONG: usize = 32;
 /// Where something to replace starts and ends.
 type Span = (usize, usize);
 
+/// What to replace, and the word for it.
+pub(super) type Found = (Span, &'static str);
+
 /// `text` with everything that must not leave replaced, and cut at [`MOST_CHARS`]. What comes out is what another round
 /// would leave as it is, so cleaning it again changes nothing.
 pub(super) fn cleaned(text: &str) -> String {
@@ -74,15 +78,17 @@ pub(super) fn holds_a_key(text: &str) -> bool {
 
 /// Quotes first, since what they hold can be anything; then what is made of other things on the list before those.
 fn round(text: &str) -> String {
-    let last = ['"', '\'', '`'].map(|mark| (mark, last_closing(text, mark)));
-    let text = replaced(text, QUOTED, |text, from| quote(text, from, &last));
+    let text = without(text, read_both_ways(text, quotes));
     // These read the same text. One after the other, the first would take away the word the next one looks for: an email
     // written into a query goes with all of it, and a `Bearer` at its end says that a token follows.
-    let mut found = spans(&text, KEY, bearer);
-    found.extend(spans(&text, KEY, cookie));
-    found.extend(spans(&text, URL, url));
-    found.extend(spans(&text, EMAIL, email));
-    let text = without(&text, found);
+    let named = |text: &str| {
+        let mut found = spans(text, KEY, bearer);
+        found.extend(spans(text, KEY, cookie));
+        found.extend(spans(text, URL, url));
+        found.extend(spans(text, EMAIL, email));
+        found
+    };
+    let text = without(&text, read_both_ways(&text, named));
     let text = replaced(&text, KEY, key);
     let text = replaced(&text, KEY, long_run);
     let text = replaced(&text, ADDRESS, address);
@@ -91,16 +97,17 @@ fn round(text: &str) -> String {
 
 /// `text` with each span `next` finds from a place on replaced by `word`.
 fn replaced(text: &str, word: &'static str, next: impl Fn(&str, usize) -> Option<Span>) -> String {
-    without(text, spans(text, word, next))
+    without(text, read_both_ways(text, |text| spans(text, word, &next)))
+}
+
+fn quotes(text: &str) -> Vec<Found> {
+    let last = ['"', '\'', '`'].map(|mark| (mark, last_closing(text, mark)));
+    spans(text, QUOTED, |text, from| quote(text, from, &last))
 }
 
 /// Each span `next` finds from a place on, with the `word` for it. An `'s` after one goes with it, or its quote, which
 /// then follows a bracket, would read as one that opens.
-fn spans(
-    text: &str,
-    word: &'static str,
-    next: impl Fn(&str, usize) -> Option<Span>,
-) -> Vec<(Span, &'static str)> {
+fn spans(text: &str, word: &'static str, next: impl Fn(&str, usize) -> Option<Span>) -> Vec<Found> {
     let mut found = Vec::new();
     let mut from = 0;
     while let Some((start, end)) = next(text, from).filter(|(_, end)| *end > from) {
@@ -114,7 +121,7 @@ fn spans(
 
 /// `text` with each span replaced by its word. Those that overlap go as one, under the word of the one that starts first,
 /// or of the one named first when they start together.
-fn without(text: &str, mut found: Vec<(Span, &str)>) -> String {
+fn without(text: &str, mut found: Vec<Found>) -> String {
     found.sort_by_key(|((start, _), _)| *start);
     let mut out = String::with_capacity(text.len());
     let mut from = 0;
@@ -129,7 +136,7 @@ fn without(text: &str, mut found: Vec<(Span, &str)>) -> String {
     out
 }
 
-fn part(text: &str, start: usize, end: usize) -> &str {
+pub(super) fn part(text: &str, start: usize, end: usize) -> &str {
     text.get(start..end).unwrap_or_default()
 }
 

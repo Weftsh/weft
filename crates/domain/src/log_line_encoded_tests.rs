@@ -1,0 +1,109 @@
+//! What a URL has percent-encoded is read as what it writes.
+
+use proptest::prelude::*;
+
+use super::{any_text, becomes, message};
+
+/// `text` as a URL writes it: every mark that `kept` does not name, and what is not ASCII, as `%` and two digits.
+fn encoded(text: &str, kept: &str, lower: bool) -> String {
+    let written = |byte: u8| match char::from(byte) {
+        c if c.is_ascii_alphanumeric() || kept.contains(c) => c.to_string(),
+        _ if lower => format!("%{byte:02x}"),
+        _ => format!("%{byte:02X}"),
+    };
+    text.bytes().map(written).collect()
+}
+
+/// Holds each text to what comes out of it, with the digits of what is encoded in upper case and in lower case.
+fn becomes_in_either_case(cases: &[(&str, &str)]) {
+    becomes(cases);
+    let digits = ["%3A", "%3D", "%5B", "%5D", "%2B", "%2F", "%2C", "%C3%A9"];
+    for (text, out) in cases {
+        let lower = |text: &str| digits.iter().fold(text.to_owned(), |t, d| t.replace(d, &d.to_lowercase()));
+        becomes(&[(&lower(text), &lower(out))]);
+    }
+}
+
+#[test]
+fn an_encoded_address_is_replaced() {
+    becomes_in_either_case(&[
+        ("ip=2001%3Adb8%3A%3A1", "ip=[address]"),
+        ("GET /x?ip=2001%3Adb8%3A%3A1&a=b: 404", "GET /x?ip=[address]&a=b: 404"),
+        ("ip=%5B2001%3Adb8%3A%3A1%5D%3A443", "ip=[address]"),
+        ("ip=203.0.113.7%3A443", "ip=[address]"),
+        ("ip=fe80%3A%3A1%25eth0", "ip=[address]"),
+        ("at=12%3A34%3A56", "at=12%3A34%3A56"),
+        // Decoded, the address would lose its first digits to the percent sign before it.
+        ("load 50%203.0.113.7", "load 50%[address]"),
+    ]);
+}
+
+#[test]
+fn what_is_in_encoded_quotes_is_replaced() {
+    for (mark, typed) in [("%22", '"'), ("%27", '\''), ("%60", '`')] {
+        becomes_in_either_case(&[
+            (&format!("q={mark}hunter2{mark}"), "q=[quoted]"),
+            (&format!("q%3D{mark}hunter2{mark}&a=b"), "q%3D[quoted]&a=b"),
+            (&format!("a%2C{mark}hunter2{mark}%2Cb"), "a%2C[quoted]%2Cb"),
+            // One that is not closed, and what it hides: the rest of the line it is written in.
+            (&format!("q={mark}hunter2 and more\nthe next line"), "q=[quoted]\nthe next line"),
+            (&format!("q={mark}a%0Ahunter2"), "q=[quoted]"),
+            // Written one way at one end and the other way at the other.
+            (&format!("q={mark}hunter2{typed}"), "q=[quoted]"),
+            (&format!("q={typed}hunter2{mark}"), "q=[quoted]"),
+        ]);
+    }
+    becomes_in_either_case(&[
+        ("its server%27s report, %C3%A9%27s too", "its server%27s report, %C3%A9%27s too"),
+        ("q=%27don%27t tell hunter2%27 twice", "q=[quoted] twice"),
+        // A typed quote holds what it held before.
+        (r#"said "50%22 hunter2" ok"#, "said [quoted]"),
+    ]);
+}
+
+#[test]
+fn an_encoded_credential_is_replaced() {
+    becomes_in_either_case(&[
+        ("WEFT_TOKEN%3Dhunter2", "WEFT_TOKEN%3D[token]"),
+        ("__Host-weft_session%3Dhunter2", "__Host-weft_session%3D[token]"),
+        ("Bearer%20hunter2", "Bearer%20[token]"),
+        ("Authorization%3A%20Bearer%20hunter2", "Authorization%3A%20Bearer%20[token]"),
+        ("auth=bearer%3Dhunter2&a=b", "auth=bearer%3D[token]"),
+        // Forty characters of base64, in parts that are each too short to be taken for a key.
+        ("sig=bWFkZXVwL21h%2BZGV1cCttYWRl%2FdXAbWFkZXVw", "sig=[token]"),
+    ]);
+}
+
+#[test]
+fn a_percent_sign_that_encodes_nothing_is_left_alone() {
+    let plain =
+        ["disk 93% full", "100%", "5%2", "5%é", "%+1", "%zz", "5%ff", "5%e2%82", "%%", "a%20b", "%C3%A9"];
+    for text in plain {
+        becomes(&[(text, text)]);
+    }
+    becomes(&[("50%22", "50[quoted]"), ("50%27", "50%27")]);
+}
+
+fn told() -> impl Strategy<Value = String> {
+    let v6 = |bits: u128| core::net::Ipv6Addr::from(bits).to_string();
+    prop_oneof![
+        any::<u128>().prop_map(v6),
+        (1..=u16::MAX).prop_map(move |bits| v6(u128::from(bits))),
+        any::<u32>().prop_map(|bits| core::net::Ipv4Addr::from(bits).to_string()),
+        "[a-z0-9.+_'-]{0,8}[a-z0-9]@([a-z0-9é]{1,8}\\.){1,3}[a-z]{2,8}",
+    ]
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(2_000))]
+
+    #[test]
+    fn what_names_a_person_or_a_place_is_never_in_what_comes_out_when_it_was_encoded(
+        before in any_text(), told in told(), after in any_text(), kept in "(-_\\.~)?", lower in any::<bool>(),
+    ) {
+        let written = encoded(&told, &kept, lower);
+        let once = message(&format!("{before} {written} {after}"));
+        prop_assert!(!once.contains(&told), "{told:?} is in {once:?}");
+        prop_assert!(!once.contains(&written), "{written:?} is in {once:?}");
+    }
+}
