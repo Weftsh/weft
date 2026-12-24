@@ -8,6 +8,9 @@ license-file.workspace = true
 publish = false
 
 [dependencies]
+# The steps of specs/features are written as patterns: `scenario_steps.rs` finds the ones a scenario uses.
+# Not `regex`: CI builds xtask anew to plan each run, and that would be five seconds of it, not one.
+regex-lite.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]

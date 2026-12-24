@@ -97,7 +97,7 @@ const READ_BY: [(&str, &str); 13] = [
 ];
 
 /// Files only a crate's own tests read: that crate is tested, and nothing that depends on it.
-const READ_BY_TESTS: [(&str, &str); 17] = [
+const READ_BY_TESTS: [(&str, &str); 19] = [
     // Its lines on what a browser's session is given and refused are held to the contract's lists.
     ("docs/decisions/0042-the-dashboard.md", "weft-contracts"),
     // `weft install`'s tests hold the script to what a release publishes, and to the heavy suites that try it.
@@ -122,6 +122,9 @@ const READ_BY_TESTS: [(&str, &str); 17] = [
     ("crates/features/src/part.rs", "xtask"),
     // Its list of the scenarios that scripts carry out, which `cargo xtask scenarios` reads.
     ("crates/features/src/scripted.rs", "xtask"),
+    // The steps' code, which it reads too: one written in a way it does not know is red where it is written.
+    ("crates/features/src/steps/", "xtask"),
+    ("web/dashboard/tests/steps/", "xtask"),
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
