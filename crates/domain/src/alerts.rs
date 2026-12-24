@@ -137,7 +137,7 @@ pub struct Mail {
 pub fn confirmation_mail(to: &EmailAddress, team: &TeamId, link: &str) -> Mail {
     let text = format!(
         "Someone on the Weft team {team} asked for its alerts to be mailed to {to}: a server gone offline or back, \
-         production down or back up, the servers limit near, and a takedown.\n\n\
+         production down or back up, a Weft release that broke apps, the servers limit near, and a takedown.\n\n\
          To get them, open this link within a day and press Confirm:\n{link}\n\n\
          If you did not expect this, ignore it: nothing more is sent to {to} unless it is confirmed.\n"
     );
