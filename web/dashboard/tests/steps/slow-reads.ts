@@ -6,6 +6,7 @@ import { expect, type Page, type Route } from "@playwright/test";
 import { createBdd } from "playwright-bdd";
 
 import { lastRead, oldLine, stillAt } from "../last-read.ts";
+import { minutesPass } from "../page-clock.ts";
 import { forPeriodShown } from "../period-shown.ts";
 import { longWord } from "./common.ts";
 import { test } from "./fixtures.ts";
@@ -217,7 +218,7 @@ Then("I am told {string} old, and when it was last read", async ({ page }, what:
   await expect(saidOld(page, what)).toBeVisible();
   const before = await readAt(page, what);
   // The time is the last answer's, however long the page goes on without another: over midnight it gains its day.
-  await page.clock.runFor(3 * 60_000);
+  await minutesPass(page, 3);
   await expect.poll(() => readAt(page, what)).toMatch(stillAt(before));
 });
 

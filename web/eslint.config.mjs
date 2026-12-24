@@ -41,6 +41,15 @@ const READS_ON_ITS_OWN = ["callee.name", "callee.property.name"].map((called) =>
     "A timer on `reload` drops a late answer or stops after a refusal. Give `useOperation` the wait as its third argument: a number, or a function of the last answer.",
 }));
 
+// `clock.runFor` fires every timer in turn and waits a few real milliseconds after each. Two steps passed three minutes of
+// it each, with a row on the page that counts seconds for every server earlier scenarios had left: 13 of the 21 seconds
+// that scenario took, and past its 30 on a busy runner (issue 733).
+const PASSES_MINUTES = ["Literal[value>=60000]", "Identifier[name=/MINUTE/]"].map((long) => ({
+  selector: `CallExpression[callee.property.name='runFor'] ${long}`,
+  message:
+    "Minutes of `runFor` take as long as the page has timers, those of rows that earlier scenarios left among them. Pass them with `minutesPass` (dashboard/tests/page-clock.ts).",
+}));
+
 export default defineConfig(
   {
     ignores: [
@@ -106,6 +115,10 @@ export default defineConfig(
     // The same rule for these files again would replace the one above, so this is for those it does not reach.
     files: ["dashboard/src/**/*.ts"],
     rules: { "no-restricted-syntax": ["error", ...READS_ON_ITS_OWN] },
+  },
+  {
+    files: ["dashboard/tests/**/*.ts"],
+    rules: { "no-restricted-syntax": ["error", ...PASSES_MINUTES] },
   },
   {
     languageOptions: { globals: { ...globals.browser, ...globals.node } },

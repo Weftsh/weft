@@ -61,7 +61,7 @@ impl Codes {
     pub(super) async fn taken<S: Stores>(&self, state: &AppState<S>, nonce: &str, status: StatusCode) {
         let kept = state.idempotency();
         if let Err(error) = kept.finish(&(self.used)(), nonce, status.as_u16(), "exchanged", false).await {
-            eprintln!("{}: its use could not be kept: {error}", self.context);
+            tracing::error!(kind = self.context, %error, "the use of a code could not be kept");
         }
     }
 

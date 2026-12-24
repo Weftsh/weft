@@ -21,7 +21,8 @@ fn world(answer: (u32, &'static str)) -> World {
     let (ids, clock) = (SequentialIds::default(), ManualClock::at(5));
     let connect = Connect { store: &store, keys: &keys, sealer: &sealer, ids: &ids, clock: &clock };
     let connection =
-        block_on(connect.connect(&TeamId::first(), None, "203.0.113.10", Some("deploy"), None)).unwrap();
+        block_on(connect.connect(&TeamId::first(), None, "203.0.113.10", Some("deploy"), None, true))
+            .unwrap();
     let servers = FakeServers::default();
     servers.add("203.0.113.10", move |_command, _stdin| (answer.0, answer.1.as_bytes().to_vec(), Vec::new()));
     servers.authorize("203.0.113.10", "deploy", &connection.key.as_ref().unwrap().public_key);

@@ -61,7 +61,9 @@ pub(super) async fn record<S: Stores>(state: &AppState<S>, called: &Called) {
         Ok(true) => keys.recorded.wrote(server, under, now),
         // A server with no record of its own has nothing to write it on.
         Ok(false) => {}
-        Err(error) => eprintln!("secret key: {server} called with {under}, written on a later call: {error}"),
+        Err(error) => {
+            tracing::warn!(%server, %under, %error, "which secret key a server called with is written on a later call");
+        }
     }
 }
 

@@ -33,10 +33,10 @@ impl<
 {
     /// A build of `revision` again, for `server` alone, which lacks it in the data folder `folder`. None when
     /// it is not a ready revision of an app placed on `server`, moving to it with room held there or, for production,
-    /// spread to it, `folder` is not a plain name, or its commit is not known (a deploy from a folder, or from before
-    /// commits were kept) and `takes_kept` is false: only a server whose team has a bucket to take the build from, and
-    /// whose agent takes it from there alone, may be asked for one. Asking again from the same folder
-    /// yields the same job while it is queued or running, and in the round it gave up in; a rebuild that gave
+    /// spread to it, it is gone (decision 0258), `folder` is not a plain name, or its commit is not known (a deploy from
+    /// a folder, or from before commits were kept) and `takes_kept` is false: only a server whose team has a bucket to
+    /// take the build from, and whose agent takes it from there alone, may be asked for one. Asking again from the same
+    /// folder yields the same job while it is queued or running, and in the round it gave up in; a rebuild that gave
     /// up is queued again in the next round (decision 0039). `ours` are its team's projects: an agent asks every few
     /// seconds, so nothing here reads another team's rows (decision 0162).
     pub async fn rebuild(
@@ -51,9 +51,12 @@ impl<
         if !plain(folder) {
             return Ok(None);
         }
+        let alias = self.deployments.alias(&project.id).await.map_err(DeployError::from)?;
         let found = self.deployments.revision(&project.id, revision).await.map_err(DeployError::from)?;
-        let Some(found) = found.filter(|r| r.status == RevisionStatus::Ready) else { return Ok(None) };
-        if !self.runs_there(ours, project, &found, server).await? {
+        let kept = found.filter(|r| r.status == RevisionStatus::Ready && !r.gone(&alias));
+        let Some(found) = kept else { return Ok(None) };
+        let apps: Vec<_> = found.runs_as(alias.current()).collect();
+        if !self.runs_there(ours, project, &found, &apps, server).await? {
             return Ok(None);
         }
         if found.commit.is_none() && !takes_kept {
@@ -85,17 +88,17 @@ impl<
         ))
     }
 
-    /// Whether an app `revision` of `project` runs as is placed on `server`, moving to it with room held there, or,
-    /// production's, spread to it. Production placed nowhere (one promoted before promotes placed it) is placed first:
-    /// until it is, every server's table routes it.
+    /// Whether one of `apps`, those `revision` of `project` runs as, is placed on `server`, moving to it with room held
+    /// there, or, production's, spread to it. Production placed nowhere (one promoted before promotes placed it) is
+    /// placed first: until it is, every server's table routes it.
     async fn runs_there(
         &self,
         ours: &[Project],
         project: &Project,
         revision: &Revision,
+        apps: &[EnvTarget],
         server: &ServerId,
     ) -> Result<bool, BuildError> {
-        let apps = self.deployments().runs_as(revision).await?;
         let of = std::slice::from_ref(&project.id);
         let production = EnvTarget::Production;
         // A production spread to `server` runs its web processes there (decision 0178): that server builds it too.

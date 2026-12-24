@@ -114,8 +114,8 @@ pub(super) async fn promote<S: Stores>(
     let project = state.projects().get(&team, &name).await?;
     let id = RevisionId::parse(&id).map_err(|_| unknown(&id))?;
     let ours = state.projects().list(&team).await?;
-    let found = state.deployments().get(&project.id, &id).await?;
-    if found.is_some_and(|revision| revision.environment == EnvTarget::Preview) {
+    let (_, found) = state.deployments().promotable(&project.id, &id).await?;
+    if found.environment == EnvTarget::Preview {
         // Promoting a preview is a new build (decision 0248), refused as any is.
         super::abuse::refuse_taken_down(&state, &project).await?;
         state.may_build(&team).await?;

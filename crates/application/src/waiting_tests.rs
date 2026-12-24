@@ -2,7 +2,8 @@ use std::time::Duration;
 
 use weft_adapter_fakes::{ManualClock, MemoryDeployments, MemoryJobs, MemoryServers, SequentialIds};
 use weft_domain::{
-    AgentReport, Arch, BuildEnd, EnvTarget, Lease, Project, ProjectSlug, RepoRef, RunCommand, ServerLabel,
+    AgentReport, Arch, BuildEnd, EnvTarget, Lease, Placement, Project, ProjectSlug, RepoRef, RunCommand,
+    ServerLabel,
 };
 use weft_testkit::block_on;
 
@@ -138,7 +139,7 @@ impl World {
 
     fn behind(&self, deploy: &Revision) -> Option<Behind> {
         let builds = self.builds();
-        let to = block_on(builds.where_to(&TeamId::first())).unwrap();
+        let to = block_on(builds.where_to(&TeamId::first(), &Self::ours())).unwrap();
         assert_eq!(to.nowhere_for(deploy), None);
         block_on(builds.behind(&to, &Self::ours(), &[deploy])).unwrap().remove(&deploy.id)
     }

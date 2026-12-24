@@ -100,7 +100,7 @@ impl<S: Stores> AppState<S> {
                 Err(error) => Err(error.to_string()),
             };
             if let Err(error) = outcome {
-                eprintln!("pull request comment for {project} {branch}: {error}");
+                tracing::error!(%project, branch, %error, "a pull request's comment was not brought up to date");
             }
         });
     }
@@ -119,10 +119,12 @@ impl<S: Stores> AppState<S> {
                 Err(error) => {
                     let then = if operators.is_some() { "with WEFT_GITHUB_TOKEN instead" } else { "nothing" };
                     let why = crate::github_app::why_no_token(&error);
-                    eprintln!(
-                        "pull request comment for {} ({}): Weft's GitHub App could not give a token for it ({why}): \
-                         commenting {then}",
-                        project.name, project.repo
+                    tracing::warn!(
+                        name = %project.name,
+                        repo = %project.repo,
+                        error = %why,
+                        commenting = then,
+                        "Weft's GitHub App could not give a token for a pull request's comment"
                     );
                 }
             }
@@ -130,10 +132,11 @@ impl<S: Stores> AppState<S> {
         if operators.is_none() && self.pull_requests.is_some() {
             static SAID: Once = Once::new();
             SAID.call_once(|| {
-                eprintln!(
-                    "pull request comment for {} ({}): nothing written. WEFT_GITHUB_TOKEN comments for the first team \
-                     alone where anyone may sign up; other teams install Weft's GitHub App (said once)",
-                    project.name, project.repo
+                tracing::warn!(
+                    name = %project.name,
+                    repo = %project.repo,
+                    "a pull request's comment was not written: WEFT_GITHUB_TOKEN comments for the first team alone where \
+                     anyone may sign up; other teams install Weft's GitHub App (said once)"
                 );
             });
         }
@@ -153,13 +156,19 @@ impl<S: Stores> AppState<S> {
                 let Some(held) = self.commenter(project).await else { continue };
                 match held.open_for(&project.repo, branch).await {
                     Ok(open) => return open.into_iter().max(),
-                    Err(error) => eprintln!("pull requests open from {} {branch}: {error}", project.repo),
+                    Err(error) => {
+                        tracing::warn!(repo = %project.repo, branch, %error, "open pull requests were not read");
+                    }
                 }
             }
             None
         };
         tokio::time::timeout(PULL_REQUEST_WAIT, ask).await.unwrap_or_else(|_| {
-            eprintln!("pull requests open from {branch}: GitHub did not answer in {PULL_REQUEST_WAIT:?}");
+            tracing::warn!(
+                branch,
+                seconds = PULL_REQUEST_WAIT.as_secs(),
+                "open pull requests were not read: GitHub did not answer in time"
+            );
             None
         })
     }
