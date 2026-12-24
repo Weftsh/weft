@@ -1,10 +1,10 @@
 "use client";
 
-// A project's deployments, newest first: how each build went (its output a click away), whether each ready one's app
-// runs, idles (and when it freezes) or sleeps until the next visit (decision 0097), what it runs (and a
-// warning when its app keeps files on its server's disk, decision 0082), which one production serves, and the address
-// of each one an address serves; promote a ready one to production, or roll production back, without rebuilding while
-// its server has its build.
+// A project's deployments, newest first: how each build went, whether each ready one's app runs, idles (and when it
+// freezes) or sleeps until the next visit (decision 0097), a warning when its app keeps files on its server's disk
+// (decision 0082), which one production serves, and the address of each one an address serves. All else there is to
+// read of one is under the one line it has to open (`deployment-details.tsx`). Promote a ready one to production, or
+// roll production back, without rebuilding while its server has its build.
 // Moving production carries `data-agent-confirm`, so a browser agent leaves it to a person (decision 0042). "Deploy a
 // branch" opens its form above the list (most deploys come from a push or `weft deploy`). The list is read again
 // every two seconds while a build is running, and every half minute while an app is idle or waking; one that cannot be
@@ -12,10 +12,11 @@
 
 import { call, type Deployment, type Project } from "@weft/sdk";
 import { Badge, Button, Card, Notice, Words } from "@weft/ui";
-import { useEffect, useRef, useState, type MutableRefObject } from "react";
+import { useEffect, useState } from "react";
 
 import { APP_STATUS, appNote, movingOver, runsOn } from "./app-words.ts";
 import { CommitOnRow } from "./commit-on-row.tsx";
+import { DeployRunTimeline, DeploymentDetails } from "./deployment-details.tsx";
 import { later } from "./later.tsx";
 import { LiveUrl } from "./live-url.tsx";
 import { Coming, isOld, Old, useUnanswered } from "./old-answer.tsx";
@@ -23,62 +24,15 @@ import { PrivateAddress } from "./private-address.tsx";
 import { Reveal } from "./reveal.tsx";
 import { servesAt } from "./serves-at.ts";
 import { ToServers } from "./to-servers.tsx";
-import { WhatItRuns } from "./whats-running.tsx";
-import { BuildOutput, DeployForm } from "./tab-code.ts";
+import { DeployForm } from "./tab-code.ts";
 import { asApiError, useOperation } from "./use-operation.ts";
 import { ago, at } from "./when.ts";
 
 const DiskWarning = later(() => import("./disk-warning.tsx").then((m) => m.DiskWarning), true);
-const DeployRunTimeline = later(() => import("./deploy-run-timeline.tsx").then((m) => m.DeployRunTimeline), true);
 const ConfigWarnings = later(() => import("./config-warnings.tsx").then((m) => m.ConfigWarnings), true);
 
 const MOVES_PRODUCTION = "Moves production to this deployment. A preview is built again as production's first";
 const ROLLS_BACK = "Moves production back to the deployment it served before, and holds it there";
-
-// A build's output is read only once someone opens it: most visits never do. Its code, and the deploy form's
-// (most deploys come from a push or `weft deploy`), come once the page is drawn (`tab-code.ts`).
-function BuildOutputDetails({
-  name,
-  deployment,
-  openRef,
-  openAtFirst = false,
-}: {
-  name: string;
-  deployment: Deployment;
-  /** Lets Raw logs on the timeline open this details element. */
-  openRef?: MutableRefObject<(() => void) | undefined>;
-  /** First deploy: open the build log so progress is visible without a click. */
-  openAtFirst?: boolean;
-}) {
-  const [open, setOpen] = useState(openAtFirst);
-  const details = useRef<HTMLDetailsElement>(null);
-  useEffect(() => {
-    if (openAtFirst) BuildOutput.preload();
-  }, [openAtFirst]);
-  useEffect(() => {
-    if (!openRef) return;
-    openRef.current = () => {
-      const el = details.current;
-      if (el && !el.open) el.open = true;
-      setOpen(true);
-    };
-    return () => {
-      openRef.current = undefined;
-    };
-  }, [openRef]);
-  return (
-    <details ref={details} className="text-sm" open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
-      <summary
-        className="w-fit cursor-pointer text-muted-foreground hover:text-foreground"
-        onPointerEnter={BuildOutput.preload}
-        onFocus={BuildOutput.preload}
-      >
-        Build output
-      </summary>
-      {open ? <BuildOutput name={name} deployment={deployment} /> : null}
-    </details>
-  );
-}
 
 const STATUS: Record<Deployment["status"], { word: string; dot: string; text: string }> = {
   ready: { word: "Ready", dot: "bg-good", text: "text-muted-foreground" },
@@ -113,8 +67,8 @@ interface RowProps {
   readonly address?: string;
   /** Whether that address is a private project's, which only the projects in its networks reach (decision 0167). */
   readonly isPrivate?: boolean;
-  /** Open build output without a click (the project's very first deployment). */
-  readonly openBuildAtFirst?: boolean;
+  /** Its details open without a click (the project's very first deployment). */
+  readonly openAtFirst?: boolean;
   /** What production's server serves until it has this deployment's build (decision 0036). */
   readonly over?: string;
   /** The paths the app's background jobs go to, on production's row. */
@@ -129,11 +83,9 @@ interface RowProps {
   };
 }
 
-function Row({ name, deployment, oldSince, address, isPrivate, openBuildAtFirst, over, jobs, move }: RowProps) {
+function Row({ name, deployment, oldSince, address, isPrivate, openAtFirst = false, over, jobs, move }: RowProps) {
   const building = deployment.status === "building";
-  const finished = deployment.status === "ready" || deployment.status === "failed";
-  const [runDetails, setRunDetails] = useState(false);
-  const openBuildOutput = useRef<(() => void) | undefined>(undefined);
+  const [open, setOpen] = useState(openAtFirst);
   return (
     <li className="grid min-w-0 grid-cols-1 gap-2 overflow-hidden px-4 py-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-start sm:gap-4">
       {/* One column no wider than the row, where a word too long for it breaks: a build's reason may hold a hash. */}
@@ -182,39 +134,18 @@ function Row({ name, deployment, oldSince, address, isPrivate, openBuildAtFirst,
             {deployment.error}
           </pre>
         ) : null}
-        {/* Live timeline on an active build; finished rows keep a single Run details disclosure into the steps. */}
         {building ? (
-          <DeployRunTimeline
-            name={name}
-            deployment={deployment}
-            oldSince={oldSince}
-            onOpenLogs={() => openBuildOutput.current?.()}
-          />
+          <DeployRunTimeline name={name} deployment={deployment} oldSince={oldSince} onOpenLogs={() => setOpen(true)} />
         ) : null}
-        {finished ? (
-          <details className="text-sm" onToggle={(event) => setRunDetails(event.currentTarget.open)}>
-            <summary className="w-fit cursor-pointer text-muted-foreground hover:text-foreground">Run details</summary>
-            {runDetails ? (
-              <div className="mt-2">
-                <DeployRunTimeline
-                  name={name}
-                  deployment={deployment}
-                  oldSince={oldSince}
-                  collapsible={false}
-                  onOpenLogs={() => openBuildOutput.current?.()}
-                />
-              </div>
-            ) : null}
-          </details>
-        ) : null}
-        {deployment.running ? <WhatItRuns name={name} running={deployment.running} jobs={jobs} /> : null}
-        {deployment.disk_writes ? <DiskWarning writes={deployment.disk_writes} /> : null}
-        <BuildOutputDetails
+        <DeploymentDetails
           name={name}
           deployment={deployment}
-          openRef={openBuildOutput}
-          openAtFirst={openBuildAtFirst}
+          oldSince={oldSince}
+          jobs={jobs}
+          open={open}
+          onOpen={setOpen}
         />
+        {deployment.disk_writes ? <DiskWarning writes={deployment.disk_writes} /> : null}
         {deployment.warnings?.length ? <ConfigWarnings warnings={deployment.warnings} /> : null}
       </div>
       {move ? (
@@ -346,9 +277,7 @@ export function Deployments({ project, onProductionMoved }: { project: Project; 
               oldSince={isOld(going) ? going.at : undefined}
               address={addresses.get(deployment.id)}
               isPrivate={project.private}
-              openBuildAtFirst={
-                data.length === 1 && (deployment.status === "building" || deployment.status === "ready")
-              }
+              openAtFirst={data.length === 1 && (deployment.status === "building" || deployment.status === "ready")}
               over={
                 deployment.moving_over
                   ? movingOver(

@@ -7,6 +7,7 @@ import { expect, type Page } from "@playwright/test";
 import { createBdd } from "playwright-bdd";
 
 import { asAgent, asOperator, buildEverything, claim, type Claimed, report, reveal, SERVER, test } from "./fixtures.ts";
+import { detailsOf } from "./deployment-details.ts";
 import { getRunningBuild, setRunningBuild } from "./live-run-timeline-job.ts";
 
 const { Given, When, Then } = createBdd(test);
@@ -94,10 +95,9 @@ Then("the newest deployment waits, for its server {string}", async ({ page }, wo
 });
 
 When("I open the newest deployment's build output", async ({ page }) => {
-  // First deploy opens the log by itself; only click when it is still closed.
-  if ((await buildOutput(page).count()) === 0) {
-    await newest(page).getByText("Build output", { exact: true }).click();
-  }
+  // First deploy opens its line by itself; only click when it is still closed.
+  const details = detailsOf(newest(page));
+  if ((await details.getAttribute("open")) === null) await details.locator("summary").click();
   await expect(newest(page).locator('[aria-busy="true"]')).toHaveCount(0);
 });
 
