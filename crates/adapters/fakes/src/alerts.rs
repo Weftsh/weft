@@ -8,7 +8,7 @@ use weft_domain::{
 };
 use weft_ports::{AddedAddress, AlertStore, AlertStoreError};
 
-use crate::activity::{MemoryActivity, Named, Outboxed};
+use crate::activity::{Log, MemoryActivity, Named, Outboxed};
 use crate::lock;
 
 /// What was sent in the day before `now` that bears on one more by `team` to `address`.
@@ -30,6 +30,11 @@ fn sent(
     }
 }
 
+/// Whether the addresses are to be had, as `fail_addresses` was told.
+fn reached(log: &Log) -> Result<(), AlertStoreError> {
+    log.failing_addresses.clone().map_or(Ok(()), |words| Err(AlertStoreError::Unavailable(words)))
+}
+
 impl AlertStore for MemoryActivity {
     async fn add_address(
         &self,
@@ -40,6 +45,7 @@ impl AlertStore for MemoryActivity {
         until: Timestamp,
     ) -> Result<AddedAddress, AlertStoreError> {
         let mut log = lock(&self.0);
+        reached(&log)?;
         let token = Some((digest.to_owned(), until));
         let theirs = log.addresses.iter().filter(|n| &n.team == team);
         let named = theirs.clone().find(|n| &n.address.address == address);
@@ -110,6 +116,7 @@ impl AlertStore for MemoryActivity {
 
     async fn addresses(&self, team: &TeamId) -> Result<Vec<AlertAddress>, AlertStoreError> {
         let log = lock(&self.0);
+        reached(&log)?;
         Ok(log.addresses.iter().filter(|n| &n.team == team).map(|n| n.address.clone()).collect())
     }
 

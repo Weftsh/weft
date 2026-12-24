@@ -205,6 +205,7 @@ impl World {
             booked_at: self.clock.now(),
             changed_at: self.clock.now(),
             names_at: None,
+            led_at: None,
             why: None,
         };
         assert!(block_on(self.servers.book(moving)).unwrap());

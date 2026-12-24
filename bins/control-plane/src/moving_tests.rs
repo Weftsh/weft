@@ -50,6 +50,7 @@ fn moving(team_id: &str, phase: MovePhase) -> Move {
         booked_at: Timestamp::from_millis(0),
         changed_at: Timestamp::from_millis(0),
         names_at: None,
+        led_at: None,
         why: None,
     }
 }

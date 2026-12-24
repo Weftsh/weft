@@ -1,18 +1,17 @@
 use std::collections::BTreeMap;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, Ordering};
 
 use weft_domain::{CustomDomain, MOST_DOMAINS, ProjectId};
 use weft_ports::{DomainStore, DomainStoreError};
 
 use crate::lock;
 
-/// Custom domains in memory. `fail` makes every read of them fail, as a database out of reach.
+/// Custom domains in memory. `fail` makes adding one and every read of them fail, as a database out of reach.
 #[derive(Debug, Default)]
 pub struct MemoryDomains {
     owners: Mutex<BTreeMap<CustomDomain, ProjectId>>,
     whole_reads: crate::reads::Reads,
-    failing: AtomicBool,
+    failing: Mutex<Option<String>>,
 }
 
 /// How many of the domains are `project`'s.
@@ -22,6 +21,7 @@ fn has(owners: &BTreeMap<CustomDomain, ProjectId>, project: &ProjectId) -> usize
 
 impl DomainStore for MemoryDomains {
     async fn add(&self, project: &ProjectId, domain: &CustomDomain) -> Result<(), DomainStoreError> {
+        self.reached()?;
         let mut owners = lock(&self.owners);
         if let Some(owner) = owners.get(domain) {
             return Err(DomainStoreError::Taken { domain: domain.clone(), project: owner.clone() });
@@ -93,16 +93,18 @@ impl MemoryDomains {
         self.whole_reads.so_far()
     }
 
-    /// Makes every later read fail (`true`), or work again (`false`).
+    /// Makes adding a domain, and every later read, fail (`true`), or work again (`false`).
     pub fn fail(&self, failing: bool) {
-        self.failing.store(failing, Ordering::SeqCst);
+        *lock(&self.failing) = failing.then(|| "the fake domains were told to fail".to_owned());
+    }
+
+    /// Makes the same fail, saying `words`: a database's own can quote what it was asked.
+    pub fn fail_saying(&self, words: &str) {
+        *lock(&self.failing) = Some(words.to_owned());
     }
 
     fn reached(&self) -> Result<(), DomainStoreError> {
-        if self.failing.load(Ordering::SeqCst) {
-            return Err(DomainStoreError::Unavailable("the fake domains were told to fail".to_owned()));
-        }
-        Ok(())
+        lock(&self.failing).clone().map_or(Ok(()), |words| Err(DomainStoreError::Unavailable(words)))
     }
 
     /// Forgets the custom domains that pointed at the project, for deleting it (decision 0193), and returns them.

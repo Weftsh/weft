@@ -120,6 +120,7 @@ async fn switched_onto(stores: &PgStores, to: &str) -> (MoveId, Placement) {
         booked_at: Timestamp::from_millis(5),
         changed_at: Timestamp::from_millis(5),
         names_at: None,
+        led_at: None,
         why: None,
     };
     assert!(stores.book(booking).await.unwrap());

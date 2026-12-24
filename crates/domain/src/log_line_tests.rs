@@ -63,12 +63,12 @@ fn a_line_leaves_with_what_the_program_itself_says_of_it() {
 #[test]
 fn the_fields_on_the_list_leave_and_no_other() {
     let listed = "request_id method route status code id kind project revision deployment server team webhook delivery \
-                  event attempt attempts outcome seconds bytes rows left_out version loop error";
+                  event attempt attempts outcome seconds bytes rows left_out loop error";
     for name in listed.split_whitespace() {
         assert_eq!(field(name, "ready").as_deref(), Some("ready"), "{name} is on the list");
     }
     assert_eq!(listed.split_whitespace().count(), FIELDS.len());
-    let kept_back = "reason why host domain login name repo branch path email value Error error. ";
+    let kept_back = "reason why version host domain login name repo branch path email value Error error. ";
     for name in kept_back.split(' ') {
         assert_eq!(field(name, "ready"), None, "{name:?} is not");
     }

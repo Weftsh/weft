@@ -33,5 +33,10 @@ is removed: whoever wants Stripe to stop sending to Weft disables the endpoint.
 
 "No event is ever taken away" cannot be promised with Stripe's API, with or without a lock, so nothing may say it.
 
-The model is `specs/tla/StripeEndpoint.tla`. The code held to it comes with the check itself, which also settles how often
-Weft looks.
+## How often Weft looks
+
+As a control plane starts, and a day after each check. After one that wrote, or asked to and got no answer, it is ten
+minutes: whatever crossed that write in a deploy has happened by then, and what Weft needs is back soon. After a refused
+write it is a day, as only a person can change what the key may do.
+
+The model is `specs/tla/StripeEndpoint.tla`, and `crates/application/src/stripe_endpoint.rs` is held to it.

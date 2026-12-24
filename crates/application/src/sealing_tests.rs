@@ -151,6 +151,7 @@ fn a_server_an_app_moves_or_spreads_to_keeps_the_apps_while_it_does() {
         booked_at: Timestamp::from_millis(0),
         changed_at: Timestamp::from_millis(0),
         names_at: None,
+        led_at: None,
         why: None,
     };
     assert!(block_on(world.servers.book(booking)).unwrap());

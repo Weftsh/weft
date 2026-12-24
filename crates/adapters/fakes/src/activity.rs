@@ -33,6 +33,8 @@ pub(crate) struct Log {
     pub(crate) next_alert: u64,
     /// The team whose entries a test has refused.
     pub(crate) refusing: Option<TeamId>,
+    /// What naming an address, and reading those there are, fails with.
+    pub(crate) failing_addresses: Option<String>,
 }
 
 pub(crate) const REFUSED: &str = "the fake log was told to refuse them";
@@ -41,6 +43,12 @@ impl MemoryActivity {
     /// From now on `team`'s entries cannot be written, as when a store fails part of the way through a pass.
     pub fn refuse_for(&self, team: &TeamId) {
         lock(&self.0).refusing = Some(team.clone());
+    }
+
+    /// Makes naming an address for alerts, and reading those there are, fail from now on, saying `words`: a database's
+    /// own can quote what it was given.
+    pub fn fail_addresses(&self, words: &str) {
+        lock(&self.0).failing_addresses = Some(words.to_owned());
     }
 }
 

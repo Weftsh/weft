@@ -9,6 +9,9 @@
 
 use std::time::Duration;
 
+#[path = "moves_led.rs"]
+pub mod led;
+
 use crate::env::EnvTarget;
 use crate::ids::{MoveId, ProjectId, ServerId, TeamId};
 use crate::placement::{Placement, ServerCapacity};
@@ -107,6 +110,11 @@ impl MovePhase {
         matches!(self, Self::Booked | Self::Staged | Self::Switched | Self::Started)
     }
 
+    /// From the switch to the end: the app is placed on the target, and the server it left forwards its requests there.
+    pub const fn forwards(self) -> bool {
+        matches!(self, Self::Switched | Self::Started)
+    }
+
     /// Not running on the target yet: the server it leaves and its target take no other move.
     pub const fn under_way(self) -> bool {
         matches!(self, Self::Booked | Self::Staged | Self::Switched)
@@ -180,6 +188,8 @@ pub struct Move {
     pub changed_at: Timestamp,
     /// When the app's names were first seen pointing at the target, from which the forwarding window runs.
     pub names_at: Option<Timestamp>,
+    /// Since when visitors are led to the target (`specs/tla/MovedCertificates.tla`): written once, after the switch.
+    pub led_at: Option<Timestamp>,
     /// Why it was cancelled.
     pub why: Option<String>,
 }
@@ -195,10 +205,16 @@ impl Move {
         &self.from == server || &self.to == server
     }
 
-    /// Whether the forwarding window has passed: the app runs on the target and its names have pointed there for
-    /// `FORWARD_WINDOW`.
+    /// Whether the forwarding window has passed: the app runs on the target, and for `FORWARD_WINDOW` its names have
+    /// pointed there and visitors have been led there.
     pub fn window_over(&self, now: Timestamp) -> bool {
-        self.phase == MovePhase::Started && self.names_at.is_some_and(|at| now.since(at) >= FORWARD_WINDOW)
+        let passed = |at: Option<Timestamp>| at.is_some_and(|at| now.since(at) >= FORWARD_WINDOW);
+        self.phase == MovePhase::Started && passed(self.names_at) && passed(self.led_at)
+    }
+
+    /// Whether the app has switched and visitors are not led to the target yet.
+    pub fn waits_to_be_led(&self) -> bool {
+        self.phase.forwards() && self.led_at.is_none()
     }
 
     /// `server`'s part in this move now, if it has one. The server it leaves runs the app as ever while the move
@@ -216,7 +232,7 @@ impl Move {
 
     /// Whether the server it leaves forwards the app's requests to `server` now: from the switch to the end.
     pub fn forwards_to(&self, server: &ServerId) -> bool {
-        &self.to == server && matches!(self.phase, MovePhase::Switched | MovePhase::Started)
+        &self.to == server && self.phase.forwards()
     }
 
     /// Whether it has waited too long for the switch and is cancelled.

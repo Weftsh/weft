@@ -218,8 +218,17 @@ impl<S: Stores> AppState<S> {
         }
     }
 
-    pub fn install<'a>(&'a self, ssh: &'a Ssh<'a, S>) -> Install<'a, S::Servers, dyn Sealer, Ssh<'a, S>> {
-        Install { store: &self.servers, sealer: &*self.sealer, shell: ssh }
+    pub fn install<'a>(
+        &'a self,
+        ssh: &'a Ssh<'a, S>,
+    ) -> Install<'a, S::Servers, S::Servers, dyn Sealer, Ssh<'a, S>, dyn Clock> {
+        Install {
+            store: &self.servers,
+            installs: &self.servers,
+            sealer: &*self.sealer,
+            shell: ssh,
+            clock: &*self.clock,
+        }
     }
 
     pub fn ssh_key<'a>(
