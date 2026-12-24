@@ -1,3 +1,5 @@
+use std::sync::atomic::{AtomicU64, Ordering};
+
 use weft_adapter_fakes::{FakeServers, ManualClock, MemoryServers, SequentialIds, TestSealer, TestSshKeys};
 use weft_domain::{Arch, ServerConnection, TeamId};
 use weft_ports::{KeySeen, ServerStore};
@@ -7,19 +9,37 @@ use super::*;
 use crate::connect::Connect;
 use crate::logs::SHORTEST_REDACTED;
 
-const UBUNTU: &str = "x86_64\n--- os-release\nPRETTY_NAME=\"Ubuntu 24.04.1 LTS\"\nVERSION_ID=\"24.04\"\nID=ubuntu\n\
+pub(super) const UBUNTU: &str = "x86_64\n--- os-release\nPRETTY_NAME=\"Ubuntu 24.04.1 LTS\"\nVERSION_ID=\"24.04\"\nID=ubuntu\n\
 --- weft\nsystemd=yes\nsystemd 255 (255.4-1ubuntu8.18)\n+PAM +AUDIT +SELINUX\nroot=root\nMemTotal:        2014340 kB\n";
 
-struct World {
-    store: MemoryServers,
-    sealer: TestSealer,
-    servers: FakeServers,
-    connection: ServerConnection,
+pub(super) struct World {
+    pub store: MemoryServers,
+    pub sealer: TestSealer,
+    pub servers: FakeServers,
+    pub clock: ManualClock,
+    pub connection: ServerConnection,
+    /// The stamp of the last install.
+    stamped: AtomicU64,
+}
+
+impl World {
+    /// Installs through `shell`, written down in the world's own store.
+    pub(super) fn over<'a, R>(
+        &'a self,
+        shell: &'a R,
+    ) -> Install<'a, MemoryServers, MemoryServers, TestSealer, R, ManualClock> {
+        Install { store: &self.store, installs: &self.store, sealer: &self.sealer, shell, clock: &self.clock }
+    }
+
+    /// The release for the next install, stamped later than the one before, as the control plane stamps it.
+    pub(super) fn release(&self) -> Release<'static> {
+        Release { stamp: self.stamped.fetch_add(1, Ordering::Relaxed) + 1, ..test_release() }
+    }
 }
 
 /// A server connected as `deploy@203.0.113.10` whose key was added, answering the facts with `facts` and
 /// the script with `script`.
-fn world(facts: &'static str, script: (u32, &'static str)) -> World {
+pub(super) fn world(facts: &'static str, script: (u32, &'static str)) -> World {
     let (store, keys, sealer) = (MemoryServers::default(), TestSshKeys::default(), TestSealer::default());
     let (ids, clock) = (SequentialIds::default(), ManualClock::at(5));
     let connect = Connect { store: &store, keys: &keys, sealer: &sealer, ids: &ids, clock: &clock };
@@ -34,7 +54,7 @@ fn world(facts: &'static str, script: (u32, &'static str)) -> World {
         }
     });
     servers.authorize("203.0.113.10", "deploy", &connection.key.as_ref().unwrap().public_key);
-    World { store, sealer, servers, connection }
+    World { store, sealer, servers, clock, connection, stamped: AtomicU64::new(0) }
 }
 
 fn install(world: &World) -> Result<Installed, InstallError> {
@@ -42,11 +62,11 @@ fn install(world: &World) -> Result<Installed, InstallError> {
 }
 
 fn install_with(world: &World, password: Option<&str>) -> Result<Installed, InstallError> {
-    let install = Install { store: &world.store, sealer: &world.sealer, shell: &world.servers };
-    block_on(install.install(world.connection.id.as_str(), &test_release(), password))
+    let install = world.over(&world.servers);
+    block_on(install.install(world.connection.id.as_str(), &world.release(), password))
 }
 
-fn commands(world: &World) -> Vec<String> {
+pub(super) fn commands(world: &World) -> Vec<String> {
     world.servers.ran().into_iter().map(|r| r.command).collect()
 }
 
@@ -105,8 +125,8 @@ fn a_server_weft_makes_checks_its_release_against_weft_s_key_too() {
 fn warns_whoever_installs_a_server_when_the_control_plane_could_not_check_wefts_signature() {
     let world = world(UBUNTU, (0, "Weft is installed"));
     assert!(install(&world).unwrap().check.warnings.is_empty(), "nothing to warn of with the key");
-    let install = Install { store: &world.store, sealer: &world.sealer, shell: &world.servers };
-    let keyless = Release { release_key: None, ..test_release() };
+    let install = world.over(&world.servers);
+    let keyless = Release { release_key: None, ..world.release() };
     let installed = block_on(install.install(world.connection.id.as_str(), &keyless, None)).unwrap();
     assert_eq!(installed.check.warnings, [UNSIGNED]);
 }
@@ -166,7 +186,7 @@ fn says_how_far_the_script_got_when_it_runs_out_of_time() {
 #[test]
 fn installs_nothing_on_a_server_another_team_connected() {
     let world = world(UBUNTU, (0, "done"));
-    let install = Install { store: &world.store, sealer: &world.sealer, shell: &world.servers };
+    let install = world.over(&world.servers);
     let other = TeamId::parse("team_other").unwrap();
     let theirs = Release { team: &other, ..test_release() };
     let refused = block_on(install.install(world.connection.id.as_str(), &theirs, None));
@@ -179,13 +199,13 @@ fn says_when_the_key_was_never_added() {
     let world = world(UBUNTU, (0, "done"));
     let fresh = FakeServers::default();
     fresh.add("203.0.113.10", |_, _| (0, Vec::new(), Vec::new()));
-    let install = Install { store: &world.store, sealer: &world.sealer, shell: &fresh };
+    let install = world.over(&fresh);
     let refused = block_on(install.install(world.connection.id.as_str(), &test_release(), None));
     assert!(matches!(refused, Err(InstallError::Remote(RemoteError::KeyRefused(_)))), "{refused:?}");
 }
 
 /// Revoked (decision 0070): Weft has no way in, says so, and sends nothing.
-fn revoke(world: &World) {
+pub(super) fn revoke(world: &World) {
     let held = KeySeen::Key(&world.connection.key.as_ref().unwrap().public_key);
     let team = TeamId::first();
     assert!(block_on(world.store.swap_key(&team, &world.connection.id, held, None)).unwrap());

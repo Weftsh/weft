@@ -60,7 +60,13 @@ fn audited<'a, A: ActivityStore>(
 
 fn install(world: &World, password: Option<&str>) -> Result<crate::Installed, InstallError> {
     let shell = audited(world, &world.activity);
-    let install = Install { store: &world.store, sealer: &world.sealer, shell: &shell };
+    let install = Install {
+        store: &world.store,
+        installs: &world.store,
+        sealer: &world.sealer,
+        shell: &shell,
+        clock: &world.clock,
+    };
     block_on(install.install(world.connection.id.as_str(), &test_release(), password))
 }
 
@@ -169,7 +175,13 @@ impl ActivityStore for Refusing {
 fn opens_no_session_the_trail_cannot_take() {
     let world = world(true);
     let shell = audited(&world, &Refusing);
-    let install = Install { store: &world.store, sealer: &world.sealer, shell: &shell };
+    let install = Install {
+        store: &world.store,
+        installs: &world.store,
+        sealer: &world.sealer,
+        shell: &shell,
+        clock: &world.clock,
+    };
     let error = block_on(install.install(world.connection.id.as_str(), &test_release(), None)).unwrap_err();
     assert!(error.to_string().contains("the audit trail could not take the session"), "{error}");
     assert!(world.servers.ran().is_empty(), "nothing reached the server");

@@ -1,12 +1,14 @@
 //! Installing Weft on a connected server over SSH (decision 0016): ask the server what it is, check that,
 //! and only then run the install script as root. The first connection pins the server's own key; every
-//! later one is held to it.
+//! later one is held to it. An install is written down as begun before it first signs in, and how it ended after it
+//! last did, so Weft knows when it still needs its key (decision 0251; `specs/tla/SshKeyGivenUp.tla`).
 
 use std::time::Duration;
 
-use weft_domain::{RootAccess, ServerCheck, ServerFacts, ServerId, TeamId, check_server};
+use weft_domain::{RootAccess, ServerCheck, ServerConnection, ServerFacts, ServerId, TeamId, check_server};
 use weft_ports::{
-    Credential, KeyEdit, MOST_SAID, MessageAuth, Remote, RemoteError, RemoteShell, Sealer, ServerStore,
+    Clock, Credential, InstallBegun, KeyEdit, MOST_SAID, MessageAuth, Remote, RemoteError, RemoteShell,
+    Sealer, ServerStore, SshInstallStore,
 };
 
 use crate::connect::{ConnectError, ssh_key_context};
@@ -104,6 +106,11 @@ pub enum InstallError {
         "Weft holds no SSH key for {0} since it was revoked: `weft servers rotate-key {0}` makes one to add"
     )]
     NoKey(ServerId),
+    /// The key was rotated between the moment the install read it and the moment it began.
+    #[error(
+        "the SSH key Weft holds for {0} was changed as this install began, so nothing was sent to the server: try again"
+    )]
+    KeyChanged(ServerId),
 }
 
 /// An install that finished: what the server is, and what the script said.
@@ -202,16 +209,28 @@ pub(crate) fn test_release() -> Release<'static> {
 }
 
 #[derive(Debug)]
-pub struct Install<'a, S, X: ?Sized, R: ?Sized> {
+pub struct Install<'a, S, I, X: ?Sized, R: ?Sized, C: ?Sized> {
     pub store: &'a S,
+    /// Where each install is written down as it begins and as it ends.
+    pub installs: &'a I,
     pub sealer: &'a X,
     pub shell: &'a R,
+    pub clock: &'a C,
 }
 
-impl<S: ServerStore, X: Sealer + ?Sized, R: RemoteShell + ?Sized> Install<'_, S, X, R> {
+impl<S, I, X, R, C> Install<'_, S, I, X, R, C>
+where
+    S: ServerStore,
+    I: SshInstallStore,
+    X: Sealer + ?Sized,
+    R: RemoteShell + ?Sized,
+    C: Clock + ?Sized,
+{
     /// Checks the server `id`, one the release's team connected, and, if it can run Weft, installs the agent
     /// and router on it. Another team's connection is not found. With a one-time `password`, Weft first signs in
     /// with it to add its own key (decision 0070), and uses the key from then on; the password is not kept.
+    ///
+    /// Nothing is sent to the server unless the install is written down as begun, with the key it read still held.
     pub async fn install(
         &self,
         id: &str,
@@ -231,21 +250,65 @@ impl<S: ServerStore, X: Sealer + ?Sized, R: RemoteShell + ?Sized> Install<'_, S,
             .sealer
             .open(&key.sealed_key, &ssh_key_context(&server))
             .map_err(|_| InstallError::KeyDoesNotOpen)?;
+        self.begin(&connection, &key.public_key, release).await?;
+        let ended = self.run(&connection, (&key.public_key, &private), release, &script, password).await;
+        let worked = ended.is_ok();
+        if let Err(error) = self.installs.end_install(&server, release.stamp, worked).await {
+            tracing::warn!(
+                %server, stamp = release.stamp, worked, %error,
+                "how an install over SSH ended was not written down: it counts as failed 12 minutes after it began"
+            );
+        }
+        ended
+    }
+
+    /// Writes the install down as begun, if the server's key is still `public_key`, which it read.
+    async fn begin(
+        &self,
+        connection: &ServerConnection,
+        public_key: &str,
+        release: &Release<'_>,
+    ) -> Result<(), InstallError> {
+        let server = &connection.id;
+        let at = self.clock.now();
+        let install = InstallBegun { server, stamp: release.stamp, public_key, keep_key: false, at };
+        if self.installs.begin_install(install).await.map_err(ConnectError::from)? {
+            return Ok(());
+        }
+        let now = self.store.connection(release.team, server).await.map_err(ConnectError::from)?;
+        let now = now.ok_or_else(|| ConnectError::NotFound(server.to_string()))?;
+        Err(match now.key {
+            Some(_) => InstallError::KeyChanged(server.clone()),
+            None => InstallError::NoKey(server.clone()),
+        })
+    }
+
+    /// Every sign-in of an install that has begun: with the `password`, if one is given, to add the key, and then with
+    /// the key, of which `public` and `private` are the halves, to check the server and to run the `script`.
+    async fn run(
+        &self,
+        connection: &ServerConnection,
+        (public, private): (&str, &str),
+        release: &Release<'_>,
+        script: &str,
+        password: Option<&str>,
+    ) -> Result<Installed, InstallError> {
+        let server = &connection.id;
         let mut host_key = connection.host_key.clone();
         if let Some(password) = password {
             let credential = Credential::Password(password);
             let once = Remote { target: &connection.target, credential, host_key: host_key.as_deref() };
-            let seen = self.shell.edit_keys(&once, KeyEdit::Add(&key.public_key), FACTS_LIMIT).await?;
+            let seen = self.shell.edit_keys(&once, KeyEdit::Add(public), FACTS_LIMIT).await?;
             host_key.get_or_insert(seen);
         }
         let remote = Remote {
             target: &connection.target,
-            credential: Credential::Key(&private),
+            credential: Credential::Key(private),
             host_key: host_key.as_deref(),
         };
         let asked = self.shell.run(&remote, FACTS_COMMAND, b"", FACTS_LIMIT).await?;
         if connection.host_key.is_none() {
-            self.store.pin_host_key(&server, &asked.host_key).await.map_err(ConnectError::from)?;
+            self.store.pin_host_key(server, &asked.host_key).await.map_err(ConnectError::from)?;
         }
         let facts = read_facts(&String::from_utf8_lossy(&asked.stdout));
         let mut check = check_server(&facts).map_err(InstallError::Unfit)?;
@@ -257,7 +320,7 @@ impl<S: ServerStore, X: Sealer + ?Sized, R: RemoteShell + ?Sized> Install<'_, S,
             RootAccess::Sudo => INSTALL_WITH_SUDO,
             RootAccess::Root | RootAccess::No => INSTALL_COMMAND,
         };
-        let install_key = release.install_key(&server);
+        let install_key = release.install_key(server);
         let ran = match self.shell.run(&pinned, command, script.as_bytes(), INSTALL_LIMIT).await {
             Err(RemoteError::TimedOut { seconds, said }) => {
                 return Err(InstallError::TimedOut { seconds, log: end_of_log(&said, &install_key) });
@@ -273,10 +336,14 @@ impl<S: ServerStore, X: Sealer + ?Sized, R: RemoteShell + ?Sized> Install<'_, S,
         if ran.status != Some(0) {
             return Err(InstallError::ScriptFailed { status: ran.status, log });
         }
-        Ok(Installed { server, check, log })
+        Ok(Installed { server: server.clone(), check, log })
     }
 }
 
 #[cfg(test)]
 #[path = "server_install_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "server_install_written_tests.rs"]
+mod written_tests;
