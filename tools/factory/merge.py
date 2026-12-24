@@ -138,10 +138,12 @@ def every(path, inside=None):
 
 
 def git(*args):
+    """Without hooks: those of a tree are the pull request's own, and a newer git runs one for a fetch too."""
     try:
         return subprocess.run(
-            ["git", *args], capture_output=True, text=True, errors="surrogateescape", timeout=300, check=False
-        )
+            ["git", "-c", "core.hooksPath=/dev/null", *args],
+            capture_output=True, text=True, errors="surrogateescape", timeout=300, check=False,
+        )  # fmt: skip
     except (OSError, subprocess.TimeoutExpired) as error:
         raise Failed(f"git {args[0]} did not finish: {error}") from error
 
@@ -519,8 +521,8 @@ def on_main_now(number, seen, started):
     try:
         clear(tree)
         tree.parent.mkdir(parents=True, exist_ok=True)
-        # No hooks: they would be the pull request's own. Forced: git may still know a tree that is gone.
-        must("-c", "core.hooksPath=/dev/null", "worktree", "add", "-q", "-f", "-f", "--detach", str(tree), both)
+        # Forced: git may still know a tree that is gone.
+        must("worktree", "add", "-q", "-f", "-f", "--detach", str(tree), both)
         if time.monotonic() - started + JOINED_TIME + AFTER > WHOLE:
             return f"main has moved since CI, and `{CHECK}` no longer fits in the ten minutes of this run", None
         return (why := check(tree, env | {"CARGO_TARGET_DIR": str(target)})), "repair" if why else None

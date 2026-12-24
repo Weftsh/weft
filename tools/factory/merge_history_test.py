@@ -237,7 +237,7 @@ class CannotTell(History):
         for step in ("rev-parse", "fetch", "rev-list"):
 
             def broken(argv, step=step, **how):
-                return subprocess.CompletedProcess(argv, 128, "", "fatal: no") if argv[1] == step else real(argv, **how)
+                return subprocess.CompletedProcess(argv, 128, "", "fatal: no") if step in argv else real(argv, **how)
 
             with self.subTest(step=step):
                 self.hub.git = broken
