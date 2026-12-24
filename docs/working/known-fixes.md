@@ -644,3 +644,6 @@ A new one goes at the end, under 600 characters; what takes more goes to `docs/s
   Caddy 2.6 cleans its storage while it makes its certificates, and deletes the folder of one whose key is not saved yet.
   Do not wait longer: give each site of the test `tls { on_demand }`, and ask only once the log says `finished cleaning
   storage units`, as `Front::start` does.
+- A dashboard scenario ran out of its time at `await (await page.waitForResponse(...)).finished()`, Chrome idle and answering
+  (#740): the page open before `goto` was still reading the same address, its answer was the one picked up, and an answer whose
+  page is left between its headers and its end never ends. Go to `about:blank` first, then wait for the response, then `goto`.

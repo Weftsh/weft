@@ -139,6 +139,8 @@ async function shiftsWith(page: Page, late: List): Promise<number[]> {
   const shifts: number[] = [];
   for (const size of SIZES) {
     await page.setViewportSize(size);
+    // Leaves the page that is open first: it may still be reading, and an answer whose page is left never ends.
+    await page.goto("about:blank");
     gate = new Promise((resolve) => (letGo = resolve));
     const first = late === "servers" ? "projects" : "servers";
     const answered = (list: List) => page.waitForResponse(LISTS[list]);
