@@ -201,6 +201,23 @@ Feature: The dashboard: a project's deployments
     Then the dialog says "trunk is the project's production branch, which has no preview to remove"
     And the API says no deployment of "lodge" was removed
 
+  Scenario: The dialog that removes a preview stays when a newer deployment of the branch turns ready
+    Given the team has a project "alcove" from "acme/alcove"
+    And "alcove" has a ready deployment of "main"
+    And "alcove" has a ready deployment of "feature/login"
+    And "alcove" is building "feature/login"
+    When I open the project "alcove" signed in as "octocat"
+    And I start removing the preview of "feature/login"
+    And I type "feature/lo" to confirm "feature/login"
+    And a server builds every waiting deployment
+    Then the newest deployment has the preview's address and its button, behind the dialog
+    And the dialog still has "feature/lo" typed to confirm "feature/login"
+    When I cancel
+    Then the button that removes the preview of "feature/login" has the focus
+    When I start removing the preview of "feature/login"
+    And I type "feature/login" and remove the preview
+    Then the newest deployment was removed by "octocat", with no address and nothing to promote
+
   Scenario: What production serves stays production's row when its branch's preview is removed
     Given the team has a project "mantel" from "acme/mantel"
     And "mantel" has two ready deployments of "main"

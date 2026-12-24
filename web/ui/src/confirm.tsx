@@ -45,6 +45,8 @@ export interface ConfirmProps {
   readonly open?: boolean;
   /** It asks to be opened or closed: where `open` is given, the page does so. */
   readonly onOpenChange?: (open: boolean) => void;
+  /** What has the focus once it closes, where the button that opened it may be gone by then. */
+  readonly focusAfter?: () => HTMLElement | null;
 }
 
 export function Confirm({
@@ -59,6 +61,7 @@ export function Confirm({
   confirmLabel,
   open,
   onOpenChange,
+  focusAfter,
 }: ConfirmProps) {
   const [typed, setTyped] = useState("");
   const ready = typed === subject;
@@ -77,6 +80,7 @@ export function Confirm({
       ) : null}
       <AlertDialogBackdrop className="fixed inset-0 bg-black/40" />
       <AlertDialogContent
+        finalFocus={focusAfter}
         className={cx(
           "fixed left-1/2 top-1/2 z-50 grid w-[calc(100%-2rem)] max-w-md grid-cols-[minmax(0,1fr)] -translate-x-1/2 -translate-y-1/2 gap-4",
           // A name may take many lines on a phone: the dialog scrolls rather than leave the screen.

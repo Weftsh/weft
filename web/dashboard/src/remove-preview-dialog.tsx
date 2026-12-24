@@ -6,7 +6,7 @@
 import { call } from "@weft/sdk";
 import { Confirm } from "@weft/ui";
 
-import { REMOVES_PREVIEW } from "./removed.ts";
+import { REMOVES_PREVIEW, removerId } from "./removed.ts";
 
 export interface RemovePreviewDialogProps {
   /** The project's name. */
@@ -32,6 +32,7 @@ export function RemovePreviewDialog({ name, branch, open, onOpenChange, onRemove
       action={remove}
       open={open}
       onOpenChange={onOpenChange}
+      focusAfter={() => document.getElementById(removerId(branch))}
     />
   );
 }

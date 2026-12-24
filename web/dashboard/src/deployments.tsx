@@ -22,7 +22,7 @@ import { later } from "./later.tsx";
 import { LiveUrl } from "./live-url.tsx";
 import { Coming, isOld, Old, useUnanswered } from "./old-answer.tsx";
 import { PrivateAddress } from "./private-address.tsx";
-import { RemovedLine, RemovePreview } from "./remove-preview.tsx";
+import { RemovedLine, RemovePreview, useRemovePreview } from "./remove-preview.tsx";
 import { isRemoved } from "./removed.ts";
 import { Reveal } from "./reveal.tsx";
 import { servesAt } from "./serves-at.ts";
@@ -231,10 +231,11 @@ export function Deployments({ project, onProductionMoved }: { project: Project; 
     return { label: "Promote", names: `Promote ${which}`, confirm: MOVES_PRODUCTION, act: act(promote) };
   };
 
+  const removal = useRemovePreview(name, reload);
   // Production's row has production's address, and the production branch has no preview to remove.
   const removeFrom = ({ id, branch, production }: Deployment) =>
     addresses.has(id) && !production && branch !== project.production_branch ? (
-      <RemovePreview name={name} branch={branch} onRemoved={reload} />
+      <RemovePreview branch={branch} ask={removal.ask} />
     ) : undefined;
 
   const autoDeployOff = project.auto_deploy === false;
@@ -315,6 +316,7 @@ export function Deployments({ project, onProductionMoved }: { project: Project; 
           ))}
         </ul>
       ) : null}
+      {removal.dialog}
     </section>
   );
 }

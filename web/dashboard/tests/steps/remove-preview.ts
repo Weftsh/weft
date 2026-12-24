@@ -35,10 +35,28 @@ When("I type {string} and remove the preview", async ({ page }, branch: string) 
 });
 
 When("I type {string} and am refused", async ({ page }, branch: string) => {
-  await dialog(page).getByLabel(`Type ${branch} to confirm`).fill(branch);
+  await typedFor(page, branch).fill(branch);
   await dialog(page).getByRole("button", { name: VERB }).click();
   await expect(dialog(page).getByRole("alert")).toBeVisible();
   await expect.poll(() => onScreen(page)).toBe(true);
+});
+
+const typedFor = (page: Page, branch: string) => dialog(page).getByLabel(`Type ${branch} to confirm`);
+
+When("I type {string} to confirm {string}", async ({ page }, text: string, branch: string) => {
+  await typedFor(page, branch).fill(text);
+});
+
+Then("the dialog still has {string} typed to confirm {string}", async ({ page }, text: string, branch: string) => {
+  await expect(typedFor(page, branch)).toHaveValue(text);
+});
+
+// The page behind an open dialog is hidden from a screen reader, so the rows are looked for as hidden ones.
+Then("the newest deployment has the preview's address and its button, behind the dialog", async ({ page }) => {
+  const list = page.getByRole("list", { name: "Deployments", includeHidden: true });
+  const offered = (at: Locator) => at.getByRole("button", { name: /^Remove preview /, includeHidden: true });
+  await expect(offered(list.getByRole("listitem", { includeHidden: true }).first())).toHaveCount(1);
+  await expect(offered(list)).toHaveCount(1);
 });
 
 When("I cancel", async ({ page }) => {

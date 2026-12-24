@@ -7,6 +7,10 @@ import type { Deployment } from "@weft/sdk";
 export const REMOVES_PREVIEW =
   "Its address stops answering within seconds. Its deployments and their build logs stay in this list. Production is not touched. Push or deploy the branch again to bring it back.";
 
+/** The id of the button that removes the preview of `branch`, which one row at a time has: the dialog gives the focus back
+ * to it, on whichever row it is by then. */
+export const removerId = (branch: string): string => `remove-preview-${branch}`;
+
 /** Whether `deployment` went with its branch's preview, and production does not serve it. */
 export function isRemoved(deployment: Deployment): boolean {
   return deployment.removed_at !== undefined && !deployment.production;

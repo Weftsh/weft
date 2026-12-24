@@ -6287,8 +6287,9 @@ The preview's address answers 404 within a second, and `pgrep -af server.js` has
 holds for one that was frozen (`weft projects update shop --freeze-previews 1`, then a minute), by the MCP tool
 `remove_preview`, and while the project is taken down, which it stays. On the project's Deployments tab in the dashboard,
 at 1280 and 375 pixels, "Remove preview" stands on the row with the preview's address alone, asks for the branch, and says
-why in its dialog when it is refused (`$W projects update shop --production-branch feature/login` while it is open). After
-it, no row of the removed preview offers an address, each says who removed it, and production's row keeps its own.
+why in its dialog when it is refused (`$W projects update shop --production-branch feature/login` while it is open). The
+dialog stays, with what was typed, while a newer deployment of the branch turns ready and takes the button to its row.
+After it, no row of the removed preview offers an address, each says who removed it, and production's row keeps its own.
 
 Last run 24 December 2026: see row 206.
 
