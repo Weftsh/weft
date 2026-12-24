@@ -77,8 +77,10 @@ later (every CI runner has it). The web packages (`web/site`, `web/dashboard`) n
 pnpm (`corepack enable`; the version is pinned in `web/package.json`) and Google Chrome (`CHROME_PATH`). A local
 `gates` run skips a gate or crate whose tool is missing and says so; CI never skips.
 
-`tools/lib/sigstore-trusted-root.jsonl` holds Sigstore's public keys, which `tools/warm.sh` checks an attestation with,
-because a session may not ask Sigstore's own hosts for them. It is `trusted_root.json` of PyPI's `sigstore` 4.6.0, on one
+`tools/warm.sh` checks `main`'s compiled dependencies with no login and without GitHub's API: the bundle of a file's
+attestation lies beside it in the release, as `<name>.jsonl`.
+`tools/lib/sigstore-trusted-root.jsonl` holds Sigstore's public keys, which it checks that with, because a session may not
+ask Sigstore's own hosts for them. It is `trusted_root.json` of PyPI's `sigstore` 4.6.0, on one
 line. When Sigstore changes its keys, the script refuses `main`'s file and sessions build as before: then take it from the
 newest release, and see `tools/warm.sh` say "are now in" in a checkout without `target`:
 

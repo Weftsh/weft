@@ -105,11 +105,18 @@ name=$(PATH="$dir/stand-ins:$PATH" "$tree/tools/lib/warm-name.sh")
 seq 100000 >"$dir/made/target/debug/compiled"
 tar -czf "$dir/whole" -C "$dir/made" target
 
-# The release `warm-dependencies`: `up` holds its files, and `goes` says what becomes of one while it is downloaded.
+# The release `warm-dependencies`: `up` holds its files, and `goes` says what becomes of the archive while it is downloaded.
+# Of its bundle `bundle-goes` says it, while there is one.
 cat >"$dir/release" <<'RELEASE'
 #!/usr/bin/env bash
 missing() { echo "curl: (22) The requested URL returned error: 404" >&2; exit 22; }
 [ -e "$FAKE/up/$1" ] || missing
+[[ "$1" != *.jsonl ]] || case $(cat "$FAKE/bundle-goes" 2>/dev/null) in
+  "") cp "$FAKE/up/$1" "$2"; exit ;;
+  short) head -c 20 "$FAKE/up/$1" >"$2"; exit ;;
+  unreachable) echo "curl: (7) Failed to connect to github.com port 443" >&2; exit 7 ;;
+  slow) exit 124 ;; # as `timeout` ends when it stopped curl
+esac
 case $(cat "$FAKE/goes") in
   whole | half-unpacked | signalled | built) cp "$FAKE/up/$1" "$2" ;;
   short) head -c 9000 "$FAKE/up/$1" >"$2" ;;
@@ -122,14 +129,14 @@ case $(cat "$FAKE/goes") in
     for _ in {1..200}; do [ "$(cat "$FAKE/goes")" = alone ] || break; sleep 0.05; done ;;
 esac
 RELEASE
-# `gh` as it answers a session: only with the trusted root and the bundle it is given, and it holds a file to its signer
-# and its branch only when it is told them. `attested` has a line for each attestation: digest, workflow, branch.
+# `gh` with no login, and GitHub's API out of reach: it can only check a file, with the trusted root and the bundle it is
+# given, and it holds the file to its signer and its branch only when it is told them. The bundle has a line for each
+# attestation: digest, workflow, branch.
 cat >"$dir/stand-ins/gh" <<'GH'
 #!/usr/bin/env bash
 echo "gh $*" >>"$FAKE/asked"
 case "$1 $2" in
-  "api repos/Weftsh/weft/attestations/sha256:"*)
-    grep "^${2##*:} " "$FAKE/attested" || { echo '{"status":"404"}'; echo "gh: Not Found (HTTP 404)" >&2; exit 1; } ;;
+  "api "*) echo "To get started with GitHub CLI, please run:  gh auth login" >&2; exit 4 ;;
   "attestation verify")
     digest=$(sha256sum "$3" | cut -d' ' -f1) by='[^ ]*' ref='[^ ]*' repo='' bundle='' root=''
     shift 3
@@ -141,6 +148,7 @@ case "$1 $2" in
       esac
       shift 2
     done
+    [[ "$bundle" == *.jsonl ]] || { echo "Error: bundle file extension not supported" >&2; exit 1; }
     [ "$repo" = Weftsh/weft ] && grep -q '"certificateAuthorities"' "$root" || { echo "Error: refused host" >&2; exit 1; }
     grep -qx "$digest $by $ref" "$bundle" || { echo "Error: expected another signer or branch" >&2; exit 1; } ;;
   *) echo "never to be asked: gh $*" >&2; exit 1 ;;
@@ -166,10 +174,13 @@ MV
 chmod +x "$dir/release" "$dir/stand-ins/"*
 
 ours=Weftsh/weft/.github/workflows/warm.yml main=refs/heads/main
-# `up <workflow> <branch>`: the file is in the release, whole, and attested so; with no arguments, not attested.
+# Where the bundle lies beside its archive, as warm-publish.sh sends it.
+grep -qF 'send "$file.jsonl"' "$ROOT/tools/lib/warm-publish.sh" || fail "warm-publish.sh sends the bundle under another name"
+# `up <workflow> <branch> [<file>]`: the archive is in the release, whole, with a bundle that attests it, or `file`, so;
+# with no arguments, without a bundle.
 up() {
-  cp "$dir/whole" "$dir/up/$name" && echo whole >"$dir/goes" && : >"$dir/attested"
-  [ $# = 0 ] || echo "$(sha256sum "$dir/whole" | cut -d' ' -f1) $1 $2" >"$dir/attested"
+  cp "$dir/whole" "$dir/up/$name" && echo whole >"$dir/goes" && rm -f "$dir/up/$name.jsonl" "$dir/bundle-goes"
+  [ $# = 0 ] || echo "$(sha256sum "${3:-$dir/whole}" | cut -d' ' -f1) $1 $2" >"$dir/up/$name.jsonl"
 }
 # `timeout` gives it a process group of its own, `group`, which a stand-in can stop as a whole.
 run() {
@@ -206,13 +217,23 @@ is_warm() {
 # A session of specs/tla/WarmDependencies.tla: `Look` finds no file, and `Download` one that is cut short or that goes.
 refused "main has no compiled dependencies .*$name"
 up "$ours" "$main" && echo short >"$dir/goes"
-refused 'refused, no attestation'
+refused 'refused, it is not known to be made'
 up "$ours" "$main" && echo removed >"$dir/goes"
 refused 'could not be downloaded.*transfer closed'
 
-# Whole, but not known to be made by warm.yml on main.
+# Whole, but its bundle is missing, out of reach, too slow, cut short, or of another archive.
 up
-refused 'refused, no attestation'
+refused 'refused, no attestation.*curl: (22).* 404'
+up "$ours" "$main" && echo unreachable >"$dir/bundle-goes"
+refused 'refused, no attestation.*curl: (7) Failed to connect'
+up "$ours" "$main" && echo slow >"$dir/bundle-goes"
+refused 'refused, no attestation.*15 seconds were not enough'
+up "$ours" "$main" && echo short >"$dir/bundle-goes"
+refused 'refused, it is not known to be made'
+up "$ours" "$main" "$dir/archive"
+refused 'refused, it is not known to be made'
+
+# Whole, but not known to be made by warm.yml on main.
 up "$ours" refs/heads/claude/another
 refused 'refused.*another signer or branch'
 up Weftsh/weft/.github/workflows/release.yml "$main"
@@ -222,7 +243,7 @@ refused 'refused.*another signer or branch'
 up "$ours" "$main"
 stopped stopped
 stopped half-unpacked
-rm "$dir/up/$name"
+rm "$dir/up/$name" "$dir/up/$name.jsonl"
 refused 'main has no compiled dependencies'
 up "$ours" "$main"
 stopped half-unpacked
@@ -255,8 +276,10 @@ out=$(TOOLS=$dir/no-flock run) || fail "it failed: $out"
 [ "$(wc -l <<<"$out")" = 2 ] && sed 1d <<<"$out" | grep -q 'no flock here' || fail "it does not say that there is no flock: $out"
 [ ! -e "$tree/target" ] && [ ! -s "$dir/asked" ] || fail "it went on without a lock"
 
+# With no login and no API, which nothing asks for.
 deps "main's compiled dependencies are now in $tree/target"
 is_warm
+! grep -E '^gh api|api\.github\.com' "$dir/asked" || fail "it asked GitHub's API"
 
 # A signal that comes while it renames finds it too late to stop: `rm` would take a part of what is renamed.
 rm -r "$tree/target" && echo signalled >"$dir/goes"
