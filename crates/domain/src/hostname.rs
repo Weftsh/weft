@@ -172,9 +172,13 @@ pub fn routed_as<'a>(
 }
 
 /// Whether an app `routed` as these (`routed_as`) has its only build on the server it runs on (decision 0071): one came
-/// from a folder, so it has no commit another server could build, and the team has no `bucket` to take it from.
-pub fn only_build_here(bucket: bool, routed: &[&Revision]) -> bool {
-    !bucket && routed.iter().any(|revision| revision.commit.is_none())
+/// from a folder, so it has no commit another server could build, and the team has no `bucket` to take it from. `None`
+/// when that hangs on the bucket, and whether the team has one could not be read.
+pub fn only_build_here(bucket: Option<bool>, routed: &[&Revision]) -> Option<bool> {
+    if routed.iter().all(|revision| revision.commit.is_some()) {
+        return Some(false);
+    }
+    bucket.map(|connected| !connected)
 }
 
 /// The newest ready build of each branch (`revisions` newest first), by each label the branch answers at. Production's

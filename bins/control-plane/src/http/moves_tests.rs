@@ -95,7 +95,7 @@ impl Plane {
         let drained = self
             .state
             .moving(&TeamId::first())
-            .drain("srv_1", "octocat", &self.state.builds_kept(false))
+            .drain("srv_1", "octocat", &self.state.builds_kept(Some(false)))
             .await
             .unwrap();
         drained.moving.unwrap().id

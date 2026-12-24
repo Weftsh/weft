@@ -89,7 +89,7 @@ async fn a_server_the_domain_moved_off_still_says_what_it_knows() {
     let moving = plane
         .state
         .moving(&team)
-        .drain("srv_5", "octocat", &plane.state.builds_kept(false))
+        .drain("srv_5", "octocat", &plane.state.builds_kept(Some(false)))
         .await
         .unwrap()
         .moving

@@ -52,7 +52,7 @@ where
     }
 
     /// The autoscaler's move of `project`'s `environment` off `from`, to book; `None` if it is placed there no longer, or
-    /// has its only build there, which `to` could never get.
+    /// has its only build there, or may have, which `to` could never get.
     async fn off<R: DeploymentStore + ?Sized>(
         &self,
         from: &ServerId,
@@ -64,7 +64,7 @@ where
         let placements = self.servers.placements().await?;
         let placed = placements.iter().find(|p| &p.project == project && p.environment == environment);
         let Some(placement) = placed.filter(|p| &p.server == from) else { return Ok(None) };
-        if builds.only_here(project, environment).await? {
+        if builds.only_here(project, environment).await? != Some(false) {
             return Ok(None);
         }
         let now = self.clock.now();

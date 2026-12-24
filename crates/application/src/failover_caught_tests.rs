@@ -22,7 +22,7 @@ impl World {
             ids: &ids,
             clock: &self.clock,
         };
-        let builds = BuildsKept { deployments: &MemoryDeployments::default(), bucket: false };
+        let builds = BuildsKept { deployments: &MemoryDeployments::default(), bucket: Some(false) };
         block_on(moving.drain("srv_a", "octocat", &builds)).unwrap().moving.unwrap().id
     }
 }

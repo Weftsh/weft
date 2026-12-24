@@ -16,7 +16,7 @@ struct World {
     activity: MemoryActivity,
     domains: MemoryDomains,
     deployments: MemoryDeployments,
-    bucket: bool,
+    bucket: Option<bool>,
     ids: SequentialIds,
     clock: ManualClock,
 }
@@ -34,7 +34,7 @@ impl World {
             activity: MemoryActivity::default(),
             domains: MemoryDomains::default(),
             deployments: MemoryDeployments::default(),
-            bucket: false,
+            bucket: Some(false),
             ids: SequentialIds::default(),
             clock: ManualClock::at(1_000_000),
         }

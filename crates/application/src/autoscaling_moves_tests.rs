@@ -142,7 +142,10 @@ fn keeps_a_server_that_runs_an_app_with_its_only_build_there_and_says_why_once()
         "said once"
     );
     assert!(block_on(world.servers.moving()).unwrap().is_empty());
-    let with_a_bucket = Autoscaling { bucket: true, ..world.autoscaling() };
+    let unread = Autoscaling { bucket: None, ..world.autoscaling() };
+    assert_eq!(block_on(unread.drain_with_apps(&made)).unwrap(), None, "nothing is said on a guess");
+    assert_eq!(world.standing(&made), Standing::Active);
+    let with_a_bucket = Autoscaling { bucket: Some(true), ..world.autoscaling() };
     let drained = block_on(with_a_bucket.drain_with_apps(&made)).unwrap();
     assert!(drained.is_some_and(|(_, done)| done), "the bucket has its build");
 }

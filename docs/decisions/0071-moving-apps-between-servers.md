@@ -40,8 +40,9 @@ while the app's names still point at the server it is leaving?
   never get. Now every booking asks first. A person's drain and the autoscaler's look at every app on the server before
   they move any, and are refused as a whole, naming each such app and what to do; one that becomes such an app after the
   drain began stops it at its turn, as an app that fits nowhere does; and the autoscaler moves none off a busy server or
-  to even two out. A move that is booked already is not cancelled by this: an app with nothing routed yet is built by
-  the server it moves to.
+  to even two out. While whether the team has a bucket cannot be read, that is not taken for "none": a person's drain is
+  refused with that reason, one under way waits at such an app, and the next turn asks again. A move that is booked
+  already is not cancelled by this: an app with nothing routed yet is built by the server it moves to.
 - **How a move goes** (`specs/tla/Moves.tla`):
   1. **Booked.** The control plane books the move with a compare-and-set on the app's placement: still on the server
      it leaves, the target still active and with room. The booking counts against the target's memory at once, so

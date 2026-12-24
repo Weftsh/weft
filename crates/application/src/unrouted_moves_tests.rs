@@ -121,7 +121,7 @@ fn an_app_taken_down_after_the_switch_ends_its_move_and_frees_both_servers() {
     apps.world.report("srv_1", &docs.id, MoveStep::Stopped);
     assert!(apps.busy("srv_1") && apps.busy(&to));
     apps.take_down("docs");
-    let unrouted = Unrouted { deployments: &apps.world.deployments, abuse: &apps.abuse, bucket: false };
+    let unrouted = Unrouted { deployments: &apps.world.deployments, abuse: &apps.abuse, bucket: Some(false) };
     assert!(block_on(apps.world.moving().carry_unrouted(unrouted)).unwrap());
     assert_eq!((apps.world.phase(&docs.id), apps.world.where_is("docs")), (MovePhase::Done, to.clone()));
     assert!(!apps.busy("srv_1") && !apps.busy(&to));
@@ -132,7 +132,7 @@ fn an_app_taken_down_after_the_switch_ends_its_move_and_frees_both_servers() {
 fn an_app_taken_down_whose_only_build_is_on_its_server_stays_there_unless_a_bucket_keeps_it() {
     for bucket in [false, true] {
         let mut apps = live();
-        apps.world.bucket = bucket;
+        apps.world.bucket = Some(bucket);
         let docs = apps.world.drain("srv_1").unwrap().moving.unwrap();
         apps.deployed("docs", None, Some(BuildEnd::Ready));
         apps.take_down("docs");
@@ -153,6 +153,23 @@ fn an_app_taken_down_whose_only_build_is_on_its_server_stays_there_unless_a_buck
         let said = apps.world.log().last().unwrap().clone();
         assert!(said.contains("only srv_1 has the build of the folder it came from"), "{said}");
     }
+}
+
+/// Cancelled, its move would stop the drain, and say that srv_1 alone has a build the bucket may keep.
+#[test]
+fn an_app_taken_down_waits_while_the_bucket_connection_cannot_be_read() {
+    let mut apps = live();
+    let docs = apps.world.drain("srv_1").unwrap().moving.unwrap();
+    apps.deployed("docs", None, Some(BuildEnd::Ready));
+    apps.take_down("docs");
+    let said = apps.world.log();
+    apps.world.bucket = None;
+    assert!(!apps.turn());
+    assert_eq!((apps.world.phase(&docs.id), apps.world.standing("srv_1")), (docs.phase, Standing::Draining));
+    assert_eq!(apps.world.log(), said);
+    apps.world.bucket = Some(true);
+    assert!(apps.turn());
+    assert_eq!(apps.world.where_is("docs"), docs.to.to_string());
 }
 
 #[test]

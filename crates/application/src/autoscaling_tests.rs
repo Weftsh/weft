@@ -85,7 +85,7 @@ impl World {
             domains: &self.domains,
             metrics: &self.metrics,
             deployments: &self.deployments,
-            bucket: false,
+            bucket: Some(false),
             published: false,
             sealer: &self.sealer,
             ids: &self.ids,

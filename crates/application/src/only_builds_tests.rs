@@ -36,9 +36,9 @@ fn failed() -> BuildEnd {
     BuildEnd::Failed("npm ci exited with 1".to_owned())
 }
 
-/// Every two deployments of an app, each from a commit or a folder and ready, failed or still building, with a bucket or
-/// without one, the app taken down or not: a drain and the autoscaler book its move unless what is routed of it came
-/// from a folder and no bucket keeps it.
+/// Every two deployments of an app, each from a commit or a folder and ready, failed or still building, with a bucket,
+/// without one or with that not read, the app taken down or not: a drain and the autoscaler book its move unless what
+/// is routed of it came from a folder and no bucket is known to keep it.
 #[test]
 fn a_move_is_booked_only_for_an_app_another_server_can_get_the_build_of() {
     let ends = [Some(BuildEnd::Ready), Some(failed()), None];
@@ -48,7 +48,8 @@ fn a_move_is_booked_only_for_an_app_another_server_can_get_the_build_of() {
     }
     let mut refused = 0;
     for (older, newer) in every.iter().flat_map(|older| every.iter().map(move |newer| (older, newer))) {
-        for (bucket, down) in [(false, false), (false, true), (true, false), (true, true)] {
+        let known = [Some(false), Some(true), None];
+        for (bucket, down) in known.into_iter().flat_map(|bucket| [(bucket, false), (bucket, true)]) {
             let apps = || {
                 let mut apps = nothing_deployed();
                 apps.world.bucket = bucket;
@@ -61,10 +62,13 @@ fn a_move_is_booked_only_for_an_app_another_server_can_get_the_build_of() {
                 apps
             };
             let live = [newer, older].into_iter().find(|(_, end)| *end == Some(BuildEnd::Ready));
-            let only_here = !bucket && live.is_some_and(|(commit, _)| commit.is_none());
-            let case = format!("{older:?}, then {newer:?}, bucket: {bucket}, down: {down}");
+            let only_here = bucket != Some(true) && live.is_some_and(|(commit, _)| commit.is_none());
+            let case = format!("{older:?}, then {newer:?}, bucket: {bucket:?}, down: {down}");
             let drained = apps();
-            assert_eq!(drained.world.drain("srv_1").is_err(), only_here, "{case}");
+            let answer = drained.world.drain("srv_1");
+            assert_eq!(answer.is_err(), only_here, "{case}");
+            let unread = answer == Err(MoveError::BucketUnread);
+            assert_eq!(unread, only_here && bucket.is_none(), "no guess is said: {case}");
             let moving = block_on(drained.world.servers.moving()).unwrap();
             assert_eq!(moving.is_empty(), only_here, "{case}");
             let standing = if only_here { Standing::Active } else { Standing::Draining };
@@ -110,6 +114,25 @@ fn a_drain_stops_at_an_app_deployed_from_a_folder_after_it_began() {
     assert!(!apps.world.step(), "and nothing goes on");
 }
 
+/// One read that fails is no answer: the drain neither ends nor books, and the next turn asks again.
+#[test]
+fn a_drain_waits_at_an_app_from_a_folder_while_the_bucket_connection_cannot_be_read() {
+    let mut apps = live();
+    apps.world.bucket = Some(true);
+    let docs = apps.world.drain("srv_1").unwrap().moving.unwrap();
+    apps.deployed("shop", None, Some(BuildEnd::Ready));
+    apps.world.bucket = None;
+    apps.world.arrives(&docs);
+    let said = apps.world.log();
+    assert!(!apps.world.step());
+    assert_eq!((apps.world.standing("srv_1"), apps.world.log()), (Standing::Draining, said));
+    assert_eq!(apps.world.where_is("shop"), "srv_1");
+    apps.world.bucket = Some(true);
+    assert!(apps.world.step(), "shop goes next");
+    let moving = block_on(apps.world.servers.moving()).unwrap();
+    assert!(moving.iter().any(|m| m.project.as_str() == "shop" && m.phase == MovePhase::Booked));
+}
+
 /// It is off already, or its move ends as it does today: the rest of the server can still be drained.
 #[test]
 fn an_app_that_is_leaving_already_refuses_no_drain() {
@@ -134,7 +157,7 @@ fn what_refused_a_drain_before_is_said_first() {
 fn with_a_bucket_no_deployment_is_read_to_drain() {
     for (bucket, reads) in [(true, 0), (false, 3)] {
         let mut apps = live();
-        apps.world.bucket = bucket;
+        apps.world.bucket = Some(bucket);
         let before = apps.world.deployments.times_read();
         apps.world.drain("srv_1").unwrap();
         let read = apps.world.deployments.times_read() - before;

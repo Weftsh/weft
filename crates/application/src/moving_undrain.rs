@@ -46,7 +46,8 @@ where
         Ok(Undrained { server: record.id, was_draining, moving })
     }
 
-    /// Books the next move off the draining `server`, if none is under way. Whether it did, or stopped the drain.
+    /// Books the next move off the draining `server`, if none is under way. Whether it did, or stopped the drain. While
+    /// the next app may have its only build there and that cannot be told, the drain waits.
     pub(crate) async fn drain_on<R: DeploymentStore + ?Sized>(
         &self,
         server: &ServerId,
@@ -55,6 +56,7 @@ where
         let cause = self.cause_of(server).await?;
         match self.next(server, cause, cause.as_str(), builds).await {
             Err(stopped) if stopped.stops_a_drain() => Ok(true),
+            Err(MoveError::BucketUnread) => Ok(false),
             booked => booked.map(|next| next.is_some()),
         }
     }

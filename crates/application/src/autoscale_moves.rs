@@ -31,7 +31,8 @@ where
 
     /// Drains `id`, moving its apps to the team's other servers one at a time (decision 0071): what it did, or
     /// `None` when another control plane got there first. The moves themselves are in the log as `Moving` books
-    /// them; when the first app fits nowhere, or any has its only build there, the server is kept, and the log says why once.
+    /// them; when the first app fits nowhere, or any has its only build there, the server is kept, and the log says why
+    /// once. Where that cannot be told now, nothing is done or said, and the next look asks again.
     pub(crate) async fn drain_with_apps(
         &self,
         id: &ServerId,
@@ -43,7 +44,7 @@ where
                 ),
                 true,
             ))),
-            Ok(_) => Ok(None),
+            Ok(_) | Err(MoveError::BucketUnread) => Ok(None),
             Err(kept) if kept.stops_a_drain() || matches!(kept, MoveError::Arriving { .. }) => {
                 Ok(Some((format!("kept {id}: {kept}"), false)))
             }

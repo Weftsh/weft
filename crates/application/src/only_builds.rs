@@ -16,15 +16,20 @@ use crate::moving::{MoveError, Moving};
 #[derive(Debug)]
 pub struct BuildsKept<'a, R: ?Sized> {
     pub deployments: &'a R,
-    /// Whether the team has a bucket, which keeps its builds for every server.
-    pub bucket: bool,
+    /// Whether the team has a bucket, which keeps its builds for every server; `None` when that could not be read.
+    pub bucket: Option<bool>,
 }
 
 impl<R: DeploymentStore + ?Sized> BuildsKept<'_, R> {
-    /// Whether the app has its only build on the server it runs on. With a bucket no deployment is read.
-    pub(crate) async fn only_here(&self, project: &ProjectId, app: EnvTarget) -> Result<bool, MoveError> {
-        if self.bucket {
-            return Ok(false);
+    /// Whether the app has its only build on the server it runs on; `None` when that cannot be told now. With a bucket
+    /// no deployment is read.
+    pub(crate) async fn only_here(
+        &self,
+        project: &ProjectId,
+        app: EnvTarget,
+    ) -> Result<Option<bool>, MoveError> {
+        if self.bucket == Some(true) {
+            return Ok(Some(false));
         }
         let revisions = self.deployments.revisions(project).await?;
         let alias = self.deployments.alias(project).await?;
@@ -53,7 +58,7 @@ where
         Ok(target)
     }
 
-    /// Refuses when any of `apps`, placed on `from`, has its only build there, naming each.
+    /// Refuses when any of `apps`, placed on `from`, has its only build there, naming each, or when that cannot be told.
     pub(crate) async fn all_can_go<'p, R: DeploymentStore + ?Sized>(
         &self,
         from: &ServerId,
@@ -62,8 +67,10 @@ where
     ) -> Result<(), MoveError> {
         let mut only_here = Vec::new();
         for app in apps {
-            if builds.only_here(&app.project, app.environment).await? {
-                only_here.push(self.app(&app.project, app.environment).await?);
+            match builds.only_here(&app.project, app.environment).await? {
+                Some(true) => only_here.push(self.app(&app.project, app.environment).await?),
+                Some(false) => {}
+                None => return Err(MoveError::BucketUnread),
             }
         }
         if only_here.is_empty() {

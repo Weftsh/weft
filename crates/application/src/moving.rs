@@ -28,6 +28,9 @@ pub enum MoveError {
     FitsNowhere { server: String, app: String, why: String },
     #[error("{}", only_builds_here(server, apps))]
     OnlyBuildsHere { server: String, apps: Vec<String> },
+    /// Never "it has none": nothing is booked, and no drain ends, until it can be read.
+    #[error("whether the team has a bucket cannot be read right now")]
+    BucketUnread,
     #[error("{app} is moving onto {server}: drain it once {app} runs there")]
     Arriving { server: String, app: String },
     #[error(

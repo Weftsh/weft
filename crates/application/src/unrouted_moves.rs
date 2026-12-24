@@ -22,8 +22,8 @@ use crate::moving::{MoveError, Moving, moved};
 pub struct Unrouted<'a, R: ?Sized, B: ?Sized> {
     pub deployments: &'a R,
     pub abuse: &'a B,
-    /// Whether the team has a bucket, which keeps its builds.
-    pub bucket: bool,
+    /// Whether the team has a bucket, which keeps its builds; `None` when that could not be read.
+    pub bucket: Option<bool>,
 }
 
 impl From<DeploymentStoreError> for MoveError {
@@ -50,7 +50,7 @@ where
     /// Takes each of the team's moves of an app nothing routes to its end, and says whether it moved any. One whose
     /// build is under way waits for it: a deploy that works is routed, and the agents take it from there. One taken
     /// down whose only build is on the server it leaves (it came from a folder, and the team has no bucket) stays, as
-    /// it would if it were routed: put back, it would have nothing to run.
+    /// it would if it were routed: put back, it would have nothing to run. Where that cannot be told now, its move waits.
     pub async fn carry_unrouted<R, B>(&self, apps: Unrouted<'_, R, B>) -> Result<bool, MoveError>
     where
         R: DeploymentStore + ?Sized,
@@ -65,13 +65,17 @@ where
             if !(down || routed.is_empty()) || building(&revisions, moving.environment) {
                 continue;
             }
-            changed |= if moving.phase.holds_room() && only_build_here(apps.bucket, &routed) {
-                let from = &moving.from;
-                let why =
-                    format!("it is taken down, and only {from} has the build of the folder it came from");
-                self.cancel(moving, &why).await?
-            } else {
-                self.carry(moving, down).await?
+            let only_here =
+                if moving.phase.holds_room() { only_build_here(apps.bucket, &routed) } else { Some(false) };
+            changed |= match only_here {
+                Some(true) => {
+                    let from = &moving.from;
+                    let why =
+                        format!("it is taken down, and only {from} has the build of the folder it came from");
+                    self.cancel(moving, &why).await?
+                }
+                Some(false) => self.carry(moving, down).await?,
+                None => false,
             };
         }
         Ok(changed)

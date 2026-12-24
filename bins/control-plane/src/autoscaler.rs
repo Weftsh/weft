@@ -38,16 +38,18 @@ pub async fn autoscale_once<S: Stores>(
     let stranded = state.stranded.of(team);
     let mut scaling = state.autoscaling(team);
     scaling.stranded = &stranded;
-    // A connection that cannot be read counts as none for this look: nothing is moved on a guess.
-    scaling.bucket =
-        cloud && state.storage(team).connection().await.is_ok_and(|connected| connected.is_some());
+    // One that cannot be read is not "none": it is said, and no app that hangs on it is moved in this look.
+    let bucket = if cloud { state.storage(team).connection().await.map(Some) } else { Ok(None) };
+    scaling.bucket = bucket.as_ref().ok().and_then(|read| read.as_ref().map(Option::is_some));
     // A third server needs the plan (decision 0087): what it would add waits, said once in the team's log.
     scaling.plan = match if cloud { state.may_add_server(team).await } else { Ok(None) } {
         Ok(cap) => Ok(cap),
         Err(weft_application::PlanError::NeedsPlan(why)) => Err(why),
         Err(other) => return Err(other.to_string()),
     };
-    scaling.tick(|kind| state.provider(kind), &release).await.map_err(|e| e.to_string())
+    let mut looked = scaling.tick(|kind| state.provider(kind), &release).await.map_err(|e| e.to_string())?;
+    looked.failed.extend(bucket.err().map(|error| error.to_string()));
+    Ok(looked)
 }
 
 /// One look at the pool of every team with a cloud account, and of every team without one that may spread a
