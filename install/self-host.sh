@@ -5,10 +5,10 @@
 # As root, on Ubuntu 24.04 or Debian 13 or later (decision 0091). Running it again keeps the token, the key, the data and the ports, and
 # installs the release asked for. Settings go after sudo (`... | sudo WEFT_DOMAIN=example.com bash`):
 #   WEFT_VERSION       the release to install (the one this script came with, unless set)
-#   WEFT_DOMAIN        apps at <project>.<domain> and previews at <branch>--<project>.preview.<domain>
+#   WEFT_DOMAIN        apps at <project>-<scope>.<domain>, previews at <branch>--<project>-<scope>.preview.<domain>
 #                      (default: <address>.sslip.io, which reaches this server with no DNS to set up)
-#   WEFT_PREVIEWS_DOMAIN  previews at <branch>--<project>.<this> instead: a domain of their own keeps their
-#                      cookies apart from the apps' and the dashboard's (default: preview.<domain>)
+#   WEFT_PREVIEWS_DOMAIN  previews at <branch>--<project>-<scope>.<this> instead: a domain of their own keeps
+#                      their cookies apart from the apps' and the dashboard's (default: preview.<domain>)
 #   WEFT_ADDRESS       this server's public address (default: the one it reaches the internet from); behind NAT say it,
 #                      and its agent is told, now and at every later install
 #   WEFT_DATABASE_URL  a Postgres database to keep the data in (default: Postgres installed here)
@@ -417,7 +417,9 @@ self_host() {
 Weft $version is running on this server.
 
   Dashboard   $public_url
-  Apps        http://<project>.$domain, previews at http://<branch>--<project>.$previews_domain
+  Apps        http://<project>-<scope>.$domain
+  Previews    http://<branch>--<project>-<scope>.$previews_domain
+              (<scope> is eight characters Weft gives each project: weft projects get <project> prints its address)
   Token       /etc/weft/token, readable by root alone: the operator's, for the weft command
   Settings    $env_file (lines of your own are kept when this runs again)
 
