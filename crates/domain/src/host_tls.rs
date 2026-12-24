@@ -197,6 +197,13 @@ impl ServerTls {
         self.0.iter()
     }
 
+    /// Whether `name` waits for DNS, which gave its server no address: it has no record, or the lookup failed.
+    pub fn finds_no_address(&self, name: &str) -> bool {
+        self.iter().filter(|host| host.host == name).any(|host| {
+            matches!(host.trouble(), Some(TlsTrouble { why: TlsWhy::WaitingDns { observed, .. }, .. }) if observed.is_empty())
+        })
+    }
+
     pub const fn is_empty(&self) -> bool {
         self.0.is_empty()
     }

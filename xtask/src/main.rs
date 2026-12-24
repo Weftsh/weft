@@ -106,9 +106,10 @@ cargo xtask <command>
 pub(crate) type Result<T = ()> = std::result::Result<T, Box<dyn std::error::Error>>;
 
 fn main() -> ExitCode {
-    let run_in = std::env::var_os("CARGO_MANIFEST_DIR").map(PathBuf::from);
     let built_in = [env!("CARGO_MANIFEST_DIR"), env!("WEFT_XTASK_CHECKS_OF")].map(Path::new);
-    if let Err(error) = other_tree::refuse(&built_in, run_in.as_deref()) {
+    if let Err(error) =
+        other_tree::run_in().and_then(|run_in| other_tree::refuse(&built_in, run_in.as_deref()))
+    {
         eprintln!("xtask: {error}");
         return ExitCode::FAILURE;
     }
