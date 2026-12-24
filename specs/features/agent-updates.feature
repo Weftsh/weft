@@ -1,8 +1,8 @@
 Feature: Agents update themselves, in stages
   A control plane's servers run the release it names (`WEFT_RELEASE_VERSION`). Servers on another version move to
   it in stages: the canary first, then early, then all, each stage only once every server that took the release has
-  run it for an hour. One that goes back from it halts the rollout for its team, those of several teams for everyone, as does
-  `weft agents halt`, and the servers that took it go back to the version they ran before. A server takes only a
+  run it for an hour. One that goes back from it, or says that apps stopped answering after it took it, halts the rollout
+  for its team, those of several teams for everyone, as does `weft agents halt`, and the servers that took it go back to the version they ran before. A server takes only a
   release signed with Weft's own key (decision 0069).
 
   Background:
@@ -34,6 +34,26 @@ Feature: Agents update themselves, in stages
     Then `weft agents rollout` says it halted because a server "did not run 1.4.0: it did not start"
     And a server that took it, claiming work on agent "1.4.0", is told to go back
     And a server that never took it is told nothing
+
+  Scenario: A release that breaks apps stops at the first stage, and the servers that took it go back
+    Given 300 servers have called in on agent "1.3.0"
+    And every server has claimed work
+    And the servers told to take it claim work on agent "1.4.0"
+    When one server that took it claims work on agent "1.4.0", saying that 2 apps stopped answering
+    Then that server is told to go back
+    And a server that took it, claiming work on agent "1.4.0", is told to go back
+    And `weft agents rollout` says it halted because a server "runs 1.4.0, but 2 app(s) that answered before it no longer do"
+    And a server that never took it is told nothing
+
+  Scenario: A release that breaks one team's apps goes back from that team's servers, and on to the others'
+    Given 9 servers of 3 teams have called in on agent "1.3.0"
+    And every server has claimed work
+    And the servers told to take it claim work on agent "1.4.0"
+    When one server that took it claims work on agent "1.4.0", saying that 1 app stopped answering
+    Then that server is told to go back
+    When 130 minutes pass, every server doing as it is told
+    Then every server of its team runs agent "1.3.0"
+    And every server of the other teams runs agent "1.4.0"
 
   Scenario: The kill switch halts a rollout, and servers that took it go back
     Given 20 servers have called in on agent "1.3.0"

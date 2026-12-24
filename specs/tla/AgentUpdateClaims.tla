@@ -5,6 +5,7 @@ EXTENDS AgentUpdate
 
 TypeOK ==
     /\ fails \in SUBSET Agents
+    /\ breaks \in SUBSET Agents
     /\ idle \in SUBSET Agents
     /\ rec \in Record
     /\ snap \in [Planes -> Record]
@@ -20,6 +21,13 @@ TypeOK ==
 
 \* A bad release, one that runs on no server, never passes its current rollout stage: it never leaves the canary.
 BadNeverPassesCanary == fails = Agents => rec.stage = 1
+
+\* Nor does one that runs and breaks the apps on every server, unless a server that took it stopped calling, or no control
+\* plane could be reached, before it could say so.
+BrokenNeverPassesCanary ==
+    (/\ breaks = Agents
+     /\ away = "never"
+     /\ \A a \in rec.taken : gone[a] => rec.health[a] # "healthy") => rec.stage = 1
 
 \* No stage is passed before as many servers run the release as it reaches, but for those of teams it is held back from;
 \* and they are the ones it reaches, unless one of those never asks for work, or the control planes were not there to hear
@@ -43,9 +51,9 @@ NotFinishedInTheHour == rec.finished => InHour(rec) \subseteq rec.late
 \* Nor within an hour of the last stage's beginning, when most servers have only just been told.
 LastStageLastsAnHour == [][rec'.finished # rec.finished => quiet = 2]_vars
 
-\* The teams with a server that could say anything but "healthy": one the release does not run on, or that says so, or
-\* that does not call in.
-Doubtful == {Team[a] : a \in fails \cup {b \in Agents : gone[b] /\ b \in MayVanish}}
+\* The teams with a server that could say anything but "healthy": one the release does not run on, or breaks the apps of,
+\* or that says so, or that does not call in.
+Doubtful == {Team[a] : a \in fails \cup breaks \cup {b \in Agents : gone[b] /\ b \in MayVanish}}
 
 \* One team's servers alone, whatever they say and whenever, never halt the rollout for another's, and never send
 \* another's back.
@@ -80,10 +88,16 @@ HaltedRollsBack == rec.halted ~> \A a \in Agents : gone[a] \/ version[a] = "old"
 HeldBackRollsBack ==
     (HeldBack(rec) # {}) ~> \A a \in Agents : Team[a] \in HeldBack(rec) => (gone[a] \/ version[a] = "old")
 
+\* A server that took the release once the rollout had finished, and said that its apps are silent, goes back from it,
+\* though it is held back from nobody.
+LateGoesBack ==
+    \A a \in Agents : (a \in rec.late /\ rec.health[a] = "silent") ~> (gone[a] \/ version[a] = "old")
+
 \* Unless it is halted, the release reaches every server it runs on that asks for work, but for the teams it is held
-\* back from: one that never asks keeps it from nobody else.
+\* back from and the servers that said it broke their apps: one that never asks keeps it from nobody else.
 ReachesAllItRunsOn ==
     <>[](\/ rec.halted
          \/ \A a \in Agents :
-               gone[a] \/ a \in idle \/ a \in fails \/ version[a] = "new" \/ Team[a] \in HeldBack(rec))
+               gone[a] \/ a \in idle \/ a \in fails \/ version[a] = "new" \/ Team[a] \in HeldBack(rec)
+               \/ rec.health[a] = "silent")
 =============================================================================

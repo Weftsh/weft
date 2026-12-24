@@ -121,9 +121,9 @@ pub use abuse::{AbuseView, ReportDismissed, ReportView, Restored, SaidView, Take
 pub use access::{AccessView, ChangeAccess, ProjectAccess, ProtectProduction, SetPrivate};
 pub use activity::ActivityView;
 pub use agent::{
-    AGENT_ROUTES, AgentHello, AssignedJob, Claimed, HostRoute, MAX_HOLD_SECONDS, MissingBuild, Report,
-    RouteEnvironment, RouterLoad, RoutesFor, RoutingTable, SERVER_KEY_HEADER, Upstreams, WEBHOOK_ROUTES,
-    WentBack, Work,
+    AGENT_ROUTES, AgentHello, AppsSilent, AssignedJob, Claimed, HostRoute, MAX_HOLD_SECONDS, MissingBuild,
+    Report, RouteEnvironment, RouterLoad, RoutesFor, RoutingTable, SERVER_KEY_HEADER, Upstreams,
+    WEBHOOK_ROUTES, WentBack, Work,
 };
 pub use agent_calls::{
     CALLERS_FILE, CALLERS_HELD_FILE, CallNetwork, CallProject, CallServer, CallerPort, CallerPorts, Calls,
