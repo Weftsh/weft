@@ -205,6 +205,14 @@ impl DeploymentStore for PgStores {
         Ok(named.iter().filter(|id| building.iter().any(|found| found == id.as_str())).cloned().collect())
     }
 
+    async fn removed(
+        &self,
+        projects: &[ProjectId],
+        named: &BTreeSet<RevisionId>,
+    ) -> Result<BTreeSet<RevisionId>, DeploymentStoreError> {
+        self.removed_among(projects, named).await
+    }
+
     async fn alias(&self, project: &ProjectId) -> Result<ProductionAlias, DeploymentStoreError> {
         let row: Option<AliasRow> = sqlx::query_as(
             "SELECT current, previous, keep, version, rolled_back, passed_over FROM aliases WHERE project = $1",

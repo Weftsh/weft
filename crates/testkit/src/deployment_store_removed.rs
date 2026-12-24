@@ -107,6 +107,25 @@ pub async fn removes_every_deployment_of_a_branch_in_one_step(store: &impl Deplo
     assert_eq!(read, Revision { removed: Some(at(9, "ada")), ..as_production }, "all else is as it was");
 }
 
+pub async fn says_which_of_the_revisions_named_were_removed(store: &impl DeploymentStore) {
+    let ready = RevisionStatus::Ready;
+    made(store, ["rev_1", "rev_2"].map(|id| preview(id, "prj_a", ready))).await;
+    made(store, [revision("rev_3", "prj_a", ready, 1), preview("rev_4", "prj_b", ready)]).await;
+    removes(store, None, at(9, "ada")).await.unwrap();
+    made(store, [preview("rev_5", "prj_a", ready)]).await;
+    store.remove_branch(&project("prj_b"), BRANCH, None, at(9, "ada")).await.unwrap();
+    let removed = async |of: &[&str], named: &[&str]| {
+        let projects: Vec<_> = of.iter().map(|id| project(id)).collect();
+        let named = named.iter().map(|id| rev(id)).collect();
+        let found = store.removed(&projects, &named).await.unwrap();
+        found.iter().map(ToString::to_string).collect::<Vec<_>>()
+    };
+    let named = ["rev_1", "rev_3", "rev_4", "rev_5", "rev_9"];
+    assert_eq!(removed(&["prj_a"], &named).await, ["rev_1"], "of the projects asked for, and those named");
+    assert_eq!(removed(&["prj_a", "prj_b"], &named).await, ["rev_1", "rev_4"]);
+    assert!(removed(&["prj_a"], &[]).await.is_empty());
+}
+
 /// Its status is its own, and its name stays away.
 pub async fn keeps_a_deployment_removed_whose_build_ends_later(store: &impl DeploymentStore) {
     made(store, [preview("rev_1", "prj_a", RevisionStatus::Building)]).await;
@@ -244,6 +263,7 @@ macro_rules! removed_deployments_contract {
             use super::*;
             $crate::__contract_cases!(deployment_store_removed; async $make, $run;
                 removes_every_deployment_of_a_branch_in_one_step,
+                says_which_of_the_revisions_named_were_removed,
                 keeps_a_deployment_removed_whose_build_ends_later,
                 never_removes_productions_build_of_a_promoted_preview,
                 removes_only_up_to_the_newest_that_is_named,
@@ -260,6 +280,7 @@ macro_rules! removed_deployments_contract {
             use super::*;
             $crate::__contract_cases!(deployment_store_removed; sync $make;
                 removes_every_deployment_of_a_branch_in_one_step,
+                says_which_of_the_revisions_named_were_removed,
                 keeps_a_deployment_removed_whose_build_ends_later,
                 never_removes_productions_build_of_a_promoted_preview,
                 removes_only_up_to_the_newest_that_is_named,
