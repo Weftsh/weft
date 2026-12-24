@@ -180,6 +180,8 @@ fn a_third_server_needs_the_plan_counting_those_on_their_way() {
         target,
         key: None,
         host_key: None,
+        keep_key: true,
+        key_mark: 0,
         created_at: Timestamp::from_millis(0),
     };
     block_on(world.servers.connect(connection, None)).unwrap().unwrap();
