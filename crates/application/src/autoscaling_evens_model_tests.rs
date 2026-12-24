@@ -3,7 +3,7 @@
 
 use weft_domain::autoscale::decide;
 use weft_domain::{Move, MoveCause, MoveEvent, MoveId, MovePhase, Pool, ServerLabel};
-use weft_ports::MoveStore;
+use weft_ports::{DeploymentStore, MoveStore};
 
 use super::*;
 use crate::pool::{Waiting, pool_of};
@@ -13,22 +13,24 @@ const SPEC: &str = include_str!("../../../specs/tla/Autoscaler.tla");
 
 /// The rule as it is asked again when a decision is applied, word for word: `State::may_even` is these lines in Rust, so a
 /// change to them has to come here as well.
-const RULE: [&str; 8] = [
+const RULE: [&str; 10] = [
     "Apart(s, t) == 100 * Held(s) * Room[t] >= 100 * Held(t) * Room[s] + 30 * Room[s] * Room[t]",
     "NotTooFar(s, t) == (Held(t) + 1) * Room[s] + Room[t] <= Held(s) * Room[t]",
     "/\\ where[a] = s /\\ srv[s] = \"active\" /\\ srv[t] = \"active\" /\\ t # s /\\ Takes(t, a)",
     "/\\ Held(t) < Room[t]",
     "ELSE Apart(s, t) /\\ NotTooFar(s, t)",
-    "MayEven(a, s, t) == Evens(a, s, t) /\\ a \\notin rested /\\ \\A b \\in Apps : booked[b] = None",
-    "[] d.kind = \"even\" -> MayEven(d.app, d.target, d.to)",
+    "MayEvenButOnly(a, s, t) == Evens(a, s, t) /\\ a \\notin rested /\\ \\A b \\in Apps : booked[b] = None",
+    "MayEven(a, s, t) == MayEvenButOnly(a, s, t) /\\ a \\notin only",
+    "[] d.kind = \"even\" -> MayEvenButOnly(d.app, d.target, d.to)",
+    "[] d.kind \\in {\"relieve\", \"even\"} -> d.app \\notin only",
     "/\\ booked' = IF moves THEN [booked EXCEPT ![d.app] = d.to] ELSE booked",
 ];
 
 const SERVERS: [&str; 3] = ["srv_1", "srv_2", "srv_own"];
 const APPS: [&str; 3] = ["prj_1", "prj_2", "prj_3"];
 
-/// A state of the model, by the places of its servers and apps in the lists above. No app rests and no move is booked
-/// before a decision is made.
+/// A state of the model, by the places of its servers and apps in the lists above. No app rests, none came from a
+/// folder and no move is booked before a decision is made.
 #[derive(Debug, Clone, Default)]
 struct State {
     room: [u64; 3],
@@ -38,6 +40,7 @@ struct State {
     place: [Option<usize>; 3],
     booked: [Option<usize>; 3],
     rested: [bool; 3],
+    only: [bool; 3],
 }
 
 impl State {
@@ -66,7 +69,7 @@ impl State {
         let not_too_far = (held_t + 1) * room_s + room_t <= held_s * room_t;
         let evens = self.place[a] == Some(s) && self.active[s] && self.active[t] && t != s && self.takes[t];
         let none_booked = self.booked.iter().all(Option::is_none);
-        evens && held_t < room_t && apart && not_too_far && !self.rested[a] && none_booked
+        evens && held_t < room_t && apart && not_too_far && !self.rested[a] && !self.only[a] && none_booked
     }
 }
 
@@ -76,6 +79,8 @@ enum Between {
     Nothing,
     /// `Place`: a waiting app is deployed.
     Place(usize, usize),
+    /// `Deploy`: an app is deployed again, from a folder, and the team has no bucket.
+    Deploy(usize),
     /// `Label`: a person has a server take productions, or take them no more.
     Label(usize),
     /// `Apply` of a drain.
@@ -89,7 +94,7 @@ fn all_between() -> Vec<Between> {
     let pairs = || (0..3).flat_map(|a| (0..3).map(move |s| (a, s)));
     let steps: [&[MoveEvent]; 3] = [&[], &[Cancel], &[Stage, Switch, Start, End]];
     let mut all = vec![Between::Nothing];
-    all.extend((0..3).flat_map(|s| [Between::Label(s), Between::Drain(s)]));
+    all.extend((0..3).flat_map(|s| [Between::Label(s), Between::Drain(s), Between::Deploy(s)]));
     all.extend(pairs().map(|(a, s)| Between::Place(a, s)));
     all.extend(steps.iter().flat_map(|steps| pairs().map(move |(a, s)| Between::Moves(a, s, steps))));
     all
@@ -140,7 +145,8 @@ impl World {
     fn happens(&self, between: Between, state: &State) {
         match between {
             Between::Place(a, s) if state.place[a].is_none() && state.takes[s] => self.put(a, s),
-            Between::Nothing | Between::Place(..) => {}
+            Between::Deploy(a) if state.place[a].is_some() => self.folder_deployed(APPS[a]),
+            Between::Nothing | Between::Place(..) | Between::Deploy(_) => {}
             Between::Label(s) => self.takes(s, !state.takes[s]),
             Between::Drain(s) => {
                 let server = id(SERVERS[s]);
@@ -194,6 +200,10 @@ impl World {
             booked: last
                 .each_ref()
                 .map(|m| m.as_ref().filter(|m| m.phase.holds_room()).and_then(|m| place(&m.to))),
+            only: APPS.map(|app| {
+                let project = ProjectId::parse(app).unwrap();
+                block_on(self.deployments.revisions(&project)).unwrap().iter().any(|r| r.commit.is_none())
+            }),
             rested: last.each_ref().map(|m| m.as_ref().is_some_and(|m| !m.phase.in_flight())),
         }
     }

@@ -1,5 +1,7 @@
 //! Removing a branch's deployments (decision 0258; `Remove` in `specs/tla/PreviewRemoval.tla`).
 
+use std::collections::BTreeSet;
+
 use weft_domain::{ProductionAlias, ProjectId, Removed, RevisionId};
 use weft_ports::DeploymentStoreError;
 
@@ -18,6 +20,27 @@ const MOVE_ON: &str = "INSERT INTO aliases (project, previous, keep, version) VA
      ON CONFLICT (project) DO UPDATE SET version = aliases.version + 1";
 
 impl PgStores {
+    /// Which of `named`, each of one of `projects`, were removed.
+    pub(crate) async fn removed_among(
+        &self,
+        projects: &[ProjectId],
+        named: &BTreeSet<RevisionId>,
+    ) -> Result<BTreeSet<RevisionId>, DeploymentStoreError> {
+        let projects: Vec<&str> = projects.iter().map(ProjectId::as_str).collect();
+        let ids: Vec<&str> = named.iter().map(RevisionId::as_str).collect();
+        let removed: BTreeSet<String> = sqlx::query_scalar(
+            "SELECT id FROM revisions WHERE id = ANY($1) AND project = ANY($2) AND removed_at IS NOT NULL",
+        )
+        .bind(ids)
+        .bind(projects)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unavailable)?
+        .into_iter()
+        .collect();
+        Ok(named.iter().filter(|id| removed.contains(id.as_str())).cloned().collect())
+    }
+
     /// One transaction. The deployments are written before the alias, as a project's deletion does, so neither waits for
     /// the other in a circle.
     pub(crate) async fn mark_removed(

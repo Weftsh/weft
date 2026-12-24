@@ -3,7 +3,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use weft_domain::{
-    ProductionAlias, ProjectId, Removed, Revision, RevisionId, RevisionStatus, Running, SmokeTest,
+    ProductionAlias, ProjectId, Removed, Revision, RevisionId, RevisionStatus, Running, SmokeTest, Timestamp,
     without_nul,
 };
 use weft_ports::{DeploymentStore, DeploymentStoreError};
@@ -12,11 +12,43 @@ use crate::lock;
 
 #[derive(Debug, Default)]
 pub(crate) struct Data {
+    /// What happens just before it is next said which revisions were removed (`as_removed_is_read`).
+    happens: Option<fn(&MemoryDeployments)>,
     /// Per project, oldest first.
     pub(crate) revisions: BTreeMap<ProjectId, Vec<Revision>>,
     aliases: BTreeMap<ProjectId, ProductionAlias>,
     /// The key each revision's app was given (`crate::keyed`).
     pub(crate) keys: BTreeMap<RevisionId, weft_ports::KeyId>,
+}
+
+impl Data {
+    fn remove(
+        &mut self,
+        project: &ProjectId,
+        branch: &str,
+        newest: Option<&RevisionId>,
+        removed: &Removed,
+    ) -> Result<Vec<RevisionId>, DeploymentStoreError> {
+        let all = self.revisions.get_mut(project).map(Vec::as_mut_slice).unwrap_or_default();
+        let up_to = match newest {
+            None => all.len(),
+            Some(id) => all
+                .iter()
+                .position(|r| &r.id == id && r.branch == branch)
+                .map(|found| found + 1)
+                .ok_or_else(|| DeploymentStoreError::UnknownRevision(id.clone()))?,
+        };
+        let there = all.iter_mut().take(up_to).filter(|r| r.branch == branch);
+        let mut marked = Vec::new();
+        for revision in there.filter(|r| r.promoted_from.is_none() && r.removed.is_none()) {
+            revision.removed = Some(removed.clone());
+            marked.insert(0, revision.id.clone());
+        }
+        if !marked.is_empty() {
+            self.aliases.entry(project.clone()).or_default().move_on();
+        }
+        Ok(marked)
+    }
 }
 
 /// Revisions and aliases in memory. The alias compare-and-set happens under one lock, as a transaction would.
@@ -27,9 +59,16 @@ pub struct MemoryDeployments(
     AtomicU32,
     /// How many times a project's revisions were read.
     AtomicU32,
+    /// The branch a person removes once so many more reads are answered (`remove_after`).
+    Mutex<Option<(u32, ProjectId, String)>>,
 );
 
 impl MemoryDeployments {
+    /// `happens` as this is next asked which revisions were removed, before it answers: what others do between two reads.
+    pub fn as_removed_is_read(&self, happens: fn(&Self)) {
+        lock(&self.0).happens = Some(happens);
+    }
+
     /// The `nth` write of a build's end or of an alias from now fails, writing nothing: as when Postgres goes away.
     pub fn lose_write(&self, nth: u32) {
         self.1.store(nth, Ordering::Relaxed);
@@ -38,6 +77,24 @@ impl MemoryDeployments {
     /// How many times a project's revisions were read.
     pub fn times_read(&self) -> u32 {
         self.2.load(Ordering::Relaxed)
+    }
+
+    /// `branch`'s deployments are removed right after the `nth` read from now of an alias, a revision or all of them:
+    /// between two steps of whatever reads.
+    pub fn remove_after(&self, nth: u32, project: &ProjectId, branch: &str) {
+        *lock(&self.3) = Some((nth, project.clone(), branch.to_owned()));
+    }
+
+    fn answered(&self) {
+        let mut waits = lock(&self.3);
+        let Some((left, project, branch)) = waits.take() else { return };
+        if left > 1 {
+            *waits = Some((left - 1, project, branch));
+            return;
+        }
+        let removed = Removed { at: Timestamp::from_millis(0), by: "ana".to_owned() };
+        // All there are, so there is no newest one that could be unknown.
+        let _ = lock(&self.0).remove(&project, &branch, None, &removed);
     }
 
     fn written(&self) -> Result<(), DeploymentStoreError> {
@@ -112,19 +169,23 @@ impl DeploymentStore for MemoryDeployments {
         project: &ProjectId,
         revision: &RevisionId,
     ) -> Result<Option<Revision>, DeploymentStoreError> {
-        Ok(lock(&self.0)
+        let found = lock(&self.0)
             .revisions
             .get(project)
-            .and_then(|all| all.iter().find(|r| &r.id == revision).cloned()))
+            .and_then(|all| all.iter().find(|r| &r.id == revision).cloned());
+        self.answered();
+        Ok(found)
     }
 
     async fn revisions(&self, project: &ProjectId) -> Result<Vec<Revision>, DeploymentStoreError> {
         self.2.fetch_add(1, Ordering::Relaxed);
-        Ok(lock(&self.0)
+        let all = lock(&self.0)
             .revisions
             .get(project)
             .map(|all| all.iter().rev().cloned().collect())
-            .unwrap_or_default())
+            .unwrap_or_default();
+        self.answered();
+        Ok(all)
     }
 
     async fn building(
@@ -139,7 +200,9 @@ impl DeploymentStore for MemoryDeployments {
     }
 
     async fn alias(&self, project: &ProjectId) -> Result<ProductionAlias, DeploymentStoreError> {
-        Ok(lock(&self.0).aliases.get(project).cloned().unwrap_or_default())
+        let alias = lock(&self.0).aliases.get(project).cloned().unwrap_or_default();
+        self.answered();
+        Ok(alias)
     }
 
     async fn save_alias(
@@ -158,6 +221,20 @@ impl DeploymentStore for MemoryDeployments {
         Ok(())
     }
 
+    async fn removed(
+        &self,
+        projects: &[ProjectId],
+        named: &BTreeSet<RevisionId>,
+    ) -> Result<BTreeSet<RevisionId>, DeploymentStoreError> {
+        let happens = lock(&self.0).happens.take();
+        if let Some(happens) = happens {
+            happens(self);
+        }
+        let data = lock(&self.0);
+        let all = projects.iter().filter_map(|project| data.revisions.get(project)).flatten();
+        Ok(all.filter(|r| r.removed.is_some() && named.contains(&r.id)).map(|r| r.id.clone()).collect())
+    }
+
     async fn remove_branch(
         &self,
         project: &ProjectId,
@@ -165,26 +242,7 @@ impl DeploymentStore for MemoryDeployments {
         newest: Option<&RevisionId>,
         removed: Removed,
     ) -> Result<Vec<RevisionId>, DeploymentStoreError> {
-        let mut data = lock(&self.0);
-        let all = data.revisions.get_mut(project).map(Vec::as_mut_slice).unwrap_or_default();
-        let up_to = match newest {
-            None => all.len(),
-            Some(id) => all
-                .iter()
-                .position(|r| &r.id == id && r.branch == branch)
-                .map(|found| found + 1)
-                .ok_or_else(|| DeploymentStoreError::UnknownRevision(id.clone()))?,
-        };
-        let there = all.iter_mut().take(up_to).filter(|r| r.branch == branch);
-        let mut marked = Vec::new();
-        for revision in there.filter(|r| r.promoted_from.is_none() && r.removed.is_none()) {
-            revision.removed = Some(removed.clone());
-            marked.insert(0, revision.id.clone());
-        }
-        if !marked.is_empty() {
-            data.aliases.entry(project.clone()).or_default().move_on();
-        }
-        Ok(marked)
+        lock(&self.0).remove(project, branch, newest, &removed)
     }
 }
 

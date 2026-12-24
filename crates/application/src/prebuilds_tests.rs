@@ -275,5 +275,7 @@ fn the_apps_server_never_builds_a_revision_whose_prebuild_failed_even_before_the
 
 #[path = "prebuilds_kinds_tests.rs"]
 mod kinds;
+#[path = "prebuilds_removed_tests.rs"]
+mod removed;
 #[path = "sealing_tests.rs"]
 mod sealing;

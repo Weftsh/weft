@@ -99,6 +99,6 @@ pub(crate) async fn on_a_page<S: Stores>(
 
 async fn record<S: Stores>(state: &AppState<S>, entry: Activity) {
     if let Err(error) = state.activity.record(entry).await {
-        eprintln!("audit trail: {error}");
+        tracing::error!(%error, "the audit trail did not keep an entry");
     }
 }

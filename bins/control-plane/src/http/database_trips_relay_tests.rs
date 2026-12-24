@@ -74,15 +74,17 @@ impl Connection {
     }
 }
 
-/// Enough of a statement to find it in the code by.
+/// Enough of a statement to find it in the code by: how it begins, and what it reads from on.
 fn first_words(sql: &[u8]) -> String {
     let sql = String::from_utf8_lossy(sql);
     let mut words: String = sql.split_whitespace().collect::<Vec<_>>().join(" ");
-    if let Some((end, _)) = words.char_indices().nth(90) {
-        words.truncate(end);
-        words.push_str("...");
+    if words.chars().count() <= 90 {
+        return words;
     }
-    words
+    let from: String =
+        words.rfind(" FROM ").map(|at| words[at..].chars().take(60).collect()).unwrap_or_default();
+    words = words.chars().take(60).collect();
+    format!("{words}...{from}")
 }
 
 /// The relay, for as long as the test's runtime lives.

@@ -44,7 +44,8 @@ pub(super) fn world(facts: &'static str, script: (u32, &'static str)) -> World {
     let (ids, clock) = (SequentialIds::default(), ManualClock::at(5));
     let connect = Connect { store: &store, keys: &keys, sealer: &sealer, ids: &ids, clock: &clock };
     let connection =
-        block_on(connect.connect(&TeamId::first(), None, "203.0.113.10", Some("deploy"), None)).unwrap();
+        block_on(connect.connect(&TeamId::first(), None, "203.0.113.10", Some("deploy"), None, true))
+            .unwrap();
     let servers = FakeServers::default();
     servers.add("203.0.113.10", move |command, _stdin| {
         if command == FACTS_COMMAND {
@@ -63,7 +64,7 @@ fn install(world: &World) -> Result<Installed, InstallError> {
 
 fn install_with(world: &World, password: Option<&str>) -> Result<Installed, InstallError> {
     let install = world.over(&world.servers);
-    block_on(install.install(world.connection.id.as_str(), &world.release(), password))
+    block_on(install.install(world.connection.id.as_str(), &world.release(), password, false))
 }
 
 pub(super) fn commands(world: &World) -> Vec<String> {
@@ -127,7 +128,7 @@ fn warns_whoever_installs_a_server_when_the_control_plane_could_not_check_wefts_
     assert!(install(&world).unwrap().check.warnings.is_empty(), "nothing to warn of with the key");
     let install = world.over(&world.servers);
     let keyless = Release { release_key: None, ..world.release() };
-    let installed = block_on(install.install(world.connection.id.as_str(), &keyless, None)).unwrap();
+    let installed = block_on(install.install(world.connection.id.as_str(), &keyless, None, false)).unwrap();
     assert_eq!(installed.check.warnings, [UNSIGNED]);
 }
 
@@ -189,7 +190,7 @@ fn installs_nothing_on_a_server_another_team_connected() {
     let install = world.over(&world.servers);
     let other = TeamId::parse("team_other").unwrap();
     let theirs = Release { team: &other, ..test_release() };
-    let refused = block_on(install.install(world.connection.id.as_str(), &theirs, None));
+    let refused = block_on(install.install(world.connection.id.as_str(), &theirs, None, false));
     assert!(matches!(refused, Err(InstallError::Connect(ConnectError::NotFound(_)))), "{refused:?}");
     assert!(commands(&world).is_empty(), "nothing ran on the server");
 }
@@ -200,7 +201,7 @@ fn says_when_the_key_was_never_added() {
     let fresh = FakeServers::default();
     fresh.add("203.0.113.10", |_, _| (0, Vec::new(), Vec::new()));
     let install = world.over(&fresh);
-    let refused = block_on(install.install(world.connection.id.as_str(), &test_release(), None));
+    let refused = block_on(install.install(world.connection.id.as_str(), &test_release(), None, false));
     assert!(matches!(refused, Err(InstallError::Remote(RemoteError::KeyRefused(_)))), "{refused:?}");
 }
 

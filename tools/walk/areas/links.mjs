@@ -1,7 +1,7 @@
 // What a build holds behind links, as package managers, frameworks and people make them: a build output's functions and
 // prerendered pages, a static site's files, folders and pictures, an image's own; and links that lead out of the build.
 import fs from "node:fs";
-import { address, area, built, deploy, done, E, equal, lacks, repo, serves, sleep, step, UNSCOPED, visit, weft, write } from "../lib.mjs";
+import { address, area, built, deploy, done, E, equal, lacks, repo, serves, sleep, step, visit, weft, write } from "../lib.mjs";
 
 area("links", "Files a build reaches through links");
 const photo = fs.readFileSync(`${E}/work/site/public/photo.png`);
@@ -129,7 +129,7 @@ await step("an image whose app stands behind links of its own", async () => {
   await deploy("current");
   const host = await address("current");
   equal((await serves(host, "/", (a) => a.status === 200)).text, "/srv/releases/1 | <h1>release one</h1> | current,index.html,releases\n", "what the app reads through its links");
-}, { known: UNSCOPED, timeout: 200_000 });
+}, { timeout: 200_000 });
 await step("a repository that commits .weft-image, where its image's files go, as a link out of itself is built beside the others, which stay", async () => {
   await repo("crowd", {
     Dockerfile: `FROM docker.io/library/node:22-alpine\nWORKDIR /srv\nCOPY server.js .\nEXPOSE 3000\nCMD ["node", "server.js"]\n`,
@@ -140,5 +140,5 @@ await step("a repository that commits .weft-image, where its image's files go, a
   await deploy("crowd");
   equal((await serves(await address("crowd"), "/", (a) => a.status === 200)).text, "crowd v1\n", "what it answers");
   equal((await visit(await address("output"), "/linked.html")).status, 200, "a project built before it");
-}, { known: UNSCOPED, timeout: 200_000 });
+}, { timeout: 200_000 });
 done();

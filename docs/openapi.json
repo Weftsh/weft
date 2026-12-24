@@ -4116,6 +4116,13 @@
               "null"
             ]
           },
+          "keeps_ssh_key": {
+            "description": "While `ssh_key` is `held`: whether the team wants the key kept, as `servers.connect` or `servers.install` was\ntold. Absent when Weft holds no key, and for a server Weft made in a cloud.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "labels": {
             "description": "What it takes: `prod`, `preview`, `build`. Absent for a server whose agent has not called in.",
             "items": {
@@ -12422,6 +12429,10 @@
                     "description": "The server's host name or IP address",
                     "type": "string"
                   },
+                  "keep_key": {
+                    "description": "Whether Weft keeps its SSH key to the server: true keeps it, false does not [default: true]. `weft servers revoke-key` takes a kept key off",
+                    "type": "boolean"
+                  },
                   "port": {
                     "description": "The SSH port [default: 22]",
                     "type": "string"
@@ -12653,6 +12664,10 @@
               "schema": {
                 "additionalProperties": false,
                 "properties": {
+                  "keep_key": {
+                    "description": "Weft keeps its SSH key to the server from now on. Left out or false, the choice made earlier stands: `weft servers revoke-key` is the way to give a kept key up",
+                    "type": "boolean"
+                  },
                   "password": {
                     "description": "A one-time password for the user Weft connects as, to add Weft's key with and never kept: `--password` reads it from WEFT_SSH_PASSWORD or one piped line, never an argument",
                     "type": "string"

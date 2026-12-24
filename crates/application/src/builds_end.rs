@@ -6,6 +6,7 @@
 use weft_domain::{Job, JobState, Revision, RevisionStatus, ServerId};
 use weft_ports::{Clock, DeploymentStore, Ids, JobQueue, MoveStore, ServerStore, SpreadStore};
 
+use super::unbuilt::REMOVED;
 use super::{BuildError, Builds};
 use crate::Ended;
 use crate::deployments::DeployError;
@@ -87,22 +88,27 @@ impl<
 
     /// The deployment that ended with `job`, as far as the queue alone can say how: failed, or ready, and production's
     /// as its report would have left it (decision 0040). One that is gone, or that ended some other way, has nothing
-    /// left to end, and the queue lets go of it.
+    /// left to end, and the queue lets go of it. One that was removed is skipped, not built again.
     async fn ended_with(&self, job: &Job) -> Result<Option<Revision>, BuildError> {
+        let mut skipped = None;
         if job.kind.is_deploy() && job.lease.state == JobState::Succeeded {
             let stands = self.deployments().get(job.kind.app().0, job.kind.revision()).await?;
-            if stands.is_some_and(|revision| revision.status == RevisionStatus::Building) {
-                return self.build_again(job).await;
+            if let Some(building) = stands.filter(|revision| revision.status == RevisionStatus::Building) {
+                if building.removed.is_none() {
+                    return self.build_again(job).await;
+                }
+                skipped = Some(REMOVED.to_owned());
             }
         }
-        let stands = match self.apply(job, None, Vec::new(), None, None).await {
+        let skips = skipped.is_some();
+        let stands = match self.apply(job, skipped, Vec::new(), None, None).await {
             Ok(revision) => Some(revision),
             Err(BuildError::Deploy(DeployError::UnknownRevision(_) | DeployError::Status(_))) => None,
             Err(error) => return Err(error),
         };
         let ended = stands.filter(|revision| {
             let live = revision.status == RevisionStatus::Ready && job.kind.is_deploy();
-            live || revision.status == RevisionStatus::Failed
+            live || skips || revision.status == RevisionStatus::Failed
         });
         if ended.is_none() {
             self.told(job).await?;
