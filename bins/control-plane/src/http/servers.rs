@@ -27,7 +27,9 @@ pub(super) async fn connect<S: Stores>(
     // A third server needs the plan (decision 0087).
     let cap = state.may_add_server(&team).await?;
     let connecting = state.connect();
-    let connect = connecting.connect(&team, cap, &input.host, input.user.as_deref(), input.port.as_deref());
+    let (user, port) = (input.user.as_deref(), input.port.as_deref());
+    let keep_key = input.keep_key.unwrap_or(true);
+    let connect = connecting.connect(&team, cap, &input.host, user, port, keep_key);
     let connection = writing(super::allowance::within(&state, &team, Added::Server, connect)).await?;
     let target = &connection.target;
     Ok((
@@ -104,10 +106,11 @@ pub(super) async fn install<S: Stores>(
     Path(id): Path<String>,
     body: Result<Option<Json<InstallServer>>, JsonRejection>,
 ) -> Result<Json<ServerInstalled>, Failure> {
-    let password = body?.and_then(|Json(input)| input.password);
+    let InstallServer { password, keep_key } = body?.map(|Json(input)| input).unwrap_or_default();
     let by = caller.named();
     let ssh = state.ssh(&team, &id, &by, "installing Weft");
-    let installed = state.install(&ssh).install(&id, &release(&state, &team), password.as_deref()).await?;
+    let (release, keep_key) = (release(&state, &team), keep_key.unwrap_or(false));
+    let installed = state.install(&ssh).install(&id, &release, password.as_deref(), keep_key).await?;
     Ok(Json(ServerInstalled {
         id: installed.server.to_string(),
         system: installed.check.system,

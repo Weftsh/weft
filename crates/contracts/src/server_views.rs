@@ -48,6 +48,10 @@ pub struct ServerView {
     /// made it hold none. Absent for a server Weft made in a cloud.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ssh_key: Option<String>,
+    /// While `ssh_key` is `held`: whether the team wants the key kept, as `servers.connect` or `servers.install` was
+    /// told. Absent when Weft holds no key, and for a server Weft made in a cloud.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub keeps_ssh_key: Option<bool>,
     /// The moves under way onto it or off it, oldest first (decision 0071). A move booked onto it holds its room in
     /// `reserved_mb` until the app is placed there.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -93,6 +97,9 @@ pub struct ConnectServer {
     /// The SSH port [default: 22].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub port: Option<String>,
+    /// Whether Weft keeps its SSH key to the server [default: true].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub keep_key: Option<bool>,
 }
 
 /// A server connected over SSH (decision 0016): the key to add to it, and how to install Weft on it.
@@ -165,18 +172,22 @@ pub struct ServerRemoved {
 
 /// What `servers.install` may be given: a one-time password for the user Weft connects as, which Weft signs in
 /// with once to add its own key and never keeps (decision 0070). The CLI reads it from `WEFT_SSH_PASSWORD` or one
-/// piped line, never from its arguments.
+/// piped line, never from its arguments. And whether Weft keeps that key.
 #[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct InstallServer {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub password: Option<String>,
+    /// True keeps Weft's SSH key to the server. Left out or false, the choice made earlier stands.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub keep_key: Option<bool>,
 }
 
 impl std::fmt::Debug for InstallServer {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("InstallServer")
             .field("password", &self.password.as_ref().map(|_| "<hidden>"))
+            .field("keep_key", &self.keep_key)
             .finish()
     }
 }
@@ -211,3 +222,17 @@ pub struct KeyRevoked {
 #[cfg(test)]
 #[path = "left_with_a_server_tests.rs"]
 mod left_with_a_server_tests;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_an_install_was_given_is_shown_without_its_password() {
+        let given = InstallServer { password: Some("hunter2".to_owned()), keep_key: Some(true) };
+        assert_eq!(
+            format!("{given:?}"),
+            r#"InstallServer { password: Some("<hidden>"), keep_key: Some(true) }"#
+        );
+    }
+}

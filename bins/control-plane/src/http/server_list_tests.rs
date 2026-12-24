@@ -35,6 +35,8 @@ async fn a_server_whose_agent_never_called_was_never_seen() {
         seen,
         [(Some("not installed"), Some(1000), Some(0)), (Some("provisioning"), Some(1000), Some(0))]
     );
+    let made = servers.iter().find(|s| s["status"] == "provisioning").unwrap();
+    assert!(made.get("ssh_key").is_none() && made.get("keeps_ssh_key").is_none(), "no key to it: {made}");
 }
 
 /// The command goes over the person's own SSH, so it says all their `ssh` needs, and it is there for as long as the one
@@ -66,4 +68,96 @@ async fn a_server_not_installed_yet_says_the_command_that_installs_it_over_the_p
         assert_eq!(online["status"], "online");
         assert!(online.get("install_command").is_none() && online.get("add_key").is_none(), "{online}");
     }
+}
+
+const UBUNTU: &str = "x86_64\n--- os-release\nPRETTY_NAME=\"Ubuntu 24.04.1 LTS\"\nVERSION_ID=\"24.04\"\nID=ubuntu\n\
+--- weft\nsystemd=yes\nsystemd 255 (255.4-1ubuntu8.18)\nroot=root\nMemTotal:        2014340 kB\n";
+
+/// A control plane whose one reachable server is at 203.0.113.10, lets root in with a password, and installs Weft with
+/// the exit status `status`.
+fn over_ssh(status: u32) -> axum::Router {
+    let servers = weft_adapter_fakes::FakeServers::default();
+    servers.add("203.0.113.10", move |command, _| {
+        if command == weft_application::FACTS_COMMAND {
+            (0, UBUNTU.as_bytes().to_vec(), Vec::new())
+        } else {
+            (status, b"what the script said".to_vec(), Vec::new())
+        }
+    });
+    servers.set_password("203.0.113.10", "root", "once");
+    let mut state = state().with_shell(servers);
+    state.ssh_keys = std::sync::Arc::new(weft_adapter_fakes::TestSshKeys::default());
+    router(state)
+}
+
+/// Connects 203.0.113.10 with `keep_key`, left out when none, and says its id.
+async fn connected(app: &axum::Router, keep_key: Option<bool>) -> String {
+    let mut body = json!({"host": "203.0.113.10"});
+    if let Some(keep) = keep_key {
+        body["keep_key"] = json!(keep);
+    }
+    let (status, made) = call(app, Method::POST, "/v1/servers", Some(body), Some(TOKEN)).await;
+    assert_eq!(status, StatusCode::CREATED, "{made}");
+    made["id"].as_str().unwrap().to_owned()
+}
+
+/// What the list says of the key to `id`: `ssh_key`, and `keeps_ssh_key`, null when it is left out.
+async fn key_of(app: &axum::Router, id: &str) -> (serde_json::Value, serde_json::Value) {
+    let (_, servers) = call(app, Method::GET, "/v1/servers", None, Some(TOKEN)).await;
+    let server = servers.as_array().unwrap().iter().find(|s| s["id"] == json!(id)).unwrap();
+    assert!(server.get("keeps_ssh_key").is_none_or(serde_json::Value::is_boolean), "{server}");
+    (server["ssh_key"].clone(), server["keeps_ssh_key"].clone())
+}
+
+#[tokio::test]
+async fn a_server_shows_whether_its_key_is_kept_as_its_team_said_at_the_connect_for_as_long_as_weft_holds_it()
+{
+    let app = router(state());
+    for (said, kept) in [(Some(true), true), (Some(false), false), (None, true)] {
+        let id = connected(&app, said).await;
+        assert_eq!(key_of(&app, &id).await, (json!("held"), json!(kept)), "{said:?}, not installed yet");
+        agent(&app, "/v1/agent/claim", json!({"server": id})).await;
+        assert_eq!(key_of(&app, &id).await, (json!("held"), json!(kept)), "{said:?}, its agent has called");
+        let revoke = format!("/v1/servers/{id}/revoke-key");
+        assert_eq!(call(&app, Method::POST, &revoke, None, Some(TOKEN)).await.0, StatusCode::OK);
+        assert_eq!(key_of(&app, &id).await, (json!("revoked"), json!(null)), "{said:?}, revoked");
+    }
+}
+
+/// An install that fails has begun all the same, and a team that said to keep the key does not lose that with it.
+#[tokio::test]
+async fn an_install_can_say_to_keep_the_key_and_never_takes_that_back() {
+    for script in [0, 22] {
+        let app = over_ssh(script);
+        let id = connected(&app, Some(false)).await;
+        for (body, kept) in [
+            (json!({"password": "once"}), false),
+            (json!({"keep_key": false}), false),
+            (json!({"keep_key": true}), true),
+            (json!({"keep_key": false}), true),
+            (json!({}), true),
+        ] {
+            let install = format!("/v1/servers/{id}/install");
+            let (status, said) = call(&app, Method::POST, &install, Some(body.clone()), Some(TOKEN)).await;
+            assert_eq!(status.is_success(), script == 0, "{body}: {said}");
+            assert_eq!(key_of(&app, &id).await, (json!("held"), json!(kept)), "{body}, script {script}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn an_install_that_says_to_keep_a_revoked_key_is_refused_and_changes_nothing() {
+    let app = over_ssh(0);
+    let id = connected(&app, Some(false)).await;
+    let post = async |what: &str, body: Option<serde_json::Value>| {
+        call(&app, Method::POST, &format!("/v1/servers/{id}/{what}"), body, Some(TOKEN)).await
+    };
+    assert_eq!(post("revoke-key", None).await.0, StatusCode::OK);
+    let as_today = post("install", None).await;
+    assert!(as_today.0.is_client_error(), "{as_today:?}");
+    assert_eq!(post("install", Some(json!({"keep_key": true}))).await, as_today);
+    assert_eq!(key_of(&app, &id).await, (json!("revoked"), json!(null)));
+    // Nor is the choice kept for the next key.
+    assert_eq!(post("rotate-key", None).await.0, StatusCode::OK);
+    assert_eq!(key_of(&app, &id).await, (json!("held"), json!(false)));
 }
