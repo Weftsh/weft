@@ -52,44 +52,50 @@ const meets = (run) => run.performance >= MIN_SCORE && run.accessibility >= MIN_
 
 const median = (values) => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)];
 
+/** Measures one page, says what it read, and adds to `failures` each bar it misses. */
+async function judge(path) {
+  const runs = [];
+  while (runs.length < RUNS && !(runs.length === 2 && meets(runs[0]) === meets(runs[1]))) {
+    const result = await lighthouse(`http://127.0.0.1:${PORT}${path}`, {
+      port: chrome.port,
+      output: "json",
+      logLevel: "error",
+      onlyCategories: ["performance", "accessibility"],
+      disableFullPageScreenshot: true,
+    });
+    const { categories, audits } = result.lhr;
+    const number = (id) => audits[id]?.numericValue ?? Infinity;
+    const observed = audits.metrics?.details?.items?.[0] ?? {};
+    const samePaint = observed.observedLargestContentfulPaintTs - observed.observedFirstContentfulPaintTs <= 1;
+    runs.push({
+      performance: categories.performance.score ?? 0,
+      accessibility: categories.accessibility.score ?? 0,
+      lcp: samePaint ? number("first-contentful-paint") : number("largest-contentful-paint"),
+      samePaint: samePaint && number("largest-contentful-paint") !== number("first-contentful-paint"),
+      tbt: number("total-blocking-time"),
+      cls: number("cumulative-layout-shift"),
+      cpu: result.lhr.environment?.benchmarkIndex ?? 0,
+    });
+  }
+  const of = (key) => median(runs.map((r) => r[key]));
+  const [performance, accessibility, lcp] = [of("performance"), of("accessibility"), of("lcp")];
+  const each = (key, scale = 1) => runs.map((r) => Math.round(r[key] * scale)).join("/");
+  const lcps = runs.map((r) => `${Math.round(r.lcp)}${r.samePaint ? "*" : ""}`).join("/");
+  console.log(
+    `${path.padEnd(18)} performance ${Math.round(performance * 100)} (${each("performance", 100)})  accessibility ${Math.round(accessibility * 100)}  LCP ${Math.round(lcp)} ms (${lcps})  TBT ${Math.round(of("tbt"))} ms  CLS ${of("cls").toFixed(3)}  CPU benchmark ${each("cpu")}`,
+  );
+  if (performance < MIN_SCORE) failures.push(`${path}: performance ${Math.round(performance * 100)} < 95`);
+  if (accessibility < MIN_SCORE) failures.push(`${path}: accessibility ${Math.round(accessibility * 100)} < 95`);
+  if (lcp >= MAX_LCP_MS) failures.push(`${path}: LCP ${Math.round(lcp)} ms, not under ${MAX_LCP_MS} ms`);
+}
+
 const server = await serve(PORT, { split: true });
 const chrome = await launch({ chromeFlags: ["--headless=new", "--no-sandbox", "--disable-gpu"] });
 const failures = [];
 try {
   for (const path of PAGES) {
-    const runs = [];
-    while (runs.length < RUNS && !(runs.length === 2 && meets(runs[0]) === meets(runs[1]))) {
-      const result = await lighthouse(`http://127.0.0.1:${PORT}${path}`, {
-        port: chrome.port,
-        output: "json",
-        logLevel: "error",
-        onlyCategories: ["performance", "accessibility"],
-        disableFullPageScreenshot: true,
-      });
-      const { categories, audits } = result.lhr;
-      const number = (id) => audits[id]?.numericValue ?? Infinity;
-      const observed = audits.metrics?.details?.items?.[0] ?? {};
-      const samePaint = observed.observedLargestContentfulPaintTs - observed.observedFirstContentfulPaintTs <= 1;
-      runs.push({
-        performance: categories.performance.score ?? 0,
-        accessibility: categories.accessibility.score ?? 0,
-        lcp: samePaint ? number("first-contentful-paint") : number("largest-contentful-paint"),
-        samePaint: samePaint && number("largest-contentful-paint") !== number("first-contentful-paint"),
-        tbt: number("total-blocking-time"),
-        cls: number("cumulative-layout-shift"),
-        cpu: result.lhr.environment?.benchmarkIndex ?? 0,
-      });
-    }
-    const of = (key) => median(runs.map((r) => r[key]));
-    const [performance, accessibility, lcp] = [of("performance"), of("accessibility"), of("lcp")];
-    const each = (key, scale = 1) => runs.map((r) => Math.round(r[key] * scale)).join("/");
-    const lcps = runs.map((r) => `${Math.round(r.lcp)}${r.samePaint ? "*" : ""}`).join("/");
-    console.log(
-      `${path.padEnd(18)} performance ${Math.round(performance * 100)} (${each("performance", 100)})  accessibility ${Math.round(accessibility * 100)}  LCP ${Math.round(lcp)} ms (${lcps})  TBT ${Math.round(of("tbt"))} ms  CLS ${of("cls").toFixed(3)}  CPU benchmark ${each("cpu")}`,
-    );
-    if (performance < MIN_SCORE) failures.push(`${path}: performance ${Math.round(performance * 100)} < 95`);
-    if (accessibility < MIN_SCORE) failures.push(`${path}: accessibility ${Math.round(accessibility * 100)} < 95`);
-    if (lcp >= MAX_LCP_MS) failures.push(`${path}: LCP ${Math.round(lcp)} ms, not under ${MAX_LCP_MS} ms`);
+    // What cannot be measured is that page's failure: the others are judged and said all the same.
+    await judge(path).catch((error) => failures.push(`${path}: could not be measured: ${error.message}`));
   }
 } finally {
   await chrome.kill();
