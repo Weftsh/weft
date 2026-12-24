@@ -91,7 +91,8 @@ fn a_pass_has_settled_everything_until_something_would_move_a_name_or_a_challeng
 }
 
 /// The end of a move waits for a pass to say its app's names point at the new server, even where that changes no name
-/// (a team's edge address, which every name of the team points at whichever server runs the app).
+/// (a team's edge address, which every name of the team points at whichever server runs the app). None is due before the
+/// move is led.
 #[test]
 fn a_pass_is_due_while_a_moves_names_are_not_recorded_as_pointing_at_its_new_server() {
     let world = World::default();
@@ -122,8 +123,14 @@ fn a_pass_is_due_while_a_moves_names_are_not_recorded_as_pointing_at_its_new_ser
     for event in [weft_domain::MoveEvent::Stage, weft_domain::MoveEvent::Switch] {
         assert!(block_on(world.servers.advance(&id, event, NOW, None)).unwrap());
     }
+    let names_at = || block_on(world.servers.find_move(&id)).unwrap().unwrap().names_at;
+    assert!(block_on(world.names(false).settled(&last, NOW)).unwrap(), "nothing to record until it is led");
+    block_on(world.names(false).reconcile(NOW)).unwrap();
+    assert_eq!(names_at(), None, "switched, and not led");
+    assert!(block_on(world.servers.lead(&id, NOW)).unwrap());
     assert_eq!(block_on(world.names(false).wanted(NOW)).unwrap(), last.wanted, "no name moves");
     assert!(!block_on(world.names(false).settled(&last, NOW)).unwrap());
     let recorded = block_on(world.names(false).reconcile(NOW)).unwrap();
+    assert_eq!(names_at(), Some(NOW));
     assert!(block_on(world.names(false).settled(&recorded, NOW)).unwrap());
 }

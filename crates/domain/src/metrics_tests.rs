@@ -50,6 +50,7 @@ fn adds_two_minutes_counts_and_resources_and_keeps_the_slower_latency() {
         bytes_out: 10,
         cpu_ms: Some(5),
         memory_mb: Some(40),
+        fullest: Some(Fullness { used_mb: 200, limit_mb: 512 }),
         ..MinuteTotals::default()
     };
     let b = MinuteTotals { requests: 1, ok: 1, p50_us: 1_200, p95_us: 1_200, bytes_out: 2, ..a };
@@ -58,6 +59,25 @@ fn adds_two_minutes_counts_and_resources_and_keeps_the_slower_latency() {
     assert_eq!((sum.requests, sum.ok, sum.server_errors, sum.bytes_out), (4, 3, 1, 12));
     assert_eq!((sum.p50_us, sum.p95_us), (1_200, 4_000));
     assert_eq!((sum.cpu_ms, sum.memory_mb), (Some(5), Some(100)));
+}
+
+#[test]
+fn the_fullest_of_two_is_the_one_nearest_its_own_limit_not_the_one_that_holds_most() {
+    let of = |used_mb, limit_mb| Some(Fullness { used_mb, limit_mb });
+    let (production, preview) = (of(200, 512), of(150, 256));
+    assert_eq!(Fullness::fuller(production, preview), preview);
+    assert_eq!(Fullness::fuller(preview, production), preview);
+    assert_eq!(
+        Fullness::fuller(None, production),
+        production,
+        "one that could not be measured is not a zero"
+    );
+    assert_eq!(Fullness::fuller(None, None), None);
+    let (a, b) = (
+        MinuteTotals { fullest: production, ..MinuteTotals::default() },
+        MinuteTotals { fullest: preview, ..MinuteTotals::default() },
+    );
+    assert_eq!(a.plus(b).fullest, preview);
 }
 
 proptest! {
