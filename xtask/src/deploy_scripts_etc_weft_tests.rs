@@ -26,6 +26,15 @@ fn write_exe(path: &Path, body: &str) {
     std::fs::set_permissions(path, perms).expect("chmod");
 }
 
+/// `stat -c <format> <path>` that says who owns a path as told, and its real mode: GNU's stat knows it, or a Mac's.
+fn stat_says(owner: &str, group: &str) -> String {
+    format!(
+        "#!/bin/sh\ncase \"$2\" in\n  %U) echo {owner} ;;\n  %G) echo {group} ;;\n  \
+         %a) /usr/bin/stat -c %a \"$3\" 2>/dev/null || /usr/bin/stat -f %Lp \"$3\" ;;\n  \
+         *) echo \"stat: bad format $2\" >&2; exit 1 ;;\nesac\n"
+    )
+}
+
 fn run_verify(etc: &Path, shim: &Path) -> std::process::Output {
     let script = repo_root().join(".github/deploy/etc-weft.sh");
     let path = format!("{}:{}", shim.display(), std::env::var("PATH").unwrap_or_default());
@@ -57,10 +66,7 @@ fn verify_fails_loud_when_etc_weft_mode_drifted() {
 
     write_exe(&shim.join("getent"), "#!/bin/sh\n[ \"$1\" = group ] && [ \"$2\" = weft ] && exit 0\nexit 2\n");
     // Report drifted ownership even though this sandbox cannot chown to root:weft.
-    write_exe(
-        &shim.join("stat"),
-        "#!/bin/sh\ncase \"$1\" in\n  -c) shift; fmt=$1; shift; path=$1 ;;\n  *) exec /usr/bin/stat \"$@\" ;;\nesac\ncase \"$fmt\" in\n  %U) echo nobody ;;\n  %G) echo root ;;\n  %a) /usr/bin/stat -c '%a' \"$path\" ;;\n  *) echo \"stat: bad format $fmt\" >&2; exit 1 ;;\nesac\n",
-    );
+    write_exe(&shim.join("stat"), &stat_says("nobody", "root"));
     write_exe(&shim.join("id"), "#!/bin/sh\nexit 1\n");
 
     let out = run_verify(&etc, &shim);
@@ -97,10 +103,7 @@ fn verify_passes_a_healthy_etc_weft_tree() {
     std::fs::set_permissions(etc.join("token"), std::fs::Permissions::from_mode(0o600)).expect("token");
 
     write_exe(&shim.join("getent"), "#!/bin/sh\n[ \"$1\" = group ] && [ \"$2\" = weft ] && exit 0\nexit 2\n");
-    write_exe(
-        &shim.join("stat"),
-        "#!/bin/sh\ncase \"$1\" in\n  -c) shift; fmt=$1; shift; path=$1 ;;\n  *) exec /usr/bin/stat \"$@\" ;;\nesac\ncase \"$fmt\" in\n  %U) echo root ;;\n  %G) echo weft ;;\n  %a) /usr/bin/stat -c '%a' \"$path\" ;;\n  *) echo \"stat: bad format $fmt\" >&2; exit 1 ;;\nesac\n",
-    );
+    write_exe(&shim.join("stat"), &stat_says("root", "weft"));
     write_exe(&shim.join("id"), "#!/bin/sh\nexit 1\n");
 
     let out = run_verify(&etc, &shim);

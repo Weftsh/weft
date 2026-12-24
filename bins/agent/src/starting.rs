@@ -138,6 +138,7 @@ impl Apps {
     /// Starts `process` on `port`, if a web process; a started process begins a new output.
     fn spawn(&self, process: &WantedProcess, port: Option<u16>) -> Result<(), String> {
         let spec = self.process_spec(process, port)?;
+        self.tell_of_memory_at_last(&process.id, true);
         self.keep_last_words(&process.id);
         self.runtime.start(&spec).map_err(|e| e.to_string())?;
         self.begins_output(&process.id);
@@ -150,6 +151,7 @@ impl Apps {
         let spec = self.process_spec(process, port)?;
         let image = self.snapshots.image(&process.id);
         self.runtime.restore(&spec, &image).map_err(|e| e.to_string())?;
+        self.memory.begin(&process.id);
         port.map_or(Ok(()), |port| self.serving(process, port, None).map_err(|why| why.reason(&process.id)))
     }
 
@@ -229,6 +231,8 @@ impl Apps {
         progress: Option<&std::path::Path>,
     ) -> Result<(), NotServing> {
         if let Err(reason) = self.wait_until_listening(&process.id, port, progress) {
+            let again = self.is_kept_up(&process.project, &process.revision);
+            self.tell_of_memory_at_last(&process.id, again);
             self.stop(&process.id);
             return Err(reason);
         }
@@ -313,7 +317,15 @@ impl Apps {
                 ProcessStatus::Exited { code, output_tail } if found == id => Some((code, output_tail)),
                 _ => None,
             });
+            let over = |mb: u64, output: &str| {
+                NotServing::Failed(format!(
+                    "the web process went over its {mb} MB of memory before listening on its PORT:\n{output}"
+                ))
+            };
             if let Some((code, output)) = exited {
+                if let Some(mb) = self.over_memory(id) {
+                    return Err(over(mb, &output));
+                }
                 let code = code.map_or_else(String::new, |code| format!(" with code {code}"));
                 return Err(NotServing::Failed(format!(
                     "the web process exited{code} before listening on its PORT:\n{output}"
@@ -321,6 +333,10 @@ impl Apps {
             }
             if started.elapsed() >= self.start_timeout {
                 let output = self.runtime.output_tail(id);
+                // Itself, or what it started and waits for: either way it is why nothing listens.
+                if let Some(mb) = self.over_memory(id) {
+                    return Err(over(mb, &output));
+                }
                 return Err(NotServing::Failed(format!(
                     "the web process did not listen on its PORT ({port}) within {}s:\n{output}",
                     self.start_timeout.as_secs()

@@ -234,6 +234,11 @@ fn says_why_there_is_no_screenshot() {
     quiet.outcome.timed_out = true;
     assert_eq!(
         take(&data, Some(&images), &quiet).unwrap_err(),
+        "no screenshot: Chrome took longer than 60 s, and last said `[1205:1205:ERROR] cannot open display`"
+    );
+    quiet.outcome.output_tail = "\n".to_owned();
+    assert_eq!(
+        take(&data, Some(&images), &quiet).unwrap_err(),
         "no screenshot: Chrome took longer than 60 s"
     );
     let not_png = Chrome::drawing(|root| std::fs::write(root.join(SHOT), "<html>").unwrap());

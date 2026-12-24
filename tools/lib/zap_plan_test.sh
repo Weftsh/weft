@@ -7,6 +7,7 @@ ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 fail() { echo "zap_plan_test: $*" >&2; exit 1; }
+mode() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; } # GNU's, or a Mac's.
 umask 077
 
 site=site-ab12cd34.weft.localhost shop=shop-ab12cd34.weft.localhost preview=feature--shop-ab12cd34.preview.weft.localhost
@@ -19,7 +20,7 @@ for folder in /zap/wrk "$tmp/work"; do
   out=$tmp/plan.yaml
   rm -f "$out"
   write "$ROOT/tools/zap/plan.yaml" "$out" "$folder"
-  mode=$(stat -c %a "$out")
+  mode=$(mode "$out")
   [ "$mode" = 644 ] || fail "the plan is mode $mode, so ZAP, another user, cannot read it"
   ! grep -n '__[A-Z_]*__' "$out" || fail "a placeholder is left in the plan"
   [ "$(grep -c "reportDir: $folder\$" "$out")" = 2 ] || fail "ZAP's reports do not go to $folder"
@@ -37,7 +38,7 @@ done
 
 # A plan that was there before with another mode ends up readable too.
 chmod 0600 "$out" && write "$ROOT/tools/zap/plan.yaml" "$out" /zap/wrk
-[ "$(stat -c %a "$out")" = 644 ] || fail "a plan written over an older one kept its mode"
+[ "$(mode "$out")" = 644 ] || fail "a plan written over an older one kept its mode"
 
 # A placeholder nobody fills in stops the scan here, not as a name ZAP cannot find.
 echo 'url: http://__OTHER_HOST__:8180/' > "$tmp/unknown.yaml"

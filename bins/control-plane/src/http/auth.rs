@@ -47,7 +47,7 @@ pub(super) async fn require_token<S: Stores>(
     };
     let (team, caller) = match found {
         Ok(found) => found,
-        Err(refused) => return refused,
+        Err(refused) => return with_no_mark_left(&request, refused, &state.public_url),
     };
     if let Some(refused) = super::api_limits::hold_caller(&state, &team, &caller) {
         return refused;
@@ -61,6 +61,23 @@ pub(super) async fn require_token<S: Stores>(
         state.changes.announce(Some(&team)).await;
     }
     response
+}
+
+/// `auth.whoami`'s path.
+const WHO_AM_I: &str = "/v1/me";
+
+/// Clears the mark of the browser's sign-in where `refused` tells it that its session is over (decision 0259). A read
+/// alone does: a form on another site may send anything else to that path, and comes without the session's cookie.
+fn with_no_mark_left(request: &Request, mut refused: Response, public_url: &str) -> Response {
+    let asked = request.method() == Method::GET && request.uri().path() == WHO_AM_I;
+    if asked
+        && bearer(request.headers()).is_none()
+        && refused.status() == StatusCode::UNAUTHORIZED
+        && let Ok(cleared) = cookies::clear_mark(public_url).parse()
+    {
+        refused.headers_mut().append(header::SET_COOKIE, cleared);
+    }
+    refused
 }
 
 pub(super) async fn by_token<S: Stores>(state: &AppState<S>, token: &str) -> Result<Holder, Response> {

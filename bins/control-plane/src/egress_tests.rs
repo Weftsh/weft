@@ -118,3 +118,16 @@ fn says_which_addresses_teams_name_are_reached_only_where_public() {
         "{said}"
     );
 }
+
+#[test]
+fn says_that_posthog_gets_the_control_planes_lines_too_only_where_they_are_sent() {
+    let why = |vars: &[(&str, &str)]| {
+        let get = env(&[&[("WEFT_TOKEN", TOKEN), ("WEFT_POSTHOG_KEY", "phc")], vars].concat());
+        let found = reaches(&Config::from_env(&get).unwrap(), None, &get);
+        found.into_iter().find(|reach| reach.host == "us.i.posthog.com:443").unwrap().why
+    };
+    assert_eq!(why(&[]), "product analytics in PostHog");
+    assert_eq!(why(&[("WEFT_POSTHOG_LOGS", "0")]), "product analytics in PostHog");
+    let both = "product analytics and the control plane's own log lines in PostHog";
+    assert_eq!(why(&[("WEFT_POSTHOG_LOGS", "1")]), both);
+}

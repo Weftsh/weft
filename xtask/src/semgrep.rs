@@ -15,7 +15,7 @@ const REQUIREMENTS: &str = ".semgrep/requirements.txt";
 const VENV: &str = ".cache/weft-semgrep";
 /// What decides what Semgrep finds in a file it already read: a change to one reads every file again.
 const INPUTS: [&str; 2] = [".semgrep/", ".semgrepignore"];
-/// The code Semgrep reads: Rust, the web packages', and GitHub's workflows (below).
+/// The code Semgrep reads: Rust, the web packages', and the steps GitHub runs (below).
 const CODE: [&str; 6] = [".rs", ".ts", ".tsx", ".js", ".mjs", ".astro"];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -41,8 +41,7 @@ impl Lint {
 }
 
 fn read(file: &str) -> bool {
-    CODE.iter().any(|ext| file.ends_with(ext))
-        || (file.starts_with(".github/workflows/") && (file.ends_with(".yml") || file.ends_with(".yaml")))
+    CODE.iter().any(|ext| file.ends_with(ext)) || crate::workflows::holds_steps(file)
 }
 
 /// What runs Semgrep, given the virtualenv to install it in (CI) or nothing (it is on `PATH`), whether to test the rules
@@ -180,6 +179,8 @@ mod tests {
             "web/dashboard/src/app/page.tsx",
             "web/site/src/layouts/Base.astro",
             ".github/workflows/heavy.yml",
+            ".github/actions/walk/action.yml",
+            ".github/deploy/install.sh",
             "docs/decisions/0119-semgrep.md",
             "specs/tla/Lifecycle.tla",
             "Cargo.toml",
@@ -191,6 +192,7 @@ mod tests {
                 "web/dashboard/src/app/page.tsx",
                 "web/site/src/layouts/Base.astro",
                 ".github/workflows/heavy.yml",
+                ".github/actions/walk/action.yml",
             ]))
         );
     }

@@ -31,7 +31,9 @@ Two kinds of specification live here, and both are executable.
 | `Spreads.tla` | A busy production served from several of a team's servers (decision 0178): a control plane spreading the app from its home to other servers and ending spreads, deciding on what it read and applying later, each spread starting, serving, leaving and gone, while a server drains, any one server dies and the failover moves a dead home, a deploy lands, and a request reaches a server by stale names and is passed on by routers acting on stale tables | **Yes**, every CI run that touches a spec: every state of `SpreadsMC` (241,838 of them: one plane, an app homed on one of three servers, one request, three changes), with every request ending and the app settling where the store says. Six naive versions must break: a store that does not check the chosen server again, a spread gone with no leaving, one gone while a name or a router may still send to it, a drain that leaves spreads serving, a failover that keeps the spread on the new home, and a router that sends on a request sent to it |
 | `SpreadTable.tla` | One server's routing table built while the store changes (decision 0178; `table_for` in `bins/control-plane/src/http/routing_table.rs`), which `Spreads` reads in one step: where the app is placed and where it spreads read one after the other, as moves switch, spreads start, serve, leave and go, and a failover makes a serving spread the home in one transaction | **Yes**, every CI run that touches a spec: every state of `SpreadTableMC` (44 of them: one app and one server). Reading the placements first must break |
 | `AlertOutbox.tla` | One alert mailed to a team's confirmed addresses (decision 0100; `crates/ports/src/alerts.rs`, both stores, `crates/application/src/alerts.rs`): control planes claiming it under a lease, mailing the addresses not yet mailed one at a time, each only while their own lease has time left, telling the store after each, a relay refusing a mail, control planes crashing, or stalling past their lease with a mail sent and not yet told, letting go of a claim whose lease ran out, and the alert given up after its last claim | **Yes**, every CI run that touches a spec: every state of `AlertOutboxMC` (3,938 of them: two control planes, two addresses, three claims, one crash or stall), with every alert ending. Two naive versions must break: mailing every address on each claim, and sending after its own lease ran out |
+| `LogsLeaving.tla` | The control plane's own log lines on their way to PostHog (decision 0262; `bins/control-plane/src/posthog_logs.rs`): requests on many threads putting lines in one buffer that never waits, each that finds it full counted a step later; one loop sending batches, each tried once, that PostHog takes, refuses or never answers; and the loop telling of what was dropped, at most once a minute, while requests go on or stop | **Yes**, every CI run that touches a spec: every state of `LogsLeavingMC` (2,442 of them: six lines, a buffer of two, batches of two), with every line sent or told of. Three naive versions must break: reading the count and setting it to nothing in two steps, putting the line that tells of it in the buffer too, and telling only as a batch ends |
 | `AliasSwap.tla` | A project's production alias (`crates/domain/src/alias.rs`): builds finishing ready, failed or skipped, two actors each reading the alias and promoting or rolling back with a compare-and-set, a bounded rollback history, and image garbage collection alongside | **Yes**, every CI run that touches a spec: every state of `AliasSwapMC` (98,191 of them: three revisions, two actors, one revision kept for rollback), deadlock checking on. A collector deleting from what it read earlier must break |
+| `PreviewRemoval.tla` | When a branch's preview goes, and that nothing production needs goes with it (decision 0258; nothing is built by it yet): pushes of a new commit, of one the branch had, delivered twice, or that build nothing, each calling a waiting removal off, looking and writing its deployment as separate steps; GitHub saying the branch was deleted, once or twice, and 7 days passing; a person removing the preview, deploying the branch by hand or changing a variable; builds that end after their deployment was removed; promotes and rollbacks that read the alias, then write it; a preview promoted, which production waits for a build of its own of, and that build made again as a variable changes; the server and the bucket's passes each deleting builds, and an archive that arrives late; two control planes, either of which may stop between two steps | **Yes**, every CI run that touches a spec, in six models: every state of `PreviewRemovalMC` (241,575 of them: GitHub, a person and production, two deployments of the branch) and of `PreviewRemovalBuildsMC` (405,485: a person, production and the builds), and, with liveness, of `PreviewRemovalGitHubMC` (22,345: without production), of `PreviewRemovalBucketMC` (3,424: one deployment), of `PreviewRemovalPromoteMC` (7,726: a promoted preview) and of `PreviewRemovalPromoteAgainMC` (15,458: its build made again, one control plane). Fifteen flawed versions must break: a removal by the branch's name alone, a pass that trusts what it read, a pass that takes as much as a person's request in hand, a push that calls a removal off only as it arrives, one that builds nothing and does not call it off, a changed variable that deploys a preview whose removal waits, a push taken as delivered twice by a removed deployment's commit, a removal a promote does not notice, a promote that reads the deployment before the alias, routing tables that do not look at what was removed, a build deleted though production keeps it, a removal that marks production's build of a promoted preview, such a build begun as removed as its preview is, a bucket cleared once, and one whose last pass is a day after the removal |
 | `JobLease.tla` | One job handed to agents under leases (`crates/domain/src/job.rs`): agents claiming, renewing, finishing, crashing, and losing the network and coming back after their lease ran out; leases ticking down; the last attempt expiring | **Yes**, every CI run that touches a spec: every state of `JobLeaseMC` (991 of them: two agents, three attempts, two renewals per attempt), with every job settling. Accepting a report from any agent that was working on the job must break, and so must a finished job taking one of the same outcome from any of them |
 | `RunOnceMC` (of `JobLease.tla`) | A one-off command's job (decision 0083): the job lease with one attempt, as `JobKind::Run` is queued | **Yes**, every CI run that touches a spec: every state of `RunOnceMC` (163 of them: two agents, one attempt, two renewals), with every run settling and never two servers at work on it. A run tried as often as a build must break |
 | `BackgroundJobs.tla` | One background job delivered to its app (decision 0057; `crates/domain/src/background_job.rs`): agents claiming it once it is due, POSTing it to the app and reporting the answer; failures and leases that run out putting it back to wait out a backoff; the last attempt's failure making it dead; agents crashing, losing the network and answering long after; production moving between servers; a slow app answering a delivery its successor already replaced | **Yes**, every CI run that touches a spec: every state of `BackgroundJobsMC` (881 of them: two agents, three attempts), with every job settling. Three naive control planes must break: one that takes a report from any delivery still under way, one that retries for ever, and one that hands a job out before its backoff has passed |
@@ -65,7 +67,9 @@ Two kinds of specification live here, and both are executable.
 | `EdgeGivenBack.tla` | When a team's edge address is let go (decision 0086), given back as edge mode is turned off or left with the last server that carried it: the names pass reading whether the names belong at the address and publishing where they point, the publisher out of reach at any moment, resolvers that go on answering what they last read, the last server going quiet, coming back and retired while another takes the address over and fails, and the edge's own pass giving the address back | **Yes**, every CI run that touches a spec: every state of `EdgeGivenBackMC` (3,234) and of `EdgeGivenBackUnpublishedMC` (438: a control plane that publishes no names), with liveness. Four naive versions must break: one that gives the address back two minutes after it was turned off whatever became of the names, one that waits for a names pass where none runs, one that destroys the last server as soon as none holds the address, and a names pass that records of the edge as it finds it what it saw of the edge as it read it |
 | `SharedMoves.tla` | Two apps of one revision leaving a server (decision 0071; `bins/agent/src/moves.rs`, `moved.rs`): production and the preview it was promoted from, which a server runs once for both, each moved by a move of its own, one or both leaving, in either order; the agent running the revision while any route of it runs there, started again after a crash, and saying the leaving one stopped once the router says it holds that move's requests, or, for the last to leave, once nothing of it runs and the router sends it nothing. A cancelled move, a dead server and the resolvers are `Moves.tla`'s | **Yes**, every CI run that touches a spec: every state of `SharedMovesMC` (1,965: a visitor of each, two crashes at any point), with liveness. Two versions must break, on four claims: the one before 22 December 2026, which took a route's part for the whole revision's, on three (the move never ends, production that crashed is not started again, and its visitors are held for good where it leaves first); and one that says the leaving app stopped without the router's word, on the fourth (a visitor is answered in two places) |
 | `PlanStanding.tla` | A team's plan as Stripe's webhooks report it (decision 0087): Stripe changing the subscription and sending an event for each change, again until it is answered and now and then after, so events arrive twice, late or out of order, or never; control planes keeping each event before they answer and handling it after, two at once and perhaps both the same one, or looking with none, each stopping or failing part way; and a referral's reward storing the same row | **Yes**, every CI run that touches a spec: every state of `PlanStandingMC` (49,248 of them: two control planes, two changes, one event lost, one stop, one reward), with liveness. Six naive versions must break: storing the event's own copy, reading Stripe without the lock, answering before the event is kept, taking a kept event out before it is handled, never looking without an event, and a reward without the lock |
+| `ReferralReward.tla` | The credit a referrer gets once the team they referred has paid (decision 0198; the code follows with #540 and #542): a control plane handling Stripe's event, which may never arrive, and a pass that looks without one, each writing on the referral which customer the credit is for, looking whether that customer has it, sending it and marking the referral, and stopping at any step, so that what it sent lands after it is gone; Stripe forgetting an idempotency key, the referrer getting another customer, and a customer deleted at Stripe | **Yes**, every CI run that touches a spec: every state of `ReferralRewardMC` (18,948 of them: one control plane with the event, one pass, three customers, and one each of stops, changes of customer and deletions), with liveness. Five naive versions must break: trusting the key and never looking, crediting whoever the referrer's customer is now, not writing the customer that takes a deleted one's place, a try that may take longer than Stripe keeps a key, and nobody looking without an event |
 | `Checkout.tla` | A team asking for a Stripe Checkout link (decision 0087): two requests at once through two control planes, each reading the session it kept from Stripe and giving it again, or making a new one, a promotion code ending the one still open first; people paying at links they were given, links expiring, plans lapsing unpaid, paid again or ending, and the webhook storing the standing late | **Yes**, every CI run that touches a spec: every state of `CheckoutMC` (413,596 of them: two requests, three sessions, one stop). Three naive versions must break: asking without the lock, deciding by the store's standing instead of Stripe's, and leaving the first link open when a promotion code makes a second |
+| `StripeEndpoint.tla` | The list of events that Weft's webhook endpoint at Stripe sends (decision 0261; `crates/application/src/stripe_endpoint.rs`), which Stripe only takes whole: an older and a newer control plane that need different events, each reading the list, writing it back with what is missing, stopping or being refused between the two, and checking again; and a person adding and removing events meanwhile, from any list to begin with | **Yes**, every CI run that touches a spec: every state of `StripeEndpointMC` (3,387 of them: two control planes, three events, two changes by a person), with liveness. Three versions must break: writing only the events needed, checking only at the start, and the claim that no event is ever taken away |
 | `FreeGate.tla` | A team with no card has one app live at a time (decision 0087; `crates/application/src/free_gate.rs`): deploys asked for together before any is live, taken, built and ended by its servers at once, their project deleted, the plan started and lapsed and the control plane stopped between any two steps | **Yes**, every CI run that touches a spec: every state of `FreeGateMC` (33,019 of them: three apps, one of them deployed twice), with liveness. Three naive versions must break: judging a deploy only as it is asked for, not judging it as it ends, and judging it then with no turn |
 | `DnsChallenges.tla` | The values of an ACME DNS-01 challenge for the previews wildcard (decision 0101; `crates/application/src/challenges.rs`, `crates/application/src/names.rs`): the routers of several servers each storing a value of their own at the one name, waiting until it is published, having the authority check it and taking it out again, or dying with it stored until its lease runs out; every control plane bringing the published values to the stored ones with no lock between them, a pass reading what is published, then what is stored, then adding and removing one value at a time | **Yes**, every CI run that touches a spec: every state of `DnsChallengesMC` (19,287 of them: two routers, two control planes), with liveness. Two naive designs must break: a pass that sets the name to exactly what it read as stored, and a router that has the authority check its value as soon as it is stored |
 | `PrerenderCache.tla` | A build output's prerendered functions cached by the router (decision 0148; `bins/router/src/prerender.rs`): visitors asking for a page and its page data, which share a group, each rendered while they wait when it has no entry, or answered stale and rendered again behind them; the app asking for a revalidation after changing its data, answered once the render is stored; the app's data changing and time passing | **Yes**, every CI run that touches a spec: every state of `PrerenderCacheMC` (132,126 of them: two keys of one group, the data changing twice, two revalidations, the clock to three), with liveness. Three naive designs must break: every request starting a render, a revalidation answered by a render already on its way, and a render a group mark started marking the group again |
@@ -86,6 +90,7 @@ Two kinds of specification live here, and both are executable.
 | `WarmDependencies.tla` | `main`'s compiled dependencies, kept as files of one GitHub release for cloud sessions (decision 0253; `tools/lib/warm-name.sh` names a file): pushes that change the toolchain and the manifests, go back to an earlier state of them or leave them, each starting a run; one run at a time asking whether its file is there, building it, clearing away one whose sending broke off, sending its own and removing the old ones, cut off at any step; and a session looking for a file, downloading it while it may go, and unpacking it or building without it | **Yes**, every CI run that touches a spec: every state of `WarmDependenciesMC` (63,214 of them: four pushes, up to three names, two files kept), with liveness, deadlock checking on. Four naive versions must break: runs that put up at the same time, a broken-off file that counts as there, a session that unpacks what it got without looking, and a run that asks before its turn |
 | `WarmCheckout.tla` | Runs of `tools/warm.sh` in one checkout, which share `target` and the folder `target.warm` beside it: each taking the lock or ending, looking for a `target`, clearing away what lies beside it, downloading, checking, unpacking and renaming; each program that breaks off; a run stopped at any step, with what it started, without it, or by a signal at which it clears away first; and a build that makes a `target` of its own meanwhile | **Yes**, every CI run that touches a spec: every state of `WarmCheckoutMC` (25,293 of them: three runs), with liveness, deadlock checking on. Five naive versions must break: no lock, a lock that what a run starts does not hold, unpacking as `target` itself, looking for a `target` only before the lock (in two ways), and heeding a signal during the rename |
 | `LiveLook.tla` | Looks at the site after each deploy (`.github/workflows/live.yml`, `.github/deploy/live-look.sh`) while others push and their deploys go out: CI passing or failing each commit, Deploy runs one at a time that let go to a newer push, succeed, or fail and put the site back, and looks that start any time later, take a while, and ask for the newer Deploy runs only once they failed | **Yes**, every CI run that touches a spec: every state of `LiveLookMC` (7,240 of them: three commits, each broken or not), with liveness. Five naive versions must break: a look with the newest `main`, one after a run that put nothing live, one whose every failure counts, one that takes a newer deploy that put the site back for one that was never there, and looks that end one another |
+| `MainDeploys.tla` | What happens between a push to `main` and weft.sh (decision 0215; `.github/workflows/{ci,deploy-build,deploy}.yml`, `.github/deploy/{find-build,not-older}.sh`): pushes at any moment, for ever or until they stop; CI and the build of each commit, which take any time, end in any order and may fail; a Deploy run after every CI run, whatever its verdict, that waits for the build; and GitHub's queues, where one run goes, one waits, and a newer one takes the place of the one that waits | **Yes**, every CI run that touches a spec: every state of `MainDeploysMC` (7,554 of them: three commits that matter at once), with liveness, and of `MainDeploysAgainMC` (173,416: a person runs CI again twice, on any of them). Five broken versions must break: a push that ends the CI run that is going, one that ends the build of a commit CI passed, a Deploy run with nothing to deploy that takes the place of one that waits, one that ends the Deploy run that is going, and a deploy that does not look at what is live |
 | `ScenarioClouds.tla` | The cloud account a dashboard scenario connects, beside the autoscaler (`noClouds` in `web/dashboard/tests/steps/fixtures.ts`): scenarios one after another in one team, each connecting an account whose autoscaler is on and turned off a call later or left on, the test server going quiet, and passes that read the account at any time and add a server any time after, to whichever account is there by then | **Yes**, every CI run that touches a spec: every state of `ScenarioCloudsMC` (13 of them), with liveness. Two naive versions must break: turning the account off and nothing else, and an account that stays on after its scenario |
 
 ## What `Idempotency` claims
@@ -269,6 +274,66 @@ The collector must decide each deletion against the alias as it is (`ProductionA
 transaction as the delete). Deleting from the set it read earlier breaks both safety claims: a promote in
 between makes it delete the image production now serves, or the one a rollback would return to.
 `AliasSwapMC.must-fail.cfg` keeps that version.
+
+## What `PreviewRemoval` claims
+
+What must never happen:
+
+- `RemovedIsNotRouted`: no routing table names a removed deployment at its branch's address, and the branch does not fall
+  back to an older one.
+- `ProductionKeepsItsBuilds`: the build of what production serves or can be rolled back to is deleted neither from the
+  server nor from the bucket.
+- `GoneForGood`: a removed deployment that production does not keep is never one production is pointed at again. So a server
+  or a pass may delete a build some time after it was told, without asking again, as `AliasSwap`'s collector may not.
+- `TakesOnlyWhatWasThere`: a removal takes no deployment made after it was asked for, and nothing once the branch was
+  pushed since, also by a push that builds nothing. Each is held to its own request.
+
+And in the end:
+
+- `DeletedGoes`: a branch that is deleted and not pushed again has no preview, but for one a person deployed by hand since.
+- `PushedStays`: a branch whose last word from GitHub is a push that builds has a preview, unless its build failed or a
+  person removed it since that push.
+- `PromotedGoesLive`: production comes to serve the build of a preview a person promoted, whoever removes the preview
+  meanwhile, unless that build failed or a person chose something else since. So does the build a changed variable makes.
+- `GoneIsCleared`: a deployment that is gone has its build on no server and not in the bucket, also when it came late.
+
+The flawed versions, each in a `must-fail` config of its name:
+
+- `PreviewRemovalMC`: `by-name` takes a deployment made by hand during the 7 days. `trusting` removes what it read as
+  due, though a push called it off in between. `any-request` takes what a person's request in hand names. `quiet` has a push that builds nothing leave it waiting. `unnoticed`
+  leaves the alias's version as it is, and `read-first` has a promote read the deployment before the alias: either way
+  production is pointed at a deployment that is gone. `unfiltered` makes the routing tables without looking at what was
+  removed.
+- `PreviewRemovalGitHubMC`: `same-commit` takes the push that brings a removed preview back for one delivered twice, and
+  builds nothing. `called-off-once` leaves a removal waiting that was written down while a push was in hand; the next
+  deletion keeps it, and it names an older deployment, so the newest never goes. `redeployed` has a changed variable
+  deploy the preview again while its removal waits: nothing takes the new one.
+- `PreviewRemovalBuildsMC`: `hasty` deletes a build as soon as its deployment is removed.
+- `PreviewRemovalPromoteMC`: `marked` has a removal mark production's build of the preview too. Removed while it builds, it
+  is gone, and the promote is lost without a word.
+- `PreviewRemovalPromoteAgainMC`: `copied` begins that build as its preview is now. Made again by a changed variable after
+  the preview was removed, it is gone from the start, and production keeps the old values.
+- `PreviewRemovalBucketMC`: `once` clears the bucket once, and `since-removal` counts the day until the last pass from the
+  removal, which may be long over when production lets go: the archive arrives after either's last pass.
+
+One spec, checked in parts, since all of it at once has over 19 million states: the builds read what is removed and what
+production keeps, and decide neither, and production has no say in which previews go. A person's removal stands for the
+pass's beside a promote: both mark by the same step.
+
+Taken as given: an archive arrives within a day of its URL, which works for 15 minutes; a removal, the deletion that is
+written down, and a push's deployment with the calling off are each one transaction. The last word from GitHub is the one
+Weft wrote last: a deletion that arrives late, or a push, is not told from one that came in order (decision 0258). So
+`DeletedGoes` says nothing of a deletion that arrives while the push before it is still handled: writing its deployment,
+the push calls it off, and the preview stays until somebody removes it. A push whose control plane stopped was not
+answered, and nothing is claimed of it. Two deliveries of one push handled at once may both deploy, as today. What
+production is pointed at directly stands for its own build of a preview, or for a deployment from when the branch was
+the production branch: `promote` takes no other (decision 0248). The model lets any deployment be one of those, and any
+be promoted as a preview too. A build goes live as a promote does; `Deploys` says when one does, and `AppKeys` which
+build a promote asked for again is answered with. One that production waits for is told of again until it is live.
+
+Not modelled: the moment a project's production branch changes, two branches whose names make one address, a server that
+lacks a build and makes it again, the server's own routing table and processes, and a build that waits in the queue as
+its deployment is removed.
 
 ## What `JobLease` claims
 
@@ -582,7 +647,7 @@ and joins again gets back in once they sign in again.
 
 Each rule below names the action of `KeptAnswers.tla` it puts in words. Where the two differ, the model is right.
 
-What the control plane has to keep:
+What the control plane has to keep (decision 0259; held by `bins/control-plane/src/http/mark_tests.rs`):
 
 1. Each sign-in gives the browser a new mark, together with the session's cookie, also when the same person signs in
    again. No mark is ever used twice (`SignIn`).
@@ -736,6 +801,19 @@ out. `AlertOutboxMC.must-fail-resend.cfg` mails every confirmed address on each 
 whose lease ran out is mailed again by the next. `AlertOutboxMC.must-fail-overrun.cfg` sends after its own lease ran
 out: another control plane has claimed the alert meanwhile, and both mail the same address. Writing the model found
 that a control plane must let go of a claim it holds past its lease: two that each sat on one deadlocked the outbox.
+
+## What `LogsLeaving` claims
+
+- `EachLineAccounted`: a line a request wrote is on its way, taken by PostHog, or dropped and counted. None goes unseen, and
+  nothing is there that no request wrote.
+- `OnceAMinute`: standard error is told of dropped lines at most once a minute.
+- `EveryLineSettles`: whatever PostHog does, each line ends as taken or told of, and then all is quiet.
+
+A request never waits by how `Write` is made: it can always be taken. `LogsLeavingMC.must-fail-clears.cfg` reads the count
+and then sets it to nothing: a line dropped in between is never told of, so the code does both in one step.
+`LogsLeavingMC.must-fail-echoes.cfg` puts the line that tells of dropped ones in the buffer as any other: a PostHog that is
+down makes lines about itself. `LogsLeavingMC.must-fail-batches.cfg` tells only as a batch ends: what was dropped in the
+last minute before all went quiet is never told of, so the loop wakes every five seconds with nothing to send too.
 
 ## What `ServerOffline` claims
 
@@ -1042,6 +1120,12 @@ and two revocations.
 Nor is it claimed that the agent on the server can still call when the key goes: an older install over SSH whose script
 runs last, after a newer install's agent has called, leaves one that is refused (decision 0251 says why the rule stays).
 
+The code is held to it by the contract of `SshInstallStore` (`crates/testkit/src/ssh_installs.rs`), a case for each part of
+the rule with its refusal, which Postgres and the fake both pass, and by two sessions on Postgres that begin an install and
+give the key up at once, in either order (`crates/adapters/postgres/src/ssh_installs_tests.rs`), and by the order of
+an install's own steps (`crates/application/src/server_install_written_tests.rs`): begun before its first sign-in, the one
+with a one-time password included, and only while the key it read is held, and ended after its last.
+
 ## What `Moves` claims
 
 - `OneLiveInstance`: the app never runs on two servers. The target starts it only once the placement has moved,
@@ -1305,6 +1389,27 @@ A referral's reward writes the same row (decision 0198): it reads the team's bil
 credit goes to, and stores the row with it, under the same lock. `PlanStandingMC.must-fail-award.cfg` does so without
 it: a plan stored between the two is written over.
 
+## What `ReferralReward` claims
+
+- `OneCredit`: a referral never has two credits on customers that Stripe still has. A credit on a deleted customer went
+  with it, and is made again on the one that takes its place.
+- `MarkedIsCredited`: a referral marked as credited had its credit made.
+- `CreditedInTheEnd`: the referral is marked as credited in the end, also when Stripe's event never arrives.
+
+A try writes on the referral which customer the credit is for, unless one is written already, looks whether that
+customer has the credit, sends it if not, and marks the referral. `ReferralRewardMC.must-fail-key.cfg` does not look:
+Stripe forgets a key after a day, and a try after that credits again what an earlier one credited and did not mark.
+`ReferralRewardMC.must-fail-now.cfg` credits the customer the referrer has now: once they have another one, the look is
+at a customer without the credit. `ReferralRewardMC.must-fail-unwritten.cfg` credits another customer in place of a
+deleted one and does not write which: after the referrer's customer changes once more, the next try credits a third.
+
+Between a try's look and the landing of what it sent, only the key stops a second credit, so none may be forgotten in
+that time (`Bounded`): each try has minutes, and what a stopped one sent is taken to land, or not, well within the day.
+`ReferralRewardMC.must-fail-slow.cfg` lets a try take longer. `ReferralRewardMC.must-fail-lost.cfg` has no pass: an
+event that never arrives leaves the referrer without the credit for good.
+
+No lock is in the model, as none would help: a try that stops lets go of it while what it sent is still on its way.
+
 ## What `Checkout` claims
 
 - `OneLivePlan`: a team never pays for two plans at once, however many people, tabs and control planes ask for a
@@ -1321,6 +1426,26 @@ made, and it is paid too.
 A promotion code goes on a session as it is made, so an ask that names one ends the session still open at Stripe before
 it makes another; one paid meanwhile is not ended, and is the team's plan. `CheckoutMC.must-fail-promo.cfg` makes the
 new session beside the open one: both links are paid at.
+
+## What `StripeEndpoint` claims
+
+- `OnlyWhatCrossed`: a write never leaves out an event that was on the endpoint when that control plane read it. Only one
+  that somebody added between that read and that write can be lost.
+- `AllThereInTheEnd`: once a person stops changing the list, every event that a running Weft needs is there, and stays.
+
+Stripe takes the whole list and has no write that holds only if the list is unchanged. A control plane that finds an event
+missing writes back what it read and what is missing, and looks again at a later check, with no lock (decision 0261).
+
+`StripeEndpointMC.must-fail-replaces.cfg` writes only the events it needs: one that it read and does not need is gone.
+`StripeEndpointMC.must-fail-once.cfg` checks only as each control plane starts: the older one writes back what it read
+before the newer one wrote, and the event only the newer one needs stays gone. `StripeEndpointMC.must-fail-none.cfg` is
+the design as it is, held to `NoneTakenAway`, that no event is ever taken away: a person adds one between a read and a
+write, and it goes.
+
+Taken as given: a control plane that keeps checking is not stopped or refused before every write. A write whose answer is
+lost counts as made. Not modelled: an endpoint set to send every event (`*`), where none is missing, and one that is
+disabled or deleted. The tests beside `crates/application/src/stripe_endpoint.rs` hold the check to it, with a stand-in
+that changes the list between the read and the write.
 
 ## What `FreeGate` claims
 
@@ -1726,6 +1851,37 @@ answer to it.
 
 Taken from GitHub: Deploy runs go one at a time, and a run's number grows with its start. Taken as given: an older commit
 never goes out after a newer one (`not-older.sh`). Not modelled: a person who runs a workflow again.
+
+## What `MainDeploys` claims
+
+It has the queues as they are to be: CI on `main` lets the run that is going end and keeps the newest push waiting, every
+commit's build is a queue of its own, and a Deploy run with nothing to deploy takes no place in the deploys' queue.
+
+- `RunsWhatPassed`: weft.sh runs only a commit that CI passed and that was built.
+- `NeverBack`: weft.sh never goes back to an older commit, also when a person runs an older commit's CI again.
+- `StartedCiEnds`: on `main`, no push ends a CI run that has started.
+- `PassedGoesLive`: once CI passed on a commit, that one or a newer one goes live, also while pushes go on for ever and
+  when newer commits fail CI.
+- `NewestIsLive`: when pushes stop, the newest commit CI passed is live, and stays.
+
+`MainDeploysMC.must-fail-cancels.cfg`, `MainDeploysMC.must-fail-builds.cfg` and `MainDeploysMC.must-fail-queue.cfg` are the
+three workflows as they were when this was written: a push cancels the CI run that is going; it cancels the build of a
+commit CI passed; and the Deploy run of a CI run that failed takes the place of a deploy that waits, then deploys nothing.
+`MainDeploysAgainMC.must-fail-older.cfg` deploys without a look at what is live.
+
+`MainDeploysMC.must-fail-supersede.cfg` lets a Deploy run end the one that is going. When pushes that CI passes come faster
+than a build ends, nothing ever goes live, and only pushes that never stop show it: a commit that a newer one CI passed
+stands in for is forgotten, so three commits at once are enough for any number of pushes.
+
+Two things the last two claims do not promise. A build that fails of itself, though CI passed: its Deploy run is red, a
+deploy whose place it took while that one waited is gone too, and both go live with the next commit that does. And a person
+who runs an older commit's CI again: that run or its deploy may take the place of a newer one that waits, so
+`MainDeploysAgainMC` holds only what must never happen.
+
+Taken from GitHub: a CI run that ends starts a Deploy run in seconds, in the order CI runs end, also one that was cancelled
+before it began. Taken as given: every run ends, and a deploy that has its build goes live. Not modelled: a push of nothing
+but documents that neither CI nor the build runs for, a deploy or a build started by hand, and what `install.sh` does on the
+server, with its rollback.
 
 ## What `ScenarioClouds` claims
 

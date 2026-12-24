@@ -7,7 +7,7 @@
 //! - a workflow's own permissions read, and the few jobs that may change something are named in `WRITES`;
 //! - nothing runs a pull request's code with this repository's word (`pull_request_target`);
 //! - what is shipped (`SHIPS`) is built from no cache, which any job on main can write (it is built beside what checks
-//!   it, so that costs nobody a wait);
+//!   it, so that costs nobody a wait), and with no action of ours, whose steps these rules would not see;
 //! - in those workflows, a job that holds a key runs only GitHub's own actions and no command that runs what a
 //!   dependency brought, and reads it from an environment, whose settings say which branch may use it.
 
@@ -55,6 +55,9 @@ const RUNS_DEPENDENCIES: &[&str] =
 pub(super) fn problems(name: &str, text: &str) -> Vec<(usize, String)> {
     let jobs = jobs(text);
     let mut found = unpinned(text);
+    if SHIPS.contains(&name) {
+        found.extend(uses_ours(text));
+    }
     found.extend(steps::problems(name, text, &jobs));
     found.extend(triggers(text));
     found.extend(top_permissions(text));
@@ -70,7 +73,7 @@ pub(super) fn problems(name: &str, text: &str) -> Vec<(usize, String)> {
 }
 
 /// The value of a line's `uses:`, whether or not the line starts the step.
-fn uses(line: &str) -> Option<&str> {
+pub(super) fn uses(line: &str) -> Option<&str> {
     let line = line.trim();
     if line.starts_with('#') {
         return None;
@@ -89,7 +92,7 @@ fn is_pinned(action: &str) -> bool {
         && numbers.split('.').all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit()))
 }
 
-fn unpinned(text: &str) -> Vec<(usize, String)> {
+pub(super) fn unpinned(text: &str) -> Vec<(usize, String)> {
     (1..)
         .zip(text.lines())
         .filter_map(|(at, line)| Some((at, uses(line)?)))
@@ -100,6 +103,24 @@ fn unpinned(text: &str) -> Vec<(usize, String)> {
                 format!(
                     "`uses: {action}` names an action by something its owner can move: name the commit, with its \
                      version beside it (`tools/pin-actions.sh {action}` prints the line; decision 0215)"
+                ),
+            )
+        })
+        .collect()
+}
+
+/// The steps of an action of ours, or of a workflow another one calls, are not among those the rules for `SHIPS` read.
+fn uses_ours(text: &str) -> Vec<(usize, String)> {
+    (1..)
+        .zip(text.lines())
+        .filter_map(|(at, line)| Some((at, uses(line)?)))
+        .filter(|(_, action)| action.starts_with("./"))
+        .map(|(at, action)| {
+            (
+                at,
+                format!(
+                    "`uses: {action}` hides steps from the rules for what is shipped (no cache, no key beside a \
+                     dependency): write them in this workflow (decision 0215)"
                 ),
             )
         })
@@ -206,7 +227,7 @@ fn action(step: &JobStep) -> &str {
     step.uses.as_deref().and_then(|uses| uses.split('@').next()).unwrap_or_default().trim()
 }
 
-fn keeps_the_token(step: &JobStep) -> Option<(usize, String)> {
+pub(super) fn keeps_the_token(step: &JobStep) -> Option<(usize, String)> {
     let drops = step.with.iter().any(|(key, value)| key == "persist-credentials" && value == "false");
     (action(step) == "actions/checkout" && !drops).then(|| {
         (

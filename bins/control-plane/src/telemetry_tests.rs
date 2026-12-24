@@ -14,7 +14,7 @@ type Sent = Vec<(String, String, BTreeMap<String, String>)>;
 
 /// Runs `code` under the control plane's subscriber, then forwards what it passed on with `projects` known.
 async fn sent_after(projects: &MemoryProjects, code: impl FnOnce()) -> Sent {
-    let (subscriber, events) = subscriber();
+    let (subscriber, events, _) = subscriber();
     // The subscriber, and the layer's end of the channel with it, is dropped once `code` has run.
     tracing::subscriber::with_default(subscriber, code);
     let sent = Mutex::new(Vec::new());

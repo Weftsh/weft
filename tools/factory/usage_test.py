@@ -7,6 +7,7 @@ import json
 import os
 import pathlib
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -266,7 +267,7 @@ class OnlyInTheFactory(Case):
                 fake = self.home / name
                 fake.write_text(f"#!/bin/sh\necho {name} \"$@\" >> '{self.home}/asked'\n{prints}\n")
                 fake.chmod(0o755)
-            env = {"PATH": f"{self.home}:{os.environ['PATH']}", "CLAUDE_PROJECT_DIR": str(self.home)}
+            env = {"PATH": f"{self.home}:{self.path()}", "CLAUDE_PROJECT_DIR": str(self.home)}
             cloud, factory = {"CLAUDE_CODE_REMOTE": "true"}, {"FACTORY_ACCOUNT": "a"}
             for more, starts in [({}, False), (cloud, False), (factory, False), (cloud | factory, True)]:
                 with self.subTest(event=event, more=more):
@@ -285,7 +286,7 @@ class OnlyInTheFactory(Case):
         for event in ("Stop", "StopFailure"):
             [[hook]] = [group["hooks"] for group in HOOKS[event]]
             commands[event] = hook["command"]
-        env = {"PATH": os.environ["PATH"], "HOME": str(self.home), "GIT_CONFIG_NOSYSTEM": "1"}
+        env = {"PATH": self.path(), "HOME": str(self.home), "GIT_CONFIG_NOSYSTEM": "1"}
         env |= {"CLAUDE_CODE_REMOTE": "true", "FACTORY_ACCOUNT": "a"}
         for name, command in commands.items():
             # A run may start in a checkout that has only its branch, or an old main, and may be unable to fetch.
@@ -299,6 +300,16 @@ class OnlyInTheFactory(Case):
                     self.assertFalse((checkout / "ran").exists(), "a file of the branch ran")
                     if name != "the guide":  # What a hook prints would be read as its answer.
                         self.assertEqual(done.stdout, "")
+
+    def path(self):
+        """The PATH, with a stand-in for `timeout` where there is none: the hooks go on only in the cloud, a Mac runs their test."""
+        if shutil.which("timeout"):
+            return os.environ["PATH"]
+        stand_in = self.home / "for-a-mac/timeout"
+        stand_in.parent.mkdir(exist_ok=True)
+        stand_in.write_text('#!/bin/sh\nshift\nexec "$@"\n')
+        stand_in.chmod(0o755)
+        return f"{stand_in.parent}:{os.environ['PATH']}"
 
     def end_a_turn(self, command, checkout, env):
         command = command.replace("sleep 1;", "")

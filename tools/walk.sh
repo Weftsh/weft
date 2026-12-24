@@ -38,8 +38,19 @@ esac
 tests() { local said; said=$(node --test "$@" 2>&1) || { echo "$said"; return 1; }; }
 # What was recorded before is not held to anything by a walk that records it anew.
 for test in "$WALK"/*.test.mjs; do [ "$mode" = record ] && [ "${test##*/}" = recorded.test.mjs ] || set -- "$@" "$test"; done
+# What the machine lacks is said before anything is built.
+bash "$WALK/needs.sh" machine || exit 2
 # Built before its own tests run: one of them opens a browser with the Playwright the build installs.
 whole "$WALK/as-caller.sh" --over web --over target sh "$WALK/walked.sh" build || exit 2
+# sudo hands on neither where Node finds a Playwright of the machine's nor where that finds its browsers: where this
+# machine has them, unless the caller says. The last is a cloud session's.
+export NODE_PATH=${NODE_PATH:-$(npm root -g 2> /dev/null)}
+if [ -z "${PLAYWRIGHT_BROWSERS_PATH:-}${CHROME_PATH:-}" ]; then
+  for browsers in "$HOME/.cache/ms-playwright" "$(getent passwd "${SUDO_USER:-root}" 2> /dev/null | cut -d: -f6)/.cache/ms-playwright" /opt/pw-browsers; do
+    if compgen -G "$browsers/chromium*" > /dev/null; then export PLAYWRIGHT_BROWSERS_PATH=$browsers; break; fi
+  done
+fi
+WALK_TREE=$TREE bash "$WALK/needs.sh" browser || exit 2
 tests "$@" || exit 2
 "$WALK/run.sh" "$TREE" "$OUT"; walked=$?
 [ "$walked" -le 1 ] || exit "$walked"

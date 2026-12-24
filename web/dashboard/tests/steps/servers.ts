@@ -291,3 +291,43 @@ Then("the API lists {string} as {string}", async ({ request }, id: string, statu
   const servers = (await asOperator(request, "GET", "/v1/servers")) as ServerView[];
   expect(servers.find((server) => server.id === id)?.status).toBe(status);
 });
+
+/** Where a row says when its server was last heard of, after `what`: "last called", "connected". */
+const heard = (page: Page, id: string, what: string) => row(page, id).getByText(new RegExp(`^${what} `));
+
+async function saysHowLongAgo(page: Page, id: string, what: string): Promise<void> {
+  await expect(heard(page, id, what)).toHaveText(/ (just now|.+ ago)$/);
+}
+
+/** The row gives a time of day, and still the same one three minutes on. Just after midnight it has its day too. */
+async function saysTheTime(page: Page, id: string, what: string): Promise<void> {
+  const said = heard(page, id, what);
+  await expect(said).toHaveText(new RegExp(`^${what} at (\\w{3} \\d+ \\w+ )?\\d\\d:\\d\\d$`));
+  const time = (await said.innerText()).slice(-5);
+  await page.clock.runFor(3 * 60_000);
+  await expect(said).toHaveText(new RegExp(`^${what} at .*${time}$`));
+}
+
+Then("the server {string} says how long ago it {string}", async ({ page }, id: string, what: string) =>
+  saysHowLongAgo(page, id, what),
+);
+
+Then("that server says how long ago it {string}", async ({ page }, what: string) =>
+  saysHowLongAgo(page, thatServer().id, what),
+);
+
+Then(
+  "the server {string} says at what time it {string}, however long no list comes",
+  async ({ page }, id: string, what: string) => saysTheTime(page, id, what),
+);
+
+Then(
+  "that server says at what time it {string}, however long no list comes, and its timer stands still",
+  async ({ page }, what: string) => {
+    const { id } = thatServer();
+    const timer = row(page, id).locator("[data-elapsed]");
+    const before = await timer.innerText();
+    await saysTheTime(page, id, what);
+    await expect(timer).toHaveText(before);
+  },
+);

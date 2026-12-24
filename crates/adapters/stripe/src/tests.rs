@@ -27,6 +27,8 @@ pub(super) struct Account {
     customers: Vec<String>,
     /// Idempotency key → what was first sent under it, and the balance transaction's id.
     balance_credits: BTreeMap<String, (String, String)>,
+    /// Each customer's balance transactions, newest first, as Stripe lists them.
+    pub(super) transactions: BTreeMap<String, Vec<Value>>,
     /// The customer made under each Idempotency-Key.
     customers_made: BTreeMap<String, String>,
     pub(super) promo_codes: Vec<Value>,
@@ -249,22 +251,6 @@ async fn cancel(State(account): State<Shared>, headers: HeaderMap, Path(id): Pat
     ok(found.clone())
 }
 
-async fn portal(State(account): State<Shared>, headers: HeaderMap, body: String) -> Answer {
-    if let Err(no) = allowed(&headers) {
-        return no;
-    }
-    let asked = form(&body);
-    let mut account = held(&account);
-    let customer = asked.get("customer").cloned().unwrap_or_default();
-    if !account.customers.contains(&customer) {
-        return no_customer(&customer);
-    }
-    let id = account.id("bps");
-    ok(
-        json!({ "id": id, "object": "billing_portal.session", "url": format!("https://billing.stripe.test/p/session/{id}") }),
-    )
-}
-
 /// The stand-in and the adapter pointed at it, which a test pays at and moves as Stripe would.
 pub(super) struct Hosted {
     pub(super) stripe: Stripe,
@@ -317,6 +303,12 @@ impl BillingProvider for Hosted {
         description: &str,
     ) -> Result<String, weft_ports::BillingError> {
         self.stripe.credit_balance(customer, cents, key, description).await
+    }
+    async fn credits(
+        &self,
+        customer: &str,
+    ) -> Result<Vec<weft_ports::BalanceCredit>, weft_ports::BillingError> {
+        self.stripe.credits(customer).await
     }
 }
 
@@ -374,9 +366,12 @@ pub(super) async fn serve(account: Shared) -> String {
         .route("/v1/checkout/sessions/{id}", get(read_checkout))
         .route("/v1/checkout/sessions/{id}/expire", post(expire_checkout))
         .route("/v1/subscriptions/{id}", get(read_subscription).post(update_subscription).delete(cancel))
-        .route("/v1/billing_portal/sessions", post(portal))
+        .route("/v1/billing_portal/sessions", post(customers::portal))
         .route("/v1/customers", post(customers::create))
-        .route("/v1/customers/{id}/balance_transactions", post(customers::credit))
+        .route(
+            "/v1/customers/{id}/balance_transactions",
+            post(customers::credit).get(customers::transactions),
+        )
         .with_state(account);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());

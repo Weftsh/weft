@@ -20,6 +20,7 @@ APT = ["buildah", "passt", "iproute2", "nftables", "uidmap", "runc"]
 BIN = {
     # Root, except to down.sh, which looks for the apps of whoever runs it.
     "id": """grep -qz 'down\\.sh' "/proc/$PPID/cmdline" && exec "$REAL_ID" "$@"; cat "$FAKE/uid" 2>/dev/null || echo 0""",
+    "uname": """cat "$FAKE/system" 2>/dev/null || echo Linux""",
     "dpkg-query": """grep -qx "${@: -1}" "$FAKE/missing" 2>/dev/null || printf installed""",
     "apt-get": """echo "apt-get $*" >>"$FAKE/asked"; [ "$1" = update ] || rm -f "$FAKE/missing" """,
     # A program is a shell that waits until it is stopped, under the program's name.
@@ -338,6 +339,9 @@ class Stack(unittest.TestCase):
             self.assertTrue(self.ends(self.pid(name)), name)
 
     def test_what_it_cannot_begin_with_is_refused_and_changes_nothing(self):
+        self.given("system", "Darwin")
+        self.assertIn("on Linux alone, and this is Darwin", self.run_it("up", code=2)[1])
+        (self.fake / "system").unlink()
         self.given("uid", "1000")
         self.assertIn("take root", self.run_it("up", code=2)[1])
         (self.fake / "uid").unlink()

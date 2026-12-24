@@ -45,9 +45,18 @@ if [ -d "$ROOT/target" ]; then
     done
   done < <(cd "$ROOT/target" && find . -maxdepth 4 -name .cargo-lock -print0)
 fi
+# Where the disk can, a copy that takes no room: GNU's cp and a Mac's each have a word of their own for it.
+clone=--reflink=auto
+[ "$(uname -s)" != Darwin ] || clone=-c
+copy() {
+  local name
+  cd "$ROOT/target" || return
+  for name in "${kept[@]}"; do
+    mkdir -p "$part/${name%/*}" && cp -a "$clone" "$name" "$part/${name%/*}/" || return
+  done
+}
 if [ ${#kept[@]} != 0 ]; then
-  mkdir "$part"
-  if why=$(cd "$ROOT/target" && cp -a --reflink=auto --parents -- "${kept[@]}" "$part" 2>&1); then
+  if why=$(copy 2>&1); then
     (cd "$folder" && git ls-files -z | xargs -0 touch -c --)
     mv "$part" "$folder/target"
   else

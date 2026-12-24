@@ -177,7 +177,7 @@ Feature: Hosted billing: $5 a month with two servers, $3 for each after
     Then `weft billing` says "on: 3 servers, $8.00 a month"
 
   # `{webhook}` is the control plane's own address with /v1/webhooks/stripe, and `{all}` every event Weft acts on.
-  Scenario Outline: The log says which events Stripe does not send Weft, and what to set
+  Scenario Outline: The log says what stands at Weft's address at Stripe, and what to set there
     Given the control plane bills through Stripe
     And Stripe <stripe>
     When the control plane checks which events Stripe sends
@@ -189,11 +189,47 @@ Feature: Hosted billing: $5 a month with two servers, $3 for each after
       | stripe                                                                                        | line |
       | has an enabled endpoint at {webhook} sending all                                              | Stripe's webhook endpoint at {webhook} sends every event Weft acts on: {all} |
       | has an enabled endpoint at {webhook} sending *                                                | Stripe's webhook endpoint at {webhook} sends every event Weft acts on: {all} |
-      | has an enabled endpoint at {webhook} sending all but invoice.paid                             | Stripe's webhook endpoint at {webhook} does not send invoice.paid, which Weft acts on: add what is missing to it in Stripe's Dashboard |
-      | has an enabled endpoint at {webhook} sending all but checkout.session.completed, invoice.paid | Stripe's webhook endpoint at {webhook} does not send checkout.session.completed, invoice.paid, which Weft acts on: add what is missing to it in Stripe's Dashboard |
       | has no endpoint                                                                               | Stripe has no webhook endpoint at {webhook}, so Stripe tells Weft nothing: make one there in Stripe's Dashboard that sends {all}, and give Weft its signing secret (WEFT_STRIPE_WEBHOOK_SECRET) |
       | has an enabled endpoint at https://other.example/hook sending *                               | Stripe has no webhook endpoint at {webhook}, so Stripe tells Weft nothing: make one there in Stripe's Dashboard that sends {all}, and give Weft its signing secret (WEFT_STRIPE_WEBHOOK_SECRET) |
       | has a disabled endpoint at {webhook} sending *                                                | Stripe's webhook endpoint at {webhook} is disabled, so Stripe tells Weft nothing: enable it in Stripe's Dashboard, and have it send {all} |
       | has 2 enabled endpoints at {webhook}                                                          | Stripe has 2 enabled webhook endpoints at {webhook}: keep the one whose signing secret Weft was given (WEFT_STRIPE_WEBHOOK_SECRET), and delete the rest in Stripe's Dashboard |
       | lets the key read no endpoint                                                                 | could not check which events Stripe sends, and tries again in a day: the key in WEFT_STRIPE_SECRET_KEY may not read webhook endpoints. Give it 'Webhook Endpoints, Event Destinations: Read' in Stripe's Dashboard |
       | does not answer for its endpoints                                                             | could not check which events Stripe sends, and tries again in a day: Stripe could not be reached |
+
+  Scenario Outline: An event Stripe does not send Weft is added, and every other stays
+    Given the control plane bills through Stripe
+    And Stripe has an enabled endpoint at https://other.example/hook sending charge.failed
+    And Stripe has an enabled endpoint at {webhook} sending <before>
+    When the control plane checks which events Stripe sends
+    Then its log says of Stripe "Stripe's webhook endpoint at {webhook} did not send <missing>, which Weft acts on: Weft added what was missing"
+    And Stripe's endpoint at {webhook} sends <after>
+    And Stripe's endpoint at https://other.example/hook sends charge.failed
+    When the control plane checks which events Stripe sends
+    Then its log says of Stripe "Stripe's webhook endpoint at {webhook} sends every event Weft acts on: {all}"
+    And Stripe was asked once to change an endpoint
+
+    Examples:
+      | before                                                   | missing                                  | after                                   |
+      | all but invoice.paid                                     | invoice.paid                             | all                                     |
+      | all but checkout.session.completed, invoice.paid         | checkout.session.completed, invoice.paid | all                                     |
+      | all but invoice.paid and also charge.failed, payout.paid | invoice.paid                             | all and also charge.failed, payout.paid |
+
+  Scenario: A key that may read and not write leaves the missing event to be added by hand
+    Given the control plane bills through Stripe
+    And Stripe has an enabled endpoint at {webhook} sending all but invoice.paid
+    And Stripe lets the key change no endpoint
+    When the control plane checks which events Stripe sends
+    Then its log says of Stripe "Stripe's webhook endpoint at {webhook} does not send invoice.paid, which Weft acts on, and the key in WEFT_STRIPE_SECRET_KEY may not add what is missing: add it in Stripe's Dashboard, or give the key 'Webhook Endpoints, Event Destinations: Write' there and Weft adds it"
+    And Stripe's endpoint at {webhook} sends all but invoice.paid
+    And I can run `weft billing checkout`
+
+  Scenario: Stripe stops answering before it said whether the missing event was added
+    Given the control plane bills through Stripe
+    And Stripe has an enabled endpoint at {webhook} sending all but invoice.paid
+    And Stripe stops answering once it listed its endpoints
+    When the control plane checks which events Stripe sends
+    Then its log says of Stripe "Stripe's webhook endpoint at {webhook} did not send invoice.paid, which Weft acts on. Stripe could not be reached as Weft added what was missing, so it is not known whether it was added: Weft looks again in ten minutes"
+    When Stripe answers again
+    And the control plane checks which events Stripe sends
+    Then its log says of Stripe "Stripe's webhook endpoint at {webhook} did not send invoice.paid, which Weft acts on: Weft added what was missing"
+    And Stripe's endpoint at {webhook} sends all

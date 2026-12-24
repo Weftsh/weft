@@ -18,7 +18,7 @@ import { APP_STATUS, appNote, movingOver, runsOn } from "./app-words.ts";
 import { CommitOnRow } from "./commit-on-row.tsx";
 import { later } from "./later.tsx";
 import { LiveUrl } from "./live-url.tsx";
-import { Coming, Old, useUnanswered } from "./old-answer.tsx";
+import { Coming, isOld, Old, useUnanswered } from "./old-answer.tsx";
 import { PrivateAddress } from "./private-address.tsx";
 import { Reveal } from "./reveal.tsx";
 import { servesAt } from "./serves-at.ts";
@@ -107,6 +107,8 @@ interface RowProps {
   /** The project's name. */
   readonly name: string;
   readonly deployment: Deployment;
+  /** When the list was read, once it is old. */
+  readonly oldSince: number | undefined;
   /** The address that serves it, if one does. */
   readonly address?: string;
   /** Whether that address is a private project's, which only the projects in its networks reach (decision 0167). */
@@ -127,7 +129,7 @@ interface RowProps {
   };
 }
 
-function Row({ name, deployment, address, isPrivate, openBuildAtFirst, over, jobs, move }: RowProps) {
+function Row({ name, deployment, oldSince, address, isPrivate, openBuildAtFirst, over, jobs, move }: RowProps) {
   const building = deployment.status === "building";
   const finished = deployment.status === "ready" || deployment.status === "failed";
   const [runDetails, setRunDetails] = useState(false);
@@ -182,7 +184,12 @@ function Row({ name, deployment, address, isPrivate, openBuildAtFirst, over, job
         ) : null}
         {/* Live timeline on an active build; finished rows keep a single Run details disclosure into the steps. */}
         {building ? (
-          <DeployRunTimeline name={name} deployment={deployment} onOpenLogs={() => openBuildOutput.current?.()} />
+          <DeployRunTimeline
+            name={name}
+            deployment={deployment}
+            oldSince={oldSince}
+            onOpenLogs={() => openBuildOutput.current?.()}
+          />
         ) : null}
         {finished ? (
           <details className="text-sm" onToggle={(event) => setRunDetails(event.currentTarget.open)}>
@@ -192,6 +199,7 @@ function Row({ name, deployment, address, isPrivate, openBuildAtFirst, over, job
                 <DeployRunTimeline
                   name={name}
                   deployment={deployment}
+                  oldSince={oldSince}
                   collapsible={false}
                   onOpenLogs={() => openBuildOutput.current?.()}
                 />
@@ -332,6 +340,7 @@ export function Deployments({ project, onProductionMoved }: { project: Project; 
               key={deployment.id}
               name={name}
               deployment={deployment}
+              oldSince={isOld(going) ? going.at : undefined}
               address={addresses.get(deployment.id)}
               isPrivate={project.private}
               openBuildAtFirst={

@@ -49,6 +49,8 @@ pub enum Removal {
 /// - `is_named` says whether `account` is the person a project's policy means by its login: the first to ask, from
 ///   then on; `forget_named` forgets who that was, as the policy stops naming them.
 /// - `session` and `token` find what was kept under a digest, or nothing.
+/// - `session_with_teams` is `session` with the `memberships` of the account it is of, both as they stand at one moment:
+///   the sign-in check of every request of a browser, so it is one read.
 /// - `tokens` lists a team's tokens by id, and `revoke_token` forgets one of them; another team's are never
 ///   listed or revoked.
 pub trait AccountStore: Send + Sync {
@@ -106,6 +108,11 @@ pub trait AccountStore: Send + Sync {
         &self,
         digest: &str,
     ) -> impl Future<Output = Result<Option<SignedIn>, AccountStoreError>> + Send;
+
+    fn session_with_teams(
+        &self,
+        digest: &str,
+    ) -> impl Future<Output = Result<Option<(SignedIn, Vec<Membership>)>, AccountStoreError>> + Send;
 
     /// Ends a session (signing out): its cookie stops working at once. Ending one that is not there is fine.
     fn end_session(&self, digest: &str) -> impl Future<Output = Result<(), AccountStoreError>> + Send;

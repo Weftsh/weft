@@ -89,12 +89,21 @@ not before the push (decision 0250).
   code, and does not count as CI. It takes seconds.
 - Beside CI on a pull request also `cla.yml`, a two-minute job that reads no code: whether the author signed `CLA.md`
   (decision 0110), and, for a change to what the build compiles with (a manifest, `Cargo.lock`, the toolchain,
-  `.cargo/`), `build-time.yml`: two clean builds, about eight minutes (decision 0163). On `main`, `deploy-build.yml`
-  builds what weft.sh runs beside CI, and `deploy.yml` ships it once CI is green (decision 0215).
+  `.cargo/`), `build-time.yml`: two clean builds, about eight minutes (decision 0163). For a change to the scripts or
+  `xtask/` also `mac.yml`: the static checks and `xtask`'s tests with a Mac's own bash, Python and tools. It is no job of
+  `gates`, and a merge does not wait for a Mac that never comes: red counts only from one that ran. On `main`,
+  `deploy-build.yml` builds what weft.sh runs beside CI, and `deploy.yml` ships it once CI is green (decision 0215).
 - Deploying and releasing hold keys, so they follow rules of their own, all held by `cargo xtask check`: an action is
   named by its commit, a checkout keeps no token, a secret goes to the one step that uses it, and no job that can reach
   a key runs a dependency's code or restores a cache. A change to a workflow says in its commit how long it takes on
   GitHub, before and after.
+- An action of ours (`.github/actions/<name>`, `walk` for one) is held to what a workflow's steps are: actions named by
+  their commit, checkouts that keep no token, `bash` with `pipefail` (each `run` says `shell: bash`, as an action has no
+  `defaults:`), no line that loses a failure, releases that come from a cache first, pnpm from `web/`, no bash script
+  started with `sh`. `$(gh ...)`, `pkill -f` and Semgrep's rule for expressions in a script are looked for in both,
+  since each check that reads steps picks its files with `holds_steps` (`xtask/src/workflows.rs`). An action that is not
+  there is refused, and so is any in a workflow that ships, whose rules read its own steps alone
+  (`xtask/src/workflows_actions.rs`).
 - Coverage measures only the gated crates a change has files of, in a leg of its own, in place of their plain test run.
 - Only what a change affects runs (`cargo xtask ci --base <commit>`, see "Quality gates"). The base is the
   pull request's base, or the newest commit on `main` whose run passed, so the changes of a run cancelled by the
@@ -118,6 +127,8 @@ not before the push (decision 0250).
   download stopped a deploy (#628). `cargo xtask check` holds every such download to it (`xtask/src/workflows_downloads.rs`).
   Never build with the runner's floating stable: see "Known fixes".
 - No scheduled workflow without the maintainer's agreement, which the heavy suites have (decision 0243). A new one goes
-  to `workflow_dispatch` first. `factory-restarts.yml` has a schedule at once: decision 0255 says why.
+  to `workflow_dispatch` first, and keeps it: `cargo xtask check` refuses a `schedule` without one
+  (`xtask/src/workflows_triggers.rs`), because GitHub starts a schedule hours late or not at all.
+  `factory-restarts.yml` had a schedule at once (decision 0255), and that was not enough (decision 0260).
 - GitHub bills each job rounded up to a whole minute, so the target is every run under one minute. A change
   that adds more than 30 seconds to a warm run says why in its commit message.

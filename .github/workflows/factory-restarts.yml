@@ -2,18 +2,28 @@
 # script says what it leaves alone. It goes by what GitHub says at that moment and keeps nothing, so a run that is late,
 # skipped or cut off costs only time.
 #
-# It may write labels, so it runs `main`'s copy of the script and checks out no pull request. The script asks GitHub's
-# API, and hands `gh` what it was told as arguments of their own, never through a shell.
+# It starts whenever a CI run ends, of any branch and with any result, because GitHub's schedule alone came once in its
+# first four hours (decision 0260). By hand, at any time:
+#   gh api -X POST repos/Weftsh/weft/actions/workflows/factory-restarts.yml/dispatches -f ref=main
+#
+# It may write labels, so however it was started it runs `main`'s copy of the script, checks out no pull request and reads
+# nothing of the run that started it. The script asks GitHub's API, and hands `gh` what it was told as arguments of their
+# own, never through a shell.
 name: Factory restarts
 
 on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+  workflow_dispatch:
+  # For the hours in which no CI runs. It comes late, or not at all.
   schedule:
     # Not at the full hour, when GitHub starts everybody's.
     - cron: "4-59/10 * * * *"
 
 permissions: {}
 
-# One at a time: specs/tla/FactoryRestarts.tla takes that as given.
+# One at a time, whatever started it: specs/tla/FactoryRestarts.tla takes that as given.
 concurrency:
   group: factory-restarts
 
@@ -24,8 +34,8 @@ defaults:
 
 jobs:
   again:
-    # A fork has no factory.
-    if: github.repository == 'Weftsh/weft'
+    # A fork has no factory. By hand it runs from main alone: another branch may hold an older copy of this file.
+    if: github.repository == 'Weftsh/weft' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     # Shorter than the ten minutes a lock of the script counts.
     timeout-minutes: 5

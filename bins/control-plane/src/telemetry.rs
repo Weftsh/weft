@@ -3,7 +3,8 @@
 //! control plane stamps each line), no colour, and a line the output refuses is dropped, since the formatter would
 //! say so with `eprintln!`, which panics once the disk is full (CLAUDE.md, "Known fixes"). A telemetry event (target
 //! `weft::telemetry`) is a line too, and, where the operator set a PostHog key, product analytics under its project's
-//! team (decision 0028): the layer here hands each to a loop that looks the team up and sends it.
+//! team (decision 0028): the layer here hands each to a loop that looks the team up and sends it. Weft's own lines go
+//! to the operator's PostHog project too where they turned that on: `posthog_logs.rs`.
 
 use std::collections::BTreeMap;
 use std::fmt::Debug;
@@ -19,6 +20,7 @@ use weft_domain::{ProjectId, TeamId};
 use weft_ports::ProjectStore;
 
 use crate::loops::Loops;
+use crate::posthog_logs::Switch;
 use crate::state::{AppState, Stores};
 
 /// How many telemetry events may wait for the loop; past that, while product analytics lag, new ones are dropped.
@@ -36,18 +38,20 @@ pub struct Told {
 #[derive(Debug)]
 pub struct Events(mpsc::Receiver<Told>);
 
-/// Makes the subscriber every line and telemetry event goes through the process's own, and hands back its events.
+/// Makes the subscriber every line and telemetry event goes through the process's own, and hands back its events and
+/// what has its lines sent to PostHog.
 ///
 /// # Errors
 /// When the process already has a subscriber of its own.
-pub fn init() -> Result<Events, tracing::subscriber::SetGlobalDefaultError> {
-    let (subscriber, events) = subscriber();
+pub fn init() -> Result<(Events, Switch), tracing::subscriber::SetGlobalDefaultError> {
+    let (subscriber, events, logs) = subscriber();
     tracing::subscriber::set_global_default(subscriber)?;
-    Ok(events)
+    Ok((events, logs))
 }
 
-/// The control plane's lines and its telemetry layer, and the events that layer passes on.
-pub fn subscriber() -> (impl Subscriber + Send + Sync, Events) {
+/// The control plane's lines and its telemetry layer, the events that layer passes on, and the switch of the layer that
+/// keeps lines for PostHog, which is off.
+pub fn subscriber() -> (impl Subscriber + Send + Sync, Events, Switch) {
     let (sender, receiver) = mpsc::channel(WAITING);
     let lines = tracing_subscriber::fmt::layer()
         .without_time()
@@ -55,8 +59,10 @@ pub fn subscriber() -> (impl Subscriber + Send + Sync, Events) {
         .with_target(false)
         .with_writer(std::io::stderr)
         .log_internal_errors(false);
-    let subscriber = tracing_subscriber::registry().with(lines).with(PassOn(sender)).with(said());
-    (subscriber, Events(receiver))
+    let logs = Switch::default();
+    let subscriber =
+        tracing_subscriber::registry().with(lines).with(PassOn(sender)).with(logs.clone()).with(said());
+    (subscriber, Events(receiver), logs)
 }
 
 /// Weft's own lines from `info`; the libraries' (hyper's, sqlx's) from `warn`, so their tracing stays quiet.

@@ -7,7 +7,7 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 use weft_domain::AppLimits;
-use weft_ports::{ProcessCalls, ProcessSpec, ProcessStatus, Usage};
+use weft_ports::{MemoryStops, ProcessCalls, ProcessSpec, ProcessStatus, Usage};
 
 /// The most a request or an answer may be: an app's variables, with room to spare.
 pub(crate) const MOST_BYTES: u64 = 4 * 1024 * 1024;
@@ -30,6 +30,8 @@ pub(crate) enum Request {
     /// What the output it keeps of the process takes of the disk (decision 0185).
     OutputBytes(String),
     Usage(String),
+    /// How often something of the process was stopped for memory.
+    MemoryStops(String),
     Pids(String),
     /// Whether the process listens on its port inside the network made for it (decision 0166).
     Listening(String),
@@ -53,6 +55,7 @@ pub(crate) enum Answer {
     },
     OutputBytes(Option<u64>),
     Usage(Option<(u64, u64)>),
+    MemoryStops(Option<Stops>),
     Pids(Option<Vec<u32>>),
     Listening(Option<bool>),
 }
@@ -77,6 +80,14 @@ pub(crate) struct Spec {
 pub(crate) struct Calls {
     pub(crate) port: u16,
     pub(crate) hosts: PathBuf,
+}
+
+/// `MemoryStops` on the wire.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+pub(crate) struct Stops {
+    pub(crate) stopped: u64,
+    pub(crate) at_limit: u64,
+    pub(crate) limit_mb: u64,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
@@ -154,6 +165,11 @@ impl Status {
 
 pub(crate) fn usage(usage: Option<Usage>) -> Answer {
     Answer::Usage(usage.map(|u| (u.cpu_ms, u.memory_mb)))
+}
+
+pub(crate) fn memory_stops(stops: Option<MemoryStops>) -> Answer {
+    let wire = |s: MemoryStops| Stops { stopped: s.stopped, at_limit: s.at_limit, limit_mb: s.limit_mb };
+    Answer::MemoryStops(stops.map(wire))
 }
 
 /// Writes `message` as one line.

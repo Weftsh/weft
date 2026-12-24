@@ -1,0 +1,98 @@
+# What a person on a Mac runs, with what a Mac comes with: `cargo xtask check` and the tests of xtask, which run those of
+# the scripts in tools/ (issue 577). Bash 3.2, Python 3.9 and BSD's tools differ from a Linux runner's in more ways than a
+# list of refused words would hold, so the scripts are run by the Mac's own.
+#
+# Not a job of ci.yml, whose every job `gates` waits for: a Mac runner once came after 16 minutes (run 50930661479).
+name: Mac
+
+on:
+  pull_request:
+    paths:
+      - "tools/**"
+      - "xtask/**"
+      - "install/**"
+      - ".github/deploy/**"
+      - ".githooks/**"
+      - ".github/workflows/mac.yml"
+  # By hand: gh api -X POST repos/Weftsh/weft/actions/workflows/mac.yml/dispatches -f ref=<branch>
+  workflow_dispatch:
+
+concurrency:
+  group: mac-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+# `bash -eo pipefail`: a step fails when any part of a pipe does, not only its last (decision 0215).
+defaults:
+  run:
+    shell: bash
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+
+jobs:
+  # The factory's merge.py and brief.py know it by this name: one that no Mac took yet, or that GitHub gave up on after
+  # fifteen minutes ("not acquired by Runner", five times of six on 2026-12-24), holds up no merge. One that ran counts.
+  mac:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    env:
+      CADDY_SHA256: 5cefeedec33aa732f3e04c2640c0c053afd7cf702d7e2afd1daa11f0595bfece
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - name: The Mac's own bash and Python, ahead of the newer ones a runner has
+        run: printf '%s\n' /usr/bin /bin >> "$GITHUB_PATH"
+      - name: What the scripts are run with
+        run: |
+          sw_vers
+          type -P bash python3 awk sed git openssl
+          bash --version | sed -n 1p | grep -F 'version 3.2.'
+          python3 --version | grep -F 'Python 3.9.'
+      - name: The Caddy that ci.yml takes
+        run: |
+          caddy=$(sed -n 's/^ *CADDY: //p' .github/workflows/ci.yml)
+          echo "CADDY=$caddy" >> "$GITHUB_ENV"
+      - id: caddy
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ runner.temp }}/caddy.tar.gz
+          key: caddy-mac-${{ env.CADDY }}
+      - if: steps.caddy.outputs.cache-hit != 'true'
+        name: Caddy's archive
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/caddy.tar.gz" \
+            "https://github.com/caddyserver/caddy/releases/download/v$CADDY/caddy_${CADDY}_mac_arm64.tar.gz"
+      - name: Caddy
+        run: |
+          echo "$CADDY_SHA256  $RUNNER_TEMP/caddy.tar.gz" | shasum -a 256 -c -
+          mkdir -p "$RUNNER_TEMP/caddy"
+          tar -xzf "$RUNNER_TEMP/caddy.tar.gz" -C "$RUNNER_TEMP/caddy" caddy
+          "$RUNNER_TEMP/caddy/caddy" version
+          echo "$RUNNER_TEMP/caddy" >> "$GITHUB_PATH"
+      # The program by both its names: a cache is found by its key and its paths as written, and ci.yml's, which holds
+      # Linux's program, has the same key. One path alone would give each the other's.
+      - id: tools
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            ~/.cargo/bin/cargo-nextest
+            /Users/runner/.cargo/bin/cargo-nextest
+          key: tools-cargo-nextest@0.9.154
+      - if: steps.tools.outputs.cache-hit != 'true'
+        uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
+        with:
+          tool: cargo-nextest@0.9.154
+      - name: cargo xtask check
+        run: cargo xtask check
+      # With what a test says that passed: one that is not run on a Mac says so there.
+      - name: The tests of xtask
+        if: ${{ !cancelled() }}
+        run: cargo nextest run -p xtask --locked --no-fail-fast --success-output immediate

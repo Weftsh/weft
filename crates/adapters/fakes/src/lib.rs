@@ -69,6 +69,7 @@ mod servers;
 mod share_links;
 mod signatures;
 mod spreads;
+mod ssh_installs;
 mod ssh_keys;
 mod storage;
 mod stripe_events;

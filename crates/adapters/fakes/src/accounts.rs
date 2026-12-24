@@ -223,6 +223,18 @@ impl AccountStore for MemoryAccounts {
         Ok(lock(&self.sessions).get(digest).cloned())
     }
 
+    async fn session_with_teams(
+        &self,
+        digest: &str,
+    ) -> Result<Option<(SignedIn, Vec<Membership>)>, AccountStoreError> {
+        self.reached()?;
+        self.read(AccountRead::Session)?;
+        self.read(AccountRead::Memberships)?;
+        let sessions = lock(&self.sessions);
+        let Some(session) = sessions.get(digest) else { return Ok(None) };
+        Ok(Some((session.clone(), on_teams(&lock(&self.members), &session.user.account()))))
+    }
+
     async fn end_session(&self, digest: &str) -> Result<(), AccountStoreError> {
         self.reached()?;
         lock(&self.sessions).remove(digest);

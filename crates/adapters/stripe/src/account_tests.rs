@@ -25,8 +25,8 @@ use std::time::{Duration, Instant};
 use serde_json::Value;
 use weft_domain::{PriceTiers, TeamId};
 use weft_ports::{
-    BillingEndpoint, BillingError, BillingEvents, BillingEventsError, BillingProvider, CheckoutSession,
-    NewCheckout, Subscription,
+    BalanceCredit, BillingEndpoint, BillingError, BillingEvents, BillingEventsError, BillingProvider,
+    CheckoutSession, NewCheckout, Subscription,
 };
 use weft_testkit::billing_events::EndpointsHost;
 use weft_testkit::billing_provider::StripeHost;
@@ -172,6 +172,9 @@ impl BillingProvider for Account {
         description: &str,
     ) -> Result<String, BillingError> {
         self.stripe.credit_balance(customer, cents, key, description).await
+    }
+    async fn credits(&self, customer: &str) -> Result<Vec<BalanceCredit>, BillingError> {
+        self.stripe.credits(customer).await
     }
 }
 

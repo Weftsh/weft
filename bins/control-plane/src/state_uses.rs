@@ -218,15 +218,31 @@ impl<S: Stores> AppState<S> {
         }
     }
 
-    pub fn install<'a>(&'a self, ssh: &'a Ssh<'a, S>) -> Install<'a, S::Servers, dyn Sealer, Ssh<'a, S>> {
-        Install { store: &self.servers, sealer: &*self.sealer, shell: ssh }
+    pub fn install<'a>(
+        &'a self,
+        ssh: &'a Ssh<'a, S>,
+    ) -> Install<'a, S::Servers, S::Servers, dyn Sealer, Ssh<'a, S>, dyn Clock> {
+        Install {
+            store: &self.servers,
+            installs: &self.servers,
+            sealer: &*self.sealer,
+            shell: ssh,
+            clock: &*self.clock,
+        }
     }
 
     pub fn ssh_key<'a>(
         &'a self,
         ssh: &'a Ssh<'a, S>,
-    ) -> SshKey<'a, S::Servers, dyn SshKeys, dyn Sealer, Ssh<'a, S>> {
-        SshKey { store: &self.servers, keys: &*self.ssh_keys, sealer: &*self.sealer, shell: ssh }
+    ) -> SshKey<'a, S::Servers, dyn SshKeys, dyn Sealer, Ssh<'a, S>, impl Fn() -> u64 + Send + Sync + 'a>
+    {
+        SshKey {
+            store: &self.servers,
+            keys: &*self.ssh_keys,
+            sealer: &*self.sealer,
+            shell: ssh,
+            stamp: || crate::install_stamp::install_stamp(self.clock.now()),
+        }
     }
 
     pub fn removal<'a>(&'a self, ssh: &'a Ssh<'a, S>) -> Removal<'a, S::Servers, dyn Sealer, Ssh<'a, S>> {

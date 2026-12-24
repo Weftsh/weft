@@ -15,6 +15,7 @@ function walked(mode, walks) {
   fs.copyFileSync(path.join(import.meta.dirname, "../walk.sh"), path.join(at, "tools/walk.sh"));
   fs.copyFileSync(path.join(import.meta.dirname, "as-caller.sh"), path.join(walk, "as-caller.sh"));
   fs.writeFileSync(path.join(walk, "walked.sh"), ""); // It builds first and writes down last: walked.test.mjs.
+  fs.writeFileSync(path.join(walk, "needs.sh"), ""); // It looks at the machine: below.
   for (const tests of ["recorded", "shop"]) fs.writeFileSync(path.join(walk, `${tests}.test.mjs`), "");
   fs.writeFileSync(path.join(walk, "recorded/shop.txt"), "before\n");
   fs.writeFileSync(path.join(walk, "run.sh"), `#!/bin/bash\nmkdir -p "$2/norm" "$2/said"\n${walks}\n`, { mode: 0o755 });
@@ -51,6 +52,116 @@ test("a walk's verdict is its steps': what was recorded neither fails it nor is 
 });
 
 const here = import.meta.dirname;
+const root = path.join(here, "../..");
+const [SINCE, INSTALL] = ["crates/adapters/runc/src/network_version.rs", "crates/application/src/install_pasta_keepalive.rs"];
+const since = Number(/const SINCE: u32 = (\d+);/.exec(fs.readFileSync(path.join(root, SINCE), "utf8"))[1]);
+// Ubuntu 24.04's own, as its package is called and as it says itself.
+const OLD = ["pasta 0.0~git20240220.1e6f92b-1", "pasta unknown version"];
+/**
+ * The real `tools/walk.sh steps` on a machine made of stand-ins, which has all a walk takes: `programs` are put on its
+ * path in place of its own (`null`: there is none), `env` in what the caller hands over, as sudo leaves it: with neither
+ * NODE_PATH nor the browsers' folder. `said` ends in what the walk itself was handed, where it was reached.
+ */
+function on({ programs = {}, env = {}, edit = {} } = {}) {
+  const at = fs.mkdtempSync(path.join(os.tmpdir(), "weft-needs-"));
+  const put = (file, text) => { fs.mkdirSync(path.dirname(path.join(at, file)), { recursive: true }); fs.writeFileSync(path.join(at, file), text, { mode: 0o755 }); };
+  for (const file of ["tools/walk.sh", SINCE, INSTALL]) put(file, (edit[file] ?? String)(fs.readFileSync(path.join(root, file), "utf8")));
+  for (const file of fs.readdirSync(here).filter((name) => /\.(sh|mjs)$/.test(name) && !name.endsWith(".test.mjs"))) put(`tools/walk/${file}`, fs.readFileSync(path.join(here, file)));
+  put("tools/walk/shop.test.mjs", 'import fs from "node:fs"; fs.writeFileSync("tested", "");');
+  put("tools/walk/run.sh", '#!/bin/bash\necho "walked with NODE_PATH=$NODE_PATH PLAYWRIGHT_BROWSERS_PATH=${PLAYWRIGHT_BROWSERS_PATH:-}"\n');
+  // Playwright's stand-in, among the machine's own packages: it starts what is in the browsers' folder, or what it is given.
+  put("packages/playwright/index.js", `const fs = require("node:fs");
+exports.chromium = { launch: async ({ executablePath: named = process.env.PLAYWRIGHT_BROWSERS_PATH + "/chromium-1/chrome" }) => {
+  if (!fs.existsSync(named)) throw new Error("browserType.launch: Executable doesn't exist at " + named + "\\nmore of it");
+  fs.appendFileSync(${JSON.stringify(path.join(at, "started"))}, named + "\\n");
+  return { isConnected: () => true, close: async () => fs.appendFileSync(${JSON.stringify(path.join(at, "started"))}, "closed\\n") };
+} };`);
+  put("home/.cache/ms-playwright/chromium-1/chrome", "");
+  for (const name of ["initdb", "pg_ctl"]) put(`postgres/${name}`, "#!/bin/sh\n");
+  const machine = { npm: `echo ${at}/packages`, pasta: `echo "pasta 0.0~git${since}.238c69f-1"`, runc: ":", buildah: ":", ...programs };
+  for (const [name, does] of Object.entries(machine)) if (does !== null) put(`path/${name}`, `#!/bin/sh\n${does}\n`);
+  // Of this machine's own programs, those alone that the scripts themselves are written with.
+  for (const name of ["bash", "sh", "basename", "cut", "dirname", "getent", "head", "ls", "sed", "sort", "tail"]) {
+    const found = spawnSync("sh", ["-c", `command -v ${name}`], { encoding: "utf8" }).stdout.trim();
+    if (found && !(name in programs)) fs.symlinkSync(found, path.join(at, "path", name));
+  }
+  fs.symlinkSync(process.execPath, path.join(at, "path/node"));
+  const handed = { PATH: path.join(at, "path"), HOME: path.join(at, "home"), WALK_ONLY: "shop", WEFT_POSTGRES_BIN: path.join(at, "postgres") };
+  for (const [name, value] of Object.entries(env)) handed[name] = value.replace("<at>", at);
+  const ran = spawnSync("bash", [path.join(at, "tools/walk.sh"), "steps"], { cwd: at, encoding: "utf8", env: handed });
+  const [started, tested] = [fs.existsSync(path.join(at, "started")) ? fs.readFileSync(path.join(at, "started"), "utf8") : "", fs.existsSync(path.join(at, "tested"))];
+  fs.rmSync(at, { recursive: true, force: true });
+  const short = (text) => text.replaceAll(at, "<at>");
+  return { code: ran.status, said: short(ran.stdout + ran.stderr), started: short(started), tested };
+}
+/** That a walk on such a machine ends before it began, saying each of `why`. */
+function refused(machine, ...why) {
+  const { code, said, tested } = on(machine);
+  assert.equal(code, 2, said);
+  assert.ok(!tested && !/walked with/.test(said), said);
+  for (const one of why) assert.match(said, one);
+  return said;
+}
+
+test("what sudo does not hand on reaches the walk, which starts its browser once and closes it", () => {
+  const { code, said, started } = on();
+  assert.equal(code, 0, said);
+  assert.equal(said, "walked with NODE_PATH=<at>/packages PLAYWRIGHT_BROWSERS_PATH=<at>/home/.cache/ms-playwright\n");
+  assert.equal(started, "<at>/home/.cache/ms-playwright/chromium-1/chrome\nclosed\n");
+});
+
+test("a machine without getent, as a Mac, says nothing of it", () => {
+  const { code, said } = on({ programs: { getent: null } });
+  assert.equal(code, 0, said);
+  assert.equal(said, "walked with NODE_PATH=<at>/packages PLAYWRIGHT_BROWSERS_PATH=<at>/home/.cache/ms-playwright\n");
+});
+
+test("what the caller did hand over is what counts, a browser named by CHROME_PATH too", () => {
+  const theirs = on({ env: { NODE_PATH: "<at>/packages:/theirs", PLAYWRIGHT_BROWSERS_PATH: "<at>/none", CHROME_PATH: "<at>/postgres/initdb" } });
+  assert.equal(theirs.said, "walked with NODE_PATH=<at>/packages:/theirs PLAYWRIGHT_BROWSERS_PATH=<at>/none\n");
+  assert.equal(theirs.started, "<at>/postgres/initdb\nclosed\n");
+  assert.equal(on({ env: { CHROME_PATH: "<at>/postgres/initdb" } }).started, "<at>/postgres/initdb\nclosed\n", "no folder is looked for in its place");
+});
+
+test("a walk with no browser to be had says why, and how to name one, before its own tests", () => {
+  const said = refused({ env: { PLAYWRIGHT_BROWSERS_PATH: "<at>/none" } }, /Executable doesn't exist at <at>\/none/, /CHROME_PATH=/, /PLAYWRIGHT_BROWSERS_PATH=/);
+  assert.doesNotMatch(said, /more of it/, "the first line of why");
+  refused({ programs: { npm: "exit 1" } }, /Cannot find module 'playwright'/, /NODE_PATH=/);
+});
+
+test("a pasta older than Weft needs, or none, is refused with the command that installs the one a server gets", () => {
+  const mended = /sudo tools\/walk\/needs\.sh pasta/;
+  for (const old of OLD) refused({ programs: { pasta: `echo "${old}"` } }, new RegExp(old.replaceAll(".", "\\.")), new RegExp(`git${since} or later`), mended);
+  refused({ programs: { pasta: null } }, /no pasta/, mended);
+  // The oldest that will do is said in one place alone.
+  refused({ edit: { [SINCE]: (code) => code.replace(`SINCE: u32 = ${since}`, `SINCE: u32 = ${since + 1}`) } }, new RegExp(`git${since + 1} or later`), mended);
+  refused({ edit: { [SINCE]: (code) => code.replace("const SINCE", "const OLDEST") } }, /network_version\.rs no longer says/);
+});
+
+test("the install's own lines, marked or named another way, are refused by the file they are no longer in", () => {
+  const others = [["keepalive: begin", "keep-alive: begin"], ["keepalive: end", "keep-alive: end"], ["pasta_says()", "pasta_said()"]];
+  for (const [was, is] of others) {
+    const said = refused({ edit: { [INSTALL]: (code) => code.replace(was, is) } }, /install_pasta_keepalive\.rs no longer has/);
+    assert.equal(said.trim().split("\n").length, 1, said);
+  }
+});
+
+test("a pasta that says nothing through a pipe, as Debian 13's, is judged by its package", () => {
+  const debian = (version) => ({ programs: { pasta: ":", "dpkg-query": `[ "$*" = '-W -f \${Version} passt' ] && printf %s ${version}` } });
+  const { code, said } = on(debian("0.0~git20250503.587980c-2"));
+  assert.equal(code, 0, said);
+  refused(debian("0.0~git20240220.1e6f92b-1"), /git20240220/);
+  refused({ programs: { pasta: ":", "dpkg-query": "exit 1" } }, /no known version/);
+});
+
+test("a machine without runc, buildah or Postgres hears of each, and of all it lacks at once", () => {
+  const none = { WEFT_POSTGRES_BIN: "<at>/none" };
+  refused({ programs: { runc: null } }, /no runc.*apt-get install -y runc/);
+  refused({ programs: { buildah: null } }, /no buildah.*apt-get install -y buildah/);
+  refused({ env: none }, /no Postgres.*<at>\/none.*apt-get install -y postgresql/);
+  refused({ programs: { runc: null, buildah: null, pasta: null }, env: none }, /no runc/, /no buildah/, /no Postgres/, /no pasta/);
+});
+
 /** The real run.sh, asked for `only` of a tree with nothing built in it: it says what it lacks before it starts anything. */
 function asked(only) {
   const at = fs.mkdtempSync(path.join(os.tmpdir(), "weft-asked-"));

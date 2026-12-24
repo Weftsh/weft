@@ -169,6 +169,8 @@ impl<'a> Team<'a> {
             key: Some(ConnectionKey { public_key, sealed_key: b"sealed".to_vec() }),
             host_key: None,
             created_at: NOW,
+            keep_key: true,
+            key_mark: 0,
         };
         self.state.servers.connect(connection, None).await.unwrap().unwrap();
     }
