@@ -3,11 +3,13 @@
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::tcp::{OwnedReadHalf, OwnedWriteHalf};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::watch;
+use tokio::time::timeout;
 
 /// The one start-up message each connection sends, by its protocol number; what comes before it only asks for encryption.
 const STARTUP: i32 = 3 << 16;
@@ -45,6 +47,15 @@ impl Counted {
     }
 }
 
+/// Where the connections are, from the relay's start on: `take` leaves it as it is.
+#[derive(Debug, Default)]
+struct Lent {
+    /// How many connections a caller has.
+    out: usize,
+    /// The pings of those that no caller had.
+    unused: usize,
+}
+
 /// What one connection sent since it last waited, and the statements it has prepared.
 struct Connection {
     statements: HashMap<Vec<u8>, String>,
@@ -53,13 +64,12 @@ struct Connection {
     opening: u8,
     /// The pings it is given back with that are still to come, none while no caller has it.
     owed: u8,
-    /// How many connections a caller has.
-    all_out: watch::Sender<usize>,
+    lent: watch::Sender<Lent>,
 }
 
 impl Connection {
-    fn new(all_out: watch::Sender<usize>) -> Self {
-        Self { statements: HashMap::new(), said: None, opening: 2, owed: 0, all_out }
+    fn new(lent: watch::Sender<Lent>) -> Self {
+        Self { statements: HashMap::new(), said: None, opening: 2, owed: 0, lent }
     }
 
     fn trip(&mut self, trip: Trip, counted: &mut Counted) {
@@ -71,19 +81,18 @@ impl Connection {
         }
         counted.trips.push(trip);
         if std::mem::replace(&mut self.owed, GIVEN_BACK_WITH) == 0 {
-            self.all_out.send_modify(|out| *out += 1);
+            self.lent.send_modify(|lent| lent.out += 1);
         }
     }
 
     fn ping(&mut self, counted: &mut Counted) {
         counted.pings += 1;
-        if self.owed == 0 {
-            return;
-        }
-        self.owed -= 1;
-        if self.owed == 0 {
-            self.all_out.send_modify(|out| *out -= 1);
-        }
+        self.lent.send_modify(|lent| match self.owed {
+            0 => lent.unused += 1,
+            1 => lent.out -= 1,
+            _ => {}
+        });
+        self.owed = self.owed.saturating_sub(1);
     }
 
     /// One message of the control plane's, counted once it is the one that has Postgres answer. A `Flush` would too, and
@@ -134,7 +143,7 @@ pub(super) struct Relay {
     /// The database's address through the relay.
     pub(super) url: String,
     counted: Arc<Mutex<Counted>>,
-    out: watch::Receiver<usize>,
+    lent: watch::Receiver<Lent>,
 }
 
 impl Relay {
@@ -145,8 +154,8 @@ impl Relay {
         let here = listener.local_addr().unwrap();
         let counted = Arc::<Mutex<Counted>>::default();
         let url = format!("postgres://{}@{here}/{}?sslmode=disable", place.user, place.database);
-        let (all_out, out) = watch::channel(0);
-        let relay = Self { url, counted: Arc::clone(&counted), out };
+        let (lends, lent) = watch::channel(Lent::default());
+        let relay = Self { url, counted: Arc::clone(&counted), lent };
         tokio::spawn(async move {
             while let Ok((theirs, _)) = listener.accept().await {
                 let postgres = TcpStream::connect(&place.server).await.unwrap();
@@ -154,7 +163,7 @@ impl Relay {
                     end.set_nodelay(true).unwrap();
                 }
                 let ((from, mut back), (mut answers, to)) = (theirs.into_split(), postgres.into_split());
-                tokio::spawn(pass_on(from, to, Arc::clone(&counted), Connection::new(all_out.clone())));
+                tokio::spawn(pass_on(from, to, Arc::clone(&counted), Connection::new(lends.clone())));
                 tokio::spawn(async move { tokio::io::copy(&mut answers, &mut back).await });
             }
         });
@@ -166,9 +175,13 @@ impl Relay {
         std::mem::take(&mut *self.counted.lock().unwrap())
     }
 
-    /// Waits until every connection that made a trip has been given back, with the pings that are part of it.
-    pub(super) async fn all_given_back(&self) {
-        self.out.clone().wait_for(|out| *out == 0).await.unwrap();
+    /// Waits until every connection that made a trip has been given back, with the pings that are part of it, and so has
+    /// each of the `kept` that the pool opens by itself. It gives those back once too, some of them only after the
+    /// stores are there and used: their pings are no call's.
+    pub(super) async fn all_given_back(&self, kept: u32) {
+        let at_the_start = kept as usize * usize::from(GIVEN_BACK_WITH);
+        let all = |lent: &Lent| lent.out == 0 && lent.unused >= at_the_start;
+        self.lent.clone().wait_for(all).await.unwrap();
     }
 }
 
@@ -287,6 +300,36 @@ pub(super) async fn new_database(what: &str) -> String {
 /// Runs `statement` on the database at `url`, as whoever looks after it would.
 pub(super) async fn run(url: &str, statement: &str) {
     Client::connect(url).await.send(&[(b'Q', &format!("{statement}\0"))]).await;
+}
+
+/// The second of two connections the pool keeps is given back only after a call had the first.
+#[tokio::test]
+async fn a_connection_the_pool_is_still_opening_is_waited_for() {
+    let relay = Relay::to(&new_database("kept").await).await;
+    let all_given_back = async || timeout(Duration::ZERO, relay.all_given_back(2)).await.is_ok();
+    let (mut first, mut second) = (Client::connect(&relay.url).await, Client::connect(&relay.url).await);
+    let opening = format!("\0{OPENING}\0\0\0");
+    let ten = "\0\0\0\0\0\x01\0\0\0\x0210\0\0";
+    for _ in 0..2 {
+        for client in [&mut first, &mut second] {
+            client.send(&[(b'P', &opening), (b'B', ten), (b'E', "\0\0\0\0\0"), (b'S', "")]).await;
+        }
+    }
+    let ping = [(b'S', "")];
+    for _ in 0..GIVEN_BACK_WITH {
+        first.send(&ping).await;
+    }
+    first.send(&[(b'Q', "SELECT 1\0")]).await;
+    for _ in 0..GIVEN_BACK_WITH {
+        first.send(&ping).await;
+    }
+    for _ in 0..GIVEN_BACK_WITH {
+        assert!(!all_given_back().await, "the second is not back yet");
+        second.send(&ping).await;
+    }
+    assert!(all_given_back().await);
+    second.send(&[(b'Q', "SELECT 1\0")]).await;
+    assert!(!all_given_back().await, "a call has the second");
 }
 
 /// Two statements prepared, one of them run three times, a transaction of one more, and two pings between them.

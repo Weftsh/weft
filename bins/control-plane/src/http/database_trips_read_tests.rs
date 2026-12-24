@@ -13,12 +13,13 @@ use super::relay::{GIVEN_BACK_WITH, Relay, Trip, new_database};
 async fn a_read_on_a_connection_just_used_waits_for_one_trip() {
     let relay = Relay::to(&new_database("read").await).await;
     let stores = PgStores::connect(&relay.url).await.unwrap();
+    let kept = stores.shares().kept();
     let team = TeamId::parse("team_shop").unwrap();
     for _ in 0..MOST_CALLS {
-        relay.all_given_back().await;
+        relay.all_given_back(kept).await;
         relay.take();
         stores.billing(&team).await.unwrap();
-        relay.all_given_back().await;
+        relay.all_given_back(kept).await;
         let made = relay.take();
         if !made.prepares() {
             assert!(matches!(made.trips.as_slice(), [Trip::Ran(_)]), "{made:?}");
