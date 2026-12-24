@@ -11,6 +11,7 @@ import { PAGES } from "./src/content";
 
 const executablePath = process.env.CHROME_PATH || undefined;
 const TOOLS_PORT = 4790;
+const TOOLS_DNS_PORT = 4791;
 const TOOLS_ORIGIN = `http://127.0.0.1:${TOOLS_PORT}`;
 process.env.WEFT_TOOLS_ORIGIN = TOOLS_ORIGIN;
 process.env.WEFT_SITE_TOOLS_TOKEN ??= randomBytes(32).toString("hex");
@@ -42,6 +43,8 @@ export default defineConfig({
         WEFT_TOKEN: process.env.WEFT_SITE_TOOLS_TOKEN,
         WEFT_LISTEN: `127.0.0.1:${TOOLS_PORT}`,
         WEFT_PUBLIC_URL: TOOLS_ORIGIN,
+        // It publishes its names, as weft.sh's does: the domain check says a CNAME only where one would resolve.
+        WEFT_DNS_LISTEN: `127.0.0.1:${TOOLS_DNS_PORT}`,
       },
     },
     {

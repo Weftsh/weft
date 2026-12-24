@@ -1,5 +1,7 @@
 //! HTTP checks for `POST /api/tools/domain-check`.
 
+use std::sync::atomic::Ordering;
+
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use http_body_util::BodyExt;
@@ -8,8 +10,11 @@ use tower::ServiceExt;
 use crate::http::router;
 use crate::http::tests::state;
 
-async fn post_json(body: &str) -> (StatusCode, serde_json::Value) {
-    let app = router(state());
+/// `body` posted to a control plane that publishes its names in DNS, or to one that does not.
+async fn post_json(body: &str, published: bool) -> (StatusCode, serde_json::Value) {
+    let state = state();
+    state.names_published.store(published, Ordering::Relaxed);
+    let app = router(state);
     let response = app
         .oneshot(
             Request::builder()
@@ -29,7 +34,7 @@ async fn post_json(body: &str) -> (StatusCode, serde_json::Value) {
 
 #[tokio::test]
 async fn advises_cname_for_subdomain() {
-    let (status, json) = post_json(r#"{"domain":"www.shop.example"}"#).await;
+    let (status, json) = post_json(r#"{"domain":"www.shop.example"}"#, true).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(json["source"], "agent-api");
     assert_eq!(json["recommended"]["dns"]["type"], "CNAME");
@@ -39,8 +44,30 @@ async fn advises_cname_for_subdomain() {
 
 #[tokio::test]
 async fn refuses_missing_domain_with_schema_hint() {
-    let (status, json) = post_json(r#"{}"#).await;
+    let (status, json) = post_json(r#"{}"#, true).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
     assert!(json["schema"].is_object());
     assert!(json["fields"]["domain"].is_string());
+}
+
+#[tokio::test]
+async fn follows_the_domains_this_control_plane_is_set_to() {
+    let (status, json) = post_json(r#"{"domain":"www.acme.io"}"#, true).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(json["recommended"]["dns"]["value"], "<project>-<scope>.weft.test");
+    for name in ["shop-r7yy2576.weft.test", "main--shop-r7yy2576.preview.test"] {
+        let (status, json) = post_json(&format!(r#"{{"domain":"{name}"}}"#), true).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{name}");
+        let why = format!("{name} is one of Weft's own domains: projects get those by name");
+        assert_eq!((&json["error"], &json["fields"]["domain"]), (&why.clone().into(), &why.into()));
+    }
+}
+
+#[tokio::test]
+async fn points_a_subdomain_at_the_server_where_names_are_not_published() {
+    let (status, json) = post_json(r#"{"domain":"www.acme.io"}"#, false).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(json["apex"], false);
+    let dns = &json["recommended"]["dns"];
+    assert_eq!((&dns["type"], &dns["value"]), (&"A".into(), &"<server-public-ip>".into()));
 }
