@@ -1,0 +1,322 @@
+# Reports of abuse, takedowns and the reputation check
+
+== anyone can report an app by its address, once for each reason; a page Weft does not serve cannot be
+$ weft projects create lure --repo acme/lure
+  Created lure
+    repo    acme/lure
+    root    (the repository's root)
+    branch  main
+    url     https://lure-<scope>.weft.localhost
+    previews  on
+    auto-deploy  on
+    worker-only  off
+    freeze  previews after 15 idle minutes (default); production stays on (default)
+    build   (the repository's or its framework's)
+  = 0
+$ weft --json deploy lure
+  {
+   "id": "rev_<id>",
+   "branch": "main",
+   "status": "building",
+   "production": false,
+   "url": "https://main--lure-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy main",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+> GET http://lure-<scope>.weft.localhost/
+>   (to 127.0.0.1:8080)
+< 200
+<   cache-control: public, max-age=0, must-revalidate
+<   content-type: text/html; charset=utf-8
+  <h1>bank login</h1>
+> GET http://127.0.0.1:4700/report?address=https%3A%2F%2Flure-<scope>.weft.localhost%2F
+< 200
+<   cache-control: no-store
+<   content-security-policy: default-src 'none'; style-src 'sha256:<hash>'; img-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'
+<   content-type: text/html; charset=utf-8
+<   x-content-type-options: nosniff
+  <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Report an app · Weft</title><style>body{font: 16px/1.5 system-ui, sans-serif; max-width: 40rem; margin: 4rem auto; padding: 0 1rem; color: #111214; overflow-wrap: anywhere} button{font: inherit; padding: .6rem 1rem; border-radius: 8px; border: 1px solid #111214; background: #111214; color: #fff} button.quiet{background: #fff; color: #111214} .wrong{color: #a3260f} fieldset{border: 0; margin: 1.5rem 0; padding: 0} legend{padding: 0; margin-bottom: .25rem; font-weight: 600} fieldset label{display: flex; gap: .75rem; padding: .75rem 0; cursor: pointer} fieldset strong{display: block} fieldset input{flex: none; width: 1.15rem; height: 1.15rem; margin: .2rem 0 0; accent-color: #111214} fieldset > *{border-top: 1px solid #dcdcd8} fieldset > legend{border: 0} .some ul{list-style: none; margin: 0 0 .75rem; padding: 0 0 0 1.9rem; max-height: 16rem; overflow: auto} .some li label{padding: .4rem 0} @supports selector(:has(a)){.some:not(:has(input[type=radio]:checked)) ul{display: none}}</style></head><body><main><h1>Report an app</h1><p>Report an app on this control plane that is phishing, spreading malware or sending spam. You need no account, and the operator is shown what you write.</p><form method="post" action="/report"><label>Its address<input name="address" required autocomplete="off" placeholder="https://shop.example.com/login" value="https://lure-<scope>.weft.localhost/"></label><fieldset><legend>What is wrong with it</legend><label><input type="radio" name="reason" value="phishing" required> Phishing: it asks for passwords, card numbers or codes</label><label><input type="radio" name="reason" value="malware" required> Malware: it downloads something harmful</label><label><input type="radio" name="reason" value="spam" required> Spam</label><label><input type="radio" name="reason" value="other" required> Something else</label></fieldset><label>What you saw<textarea name="details" rows="4" maxlength="2000"></textarea></label><label>Where to answer you, if you want an answer<input name="contact" type="email" maxlength="254" value=""></label><button type="submit">Send the report</button></form></main></body></html>
+> POST http://127.0.0.1:4700/report
+>   (as a visitor)
+>   content-type: application/json
+>
+> {"address":"https://lure-<scope>.weft.localhost/login","reason":"phishing","details":"It asks for my bank's password."}
+< 201
+<   cache-control: no-store
+<   content-type: application/json
+<   x-content-type-options: nosniff
+  {"taken":true}
+> POST http://127.0.0.1:4700/report
+>   (as a visitor)
+>   content-type: application/json
+>
+> {"address":"https://lure-<scope>.weft.localhost/login","reason":"phishing","details":"Again."}
+< 201
+<   cache-control: no-store
+<   content-type: application/json
+<   x-content-type-options: nosniff
+  {"taken":true}
+> POST http://127.0.0.1:4700/report
+>   (as a visitor)
+>   content-type: application/json
+>
+> {"address":"https://example.com/","reason":"phishing","details":"Not Weft's."}
+< 400
+<   cache-control: no-store
+<   content-type: application/json
+<   x-content-type-options: nosniff
+  {
+   "code": "invalid_input",
+   "message": "That address is not served here: only apps on this control plane can be reported to it"
+  }
+> POST http://127.0.0.1:4700/report
+>   (as a visitor)
+>   content-type: application/json
+>
+> {"address":"https://lure-<scope>.weft.localhost/","reason":"because","details":""}
+< 400
+<   cache-control: no-store
+<   content-type: application/json
+<   x-content-type-options: nosniff
+  {"code":"invalid_input","message":"Say what is wrong with it: phishing, malware, spam or other"}
+> POST http://127.0.0.1:4700/report
+>   (as a visitor)
+>   content-type: application/json
+>
+> {"address":"https://lure-<scope>.weft.localhost/","reason":"malware","details":"<script>alert(1)</script>"}
+< 201
+<   cache-control: no-store
+<   content-type: application/json
+<   x-content-type-options: nosniff
+  {"taken":true}
+-> ok       anyone can report an app by its address, once for each reason; a page Weft does not serve cannot be
+
+== the operator reads the reports; a member or a stranger cannot
+$ weft abuse
+  (in short)   abr_<id>  lure (team_default)  malware  reported once, last <ago>
+        https://lure-<scope>.weft.localhost/
+        "<script>alert(1)</script>"
+    abr_<id>  lure (team_default)  phishing  reported 2 times, last <ago>
+        https://lure-<scope>.weft.localhost/login
+        "It asks for my bank's password."
+        https://lure-<scope>.weft.localhost/login, <ago>
+        "Again."
+  = 0
+$ weft abuse
+$   (as ab-sam)
+  error: only the control plane's operator, with its own token, may do this: it spans every team's servers
+  = 4
+$ weft abuse takedown lure --reason 'mine now'
+$   (as ab-sam)
+  error: only the control plane's operator, with its own token, may do this: it spans every team's servers
+  = 4
+-> ok       the operator reads the reports; a member or a stranger cannot
+
+== a report that is nothing is dismissed
+$ weft --json abuse
+  (in short) {
+    "reports": [
+      {
+        "id": "abr_<id>",
+        "url": "https://lure-<scope>.weft.localhost/",
+        "project": "lure",
+        "team": "team_default",
+        "reason": "malware",
+        "details": "<script>alert(1)</script>",
+        "times": 1,
+        "first_at": <ms>,
+        "last_at": <ms>
+      },
+      {
+        "id": "abr_<id>",
+        "url": "https://lure-<scope>.weft.localhost/login",
+        "project": "lure",
+        "team": "team_default",
+        "reason": "phishing",
+        "details": "It asks for my bank's password.",
+        "times": 2,
+        "first_at": <ms>,
+        "last_at": <ms>,
+        "later": [
+          {
+            "url": "https://lure-<scope>.weft.localhost/login",
+            "details": "Again.",
+            "at": <ms>
+          }
+        ]
+      }
+    ],
+    "taken_down": []
+  }
+  = 0
+$ weft abuse dismiss abr_<id>
+  Dismissed report abr_<id>: nothing was done.
+  = 0
+$ weft abuse dismiss abr_<id>
+  error: no open report abr_<id>: it was dealt with already, or never made
+  = 5
+-> ok       a report that is nothing is dismissed
+
+== a project taken down stops answering everywhere at once, cannot deploy, and its team is told why
+$ weft abuse takedown lure --reason $'Phishing for a bank\'s customers'
+  Took lure down: its names leave DNS and its servers stop serving it within a minute, and deploys are refused. Its team is shown: taken down by this control plane's operator: Phishing for a bank's customers.
+  Put it back with `weft abuse restore team_default/lure`.
+  = 0
+> GET http://lure-<scope>.weft.localhost/
+>   (to 127.0.0.1:8080)
+< 404
+<   content-type: text/plain; charset=utf-8
+  No app is deployed at lure-<scope>.weft.localhost.
+$ node <tree>/tools/e2e/resolve.mjs lure-<scope>.weft.localhost
+  ENOTFOUND
+  = 1
+$ weft deploy lure
+  error: lure was taken down by this control plane's operator: Phishing for a bank's customers. Its names are out of DNS and its servers do not run it; ask this control plane's operator if you think this is wrong.
+  = 4
+$ weft projects get lure
+  lure
+    repo    acme/lure
+    root    (the repository's root)
+    branch  main
+    url     https://lure-<scope>.weft.localhost
+    previews  on
+    auto-deploy  on
+    worker-only  off
+    freeze  previews after 15 idle minutes (default); production stays on (default)
+    build   (the repository's or its framework's)
+    lure was taken down by this control plane's operator: Phishing for a bank's customers
+  = 0
+$ weft abuse
+  (in short) Taken down:
+    lure (team_default), <ago>: taken down by this control plane's operator: Phishing for a bank's customers
+  = 0
+-> ok       a project taken down stops answering everywhere at once, cannot deploy, and its team is told why
+
+== restored, it answers again as it did
+$ weft abuse restore lure
+  Put lure back: its names and routes return within a minute, and the reputation check leaves it alone from now.
+  = 0
+> GET http://lure-<scope>.weft.localhost/
+>   (to 127.0.0.1:8080)
+< 200
+<   cache-control: public, max-age=0, must-revalidate
+<   content-type: text/html; charset=utf-8
+  <h1>bank login</h1>
+$ weft abuse restore lure
+  error: lure is not taken down
+  = 6
+-> ok       restored, it answers again as it did
+
+== an app the reputation check finds listed is taken down with no person asking
+$ weft projects create listed --repo acme/listed
+  Created listed
+    repo    acme/listed
+    root    (the repository's root)
+    branch  main
+    url     https://listed-<scope>.weft.localhost
+    previews  on
+    auto-deploy  on
+    worker-only  off
+    freeze  previews after 15 idle minutes (default); production stays on (default)
+    build   (the repository's or its framework's)
+  = 0
+> POST http://127.0.0.1:<port>/_stand-in/listings
+>   (as Web Risk)
+>
+> {"uri":"https://listed-<scope>.weft.localhost/","threatTypes":["SOCIAL_ENGINEERING"]}
+< 200
+<   content-type: application/json
+  {"uri":"https://listed-<scope>.weft.localhost/","threatTypes":["SOCIAL_ENGINEERING"]}
+$ weft --json deploy listed
+  {
+   "id": "rev_<id>",
+   "branch": "main",
+   "status": "building",
+   "production": false,
+   "url": "https://main--listed-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy main",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+$ weft projects get listed
+  listed
+    repo    acme/listed
+    root    (the repository's root)
+    branch  main
+    url     https://listed-<scope>.weft.localhost
+    previews  on
+    auto-deploy  on
+    worker-only  off
+    freeze  previews after 15 idle minutes (default); production stays on (default)
+    build   (the repository's or its framework's)
+    listed was taken down by this control plane's reputation check: Google's Web Risk lists https://listed-<scope>.weft.localhost/ for phishing
+  = 0
+$ weft projects delete listed
+  error: listed was taken down by this control plane's reputation check: Google's Web Risk lists https://listed-<scope>.weft.localhost/ for phishing. Its names are out of DNS and its servers do not run it; ask this control plane's operator if you think this is wrong. It can be deleted once the operator has put it back.
+  = 4
+$ weft abuse restore listed
+  Put listed back: its names and routes return within a minute, and the reputation check leaves it alone from now.
+  = 0
+$ weft projects delete listed
+  Deleted listed. Its deployments, variables and domains are gone, its apps stop within seconds, and its servers get their memory back. Builds, caches and files it kept in a bucket of the team's own stay there.
+  = 0
+-> ok       an app the reputation check finds listed is taken down with no person asking

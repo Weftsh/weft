@@ -1,0 +1,245 @@
+# Connections held open, and closed when access is taken back
+
+== a share link revoked closes the WebSocket and the stream of events it had open, and nobody else's
+$ weft projects create wire --repo acme/wire
+  Created wire
+    repo    acme/wire
+    root    (the repository's root)
+    branch  main
+    url     https://wire-<scope>.weft.localhost
+    previews  on
+    auto-deploy  on
+    worker-only  off
+    freeze  previews after 15 idle minutes (default); production stays on (default)
+    build   (the repository's or its framework's)
+  = 0
+$ weft --json deploy wire
+  {
+   "id": "rev_<id>",
+   "branch": "main",
+   "status": "building",
+   "production": false,
+   "url": "https://main--wire-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy main",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+$ weft --json deploy wire --branch chat
+  {
+   "id": "rev_<id>",
+   "branch": "chat",
+   "status": "building",
+   "production": false,
+   "url": "https://chat--wire-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy chat",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+> GET http://chat--wire-<scope>.preview.weft.localhost/
+>   (to 127.0.0.1:8080)
+< 401
+<   content-type: text/plain; charset=utf-8
+  This preview is open to people who sign in with GitHub: open it in a browser. Automation can send a bypass token (`weft bypass create`) in the x-weft-protection-bypass header.
+$ weft access allow wire share-links
+  wire's previews are open to:
+    team-members
+    share-links
+  Production is public.
+  = 0
+$ weft --json share wire --branch chat --days 2
+  {
+   "url": "https://chat--wire-<scope>.preview.weft.localhost/.weft/share?link=<value>",
+   "expires_at": <ms>,
+   "id": "shl_<id>"
+  }
+  = 0
+$ weft --json share wire --branch chat --days 2
+  {
+   "url": "https://chat--wire-<scope>.preview.weft.localhost/.weft/share?link=<value>",
+   "expires_at": <ms>,
+   "id": "shl_<id>"
+  }
+  = 0
+$ weft share-links revoke wire shl_<id>
+  Revoked shl_<id> on wire: routers refuse it from their next refresh, within seconds, in browsers that already opened it too. The project's other links go on working.
+  = 0
+the revoked link's: the WebSocket and the stream of events both closed, within seconds
+the other link's: still open, and still bringing what the app sends
+$ weft access deny wire share-links
+  wire's previews are open to:
+    team-members
+  Production is public.
+  = 0
+the other link's, once the project takes no share links: the WebSocket and the stream of events both closed, within seconds
+-> ok       a share link revoked closes the WebSocket and the stream of events it had open, and nobody else's
+
+== a bypass token revoked closes what it had open
+$ weft --json bypass create wire
+  {
+   "id": "byp_<id>",
+   "token": "wbt_<token>",
+   "scope": "previews"
+  }
+  = 0
+> GET http://chat--wire-<scope>.preview.weft.localhost/
+>   (to 127.0.0.1:8080)
+>   x-weft-protection-bypass: wbt_<token>
+< 200
+  wire v1
+the token's: still open, and still bringing what the app sends
+$ weft --json bypass list wire
+  {
+   "tokens": [
+    {
+     "id": "byp_<id>",
+     "scope": "previews",
+     "created_at": <ms>
+    }
+   ]
+  }
+  = 0
+$ weft bypass revoke wire byp_<id>
+  Revoked byp_<id> on wire.
+  = 0
+the token's: the WebSocket and the stream of events both closed, within seconds
+-> ok       a bypass token revoked closes what it had open
+
+== a member removed has what they had open closed; the policy changed around a member who stays closes nothing
+$ weft members add hd-goes
+  Added hd-goes: they can sign in with GitHub, use the API and open previews.
+  = 0
+$ weft members add hd-stays
+  Added hd-stays: they can sign in with GitHub, use the API and open previews.
+  = 0
+$ weft access allow wire user:hd-somebody
+  wire's previews are open to:
+    team-members
+    user:hd-somebody
+  Production is public.
+  = 0
+both members', the policy changed around them: still open, and still bringing what the app sends
+$ weft members remove hd-goes
+  Removed hd-goes: their tokens and sessions stop working now.
+  = 0
+the member removed's: the WebSocket and the stream of events both closed, within seconds
+the other member's: still open, and still bringing what the app sends
+$ weft members remove hd-stays
+  Removed hd-stays: their tokens and sessions stop working now.
+  = 0
+the other's, removed too: the WebSocket and the stream of events both closed, within seconds
+-> ok       a member removed has what they had open closed; the policy changed around a member who stays closes nothing
+
+== production protected closes what strangers had open in it
+$ weft access protect-production wire on
+  wire's previews are open to:
+    team-members
+    user:hd-somebody
+  Production asks for sign-in too, and lets in the same people.
+  = 0
+a stranger's: the WebSocket and the stream of events both closed, within seconds
+> GET http://wire-<scope>.weft.localhost/
+>   (to 127.0.0.1:8080)
+< 401
+<   content-type: text/plain; charset=utf-8
+  This site is open to people who sign in with GitHub: open it in a browser. Automation can send a bypass token (`weft bypass create`) in the x-weft-protection-bypass header.
+$ weft access protect-production wire off
+  wire's previews are open to:
+    team-members
+    user:hd-somebody
+  Production is public.
+  = 0
+> GET http://wire-<scope>.weft.localhost/
+>   (to 127.0.0.1:8080)
+< 200
+  wire v1
+a stranger's, once production is open again: still open, and still bringing what the app sends
+-> ok       production protected closes what strangers had open in it
+
+== an app that crashes says why in its logs, and is started again
+> GET http://wire-<scope>.weft.localhost/crash
+>   (to 127.0.0.1:8080)
+< 200
+  going
+web     rev_<id>  last words: the till is on fire
+web     rev_<id>    if (q.url === "/crash") { r.end("going\n"); return setTimeout(() => { console.log("last words: the till is on fire"); throw new Error("till on fire"); }, 50); }
+web     rev_<id>  Error: till on fire
+> GET http://wire-<scope>.weft.localhost/
+>   (to 127.0.0.1:8080)
+< 200
+  wire v1
+-> ok       an app that crashes says why in its logs, and is started again
+
+== eight read a project's whole log at a time; the ninth is asked back in <a while>, and gets in once one has gone
+the ninth is told: As many as may read this log at a time already do. Try again in <a while>.
+> GET http://wire-<scope>.weft.localhost/
+>   (to 127.0.0.1:8080)
+< 200
+  wire v1
+one gone, the next is answered 200
+-> ok       eight read a project's whole log at a time; the ninth is asked back in <a while>, and gets in once one has gone
+
+== one address may hold an eighth of the connections a server has room for, and no other visitor is kept out
+an address holds an eighth of the files the router may open; its next connections are closed
+> GET http://wire-<scope>.weft.localhost/
+>   (to 127.0.0.1:8080)
+< 200
+  wire v1
+-> ok       one address may hold an eighth of the connections a server has room for, and no other visitor is kept out

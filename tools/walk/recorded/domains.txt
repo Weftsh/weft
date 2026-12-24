@@ -1,0 +1,561 @@
+# Custom domains, their certificates, and Weft's own names in DNS
+
+== a project in production answers on its Weft name before it has any domain
+$ weft --json servers connect 127.0.0.6 --user deploy --port 2222
+$   (as dm-nia)
+  {
+   "id": "srv_<id>",
+   "ssh": "deploy@127.0.0.6:<port>",
+   "public_key": "ssh-ed25519 <key> weft@srv_<id>",
+   "add_key": "ssh -p 2222 deploy@127.0.0.6 \"mkdir -p ~/.ssh && echo 'ssh-ed25519 <key> weft@srv_<id>' >> ~/.ssh/authorized_keys\"",
+   "install": "weft servers install srv_<id>"
+  }
+  = 0
+$ weft servers install-script srv_<id>
+$   (as dm-nia)
+  (in short) a script of over a hundred lines that sets
+  WEFT_CONTROL_PLANE=http://127.0.0.1:4700
+  WEFT_SERVER_ID=srv_<id>
+  WEFT_AGENT_TOKEN=wse1.<key>
+  WEFT_DATA_DIR=/var/lib/weft
+  WEFT_RUNTIME_SOCKET=/run/weft-runtime/socket
+  WEFT_DATA_DIR=/var/lib/weft
+  WEFT_ROUTER_LISTEN=0.0.0.0:$http_port
+  WEFT_ROUTER_TLS_LISTEN=0.0.0.0:$https_port
+  = 0
+$ weft projects create names --repo acme/names
+$   (as dm-nia)
+  Created names
+    repo    acme/names
+    root    (the repository's root)
+    branch  main
+    url     https://names-<scope>.weft.localhost
+    previews  on
+    auto-deploy  on
+    worker-only  off
+    freeze  previews after 15 idle minutes (default); production stays on (default)
+    build   (the repository's or its framework's)
+  = 0
+$ weft --json deploy names
+$   (as dm-nia)
+  {
+   "id": "rev_<id>",
+   "branch": "main",
+   "status": "building",
+   "production": false,
+   "url": "https://main--names-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy main",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+> GET http://names-<scope>.weft.localhost/
+>   (to 127.0.0.6:8080)
+< 200
+<   content-type: text/plain
+  names v1 names-<scope>.weft.localhost / http
+$ weft domains list names
+$   (as dm-nia)
+  names has no custom domains. Add one with `weft domains add names <domain>`.
+  = 0
+-> ok       a project in production answers on its Weft name before it has any domain
+
+== adding a domain gives the record to make: a CNAME for a name, an address for an apex
+$ weft domains add names www.walk.example.com
+$   (as dm-nia)
+  Added www.walk.example.com to names. Make this record at the DNS provider for example.com:
+    CNAME  www.walk  names-<scope>.weft.localhost
+  Production answers on https://www.walk.example.com once it resolves.
+  DNS has no record for it yet: make the record shown.
+  = 0
+$ weft domains add names walk.example.net
+$   (as dm-nia)
+  Added walk.example.net to names. Make this record at the DNS provider for example.net:
+    CNAME  walk  names-<scope>.weft.localhost
+  Production answers on https://walk.example.net once it resolves.
+  DNS has no record for it yet: make the record shown.
+  = 0
+$ weft domains add names walk-names.example
+$   (as dm-nia)
+  Added walk-names.example to names. Make this record at the DNS provider for walk-names.example:
+    A  @  127.0.0.6
+  Production answers on https://walk-names.example once it resolves.
+  DNS has no record for it yet: make the record shown.
+  = 0
+$ weft --json domains list names
+$   (as dm-nia)
+  {
+   "domains": [
+    {
+     "domain": "walk-names.example",
+     "url": "https://walk-names.example",
+     "records": [
+      {
+       "type": "A",
+       "name": "@",
+       "zone": "walk-names.example",
+       "value": "127.0.0.6"
+      }
+     ],
+     "status": "waiting"
+    },
+    {
+     "domain": "walk.example.net",
+     "url": "https://walk.example.net",
+     "records": [
+      {
+       "type": "CNAME",
+       "name": "walk",
+       "zone": "example.net",
+       "value": "names-<scope>.weft.localhost"
+      }
+     ],
+     "status": "waiting"
+    },
+    {
+     "domain": "www.walk.example.com",
+     "url": "https://www.walk.example.com",
+     "records": [
+      {
+       "type": "CNAME",
+       "name": "www.walk",
+       "zone": "example.com",
+       "value": "names-<scope>.weft.localhost"
+      }
+     ],
+     "status": "waiting"
+    }
+   ],
+   "target": {
+    "host": "names-<scope>.weft.localhost",
+    "published": true,
+    "addresses": [
+     "127.0.0.6"
+    ]
+   }
+  }
+  = 0
+-> ok       adding a domain gives the record to make: a CNAME for a name, an address for an apex
+
+== a domain with no record waits, one at Vercel or at a private address is elsewhere, a broken resolver says so
+> POST http://127.0.0.1:4708/_stand-in/records
+>   (as the domain's owner)
+>   content-type: application/json
+>
+> {"name":"shop.walk.example.com","cname":"cname.vercel-dns.com"}
+< 200
+<   content-type: application/json
+  {"name":"shop.walk.example.com","cname":"cname.vercel-dns.com"}
+> POST http://127.0.0.1:4708/_stand-in/records
+>   (as the domain's owner)
+>   content-type: application/json
+>
+> {"name":"inside.walk.example.com","a":["10.0.0.7","169.254.169.254"]}
+< 200
+<   content-type: application/json
+  {"name":"inside.walk.example.com","a":["10.0.0.7","169.254.169.254"]}
+> POST http://127.0.0.1:4708/_stand-in/records
+>   (as the domain's owner)
+>   content-type: application/json
+>
+> {"name":"down.walk.example.com","servfail":true}
+< 200
+<   content-type: application/json
+  {"name":"down.walk.example.com","servfail":true}
+$ weft domains add names shop.walk.example.com
+$   (as dm-nia)
+  Added shop.walk.example.com to names. Make this record at the DNS provider for example.com:
+    CNAME  shop.walk  names-<scope>.weft.localhost
+  Production answers on https://shop.walk.example.com once it resolves.
+  It points at Vercel (cname.vercel-dns.com): change it to the record shown.
+  = 0
+$ weft domains add names inside.walk.example.com
+$   (as dm-nia)
+  Added inside.walk.example.com to names. Make this record at the DNS provider for example.com:
+    CNAME  inside.walk  names-<scope>.weft.localhost
+  Production answers on https://inside.walk.example.com once it resolves.
+  It points at 10.0.0.7, 169.254.169.254: change it to the record shown.
+  = 0
+$ weft domains add names down.walk.example.com
+$   (as dm-nia)
+  Added down.walk.example.com to names. Make this record at the DNS provider for example.com:
+    CNAME  down.walk  names-<scope>.weft.localhost
+  Production answers on https://down.walk.example.com once it resolves.
+  Not checked: DNS did not answer (the resolver answered Server Failure).
+  = 0
+$ weft domains list names
+$   (as dm-nia)
+  DOMAIN                   STATUS     TYPE   NAME         VALUE
+  down.walk.example.com    unchecked  CNAME  down.walk    names-<scope>.weft.localhost
+  inside.walk.example.com  elsewhere  CNAME  inside.walk  names-<scope>.weft.localhost
+  shop.walk.example.com    elsewhere  CNAME  shop.walk    names-<scope>.weft.localhost
+  walk-names.example       waiting    A      @            127.0.0.6
+  walk.example.net         waiting    CNAME  walk         names-<scope>.weft.localhost
+  www.walk.example.com     waiting    CNAME  www.walk     names-<scope>.weft.localhost
+
+  down.walk.example.com: Not checked: DNS did not answer (the resolver answered Server Failure).
+  inside.walk.example.com: It points at 10.0.0.7, 169.254.169.254: change it to the record shown.
+  shop.walk.example.com: It points at Vercel (cname.vercel-dns.com): change it to the record shown.
+  walk-names.example: DNS has no record for it yet: make the record shown.
+  walk.example.net: DNS has no record for it yet: make the record shown.
+  www.walk.example.com: DNS has no record for it yet: make the record shown.
+  = 0
+-> ok       a domain with no record waits, one at Vercel or at a private address is elsewhere, a broken resolver says so
+
+== a domain whose DNS points at production goes live over HTTPS with a certificate a browser would trust
+> POST http://127.0.0.1:4708/_stand-in/records
+>   (as the domain's owner)
+>   content-type: application/json
+>
+> {"name":"www.walk.example.com","cname":"names-<scope>.weft.localhost"}
+< 200
+<   content-type: application/json
+  {"name":"www.walk.example.com","cname":"names-<scope>.weft.localhost"}
+> GET https://www.walk.example.com:8443/cart?a=1
+>   (to 127.0.0.6:8443)
+< 200
+<   content-type: text/plain
+<   strict-transport-security: max-age=63072000
+  names v1 www.walk.example.com:8443 /cart?a=1 https
+certificate: DNS:www.walk.example.com, issued by Weft e2e authority
+> GET http://www.walk.example.com/cart?a=1
+>   (to 127.0.0.6:8080)
+< 308
+<   location: https://www.walk.example.com/cart?a=1
+$ weft domains list names
+$   (as dm-nia)
+  DOMAIN                   STATUS     TYPE   NAME         VALUE
+  down.walk.example.com    unchecked  CNAME  down.walk    names-<scope>.weft.localhost
+  inside.walk.example.com  elsewhere  CNAME  inside.walk  names-<scope>.weft.localhost
+  shop.walk.example.com    elsewhere  CNAME  shop.walk    names-<scope>.weft.localhost
+  walk-names.example       waiting    A      @            127.0.0.6
+  walk.example.net         waiting    CNAME  walk         names-<scope>.weft.localhost
+  www.walk.example.com     live       CNAME  www.walk     names-<scope>.weft.localhost
+
+  down.walk.example.com: Not checked: DNS did not answer (the resolver answered Server Failure).
+  inside.walk.example.com: It points at 10.0.0.7, 169.254.169.254: change it to the record shown.
+  shop.walk.example.com: It points at Vercel (cname.vercel-dns.com): change it to the record shown.
+  walk-names.example: DNS has no record for it yet: make the record shown.
+  walk.example.net: DNS has no record for it yet: make the record shown.
+  = 0
+-> ok       a domain whose DNS points at production goes live over HTTPS with a certificate a browser would trust
+
+== HTTPS answers on the project's own name too, and refuses a name Weft does not serve
+nobody.walk.example.com over HTTPS: refused: EPROTO
+> GET http://nobody.walk.example.com/
+>   (to 127.0.0.6:8080)
+< 404
+<   content-type: text/plain; charset=utf-8
+  No app is deployed at nobody.walk.example.com.
+-> ok       HTTPS answers on the project's own name too, and refuses a name Weft does not serve
+
+== a WebSocket, a POST and an HTTP/1.0 visitor work over a custom domain as over Weft's
+> POST https://www.walk.example.com:8443/save
+>   (to 127.0.0.6:8443)
+>
+> x=1
+< 200
+<   content-type: text/plain
+<   strict-transport-security: max-age=63072000
+  names v1 www.walk.example.com:8443 /save https
+$ curl -s --noproxy '*' --http1.0 -H 'Host: www.walk.example.com' -o /dev/null -w $'%{http_code} %{http_version}\n' http://127.0.0.6:8080/old
+  308 1
+  = 0
+$ curl -s --noproxy '*' --http2 --cacert /tmp/weft-e2e/ca/ca.pem --resolve www.walk.example.com:8443:127.0.0.6 -w $' %{http_code} HTTP/%{http_version}\n' https://www.walk.example.com:8443/two
+  names v1 www.walk.example.com:8443 /two https 200 HTTP/1.1
+  = 0
+-> ok       a WebSocket, a POST and an HTTP/1.0 visitor work over a custom domain as over Weft's
+
+== a preview over HTTPS asks who is there, and a share link's and a bypass token's cookies go over HTTPS alone
+$ git branch -f side main
+$   (in /tmp/weft-e2e/work/names)
+  = 0
+$ git push -q -f /tmp/weft-e2e/git/acme/names.git side
+$   (in /tmp/weft-e2e/work/names)
+  = 0
+$ weft --json deploy names --branch side
+$   (as dm-nia)
+  {
+   "id": "rev_<id>",
+   "branch": "side",
+   "status": "building",
+   "production": false,
+   "url": "https://side--names-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy side",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+$ weft --json bypass create names
+$   (as dm-nia)
+  {
+   "id": "byp_<id>",
+   "token": "wbt_<token>",
+   "scope": "previews"
+  }
+  = 0
+> GET https://side--names-<scope>.preview.weft.localhost:8443/
+>   (to 127.0.0.6:8443)
+>   x-weft-protection-bypass: wbt_<token>
+>   x-weft-set-bypass-cookie: true
+< 200
+<   content-type: text/plain
+<   set-cookie: __Host-weft_bypass=<value>; Path=/; HttpOnly; SameSite=Lax; Secure
+<   strict-transport-security: max-age=63072000
+  names v1 side--names-<scope>.preview.weft.localhost:8443 / https
+the bypass token opened it with 200, its cookie __Host-weft_bypass=<value>; Path=/; HttpOnly; SameSite=Lax; Secure
+$ weft access allow names share-links
+$   (as dm-nia)
+  names's previews are open to:
+    team-members
+    share-links
+  Production is public.
+  = 0
+$ weft --json share names --branch side
+$   (as dm-nia)
+  {
+   "url": "https://side--names-<scope>.preview.weft.localhost/.weft/share?link=<value>",
+   "expires_at": <ms>,
+   "id": "shl_<id>"
+  }
+  = 0
+> GET https://side--names-<scope>.preview.weft.localhost:8443/.weft/share?link=<value>
+>   (to 127.0.0.6:8443)
+< 303
+<   location: /
+<   set-cookie: __Host-weft_share=<value>; Path=/; Max-Age=<n>; HttpOnly; SameSite=Lax; Secure
+<   strict-transport-security: max-age=63072000
+the share link answered 303
+> GET https://side--names-<scope>.preview.weft.localhost:8443/
+>   (to 127.0.0.6:8443)
+>   cookie: __Host-weft_share=<value>
+< 200
+<   content-type: text/plain
+<   strict-transport-security: max-age=63072000
+  names v1 side--names-<scope>.preview.weft.localhost:8443 / https
+-> ok       a preview over HTTPS asks who is there, and a share link's and a bypass token's cookies go over HTTPS alone
+
+== someone opens a preview over HTTPS in a browser by signing in with GitHub, and comes back to it over HTTPS
+cookies: __Host-weft_preview secure=true httpOnly=true sameSite=Lax
+-> ok       someone opens a preview over HTTPS in a browser by signing in with GitHub, and comes back to it over HTTPS
+
+== the previews' one wildcard certificate, by a DNS-01 value the control plane publishes
+-> not-here the previews' one wildcard certificate, by a DNS-01 value the control plane publishes: not run here: only a control plane closed to sign-up offers it, and this one is open so that people here have teams of their own
+
+== names that are not domains, and Weft's own, are refused
+$ weft domains add names 'not a domain'
+$   (as dm-nia)
+  error: `not a domain` is not a domain name such as www.example.com
+  = 3
+$ weft domains add names localhost
+$   (as dm-nia)
+  error: `localhost` is not a domain name such as www.example.com
+  = 3
+$ weft domains add names 127.0.0.1
+$   (as dm-nia)
+  error: `127.0.0.1` is not a domain name such as www.example.com
+  = 3
+$ weft domains add names '*.walk.example.com'
+$   (as dm-nia)
+  error: `*.walk.example.com` is not a domain name such as www.example.com
+  = 3
+$ weft domains add names other.weft.localhost
+$   (as dm-nia)
+  error: other.weft.localhost is one of the platform's own domains: projects get those by name
+  = 3
+$ weft domains add names -x.example.com
+$   (as dm-nia)
+  error: unexpected argument '-x' found
+
+    tip: to pass '-x' as a value, use '-- -x'
+
+  Usage: weft domains add [OPTIONS] <PROJECT> <DOMAIN>
+
+  For more information, try '--help'.
+  = 2
+$ weft domains add names www.walk.example.com
+$   (as dm-nia)
+  error: www.walk.example.com already belongs to names: remove it there first
+  = 6
+$ weft domains add nothing-here a.walk.example.com
+$   (as dm-nia)
+  error: no project called nothing-here
+  = 5
+-> ok       names that are not domains, and Weft's own, are refused
+
+== the same domain asked for by another team is refused until its DNS proves it theirs, then moves
+$ weft projects create rival --repo acme/rival
+$   (as dm-lin)
+  Created rival
+    repo    acme/rival
+    root    (the repository's root)
+    branch  main
+    url     https://rival-<scope>.weft.localhost
+    previews  on
+    auto-deploy  on
+    worker-only  off
+    freeze  previews after 15 idle minutes (default); production stays on (default)
+    build   (the repository's or its framework's)
+  = 0
+$ weft domains add rival moved.walk.example.com
+$   (as dm-lin)
+  Added moved.walk.example.com to rival. Make this record at the DNS provider for example.com:
+    CNAME  moved.walk  rival-<scope>.weft.localhost
+  Production answers on https://moved.walk.example.com once it resolves.
+  DNS has no record for it yet: make the record shown.
+  = 0
+$ weft domains add names moved.walk.example.com
+$   (as dm-nia)
+  error: moved.walk.example.com belongs to a project of another team. If the domain is yours, make the record TXT _weft.moved.walk weft-verify=<value> at the DNS provider for example.com, then add it again: it moves to names
+  = 6
+> POST http://127.0.0.1:4708/_stand-in/records
+>   (as the domain's owner)
+>   content-type: application/json
+>
+> {"name":"_weft.moved.walk.example.com","txt":["v=spf1 -all","weft-verify=<value>"]}
+< 200
+<   content-type: application/json
+  {
+   "name": "_weft.moved.walk.example.com",
+   "txt": [
+    "v=spf1 -all",
+    "weft-verify=<value>"
+   ]
+  }
+$ weft domains add names moved.walk.example.com
+$   (as dm-nia)
+  error: moved.walk.example.com belongs to a project of another team. If the domain is yours, make the record TXT _weft.moved.walk weft-verify=<value> at the DNS provider for example.com, then add it again: it moves to names
+  = 6
+> POST http://127.0.0.1:4708/_stand-in/records
+>   (as the domain's owner)
+>   content-type: application/json
+>
+> {"name":"_weft.moved.walk.example.com","txt":["v=spf1 -all","weft-verify=<value>"]}
+< 200
+<   content-type: application/json
+  {
+   "name": "_weft.moved.walk.example.com",
+   "txt": [
+    "v=spf1 -all",
+    "weft-verify=<value>"
+   ]
+  }
+$ weft domains add names moved.walk.example.com
+$   (as dm-nia)
+  Added moved.walk.example.com to names. Make this record at the DNS provider for example.com:
+    CNAME  moved.walk  names-<scope>.weft.localhost
+  Production answers on https://moved.walk.example.com once it resolves.
+  DNS has no record for it yet: make the record shown.
+  = 0
+$ weft domains list rival
+$   (as dm-lin)
+  rival has no custom domains. Add one with `weft domains add rival <domain>`.
+  = 0
+$ weft domains add rival moved.walk.example.com
+$   (as dm-lin)
+  error: moved.walk.example.com belongs to a project of another team. If the domain is yours, make the record TXT _weft.moved.walk weft-verify=<value> at the DNS provider for example.com, then add it again: it moves to rival
+  = 6
+> POST http://127.0.0.1:4708/_stand-in/records
+>   (as the domain's owner)
+>   content-type: application/json
+>
+> {"name":"_weft.moved.walk.example.com","servfail":true}
+< 200
+<   content-type: application/json
+  {"name":"_weft.moved.walk.example.com","servfail":true}
+$ weft domains add rival moved.walk.example.com
+$   (as dm-lin)
+  error: moved.walk.example.com belongs to a project of another team, and DNS could not be asked for the record TXT _weft.moved.walk weft-verify=<value> that proves it is yours: the resolver answered Server Failure
+  = 7
+-> ok       the same domain asked for by another team is refused until its DNS proves it theirs, then moves
+
+== Weft's own name server answers the names it serves, and refuses the rest
+$ node <tree>/tools/e2e/resolve.mjs names-<scope>.weft.localhost
+  127.0.0.6
+  = 0
+$ node <tree>/tools/e2e/resolve.mjs nobody-has-this.weft.localhost
+  ENOTFOUND
+  = 1
+$ node <tree>/tools/e2e/resolve.mjs www.walk.example.com
+  EREFUSED
+  = 1
+-> ok       Weft's own name server answers the names it serves, and refuses the rest
+
+== a domain taken off stops answering, and one that was never there is no such thing
+$ weft domains remove names www.walk.example.com
+$   (as dm-nia)
+  Removed www.walk.example.com from names.
+  = 0
+> GET https://www.walk.example.com:8443/cart
+>   (to 127.0.0.6:8443)
+< 404
+<   content-type: text/plain; charset=utf-8
+<   strict-transport-security: max-age=63072000
+  No app is deployed at www.walk.example.com.
+$ weft domains remove names www.walk.example.com
+$   (as dm-nia)
+  names has no domain www.walk.example.com: nothing changed.
+  = 0
+> GET https://names-<scope>.weft.localhost:8443/
+>   (to 127.0.0.6:8443)
+< 200
+<   content-type: text/plain
+<   strict-transport-security: max-age=63072000
+  names v1 names-<scope>.weft.localhost:8443 / https
+-> ok       a domain taken off stops answering, and one that was never there is no such thing
