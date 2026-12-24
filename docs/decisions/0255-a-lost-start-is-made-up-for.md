@@ -10,7 +10,7 @@ start can be lost too. Who makes up for a lost start, after how long, and what k
 
 ## Decision
 
-`tools/factory/restart.py`, run every ten minutes by `.github/workflows/factory-restarts.yml`. A pull request that has
+`tools/factory/restart.py`, run (0260 says when) by `.github/workflows/factory-restarts.yml`. A pull request that has
 `needs-qa`, `needs-fix` or `review-pass` for an hour, with no claim since, gets the label taken off and put on again, and so
 every hour until an agent claims it. `docs/working/factory.md` says what it leaves alone.
 
