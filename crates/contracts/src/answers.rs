@@ -17,12 +17,12 @@ use crate::{
     InstallScript, JobList, JobView, KeyRevoked, KeyRotated, LogView, MarketplaceBackupView,
     MarketplaceCatalogItem, MarketplaceRewired, MarketplaceServiceDeleted, MarketplaceServiceView,
     MemberAdded, MemberList, MemberRemoved, MetricsView, NetworkDeleted, NetworkView, PortalLink,
-    ProjectDeleted, ProjectView, ReferralView, ReportDismissed, Restored, RolloutView, RouterLinks,
-    RunOutput, RunView, SecretKeyView, ServerConnected, ServerDiagnosis, ServerDrained, ServerInstalled,
-    ServerRemoved, ServerUndrained, ServerView, ShareLinkList, ShareLinkRevoked, ShareLinkView, SignedBlob,
-    SizesView, StoragePolicy, StorageStatus, TakedownView, TokenCreated, TokenRevoked, TokenView, UploadView,
-    UptimeView, WebhookCreated, WebhookDeleted, WebhookDeliveryView, WebhookSecretRotated, WebhookTested,
-    WebhookView, WhoAmI,
+    PreviewRemoved, ProjectDeleted, ProjectView, ReferralView, ReportDismissed, Restored, RolloutView,
+    RouterLinks, RunOutput, RunView, SecretKeyView, ServerConnected, ServerDiagnosis, ServerDrained,
+    ServerInstalled, ServerRemoved, ServerUndrained, ServerView, ShareLinkList, ShareLinkRevoked,
+    ShareLinkView, SignedBlob, SizesView, StoragePolicy, StorageStatus, TakedownView, TokenCreated,
+    TokenRevoked, TokenView, UploadView, UptimeView, WebhookCreated, WebhookDeleted, WebhookDeliveryView,
+    WebhookSecretRotated, WebhookTested, WebhookView, WhoAmI,
 };
 
 /// The JSON schemas a document's answers need, by name, as `#/components/schemas` holds them.
@@ -220,6 +220,7 @@ pub const ANSWERS: &[Answer] = &[
     Answer { id: "deployments.logs", statuses: &[200], body: one::<LogView>(), dry_run: None },
     Answer { id: "deployments.promote", statuses: &[200], body: one::<DeploymentView>(), dry_run: None },
     Answer { id: "projects.rollback", statuses: &[200], body: one::<DeploymentView>(), dry_run: None },
+    Answer { id: "previews.remove", statuses: &[200], body: one::<PreviewRemoved>(), dry_run: None },
     Answer { id: "env.list", statuses: &[200], body: one::<EnvList>(), dry_run: None },
     Answer { id: "env.set", statuses: &[200], body: one::<EnvChanged>(), dry_run: None },
     Answer { id: "env.unset", statuses: &[200], body: one::<EnvChanged>(), dry_run: None },

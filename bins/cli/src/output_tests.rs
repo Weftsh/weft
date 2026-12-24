@@ -123,6 +123,8 @@ fn deployment(id: &str, branch: &str, status: DeploymentStatus, production: bool
         rolled_back: false,
         url: format!("https://{id}.test"),
         created_at: 1,
+        removed_at: None,
+        removed_by: None,
         waits: None,
         disk_writes: None,
         app: None,
