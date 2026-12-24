@@ -52,7 +52,7 @@ async fn has_no_certificate(world: &mut Weft, host: String) {
 
 /// How long a `GET` over HTTPS has, from its connection to the end of its answer: far past what one takes under load, so
 /// a router that never answers fails the step saying how far it got, where it once held the whole run for an hour.
-const ANSWERED_WITHIN: Duration = Duration::from_secs(60);
+pub(super) const ANSWERED_WITHIN: Duration = Duration::from_secs(60);
 
 /// `GET /` for `host` on the server's HTTPS listener, trusting only the test authority.
 pub(super) async fn https_get(world: &Weft, host: &str) -> String {

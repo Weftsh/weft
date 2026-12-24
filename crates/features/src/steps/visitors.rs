@@ -11,6 +11,7 @@ use cucumber::{given, then};
 use tokio::sync::RwLock;
 use tokio::task::{JoinHandle, JoinSet};
 use weft_adapter_fakes::FakeCloud;
+use weft_adapter_nameserver::{Answered, ask};
 use weft_control_plane::{AppState, InMemory};
 use weft_domain::{Move, MovePhase, TeamId};
 use weft_ports::{CloudStore, MoveStore};
@@ -18,6 +19,7 @@ use weft_ports::{CloudStore, MoveStore};
 use super::https::answer_at;
 use super::moves::{ANSWER, SHOP};
 use super::moves_https::an_order_takes_its_time;
+use super::names::asked_until_answered;
 use super::pool::{WITHIN, pool, time_passes};
 use crate::world::Weft;
 
@@ -80,13 +82,16 @@ impl Door {
                 let at = holder.and_then(|holder| servers.get(holder.id.as_str()));
                 at.copied().ok_or_else(|| format!("the edge address leads to no server: {to:?}"))
             }
-            Self::Names(name_server, port) => match weft_adapter_nameserver::ask(*name_server, host).await {
-                Ok(weft_adapter_nameserver::Answered::Addresses(at)) if !at.is_empty() => {
-                    Ok(SocketAddr::new(at[0], *port))
-                }
-                other => Err(format!("Weft's DNS says {other:?} of {host}")),
-            },
+            Self::Names(name_server, port) => led_by_names(*name_server, *port, host).await,
         }
+    }
+}
+
+/// Where Weft's name server at `name_server` leads a visitor of `host`.
+async fn led_by_names(name_server: SocketAddr, port: u16, host: &str) -> Result<SocketAddr, String> {
+    match asked_until_answered(|| ask(name_server, host)).await {
+        Ok(Answered::Addresses(at)) if !at.is_empty() => Ok(SocketAddr::new(at[0], port)),
+        other => Err(format!("Weft's DNS says {other:?} of {host}")),
     }
 }
 
@@ -274,7 +279,32 @@ fn said(asked: &[Asked]) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Asked, Wrong, said};
+    use tokio::net::UdpSocket;
+    use weft_adapter_nameserver::{Authority, NameServer};
+    use weft_ports::Dns as _;
+
+    use super::{Asked, Wrong, led_by_names, said};
+
+    #[tokio::test]
+    async fn a_question_nobody_answered_is_asked_again_and_an_answer_counts_at_once() {
+        let names = NameServer::new(Authority::new(&["weft.app"], &["ns1.weft.sh"]).unwrap());
+        names.publish("shop.weft.app", &["127.0.0.7".parse().unwrap()].into()).await.unwrap();
+        let socket = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let at = socket.local_addr().unwrap();
+        let answering = tokio::spawn(async move {
+            let mut question = [0_u8; 512];
+            // The first is lost, as a datagram may be.
+            socket.recv_from(&mut question).await.unwrap();
+            loop {
+                let (length, from) = socket.recv_from(&mut question).await.unwrap();
+                socket.send_to(&names.answer_datagram(&question[..length]).unwrap(), from).await.unwrap();
+            }
+        });
+        assert_eq!(led_by_names(at, 443, "shop.weft.app").await, Ok("127.0.0.7:443".parse().unwrap()));
+        let gone = led_by_names(at, 443, "gone.weft.app").await;
+        assert_eq!(gone, Err("Weft's DNS says Ok(NoSuchName) of gone.weft.app".to_owned()));
+        answering.abort();
+    }
 
     #[test]
     fn says_in_which_phase_connections_were_refused_apart_from_requests_answered_with_an_error() {
