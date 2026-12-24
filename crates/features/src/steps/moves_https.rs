@@ -13,7 +13,6 @@ use weft_domain::{EnvTarget, Move, MovePhase};
 use weft_ports::Clock as _;
 
 use super::moves::{deploy_shop, named};
-use super::names::asked_until_answered;
 use super::pool::{WITHIN, everyone_calls_in, join, time_passes};
 use super::projects::{weft, weft_with};
 use super::visitors::{a_long_wait, more_come, moving, state};
@@ -50,9 +49,8 @@ fn servers_serve_https(world: &mut Weft) {
     };
     let mut authority = TestCa::new().unwrap().taking_its_time(wait);
     if let Some(at) = world.dns.as_ref().map(super::names::Answering::address) {
-        authority = authority.resolving(move |name: String| async move {
-            asked_until_answered(|| ask_txt(at, &name)).await.unwrap_or_default()
-        });
+        authority = authority
+            .resolving(move |name: String| async move { ask_txt(at, &name).await.unwrap_or_default() });
     }
     world.authority = Some(Arc::new(authority));
     // Theirs end in `.test`, which no public authority issues for (decision 0101).

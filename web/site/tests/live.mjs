@@ -4,6 +4,7 @@
 //   pnpm run live                                             # https://weft.sh and https://app.weft.sh
 //   pnpm run live http://127.0.0.1:4410                       # a build served here (`pnpm run serve`), no dashboard
 //   pnpm run live http://127.0.0.1:4410 http://127.0.0.1:4790 --out /tmp/pictures
+//   pnpm run live --limit 20                                  # seconds one look may take, 60 when not said
 //
 // It writes a picture of each page and one sheet of them per width to `--out` (`live/`), and exits 1 naming each page
 // that is not as it should be. It clicks nothing: nobody signs in, no form is sent but what a tool's page works out as it
@@ -26,12 +27,16 @@ import {
 import { chromium } from "@playwright/test";
 
 const { values, positionals } = parseArgs({
-  options: { out: { type: "string", default: "live" } },
+  options: { out: { type: "string", default: "live" }, limit: { type: "string", default: "60" } },
   allowPositionals: true,
 });
 const SITE = new URL(positionals[0] ?? "https://weft.sh").origin;
 const APP = positionals[1] ?? (positionals[0] ? undefined : "https://app.weft.sh");
 const OUT = resolve(values.out);
+
+/** How long one look may take, in seconds, over all it does: a page may never give what a look waits for. */
+const LIMIT = Number(values.limit);
+if (!(LIMIT > 0)) throw new Error(`--limit is a number of seconds, not ${values.limit}`);
 
 const DESKTOP = 1280;
 const WIDTHS = { [DESKTOP]: { height: 800, scale: 1 }, 375: { height: 812, scale: 2 } };
@@ -90,15 +95,42 @@ async function looks(context) {
   return Object.keys(WIDTHS).flatMap((width) => [...site, ...app].map((page) => ({ ...page, width: Number(width) })));
 }
 
-/** Opens one page as somebody who was never here, photographs it, and answers what is wrong with it. */
-async function look(browser, page) {
+/** Looks at one page, once more when that did not end in time, and answers what is wrong with it. */
+async function lookInTime(browser, page) {
+  const late = `its look did not end within ${LIMIT} s`;
+  const first = await lookOnce(browser, page);
+  if (first) return first;
+  // Said at once, not with the verdict: a run that is stopped before that has still named the page.
+  console.log(`${page.url} at ${page.width}px: ${late}, looked at once more`);
+  return (await lookOnce(browser, page)) ?? [late];
+}
+
+/** One look in a context of its own: what is wrong with the page, or nothing at all when the limit passed first. */
+async function lookOnce(browser, page) {
   const { height, scale } = WIDTHS[page.width];
-  const context = await browser.newContext({
-    viewport: { width: page.width, height },
-    deviceScaleFactor: scale,
-    isMobile: page.width < 600,
-    hasTouch: page.width < 600,
+  let context;
+  const looking = async () => {
+    context = await browser.newContext({
+      viewport: { width: page.width, height },
+      deviceScaleFactor: scale,
+      isMobile: page.width < 600,
+      hasTouch: page.width < 600,
+    });
+    return look(context, page);
+  };
+  let timer;
+  const limit = new Promise((passed) => {
+    timer = setTimeout(passed, LIMIT * 1000);
   });
+  const faults = await Promise.race([looking(), limit]).finally(() => clearTimeout(timer));
+  // Lets go of the tab, and so ends what still waits in it. Not waited for: closing may hang as the page does.
+  if (!faults) context?.close().catch(() => undefined);
+  return faults;
+}
+
+/** Opens one page as somebody who was never here, photographs it, and answers what is wrong with it. */
+async function look(context, page) {
+  const { scale } = WIDTHS[page.width];
   await context.route((url) => url.pathname.startsWith("/api/tools/"), asTheLook);
   const tab = await context.newPage();
   const faults = [];
@@ -218,7 +250,7 @@ await context.close();
 const waiting = [...all];
 await Promise.all(
   Array.from({ length: TABS }, async () => {
-    for (let page = waiting.shift(); page; page = waiting.shift()) page.faults = await look(browser, page);
+    for (let page = waiting.shift(); page; page = waiting.shift()) page.faults = await lookInTime(browser, page);
   }),
 );
 for (const width of Object.keys(WIDTHS)) {

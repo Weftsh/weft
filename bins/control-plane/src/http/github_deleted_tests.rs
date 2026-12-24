@@ -5,11 +5,13 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use axum::http::Method;
 use weft_domain::{Project, TeamId};
-use weft_ports::{ActivityStore, DeletedBranches};
+use weft_ports::{ActivityStore, Clock, DeletedBranches};
 
 use super::*;
 use crate::deleted_branches::look;
+use crate::http::tests::call;
 
 const DAY: Duration = Duration::from_secs(24 * 60 * 60);
 const BRANCH: &str = "feature/login";
@@ -47,7 +49,7 @@ async fn shop(state: &AppState<InMemory>) -> Project {
 
 /// The branches of shop whose removal waits.
 async fn waiting(state: &AppState<InMemory>) -> Vec<String> {
-    state.deployments.waiting_removals(&shop(state).await.id).await.unwrap().into_iter().collect()
+    state.deployments.waiting_removals(&shop(state).await.id).await.unwrap().into_keys().collect()
 }
 
 /// Who removed each deployment of shop, newest first.
@@ -160,4 +162,68 @@ async fn a_branch_that_became_the_production_branch_loses_nothing_and_waits_no_m
     look(&state).await;
     assert_eq!((removed(&state).await, waiting(&state).await.len()), (vec![None], 0));
     assert_eq!(told(&state).await, []);
+}
+
+/// `goes_at` of each deployment of shop, newest first, as `deployments.list` gives them.
+async fn goes(state: &AppState<InMemory>) -> Vec<Option<u64>> {
+    let app = router(state.clone());
+    let (path, token) = ("/v1/projects/shop/deployments", "t".repeat(32));
+    let (_, list) = call(&app, Method::GET, path, None, Some(&token)).await;
+    list.as_array().unwrap().iter().map(|deployment| deployment["goes_at"].as_u64()).collect()
+}
+
+/// Deploys `branch` of shop, as its members do, and builds it.
+async fn by_hand(state: &AppState<InMemory>, branch: &str) -> weft_domain::RevisionId {
+    let made = state.builds().deploy(&shop(state).await, branch, None).await.unwrap().0;
+    ready(state, &made.id).await;
+    made.id
+}
+
+async fn ready(state: &AppState<InMemory>, id: &weft_domain::RevisionId) {
+    let (shop, built) = (shop(state).await.id, weft_domain::BuildEnd::Ready);
+    state.deployments().finish(&shop, id, built, Vec::new(), None, None).await.unwrap();
+}
+
+/// The state with the preview of [`BRANCH`] built, and its branch deleted; and when it goes.
+async fn going() -> (AppState<InMemory>, u64) {
+    let (state, clock) = deployed(state().await).await;
+    let made = state.deployments().list(&shop(&state).await.id).await.unwrap().revisions.remove(0);
+    ready(&state, &made.id).await;
+    assert_eq!(goes(&state).await, [None]);
+    says(&state, &deletion("refs/heads/feature/login")).await;
+    (state, clock.now().plus(DAY * 7).as_millis())
+}
+
+#[tokio::test]
+async fn the_list_says_when_a_deleted_branchs_preview_goes_until_the_branch_is_pushed() {
+    let (state, due) = going().await;
+    assert_eq!(goes(&state).await, [Some(due)]);
+    says(&state, &push("refs/heads/feature/login", COMMIT)).await;
+    assert_eq!(goes(&state).await, [None]);
+}
+
+#[tokio::test]
+async fn one_deployed_since_the_branch_was_deleted_goes_on_no_day() {
+    let (state, _) = going().await;
+    by_hand(&state, BRANCH).await;
+    assert_eq!(goes(&state).await, [None, None]);
+}
+
+#[tokio::test]
+async fn no_day_is_said_where_another_branch_has_the_newer_deployment_at_the_address() {
+    let (state, _) = going().await;
+    by_hand(&state, "feature-login").await;
+    assert_eq!(goes(&state).await, [None, None]);
+}
+
+/// Also when it is the deleted branch's newest (decision 0258).
+#[tokio::test]
+async fn what_production_serves_goes_on_no_day() {
+    let (state, _) = deployed(state().await).await;
+    let live = by_hand(&state, "main").await;
+    state.projects().set_production_branch(&TeamId::first(), "shop", "trunk").await.unwrap();
+    says(&state, &deletion("refs/heads/main")).await;
+    assert_eq!(waiting(&state).await, ["main"]);
+    let list = state.deployments().list(&shop(&state).await.id).await.unwrap();
+    assert_eq!((list.production, goes(&state).await), (Some(live), vec![None, None]));
 }

@@ -1,6 +1,7 @@
 "use client";
 
-// "Remove preview", on the row that shows a preview's address, and the line that says who removed one (decision 0258).
+// "Remove preview", on the row that shows a preview's address, the line that says which day one goes, and the
+// line that says who removed one (decision 0258).
 // The button is there with the row. The dialog it opens comes later: its code is fetched when someone is about to press
 // it, so a visit that removes nothing never loads it (decision 0042). It stands beside the list, not in the row: the
 // button moves to another row when the branch gets a newer deployment, and the dialog has to outlive that. The button
@@ -12,7 +13,7 @@ import { useState, type ReactNode } from "react";
 
 import { later } from "./later.tsx";
 import { removedBy, REMOVES_PREVIEW, removerId } from "./removed.ts";
-import { ago, at } from "./when.ts";
+import { ago, at, dayOf } from "./when.ts";
 
 const Dialog = later(() => import("./remove-preview-dialog.tsx").then((m) => m.RemovePreviewDialog), true);
 
@@ -52,6 +53,15 @@ export function RemovePreview({ branch, ask }: { branch: string; ask: (branch: s
     >
       Remove preview
     </Button>
+  );
+}
+
+/** The day the preview of a branch deleted on GitHub goes, at `when`. */
+export function GoesLine({ when }: { when: number }) {
+  return (
+    <p className="text-sm text-muted-foreground">
+      Goes on <time title={at(when)}>{dayOf(when)}</time>: its branch was deleted on GitHub.
+    </p>
   );
 }
 

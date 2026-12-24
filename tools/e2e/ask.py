@@ -45,8 +45,15 @@ class Resolver:
         question = b"\0\1\1\0\0\1\0\0\0\0\0\0" + name + b"\0\1\0\1"
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as resolver:
             resolver.settimeout(5)
-            resolver.sendto(question, ("127.0.0.1", 5353))
-            answer = resolver.recv(1500)
+            # Again when nothing answers, as a visitor's resolver does: a datagram may be lost.
+            for last in (False, False, True):
+                resolver.sendto(question, ("127.0.0.1", 5353))
+                try:
+                    answer = resolver.recv(1500)
+                    break
+                except TimeoutError:
+                    if last:
+                        raise
         # After the question: a name, which is a pointer of two bytes, A, IN, how long to keep it, four, and the address.
         record = answer[len(question):len(question) + 16]
         if answer[6:8] == b"\0\0" or record[2:6] != b"\0\1\0\1":

@@ -3,7 +3,7 @@
 
 use weft_adapter_postgres::ProjectDeployments;
 use weft_domain::{ProjectSlug, TeamId, Timestamp};
-use weft_ports::{AppStateStore, DeploymentStore, DiskWriteStore, ProjectStore};
+use weft_ports::{AppStateStore, DeletedBranches, DeploymentStore, DiskWriteStore, ProjectStore};
 
 use crate::state::AppState;
 use crate::stores::{InMemory, Postgres};
@@ -54,6 +54,7 @@ impl ReadProjectDeployments for InMemory {
             revisions: state.deployments.revisions(&project.id).await.map_err(said)?,
             alias: state.deployments.alias(&project.id).await.map_err(said)?,
             writes: state.disk_writes.read(&project.id, writes_since.as_millis()).await.map_err(said)?,
+            waiting: state.deployments.waiting_removals(&project.id).await.map_err(said)?,
             words,
         })
     }

@@ -18,6 +18,7 @@ weft-domain.workspace = true
 weft-ports.workspace = true
 
 [dev-dependencies]
+tokio = { workspace = true, features = ["test-util"] }
 weft-testkit.workspace = true
 
 [lints]

@@ -1,11 +1,12 @@
 //! The control plane's own log lines on their way to its operator's PostHog project, where they turned that on
 //! (decision 0262): a layer that puts each in a buffer and never waits, and a loop that takes them out in batches,
 //! cleans them and sends each batch once. What is dropped on the way is counted, and told on standard error. What
-//! happens as requests write while the loop sends is `specs/tla/LogsLeaving.tla`.
+//! happens as requests write while the loop sends is `specs/tla/LogsLeaving.tla`. The lines that come from servers wait
+//! in a buffer of their own, made of the same parts: `server_lines.rs`.
 
+use std::collections::BTreeMap;
 use std::fmt::Debug;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, LazyLock, OnceLock};
+use std::sync::{Arc, LazyLock, Mutex, OnceLock, PoisonError};
 use std::time::Duration;
 
 use tokio::sync::mpsc;
@@ -19,19 +20,21 @@ use tracing_subscriber::registry::LookupSpan;
 use weft_adapter_system::SystemClock;
 use weft_domain::analytics::telemetry;
 use weft_domain::log_line::{self, FieldValue, LogLine};
-use weft_ports::{Clock, ControlPlaneLog};
+use weft_ports::{Clock, ControlPlaneLog, ControlPlaneLogError};
 
-/// How many lines may wait to be sent; past that, while PostHog is slow, new ones are dropped.
-const WAITING: usize = 1_024;
+/// How many lines may wait in each buffer to be sent; past that, while PostHog is slow, new ones are dropped.
+pub(crate) const WAITING: usize = 1_024;
 /// How many lines are sent at once, at most.
-const BATCH: usize = 100;
+pub(crate) const BATCH: usize = 100;
 /// How long a line waits for others to go with, at most.
 const GATHERED_FOR: Duration = Duration::from_secs(5);
 /// How long after telling of dropped lines the next may be told of.
 const TOLD_EVERY: Duration = Duration::from_secs(60);
 /// The target of the line that tells of dropped ones. It never leaves: a PostHog that is down would make lines of its
 /// own being down.
-const STAYS: &str = "weft::stays";
+pub(crate) const STAYS: &str = "weft::stays";
+/// Why a line that finds its buffer full is dropped.
+static FULL: LazyLock<String> = LazyLock::new(|| format!("{WAITING} waited already"));
 
 /// Which build wrote a line, for as long as the process runs.
 static RELEASE: LazyLock<String> = LazyLock::new(weft_contracts::release);
@@ -45,24 +48,76 @@ pub struct Switch(Arc<OnceLock<Buffer>>);
 #[derive(Debug)]
 struct Buffer {
     from: Level,
-    lines: mpsc::Sender<LogLine>,
-    dropped: Arc<AtomicU64>,
+    way_in: WayIn,
 }
 
-/// The loop's end of the buffer: the lines, and how many found it full.
+/// The way into a buffer, for whoever has lines for it.
+#[derive(Debug)]
+pub(crate) struct WayIn {
+    lines: mpsc::Sender<LogLine>,
+    dropped: Arc<Dropped>,
+}
+
+/// The loop's end of a buffer: the lines, and how many were dropped on their way in.
 #[derive(Debug)]
 pub struct Kept {
-    lines: mpsc::Receiver<LogLine>,
-    dropped: Arc<AtomicU64>,
+    pub(crate) lines: mpsc::Receiver<LogLine>,
+    dropped: Arc<Dropped>,
+    whose: Whose,
+}
+
+/// Whose lines a buffer holds, in the words standard error is told of those dropped.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum Whose {
+    ControlPlane,
+    Servers,
+}
+
+/// How many lines were dropped on their way in that nobody has been told of yet, by why, in a fixed word of the
+/// program's own. Its lock is held only to add to it or to empty it, never while anything is waited for.
+#[derive(Debug, Default)]
+// The keys are the program's own words for why, a handful, and `take` empties it each time dropped lines are told of.
+// ast-grep-ignore: map-that-only-grows
+struct Dropped(Mutex<BTreeMap<&'static str, u64>>);
+
+/// A buffer of its own for `whose` lines: the way in, and what [`send_on`] takes them out of.
+pub(crate) fn buffer(whose: Whose) -> (WayIn, Kept) {
+    let (sender, lines) = mpsc::channel(WAITING);
+    let dropped = Arc::new(Dropped::default());
+    (WayIn { lines: sender, dropped: Arc::clone(&dropped) }, Kept { lines, dropped, whose })
+}
+
+impl WayIn {
+    /// Puts `line` in, or drops and counts it when there is no room. It never waits.
+    pub(crate) fn put(&self, line: LogLine) {
+        if self.lines.try_send(line).is_err() {
+            self.count_dropped(FULL.as_str(), 1);
+        }
+    }
+
+    /// Counts `lines` that were dropped before they came here, in one step.
+    pub(crate) fn count_dropped(&self, why: &'static str, lines: u64) {
+        if lines == 0 {
+            return;
+        }
+        let mut dropped = self.dropped.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let counted = dropped.entry(why).or_default();
+        *counted = counted.saturating_add(lines);
+    }
+}
+
+impl Dropped {
+    /// What was counted, set to nothing in the same step: a line dropped in between would never be told of.
+    fn take(&self) -> BTreeMap<&'static str, u64> {
+        std::mem::take(&mut *self.0.lock().unwrap_or_else(PoisonError::into_inner))
+    }
 }
 
 impl Switch {
     /// Keeps lines of level `from` and above from here on, for [`send_on`] to send; nothing when it is on already.
     pub fn on(&self, from: Level) -> Option<Kept> {
-        let (sender, lines) = mpsc::channel(WAITING);
-        let dropped = Arc::new(AtomicU64::new(0));
-        let buffer = Buffer { from, lines: sender, dropped: Arc::clone(&dropped) };
-        self.0.set(buffer).ok().map(|()| Kept { lines, dropped })
+        let (way_in, kept) = buffer(Whose::ControlPlane);
+        self.0.set(Buffer { from, way_in }).ok().map(|()| kept)
     }
 }
 
@@ -112,13 +167,11 @@ impl<S: Subscriber + for<'a> LookupSpan<'a>> Layer<S> for Switch {
             message: fields.message,
             fields: fields.named,
         };
-        if buffer.lines.try_send(line).is_err() {
-            buffer.dropped.fetch_add(1, Ordering::Relaxed);
-        }
+        buffer.way_in.put(line);
     }
 }
 
-fn level(level: Level) -> log_line::Level {
+pub(crate) fn level(level: Level) -> log_line::Level {
     match level {
         Level::ERROR => log_line::Level::Error,
         Level::WARN => log_line::Level::Warn,
@@ -172,7 +225,7 @@ impl Visit for Fields {
     }
 }
 
-/// Sends what is kept to `log`, cleaned, for as long as the layer is there: one batch at a time, each tried once.
+/// Sends what is kept to `log`, cleaned, for as long as there is a way in: one batch at a time, each tried once.
 pub async fn send_on(mut kept: Kept, log: impl ControlPlaneLog) {
     let mut lost = Lost::default();
     let mut open = true;
@@ -181,12 +234,13 @@ pub async fn send_on(mut kept: Kept, log: impl ControlPlaneLog) {
         open = kept.gather(&mut batch).await;
         let lines = batch.len();
         if lines > 0
-            && let Err(error) = log.send(batch.into_iter().map(LogLine::leaving).collect()).await
+            && let Err(ControlPlaneLogError::NotTaken(why)) =
+                log.send(batch.into_iter().map(LogLine::leaving).collect()).await
         {
-            lost.refused += lines;
-            lost.why = error.to_string();
+            lost.refused = lost.refused.saturating_add(u64::try_from(lines).unwrap_or(u64::MAX));
+            lost.why = why;
         }
-        lost.tell(&kept.dropped);
+        lost.tell(&kept.dropped, kept.whose);
     }
 }
 
@@ -207,33 +261,57 @@ impl Kept {
     }
 }
 
-/// The dropped lines nobody has been told of yet, beside those the layer counts.
+/// The dropped lines nobody has been told of yet, beside those counted on their way in.
 #[derive(Default)]
 struct Lost {
-    refused: usize,
+    refused: u64,
     /// Why PostHog did not take the last of them.
     why: String,
     told: Option<Instant>,
 }
 
 impl Lost {
-    /// Says how many lines were dropped since it last said so, and why, unless that was less than a minute ago.
-    fn tell(&mut self, dropped: &AtomicU64) {
+    /// Says how many of `whose` lines were dropped since it last said so, and why, unless that was less than a minute ago.
+    fn tell(&mut self, dropped: &Dropped, whose: Whose) {
         if self.told.is_some_and(|told| told.elapsed() < TOLD_EVERY) {
             return;
         }
-        // Read and set to nothing in one step, or one dropped in between would never be told of.
-        let full = dropped.swap(0, Ordering::Relaxed);
+        let on_the_way_in = dropped.take();
+        let mut each: Vec<(u64, String)> =
+            on_the_way_in.into_iter().map(|(why, lines)| (lines, why.to_owned())).collect();
         let refused = std::mem::take(&mut self.refused);
-        let why = match (full, refused) {
-            (0, 0) => return,
-            (_, 0) => format!("{WAITING} waited already"),
-            (0, _) => std::mem::take(&mut self.why),
-            _ => format!("for {full} of them {WAITING} waited already, and for {refused} {}", self.why),
-        };
+        if refused > 0 {
+            let why = std::mem::take(&mut self.why);
+            let whose = match whose {
+                Whose::ControlPlane => "the control plane's log lines",
+                Whose::Servers => "servers' log lines",
+            };
+            each.push((refused, format!("{whose} were not taken: {why}")));
+        }
+        let Some(why) = in_words(&each) else { return };
         self.told = Some(Instant::now());
-        let lines = full.saturating_add(u64::try_from(refused).unwrap_or(u64::MAX));
-        tracing::warn!(target: STAYS, lines, %why, "log lines were dropped, not sent to PostHog");
+        let lines = each.iter().fold(0_u64, |all, (lines, _)| all.saturating_add(*lines));
+        match whose {
+            Whose::ControlPlane => {
+                tracing::warn!(target: STAYS, lines, %why, "log lines were dropped, not sent to PostHog");
+            }
+            Whose::Servers => {
+                tracing::warn!(target: STAYS, lines, %why, "servers' log lines were dropped, not sent to PostHog");
+            }
+        }
+    }
+}
+
+/// Why lines were dropped: the one reason there is, or how many were for each; none when none were.
+fn in_words(each: &[(u64, String)]) -> Option<String> {
+    match each {
+        [] => None,
+        [(_, why)] => Some(why.clone()),
+        [(lines, first), others @ .., (of_last, last)] => {
+            let others: Vec<String> =
+                others.iter().map(|(lines, why)| format!(", for {lines} {why}")).collect();
+            Some(format!("for {lines} of them {first}{}, and for {of_last} {last}", others.concat()))
+        }
     }
 }
 

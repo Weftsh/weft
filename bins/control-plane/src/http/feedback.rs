@@ -109,7 +109,7 @@ pub(super) async fn submit<S: Stores>(
         return StatusCode::BAD_REQUEST.into_response();
     }
     let now = state.clock.now();
-    if state.quotas.take(&SUBMISSIONS, &caller.identity(), now).is_err() {
+    if state.counted.quotas.take(&SUBMISSIONS, &caller.identity(), now).is_err() {
         return StatusCode::TOO_MANY_REQUESTS.into_response();
     }
     if let Some(analytics) = state.analytics.clone() {

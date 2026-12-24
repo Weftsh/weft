@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { ago, clock, iso } from "./when.ts";
+import { ago, clock, dayOf, iso } from "./when.ts";
 
 // The API's times are milliseconds since the Unix epoch (`Timestamp::as_millis`), as `Date.now()` is.
 const NOW = Date.UTC(2026, 11, 3, 12, 0, 0);
@@ -23,6 +23,13 @@ test('says a time in the last few seconds was just now, which reads after a verb
 test("gives a log line's time of day to the second, on a 24-hour clock", () => {
   assert.equal(clock(NOW + 3 * 3_600_000 + 7_000, "UTC"), "15:00:07");
   assert.equal(clock(NOW - 12 * 3_600_000, "UTC"), "00:00:00");
+});
+
+test("says the day of a time in the reader's own time zone", () => {
+  const late = Date.UTC(2026, 11, 29, 23, 30, 0);
+  assert.equal(dayOf(late, "UTC"), "29 December");
+  assert.equal(dayOf(late, "Europe/Stockholm"), "30 December");
+  assert.equal(dayOf(late, "America/New_York"), "29 December");
 });
 
 test("gives a time as a program reads it, and nothing for one no Date holds, where toISOString throws", () => {
