@@ -35,7 +35,17 @@ pub(crate) async fn answer(
                 drop(matched);
                 return (crate::hopped::send_on(connected, host, request).await, false);
             }
-            Err(why) => eprintln!("{host}: cannot send a request on to the app's server at {to}: {why}"),
+            Err(why) => {
+                let HostRoute { project, revision, .. } = &route;
+                tracing::warn!(
+                    host,
+                    project,
+                    revision,
+                    %to,
+                    error = why,
+                    "cannot send a request on to an app's server"
+                );
+            }
         }
     }
     (crate::serve::for_route(state, host, route, matched, request).await, true)
@@ -92,7 +102,9 @@ pub(crate) async fn challenge(state: &RouterState, host: &str, path: &str) -> Re
         match crate::challenges::asked_there(state, to, host, path, true).await {
             Ok(answered) if answered.status() != StatusCode::NOT_FOUND => return answered,
             Ok(_) => {}
-            Err(why) => eprintln!("{host}: cannot pass a challenge on to the app's server at {to}: {why}"),
+            Err(why) => {
+                tracing::warn!(host, %to, error = why, "cannot pass a challenge on to an app's server");
+            }
         }
     }
     crate::challenges::none_such()

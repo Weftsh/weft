@@ -1,5 +1,6 @@
 use super::release_problems;
 use crate::changelog::repo::{CHANGELOG, Repo};
+use crate::test_programs::program;
 
 /// The shape release.yml must keep: Linux publish never waits on macos-latest (decision 0216).
 const GOOD: &str = r#"
@@ -194,7 +195,7 @@ fn signs_the_mac_build_with_sums_that_name_it_alone() {
     std::fs::create_dir_all(&dist).unwrap();
     std::fs::write(dist.join("weft-cli-9.9.9-aarch64-apple-darwin.tar.gz"), "a Mac's build").unwrap();
     let bash = |script: &str, key: &str, public: &str| {
-        let out = std::process::Command::new("bash")
+        let out = program("bash")
             .args(["-eo", "pipefail", "-c", script])
             .current_dir(&dist)
             .env("VERSION", "9.9.9")
@@ -324,7 +325,7 @@ fn first_job(
             continue;
         }
         let before = std::fs::read_to_string(&env).unwrap_or_default();
-        let ran = std::process::Command::new("bash")
+        let ran = program("bash")
             .args(["-eo", "pipefail", "-c", &format!("chmod +x bin/gh; PATH=$PWD/bin:$PATH\n{step}")])
             .current_dir(&clone.dir)
             .env("VERSION", version)

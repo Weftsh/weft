@@ -8,6 +8,7 @@ valid:
   - 'fn f() { tracing::info!("succeeded{unreported}"); }'
   - 'fn f() { tracing::warn!(%reason, "failed{unreported}"); }'
 invalid:
+  - 'fn f() { tracing::warn!("weft router: {host} not answered by {whom}{at}: {error}"); }'
   - 'fn f() { tracing::warn!("went back from release {version}: {why}"); }'
   - 'fn f() { tracing::info!("names: {name}"); }'
   - 'fn f() { tracing::warn!(target: STAYS, lines, "log lines were dropped, not sent to PostHog: {why}"); }'

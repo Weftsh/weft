@@ -52,6 +52,11 @@ async fn runs_a_promoted_preview(world: &mut Weft, on: String, branch: String) {
 /// the team's held claims as the autoscaler does, where it once waited out their hold, most of what a step waits.
 #[when(regex = r"^the autoscaler moves shop's (production|previews) from (srv_\d+) to (srv_\d+)$")]
 async fn the_autoscaler_moves(world: &mut Weft, app: String, from: String, to: String) {
+    let environment = if app == "production" { EnvTarget::Production } else { EnvTarget::Preview };
+    book(world, environment, &from, &to).await;
+}
+
+pub(super) async fn book(world: &Weft, environment: EnvTarget, from: &str, to: &str) {
     let project = shop(world).await;
     let state = world.control_plane.as_ref().expect("the control plane is not running");
     let now = world.clock.as_ref().expect("the control plane is not running").now();
@@ -59,9 +64,9 @@ async fn the_autoscaler_moves(world: &mut Weft, app: String, from: String, to: S
         id: MoveId::parse("mov_relief").unwrap(),
         team: TeamId::first(),
         project,
-        environment: if app == "production" { EnvTarget::Production } else { EnvTarget::Preview },
-        from: ServerId::parse(&from).unwrap(),
-        to: ServerId::parse(&to).unwrap(),
+        environment,
+        from: ServerId::parse(from).unwrap(),
+        to: ServerId::parse(to).unwrap(),
         memory_mb: 256,
         phase: MovePhase::Booked,
         cause: MoveCause::Autoscaler,

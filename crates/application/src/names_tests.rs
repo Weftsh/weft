@@ -321,3 +321,6 @@ mod spreads;
 
 #[path = "names_passes_tests.rs"]
 mod passes;
+
+#[path = "names_recorded_tests.rs"]
+mod recorded;

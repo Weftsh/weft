@@ -13,8 +13,8 @@ export interface Entry {
 }
 
 // The servers the scenarios asked Weft to remove. It marks one retired and then has the cloud destroy it, and a pass of
-// the autoscaler that falls between the two finishes it. It may write so only once the next scenario has begun, so
-// they are remembered for the whole run.
+// the autoscaler that falls between the two finishes it, and may write so any time after. A step and the clean-up both
+// remove servers, so they are remembered here for both. The next scenario's control plane has a log of its own.
 const removed = new Set<string>();
 
 /** Says that the scenario removes `server`, so that it does not matter who finishes it. Call it before the removal. */

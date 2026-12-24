@@ -3,7 +3,9 @@ Feature: Moving apps between servers
   person drains a server (until they stop the drain), and when the autoscaler drains one it made as load drops. The server it leaves holds the
   app's requests while it stops it, so the app never runs on two servers, then forwards them to the new one until
   every resolver has forgotten the old address: no request fails. With the team's bucket connected the new server
-  takes the app's build from it; without one it builds the same commit again.
+  takes the app's build from it; without one it builds the same commit again. Over HTTPS its visitors are led to the
+  new server only once that has the app's certificates (`specs/tla/MovedCertificates.tla`). Where Weft makes a server
+  here, that is srv_2.
 
   Background:
     Given the control plane is running
@@ -146,3 +148,68 @@ Feature: Moving apps between servers
     When I run `weft servers drain srv_1`
     Then it prints "point example.com's A record at srv_2's address, 127.0.0.2"
     And shop's production is served by srv_2
+
+  Scenario: An app that moves to the server at the edge address answers over HTTPS the whole time
+    Given servers serve HTTPS, with certificates from an authority that takes 3 seconds over each
+    And a server Weft made holds the edge address
+    And srv_1 with 1024 MB runs shop's production
+    And I ran `weft domains add shop shop.example.com`
+    And requests for shop and shop.example.com keep arriving over HTTPS at the edge address
+    When shop's production moves from srv_1 to the server that holds the edge address
+    Then no connection was refused, and no request failed
+    And shop's production is served by the server that holds the edge address
+
+  Scenario: An app that moves away from the server at the edge address answers over HTTPS the whole time
+    Given servers serve HTTPS, with certificates from an authority that takes 3 seconds over each
+    And a server Weft made holds the edge address
+    And the server that holds the edge address runs shop's production
+    And srv_1 with 1024 MB is connected
+    And requests for shop keep arriving over HTTPS at the edge address
+    When shop's production moves from the server that holds the edge address to srv_1
+    Then no connection was refused, and no request failed
+    And shop's production is served by srv_1
+
+  Scenario: An app that moves between two servers, the edge address at a third, answers over HTTPS the whole time
+    Given servers serve HTTPS, with certificates from an authority that takes 3 seconds over each
+    And a server Weft made holds the edge address
+    And srv_1 with 1024 MB runs shop's production
+    And srv_3 with 1024 MB is connected
+    And requests for shop keep arriving over HTTPS at the edge address
+    When shop's production moves from srv_1 to srv_3
+    Then no connection was refused, and no request failed
+    And shop's production is served by srv_3
+
+  Scenario: Without an edge address, an app that moves answers over HTTPS wherever Weft's DNS leads its visitors
+    Given the control plane answers DNS for its domains inside one network
+    And servers serve HTTPS, with certificates from an authority that takes 3 seconds over each
+    And srv_1 with 1024 MB runs shop's production
+    And srv_2 with 1024 MB is connected
+    And requests for shop keep arriving over HTTPS at the address Weft's DNS gives
+    When shop's production moves from srv_1 to srv_2
+    Then no connection was refused, and no request failed
+    And shop's production is served by srv_2
+
+  Scenario: A preview under the wildcard certificate answers over HTTPS the whole time it moves
+    Given the control plane answers DNS for its domains inside one network
+    And servers serve HTTPS, with certificates from an authority that takes 3 seconds over each
+    And a server Weft made holds the edge address
+    And srv_1 with 1024 MB runs shop's production
+    And shop's preview of idea runs on srv_1
+    And I ran `weft bypass create shop`
+    And srv_3 with 1024 MB is connected
+    And requests for idea--shop.preview.test keep arriving over HTTPS at the edge address
+    When shop's previews move from srv_1 to srv_3
+    Then no connection was refused, and no request failed
+    And the authority was asked for no certificate of idea--shop.preview.test's own
+
+  Scenario: While the authority refuses its new server, an app answers over HTTPS from the old one, for a day
+    Given servers serve HTTPS, with certificates from an authority that takes 3 seconds over each
+    And a server Weft made holds the edge address
+    And srv_1 with 1024 MB runs shop's production
+    And requests for shop keep arriving over HTTPS at the edge address
+    And the authority gives no more certificates
+    When shop's production moves from srv_1 to the server that holds the edge address, and 23 hours pass
+    Then no connection was refused, and no request failed
+    When the day since the move began is over
+    Then shop's move is over
+    And `weft activity` says the server that holds the edge address has no certificate for shop.weft.test, and why

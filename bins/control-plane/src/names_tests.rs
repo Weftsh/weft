@@ -159,3 +159,6 @@ fn a_provider_that_takes_no_more_calls_is_left_alone_as_it_says_or_longer_each_t
     assert_eq!(untold, [5, 10, 20, 40, 60, 60]);
     assert_eq!(after(listed(1)), 2, "and as before once it takes them again");
 }
+
+#[path = "names_rest_tests.rs"]
+mod rest;

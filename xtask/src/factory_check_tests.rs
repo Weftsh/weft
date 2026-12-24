@@ -1,5 +1,6 @@
 //! `tools/factory-check.sh`, the check a merge waits for (decision 0242), over what GitHub says of a pull request.
 
+use crate::test_programs::program;
 use std::path::Path;
 use std::process::Command;
 
@@ -126,7 +127,7 @@ pub(super) fn check(said: &Said<'_>) -> (String, bool) {
         std::fs::write(dir.join(file), text).unwrap();
     }
     let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tools/factory-check.sh");
-    let ran = without_git(Command::new("sh").args(["-c", WITH_GH, "sh", "7"]))
+    let ran = without_git(program("sh").args(["-c", WITH_GH, "sh", "7"]))
         .arg(dir.join("answers"))
         .env("GITHUB_REPOSITORY", "x/y")
         .env("SCRIPT", script)

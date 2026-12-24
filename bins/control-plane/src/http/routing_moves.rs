@@ -119,6 +119,7 @@ impl Parts {
                 moving: Some(part.clone()),
                 spread_from: None,
                 servers: Vec::new(),
+                published: Vec::new(),
             })
             .collect()
     }

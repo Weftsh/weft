@@ -41,7 +41,7 @@ impl Dns01 for ThroughAgent<'_> {
             // A value not taken back now runs out with its lease on the control plane.
             let answered = asked(self.0, command, ANSWERS_WITHIN).await;
             if let Ok(AgentAnswer::Failed { reason }) | Err(reason) = answered {
-                eprintln!("the DNS-01 value at {name} was not taken back: {reason}");
+                tracing::warn!(name, reason, "a DNS-01 value was not taken back");
             }
         })
     }
