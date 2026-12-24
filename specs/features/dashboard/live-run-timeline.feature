@@ -24,8 +24,34 @@ Feature: The dashboard: live run timeline
     When the build prints the progress "weft:progress step=build done" then "weft:progress step=health sub=GET-/"
     Then the live deploy timeline shows the step "Build" complete with retries "↻ 2"
     And the live deploy timeline shows the step "Health check" as active with "GET-/"
-    When I open raw logs from the live deploy timeline on the newest deployment
+    When the build prints the line "added 12 packages"
+    And I open raw logs from the live deploy timeline on the newest deployment
     Then the newest deployment's build output is open
+
+  Scenario: Build output leaves out the lines Weft writes to itself, and the timeline still shows each step from them
+    Given the team has a project "tuft" from "acme/tuft"
+    And a server is connected
+    And a server is building a deployment of "tuft" that has printed "weft:progress step=clone done" then "weft:progress step=build sub=npm-ci"
+    When I open the project "tuft" signed in as "octocat"
+    Then I see "Nothing printed yet."
+    And the live deploy timeline says "Step 2 of 4"
+    When the build prints the line "docs: weft:progress is a word of Weft's"
+    And the build prints the progress "weft:progress step=build done" then "weft:progress step=health sub=GET-/"
+    Then the live deploy timeline says "Step 3 of 4"
+    And the newest deployment's build output is "docs: weft:progress is a word of Weft's" and no other line
+    And axe finds nothing wrong at desktop and phone widths
+    And nothing scrolls sideways on a phone
+
+  Scenario: A finished build that printed only lines Weft writes to itself has no build output
+    Given the team has a project "heddle" from "acme/heddle"
+    And a server is connected
+    And a server is building a deployment of "heddle" that has printed "weft:progress step=clone done" then "weft:progress step=build done"
+    When I open the project "heddle" signed in as "octocat"
+    Then I see "Nothing printed yet."
+    When the running build succeeds
+    Then I see "No build output is kept for this deployment."
+    When I open Run details on the newest deployment
+    Then the live deploy timeline lists the steps "Clone", "Build", "Health check", "Cutover"
 
   Scenario: Idle ready deployments do not show the live timeline until Run details is opened
     Given the team has a project "calm" from "acme/calm"
