@@ -1,4 +1,4 @@
-# 0260: How the control plane's own log lines reach its operator's PostHog
+# 0262: How the control plane's own log lines reach its operator's PostHog
 
 Date: 2026-12-24. Status: accepted. Extends 0252, which says what of a line may leave, and 0028.
 

@@ -82,7 +82,7 @@ use it. `cargo xtask check` holds this table to what is there.
 | `merge.py` | The merger | On each pull request it claimed: `--act` to merge the commit it looked at or hand it on, `--to-fixer "why"` when it cannot repair it. Its last line says what to do next |
 | `pictures.py` | QA tester | When a change has something to look at: it makes the page of the before and after pictures, and lists the files to publish. The pictures lie in a folder outside the repository |
 | `stack.sh` | Builder, fixer, QA tester, and anybody who uses a change by hand | When the real programs are needed, in the background: `up` takes a machine to a running stack (`tools/e2e/`) and says when it is ready, `up --keep-data` puts the checkout's programs on the data that is there, as a migration is tested, `down` stops it |
-| `restart.py` | A workflow, `factory-restarts.yml`, every ten minutes. No agent | An agent did not come: see below. By hand without `--act` it only says what it would do. It needs `claim.py` beside it |
+| `restart.py` | A workflow, `factory-restarts.yml`, whenever a CI run ends. No agent | An agent did not come: see below. By hand without `--act` it only says what it would do. It needs `claim.py` beside it |
 | `usage.py` | A hook at the end of every run. Every agent whose session has more than one repository | There no hook runs, so it is the last command of all, after the next label: see below. It records how many tokens the run used (decision 0249) |
 
 Run them from `main`, whatever branch you are on. A branch may hold an older script, or a change to one that nobody
@@ -106,9 +106,10 @@ usage=$(git show origin/main:tools/factory/usage.py) && python3 -I -c "$usage"
 ## When a start is lost
 
 A label starts its agent once, and that start can be lost, or late: agents have waited 35 minutes for their machine. So
-every ten minutes `restart.py` looks at every open pull request as it is. One that has `needs-qa`, `needs-fix` or
+whenever a CI run ends, `restart.py` looks at every open pull request as it is. One that has `needs-qa`, `needs-fix` or
 `review-pass` for an hour, and that no agent claimed since, gets that label taken off and put on again, and so every hour
-until one comes (decision 0255).
+until one comes (decisions 0255 and 0260). With no CI run, only GitHub's schedule starts it, which comes hours late or not
+at all, or you: `gh api -X POST repos/Weftsh/weft/actions/workflows/factory-restarts.yml/dispatches -f ref=main`.
 
 - **It leaves alone**: a draft, a pull request from a fork or with `hold`, one with a line that begins `Waits for #N` (in its
   text, or in a comment by one of us) while #N is open, a label somebody else took off, and everything during `stop-all`.

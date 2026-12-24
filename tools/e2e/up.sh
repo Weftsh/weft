@@ -3,8 +3,12 @@
 # Route 53's or Stripe's when asked for), control plane, agent (srv_a), router; and the dashboard when it has been
 # built (pnpm --dir web/dashboard build).
 # WEFT_E2E_SRV_A=0 leaves out srv_a and its router, for a flow that starts servers of its own (tools/e2e/edge.sh).
+# WEFT_E2E_DATABASE_DELAY_MS=70 puts the control plane's database 70 ms a trip away, as far as production's is.
 # Tokens are made here and kept in files only this user can read; nothing secret goes on a command line.
 set -u
+DELAY=${WEFT_E2E_DATABASE_DELAY_MS:-0}
+[[ $DELAY =~ ^[0-9]{1,4}$ ]] || {
+  echo "Not begun: WEFT_E2E_DATABASE_DELAY_MS is a whole number of milliseconds from 0 to 9999, not \`$DELAY\`" >&2; exit 2; }
 E=${WEFT_E2E:-/tmp/weft-e2e}; mkdir -p $E
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 BIN=$ROOT/target/${WEFT_E2E_PROFILE:-debug}
@@ -27,7 +31,17 @@ if ! runuser -u postgres -- $PGBIN/pg_ctl -D $PG/data status >/dev/null 2>&1; th
 fi
 export WEFT_TOKEN=$(cat token) WEFT_AGENT_TOKEN=$(cat agent-token) WEFT_SECRET_KEY=$(cat secret-key) \
   WEFT_GITHUB_WEBHOOK_SECRET=$(cat webhook-secret)
-export WEFT_DATABASE_URL=postgres://weft@127.0.0.1:55432/postgres WEFT_LISTEN=127.0.0.1:4700 \
+# Only the control plane goes the long way (tools/e2e/far-database.mjs, on :55433): a flow's own psql asks :55432.
+DB_PORT=55432 TRIES=50
+if [ "$DELAY" -gt 0 ]; then
+  rm -f far-database.log
+  nohup node $ROOT/tools/e2e/far-database.mjs 55433 55432 "$DELAY" > far-database.log 2>&1 &
+  for i in $(seq 1 50); do grep -qs listening far-database.log && break; sleep 0.1; done
+  grep -qs listening far-database.log || { cat far-database.log >&2; echo "the relay to the far database did not start" >&2; exit 1; }
+  # Its first start makes every migration, several trips each.
+  DB_PORT=55433 TRIES=$((50 + 10#$DELAY * 10))
+fi
+export WEFT_DATABASE_URL=postgres://weft@127.0.0.1:$DB_PORT/postgres WEFT_LISTEN=127.0.0.1:4700 \
   WEFT_FREEZE_PREVIEWS_AFTER=${FREEZE_MINUTES:-15} WEFT_DNS_PRIVATE_ADDRESSES=1 WEFT_SSH_PRIVATE_ADDRESSES=1
 # Signing in with GitHub goes to the stand-in (tools/e2e/github.mjs), which takes any login typed in. It plays
 # Weft's GitHub App too (tools/e2e/github-app.mjs), with a key made here, and serves the repositories in $E/git over
@@ -120,7 +134,7 @@ fi
 export WEFT_UPTIME_VIA=${WEFT_E2E_UPTIME_VIA:-http://127.0.0.1:8080}
 [ -d $ROOT/web/dashboard/out ] && export WEFT_DASHBOARD_DIR=$ROOT/web/dashboard/out
 SSL_CERT_FILE=$E/ca/ca.pem nohup $BIN/weft-control-plane > cp.log 2>&1 &
-for i in $(seq 1 50); do curl -s --noproxy '*' -o /dev/null http://127.0.0.1:4700/healthz && break; sleep 0.2; done
+for i in $(seq 1 $TRIES); do curl -s --noproxy '*' -o /dev/null http://127.0.0.1:4700/healthz && break; sleep 0.2; done
 if [ "${WEFT_E2E_SRV_A:-1}" = 0 ]; then echo "up: control plane :4700, and no server"; exit 0; fi
 # An app built from a Dockerfile starts as another user from its image's files in here, so it must pass through the
 # folder (search only, no listing); the agent, as root, checks that it can (decision 0077).
@@ -137,4 +151,5 @@ $ROOT/tools/e2e/router.sh
 sleep 1
 DNS="DNS :5353"; [ "${WEFT_E2E_DNS:-answer}" = cloudflare ] && DNS="Cloudflare :4704"
 [ "${WEFT_E2E_DNS:-answer}" = route53 ] && DNS="Route 53 :4705"
-echo "up: control plane :4700 (Postgres :55432), agent srv_a, router :8080${WEFT_E2E_HTTPS:+ and :8443}, DNS for custom domains :5354, GitHub :4701, Hetzner :4702, Vercel :4703, $DNS${WEFT_E2E_STRIPE:+, Stripe :4706}${WEFT_E2E_WEB_RISK:+, Web Risk :4707}, mail :4709${WEFT_E2E_ACME:+, ACME :14000}"
+FAR=""; [ "$DELAY" -gt 0 ] && FAR=", $DELAY ms a trip away through :55433"
+echo "up: control plane :4700 (Postgres :55432$FAR), agent srv_a, router :8080${WEFT_E2E_HTTPS:+ and :8443}, DNS for custom domains :5354, GitHub :4701, Hetzner :4702, Vercel :4703, $DNS${WEFT_E2E_STRIPE:+, Stripe :4706}${WEFT_E2E_WEB_RISK:+, Web Risk :4707}, mail :4709${WEFT_E2E_ACME:+, ACME :14000}"

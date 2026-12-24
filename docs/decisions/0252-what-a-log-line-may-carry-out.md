@@ -12,7 +12,7 @@ failed on: a variable's value, a customer's domain, an email. What of a line may
 
 One pure function decides, `LogLine::leaving` in `crates/domain/src/log_line.rs`. What it answers, a `LeavingLine`, is made
 nowhere else, so what sends lines cannot be handed one that was not cleaned. How they are sent is
-decision 0260.
+decision 0262.
 
 - **A field leaves only when it is on the list**: `request_id`, `method`, `route`, `status`, `code`, `id`, `kind`,
   `project`, `revision`, `deployment`, `server`, `team`, `webhook`, `delivery`, `event`, `attempt`, `attempts`, `outcome`,

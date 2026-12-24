@@ -1,0 +1,60 @@
+//! `over-memory.feature`: an app the kernel stops for going over its memory says so in its log. A scenario's apps are
+//! plain processes, held to nothing, so the steps stop one as the kernel would and count it in a stand-in for its
+//! cgroup; `crates/adapters/runc` reads real ones.
+
+use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+use cucumber::{given, when};
+use weft_domain::TeamId;
+use weft_ports::{MemoryStops, ProcessSpec};
+
+use crate::world::Weft;
+
+/// What was counted of each process since it started.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Memory(Arc<Mutex<Counted>>);
+
+#[derive(Debug, Default)]
+struct Counted {
+    of: BTreeMap<String, MemoryStops>,
+    /// Whether each process goes over its memory as it starts.
+    at_start: bool,
+}
+
+impl Memory {
+    pub(super) fn started(&self, spec: &ProcessSpec) {
+        let mut counted = self.counted();
+        let stops = u64::from(counted.at_start);
+        let stops = MemoryStops { stopped: stops, at_limit: stops, limit_mb: spec.limits.memory_mb };
+        counted.of.insert(spec.id.clone(), stops);
+    }
+
+    pub(super) fn stops(&self, id: &str) -> Option<MemoryStops> {
+        self.counted().of.get(id).copied()
+    }
+
+    fn counted(&self) -> MutexGuard<'_, Counted> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+/// Stops every process of the project's, as the kernel does one that took more than it may.
+#[when(regex = r"^(\S+)'s app takes more memory than it may$")]
+async fn the_app_takes_too_much(world: &mut Weft, project: String) {
+    let state = world.control_plane.as_ref().expect("the control plane is not running");
+    let project = state.projects().get(&TeamId::first(), &project).await.unwrap();
+    super::uptime::kill_all_of(
+        &project.id,
+        world.agent_data.as_ref().expect("no server is connected").path(),
+    );
+    for stops in world.memory.counted().of.values_mut() {
+        stops.stopped += 1;
+        stops.at_limit += 1;
+    }
+}
+
+#[given("each app takes more memory than it may as it starts")]
+fn each_app_takes_too_much_as_it_starts(world: &mut Weft) {
+    world.memory.counted().at_start = true;
+}

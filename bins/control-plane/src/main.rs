@@ -31,7 +31,7 @@ async fn main() -> anyhow::Result<()> {
     // Each job's lines in its span, and its telemetry event, as product analytics too where a PostHog key is set.
     let (telemetry, logs) = weft_control_plane::telemetry::init()?;
     let config = Config::from_env(|key| std::env::var(key).ok())?;
-    // Its own lines go to PostHog too where the operator says so: those from here on (decision 0260).
+    // Its own lines go to PostHog too where the operator says so: those from here on (decision 0262).
     let sent_from = posthog_log_settings::sent_from(config.posthog.as_ref(), |key| std::env::var(key).ok())
         .map_err(anyhow::Error::msg)?;
     let logs = sent_from.and_then(|level| logs.on(level));

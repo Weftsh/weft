@@ -1,5 +1,5 @@
 //! The control plane's own log lines on their way to its operator's PostHog project, where they turned that on
-//! (decision 0260): a layer that puts each in a buffer and never waits, and a loop that takes them out in batches,
+//! (decision 0262): a layer that puts each in a buffer and never waits, and a loop that takes them out in batches,
 //! cleans them and sends each batch once. What is dropped on the way is counted, and told on standard error. What
 //! happens as requests write while the loop sends is `specs/tla/LogsLeaving.tla`.
 

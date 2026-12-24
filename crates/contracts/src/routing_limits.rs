@@ -81,6 +81,7 @@ mod tests {
             calls: None,
             // Held as `routes` are: a project's are in one or the other.
             private: Vec::new(),
+            names: [(project(), "n".repeat(weft_domain::MAX_PROJECT_LEN))].into(),
         }
     }
 

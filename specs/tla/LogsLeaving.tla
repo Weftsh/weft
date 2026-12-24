@@ -1,7 +1,7 @@
 ---------------------------- MODULE LogsLeaving ----------------------------
 (***************************************************************************)
 (* The control plane's own log lines on their way to PostHog (decision    *)
-(* 0260; bins/control-plane/src/posthog_logs.rs): requests on many threads *)
+(* 0262; bins/control-plane/src/posthog_logs.rs): requests on many threads *)
 (* put lines in one buffer, which never waits, and one loop takes them out *)
 (* in batches, each tried once.                                            *)
 (*                                                                         *)

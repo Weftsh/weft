@@ -11,16 +11,23 @@ use std::path::Path;
 use weft_adapter_fakes::FixtureSource;
 use weft_adapter_process::ProcessRuntime;
 use weft_domain::{AppLimits, RepoRef, RepoToken};
-use weft_ports::{Fetched, ProcessSpec, ProcessStatus, Runtime, RuntimeError, Source, SourceError, Usage};
+use weft_ports::{
+    Fetched, MemoryStops, ProcessSpec, ProcessStatus, Runtime, RuntimeError, Source, SourceError, Usage,
+};
+
+use super::over_memory::Memory;
 
 /// Features harness over `ProcessRuntime`. `FakeImageBuilder` exports a host-runnable rootfs (decision 0077);
 /// production `ProcessRuntime` refuses `ProcessSpec.image` (decision 0207), so this stand-in clears that marker
 /// and runs the image command in the exported rootfs working directory — never in production agent code.
-struct FeaturesRuntime<R>(R);
+/// Plain processes are held to no memory either, so what the kernel would count of theirs is the scenario's (`Memory`).
+struct FeaturesRuntime<R>(R, Memory);
 
 impl<R: Runtime> Runtime for FeaturesRuntime<R> {
     fn start(&self, spec: &ProcessSpec) -> Result<(), RuntimeError> {
-        self.0.start(&without_image(spec))
+        self.0.start(&without_image(spec))?;
+        self.1.started(spec);
+        Ok(())
     }
 
     fn stop(&self, id: &str) -> Result<(), RuntimeError> {
@@ -53,6 +60,10 @@ impl<R: Runtime> Runtime for FeaturesRuntime<R> {
 
     fn usage(&self, id: &str) -> Option<Usage> {
         self.0.usage(id)
+    }
+
+    fn memory_stops(&self, id: &str) -> Option<MemoryStops> {
+        self.1.stops(id)
     }
 
     fn pids(&self, id: &str) -> Option<Vec<u32>> {
@@ -160,11 +171,15 @@ impl Runtime for TakingCalls {
 }
 
 /// The runtime a scenario's server runs its apps with: one that takes calls where its apps have networks of their own.
-pub(super) fn runtime(processes: ProcessRuntime, calls: bool) -> Box<dyn Runtime + Send + Sync> {
+pub(super) fn runtime(
+    processes: ProcessRuntime,
+    calls: bool,
+    memory: Memory,
+) -> Box<dyn Runtime + Send + Sync> {
     if calls {
-        Box::new(FeaturesRuntime(TakingCalls(processes)))
+        Box::new(FeaturesRuntime(TakingCalls(processes), memory))
     } else {
-        Box::new(FeaturesRuntime(processes))
+        Box::new(FeaturesRuntime(processes, memory))
     }
 }
 

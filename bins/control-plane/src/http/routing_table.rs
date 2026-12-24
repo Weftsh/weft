@@ -125,6 +125,9 @@ pub(super) async fn table_for<S: Stores>(
     let now = state.clock.now();
     let forwarding = forwarding(&forwarders, &servers, now);
     let forwarders: BTreeSet<_> = forwarding.iter().filter_map(|server| server.address).collect();
+    let here: BTreeSet<&str> = routes.iter().chain(&private).map(|route| route.project.as_str()).collect();
+    let named = projects.iter().filter(|project| here.contains(project.id.as_str()));
+    let names = named.map(|project| (project.id.to_string(), project.name.to_string())).collect();
     let mut table = RoutingTable {
         routes,
         bypass,
@@ -143,6 +146,7 @@ pub(super) async fn table_for<S: Stores>(
         private,
         calls,
         routers: Vec::new(),
+        names,
     };
     table.routers = routers(&table, &servers, now);
     Ok(table)

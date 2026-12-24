@@ -1,5 +1,5 @@
 //! The control plane's own log lines as its operator's PostHog gets them, from real requests: a 5xx found by its id, what
-//! is never in them, and requests answered though PostHog is not there (decision 0260).
+//! is never in them, and requests answered though PostHog is not there (decision 0262).
 
 use std::io::{Read, Write};
 use std::net::TcpListener;

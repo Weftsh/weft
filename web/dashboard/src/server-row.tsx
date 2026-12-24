@@ -18,9 +18,10 @@ import { inStates } from "./app-words.ts";
 import { projectHref } from "./links.ts";
 import { later } from "./later.tsx";
 import { ServerHygiene } from "./server-hygiene.tsx";
-import { forwards, moving, offlineWords, roomOn, takes, type Room } from "./server-words.ts";
+import { forwards, moving, offlineWords, roomOn, seen, seenAt, takes, type Room } from "./server-words.ts";
 import { serverNeedsTimeline } from "./run-timeline.ts";
-import { ago, at } from "./when.ts";
+import { useNow } from "./use-now.ts";
+import { at } from "./when.ts";
 
 // The forms load after the list (see servers-page.tsx).
 const InstallServer = later(() => import("./install-server.tsx").then((m) => m.InstallServer));
@@ -43,19 +44,6 @@ const TONES: Record<string, Tone> = {
   provisioning: "busy",
   draining: "busy",
 };
-
-/** When the server was last heard of: made or connected, until its agent first calls. */
-function seenAt(server: Server): number {
-  const called = server.status !== "not installed" && server.status !== "provisioning";
-  return called ? server.last_seen : server.first_seen;
-}
-
-/** When the server was last heard of, in the words its state calls for. */
-function seen(server: Server): string {
-  if (server.status === "not installed") return `connected ${ago(seenAt(server))}`;
-  if (server.status === "provisioning") return `made ${ago(seenAt(server))}`;
-  return `last called ${ago(seenAt(server))}`;
-}
 
 function Memory({ room }: { room: Room }) {
   return (
@@ -159,11 +147,14 @@ interface RowProps {
   peers: readonly Server[];
   cloud?: Cloud | undefined;
   edge?: Edge | undefined;
+  /** When the list was read, once it is old: from then on the row counts no time up. */
+  oldSince: number | undefined;
   onChanged: () => void;
   onRemoved: (said: string) => void;
 }
 
-export function ServerRow({ server, peers, cloud, edge, onChanged, onRemoved }: RowProps) {
+export function ServerRow({ server, peers, cloud, edge, oldSince, onChanged, onRemoved }: RowProps) {
+  const now = useNow(60_000);
   const [installed, setInstalled] = useState<ServerInstalled>();
   const openInstallLog = useRef<HTMLElement | null>(null);
   const room = roomOn(server);
@@ -187,13 +178,14 @@ export function ServerRow({ server, peers, cloud, edge, onChanged, onRemoved }: 
           ) : null}
         </div>
         <span className="text-xs text-muted-foreground" title={at(seenAt(server))}>
-          {seen(server)}
+          {seen(server, oldSince === undefined ? undefined : now)}
         </span>
       </div>
       {showTimeline ? (
         <ProvisionRunTimeline
           server={server}
           cloudProvider={provider}
+          oldSince={oldSince}
           installLog={installed?.log}
           onOpenLogs={
             installed

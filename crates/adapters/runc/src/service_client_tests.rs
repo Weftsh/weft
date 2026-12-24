@@ -81,3 +81,37 @@ fn a_call_to_a_service_that_never_comes_back_fails_and_the_next_fails_at_once() 
     }
     assert!(!runtime.down.load(Ordering::Relaxed));
 }
+
+/// The agent and the service may be of different releases while a server is upgraded. A service from before stops for
+/// memory were told of cannot read the call, and refuses it.
+#[test]
+fn a_service_of_an_earlier_release_says_nothing_of_stops_for_memory() {
+    let dir = TempDir::new("runtime-client");
+    let socket = dir.path().join("socket");
+    let runtime = ServiceRuntime::on(socket.clone(), Duration::from_secs(10));
+    let refusal = "cannot read the request: unknown variant `memory_stops`";
+    service_from(&socket, Duration::ZERO, Answer::Failed(refusal.to_owned()));
+    assert_eq!(runtime.memory_stops("prj_a.rev_1.web"), None, "never that there were none");
+}
+
+/// An agent from before them asks for what a process used and reads the two numbers it always did.
+#[test]
+fn an_agent_of_an_earlier_release_reads_what_a_process_used_as_before() {
+    let asked: Request = service_wire::receive(&b"{\"usage\":\"prj_a.rev_1.web\"}\n"[..]).unwrap();
+    assert_eq!(asked, Request::Usage("prj_a.rev_1.web".to_owned()));
+    let mut answered = Vec::new();
+    let used = service_wire::usage(Some(Usage { cpu_ms: 40, memory_mb: 12 }));
+    service_wire::send(&mut answered, &used).unwrap();
+    assert_eq!(String::from_utf8(answered).unwrap(), "{\"usage\":[40,12]}\n");
+}
+
+/// Half an answer is none: a stop is never told of without knowing whose memory ran out.
+#[test]
+fn stops_for_memory_without_one_of_their_numbers_are_not_read() {
+    let whole = b"{\"memory_stops\":{\"stopped\":1,\"at_limit\":1,\"limit_mb\":512}}\n";
+    let told = MemoryStops { stopped: 1, at_limit: 1, limit_mb: 512 };
+    let read: Answer = service_wire::receive(&whole[..]).unwrap();
+    assert_eq!(read, service_wire::memory_stops(Some(told)));
+    let half = b"{\"memory_stops\":{\"stopped\":1,\"limit_mb\":512}}\n";
+    assert!(service_wire::receive::<Answer>(&half[..]).is_err());
+}

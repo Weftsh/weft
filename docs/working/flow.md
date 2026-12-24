@@ -13,10 +13,12 @@ in this order, every time. None is optional because a change feels small or urge
    what must eventually happen as properties. Keep a `must-fail` config of each naive or previous version
    (`<Name>MC.must-fail.cfg`, `<Name>MC.must-fail-<what>.cfg`) so the check has teeth. A race TLC finds becomes a test that fails for its reason before it is fixed. List the
    spec and its claims in `specs/README.md`.
-   **What a model leaves out, it passes.** Give it every state the code can be in, each act a second time, a stop between
-   two writes that belong together, and a second one of whatever can be left behind (an answer, a server): where the only
-   one is overwritten in the same step, a claim that the old one never shows holds whatever the design does. What it takes
-   for given about a service outside, such as GitHub, is tried there first.
+   **What a model leaves out, it passes.** Give it every state the code can be in, each act a second time, a stop
+   between two writes that belong together, and a second one of whatever can be left behind (an answer, a server): where
+   the only one is overwritten in the same step, a claim that the old one never shows holds whatever the design does.
+   Read each step beside the function it stands for: one step for what the code does over time (a promote that waits for
+   a build) hides all that can happen meanwhile. What it takes for given about a service outside, such as GitHub, is
+   tried there first.
 3. **Find its home in `architecture.json`, first.** The crate that owns the domain. A new crate is declared
    (layer, `description` in its `Cargo.toml`) before its code exists. A new vendor gets a port, an adapter
    crate that alone imports it, a `vendors` entry and a contract suite every adapter passes. Then
@@ -52,6 +54,13 @@ in this order, every time. None is optional because a change feels small or urge
    and every change to how one looks or reads (`web/site`, `web/dashboard`, `web/ui`). It is judged on screenshots at
    1280px and 375px next to the homepage, by the questions in `REVIEW.md`, "Design review". A page that would be as true
    under another company's name goes back.
+   **Before a screen is designed or changed, load the skill `frontend-design:frontend-design`**, and say so in the pull
+   request's line for it. An agent that cannot load it says that there and goes on. How it fits with our own rules:
+   - Ours win where the two differ: `@weft/ui`, the site's own parts and tokens, "Design review" in `REVIEW.md`, dead
+     simple.
+   - On weft.sh its push for a page that could only be ours applies in full.
+   - In the dashboard it is for hierarchy, spacing, wording, states and restraint, never a reason for a new look, font or
+     colour on one screen.
 10. **Walk what will land, not only the branch.** Put the newest `main` and every pull request about to be merged
     together in one tree, build the real binaries, and use what each one adds or changes in full: the way it is meant to
     go, each way it can be refused, and what stood beside it before. A feature that cannot be walked yet does not go out.

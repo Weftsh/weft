@@ -10,7 +10,7 @@ Feature: Errors are tracked in PostHog, labeled by where they came from
   Each request has an id of its own. An answer of 500 or more writes one line in the control plane's own log, with that
   id and why it failed, whether there is a key or not; the `$exception` has the id, and never why.
   An operator who sets `WEFT_POSTHOG_LOGS=1` beside the key gets the control plane's own log lines in the same PostHog
-  project (decisions 0252 and 0260), cleaned of what could be a value, an address or a key, so that why is found there too.
+  project (decisions 0252 and 0262), cleaned of what could be a value, an address or a key, so that why is found there too.
 
   Scenario: From an error in PostHog to the line that says why
     Given the control plane is running

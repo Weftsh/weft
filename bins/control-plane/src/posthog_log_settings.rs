@@ -1,5 +1,5 @@
 //! Whether the control plane's own log lines go to its operator's PostHog project, and from which level (decision
-//! 0260): `WEFT_POSTHOG_LOGS` and `WEFT_POSTHOG_LOGS_LEVEL`. Off unless the operator says `1`, and beside the key of
+//! 0262): `WEFT_POSTHOG_LOGS` and `WEFT_POSTHOG_LOGS_LEVEL`. Off unless the operator says `1`, and beside the key of
 //! that project, `WEFT_POSTHOG_KEY`, alone.
 
 use tracing::Level;
