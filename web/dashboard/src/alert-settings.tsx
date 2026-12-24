@@ -106,7 +106,7 @@ function Form({ settings, onSaved }: { settings: AlertSettingsView; onSaved: (ne
           variant="primary"
           disabled={pending}
           focusableWhenDisabled
-          aria-label="Save uptime alert defaults"
+          aria-label={pending ? "Saving… uptime alert defaults" : "Save uptime alert defaults"}
         >
           {pending ? "Saving…" : "Save"}
         </Button>

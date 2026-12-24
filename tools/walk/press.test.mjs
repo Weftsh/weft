@@ -45,6 +45,28 @@ test("a table's minutes read the same, however many the visitors came in", () =>
   assert.equal(timeless("Time\tRequests\t4xx"), "Time Requests 4xx");
   assert.equal(timeless("05:41 Built in 12 s"), "<clock> Built in 12 s".replace("12 s", timeless("12 s")));
 });
+test("what a button opened is pressed before the button itself, which has another name now and folds it away", async () => {
+  const html = `<!doctype html><button id="change" aria-label="Change what it takes">Change</button><main></main><script>
+    const [change, main] = [document.querySelector("#change"), document.querySelector("main")];
+    change.onclick = () => {
+      const open = !main.innerHTML;
+      change.setAttribute("aria-label", open ? "Done changing what it takes" : "Change what it takes");
+      main.innerHTML = open ? '<button id="save">Save what it takes</button>' : "";
+      if (open) main.querySelector("#save").onclick = () => fetch("/v1/labels", { method: "PUT", body: "{}" }).catch(() => {});
+    };
+  </script>`;
+  const page = await person();
+  try {
+    const writes = await caught(page);
+    await page.route("http://127.0.0.1:4700/servers", (route) => route.fulfill({ contentType: "text/html", body: html }));
+    await page.goto("http://127.0.0.1:4700/servers");
+    const said = await pressed(page, writes, "/servers", { name: "Change what it takes", nth: 1 }, "mouse");
+    const inIt = said.filter((line) => line.startsWith("  in it"));
+    assert.deepEqual(inIt, ['  in it, "Save what it takes" sends PUT /v1/labels {}', '  in it, "Done changing what it takes" sends nothing'], said.join("\n"));
+  } finally {
+    await close();
+  }
+});
 test("a button is pressed once the dialog of the one before it has closed, however long it takes to", async () => {
   // As the dashboard's: the dialog goes a moment after Escape, and until then a click outside it only dismisses it.
   const html = `<!doctype html><button id="open">Manage tokens</button><main></main><script>
