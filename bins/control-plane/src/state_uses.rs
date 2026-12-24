@@ -263,9 +263,13 @@ impl<S: Stores> AppState<S> {
     }
 
     /// Each server's agent moved to `WEFT_RELEASE_VERSION` in stages (decision 0069).
-    pub fn agent_updates(&self) -> AgentUpdates<'_, S::Rollouts, S::Servers, dyn Clock> {
+    pub fn agent_updates(
+        &self,
+    ) -> AgentUpdates<'_, S::Rollouts, S::Activity, S::Projects, S::Servers, dyn Clock> {
         AgentUpdates {
             rollouts: &self.rollouts,
+            activity: &self.activity,
+            projects: &self.projects,
             servers: &self.servers,
             clock: &*self.clock,
             release: &self.release_version,

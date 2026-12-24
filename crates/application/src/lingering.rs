@@ -4,7 +4,7 @@
 //! asked from it.
 
 use weft_domain::{
-    CustomDomain, EnvTarget, MoveId, MovePhase, Placement, Project, ProjectId, ServerId, ServerRecord,
+    CustomDomain, EnvTarget, Move, MoveId, MovePhase, Placement, Project, ProjectId, ServerId, ServerRecord,
     Standing,
 };
 use weft_ports::{
@@ -86,31 +86,50 @@ where
         if pinned.is_empty() {
             return Ok(Vec::new());
         }
-        let runs_on = |project: &ProjectId| {
-            placements
-                .iter()
-                .find(|p| &p.project == project && p.environment == EnvTarget::Production)
-                .map(|p| p.server.clone())
-        };
-        let kept: Vec<ServerId> =
-            servers.iter().filter(|r| r.standing != Standing::Retired).map(|r| r.id.clone()).collect();
+        let kept: Vec<ServerId> = kept(servers).cloned().collect();
         let ids: Vec<ProjectId> = pinned.keys().cloned().collect();
-        let mut found = Vec::new();
-        for moved in self.servers.last_off(&kept, &ids).await? {
-            let (Some(domains), MovePhase::Done | MovePhase::Cancelled) =
-                (pinned.get(&moved.project), moved.phase)
-            else {
-                continue;
-            };
-            let Some(to) = runs_on(&moved.project).filter(|to| to != &moved.from) else { continue };
-            found.push(Lingering {
-                from: moved.from,
-                to,
-                project: moved.project,
-                id: moved.id,
-                domains: domains.clone(),
-            });
-        }
-        Ok(found)
+        let last_off = self.servers.last_off(&kept, &ids).await?;
+        Ok(lingering_by(last_off, pinned, placements, servers))
     }
+}
+
+/// The servers not removed: only those forward.
+fn kept(servers: &[ServerRecord]) -> impl Iterator<Item = &ServerId> {
+    servers.iter().filter(|record| record.standing != Standing::Retired).map(|record| &record.id)
+}
+
+/// `Moving::lingering`, given all it rests on: the newest move of each production off each server (`last_off`), the
+/// productions custom domains pin, where the team's apps are placed, and its servers.
+pub fn lingering_by(
+    last_off: Vec<Move>,
+    pinned: &Pinned,
+    placements: &[Placement],
+    servers: &[ServerRecord],
+) -> Vec<Lingering> {
+    let runs_on = |project: &ProjectId| {
+        placements
+            .iter()
+            .find(|p| &p.project == project && p.environment == EnvTarget::Production)
+            .map(|p| p.server.clone())
+    };
+    let mut found = Vec::new();
+    for moved in last_off {
+        let (Some(domains), MovePhase::Done | MovePhase::Cancelled) =
+            (pinned.get(&moved.project), moved.phase)
+        else {
+            continue;
+        };
+        if !kept(servers).any(|server| *server == moved.from) {
+            continue;
+        }
+        let Some(to) = runs_on(&moved.project).filter(|to| to != &moved.from) else { continue };
+        found.push(Lingering {
+            from: moved.from,
+            to,
+            project: moved.project,
+            id: moved.id,
+            domains: domains.clone(),
+        });
+    }
+    found
 }

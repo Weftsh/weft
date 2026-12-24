@@ -80,6 +80,25 @@ pub struct ServerConnection {
     pub created_at: Timestamp,
 }
 
+/// A server connected over SSH as its team is shown it: the public half of the key Weft holds, and not the sealed one,
+/// nor the server's own.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ShownConnection {
+    pub id: ServerId,
+    pub target: SshTarget,
+    /// `None` while Weft holds no key for it.
+    pub public_key: Option<String>,
+    pub keep_key: bool,
+    pub created_at: Timestamp,
+}
+
+impl From<ServerConnection> for ShownConnection {
+    fn from(connection: ServerConnection) -> Self {
+        let ServerConnection { id, target, key, keep_key, created_at, .. } = connection;
+        Self { id, target, public_key: key.map(|key| key.public_key), keep_key, created_at }
+    }
+}
+
 /// How long an install over SSH counts as running that never said how it ended: past it, it counts as failed
 /// (decision 0251).
 pub const INSTALL_RUNS_AT_MOST: Duration = Duration::from_secs(12 * 60);

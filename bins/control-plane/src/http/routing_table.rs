@@ -86,7 +86,7 @@ pub(super) async fn table_for<S: Stores>(
         Some(_) if parts.records.is_empty() => state.servers.list(team).await.map_err(unavailable)?,
         _ => parts.records.clone(),
     };
-    let edge = EdgeParts::of(state, team, asking, &servers, (&placements, &team_spreads)).await?;
+    let edge = EdgeParts::of(state, team, asking, &servers, (&parts.led, &team_spreads)).await?;
     let spreads = SpreadParts::of(state, team, asking, &servers, (&placements, &team_spreads)).await?;
     let serves = |project: &ProjectId, environment: EnvTarget| {
         let Some(asking) = asking else { return true };
@@ -106,7 +106,7 @@ pub(super) async fn table_for<S: Stores>(
         sorted.add(project, list, ours, &serves, &parts, state.freeze_previews_after);
     }
     let Sorted { mut routes, private, mut elsewhere, live_of } = sorted;
-    on_domains(domains, &projects, &live_of, edge.passes(), &mut routes, &mut elsewhere);
+    on_domains(domains, &projects, &live_of, (edge.passes(), &parts), &mut routes, &mut elsewhere);
     spreads.mark(&mut routes);
     let networks = state.networks.of_team(team).await.map_err(unavailable)?;
     // For a table no server asks for they are read only for a team with a network, which carries calls between them.
@@ -119,7 +119,8 @@ pub(super) async fn table_for<S: Stores>(
     // While the secret key changes, a grant signed under either key is good at every router (decision 0176).
     let keys = state.secret_keys.as_ref().map(|keys| keys.signer.public_keys()).filter(|keys| keys.len() > 1);
     let team_edge = edge.team_address;
-    let (edge, forwarders) = edge.role(&routes, &elsewhere, (&placements, &servers), parts.forwarders);
+    let forwarders = parts.forwarding(edge.passes());
+    let (edge, forwarders) = edge.role(&routes, &elsewhere, (&parts.led, &servers), forwarders);
     let wildcard = state.wildcard().offered_to(team, &state.domains.previews);
     let addresses = reachable(asking, &servers, team_edge);
     let now = state.clock.now();
@@ -166,8 +167,9 @@ fn reachable(
     own.into_iter().chain(edge).filter(|address| weft_domain::is_public(*address)).collect()
 }
 
-/// The routes of a team's projects as they are sorted: visitors' and private projects', the hosts the asking server
-/// does not serve (with the app that does: an edge server passes them on), and production of what is live.
+/// The routes of a team's projects as they are sorted: visitors' and private projects', the hosts whose visitors the
+/// asking server does not serve, or not yet (with the app that does: an edge server passes them on), and production of
+/// what is live.
 #[derive(Default)]
 struct Sorted {
     routes: Vec<HostRoute>,
@@ -198,6 +200,9 @@ impl Sorted {
                     self.elsewhere.push((name.host, project.id.clone(), name.runs_as));
                 }
                 continue;
+            }
+            if open && parts.comes(&project.id, name.runs_as) {
+                self.elsewhere.push((name.host.clone(), project.id.clone(), name.runs_as));
             }
             let production = name.environment == EnvTarget::Production;
             // Production's build also answers at its branch's preview name: one process, so it freezes as
@@ -239,14 +244,14 @@ impl Sorted {
 /// Production of what is live; per project, the revision, when it freezes and its part in a move.
 type Live = std::collections::BTreeMap<ProjectId, (RevisionId, Option<u64>, Option<RouteMove>)>;
 
-/// Each custom domain of the team's `projects` that are not private routes to their production, and one of a project with nothing
-/// live is passed on by an edge server that `passes` them (decision 0086). A private project has none (decision 0167):
-/// were one left over, it would lead nowhere.
+/// Each custom domain of the team's `projects` that are not private routes to their production, and one of a project
+/// with nothing live, or whose production is still to come here, is passed on by an edge server that `passes` them
+/// (decision 0086). A private project has none (decision 0167): were one left over, it would lead nowhere.
 fn on_domains(
     domains: Vec<(CustomDomain, ProjectId)>,
     projects: &[Project],
     live_of: &Live,
-    passes: bool,
+    (passes, parts): (bool, &Parts),
     routes: &mut Vec<HostRoute>,
     elsewhere: &mut Vec<(String, ProjectId, EnvTarget)>,
 ) {
@@ -255,7 +260,8 @@ fn on_domains(
             continue;
         }
         // A project with nothing in production yet answers nowhere, on its domains as on its own host.
-        if passes && !live_of.contains_key(&project) {
+        let answers_here = live_of.contains_key(&project) && !parts.comes(&project, EnvTarget::Production);
+        if passes && !answers_here {
             elsewhere.push((domain.to_string(), project.clone(), EnvTarget::Production));
         }
         if let Some((live, freeze_after_seconds, moving)) = live_of.get(&project) {

@@ -1,6 +1,8 @@
 # Builds what deploy.yml puts on weft-sh, as soon as a commit reaches main and beside CI, so that once every gate is
 # green there is nothing left to build (decision 0215). It deploys nothing: a commit CI refuses is built and thrown
-# away, and so is one whose CI run gave its place to a newer push.
+# away, and so is one whose CI run gave its place to a newer push. The control plane's own crate is compiled in
+# sixteen parts, on every processor, where a release's is in one: 295 seconds for the job in place of 514
+# (decision 0266).
 #
 # It runs what every dependency brought (build scripts, install scripts), so it holds no key, may change nothing, and
 # is a workflow of its own: a run's artifacts can be written by any job of that run, and CI's jobs run far more than
@@ -80,8 +82,17 @@ jobs:
         run: |
           target_flags="CARGO_TARGET_$(echo "$TARGET" | tr 'a-z-' 'A-Z_')_RUSTFLAGS"
           export RUSTFLAGS="${!target_flags:-} --remap-path-prefix=$GITHUB_WORKSPACE=/weft --remap-path-prefix=$HOME/.cargo=/cargo --remap-path-prefix=$HOME/.rustup=/rustup"
-          cargo build --release --locked --target "$TARGET" -p weft-control-plane
+          # A release's settings, but for this one crate: it is the most of the build, and in one part it is compiled
+          # on one processor of the four (decision 0266). Cargo forgets the profile's `strip` for a crate that has
+          # settings of its own, so it is said again.
+          cargo build --release --locked --target "$TARGET" -p weft-control-plane \
+            --config 'profile.release.package.weft-control-plane.codegen-units=16' \
+            --config 'profile.release.package.weft-control-plane.strip="symbols"'
           file "target/$TARGET/release/weft-control-plane"
+          [[ "$(file "target/$TARGET/release/weft-control-plane")" == *", stripped"* ]] || {
+            echo "::error::the control plane still holds its symbol table, which a release's does not"
+            exit 1
+          }
           grep -aqF "$WEFT_RELEASE_PUBLIC_KEY" "target/$TARGET/release/weft-control-plane" || {
             echo "::error::the control plane was built without Weft's release key"
             exit 1

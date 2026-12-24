@@ -11,10 +11,11 @@ what, and how is it never sent twice, or to someone who did not ask?
 
 ## Decision
 
-- **Alerts are mailed**, the first channel: every team has email, and a chat tool takes mail too. Seven things are
+- **Alerts are mailed**, the first channel: every team has email, and a chat tool takes mail too. Eight things are
   alerts, each already told once in the team's activity log by the compare-and-set that decides who tells: a server
-  gone offline and back (0074), the servers limit near (0073), production down and back up (0055), and a takedown
-  (0089), and its project put back. "The servers limit near" is the autoscaler adding a server that leaves the account
+  gone offline and back (0074), the servers limit near (0073), production down and back up (0055), a takedown
+  (0089), its project put back, and, since 24 December 2026, a server that goes back because a Weft release broke its
+  apps (0069). "The servers limit near" is the autoscaler adding a server that leaves the account
   one short of its limit or at it, and holding at the limit; a dry run's words and a server added with room to spare
   stay in the log alone. Nothing else is mailed: a build that failed is for the person who pushed, and is shown where they look.
 - **To the addresses the team names, each confirmed first.** `weft alerts add ops@example.com` (the dashboard's team
