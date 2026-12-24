@@ -42,6 +42,7 @@ pub fn booking(project: &ProjectId) -> Move {
         booked_at: at(5),
         changed_at: at(5),
         names_at: None,
+        led_at: None,
         why: None,
     }
 }

@@ -51,7 +51,7 @@ macro_rules! ended_by_failure {
 macro_rules! move_columns {
     () => {
         "id, team, project, environment, from_server, to_server, memory_mb, phase, cause, booked_at, changed_at, \
-         names_at, why"
+         names_at, led_at, why"
     };
 }
 
@@ -73,11 +73,27 @@ type MoveRow = (
     i64,
     i64,
     Option<i64>,
+    Option<i64>,
     Option<String>,
 );
 
 fn read(
-    (id, team, project, environment, from, to, memory_mb, phase, cause, booked_at, changed_at, names_at, why): MoveRow,
+    (
+        id,
+        team,
+        project,
+        environment,
+        from,
+        to,
+        memory_mb,
+        phase,
+        cause,
+        booked_at,
+        changed_at,
+        names_at,
+        led_at,
+        why,
+    ): MoveRow,
 ) -> Result<Move, ServerStoreError> {
     let bad = |e: &dyn std::fmt::Display| unavailable(corrupt("moves", e));
     Ok(Move {
@@ -96,6 +112,7 @@ fn read(
         booked_at: timestamp(booked_at),
         changed_at: timestamp(changed_at),
         names_at: names_at.map(timestamp),
+        led_at: led_at.map(timestamp),
         why,
     })
 }
@@ -258,6 +275,18 @@ impl MoveStore for PgStores {
             .execute(&self.pool)
             .await
             .map_err(unavailable)?;
+        Ok(done.rows_affected() == 1)
+    }
+
+    async fn lead(&self, id: &MoveId, at: Timestamp) -> Result<bool, ServerStoreError> {
+        let done = sqlx::query(
+            "UPDATE moves SET led_at = $2 WHERE id = $1 AND led_at IS NULL AND phase IN ('switched', 'started')",
+        )
+        .bind(id.as_str())
+        .bind(millis(at))
+        .execute(&self.pool)
+        .await
+        .map_err(unavailable)?;
         Ok(done.rows_affected() == 1)
     }
 

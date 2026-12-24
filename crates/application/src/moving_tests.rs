@@ -361,6 +361,8 @@ fn a_move_whose_target_stops_calling_in_is_cancelled_before_the_switch() {
 mod kinds;
 #[path = "moving_labels_tests.rs"]
 mod labels;
+#[path = "moving_led_tests.rs"]
+mod led;
 #[path = "lingering_tests.rs"]
 mod lingering_forwards;
 #[path = "moving_reports_tests.rs"]

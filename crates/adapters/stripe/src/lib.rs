@@ -9,7 +9,8 @@ use std::sync::Arc;
 
 use weft_domain::{PriceTiers, TeamId};
 use weft_ports::{
-    BalanceCredit, BillingError, BillingProvider, CheckoutSession, CheckoutState, NewCheckout, Subscription,
+    BalanceCredit, BillingError, BillingProvider, CheckoutSession, CheckoutState, CollectedInvoice,
+    NewCheckout, Subscription,
 };
 
 use api::{Api, Call, blocking, every};
@@ -269,6 +270,27 @@ impl BillingProvider for Stripe {
                     description,
                 })
                 .collect())
+        })
+        .await
+    }
+
+    /// Stripe lists them by when they were made, newest first.
+    async fn paid_invoices(&self, customer: &str) -> Result<Vec<CollectedInvoice>, BillingError> {
+        const WHAT: &str = "invoices";
+        // Never sent empty: a list for no customer is everybody's.
+        let customer = segment(customer)?.to_owned();
+        self.call(move |api| {
+            let mut all = every(
+                WHAT,
+                |invoice: &CollectedInvoice| &invoice.id,
+                |query| {
+                    let query = [&[("customer", customer.as_str()), ("status", "paid")], query].concat();
+                    read::page(&api.call(Call::Get(&query), "/v1/invoices", WHAT)?, WHAT, read::paid_invoice)
+                },
+            )?;
+            all.reverse();
+            all.sort_by_key(|invoice| invoice.paid_at);
+            Ok(all)
         })
         .await
     }

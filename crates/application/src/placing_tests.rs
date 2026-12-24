@@ -251,6 +251,7 @@ fn places_no_new_app_in_the_room_a_booked_move_holds() {
         booked_at: clock.now(),
         changed_at: clock.now(),
         names_at: None,
+        led_at: None,
         why: None,
     };
     assert!(block_on(store.book(booking)).unwrap());
