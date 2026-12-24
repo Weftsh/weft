@@ -55,7 +55,7 @@ fn shells(text: &str) -> Vec<(usize, String)> {
     found
 }
 
-fn loses_a_failure(text: &str) -> Vec<(usize, String)> {
+pub(super) fn loses_a_failure(text: &str) -> Vec<(usize, String)> {
     (1..)
         .zip(text.lines())
         .filter(|(_, line)| {
