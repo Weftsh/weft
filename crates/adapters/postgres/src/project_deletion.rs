@@ -1,8 +1,9 @@
 //! Deleting a project and everything kept for it (decision 0193), in one transaction: the project row is locked
 //! first, so two deletions of one project leave one that deleted it, and a takedown made meanwhile either stops the
-//! deletion or finds the project gone. A request that read the project before it went may still write a row for it
-//! after: no table refers to `projects`, so nothing refuses it. [`PgStores::clear_left_behind`] deletes such rows for a
-//! day after, by the ids `deleted_projects` keeps.
+//! deletion or finds the project gone. A placement, a move or a spread is refused for a project that is gone ([`held`]).
+//! Any other row may still be written for it by a request that read it before: no table refers to `projects`, so
+//! nothing refuses it. [`PgStores::clear_left_behind`] deletes such rows for a day after, by the ids `deleted_projects`
+//! keeps.
 
 use weft_domain::{ProjectId, ProjectSlug, TeamId, Timestamp};
 use weft_ports::ProjectStoreError;
@@ -50,6 +51,23 @@ pub(crate) const BY_ID: &[&str] = &[
     "DELETE FROM takedowns WHERE project = ANY($1)",
     "DELETE FROM marketplace_links WHERE project = ANY($1)",
 ];
+
+/// Holds `project`'s row until `tx` ends, so that its deletion comes wholly before what `tx` writes for it or after
+/// (`specs/tla/GoneProject.tla`): false when it was deleted. The second look is a statement of its own, since one that
+/// waited for the deletion still sees what there was before it.
+pub(crate) async fn held(tx: &mut sqlx::PgConnection, project: &ProjectId) -> Result<bool, sqlx::Error> {
+    let there: Option<(i32,)> = sqlx::query_as("SELECT 1 FROM projects WHERE id = $1 FOR KEY SHARE")
+        .bind(project.as_str())
+        .fetch_optional(&mut *tx)
+        .await?;
+    if there.is_some() {
+        return Ok(true);
+    }
+    sqlx::query_scalar("SELECT NOT EXISTS (SELECT 1 FROM deleted_projects WHERE id = $1)")
+        .bind(project.as_str())
+        .fetch_one(tx)
+        .await
+}
 
 /// What came of deleting a project.
 #[derive(Debug, Clone, PartialEq, Eq)]

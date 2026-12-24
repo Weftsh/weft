@@ -35,6 +35,8 @@ pub struct MemoryServers(
     pub(crate) crate::between::Between,
     /// How often one team's servers or its edge were read, and what a test has happen after (`crate::between`).
     pub(crate) crate::between::Looks,
+    /// The projects that were deleted, held through every write for a project and before the other locks.
+    pub(crate) Mutex<BTreeSet<ProjectId>>,
 );
 
 /// A placement's key, in the order `placements` lists them: by project, then environment by name.
@@ -165,7 +167,7 @@ impl ServerStore for MemoryServers {
         Ok(true)
     }
 
-    // Every compare-and-set takes the servers' lock, then the placements', then the moves', then the spreads', as
+    // Every compare-and-set takes the deleted projects' lock where it writes for one, then the servers' lock, then the placements', then the moves', then the spreads', as
     // one transaction would.
     async fn place(&self, placement: Placement) -> Result<Option<Placement>, ServerStoreError> {
         Ok(self.place_if(placement, false))
@@ -276,8 +278,13 @@ impl ServerStore for MemoryServers {
 }
 
 impl MemoryServers {
-    /// Records `placement` where the app has none, its server stands active and, unless `regardless`, has the room.
+    /// Records `placement` where the app has none, its project was not deleted, its server stands active and, unless
+    /// `regardless`, has the room.
     fn place_if(&self, placement: Placement, regardless: bool) -> Option<Placement> {
+        let deleted = lock(&self.12);
+        if deleted.contains(&placement.project) {
+            return None;
+        }
         let servers = lock(&self.0);
         let mut placements = lock(&self.2);
         let (moves, spreads) = (lock(&self.3), lock(&self.7));
@@ -301,8 +308,10 @@ impl MemoryServers {
     }
 
     /// Forgets where the project's apps are placed, their moves and their spreads, for deleting it (decision
-    /// 0193): the memory they reserved on their servers is free again.
+    /// 0193): the memory they reserved on their servers is free again, and nothing is written for it after.
     pub fn forget_project(&self, project: &weft_domain::ProjectId) {
+        let mut deleted = lock(&self.12);
+        deleted.insert(project.clone());
         lock(&self.2).retain(|(of, _), _| of != project);
         lock(&self.3).retain(|_, moved| &moved.project != project);
         lock(&self.7).retain(|(of, _), _| of != project);
@@ -311,6 +320,8 @@ impl MemoryServers {
 
 #[cfg(test)]
 mod tests {
+    use weft_testkit::gone_projects;
+
     use super::*;
 
     weft_testkit::server_store_contract!((MemoryServers::default(), ()));
@@ -318,4 +329,15 @@ mod tests {
     weft_testkit::keyed_servers_contract!((MemoryServers::default(), ()));
     weft_testkit::install_key_store_contract!((MemoryServers::default(), ()));
     weft_testkit::spread_store_contract!((MemoryServers::default(), ()));
+
+    #[test]
+    fn writes_nothing_for_a_deleted_project() {
+        weft_testkit::block_on(async {
+            let servers = MemoryServers::default();
+            let [shop, blog] = ["prj_shop", "prj_blog"].map(|id| ProjectId::parse(id).unwrap());
+            servers.place(gone_projects::placement(&shop)).await.unwrap().unwrap();
+            servers.forget_project(&shop);
+            gone_projects::writes_nothing_for_a_deleted_project(&servers, &shop, &blog).await;
+        });
+    }
 }
