@@ -7,6 +7,7 @@ import { randomBytes } from "node:crypto";
 import { expect, type APIRequestContext, type Page } from "@playwright/test";
 import { createBdd } from "playwright-bdd";
 
+import { removes } from "../scenario-clouds.ts";
 import { staysShutUntilTyped, startConfirming, typeAndConfirm } from "./confirm.ts";
 import { advanced, asOperator, heldByAField, reveal, test } from "./fixtures.ts";
 
@@ -165,6 +166,7 @@ When("I start destroying the new server", async ({ page }) => {
 });
 
 When("I type the new server's id and destroy it", async ({ page }) => {
+  removes(newServer);
   await typeAndConfirm(page, "Destroy", newServer, "Destroy server");
 });
 

@@ -126,6 +126,18 @@ Feature: weft.sh tools: what each works out, for a person on its page and for an
       """
     Then the domain check advises CNAME with CAA for letsencrypt and source "agent-api"
 
+  Scenario: The domain check names the domain this control plane's own apps answer under
+    When an agent posts JSON to "/api/tools/domain-check" with body:
+      """
+      { "domain": "www.shop.example.com" }
+      """
+    Then the domain check points "www.shop" at "<project>-<scope>.weft.localhost"
+    When an agent posts JSON to "/api/tools/domain-check" with body:
+      """
+      { "domain": "shop.weft.localhost" }
+      """
+    Then the domain check refuses "shop.weft.localhost" as one of Weft's own domains
+
   Scenario: A bad domain-check body is refused with schema hints
     When an agent posts JSON to "/api/tools/domain-check" with body:
       """
@@ -296,6 +308,8 @@ Feature: weft.sh tools: what each works out, for a person on its page and for an
     And it documents "POST https://weft.sh/api/tools/vercel-json-check"
     And it documents "POST https://weft.sh/api/tools/vps-size"
     And it documents "POST https://weft.sh/api/tools/domain-check"
+    And it documents '"name": "www.shop", "value": "<project>-<scope>.weft.cx"'
+    And it says the domain check's value ends in the control plane's "WEFT_PLATFORM_DOMAIN", "weft.cx" on the hosted Weft
     And it documents "POST https://weft.sh/api/tools/nextjs-dockerfile"
     And it says Weft is "$5/month" with "$3/month" for each extra server
     And it mentions "unsupported_paths" anonymized demand tracking

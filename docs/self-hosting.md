@@ -187,7 +187,9 @@ plane, `weft.cx` and `preview.weft.cx`. Keep `weft.sh` for the marketing site an
 Each project's production name is `<project>-<scope>.<platform domain>` and each branch's preview
 `<branch>--<project>-<scope>.<previews domain>`, with `<scope>` eight characters from the project id. A branch name
 that is long, or of two characters, has six more characters after it (`qa-<six>--<project>`; the address a branch of two
-had before still answers).
+had before still answers). The domain check (`POST /api/tools/domain-check` on your control plane, and MCP's `domain_check`)
+follows the same two settings: the CNAME it gives ends in your platform domain, and it refuses names under either. While
+the control plane publishes no names (below), it gives an A record to your server instead, as `weft domains list` does.
 
 Set `WEFT_DNS_LISTEN=0.0.0.0:53` on the control plane and it answers DNS for those domains itself: each name
 resolves to the server that runs it (or the team's edge address) as soon as a deploy goes live, and stops

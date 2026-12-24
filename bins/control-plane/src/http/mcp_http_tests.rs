@@ -181,6 +181,16 @@ async fn every_keyless_tool_says_what_was_wrong_with_what_it_was_sent() {
     }
 }
 
+#[tokio::test]
+async fn the_domain_check_through_mcp_names_this_control_planes_own_domain() {
+    let state = state();
+    state.names_published.store(true, std::sync::atomic::Ordering::Relaxed);
+    let asked = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+        "params": {"name": "domain_check", "arguments": {"domain": "www.acme.io"}}});
+    let (said, failed) = said(&mcp_keyless(&router(state), &[], &asked).await);
+    assert!(!failed && said.contains("<project>-<scope>.weft.test"), "{said}");
+}
+
 /// "The control plane answered 413 (internal)" once, which invites sending again what can never pass.
 #[tokio::test]
 async fn a_keyless_tool_sent_more_than_it_takes_says_how_much_that_is() {

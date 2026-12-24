@@ -10,7 +10,7 @@ use weft_contracts::{MoveReached, RouterLoad};
 use weft_ports::{ProcessStatus, Runtime};
 use weft_testkit::TempDir;
 
-use super::stranded;
+use super::{started_on, stranded};
 use crate::moves::{self, Here};
 
 const NOW: u64 = 1_000_000;
@@ -66,6 +66,25 @@ fn builds_an_app_moving_here_but_runs_it_only_once_it_has_arrived() {
     let _ = agent.run_once();
     assert!(worker_runs(&runtime), "arrived: it runs here");
     assert_eq!(said(&agent), [("mov_1".to_owned(), MoveReached::Running)]);
+}
+
+/// `LiveWherePlaced` of `specs/tla/Moves.tla`, for an agent that has not looked at its table once: until 24 December
+/// 2026 it took what it had not read yet for "nothing moves", and ran the app beside its other server's.
+#[test]
+fn an_agent_started_again_wakes_no_moving_app_before_its_first_turn() {
+    for moving in ["leaving", "arriving"] {
+        let data = TempDir::new("agent-move-started-again");
+        let runtime = Arc::new(MemoryRuntime::default());
+        let before = agent(&data, &runtime);
+        let _ = before.run_once();
+        before.apps.freeze(SHOP).unwrap();
+        drop(before);
+        part(&data, &json!({"part": moving, "id": "mov_1"}));
+        let agent = started_on(&data, Arc::clone(&runtime), "http://127.0.0.1:1");
+        let refused = agent.apps.wake(SHOP).expect_err(moving);
+        assert_eq!(refused, "prj_1/rev_1 is moving between servers: it is not woken here");
+        assert!(!worker_runs(&runtime), "{moving}");
+    }
 }
 
 #[test]

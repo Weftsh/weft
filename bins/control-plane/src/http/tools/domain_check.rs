@@ -1,6 +1,7 @@
 //! `POST /api/tools/domain-check`: custom-domain / SSL / CAA readiness (advice only, no egress).
 
 use std::collections::BTreeMap;
+use std::sync::atomic::Ordering;
 
 use axum::body::Bytes;
 use axum::extract::State;
@@ -9,7 +10,7 @@ use axum::response::Response;
 use serde::Serialize;
 use serde_json::{Value, json};
 use weft_adapter_posthog::APP;
-use weft_domain::Captured;
+use weft_domain::{Captured, OurDomains};
 
 use super::domain_advice::{DomainAdvice, advise};
 use super::{counted_in, json_response, source_label, tool_source};
@@ -60,7 +61,8 @@ pub(super) async fn check<S: Stores>(
         Err(failure) => return json_response(StatusCode::BAD_REQUEST, failure, &[]),
     };
 
-    let advice = match advise(&domain) {
+    let ours = OurDomains { platform: &state.domains.platform, previews: &state.domains.previews };
+    let advice = match advise(&domain, ours, state.names_published.load(Ordering::Relaxed)) {
         Ok(advice) => advice,
         Err(error) => {
             return json_response(

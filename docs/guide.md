@@ -610,7 +610,7 @@ Every build also sees the variables Vercel gives its builds, which frameworks ma
 folder). A variable the project or its deploy file sets wins, so `weft env set shop CI 0` builds with `CI=0`
 (decision 0138). A Nitro or Nuxt build sees all but `VERCEL` and `VERCEL_ENV`, so it builds the server Weft runs. With `CI=1` a lockfile out of step with `package.json` fails pnpm's and Yarn's install, as it does on
 Vercel. Builds also see where the deploy is reached and which it is: `VERCEL_URL` and `VERCEL_BRANCH_URL` (the
-branch's own address, `<branch>--<project>.<previews domain>`; both production's for a preview you promoted),
+branch's own address, `<branch>--<project>-<scope>.<previews domain>`; both production's for a preview you promoted),
 `VERCEL_PROJECT_PRODUCTION_URL` (the shortest of the project's custom domains, or else its name on the platform's domain), `VERCEL_PROJECT_ID` and `VERCEL_DEPLOYMENT_ID`;
 the `ignoreCommand` also gets `VERCEL_GIT_PREVIOUS_SHA`, the commit the branch last went live with. The running app,
 its crons' commands and `weft run` see all of these but `CI` and the previous commit, so Next.js names the deploy's
@@ -700,8 +700,8 @@ visitor sends is dropped on every request, so the one an app reads is its server
 `.vercel/output`, its functions are told, its middleware is not, and a prerendered page, kept for everyone, only
 where its `allowHeader` lists `x-weft-identity`. Who was let in and who was not is in the project's logs from the
 process `access`, a line a minute for each person or credential and address (`allowed octocat (GitHub) from
-203.0.113.9 at feature-login--shop.preview.weft.sh: 14 requests`), and never a path: `weft logs shop`, its MCP tool
-and the dashboard show them with the app's own lines.
+203.0.113.9 at feature-login--shop-r7yy2576.preview.example.com: 14 requests`), and never a path: `weft logs shop`,
+its MCP tool and the dashboard show them with the app's own lines.
 
 What else a request says of its visitor is the router's word too. The address that asked is in `x-forwarded-for`,
 `x-real-ip` and `x-vercel-forwarded-for`, the host, scheme and port in `x-forwarded-host`, `x-forwarded-proto` and
