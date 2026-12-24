@@ -1,3 +1,4 @@
+// For the times of #769 alone.
 //! What decides when the router asks its authority for a host (decision 0210): DNS may delay an order, never forbid
 //! it; a server that passes challenges on here counts as here; and no host is asked for faster than its refusals
 //! allow, whatever becomes of its certificate.
