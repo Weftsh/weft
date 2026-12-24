@@ -42,9 +42,52 @@ fn refuses_every_way_to_call_the_systems_pip() {
         "x=$(/usr/bin/pip install moto)",
         "/usr/local/bin/pip3 install moto",
         "~/.cache/a/bin/pip install moto; pip install boto3",
+        "python3 -mpip install moto",
+        r#""${PIP:-pip3}" install moto"#,
+        r#"subprocess.run(["pip", "install", "moto"])"#,
+        "pip install${QUIET:+ --quiet} moto",
     ] {
         assert!(refused(line), "{line}");
     }
+}
+
+/// QA's and the reviewer's lines on #782, which passed: a message held in a variable or after a written line break.
+#[test]
+fn refuses_a_message_that_tells_people_to_install_wherever_it_is_held() {
+    for line in [
+        r#"msg="pip install 'moto[server]'""#,
+        r#"HINT="pip3 install boto3""#,
+        r#"echo -e "needs moto:\npip install moto""#,
+        r#"printf 'needs moto:\n\tpip install moto\n'"#,
+        r#"msg="/usr/bin/pip install moto""#,
+        r#"echo "run \"pip install moto\"""#,
+        r#"echo "needs moto:pip install moto""#,
+    ] {
+        assert!(refused(line), "{line}");
+    }
+}
+
+/// The first is QA's on #782: the option's value was taken for pip's command.
+#[test]
+fn refuses_an_install_after_options_with_values() {
+    for line in [
+        "pip --cache-dir /tmp/c install x",
+        r#"pip3 -q --cache-dir "/tmp/my cache" --proxy "$P" install x"#,
+        r#"pip --cache-dir "$(mktemp -d)" install x"#,
+    ] {
+        assert!(refused(line), "{line}");
+    }
+}
+
+#[test]
+fn reads_a_command_over_several_lines_and_names_its_first() {
+    let found = found_in(
+        "tools/a.sh",
+        "#!/bin/bash\npip --cache-dir /tmp/c \\\n  install \\\n  moto\npip3 install x\n",
+    );
+    assert_eq!(found.len(), 2, "{found:?}");
+    assert!(found[0].starts_with("tools/a.sh:2: `pip install` "), "{found:?}");
+    assert!(found[1].starts_with("tools/a.sh:5: `pip3 install` "), "{found:?}");
 }
 
 #[test]
@@ -62,6 +105,15 @@ fn passes_a_virtualenvs_pip_and_what_installs_nothing() {
         "npm install pip",
         "pipx install moto",
         "tools/pip.sh install",
+        r#"msg="python3 -m venv ~/.cache/a && ~/.cache/a/bin/pip install moto""#,
+        r#"echo -e "needs moto:\n~/.cache/a/bin/pip install moto""#,
+        r#"pip="$venv/bin/pip"; "$pip" install moto; "${pip}" install boto3"#,
+        r#""${PIP:-$venv/bin/pip}" install moto"#,
+        "\"$venv/bin/pip\" --cache-dir /tmp/c install moto",
+        "pip --version && apt-get install -y jq",
+        "pip --version; npm install jq",
+        "pip --version | install -m 644 /dev/stdin version",
+        "pip list # install nothing",
     ] {
         assert!(!refused(line), "{line}");
     }

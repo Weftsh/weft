@@ -28,11 +28,26 @@ fn is_script(file: &str) -> bool {
 
 fn found_in(file: &str, text: &str) -> Vec<String> {
     let lines = if super::holds_steps(file) { run_lines(text) } else { (1..).zip(text.lines()).collect() };
-    lines
+    whole_lines(lines)
         .into_iter()
-        .filter_map(|(number, line)| Some((number, system_pip(line)?)))
+        .filter_map(|(number, line)| Some((number, system_pip(&line)?)))
         .map(|(number, pip)| format!("{file}:{number}: `{pip} install` {WHY}"))
         .collect()
+}
+
+/// The lines with those that a `\` continues joined to one, under the number of the first.
+fn whole_lines(lines: Vec<(usize, &str)>) -> Vec<(usize, String)> {
+    let mut whole: Vec<(usize, String)> = Vec::new();
+    for (number, line) in lines {
+        match whole.last_mut() {
+            Some((_, before)) if before.ends_with('\\') => {
+                before.pop();
+                before.push_str(line);
+            }
+            _ => whole.push((number, line.to_owned())),
+        }
+    }
+    whole
 }
 
 /// The lines of a workflow's or an action's `run:` scripts, each with its number.
@@ -47,22 +62,51 @@ fn run_lines(text: &str) -> Vec<(usize, &str)> {
     found
 }
 
-/// The pip that `line` installs with, when that is not a virtualenv's: `pip`, `pip3`, `pip3.12` or `/usr/bin/pip`.
-fn system_pip(line: &str) -> Option<&str> {
+/// The pip that `line` installs with, when that is not a virtualenv's: `pip`, `pip3`, `pip3.12` or `/usr/bin/pip`. A
+/// message counts wherever it is held, so quotes are left out and a written line break or tab is a space.
+fn system_pip(line: &str) -> Option<String> {
+    let line = line.replace("\\n", " ").replace("\\t", " ").replace(['"', '\'', '\\'], "");
     let mut words = line.split_whitespace();
     while let Some(word) = words.next() {
-        let Some(pip) = pip_of(word) else { continue };
-        let next = words.clone().find(|word| !word.starts_with('-')).unwrap_or_default();
-        if next.trim_end_matches(is_around) == "install" {
-            return Some(pip);
+        if let Some(pip) = pip_of(word).filter(|_| installs(words.clone())) {
+            return Some(pip.to_owned());
         }
     }
     None
 }
 
-/// The pip a word names, unless it is a path into a virtualenv, which ends in `/bin/pip`.
+/// Whether the words after a pip make it install: `install` is the first, or comes after options in the same command.
+/// Which options take a value is pip's to know, so with an option every word up to the command's end is looked at.
+fn installs<'a>(words: impl Iterator<Item = &'a str>) -> bool {
+    let mut has_options = false;
+    for word in words {
+        if word.starts_with([';', '&', '|', '#']) {
+            return false;
+        }
+        if is_install(word) {
+            return true;
+        }
+        has_options |= word.starts_with('-');
+        if !has_options || word.ends_with([';', '&', '|']) {
+            return false;
+        }
+    }
+    false
+}
+
+/// `install`, also with something right after it that is no part of a name: `install${QUIET:+ -q}`.
+fn is_install(word: &str) -> bool {
+    let after = word.trim_start_matches(is_around).strip_prefix("install");
+    after.is_some_and(|after| {
+        !after.starts_with(|c: char| c.is_alphanumeric() || matches!(c, '-' | '_' | '/'))
+    })
+}
+
+/// The pip a word names, unless it is a path into a virtualenv, which ends in `/bin/pip`. What comes before the name in
+/// the same word is left out: `msg=pip`, `$(pip`, `-mpip`, and `${PIP:-pip}`, which is pip when PIP is not set.
 fn pip_of(word: &str) -> Option<&str> {
-    let word = word.trim_matches(is_around).rsplit(['(', ';', '&', '|', '`']).next()?;
+    let word = word.trim_matches(is_around).rsplit(['(', '[', ';', '&', '|', '`', '=', ':']).next()?;
+    let word = word.strip_prefix("-m").or_else(|| word.strip_prefix('-')).unwrap_or(word);
     let (folder, name) = word.rfind('/').map_or(("", word), |at| word.split_at(at + 1));
     let version = name.strip_prefix("pip")?;
     let is_pip = version.chars().all(|c| c.is_ascii_digit() || c == '.');
