@@ -17,6 +17,8 @@ const { Given, When, Then } = createBdd(test);
 const READS: Readonly<Record<string, RegExp>> = {
   "servers list": /\/v1\/servers$/,
   "projects list": /\/v1\/projects$/,
+  project: /\/v1\/projects\/[^/]+$/,
+  "jobs list": /\/v1\/projects\/[^/]+\/jobs$/,
   "deployments list": /\/v1\/projects\/[^/]+\/deployments$/,
   "cloud accounts": /\/v1\/clouds$/,
   "edge address": /\/v1\/edge$/,
@@ -53,7 +55,7 @@ function forWhatIsShown(page: Page, { waiting }: Held): Route[] {
   return waiting.filter((route) => forPeriodShown(route.request().url(), page.url()));
 }
 
-async function holdBack(page: Page, what: string): Promise<void> {
+export async function holdBack(page: Page, what: string): Promise<void> {
   const url = READS[what];
   if (!url) throw new Error(`no read is called "${what}"`);
   // Held back again: what the last time still held is let go.
@@ -134,7 +136,7 @@ Given("the team has no server", async ({ page }) => {
 });
 
 /** Opens the page at `path` signed in as `login`, and waits for no more than `loading`, what it says until its list is in. */
-async function openComing(page: Page, path: string, login: string, loading: string): Promise<void> {
+export async function openComing(page: Page, path: string, login: string, loading: string): Promise<void> {
   await page.goto(path);
   await page.getByRole("link", { name: "Continue with GitHub" }).click();
   await page.getByLabel("GitHub login").fill(login);
@@ -175,8 +177,13 @@ When("the page asks for the {string}", async ({ page }, what: string) => {
   await expect.poll(() => forWhatIsShown(page, heldBack(page, what)).length).toBeGreaterThan(0);
 });
 
-When("the {string} come(s)", async ({ page }, what: string) => {
+/** Lets the oldest read on its way go on to its answer. */
+export async function letCome(page: Page, what: string): Promise<void> {
   await (await oldest(page, what)).fallback();
+}
+
+When("the {string} come(s)", async ({ page }, what: string) => {
+  await letCome(page, what);
 });
 
 async function refuse(page: Page, what: string, message: string): Promise<void> {
