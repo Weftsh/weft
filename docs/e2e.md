@@ -6184,7 +6184,7 @@ How long after `weft deploy` a build began, against v0.1.11, which has none of #
 | | This tree | v0.1.11 |
 | --- | --- | --- |
 | Step 4, from `deploys`: two servers with three apps each and one with none | 0.6 s and 0.6 s, on two servers | 0.5 s and 21.3 s: both on the empty server, one after the other |
-| Step 4, from `evens`: three, three and two apps | 0.6 s and 0.6 s, on two servers | Not walked: it does not even servers out |
+| Step 4, from `evens`: three, three and two apps | 0.6 s and 0.6 s, on two servers | 0.5 s and 0.5 s, on two servers too, with eight apps deployed onto three servers: it does not even servers out itself |
 | Step 5 | 0.5 s, on another server | 60.7 s, on its own once the long build was done |
 | Step 6, no bucket | 60.3 s | 59.5 s |
 
