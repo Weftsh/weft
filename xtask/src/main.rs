@@ -43,6 +43,7 @@ mod readme_status;
 mod rule_pack;
 mod rust_tests;
 mod scan;
+mod scenarios;
 mod secret_shapes;
 mod security;
 mod semgrep;
@@ -78,6 +79,8 @@ cargo xtask <command>
   check        the static checks only, no compiling: architecture, file sizes, crate map, secrets, the Rust rule pack
   pre-commit   formatting, the static checks, clippy, and the web lint when a web file is staged: what the git hook runs
   map          print the crate map in full; `map --write` rewrites the short one in CLAUDE.md
+  scenarios    each scenario of specs/features that the change since --base (default origin/main) adds or edits, as
+               `file:line name`; one that neither weft-features nor the dashboard's tests run is said on stderr
   specs        model-check every TLA+ spec in specs/tla (needs Java)
   coverage     each gated crate's own tests measured and held to its layer's floor; name crates to measure only them
   mutants      the domain's mutation score, held to 70% (hours: `--shard k/n` runs a part, `--judge dir...` judges parts)
@@ -116,6 +119,7 @@ fn main() -> ExitCode {
         }
         Some("pre-commit") => gates::pre_commit(&root),
         Some("map") => map::run(&root, args.get(1).is_some_and(|flag| flag == "--write")),
+        Some("scenarios") => scenarios::run(&root, flag(&args, "--base").unwrap_or("origin/main")),
         Some("specs") => gates::specs(&root, gates::Mode::Ci),
         Some("coverage") => coverage::standalone(&root, args.get(1..).unwrap_or_default()),
         Some("mutants") => mutants::run(&root, args.get(1..).unwrap_or_default()),
