@@ -6,7 +6,7 @@ import { createBdd } from "playwright-bdd";
 
 import { asOperator, reveal, test } from "./fixtures.ts";
 
-const { When, Then } = createBdd(test);
+const { Given, When, Then } = createBdd(test);
 
 interface AlertSettings {
   readonly downtime_alert_delay_seconds: number;
@@ -25,6 +25,28 @@ const settingsOf = async (request: APIRequestContext) =>
 
 const projectOf = async (request: APIRequestContext, name: string) =>
   (await asOperator(request, "GET", `/v1/projects/${name}`)) as ProjectUptime;
+
+const REFUSED = "the team's uptime mail defaults are not yours to read";
+
+Given(
+  /^the team's uptime mail waits (\d+) seconds, and deploys (do not )?pause it$/,
+  async ({ request }, seconds: number, not?: string) => {
+    await asOperator(request, "PUT", "/v1/alerts/settings", {
+      downtime_alert_delay_seconds: String(seconds),
+      pause_alerts_during_deploy: not ? "off" : "on",
+    });
+  },
+);
+
+Given("the team's uptime mail defaults are refused", async ({ page }) => {
+  await page.route("**/v1/alerts/settings", (route) =>
+    route.fulfill({ status: 403, json: { code: "forbidden", message: REFUSED } }),
+  );
+});
+
+Then("the page says nothing of the refusal", async ({ page }) => {
+  await expect(page.getByText(REFUSED)).toHaveCount(0);
+});
 
 async function teamForm(page: Page) {
   return page.getByRole("form", { name: "Uptime alert defaults" });
