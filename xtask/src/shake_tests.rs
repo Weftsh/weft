@@ -245,6 +245,16 @@ fn a_test_stopped_at_the_limit_has_not_failed_and_one_that_failed_before_it_has(
 }
 
 #[test]
+fn is_stopped_at_the_limit_or_once_something_came_to_its_end_and_never_after_the_ceiling() {
+    let begun = "{\"type\":\"suite\",\"event\":\"started\"}\n{\"type\":\"test\",\"event\":\"started\"}\n{\"type\":\"te";
+    let over = |spent, json| is_over(Duration::from_secs(spent), LIMIT, CEILING, json);
+    assert!(!over(44, JSON) && over(45, JSON));
+    for none_ended in ["", begun] {
+        assert!(!over(45, none_ended) && !over(179, none_ended) && over(180, none_ended));
+    }
+}
+
+#[test]
 fn a_stop_with_no_failure_passes_and_names_what_never_got_to_its_end() {
     let without: String =
         JSON.lines().filter(|line| !line.contains("bad")).map(|l| format!("{l}\n")).collect();

@@ -74,6 +74,20 @@ fn a_run_stopped_at_the_limit_has_not_failed_and_one_that_ends_with_no_result_ha
 }
 
 #[test]
+fn a_stop_before_any_run_came_to_its_end_is_no_pass() {
+    let log = format!(
+        "  Cancelling due to signal: 1 test still running\n     SIGTERM [  45.012s] [ 1/10] (1/1) {PACKAGE} \
+         run::{SCENARIOS}\n"
+    );
+    for runs in [&[][..], &["cut off"]] {
+        let (said, passed) = judged(&ended(runs, Some(Duration::from_secs(180)), &log));
+        assert!(!passed && !said.contains("none failed"), "{said}");
+        assert!(said.starts_with("0 scenarios ran, 0 times each; stopped at 180 seconds"), "{said}");
+        assert!(said.contains("no run came to its end, so none of them was tried"), "{said}");
+    }
+}
+
+#[test]
 fn takes_scenarios_by_their_place_and_refuses_one_that_is_not_there_or_that_others_run() {
     let feature = std::fs::read_to_string(root().join("specs/features/replicas.feature")).unwrap();
     let line = 1 + feature.lines().position(|line| line.trim().starts_with("Scenario:")).unwrap();

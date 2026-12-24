@@ -23,6 +23,9 @@ use crate::{Result, containers, images, postgres};
 const RUNS: usize = 10;
 /// For the tests and the scenarios together. In CI this is a job beside the others, and with more it would be the longest of a small change (#769).
 const LIMIT: Duration = Duration::from_secs(45);
+/// Until when what has not come to its end once may go on past its limit, all together: stopped before that, it would not
+/// have been tried at all. The scenarios are one process, so of them that is all or nothing.
+const CEILING: Duration = Duration::from_secs(180);
 const LOOPS_A_PROCESSOR: usize = 10;
 /// How many names one filter of nextest's holds: the system takes no argument over 128 KiB.
 const NAMES: usize = 500;
@@ -86,11 +89,16 @@ pub(crate) fn run(root: &Path, args: &[String]) -> Result {
     let count = LOOPS_A_PROCESSOR * std::thread::available_parallelism()?.get();
     let limit = LIMIT / u32::try_from(batches.len())?;
     let loops = Loops::start(count, &program, &[shake_loops::COMMAND])?;
+    let started = Instant::now();
     let mut all = Vec::new();
-    for batch in &batches {
+    for (batch, left) in batches.iter().zip((1..=u32::try_from(batches.len())?).rev()) {
         let (what, seconds) = (batch.of.count(batch.listed.len()), limit.as_secs_f32());
-        println!("{what}: {RUNS} runs of each, or as many as fit in {seconds} seconds, beside {count} loops");
-        all.push(shake(root, batch, limit)?.judge(&batch.listed));
+        println!(
+            "{what}: {RUNS} runs of each, or as many as fit in {seconds} seconds and one at least, beside {count} \
+             loops"
+        );
+        let ceiling = CEILING.saturating_sub(started.elapsed()) / left;
+        all.push(shake(root, batch, limit, ceiling)?.judge(&batch.listed));
     }
     drop(loops);
     for (said, _) in &all {
@@ -304,8 +312,13 @@ fn list(root: &Path, selected: &[String]) -> Result<BTreeSet<Test>> {
     Ok(listed)
 }
 
+/// Whether a batch is stopped now: at its limit, or later when nothing of it had come to its end by then.
+fn is_over(spent: Duration, limit: Duration, ceiling: Duration, json: &str) -> bool {
+    spent >= limit && (spent >= ceiling || results::any(json))
+}
+
 /// Runs a batch until each of it had its runs or its time is over, and ends whatever it left running.
-fn shake(root: &Path, batch: &Batch, limit: Duration) -> Result<Ended> {
+fn shake(root: &Path, batch: &Batch, limit: Duration, ceiling: Duration) -> Result<Ended> {
     let dir = std::env::temp_dir().join(format!("weft-shake-{}", std::process::id()));
     std::fs::create_dir_all(&dir)?;
     let (json, log) = (dir.join("json"), dir.join("log"));
@@ -321,23 +334,26 @@ fn shake(root: &Path, batch: &Batch, limit: Duration) -> Result<Ended> {
         .stdout(File::create(&json)?)
         .stderr(File::create(&log)?)
         .spawn()?;
+    let read =
+        |path: &Path| Ok::<_, std::io::Error>(String::from_utf8_lossy(&std::fs::read(path)?).into_owned());
     let started = Instant::now();
-    let mut stopped = false;
+    let mut stopped = None;
     let status = loop {
         if let Some(status) = nextest.try_wait()? {
             break status;
         }
-        if !stopped && started.elapsed() >= limit {
+        let spent = started.elapsed();
+        if stopped.is_none() && spent >= limit && is_over(spent, limit, ceiling, &read(&json)?) {
             // nextest stops its tests, and kills those that do not end in ten seconds.
-            stopped = Command::new("kill").args(["-TERM", &nextest.id().to_string()]).status()?.success();
+            let asked = Command::new("kill").args(["-TERM", &nextest.id().to_string()]).status()?;
+            stopped = asked.success().then_some(spent);
         }
         std::thread::sleep(Duration::from_millis(100));
     };
     leftovers::end(&dir)?;
-    let read = |path| Ok::<_, std::io::Error>(String::from_utf8_lossy(&std::fs::read(path)?).into_owned());
-    let (json, log, success) = (read(json)?, read(log)?, status.success());
+    let (json, log, success) = (read(&json)?, read(&log)?, status.success());
     std::fs::remove_dir_all(&dir)?;
-    Ok(Ended { of: batch.of, json, log, stopped: stopped.then_some(limit), success })
+    Ok(Ended { of: batch.of, json, log, stopped, success })
 }
 
 #[cfg(test)]

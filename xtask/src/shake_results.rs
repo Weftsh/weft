@@ -44,7 +44,7 @@ pub(super) struct Ended {
     pub(super) of: Of,
     pub(super) json: String,
     pub(super) log: String,
-    /// The limit, if it was stopped here for that.
+    /// After how long it was stopped here, if it was.
     pub(super) stopped: Option<Duration>,
     pub(super) success: bool,
 }
@@ -79,10 +79,10 @@ impl Ended {
             "{} ran, {often} times each",
             self.of.count(listed.iter().filter(|t| runs(t) > 0).count())
         );
-        if let Some(limit) = self.stopped {
-            said += &format!("; stopped at {} seconds", limit.as_secs_f32());
+        if let Some(spent) = self.stopped {
+            said += &format!("; stopped at {} seconds", tenths(spent));
         }
-        if fewest < ENOUGH {
+        if most > 0 && fewest < ENOUGH {
             let alone = if self.of == Of::Tests { "--test" } else { "--scenario" };
             said += &format!(
                 "\nfewer than {ENOUGH} runs say little: run the ones that matter alone, with {alone}"
@@ -90,6 +90,11 @@ impl Ended {
         }
         for (package, name) in listed.iter().filter(|test| runs(test) == 0) {
             said += &format!("\nnever got to its end: {package} {name}");
+        }
+        if most == 0 && failed.is_empty() {
+            said += "\nno run came to its end, so none of them was tried: take a part of them by itself, in a change of \
+                     its own, or make the slowest quicker";
+            return (said, false);
         }
         if failed.is_empty() {
             return (said + "\nnone failed", true);
@@ -116,11 +121,7 @@ impl Ended {
         let mut ran: BTreeMap<Test, Ran> = BTreeMap::new();
         for line in self.json.lines() {
             let Ok(event) = serde_json::from_str::<Value>(line) else { continue };
-            let failed = match (field(&event, "type").as_str(), field(&event, "event").as_str()) {
-                (Some("test"), Some("ok")) => false,
-                (Some("test"), Some("failed")) => true,
-                _ => continue,
-            };
+            let Some(failed) = failed(&event) else { continue };
             // `weft-router::bin/weft-router@stress-3$serve::tests::the_name`, counted from 0.
             let name = field(&event, "name").as_str().and_then(|name| name.split_once('$'));
             let Some((from, name)) = name else { continue };
@@ -166,12 +167,31 @@ impl Ended {
     }
 }
 
+/// Whether a test failed, where the event is the end of one.
+fn failed(event: &Value) -> Option<bool> {
+    match (field(event, "type").as_str(), field(event, "event").as_str()) {
+        (Some("test"), Some("ok")) => Some(false),
+        (Some("test"), Some("failed")) => Some(true),
+        _ => None,
+    }
+}
+
+/// Whether any test came to its end yet, by the JSON nextest has written so far: its last line may be half a one.
+pub(super) fn any(json: &str) -> bool {
+    json.lines().filter_map(|line| serde_json::from_str(line).ok()).any(|event| failed(&event).is_some())
+}
+
 /// What a failed test printed.
 pub(super) fn words(event: &Value) -> String {
     match field(event, "stdout") {
         Value::String(said) if !said.trim().is_empty() => said.trim().to_owned(),
         _ => "nothing: its program ended without a word".to_owned(),
     }
+}
+
+/// Seconds with one digit after the point, and none for a whole number.
+fn tenths(spent: Duration) -> f64 {
+    (spent.as_secs_f64() * 10.0).round() / 10.0
 }
 
 /// The last lines of a text, where a panic is.
