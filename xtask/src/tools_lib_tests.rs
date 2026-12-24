@@ -147,7 +147,9 @@ fn a_failing_script_test_says_how_to_run_it_the_same_way_by_hand() {
     let by_hand = found.lines().map(str::trim).find(|line| line.starts_with("env -i ")).expect(&found);
     assert!(by_hand.starts_with("env -i PATH=\"$PATH\" "), "{by_hand}");
     assert!(by_hand.ends_with(" LC_ALL=C python3 -B tools/factory/bad_test.py"), "{by_hand}");
-    let ran = Command::new("bash").args(["-c", by_hand]).current_dir(&root).output().unwrap();
+    // In a language that is there: bash warns of one that is not before it runs anything.
+    let mut shell = Command::new("bash");
+    let ran = shell.args(["-c", by_hand]).env("LC_ALL", "C").current_dir(&root).output().unwrap();
     let said = String::from_utf8_lossy(&ran.stderr);
     assert!(said.starts_with("as [") && found.contains(said.trim()), "{said}\n{found}");
     let _ = std::fs::remove_dir_all(&root);
