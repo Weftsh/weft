@@ -95,7 +95,9 @@ With several servers, each app (a project's production, or its previews) is plac
 is built and served only there from then on (decision 0024). It goes to a server with nothing to do before one that is
 building or running a command, and of those to the one with the most free memory, so several new apps spread over the
 servers that are free. When every server that takes the app is at work, it waits for the first that is done; `weft deploy
---dry-run` names the server it would go to now (decision 0247).
+--dry-run` names the server it would go to now (decision 0247). While a deploy waits, the dashboard and `weft deployments
+list` say what its server is at work on, how many builds come before it, and whether a bucket would let another server
+build it now.
 `weft servers list` shows each server's memory, what its apps set aside, which apps it holds, how many of them run,
 are idle, frozen or waking, and how many more productions or projects' previews fit (decision 0097), as each
 server's row in the dashboard does. Agents
@@ -210,10 +212,12 @@ otherwise). `weft activity` says what it did and why, with the
 figures, beside every change people made, under who made it (decision 0029). `weft clouds scaling hetzner dry-run` makes it only say what it would do (`off` leaves the account to
 you). In either, a server whose agent never calls in is not removed for you: `weft activity` and a mail say that it is
 billed, and how to remove it. When the load is low, a server Weft made is drained and then destroyed: its apps move to your other servers
-first, one at a time (decision 0071), unless one fits nowhere or is a production that a custom domain reaches by
-that server's address, which only you can point elsewhere; then it is kept, and `weft activity` says why. `weft
-servers drain <server>` moves a server's apps off by hand (`weft servers undrain` stops it, letting the move under
-way finish), and `weft servers destroy` refuses a server that still runs any. With edge mode on, one that visitors still reach by the
+first, one at a time (decision 0071), unless one fits nowhere, was deployed from a folder while your team has no bucket (no other server can get its build),
+or is a production that a custom domain reaches by that server's address, which only you can point elsewhere; then it
+is kept, and `weft activity` says why. `weft servers drain <server>` moves a server's apps off by hand (`weft servers
+undrain` stops it, letting the move under way finish). It is refused, and moves nothing, while an app on the server was
+deployed from a folder and your team has no bucket: connect one with `weft storage connect` and deploy the app again,
+or deploy it from its repository. And `weft servers destroy` refuses a server that still runs any. With edge mode on, one that visitors still reach by the
 edge address is left draining until your provider has moved the address: destroy it again then. Servers you connected yourself are never removed. A server whose agent has not called in 15 minutes after it was made
 is given up on and destroyed, and a server whose creation went unanswered keeps its place under the limit until
 the provider is asked what it holds, within ten minutes, so nothing is billed unseen or made twice (decision 0038);

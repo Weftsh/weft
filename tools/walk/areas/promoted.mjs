@@ -33,15 +33,15 @@ await step("two servers, production's and previews', and a visitor who asks prod
 }, { timeout: 420_000 });
 await reads("a preview built on the other server is promoted: visitors go from the version before to it, nobody turned away", "is promoted; production runs", (part) => {
   equal(told(part), [["200 shop v1", "200 shop v2"], true], "what visitors were told, and whether all were served");
-  includes(part, "has yet to build it; until it has, it goes on serving", "`weft deployments list` meanwhile");
+  includes(part, /building .*\n +production's build of rev_\w+, promoted\n[^]*\* rev_\w+ +main +running/, "`weft deployments list` meanwhile");
 });
 await reads("a rollback to a build that is there is served at once", "a rollback", (part) => {
   equal(told(part), [["200 shop v2", "200 shop v1"], true], "what visitors were told, and whether all were served");
 });
-await reads("a build that fails there is said, with why, and the version before goes on being served", "cannot build it", (part) => {
-  equal(told(part), [["200 shop v1"], true], "what visitors were told, and whether all were served");
-  includes(part, "could not build it and tries again");
-  includes(part, /why: .*refused shop's packages/);
+await reads("a build that fails there is said, with why, and the version before goes on being served until it is asked for again", "cannot build it", (part) => {
+  equal(told(part), [["200 shop v1", "200 shop v3"], true], "what visitors were told, and whether all were served");
+  // The script asks for it again only after this list, so v3 above is the second build's.
+  includes(part, /failed .*\n +production's build of rev_\w+, promoted\n +the registry refused shop's packages\n[^]*\* rev_\w+ +main +running/, "`weft deployments list` after it failed");
 });
 await reads("a project made private while that build runs is private at once, not once it ends", "made private", (part) => {
   equal(told(part)[0], ["200 shop v1", "404 No app is deployed"], "what visitors were told");

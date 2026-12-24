@@ -27,3 +27,11 @@ Feature: HTTPS, with certificates issued on the server
     When the server's router asks for the certificates it needs
     Then "shop.example.com" answers over HTTPS telling the browser to use HTTPS alone there for two years
     And plain HTTP to "shop.example.com/cart" tells the browser nothing of the kind
+
+  Scenario: An app that failover started here opens over HTTPS as soon as the edge address leads here
+    Given the team's edge address still leads to the server shop ran on, which stopped
+    When the server's router asks for the certificates it needs
+    Then "shop.example.com" has no certificate yet
+    When the edge address moves to this server
+    And 10 seconds later the server's router looks at its certificates again
+    Then "shop.example.com" answers over HTTPS with "<h1>Shop</h1>"

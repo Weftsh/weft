@@ -2,6 +2,7 @@
 
 use weft_domain::{Arch, CustomDomain, Move, MoveCause, MoveEvent, MoveId, MovePhase};
 use weft_ports::DomainStore;
+use weft_testkit::deployment_store::revision;
 
 use super::*;
 
@@ -104,6 +105,49 @@ fn keeps_a_server_whose_app_has_room_only_on_another_kind_of_processor_and_says_
     );
     assert_eq!((world.standing(&made), world.tick()), (Standing::Active, None), "said once");
     assert!(block_on(world.servers.moving()).unwrap().is_empty());
+}
+
+/// prj_1 was deployed from a folder, and the team has no bucket: no other server can get its build.
+#[test]
+fn keeps_a_server_that_runs_an_app_with_its_only_build_there_and_says_why_once() {
+    let world = World::new(4096, "2", ScalingMode::On);
+    let made = world.made_running_an_app().id;
+    let folder = weft_domain::Revision {
+        commit: None,
+        ..revision("rev_1", "prj_1", weft_domain::RevisionStatus::Ready, 1)
+    };
+    block_on(world.deployments.add_revision(folder)).unwrap();
+    let (to, project) = (id("srv_own"), ProjectId::parse("prj_1").unwrap());
+    let relieved =
+        block_on(world.autoscaling().relieve(&made, &to, &project, EnvTarget::Production)).unwrap();
+    assert_eq!(relieved, None);
+    assert!(
+        block_on(world.activity.recent(&world.team, 5)).unwrap().iter().all(|e| !e.what.contains("prj_1"))
+    );
+    let entry = world.tick().expect("it says");
+    assert_eq!(
+        (entry.what, entry.done),
+        (
+            format!(
+                "kept {made}: no other server can get the build of prj_1's production, which was deployed from a \
+                 folder (connect a bucket with `weft storage connect` and deploy it again, or deploy it from its \
+                 repository): {made} keeps its apps"
+            ),
+            false
+        )
+    );
+    assert_eq!(
+        (world.standing(&made), world.tick(), world.tick()),
+        (Standing::Active, None, None),
+        "said once"
+    );
+    assert!(block_on(world.servers.moving()).unwrap().is_empty());
+    let unread = Autoscaling { bucket: None, ..world.autoscaling() };
+    assert_eq!(block_on(unread.drain_with_apps(&made)).unwrap(), None, "nothing is said on a guess");
+    assert_eq!(world.standing(&made), Standing::Active);
+    let with_a_bucket = Autoscaling { bucket: Some(true), ..world.autoscaling() };
+    let drained = block_on(with_a_bucket.drain_with_apps(&made)).unwrap();
+    assert!(drained.is_some_and(|(_, done)| done), "the bucket has its build");
 }
 
 /// The server an app moved off forwards to it until the move is over: it is not destroyed before (decision 0071).

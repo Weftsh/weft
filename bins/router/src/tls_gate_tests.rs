@@ -20,30 +20,30 @@ use super::tls_dns::SwitchableDns;
 use crate::RouterState;
 use crate::serve::tls_tests::site;
 
-const HOST: &str = "shop.example.com";
+pub(super) const HOST: &str = "shop.example.com";
 /// This server's public address, and another address its table names in a test: its app's home, or the server its app
 /// left.
-const HERE: IpAddr = IpAddr::V4(std::net::Ipv4Addr::new(95, 217, 0, 50));
-const OTHER: IpAddr = IpAddr::V4(std::net::Ipv4Addr::new(95, 217, 0, 51));
+pub(super) const HERE: IpAddr = IpAddr::V4(std::net::Ipv4Addr::new(95, 217, 0, 50));
+pub(super) const OTHER: IpAddr = IpAddr::V4(std::net::Ipv4Addr::new(95, 217, 0, 51));
 /// Somewhere else on the internet: an old host, or a proxy in front of this server.
 const ELSEWHERE: IpAddr = IpAddr::V4(std::net::Ipv4Addr::new(93, 184, 216, 34));
-const CLOUDFLARE: IpAddr = IpAddr::V4(std::net::Ipv4Addr::new(104, 16, 0, 5));
+pub(super) const CLOUDFLARE: IpAddr = IpAddr::V4(std::net::Ipv4Addr::new(104, 16, 0, 5));
 /// How often the router looks at its certificates.
-const PASS: Duration = Duration::from_secs(10);
-const HOUR: Duration = Duration::from_secs(3600);
-const DAY: Duration = Duration::from_secs(24 * 3600);
+pub(super) const PASS: Duration = Duration::from_secs(10);
+pub(super) const HOUR: Duration = Duration::from_secs(3600);
+pub(super) const DAY: Duration = Duration::from_secs(24 * 3600);
 
 /// A router whose only host a public authority would issue for is `HOST`, reached at `HERE`.
-struct Rig {
-    dir: TempDir,
-    authority: Arc<SwitchableCa>,
-    dns: Arc<SwitchableDns>,
-    clock: Arc<ManualClock>,
-    state: Arc<RouterState>,
+pub(super) struct Rig {
+    pub(super) dir: TempDir,
+    pub(super) authority: Arc<SwitchableCa>,
+    pub(super) dns: Arc<SwitchableDns>,
+    pub(super) clock: Arc<ManualClock>,
+    pub(super) state: Arc<RouterState>,
 }
 
 impl Rig {
-    fn new(allow: bool, dns: &[IpAddr]) -> Self {
+    pub(super) fn new(allow: bool, dns: &[IpAddr]) -> Self {
         let dir = site();
         with_reachable(&dir, &["95.217.0.50"]);
         let (authority, dns) = (SwitchableCa::new(allow), SwitchableDns::pointing_at(dns));
@@ -53,7 +53,7 @@ impl Rig {
     }
 
     /// Changes what the control plane told this router.
-    fn told(&self, change: impl FnOnce(&mut Value)) {
+    pub(super) fn told(&self, change: impl FnOnce(&mut Value)) {
         let path = self.dir.path().join("routes.json");
         let mut table: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
         change(&mut table);
@@ -61,7 +61,7 @@ impl Rig {
     }
 
     /// The seconds from now at which the authority was asked, over `span` of the router's passes.
-    async fn asked_over(&self, span: Duration) -> Vec<u64> {
+    pub(super) async fn asked_over(&self, span: Duration) -> Vec<u64> {
         let mut at = Vec::new();
         for seconds in (0..span.as_secs()).step_by(usize::try_from(PASS.as_secs()).unwrap()) {
             let before = self.authority.asked();
@@ -73,13 +73,13 @@ impl Rig {
         at
     }
 
-    fn status(&self) -> Option<TlsHostStatus> {
+    pub(super) fn status(&self) -> Option<TlsHostStatus> {
         let certificates = self.state.certificates.as_ref().unwrap();
         certificates.status(&[HOST.to_owned()], self.clock.now()).pop()
     }
 
     /// `HOST` gets a certificate with `left` to run, which is then all anyone issues.
-    async fn with_a_certificate(&self, left: Duration) {
+    pub(super) async fn with_a_certificate(&self, left: Duration) {
         self.authority.allow.store(true, Ordering::SeqCst);
         self.authority.ca.valid_until(self.clock.now().plus(DAY * 90));
         self.dns.set_addresses(&[HERE]);
@@ -250,7 +250,7 @@ async fn a_refused_renewal_is_said_beside_the_active_certificate() {
 }
 
 /// Publishes nothing: an authority that refuses every wildcard asks for nothing to be proved.
-struct NoDns01;
+pub(super) struct NoDns01;
 
 impl Dns01 for NoDns01 {
     fn publish<'a>(&'a self, _: &'a str, _: &'a str) -> weft_ports::Publishing<'a, Result<(), CertError>> {

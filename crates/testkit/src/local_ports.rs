@@ -10,6 +10,7 @@ use std::net::{IpAddr, Ipv4Addr, SocketAddr, SocketAddrV4, TcpListener};
 use std::os::fd::OwnedFd;
 
 use rustix::io::{FdFlags, fcntl_setfd};
+use rustix::net::sockopt::set_socket_reuseport;
 use rustix::net::{AddressFamily, SocketType};
 
 /// Where the ports come from: Weft's range for apps, which no Linux default hands out for `bind(0)` or a connection.
@@ -88,6 +89,27 @@ pub fn closed_port() -> ClosedPort {
     at_random().find_map(hold).unwrap_or_else(|| panic!("no port in {RANGE:?} is free after {TRIES} tries"))
 }
 
+/// A listener to hand to a server under test, and its port held beside it: once the server lets the listener go, the
+/// port refuses every connection and nobody else can listen there, for as long as the second is kept. A server that
+/// keeps the listener still answers.
+pub fn kept_listener() -> (TcpListener, ClosedPort) {
+    let bound = |port| {
+        let socket = rustix::net::socket(AddressFamily::INET, SocketType::STREAM, None).unwrap();
+        fcntl_setfd(&socket, FdFlags::CLOEXEC).unwrap();
+        // What lets the two share the port. Never `SO_REUSEADDR`, as in `closed_port`.
+        set_socket_reuseport(&socket, true).unwrap();
+        rustix::net::bind(&socket, &SocketAddrV4::new(Ipv4Addr::LOCALHOST, port)).unwrap();
+        socket
+    };
+    // The kernel's pick, not one of Weft's range: it gives only a port nothing holds, where two tests that both share
+    // theirs could bind the same one by number. It is never let go of, so nobody is given it in between.
+    let listener = TcpListener::from(bound(0));
+    let address = listener.local_addr().unwrap();
+    let held = bound(address.port());
+    rustix::net::listen(&listener, 128).unwrap();
+    (listener, ClosedPort { address, _held: held })
+}
+
 /// The ports a test tries: of Weft's range, at random.
 fn at_random() -> impl Iterator<Item = u16> {
     let (low, high) = RANGE;
@@ -140,6 +162,22 @@ mod tests {
             let taken = TcpListener::bind(closed.address()).unwrap_err();
             assert_eq!(taken.kind(), std::io::ErrorKind::AddrInUse);
         }
+    }
+
+    #[test]
+    fn a_kept_listeners_port_answers_until_it_is_let_go_and_is_never_anyone_elses() {
+        let (listener, kept) = kept_listener();
+        assert_eq!(listener.local_addr().unwrap(), kept.address());
+        let taken = || TcpListener::bind(kept.address()).unwrap_err().kind();
+        for _ in 0..3 {
+            let asked = std::net::TcpStream::connect(kept.address()).unwrap();
+            assert_eq!(listener.accept().unwrap().1, asked.local_addr().unwrap());
+        }
+        assert_eq!(taken(), std::io::ErrorKind::AddrInUse);
+        drop(listener);
+        let asked = std::net::TcpStream::connect(kept.address()).unwrap_err();
+        assert_eq!(asked.kind(), std::io::ErrorKind::ConnectionRefused);
+        assert_eq!(taken(), std::io::ErrorKind::AddrInUse);
     }
 
     /// Free at the first address, a port may be taken at the second, where a router's test once bound it unasked.

@@ -85,6 +85,14 @@ When("the running build succeeds", async ({ request }) => {
   await report(request, running, { succeeded: true, commit: "a".repeat(40) });
 });
 
+// The row's own line, the one that leads to the servers: the row's timeline says the same words, and is drawn a moment
+// after the row, so the step waits for it and never passes only because it looked first.
+Then("the newest deployment waits, for its server {string}", async ({ page }, words: string) => {
+  await expect(newest(page).locator('[data-live-run-timeline="deploy"]')).toBeVisible();
+  const servers = page.getByRole("link", { name: "See servers", exact: true });
+  await expect(newest(page).getByRole("paragraph").filter({ has: servers }).filter({ hasText: words })).toBeVisible();
+});
+
 When("I open the newest deployment's build output", async ({ page }) => {
   // First deploy opens the log by itself; only click when it is still closed.
   if ((await buildOutput(page).count()) === 0) {

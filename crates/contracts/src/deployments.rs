@@ -111,7 +111,8 @@ pub struct DeploymentView {
     /// project has one, else `https://<project>.<platform domain>`.
     pub url: String,
     pub created_at: u64,
-    /// On a build no server can take yet, why it waits: no server has the room, or takes its kind, or is online.
+    /// On a build nobody has begun, why it waits: no server has the room, or takes its kind, or is online, or the one
+    /// that could take it is at work on another job, and which. A project the caller may not see is `another app`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub waits: Option<String>,
     /// What its app wrote to its server's disk lately, which a move or the next deploy loses (decision 0082): absent

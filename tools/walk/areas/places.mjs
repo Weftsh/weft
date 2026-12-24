@@ -1,6 +1,6 @@
 // Where an app runs, and what follows it there: a preview promoted from one server to another, a release command, moves
 // off a server of apps that cannot run, and what waits for a project that is taken down.
-import { address, area, check, commit, CP, deploy, done, equal, git, heard, includes, lacks, push, put, quietly, repo, sleep, step, until, weft, write } from "../lib.mjs";
+import { address, area, check, commit, CP, deploy, done, equal, git, heard, hostOf, includes, lacks, push, put, quietly, repo, sleep, step, until, weft, write } from "../lib.mjs";
 import { close, person, settled, shot, sideways, signIn } from "../browser.mjs";
 import { newcomer, server } from "../team.mjs";
 
@@ -16,6 +16,7 @@ require("http").createServer((q, r) => {
   if (q.method === "POST") { jobs.push(q.url); console.log("job " + q.url); return r.end("ok"); }
   if (q.url === "/api/tick") { console.log("cron ticked in ${version}"); return r.end("ok"); }
   if (q.url === "/jobs") return r.end(jobs.length + "\\n");
+  if (q.url === "/greeting") return r.end((process.env.GREETING ?? "none") + "\\n");
   if (q.url === "/released") return r.end(at("released.txt") + "\\n");
   r.end("${version}\\n");
 }).listen(process.env.PORT);
@@ -76,32 +77,46 @@ await step("and no visitor of production's goes unanswered meanwhile", async () 
   check(unanswered, "nothing was promoted, so nobody was kept waiting for it");
   equal(unanswered.length, 0, "visitors told that the app is not ready on this server yet");
 });
-await step("promoted on the dashboard, a preview is said to be on its way, and what production serves until then, at 1280 and 375", async () => {
+await step("promoted on the dashboard, a preview is said to be on its way, at 1280 and 375; production then has its own variables, and the preview stays as it was", async () => {
   const slow = { ...pkg, scripts: { ...pkg.scripts, build: "sleep 8" } };
   await branch("pl-page", { main: { "package.json": slow, "server.js": app("page v1") }, branch: { "server.js": app("page v2") } }, "next");
   await ora.weft("projects create pl-page --repo acme/pl-page", { code: 0 });
+  for (const [environment, value] of [["production", "in production"], ["preview", "in previews"]]) await ora.weft(["env", "set", "pl-page", "GREETING", value, "--environment", environment], { code: 0 });
   await deploy("pl-page", [], mine());
   await answers(live, "pl-page", "page v1");
-  await deploy("pl-page", ["--branch", "next"], mine());
+  const preview = await deploy("pl-page", ["--branch", "next"], mine());
+  const headers = { "x-weft-protection-bypass": (await ora.weft("--json bypass create pl-page", { code: 0 })).json().token };
+  // The preview at its branch's address, on the server for previews: its version, and the value it was given.
+  const previewed = () => quietly(() => Promise.all(["/", "/greeting"].map(async (path) => { const a = await tries.visit(hostOf(preview.url), path, { headers }); return `${a.status} ${a.text.trim()}`; })));
+  const itsOwn = ["200 page v2", "200 in previews"];
+  await until("the preview to answer with its own value", async () => JSON.stringify(await previewed()) === JSON.stringify(itsOwn));
   const page = await person();
   await signIn(page, "pl-ora");
   await page.goto(`${CP}/project/?name=pl-page`);
   await settled(page);
-  const [next] = [page.getByRole("list", { name: "Deployments" }).getByRole("listitem").first()];
-  await next.getByRole("button", { name: /^Promote/ }).click();
-  const words = page.getByText(/^Not built on srv_\w+ yet\. Until it is, visitors get /).first();
-  await words.waitFor();
-  write(`the page says: ${await words.innerText()}`);
+  // Each deployment's row, the newest first: production's own build of the preview gets one above the preview's.
+  const row = (n) => page.locator("li:has([data-deploy-header])").nth(n);
+  const says = async (n) => (await row(n).locator("[data-deploy-header]").innerText()).split("\n").filter((word) => !/ago$|^just now$/.test(word)).join(" ");
+  await row(0).getByRole("button", { name: /^Promote/ }).click();
+  await row(2).waitFor();
   for (const width of [1280, 375]) {
     await page.setViewportSize({ width, height: 900 });
+    equal([await says(0), await says(1), await says(2)], ["Building next", "Running next", "Running Production main"], `the rows at ${width}: its build, the preview, and what production serves until that is ready`);
     equal(await sideways(page), 0, `pixels it scrolls sideways at ${width}`);
     await shot(page, `places-promoting-${width}`);
   }
   equal((await at(live, "pl-page")).text, "page v1\n", "what production serves meanwhile");
   await answers(live, "pl-page", "page v2");
+  equal((await at(live, "pl-page", "/greeting")).text, "in production\n", "the value production's own build of it runs with");
+  // The table that made it production's would have brought the preview's address along to this server.
+  equal((await quietly(() => live.visit(hostOf(preview.url), "/", { headers }))).status, 404, "the preview's address on production's server");
   // The page reads again by itself: nobody reloads it.
-  await words.waitFor({ state: "detached", timeout: 30_000 });
+  // Read in the moment before the server says what its app does, it says "Ready" and is not read again.
+  let last;
+  await until("the page to say that production is the preview's build", async () => /^(Running|Ready) Production next$/.test((last = await says(0))), { timeout: 30_000 })
+    .catch((error) => { throw new Error(`${error.message}; its first row says: ${last}`); });
   await shot(page, "places-promoted-375");
+  equal(await previewed(), itsOwn, "the preview at its own address, once promoted");
   equal(page.met, [], "errors in their browser");
   await page.context().close();
 }, { timeout: 200_000 });

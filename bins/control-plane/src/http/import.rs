@@ -3,13 +3,13 @@
 //! `weft env` and `weft domains`. The token is dropped when the request ends. The answer ends with the switch from
 //! Vercel (decision 0098): each domain added, with its record and where DNS points it now, checked afresh.
 
-use axum::Json;
 use axum::extract::State;
 use axum::extract::rejection::JsonRejection;
+use axum::{Extension, Json};
 use weft_application::{NewProject, PlannedVariable, ProjectError, plan_import};
 use weft_contracts::{ErrorCode, ImportReport, ImportVercel, ProjectView};
 use weft_domain::allowance::Added;
-use weft_domain::{BuildSetting, Project, ProjectBuild, TeamId};
+use weft_domain::{BuildSetting, Caller, Project, ProjectBuild, TeamId};
 use weft_ports::ImportError;
 
 use super::Team;
@@ -19,6 +19,7 @@ use crate::state::{AppState, Stores};
 pub(super) async fn vercel<S: Stores>(
     State(state): State<AppState<S>>,
     Team(team): Team,
+    Extension(caller): Extension<Caller>,
     body: Result<Json<ImportVercel>, JsonRejection>,
 ) -> Result<Json<ImportReport>, Failure> {
     let Json(input) = body?;
@@ -89,7 +90,7 @@ pub(super) async fn vercel<S: Stores>(
             Vec::new()
         });
     let fallback = ProjectView::of(&project, &state.domains.platform, state.freeze_previews_after);
-    let project = super::projects::one(&state, project).await.unwrap_or(fallback);
+    let project = super::projects::one(&state, project, &caller).await.unwrap_or(fallback);
     Ok(Json(ImportReport { project, created, variables, domains, build, not_carried_over: warnings, switch }))
 }
 

@@ -120,6 +120,17 @@ Feature: The dashboard: a team's servers
     Then the servers "srv_drained" and "srv_browser" each say "Moving drains from srv_drained to srv_browser: srv_drained forwards its requests until its names point at srv_browser."
     And the server "srv_drained" runs nothing, and says nothing of what it takes
 
+  Scenario: A drain is refused in its dialog while an app's only build is on the server
+    Given the team has no bucket
+    And "foldered" runs on the server "srv_foldered", deployed from a folder
+    When I open the servers signed in as "octocat"
+    And I start draining "srv_foldered"
+    Then the drain dialog says "Weft refuses when an app was deployed from a folder and your team has no bucket, or when its next app fits on no other server."
+    When I type "srv_foldered" and drain it, which is refused
+    Then the drain dialog's refusal says "no other server can get the build of foldered's production, which was deployed from a folder (connect a bucket with weft storage connect and deploy it again, or deploy it from its repository): srv_foldered keeps its apps"
+    And the dialog holds its words and its buttons, on a phone and on a desktop
+    And the API lists "srv_foldered" as "online"
+
   Scenario: A member stops a drain with one press, and the server takes apps again
     Given a server "srv_undrained" with 64 MB has called in
     And the team drained "srv_undrained"

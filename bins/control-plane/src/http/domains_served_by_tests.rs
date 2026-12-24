@@ -86,7 +86,14 @@ async fn a_server_that_does_not_serve_the_domain_neither_hides_its_trouble_nor_w
 async fn a_server_the_domain_moved_off_still_says_what_it_knows() {
     let plane = plane().await;
     let team = TeamId::first();
-    let moving = plane.state.moving(&team).drain("srv_5", "octocat").await.unwrap().moving.unwrap();
+    let moving = plane
+        .state
+        .moving(&team)
+        .drain("srv_5", "octocat", &plane.state.builds_kept(Some(false)))
+        .await
+        .unwrap()
+        .moving
+        .unwrap();
     plane.refused("srv_1", "refused where it is going").await;
     plane.refused("srv_5", "refused where it was").await;
     assert_eq!(plane.shown().await, "refused where it is going", "both ends of a move under way");
