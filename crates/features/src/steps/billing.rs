@@ -23,7 +23,7 @@ async fn the_control_plane_bills(world: &mut Weft) {
     start_control_plane(world, false, false).await;
 }
 
-fn stripe(world: &Weft) -> Arc<FakeStripe> {
+pub(super) fn stripe(world: &Weft) -> Arc<FakeStripe> {
     Arc::clone(world.stripe.as_ref().expect("the control plane does not bill"))
 }
 
