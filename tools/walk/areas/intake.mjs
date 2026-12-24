@@ -267,27 +267,19 @@ await step("an address that asks too much of the tools anyone may use waits, tol
   check((await size("127.0.0.33")).status !== 429, "it is refused after it waited as told");
 });
 const feedback = (who, message = "it works", more = {}) => who.api("POST", "/v1/feedback", { category: "idea", message, page: "/projects?x=1" }, more);
-/** Does `fn` while `who` has no turn left: one comes back every 3 s, and another of theirs takes each as it does. */
-async function whileFull(who, fn) {
-  let [going, refused, again] = [true, false, false];
-  const taking = quietly(async () => {
-    while (going) {
-      const { status } = await feedback(who);
-      again ||= refused && status === 204;
-      refused ||= status === 429;
-      await sleep(20);
-    }
-  });
-  const doing = async () => {
-    try {
-      // From when one that came back was taken, the next is 3 s away.
-      await until("a turn to come back and be taken", async () => again, { timeout: 20_000, every: 5 });
-      await fn();
-    } finally {
-      going = false;
-    }
+/**
+ * Resolves with no turn of `who` left, and the next at least a second away: one comes back every 3 s, and the last was taken
+ * within 2 s of a refusal. A machine too busy for that has it tried on the turn after.
+ */
+async function justFilled(who) {
+  let refused = 0;
+  const taken = async () => {
+    const asked = Date.now();
+    const { status } = await feedback(who);
+    if (status === 429) refused = asked;
+    return status === 204 && Date.now() - refused < 2000;
   };
-  await Promise.all([taking, doing()]);
+  await until("a turn to come back and be taken", taken, { timeout: 20_000, every: 20 });
 }
 await step("feedback is taken from someone signed in, on the dashboard, 20 a minute; what else they do goes on", async () => {
   const from = Date.now();
@@ -323,11 +315,16 @@ await step("the Feedback dialog says when it is too many, keeps what was typed, 
     await dialog.waitFor();
     await dialog.getByLabel("Category").selectOption("idea");
     await dialog.getByLabel("Details").fill("A darker shade of red");
-    const send = async () => {
-      await dialog.getByRole("button", { name: "Send feedback" }).click();
-      await dialog.getByText(wanted).waitFor();
-    };
-    await (login === "in-ada" ? whileFull(ada, send) : send());
+    // However long the press takes, hers goes on to the control plane only once her count was filled.
+    let held;
+    if (login === "in-ada") await page.route("**/v1/feedback", (route) => void (held = route));
+    await dialog.getByRole("button", { name: "Send feedback" }).click();
+    if (login === "in-ada") {
+      await until("the dialog to send it", async () => held, { timeout: 20_000, every: 20 });
+      await justFilled(ada);
+      await held.continue();
+    }
+    await dialog.getByText(wanted).waitFor();
     await settled(page);
     await shot(page, `intake-feedback-${width}`);
     write(`(browser) ${login}, at ${width}: ${(await dialog.innerText()).replace(/\s+/g, " ")}`);
