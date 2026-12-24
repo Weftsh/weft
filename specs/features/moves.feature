@@ -105,6 +105,27 @@ Feature: Moving apps between servers
     And it says "shop's production fits on no other server"
     And shop's production is still served by srv_1
 
+  Scenario: Without a bucket, a server that runs an app deployed from a folder is not drained, and says what to do
+    Given a folder holding an app whose message.txt says "hello at /"
+    And srv_1 with 1024 MB runs shop's production, deployed from the folder
+    And srv_2 with 1024 MB is connected
+    When I run `weft servers drain srv_1`
+    Then the command fails with exit code 6
+    And it says "no other server can get the build of shop's production, which was deployed from a folder (connect a bucket with `weft storage connect` and deploy it again, or deploy it from its repository): srv_1 keeps its apps"
+    And srv_1 is "online", and no app moves
+    And shop's production is still served by srv_1
+
+  Scenario: The app from a folder is not the first to move, and still nothing moves
+    Given srv_1 with 2048 MB runs shop's production
+    And a folder holding an app whose message.txt says "hello from docs"
+    And docs, deployed from the folder, is live on srv_1 too
+    And srv_2 with 2048 MB is connected
+    When I run `weft servers drain srv_1`
+    Then the command fails with exit code 6
+    And it says "no other server can get the build of docs's production, which was deployed from a folder"
+    And srv_1 is "online", and no app moves
+    And shop's production is still served by srv_1
+
   Scenario: When load drops, apps move off the extra server and it is destroyed with no failed requests
     Given srv_1 with 4096 MB is connected
     And I ran `weft clouds connect hetzner --region fsn1 --max-servers 2` with the hetzner token "provider-token"

@@ -13,7 +13,6 @@ use weft_domain::{
 use weft_testkit::block_on;
 
 use super::*;
-use crate::moving::Moving;
 
 /// Answers only the URLs a test lets answer, and remembers every URL it was asked.
 #[derive(Default)]
@@ -313,18 +312,7 @@ fn starts_apps_only_on_the_same_teams_active_calling_servers() {
 #[test]
 fn cancels_a_move_booked_off_a_failed_server_and_starts_the_app_at_once() {
     let world = two_servers();
-    let ids = SequentialIds::default();
-    let moving = Moving {
-        team: &world.team,
-        servers: &world.servers,
-        projects: &world.projects,
-        activity: &world.activity,
-        domains: &world.domains,
-        published: false,
-        ids: &ids,
-        clock: &world.clock,
-    };
-    block_on(moving.drain("srv_a", "octocat")).unwrap();
+    world.drains_srv_a();
     world.later(31, &[("srv_b", Some("198.51.100.2"))]);
     assert_eq!(world.pass()[0].moved.len(), 2);
     let moves = block_on(world.servers.moving()).unwrap();
@@ -345,18 +333,7 @@ fn cancels_a_move_booked_onto_a_failed_server_and_leaves_its_drain_going() {
     world.calls("srv_a", Some("203.0.113.1"));
     world.calls("srv_b", Some("198.51.100.2"));
     world.runs("shop", EnvTarget::Production, "srv_a");
-    let ids = SequentialIds::default();
-    let moving = Moving {
-        team: &world.team,
-        servers: &world.servers,
-        projects: &world.projects,
-        activity: &world.activity,
-        domains: &world.domains,
-        published: false,
-        ids: &ids,
-        clock: &world.clock,
-    };
-    block_on(moving.drain("srv_a", "octocat")).unwrap();
+    world.drains_srv_a();
     world.later(31, &[("srv_a", Some("203.0.113.1"))]);
     let passed = world.pass();
     assert_eq!((passed[0].server.as_str(), passed[0].moved.len()), ("srv_b", 0));

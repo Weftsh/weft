@@ -84,6 +84,10 @@ class Stack(unittest.TestCase):
             self.program(self.tmp / "bin" / name, MEET + body + "\n")
         for name in ("node", "openssl"):
             self.program(self.tmp / "bin" / name, "#!/bin/sh\n")
+        self.pgbin = self.tmp / "postgres/bin"
+        self.pgbin.mkdir(parents=True)
+        for name in ("initdb", "pg_ctl"):
+            self.program(self.pgbin / name, "#!/bin/sh\n")
         # Run from a copy outside the checkout, as agents run main's.
         self.script = self.tmp / "stack.sh"
         shutil.copyfile(HERE / "stack.sh", self.script)
@@ -91,7 +95,8 @@ class Stack(unittest.TestCase):
         real = {f"REAL_{name.upper()}": shutil.which(name) for name in ("id", "bash", "pkill")}
         clean = {key: value for key, value in os.environ.items() if not key.startswith(("WEFT_", "GIT_"))}
         self.env = {**clean, **real, "PATH": f"{self.tmp}/bin:{os.environ['PATH']}", "FAKE": str(self.fake),
-                    "WEFT_E2E": str(self.e2e), "WEFT_STACK_WAIT": "20", "TMPDIR": str(self.tmp)}
+                    "WEFT_E2E": str(self.e2e), "WEFT_STACK_WAIT": "20", "TMPDIR": str(self.tmp),
+                    "WEFT_POSTGRES_BIN": str(self.pgbin)}
 
     def clean(self):
         for cmdline in Path("/proc").glob("[0-9]*/cmdline"):
@@ -267,7 +272,9 @@ class Stack(unittest.TestCase):
         self.asked()
         said, _ = self.run_it("up", "--keep-data", code=1)
         self.assertIn("could not start server", said)
-        self.assertNotIn("up.sh", self.asked())
+        asked = self.asked()
+        self.assertIn(f"{self.pgbin}/pg_ctl -D {self.pg}/data -o ", asked)
+        self.assertNotIn("up.sh", asked)
         (self.fake / "pg-broken").unlink()
         self.run_it("up", "--keep-data")
         self.assertTrue((self.pg / "data/kept").exists())
@@ -337,8 +344,10 @@ class Stack(unittest.TestCase):
         self.given("stranger")
         self.assertIn("another program answers", self.run_it("up", code=2)[1])
         (self.fake / "stranger").unlink()
-        self.given("missing", "postgresql-16\n")
-        self.assertIn("Next: apt-get install -y postgresql-16", self.run_it("up", code=2)[1])
+        (self.pgbin / "initdb").rename(self.pgbin / "away")
+        last = self.run_it("up", code=2)[1]
+        self.assertIn(f"no initdb and pg_ctl in `{self.pgbin}`. Next: apt-get install -y postgresql, or set WEFT_POSTGRES_BIN", last)
+        (self.pgbin / "away").rename(self.pgbin / "initdb")
         self.assertIn("no checkout", self.run_it("up", code=2, tree=self.tmp)[1])
         self.assertIn("it does not know `start`", self.run_it("start", code=2)[1])
         with subprocess.Popen(["flock", f"{self.pg}.lock", "sleep", "30"], start_new_session=True) as holder:
@@ -356,10 +365,26 @@ class Stack(unittest.TestCase):
     def test_it_starts_postgres_as_up_sh_does(self):
         up, script = (ROOT / "tools/e2e/up.sh").read_text(), (HERE / "stack.sh").read_text()
         self.assertEqual(len(re.findall(r"(?m)^PG=/[^ ]*$", up)), 1)
-        for part in ('-o "-p 55432 -k $PG -c listen_addresses=127.0.0.1"', "/usr/lib/postgresql/16/bin/pg_ctl -D $PG/data"):
-            self.assertIn(part, up)
-            self.assertIn(part, script.replace('"$PG/data"', "$PG/data"))
+        # Quotes round one path may differ. Those round what -o takes may not: pg_ctl refuses the command without them.
+        for text in (up, script):
+            bare = re.sub(r'"(\$PG[^" ]*)"', r"\1", text)
+            self.assertIn('-o "-p 55432 -k $PG -c listen_addresses=127.0.0.1" -l $PG/log -w -s start', bare)
+            self.assertIn("$PGBIN/pg_ctl -D $PG/data", bare)
         self.assertIn(f"APT=({' '.join(APT)})", script)
+
+    def test_every_script_finds_the_programs_of_the_stacks_postgres_as_up_sh_does(self):
+        """Another version than the one that started it would be asked about its data, or told to stop it."""
+        scripts = {path.relative_to(ROOT).as_posix(): path.read_text() for path in (ROOT / "tools").rglob("*.sh")}
+        of_the_stack = {name: text for name, text in scripts.items()
+                        if name == "tools/factory/stack.sh" or "/tmp/weft-e2e-pg" in text and "pg_ctl" in text}
+        self.assertLessEqual({"tools/e2e/up.sh", "tools/e2e/down.sh", "tools/walk/run.sh"}, set(of_the_stack))
+        finds = re.findall(r"(?m)^PGBIN=.*$", of_the_stack["tools/e2e/up.sh"])
+        self.assertEqual(len(finds), 1)
+        for name, text in of_the_stack.items():
+            with self.subTest(name):
+                self.assertEqual(re.findall(r"(?m)^.*/usr/lib/postgresql/.*$", text), finds)
+                self.assertEqual(re.findall(r"(?m)^PGBIN=.*$", text), finds)
+                self.assertNotRegex(text.replace('"', ""), r"(?m)^[^#\n]*(?<!\$PGBIN)/pg_ctl")
 
 
 class SideBySide(unittest.TestSuite):

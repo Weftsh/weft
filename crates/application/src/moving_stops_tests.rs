@@ -39,7 +39,9 @@ fn the_autoscalers_drain_stops_at_a_production_a_custom_domain_pins_and_a_person
     let world = pool();
     let apex = CustomDomain::parse("shop.example", &[]).unwrap();
     block_on(world.domains.add(&ProjectId::parse("shop").unwrap(), &apex)).unwrap();
-    let first = block_on(world.moving().drain_for("srv_1", MoveCause::Autoscaler, "autoscaler")).unwrap();
+    let first =
+        block_on(world.moving().drain_for("srv_1", MoveCause::Autoscaler, "autoscaler", &world.builds()))
+            .unwrap();
     let booked = first.moving.expect("docs moves first");
     assert_eq!(booked.project.as_str(), "docs");
     for (from, step) in
