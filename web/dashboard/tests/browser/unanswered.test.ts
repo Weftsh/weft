@@ -1,7 +1,9 @@
 // Run by tests/shards.mjs once its first shard has ended: it starts browsers of its own.
 
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn, type ChildProcess } from "node:child_process";
+import { once } from "node:events";
+import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { after, before, describe, test } from "node:test";
@@ -16,11 +18,22 @@ const site = createServer((request, response) => {
 });
 let address = "";
 
+// Two endless loops that share one processor with the pages made to hang, so that a page never gets half of it: what the
+// log says of a page may not depend on what else runs. Each has a session of its own, as Linux shares by session.
+const crowded = /Cpus_allowed_list:\s*(\d+)/.exec(readFileSync("/proc/self/status", "utf8"))?.[1] ?? "0";
+const crowd: ChildProcess[] = [];
+
 before(async () => {
+  for (let i = 0; i < 2; i++) {
+    const loop = ["60", "taskset", "-c", crowded, "sh", "-c", "echo begun; while :; do :; done"];
+    crowd.push(spawn("timeout", loop, { detached: true, stdio: ["ignore", "pipe", "inherit"] }));
+  }
+  await Promise.all(crowd.map((loop) => once(loop.stdout!, "data")));
   await new Promise<void>((resolve) => site.listen(0, "127.0.0.1", resolve));
   address = `http://127.0.0.1:${(site.address() as AddressInfo).port}/hung?grant=made-up`;
 });
 after(() => {
+  crowd.forEach((loop) => loop.kill());
   site.closeAllConnections();
   site.close();
 });
@@ -65,11 +78,21 @@ async function said(port: number, hang: (page: Page) => Promise<() => void>): Pr
   return lines.join("\n");
 }
 
+/** Leaves the page no processor but the crowded one. */
+async function crowdIn(page: Page): Promise<void> {
+  const chrome = await page.context().browser()!.newBrowserCDPSession();
+  const { processInfo } = await chrome.send("SystemInfo.getProcessInfo");
+  for (const { id } of processInfo.filter((one) => one.type === "renderer")) {
+    execFileSync("taskset", ["-a", "-c", "-p", crowded, String(id)]);
+  }
+}
+
 /**
- * Runs `script` in the page, whose answer never comes, and is done once `begun` shows that the page is at it: asked any
+ * Runs `script` in the crowded page, whose answer never comes, and is done once `begun` shows that the page is at it: asked any
  * sooner, the page still answers. What the script says once the browser is closed is of no interest.
  */
 const never = (script: string, begun: (page: Page) => Promise<unknown>) => async (page: Page) => {
+  await crowdIn(page);
   const began = begun(page);
   page.evaluate(script).catch(() => undefined);
   await began;
@@ -88,7 +111,8 @@ describe("a scenario that runs out of its time", { concurrency: true }, () => {
     assert.match(log, /version: .*Chrom\w+ .*\d+\.\d+\.\d+\.\d+/);
     assert.match(log, /browser: answers Browser\.getVersion in \d+ ms/);
     assert.match(log, /page \/hung: no answer to Runtime\.evaluate within/);
-    assert.match(log, /renderer \d+ busy/);
+    const gets = /renderer \d+ busy \(wants a processor \d+%, gets (\d+)%\)/.exec(log)?.[1];
+    assert.ok(Number(gets) < 50, `busy, though others keep it from the processor: ${log}`);
     assert.equal(log.match(/browser \d+/g)?.length, 1, "what a script that starts Chrome runs is not the browser");
     assert.doesNotMatch(log, /made-up/, "the page's grant stays out of the log");
   });

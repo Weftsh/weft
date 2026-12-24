@@ -5,7 +5,7 @@
 // says what it heard only if the scenario then does run out. A scenario that ends in time is never asked about.
 
 import { execFile } from "node:child_process";
-import { readdirSync, readFileSync, readlinkSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, readlinkSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 
 import type { Reporter, TestCase, TestResult } from "@playwright/test/reporter";
@@ -13,7 +13,7 @@ import type { Reporter, TestCase, TestResult } from "@playwright/test/reporter";
 /** How long before a scenario's time is up it asks: the two answers it waits for, one after the other. */
 const ASKED_BEFORE_MS = 2_000;
 const ANSWER_MS = 1_000;
-/** What a process used of one processor, in percent, from which it counts as busy. */
+/** The part of the time, in percent, that a thread has to want a processor for its process to count as busy. */
 const BUSY = 50;
 
 /** Has `ask` run in `ms` milliseconds. The tests, which cannot tell how late a timer is, run it themselves. */
@@ -121,8 +121,30 @@ interface Process {
   readonly type: string | undefined;
   /** Whether it was started with the debugging port. */
   readonly started: boolean;
-  /** The processor time it used, in hundredths of a second, as Linux counts it. */
-  readonly used: number;
+  /** When it was read, in milliseconds. */
+  readonly at: number;
+  readonly threads: ReadonlyMap<string, Thread>;
+}
+
+/** What Linux has counted for a thread since it began, in milliseconds. */
+interface Thread {
+  /** On a processor. */
+  readonly ran: number;
+  /** Ready to run, while others had the processors. */
+  readonly queued: number;
+}
+
+function threadsOf(pid: string): Map<string, Thread> {
+  const threads = new Map<string, Thread>();
+  for (const id of readdirSync(`/proc/${pid}/task`)) {
+    try {
+      const [ran, queued] = readFileSync(`/proc/${pid}/task/${id}/schedstat`, "utf8").split(" ");
+      threads.set(id, { ran: Number(ran) / 1e6, queued: Number(queued) / 1e6 });
+    } catch {
+      // It ended while the others were read.
+    }
+  }
+  return threads;
 }
 
 /** The processes of the Chrome on `port`, from /proc, so that they are known when Chrome itself says nothing. */
@@ -140,7 +162,8 @@ function processes(port: number): Process[] {
         parent: Number(stat[1]),
         type: /--type=([\w-]+)/.exec(command)?.[1],
         started: new RegExp(`--remote-debugging-port=${port}(?!\\d)`).test(command),
-        used: Number(stat[11]) + Number(stat[12]),
+        at: performance.now(),
+        threads: threadsOf(pid),
       });
     } catch {
       // It ended while the others were read.
@@ -153,18 +176,30 @@ function processes(port: number): Process[] {
   return chromes.filter((one) => one.type ?? chromes.some((by) => by.type && by.parent === one.pid));
 }
 
+/**
+ * Busy is a process with a thread that wants a processor most of the time, whether it gets one or not: how much it gets
+ * says as much of what else runs here, and a page in an endless loop got under half of one beside six other loops.
+ */
 async function whatIsBusy(port: number): Promise<string> {
-  if (process.platform !== "linux") return "not known, as only Linux has /proc";
-  const before = new Map(processes(port).map((one) => [one.pid, one.used]));
-  const began = Date.now();
+  if (!existsSync("/proc/self/schedstat")) return "not known, as only Linux counts it, in /proc/<pid>/schedstat";
+  const before = new Map(processes(port).map((one) => [one.pid, one]));
   await sleep(ANSWER_MS);
-  const hundredths = (Date.now() - began) / 10;
-  const said = processes(port)
-    .filter((one) => one.type !== "zygote" && before.has(one.pid))
-    .map((one) => {
-      const share = Math.round(((one.used - (before.get(one.pid) ?? 0)) / hundredths) * 100);
-      return `${one.type ?? "browser"} ${one.pid} ${share >= BUSY ? "busy" : "waiting"} (${share}%)`;
-    });
+  const said = processes(port).flatMap((one) => {
+    const was = before.get(one.pid);
+    if (!was || one.type === "zygote") return [];
+    let [wants, gets] = [0, 0];
+    for (const [id, now] of one.threads) {
+      const then = was.threads.get(id) ?? { ran: 0, queued: 0 };
+      const ran = now.ran - then.ran;
+      wants = Math.max(wants, ran + now.queued - then.queued);
+      gets += ran;
+    }
+    const percent = (ms: number) => Math.round((ms / (one.at - was.at)) * 100);
+    const state = percent(wants) >= BUSY ? "busy" : "waiting";
+    return [
+      `${one.type ?? "browser"} ${one.pid} ${state} (wants a processor ${percent(wants)}%, gets ${percent(gets)}%)`,
+    ];
+  });
   return said.join(", ") || "none is left";
 }
 
