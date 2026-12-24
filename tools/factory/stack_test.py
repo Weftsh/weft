@@ -365,9 +365,11 @@ class Stack(unittest.TestCase):
     def test_it_starts_postgres_as_up_sh_does(self):
         up, script = (ROOT / "tools/e2e/up.sh").read_text(), (HERE / "stack.sh").read_text()
         self.assertEqual(len(re.findall(r"(?m)^PG=/[^ ]*$", up)), 1)
-        for part in ("-o -p 55432 -k $PG -c listen_addresses=127.0.0.1", "$PGBIN/pg_ctl -D $PG/data"):
-            self.assertIn(part, up.replace('"', ""))
-            self.assertIn(part, script.replace('"', ""))
+        # Quotes round one path may differ. Those round what -o takes may not: pg_ctl refuses the command without them.
+        for text in (up, script):
+            bare = re.sub(r'"(\$PG[^" ]*)"', r"\1", text)
+            self.assertIn('-o "-p 55432 -k $PG -c listen_addresses=127.0.0.1" -l $PG/log -w -s start', bare)
+            self.assertIn("$PGBIN/pg_ctl -D $PG/data", bare)
         self.assertIn(f"APT=({' '.join(APT)})", script)
 
     def test_every_script_finds_the_programs_of_the_stacks_postgres_as_up_sh_does(self):
