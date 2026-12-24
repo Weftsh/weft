@@ -210,8 +210,8 @@ A new one goes at the end, under 600 characters; what takes more goes to `docs/s
   which nothing here can give it.
 - A dashboard scenario's project read "Not in production yet" after its Given built two deployments, but only in the
   whole run: every scenario's apps go to the one test server, `srv_browser`, 512 MB a production, and the run had
-  filled it, so new productions waited for room. It claims with room for the whole run (`MEMORY_MB` in
-  `web/dashboard/tests/steps/fixtures.ts`); raise it there when the run outgrows it.
+  filled it, so new productions waited for room. Each scenario has a control plane of its own now
+  (`web/dashboard/tests/anew.mjs`), so only its own apps count against `MEMORY_MB` in `tests/steps/fixtures.ts`.
 - A race test passed with the lock it guards taken out: its `tokio::spawn`s sat in a lazy `.map(..)` awaited one by
   one, so each task started only after the last had finished. Collect the handles (`let tasks: Vec<_> = ...collect()`)
   before awaiting any, and see a race test fail with its lock removed before trusting it. Three in

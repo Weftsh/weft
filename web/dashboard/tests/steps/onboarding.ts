@@ -23,8 +23,8 @@ Given("onboarding guidance is fresh", async ({ page }) => {
   });
 });
 
-// The shard's team keeps servers and live projects from other features: for a cold first-run screen, the page
-// alone sees empty lists (the API is unchanged for the rest of the run).
+// For a cold first-run screen, whatever the scenario itself has made: the page alone sees empty lists (the API still
+// answers with what is there).
 Given("the dashboard lists no servers or projects", async ({ page }) => {
   await page.route("**/v1/servers", async (route) => {
     if (route.request().method() === "GET") {
@@ -42,7 +42,7 @@ Given("the dashboard lists no servers or projects", async ({ page }) => {
   });
 });
 
-// Real checklist progression needs no live production left on the shared team (first-run hides once any is live).
+// Real checklist progression needs no live production in the team (first-run hides once any is live).
 Given("the team has no projects for onboarding", async ({ request }) => {
   const projects = (await asOperator(request, "GET", "/v1/projects")) as { name: string }[];
   for (const project of projects) {
