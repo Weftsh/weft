@@ -1,6 +1,7 @@
 //! The work a claim hands an agent: a build of a revision, built ahead or not, or a one-off command against one.
 
 use std::collections::BTreeMap;
+use std::num::NonZeroU64;
 
 use serde::{Deserialize, Serialize};
 use weft_domain::{Job, JobKind, RepoToken};
@@ -79,7 +80,15 @@ pub enum Work {
         /// reached now; which it names is the file's to say, read on the server. Absent from a control plane from
         /// before it: the build and the app are told nothing of them.
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        related: Option<Vec<weft_domain::RelatedProject>>,
+        related: Option<Box<[weft_domain::RelatedProject]>>,
+        /// The megabytes a process of this build is held to from its start, before a route names it (decision 0257).
+        /// Absent from a control plane that does not say, as on a route.
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "crate::agent_memory::said"
+        )]
+        memory_mb: Option<NonZeroU64>,
     },
     /// A command to run once against a deployment this server has the build of (decision 0083), in a copy of the
     /// build, with the variables the server kept for it when it was built. Handed only to an agent that says it
@@ -135,6 +144,7 @@ impl AssignedJob {
                 previous: None,
                 github: None,
                 related: None,
+                memory_mb: None,
             },
             JobKind::Run { project, revision, command, .. } => Work::Run {
                 project: project.to_string(),
@@ -213,7 +223,7 @@ impl AssignedJob {
     #[must_use]
     pub fn with_related(mut self, known: Vec<weft_domain::RelatedProject>) -> Self {
         if let Work::Build { related, .. } = &mut self.work {
-            *related = Some(known);
+            *related = Some(known.into_boxed_slice());
         }
         self
     }

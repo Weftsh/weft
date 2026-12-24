@@ -1,4 +1,8 @@
 // A folder on this machine, deployed as it is, and what an upload may and may not be.
+// Covers: bins/cli/src/{folder,within} crates/*/src/{uploads,upload} crates/contracts/src/catalog_uploads
+// Covers: bins/control-plane/src/http/uploads bins/control-plane/src/{archives,upload_sweep}
+// Covers: crates/adapters/postgres/src/uploads bins/agent/src/{folder,archive_open,archive_pack}
+// Covers: crates/domain/src/local_path
 import crypto from "node:crypto";
 import fs from "node:fs";
 import { api, area, ask, built, check, CP, deploy, done, equal, git, hostOf, includes, lacks, operator, put, quietly, run, SCRATCH, serves, sha256, step, visit, weft, write } from "../lib.mjs";

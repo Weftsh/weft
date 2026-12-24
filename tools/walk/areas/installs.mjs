@@ -1,6 +1,14 @@
 // Weft put on a server, as a person does it: by the release before and then this one, by the script a control plane
 // writes, by self-host.sh and by install.sh; what a release that is not Weft's leaves behind; and an agent that moves
 // itself to the next release.
+// Covers: install crates/application/src/{install,install_releases,agent_updates,agent_trial,uninstall,ssh_sessions}
+// Covers: crates/application/src/server_install
+// Covers: bins/agent/src/{releases,release_check,runtime_update,runtime_service,split_runtime,nofile_limit}
+// Covers: bins/control-plane/src/http/{agent_updates,join} bins/control-plane/src/{install_stamp,release_key,shell}
+// Covers: crates/domain/src/{server_release,rollout,install_key} crates/ports/src/{rollouts,install_keys}
+// Covers: crates/adapters/postgres/src/{rollouts,install_keys}
+// Covers: crates/adapters/runc/src/{network_upgrade,network_version,service} crates/adapters/ssh tools/e2e/systemctl
+// Covers: bins/cli/src/main
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";

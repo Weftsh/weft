@@ -200,7 +200,7 @@ function Row({ project, domain, onRemoved }: { project: string; domain: Domain; 
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1 pt-1.5">
           <a
             href={domain.url}
-            className="min-w-0 break-all font-mono text-sm text-accent underline-offset-4 hover:underline"
+            className="min-w-0 break-all py-0.5 font-mono text-sm text-accent underline-offset-4 hover:underline"
           >
             {domain.domain}
           </a>

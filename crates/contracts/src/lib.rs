@@ -8,6 +8,7 @@ pub mod activity;
 pub mod agent;
 pub mod agent_calls;
 pub mod agent_jobs;
+pub mod agent_memory;
 pub mod agent_moves;
 pub mod agent_spreads;
 pub mod agents;

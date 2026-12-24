@@ -1,5 +1,8 @@
 // A control plane's own settings: who may sign up, how fast anyone may ask, what a team may add in a day, addresses it
 // will not reach, and the hosted plan. Each on a control plane of its own (:4790, data in memory), beside the stack's.
+// Covers: bins/control-plane/src/{config,api_limits,quotas,egress,stripe_settings,cookie_reach,database_settings}
+// Covers: bins/control-plane/src/http/{api_limits,allowance} crates/application/src/allowances
+// Covers: crates/domain/src/{allowance,sign_up,host_checks,limits} crates/ports/src/allowances crates/adapters/fakes
 import crypto from "node:crypto";
 import { api, area, ask, check, done, E, equal, includes, quietly, run, step, TREE, until, write } from "../lib.mjs";
 import { beside, ownControl, PROGRAM } from "../own-control.mjs";

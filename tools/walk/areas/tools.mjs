@@ -1,4 +1,8 @@
 // What anyone may ask of the control plane with no key, the API's own document, and writes sent twice.
+// Covers: bins/control-plane/src/http/{tools,openapi,canonical,routes}
+// Covers: crates/contracts/src/{openapi,schemas,keyless_mcp,errors,answers}
+// Covers: bins/control-plane/src/{errors,refusals,idempotency} bins/cli/src/{reference,args,site_tools.txt}
+// Covers: crates/adapters/config-vercel/src/compatibility
 import fs from "node:fs";
 import { api, area, ask, check, CP, done, equal, includes, lacks, sha256, step, TREE, titled, weft, write } from "../lib.mjs";
 

@@ -1,5 +1,8 @@
 // What a build holds behind links, as package managers, frameworks and people make them: a build output's functions and
 // prerendered pages, a static site's files, folders and pictures, an image's own; and links that lead out of the build.
+// Covers: crates/folders crates/domain/src/{build_output,build_output_check,output_within}
+// Covers: bins/router/src/{files,file_body,build_root,output} crates/adapters/runc/src/{image,roots}
+// Covers: crates/adapters/frameworks/src/statics
 import fs from "node:fs";
 import { address, area, built, deploy, done, E, equal, lacks, repo, serves, sleep, step, visit, weft, write } from "../lib.mjs";
 

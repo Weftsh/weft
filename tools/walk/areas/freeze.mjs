@@ -1,4 +1,7 @@
 // An idle app freezes, and wakes for the next visitor; replicas, and an app that asks for more than there is.
+// Covers: crates/domain/src/{freeze,wake,lifecycle,replicas} crates/contracts/src/wake
+// Covers: bins/router/src/{waking,lifecycle} bins/agent/src/{freezing,replicas,over_memory}
+// Covers: web/dashboard/src/{freeze,freeze-words}
 import net from "node:net";
 import { address, area, check, deploy, deployments, done, equal, includes, PATIENCE, repo, serves, sleep, step, together, until, visit, weft, write } from "../lib.mjs";
 

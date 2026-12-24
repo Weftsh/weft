@@ -6,7 +6,7 @@ export default function NotFound() {
       <h1 className="text-xl font-semibold">There is no page here</h1>
       <p className="mt-2 text-sm text-muted-foreground">The link may be old, or missing a part.</p>
       <p className="mt-6">
-        <a href="/" className="font-medium text-accent underline underline-offset-4">
+        <a href="/" className="inline-block py-0.5 font-medium text-accent underline underline-offset-4">
           Go to your projects
         </a>
       </p>

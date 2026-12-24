@@ -6,7 +6,7 @@
 export function ConfigWarnings({ warnings }: { warnings: readonly string[] }) {
   return (
     <details className="text-sm">
-      <summary className="cursor-pointer text-busy">
+      <summary className="cursor-pointer py-0.5 text-busy">
         {warnings.length} configuration {warnings.length === 1 ? "warning" : "warnings"}
       </summary>
       <ul className="mt-1 list-disc pl-5 text-muted-foreground">

@@ -1,4 +1,10 @@
 // A team's apps calling each other by name, only where a private network lets them.
+// Covers: crates/*/src/{networks,network} crates/domain/src/container_network crates/contracts/src/catalog_networks
+// Covers: bins/control-plane/src/http/networks crates/adapters/postgres/src/networks
+// Covers: bins/cli/src/{networks,args_networks}
+// Covers: web/dashboard/src/{networks-page,network-card,network-words,new-network,make-private,private-address}
+// Covers: web/sdk/src/network-types crates/adapters/runc/src/{network,network_upgrade}
+// Covers: bins/agent/src/{hosts,caller_ports} bins/router/src/callers web/dashboard/app/networks
 import { address, area, check, deploy, done, equal, includes, lacks, serves, step, until, visit, weft } from "../lib.mjs";
 
 area("networks", "Private networks between a team's apps");

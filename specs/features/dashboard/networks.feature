@@ -11,15 +11,15 @@ Feature: The dashboard: private networks between a team's projects
 
   Scenario: A member makes a network and puts two projects in it, which then reach each other
     Given the team has a project "net-front" from "acme/front"
-    And the team has a project "net-back" from "acme/back"
+    And the team has a project "ui" from "acme/ui"
     When I open the networks signed in as "octocat"
     And I make the network "net-shop"
     Then the network "net-shop" says "net-shop holds no projects."
     When I put "net-front" in "net-shop"
     Then the network "net-shop" says "net-shop holds net-front alone: add another for it to reach."
-    When I put "net-back" in "net-shop"
-    Then the network "net-shop" says "net-shop holds net-back and net-front: each reaches the others at http://<project>.internal."
-    And the API says "net-shop" holds "net-back, net-front"
+    When I put "ui" in "net-shop"
+    Then the network "net-shop" says "net-shop holds net-front and ui: each reaches the others at http://<project>.internal."
+    And the API says "net-shop" holds "net-front, ui"
     And axe finds nothing wrong at desktop and phone widths
     And nothing scrolls sideways on a phone
 

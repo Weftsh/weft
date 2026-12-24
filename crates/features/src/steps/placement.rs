@@ -88,6 +88,7 @@ pub(super) fn hello_of(world: &Weft, server: &str) -> AgentHello {
         runs: false,
         builds_ahead: world.build_servers.iter().any(|id| id == server),
         takes_folders: false,
+        takes_memory: false,
         spreads: false,
         plain_processes: false,
         router_key: None,

@@ -95,8 +95,9 @@ down gets paid for again.
   part of, not only the piece that changed. Say in the commit message what was run and what it showed. The
   core flows and how to run them are `docs/e2e.md`; a change to one of them runs that flow again and updates
   its "Last run" line. A change to what exists walks the same flows on `main` and on the change and compares the
-  two, so that nobody loses something the app did for them. A new feature is walked in full before it goes out, and a
-  merge to `main` is already out on the hosted version: it deploys. (Said 2, 21 and 22 December 2026.)
+  two, so that nobody loses something the app did for them: `tools/walk.sh changed` walks those a machine can.
+  A new feature is walked in full before it goes out, and a merge to `main` is already out on the hosted version: it
+  deploys. (Said 2, 21 and 22 December 2026.)
 - A change to the pipeline (CI, deploy, release, the gates) leaves it as fast as it was, or far faster; never slower
   for a safeguard while another way is untried. Time it on GitHub before and after, and give both numbers.
   ("If you're changing the pipeline at all I expect it to stay fast or get 20x faster", said 21 December 2026.)

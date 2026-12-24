@@ -1,5 +1,8 @@
 // What a deploy's address serves its visitors: nothing where it runs only workers or crons (decision 0206), the one
 // folder its configuration names, however it is spelt (0098), and a name a certificate can be had for (0195).
+// Covers: crates/domain/src/{serves,never_served,output_directory,default_routes,processes,alias}
+// Covers: crates/adapters/config-procfile crates/application/src/processes bins/router/src/serve
+// Covers: web/dashboard/src/{serves-at,worker-only}
 import { address, area, check, commit, deploy, done, equal, heard, hostOf, includes, lacks, push, put, repo, serves, step, until, visit, weft, write } from "../lib.mjs";
 
 area("serves", "What a deploy's address serves");

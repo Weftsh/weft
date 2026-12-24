@@ -1,4 +1,6 @@
 // The marketing site as its own tests serve it, its tools asking this stack's control plane.
+// Covers: web/site web/site/tests/serve.mjs bins/control-plane/src/http/tools
+// Covers: crates/contracts/src/site_marketplace_catalog skills/weft/{SKILL.md,reference.md}
 import fs from "node:fs";
 import { spawn } from "node:child_process";
 import { area, ask, check, CP, done, E, equal, includes, step, TREE, until, write, titled, together } from "../lib.mjs";
