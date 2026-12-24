@@ -11,6 +11,7 @@ use weft_ports::{BillingStore, ChangeFeed, EdgeStore};
 
 use crate::shares::Shares;
 use crate::tests::{empty, run};
+use crate::tests_idle_connections::quiet;
 use crate::{PgStores, Times, Trouble};
 
 /// Longer than any answer here takes on a busy machine, and shorter than a call waits for a connection.
@@ -159,6 +160,8 @@ fn a_failure_is_known_for_the_kind_it_is() {
 
         // Told that it may open ten where its database allows six.
         let ten = PgStores::connect_timed(&allowing(6).await, Shares::default(), times).await.unwrap();
+        // One still being given back from being opened is not free, and a seventh is refused.
+        quiet(&ten, ten.shares.kept()).await;
         for _ in 0..6 {
             held.push(ten.pool.pool().acquire().await.unwrap());
         }

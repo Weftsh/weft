@@ -214,6 +214,34 @@ class PullRequest(Asked):
         self.runs["check_runs"] = [run("gates"), run("mac", "failure")]
         self.assertIn("Failed: ‹mac (failure)›", self.ask(7))
 
+    def test_the_walk_has_a_line_of_its_own_and_is_no_failed_check(self):
+        for how, says in (
+            ({}, "ended: success"), ({"conclusion": "failure"}, "ended: failure"),
+            ({"conclusion": "cancelled"}, "ended: cancelled"),
+            ({"status": "in_progress", "conclusion": None}, "is still running or waiting"),
+        ):  # fmt: skip
+            with self.subTest(says=says):
+                self.runs["check_runs"] = [run("gates"), run("walk") | how]
+                got = self.ask(7)
+                self.assertIn(f"1 passed, 0 failed, 0 still running or waiting.\n`walk` {says}. QA reads it", got)
+                self.assertIn("Next: go on with your own job: nothing here is in its way.\n", got)
+        # The newest one counts, and with no other check CI has not begun.
+        self.runs["check_runs"] = [run("walk", "failure", 1), run("walk", number=2)]
+        got = self.ask(7)
+        self.assertRegex(got, r"None has begun on the newest commit\.\n`walk` ended: success")
+        self.assertIn("so far, but CI", got)
+
+    def test_only_the_whole_name_is_the_walks(self):
+        for name in ("walk-2", "Walk", "walk (1/2)"):
+            with self.subTest(name=name):
+                self.runs["check_runs"] = [run("gates"), run(name, "failure")]
+                got = self.ask(7)
+                self.assertIn(f"Failed: ‹{name} (failure)›", got)
+                self.assertIn("Next: find out why the checks", got)
+                self.assertNotIn("QA reads it", got)
+        self.runs["check_runs"] = [run("gates")]
+        self.assertNotIn("walk", self.part("checks"))
+
     def test_the_factorys_own_gate_is_no_fault_to_look_for(self):
         self.runs["check_runs"] = [run("factory", "failure")]
         got = self.ask(7)
