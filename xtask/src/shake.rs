@@ -19,7 +19,8 @@ use crate::shake_loops::{self, Loops};
 use crate::{Result, containers, images, postgres};
 
 const RUNS: usize = 10;
-const LIMIT: Duration = Duration::from_secs(180);
+/// In CI this is a job beside the others, and with more it would be the longest of a small change (#769).
+const LIMIT: Duration = Duration::from_secs(45);
 const LOOPS_A_PROCESSOR: usize = 10;
 /// How many names one filter of nextest's holds: the system takes no argument over 128 KiB.
 const NAMES: usize = 500;

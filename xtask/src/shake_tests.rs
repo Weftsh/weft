@@ -166,7 +166,7 @@ fn leaves_out_what_needs_root_or_builds_images_and_the_scenarios() {
     assert_eq!(left_out("weft-features", "any"), None);
 }
 
-/// Three tests as nextest 0.9.154 wrote them down, `slow` cut off in its second run: SIGTERM after three minutes.
+/// Three tests as nextest 0.9.154 wrote them down, `slow` cut off in its second run: SIGTERM at the limit.
 const JSON: &str = r#"
 {"type":"suite","event":"started","test_count":3}
 {"type":"test","event":"started","name":"toy::bin/toy@stress-0$tests::slow"}
@@ -203,7 +203,7 @@ fn a_test_stopped_at_the_limit_has_not_failed_and_one_that_failed_before_it_has(
     let (said, passed) = stopped.judge(&listed);
     assert!(!passed);
     for part in [
-        "3 tests ran, 1 to 2 times each; stopped at 180 seconds\nfewer than 5 runs say little",
+        "3 tests ran, 1 to 2 times each; stopped at 45 seconds\nfewer than 5 runs say little",
         "toy tests::bad failed in 2 of its 2 runs. The first time it said:\nthread 'tests::bad' panicked",
         "words of it",
         "`ManualClock`",
