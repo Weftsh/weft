@@ -8,6 +8,8 @@ mod asking;
 mod session;
 #[path = "callers_table.rs"]
 mod table;
+#[path = "team_named_tests.rs"]
+mod team_named;
 #[path = "callers_world.rs"]
 mod world;
 

@@ -655,7 +655,8 @@ and joins again gets back in once they sign in again.
 
 Each rule below names the action of `KeptAnswers.tla` it puts in words. Where the two differ, the model is right.
 
-What the control plane has to keep (decision 0259; held by `bins/control-plane/src/http/mark_tests.rs`):
+What the control plane has to keep (decision 0259; held by `bins/control-plane/src/http/mark_tests.rs`, and rule 4 by
+`team_named_tests.rs` beside it):
 
 1. Each sign-in gives the browser a new mark, together with the session's cookie, also when the same person signs in
    again. No mark is ever used twice (`SignIn`).
@@ -666,9 +667,9 @@ What the control plane has to keep (decision 0259; held by `bins/control-plane/s
    comes after its person signed out, their mark is back, and the browser draws their answers. A browser without a
    mark keeps nothing, and draws nothing that was kept, until its next sign-in, which is 12 hours away at most. The
    answers that come it still shows.
-4. Every answer the dashboard shows or keeps names the team it was made for (`Answer`). Only `auth.whoami` does today.
-   `KeptAnswersMC.must-fail-guessed.cfg` takes the others to be of the team heard last: an answer on its way while its
-   member was moved passes for the other team's. Not keeping such an answer is not enough, as it is shown all the same.
+4. Every answer the dashboard shows or keeps names the team it was made for (`Answer`), in the header `x-weft-team`.
+   `KeptAnswersMC.must-fail-guessed.cfg` takes them to be of the team heard last: an answer on its way while its member
+   was moved passes for the other team's. Not keeping such an answer is not enough, as it is shown all the same.
 
 What the dashboard has to keep:
 
