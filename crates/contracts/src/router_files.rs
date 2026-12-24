@@ -64,6 +64,10 @@ pub struct RouterLoad {
     /// Each host's TLS/ACME standing (decision 0210): active, waiting on DNS, or refused, with the last error.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tls: Vec<crate::TlsHostStatus>,
+    /// Whether it serves TLS and answers an authority's challenge another router sent on where it lands, also as an
+    /// edge server; absent from a router that does not, and from one before it did.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub answers_sent_on_challenges: bool,
 }
 
 /// Reads each app's addresses as a list, or as one address.

@@ -1,6 +1,7 @@
 //! A plain request from the address of one of the team's edge servers: from an app there, which shares it, or passed on
 //! by its router (decision 0167). An app's is passed on like any other's; one a router passed on never is, so two
-//! servers whose tables each say the app runs on the other do not send it round (`specs/tla/EdgePasses.tla`).
+//! servers whose tables each say the app runs on the other do not send it round (`specs/tla/EdgePasses.tla`). And an
+//! authority's question that another router marked as sent on, which is answered where it lands, whoever sent it.
 
 use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
@@ -125,6 +126,115 @@ async fn answers_a_challenge_another_edge_servers_router_asks_for_whosever_turn_
                 "marked: {marked}, asked {turn} times: the router that holds the answer gives it"
             );
         }
+    }
+}
+
+/// The routing table of a server shop is spread on, whose home at THERE has no part in the edge, so that the table names
+/// it among no forwarders: it passes shop on to the home, and takes turns with it once it serves shop too (`here`).
+fn spread_of(here: bool) -> Value {
+    let mut route = shop();
+    route["spread_from"] = json!("srv_1");
+    route["servers"] = json!([{"id": "srv_1", "address": THERE, "runs": ["rev_1"]}]);
+    let passes = json!([{"host": HOST, "to": THERE, "here": here}]);
+    json!({"routes": [route], "edge": {"address": "203.0.113.10", "passes": passes}})
+}
+
+/// A router with TLS on for `table`, reaching the team's routers over plain HTTP on `port`, and holding the answer to
+/// `held`.
+fn holding(table: &Value, port: u16) -> (Arc<RouterState>, TempDir) {
+    let dir = server(table, None);
+    let certificates = Arc::new(Certificates::load(dir.path().join("certs"), TestCa::new().unwrap()));
+    certificates.put("held", "held.thumbprint");
+    let state = RouterState::new(dir.path()).with_tls(certificates).with_forwarder(Forwarder::plain(port));
+    (Arc::new(state), dir)
+}
+
+/// Serves `answers` on `listener`, each request taken as from `from`: how many it was asked.
+fn counting(listener: TcpListener, from: IpAddr, answers: axum::Router) -> Arc<AtomicUsize> {
+    let asked = Arc::new(AtomicUsize::new(0));
+    let seen = Arc::clone(&asked);
+    let counted = axum::Router::new().fallback(any(move |mut request: Request| {
+        seen.fetch_add(1, Ordering::SeqCst);
+        request.extensions_mut().insert(ConnectInfo(SocketAddr::new(from, 50_000)));
+        answers.clone().oneshot(request)
+    }));
+    tokio::spawn(async move { axum::serve(listener, counted).await.unwrap() });
+    asked
+}
+
+/// What `state` answers to `path` for shop, asked from `from` and marked as a challenge sent on when `marked`.
+async fn asked(state: &Arc<RouterState>, path: &str, from: IpAddr, marked: bool) -> (StatusCode, String) {
+    let mut request = Request::builder().uri(path).header("host", HOST);
+    if marked {
+        request = request.header(CHALLENGE_SENT_ON, "1");
+    }
+    let mut request = request.body(Body::empty()).unwrap();
+    request.extensions_mut().insert(ConnectInfo(SocketAddr::new(from, 50_000)));
+    let response = router(Arc::clone(state)).oneshot(request).await.unwrap();
+    let status = response.status();
+    let body = response.into_body().collect().await.unwrap().to_bytes();
+    (status, String::from_utf8_lossy(&body).trim_end().to_owned())
+}
+
+#[tokio::test]
+async fn answers_a_challenge_marked_as_sent_on_where_it_lands_whoever_sent_it() {
+    for here in [false, true] {
+        let home = TcpListener::bind((THERE, 0)).await.unwrap();
+        let port = home.local_addr().unwrap().port();
+        let homes = axum::Router::new().fallback(any(|| async { "the home's" }));
+        let home_asked = counting(home, HERE, homes);
+        let (spread, _dir) = holding(&spread_of(here), port);
+        for turn in 1..=4 {
+            assert_eq!(
+                asked(&spread, "/.well-known/acme-challenge/held", THERE, true).await,
+                (StatusCode::OK, "held.thumbprint".to_owned()),
+                "here: {here}, asked {turn} times: the router that holds the answer gives it"
+            );
+            assert_eq!(
+                asked(&spread, "/.well-known/acme-challenge/other", THERE, true).await,
+                (StatusCode::NOT_FOUND, "No such challenge.".to_owned()),
+                "here: {here}, asked {turn} times: it has no such answer, and says so"
+            );
+        }
+        assert_eq!(home_asked.load(Ordering::SeqCst), 0, "here: {here}: no other server is asked");
+    }
+}
+
+#[tokio::test]
+async fn a_spreads_answer_reaches_the_authority_through_a_home_that_has_no_part_in_the_edge() {
+    let (here, there) = (listening(HERE).await, listening(THERE).await);
+    let (spread_port, home_port) = (ports(&here).0, ports(&there).0);
+    let (spread, _spread_dir) = holding(&spread_of(false), home_port);
+    let mut route = shop();
+    route["servers"] = json!([{"id": "srv_2", "address": HERE, "runs": []}]);
+    let home_dir = server(&json!({"routes": [route]}), None);
+    let certificates = Arc::new(Certificates::load(home_dir.path().join("certs"), TestCa::new().unwrap()));
+    let home = RouterState::new(home_dir.path()).with_tls(certificates);
+    let home = Arc::new(home.with_forwarder(Forwarder::plain(spread_port)));
+    let spread_asked = counting(here.0, THERE, router(Arc::clone(&spread)));
+    let home_asked = counting(there.0, HERE, router(home));
+    // The authority asks at the edge address, which the spread's server holds.
+    let answer = asked(&spread, "/.well-known/acme-challenge/held", VISITOR.into(), false).await;
+    assert_eq!(answer, (StatusCode::OK, "held.thumbprint".to_owned()));
+    let counts = (home_asked.load(Ordering::SeqCst), spread_asked.load(Ordering::SeqCst));
+    assert_eq!(counts, (1, 1), "the home is asked once, and asks the spread's server once");
+}
+
+#[tokio::test]
+async fn passes_on_any_other_request_that_carries_a_challenges_mark_as_if_it_had_none() {
+    let home = TcpListener::bind((THERE, 0)).await.unwrap();
+    let port = home.local_addr().unwrap().port();
+    let home_dir = server(&json!({"routes": [shop()]}), Some(&app("srv_1").await));
+    let homes = router(Arc::new(RouterState::new(home_dir.path())));
+    let home_asked = counting(home, HERE, homes);
+    let (spread, _dir) = holding(&spread_of(false), port);
+    for (n, (from, marked)) in
+        [(VISITOR.into(), false), (VISITOR.into(), true), (THERE, true)].into_iter().enumerate()
+    {
+        let (status, body) = asked(&spread, "/cart", from, marked).await;
+        assert_eq!(status, StatusCode::OK, "from {from}, marked: {marked}: {body}");
+        assert!(body.starts_with("srv_1 | /cart | "), "from {from}, marked: {marked}: {body}");
+        assert_eq!(home_asked.load(Ordering::SeqCst), n + 1, "from {from}, marked: {marked}");
     }
 }
 

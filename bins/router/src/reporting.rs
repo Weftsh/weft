@@ -47,9 +47,37 @@ impl RouterState {
         };
         if let Some(certificates) = &self.certificates {
             report.tls = certificates.status(&tls_hosts, self.clock.now());
+            // What this release does in `edge::to_pass`, and one before it does not.
+            report.answers_sent_on_challenges = true;
         }
         let load = crate::load::write(&self.data_dir, &report);
         let access = self.access.write_closed(&self.data_dir, self.clock.now().as_millis());
         all_written([("the minutes it counted", minutes), ("load.json", load), ("the access log", access)])
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use serde_json::{Value, json};
+    use weft_adapter_fakes::TestCa;
+    use weft_testkit::TempDir;
+
+    use crate::{Certificates, RouterState};
+
+    #[test]
+    fn says_that_it_answers_challenges_sent_on_when_it_serves_tls_and_nothing_of_it_when_not() {
+        let dir = TempDir::new("router-reporting");
+        std::fs::write(dir.path().join("routes.json"), r#"{"routes": []}"#).unwrap();
+        let said = |state: RouterState| {
+            state.report_load(1_000).unwrap();
+            let load = std::fs::read(dir.path().join("load.json")).unwrap();
+            serde_json::from_slice::<Value>(&load).unwrap().get("answers_sent_on_challenges").cloned()
+        };
+        let certificates = Certificates::load(dir.path().join("certs"), TestCa::new().unwrap());
+        let serves_tls = RouterState::new(dir.path()).with_tls(Arc::new(certificates));
+        assert_eq!(said(serves_tls), Some(json!(true)));
+        assert_eq!(said(RouterState::new(dir.path())), None, "it serves no TLS, so it answers no challenge");
     }
 }

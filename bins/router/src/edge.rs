@@ -233,7 +233,8 @@ fn takes_a_turn(state: &RouterState, host: &str) -> bool {
 /// key, what is passed on back to it goes over the channel, and no further (`specs/tla/EdgePasses.tla`). A request
 /// over TLS for an app this server serves too is answered here: its connection took its turn as it was opened. So is this
 /// server's own (a cron, a job, a smoke test), which comes with its key: a turn elsewhere would take the key there, and
-/// be taken there for a visitor's.
+/// be taken there for a visitor's. A challenge another router marked as sent on is answered where it lands too, whoever
+/// sent it: the home of a spread asks for the answer of a server here, and may be no edge server.
 pub(crate) fn to_pass(state: &RouterState, host: &str, request: &Request) -> Option<IpAddr> {
     let peer = request.extensions().get::<ConnectInfo<SocketAddr>>().map(|info| info.0.ip());
     let by_router = |peer| {
@@ -242,7 +243,9 @@ pub(crate) fn to_pass(state: &RouterState, host: &str, request: &Request) -> Opt
     };
     let passed = request.extensions().get::<Passed>().is_some() || peer.is_some_and(by_router);
     let turned = request.extensions().get::<Secure>().is_some() && takes_a_turn(state, host);
-    if passed || turned || firewall::from_ourselves(state, host, request) {
+    let sent_on =
+        crate::challenges::is_one(request) && request.headers().contains_key(crate::names::CHALLENGE_SENT_ON);
+    if passed || turned || sent_on || firewall::from_ourselves(state, host, request) {
         return None;
     }
     passed_to(state, host)
