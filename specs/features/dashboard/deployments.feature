@@ -56,6 +56,65 @@ Feature: The dashboard: a project's deployments
     When I promote the newest deployment
     Then the newest deployment serves production
 
+  Scenario: After a rollback the list is read once more a moment later, until that read is answered
+    Given the team has a project "lever" from "acme/lever"
+    And "lever" has two ready deployments of "main"
+    And the page's timers run as the scenario says
+    When I open the project "lever" signed in as "octocat"
+    Then the newest deployment serves production
+    Given the "deployments list" is slow to come
+    When I roll back production
+    And the "deployments list" comes
+    Then the deployment before the newest serves production
+    Given the "deployments list" is slow to come
+    When 4 seconds pass
+    And the "deployments list" is refused, saying "the database did not answer"
+    Then I am told "This list is" old
+    And the deployment before the newest serves production
+    When 4 seconds pass
+    And the "deployments list" comes
+    Then I am not told "This list is" old
+    Given the "deployments list" is slow to come
+    When 40 seconds pass
+    Then the page has not asked for the "deployments list"
+
+  Scenario: A build under way is shown as ready after a read was refused, without loading the page again
+    Given the team has a project "ferry" from "acme/ferry"
+    And a server is connected
+    And "ferry" is building "main"
+    And the page's timers run as the scenario says
+    When I open the project "ferry" signed in as "octocat"
+    Then the newest deployment is of "main" and "building"
+    Given the "deployments list" is slow to come
+    When 3 seconds pass
+    And the "deployments list" is refused, saying "the database did not answer"
+    Then "the database did not answer" is on the page once
+    And I am told "This list is" old
+    And the newest deployment is of "main" and "building"
+    And axe finds nothing wrong at desktop and phone widths
+    And nothing scrolls sideways on a phone
+    When a server builds every waiting deployment
+    And 3 seconds pass
+    And the "deployments list" comes
+    Then the newest deployment is of "main" and "ready"
+    And the newest deployment serves production
+    And I am not told "This list is" old
+    And I do not see "the database did not answer"
+    And the page never had two of the "deployments list" on their way
+
+  Scenario: A list of deployments refused at first is asked for again, and shown when it comes
+    Given the team has a project "tide" from "acme/tide"
+    And "tide" has two ready deployments of "main"
+    And the page's timers run as the scenario says
+    And the "deployments list" is slow to come
+    When I open the project "tide" signed in as "octocat", and its deployments are still coming
+    And the "deployments list" is refused, saying "the database did not answer"
+    Then "the database did not answer" is on the page once
+    When 3 seconds pass
+    And the "deployments list" comes
+    Then the newest deployment serves production
+    And I do not see "the database did not answer"
+
   Scenario: An address is shown only on the deployment it opens
     Given the team has a project "stand" from "acme/stand"
     And "stand" has two ready deployments of "main"

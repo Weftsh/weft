@@ -7,7 +7,7 @@
 
 import { ApiError, call, type Inputs, type SessionOperationId } from "@weft/sdk";
 import type { Outputs } from "@weft/sdk";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useState } from "react";
 
 import { report } from "../errors/client-errors.ts";
 import { GIVE_UP_MS } from "./within.ts";
@@ -27,6 +27,9 @@ export interface Read<T> {
   /** While a read is on its way: since when it is waited for, however many times it was asked for since. */
   readonly since?: number | undefined;
   readonly reload: () => void;
+  /** Reads now, and once more `ms` after that is answered, sooner if the page's own wait is shorter: for a change whose
+   * end is known only in a moment. A refusal puts neither off for good: each is asked again until it is answered. */
+  readonly reloadAndAgainIn: (ms: number) => void;
 }
 
 /** Whether this refusal is a connection / gateway failure worth reporting after retries are spent. */
@@ -151,37 +154,79 @@ export function preload<Id extends SessionOperationId>(id: Id, inputs: Inputs[Id
   read(id, inputs, { startedWithinMs: RECENT_MS }).catch(() => undefined);
 }
 
+/** How long after a read ends the next is made: always the same, or as the last answer has it (nothing while none has
+ * come), which may be not at all. */
+export type Wait<T> = number | ((last: T | undefined) => number | undefined);
+
+/** One reading: how it may share another, and how many answers the page is still owed, each `inMs` after the last. */
+export interface Round {
+  readonly sharing: Sharing;
+  readonly owed?: { readonly answers: number; readonly inMs: number } | undefined;
+}
+
+/** The reading after `round`, which ended `answered` or refused, and how long until it: `waitMs`, the page's own wait,
+ * or sooner while it is owed an answer. Nothing when neither asks for one. */
+export function roundAfter(
+  { owed }: Round,
+  answered: boolean,
+  waitMs: number | undefined,
+): { readonly round: Round; readonly inMs: number } | undefined {
+  const answers = (owed?.answers ?? 0) - (answered ? 1 : 0);
+  if (owed && answers > 0) {
+    const round = { sharing: "on-its-way", owed: { ...owed, answers } } as const;
+    return { round, inMs: Math.min(owed.inMs, waitMs ?? owed.inMs) };
+  }
+  return waitMs === undefined ? undefined : { round: { sharing: "on-its-way" }, inMs: waitMs };
+}
+
 /**
- * What `id` answers, read again `everyMs` after each answer or refusal when that is given. The wait starts when a read
- * ends, never when it starts: a read slower than the wait would be dropped for the next one, and never be shown. One
- * that has not ended after `GIVE_UP_MS` is a refusal, so a connection gone dead never stops the reads after it.
+ * What `id` answers, read again after each answer or refusal when `wait` is given, that long after it. After a refusal
+ * a function is asked with the last answer there was, so one refused read never stops the reads after it; handing in
+ * another function changes the next wait, never one under way. The wait starts when a read ends, never when it starts:
+ * a read slower than the wait would be dropped for the next one, and never be shown. One that has not ended after
+ * `GIVE_UP_MS` is a refusal, so a connection gone dead never stops the reads after it.
  */
 export function useOperation<Id extends SessionOperationId>(
   id: Id,
   inputs: Inputs[Id],
-  everyMs?: number,
+  wait?: Wait<Outputs[Id]>,
 ): Read<Outputs[Id]> {
   const key = JSON.stringify(inputs);
   // Each reading is a new object: the first, the timer's next, or one `reload()` asked for.
-  const [round, setRound] = useState<{ readonly sharing: Sharing }>({ sharing: "on-its-way" });
-  const [state, setState] = useState<Omit<Read<Outputs[Id]>, "reload">>(() => {
+  const [round, setRound] = useState<Round>({ sharing: "on-its-way" });
+  const [state, setState] = useState<Omit<Read<Outputs[Id]>, "reload" | "reloadAndAgainIn">>(() => {
     const last = keptWithTime(id, inputs);
     return { data: last?.data, last, loading: true };
   });
-  const reload = useCallback(() => setRound({ sharing: "never" }), []);
+  // A `reload()` for something else, soon after a change, is not yet the read that change is owed.
+  const reload = useCallback(
+    () => setRound(({ owed }) => ({ sharing: "never", owed: owed && { ...owed, answers: 2 } })),
+    [],
+  );
+  const reloadAndAgainIn = useCallback(
+    (inMs: number) => setRound({ sharing: "never", owed: { answers: 2, inMs } }),
+    [],
+  );
+  const repeats = wait !== undefined;
+  // A number that changes starts the wait anew; a function is a new one on each draw, and must not.
+  const everyMs = typeof wait === "number" ? wait : undefined;
+  const waitAfter = useEffectEvent((last: Answered<Outputs[Id]> | undefined) =>
+    typeof wait === "function" ? wait((last ?? state.last)?.data) : wait,
+  );
   useEffect(() => {
     let current = true;
     let next: ReturnType<typeof setTimeout> | undefined;
     const ended = (now: { data: Outputs[Id]; last: Answered<Outputs[Id]> } | { error: ApiError }) => {
       setState(({ last }) => ({ last, ...now, loading: false }));
+      const answer = "last" in now ? now.last : undefined;
+      const after = roundAfter(round, answer !== undefined, waitAfter(answer));
       // The timer's own round shares a read on its way, and gives way to a `reload()` made since.
-      const again = () => setRound((was) => (was === round ? { sharing: "on-its-way" } : was));
-      if (everyMs !== undefined) next = setTimeout(again, everyMs);
+      if (after) next = setTimeout(() => setRound((was) => (was === round ? after.round : was)), after.inMs);
     };
     const asked = JSON.parse(key) as Inputs[Id];
     // A page opening shares a read still on its way (its preload's), so what it draws is never older than the
     // moment it was asked for; `reload()`, after a change, reads afresh.
-    read(id, asked, round.sharing, everyMs === undefined ? undefined : GIVE_UP_MS).then(
+    read(id, asked, round.sharing, repeats || round.owed ? GIVE_UP_MS : undefined).then(
       (data) => current && ended({ data, last: { data, at: Date.now() } }),
       (error: unknown) => current && ended({ error: asApiError(error) }),
     );
@@ -190,6 +235,6 @@ export function useOperation<Id extends SessionOperationId>(
       current = false;
       clearTimeout(next);
     };
-  }, [id, key, round, everyMs]);
-  return { ...state, reload };
+  }, [id, key, round, repeats, everyMs]);
+  return { ...state, reload, reloadAndAgainIn };
 }
