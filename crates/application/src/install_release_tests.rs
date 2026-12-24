@@ -65,6 +65,7 @@ fn fetch(release: &Path, key: &str) -> Fetched {
         format!("set -euo pipefail\n{FETCH_RELEASE}fetch_release \"$1\" \"$2\" \"$3\" \"$4\"\necho went on");
     let url = format!("file://{}", release.display());
     let out = Command::new("bash")
+        .env("LC_ALL", "C")
         .arg("-c")
         .arg(script)
         .args(["install", &url, ARCHIVE, into.path().to_str().unwrap(), key])

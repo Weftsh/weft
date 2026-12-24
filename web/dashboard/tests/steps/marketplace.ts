@@ -160,3 +160,7 @@ Then("{string} can be restored from its newest backup", async ({ page }, name: s
     .first();
   await expect(newest.getByRole("button", { name: /^Restore/ })).toBeEnabled();
 });
+
+Then("the form for where {string} is backed up is open", async ({ page }, name: string) => {
+  await expect(page.getByRole("form", { name: `Where ${name} is backed up` })).toBeVisible();
+});

@@ -81,6 +81,7 @@ pub(crate) mod programs;
 mod project_deletion;
 pub(crate) mod projects;
 mod promoted;
+mod published_names;
 mod pull_requests;
 mod push;
 mod rebuild;

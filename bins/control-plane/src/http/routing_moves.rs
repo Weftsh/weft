@@ -8,7 +8,8 @@ use weft_application::pinned_among;
 use weft_contracts::{HostRoute, RouteEnvironment, RouteMove};
 use weft_domain::moves::led::as_led;
 use weft_domain::{
-    CustomDomain, EnvTarget, MovePart, Placement, ProjectId, RevisionId, ServerId, ServerRecord, TeamId,
+    CustomDomain, EnvTarget, Move, MovePart, Placement, ProjectId, RevisionId, ServerId, ServerRecord,
+    Spread, TeamId,
 };
 use weft_ports::{MoveStore, ServerStore};
 
@@ -22,39 +23,47 @@ pub(super) struct Parts {
     parts: BTreeMap<(ProjectId, EnvTarget), RouteMove>,
     /// Each production that moved off the asking server and is forwarded on from it, with the domains forwarded.
     lingering: BTreeMap<ProjectId, (RouteMove, Vec<String>)>,
-    /// The servers that forward to the asking one, each through a move's forwarding window or for a custom domain on
-    /// its address.
+    /// The servers that forward to the asking one, or may before its next table: each through a move's forwarding
+    /// window, or for a custom domain on its address.
     forwarders: BTreeSet<ServerId>,
     /// The team's servers, as read for the moves; none while no move touches the asking server.
     pub(super) records: Vec<ServerRecord>,
     /// Where the team's apps are placed, as visitors are led to them (`as_led`); none for a table no server asks for.
     pub(super) led: Vec<Placement>,
+    /// The team's moves that are not over; none for a table no server asks for.
+    pub(super) moving: Vec<Move>,
     /// Each app that moves to the asking server and is led to the one it leaves still, with that one.
     coming: BTreeMap<(ProjectId, EnvTarget), ServerId>,
 }
 
 impl Parts {
     /// What `asking` does in each move of `team`'s that touches it, given its projects' `domains` and where they are
-    /// placed; nothing for a table no server asks for. A server forwards to the target's address, so a target that
-    /// never said where it is is forwarded to by none.
+    /// placed and spread (`spreads`); nothing for a table no server asks for. A server forwards to the target's
+    /// address, so a target that never said where it is is forwarded to by none.
     pub(super) async fn of<S: Stores>(
         state: &AppState<S>,
         team: &TeamId,
         asking: Option<&ServerId>,
         domains: &[(CustomDomain, ProjectId)],
-        placements: &[Placement],
+        (placements, spreads): (&[Placement], &[Spread]),
     ) -> Result<Self, Failure> {
         let Some(asking) = asking else { return Ok(Self::default()) };
-        let moving = state.servers.moving_in(team).await.map_err(unavailable)?;
-        let led = as_led(placements.to_vec(), &moving);
-        let mine: Vec<_> = moving.into_iter().filter(|m| m.touches(asking)).collect();
+        let all = state.servers.moving_in(team).await.map_err(unavailable)?;
+        let led = as_led(placements.to_vec(), &all);
+        let mine: Vec<_> = all.iter().filter(|m| m.touches(asking)).cloned().collect();
         let moving = state.moving(team);
         let pinned = pinned_among(domains, moving.published);
-        let lingering = moving.lingering_among(&pinned, placements).await.map_err(unavailable)?;
-        let lingering: Vec<_> =
-            lingering.into_iter().filter(|l| &l.from == asking || &l.to == asking).collect();
+        let mut lingering = moving.lingering_among(&pinned, placements).await.map_err(unavailable)?;
+        // Whoever forwards a production's domains follows it wherever it goes, by a table that says so before the one
+        // there does, or after: so both ends of a move list them all through it, and a spread, which a failover makes
+        // the home at any time, always (`specs/tla/SpreadMoves.tla`).
+        lingering.retain(|l| {
+            let production = |m: &Move| m.project == l.project && m.environment == EnvTarget::Production;
+            let spread = |s: &Spread| s.project == l.project && &s.server == asking && s.phase.runs();
+            [&l.from, &l.to].contains(&asking) || mine.iter().any(production) || spreads.iter().any(spread)
+        });
         if mine.is_empty() && lingering.is_empty() {
-            return Ok(Self { led, ..Self::default() });
+            return Ok(Self { led, moving: all, ..Self::default() });
         }
         let records = state.servers.list(team).await.map_err(unavailable)?;
         let address = |server: &ServerId| records.iter().find(|r| &r.id == server).and_then(|r| r.address);
@@ -62,7 +71,7 @@ impl Parts {
         let mut forwarders = BTreeSet::new();
         let mut forwarded = BTreeMap::new();
         for lingers in lingering {
-            if &lingers.to == asking {
+            if &lingers.from != asking {
                 forwarders.insert(lingers.from);
             } else if let Some(to) = address(&lingers.to) {
                 let domains = lingers.domains.iter().map(ToString::to_string).collect();
@@ -94,7 +103,7 @@ impl Parts {
             };
             parts.insert((moving.project, moving.environment), part);
         }
-        Ok(Self { parts, lingering: forwarded, forwarders, records, led, coming })
+        Ok(Self { parts, lingering: forwarded, forwarders, records, led, moving: all, coming })
     }
 
     /// The routes the asking server forwards on for `project`'s production, `live`, once it has moved off it: one per

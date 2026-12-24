@@ -96,6 +96,14 @@ Feature: The dashboard: a team's servers
     Then I see "Saved: srv_spare takes previews and builds."
     And the API says "srv_spare" takes "build, preview"
 
+  Scenario: While what a server takes is open, the button that folds it away is named by the word it shows
+    Given a server "srv_unfolded" with 64 MB has called in
+    When I open the servers signed in as "octocat"
+    And I open what "srv_unfolded" takes
+    Then axe finds nothing wrong at desktop and phone widths
+    When I press "Done changing what srv_unfolded takes"
+    Then what "srv_unfolded" takes is folded away again
+
   Scenario: A server must take something
     Given a server "srv_spare" with 256 MB has called in
     When I open the servers signed in as "octocat"
