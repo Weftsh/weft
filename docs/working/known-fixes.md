@@ -259,6 +259,15 @@ A new one goes at the end, under 600 characters; what takes more goes to `docs/s
   `Not attached to an active page`) when the page goes on to another meanwhile, and with `Page.enable` on, a page that
   opens an `alert` waits for `Page.handleJavaScriptDialog`. Ask again after the next `Page.loadEventFired`, and answer
   `Page.javascriptDialogOpening` (`bins/agent/src/screenshot.sh`).
+- The walk's `website` area had no picture of a page, `page.screenshot: Timeout 20000ms exceeded` after `fonts loaded`, in 3 of
+  10 runs on GitHub's runner and nowhere else (#957). The page is `/docs/self-hosting` (20,000 pixels tall at 1280, 40,000 at
+  375), with `/docs/guide` close behind, and Chrome is not stuck: the same tab gave a picture of its window in 0.3 s, and the
+  whole page was still too slow in a new tab. Such a picture is 3 s of work, one thread after another (Chrome layers the page,
+  1.6 s for this one's tables between code that scrolls, then its main process writes the PNG), and among the 27 areas of the
+  first wave a thread had a sixth to a twelfth of a processor. The area is in the second wave since. To see it elsewhere, have
+  45 busy loops beside it and `echo 0 > /proc/sys/kernel/sched_autogroup_enabled`: with that on, the kernel shares by
+  session, Playwright's Chrome has one of its own, and nothing is slow. `/proc/<pid>/task/<tid>/schedstat` says how long each
+  thread ran and how long it waited for a processor.
 - Bash's `read -t` took a big message apart: on a timeout, what it had read is in the variable and gone from the pipe, so
   keep it and add the next read to it. And `$?` after `if ! read` is always 0: use `read ... || code=$?`.
 - The features test aborted with "has overflowed its stack" after a change that grew nothing near it: the step that checks
