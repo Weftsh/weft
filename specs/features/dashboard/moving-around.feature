@@ -129,6 +129,30 @@ Feature: The dashboard: moving between its pages
       Then I am asked to sign in
       And nothing of the team is left in the browser's storage
 
+    Scenario: Autoscaling changed elsewhere since is what its choice says, once the API has answered
+      Given the team has a Hetzner account in "nbg1"
+      And I have seen the servers, with autoscaling in hetzner "Off"
+      When the API is slow to answer
+      And autoscaling in hetzner is set to "dry-run" elsewhere
+      Then autoscaling in hetzner shows "Off" after a reload, before the API has answered
+      When the API answers
+      Then autoscaling in hetzner shows "Dry run"
+
+    Scenario: What a server takes, changed elsewhere since, is changed from how it is now
+      When the API is slow to answer
+      And "srv_seen" is set to take "preview" elsewhere
+      Then what "srv_seen" takes, opened after a reload, is not there to change before the API has answered
+      When the API answers
+      Then what "srv_seen" takes is there to change, with only "Previews" chosen
+
+    Scenario: A project's setting, changed elsewhere since, is changed from how it is now
+      Given I have seen the settings of "shop"
+      When the API is slow to answer
+      And the production branch of "shop" is set to "release" elsewhere
+      Then the production branch of "shop", opened after a reload, is not there to change before the API has answered
+      When the API answers
+      Then the production branch is there to change, from "release"
+
     Scenario: A browser that signed in before there were marks shows what comes and keeps nothing
       When the browser has no mark of its sign-in
       And I have seen the servers, the project "shop" and the projects again

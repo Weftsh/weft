@@ -26,18 +26,28 @@ function Account({ cloud, onChanged }: { cloud: Cloud; onChanged: () => void }) 
   const [said, setSaid] = useState<string>();
   const [error, setError] = useState<string>();
   const [making, setMaking] = useState(false);
-  const act = async (work: () => Promise<string>) => {
+  // A choice is shown from the moment it is made until the accounts are read after it was saved, or it is refused.
+  const [choice, setChoice] = useState<{ mode: string; over: Cloud; saved?: boolean }>();
+  if (choice && choice.over !== cloud) setChoice(choice.saved ? undefined : { ...choice, over: cloud });
+  /** Whether it was done. */
+  const act = async (work: () => Promise<string>): Promise<boolean> => {
     setSaid(undefined);
     setError(undefined);
     try {
       setSaid(await work());
       onChanged();
+      return true;
     } catch (thrown) {
       setError(asApiError(thrown).message);
+      return false;
     }
   };
-  const scale = (mode: string) =>
-    act(async () => scaled(await call("clouds.scaling", { provider: cloud.provider, mode })));
+  const scale = async (mode: string) => {
+    setChoice({ mode, over: cloud });
+    const saved = await act(async () => scaled(await call("clouds.scaling", { provider: cloud.provider, mode })));
+    // Another made meanwhile is not this one's to end.
+    setChoice((now) => (now?.mode !== mode ? now : saved ? { ...now, saved } : undefined));
+  };
   const make = async () => {
     setMaking(true);
     await act(async () => made(await call("servers.create", { provider: cloud.provider })));
@@ -122,7 +132,7 @@ function Account({ cloud, onChanged }: { cloud: Cloud; onChanged: () => void }) 
           name={`scaling-${cloud.provider}`}
           label={`Autoscaling in ${providerName(cloud.provider)}`}
           options={SCALING}
-          defaultValue={cloud.scaling}
+          value={choice?.mode ?? cloud.scaling}
           onChange={scale}
         />
       </div>

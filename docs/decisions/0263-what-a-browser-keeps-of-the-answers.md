@@ -1,6 +1,6 @@
 # 0263: What a browser keeps of the dashboard's answers, for whom, and when it goes
 
-Date: 2026-12-24. Status: accepted. Issue #707, of epic #398. It builds on 0259 and 0042.
+Date: 2026-12-24. Status: accepted. Issue #707, of epic #398. On 0259 and 0042.
 
 ## Question
 
@@ -27,26 +27,28 @@ person's computer. Which ones, what of them never, how much, for whom, and until
 - **When it goes**: at the next page opened under another mark, or under none; at a newer word that names another team or
   none; at the next write under another shape. There is no limit in days: a mark lasts 12 hours, as the session does, and
   nothing is drawn without it.
+- **A form that saves waits for the page's own answer** (`src/current.tsx`): filled from a kept one, it would write back
+  what somebody changed since. A choice saved as it is made follows the answers.
 - **Two teams named in the same millisecond**: neither is the newer word, so nothing of either is kept until a later
   answer. The model gives each question a moment of its own; a page that opens asks several in one.
 - **The bound is 1,000,000 characters**, the entry's name included, about a fifth of what a browser gives a site. The
-  answers asked for longest ago go first. One that is larger by itself is not kept.
-- **One Web Lock is held** around reading and writing back. Without it, the older of two answers lands on the newer one, or
-  brings an old team back. **A browser without locks keeps nothing**, and works as it did.
+  oldest answers go first. One that is larger by itself is not kept.
+- **One Web Lock is held** around reading and writing back. Without it, an older answer lands on a newer one, or brings an
+  old team back. **A browser without locks keeps nothing.**
 - **The shape, a text the caller hands in, says which answers fit the code.** The word on the team holds under any shape,
   or a tab of an older deploy could bring an old team's answers back.
-- **A time ahead of the clock counts as nothing kept**, so a clock that was put back never holds newer answers off.
-- **Storage that is missing, full, refused or unreadable is as if nothing was kept.** Nobody is told. Where it
-  is full, the old answers go, and the word on the team is kept alone if there is room for that.
+- **A time ahead of the clock counts as nothing kept**, so a clock put back holds no newer answer off.
+- **Storage that is missing, full, refused or unreadable is as if nothing was kept.** Where it is full, the old
+  answers go, and the word on the team stays if it fits.
 
-Leaving out one more field empties no browser: what was kept before goes within 12 hours.
+Leaving out one more field empties no browser: what was kept goes in 12 hours.
 
 ## Other ways
 
-- **An entry for each answer.** Each write is smaller. But a tab closed between two writes leaves half a change: the new
-  team's word with the old team's answers, or the other way round.
-- **The dashboard's version for the shape.** `main` is deployed many times a day, and each would empty every browser.
-- **IndexedDB.** It has steps of its own across tabs, but is read later than the first draw.
+- **An entry for each answer.** A tab closed between two writes leaves half a change: the new team's word with the old
+  team's answers, or the other way round.
+- **The dashboard's version for the shape.** Each of a day's many deploys would empty every browser.
+- **IndexedDB.** It is read later than the first draw.
 - **Encrypting it.** The key would lie beside it.
 
 ## Evidence

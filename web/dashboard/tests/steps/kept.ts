@@ -18,7 +18,7 @@ const { Given, When, Then } = createBdd(test);
 const ready = (page: Page) => expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
 
 const keptText = (page: Page) => page.evaluate((entry) => localStorage.getItem(entry), ENTRY);
-const kept = async (page: Page) => JSON.parse((await keptText(page)) ?? "null") as Kept | null;
+export const kept = async (page: Page) => JSON.parse((await keptText(page)) ?? "null") as Kept | null;
 
 /** All that the browser keeps for the dashboard, whichever way: cookies, both storages, databases and caches. */
 async function everythingStored(page: Page): Promise<string> {
@@ -36,7 +36,7 @@ interface Slow {
 }
 const slow = new WeakMap<BrowserContext, Slow>();
 
-function slowOf(page: Page): Slow {
+export function slowOf(page: Page): Slow {
   const now = slow.get(page.context());
   if (!now) throw new Error("the scenario never made the API slow");
   return now;
@@ -59,7 +59,7 @@ async function letGo(now: Slow): Promise<void> {
 }
 
 /** Once the page asks who is signed in: it has drawn all it draws before an answer. */
-const asksWho = async (page: Page): Promise<Route> => {
+export const asksWho = async (page: Page): Promise<Route> => {
   const mine = () =>
     slowOf(page).waiting.find(
       (route) => route.request().frame().page() === page && route.request().url().endsWith("/v1/me"),
@@ -78,7 +78,7 @@ const seenOn = (project: string): readonly (readonly [path: string, ...reads: st
   ];
 };
 
-async function visit(page: Page, path: string): Promise<void> {
+export async function visit(page: Page, path: string): Promise<void> {
   await page.goto(path);
   await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
   await ready(page);
@@ -229,7 +229,7 @@ When(/^the first answer to come says that I am on (another team|no team)$/, asyn
 });
 
 Then("the project {string} goes at once", async ({ page }, name: string) => {
-  await expect(page.getByText(name, { exact: true })).toHaveCount(0, { timeout: 1_000 });
+  await expect(page.getByText(name, { exact: true })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
   expect(slowOf(page).letGo, "another answer has come").toBe(false);
 });
