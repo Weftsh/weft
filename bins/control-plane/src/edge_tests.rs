@@ -2,8 +2,19 @@
 
 use weft_adapter_fakes::CannedProbe;
 use weft_adapter_postgres::Shares;
+use weft_testkit::{TracedEvent, traced};
 
 use super::*;
+
+/// The level of each line said of `looked`, and its fields, the message among them.
+fn said(looked: Vec<Looked>) -> Vec<(String, Vec<(String, String)>)> {
+    let ((), lines) = traced(|| say(looked));
+    lines.into_iter().map(|TracedEvent { level, fields, .. }| (level, fields.into_iter().collect())).collect()
+}
+
+fn line(level: &str, fields: &[(&str, &str)]) -> (String, Vec<(String, String)>) {
+    (level.to_owned(), fields.iter().map(|(name, value)| ((*name).to_owned(), (*value).to_owned())).collect())
+}
 
 #[tokio::test]
 async fn a_store_that_cannot_be_read_is_no_teams_failure() {
@@ -18,17 +29,20 @@ async fn a_store_that_cannot_be_read_is_no_teams_failure() {
     let settled = look().await;
     assert_eq!(settled.len(), CloudKind::ALL.len(), "{settled:?}");
     for (whose, outcome) in looked.into_iter().chain(settled) {
-        let lines = said(whose.as_ref(), &outcome);
-        assert_eq!(lines, ["edge: the server registry is unavailable: it does not answer"]);
+        let error = "the server registry is unavailable: it does not answer";
+        let failed = line("ERROR", &[("error", error), ("message", "edges were not looked after")]);
+        assert_eq!(said(vec![(whose, outcome)]), [failed]);
     }
 }
 
 #[test]
 fn what_failed_for_one_team_names_it() {
     let team = TeamId::parse("team_two").unwrap();
-    let failed = Err("the provider does not answer".to_owned());
-    assert_eq!(said(Some(&team), &failed), ["edge: team_two: the provider does not answer"]);
-    assert!(said(Some(&team), &Ok(Vec::new())).is_empty(), "nothing changed");
+    let why = "the provider does not answer";
+    let failed = said(vec![(Some(team.clone()), Err(why.to_owned()))]);
+    let message = ("message", "edges were not looked after");
+    assert_eq!(failed, [line("ERROR", &[("error", why), message, ("team", "team_two")])]);
+    assert!(said(vec![(Some(team), Ok(Vec::new()))]).is_empty(), "nothing changed");
 }
 
 /// However few locks there are (`Shares`), looks that wait on slow clouds leave one for what people ask; and with

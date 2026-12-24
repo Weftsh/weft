@@ -63,7 +63,10 @@ pub async fn pass<S: Stores>(state: &AppState<S>, ring: &KeyRing<dyn Sealer>) ->
     for kind in SealedKind::ALL {
         match each!(state, ring, kind, pass) {
             Ok(passed) => done.push((kind, passed)),
-            Err(error) => eprintln!("secret key: {} are left for the next pass: {error}", kind.as_str()),
+            Err(error) => {
+                let kind = kind.as_str();
+                tracing::warn!(kind, %error, "values under the secret key before are left for the next pass");
+            }
         }
     }
     done
@@ -76,7 +79,7 @@ pub async fn run<S: Stores>(state: AppState<S>, keys: Arc<SecretKeys>) {
         let resealed: Vec<(SealedKind, usize)> =
             passes.iter().map(|(kind, passed)| (*kind, passed.resealed)).collect();
         if resealed.iter().any(|(_, count)| *count > 0) {
-            eprintln!("secret key: sealed again under {}: {}", keys.sealer.using(), counted(&resealed));
+            tracing::info!(under = %keys.sealer.using(), values = %counted(&resealed), "sealed values again");
         }
         tokio::time::sleep(PASS_EVERY).await;
     }

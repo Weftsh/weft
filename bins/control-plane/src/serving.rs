@@ -46,7 +46,7 @@ pub fn raise_open_files() {
     if limit.current.is_some_and(|now| now < most) {
         limit.current = Some(most);
         if let Err(error) = setrlimit(Resource::Nofile, limit) {
-            eprintln!("this process may have few connections open: raising its limit failed: {error}");
+            tracing::warn!(%error, "this process may have few connections open: raising its limit failed");
         }
     }
 }
@@ -84,7 +84,7 @@ async fn taken(accepted: std::io::Result<(TcpStream, SocketAddr)>) -> Option<(Tc
         }
         Err(error) if matches!(error.kind(), ConnectionAborted | ConnectionReset) => None,
         Err(error) => {
-            eprintln!("weft control plane cannot take a connection: {error}");
+            tracing::error!(%error, "weft control plane cannot take a connection");
             tokio::time::sleep(Duration::from_secs(1)).await;
             None
         }

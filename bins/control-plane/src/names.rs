@@ -4,7 +4,7 @@
 use std::collections::BTreeSet;
 use std::time::Duration;
 
-use weft_application::{Names, NamesError, Pass};
+use weft_application::{ChallengesPass, Names, NamesError, Pass};
 use weft_domain::OurDomains;
 use weft_ports::{Allowance, Clock, Dns, DnsError};
 
@@ -67,6 +67,44 @@ pub fn run<S: Stores, D: Dns>(
     passes(state, dns, private, settle)
 }
 
+/// Says which challenges' values `pass` published and took down, and which the publisher refused.
+fn say_challenges(pass: &ChallengesPass) {
+    for change in &pass.changed {
+        match change.adds {
+            true => tracing::info!(domain = %change.name, "a challenge's value is published"),
+            false => tracing::info!(domain = %change.name, "a challenge's value is taken down"),
+        }
+    }
+    pass.refused.iter().for_each(|(change, error)| {
+        tracing::warn!(domain = %change.name, %error, "a challenge's value is not published");
+    });
+}
+
+/// Says which names `pass` changed, and which the publisher refused that are not in `refused_before`.
+fn say_names(pass: &Pass, refused_before: &BTreeSet<String>) {
+    for change in &pass.changed {
+        let addresses = change.addresses.iter().map(ToString::to_string).collect::<Vec<_>>().join(", ");
+        match addresses.is_empty() {
+            true => tracing::info!(domain = %change.name, "a name is removed"),
+            false => tracing::info!(domain = %change.name, %addresses, "a name is published"),
+        }
+    }
+    pass.refused
+        .iter()
+        .filter(|(change, _)| !refused_before.contains(&change.name))
+        .for_each(|(change, error)| tracing::warn!(domain = %change.name, %error, "a name is not published"));
+}
+
+/// Says why a pass failed; the next is after `wait`.
+fn say_failed(error: &NamesError, wait: Duration) {
+    match error {
+        NamesError::Dns(DnsError::Limited { .. }) => {
+            tracing::warn!(%error, seconds = wait.as_secs(), "the DNS provider is asked again later");
+        }
+        _ => tracing::error!(%error, "names in DNS were not brought up to date"),
+    }
+}
+
 async fn passes<S: Stores, D: Dns>(state: AppState<S>, dns: D, private: bool, settle: Duration) {
     // Subscribed before the first pass reads anything, so a change made during it is heard.
     let mut changed = state.changes.subscribe_all();
@@ -79,34 +117,13 @@ async fn passes<S: Stores, D: Dns>(state: AppState<S>, dns: D, private: bool, se
             Ok(pass) => {
                 // Agents waiting for a value to be published are answered from this (`http::challenges`).
                 state.challenges_published.send_replace(pass.challenges.published.clone());
-                for change in &pass.challenges.changed {
-                    let done = if change.adds { "published" } else { "taken down" };
-                    eprintln!("names: a challenge's value at {} {done}", change.name);
-                }
-                for (change, why) in &pass.challenges.refused {
-                    eprintln!("names: a challenge's value at {} is not published: {why}", change.name);
-                }
-                for change in &pass.changed {
-                    let at: Vec<String> = change.addresses.iter().map(ToString::to_string).collect();
-                    match at.is_empty() {
-                        true => eprintln!("names: {} removed", change.name),
-                        false => eprintln!("names: {} → {}", change.name, at.join(", ")),
-                    }
-                }
-                for (change, why) in &pass.refused {
-                    if !refused_before.contains(&change.name) {
-                        eprintln!("names: {} is not published: {why}", change.name);
-                    }
-                }
+                say_challenges(&pass.challenges);
+                say_names(&pass, &refused_before);
                 refused_before = pass.refused.iter().map(|(change, _)| change.name.clone()).collect();
                 Some(pass)
             }
-            Err(error @ NamesError::Dns(DnsError::Limited { .. })) => {
-                eprintln!("names: {error}; asked again in {} s", wait.as_secs());
-                None
-            }
             Err(error) => {
-                eprintln!("names: {error}");
+                say_failed(&error, wait);
                 None
             }
         };
