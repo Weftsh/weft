@@ -53,22 +53,26 @@ pub(super) async fn shop(world: &Weft) -> ProjectId {
     state.projects().get(&TeamId::first(), "shop").await.unwrap().id
 }
 
-/// Spread as the autoscaler spreads a busy server's production, by the store's compare-and-set, and made known to the
-/// team's held claims as it makes one known.
 pub(super) async fn spread_to(world: &Weft, to: &str) {
+    spread(world, shop(world).await, ServerId::parse(to).unwrap()).await;
+}
+
+/// `project`'s production spread to `server` as the autoscaler spreads a busy server's, by the store's
+/// compare-and-set, and made known to the team's held claims as it makes one known.
+pub(super) async fn spread(world: &Weft, project: ProjectId, server: ServerId) {
     let state = world.control_plane.as_ref().expect("the control plane is not running");
     let now = state.clock.now();
     let spread = Spread {
         team: TeamId::first(),
-        project: shop(world).await,
-        server: ServerId::parse(to).unwrap(),
+        project,
+        server,
         memory_mb: 512,
         phase: SpreadPhase::Starting,
         made_at: now,
         left_at: None,
     };
     let made = state.servers.spread(spread, weft_domain::failover::cutoff(now)).await.unwrap();
-    assert!(made, "the store refused to spread shop's production to {to}");
+    assert!(made, "the store refused the spread");
     state.changes.announce(Some(&TeamId::first())).await;
 }
 
