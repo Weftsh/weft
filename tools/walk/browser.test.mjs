@@ -35,6 +35,7 @@ async function served(use) {
 }
 test("a page that gives no picture is named with its width, and the pages after it are looked at all the same", () => served(async (at) => {
   const pages = Object.keys(PAGES).map((name) => [name, `${at}${name}`]);
+  // The one browser first: two asked for at once start two, and one of them is never closed.
   await chromium();
   const looks = [1280, 375].map(async (width) => {
     const page = await person({ width });
