@@ -2,6 +2,9 @@
 //! them, in place of `@WEFT_VERSION@` and `@WEFT_RELEASE_PUBLIC_KEY@`. A script published without its key installs
 //! nothing (decision 0189), so a placeholder the workflow does not fill would stop every install of that release; and
 //! one it fills that no script holds means a script no longer checks what the workflow thinks it does. Both or neither.
+//!
+//! What both scripts hold is filled by the line `fill=`. What one of them holds alone, `@WEFT_VERSION_BEFORE@` in
+//! `install.sh` (decision 0216), is filled on the line that publishes that script.
 
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -24,9 +27,13 @@ fn apart(script: &str, text: &str, release: &str) -> Vec<String> {
             .collect()
     };
     let (text, release) = (code(text), code(release));
-    let (asks, fills) = (placeholders(&text, "@"), placeholders(&release, "s/@"));
+    let publishes = |line: &&str| line.contains(&format!("\" {script} > dist/"));
+    let own = release.lines().map(str::trim).find(publishes).unwrap_or_default();
+    let shared = release.lines().map(str::trim).filter(|line| line.starts_with("fill="));
+    let asks = placeholders(&text, "@");
+    let fills: BTreeSet<_> = shared.chain([own]).flat_map(|line| placeholders(line, "s/@")).collect();
     let mut problems = Vec::new();
-    if !release.contains(&format!("sed \"$fill\" {script} > dist/")) {
+    if !own.starts_with("sed \"$fill\" ") && !own.starts_with("sed \"$fill; ") {
         problems
             .push(format!("{RELEASE}: does not publish {script} through `sed \"$fill\"` (decision 0189)"));
     }
@@ -72,6 +79,31 @@ mod tests {
         let commented = FILLED.replace("fill=", "# fill=");
         assert_eq!(apart("install/cli.sh", SCRIPT, &commented).len(), 2, "a comment fills nothing");
         assert_eq!(apart("install/self-host.sh", SCRIPT, FILLED).len(), 1, "a script it does not publish");
+    }
+
+    /// `install.sh` alone names the release a Mac gets while its own has no Mac build (decision 0216).
+    #[test]
+    fn holds_what_one_script_alone_is_given_to_that_script_and_its_own_line() {
+        let both = format!("{FILLED}          sed \"$fill\" install/self-host.sh > dist/self-host.sh\n");
+        let names = format!("before=\"@WEFT_VERSION_BEFORE@\"\n{SCRIPT}");
+        let given = both.replace(
+            "\"$fill\" install/cli.sh",
+            "\"$fill; s/@WEFT_VERSION_BEFORE@/$MAC_BEFORE/\" install/cli.sh",
+        );
+        assert_eq!(apart("install/cli.sh", &names, &given), Vec::<String>::new());
+        assert_eq!(apart("install/self-host.sh", SCRIPT, &given), Vec::<String>::new());
+
+        let one = |found: Vec<String>, says: &str| {
+            assert!(found.len() == 1 && found[0].contains(says), "{says}: {found:?}");
+        };
+        one(apart("install/cli.sh", &names, &both), "@WEFT_VERSION_BEFORE@ is filled by nothing");
+        one(apart("install/cli.sh", SCRIPT, &given), "which install/cli.sh does not hold");
+        one(apart("install/self-host.sh", &names, &given), "@WEFT_VERSION_BEFORE@ is filled by nothing");
+        let elsewhere = both.replace(
+            "\"$fill\" install/self-host.sh",
+            "\"$fill; s/@WEFT_VERSION_BEFORE@/$MAC_BEFORE/\" install/self-host.sh",
+        );
+        one(apart("install/self-host.sh", SCRIPT, &elsewhere), "which install/self-host.sh does not hold");
     }
 
     #[test]
