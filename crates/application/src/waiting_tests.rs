@@ -137,11 +137,29 @@ impl World {
         assert!(self.asks("srv_1").unwrap().kind.is_run());
     }
 
+    /// The team's jobs, no app of which is on the move.
+    async fn queue(&self) -> Queue {
+        let (ours, now) = (Self::ours(), self.clock.now());
+        let waiting = self.jobs.waiting(&ours, now).await.unwrap();
+        let leased = self.jobs.leased(&ours, now).await.unwrap();
+        let deploys = waiting.iter().filter(|job| job.kind.is_deploy());
+        let named: BTreeSet<RevisionId> = deploys.map(|job| job.kind.revision().clone()).collect();
+        let revisions: Vec<RevisionId> = named.iter().cloned().collect();
+        Queue {
+            prebuilds: self.jobs.prebuilds(&ours, &revisions, now).await.unwrap(),
+            building: self.deployments.building(&ours, &named).await.unwrap(),
+            unrouted: BTreeSet::new(),
+            waiting,
+            leased,
+            now,
+        }
+    }
+
     fn behind(&self, deploy: &Revision) -> Option<Behind> {
         let builds = self.builds();
         let to = block_on(builds.where_to(&TeamId::first(), &Self::ours())).unwrap();
         assert_eq!(to.nowhere_for(deploy), None);
-        block_on(builds.behind(&to, &Self::ours(), &[deploy])).unwrap().remove(&deploy.id)
+        to.behind(&block_on(self.queue()), &[deploy]).remove(&deploy.id)
     }
 
     /// The words `deploy` waits with, each project by its id's name; none while it waits for nobody.

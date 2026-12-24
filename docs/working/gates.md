@@ -10,6 +10,7 @@
 | No migration the base has edited or removed (decision 0112) | | Yes |
 | clippy with `-D warnings` and the deny lints | Yes | Affected crates |
 | Unit, property, contract (fakes, and Postgres on a throwaway server), conformance tests (nextest) | | Affected crates |
+| The change's own Rust tests on a busy machine (`cargo xtask shake`, the job `shake`): each test in a Rust file the pull request adds or edits, ten runs beside ten endless loops a processor, or as many as fit in 45 seconds. Compared with the `main` the run merged into, not with the base GitHub names, which often trails it. `cargo xtask gates` and `affected` leave it out: its loops starve everything else. Red: run what it names with `cargo xtask shake --test <name>` and let the test wait for what the code itself says, or hold its clock (`ManualClock`); a wider limit is no fix. An older test in a file you edit counts too: mend it here, or in a pull request of its own that goes first | | On pull requests alone, when one adds or edits a file with a test that runs there |
 | Cucumber features in `specs/features` (one nextest test in `weft-features`, which divides its scenarios over CI's parts itself) | | When a scenario or anything the runner uses changed |
 | Coverage (decision 0113): each gated crate's own tests run at least 90% of its lines (domain, application) or 75% (adapters), cargo-llvm-cov, last, in place of those crates' plain test run | | The gated crates a change has files of; every one with no base |
 | Changelog (decision 0110): `CHANGELOG.md`'s shape in `cargo xtask check`, and nothing under `## Unreleased` that a merge left there (an entry twice, the end of an old one under a new one); a change to a scenario or the contract's catalog with no `Changelog:` line in its own commits fails the run, and so does a change to the file that is not a release's new section (`xtask/src/changelog_gate.rs`; CI asks it in its plan job, the one with the history) | Its shape | Yes |
@@ -75,15 +76,16 @@ CI minutes are a cost we keep as low as possible without lowering the bar. What 
 not before the push (decision 0250).
 
 - Legs side by side, each a runner of its own (`xtask/src/legs.rs`, decisions 0208 and 0215): `lint` (every gate that
-  runs no Rust test and no browser), `rust` (the crates' tests, in two parts, each with its share of the
-  scenarios beside its other tests, `xtask/src/parted.rs`), `containers`, `coverage`, `site`, and
-  `dashboard` (two runners of three shards each, split scenario by scenario, `web/dashboard/tests/shards.mjs`). `cargo
-  xtask plan --base <commit>` says once which of them the change reaches, and the rest do not start. The required job
-  is still named `gates`, for the ruleset that requires `gates` and `signed`: it always runs, and passes a skipped leg
-  only where the plan said `false`. A new leg is judged there, or `cargo xtask check` fails. The rust step has eighteen
-  minutes when it runs crate tests, fourteen otherwise, and its job twenty-five, so that a green run is never killed
-  for the time its caches take (run 50892613474); the check holds both floors. A laptop still runs every gate in one
-  process (`cargo xtask gates` / `affected`). Linux jobs take `vars.WEFT_LINUX_RUNNER` when set, else `ubuntu-latest`.
+  runs no Rust test and no browser), `rust` (the crates' tests, in two parts, each with its share of the scenarios
+  beside its other tests, `xtask/src/parted.rs`), `shake` (on a pull request alone: its own Rust tests on a busy
+  machine), `containers`, `coverage`, `site`, and `dashboard` (two runners of three shards each, split scenario by
+  scenario, `web/dashboard/tests/shards.mjs`). `cargo xtask plan --base <commit>` says once which of them the change
+  reaches, and the rest do not start. The required job is still named `gates`, for the ruleset that requires `gates`
+  and `signed`: it always runs, and passes a skipped leg only where the plan said `false`. A new leg is judged there,
+  or `cargo xtask check` fails. The rust step has eighteen minutes when it runs crate tests, fourteen otherwise, and
+  its job twenty-five, so that a green run is never killed for the time its caches take (run 50892613474); the check
+  holds both floors. A laptop still runs every gate in one process (`cargo xtask gates` / `affected`). Linux jobs take
+  `vars.WEFT_LINUX_RUNNER` when set, else `ubuntu-latest`.
 - The rust leg's two parts, on runs that test every crate: with all scenarios in the second (run 51537379887) their tests
   took 106 and 219 s and their jobs 304 and 441 s; with the scenarios divided (run 51543043073), 143 and 161 s, and 365
   and 376 s.

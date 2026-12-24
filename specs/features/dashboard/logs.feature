@@ -21,6 +21,7 @@ Feature: The dashboard: a project's logs
 
   Scenario: Pausing holds the view still, and resuming catches up
     Given the team has a project "logs-pause" whose "web" process printed "booting" then "ready"
+    And the page's timers run as the scenario says
     When I open the logs of "logs-pause" signed in as "octocat"
     And I pause the logs
     And its "web" process prints "printed while paused"

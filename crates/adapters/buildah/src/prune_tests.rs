@@ -7,6 +7,7 @@ use std::time::{Duration, Instant, SystemTime};
 use weft_domain::build_cache::{CacheKind, ImageCache};
 use weft_ports::{ImageBuildError, ImageBuilder};
 
+use super::run::Limit;
 use super::store::{Store, UNUSED_FOR};
 use super::testing::{Built, Own, SHOP, With, script};
 
@@ -243,7 +244,7 @@ fn a_base_image_a_build_noted_is_there_until_it_ends_however_often_the_disk_is_s
                 std::fs::write(base.pulled(), "").unwrap();
                 drop(pulled);
                 // Where a prune came first it is asked for again, and not had: there is no buildah here.
-                let _ = own.buildah.pull(&store, "node:22", LONG, &log);
+                let _ = own.buildah.pull(&store, "node:22", &Limit::from_now(LONG), &log);
                 if store.dir().join("bases/node=22").exists() {
                     std::thread::yield_now();
                     assert!(base.pulled().exists(), "removed from under the build that noted it");

@@ -34,21 +34,24 @@ pub(super) fn plane<S: Stores>(mut state: AppState<S>) -> (AppState<S>, Router, 
 /// - `wiki` is taken down as `next` builds it;
 /// - `later` was never deployed, and its domain leads elsewhere.
 pub(super) struct Deployed<'a, S: Stores> {
-    team: Team<'a, S>,
-    app: &'a Router,
-    shop: ProjectId,
+    pub(super) team: Team<'a, S>,
+    pub(super) app: &'a Router,
+    pub(super) shop: ProjectId,
 }
 
 impl<'a, S: Stores> Deployed<'a, S> {
-    pub(super) async fn of(
+    pub(super) async fn of(plane: &'a (AppState<S>, Router, Arc<MemoryResolver>), login: &'a str) -> Self {
+        Self::with_names(plane, login, login).await
+    }
+
+    /// The same, with projects whose names begin with `prefix`, which may be another team's.
+    pub(super) async fn with_names(
         (state, app, resolver): &'a (AppState<S>, Router, Arc<MemoryResolver>),
         login: &'a str,
+        prefix: &'a str,
     ) -> Self {
-        let team = Team::of(state, app, login).await;
-        let id = async |name: &str| {
-            let name = format!("{login}-{name}");
-            state.projects().get(&team.id, &name).await.unwrap().id
-        };
+        let team = Team::with_names(state, app, login, prefix).await;
+        let id = async |name: &str| state.projects().get(&team.id, &team.called(name)).await.unwrap().id;
         let (shop, blog, wiki) = (id("shop").await, id("blog").await, team.project(app, "wiki").await);
         team.project(app, "later").await;
         team.place(&wiki, EnvTarget::Production, "next").await;
@@ -66,12 +69,12 @@ impl<'a, S: Stores> Deployed<'a, S> {
             deployed.deploys(project).await;
         }
 
-        let shown = deployed.ask(Method::GET, &format!("projects/{login}-shop"), None).await;
+        let shown = deployed.ask(Method::GET, &deployed.path("shop"), None).await;
         let host = shown["url"].as_str().unwrap().trim_start_matches("https://").to_owned();
         let domain = format!("www.{login}-shop.example");
         resolver.answer(&domain, Resolved { aliases: vec![host], addresses: Vec::new() });
         for (project, domain) in [("shop", domain), ("later", format!("www.{login}-later.example"))] {
-            let path = format!("projects/{login}-{project}/domains");
+            let path = format!("{}/domains", deployed.path(project));
             deployed.ask(Method::POST, &path, Some(json!({"domain": domain}))).await;
         }
         let (by, reason) = (TakenDownBy::Operator, format!("Phishing for {login}"));
@@ -79,15 +82,19 @@ impl<'a, S: Stores> Deployed<'a, S> {
         deployed
     }
 
-    async fn ask(&self, method: Method, path: &str, body: Option<Value>) -> Value {
+    pub(super) fn path(&self, project: &str) -> String {
+        format!("projects/{}", self.team.called(project))
+    }
+
+    pub(super) async fn ask(&self, method: Method, path: &str, body: Option<Value>) -> Value {
         let path = format!("/v1/{path}");
         let (status, said) = call(self.app, method, &path, body, Some(&self.team.token)).await;
         assert!(status.is_success(), "{path}: {said}");
         said
     }
 
-    async fn deploys(&self, project: &str) -> RevisionId {
-        let path = format!("projects/{}-{project}/deployments", self.team.login);
+    pub(super) async fn deploys(&self, project: &str) -> RevisionId {
+        let path = format!("{}/deployments", self.path(project));
         let started = self.ask(Method::POST, &path, None).await;
         RevisionId::parse(started["id"].as_str().unwrap()).unwrap()
     }
@@ -103,14 +110,14 @@ impl<'a, S: Stores> Deployed<'a, S> {
     /// What the list says to a person of the team, `shop` to an agent whose token reaches it, which is refused the list,
     /// and the list to a client let in to read `shop` alone.
     pub(super) async fn told(&self) -> [Value; 3] {
-        let Team { state, login, id, token } = &self.team;
-        let scoped = json!({"name": "claude", "project": format!("{login}-shop"), "reach": "previews"});
+        let Team { state, login, id, token, .. } = &self.team;
+        let scoped = json!({"name": "claude", "project": self.team.called("shop"), "reach": "previews"});
         let (status, agent) = call(self.app, Method::POST, "/v1/tokens", Some(scoped), Some(token)).await;
         assert_eq!(status, StatusCode::CREATED, "{agent}");
         let agent = agent["token"].as_str().unwrap();
         let (refused, _) = call(self.app, Method::GET, "/v1/projects", None, Some(agent)).await;
         assert_eq!(refused, StatusCode::FORBIDDEN);
-        let shop = format!("/v1/projects/{login}-shop");
+        let shop = format!("/v1/{}", self.path("shop"));
         let (_, to_the_agent) = call(self.app, Method::GET, &shop, None, Some(agent)).await;
         let caller = Caller::Reader {
             id: "tok_1".to_owned(),

@@ -4,13 +4,13 @@ use std::ffi::OsString;
 use std::io::{Read, Write};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
 
 use rustix::fs::OFlags;
 use weft_domain::ImageConfig;
 use weft_os::PrivateDir;
 use weft_ports::{ImageBuild, ImageBuildError, LARGEST_REPO_FILE};
 
+use super::run::Limit;
 use super::store::Store;
 use super::wall::Behind;
 use super::{Buildah, args, bases, capped, nofile, registries, run, staged};
@@ -28,15 +28,18 @@ struct Task<'a> {
     signs_in: bool,
     tmp: PathBuf,
     cwd: &'a Path,
-    timeout: Duration,
+    limit: &'a Limit,
     log: &'a Path,
 }
 
 impl Buildah {
-    pub(crate) fn build_image(&self, build: &ImageBuild<'_>) -> Result<ImageConfig, ImageBuildError> {
+    pub(crate) fn build_image(
+        &self,
+        build: &ImageBuild<'_>,
+        limit: &Limit,
+    ) -> Result<ImageConfig, ImageBuildError> {
         // Soft limit raised here too so a build path that skipped agent startup (tests) still inherits it.
         let _ = nofile::raise();
-        let started = Instant::now();
         let folder = build.cache.folder().ok_or_else(|| {
             ImageBuildError::Unavailable(format!("{:?} names no folder to keep its images in", build.cache))
         })?;
@@ -59,14 +62,8 @@ impl Buildah {
         registries::ensure_dockerhub_search();
         let scratch = own.join("log");
         let log = build.output.unwrap_or(&scratch);
-        let seconds = build.timeout.as_secs();
-        let left = || build.timeout.saturating_sub(started.elapsed());
         for image in bases::bases(&dockerfile, &declared) {
-            self.pull(&store, &image, left(), log).map_err(|error| match error {
-                // The time that ran out is the build's, of which this image had what was left.
-                ImageBuildError::TimedOut { said, .. } => ImageBuildError::TimedOut { seconds, said },
-                other => other,
-            })?;
+            self.pull(&store, &image, limit, log)?;
         }
 
         // The network is the wall's: buildah's own way to one, where it has any, would lead around it.
@@ -96,12 +93,12 @@ impl Buildah {
                 signs_in: false,
                 tmp: store.tmp(),
                 cwd: &context,
-                timeout: left(),
+                limit,
                 log,
             },
         )?;
         if outcome.timed_out {
-            return Err(ImageBuildError::TimedOut { seconds, said: outcome.tail });
+            return Err(ImageBuildError::TimedOut { seconds: limit.whole.as_secs(), said: outcome.tail });
         }
         if !outcome.succeeded {
             return Err(ImageBuildError::Failed(outcome.tail));
@@ -120,7 +117,7 @@ impl Buildah {
         &self,
         store: &Store,
         image: &str,
-        timeout: Duration,
+        limit: &Limit,
         log: &Path,
     ) -> Result<(), ImageBuildError> {
         let base = self.stores.base(image).map_err(unavailable("base images"))?;
@@ -139,12 +136,12 @@ impl Buildah {
                     signs_in: true,
                     tmp: tmp.path().to_owned(),
                     cwd: tmp.path(),
-                    timeout,
+                    limit,
                     log,
                 },
             )?;
             if outcome.timed_out {
-                return Err(ImageBuildError::TimedOut { seconds: timeout.as_secs(), said: outcome.tail });
+                return Err(ImageBuildError::TimedOut { seconds: limit.whole.as_secs(), said: outcome.tail });
             }
             // Without the mark the next build asks again, and buildah finds what it has of it.
             if !outcome.succeeded || std::fs::write(base.pulled(), "").is_err() {
@@ -174,7 +171,7 @@ impl Buildah {
         let stop = || cgroup.iter().for_each(capped::BuildCgroup::kill);
         let printed = run::Printed { log: task.log, errors: &errors };
         let outcome =
-            run::run(command, &task.label, task.timeout, &printed, &stop).map_err(unavailable("buildah"))?;
+            run::run(command, &task.label, task.limit, &printed, &stop).map_err(unavailable("buildah"))?;
         // What it started and its cgroup go before anything reads what it left.
         drop(cgroup);
         if !wall.stood() && !outcome.timed_out {

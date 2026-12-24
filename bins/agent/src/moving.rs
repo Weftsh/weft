@@ -34,24 +34,28 @@ impl Agent {
     pub(crate) fn move_agent(&self, update: &Update) -> bool {
         match self.releases.apply(update) {
             Ok(Moved::Took(version)) => {
-                eprintln!("took release {version}: stopping for it to start, the apps keep serving");
+                tracing::info!(version, "took a release: stopping for it to start, the apps keep serving");
                 true
             }
             Ok(Moved::WentBack) => {
-                eprintln!(
+                tracing::info!(
                     "went back to the release before, as the control plane said: stopping for it to start"
                 );
                 true
             }
             Err(why) => {
-                eprintln!("did not move: {why}");
-                if let Update::Take { version, .. } = update
-                    && let Err(error) = self.releases.could_not_run(version, &why)
-                {
-                    eprintln!("{error}");
-                }
+                self.did_not_move(update, &why);
                 false
             }
+        }
+    }
+
+    fn did_not_move(&self, update: &Update, why: &str) {
+        tracing::error!(error = why, "did not move");
+        if let Update::Take { version, .. } = update
+            && let Err(error) = self.releases.could_not_run(version, why)
+        {
+            tracing::error!(error, "a release that did not run could not be noted");
         }
     }
 
@@ -65,13 +69,17 @@ impl Agent {
         let why = UNANSWERED;
         match self.releases.go_back(Some((&version, why))) {
             Ok(()) => {
-                eprintln!("went back from release {version}: {why}");
+                tracing::warn!(version, error = why, "went back from a release");
                 true
             }
             Err(error) => {
-                eprintln!("could not go back from release {version}: {error}");
+                tracing::error!(version, error, "could not go back from a release");
                 false
             }
         }
     }
 }
+
+#[cfg(test)]
+#[path = "moving_tests.rs"]
+mod tests;

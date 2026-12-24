@@ -207,8 +207,8 @@ export class Server {
     const before = fs.existsSync(log) ? this.said().length : 0;
     const now = () => this.said().slice(before);
     this.agent(key);
-    await until(`${this.name}'s agent to say how apps run`, async () => /^builds run/m.test(now()), { timeout: 40_000, every: 50 });
-    check(!/apps run as plain processes/.test(now()), `${this.name}'s agent makes no containers: ${/^apps run.*/m.exec(now())}`);
+    await until(`${this.name}'s agent to say how apps run`, async () => /^ *[A-Z]+ builds run/m.test(now()), { timeout: 40_000, every: 50 });
+    check(!/apps run as plain processes/.test(now()), `${this.name}'s agent makes no containers: ${/apps run.*/.exec(now())}`);
     return this;
   });
   router() {

@@ -1,13 +1,14 @@
 //! What a deploy waits behind, as the API says it, and to whom.
 
-use axum::Router;
+use axum::extract::{Path, State};
 use axum::http::{Method, StatusCode};
+use axum::{Extension, Router};
 use serde_json::{Value, json};
 use weft_domain::{Caller, GitHubLogin, Project, Readable, RevisionId, TeamId};
 
-use super::super::router;
 use super::super::scope_attack_tests::agent_token;
 use super::super::tests::{TOKEN, agent, authed, call, state};
+use super::super::{deployments, router};
 
 const NAMED: &str = "srv_1 is building blog, and this build is next in line";
 const UNNAMED: &str = "srv_1 is building another app, and this build is next in line";
@@ -61,11 +62,12 @@ async fn a_client_let_in_to_read_some_projects_is_not_told_the_name_of_another()
     let team = TeamId::first();
     let shop = state.projects().get(&team, "shop").await.unwrap();
     let blog = state.projects().get(&team, "blog").await.unwrap();
-    let list = state.deployments().list(&shop.id).await.unwrap().revisions;
     let said_to = async |reads: Readable| {
         let of = GitHubLogin::parse("octocat").unwrap();
         let caller = Caller::Reader { id: "tok_1".to_owned(), client: "Claude".to_owned(), of, reads };
-        super::of(&state, &team, &caller, list.iter()).await.ok().unwrap().remove(&list[0].id).unwrap()
+        let (state, team) = (State(state.clone()), super::super::Team(team.clone()));
+        let read = deployments::list(state, team, Extension(caller), Path("shop".to_owned())).await;
+        read.ok().unwrap().0.remove(0).waits.unwrap()
     };
     let these = |projects: &[&Project]| Readable::these(projects.iter().map(|p| p.id.clone()).collect());
     assert_eq!(said_to(these(&[&shop]).unwrap()).await, UNNAMED);

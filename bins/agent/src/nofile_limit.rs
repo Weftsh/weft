@@ -17,20 +17,22 @@ const UNITS: [&str; 3] = ["weft-agent.service", "weft-runtime.service", "weft-ro
 /// agent and runtime startup so a normal release upgrade fixes `EMFILE` without rewriting the main unit file.
 pub(crate) fn raise_for_this_process() {
     match weft_adapter_buildah::raise_open_files() {
-        Ok(n) => eprintln!("{}", said(n)),
-        Err(why) => eprintln!("could not raise open-file limit: {why}"),
+        Ok(n) => say(n),
+        Err(why) => tracing::warn!(error = why, "could not raise open-file limit"),
     }
 }
 
-/// What the log says of a soft limit that ended at `n`.
-fn said(n: u64) -> String {
-    if n >= OPEN_FILES {
-        return format!("open-file limit is {n} (decision 0204)");
+/// Says that the soft limit ended at `limit`.
+fn say(limit: u64) {
+    if limit >= OPEN_FILES {
+        tracing::info!(limit, "open-file limit is as high as builds and apps need (decision 0204)");
+    } else {
+        tracing::warn!(
+            limit,
+            "the hard limit caps the open-file limit (install Weft again, or wait for the runtime service to write \
+             LimitNOFILE)"
+        );
     }
-    format!(
-        "open-file limit is {n}: the hard limit caps it (install Weft again, or wait for the runtime service to \
-         write LimitNOFILE)"
-    )
 }
 
 /// As root, writes `LimitNOFILE=65536` drop-ins for the units when missing or stale, then reloads systemd. No-op when
@@ -46,26 +48,35 @@ pub(crate) fn reconcile_at(units: &Path, root: bool) {
     if !root {
         return;
     }
-    let mut wrote = false;
-    for unit in UNITS {
-        match ensure_dropin(units, unit) {
-            Ok(true) => {
-                eprintln!("wrote LimitNOFILE={OPEN_FILES} drop-in for {unit} (decision 0204)");
-                wrote = true;
-            }
-            Ok(false) => {}
-            Err(why) => eprintln!("could not write LimitNOFILE drop-in for {unit}: {why}"),
+    let wrote = UNITS.into_iter().filter(|unit| wrote_dropin(units, unit)).count();
+    if wrote > 0 {
+        reload_systemd();
+    }
+}
+
+/// Ensures `unit`'s drop-in: whether it was written now, and so systemd has to read it.
+fn wrote_dropin(units: &Path, unit: &str) -> bool {
+    match ensure_dropin(units, unit) {
+        Ok(true) => {
+            tracing::info!(unit, limit = OPEN_FILES, "wrote a LimitNOFILE drop-in (decision 0204)");
+            true
+        }
+        Ok(false) => false,
+        Err(why) => {
+            tracing::error!(unit, error = why, "could not write a LimitNOFILE drop-in");
+            false
         }
     }
-    if wrote {
-        // systemd answers at once, or something is wrong with it: apps are not kept waiting for that.
-        let reloaded =
-            weft_os::status_within(Command::new("systemctl").arg("daemon-reload"), Duration::from_secs(60));
-        match reloaded {
-            Ok(status) if status.success() => {}
-            Ok(status) => eprintln!("systemctl daemon-reload left with {status}"),
-            Err(e) => eprintln!("systemctl daemon-reload: {e}"),
-        }
+}
+
+fn reload_systemd() {
+    // systemd answers at once, or something is wrong with it: apps are not kept waiting for that.
+    let reloaded =
+        weft_os::status_within(Command::new("systemctl").arg("daemon-reload"), Duration::from_secs(60));
+    match reloaded {
+        Ok(status) if status.success() => {}
+        Ok(status) => tracing::warn!(%status, "systemctl daemon-reload did not succeed"),
+        Err(error) => tracing::warn!(%error, "systemctl daemon-reload did not run"),
     }
 }
 
@@ -96,7 +107,7 @@ pub(crate) fn ensure_dropin(units: &Path, unit: &str) -> Result<bool, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use weft_testkit::TempDir;
+    use weft_testkit::{TempDir, traced};
 
     #[test]
     fn writes_a_limitnofile_dropin_once_and_leaves_a_matching_one_alone() {
@@ -167,10 +178,13 @@ mod tests {
 
     #[test]
     fn a_limit_below_the_ceiling_is_said_to_be_capped_and_not_to_have_failed() {
-        let capped = said(20_000);
-        assert!(capped.starts_with("open-file limit is 20000: the hard limit caps it"), "{capped}");
-        assert!(!capped.contains("could not"), "{capped}");
-        assert_eq!(said(OPEN_FILES), "open-file limit is 65536 (decision 0204)");
+        let ((), events) = traced(|| [20_000, OPEN_FILES].into_iter().for_each(say));
+        let [capped, enough] = events.as_slice() else { panic!("a line each: {events:?}") };
+        assert!(capped.message().starts_with("the hard limit caps the open-file limit"), "{capped:?}");
+        assert!(!capped.message().contains("could not"), "{capped:?}");
+        assert_eq!(capped.fields.get("limit").map(String::as_str), Some("20000"));
+        assert_eq!(enough.message(), "open-file limit is as high as builds and apps need (decision 0204)");
+        assert_eq!(enough.fields.get("limit").map(String::as_str), Some("65536"));
     }
 
     #[test]

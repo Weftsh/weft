@@ -51,17 +51,6 @@ impl Data {
     }
 }
 
-/// How many times a project's revisions were read. Nothing it holds, so `{:?}`, by which a test sees whether a request
-/// changed something, leaves it out.
-#[derive(Default)]
-struct Reads(AtomicU32);
-
-impl std::fmt::Debug for Reads {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("Reads")
-    }
-}
-
 /// What someone else does between two reads.
 #[derive(Debug)]
 enum Meanwhile {
@@ -75,7 +64,8 @@ pub struct MemoryDeployments(
     pub(crate) Mutex<Data>,
     /// How many writes of a build's end or of an alias until one is lost (`lose_write`); 0 when none will be.
     AtomicU32,
-    Reads,
+    /// How many times a project's revisions were read.
+    crate::reads::Reads,
     /// What someone else does once so many more reads are answered (`remove_after`, `add_after`).
     Mutex<Option<(u32, Meanwhile)>>,
 );
@@ -92,8 +82,8 @@ impl MemoryDeployments {
     }
 
     /// How many times a project's revisions were read.
-    pub fn times_read(&self) -> u32 {
-        self.2.0.load(Ordering::Relaxed)
+    pub fn times_read(&self) -> usize {
+        self.2.so_far()
     }
 
     /// `branch`'s deployments are removed right after the `nth` read from now of an alias, a revision or all of them:
@@ -207,7 +197,7 @@ impl DeploymentStore for MemoryDeployments {
     }
 
     async fn revisions(&self, project: &ProjectId) -> Result<Vec<Revision>, DeploymentStoreError> {
-        self.2.0.fetch_add(1, Ordering::Relaxed);
+        self.2.one_more();
         let all = lock(&self.0)
             .revisions
             .get(project)
