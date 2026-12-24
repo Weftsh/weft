@@ -7,6 +7,8 @@
 mod relay;
 #[path = "database_trips_teams_tests.rs"]
 mod teams;
+#[path = "database_trips_timing_tests.rs"]
+mod timing;
 #[path = "database_trips_two_copies_tests.rs"]
 mod two_copies;
 #[path = "database_trips_waits_tests.rs"]

@@ -128,6 +128,7 @@ fn track<S: Stores>(
             ("unsupported_count".to_owned(), report.counts.unsupported.to_string()),
             ("has_fatal".to_owned(), report.fatal.is_some().to_string()),
         ]),
+        numbers: BTreeMap::new(),
         at: now,
     };
     let mut events = vec![usage];
@@ -146,6 +147,7 @@ fn track<S: Stores>(
                 ("user_agent".to_owned(), ua),
                 ("unsupported_paths".to_owned(), serde_json::to_string(&paths).unwrap_or_default()),
             ]),
+            numbers: BTreeMap::new(),
             at: now,
         });
     }

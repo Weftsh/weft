@@ -112,6 +112,13 @@ pub trait DeploymentStore: Send + Sync {
         named: &BTreeSet<RevisionId>,
     ) -> impl Future<Output = Result<BTreeSet<RevisionId>, DeploymentStoreError>> + Send;
 
+    /// Which of the revisions `named`, each of one of `projects`, were removed (`remove_branch`).
+    fn removed(
+        &self,
+        projects: &[ProjectId],
+        named: &BTreeSet<RevisionId>,
+    ) -> impl Future<Output = Result<BTreeSet<RevisionId>, DeploymentStoreError>> + Send;
+
     fn alias(
         &self,
         project: &ProjectId,

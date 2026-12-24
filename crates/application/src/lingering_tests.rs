@@ -44,7 +44,7 @@ impl World {
         next.id
     }
 
-    /// The move goes the whole way: staged, handed over, running, its names moved, and its
+    /// The move goes the whole way: staged, handed over, running, led, its names moved, and its
     /// forwarding window over.
     fn moved(&self, id: &MoveId) {
         for (from, step) in
@@ -52,6 +52,7 @@ impl World {
         {
             assert!(self.report(from, id, step));
         }
+        assert!(self.lead(LedBy::Anything));
         assert!(block_on(self.servers.names_moved(id, self.clock.now())).unwrap());
         assert!(self.lingering().is_empty(), "a move in flight forwards through its own window");
         self.clock.advance(Duration::from_secs(11 * 60));

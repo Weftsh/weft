@@ -35,18 +35,24 @@ impl Errors {
         (line, &request.fields["id"])
     }
 
-    /// The error PostHog has. It is sent on the side of the request.
     async fn exception(&self) -> Captured {
+        self.event("$exception").await
+    }
+
+    /// The event of this name that PostHog has. It is sent on the side of the request.
+    pub(crate) async fn event(&self, name: &str) -> Captured {
         let sent = async {
             loop {
                 let sent = self.posthog.captured();
-                if let Some(error) = sent.into_iter().find(|event| event.event == "$exception") {
-                    return error;
+                if let Some(event) = sent.into_iter().find(|event| event.event == name) {
+                    return event;
                 }
                 tokio::time::sleep(std::time::Duration::from_millis(10)).await;
             }
         };
-        tokio::time::timeout(std::time::Duration::from_secs(10), sent).await.expect("no $exception")
+        tokio::time::timeout(std::time::Duration::from_secs(10), sent)
+            .await
+            .unwrap_or_else(|_| panic!("no {name}"))
     }
 }
 

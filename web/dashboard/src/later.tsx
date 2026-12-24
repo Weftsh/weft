@@ -13,6 +13,8 @@ export interface Later<P> {
   (props: P): ReactElement;
   /** Fetches the code now; if that fails, drawing the part tries again and shows why. */
   preload(): void;
+  /** Fetches the code now, and ends once drawing the part shows it, or why it could not be fetched. */
+  there(): Promise<void>;
 }
 
 /** `quiet`: nothing is shown while its code loads, for a part too small to say it is loading (a line on a row). */
@@ -37,9 +39,10 @@ export function later<P extends object>(load: () => Promise<ComponentType<P>>, q
     const fallback = quiet ? null : createElement(Loading);
     return createElement(Suspense, { fallback }, createElement(Lazy as ComponentType<P>, props));
   }
-  return Object.assign(Drawn, {
-    preload: () => {
-      bring().catch(() => undefined);
-    },
-  });
+  const there = () =>
+    bring().then(
+      () => undefined,
+      () => undefined,
+    );
+  return Object.assign(Drawn, { preload: () => void there(), there });
 }
