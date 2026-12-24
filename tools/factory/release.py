@@ -62,9 +62,10 @@ The last line of every command says what it found and what to do next, and the e
      too, and its run ended well. `section`: main has the section, and the last line says when other files of the
      release are left
   1  failed or refused. `due`: something speaks against it, or it cannot say. `branch`: that too, or the version, the
-     commit or the section is refused, or the branch is there without a section that holds. `contents`: something is to
-     be read, and the last line ends with its numbers and hashes. `suites` and `publish`: a run failed, or something
-     speaks against it. `section`: the release is not out or has no section, or main has it in other words
+     commit or the section is refused, or the branch is there without a section that holds or from another commit than
+     --commit's. `contents`: something is to be read, and the last line ends with its numbers and hashes. `suites` and
+     `publish`: a run failed, or something speaks against it. `section`: the release is not out or has no section, or
+     main has it in other words
   2  not finished, or nothing to do yet: look again later. That is so too when a run was started, or would be, when
      `branch` waits for the entries or for --apply, and while the pull request of `section`, which the last line links,
      is not merged
@@ -413,7 +414,7 @@ def left_out(version, last, commit, changelog):
     return []
 
 
-def opened(version, last, words):
+def opened(version, last, words, wanted):
     """The answer when the version's branch is there. None: it is not."""
     name = f"release/v{version}"
     if not git("ls-remote", "origin", f"refs/heads/{name}"):
@@ -439,6 +440,9 @@ def opened(version, last, words):
     if wrong:
         return 1, f"The branch {name} is there, and not as this makes it. It was left alone: see to it by hand."
     print("commit  ", commit)
+    if wanted and not commit.startswith(wanted):
+        no = f"{name} is there, from {commit}, and not from {wanted}, the one of --commit."
+        return 1, f"{no} It was left alone: see to it by hand."
     said = f"Nothing to do: {name} is there, from {commit}, with its section."
     if words and ours.partition(b"\n")[2].strip() != words.strip():
         said += " It keeps its own words, which are not those of --section."
@@ -453,7 +457,7 @@ def branch(repo, asked):
         return 1, f"The tag {tag} is there: a change to a release is the next version."
     if newest(last, tag) != tag or last == tag:
         return 1, f"{version} is not above the last release, {last}: choose a higher one."
-    if there := opened(version, last, words):
+    if there := opened(version, last, words, asked.commit):
         return there
     last, commit, _, no = weighed(repo, asked, tag, asked.commit)
     if no:

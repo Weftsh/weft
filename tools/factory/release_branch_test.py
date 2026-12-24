@@ -18,7 +18,15 @@ from claim_test import REPO
 
 NAME, TOP = "release/v0.1.16", "# Changelog\n\n## Unreleased\n\n"
 WORDS = "### Apps\n\n- An app wakes sooner,\n  also after a night (#10).\n"
-TODAY = lambda: f"{datetime.now(timezone.utc):%Y-%m-%d}"
+TODAY = "2026-12-31"
+
+
+class Held(datetime):
+    """The script's clock, a minute before midnight UTC. A test that read the real one again would fail around midnight."""
+
+    @classmethod
+    def now(cls, tz=None):
+        return datetime(2026, 12, 31, 23, 59, tzinfo=timezone.utc).astimezone(tz)
 
 
 class Tagged(Hub):
@@ -38,6 +46,9 @@ class Branch(Due):
     def setUp(self):
         with mock.patch("release_test.Hub", Tagged):
             super().setUp()
+        clock = mock.patch.object(release, "datetime", Held)
+        clock.start()
+        self.addCleanup(clock.stop)
         self.as_main_is()
         self.words = self.there.with_name("words.md")
         self.words.write_text(WORDS)
@@ -91,7 +102,7 @@ class Opens(Branch):
         self.assertRegex(said.splitlines()[-1], f"^{NAME} is open, with {self.tip()} on top of {self.last}")
         self.assertEqual(self.git("rev-parse", f"{NAME}^"), self.last)
         self.assertEqual(self.git("diff", "--name-only", self.last, NAME), "CHANGELOG.md")
-        text = f"## 0.1.16 ({TODAY()})\n\n{WORDS}\n"
+        text = f"## 0.1.16 ({TODAY})\n\n{WORDS}\n"
         self.assertEqual(self.file(), SECTION.replace("## 0.1.15", text + "## 0.1.15"))
         self.assertTrue(self.file().startswith(f"{TOP}{text}## 0.1.15 (2026-12-23)\n"))
 
@@ -108,7 +119,7 @@ class Opens(Branch):
 
     def test_without_apply_it_shows_the_section_and_the_commit_and_pushes_nothing(self):
         said = self.said(2)
-        self.assertIn(f"\n## 0.1.16 ({TODAY()})\n\n{WORDS}", said)
+        self.assertIn(f"\n## 0.1.16 ({TODAY})\n\n{WORDS}", said)
         self.assertRegex(said.splitlines()[-1], f"--apply opens {NAME} from {self.last}")
         self.nothing()
 
@@ -239,6 +250,20 @@ class Again(Branch):
         self.there_already(self.last, section=False)
         self.words.write_text("- Else (#10).\n")
         self.assertIn("It keeps its own words", self.there_already(self.last, "--apply"))
+
+    def test_a_commit_that_is_not_the_branchs_is_no_yes(self):
+        newer = self.merge(13, "An urgent fix")
+        self.cloned()
+        self.said(0, "--apply", "--commit", self.last)
+        tip = self.tip()
+        for other in (newer, newer[:10], self.first, "1234567"):
+            for given in (True, False):
+                with self.subTest(other, section=given):
+                    said = self.said(1, "--apply", "--commit", other, section=given)
+                    self.assertIn(f"\ncommit   {self.last}\n", f"\n{said}")
+                    self.assertRegex(said.splitlines()[-1], f"is there, from {self.last}, and not from {other}, .* left alone")
+        self.assertEqual(self.tip(), tip)
+        self.there_already(self.last, "--apply", "--commit", self.last[:10])
 
     def test_the_branch_was_opened_by_hand_and_went_on_since(self):
         self.by_hand(SECTION.replace("## 0.1.15", "## 0.1.16 (2026-12-01)\n\n- Sooner (#10).\n\n## 0.1.15"), at=self.last)
