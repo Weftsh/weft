@@ -17,7 +17,14 @@ use weft_ports::{
     UploadStore, WebhookStore,
 };
 
-pub trait Stores: Send + Sync + Sized + 'static + crate::project_deletion::DeleteProject {
+pub trait Stores:
+    Send
+    + Sync
+    + Sized
+    + 'static
+    + crate::project_deletion::DeleteProject
+    + crate::server_list_reads::ReadServerList
+{
     type Projects: ProjectStore + 'static;
     type Deployments: DeploymentStore + KeyedRevisions + 'static;
     type Jobs: JobQueue + 'static;
