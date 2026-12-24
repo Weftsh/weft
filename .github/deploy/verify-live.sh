@@ -221,7 +221,7 @@ check_guard() {
   for want in "$@"; do
     name=${want%%:*}
     sent=$(tr -d '\r' < "$tmp_dir/headers" | grep -i "^$name:" || true)
-    if [ "${sent,,}" != "${want,,}" ]; then
+    if [ "$(grep -c . <<< "$sent")" != 1 ] || ! grep -qixF -- "$want" <<< "$sent"; then
       echo "FAIL: GET $url ($code) should send \`$want\` once, and sent: ${sent:-no $name}" >&2
       return 1
     fi

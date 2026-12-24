@@ -48,19 +48,27 @@ fn each_name_sends_each_header_it_should_once() {
     assert!(out.status.success(), "{out:?}");
 }
 
-/// The Caddyfile as it was: weft.sh said nothing of frames, and what the control plane says was said again.
+/// `was`, a Caddyfile that is not ours, is told by the name of the `header` it gets wrong.
+fn is_told(was: &str, header: &str) {
+    assert_ne!(was, caddyfile());
+    let front = Front::start(was);
+    let _arrived = control_plane(&front, true);
+    let out = guarded(&front);
+    let said = String::from_utf8_lossy(&out.stderr).to_lowercase();
+    assert!(!out.status.success() && said.contains(header), "{header}: {out:?}");
+}
+
+/// As it was: what the control plane says was said again. A test of its own, as is the next: a Mac has one address.
 #[test]
-fn a_header_that_is_gone_or_sent_twice_is_told() {
+fn a_header_sent_twice_is_told() {
+    let twice = caddyfile().replace("header_down -Strict-Transport-Security", "header_down -X-Nothing");
+    is_told(&twice, "strict-transport-security");
+}
+
+/// As it was: weft.sh said nothing of frames.
+#[test]
+fn a_header_that_is_gone_is_told() {
     let ours = caddyfile();
-    let twice = ours.replace("header_down -Strict-Transport-Security", "header_down -X-Nothing");
-    let gone =
-        ours.lines().filter(|line| !line.contains("Content-Security-Policy")).collect::<Vec<_>>().join("\n");
-    for (was, header) in [(twice, "strict-transport-security"), (gone, "content-security-policy")] {
-        assert_ne!(was, ours, "{header}");
-        let front = Front::start(&was);
-        let _arrived = control_plane(&front, true);
-        let out = guarded(&front);
-        let said = String::from_utf8_lossy(&out.stderr).to_lowercase();
-        assert!(!out.status.success() && said.contains(header), "{header}: {out:?}");
-    }
+    let gone: Vec<&str> = ours.lines().filter(|line| !line.contains("Content-Security-Policy")).collect();
+    is_told(&gone.join("\n"), "content-security-policy");
 }
