@@ -1,6 +1,7 @@
 //! A repository made up for a test of the changelog's notes: `main` with a release out, and pull requests merged into it
 //! as GitHub does.
 
+use crate::test_programs::program;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -85,7 +86,7 @@ impl Repo {
 
     /// What `tools/lib/changelog.sh` answers, on both its outputs, and its exit code.
     pub(crate) fn script(&self, args: &[&str]) -> (String, Option<i32>) {
-        let mut script = Command::new("sh");
+        let mut script = program("sh");
         let ran = script.arg("tools/lib/changelog.sh").args(args).current_dir(&self.dir).output().unwrap();
         let text = [ran.stdout, ran.stderr].concat();
         (String::from_utf8(text).unwrap(), ran.status.code())

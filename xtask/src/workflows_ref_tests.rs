@@ -1,5 +1,6 @@
 use super::super::downloads::own_key;
 use super::{jobs, problems};
+use crate::test_programs::program;
 
 /// live.yml as it was when run 51214482691 went red over a site that was fine.
 const LIVE: &str = r#"name: Live
@@ -93,7 +94,7 @@ fn the_look_is_at_the_commit_the_deploy_put_live() {
     // By hand there is no deploy to name a commit, and the look is at main as it is.
     for (name, sha) in [(format!("Deploy {commit}"), commit), (String::new(), "")] {
         let out = std::env::temp_dir().join(format!("weft-live-commit-{}-{}", std::process::id(), sha.len()));
-        let ran = std::process::Command::new("bash")
+        let ran = program("bash")
             .args(["-eo", "pipefail", "-c", step.run.as_deref().unwrap()])
             .env("DEPLOY_NAME", &name)
             .env("GITHUB_OUTPUT", &out)
