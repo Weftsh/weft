@@ -140,6 +140,26 @@ fn reads_and_writes_and_renames_by_plain_paths_and_through_no_link() {
     assert_eq!(std::fs::read_dir(&outside).unwrap().count(), 2, "nothing written or removed there");
 }
 
+/// The machine gives a process id again, so a process that was killed may have left files under this one's names.
+#[test]
+fn writes_past_what_a_killed_process_with_the_same_id_left_and_into_none_of_it() {
+    let dir = TempDir::new("folders-left");
+    let folder = Folder::open(dir.path()).unwrap();
+    let left = |n: u32| dir.path().join(format!(".apps.json.weft-{}-{n}", std::process::id()));
+    // More than the writes of this program's other tests take, should they run in this process too.
+    for n in 0..200 {
+        std::fs::write(left(n), "left").unwrap();
+    }
+    folder.write("apps.json", b"one", None).unwrap();
+    assert_eq!(folder.read("apps.json", 100).unwrap(), b"one");
+    folder.write_for("apps.json", b"two", None).unwrap();
+    assert_eq!(folder.read("apps.json", 100).unwrap(), b"two");
+    for n in 0..200 {
+        assert_eq!(std::fs::read_to_string(left(n)).unwrap(), "left", "{n}");
+    }
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 201, "and nothing of its own stays");
+}
+
 #[test]
 fn never_waits_on_a_pipe() {
     let dir = TempDir::new("folders-pipe");

@@ -333,6 +333,14 @@ impl ServerStore for PgStores {
         Ok(changed.rows_affected() > 0)
     }
 
+    async fn send_lines(&self, team: &TeamId, server: &ServerId, on: bool) -> Result<bool, ServerStoreError> {
+        crate::server_lines::switch(self, team, server, on).await
+    }
+
+    async fn sending_lines(&self, team: &TeamId) -> Result<BTreeSet<ServerId>, ServerStoreError> {
+        crate::server_lines::on(self, team).await
+    }
+
     async fn retire(&self, server: &ServerId) -> Result<bool, ServerStoreError> {
         crate::pool::retire(self, server).await
     }

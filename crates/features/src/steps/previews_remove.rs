@@ -2,6 +2,7 @@
 
 use cucumber::{given, then};
 use serde_json::Value;
+use weft_ports::Clock;
 
 use super::projects::weft;
 use crate::world::{TOKEN, Weft};
@@ -58,4 +59,14 @@ async fn each_stays(world: &mut Weft, first: usize, second: usize) {
     }
     let last = world.last.as_ref().expect("no command ran");
     assert_eq!(last.stdout.trim_end(), says);
+}
+
+/// From what it was answered (`every answer succeeded`), by a clock that stood still since the deletion.
+#[then("the agent reads that the latest deployment of shop goes 7 days after its branch was deleted")]
+fn an_agent_reads_when_it_goes(world: &mut Weft) {
+    let said = world.answers[0]["result"]["content"][0]["text"].as_str().expect("no answer in words");
+    let listed: Value = serde_json::from_str(said).unwrap_or_else(|e| panic!("{e}: {said}"));
+    let now = world.clock.as_ref().expect("the control plane is not running").now();
+    let goes = now.plus(weft_domain::Removed::AFTER_ITS_BRANCH).as_millis();
+    assert_eq!(listed[0]["goes_at"], goes, "{listed}");
 }

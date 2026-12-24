@@ -267,19 +267,40 @@ await step("an address that asks too much of the tools anyone may use waits, tol
   check((await size("127.0.0.33")).status !== 429, "it is refused after it waited as told");
 });
 const feedback = (who, message = "it works", more = {}) => who.api("POST", "/v1/feedback", { category: "idea", message, page: "/projects?x=1" }, more);
+/**
+ * Resolves with no turn of `who` left, and the next at least a second away: one comes back every 3 s, and the last was taken
+ * within 2 s of a refusal. A machine too busy for that has it tried on the turn after.
+ */
+async function justFilled(who) {
+  let refused = 0;
+  const taken = async () => {
+    const asked = Date.now();
+    const { status } = await feedback(who);
+    if (status === 429) refused = asked;
+    return status === 204 && Date.now() - refused < 2000;
+  };
+  await until("a turn to come back and be taken", taken, { timeout: 20_000, every: 20 });
+}
 await step("feedback is taken from someone signed in, on the dashboard, 20 a minute; what else they do goes on", async () => {
+  const from = Date.now();
   equal((await feedback(ada)).status, 204, "one");
   equal((await feedback(ada, "", {})).status, 400, "an empty one");
   equal((await feedback(ada, "x".repeat(9000))).status, 413, "over 8 KB");
   equal((await feedback(ada, "x", { headers: { "content-type": "application/json", origin: "https://elsewhere.example" } })).status, 403, "from another site's page");
   equal((await ask(`${CP}/v1/feedback`, { method: "POST", who: "nobody", body: "{}", headers: { "content-type": "application/json", origin: CP } })).status, 401, "from nobody");
-  const said = await quietly(async () => {
-    const all = [];
-    for (let i = 0; i < 20; i += 1) all.push((await feedback(ada)).status);
-    return all;
-  });
-  equal([said.filter((s) => s === 204).length, said.at(-1)], [19, 429], "twenty more in the same minute");
-  equal((await feedback(ada)).status, 429, "one more");
+  // One comes back every 3 s, and a busy machine may take longer than that between any two of hers.
+  let taken = 1;
+  const untilRefused = async () => {
+    for (let status; (status = (await feedback(ada)).status) !== 429; ) {
+      equal(status, 204, "one more of hers");
+      taken += 1;
+      const gone = Date.now() - from;
+      check(taken <= 20 + Math.floor(gone / 3000), `${taken} were taken from her in ${gone} ms: more than 20, and one for each 3 s`);
+    }
+  };
+  await quietly(untilRefused);
+  check(taken >= 20, `she was refused after ${taken}, not 20`);
+  await untilRefused();
   await quietly(() => rosa.signIn());
   equal((await feedback(rosa)).status, 204, "someone else's");
   equal((await ada.api("GET", "/v1/projects")).status, 200, "her projects");
@@ -294,9 +315,15 @@ await step("the Feedback dialog says when it is too many, keeps what was typed, 
     await dialog.waitFor();
     await dialog.getByLabel("Category").selectOption("idea");
     await dialog.getByLabel("Details").fill("A darker shade of red");
-    // A minute may have gone by on a busy machine: her count is filled again just before.
-    if (login === "in-ada") await until("her minute to be full", async () => (await feedback(ada)).status === 429, { timeout: 20_000, every: 1 });
+    // However long the press takes, hers goes on to the control plane only once her count was filled.
+    let held;
+    if (login === "in-ada") await page.route("**/v1/feedback", (route) => void (held = route));
     await dialog.getByRole("button", { name: "Send feedback" }).click();
+    if (login === "in-ada") {
+      await until("the dialog to send it", async () => held, { timeout: 20_000, every: 20 });
+      await justFilled(ada);
+      await held.continue();
+    }
     await dialog.getByText(wanted).waitFor();
     await settled(page);
     await shot(page, `intake-feedback-${width}`);

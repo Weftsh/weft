@@ -62,6 +62,11 @@ impl Namespace {
             name,
         };
         let (here, there) = (format!("wl{id}a"), format!("wl{id}b"));
+        // What a killed run with the same id left goes first, the cable by itself: one goes with its namespace only some
+        // time after `ip` has answered. Mostly there is neither, which `ip` says as an error.
+        for left in [["link", "del", &here], ["netns", "del", &ns.name]] {
+            drop(Command::new("ip").args(left).output().unwrap());
+        }
         for step in [
             vec!["ip", "netns", "add", &ns.name],
             vec!["ip", "link", "add", &here, "type", "veth", "peer", "name", &there],
@@ -110,6 +115,19 @@ fn answer(at: Ipv4Addr, port: u16) -> Option<String> {
     let mut said = String::new();
     stream.read_to_string(&mut said).ok()?;
     Some(said)
+}
+
+/// The machine gives a process id again, so a run that was killed may have left its namespace under this one's name,
+/// with one end of its cable in it and the other on this machine.
+#[test]
+fn makes_its_namespace_where_a_killed_run_left_one() {
+    std::mem::forget(Namespace::new());
+    let ns = Namespace::new();
+    let addresses = ns.exec(&["ip", "-o", "-4", "addr", "show", "scope", "global"]);
+    let said = Command::new(addresses[0]).args(&addresses[1..]).output().unwrap();
+    let said = String::from_utf8_lossy(&said.stdout);
+    assert_eq!(said.lines().count(), 1, "one cable, its own: {said}");
+    assert!(said.contains(&format!(" {}/30 ", ns.inside)), "{said}");
 }
 
 #[test]

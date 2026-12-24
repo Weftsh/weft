@@ -1109,6 +1109,15 @@
               "null"
             ]
           },
+          "goes_at": {
+            "description": "In the list of deployments, on the one its branch's address serves: when its preview goes, as the branch was\ndeleted on GitHub (decision 0258). A push of the branch before then keeps it. Absent on what production serves.",
+            "format": "int64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
           "id": {
             "type": "string"
           },

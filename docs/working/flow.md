@@ -66,8 +66,9 @@ in this order, every time. None is optional because a change feels small or urge
 10. **Walk what will land, not only the branch.** Put the newest `main` and every pull request about to be merged
     together in one tree, build the real binaries, and use what each one adds or changes in full: the way it is meant to
     go, each way it can be refused, and what stood beside it before. A feature that cannot be walked yet does not go out.
-    Run `cargo xtask check` on that tree again right before each merge, joined with `main` as it is then: a pull request's
-    CI read `main` as it was when it ran, and a check one brings may refuse what the other did.
+    A pull request's CI read `main` as it was when it ran, and a check one brings may refuse what the other did: the
+    merger's script runs `cargo xtask check` on the two joined right before each merge (`docs/working/factory.md`, "What
+    holds it").
 11. **Merge**: not by you. Label the pull request `needs-qa`, and the factory's merger merges it once QA and the review on
     GitHub passed its newest commit and CI is green there (`docs/working/rules.md`, "Standing instructions"). Each goes in
     by a merge commit, so any one can be reverted alone (`git revert -m 1`). Several that must land together go up as one

@@ -7,7 +7,7 @@ Feature: Deploy on push
   repository's id, the login of the commit's author and the pull request open from the branch (decision 0142). A deploy
   someone asks for builds whatever they say. A project can turn auto-deploy off so every push is skipped while a
   deploy someone asks for still builds (decision 0203). A branch deleted on GitHub takes its preview with it 7 days
-  later, unless it is pushed again before that (decision 0258).
+  later, unless it is pushed again before that, and until then the list of deployments says which day (decision 0258).
 
   Background:
     Given the control plane is running
@@ -179,6 +179,24 @@ Feature: Deploy on push
     And the server runs no process for shop
     And `weft deployments list shop` shows 1 deployment removed by "github", with no address
     And `weft activity` says once "removed the preview of feature/login of shop"
+
+  # The control plane's clock starts at the beginning of 1970.
+  Scenario: The list of deployments says which day a deleted branch's preview goes, until the branch is pushed
+    Given the repository acme/shop is an app that answers "Hello from the app"
+    And a server is connected
+    When GitHub delivers a push of "feature/login" at commit "1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d" to acme/shop
+    And the server takes its next job
+    Then `weft deployments list shop` does not say "goes on"
+    When GitHub delivers the deletion of branch "feature/login" to acme/shop
+    Then `weft deployments list shop` says "goes on 1970-01-08: its branch was deleted on GitHub"
+    When an agent sends these messages to `weft mcp`
+      """
+      {"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_deployments","arguments":{"name":"shop"}}}
+      """
+    Then every answer succeeded
+    And the agent reads that the latest deployment of shop goes 7 days after its branch was deleted
+    When GitHub delivers a push of "feature/login" at commit "1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d" to acme/shop
+    Then `weft deployments list shop` does not say "goes on"
 
   Scenario: A push of a deleted branch on day 3 keeps its preview, and builds nothing for a commit it had
     Given the repository acme/shop is an app that answers "Hello from the app"

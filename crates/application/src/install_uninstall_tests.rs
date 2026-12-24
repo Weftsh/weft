@@ -12,6 +12,9 @@ use crate::uninstall::UNINSTALL;
 #[path = "install_uninstall_etc_weft_tests.rs"]
 mod etc_weft_tests;
 
+#[path = "install_uninstall_left_tests.rs"]
+mod left_tests;
+
 struct UninstallRun {
     calls: Vec<String>,
     said: String,
@@ -120,6 +123,13 @@ fn leaves_weft_uninstall_behind_which_takes_it_all_off_again() {
             "grep -qs ^# Weft's (decision 0166) /etc/apparmor.d/usr.bin.pasta",
             "rm -f /etc/apt/keyrings/weft-criu.asc /etc/apt/sources.list.d/weft-criu.sources \
              /etc/apt/preferences.d/weft-criu",
+            "rm -f /etc/containers/registries.conf.d/99-weft-dockerhub.conf",
+            "rm -f /etc/systemd/system/weft-agent.service.d/99-weft-nofile.conf",
+            "rmdir /etc/systemd/system/weft-agent.service.d",
+            "rm -f /etc/systemd/system/weft-runtime.service.d/99-weft-nofile.conf",
+            "rmdir /etc/systemd/system/weft-runtime.service.d",
+            "rm -f /etc/systemd/system/weft-router.service.d/99-weft-nofile.conf",
+            "rmdir /etc/systemd/system/weft-router.service.d",
             "rm -rf /var/lib/weft /var/lib/weft-runtime /etc/weft/agent.env /etc/weft/router.env /etc/weft/firewall.nft \
              /etc/systemd/system/weft-agent.service /etc/systemd/system/weft-runtime.service \
              /etc/systemd/system/weft-router.service \

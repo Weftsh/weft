@@ -99,7 +99,7 @@ pub fn plan(
 /// Where `app` goes, its room then taken on `room`: to a serving spread of its own if one may take it, else where
 /// placement would put it among the servers that run no spread of it.
 fn step(app: &Placement, spreads: &[Spread], room: &mut [ServerCapacity]) -> Failover {
-    let need = Need { memory_mb: app.memory_mb, ..Need::for_environment(app.environment) };
+    let need = Need::set_aside(app.environment, app.memory_mb);
     let own: Vec<&Spread> = spreads
         .iter()
         .filter(|s| app.environment == EnvTarget::Production && s.project == app.project && s.phase.runs())
