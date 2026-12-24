@@ -181,6 +181,22 @@ pub fn webhook_events_typescript() -> String {
     out
 }
 
+/// `web/sdk/src/hands-out.ts`: the operations whose answers hold a secret, for the dashboard's test that keeps none of
+/// them in a browser (decision 0263). A file of its own, which no page downloads.
+pub fn hands_out_typescript() -> String {
+    let mut out = String::from(
+        "// Generated from weft_contracts::secrets::HANDS_OUT: do not edit. After changing it, run\n\
+         // `WEFT_WRITE=1 cargo nextest run -p weft-contracts typescript` (a test fails until you do).\n\n\
+         /** The operations that hand out a secret: a browser keeps no answer of theirs (decision 0263). */\n\
+         export const HANDS_OUT = [\n",
+    );
+    for handed in crate::secrets::HANDS_OUT {
+        let _ = writeln!(out, "  {},", quoted(handed.operation));
+    }
+    out.push_str("] as const;\n");
+    out
+}
+
 /// `web/sdk/src/webhook-operations.ts`: webhook Inputs, ROUTES and OPERATIONS (decision 0209).
 pub fn webhook_operations_typescript() -> String {
     let mut out = String::from(

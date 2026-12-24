@@ -23,7 +23,7 @@ use super::session_tests::send;
 /// Each call with the trips it makes for a team of 1 server and 1 project, and of 50 and 50.
 const CALLS: [(&str, usize, usize); 13] = [
     ("auth.whoami", 1, 1),
-    ("servers.list", 15, 15),
+    ("servers.list", 12, 12),
     ("projects.list", 14, 14),
     ("clouds.list", 3, 3),
     ("edge.show", 2, 2),
