@@ -224,8 +224,9 @@ jobs:
     env:
       TARGET: ${{ matrix.target }}
       PACKAGES: ${{ matrix.packages }}
-      # What every binary says it is (weft_contracts::VERSION).
+      # What every binary says it is (weft_contracts::VERSION), and the commit it is built from (release).
       WEFT_VERSION: ${{ inputs.version }}
+      WEFT_COMMIT: ${{ github.sha }}
       # The key the agent checks every release it takes against (decision 0069): built in, never fetched.
       WEFT_RELEASE_PUBLIC_KEY: ${{ vars.WEFT_RELEASE_PUBLIC_KEY }}
     steps:
@@ -270,6 +271,7 @@ jobs:
     env:
       TARGET: aarch64-apple-darwin
       WEFT_VERSION: ${{ inputs.version }}
+      WEFT_COMMIT: ${{ github.sha }}
       WEFT_RELEASE_PUBLIC_KEY: ${{ vars.WEFT_RELEASE_PUBLIC_KEY }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
