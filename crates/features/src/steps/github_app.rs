@@ -203,6 +203,7 @@ async fn the_server_claims(world: &mut Weft, name: String) {
         runs: false,
         builds_ahead: false,
         takes_folders: false,
+        takes_memory: false,
         spreads: false,
         plain_processes: false,
         router_key: None,
