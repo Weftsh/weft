@@ -21,6 +21,14 @@ fn line(message: &str, fields: Vec<(&str, FieldValue)>) -> LogLine {
     }
 }
 
+#[test]
+fn a_level_is_read_from_its_word_and_from_no_other_text() {
+    let words = Level::ALL.map(Level::as_str);
+    assert_eq!(words, ["error", "warn", "info", "debug", "trace"]);
+    assert_eq!(words.map(Level::parse), Level::ALL.map(Some));
+    assert_eq!(["", "ERROR", " warn", "warning", "3"].map(Level::parse), [None; 5]);
+}
+
 fn message(text: &str) -> String {
     line(text, Vec::new()).leaving().message().to_owned()
 }

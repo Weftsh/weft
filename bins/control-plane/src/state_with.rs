@@ -139,6 +139,13 @@ impl<S: Stores> AppState<S> {
         self
     }
 
+    /// Takes lines from servers through `lines` (decision 0262).
+    #[must_use]
+    pub fn with_server_lines(mut self, lines: crate::server_lines::ServerLines) -> Self {
+        self.server_lines = Some(Arc::new(lines));
+        self
+    }
+
     /// Reaches servers over SSH through `shell` instead of SSH itself.
     #[must_use]
     pub fn with_shell(mut self, shell: impl RemoteShell + 'static) -> Self {
