@@ -286,7 +286,7 @@ class Stack(unittest.TestCase):
         self.assertNotIn("cargo", self.asked())
 
     def test_a_machine_without_containers_is_named_in_one_line(self):
-        self.given("agent-says", "apps run as plain processes of the agent's user, isolated from nothing: runc cannot\n")
+        self.given("agent-says", " WARN apps run as plain processes of the agent's user, isolated from nothing error=runc cannot\n")
         said, _ = self.run_it("up")
         self.assertIn("No containers on this machine: apps run as plain processes (runc cannot)\n", said)
 

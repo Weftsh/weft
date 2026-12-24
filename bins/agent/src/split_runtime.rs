@@ -27,7 +27,10 @@ const SERVICE_WAIT: Duration = crate::runtimes::PASTA_WAIT;
 pub(crate) fn split(config: &Config, own: Held) -> std::io::Result<Held> {
     let Some(socket) = &config.runtime_socket else { return Ok(own) };
     if !matches!(config.runtime, RuntimeChoice::Either | RuntimeChoice::Containers) {
-        eprintln!("the runtime service at {} is not used: WEFT_RUNTIME is not containers", socket.display());
+        tracing::warn!(
+            socket = %socket.display(),
+            "the runtime service is not used: WEFT_RUNTIME is not containers"
+        );
         return Ok(own);
     }
     let started = Instant::now();
@@ -36,22 +39,7 @@ pub(crate) fn split(config: &Config, own: Held) -> std::io::Result<Held> {
             Ok(service) => break service,
             Err(_) if started.elapsed() < SERVICE_WAIT => std::thread::sleep(Duration::from_millis(250)),
             Err(error) if config.runtime == RuntimeChoice::Either => {
-                if crate::runtimes::held_containers(Path::new("/var/lib/weft-runtime/containers"))
-                    || std::env::var_os("WEFT_RUNTIME_HOME").is_some_and(|home| {
-                        crate::runtimes::held_containers(&Path::new(&home).join("containers"))
-                    })
-                {
-                    return Err(std::io::Error::other(format!(
-                        "refusing to run without the runtime service at {}: this server already has containers \
-                         there, and falling back would leave them orphaned or run Dockerfile images on the host \
-                         (decision 0207): {error}",
-                        socket.display()
-                    )));
-                }
-                eprintln!(
-                    "apps run in the agent's own runtime: the runtime service at {} does not answer: {error}",
-                    socket.display()
-                );
+                go_without_service(socket, &error)?;
                 return Ok(own);
             }
             Err(error) => {
@@ -63,11 +51,33 @@ pub(crate) fn split(config: &Config, own: Held) -> std::io::Result<Held> {
             }
         }
     };
-    eprintln!(
-        "apps run in the runtime service at {}, and apps from an image in the agent's own",
-        socket.display()
+    tracing::info!(
+        socket = %socket.display(),
+        "apps run in the runtime service, and apps from an image in the agent's own"
     );
     Ok(Box::new(SplitRuntime::new(Box::new(service), own)))
+}
+
+/// Says that apps run in the agent's own runtime, as the service at `socket` does not answer: refused where it holds
+/// containers already (decision 0207).
+fn go_without_service(socket: &Path, error: &std::io::Error) -> std::io::Result<()> {
+    if crate::runtimes::held_containers(Path::new("/var/lib/weft-runtime/containers"))
+        || std::env::var_os("WEFT_RUNTIME_HOME")
+            .is_some_and(|home| crate::runtimes::held_containers(&Path::new(&home).join("containers")))
+    {
+        return Err(std::io::Error::other(format!(
+            "refusing to run without the runtime service at {}: this server already has containers \
+             there, and falling back would leave them orphaned or run Dockerfile images on the host \
+             (decision 0207): {error}",
+            socket.display()
+        )));
+    }
+    tracing::warn!(
+        socket = %socket.display(),
+        %error,
+        "apps run in the agent's own runtime: the runtime service does not answer"
+    );
+    Ok(())
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

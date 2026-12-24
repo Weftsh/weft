@@ -213,7 +213,7 @@ done
 taken=$(find "$E" -maxdepth 1 -name '*.log' ! -name 'agent-*' -newer "$logs/started" -exec grep -l EADDRINUSE {} + | head -1)
 [ -z "$taken" ] || gave_up "$taken" "another program holds the port of the stand-in $(basename "$taken" .log) (\`pgrep -af tools/e2e\` may name it)"
 
-plain=$(grep -m1 "^apps run as plain processes" "$E/agent-a.log")
-[ -z "$plain" ] || echo "No containers on this machine: apps run as plain processes (${plain#*: })" | cut -c1-400
+plain=$(grep -m1 "^ *[A-Z]* apps run as plain processes" "$E/agent-a.log")
+[ -z "$plain" ] || echo "No containers on this machine: apps run as plain processes (${plain#* error=})" | cut -c1-400
 rm -rf "$logs"
 echo "Up after ${SECONDS}s, on $([ $keep = 1 ] && echo "the database that was there" || echo "an empty database"). Dashboard: $API. Next: $(environment "$root" "$profile")"
