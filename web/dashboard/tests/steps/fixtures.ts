@@ -25,6 +25,8 @@ export interface Refused {
 }
 
 export interface Fixtures {
+  /** The control plane at `URL` is a new one that holds nothing, in every scenario. */
+  readonly anew: void;
   /** Every page runs under its policy: a scenario fails on anything it refused, unless the scenario slipped it in. */
   readonly policy: Refused;
   /** Narrows what the test server takes ("preview,build") for this scenario alone. */
@@ -38,6 +40,26 @@ export interface Fixtures {
 }
 
 export const test = base.extend<Fixtures>({
+  // First, as Playwright sets the automatic fixtures up in this order and before all others: whatever a fixture or a
+  // step asks the API, the new control plane answers.
+  anew: [
+    async ({ request }, use) => {
+      await keeper("POST");
+      const [projects, servers] = (await Promise.all(
+        ["/v1/projects", "/v1/servers"].map((path) => asOperator(request, "GET", path)),
+      )) as [unknown[], unknown[]];
+      if (projects.length + servers.length > 0) {
+        throw new Error(
+          `The control plane was not started anew before this scenario: it holds ${projects.length} project(s) and ` +
+            `${servers.length} server(s) already. The fixture \`anew\` (tests/steps/fixtures.ts) has tests/anew.mjs do that.`,
+        );
+      }
+      await use();
+      // One that ended by itself fails the scenario it ended in: the next starts another, and would hide it.
+      await keeper("GET");
+    },
+    { auto: true },
+  ],
   policy: [
     async ({ page }, use) => {
       const refused: Refused = { said: [], slipped: false };
@@ -51,7 +73,7 @@ export const test = base.extend<Fixtures>({
     { auto: true },
   ],
   // Whatever a scenario narrows the test server to, it takes everything it took before once the scenario ends,
-  // passed or failed, so the scenarios after it still find a server for every app.
+  // passed or failed. No other scenario meets that server, as each has a control plane of its own (`anew`).
   narrowServer: async ({ request }, use) => {
     let before: string | undefined;
     await use(async (labels) => {
@@ -94,6 +116,12 @@ export const test = base.extend<Fixtures>({
   },
 });
 
+/** Asks tests/anew.mjs for a new control plane (POST), or whether the one it started still runs (GET). */
+async function keeper(method: "GET" | "POST"): Promise<void> {
+  const response = await fetch(process.env.WEFT_TEST_ANEW ?? "", { method });
+  if (!response.ok) throw new Error(await response.text());
+}
+
 /** The operator calls `method path` with `body`; what it answered, failing on anything but success or `ok`. */
 export async function asOperator(
   request: APIRequestContext,
@@ -135,7 +163,7 @@ export interface Claimed {
   readonly work: { readonly project: string; readonly revision: string };
 }
 
-/** What the test server says it has: room for every app the whole run places on it, 512 MB a production. */
+/** What the test server says it has: room for every app a scenario places on it, 512 MB a production. */
 export const MEMORY_MB = 65_536;
 
 /** Plays a server's agent claiming the next waiting build, if there is one. */
