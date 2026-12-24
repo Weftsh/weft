@@ -129,6 +129,8 @@ jobs:
           cp .github/deploy/Caddyfile dist/Caddyfile
           # What the hosted control plane is told that is no secret; install.sh has its unit read it.
           cp .github/deploy/control-plane.public.env dist/control-plane.public.env
+          # The names nginx passes on (decision 0269); front-door.sh puts them in. A commit from before them has none.
+          if [ -d .github/deploy/nginx ]; then cp -r .github/deploy/nginx dist/nginx; fi
           tar -C dist -czf deploy.tgz .
           sha256sum deploy.tgz | tee deploy.tgz.sha256
           ls -l dist
@@ -164,7 +166,8 @@ jobs:
           dir="/var/lib/weft-deploy/incoming/$GITHUB_RUN_ID"
           ssh "${opts[@]}" "root@$DEPLOY_HOST" \
             "install -d -m 0755 /var/lib/weft-deploy && install -d -m 0700 /var/lib/weft-deploy/incoming '$dir'"
-          scp "${opts[@]}" deploy.tgz deploy.tgz.sha256 .github/deploy/install.sh .github/deploy/etc-weft.sh \
+          # install.sh and the scripts it runs, which an older commit may have fewer of.
+          scp "${opts[@]}" deploy.tgz deploy.tgz.sha256 .github/deploy/*.sh \
             "root@$DEPLOY_HOST:$dir/"
           ssh "${opts[@]}" "root@$DEPLOY_HOST" "bash '$dir/install.sh' '$dir' '$DEPLOY_SHA'"
 
@@ -179,7 +182,8 @@ jobs:
 
       # The full live check (.github/deploy/verify-live.sh): health, the dashboard and its OpenAPI, the marketing
       # pages, every referenced asset, signed-out writes refused, the referral short-link redirect
-      # (GET https://weft.sh/r/smoke-check → 302 Location: /?ref=smoke-check), and the commit recorded on weft-sh.
+      # (GET https://weft.sh/r/smoke-check → 302 Location: /?ref=smoke-check), every name in the front door's list, and the
+      # commit recorded on weft-sh.
       - name: Health checks
         id: health
         run: |
@@ -188,8 +192,9 @@ jobs:
           scp "${opts[@]}" "root@$DEPLOY_HOST:/var/lib/weft-deploy/deployed" "$RUNNER_TEMP/weft-deployed"
           DEPLOYED_FILE="$RUNNER_TEMP/weft-deployed" EXPECTED_SHA="$DEPLOY_SHA" bash .github/deploy/verify-live.sh
 
-      # A deploy that went out but fails the live check is put back: the control plane, dashboard, site, Caddyfile
-      # and deployed marker kept in /var/lib/weft-deploy/previous by install.sh, the same way install.sh puts them back.
+      # A deploy that went out but fails the live check is put back: the control plane, dashboard, site, front door,
+      # Caddyfile and deployed marker kept in /var/lib/weft-deploy/previous by install.sh, the same way install.sh puts them
+      # back.
       - name: Roll back to the previous deploy
         if: failure() && steps.deploy.outcome == 'success' && (steps.health.outcome == 'failure' || steps.etc_weft.outcome == 'failure')
         run: |
@@ -219,6 +224,10 @@ jobs:
           }
           swap_dir "$keep/dashboard" "$dash"
           swap_dir "$keep/site" "$site"
+          # Kept by a deploy that brought the front door's files. It prints nothing of nginx's.
+          if [ -e "$keep/front-door.sh" ]; then
+            bash "$keep/front-door.sh" back || echo "the front door is not as it was before this deploy" >&2
+          fi
           if [ -e "$keep/Caddyfile" ]; then
             install -m 0644 -o root -g root "$keep/Caddyfile" "$caddyfile.new"
             mv -f "$caddyfile.new" "$caddyfile"

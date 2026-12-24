@@ -16,6 +16,7 @@ mod names;
 pub(crate) const DIR: &str = ".github/deploy";
 const INSTALL: &str = ".github/deploy/install.sh";
 const ETC_WEFT: &str = ".github/deploy/etc-weft.sh";
+const FRONT_DOOR: &str = ".github/deploy/front-door.sh";
 const DEPLOY_YML: &str = ".github/workflows/deploy.yml";
 
 /// What install.sh must do with an optional packed Caddyfile, and heal/verify `/etc/weft` before restart (0205).
@@ -32,6 +33,18 @@ const INSTALL_NEEDLES: &[&str] = &[
     "verify_etc_weft",
     "etc-weft.sh",
     "WEFT_DEPLOY_ETC_WEFT",
+    "front-door.sh\" in \"$new/nginx\"",
+    "bash \"$keep/front-door.sh\" back",
+];
+
+/// The front door's files are tested before nginx takes them, and what nginx says is not for the public log (0269).
+const FRONT_DOOR_NEEDLES: &[&str] = &[
+    "/etc/nginx/weft",
+    "\"$nginx_bin\" -T 2>&1",
+    "privately \"$nginx_bin\" -t && reloading=1 && reload_nginx",
+    "privately \"$systemctl_bin\" reload nginx",
+    "\"$@\" >> \"$log\" 2>&1",
+    "umask 077",
 ];
 
 /// Shared heal/verify for the whole `/etc/weft` control-plane tree (decision 0205).
@@ -52,6 +65,9 @@ const ETC_WEFT_NEEDLES: &[&str] = &[
 /// verify the whole `/etc/weft` tree after deploy (decision 0205).
 const DEPLOY_NEEDLES: &[&str] = &[
     "cp .github/deploy/Caddyfile dist/Caddyfile",
+    "cp -r .github/deploy/nginx dist/nginx",
+    "deploy.tgz.sha256 .github/deploy/*.sh",
+    "bash \"$keep/front-door.sh\" back",
     "cp .github/deploy/control-plane.public.env dist/control-plane.public.env",
     "keep/Caddyfile",
     "keep/deployed",
@@ -67,10 +83,11 @@ const DEPLOY_NEEDLES: &[&str] = &[
 ];
 
 /// verify-live.sh must assert the referral short-link redirect (HTTP 302 + Location), not only page 200s, and that an MCP
-/// client can sign in at the name it is told to connect to (decision 0213).
+/// client can sign in at the name it is told to connect to (decision 0213), and asks for every name the front door has.
 const VERIFY_LIVE: &str = ".github/deploy/verify-live.sh";
 const VERIFY_NEEDLES: &[&str] = &[
     "check_mcp_sign_in \"$MCP_URL\"",
+    "check_front_door \"$SCRIPT_DIR/nginx/https-names.map\"",
     "check_referral_redirect",
     "code=smoke-check",
     "/r/${code}",
@@ -86,13 +103,14 @@ pub(crate) fn shape(root: &Path) -> Vec<String> {
     let mut problems = bash_syntax(root);
     problems.extend(file_has(root, INSTALL, INSTALL_NEEDLES));
     problems.extend(file_has(root, ETC_WEFT, ETC_WEFT_NEEDLES));
+    problems.extend(file_has(root, FRONT_DOOR, FRONT_DOOR_NEEDLES));
     problems.extend(file_has(root, DEPLOY_YML, DEPLOY_NEEDLES));
     problems.extend(file_has(root, VERIFY_LIVE, VERIFY_NEEDLES));
     problems.extend(settings::shape(root));
     problems.extend(names::shape(root));
     problems
         .extend(std::fs::read_to_string(root.join(VERIFY_LIVE)).iter().flat_map(|text| asked_by_hand(text)));
-    for rel in [DEPLOY_YML, INSTALL, ETC_WEFT, VERIFY_LIVE] {
+    for rel in [DEPLOY_YML, INSTALL, ETC_WEFT, FRONT_DOOR, VERIFY_LIVE] {
         problems
             .extend(std::fs::read_to_string(root.join(rel)).iter().flat_map(|text| staged_in_tmp(rel, text)));
     }
@@ -213,3 +231,7 @@ mod secrets_tests;
 #[cfg(test)]
 #[path = "deploy_scripts_caddy_tests.rs"]
 mod caddy_tests;
+
+#[cfg(test)]
+#[path = "deploy_scripts_front_door_tests.rs"]
+mod front_door_tests;
