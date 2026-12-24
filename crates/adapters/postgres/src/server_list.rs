@@ -39,7 +39,7 @@ pub struct ServerList {
 
 /// The team is `$1`. Whether Weft holds a key for a connected server is asked as yes or no: neither the sealed key nor
 /// the server's own leaves the database for a list.
-const LIST: &str = concat!(
+pub(crate) const LIST: &str = concat!(
     "SELECT ",
     gathered!(server_columns!(), "servers WHERE team = $1", "id"),
     ", ",
@@ -79,7 +79,7 @@ const LIST: &str = concat!(
 );
 
 /// The kinds of the team's cloud accounts, with no token, and the servers made in them.
-const MADE: &str = concat!(
+pub(crate) const MADE: &str = concat!(
     "SELECT ",
     gathered!(
         "team, provider, region, max_servers, created_at, scaling",
