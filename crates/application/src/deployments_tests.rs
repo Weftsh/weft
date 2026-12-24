@@ -389,3 +389,6 @@ fn keeps_how_a_ready_previews_smoke_test_went_and_no_one_elses() {
 
 #[path = "deployments_removed_tests.rs"]
 mod removed;
+
+#[path = "previews_removing_tests.rs"]
+mod previews_removing;

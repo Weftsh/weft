@@ -1,6 +1,6 @@
 // Steps for specs/features/dashboard/clouds.feature: a team's cloud accounts on the Servers page, against the
 // Hetzner stand-in (tools/e2e/cloud.mjs) the browser tests' control plane is pointed at. Each scenario starts with
-// none and leaves none (`noClouds`), so what one connects never leaks into the next.
+// none, on a control plane of its own, and leaves none (`noClouds`), as the stand-in goes on.
 
 import { randomBytes } from "node:crypto";
 
@@ -322,8 +322,9 @@ Then(
   },
 );
 
-// What the API said of the apps that stay, a sentence each. Which servers are full and which empty is every scenario's
-// before this one, so the answer is the API's own with this in it; the CLI's scenarios hold what the API says.
+// What the API said of the apps that stay, a sentence each. The stand-in's servers never call
+// in, so the API says none of its own, and the answer is the API's with this in it; the CLI's scenarios hold what the
+// API says.
 let stays: readonly string[] = [];
 
 Given("the API says that hetzner is at its limit, and why its apps stay:", async ({ page }, sentences: string) => {

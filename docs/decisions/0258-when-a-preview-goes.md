@@ -1,7 +1,7 @@
 # 0258: When a preview goes, and what never goes with it
 
-Date: 2026-12-24. Status: accepted. Adds to 0007 (pushes), 0046 (the bucket), 0109 (changed variables) and 0248
-(promoting a preview). Its store and promotes are built.
+Date: 2026-12-24. Status: accepted. Adds to 0007 (pushes), 0046 (bucket), 0109 (variables) and 0248
+(promoting a preview). Built: store, promotes, removal by hand.
 
 ## Decision
 

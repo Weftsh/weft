@@ -281,6 +281,11 @@ pub struct HostRoute {
     /// believed. Empty while the production runs on one server.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub servers: Vec<crate::RouteServer>,
+    /// The addresses Weft has published this host at (decision 0210), for one of its own names that a names pass has
+    /// published. Empty for any other: a custom domain, a private project's, a name not published yet or refused by the
+    /// DNS provider, and every name of a control plane that publishes none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub published: Vec<core::net::IpAddr>,
 }
 
 /// What every router should serve: production for each project, and the latest ready build of each branch;

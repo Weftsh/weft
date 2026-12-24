@@ -1,0 +1,60 @@
+use super::{in_the_callers_language, program, shape};
+use crate::scan::{Strings, at_the_edges};
+
+/// As it stood in `workflows_gh_tests.rs`: a caller's language that is not installed turned its test red (#861).
+const SEEN: &str = r#"    let out = Command::new("bash")"#;
+
+#[test]
+fn refuses_a_program_started_by_name_with_the_callers_language() {
+    assert_eq!(in_the_callers_language(SEEN), [(1, "bash")]);
+    for (line, name) in [
+        (r#"let ran = std::process::Command::new("sh").arg(script).output();"#, "sh"),
+        (r#"let ran = Command::new("node").arg("--test").output();"#, "node"),
+    ] {
+        assert_eq!(in_the_callers_language(&format!("\n\n{line}\n")), [(3, name)], "{line}");
+    }
+}
+
+#[test]
+fn passes_the_helper_another_program_and_the_same_words_in_a_comment_or_a_string() {
+    for line in [
+        r#"let out = program("bash").args(["-c", script]).output();"#,
+        r#"let out = Command::new("git").args(["-c", "bash"]).output();"#,
+        r#"// let out = Command::new("bash")"#,
+        r##"const SEEN: &str = r#"Command::new("bash")"#;"##,
+        r#"const SEEN: &str = "Command::new(\"bash\")";"#,
+    ] {
+        assert_eq!(in_the_callers_language(line), [], "{line}");
+    }
+}
+
+#[test]
+fn is_asked_the_hard_cases() {
+    at_the_edges(SEEN, Strings::Skipped, |text| !in_the_callers_language(text).is_empty());
+}
+
+#[test]
+fn names_the_file_the_line_and_the_helper_and_reads_only_what_is_for_tests() {
+    let root = std::env::temp_dir().join(format!("weft-xtask-test-programs-{}", std::process::id()));
+    std::fs::create_dir_all(root.join("xtask/src/security")).unwrap();
+    let of = |file: &str| {
+        std::fs::write(root.join(file), format!("fn a() {{\n{SEEN};\n}}\n")).unwrap();
+        shape(&root, &[file.to_owned()])
+    };
+    for file in
+        ["xtask/src/x_tests.rs", "xtask/src/security/x_tests.rs", "xtask/src/deploy_scripts_sandbox.rs"]
+    {
+        let found = of(file);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(found[0].starts_with(&format!("{file}:2: starts `bash`")), "{found:?}");
+        assert!(found[0].contains("`crate::test_programs::program(\"bash\")`"), "{found:?}");
+    }
+    assert_eq!(of("xtask/src/deploy_scripts.rs"), Vec::<String>::new());
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
+fn the_helper_gives_a_program_a_language_that_is_there() {
+    let ran = program("bash").args(["-c", "echo \"$LC_ALL\""]).output().unwrap();
+    assert_eq!((ran.stdout.as_slice(), ran.stderr.as_slice()), (b"C\n".as_slice(), b"".as_slice()));
+}

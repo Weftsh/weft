@@ -53,6 +53,7 @@ mod project_list;
 mod project_scopes;
 mod projects;
 mod projects_fields;
+mod published_names;
 mod referrals;
 mod rollouts;
 mod room;
@@ -253,3 +254,6 @@ mod tests_prepared;
 #[cfg(test)]
 #[path = "tests_silent_connections.rs"]
 mod tests_silent_connections;
+#[cfg(test)]
+#[path = "tests_slow_archives.rs"]
+mod tests_slow_archives;

@@ -47,7 +47,12 @@ pub(crate) async fn send(
     let sender = match state.forwarder.connect_hop(server.address, pinned).await {
         Ok(sender) => sender,
         Err(error) => {
-            eprintln!("cannot reach {}'s router for a call to {target}: {error}", server.id);
+            tracing::error!(
+                server = server.id,
+                target,
+                error,
+                "cannot reach another server's router for a call"
+            );
             let why =
                 format!("{target} runs on another of the team's servers, which cannot be reached right now.");
             return text(StatusCode::SERVICE_UNAVAILABLE, &why);
@@ -90,7 +95,7 @@ pub(crate) fn listening(state: &RouterState) -> Option<Arc<rustls::ServerConfig>
     match hop.server(allowed) {
         Ok(config) => Some(Arc::new(config)),
         Err(error) => {
-            eprintln!("cannot take the channel from the team's other routers: {error}");
+            tracing::error!(%error, "cannot take the channel from the team's other routers");
             None
         }
     }

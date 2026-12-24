@@ -16,8 +16,10 @@ import { asApiError } from "./use-operation.ts";
 export function SshKey({ server, onChanged }: { server: Server; onChanged: () => void }) {
   const [said, setSaid] = useState<KeySaid>();
   const [refused, setRefused] = useState<string>();
+  const [rotating, setRotating] = useState(false);
   const { id } = server;
   const held = server.ssh_key === "held";
+  const rotateWords = held ? "Rotate key" : "Make a new key";
 
   async function change(what: () => Promise<KeySaid>) {
     setSaid(undefined);
@@ -29,7 +31,11 @@ export function SshKey({ server, onChanged }: { server: Server; onChanged: () =>
       setRefused(asApiError(thrown).message);
     }
   }
-  const rotate = () => change(async () => rotatedKey(await call("servers.rotate_key", { id })));
+  async function rotate() {
+    setRotating(true);
+    await change(async () => rotatedKey(await call("servers.rotate_key", { id })));
+    setRotating(false);
+  }
   const revoke = () => change(async () => revokedKey(await call("servers.revoke_key", { id })));
 
   return (
@@ -41,10 +47,10 @@ export function SshKey({ server, onChanged }: { server: Server; onChanged: () =>
         <Button
           variant="link"
           onClick={rotate}
-          aria-label={held ? `Rotate key for ${id}` : `Make a new key for ${id}`}
+          aria-label={rotating ? `Working… on the key for ${id}` : `${rotateWords} for ${id}`}
           data-agent-confirm={`Changes the SSH key that lets Weft in to ${id}.`}
         >
-          {(state) => (state.pending ? "Working…" : held ? "Rotate key" : "Make a new key")}
+          {rotating ? "Working…" : rotateWords}
         </Button>
         {held ? (
           <Confirm

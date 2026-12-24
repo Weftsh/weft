@@ -1,5 +1,5 @@
+use crate::test_programs::program;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use super::{FILE, problems, promised};
 
@@ -46,7 +46,7 @@ fn a_changed_scenario_or_operation_is_a_promise_and_nothing_else_is() {
 /// Runs one of `tools/`'s scripts with `args`, answering its output and whether it succeeded.
 fn tool(script: &str, args: &[&str]) -> (String, String, bool) {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
-    let ran = Command::new("sh").arg(root.join("tools").join(script)).args(args).output().unwrap();
+    let ran = program("sh").arg(root.join("tools").join(script)).args(args).output().unwrap();
     let text = |b: &[u8]| String::from_utf8_lossy(b).into_owned();
     (text(&ran.stdout), text(&ran.stderr), ran.status.success())
 }
@@ -174,7 +174,7 @@ fn what_a_release_asks_of_the_walk_passes_its_own_tests() {
     let mut tests = vec!["walked.test.mjs", "record.test.mjs"];
     tests.retain(|test| *test != "walked.test.mjs" || !crate::tools_lib::left_out_on_a_mac(test, why));
     let tests = tests.iter().map(|test| walk.join(test));
-    let ran = Command::new("node").arg("--test").args(tests).output().unwrap();
+    let ran = program("node").arg("--test").args(tests).output().unwrap();
     assert!(ran.status.success(), "{}", String::from_utf8_lossy(&ran.stdout));
 }
 

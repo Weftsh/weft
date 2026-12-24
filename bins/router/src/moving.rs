@@ -76,7 +76,15 @@ pub(crate) async fn answer(
                 match crate::hopped::connect(state, to, host, false).await {
                     Ok(connected) => return (crate::hopped::send_on(connected, host, request).await, false),
                     Err(why) if tokio::time::Instant::now() >= deadline => {
-                        eprintln!("{host}: the server it moved to did not answer: {why}");
+                        let (project, revision) = (&route.project, &route.revision);
+                        tracing::error!(
+                            host,
+                            project,
+                            revision,
+                            %to,
+                            error = why,
+                            "the server an app moved to did not answer"
+                        );
                         break;
                     }
                     Err(_) => {}
@@ -151,7 +159,7 @@ pub(crate) async fn challenge(state: &RouterState, to: IpAddr, host: &str, path:
     match crate::challenges::asked_there(state, to, host, path, false).await {
         Ok(answer) => answer,
         Err(why) => {
-            eprintln!("{host}: cannot pass a challenge on to the server it moved to: {why}");
+            tracing::error!(host, %to, error = why, "cannot pass a challenge on to the server an app moved to");
             text(StatusCode::BAD_GATEWAY, "The server this app moved to is not answering.")
         }
     }

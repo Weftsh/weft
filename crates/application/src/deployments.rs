@@ -38,6 +38,12 @@ pub enum DeployError {
          have it back, deploy the branch again, then promote that deployment"
     )]
     Gone(RevisionId),
+    #[error(
+        "{0} is the project's production branch, which has no preview to remove: what it deployed is production's"
+    )]
+    ProductionBranch(String),
+    #[error("the project never deployed the branch {0}, so it has no preview to remove")]
+    NeverDeployed(String),
     #[error("{0} is not a ready preview: only those are smoke-tested")]
     NotSmokeTested(RevisionId),
     #[error("production changed {ATTEMPTS} times while this was being applied: try again")]

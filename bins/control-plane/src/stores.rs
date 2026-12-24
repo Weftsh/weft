@@ -12,9 +12,9 @@ use weft_ports::{
     ChallengeStore, Clock, CloudStore, DeploymentStore, DiskWriteStore, DomainStore, EdgeStore, EnvStore,
     HygieneStore, IdempotencyStore, Ids, InstallKeyStore, InvitationStore, JobQueue, KeyedRevisions,
     KeyedServers, LogStore, MarketplaceStore, MetricStore, MoveStore, NetworkStore, ProjectStore,
-    ReferralStore, SealedValues, Sealer, ServerStore, ShareLinkStore, SpreadStore, SshInstallStore,
-    StorageStore, StripeEventStore, TellsOfRollout, TellsOfServers, TellsOfTakedowns, TellsOfUptime,
-    UploadStore, WebhookStore,
+    PublishedNameStore, ReferralStore, SealedValues, Sealer, ServerStore, ShareLinkStore, SpreadStore,
+    SshInstallStore, StorageStore, StripeEventStore, TellsOfRollout, TellsOfServers, TellsOfTakedowns,
+    TellsOfUptime, UploadStore, WebhookStore,
 };
 
 pub trait Stores:
@@ -35,6 +35,7 @@ pub trait Stores:
         + SpreadStore
         + EdgeStore
         + ChallengeStore
+        + PublishedNameStore
         + SealedValues
         + KeyedServers
         + InstallKeyStore

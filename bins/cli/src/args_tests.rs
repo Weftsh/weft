@@ -81,6 +81,7 @@ const OF_A_PROJECT: &[&str] = &[
     "logs.whole",
     "metrics.full",
     "metrics.get",
+    "previews.remove",
     "projects.rollback",
     "runs.create",
     "runs.get",

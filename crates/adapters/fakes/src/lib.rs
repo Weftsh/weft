@@ -56,6 +56,7 @@ mod moves;
 mod networks;
 mod object_store;
 mod projects;
+mod published_names;
 mod pull_requests;
 mod reads;
 mod referrals;

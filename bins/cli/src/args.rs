@@ -4,7 +4,7 @@
 use clap::{Parser, Subcommand};
 
 pub use crate::args_blobs::BlobsCommand;
-pub use crate::args_deployments::{DeployArgs, DeploymentsCommand, UploadsCommand};
+pub use crate::args_deployments::{DeployArgs, DeploymentsCommand, PreviewsCommand, UploadsCommand};
 pub use crate::args_firewall::FirewallCommand;
 pub use crate::args_jobs::JobsCommand;
 pub use crate::args_marketplace::MarketplaceCommand;
@@ -62,6 +62,9 @@ pub enum Command {
     /// List a project's deployments
     #[command(subcommand)]
     Deployments(DeploymentsCommand),
+    /// Remove a branch's preview
+    #[command(subcommand)]
+    Previews(PreviewsCommand),
     /// Point production at a ready deployment: one of production's without rebuilding while its server has its build; a
     /// preview built again first, with production's variables and key
     Promote {

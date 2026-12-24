@@ -11,6 +11,8 @@ mod projects;
 mod read;
 #[path = "database_trips_relay_tests.rs"]
 mod relay;
+#[path = "database_trips_routes_tests.rs"]
+mod routes;
 #[path = "database_trips_servers_tests.rs"]
 mod servers;
 #[path = "database_trips_teams_tests.rs"]

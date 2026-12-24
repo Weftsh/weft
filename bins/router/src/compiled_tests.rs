@@ -22,6 +22,7 @@ fn routed<const N: usize>(data: &Path, state: &RouterState, revisions: [&str; N]
             moving: None,
             spread_from: None,
             servers: Vec::new(),
+            published: Vec::new(),
         }
     });
     let table = json!({ "routes": routes.as_slice() }).to_string();

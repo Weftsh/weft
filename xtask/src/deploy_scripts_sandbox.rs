@@ -1,5 +1,6 @@
 //! Shared install.sh harness for deploy script tests: a temp tree, PATH shims, and a health server.
 
+use crate::test_programs::program;
 use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::os::unix::fs::PermissionsExt;
@@ -166,7 +167,7 @@ impl Sandbox {
     pub(super) fn run_install(&self, health_url: &str, commit: &str) -> Output {
         let script = repo_root().join(".github/deploy/install.sh");
         let path_env = format!("{}:{}", self.shim_bin.display(), std::env::var("PATH").unwrap_or_default());
-        let mut cmd = Command::new("bash");
+        let mut cmd = program("bash");
         cmd.arg(&script)
             .arg(&self.stage)
             .arg(commit)

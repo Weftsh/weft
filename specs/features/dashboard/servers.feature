@@ -150,12 +150,33 @@ Feature: The dashboard: a team's servers
     And the API lists "srv_undrained" as "online"
     And the server "srv_undrained" is "online"
 
+  Scenario: While a drain is being stopped, its button is named by the words it shows
+    Given a server "srv_drainless" with 64 MB has called in
+    And the team drained "srv_drainless"
+    When I open the servers signed in as "octocat"
+    And I press "Stop draining" on "srv_drainless", and Weft takes its time
+    Then the button says "Stopping…" while Weft works
+    And axe finds nothing wrong at desktop and phone widths
+    And the name of the button that says "Stopping…" holds "srv_drainless" too
+    When Weft answers
+    Then I see "srv_drainless takes apps again. The apps already moved off it stay moved."
+
   Scenario: Diagnose saves what Weft knows of a server as a file for support, with nothing secret in it
     Given a server "srv_diagnosed" with 256 MB has called in
     When I open the servers signed in as "octocat"
     And I diagnose "srv_diagnosed"
     Then a file named for "srv_diagnosed" and the day is saved, holding the API's diagnosis of it and no token
     And the server "srv_diagnosed" says the file was saved, to send to support, and that nothing in it is secret
+
+  Scenario: While a server is diagnosed, its button is named by the words it shows
+    Given a server "srv_examined" with 64 MB has called in
+    When I open the servers signed in as "octocat"
+    And I press "Diagnose" on "srv_examined", and Weft takes its time
+    Then the button says "Diagnosing…" while Weft works
+    And axe finds nothing wrong at desktop and phone widths
+    And the name of the button that says "Diagnosing…" holds "srv_examined" too
+    When Weft answers
+    Then the server "srv_examined" says the file was saved, to send to support, and that nothing in it is secret
 
   Scenario: A list slower than the page reads it again is shown when it comes, and the page says why it waits
     Given a server "srv_late" with 256 MB has called in
@@ -199,6 +220,8 @@ Feature: The dashboard: a team's servers
     Then I am not told "This list is" old
     And the server "srv_stale" says how long ago it "last called"
     And that server says how long ago it "connected"
+    # Only a server at work has a timer: this one from the press of the button.
+    When I install Weft on that server over SSH
     Given the "servers list" is slow to come
     When 6 seconds pass
     And the page asks for the "servers list"

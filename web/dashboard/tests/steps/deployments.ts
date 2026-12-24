@@ -33,6 +33,19 @@ Given("{string} has two ready deployments of {string}", async ({ request }, name
   }
 });
 
+Given("{string} has a ready deployment of {string}", async ({ request }, name: string, branch: string) => {
+  await asOperator(request, "POST", `/v1/projects/${name}/deployments`, { branch });
+  await buildEverything(request);
+});
+
+When("the preview of {string} in {string} is removed", async ({ request }, branch: string, name: string) => {
+  await asOperator(request, "POST", `/v1/projects/${name}/previews/remove`, { branch });
+});
+
+When("I load the page again", async ({ page }) => {
+  await page.reload();
+});
+
 Given(
   "the newest deployment of {string}, of the branch {string}, failed",
   async ({ request }, name: string, branch: string) => {
@@ -212,8 +225,20 @@ Then("the newest deployment shows production's address", async ({ page }) => {
   await expect(newest(page).getByRole("link", { name: /Open · .+ production/ })).toBeVisible();
 });
 
+Then("the newest deployment shows the address of its preview", async ({ page }) => {
+  await expect(
+    newest(page)
+      .getByRole("link")
+      .filter({ hasText: /--.+ ↗/ }),
+  ).toHaveCount(1);
+});
+
 Then("the newest deployment shows no address", async ({ page }) => {
   await expect(newest(page).getByRole("link").filter({ hasText: "↗" })).toHaveCount(0);
+});
+
+Then("the deployment before the newest shows production's address", async ({ page }) => {
+  await expect(beforeNewest(page).getByRole("link", { name: /Open · .+ production/ })).toBeVisible();
 });
 
 Then("the deployment before the newest shows no address", async ({ page }) => {

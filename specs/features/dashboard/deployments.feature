@@ -147,6 +147,17 @@ Feature: The dashboard: a project's deployments
     And the newest deployment shows production's address
     And the deployment before the newest shows no address
 
+  Scenario: A preview that was removed offers no address, and production keeps its own
+    Given the team has a project "peek" from "acme/peek"
+    And "peek" has a ready deployment of "main"
+    And "peek" has a ready deployment of "feature/login"
+    When I open the project "peek" signed in as "octocat"
+    Then the newest deployment shows the address of its preview
+    When the preview of "feature/login" in "peek" is removed
+    And I load the page again
+    Then the newest deployment shows no address
+    And the deployment before the newest shows production's address
+
   Scenario: Moving production waits for a person when a browser agent asks
     Given the team has a project "kiosk" from "acme/kiosk"
     And "kiosk" has two ready deployments of "main"

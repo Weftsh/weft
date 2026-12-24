@@ -47,7 +47,7 @@ impl KeptImages {
     /// were kept. It writes, and may look the folder over: never on a thread that answers requests.
     pub(crate) fn keep(&self, folder: &Path, file: &Path, bytes: &[u8]) -> bool {
         if let Err(error) = whole::write(file, bytes) {
-            eprintln!("cannot keep an image in {}: {error}", file.display());
+            tracing::warn!(path = %file.display(), %error, "cannot keep an image");
             return false;
         }
         let mut since = self.since.lock().unwrap_or_else(PoisonError::into_inner);

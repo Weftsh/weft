@@ -88,6 +88,7 @@ Made from `Operation::effect` in this crate's catalog: after changing one, run `
 | `get_build_log` | yes | no | yes | yes |
 | `promote_deployment` | no | yes | yes | yes |
 | `rollback` | no | yes | no | yes |
+| `remove_preview` | no | yes | yes | no |
 | `list_env` | yes | no | yes | no |
 | `set_env` | no | yes | no | yes |
 | `unset_env` | no | yes | yes | yes |

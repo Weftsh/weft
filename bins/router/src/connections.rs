@@ -81,9 +81,10 @@ pub(crate) fn let_in(state: &RouterState, peer: IpAddr) -> Option<Place> {
     let mut said = connections.said.lock().unwrap_or_else(PoisonError::into_inner);
     if said.is_none_or(|last| last.plus(SAID_EVERY) <= now) {
         *said = Some(now);
-        eprintln!(
-            "weft router closed a connection from {peer}: it holds {} open already, as many as one address may",
-            connections.most
+        tracing::warn!(
+            %peer,
+            most = connections.most,
+            "closed a connection from an address that holds as many open as one may"
         );
     }
     None
