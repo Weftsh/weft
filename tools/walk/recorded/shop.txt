@@ -1,0 +1,602 @@
+# A Node server in production
+
+== a server with variables set before its first deploy goes live with them
+$ weft projects create store --repo acme/store
+  Created store
+    repo    acme/store
+    root    (the repository's root)
+    branch  main
+    url     https://store-<scope>.weft.localhost
+    previews  on
+    auto-deploy  on
+    worker-only  off
+    freeze  previews after 15 idle minutes (default); production stays on (default)
+    build   (the repository's or its framework's)
+  = 0
+$ weft env set store GREETING hello
+  Set GREETING for production and preview on store.
+  It applies from the next deploy.
+  = 0
+$ weft env set store CRON_SECRET the-cron-secret
+  Set CRON_SECRET for production and preview on store.
+  It applies from the next deploy.
+  = 0
+$ weft --json deploy store
+  {
+   "id": "rev_<id>",
+   "branch": "main",
+   "status": "building",
+   "production": false,
+   "url": "https://main--store-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy main",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+$ weft --json projects get store
+  {
+   "id": "prj_<id>",
+   "name": "store",
+   "repo": "acme/store",
+   "production_branch": "main",
+   "branch_previews_enabled": true,
+   "auto_deploy": true,
+   "url": "https://store-<scope>.weft.localhost",
+   "freeze": {
+    "previews": "default",
+    "production": "default",
+    "previews_after_minutes": 15,
+    "default_previews_after_minutes": 15
+   },
+   "created_at": <ms>,
+   "production": {
+    "id": "rev_<id>",
+    "branch": "main",
+    "commit": "<hash>",
+    "commit_title": "v1",
+    "status": "ready",
+    "running": {
+     "site": {
+      "kind": "server",
+      "command": "npm run start",
+      "framework": "node"
+     },
+     "toolchain": {
+      "node": "22.24.0"
+     },
+     "crons": [
+      {
+       "path": "/api/tick",
+       "schedule": "* * * * *"
+      }
+     ]
+    },
+    "production": true,
+    "url": "https://store-<scope>.weft.localhost",
+    "created_at": <ms>,
+    "timeline": {
+     "kind": "deploy",
+     "title": "Deploy main",
+     "steps": [
+      {
+       "id": "clone",
+       "name": "Clone",
+       "state": "complete"
+      },
+      {
+       "id": "build",
+       "name": "Build",
+       "state": "complete"
+      },
+      {
+       "id": "health",
+       "name": "Health check",
+       "state": "complete"
+      },
+      {
+       "id": "cutover",
+       "name": "Cutover",
+       "state": "complete"
+      }
+     ],
+     "started_at": <ms>,
+     "current_index": 3
+    }
+   }
+  }
+  = 0
+> GET http://store-<scope>.weft.localhost/cart?a=1&b=two
+>   (to 127.0.0.1:8080)
+< 200
+<   content-type: text/plain
+  store v1 greeting=hello path=/cart?a=1&b=two
+-> ok       a server with variables set before its first deploy goes live with them
+
+== the app sees the request as it was sent: its host, scheme, the visitor's address and what it accepts; never a made-up identity
+> GET http://store-<scope>.weft.localhost/headers
+>   (to 127.0.0.1:8080)
+>   x-forwarded-for: 203.0.113.7
+>   x-weft-identity: forged
+>   x-weft-caller: forged
+>   x-custom: kept
+>   accept-language: sv
+< 200
+<   content-type: text/plain
+<   set-cookie: a=1; Path=/ ;; b=2; Path=/
+<   x-app: store
+  {
+   "host": "store-<scope>.weft.localhost",
+   "x-custom": "kept",
+   "accept-language": "sv",
+   "x-forwarded-for": "127.0.0.1",
+   "x-vercel-forwarded-for": "127.0.0.1",
+   "x-real-ip": "127.0.0.1",
+   "x-forwarded-host": "store-<scope>.weft.localhost",
+   "x-forwarded-proto": "http",
+   "x-forwarded-port": "80"
+  }
+the app saw {
+ "host": "store-<scope>.weft.localhost",
+ "x-custom": "kept",
+ "accept-language": "sv",
+ "x-forwarded-for": "127.0.0.1",
+ "x-vercel-forwarded-for": "127.0.0.1",
+ "x-real-ip": "127.0.0.1",
+ "x-forwarded-host": "store-<scope>.weft.localhost",
+ "x-forwarded-proto": "http",
+ "x-forwarded-port": "80"
+}
+> GET http://store-<scope>.weft.localhost/headers
+>   (to 127.0.0.1:8080, from 127.0.0.9)
+>   x-forwarded-for: 203.0.113.7
+>   x-forwarded-proto: https
+< 200
+<   content-type: text/plain
+<   set-cookie: a=1; Path=/ ;; b=2; Path=/
+<   x-app: store
+  {
+   "host": "store-<scope>.weft.localhost",
+   "x-forwarded-for": "203.0.113.7",
+   "x-vercel-forwarded-for": "203.0.113.7",
+   "x-real-ip": "203.0.113.7",
+   "x-forwarded-host": "store-<scope>.weft.localhost",
+   "x-forwarded-proto": "http",
+   "x-forwarded-port": "80"
+  }
+x-forwarded-proto https, from that proxy, reaches the app as http
+-> ok       the app sees the request as it was sent: its host, scheme, the visitor's address and what it accepts; never a made-up identity
+
+== the app's own statuses and methods pass through
+> GET http://store-<scope>.weft.localhost/teapot
+>   (to 127.0.0.1:8080)
+< 418
+<   content-type: text/plain
+  short and stout
+> HEAD http://store-<scope>.weft.localhost/cart
+>   (to 127.0.0.1:8080)
+< 200
+<   content-type: text/plain
+> PUT http://store-<scope>.weft.localhost/items/1
+>   (to 127.0.0.1:8080)
+>   content-type: application/json
+>
+> {"n":1}
+< 200
+<   content-type: text/plain
+  {
+   "method": "PUT",
+   "bytes": 7,
+   "sha256": "<hash>",
+   "type": "application/json"
+  }
+> PATCH http://store-<scope>.weft.localhost/items/1
+>   (to 127.0.0.1:8080)
+>   content-type: application/json
+>
+> {"n":1}
+< 200
+<   content-type: text/plain
+  {
+   "method": "PATCH",
+   "bytes": 7,
+   "sha256": "<hash>",
+   "type": "application/json"
+  }
+> DELETE http://store-<scope>.weft.localhost/items/1
+>   (to 127.0.0.1:8080)
+>   content-type: application/json
+>
+> {"n":1}
+< 200
+<   content-type: text/plain
+  {
+   "method": "DELETE",
+   "bytes": 7,
+   "sha256": "<hash>",
+   "type": "application/json"
+  }
+> POST http://store-<scope>.weft.localhost/items/1
+>   (to 127.0.0.1:8080)
+>   content-type: application/json
+>
+> {"n":1}
+< 200
+<   content-type: text/plain
+  {
+   "method": "POST",
+   "bytes": 7,
+   "sha256": "<hash>",
+   "type": "application/json"
+  }
+-> ok       the app's own statuses and methods pass through
+
+== a 24 MB upload reaches the app whole, sent in pieces with no length
+> POST http://store-<scope>.weft.localhost/upload
+>   (to 127.0.0.1:8080)
+>   content-type: application/octet-stream
+>
+> (a body, 25165824 bytes)
+< 200
+<   content-type: text/plain
+  {
+   "method": "POST",
+   "bytes": 25165824,
+   "sha256": "<hash>",
+   "type": "application/octet-stream"
+  }
+-> ok       a 24 MB upload reaches the app whole, sent in pieces with no length
+
+== a long answer arrives as it is written, not held until its end
+> GET http://store-<scope>.weft.localhost/stream
+>   (to 127.0.0.1:8080)
+< 200
+<   content-type: text/event-stream
+  data: 1
+
+  data: 2
+
+  data: 3
+
+  data: 4
+
+  data: 5
+
+  data: 6
+-> ok       a long answer arrives as it is written, not held until its end
+
+== a 32 MB download arrives whole
+> GET http://store-<scope>.weft.localhost/big
+>   (to 127.0.0.1:8080)
+< 200
+<   content-type: application/octet-stream
+  (in short) 33554432 bytes
+-> ok       a 32 MB download arrives whole
+
+== a WebSocket opens through the router and carries messages both ways
+$ node tools/e2e/ws.mjs store-<scope>.weft.localhost /live ping 'and again'
+  HTTP/1.1 101 Switching Protocols (accept checks out)
+  heard: store heard: ping
+  heard: store heard: and again
+  = 0
+-> ok       a WebSocket opens through the router and carries messages both ways
+
+== the logs hold what the app printed, the build's output with the deployment, and no secret
+> GET http://store-<scope>.weft.localhost/leak
+>   (to 127.0.0.1:8080)
+< 200
+<   content-type: text/plain
+  said it
+logs: web rev_<id>  the password is [redacted]
+logs: web rev_<id>  GET /cart?a=1&b=two
+logs: web rev_<id>  socket opened at /live
+$ weft deployments logs store rev_<id>
+  <clock>  weft:progress step=clone
+  <clock>  weft:progress step=clone done
+  <clock>  weft:progress step=build
+  <clock>  Node 22.<n>, <fetched or kept>
+  <clock>  started from nothing: no build of this project has kept anything yet
+  <clock>  $ npm install
+  <clock>  
+  <clock>  up to date, audited 1 package in <a while>
+  <clock>  
+  <clock>  found 0 vulnerabilities
+  <clock>  weft:progress step=build done
+  <clock>  weft:progress step=health sub=Waiting on <port>
+  <clock>  weft:progress step=health sub=Waiting on <port> retry=1 reason=not listening yet
+  <clock>  weft:progress step=health done
+  <clock>  weft:progress step=cutover
+  <clock>  weft:progress step=cutover done
+  = 0
+$ weft deployments logs store rev_nothere
+  error: no deployment rev_nothere in this project
+  = 5
+-> ok       the logs hold what the app printed, the build's output with the deployment, and no secret
+
+== weft logs --whole reads every line its server keeps, by a link only that project's router answers
+> GET http://store-<scope>.weft.localhost/.weft/logs?grant=<value>
+>   (to 127.0.0.1:8080)
+< 404
+<   content-type: text/plain; charset=utf-8
+  No such log here.
+-> ok       weft logs --whole reads every line its server keeps, by a link only that project's router answers
+
+== weft logs --follow prints new lines as they come
+weft logs store --follow printed GET /followed as it came
+-> ok       weft logs --follow prints new lines as they come
+
+== a background job is delivered to the app with its own key, and one that fails is tried again, then dead
+$ weft jobs enqueue store --path /api/email --payload '{"to":"ada"}'
+  Queued bgj_<id>: store's production gets POST /api/email as soon as its server takes it, and again until it answers 2xx, 5 times at most.
+  = 0
+$ weft jobs enqueue store --path /api/fail --attempts 2
+  Queued bgj_<id>: store's production gets POST /api/fail as soon as its server takes it, and again until it answers 2xx, 2 times at most.
+  = 0
+$ weft jobs enqueue store --path /api/later --delay 8
+  Queued bgj_<id>: store's production gets POST /api/later in <a while>, and again until it answers 2xx, 5 times at most.
+  = 0
+$ weft jobs enqueue store --path not-a-path
+  error: a job's path starts with `/`, as `/api/email` does
+  = 3
+/api/email: done, ? deliveries
+/api/fail: dead, ? deliveries
+/api/later: done, ? deliveries
+the app: web rev_<id>  job attempt 1 as weft-jobs/1.0 with its own key
+the app: web rev_<id>  job attempt 2 as weft-jobs/1.0 with its own key
+-> ok       a background job is delivered to the app with its own key, and one that fails is tried again, then dead
+
+== as many as want an app get replicas of it: thirty slow requests at once are all answered, by more than one process
+30 answered 200; more than one process answered
+-> ok       as many as want an app get replicas of it: thirty slow requests at once are all answered, by more than one process
+
+== weft run runs a command once with the app's variables, and ends with its exit code
+$ weft run store 'echo "greeting is $GREETING"; pwd; ls; exit 7'
+  $ echo "greeting is $GREETING"; pwd; ls; exit 7
+  greeting is hello
+  /weft/build
+  package-lock.json
+  package.json
+  server.js
+  vercel.json
+  = 7
+$ weft run store 'echo "password $DATABASE_PASSWORD"'
+  $ echo "password $DATABASE_PASSWORD"
+  password [redacted]
+  = 0
+$ weft --json run store 'echo detached' --detach
+  {
+   "id": "run_<id>",
+   "project": "store",
+   "deployment": "rev_<id>",
+   "environment": "production",
+   "command": "echo detached",
+   "server": "srv_a",
+   "state": "queued",
+   "created_at": <ms>
+  }
+  = 0
+$ weft runs get store run_<id>
+  run_<id> succeeded
+  `echo detached` against rev_<id> on srv_a
+  $ echo detached
+  detached
+  = 0
+-> ok       weft run runs a command once with the app's variables, and ends with its exit code
+
+== a cron calls the app each minute as Vercel's does, with the project's CRON_SECRET
+cron: cron    rev_<id>  GET /api/tick answered 200 in <n> ms
+one of the app's replicas: web rev_<id>  tick as vercel-cron/1.0 authorization right
+-> ok       a cron calls the app each minute as Vercel's does, with the project's CRON_SECRET
+
+== metrics count its requests, and --full reads its busiest routes and slowest requests from its server
+over 60 requests and 32 MB counted
+weft metrics store --full names /slow
+-> ok       metrics count its requests, and --full reads its busiest routes and slowest requests from its server
+
+== uptime says production is up once it has been checked
+weft uptime store: up
+-> ok       uptime says production is up once it has been checked
+
+== an app's own key queues its jobs and does nothing else, and once rotated the old one is refused
+> GET http://store-<scope>.weft.localhost/key
+>   (to 127.0.0.1:8080)
+< 200
+<   content-type: text/plain
+  wak1.<key>
+> POST http://127.0.0.1:4700/v1/projects/store/jobs
+>   (as the app)
+>   authorization: Bearer <the token of the app>
+>   content-type: application/json
+>
+> {"path":"/api/own"}
+< 200
+<   cache-control: no-store
+<   content-type: application/json
+<   server-timing: total;dur=24.8, db;dur=17.4;desc="9 statements"
+<   x-content-type-options: nosniff
+  {
+   "id": "bgj_<id>",
+   "path": "/api/own",
+   "state": "waiting",
+   "size": 0,
+   "attempts": 0,
+   "max_attempts": 5,
+   "created_at": <ms>,
+   "due": <ms>
+  }
+> POST http://127.0.0.1:4700/v1/projects/shop/jobs
+>   (as the app)
+>   authorization: Bearer <the token of the app>
+>   content-type: application/json
+>
+> {"path":"/x"}
+< 403
+<   cache-control: no-store
+<   content-type: application/json
+<   server-timing: total;dur=20.2, db;dur=7.2;desc="3 statements"
+<   x-content-type-options: nosniff
+  {
+   "code": "forbidden",
+   "message": "an app's key (WEFT_TOKEN) is store's: it may not act for another project"
+  }
+> POST http://127.0.0.1:4700/v1/projects/store/deployments
+>   (as the app)
+>   authorization: Bearer <the token of the app>
+>   content-type: application/json
+>
+> {}
+< 403
+<   cache-control: no-store
+<   content-type: application/json
+<   server-timing: total;dur=9.2, db;dur=1.8;desc="3 statements"
+<   x-content-type-options: nosniff
+  {
+   "code": "forbidden",
+   "message": "an app's key (WEFT_TOKEN) may only queue background jobs and keep blobs for its own project"
+  }
+> GET http://127.0.0.1:4700/v1/projects/store/env/values/production
+>   (as the app)
+>   authorization: Bearer <the token of the app>
+< 403
+<   cache-control: no-store
+<   content-type: application/json
+<   server-timing: total;dur=7.2, db;dur=3.1;desc="3 statements"
+<   x-content-type-options: nosniff
+  {
+   "code": "forbidden",
+   "message": "an app's key (WEFT_TOKEN) may only queue background jobs and keep blobs for its own project"
+  }
+> GET http://127.0.0.1:4700/v1/projects
+>   (as the app)
+>   authorization: Bearer <the token of the app>
+< 403
+<   cache-control: no-store
+<   content-type: application/json
+<   server-timing: total;dur=27.5, db;dur=25.9;desc="3 statements"
+<   x-content-type-options: nosniff
+  {
+   "code": "forbidden",
+   "message": "an app's key (WEFT_TOKEN) may only queue background jobs and keep blobs for its own project"
+  }
+$ weft app-key show store
+  store's production key (WEFT_TOKEN) was never rotated. Production holds the key now in use.
+  = 0
+$ weft app-key rotate store
+  store's production key (WEFT_TOKEN) was rotated: the old key is refused from now on. Jobs already queued are still delivered.
+  Deploying production again (rev_<id>, main at <hash>) so its app is given the new key: https://store-<scope>.weft.localhost
+  = 0
+> POST http://127.0.0.1:4700/v1/projects/store/jobs
+>   (as the app with its old key)
+>   authorization: Bearer <the token of the app with its old key>
+>   content-type: application/json
+>
+> {"path":"/api/own"}
+< 401
+<   cache-control: no-store
+<   content-type: application/json
+<   x-content-type-options: nosniff
+  {
+   "code": "unauthorized",
+   "message": "store's production key (WEFT_TOKEN) was rotated, so this one is refused: production's app is given the new one as it is deployed again"
+  }
+> POST http://127.0.0.1:4700/v1/projects/store/jobs
+>   (as the app with its new key)
+>   authorization: Bearer <the token of the app with its new key>
+>   content-type: application/json
+>
+> {"path":"/api/own"}
+< 200
+<   cache-control: no-store
+<   content-type: application/json
+<   server-timing: total;dur=7.3, db;dur=5.1;desc="9 statements"
+<   x-content-type-options: nosniff
+  {
+   "id": "bgj_<id>",
+   "path": "/api/own",
+   "state": "waiting",
+   "size": 0,
+   "attempts": 0,
+   "max_attempts": 5,
+   "created_at": <ms>,
+   "due": <ms>
+  }
+-> ok       an app's own key queues its jobs and does nothing else, and once rotated the old one is refused
+
+== the activity log says who changed what
+-> ok       the activity log says who changed what
+
+== a new version takes over without dropping a request
+$ weft --json deploy store
+  {
+   "id": "rev_<id>",
+   "branch": "main",
+   "status": "building",
+   "production": false,
+   "url": "https://main--store-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy main",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+> GET http://store-<scope>.weft.localhost/
+>   (to 127.0.0.1:8080)
+< 200
+<   content-type: text/plain
+  store v2 greeting=hello path=/
+every request sent through the change was answered 200
+-> ok       a new version takes over without dropping a request

@@ -320,7 +320,7 @@ pub(crate) fn plan_for(changed: &[String], packages: &[Package]) -> Plan {
 }
 
 /// The package whose directory holds `file`; the deepest one wins, so nested crates are told apart.
-fn owner<'a>(file: &str, packages: &'a [Package]) -> Option<&'a str> {
+pub(crate) fn owner<'a>(file: &str, packages: &'a [Package]) -> Option<&'a str> {
     packages
         .iter()
         .filter(|p| !p.dir.is_empty() && file.starts_with(&format!("{}/", p.dir)))

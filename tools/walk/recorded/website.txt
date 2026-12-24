@@ -1,0 +1,1410 @@
+# weft.sh, the marketing site
+
+== every page answers, and what programs read is there
+> GET http://127.0.0.1:<port>/
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) a page titled "Weft: Vercel simplicity on your own servers", its heading "Vercel simplicity.On your own servers."
+> GET http://127.0.0.1:<port>/docs
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) a page titled "Docs: using Weft and running it yourself · Weft", its heading "Docs"
+> GET http://127.0.0.1:<port>/docs/guide
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) a page titled "The Weft guide: servers, deploys, previews and more · Weft", its heading "The Weft guide"
+> GET http://127.0.0.1:<port>/docs/self-hosting
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) a page titled "Self-hosting Weft: the whole platform on your servers · Weft", its heading "Self-hosting Weft"
+> GET http://127.0.0.1:<port>/marketplace
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) a page titled "Marketplace: services for the servers you own · Weft", its heading "Services for the servers you own"
+> GET http://127.0.0.1:<port>/marketplace/actions-runner
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) a page titled "GitHub Actions runner · Weft Marketplace", its heading "GitHub Actions runner"
+> GET http://127.0.0.1:<port>/marketplace/authentik
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) a page titled "Authentik · Weft Marketplace", its heading "Authentik"
+> GET http://127.0.0.1:<port>/marketplace/garage
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) a page titled "Garage · Weft Marketplace", its heading "Garage"
+> GET http://127.0.0.1:<port>/marketplace/glitchtip
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) a page titled "GlitchTip · Weft Marketplace", its heading "GlitchTip"
+> GET http://127.0.0.1:<port>/marketplace/gotenberg
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) a page titled "Gotenberg · Weft Marketplace", its heading "Gotenberg"
+> GET http://127.0.0.1:<port>/marketplace/inngest
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) a page titled "Inngest · Weft Marketplace", its heading "Inngest"
+> GET http://127.0.0.1:<port>/marketplace/lago
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) a page titled "Lago · Weft Marketplace", its heading "Lago"
+> GET http://127.0.0.1:<port>/marketplace/listmonk
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) a page titled "Listmonk · Weft Marketplace", its heading "Listmonk"
+> GET http://127.0.0.1:<port>/marketplace/logto
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) a page titled "Logto · Weft Marketplace", its heading "Logto"
+> GET http://127.0.0.1:<port>/marketplace/meilisearch
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) a page titled "Meilisearch · Weft Marketplace", its heading "Meilisearch"
+> GET http://127.0.0.1:<port>/marketplace/n8n
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) a page titled "n8n · Weft Marketplace", its heading "n8n"
+> GET http://127.0.0.1:<port>/marketplace/neon
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) a page titled "Self-Hosted Neon · Weft Marketplace", its heading "Self-Hosted Neon"
+> GET http://127.0.0.1:<port>/marketplace/plausible-ce
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) a page titled "Plausible CE · Weft Marketplace", its heading "Plausible CE"
+> GET http://127.0.0.1:<port>/marketplace/seaweedfs
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) a page titled "SeaweedFS · Weft Marketplace", its heading "SeaweedFS"
+> GET http://127.0.0.1:<port>/marketplace/soketi
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) a page titled "Soketi · Weft Marketplace", its heading "Soketi"
+> GET http://127.0.0.1:<port>/marketplace/svix
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) a page titled "Svix · Weft Marketplace", its heading "Svix"
+> GET http://127.0.0.1:<port>/marketplace/trigger-dev
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) a page titled "Trigger.dev · Weft Marketplace", its heading "Trigger.dev"
+> GET http://127.0.0.1:<port>/marketplace/typesense
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) a page titled "Typesense · Weft Marketplace", its heading "Typesense"
+> GET http://127.0.0.1:<port>/marketplace/umami
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) a page titled "Umami · Weft Marketplace", its heading "Umami"
+> GET http://127.0.0.1:<port>/marketplace/uptime-kuma
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) a page titled "Uptime Kuma · Weft Marketplace", its heading "Uptime Kuma"
+> GET http://127.0.0.1:<port>/marketplace/valkey
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) a page titled "Valkey · Weft Marketplace", its heading "Valkey"
+> GET http://127.0.0.1:<port>/move-from-vercel
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) a page titled "Move from Vercel to your own servers · Weft", its heading "Keep your code. Keep your vercel.json. Move to servers you own."
+> GET http://127.0.0.1:<port>/pricing
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) a page titled "Pricing: pay your cloud, not a markup · Weft", its heading "Pay your cloud. Not a markup."
+> GET http://127.0.0.1:<port>/server-hygiene
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) a page titled "Server hygiene &amp; patch status · Weft", its heading "Is your server patched? Weft reads its files and tells you."
+> GET http://127.0.0.1:<port>/starter
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) a page titled "Nx monorepo starter for Weft · Weft", its heading "Web, API and worker. One repository."
+> GET http://127.0.0.1:<port>/tools
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) a page titled "Tools: calculators and agent APIs · Weft", its heading "Size your server. Check your vercel.json."
+> GET http://127.0.0.1:<port>/tools/badge
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) a page titled "Deployed with Weft badge · Weft", its heading "Deployed with Weft"
+> GET http://127.0.0.1:<port>/tools/compose-to-weft
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) a page titled "What your compose file becomes · Weft", its heading "What your compose file becomes on Weft"
+> GET http://127.0.0.1:<port>/tools/cron-healthcheck
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) a page titled "See when a cron will run · Weft", its heading "See when a cron will run"
+> GET http://127.0.0.1:<port>/tools/domain-check
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) a page titled "Custom domain / SSL / CAA readiness · Weft", its heading "Custom domain / SSL / CAA"
+> GET http://127.0.0.1:<port>/tools/env-linter
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) a page titled "Check a .env file, then set it on Weft · Weft", its heading "Check a .env file, then set it on Weft"
+> GET http://127.0.0.1:<port>/tools/nextjs-dockerfile
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) a page titled "Next.js standalone Dockerfile · Weft", its heading "Next.js standalone Dockerfile"
+> GET http://127.0.0.1:<port>/tools/paas-bill-calculator
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) a page titled "Railway, Render and Heroku against your own server · Weft", its heading "What the same apps cost on your own server"
+> GET http://127.0.0.1:<port>/tools/vercel-calculator
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) a page titled "Vercel bill → Weft savings calculator · Weft", its heading "Vercel bill → Weft"
+> GET http://127.0.0.1:<port>/tools/vercel-json-check
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) a page titled "vercel.json compatibility checker · Weft", its heading "vercel.json compatibility"
+> GET http://127.0.0.1:<port>/tools/vps-size
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) a page titled "VPS sizing calculator · Weft", its heading "VPS sizing"
+> GET http://127.0.0.1:<port>/llms.txt
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/plain; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) # Weft Deploy
+> GET http://127.0.0.1:<port>/badge.svg
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: image/svg+xml
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) image/svg+xml
+> GET http://127.0.0.1:<port>/robots.txt
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/plain; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) User-agent: *
+> GET http://127.0.0.1:<port>/sitemap-index.xml
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: application/xml
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) <?xml version="1.0" encoding="UTF-8"?><sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><sitemap><loc>https://weft.sh/sitemap-0.xml</loc></sitemap></sitemapindex>
+> GET http://127.0.0.1:<port>/og.png
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: application/octet-stream
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) application/octet-stream
+> GET http://127.0.0.1:<port>/r/abc123
+< 302
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   location: /?ref=abc123
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+-> ok       every page answers, and what programs read is there
+
+== every page looks right at 1280 and 375: no console error, no failed request, nothing scrolling sideways
+-> ok       every page looks right at 1280 and 375: no console error, no failed request, nothing scrolling sideways
+
+== the tools work in the browser: savings, a vercel.json, a server's size, a domain, a Dockerfile, the badge
+#calc-savings: $31.00 less a month $372.00 a year, 51.67% less Copy share link Download PNG receipt
+#weft-total: $29.00
+#vj-grade: A
+#stack-total: $29 / month
+#dc-dns: Type CNAME Name www Zone acme.io Value <project>-<scope>.weft.localhost Note The address your production answers at on Weft, which stays when production moves to another server. Add the domain to the project and weft domains list <project> prints this record with that address in it.
+#df-dockerfile: # syntax=docker/dockerfile:1 # Generated for Weft (FSL-1.1-ALv2). Listens on PORT; Weft injects it. FROM node:22-alpine AS deps WORKDIR /app COPY package.json package-lock.json* ./ RUN npm ci FROM node:22-alpine AS builder WORKDIR /app COPY --from=deps /app/node_modules ./node_modules COPY . . ENV NEXT_TELEMETRY_DISABLED=1 # Requires next.config output: 'standalone' (snippet below). RUN npm run bu
+-> ok       the tools work in the browser: savings, a vercel.json, a server's size, a domain, a Dockerfile, the badge
+
+== the marketplace page is one list, a line for each service under what it is for, each leading to its own page and nothing else there to press, on a desktop and a phone
+1280: Database: neon
+1280: Auth: logto authentik
+1280: Cache & Queues: valkey
+1280: Object Storage: garage seaweedfs
+1280: Billing: lago
+1280: Webhooks: svix
+1280: Analytics: umami plausible-ce
+1280: Errors & Uptime: glitchtip uptime-kuma
+1280: Search: meilisearch typesense
+1280: Jobs & Workflows: n8n inngest trigger-dev
+1280: Realtime & Utilities: soketi listmonk gotenberg
+1280: CI Runners: actions-runner
+375: Database: neon
+375: Auth: logto authentik
+375: Cache & Queues: valkey
+375: Object Storage: garage seaweedfs
+375: Billing: lago
+375: Webhooks: svix
+375: Analytics: umami plausible-ce
+375: Errors & Uptime: glitchtip uptime-kuma
+375: Search: meilisearch typesense
+375: Jobs & Workflows: n8n inngest trigger-dev
+375: Realtime & Utilities: soketi listmonk gotenberg
+375: CI Runners: actions-runner
+-> ok       the marketplace page is one list, a line for each service under what it is for, each leading to its own page and nothing else there to press, on a desktop and a phone
+
+== every button of the tools' pages, by mouse and by keyboard: what it asks, shows, copies and saves
+/tools/badge
+  "Copy"
+    copies [![Deployed with Weft](https://weft.sh/badge.svg)](https://weft.sh)
+    and the same by keyboard
+  "Copy" (2)
+    copies <a href="https://weft.sh"><img src="https://weft.sh/badge.svg" alt="Deployed with Weft" width="148" height="28" /></a>
+    and the same by keyboard
+/tools/compose-to-weft
+  "Copy Dockerfile.worker"
+    copies CMD ["npm", "run", "worker"]
+    and the same by keyboard
+  "Copy the commands"
+    copies weft projects create api --repo owner/repo && weft projects create worker --repo owner/repo --dockerfile Dockerfile.worker && weft projects update worker --worker-only on && weft networks create api-net && weft networks add api-net api worker && weft env set api NODE_ENV production && weft env set worker API_URL http://api.internal && weft env set api DATABASE_URL && weft env set worker DATABASE_URL && weft deploy api && weft deploy worker
+    and the same by keyboard
+/tools/cron-healthcheck
+  "Copy platform.json"
+    copies { "$schema": "https://weft.sh/schema/platform.json", "crons": [{ "path": "/api/nightly", "schedule": "0 3 * * *" }] }
+    and the same by keyboard
+  "Copy the check"
+    copies if [ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 https://shop.example.com/health)" = 200 ]; then echo up; else echo down; false; fi
+    and the same by keyboard
+/tools/domain-check
+  "Check readiness"
+    goes to /tools/domain-check#domain=pressed.walk.example.edu
+    takes away: Enter a domain.
+    shows: Updated. / Recommended records / pressed.walk.example.edu can CNAME to production's Weft name. / Type / CNAME / Name / pressed.walk / Zone / example.edu / Value / <project>-<scope>.weft.localhost / Note / The address your production answers at on Weft, which stays when production moves to another server. Add the domain to the project and weft domains list <project> prints this record with that address in it. / CAA for Let's Encrypt / 0 issue "letsencrypt.org" / 0 issuewild "letsencrypt.org" / Weft issues certificates with Let's Encrypt over HTTP-01 once DNS points at the server. This tool never connects to your host. / Copy shareable summary
+    and the same by keyboard
+/tools/env-linter
+  "Copy the commands"
+    copies sed -n 's/^NODE_ENV=//p' .env | weft env set my-app NODE_ENV --no-redeploy && sed -n 's/^DATABASE_URL=//p' .env | weft env set my-app DATABASE_URL --no-redeploy && sed -n 's/^SESSION_SECRET=//p' .env | weft env set my-app SESSION_SECRET --no-redeploy && sed -n 's/^STRIPE_SECRET_KEY=//p' .env | weft env set my-app STRIPE_SECRET_KEY --no-redeploy && sed -n 's/^MAIL_FROM="\([^"]*\)".*/\1/p' .env | weft env set my-app MAIL_FROM --no-redeploy && weft env set my-app CURRENCY
+    takes away: Copy
+    and the same by keyboard
+/tools/nextjs-dockerfile
+  "Generate"
+    changes nothing a person reads
+    and the same by keyboard
+  "Copy"
+    copies # syntax=docker/dockerfile:1 # Generated for Weft (FSL-1.1-ALv2). Listens on PORT; Weft injects it. FROM node:22-alpine AS deps WORKDIR /app COPY package.json package-lock.json* ./ RUN npm ci FROM node:22-alpine AS builder WORKDIR /app COPY --from=deps /app/node_modules ./node_modules COPY . . ENV NEXT_TELEMETRY_DISABLED=1 # Requires next.config output: 'standalone' (snippet below). RUN npm run build FROM node:22-alpine AS runner WORKDIR /app ENV NODE_ENV=production ENV NEXT_TELEMETRY_DISABLED=1 ENV HOSTNAME=0.0.0.0 # Weft injects PORT; pasta maps it. Default 3000 matches Next standalone. ENV 
+    takes away: Updated.
+    shows: Dockerfile copied.
+    and the same by keyboard
+  "Copy" (2)
+    copies /** @type {import('next').NextConfig} */ const nextConfig = { output: 'standalone' }; module.exports = nextConfig;
+    takes away: Updated.
+    shows: next.config copied.
+    and the same by keyboard
+/tools/paas-bill-calculator
+  "More than one person"
+    goes to /tools/paas-bill-calculator#load=steady&web=4&workers=3&team=no&postgres=yes&redis=no&traffic=100&server=24
+    is not ticked now
+    takes away: The plan $20 $25 $0 $5 / 100 GB sent out $5 $11.25 $0 $0 / Use the plan includes -$20 $0 $0 $0 / A month $48.90 $92.75 $58 $44 / The Pro plan, with $20 of use in it. It counts what each app uses: here, 384 MB and 10% of a CPU on average. $10 for a GB of memory, $20 for a CPU, $0.15 for a GB kept and
+    shows: The plan $5 $0 $0 $5 / 100 GB sent out $5 $14.25 $0 $0 / Use the plan includes -$5 $0 $0 $0 / A month $48.90 $70.75 $58 $44 / The Hobby plan, with $5 of use in it. It counts what each app uses: here, 384 MB and 10% of a CPU on average. $10 for a GB of memory, $20 for a CPU, $0.15 for a GB kept and $0.05 for a GB sent out. / The Hobby plan, with 5 GB of traffic in it and $0.15 for each GB more. $7 for each app, with half a CPU and 512 MB.
+    and the same by keyboard
+  "Postgres"
+    goes to /tools/paas-bill-calculator#load=steady&web=4&workers=3&team=yes&postgres=no&redis=no&traffic=100&server=24
+    is not ticked now
+    takes away: Weft costs $4.90 a month less than Railway, the cheapest of the other three. / Postgres, 5 GB $3.65 $7.50 $9 $15 / A month $48.90 $92.75 $58 $44 / 1 server with 4 GB and 2 CPUs. One holds up to 7 apps this busy. Weft is $5 with 2 servers in it, and $3 for each one more. It runs no databases: this on
+    shows: Weft costs $16.25 a month less than Railway, the cheapest of the other three. / A month $45.25 $85.25 $49 $29 / 1 server with 4 GB and 2 CPUs. One holds up to 7 apps this busy. Weft is $5 with 2 servers in it, and $3 for each one more. DigitalOcean's server comes with 4,000 GB of traffic.
+    and the same by keyboard
+  "Redis"
+    goes to /tools/paas-bill-calculator#load=steady&web=4&workers=3&team=yes&postgres=yes&redis=yes&traffic=100&server=24
+    is ticked now
+    takes away: Weft costs $4.90 a month less than Railway, the cheapest of the other three. / A month $48.90 $92.75 $58 $44 / 1 server with 4 GB and 2 CPUs. One holds up to 7 apps this busy. Weft is $5 with 2 servers in it, and $3 for each one more. It runs no databases: this one is DigitalOcean's, with 1 GB of me
+    shows: Weft costs $8.45 a month more than Railway, the cheapest of the other three. A server costs the same with one app on it as with 7. / Redis, 50 MB $1.65 $10 $15 $15 / A month $50.55 $102.75 $73 $59 / 1 server with 4 GB and 2 CPUs. One holds up to 7 apps this busy. Weft is $5 with 2 servers in it, and $3 for each one more. It runs no databases: these are DigitalOcean's, with 1 GB of memory each. DigitalOcean's server comes with 4,000 GB of traffic.
+    and the same by keyboard
+  "Copy a link to this bill"
+    copies http://127.0.0.1:<port>/tools/paas-bill-calculator
+    takes away: Copy a link to this bill
+      in it, "Copied" sends nothing
+    and the same by keyboard
+/tools/vercel-calculator
+  "Copy share link"
+    copies http://127.0.0.1:<port>/tools/vercel-calculator?team_seats=3&monthly_bandwidth_gb=200&function_gb_hours=40&function_invocations=2000000&image_optimizations=8000&build_minutes=120
+    takes away: Updated.
+    shows: Share link copied.
+    and the same by keyboard
+  "Download PNG receipt"
+    downloads weft-vercel-savings.png
+    and the same by keyboard
+/tools/vercel-json-check
+  "Next.js rewrites / headers"
+    changes nothing a person reads
+    and the same by keyboard
+  "Redirects / crons"
+    goes to /tools/vercel-json-check?preset=redirects-crons
+    takes away: Fully compatible (3 supported). / cleanUrls / headers / rewrites
+    shows: Fully compatible (4 supported). / crons / functions / functions.api/*.js.maxDuration / redirects
+    and the same by keyboard
+  "Unsupported Edge / KV"
+    goes to /tools/vercel-json-check?preset=unsupported-edge-kv
+    takes away: A / Fully compatible (3 supported). / cleanUrls / headers
+    shows: C / Mostly compatible; some keys Weft ignores (3 supported, 2 mapped to Weft equivalents, 3 unsupported). / functions / functions.api/edge.ts.maxDuration / functions.api/edge.ts.memory / ignored: autoscaling decides memory · Weft: Autoscaling decides memory per app / regions / ignored: autoscaling decides placement · Weft: Autoscaling places apps; there is no regions pin / edge / not supported by Weft; ignored / functions.api/edge.ts.runtime / not supported by Weft; ignored / kv / not supported by Weft; ignored
+    and the same by keyboard
+  "Check compatibility"
+    changes nothing a person reads
+    and the same by keyboard
+  "Copy shareable summary"
+    copies Weft vercel.json compatibility: grade A Fully compatible (3 supported). http://127.0.0.1:<port>/tools/vercel-json-check?preset=next-rewrites-headers
+    takes away: Updated.
+    shows: Summary copied.
+    and the same by keyboard
+/tools/vps-size
+  "Copy share link"
+    copies http://127.0.0.1:<port>/tools/vps-size?framework=next&productions=2&previews=3&monthly_bandwidth_gb=100&database=none
+    takes away: Updated.
+    shows: Share link copied.
+    and the same by keyboard
+  "Download stack card"
+    downloads weft-vps-stack.png
+    and the same by keyboard
+-> ok       every button of the tools' pages, by mouse and by keyboard: what it asks, shows, copies and saves
+
+== a link someone was sent opens a tool with what it names, however the link was made
+/tools/domain-check?domain=www.acme.io fills in domain=www.acme.io
+  Updated.
+/tools/domain-check#domain=www.acme.io fills in domain=www.acme.io
+  Updated.
+/tools/vps-size?framework=next&productions=3 fills in framework=next productions=3 previews=3 monthly_bandwidth_gb=100 database=none
+  Updated.
+/tools/vercel-calculator?team_seats=4 fills in team_seats=4 monthly_bandwidth_gb=200 function_gb_hours=40 function_invocations=2000000 image_optimizations=8000 build_minutes=120 server_count=
+  Updated.
+-> ok       a link someone was sent opens a tool with what it names, however the link was made
+
+== every link between the site's own pages leads somewhere
+> GET http://127.0.0.1:<port>/
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) a page titled "Weft: Vercel simplicity on your own servers", its heading "Vercel simplicity.On your own servers."
+> GET http://127.0.0.1:<port>/docs
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) a page titled "Docs: using Weft and running it yourself · Weft", its heading "Docs"
+> GET http://127.0.0.1:<port>/docs/guide
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) a page titled "The Weft guide: servers, deploys, previews and more · Weft", its heading "The Weft guide"
+> GET http://127.0.0.1:<port>/docs/self-hosting
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) a page titled "Self-hosting Weft: the whole platform on your servers · Weft", its heading "Self-hosting Weft"
+> GET http://127.0.0.1:<port>/marketplace
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) a page titled "Marketplace: services for the servers you own · Weft", its heading "Services for the servers you own"
+> GET http://127.0.0.1:<port>/marketplace/actions-runner
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) a page titled "GitHub Actions runner · Weft Marketplace", its heading "GitHub Actions runner"
+> GET http://127.0.0.1:<port>/marketplace/authentik
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) a page titled "Authentik · Weft Marketplace", its heading "Authentik"
+> GET http://127.0.0.1:<port>/marketplace/garage
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) a page titled "Garage · Weft Marketplace", its heading "Garage"
+> GET http://127.0.0.1:<port>/marketplace/glitchtip
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) a page titled "GlitchTip · Weft Marketplace", its heading "GlitchTip"
+> GET http://127.0.0.1:<port>/marketplace/gotenberg
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) a page titled "Gotenberg · Weft Marketplace", its heading "Gotenberg"
+> GET http://127.0.0.1:<port>/marketplace/inngest
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) a page titled "Inngest · Weft Marketplace", its heading "Inngest"
+> GET http://127.0.0.1:<port>/marketplace/lago
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) a page titled "Lago · Weft Marketplace", its heading "Lago"
+> GET http://127.0.0.1:<port>/marketplace/listmonk
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) a page titled "Listmonk · Weft Marketplace", its heading "Listmonk"
+> GET http://127.0.0.1:<port>/marketplace/logto
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) a page titled "Logto · Weft Marketplace", its heading "Logto"
+> GET http://127.0.0.1:<port>/marketplace/meilisearch
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) a page titled "Meilisearch · Weft Marketplace", its heading "Meilisearch"
+> GET http://127.0.0.1:<port>/marketplace/n8n
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) a page titled "n8n · Weft Marketplace", its heading "n8n"
+> GET http://127.0.0.1:<port>/marketplace/neon
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) a page titled "Self-Hosted Neon · Weft Marketplace", its heading "Self-Hosted Neon"
+> GET http://127.0.0.1:<port>/marketplace/plausible-ce
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) a page titled "Plausible CE · Weft Marketplace", its heading "Plausible CE"
+> GET http://127.0.0.1:<port>/marketplace/seaweedfs
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) a page titled "SeaweedFS · Weft Marketplace", its heading "SeaweedFS"
+> GET http://127.0.0.1:<port>/marketplace/soketi
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) a page titled "Soketi · Weft Marketplace", its heading "Soketi"
+> GET http://127.0.0.1:<port>/marketplace/svix
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) a page titled "Svix · Weft Marketplace", its heading "Svix"
+> GET http://127.0.0.1:<port>/marketplace/trigger-dev
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) a page titled "Trigger.dev · Weft Marketplace", its heading "Trigger.dev"
+> GET http://127.0.0.1:<port>/marketplace/typesense
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) a page titled "Typesense · Weft Marketplace", its heading "Typesense"
+> GET http://127.0.0.1:<port>/marketplace/umami
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) a page titled "Umami · Weft Marketplace", its heading "Umami"
+> GET http://127.0.0.1:<port>/marketplace/uptime-kuma
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) a page titled "Uptime Kuma · Weft Marketplace", its heading "Uptime Kuma"
+> GET http://127.0.0.1:<port>/marketplace/valkey
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) a page titled "Valkey · Weft Marketplace", its heading "Valkey"
+> GET http://127.0.0.1:<port>/move-from-vercel
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) a page titled "Move from Vercel to your own servers · Weft", its heading "Keep your code. Keep your vercel.json. Move to servers you own."
+> GET http://127.0.0.1:<port>/pricing
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) a page titled "Pricing: pay your cloud, not a markup · Weft", its heading "Pay your cloud. Not a markup."
+> GET http://127.0.0.1:<port>/server-hygiene
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) a page titled "Server hygiene &amp; patch status · Weft", its heading "Is your server patched? Weft reads its files and tells you."
+> GET http://127.0.0.1:<port>/starter
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) a page titled "Nx monorepo starter for Weft · Weft", its heading "Web, API and worker. One repository."
+> GET http://127.0.0.1:<port>/tools
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) a page titled "Tools: calculators and agent APIs · Weft", its heading "Size your server. Check your vercel.json."
+> GET http://127.0.0.1:<port>/tools/badge
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) a page titled "Deployed with Weft badge · Weft", its heading "Deployed with Weft"
+> GET http://127.0.0.1:<port>/tools/compose-to-weft
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) a page titled "What your compose file becomes · Weft", its heading "What your compose file becomes on Weft"
+> GET http://127.0.0.1:<port>/tools/cron-healthcheck
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) a page titled "See when a cron will run · Weft", its heading "See when a cron will run"
+> GET http://127.0.0.1:<port>/tools/domain-check
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) a page titled "Custom domain / SSL / CAA readiness · Weft", its heading "Custom domain / SSL / CAA"
+> GET http://127.0.0.1:<port>/tools/env-linter
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) a page titled "Check a .env file, then set it on Weft · Weft", its heading "Check a .env file, then set it on Weft"
+> GET http://127.0.0.1:<port>/tools/nextjs-dockerfile
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) a page titled "Next.js standalone Dockerfile · Weft", its heading "Next.js standalone Dockerfile"
+> GET http://127.0.0.1:<port>/tools/paas-bill-calculator
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) a page titled "Railway, Render and Heroku against your own server · Weft", its heading "What the same apps cost on your own server"
+> GET http://127.0.0.1:<port>/tools/vercel-calculator
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) a page titled "Vercel bill → Weft savings calculator · Weft", its heading "Vercel bill → Weft"
+> GET http://127.0.0.1:<port>/tools/vercel-json-check
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) a page titled "vercel.json compatibility checker · Weft", its heading "vercel.json compatibility"
+> GET http://127.0.0.1:<port>/tools/vps-size
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) a page titled "VPS sizing calculator · Weft", its heading "VPS sizing"
+> GET http://127.0.0.1:<port>/
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) a page titled "Weft: Vercel simplicity on your own servers", its heading "Vercel simplicity.On your own servers."
+> GET http://127.0.0.1:<port>/_astro/newsreader-latin-400-italic.CEihAR-f.woff2
+< 200
+<   cache-control: public, max-age=31536000, immutable
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: font/woff2
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) font/woff2
+> GET http://127.0.0.1:<port>/_astro/newsreader-latin-400-normal.BFBkh4jY.woff2
+< 200
+<   cache-control: public, max-age=31536000, immutable
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: font/woff2
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) font/woff2
+> GET http://127.0.0.1:<port>/_astro/schibsted-grotesk-latin-400-normal.DPhJBilQ.woff2
+< 200
+<   cache-control: public, max-age=31536000, immutable
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: font/woff2
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) font/woff2
+> GET http://127.0.0.1:<port>/_astro/schibsted-grotesk-latin-500-normal.rf9C4Thp.woff2
+< 200
+<   cache-control: public, max-age=31536000, immutable
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: font/woff2
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) font/woff2
+> GET http://127.0.0.1:<port>/docs
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) a page titled "Docs: using Weft and running it yourself · Weft", its heading "Docs"
+> GET http://127.0.0.1:<port>/docs/agents.md
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/markdown; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) ---
+> GET http://127.0.0.1:<port>/docs/guide
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) a page titled "The Weft guide: servers, deploys, previews and more · Weft", its heading "The Weft guide"
+> GET http://127.0.0.1:<port>/docs/reference.md
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/markdown; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) # Weft reference: every command and MCP tool
+> GET http://127.0.0.1:<port>/docs/self-hosting
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) a page titled "Self-hosting Weft: the whole platform on your servers · Weft", its heading "Self-hosting Weft"
+> GET http://127.0.0.1:<port>/favicon.svg
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: image/svg+xml
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) image/svg+xml
+> GET http://127.0.0.1:<port>/llms.txt
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/plain; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) # Weft Deploy
+> GET http://127.0.0.1:<port>/marketplace
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) a page titled "Marketplace: services for the servers you own · Weft", its heading "Services for the servers you own"
+> GET http://127.0.0.1:<port>/marketplace/actions-runner
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) a page titled "GitHub Actions runner · Weft Marketplace", its heading "GitHub Actions runner"
+> GET http://127.0.0.1:<port>/marketplace/authentik
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) a page titled "Authentik · Weft Marketplace", its heading "Authentik"
+> GET http://127.0.0.1:<port>/marketplace/garage
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) a page titled "Garage · Weft Marketplace", its heading "Garage"
+> GET http://127.0.0.1:<port>/marketplace/glitchtip
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) a page titled "GlitchTip · Weft Marketplace", its heading "GlitchTip"
+> GET http://127.0.0.1:<port>/marketplace/gotenberg
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) a page titled "Gotenberg · Weft Marketplace", its heading "Gotenberg"
+> GET http://127.0.0.1:<port>/marketplace/inngest
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) a page titled "Inngest · Weft Marketplace", its heading "Inngest"
+> GET http://127.0.0.1:<port>/marketplace/lago
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) a page titled "Lago · Weft Marketplace", its heading "Lago"
+> GET http://127.0.0.1:<port>/marketplace/listmonk
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) a page titled "Listmonk · Weft Marketplace", its heading "Listmonk"
+> GET http://127.0.0.1:<port>/marketplace/logto
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) a page titled "Logto · Weft Marketplace", its heading "Logto"
+> GET http://127.0.0.1:<port>/marketplace/meilisearch
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) a page titled "Meilisearch · Weft Marketplace", its heading "Meilisearch"
+> GET http://127.0.0.1:<port>/marketplace/n8n
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) a page titled "n8n · Weft Marketplace", its heading "n8n"
+> GET http://127.0.0.1:<port>/marketplace/neon
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) a page titled "Self-Hosted Neon · Weft Marketplace", its heading "Self-Hosted Neon"
+> GET http://127.0.0.1:<port>/marketplace/plausible-ce
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) a page titled "Plausible CE · Weft Marketplace", its heading "Plausible CE"
+> GET http://127.0.0.1:<port>/marketplace/seaweedfs
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) a page titled "SeaweedFS · Weft Marketplace", its heading "SeaweedFS"
+> GET http://127.0.0.1:<port>/marketplace/soketi
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) a page titled "Soketi · Weft Marketplace", its heading "Soketi"
+> GET http://127.0.0.1:<port>/marketplace/svix
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) a page titled "Svix · Weft Marketplace", its heading "Svix"
+> GET http://127.0.0.1:<port>/marketplace/trigger-dev
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) a page titled "Trigger.dev · Weft Marketplace", its heading "Trigger.dev"
+> GET http://127.0.0.1:<port>/marketplace/typesense
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) a page titled "Typesense · Weft Marketplace", its heading "Typesense"
+> GET http://127.0.0.1:<port>/marketplace/umami
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) a page titled "Umami · Weft Marketplace", its heading "Umami"
+> GET http://127.0.0.1:<port>/marketplace/uptime-kuma
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) a page titled "Uptime Kuma · Weft Marketplace", its heading "Uptime Kuma"
+> GET http://127.0.0.1:<port>/marketplace/valkey
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) a page titled "Valkey · Weft Marketplace", its heading "Valkey"
+> GET http://127.0.0.1:<port>/move-from-vercel
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) a page titled "Move from Vercel to your own servers · Weft", its heading "Keep your code. Keep your vercel.json. Move to servers you own."
+> GET http://127.0.0.1:<port>/pricing
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) a page titled "Pricing: pay your cloud, not a markup · Weft", its heading "Pay your cloud. Not a markup."
+> GET http://127.0.0.1:<port>/schema/platform.json
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: application/json; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) {
+> GET http://127.0.0.1:<port>/server-hygiene
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) a page titled "Server hygiene &amp; patch status · Weft", its heading "Is your server patched? Weft reads its files and tells you."
+> GET http://127.0.0.1:<port>/starter
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) a page titled "Nx monorepo starter for Weft · Weft", its heading "Web, API and worker. One repository."
+> GET http://127.0.0.1:<port>/tools
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) a page titled "Tools: calculators and agent APIs · Weft", its heading "Size your server. Check your vercel.json."
+> GET http://127.0.0.1:<port>/tools/badge
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) a page titled "Deployed with Weft badge · Weft", its heading "Deployed with Weft"
+> GET http://127.0.0.1:<port>/tools/compose-to-weft
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) a page titled "What your compose file becomes · Weft", its heading "What your compose file becomes on Weft"
+> GET http://127.0.0.1:<port>/tools/cron-healthcheck
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) a page titled "See when a cron will run · Weft", its heading "See when a cron will run"
+> GET http://127.0.0.1:<port>/tools/domain-check
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) a page titled "Custom domain / SSL / CAA readiness · Weft", its heading "Custom domain / SSL / CAA"
+> GET http://127.0.0.1:<port>/tools/env-linter
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) a page titled "Check a .env file, then set it on Weft · Weft", its heading "Check a .env file, then set it on Weft"
+> GET http://127.0.0.1:<port>/tools/nextjs-dockerfile
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) a page titled "Next.js standalone Dockerfile · Weft", its heading "Next.js standalone Dockerfile"
+> GET http://127.0.0.1:<port>/tools/paas-bill-calculator
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) a page titled "Railway, Render and Heroku against your own server · Weft", its heading "What the same apps cost on your own server"
+> GET http://127.0.0.1:<port>/tools/vercel-calculator
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) a page titled "Vercel bill → Weft savings calculator · Weft", its heading "Vercel bill → Weft"
+> GET http://127.0.0.1:<port>/tools/vercel-json-check
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) a page titled "vercel.json compatibility checker · Weft", its heading "vercel.json compatibility"
+> GET http://127.0.0.1:<port>/tools/vps-size
+< 200
+<   cache-control: no-cache
+<   content-security-policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: strict-origin-when-cross-origin
+<   strict-transport-security: max-age=63072000
+<   x-content-type-options: nosniff
+  (in short) a page titled "VPS sizing calculator · Weft", its heading "VPS sizing"
+-> ok       every link between the site's own pages leads somewhere

@@ -1,0 +1,317 @@
+# Servers made in the team's own cloud account
+
+== a cloud account is connected only with a token the provider takes, in a region it has
+$ weft clouds list
+$   (as cl-uma)
+  No cloud accounts. Connect one with `weft clouds connect <digitalocean|hetzner|vultr> --region <region> --max-servers <n>`.
+  = 0
+$ weft clouds connect hetzner --region fsn1 --max-servers 2
+$   (as cl-uma)
+$   (HCLOUD_TOKEN=bad-token)
+  error: hetzner refused the token: unable to authenticate. A Read & Write token of a project kept for Weft's servers alone: a Hetzner token opens its whole project, so one of its own keeps Weft out of everything else.
+  = 3
+$ weft clouds connect hetzner --region fra1 --max-servers 2
+$   (as cl-uma)
+$   (HCLOUD_TOKEN=walk-hetzner-token)
+  error: `fra1` is not a region where hetzner makes Weft's servers (cx22): it has ash, fsn1, hel1, hil, nbg1 and sin
+  = 3
+$ weft clouds connect nowhere --region fsn1 --max-servers 2
+$   (as cl-uma)
+$   (HCLOUD_TOKEN=walk-hetzner-token)
+  error: `nowhere` is not a cloud Weft creates servers in: digitalocean, hetzner or vultr
+  = 3
+$ weft clouds connect hetzner --region fsn1 --max-servers 2
+$   (as cl-uma)
+$   (HCLOUD_TOKEN=walk-hetzner-token)
+  Connected hetzner in fsn1: Weft may run up to 2 servers there, about €9.02 a month at most: €4.51 each. Create one with `weft servers create hetzner`.
+  = 0
+$ weft --json clouds list
+$   (as cl-uma)
+  [
+   {
+    "provider": "hetzner",
+    "region": "fsn1",
+    "max_servers": 2,
+    "servers": [],
+    "scaling": "on",
+    "price_cents": 451,
+    "currency": "EUR",
+    "most_a_month": "€9.02",
+    "headroom": "room",
+    "raise_to": 4,
+    "raised_a_month": "€18.04",
+    "size": "cx22"
+   }
+  ]
+  = 0
+-> ok       a cloud account is connected only with a token the provider takes, in a region it has
+
+== a team with no server gets its first from the autoscaler, at its next look, and the log says why
+$ weft servers list
+$   (as cl-uma)
+  ID                    AGENT  STATUS        LAST SEEN  HOST
+  srv_<id>  -      provisioning  never      hetzner fsn1
+  = 0
+$ weft activity
+$   (as cl-uma)
+  <ago>  autoscaler: added srv_<id> in hetzner, near its limit: 1 of 2 servers, so one more and Weft adds no more; raise it with `weft clouds limit hetzner 4`
+           apps set aside 0 of 0 MB on active servers (100%); no active server has room for another production app (512 MB)
+  <ago>  cl-uma: clouds.connect /v1/clouds
+  <ago>  cl-uma: signed in with `weft login`: token tok_<id> works for 90 days
+  = 0
+-> ok       a team with no server gets its first from the autoscaler, at its next look, and the log says why
+
+== its scaling, limit and size are set within what the provider offers
+$ weft clouds scaling hetzner dry-run
+$   (as cl-uma)
+  Autoscaling in hetzner is a dry run: `weft activity` says what it would do, and nothing is done.
+  = 0
+$ weft clouds scaling hetzner sometimes
+$   (as cl-uma)
+  error: `sometimes` is not a scaling mode: on, dry-run or off
+  = 3
+$ weft clouds sizes hetzner
+$   (as cl-uma)
+  hetzner in fsn1: the size Weft picks is cx22; this account makes servers of cx22
+  SIZE               VCPUS  MEMORY   DISK   A MONTH    
+  cx22               2      4 GB     40 GB  €4.51      (default, current)
+  cx32               4      8 GB     80 GB  €8.99
+  cx42               8      16 GB    160 GB €17.49
+  Pick one with `weft clouds size hetzner <size>`, or when connecting with `--size <size>`.
+  = 0
+$ weft clouds size hetzner cx32
+$   (as cl-uma)
+  hetzner now makes servers of cx32 from now on, €8.99 a month each; those already made keep their size.
+  = 0
+$ weft clouds size hetzner enormous
+$   (as cl-uma)
+  error: `enormous` is not a size hetzner offers in fsn1: it offers cx22, cx32 and cx42 there
+  = 3
+$ weft clouds limit hetzner 3
+$   (as cl-uma)
+  hetzner may now run up to 3 servers, about €22.49 a month at most: €8.99 for each new one.
+  = 0
+$ weft clouds limit hetzner 2
+$   (as cl-uma)
+  hetzner may now run up to 2 servers, about €13.50 a month at most: €8.99 for each new one.
+  = 0
+$ weft clouds scaling hetzner off
+$   (as cl-uma)
+  Autoscaling is off in hetzner: servers are made and removed only by hand.
+  = 0
+$ weft clouds list
+$   (as cl-uma)
+  PROVIDER       REGION   MAX    MOST A MONTH   SCALING    SERVERS
+  hetzner        fsn1     2      €13.50         off        srv_<id>
+  hetzner is near its limit, 1 of 2: one more server and Weft adds no more: raise it with `weft clouds limit hetzner 4`
+  = 0
+-> ok       its scaling, limit and size are set within what the provider offers
+
+== servers are made up to the limit and no further, and what each is shows while it starts
+$ weft servers create hetzner
+$   (as cl-uma)
+  Created srv_<id> in hetzner fsn1 at 203.0.113.<n> (<n>). It installs Weft as it first boots and shows as online in `weft servers list` once its agent calls, in a few minutes.
+  = 0
+$ weft servers create hetzner
+$   (as cl-uma)
+  error: hetzner is at its limit of 2 for the servers Weft runs there: raise it with `weft clouds limit hetzner 4`
+  = 6
+$ weft servers list
+$   (as cl-uma)
+  ID                    AGENT  STATUS        LAST SEEN  HOST
+  srv_<id>  -      provisioning  never      hetzner fsn1
+  srv_<id>  -      provisioning  never      hetzner fsn1
+  = 0
+$ weft clouds disconnect hetzner
+$   (as cl-uma)
+  error: hetzner still runs servers Weft made: destroy them first with `weft servers destroy <id>`
+  = 6
+$ weft clouds limit hetzner 1
+$   (as cl-uma)
+  error: hetzner runs 2 of Weft's servers: set at least 2, or remove servers first
+  = 6
+-> ok       servers are made up to the limit and no further, and what each is shows while it starts
+
+== another team sees none of it
+$ weft clouds list
+  No cloud accounts. Connect one with `weft clouds connect <digitalocean|hetzner|vultr> --region <region> --max-servers <n>`.
+  = 0
+-> ok       another team sees none of it
+
+== edge mode asks for a server that could hold the address, and says so when there is none
+$ weft edge
+$   (as cl-uma)
+  Edge mode is off: each app answers at its own server's address. Turn it on with `weft edge enable --cloud <provider>`: one permanent address for every app, starting with one online production server and adding automatic failover standby when a second joins.
+  = 0
+$ weft edge enable hetzner
+$   (as cl-uma)
+  error: unexpected argument 'hetzner' found
+
+  Usage: weft edge enable [OPTIONS] --cloud <CLOUD>
+
+  For more information, try '--help'.
+  = 2
+$ weft edge disable
+$   (as cl-uma)
+  error: edge mode is off: turn it on with `weft edge enable --cloud <provider>`
+  = 5
+-> ok       edge mode asks for a server that could hold the address, and says so when there is none
+
+== edge mode on, its address held and handed over
+-> not-here edge mode on, its address held and handed over: not run here: holding an address takes `ip route` changes on this machine, and the stand-in's servers never boot
+
+== destroyed servers go, once, and the account can then be disconnected
+$ weft --json servers list
+$   (as cl-uma)
+  [
+   {
+    "id": "srv_<id>",
+    "agent_version": "-",
+    "status": "provisioning",
+    "host": "hetzner fsn1",
+    "first_seen": <ms>,
+    "last_seen": 0,
+    "reserved_mb": 0,
+    "timeline": {
+     "kind": "provision",
+     "title": "Server srv_<id>",
+     "steps": [
+      {
+       "id": "create",
+       "name": "Create droplet",
+       "state": "complete"
+      },
+      {
+       "id": "install",
+       "name": "Install runtime",
+       "state": "active",
+       "sub_status": "Installing the agent"
+      },
+      {
+       "id": "edge",
+       "name": "Connect edge",
+       "state": "pending"
+      },
+      {
+       "id": "ready",
+       "name": "Ready",
+       "state": "pending"
+      }
+     ],
+     "started_at": <ms>,
+     "elapsed": "<n> s",
+     "current_index": 1
+    }
+   },
+   {
+    "id": "srv_<id>",
+    "agent_version": "-",
+    "status": "provisioning",
+    "host": "hetzner fsn1",
+    "first_seen": <ms>,
+    "last_seen": 0,
+    "reserved_mb": 0,
+    "timeline": {
+     "kind": "provision",
+     "title": "Server srv_<id>",
+     "steps": [
+      {
+       "id": "create",
+       "name": "Create droplet",
+       "state": "complete"
+      },
+      {
+       "id": "install",
+       "name": "Install runtime",
+       "state": "active",
+       "sub_status": "Installing the agent"
+      },
+      {
+       "id": "edge",
+       "name": "Connect edge",
+       "state": "pending"
+      },
+      {
+       "id": "ready",
+       "name": "Ready",
+       "state": "pending"
+      }
+     ],
+     "started_at": <ms>,
+     "elapsed": "<n> s",
+     "current_index": 1
+    }
+   }
+  ]
+  = 0
+$ weft servers destroy srv_<id>
+$   (as cl-uma)
+  Destroyed srv_<id> in hetzner.
+  = 0
+$ weft servers destroy srv_<id>
+$   (as cl-uma)
+  Destroyed srv_<id> in hetzner.
+  = 0
+$ weft servers destroy srv_<id>
+$   (as cl-uma)
+  error: no server srv_<id> that Weft created in a cloud
+  = 5
+$ weft clouds disconnect hetzner
+$   (as cl-uma)
+  Disconnected hetzner: its token is forgotten.
+  = 0
+$ weft clouds disconnect hetzner
+$   (as cl-uma)
+  error: hetzner is not connected: connect it with `weft clouds connect hetzner --region <region>`
+  = 5
+$ weft activity
+$   (as cl-uma)
+  <ago>  cl-uma: clouds.disconnect /v1/clouds/hetzner
+  <ago>  cl-uma: servers.destroy /v1/servers/srv_<id>
+  <ago>  cl-uma: servers.destroy /v1/servers/srv_<id>
+  <ago>  cl-uma: servers.create /v1/clouds/hetzner/servers
+  <ago>  cl-uma: clouds.scaling /v1/clouds/hetzner/scaling
+  <ago>  cl-uma: clouds.limit /v1/clouds/hetzner/limit
+  <ago>  cl-uma: clouds.limit /v1/clouds/hetzner/limit
+  <ago>  cl-uma: clouds.size /v1/clouds/hetzner/size
+  <ago>  cl-uma: clouds.scaling /v1/clouds/hetzner/scaling
+  <ago>  autoscaler: added srv_<id> in hetzner, near its limit: 1 of 2 servers, so one more and Weft adds no more; raise it with `weft clouds limit hetzner 4`
+           apps set aside 0 of 0 MB on active servers (100%); no active server has room for another production app (512 MB)
+  <ago>  cl-uma: clouds.connect /v1/clouds
+  <ago>  cl-uma: signed in with `weft login`: token tok_<id> works for 90 days
+  = 0
+-> ok       destroyed servers go, once, and the account can then be disconnected
+
+== connected again with a token that sees none of the servers Weft made, an account is refused, in the CLI and in the form, until a person says to leave them
+$ weft clouds connect hetzner --region fsn1 --max-servers 1
+$   (as cl-vic)
+$   (HCLOUD_TOKEN=walk-hetzner-first)
+  Connected hetzner in fsn1: Weft may run 1 server there, about €4.51 a month at most: €4.51 each. Create one with `weft servers create hetzner`.
+  = 0
+$ weft clouds scaling hetzner off
+$   (as cl-vic)
+  Autoscaling is off in hetzner: servers are made and removed only by hand.
+  = 0
+$ weft servers create hetzner
+$   (as cl-vic)
+  Created srv_<id> in hetzner fsn1 at 203.0.113.<n> (<n>). It installs Weft as it first boots and shows as online in `weft servers list` once its agent calls, in a few minutes.
+  = 0
+$ weft clouds connect hetzner --region fsn1 --max-servers 1
+$   (as cl-vic)
+$   (HCLOUD_TOKEN=walk-hetzner-second)
+  error: this token does not see srv_<id>, which Weft made in hetzner with the token before it: it opens another account or project. Connect with a token of that one. Where they are gone from it, or yours to remove there, connect all the same (`weft clouds connect --leave-servers`): Weft cannot remove them then, and any that still runs is billed until you do
+  = 6
+(browser) signed in as cl-vic at /
+the form says: this token does not see srv_<id>, which Weft made in hetzner with the token before it: it opens another account or project. Connect with a token of that one. Where they are gone from it, or yours to remove there, connect all the same (weft clouds connect --leave-servers): Weft cannot remove them then, and any that still runs is billed until you do
+it asks once more: Connect Hetzner and leave those servers? Weft cannot remove what this token does not see. Any of it that still runs is billed by Hetzner until you remove it there. Type hetzner to confirm Cancel Connect and leave them
+$ weft servers list
+$   (as cl-vic)
+  ID                    AGENT  STATUS        LAST SEEN  HOST
+  srv_<id>  -      provisioning  never      hetzner fsn1
+  = 0
+$ weft clouds list
+$   (as cl-vic)
+  PROVIDER       REGION   MAX    MOST A MONTH   SCALING    SERVERS
+  hetzner        fsn1     3      €13.53         off        srv_<id>
+  = 0
+-> ok       connected again with a token that sees none of the servers Weft made, an account is refused, in the CLI and in the form, until a person says to leave them

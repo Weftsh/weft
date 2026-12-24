@@ -1,0 +1,300 @@
+# Certificates: when each is asked for, and what is said of one that is not here
+$ weft --json servers connect 95.217.0.14 --user deploy --port 2222
+$   (as ce-vera)
+  {
+   "id": "srv_<id>",
+   "ssh": "deploy@95.217.0.14:2222",
+   "public_key": "ssh-ed25519 <key> weft@srv_<id>",
+   "add_key": "ssh -p 2222 deploy@95.217.0.14 \"mkdir -p ~/.ssh && echo 'ssh-ed25519 <key> weft@srv_<id>' >> ~/.ssh/authorized_keys\"",
+   "install": "weft servers install srv_<id>"
+  }
+  = 0
+$ weft servers install-script srv_<id>
+$   (as ce-vera)
+  (in short) a script of over a hundred lines that sets
+  WEFT_CONTROL_PLANE=http://127.0.0.1:4700
+  WEFT_SERVER_ID=srv_<id>
+  WEFT_AGENT_TOKEN=wse1.<key>
+  WEFT_DATA_DIR=/var/lib/weft
+  WEFT_RUNTIME_SOCKET=/run/weft-runtime/socket
+  WEFT_DATA_DIR=/var/lib/weft
+  WEFT_ROUTER_LISTEN=0.0.0.0:$http_port
+  WEFT_ROUTER_TLS_LISTEN=0.0.0.0:$https_port
+  = 0
+
+== a domain whose authority cannot be reached is said to be refused and why, and has its certificate once it can be
+$ weft projects create certs --repo acme/certs
+$   (as ce-vera)
+  Created certs
+    repo    acme/certs
+    root    (the repository's root)
+    branch  main
+    url     https://certs-<scope>.weft.localhost
+    previews  on
+    auto-deploy  on
+    worker-only  off
+    freeze  previews after 15 idle minutes (default); production stays on (default)
+    build   (the repository's or its framework's)
+  = 0
+$ weft --json deploy certs
+$   (as ce-vera)
+  {
+   "id": "rev_<id>",
+   "branch": "main",
+   "status": "building",
+   "production": false,
+   "url": "https://main--certs-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy main",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+> POST http://127.0.0.1:4708/_stand-in/records
+>   (as the domain's owner)
+>   content-type: application/json
+>
+> {"name":"here.certs.example.com","a":["95.217.0.14"]}
+< 200
+<   content-type: application/json
+  {"name":"here.certs.example.com","a":["95.217.0.14"]}
+$ weft domains add certs here.certs.example.com
+$   (as ce-vera)
+  Added here.certs.example.com to certs. Make this record at the DNS provider for example.com:
+    CNAME  here.certs  certs-<scope>.weft.localhost
+  Production answers on https://here.certs.example.com once it resolves.
+  It points at production; its certificate is not served yet (HTTPS at 95.217.0.14 has no certificate for here.certs.example.com yet).
+  = 0
+its router says of here.certs.example.com: refused, the certificate authority is unavailable: client error (Connect); it tries again by itself
+weft domains list says: certificate, the certificate authority is unavailable: client error (Connect)
+> GET https://here.certs.example.com:8443/
+>   (to 95.217.0.14:8443)
+< 200
+<   cache-control: public, max-age=0, must-revalidate
+<   content-type: text/html; charset=utf-8
+<   strict-transport-security: max-age=63072000
+  <h1>certs</h1>
+its router says of here.certs.example.com: active; until a date
+-> ok       a domain whose authority cannot be reached is said to be refused and why, and has its certificate once it can be
+
+== a domain that points here already has its certificate as soon as it is added, though others' name servers never answer
+> POST http://127.0.0.1:4708/_stand-in/records
+>   (as the domain's owner)
+>   content-type: application/json
+>
+> {"name":"silent.certs.example.com","silent":true}
+< 200
+<   content-type: application/json
+  {"name":"silent.certs.example.com","silent":true}
+> POST http://127.0.0.1:4708/_stand-in/records
+>   (as the domain's owner)
+>   content-type: application/json
+>
+> {"name":"away.certs.example.com","a":["95.217.0.99"]}
+< 200
+<   content-type: application/json
+  {"name":"away.certs.example.com","a":["95.217.0.99"]}
+> POST http://127.0.0.1:4708/_stand-in/records
+>   (as the domain's owner)
+>   content-type: application/json
+>
+> {"name":"quick.certs.example.com","a":["95.217.0.14"]}
+< 200
+<   content-type: application/json
+  {"name":"quick.certs.example.com","a":["95.217.0.14"]}
+> POST http://127.0.0.1:4708/_stand-in/records
+>   (as the domain's owner)
+>   content-type: application/json
+>
+> {"name":"inside.certs.example.com","a":["10.1.2.3"]}
+< 200
+<   content-type: application/json
+  {"name":"inside.certs.example.com","a":["10.1.2.3"]}
+> POST http://127.0.0.1:4708/_stand-in/records
+>   (as the domain's owner)
+>   content-type: application/json
+>
+> {"name":"proxied.certs.example.com","a":["104.16.0.1"]}
+< 200
+<   content-type: application/json
+  {"name":"proxied.certs.example.com","a":["104.16.0.1"]}
+$ weft domains add certs silent.certs.example.com
+$   (as ce-vera)
+  Added silent.certs.example.com to certs. Make this record at the DNS provider for example.com:
+    CNAME  silent.certs  certs-<scope>.weft.localhost
+  Production answers on https://silent.certs.example.com once it resolves.
+  Not checked: DNS did not answer (the resolver at 127.0.0.1:<port> did not answer within <n> seconds).
+  = 0
+$ weft domains add certs nowhere.certs.example.com
+$   (as ce-vera)
+  Added nowhere.certs.example.com to certs. Make this record at the DNS provider for example.com:
+    CNAME  nowhere.certs  certs-<scope>.weft.localhost
+  Production answers on https://nowhere.certs.example.com once it resolves.
+  DNS has no record for it yet: make the record shown.
+  = 0
+$ weft domains add certs away.certs.example.com
+$   (as ce-vera)
+  Added away.certs.example.com to certs. Make this record at the DNS provider for example.com:
+    CNAME  away.certs  certs-<scope>.weft.localhost
+  Production answers on https://away.certs.example.com once it resolves.
+  It points at 95.217.0.99: change it to the record shown.
+  = 0
+$ weft domains add certs inside.certs.example.com
+$   (as ce-vera)
+  Added inside.certs.example.com to certs. Make this record at the DNS provider for example.com:
+    CNAME  inside.certs  certs-<scope>.weft.localhost
+  Production answers on https://inside.certs.example.com once it resolves.
+  It points at 10.1.2.3: change it to the record shown.
+  = 0
+$ weft domains add certs proxied.certs.example.com
+$   (as ce-vera)
+  Added proxied.certs.example.com to certs. Make this record at the DNS provider for example.com:
+    CNAME  proxied.certs  certs-<scope>.weft.localhost
+  Production answers on https://proxied.certs.example.com once it resolves.
+  Through Cloudflare: it resolves to Cloudflare, which Weft cannot see past, and production serves no certificate for it yet (HTTPS at 95.217.0.14 has no certificate for proxied.certs.example.com yet): Cloudflare's Full (strict) mode needs one, so turn the proxy off until it is live.
+  = 0
+$ weft domains add certs quick.certs.example.com
+$   (as ce-vera)
+  Added quick.certs.example.com to certs. Make this record at the DNS provider for example.com:
+    CNAME  quick.certs  certs-<scope>.weft.localhost
+  Production answers on https://quick.certs.example.com once it resolves.
+  It points at production; its certificate is not served yet (HTTPS at 95.217.0.14 has no certificate for quick.certs.example.com yet).
+  = 0
+it answers over HTTPS after <n> s
+> GET https://quick.certs.example.com:8443/
+>   (to 95.217.0.14:8443)
+< 200
+<   cache-control: public, max-age=0, must-revalidate
+<   content-type: text/html; charset=utf-8
+<   strict-transport-security: max-age=63072000
+  <h1>certs</h1>
+-> ok       a domain that points here already has its certificate as soon as it is added, though others' name servers never answer
+
+== one that points elsewhere, one with no record and one nobody answers for are held back, each with its reason
+its router says of away.certs.example.com: waiting_dns, away.certs.example.com: waiting for DNS to point here before asking the authority (resolves to 95.217.0.99; expected 95.217.0.14); looking again in <a while>, and asking all the same after an hour; it saw 95.217.0.99, wanted 95.217.0.14
+its router says of nowhere.certs.example.com: waiting_dns, nowhere.certs.example.com: waiting for DNS to resolve before asking the authority; looking again in <a while>, and asking all the same after an hour
+its router says of silent.certs.example.com: waiting_dns, silent.certs.example.com: waiting for DNS to resolve before asking the authority; looking again in <a while>, and asking all the same after an hour
+of the one nobody answers for, weft domains list says: unchecked, the resolver at 127.0.0.1:<port> did not answer within <n> seconds
+-> ok       one that points elsewhere, one with no record and one nobody answers for are held back, each with its reason
+
+== one DNS cannot tell of, behind a private address or Cloudflare, is asked for at once all the same
+its router says of inside.certs.example.com: active; until a date
+its router says of proxied.certs.example.com: active; until a date
+weft domains list says of the one at Cloudflare's address: cloudflare
+-> ok       one DNS cannot tell of, behind a private address or Cloudflare, is asked for at once all the same
+
+== weft servers diagnose, weft domains list, an agent and the dashboard say all of it, at 1280 and at 375
+$ weft servers diagnose srv_<id>
+$   (as ce-vera)
+  (in short) TLS/ACME by host:
+    away.certs.example.com: waiting on DNS — away.certs.example.com: waiting for DNS to point here before asking the authority (resolves to 95.217.0.99; expected 95.217.0.14); looking again in <a while>, and asking all the same after an hour
+    here.certs.example.com: active (certificate until <time>)
+    inside.certs.example.com: active (certificate until <time>)
+    nowhere.certs.example.com: waiting on DNS — nowhere.certs.example.com: waiting for DNS to resolve before asking the authority; looking again in <a while>, and asking all the same after an hour
+    proxied.certs.example.com: active (certificate until <time>)
+    quick.certs.example.com: active (certificate until <time>)
+    silent.certs.example.com: waiting on DNS — silent.certs.example.com: waiting for DNS to resolve before asking the authority; looking again in <a while>, and asking all the same after an hour
+  = 0
+$ weft domains list certs
+$   (as ce-vera)
+  DOMAIN                     STATUS      TYPE   NAME           VALUE
+  away.certs.example.com     elsewhere   CNAME  away.certs     certs-<scope>.weft.localhost
+  here.certs.example.com     live        CNAME  here.certs     certs-<scope>.weft.localhost
+  inside.certs.example.com   elsewhere   CNAME  inside.certs   certs-<scope>.weft.localhost
+  nowhere.certs.example.com  waiting     CNAME  nowhere.certs  certs-<scope>.weft.localhost
+  proxied.certs.example.com  cloudflare  CNAME  proxied.certs  certs-<scope>.weft.localhost
+  quick.certs.example.com    live        CNAME  quick.certs    certs-<scope>.weft.localhost
+  silent.certs.example.com   unchecked   CNAME  silent.certs   certs-<scope>.weft.localhost
+
+  away.certs.example.com: It points at 95.217.0.99: change it to the record shown.
+  inside.certs.example.com: It points at 10.1.2.3: change it to the record shown.
+  nowhere.certs.example.com: DNS has no record for it yet: make the record shown.
+  proxied.certs.example.com: Through Cloudflare: it resolves to Cloudflare, which Weft cannot see past, and production serves a valid certificate for it, as Cloudflare's Full (strict) mode needs.
+  silent.certs.example.com: Not checked: DNS did not answer (the resolver at 127.0.0.1:<port> did not answer within <n> seconds).
+  = 0
+(browser) signed in as ce-vera at /
+-> ok       weft servers diagnose, weft domains list, an agent and the dashboard say all of it, at 1280 and at 375
+
+== moved here, a domain that pointed elsewhere has its certificate within a minute, and is live
+> POST http://127.0.0.1:4708/_stand-in/records
+>   (as the domain's owner)
+>   content-type: application/json
+>
+> {"name":"away.certs.example.com","a":["95.217.0.14"]}
+< 200
+<   content-type: application/json
+  {"name":"away.certs.example.com","a":["95.217.0.14"]}
+-> ok       moved here, a domain that pointed elsewhere has its certificate within a minute, and is live
+
+== a certificate in force goes on serving and is renewed near its end, wherever DNS leads by then
+> POST http://127.0.0.1:4708/_stand-in/records
+>   (as the domain's owner)
+>   content-type: application/json
+>
+> {"name":"here.certs.example.com","a":["95.217.0.99"]}
+< 200
+<   content-type: application/json
+  {"name":"here.certs.example.com","a":["95.217.0.99"]}
+> GET https://here.certs.example.com:8443/
+>   (to 95.217.0.14:8443)
+< 200
+<   cache-control: public, max-age=0, must-revalidate
+<   content-type: text/html; charset=utf-8
+<   strict-transport-security: max-age=63072000
+  <h1>certs</h1>
+its router says of here.certs.example.com: active; until a date
+> POST http://127.0.0.1:4708/_stand-in/records
+>   (as the domain's owner)
+>   content-type: application/json
+>
+> {"name":"old.certs.example.com","a":["95.217.0.99"]}
+< 200
+<   content-type: application/json
+  {"name":"old.certs.example.com","a":["95.217.0.99"]}
+$ weft domains add certs old.certs.example.com
+$   (as ce-vera)
+  Added old.certs.example.com to certs. Make this record at the DNS provider for example.com:
+    CNAME  old.certs  certs-<scope>.weft.localhost
+  Production answers on https://old.certs.example.com once it resolves.
+  It points at 95.217.0.99: change it to the record shown.
+  = 0
+old.certs.example.com, 29 days from its certificate's end and pointing elsewhere, was given a new one
+-> ok       a certificate in force goes on serving and is renewed near its end, wherever DNS leads by then
+
+== a domain held back is asked for all the same after an hour, and refusals are spaced out
+-> not-here a domain held back is asked for all the same after an hour, and refusals are spaced out: not run here: it takes an hour; crates/domain/src/certificate_orders_tests.rs and bins/router/src/tls_gate_tests.rs hold it with a clock of their own
+
+== a domain taken off is answered no more, and its certificate goes from diagnose
+$ weft domains remove certs quick.certs.example.com
+$   (as ce-vera)
+  Removed quick.certs.example.com from certs.
+  = 0
+weft servers diagnose no longer names it
+-> ok       a domain taken off is answered no more, and its certificate goes from diagnose

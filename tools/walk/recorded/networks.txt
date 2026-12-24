@@ -1,0 +1,228 @@
+# Private networks between a team's apps
+
+== two apps of a team, in no network, cannot call each other
+$ weft projects create front --repo acme/front
+  Created front
+    repo    acme/front
+    root    (the repository's root)
+    branch  main
+    url     https://front-<scope>.weft.localhost
+    previews  on
+    auto-deploy  on
+    worker-only  off
+    freeze  previews after 15 idle minutes (default); production stays on (default)
+    build   (the repository's or its framework's)
+  = 0
+$ weft projects create shop --repo acme/shop
+  Created shop
+    repo    acme/shop
+    root    (the repository's root)
+    branch  main
+    url     https://shop-<scope>.weft.localhost
+    previews  on
+    auto-deploy  on
+    worker-only  off
+    freeze  previews after 15 idle minutes (default); production stays on (default)
+    build   (the repository's or its framework's)
+  = 0
+$ weft --json deploy front
+  {
+   "id": "rev_<id>",
+   "branch": "main",
+   "status": "building",
+   "production": false,
+   "url": "https://main--front-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy main",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+$ weft --json deploy shop
+  {
+   "id": "rev_<id>",
+   "branch": "main",
+   "status": "building",
+   "production": false,
+   "url": "https://main--shop-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy main",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+> GET http://shop-<scope>.weft.localhost/
+>   (to 127.0.0.1:8080)
+< 200
+<   content-type: text/plain
+  shop v1 greeting=undefined path=/
+> GET http://front-<scope>.weft.localhost/call/shop/caller
+>   (to 127.0.0.1:8080)
+< 200
+<   content-type: text/plain
+  shop could not be called: getaddrinfo ENOTFOUND shop.internal
+-> ok       two apps of a team, in no network, cannot call each other
+
+== in a network together, one calls the other by name, and the other is told who called
+$ weft networks create backstage
+  Created the network backstage. Add projects with `weft networks add backstage <project>...`.
+  = 0
+$ weft networks create backstage
+  error: the team already has a network named backstage
+  = 6
+$ weft networks create Not_A_Name
+  error: a network name is 1 to 30 lowercase letters, digits and single hyphens, starting with a letter
+  = 3
+$ weft networks add backstage shop front
+  backstage holds front and shop: each reaches the others at http://<project>.internal. Servers apply it within seconds.
+  = 0
+$ weft networks show backstage
+  backstage holds front and shop: each reaches the others at http://<project>.internal.
+  Previews reach only the same branch's previews.
+  = 0
+> GET http://front-<scope>.weft.localhost/call/shop/caller
+>   (to 127.0.0.1:8080)
+< 200
+<   content-type: text/plain
+  shop answered 200: called by team:team_default:project:front:environment:production, checked, at shop-<scope>.weft.localhost
+> GET http://front-<scope>.weft.localhost/hosts
+>   (to 127.0.0.1:8080)
+< 200
+<   content-type: text/plain
+  (in short) 127.0.0.1 front.internal
+  127.0.0.1 shop.internal
+> GET http://shop-<scope>.weft.localhost/caller
+>   (to 127.0.0.1:8080)
+>   x-weft-caller: <jwt>.
+< 200
+<   content-type: text/plain
+  called by no app
+$ weft networks list
+  backstage  front, shop
+  = 0
+-> ok       in a network together, one calls the other by name, and the other is told who called
+
+== a name no project has does not resolve, and a stranger on the internet cannot use an internal name
+> GET http://front-<scope>.weft.localhost/call/billing/
+>   (to 127.0.0.1:8080)
+< 200
+<   content-type: text/plain
+  billing could not be called: getaddrinfo ENOTFOUND billing.internal
+> GET http://shop.internal/
+>   (to 127.0.0.1:8080)
+< 404
+<   content-type: text/plain; charset=utf-8
+  No app is deployed at shop.internal.
+-> ok       a name no project has does not resolve, and a stranger on the internet cannot use an internal name
+
+== a private project answers its network and nobody else
+$ weft access private shop on
+  shop is private: visitors are answered 404, and only the projects in its networks reach it, at http://shop.internal.
+  Once public again (`weft access private shop off`):
+    shop's previews are open to:
+      team-members
+    Production is public.
+  = 0
+> GET http://shop-<scope>.weft.localhost/
+>   (to 127.0.0.1:8080)
+< 404
+<   content-type: text/plain; charset=utf-8
+  No app is deployed at shop-<scope>.weft.localhost.
+> GET http://front-<scope>.weft.localhost/call/shop/caller
+>   (to 127.0.0.1:8080)
+< 200
+<   content-type: text/plain
+  shop answered 200: called by team:team_default:project:front:environment:production, checked, at shop-<scope>.weft.localhost
+$ weft access private shop off
+  shop's previews are open to:
+    team-members
+  Production is public.
+  = 0
+> GET http://shop-<scope>.weft.localhost/
+>   (to 127.0.0.1:8080)
+< 200
+<   content-type: text/plain
+  shop v1 greeting=undefined path=/
+-> ok       a private project answers its network and nobody else
+
+== a project taken out of the network is refused again, and the log says who tried
+$ weft networks remove backstage front
+  front is out of backstage. backstage holds shop alone: add another for it to reach. Servers apply it within seconds.
+  = 0
+> GET http://front-<scope>.weft.localhost/call/shop/caller
+>   (to 127.0.0.1:8080)
+< 200
+<   content-type: text/plain
+  shop answered 403: front shares no network with shop.
+-> ok       a project taken out of the network is refused again, and the log says who tried
+
+== deleting a network leaves its projects as they were
+$ weft networks delete backstage
+  Deleted the network backstage: its projects no longer reach each other.
+  = 0
+$ weft networks show backstage
+  error: the team has no network named backstage
+  = 5
+$ weft networks list
+  No networks: every project reaches no other. Make one with `weft networks create <name>`.
+  = 0
+> GET http://shop-<scope>.weft.localhost/
+>   (to 127.0.0.1:8080)
+< 200
+<   content-type: text/plain
+  shop v1 greeting=undefined path=/
+-> ok       deleting a network leaves its projects as they were

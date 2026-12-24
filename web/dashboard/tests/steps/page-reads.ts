@@ -85,6 +85,7 @@ interface Asked {
 
 /** One page whose answers come when the scenario lets them. */
 export class Held {
+  readonly page: Page;
   asked: Asked[] = [];
   private waiting: { readonly read: SessionOperationId; readonly go: () => Promise<void> }[] = [];
   /** All it asked for and has not got, its code too. */
@@ -94,7 +95,8 @@ export class Held {
   private letGo = false;
   private waits = 0;
 
-  constructor(readonly page: Page) {
+  constructor(page: Page) {
+    this.page = page;
     const seen = (change: () => void) => {
       change();
       this.lastSeen = Date.now();
@@ -160,6 +162,17 @@ export class Held {
     return this.until("shows who is signed in", () => this.page.getByRole("button", { name: "Sign out" }).isVisible());
   }
 
+  /** Waits until `opened` is what the page shows. It asks for its own as it is drawn, so the page is idle only when it
+   * asked for nothing for a while from then on: before, it is the page left that asks for nothing. */
+  async shows({ name, tab }: Opened): Promise<void> {
+    const says = tab
+      ? this.page.getByRole("link", { name, exact: true }).and(this.page.locator('[aria-current="page"]'))
+      : this.page.getByRole("heading", { level: 1, name, exact: true });
+    // `expect` would look again only a tenth of a second later, at every step of a walk.
+    await says.waitFor({ timeout: 5_000 });
+    this.lastSeen = Date.now();
+  }
+
   /** Waits until the page has drawn all it has, and asks for nothing more. */
   async quiet(): Promise<void> {
     await this.signedIn();
@@ -205,10 +218,7 @@ async function openEach(
       await order(held);
       await held.releaseAll();
       await held.quiet();
-      if (opened.tab) {
-        const tab = page.getByRole("link", { name: opened.name, exact: true });
-        await expect(tab).toHaveAttribute("aria-current", "page");
-      }
+      await held.shows(opened);
       made.set(opened, held.asked);
       await own.close();
     }

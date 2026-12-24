@@ -1,0 +1,214 @@
+# A server that fails, and one that is removed
+
+== alerts go to an address once it confirms, from the link mailed to it, and settings say when
+$ weft alerts add ops@walk.example
+$   (as fa-rut)
+  ops@walk.example will get alerts once it confirms: a link is on its way, which works for a day, and nothing is mailed there until someone opens it and presses Confirm.
+  = 0
+$ weft alerts
+$   (as fa-rut)
+  ops@walk.example  waiting for confirmation: nothing is mailed to it until someone opens its link
+  = 0
+mail to ops@walk.example: Confirm Weft alerts
+  Someone on the Weft team team_gh_fa-rut asked for its alerts to be mailed to ops@walk.example: a server gone offline or back, production down or back up, a Weft release that broke apps, the servers limit near, and a takedown.
+
+  To get them, open this link within a day and press Confirm:
+  http://127.0.0.1:4700/alerts/confirm?token=<value><token>
+
+  If you did not expect this, ignore it: nothing more is sent to ops@walk.example unless it is confirmed.
+> GET http://127.0.0.1:4700/alerts/confirm?token=<value><token>
+< 200
+<   cache-control: no-store
+<   content-security-policy: default-src 'none'; style-src 'sha256:<hash>'; img-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: no-referrer
+<   x-content-type-options: nosniff
+  <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Confirm Weft alerts · Weft</title><style>body{font: 16px/1.5 system-ui, sans-serif; max-width: 40rem; margin: 4rem auto; padding: 0 1rem; color: #111214; overflow-wrap: anywhere} button{font: inherit; padding: .6rem 1rem; border-radius: 8px; border: 1px solid #111214; background: #111214; color: #fff} button.quiet{background: #fff; color: #111214} .wrong{color: #a3260f} fieldset{border: 0; margin: 1.5rem 0; padding: 0} legend{padding: 0; margin-bottom: .25rem; font-weight: 600} fieldset label{display: flex; gap: .75rem; padding: .75rem 0; cursor: pointer} fieldset strong{display: block} fieldset input{flex: none; width: 1.15rem; height: 1.15rem; margin: .2rem 0 0; accent-color: #111214} fieldset > *{border-top: 1px solid #dcdcd8} fieldset > legend{border: 0} .some ul{list-style: none; margin: 0 0 .75rem; padding: 0 0 0 1.9rem; max-height: 16rem; overflow: auto} .some li label{padding: .4rem 0} @supports selector(:has(a)){.some:not(:has(input[type=radio]:checked)) ul{display: none}}</style></head><body><main><h1>Confirm Weft alerts</h1><p>Mail the alerts of the Weft team <strong>team_gh_fa-rut</strong> to <strong>ops@walk.example</strong>: a server gone offline or back, production down or back up, a Weft release that broke apps, the servers limit near, and a takedown.</p><form method="post" action="/alerts/confirm"><input type="hidden" name="token" value="<value>"><button type="submit">Confirm</button></form></main></body></html>
+> POST http://127.0.0.1:4700/alerts/confirm
+>   content-type: application/x-www-form-urlencoded
+>
+> token=wbt_<token>
+< 200
+<   cache-control: no-store
+<   content-security-policy: default-src 'none'; style-src 'sha256:<hash>'; img-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: no-referrer
+<   x-content-type-options: nosniff
+  <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Confirmed · Weft</title><style>body{font: 16px/1.5 system-ui, sans-serif; max-width: 40rem; margin: 4rem auto; padding: 0 1rem; color: #111214; overflow-wrap: anywhere} button{font: inherit; padding: .6rem 1rem; border-radius: 8px; border: 1px solid #111214; background: #111214; color: #fff} button.quiet{background: #fff; color: #111214} .wrong{color: #a3260f} fieldset{border: 0; margin: 1.5rem 0; padding: 0} legend{padding: 0; margin-bottom: .25rem; font-weight: 600} fieldset label{display: flex; gap: .75rem; padding: .75rem 0; cursor: pointer} fieldset strong{display: block} fieldset input{flex: none; width: 1.15rem; height: 1.15rem; margin: .2rem 0 0; accent-color: #111214} fieldset > *{border-top: 1px solid #dcdcd8} fieldset > legend{border: 0} .some ul{list-style: none; margin: 0 0 .75rem; padding: 0 0 0 1.9rem; max-height: 16rem; overflow: auto} .some li label{padding: .4rem 0} @supports selector(:has(a)){.some:not(:has(input[type=radio]:checked)) ul{display: none}}</style></head><body><main><h1>Confirmed</h1><p><strong>ops@walk.example</strong> gets the alerts of the Weft team <strong>team_gh_fa-rut</strong> from now. Each mail says how to stop them.</p></main></body></html>
+$ weft alerts
+$   (as fa-rut)
+  ops@walk.example  confirmed
+  = 0
+> POST http://127.0.0.1:4700/alerts/confirm
+>   content-type: application/x-www-form-urlencoded
+>
+> token=made-up
+< 404
+<   cache-control: no-store
+<   content-security-policy: default-src 'none'; style-src 'sha256:<hash>'; img-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'
+<   content-type: text/html; charset=utf-8
+<   referrer-policy: no-referrer
+<   x-content-type-options: nosniff
+  <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>This link does not work · Weft</title><style>body{font: 16px/1.5 system-ui, sans-serif; max-width: 40rem; margin: 4rem auto; padding: 0 1rem; color: #111214; overflow-wrap: anywhere} button{font: inherit; padding: .6rem 1rem; border-radius: 8px; border: 1px solid #111214; background: #111214; color: #fff} button.quiet{background: #fff; color: #111214} .wrong{color: #a3260f} fieldset{border: 0; margin: 1.5rem 0; padding: 0} legend{padding: 0; margin-bottom: .25rem; font-weight: 600} fieldset label{display: flex; gap: .75rem; padding: .75rem 0; cursor: pointer} fieldset strong{display: block} fieldset input{flex: none; width: 1.15rem; height: 1.15rem; margin: .2rem 0 0; accent-color: #111214} fieldset > *{border-top: 1px solid #dcdcd8} fieldset > legend{border: 0} .some ul{list-style: none; margin: 0 0 .75rem; padding: 0 0 0 1.9rem; max-height: 16rem; overflow: auto} .some li label{padding: .4rem 0} @supports selector(:has(a)){.some:not(:has(input[type=radio]:checked)) ul{display: none}}</style></head><body><main><h1>This link does not work</h1><p>This link has been used, or is more than a day old, or the address was removed. Ask whoever named it to name it again: <code>weft alerts add</code> mails a new link.</p></main></body></html>
+$ weft alerts settings
+$   (as fa-rut)
+  downtime alert delay  <n> seconds
+  pause during deploy   on
+  = 0
+$ weft alerts add 'not an address'
+$   (as fa-rut)
+  error: `not an address` is not an email address: a name, one @ and a domain with a dot, with no spaces, quotes, brackets, commas or semicolons
+  = 3
+-> ok       alerts go to an address once it confirms, from the link mailed to it, and settings say when
+
+== a server that fails is mailed about, its app starts on the team's other server, and its return is mailed too
+$ weft --json servers connect 127.0.0.7 --user deploy --port 2222
+$   (as fa-rut)
+  {
+   "id": "srv_<id>",
+   "ssh": "deploy@127.0.0.7:<port>",
+   "public_key": "ssh-ed25519 <key> weft@srv_<id>",
+   "add_key": "ssh -p 2222 deploy@127.0.0.7 \"mkdir -p ~/.ssh && echo 'ssh-ed25519 <key> weft@srv_<id>' >> ~/.ssh/authorized_keys\"",
+   "install": "weft servers install srv_<id>"
+  }
+  = 0
+$ weft servers install-script srv_<id>
+$   (as fa-rut)
+  (in short) a script of over a hundred lines that sets
+  WEFT_CONTROL_PLANE=http://127.0.0.1:4700
+  WEFT_SERVER_ID=srv_<id>
+  WEFT_AGENT_TOKEN=wse1.<key>
+  WEFT_DATA_DIR=/var/lib/weft
+  WEFT_RUNTIME_SOCKET=/run/weft-runtime/socket
+  WEFT_DATA_DIR=/var/lib/weft
+  WEFT_ROUTER_LISTEN=0.0.0.0:$http_port
+  WEFT_ROUTER_TLS_LISTEN=0.0.0.0:$https_port
+  = 0
+$ weft projects create hold --repo acme/hold
+$   (as fa-rut)
+  Created hold
+    repo    acme/hold
+    root    (the repository's root)
+    branch  main
+    url     https://hold-<scope>.weft.localhost
+    previews  on
+    auto-deploy  on
+    worker-only  off
+    freeze  previews after 15 idle minutes (default); production stays on (default)
+    build   (the repository's or its framework's)
+  = 0
+$ weft --json deploy hold
+$   (as fa-rut)
+  {
+   "id": "rev_<id>",
+   "branch": "main",
+   "status": "building",
+   "production": false,
+   "url": "https://main--hold-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy main",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+$ weft --json servers connect 127.0.0.8 --user deploy --port 2222
+$   (as fa-rut)
+  {
+   "id": "srv_<id>",
+   "ssh": "deploy@127.0.0.8:<port>",
+   "public_key": "ssh-ed25519 <key> weft@srv_<id>",
+   "add_key": "ssh -p 2222 deploy@127.0.0.8 \"mkdir -p ~/.ssh && echo 'ssh-ed25519 <key> weft@srv_<id>' >> ~/.ssh/authorized_keys\"",
+   "install": "weft servers install srv_<id>"
+  }
+  = 0
+$ weft servers install-script srv_<id>
+$   (as fa-rut)
+  (in short) a script of over a hundred lines that sets
+  WEFT_CONTROL_PLANE=http://127.0.0.1:4700
+  WEFT_SERVER_ID=srv_<id>
+  WEFT_AGENT_TOKEN=wse1.<key>
+  WEFT_DATA_DIR=/var/lib/weft
+  WEFT_RUNTIME_SOCKET=/run/weft-runtime/socket
+  WEFT_DATA_DIR=/var/lib/weft
+  WEFT_ROUTER_LISTEN=0.0.0.0:$http_port
+  WEFT_ROUTER_TLS_LISTEN=0.0.0.0:$https_port
+  = 0
+hold answers on the team's other server
+<ago>  weft: srv_<id> went offline and its router was not reached: any apps it ran were started again on the team's other servers
+<ago>  weft: started hold's production again on srv_<id>: srv_<id> stopped answering
+mail to ops@walk.example: Weft: srv_<id> went offline and its router was not reached
+  srv_<id> went offline and its router was not reached: any apps it ran were started again on the team's other servers
+
+  Why: its agent has not called for <n> s; 127.0.0.7 is a private or local address
+  When: <time>
+  Team: team_gh_fa-rut
+
+  It is in the team's activity log: http://127.0.0.1:4700/team/?tab=activity
+
+  ops@walk.example gets these because it confirmed Weft's alerts for team_gh_fa-rut. To stop them, run `weft alerts remove ops@walk.example`, or remove it on http://127.0.0.1:4700/team/?tab=alerts
+mail to ops@walk.example: Weft: srv_<id> is back online after 4 minutes
+  srv_<id> is back online after 4 minutes
+
+  Why: its agent is calling again
+  When: <time>
+  Team: team_gh_fa-rut
+
+  It is in the team's activity log: http://127.0.0.1:4700/team/?tab=activity
+
+  ops@walk.example gets these because it confirmed Weft's alerts for team_gh_fa-rut. To stop them, run `weft alerts remove ops@walk.example`, or remove it on http://127.0.0.1:4700/team/?tab=alerts
+-> ok       a server that fails is mailed about, its app starts on the team's other server, and its return is mailed too
+
+== a server that runs apps is not removed; one that runs none is, and its key opens nothing then
+$ weft servers remove srv_<id>
+$   (as fa-rut)
+  error: srv_<id> still runs 1 app(s): drain it first with `weft servers drain srv_<id>`, which moves them to the team's other servers
+  = 6
+$ weft servers remove srv_<id>
+$   (as fa-rut)
+  Removed srv_<id>: its agent is answered no more.
+  Weft could not take itself off srv_<id> (could not reach the server over SSH: 127.0.0.7:<port>: Connection refused (os error 111)): run `sudo weft-uninstall` on it to stop its agent, router and apps and remove what they kept.
+  = 0
+> GET http://127.0.0.1:4700/v1/agent/routes?server=srv_<id>
+>   (as the removed server's agent)
+>   authorization: Bearer <the token of the removed server's agent>
+>   x-weft-server: srv_<id>
+< 403
+<   cache-control: no-store
+<   content-type: application/json
+<   x-content-type-options: nosniff
+  {
+   "code": "forbidden",
+   "message": "srv_<id> was removed from its team: Weft no longer answers its agent or hands it anything"
+  }
+$ weft servers install-script srv_<id>
+$   (as fa-rut)
+  error: no server srv_<id> was connected: connect it with `weft servers connect <host>`
+  = 5
+-> ok       a server that runs apps is not removed; one that runs none is, and its key opens nothing then
