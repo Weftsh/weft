@@ -30,6 +30,19 @@
 (* send to it. "keep": a drain leaves the server's spreads serving.        *)
 (* "kept": a failover makes a spread's server the home and keeps the       *)
 (* spread. "again": a router sends on a request another router sent it.    *)
+(* "uncertified": a spread serves as soon as its app runs, whatever         *)
+(* certificates its server lacks.                                          *)
+(*                                                                         *)
+(* `certs` holds the servers that say they have the app's certificates; a  *)
+(* certificate a server has got and not said yet counts as not got. The    *)
+(* authority gives one when it likes, or never. A server can get its own   *)
+(* while its spread only starts and no name leads there: the authority     *)
+(* asks at the home, whose router passes the question on to it, and it     *)
+(* answers. A server whose router does not say that it can (one from       *)
+(* before it could) is not modelled, nor is a name that DNS leads to       *)
+(* neither server: the code holds no spread up for either. Left out too: a *)
+(* home that gets a certificate only once the spread serves. Its server    *)
+(* asks for that one then, as for a custom domain added later.             *)
 (***************************************************************************)
 EXTENDS Naturals, FiniteSets
 
@@ -72,9 +85,10 @@ VARIABLES
     pc,         \* pc[p]: "idle", or "chosen" once plane p has read and chosen
     want,       \* want[p]: what plane p chose
     budget,     \* changes still to come
-    deployed    \* a deploy has happened
+    deployed,   \* a deploy has happened
+    certs       \* the servers that say they have the app's certificates
 
-vars == <<home, spread, draining, dead, table, up, dns, req, pc, want, budget, deployed>>
+vars == <<home, spread, draining, dead, table, up, dns, req, pc, want, budget, deployed, certs>>
 
 Runs(s) == s = home \/ spread[s] \in {"starting", "serving", "leaving"}
 Serving == {home} \cup {s \in Servers : spread[s] = "serving"}
@@ -97,6 +111,7 @@ TypeOK ==
     /\ want \in [Planes -> [op : {"spread", "end"}, s : Servers]]
     /\ budget \in 0..Changes
     /\ deployed \in BOOLEAN
+    /\ certs \subseteq Servers
 
 Init ==
     /\ home = "A"
@@ -111,6 +126,7 @@ Init ==
     /\ want = [p \in Planes |-> [op |-> "spread", s |-> "B"]]
     /\ budget = Changes
     /\ deployed = FALSE
+    /\ certs = {"A"}
 
 \* Whether the store may spread the app to s now.
 Spreadable(s) == spread[s] = "none" /\ s # home /\ s \notin draining /\ s \notin dead
@@ -123,7 +139,7 @@ Decide(p) ==
         \/ Spreadable(s) /\ want' = [want EXCEPT ![p] = [op |-> "spread", s |-> s]]
         \/ spread[s] \in {"starting", "serving"} /\ want' = [want EXCEPT ![p] = [op |-> "end", s |-> s]]
     /\ pc' = [pc EXCEPT ![p] = "chosen"]
-    /\ UNCHANGED <<home, spread, draining, dead, table, up, dns, req, budget, deployed>>
+    /\ UNCHANGED <<home, spread, draining, dead, table, up, dns, req, budget, deployed, certs>>
 
 \* The store applies the plane's choice, judged as it holds things now.
 Apply(p) ==
@@ -139,15 +155,29 @@ Apply(p) ==
                          [] OTHER -> spread
     /\ pc' = [pc EXCEPT ![p] = "idle"]
     /\ budget' = budget - 1
-    /\ UNCHANGED <<home, draining, dead, table, up, dns, req, want, deployed>>
+    /\ UNCHANGED <<home, draining, dead, table, up, dns, req, want, deployed, certs>>
 
-\* The agent of a starting spread says the app runs there: the store makes it serving.
+\* The authority gives a server a certificate for the app its table says it runs. Taken only where it can matter, to
+\* keep the states few: at a server whose spread starts, and at the home while one does.
+Certify(s) ==
+    /\ s \notin dead \cup certs
+    /\ table[s].runs
+    /\ spread[s] = "starting" \/ (s = home /\ \E t \in Servers : spread[t] = "starting")
+    /\ certs' = certs \cup {s}
+    /\ UNCHANGED <<home, spread, draining, dead, table, up, dns, req, pc, want, budget, deployed>>
+
+\* Whether s lacks a certificate that the home, while its agent is calling, has.
+Lacks(s) == home \in certs \ dead /\ s \notin certs
+
+\* The agent of a starting spread says the app runs there and its server lacks no certificate: the store makes it
+\* serving.
 Serve(s) ==
     /\ spread[s] = "starting"
     /\ s \notin dead
     /\ table[s].runs /\ up[s]
+    /\ Mode = "uncertified" \/ ~Lacks(s)
     /\ spread' = [spread EXCEPT ![s] = "serving"]
-    /\ UNCHANGED <<home, draining, dead, table, up, dns, req, pc, want, budget, deployed>>
+    /\ UNCHANGED <<home, draining, dead, table, up, dns, req, pc, want, budget, deployed, certs>>
 
 \* A leaving spread is gone once no name, no router's table and no waiting request can reach it any more.
 Gone(s) ==
@@ -156,7 +186,7 @@ Gone(s) ==
                          /\ \A t \in Servers \ dead : s \notin table[t].others
                          /\ Waiting(s) = {})
     /\ spread' = [spread EXCEPT ![s] = "none"]
-    /\ UNCHANGED <<home, draining, dead, table, up, dns, req, pc, want, budget, deployed>>
+    /\ UNCHANGED <<home, draining, dead, table, up, dns, req, pc, want, budget, deployed, certs>>
 
 \* A server starts draining: in the same transaction its spreads end, a starting one at once, a serving one leaving.
 Drain(s) ==
@@ -168,7 +198,7 @@ Drain(s) ==
                                               [] spread[s] = "serving" -> "leaving"
                                               [] OTHER -> spread[s]]
     /\ budget' = budget - 1
-    /\ UNCHANGED <<home, dead, table, up, dns, req, pc, want, deployed>>
+    /\ UNCHANGED <<home, dead, table, up, dns, req, pc, want, deployed, certs>>
 
 \* A server's machine stops: its app is down, and what waits there is lost.
 Die(s) ==
@@ -177,7 +207,7 @@ Die(s) ==
     /\ dead' = {s}
     /\ up' = [up EXCEPT ![s] = FALSE]
     /\ budget' = budget - 1
-    /\ UNCHANGED <<home, spread, draining, table, dns, req, pc, want, deployed>>
+    /\ UNCHANGED <<home, spread, draining, table, dns, req, pc, want, deployed, certs>>
 
 \* The failover moves a dead home: to a serving spread's server where there is one, ending that spread in the same
 \* compare-and-set, or else to any server that takes apps.
@@ -188,14 +218,14 @@ FailOver ==
        IN \E t \in (IF serving # {} THEN serving ELSE others) :
             /\ home' = t
             /\ spread' = IF Mode = "kept" THEN spread ELSE [spread EXCEPT ![t] = "none"]
-    /\ UNCHANGED <<draining, dead, table, up, dns, req, pc, want, budget, deployed>>
+    /\ UNCHANGED <<draining, dead, table, up, dns, req, pc, want, budget, deployed, certs>>
 
 \* The failover drops a dead server's spread: it answers nothing, so it leaves nothing.
 DropDead(s) ==
     /\ s \in dead
     /\ spread[s] # "none"
     /\ spread' = [spread EXCEPT ![s] = "none"]
-    /\ UNCHANGED <<home, draining, dead, table, up, dns, req, pc, want, budget, deployed>>
+    /\ UNCHANGED <<home, draining, dead, table, up, dns, req, pc, want, budget, deployed, certs>>
 
 \* A new revision goes live: each spread is without it until its agent starts it; the home's replicas roll.
 Deploy ==
@@ -204,42 +234,42 @@ Deploy ==
     /\ up' = [s \in Servers |-> IF s = home THEN up[s] ELSE FALSE]
     /\ deployed' = TRUE
     /\ budget' = budget - 1
-    /\ UNCHANGED <<home, spread, draining, dead, table, dns, req, pc, want>>
+    /\ UNCHANGED <<home, spread, draining, dead, table, dns, req, pc, want, certs>>
 
 Read(s) ==
     /\ s \notin dead
     /\ table[s] # Current(s)
     /\ table' = [table EXCEPT ![s] = Current(s)]
-    /\ UNCHANGED <<home, spread, draining, dead, up, dns, req, pc, want, budget, deployed>>
+    /\ UNCHANGED <<home, spread, draining, dead, up, dns, req, pc, want, budget, deployed, certs>>
 
 Start(s) ==
     /\ s \notin dead
     /\ table[s].runs /\ ~up[s]
     /\ up' = [up EXCEPT ![s] = TRUE]
-    /\ UNCHANGED <<home, spread, draining, dead, table, dns, req, pc, want, budget, deployed>>
+    /\ UNCHANGED <<home, spread, draining, dead, table, dns, req, pc, want, budget, deployed, certs>>
 
 Stop(s) ==
     /\ s \notin dead
     /\ ~table[s].runs /\ up[s]
     /\ Waiting(s) = {}
     /\ up' = [up EXCEPT ![s] = FALSE]
-    /\ UNCHANGED <<home, spread, draining, dead, table, dns, req, pc, want, budget, deployed>>
+    /\ UNCHANGED <<home, spread, draining, dead, table, dns, req, pc, want, budget, deployed, certs>>
 
 Resolve ==
     /\ dns # Published
     /\ dns' = Published
-    /\ UNCHANGED <<home, spread, draining, dead, table, up, req, pc, want, budget, deployed>>
+    /\ UNCHANGED <<home, spread, draining, dead, table, up, req, pc, want, budget, deployed, certs>>
 
 Arrive(r) ==
     /\ req[r].state = "idle"
     /\ \E s \in dns : req' = [req EXCEPT ![r] = [at |-> s, hops |-> 0, state |-> "waiting", gone |-> FALSE]]
-    /\ UNCHANGED <<home, spread, draining, dead, table, up, dns, pc, want, budget, deployed>>
+    /\ UNCHANGED <<home, spread, draining, dead, table, up, dns, pc, want, budget, deployed, certs>>
 
 Lose(r) ==
     /\ req[r].state = "waiting"
     /\ req[r].at \in dead
     /\ req' = [req EXCEPT ![r].state = "lost"]
-    /\ UNCHANGED <<home, spread, draining, dead, table, up, dns, pc, want, budget, deployed>>
+    /\ UNCHANGED <<home, spread, draining, dead, table, up, dns, pc, want, budget, deployed, certs>>
 
 \* The router where request r waits: serves it, sends it on, or refuses it when its table has no such app.
 Handle(r) ==
@@ -251,14 +281,16 @@ Handle(r) ==
           /\ req[r].hops = 0 \/ (Mode = "again" /\ req[r].hops = 1)
           /\ \E t \in table[s].others : req' = [req EXCEPT ![r].at = t, ![r].hops = req[r].hops + 1]
        \/ ~table[s].runs /\ req' = [req EXCEPT ![r].state = "refused", ![r].gone = ~Runs(s)]
-    /\ UNCHANGED <<home, spread, draining, dead, table, up, dns, pc, want, budget, deployed>>
+    /\ UNCHANGED <<home, spread, draining, dead, table, up, dns, pc, want, budget, deployed, certs>>
 
 Next ==
     \/ \E p \in Planes : Decide(p) \/ Apply(p)
     \/ \E s \in Servers : Serve(s) \/ Gone(s) \/ Drain(s) \/ Die(s) \/ DropDead(s) \/ Read(s) \/ Start(s) \/ Stop(s)
+                            \/ Certify(s)
     \/ FailOver \/ Deploy \/ Resolve
     \/ \E r \in Requests : Arrive(r) \/ Lose(r) \/ Handle(r)
 
+\* Certify has none: the authority may never answer.
 Fairness ==
     /\ \A s \in Servers : WF_vars(Serve(s)) /\ WF_vars(Gone(s)) /\ WF_vars(DropDead(s)) /\ WF_vars(Read(s))
                          /\ WF_vars(Start(s)) /\ WF_vars(Stop(s))
@@ -280,6 +312,10 @@ NeverSentTwice == \A r \in Requests : req[r].hops <= 1
 \* No request is refused by a server whose spread has gone: names, tables and waits all let go of it first.
 NeverRefusedAfterGone == \A r \in Requests : ~(req[r].state = "refused" /\ req[r].gone)
 
+\* No spread begins to serve while its server lacks a certificate that its home, when that is calling, has.
+ServesCertified ==
+    [][\A s \in Servers : spread[s] = "starting" /\ spread'[s] = "serving" => ~Lacks(s)]_vars
+
 (***************************************************************************)
 (* What must happen.                                                       *)
 (***************************************************************************)
@@ -288,6 +324,8 @@ EveryRequestEnds == \A r \in Requests : req[r].state = "waiting" ~> req[r].state
 \* A spread's phase changes only by the table.
 StepsInTable ==
     [][\A s \in Servers : spread'[s] # spread[s] => \E t \in Transitions : t[1] = spread[s] /\ t[3] = spread'[s]]_vars
+\* In the end no spread starts still whose server has the certificates and runs the app: it serves, or was ended.
+CertifiedServes == <>[](\A s \in Servers : ~(spread[s] = "starting" /\ s \in certs /\ up[s]))
 \* In the end the app runs where the store says and nowhere else.
 SettlesWhereStored == <>[](\A s \in Servers \ dead : up[s] <=> Runs(s))
 

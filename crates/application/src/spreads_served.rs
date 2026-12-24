@@ -1,11 +1,25 @@
-//! A spread starts serving on its server's word (decision 0178): once the agent there says the production's current
-//! revision runs (decision 0097), the store makes the spread serving by a compare-and-set, and from then Weft's names
-//! and the app's other routers send visitors to it. Until then only its own server's routing table names it.
+//! A spread starts serving on its server's word (decision 0178, `specs/tla/Spreads.tla`): once the agent there says the
+//! production's current revision runs (decision 0097) and that it lacks no certificate the app's home has, the store
+//! makes the spread serving by a compare-and-set, and from then Weft's names and the app's other routers send visitors
+//! to it. Until then only its own server's routing table names it.
+//!
+//! A certificate holds a spread up only where its server can get one before it serves, which its router says
+//! (`AppsReport::answers_sent_on_challenges`), and only while the home speaks: a home that is quiet needs the spread.
 
 use std::collections::BTreeSet;
 
-use weft_domain::{Awake, ProjectId, ServerApps, SpreadEvent, SpreadPhase};
-use weft_ports::{DeploymentStore, DeploymentStoreError, ServerStoreError, SpreadStore};
+use weft_domain::host_tls::MAX_TLS_HOSTS;
+use weft_domain::moves::led::lacking;
+use weft_domain::{
+    Awake, EnvTarget, OurDomains, Project, ProjectId, RevisionId, ServerApps, ServerTls, Spread, SpreadEvent,
+    SpreadPhase,
+};
+use weft_ports::{
+    DeploymentStore, DeploymentStoreError, DomainStore, ServerStore, ServerStoreError, SpreadStore,
+};
+
+use crate::moves_led::names_of;
+use crate::moving::MoveError;
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum ServedError {
@@ -25,33 +39,62 @@ impl From<DeploymentStoreError> for ServedError {
     }
 }
 
-#[derive(Debug)]
-pub struct SpreadsServed<'a, S: ?Sized, D: ?Sized> {
-    pub servers: &'a S,
-    pub deployments: &'a D,
+impl From<MoveError> for ServedError {
+    fn from(error: MoveError) -> Self {
+        Self::Unavailable(error.to_string())
+    }
 }
 
-impl<S, D> SpreadsServed<'_, S, D>
+#[derive(Debug)]
+pub struct SpreadsServed<'a, S: ?Sized, R: ?Sized, D: ?Sized> {
+    pub servers: &'a S,
+    pub deployments: &'a R,
+    pub domains: &'a D,
+    pub ours: OurDomains<'a>,
+}
+
+/// What a server has just said, and what it is judged beside.
+#[derive(Debug, Clone, Copy)]
+pub struct Said<'a> {
+    pub word: &'a ServerApps,
+    /// Whether its router answers an authority's challenge sent on to it, and so can get a certificate while its
+    /// spread starts.
+    pub answers_sent_on: bool,
+    /// The team's projects.
+    pub projects: &'a [Project],
+    /// What the team's servers say now, none of one whose agent has been quiet as long as a failover waits.
+    pub words: &'a [ServerApps],
+}
+
+impl<S, R, D> SpreadsServed<'_, S, R, D>
 where
-    S: SpreadStore + ?Sized,
-    D: DeploymentStore + ?Sized,
+    S: SpreadStore + ServerStore + ?Sized,
+    R: DeploymentStore + ?Sized,
+    D: DomainStore + ?Sized,
 {
-    /// Takes `said`, what a server has just said of the apps it serves: each spread starting there whose production's
-    /// current revision it says runs is made serving. The projects it made serving; a word of another revision, or of
-    /// one waking or frozen, makes none.
-    pub async fn said(&self, said: &ServerApps) -> Result<Vec<ProjectId>, ServedError> {
+    /// The spreads starting on the server that said `word`, of the apps it names. One read.
+    pub async fn starting(&self, word: &ServerApps) -> Result<Vec<Spread>, ServedError> {
+        let named: BTreeSet<ProjectId> = word.apps.iter().map(|app| app.project.clone()).collect();
+        let mut spreads = self.servers.spreads_of(&Vec::from_iter(named)).await?;
+        spreads.retain(|s| s.server == word.server && s.phase == SpreadPhase::Starting);
+        Ok(spreads)
+    }
+
+    /// Takes what a server has just `said`: each of the spreads `starting` there whose production's current revision it
+    /// says runs, and which lacks no certificate its home has, is made serving. The projects it made serving; a word of
+    /// another revision, or of one waking or frozen, makes none.
+    pub async fn said(&self, said: Said<'_>, starting: &[Spread]) -> Result<Vec<ProjectId>, ServedError> {
         let mut served = Vec::new();
-        let named: BTreeSet<ProjectId> = said.apps.iter().map(|app| app.project.clone()).collect();
-        let spreads = self.servers.spreads_of(&Vec::from_iter(named)).await?;
-        for spread in spreads.iter().filter(|s| s.server == said.server && s.phase == SpreadPhase::Starting) {
+        for spread in starting {
             let alias = self.deployments.alias(&spread.project).await?;
             let Some(current) = alias.current() else { continue };
-            let runs = said.apps.iter().any(|app| {
+            let runs = said.word.apps.iter().any(|app| {
                 app.project == spread.project
                     && app.revision == current.as_str()
                     && app.awake == Awake::Running
             });
             if runs
+                && !self.lacks_a_certificate(said, &spread.project, current).await?
                 && self.servers.advance_spread(&spread.project, &spread.server, SpreadEvent::Serve).await?
             {
                 served.push(spread.project.clone());
@@ -59,6 +102,36 @@ where
         }
         Ok(served)
     }
+
+    /// Whether the server that `said` this lacks a certificate that `project`'s home says it has, for a name that shows
+    /// its live build, `current`. No other name counts: a spread answers for that build alone.
+    async fn lacks_a_certificate(
+        &self,
+        said: Said<'_>,
+        project: &ProjectId,
+        current: &RevisionId,
+    ) -> Result<bool, ServedError> {
+        if !said.answers_sent_on {
+            return Ok(false);
+        }
+        let Some(project) = said.projects.iter().find(|p| &p.id == project) else { return Ok(false) };
+        let placed = self.servers.placements_of(std::slice::from_ref(&project.id)).await?;
+        let home = placed.iter().find(|p| p.environment == EnvTarget::Production).map(|p| &p.server);
+        let Some(home) = said.words.iter().find(|word| Some(&word.server) == home) else {
+            return Ok(false);
+        };
+        let stores = (self.deployments, self.domains);
+        let names = names_of(stores, self.ours, project, EnvTarget::Production, Some(current)).await?;
+        let live = names.iter().filter(|(_, shows)| shows.as_ref() == Some(current));
+        let live = live.map(|(name, _)| name.as_str());
+        let lacks = lacking(&home.tls, &said.word.tls, live, said.word.at);
+        Ok(lacks.into_iter().any(|name| !left_out(&said.word.tls, name)))
+    }
+}
+
+/// Whether `tls` may say nothing of `name` only because it holds as many hosts as are kept of one word.
+fn left_out(tls: &ServerTls, name: &str) -> bool {
+    tls.iter().count() >= MAX_TLS_HOSTS && tls.iter().all(|host| host.host() != name)
 }
 
 #[cfg(test)]
