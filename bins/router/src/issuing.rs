@@ -23,6 +23,7 @@ impl RouterState {
         let (routes, wildcard) = self.fresh_table(|table| {
             certificates.set_cloudflare(table.firewalls.iter().flat_map(|firewall| &firewall.cloudflare));
             certificates.set_passing(passing(table), table.forwarders.iter().copied());
+            certificates.set_edge_at(table.edge_at.clone());
             // An operator who named the proxies in front of this server (decision 0056) has said that DNS leads to
             // them, not to the address its agent calls from.
             let own = self.trusted_proxies.is_empty().then_some(&table.addresses);

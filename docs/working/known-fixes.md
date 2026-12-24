@@ -631,3 +631,11 @@ A new one goes at the end, under 600 characters; what takes more goes to `docs/s
   (`#define assert(x) ((void)0)`) and `string.h` (`stddef.h`, then `memcpy`, `memmove`, `memset`, `memcmp` declared). Set
   `CC_aarch64_apple_darwin=clang` and `CFLAGS_aarch64_apple_darwin="--target=arm64-apple-darwin -ffreestanding -nostdlibinc
   -isystem $(clang -print-resource-dir)/include -isystem D"`. To check only, not to link.
+- `invalid peer certificate: UnknownIssuer` from the CLI or the agent behind a local Caddy with `local_certs`: both
+  trust Mozilla's roots alone to reach the control plane, and read neither the system's store nor `SSL_CERT_FILE` for
+  it. Give the test's Caddyfile one more block, `http://127.0.0.1:<port>`, with the same lines as the site being tried,
+  and point the CLI there with `WEFT_API_URL` and the agent with `WEFT_CONTROL_PLANE`. The CLI does not read the second:
+  it would go to its default, `http://127.0.0.1:4700`, past Caddy, and seem to work.
+- `net::ERR_CONNECTION_REFUSED` or "Connection refused" straight after `setsid bash tools/e2e/up.sh`: where `setsid`
+  leads its process group, as the first command of a tool call may, it goes on in a child and returns at once, before
+  the stack is up. `setsid -w bash tools/e2e/up.sh < /dev/null` waits for it, and ends with its exit code.

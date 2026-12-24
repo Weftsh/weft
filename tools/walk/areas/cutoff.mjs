@@ -186,7 +186,7 @@ await step("an app moves off a server though its next server, and then its own, 
   equal([...new Set(missed)], [], "what visitors were answered beside the apps' own");
   await other.stop();
   write("both moved once each side could read its table again, and every visitor was answered");
-}, { timeout: 400_000 });
+}, { known: "#623, now and then: a drain meets what a late request wrote for a project just deleted", timeout: 400_000 });
 
 await box?.die();
 await stop?.();

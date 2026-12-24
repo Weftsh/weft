@@ -122,8 +122,8 @@ fn orders(said: &[Said], certificate: Option<Timestamp>) -> Vec<(Timestamp, Lead
         };
         let led = leads(resolved, reached);
         for _ in 0..*passes {
-            if due(certificate, refused, parked, led, now) <= now {
-                let refusal = Refused::after(refused, led, now);
+            if due(certificate, refused.as_ref(), parked, led, Edge::default(), now) <= now {
+                let refusal = Refused::after(refused.as_ref(), led, Edge::default(), now);
                 made.push((now, led, refusal.failures));
                 (refused, parked) = (Some(refusal), None);
             } else if led == Leads::Elsewhere {
@@ -188,13 +188,73 @@ proptest! {
     #[test]
     fn a_certificate_in_force_is_renewed_as_its_refusals_allow_whatever_dns_says(
         resolved in addresses(), own in addresses(), failures in 0_u32..9, parked in any::<bool>(),
+        at_the_edge in any::<bool>(),
     ) {
         let (own, none): (BTreeSet<IpAddr>, _) = (own.into_iter().collect(), BTreeSet::new());
         let led = leads(&resolved, Reached { own: &own, passing: &none, forwarding: &none, behind_cloudflare: false });
-        let refused = (failures > 0).then_some(Refused { at: NOW, failures });
+        let refused = (failures > 0).then_some(Refused { at: NOW, failures, under: None, earlier: [None; 3] });
         let until = NOW.plus(Duration::from_secs(20 * 24 * 3600));
-        let next = due(Some(until), refused, parked.then_some(NOW), led, NOW);
-        let ladder = refused.map_or(Duration::ZERO, |refused| retry_after(refused.failures));
+        let edge = Edge { server: Some("srv_moved"), led_to: at_the_edge };
+        let next = due(Some(until), refused.as_ref(), parked.then_some(NOW), led, edge, NOW);
+        let ladder = refused.as_ref().map_or(Duration::ZERO, |refused| retry_after(refused.failures));
         prop_assert_eq!(next.since(NOW), ladder);
+    }
+}
+
+#[test]
+fn a_name_is_at_the_edge_address_by_one_of_its_addresses_or_all_of_them_cloudflares() {
+    let at = |resolved: &[&str]| {
+        let resolved: Vec<IpAddr> = resolved.iter().map(|address| address.parse().unwrap()).collect();
+        at_edge(&resolved, HOME.parse().unwrap())
+    };
+    assert!(at(&[HOME]) && at(&[THEIRS_V6, HOME]) && at(&["104.16.0.5", "2606:4700::5"]));
+    assert!(!at(&[]) && !at(&[OURS]) && !at(&["104.16.0.5", OURS]));
+}
+
+/// What the table says of the edge address from one moment on, for how many of the router's passes, and how many an
+/// order begun meanwhile takes.
+type Word = (Option<&'static str>, u32, u32);
+
+fn words() -> impl Strategy<Value = Vec<Word>> {
+    let server = prop::option::weighted(0.8, prop::sample::select(vec!["srv_a", "srv_b", "srv_c"]));
+    prop::collection::vec((server, 1_u32..200, 0_u32..12), 1..12)
+}
+
+proptest! {
+    /// `specs/tla/EdgeCertificates.tla`, with an authority that refuses every order: `Due` at each look, whatever the
+    /// address does and however long an order takes, and `NeverFiveAnHour`.
+    #[test]
+    fn a_name_at_the_edge_address_is_asked_for_exactly_when_the_model_says(
+        words in words(),
+        led in prop::sample::select(vec![Leads::Here, Leads::Unsure, Leads::Elsewhere]),
+    ) {
+        let passes: Vec<_> = words.iter().flat_map(|(word, for_passes, takes)| {
+            std::iter::repeat_n((*word, *takes), usize::try_from(*for_passes).unwrap())
+        }).collect();
+        let (mut last, mut under, mut refused) = (None::<Refused>, None, Vec::<Timestamp>::new());
+        let mut pass = 0;
+        while let Some((word, takes)) = passes.get(pass).copied() {
+            let now = NOW.plus(PASS * u32::try_from(pass).unwrap());
+            let edge = Edge { server: word, led_to: true };
+            let new_word = word.is_some() && word != under;
+            let wait = Duration::from_secs(if refused.len() == 1 { 60 } else { 20 * 60 });
+            let waited = refused.last().is_none_or(|at| now.since(*at) >= wait);
+            let in_hour = refused.iter().filter(|at| now.since(**at) < HELD_AT_MOST).count();
+            let is_due = (new_word || waited) && in_hour < 4;
+            let next = due(None, last.as_ref(), Some(NOW), led, edge, now);
+            prop_assert_eq!(next <= now, is_due, "{:?} under {:?}, refused at {:?}", word, under, &refused);
+            if is_due {
+                // The address may move before the answer comes: what is remembered is the word the order began under.
+                pass += usize::try_from(takes).unwrap();
+                let answered = now.plus(PASS * takes);
+                last = Some(Refused::after(last.as_ref(), led, edge, answered));
+                refused.push(answered);
+                under = word;
+            }
+            pass += 1;
+        }
+        for five in refused.windows(5) {
+            prop_assert!(five[4].since(five[0]) >= HELD_AT_MOST, "five in an hour: {five:?}");
+        }
     }
 }

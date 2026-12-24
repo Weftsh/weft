@@ -343,8 +343,10 @@ async fn stops_taking_connections_and_closes_those_idle_when_asked_to_stop() {
     let authority = Arc::new(TestCa::new().unwrap());
     let state = state(&dir, Arc::clone(&authority), &Arc::new(ManualClock::at(0)));
     state.issue_certificates().await;
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let address = listener.local_addr().unwrap();
+    // Its port stays the test's once it is let go, so that no other test answers there.
+    let (listener, kept) = weft_testkit::kept_listener();
+    listener.set_nonblocking(true).unwrap();
+    let listener = tokio::net::TcpListener::from_std(listener).unwrap();
     let (stopper, stop) = crate::Stop::new();
     let certificates = Arc::clone(state.certificates.as_ref().unwrap());
     let serving = tokio::spawn(crate::https::serve_until(listener, Arc::clone(&state), certificates, stop));
@@ -360,7 +362,7 @@ async fn stops_taking_connections_and_closes_those_idle_when_asked_to_stop() {
         .with_no_client_auth();
     let connector = tokio_rustls::TlsConnector::from(Arc::new(config));
     let name = rustls::pki_types::ServerName::try_from("shop.example.com").unwrap();
-    let tcp = tokio::net::TcpStream::connect(address).await.unwrap();
+    let tcp = tokio::net::TcpStream::connect(kept.address()).await.unwrap();
     let mut kept_open = connector.connect(name, tcp).await.unwrap();
     kept_open.write_all(b"GET / HTTP/1.1\r\nHost: shop.example.com\r\n\r\n").await.unwrap();
     let mut answer = Vec::new();
@@ -378,5 +380,5 @@ async fn stops_taking_connections_and_closes_those_idle_when_asked_to_stop() {
     let mut rest = Vec::new();
     let closed = tokio::time::timeout(Duration::from_secs(5), kept_open.read_to_end(&mut rest)).await;
     assert!(matches!(closed, Ok(Ok(0)) | Ok(Err(_))), "the idle connection is closed: {closed:?}");
-    assert!(tokio::net::TcpStream::connect(address).await.is_err(), "no new connection is taken");
+    assert!(tokio::net::TcpStream::connect(kept.address()).await.is_err(), "no new connection is taken");
 }
