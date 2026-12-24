@@ -4,6 +4,8 @@
 #
 # It starts when CI finishes on main with every gate green (a push, or CI started by hand), and by hand:
 #   gh api -X POST repos/Weftsh/weft/actions/workflows/deploy.yml/dispatches -f ref=main
+# which takes main's newest commit, or with `-f "inputs[sha]=<commit>"` another one that CI passed on there, as main-again.yml
+# does (decision 0267).
 # Deploys run one after another, never side by side, and a running one is never cancelled. Of those that wait GitHub keeps
 # the newest. A run that deploys nothing takes no place among them (decision 0264).
 #
@@ -18,7 +20,7 @@
 name: Deploy
 # The commit it puts live, which is DEPLOY_SHA below: live.yml takes it from here. The run's own head is main as it was
 # when GitHub made the run, and may be a newer one.
-run-name: Deploy ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
+run-name: Deploy ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.event.inputs.sha || github.sha }}
 
 on:
   workflow_run:
@@ -26,6 +28,9 @@ on:
     types: [completed]
     branches: [main]
   workflow_dispatch:
+    inputs:
+      sha:
+        description: A commit of main that CI passed on, all 40 characters. Empty means the newest.
 
 permissions:
   contents: read
@@ -51,7 +56,7 @@ defaults:
     shell: bash
 
 env:
-  DEPLOY_SHA: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
+  DEPLOY_SHA: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.event.inputs.sha || github.sha }}
 
 jobs:
   # What to deploy, found without the key.
@@ -69,9 +74,10 @@ jobs:
     outputs:
       run: ${{ steps.build.outputs.run }}
     steps:
+      # Main's own copy judges the commit: one that somebody named by hand would else bring the script that lets it through.
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
-          ref: ${{ env.DEPLOY_SHA }}
+          ref: ${{ github.sha }}
           sparse-checkout: .github/deploy
           persist-credentials: false
       - name: The run that built it
@@ -80,6 +86,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           BY_HAND: ${{ github.event_name == 'workflow_dispatch' }}
         run: bash .github/deploy/find-build.sh >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ env.DEPLOY_SHA }}
+          sparse-checkout: .github/deploy
+          persist-credentials: false
       # The servers move to the release the settings name (decision 0245).
       - name: The release it names is published
         if: steps.build.outputs.run != ''

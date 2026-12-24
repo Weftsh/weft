@@ -16,6 +16,7 @@ import { useCallback, useState } from "react";
 import { later } from "./later.tsx";
 import { Coming, isOld, Old, useUnanswered } from "./old-answer.tsx";
 import { Reveal } from "./reveal.tsx";
+import { HygieneNote } from "./server-hygiene.tsx";
 import { ServerRow } from "./server-row.tsx";
 import { inTeam } from "./server-words.ts";
 import { Shell } from "./session.tsx";
@@ -54,20 +55,23 @@ function ServerList({ servers, clouds, edge, oldSince, onChanged, onRemoved }: L
     );
   }
   return (
-    <ul aria-label="Servers" className="divide-y divide-border rounded-lg border border-border bg-card">
-      {servers.map((server) => (
-        <ServerRow
-          key={server.id}
-          server={server}
-          peers={servers}
-          cloud={clouds.get(server.id)}
-          edge={edge}
-          oldSince={oldSince}
-          onChanged={onChanged}
-          onRemoved={onRemoved}
-        />
-      ))}
-    </ul>
+    <div className="grid gap-2">
+      <ul aria-label="Servers" className="divide-y divide-border rounded-lg border border-border bg-card">
+        {servers.map((server) => (
+          <ServerRow
+            key={server.id}
+            server={server}
+            peers={servers}
+            cloud={clouds.get(server.id)}
+            edge={edge}
+            oldSince={oldSince}
+            onChanged={onChanged}
+            onRemoved={onRemoved}
+          />
+        ))}
+      </ul>
+      <HygieneNote servers={servers} />
+    </div>
   );
 }
 

@@ -1,0 +1,83 @@
+//! Reading all that `projects.list` shows of a team (decision 0265): in Postgres in one statement, in memory store by store.
+
+use std::collections::BTreeSet;
+
+use weft_adapter_postgres::ProjectList;
+use weft_domain::{Job, ProjectId, RevisionId, TeamId, Timestamp};
+use weft_ports::{
+    AbuseStore, DeploymentStore, DomainStore, EdgeStore, JobQueue, MoveStore, ProjectStore, ServerStore,
+    SpreadStore, StorageStore,
+};
+
+use crate::state::AppState;
+use crate::stores::{InMemory, Postgres};
+
+pub trait ReadProjectList: Sized {
+    /// What `team`'s list of projects is made of, its jobs' leases judged at `now`.
+    fn project_list(
+        state: &AppState<Self>,
+        team: &TeamId,
+        now: Timestamp,
+    ) -> impl Future<Output = Result<ProjectList, String>> + Send
+    where
+        Self: crate::stores::Stores;
+}
+
+fn said(error: impl std::fmt::Display) -> String {
+    error.to_string()
+}
+
+impl ReadProjectList for Postgres {
+    async fn project_list(
+        state: &AppState<Self>,
+        team: &TeamId,
+        now: Timestamp,
+    ) -> Result<ProjectList, String> {
+        state.projects.project_list(team, now).await.map_err(said)
+    }
+}
+
+impl ReadProjectList for InMemory {
+    async fn project_list(
+        state: &AppState<Self>,
+        team: &TeamId,
+        now: Timestamp,
+    ) -> Result<ProjectList, String> {
+        let projects = state.projects.list(team).await.map_err(said)?;
+        let ids: Vec<ProjectId> = projects.iter().map(|p| p.id.clone()).collect();
+        let moving = state.servers.moving_in(team).await.map_err(said)?;
+        let booked: BTreeSet<ProjectId> =
+            moving.iter().filter(|m| m.phase.holds_room()).map(|m| m.project.clone()).collect();
+        let booked: Vec<ProjectId> = booked.into_iter().collect();
+        let routed = state.deployments.routed(&booked).await.map_err(said)?;
+        // Those that wait first: one handed out between the two is then among both.
+        let waiting = state.jobs.waiting(&ids, now).await.map_err(said)?;
+        let leased = state.jobs.leased(&ids, now).await.map_err(said)?;
+        let builds = waiting.iter().chain(&leased).filter(|job| !job.kind.is_run());
+        let revisions: BTreeSet<RevisionId> = builds.map(|job: &Job| job.kind.revision().clone()).collect();
+        let named: Vec<RevisionId> = revisions.iter().cloned().collect();
+        // Where domains are not checked no address rests on them, and the list is shown though they cannot be read.
+        let domains = match &state.domain_checks {
+            Some(_) => state.custom_domains.of_projects(&ids).await.map_err(said)?,
+            None => Vec::new(),
+        };
+        Ok(ProjectList {
+            stands: state.deployments.standing(&ids).await.map_err(said)?,
+            takedowns: state.reports.taken_down_of(&ids).await.map_err(said)?,
+            domains,
+            edge: state.servers.edge(team).await.map_err(said)?,
+            servers: state.servers.list(team).await.map_err(said)?,
+            // Before the placements: a spread that becomes the home between the two is read as both, never as neither.
+            spreads: state.servers.spreads_of(&ids).await.map_err(said)?,
+            placements: state.servers.placements_of(&ids).await.map_err(said)?,
+            moving,
+            routed: routed.into_iter().flat_map(|of| of.ready).collect(),
+            prebuilds: state.jobs.prebuilds(&ids, &named, now).await.map_err(said)?,
+            building: state.deployments.building(&ids, &revisions).await.map_err(said)?,
+            waiting,
+            leased,
+            bucket: state.storage.connection(team).await.map_err(said)?.is_some(),
+            projects,
+        })
+    }
+}

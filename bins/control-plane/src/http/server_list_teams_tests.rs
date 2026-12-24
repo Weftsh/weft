@@ -28,10 +28,10 @@ const OCTOCATS: &str = include_str!("server_list_teams_tests.json");
 
 /// A team whose every name, address and id says whose it is.
 pub(super) struct Team<'a, S: Stores> {
-    state: &'a AppState<S>,
-    login: &'a str,
+    pub(super) state: &'a AppState<S>,
+    pub(super) login: &'a str,
     pub(super) id: TeamId,
-    token: String,
+    pub(super) token: String,
 }
 
 impl<'a, S: Stores> Team<'a, S> {
@@ -100,7 +100,7 @@ impl<'a, S: Stores> Team<'a, S> {
         self.state.hygiene.record(&self.id, body.into_report(self.server(server), NOW)).await.unwrap();
     }
 
-    fn server(&self, name: &str) -> ServerId {
+    pub(super) fn server(&self, name: &str) -> ServerId {
         ServerId::parse(&format!("srv_{}_{name}", self.login)).unwrap()
     }
 
@@ -111,7 +111,7 @@ impl<'a, S: Stores> Team<'a, S> {
         assert!(self.state.servers.seen(&self.server(server), &self.id, &report, at).await.unwrap());
     }
 
-    async fn project(&self, app: &Router, name: &str) -> ProjectId {
+    pub(super) async fn project(&self, app: &Router, name: &str) -> ProjectId {
         let name = format!("{}-{name}", self.login);
         let made = json!({"name": name, "repo": format!("acme/{name}")});
         let (status, made) = call(app, Method::POST, "/v1/projects", Some(made), Some(&self.token)).await;
@@ -119,7 +119,7 @@ impl<'a, S: Stores> Team<'a, S> {
         ProjectId::parse(made["id"].as_str().unwrap()).unwrap()
     }
 
-    async fn place(&self, project: &ProjectId, environment: EnvTarget, server: &str) {
+    pub(super) async fn place(&self, project: &ProjectId, environment: EnvTarget, server: &str) {
         let (project, server) = (project.clone(), self.server(server));
         let placement = Placement { project, environment, server, memory_mb: 512, placed_at: NOW };
         assert_eq!(self.state.servers.place(placement.clone()).await.unwrap(), Some(placement));

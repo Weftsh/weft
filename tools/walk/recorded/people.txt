@@ -1,0 +1,573 @@
+# People, teams and tokens
+
+== someone new signs in with GitHub in a browser and has a team of their own, empty and theirs alone
+(browser) signed in as pp-browser at /
+cookies: weft_mark httpOnly=false sameSite=Lax path=/; weft_session httpOnly=true sameSite=Lax path=/
+> GET http://127.0.0.1:4700/v1/me
+>   (as their session)
+>   cookie: weft_session=<value>; weft_mark=<value>
+< 200
+<   cache-control: no-store
+<   content-type: application/json
+<   server-timing: total;dur=1.5, db;dur=0.9;desc="1 statements"
+<   x-content-type-options: nosniff
+<   x-weft-team: team_gh_pp-browser
+  {"login":"pp-browser","operator":false,"team":"team_gh_pp-browser","mails":true}
+> GET http://127.0.0.1:4700/v1/me
+>   (as the session signed out)
+>   cookie: weft_session=<value>; weft_mark=<value>
+< 401
+<   cache-control: no-store
+<   content-type: application/json
+<   set-cookie: weft_mark=; Path=/; Max-Age=<n>; SameSite=Lax
+<   x-content-type-options: nosniff
+  {"code":"unauthorized","message":"this browser is not signed in: sign in with GitHub again"}
+-> ok       someone new signs in with GitHub in a browser and has a team of their own, empty and theirs alone
+
+== weft login signs the CLI in through the browser, whoami says who, and logout forgets the token
+weft login said:
+Sign in with GitHub at:
+  http://127.0.0.1:4700/v1/auth/cli?port=<port>&state=<value>&challenge=<value>
+Signed in as pp-ada. Your token is kept in /tmp/weft-e2e/walk/config-pp-ada/credentials.json; it works for 90 days, then run `weft login` again.
+$ weft whoami
+$   (as pp-ada)
+  pp-ada (a member of the team team_gh_pp-ada)
+  = 0
+$ weft logout
+$   (as pp-ada)
+  Signed out: the token for this control plane is forgotten.
+  = 0
+$ weft whoami
+$   (as pp-ada)
+  error: no API token: run `weft login`, pass --token or set WEFT_TOKEN
+  = 4
+$ weft whoami
+  the operator's token (WEFT_TOKEN)
+  = 0
+-> ok       weft login signs the CLI in through the browser, whoami says who, and logout forgets the token
+
+== a second person is asked by login, says yes as they sign in, sees the team, and is out at once when removed: session, tokens and all
+$ weft projects create pp-blog --repo acme/site
+$   (as pp-ada)
+  Created pp-blog
+    repo    acme/site
+    root    (the repository's root)
+    branch  main
+    url     https://pp-blog-<scope>.weft.localhost
+    previews  on
+    auto-deploy  on
+    worker-only  off
+    freeze  previews after 15 idle minutes (default); production stays on (default)
+    build   (the repository's or its framework's)
+  = 0
+$ weft members add pp-bob
+$   (as pp-ada)
+  pp-bob is asked onto your team: they are on it once they say yes at http://127.0.0.1:4700/v1/auth/join
+  = 0
+$ weft members list
+$   (as pp-ada)
+  pp-ada
+  pp-bob (asked by pp-ada, not on the team yet)
+  = 0
+as pp-bob signs in: You are asked onto a team Signed in with GitHub as pp-bob. pp-ada asked you onto their team (team_gh_pp-ada). On it: pp-ada. Join pp-ada's team You then act for that team: what you deploy and connect here is the whole team's, and everyone on it can see and change it. Or start a team that is yours alone, and join another later, on this page: Start a team of my own
+$ weft projects list
+$   (as pp-bob)
+  NAME     REPO       URL
+  pp-blog  acme/site  https://pp-blog-<scope>.weft.localhost
+  = 0
+$ weft members list
+$   (as pp-bob)
+  pp-ada
+  pp-bob
+  = 0
+> GET http://127.0.0.1:4700/v1/projects
+>   (as pp-bob)
+>   cookie: weft_session=<value>; weft_mark=<value>
+< 200
+<   cache-control: no-store
+<   content-type: application/json
+<   server-timing: total;dur=36.1, db;dur=18.0;desc="6 statements"
+<   x-content-type-options: nosniff
+<   x-weft-team: team_gh_pp-ada
+  [
+   {
+    "id": "prj_<id>",
+    "name": "pp-blog",
+    "repo": "acme/site",
+    "production_branch": "main",
+    "branch_previews_enabled": true,
+    "auto_deploy": true,
+    "url": "https://pp-blog-<scope>.weft.localhost",
+    "freeze": {
+     "previews": "default",
+     "production": "default",
+     "previews_after_minutes": 15,
+     "default_previews_after_minutes": 15
+    },
+    "created_at": <ms>
+   }
+  ]
+$ weft members add pp-bob
+$   (as pp-ada)
+  pp-bob is a member already.
+  = 0
+$ weft members remove pp-bob
+$   (as pp-ada)
+  Removed pp-bob: their tokens and sessions stop working now.
+  = 0
+$ weft projects list
+$   (as pp-bob, removed)
+  error: send `Authorization: Bearer <token>` with a valid token: run `weft login`, or use the operator's token
+  = 4
+> GET http://127.0.0.1:4700/v1/projects/pp-blog
+>   (as pp-bob)
+>   cookie: weft_session=<value>; weft_mark=<value>
+< 404
+<   cache-control: no-store
+<   content-type: application/json
+<   server-timing: total;dur=612.9, db;dur=227.3;desc="10 statements"
+<   x-content-type-options: nosniff
+<   x-weft-team: team_gh_pp-bob
+  {"code":"not_found","message":"no project called pp-blog"}
+$ weft members remove pp-bob
+$   (as pp-ada)
+  pp-bob was not a member.
+  = 0
+-> ok       a second person is asked by login, says yes as they sign in, sees the team, and is out at once when removed: session, tokens and all
+
+== someone asked onto a team may start one of their own instead, and says yes later
+$ weft members add pp-own
+$   (as pp-ada)
+  pp-own is asked onto your team: they are on it once they say yes at http://127.0.0.1:4700/v1/auth/join
+  = 0
+$ weft projects list
+$   (as pp-own)
+  No projects yet. Create one with `weft projects create <name> --repo <owner/name>`.
+  = 0
+> GET http://127.0.0.1:4700/v1/auth/join
+>   (as pp-own)
+>   cookie: weft_session=<value>; weft_mark=<value>
+< 200
+<   cache-control: no-store
+<   content-security-policy: default-src 'none'; style-src 'sha256:<hash>'; img-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'
+<   content-type: text/html; charset=utf-8
+<   x-content-type-options: nosniff
+  (in short) You are asked onto a team Signed in with GitHub as pp-own. pp-ada asked you onto their team (team_gh_pp-ada). On it: pp-ada. Join pp-ada's team You go on acting for the team you are on. Joining another lets you open its previews.
+$ weft members list
+$   (as pp-ada)
+  pp-ada
+  pp-own
+  = 0
+$ weft members remove pp-own
+$   (as pp-ada)
+  Removed pp-own: their tokens and sessions stop working now.
+  = 0
+$ weft projects list
+$   (as pp-own)
+  No projects yet. Create one with `weft projects create <name> --repo <owner/name>`.
+  = 0
+-> ok       someone asked onto a team may start one of their own instead, and says yes later
+
+== someone cannot leave their own team as its last member, and has what they had
+$ weft projects create pp-left --repo acme/site
+$   (as pp-sole)
+  Created pp-left
+    repo    acme/site
+    root    (the repository's root)
+    branch  main
+    url     https://pp-left-<scope>.weft.localhost
+    previews  on
+    auto-deploy  on
+    worker-only  off
+    freeze  previews after 15 idle minutes (default); production stays on (default)
+    build   (the repository's or its framework's)
+  = 0
+$ weft members remove pp-sole
+$   (as pp-sole)
+  error: pp-sole is the only member of this team: add somebody else before removing them
+  = 6
+$ weft projects list
+$   (as pp-sole)
+  NAME     REPO       URL
+  pp-left  acme/site  https://pp-left-<scope>.weft.localhost
+  = 0
+-> ok       someone cannot leave their own team as its last member, and has what they had
+
+== a member's role is changed
+$ weft members --help
+  Add, list and remove the team's members, by GitHub login
+
+  Usage: weft members [OPTIONS] <COMMAND>
+
+  Commands:
+    add     Add someone to the team: they can sign in with GitHub, use the API and open previews
+    list    List the team's members
+    remove  Remove someone from the team: their tokens and sessions stop on their next request
+    help    Print this message or the help of the given subcommand(s)
+
+  Options:
+        --json
+            Print machine-readable JSON instead of text (errors too, on stdout)
+        --api <API>
+            The control plane's URL [env: WEFT_API_URL] [default: http://127.0.0.1:4700]
+        --token <TOKEN>
+            The API token [env: WEFT_TOKEN]
+        --idempotency-key <IDEMPOTENCY_KEY>
+            Send a write with this idempotency key: the same command run again with the same key happens once, and answers as it did the first time
+    -h, --help
+            Print help
+  = 0
+not in the product: every member of a team may do the same (docs/guide.md, weft members); only the operator's token does more
+-> ok       a member's role is changed
+
+== a team's things are nobody else's: another team finds none of them, by the CLI, the API or a guess
+$ weft projects get pp-blog
+$   (as pp-eve)
+  error: no project called pp-blog
+  = 5
+$ weft deploy pp-blog
+$   (as pp-eve)
+  error: no project called pp-blog
+  = 5
+$ weft env list pp-blog
+$   (as pp-eve)
+  error: no project called pp-blog
+  = 5
+$ weft env pull pp-blog
+$   (as pp-eve)
+  error: no project called pp-blog
+  = 5
+$ weft logs pp-blog
+$   (as pp-eve)
+  error: no project called pp-blog
+  = 5
+$ weft projects delete pp-blog
+$   (as pp-eve)
+  error: no project called pp-blog
+  = 5
+$ weft projects create pp-blog --repo acme/site
+$   (as pp-eve)
+  Created pp-blog
+    repo    acme/site
+    root    (the repository's root)
+    branch  main
+    url     https://pp-blog-<scope>.weft.localhost
+    previews  on
+    auto-deploy  on
+    worker-only  off
+    freeze  previews after 15 idle minutes (default); production stays on (default)
+    build   (the repository's or its framework's)
+  = 0
+$ weft projects list
+$   (as pp-eve)
+  NAME     REPO       URL
+  pp-blog  acme/site  https://pp-blog-<scope>.weft.localhost
+  = 0
+pp-eve's projects: NAME     REPO       URL
+pp-blog  acme/site  https://pp-blog-<scope>.weft.localhost
+$ weft abuse
+$   (as pp-eve)
+  error: only the control plane's operator, with its own token, may do this: it spans every team's servers
+  = 4
+$ weft agents rollout
+$   (as pp-eve)
+  error: only the control plane's operator, with its own token, may do this: it spans every team's servers
+  = 4
+$ weft secret-key status
+$   (as pp-eve)
+  error: only the control plane's operator, with its own token, may do this: it spans every team's servers
+  = 4
+> GET http://127.0.0.1:4700/v1/projects/pp-blog/env
+>   (as pp-eve)
+>   cookie: weft_session=<value>; weft_mark=<value>
+< 200
+<   cache-control: no-store
+<   content-type: application/json
+<   server-timing: total;dur=17.5, db;dur=4.9;desc="3 statements"
+<   x-content-type-options: nosniff
+<   x-weft-team: team_gh_pp-eve
+  {"variables":[]}
+her session reads 200
+-> ok       a team's things are nobody else's: another team finds none of them, by the CLI, the API or a guess
+
+== another site cannot make a signed-in browser act: a write with its session and no origin, or another's, is refused
+> POST http://127.0.0.1:4700/v1/projects
+>   (as pp-mallory)
+>   cookie: weft_session=<value>; weft_mark=<value>
+>   origin: https://evil.example
+>   content-type: application/json
+>
+> {"name":"pp-forged","repo":"acme/site"}
+< 403
+<   cache-control: no-store
+<   content-type: application/json
+<   x-content-type-options: nosniff
+  {
+   "code": "forbidden",
+   "message": "a change made with a browser's session must come from this control plane's own pages"
+  }
+> POST http://127.0.0.1:4700/v1/projects
+>   (as pp-mallory)
+>   cookie: weft_session=<value>; weft_mark=<value>
+>   origin: null
+>   content-type: application/json
+>
+> {"name":"pp-forged","repo":"acme/site"}
+< 403
+<   cache-control: no-store
+<   content-type: application/json
+<   x-content-type-options: nosniff
+  {
+   "code": "forbidden",
+   "message": "a change made with a browser's session must come from this control plane's own pages"
+  }
+> POST http://127.0.0.1:4700/v1/projects
+>   (as pp-mallory)
+>   cookie: weft_session=<value>; weft_mark=<value>
+>   origin: http://127.0.0.1:4700
+>   content-type: application/json
+>
+> {"name":"pp-forged","repo":"acme/site"}
+< 201
+<   cache-control: no-store
+<   content-type: application/json
+<   server-timing: total;dur=34.1, db;dur=22.7;desc="7 statements"
+<   x-content-type-options: nosniff
+<   x-weft-team: team_gh_pp-mallory
+  {
+   "id": "prj_<id>",
+   "name": "pp-forged",
+   "repo": "acme/site",
+   "production_branch": "main",
+   "branch_previews_enabled": true,
+   "auto_deploy": true,
+   "url": "https://pp-forged-<scope>.weft.localhost",
+   "freeze": {
+    "previews": "default",
+    "production": "default",
+    "previews_after_minutes": 15,
+    "default_previews_after_minutes": 15
+   },
+   "created_at": <ms>
+  }
+-> ok       another site cannot make a signed-in browser act: a write with its session and no origin, or another's, is refused
+
+== an agent token is held to one project and its previews, may be let into production, and is revoked
+$ weft projects create pp-shop --repo acme/shop
+$   (as pp-ada)
+  Created pp-shop
+    repo    acme/shop
+    root    (the repository's root)
+    branch  main
+    url     https://pp-shop-<scope>.weft.localhost
+    previews  on
+    auto-deploy  on
+    worker-only  off
+    freeze  previews after 15 idle minutes (default); production stays on (default)
+    build   (the repository's or its framework's)
+  = 0
+$ weft --json tokens create --name ci --project pp-shop --days 3
+$   (as pp-ada)
+  {
+   "token": "wbt_<token>",
+   "id": "tok_<id>",
+   "name": "ci",
+   "owner": "pp-ada",
+   "project": "pp-shop",
+   "reach": "previews",
+   "created_at": <ms>,
+   "expires_at": <ms>
+  }
+  = 0
+$ weft --json tokens create --name release --project pp-shop --reach production
+$   (as pp-ada)
+  {
+   "token": "wbt_<token>",
+   "id": "tok_<id>",
+   "name": "release",
+   "owner": "pp-ada",
+   "project": "pp-shop",
+   "reach": "production",
+   "created_at": <ms>,
+   "expires_at": <ms>
+  }
+  = 0
+$ weft whoami
+$   (as agent ci)
+  agent token ci (tok_<id>) of pp-ada: it reaches previews of pp-shop, for 3 more days
+  = 0
+$ weft projects get pp-shop
+$   (as agent ci)
+  pp-shop
+    repo    acme/shop
+    root    (the repository's root)
+    branch  main
+    url     https://pp-shop-<scope>.weft.localhost
+    previews  on
+    auto-deploy  on
+    worker-only  off
+    freeze  previews after 15 idle minutes (default); production stays on (default)
+    build   (the repository's or its framework's)
+  = 0
+$ weft deploy pp-shop --branch feature/x --dry-run
+$   (as agent ci)
+  Would deploy feature/x of pp-shop as a preview.
+  It serves at https://feature-x--pp-shop-<scope>.preview.weft.localhost once it is built.
+  It would wait: no server yet: connect one, and the build starts on it.
+  It gets no environment variables.
+  Nothing was deployed.
+  = 0
+$ weft deploy pp-shop
+$   (as agent ci)
+  error: this token reaches the previews of pp-shop only: this changes or reads production. Make a token with `--reach production` for that
+  = 4
+$ weft env set pp-shop A b
+$   (as agent ci)
+  error: this token reaches the previews of pp-shop only: this changes or reads production. Make a token with `--reach production` for that
+  = 4
+$ weft env pull pp-shop --environment production
+$   (as agent ci)
+  error: this token reaches the previews of pp-shop only: this changes or reads production. Make a token with `--reach production` for that
+  = 4
+$ weft projects get pp-blog
+$   (as agent ci)
+  error: this token reaches pp-shop only, not pp-blog
+  = 4
+$ weft projects list
+$   (as agent ci)
+  error: an agent token cannot do this: it needs a person's token or the operator's
+  = 4
+$ weft projects delete pp-shop
+$   (as agent ci)
+  error: this token reaches the previews of pp-shop only: this changes or reads production. Make a token with `--reach production` for that
+  = 4
+$ weft members add pp-friend
+$   (as agent ci)
+  error: an agent token cannot do this: it needs a person's token or the operator's
+  = 4
+$ weft tokens create --name more --project pp-shop --reach production
+$   (as agent ci)
+  error: an agent token cannot do this: it needs a person's token or the operator's
+  = 4
+$ weft servers list
+$   (as agent ci)
+  error: an agent token cannot do this: it needs a person's token or the operator's
+  = 4
+$ weft rollback pp-shop
+$   (as agent ci)
+  error: this token reaches the previews of pp-shop only: this changes or reads production. Make a token with `--reach production` for that
+  = 4
+$ weft run pp-shop id
+$   (as agent ci)
+  error: this token reaches the previews of pp-shop only: this changes or reads production. Make a token with `--reach production` for that
+  = 4
+$ weft env set pp-shop A b --no-redeploy
+$   (as agent release)
+  Set A for production and preview on pp-shop.
+  It applies from the next deploy.
+  = 0
+$ weft projects get pp-blog
+$   (as agent release)
+  error: this token reaches pp-shop only, not pp-blog
+  = 4
+$ weft members list
+$   (as agent release)
+  error: an agent token cannot do this: it needs a person's token or the operator's
+  = 4
+$ weft tokens list
+$   (as pp-ada)
+  (in short) ID                    NAME          REACHES                       WHOSE   STOPS
+  tok_<id>  (weft login)  everything its person may do  pp-ada  for 90 more days
+  tok_<id>  (weft login)  everything its person may do  pp-ada  for 90 more days
+  tok_<id>  ci            previews of pp-shop           pp-ada  for 3 more days
+  tok_<id>  release       pp-shop, production included  pp-ada  for 30 more days
+  = 0
+$ weft tokens revoke tok_<id>
+$   (as pp-ada)
+  Revoked tok_<id>: it stops on its next request.
+  = 0
+$ weft whoami
+$   (as agent ci)
+  error: send `Authorization: Bearer <token>` with a valid token: run `weft login`, or use the operator's token
+  = 4
+$ weft tokens create --name odd --project pp-shop --days 0
+$   (as pp-ada)
+  error: a token works for 1 to 365 days, not 0
+  = 3
+$ weft tokens create --name odd --project nowhere
+$   (as pp-ada)
+  error: no project called nowhere
+  = 5
+-> ok       an agent token is held to one project and its previews, may be let into production, and is revoked
+
+== the activity log keeps what a token was refused, and every read of variables' values
+$ weft env pull pp-shop --environment production
+$   (as pp-ada)
+  # weft env pull pp-shop --environment production
+  A=b
+  = 0
+agent token ci (tok_<id>) of pp-ada: refused
+agent token release (tok_<id>) of pp-ada: refused
+pp-ada: env.pull /v1/projects/pp-shop/env/values/production
+-> ok       the activity log keeps what a token was refused, and every read of variables' values
+
+== the API takes no token but a good one
+> GET http://127.0.0.1:4700/v1/projects
+>   (as no token)
+< 401
+<   cache-control: no-store
+<   content-type: application/json
+<   x-content-type-options: nosniff
+  {
+   "code": "unauthorized",
+   "message": "send `Authorization: Bearer <token>` with a valid token: run `weft login`, or use the operator's token"
+  }
+> GET http://127.0.0.1:4700/v1/projects
+>   (as a made-up token)
+>   authorization: Bearer <the token of a made-up token>
+< 401
+<   cache-control: no-store
+<   content-type: application/json
+<   x-content-type-options: nosniff
+  {
+   "code": "unauthorized",
+   "message": "send `Authorization: Bearer <token>` with a valid token: run `weft login`, or use the operator's token"
+  }
+> GET http://127.0.0.1:4700/v1/projects
+>   (as the agents' own token)
+>   authorization: Bearer <the token of the agents' own token>
+< 401
+<   cache-control: no-store
+<   content-type: application/json
+<   x-content-type-options: nosniff
+  {
+   "code": "unauthorized",
+   "message": "send `Authorization: Bearer <token>` with a valid token: run `weft login`, or use the operator's token"
+  }
+> POST http://127.0.0.1:4700/v1/agent/claim
+>   (as the operator)
+>   authorization: Bearer <the token of the operator>
+>   content-type: application/json
+>   x-weft-server: srv_a
+>
+> {}
+< 401
+<   cache-control: no-store
+<   content-type: application/json
+<   x-content-type-options: nosniff
+  {
+   "code": "unauthorized",
+   "message": "send `Authorization: Bearer <key>` with the server's key from its install script, or the operator's WEFT_AGENT_TOKEN"
+  }
+-> ok       the API takes no token but a good one
+
+== referrals: each person has a link of their own
+$ weft referrals
+$   (as pp-ada)
+  Link: https://weft.sh/r/<referral code>
+  Code: <referral code>
+  0 signed up
+  0 paid
+  0 free months
+  = 0
+-> ok       referrals: each person has a link of their own

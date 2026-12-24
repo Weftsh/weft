@@ -2,8 +2,8 @@ use std::time::Duration;
 
 use weft_adapter_fakes::{ManualClock, MemoryDeployments, MemoryJobs, MemoryServers, SequentialIds};
 use weft_domain::{
-    AgentReport, Arch, BuildEnd, EnvTarget, Lease, Placement, Project, ProjectSlug, RepoRef, RunCommand,
-    ServerLabel,
+    AgentReport, Arch, BuildEnd, EnvTarget, JobId, Lease, Placement, Project, ProjectSlug, RepoRef,
+    RunCommand, ServerLabel,
 };
 use weft_testkit::block_on;
 

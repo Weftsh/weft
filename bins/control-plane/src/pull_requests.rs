@@ -10,7 +10,7 @@ use std::sync::{Arc, Once};
 
 use weft_application::{PreviewComments, PreviewNote};
 use weft_contracts::url_of;
-use weft_domain::{KeptComment, Project, ProjectId, RepoRef, RepoToken, TeamId};
+use weft_domain::{KeptComment, Project, ProjectId, RepoRef, RepoToken, Revision, TeamId};
 use weft_ports::{PullRequestError, PullRequests};
 
 use crate::state::{AppState, Stores};
@@ -173,14 +173,35 @@ impl<S: Stores> AppState<S> {
         })
     }
 
-    async fn update_comment(&self, held: Held, project: &Project, branch: &str) -> Result<usize, String> {
-        let list = self.deployments().list(&project.id).await.map_err(|e| e.to_string())?;
-        let latest = list.revisions.iter().find(|r| r.branch == branch && r.promoted_from.is_none());
+    /// Writes the comment, and again for as long as the deployment has changed meanwhile: nothing orders those who write
+    /// it, in this control plane or another, and GitHub may take the older words last. Whoever writes last sees that
+    /// they are old, so there is no number of times at which it stops (`specs/tla/PreviewComment.tla`).
+    async fn update_comment(&self, held: Held, project: &Project, branch: &str) -> Result<(), String> {
         // A private project's preview has no public address to link to (decision 0167).
         let url = (!project.access.private).then(|| url_of(project, branch, false, &self.domains));
-        let note =
-            PreviewNote { id: &project.id, project: &project.name, branch, url: url.as_deref(), latest };
-        PreviewComments { pull_requests: &held }.tell(&project.repo, &note).await.map_err(|e| e.to_string())
+        let mut latest = self.newest_of(&project.id, branch).await?;
+        loop {
+            let note = PreviewNote {
+                id: &project.id,
+                project: &project.name,
+                branch,
+                url: url.as_deref(),
+                latest: latest.as_ref(),
+            };
+            let told = PreviewComments { pull_requests: &held }.tell(&project.repo, &note).await;
+            // Also when it failed: what GitHub did not answer it may have written all the same.
+            let now = self.newest_of(&project.id, branch).await?;
+            if now == latest {
+                return told.map(|_| ()).map_err(|e| e.to_string());
+            }
+            latest = now;
+        }
+    }
+
+    /// The newest deployment of `branch`, which its pull request's comment speaks of.
+    async fn newest_of(&self, project: &ProjectId, branch: &str) -> Result<Option<Revision>, String> {
+        let list = self.deployments().list(project).await.map_err(|e| e.to_string())?;
+        Ok(list.revisions.into_iter().find(|r| r.branch == branch && r.promoted_from.is_none()))
     }
 }
 

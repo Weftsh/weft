@@ -6,7 +6,7 @@ use weft_domain::{
 };
 use weft_ports::{DeploymentStore, DeploymentStoreError, Routed, Standing};
 
-use crate::deployments_row::{Row, github_json, json, revision, smoke_json, status_text, unavailable};
+use crate::deployments_row::{Row, github_json, json, revision, smoke_json, status_text, stood, unavailable};
 use crate::{PgStores, corrupt, millis, readable};
 
 /// The columns a revision is read from, as a macro so every query stays a literal `concat!` builds.
@@ -16,6 +16,7 @@ macro_rules! columns {
          commit_message, promoted_from, removed_at, removed_by"
     };
 }
+pub(crate) use columns as revision_columns;
 
 /// The same columns, of `revisions` joined as `r`.
 macro_rules! joined_columns {
@@ -24,18 +25,25 @@ macro_rules! joined_columns {
          r.smoke, r.github, r.commit_message, r.promoted_from, r.removed_at, r.removed_by"
     };
 }
+pub(crate) use joined_columns as joined_revision_columns;
 
-/// The newest deployment of each branch of `$1` that its name may reach (`Revision::answers_for_its_branch`), read from
-/// the index `revisions_routed_by_branch`.
+/// The newest deployment of each branch of the projects `$of` names that the branch's name may reach
+/// (`Revision::answers_for_its_branch`), read from the index `revisions_routed_by_branch`.
+macro_rules! newest_routed {
+    ($of:expr) => {
+        concat!(
+            "(SELECT DISTINCT ON (project, branch) * FROM revisions WHERE ",
+            $of,
+            " AND status = 'ready' AND promoted_from IS NULL AND removed_at IS NULL",
+            " ORDER BY project, branch, seq DESC) newest"
+        )
+    };
+}
+pub(crate) use newest_routed;
+
 macro_rules! routed {
     () => {
-        concat!(
-            "SELECT ",
-            columns!(),
-            " FROM (SELECT DISTINCT ON (project, branch) * FROM revisions WHERE project = ANY($1)",
-            " AND status = 'ready' AND promoted_from IS NULL AND removed_at IS NULL",
-            " ORDER BY project, branch, seq DESC) newest ORDER BY seq DESC"
-        )
+        concat!("SELECT ", columns!(), " FROM ", newest_routed!("project = ANY($1)"), " ORDER BY seq DESC")
     };
 }
 
@@ -307,18 +315,7 @@ impl DeploymentStore for PgStores {
         .fetch_all(&self.pool)
         .await
         .map_err(unavailable)?;
-        let by_project = |rows: Vec<Row>| -> HashMap<ProjectId, Revision> {
-            readable(rows, revision).into_iter().map(|r| (r.project.clone(), r)).collect()
-        };
-        let (newest, production) = (by_project(newest), by_project(production));
-        Ok(projects
-            .iter()
-            .map(|project| Standing {
-                project: project.clone(),
-                newest: newest.get(project).cloned(),
-                production: production.get(project).cloned(),
-            })
-            .collect())
+        Ok(stood(projects, newest, production))
     }
 
     /// Two reads whatever the number of projects: the newest deployment of each of their branches (`routed!`), and what

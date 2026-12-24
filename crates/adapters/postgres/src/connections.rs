@@ -39,6 +39,8 @@ pub(crate) struct Connections {
 
 impl Connections {
     pub(crate) fn new(pool: PgPool, gives_up: Duration) -> Self {
+        #[cfg(test)]
+        assert!(gives_up >= Duration::from_secs(1), "a busy machine may take longer to open a connection");
         Self { pool, gives_up }
     }
 

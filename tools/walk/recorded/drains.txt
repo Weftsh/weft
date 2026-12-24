@@ -1,0 +1,475 @@
+# A server drained, with production on a promoted preview
+
+== production runs what a preview was, both on a team's one server, and another server joins
+$ weft --json servers connect 127.0.0.23 --user deploy --port 2222
+$   (as dr-gus)
+  {
+   "id": "srv_<id>",
+   "ssh": "deploy@127.0.0.23:<port>",
+   "public_key": "ssh-ed25519 <key> weft@srv_<id>",
+   "add_key": "ssh -p 2222 deploy@127.0.0.23 \"mkdir -p ~/.ssh && echo 'ssh-ed25519 <key> weft@srv_<id>' >> ~/.ssh/authorized_keys\"",
+   "install": "weft servers install srv_<id>"
+  }
+  = 0
+$ weft servers install-script srv_<id>
+$   (as dr-gus)
+  (in short) a script of over a hundred lines that sets
+  WEFT_CONTROL_PLANE=http://127.0.0.1:4700
+  WEFT_SERVER_ID=srv_<id>
+  WEFT_AGENT_TOKEN=wse1.<key>
+  WEFT_DATA_DIR=/var/lib/weft
+  WEFT_RUNTIME_SOCKET=/run/weft-runtime/socket
+  WEFT_DATA_DIR=/var/lib/weft
+  WEFT_ROUTER_LISTEN=0.0.0.0:$http_port
+  WEFT_ROUTER_TLS_LISTEN=0.0.0.0:$https_port
+  = 0
+$ weft projects create dr-app --repo acme/dr-app
+$   (as dr-gus)
+  Created dr-app
+    repo    acme/dr-app
+    root    (the repository's root)
+    branch  main
+    url     https://dr-app-<scope>.weft.localhost
+    previews  on
+    auto-deploy  on
+    worker-only  off
+    freeze  previews after 15 idle minutes (default); production stays on (default)
+    build   (the repository's or its framework's)
+  = 0
+$ weft --json deploy dr-app
+$   (as dr-gus)
+  {
+   "id": "rev_<id>",
+   "branch": "main",
+   "status": "building",
+   "production": false,
+   "url": "https://main--dr-app-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy main",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+$ weft --json deploy dr-app --branch idea
+$   (as dr-gus)
+  {
+   "id": "rev_<id>",
+   "branch": "idea",
+   "status": "building",
+   "production": false,
+   "url": "https://idea--dr-app-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy idea",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+$ weft promote dr-app rev_<id>
+$   (as dr-gus)
+  building idea again as production's, with production's variables and key: rev_<id>
+    url   https://dr-app-<scope>.weft.localhost
+    dr-app serves what it served until that is ready: `weft deployments list dr-app` says when
+  = 0
+$ weft --json servers connect 127.0.0.24 --user deploy --port 2222
+$   (as dr-gus)
+  {
+   "id": "srv_<id>",
+   "ssh": "deploy@127.0.0.24:<port>",
+   "public_key": "ssh-ed25519 <key> weft@srv_<id>",
+   "add_key": "ssh -p 2222 deploy@127.0.0.24 \"mkdir -p ~/.ssh && echo 'ssh-ed25519 <key> weft@srv_<id>' >> ~/.ssh/authorized_keys\"",
+   "install": "weft servers install srv_<id>"
+  }
+  = 0
+$ weft servers install-script srv_<id>
+$   (as dr-gus)
+  (in short) a script of over a hundred lines that sets
+  WEFT_CONTROL_PLANE=http://127.0.0.1:4700
+  WEFT_SERVER_ID=srv_<id>
+  WEFT_AGENT_TOKEN=wse1.<key>
+  WEFT_DATA_DIR=/var/lib/weft
+  WEFT_RUNTIME_SOCKET=/run/weft-runtime/socket
+  WEFT_DATA_DIR=/var/lib/weft
+  WEFT_ROUTER_LISTEN=0.0.0.0:$http_port
+  WEFT_ROUTER_TLS_LISTEN=0.0.0.0:$https_port
+  = 0
+-> ok       production runs what a preview was, both on a team's one server, and another server joins
+
+== the first is drained, its previews first: each app is handed over, and every visitor of production's is answered
+$ weft servers drain srv_<id>
+$   (as dr-gus)
+  Moving dr-app previews from srv_<id> to srv_<id>: srv_<id> is draining, and its other app moves after it.
+  = 0
+production and previews are handed over; both of its servers answer
+-> ok       the first is drained, its previews first: each app is handed over, and every visitor of production's is answered
+
+== production leaves by itself, as the autoscaler moves an app off a busy server, and its previews stay
+$ weft --json servers connect 127.0.0.25 --user deploy --port 2222
+$   (as dr-hal)
+  {
+   "id": "srv_<id>",
+   "ssh": "deploy@127.0.0.25:<port>",
+   "public_key": "ssh-ed25519 <key> weft@srv_<id>",
+   "add_key": "ssh -p 2222 deploy@127.0.0.25 \"mkdir -p ~/.ssh && echo 'ssh-ed25519 <key> weft@srv_<id>' >> ~/.ssh/authorized_keys\"",
+   "install": "weft servers install srv_<id>"
+  }
+  = 0
+$ weft servers install-script srv_<id>
+$   (as dr-hal)
+  (in short) a script of over a hundred lines that sets
+  WEFT_CONTROL_PLANE=http://127.0.0.1:4700
+  WEFT_SERVER_ID=srv_<id>
+  WEFT_AGENT_TOKEN=wse1.<key>
+  WEFT_DATA_DIR=/var/lib/weft
+  WEFT_RUNTIME_SOCKET=/run/weft-runtime/socket
+  WEFT_DATA_DIR=/var/lib/weft
+  WEFT_ROUTER_LISTEN=0.0.0.0:$http_port
+  WEFT_ROUTER_TLS_LISTEN=0.0.0.0:$https_port
+  = 0
+$ weft projects create dr-bap --repo acme/dr-bap
+$   (as dr-hal)
+  Created dr-bap
+    repo    acme/dr-bap
+    root    (the repository's root)
+    branch  main
+    url     https://dr-bap-<scope>.weft.localhost
+    previews  on
+    auto-deploy  on
+    worker-only  off
+    freeze  previews after 15 idle minutes (default); production stays on (default)
+    build   (the repository's or its framework's)
+  = 0
+$ weft --json deploy dr-bap
+$   (as dr-hal)
+  {
+   "id": "rev_<id>",
+   "branch": "main",
+   "status": "building",
+   "production": false,
+   "url": "https://main--dr-bap-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy main",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+$ weft --json deploy dr-bap --branch idea
+$   (as dr-hal)
+  {
+   "id": "rev_<id>",
+   "branch": "idea",
+   "status": "building",
+   "production": false,
+   "url": "https://idea--dr-bap-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy idea",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+$ weft promote dr-bap rev_<id>
+$   (as dr-hal)
+  building idea again as production's, with production's variables and key: rev_<id>
+    url   https://dr-bap-<scope>.weft.localhost
+    dr-bap serves what it served until that is ready: `weft deployments list dr-bap` says when
+  = 0
+$ weft --json servers connect 127.0.0.26 --user deploy --port 2222
+$   (as dr-hal)
+  {
+   "id": "srv_<id>",
+   "ssh": "deploy@127.0.0.26:<port>",
+   "public_key": "ssh-ed25519 <key> weft@srv_<id>",
+   "add_key": "ssh -p 2222 deploy@127.0.0.26 \"mkdir -p ~/.ssh && echo 'ssh-ed25519 <key> weft@srv_<id>' >> ~/.ssh/authorized_keys\"",
+   "install": "weft servers install srv_<id>"
+  }
+  = 0
+$ weft servers install-script srv_<id>
+$   (as dr-hal)
+  (in short) a script of over a hundred lines that sets
+  WEFT_CONTROL_PLANE=http://127.0.0.1:4700
+  WEFT_SERVER_ID=srv_<id>
+  WEFT_AGENT_TOKEN=wse1.<key>
+  WEFT_DATA_DIR=/var/lib/weft
+  WEFT_RUNTIME_SOCKET=/run/weft-runtime/socket
+  WEFT_DATA_DIR=/var/lib/weft
+  WEFT_ROUTER_LISTEN=0.0.0.0:$http_port
+  WEFT_ROUTER_TLS_LISTEN=0.0.0.0:$https_port
+  = 0
+production is handed over, and its previews run on where they were
+-> ok       production leaves by itself, as the autoscaler moves an app off a busy server, and its previews stay
+
+== a server whose previews no other takes is not drained in part: it says why, and production answers all along
+$ weft --json servers connect 127.0.0.44 --user deploy --port 2222
+$   (as dr-ivy)
+  {
+   "id": "srv_<id>",
+   "ssh": "deploy@127.0.0.44:<port>",
+   "public_key": "ssh-ed25519 <key> weft@srv_<id>",
+   "add_key": "ssh -p 2222 deploy@127.0.0.44 \"mkdir -p ~/.ssh && echo 'ssh-ed25519 <key> weft@srv_<id>' >> ~/.ssh/authorized_keys\"",
+   "install": "weft servers install srv_<id>"
+  }
+  = 0
+$ weft servers install-script srv_<id>
+$   (as dr-ivy)
+  (in short) a script of over a hundred lines that sets
+  WEFT_CONTROL_PLANE=http://127.0.0.1:4700
+  WEFT_SERVER_ID=srv_<id>
+  WEFT_AGENT_TOKEN=wse1.<key>
+  WEFT_DATA_DIR=/var/lib/weft
+  WEFT_RUNTIME_SOCKET=/run/weft-runtime/socket
+  WEFT_DATA_DIR=/var/lib/weft
+  WEFT_ROUTER_LISTEN=0.0.0.0:$http_port
+  WEFT_ROUTER_TLS_LISTEN=0.0.0.0:$https_port
+  = 0
+$ weft projects create dr-cap --repo acme/dr-cap
+$   (as dr-ivy)
+  Created dr-cap
+    repo    acme/dr-cap
+    root    (the repository's root)
+    branch  main
+    url     https://dr-cap-<scope>.weft.localhost
+    previews  on
+    auto-deploy  on
+    worker-only  off
+    freeze  previews after 15 idle minutes (default); production stays on (default)
+    build   (the repository's or its framework's)
+  = 0
+$ weft --json deploy dr-cap
+$   (as dr-ivy)
+  {
+   "id": "rev_<id>",
+   "branch": "main",
+   "status": "building",
+   "production": false,
+   "url": "https://main--dr-cap-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy main",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+$ weft --json deploy dr-cap --branch idea
+$   (as dr-ivy)
+  {
+   "id": "rev_<id>",
+   "branch": "idea",
+   "status": "building",
+   "production": false,
+   "url": "https://idea--dr-cap-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy idea",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+$ weft promote dr-cap rev_<id>
+$   (as dr-ivy)
+  building idea again as production's, with production's variables and key: rev_<id>
+    url   https://dr-cap-<scope>.weft.localhost
+    dr-cap serves what it served until that is ready: `weft deployments list dr-cap` says when
+  = 0
+$ weft --json servers connect 127.0.0.45 --user deploy --port 2222
+$   (as dr-ivy)
+  {
+   "id": "srv_<id>",
+   "ssh": "deploy@127.0.0.45:<port>",
+   "public_key": "ssh-ed25519 <key> weft@srv_<id>",
+   "add_key": "ssh -p 2222 deploy@127.0.0.45 \"mkdir -p ~/.ssh && echo 'ssh-ed25519 <key> weft@srv_<id>' >> ~/.ssh/authorized_keys\"",
+   "install": "weft servers install srv_<id>"
+  }
+  = 0
+$ weft servers install-script srv_<id>
+$   (as dr-ivy)
+  (in short) a script of over a hundred lines that sets
+  WEFT_CONTROL_PLANE=http://127.0.0.1:4700
+  WEFT_SERVER_ID=srv_<id>
+  WEFT_AGENT_TOKEN=wse1.<key>
+  WEFT_DATA_DIR=/var/lib/weft
+  WEFT_RUNTIME_SOCKET=/run/weft-runtime/socket
+  WEFT_DATA_DIR=/var/lib/weft
+  WEFT_ROUTER_LISTEN=0.0.0.0:$http_port
+  WEFT_ROUTER_TLS_LISTEN=0.0.0.0:$https_port
+  = 0
+$ weft servers label srv_<id> prod
+$   (as dr-ivy)
+  ID                    AGENT  STATUS  LAST SEEN  ADDRESS     MEMORY     HOST
+  srv_<id>  0.0.0  online  <ago>  127.0.0.45  0/8192 MB  deploy@127.0.0.45
+      room for 16 more productions; hygiene attention: SSH passwords on, unattended-upgrades inactive (patch status and firewall not known); takes prod
+      Weft holds an SSH key and keeps it: `weft servers revoke-key srv_<id>` takes it off
+  = 0
+$ weft servers drain srv_<id>
+$   (as dr-ivy)
+  error: dr-cap's previews fits on no other server (no server has the label `preview`: label a server, or connect one): srv_<id> keeps it
+  = 6
+$ weft servers list
+$   (as dr-ivy)
+  ID                    AGENT  STATUS  LAST SEEN  ADDRESS     MEMORY       HOST
+  srv_<id>  0.0.0  online  <ago>  127.0.0.44  768/8192 MB  deploy@127.0.0.44
+      dr-cap, dr-cap previews; <3 running or idle>; room for 14 more productions or 29 more projects' previews; hygiene attention: SSH passwords on, unattended-upgrades inactive (patch status and firewall not known)
+      Weft holds an SSH key and keeps it: `weft servers revoke-key srv_<id>` takes it off
+  srv_<id>  0.0.0  online  <ago>  127.0.0.45  0/8192 MB    deploy@127.0.0.45
+      room for 16 more productions; hygiene attention: SSH passwords on, unattended-upgrades inactive (patch status and firewall not known); takes prod
+      Weft holds an SSH key and keeps it: `weft servers revoke-key srv_<id>` takes it off
+  = 0
+-> ok       a server whose previews no other takes is not drained in part: it says why, and production answers all along

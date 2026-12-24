@@ -1,14 +1,19 @@
 //! Static checks for the shared helpers under `tools/lib/` and the factory's scripts under `tools/factory/`: `bash -n` on
 //! every `*.sh`, and every `*_test.sh` and `*_test.py` must pass (decision 0208). Nothing else ran those smoke tests, so a
-//! regression in `prebuilt-bins.sh` could sit green in CI while the helper itself was broken.
+//! regression in `prebuilt-bins.sh` could sit green in CI while the helper itself was broken. And no script under `tools/`
+//! but one may ask bash for whichever job ends next.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use crate::gates::command;
+use crate::scan::strip_hash_comments;
 
 /// Where scripts with tests beside them live.
 const DIRS: [&str; 2] = ["tools/lib", "tools/factory"];
+
+/// The one script that may use `wait -n`: its test holds what it does when bash names no job.
+const WAITS_FOR_ANY: &str = "tools/factory/stack.sh";
 
 /// Tests of scripts that only ever run on Linux, by the script's name, and why a Mac cannot run them.
 const LINUX_ONLY: &[(&str, &str)] = &[
@@ -24,11 +29,53 @@ pub(crate) fn left_out_on_a_mac(test: &str, why: &str) -> bool {
     cfg!(target_os = "macos")
 }
 
-/// What is wrong with the scripts in `DIRS`: syntax errors, or a failing test.
+/// What is wrong with the scripts in `DIRS`: syntax errors, or a failing test. And each `wait -n` under `tools/`.
 pub(crate) fn shape(root: &Path) -> Vec<String> {
     let mut problems = bash_syntax(root);
+    problems.extend(waits_for_any(root, &root.join("tools")));
     problems.extend(run_tests(root));
     problems
+}
+
+/// Each `wait -n` in a `*.sh` in `dir` or below it, but for the script that may.
+fn waits_for_any(root: &Path, dir: &Path) -> Vec<String> {
+    let mut entries: Vec<_> = match std::fs::read_dir(dir) {
+        Ok(entries) => entries.flatten().collect(),
+        Err(error) => return vec![format!("{} cannot be read: {error}", dir.display())],
+    };
+    entries.sort_by_key(std::fs::DirEntry::path);
+    let mut problems = Vec::new();
+    for entry in entries {
+        let path = entry.path();
+        // Not `is_dir`, which follows a link, and so could go round for ever.
+        if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+            problems.extend(waits_for_any(root, &path));
+            continue;
+        }
+        let rel = path.strip_prefix(root).unwrap_or(&path).display().to_string();
+        if !rel.ends_with(".sh") || rel == WAITS_FOR_ANY {
+            continue;
+        }
+        let Ok(text) = std::fs::read_to_string(&path) else { continue };
+        for (number, line) in strip_hash_comments(&text).lines().enumerate() {
+            if is_wait_n(line) {
+                problems.push(format!(
+                    "{rel}:{}: `wait -n` can come back without a job though one has ended (bash 5.2): wait for each by \
+                     its pid, `wait \"$pid\"`",
+                    number + 1
+                ));
+            }
+        }
+    }
+    problems
+}
+
+/// Whether a command on `line` is `wait` with the option `n`, alone or among others (`-fn`, `-p pid -n`).
+fn is_wait_n(line: &str) -> bool {
+    line.split([';', '&', '|', '(', ')', '`']).any(|part| {
+        let mut words = part.split_whitespace().skip_while(|word| *word != "wait").skip(1);
+        words.any(|word| word.strip_prefix('-').is_some_and(|options| options.contains('n')))
+    })
 }
 
 fn list_scripts(root: &Path, extensions: &[&str]) -> Result<Vec<PathBuf>, String> {

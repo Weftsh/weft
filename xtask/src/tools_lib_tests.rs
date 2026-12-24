@@ -62,6 +62,29 @@ fn catches_a_failing_tools_lib_test_script() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// The line that made `stack.sh` stop with `pid: unbound variable`, on a machine where bash named no job.
+#[test]
+fn only_stack_sh_waits_for_whichever_job_ends_next() {
+    let root = temp_dir("wait-n");
+    let line = r#"wait -n -p pid "${!job[@]}"; status=$?"#;
+    std::fs::create_dir_all(root.join("tools/walk")).unwrap();
+    std::fs::write(root.join("tools/factory/stack.sh"), format!("{line}\n")).unwrap();
+    std::fs::write(
+        root.join("tools/walk/named.sh"),
+        format!("# Not `{line}`\nwait \"$pid\" # nor wait -n\nwait\n"),
+    )
+    .unwrap();
+    assert_eq!(shape(&root), Vec::<String>::new());
+
+    std::fs::write(root.join("tools/walk/any.sh"), format!("true\n  {line}\n")).unwrap();
+    std::fs::write(root.join("tools/top.sh"), "sleep 1 & wait -p pid -fn || exit\n").unwrap();
+    let found = shape(&root);
+    assert_eq!(found.len(), 2, "{found:?}");
+    assert!(found[0].starts_with("tools/top.sh:1: `wait -n`"), "{found:?}");
+    assert!(found[1].starts_with("tools/walk/any.sh:2: `wait -n`"), "{found:?}");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 #[test]
 fn a_passing_tools_lib_test_script_is_silent() {
     let root = temp_dir("passing-test");
