@@ -20,6 +20,9 @@ use crate::procs::{Proc, child_named};
 /// What pasta is given of an environment: where programs are, and none of the agent's settings.
 pub(crate) const PATH: &str = "/usr/sbin:/usr/bin:/sbin:/bin";
 
+/// How long pasta may take to make a network.
+const MADE_WITHIN: Duration = Duration::from_secs(5);
+
 /// There where the kernel has IPv6.
 const IPV6: &str = "/proc/net/if_inet6";
 
@@ -152,7 +155,7 @@ pub(crate) fn connect(
     // A group of its own: a signal to the agent's (Ctrl-C, where it was started by hand) never ends a container's.
     std::os::unix::process::CommandExt::process_group(&mut pasta, 0);
     let mut pasta = pasta.spawn().map_err(|e| format!("cannot run pasta: {e}"))?;
-    let made = held(&mut pasta, &errors).and_then(|holder| {
+    let made = held(&mut pasta, &errors, MADE_WITHIN).and_then(|holder| {
         let known = (Proc::now(pasta.id()), Proc::now(holder));
         let (Some(pasta), Some(holder)) = known else { return Err("pasta ended as it started".to_owned()) };
         Ok((pasta, holder))
@@ -181,19 +184,19 @@ pub(crate) fn connect(
 }
 
 /// Waits for pasta to have made and configured the namespaces, which it has once it runs the holder in them
-/// (`sleep`, its child); says why it did not, from what it printed, if it ends first.
-fn held(pasta: &mut Child, errors: &Errors) -> Result<u32, String> {
-    let deadline = Instant::now() + Duration::from_secs(5);
+/// (`sleep`, its child); says why it did not, from what it printed, if it ends first or has not within `limit`.
+fn held(pasta: &mut Child, errors: &Errors, limit: Duration) -> Result<u32, String> {
+    let deadline = Instant::now() + limit;
     loop {
         if let Ok(Some(status)) = pasta.try_wait() {
-            let said = std::fs::read_to_string(errors.path()).unwrap_or_default();
-            return Err(format!("pasta could not make its network ({status}): {}", said.trim()));
+            return Err(format!("pasta could not make its network ({status}): {}", errors.said()));
         }
         if let Some(holder) = child_named(pasta.id(), "sleep") {
             return Ok(holder);
         }
         if Instant::now() > deadline {
-            return Err("pasta never made its network".to_owned());
+            let (never, said) = ("pasta never made its network", errors.said());
+            return Err(if said.is_empty() { never.to_owned() } else { format!("{never}: {said}") });
         }
         std::thread::sleep(Duration::from_millis(5));
     }
@@ -214,6 +217,11 @@ impl Errors {
 
     fn file(&self) -> std::io::Result<std::fs::File> {
         std::fs::File::options().write(true).create_new(true).open(self.path())
+    }
+
+    /// What pasta has printed to it so far.
+    fn said(&self) -> String {
+        std::fs::read_to_string(self.path()).unwrap_or_default().trim().to_owned()
     }
 }
 
@@ -370,3 +378,6 @@ mod tests {
 #[cfg(test)]
 #[path = "network_tests.rs"]
 pub(crate) mod attacks;
+#[cfg(test)]
+#[path = "network_held_tests.rs"]
+mod held_tests;

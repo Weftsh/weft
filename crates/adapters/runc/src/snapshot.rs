@@ -14,12 +14,13 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::{Command, Stdio};
 
-use weft_os::{output, output_within, status_within};
+use weft_os::{output, output_within};
 use weft_ports::ProcessSpec;
 
 use crate::RuncRuntime;
 use crate::cli;
 use crate::config::fingerprint;
+use crate::launch::made_within;
 
 /// Why an image app is never snapshotted (decision 0077): it runs in pasta's user namespace.
 const NOT_AN_IMAGE: &str = "an app built from a Dockerfile is not snapshotted: runc snapshots no process in a user namespace it did not make";
@@ -180,10 +181,11 @@ impl RuncRuntime {
             .stdin(Stdio::null())
             .stdout(log)
             .stderr(errors);
-        let ran = status_within(&mut restore, cli::MAKING).map_err(|e| format!("cannot run runc: {e}"))?;
+        let said = || why(&[], &image.join("restore.log"));
+        let ran = made_within(&mut restore, "runc", cli::MAKING, said)?;
         if !ran.success() {
             drop(self.call(["delete", "--force", id]));
-            return Err(why(&[], &image.join("restore.log")));
+            return Err(said());
         }
         Ok(())
     }
@@ -228,6 +230,26 @@ mod tests {
         assert_eq!(
             why(b"runc: checkpoint failed", &dir.path().join("missing.log")),
             "runc: checkpoint failed"
+        );
+    }
+
+    #[test]
+    fn a_restore_stopped_at_its_limit_is_told_with_criu_s_errors() {
+        let dir = weft_testkit::TempDir::new("runc-restore-stopped");
+        let log = dir.path().join("restore.log");
+        let stopped = |script: &str| {
+            let mut restore = Command::new("sh");
+            restore.args(["-c", script, "sh"]).arg(&log).stdin(Stdio::null());
+            let limit = std::time::Duration::from_millis(500);
+            made_within(&mut restore, "runc", limit, || why(&[], &log)).unwrap_err()
+        };
+        let only = "sh had not ended after 500 ms, and was stopped";
+        assert_eq!(stopped("sleep 60"), format!("cannot run runc: {only}"));
+        let errors =
+            "echo '(00.01) Restoring' > \"$1\"; echo '(00.02) Error (criu/mount.c:1): Busy' >> \"$1\"";
+        assert_eq!(
+            stopped(&format!("{errors}; sleep 60")),
+            format!("cannot run runc: {only}\n(00.02) Error (criu/mount.c:1): Busy\n{only}")
         );
     }
 }
