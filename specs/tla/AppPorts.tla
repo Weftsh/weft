@@ -15,6 +15,11 @@
 (* "refused": an agent that is not root is refused what an app that ended  *)
 (* had open, cannot tell whose socket it is, and takes another program's   *)
 (* for the app's, as it did until #582.                                    *)
+(*                                                                         *)
+(* An app's program that finds the port taken ends, or, where Weft's own   *)
+(* server host runs it (server-host.mjs), runs on: what answers there may  *)
+(* be a server the app started in a way the host does not see. It looks    *)
+(* again. "leaves": it looked once, as it did until #733.                  *)
 (***************************************************************************)
 EXTENDS Naturals
 
@@ -24,7 +29,7 @@ CONSTANTS
     Ends        \* how often the app ends by itself once it listens
 
 VARIABLES
-    app,        \* "starting", "listening", "ended"
+    app,        \* "starting", "waiting" (it runs, and found the port taken), "listening", "ended"
     other,      \* another program listens on the port
     agent,      \* "asking", "answered" (something took its connection), "serving", "down"
     table,      \* the router is told the app is on the port
@@ -34,7 +39,7 @@ VARIABLES
 vars == <<app, other, agent, table, unseen, others, ends>>
 
 TypeOK ==
-    /\ app \in {"starting", "listening", "ended"}
+    /\ app \in {"starting", "waiting", "listening", "ended"}
     /\ other \in BOOLEAN
     /\ agent \in {"asking", "answered", "serving", "down"}
     /\ table \in BOOLEAN
@@ -63,10 +68,16 @@ OtherLetsGo ==
     /\ other' = FALSE
     /\ UNCHANGED <<app, agent, table, unseen, others, ends>>
 
-\* The app listens, or ends because it cannot.
+\* The app listens, or ends because it cannot, or leaves the port to whoever answers there.
 AppListens ==
     /\ app = "starting"
-    /\ app' = IF other THEN "ended" ELSE "listening"
+    /\ app' \in IF other THEN {"ended", "waiting"} ELSE {"listening"}
+    /\ UNCHANGED <<other, agent, table, unseen, others, ends>>
+
+\* Nobody answers there any more: the port is the app's to listen on after all.
+AppLooksAgain ==
+    /\ app = "waiting" /\ ~other /\ Mode /= "leaves"
+    /\ app' = "listening"
     /\ UNCHANGED <<other, agent, table, unseen, others, ends>>
 
 AppEnds ==
@@ -119,11 +130,11 @@ StartsAgain ==
     /\ UNCHANGED <<table, unseen, others, ends>>
 
 Next ==
-    \/ OtherTakes \/ OtherLetsGo \/ AppListens \/ AppEnds
+    \/ OtherTakes \/ OtherLetsGo \/ AppListens \/ AppLooksAgain \/ AppEnds
     \/ Asks \/ Reads \/ SeesTheEnd \/ StartsAgain
 
 Fairness ==
-    /\ WF_vars(OtherLetsGo) /\ WF_vars(AppListens)
+    /\ WF_vars(OtherLetsGo) /\ WF_vars(AppListens) /\ WF_vars(AppLooksAgain)
     /\ WF_vars(Asks) /\ WF_vars(Reads) /\ WF_vars(SeesTheEnd) /\ WF_vars(StartsAgain)
 
 Spec == Init /\ [][Next]_vars /\ Fairness

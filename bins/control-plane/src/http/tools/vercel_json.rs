@@ -151,7 +151,7 @@ fn track<S: Stores>(
     }
     crate::loops::aside(async move {
         if let Err(error) = analytics.capture_boxed(events).await {
-            eprintln!("{USAGE_EVENT} tracking: {error}");
+            tracing::warn!(event = USAGE_EVENT, %error, "the use of a tool was not counted");
         }
     });
 }

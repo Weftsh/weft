@@ -313,7 +313,7 @@ async fn log_refusal<S: Stores>(state: &AppState<S>, project: &Project, host: &s
         ),
     };
     if let Err(error) = state.logs().record(&project.id, vec![line], now).await {
-        eprintln!("{host}: refusing {login} was not logged: {error}");
+        tracing::error!(host, login, %error, "a refusal at sign-in was not put in the project's logs");
     }
 }
 

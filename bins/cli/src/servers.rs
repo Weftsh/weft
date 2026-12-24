@@ -34,18 +34,20 @@ pub(crate) fn execute(
         ServersCommand::Diagnose { id } => {
             client.get(&path(&id, "diagnose")).map(|d| Done::Diagnosis(Box::new(d)))
         }
-        ServersCommand::Connect { host, user, port } => {
-            client.post("/v1/servers", &ConnectServer { host, user, port }).map(Done::ServerConnected)
+        ServersCommand::Connect { host, user, port, keep_key } => {
+            let asked = ConnectServer { host, user, port, keep_key: keep_key.then_some(true) };
+            client.post("/v1/servers", &asked).map(Done::ServerConnected)
         }
         ServersCommand::InstallScript { id } => {
             client.get(&path(&id, "install-script")).map(Done::InstallScript)
         }
-        ServersCommand::Install { id, password } => {
+        ServersCommand::Install { id, password, keep_key } => {
             let password = match password {
                 true => Some(crate::secret::password(env, PASSWORD_VARIABLE, input, "SSH password")?),
                 false => None,
             };
-            client.post(&path(&id, "install"), &InstallServer { password }).map(Done::Installed)
+            let asked = InstallServer { password, keep_key: keep_key.then_some(true) };
+            client.post(&path(&id, "install"), &asked).map(Done::Installed)
         }
         ServersCommand::RotateKey { id } => client
             .post(&path(&id, "rotate-key"), &serde_json::json!({}))

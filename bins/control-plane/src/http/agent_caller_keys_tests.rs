@@ -9,6 +9,7 @@ use weft_adapter_crypto::Ed25519Signer;
 use weft_application::ServerKeys;
 use weft_domain::call_key::{KEY_HEADER, SIGNATURE_HEADER};
 use weft_domain::{ServerId, TeamId};
+use weft_testkit::{TracedEvent, heard_on_every_thread, traced_through};
 
 use super::super::call_signature::tests::sign;
 use super::super::router;
@@ -91,6 +92,33 @@ async fn an_install_key_is_never_answered_unsigned() {
     let (status, answer) = call(&app, claim(), Some(json!({"server": "srv_1"})), &install, None).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED, "{answer}");
     assert!(said(&answer).contains("signed with the key pair the agent makes"), "{answer}");
+}
+
+/// An install key used a second time, by another agent, may be a stolen copy of the install: the operator finds the
+/// refusal in the log by its level, by the server and the team it was for, and by the request it answered.
+#[tokio::test]
+async fn an_install_key_used_twice_is_a_warning_that_names_the_server_and_its_team() {
+    heard_on_every_thread();
+    let state = state();
+    let app = router(state.clone());
+    let (_, install) = keys(&state);
+    let (agent, thief) = (Ed25519Signer::ephemeral(), Ed25519Signer::ephemeral());
+    let hello = || Some(json!({"server": "srv_1"}));
+    assert_eq!(call(&app, claim(), hello(), &install, Some(&agent)).await.0, StatusCode::OK);
+    let again = call(&app, claim(), hello(), &install, Some(&thief));
+    let ((status, answer), lines) = traced_through(again).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED, "{answer}");
+    let about_the_key = |line: &&TracedEvent| line.message().contains("install key");
+    let [line] = lines.iter().filter(about_the_key).collect::<Vec<_>>()[..] else {
+        panic!("one line about the key: {lines:?}")
+    };
+    assert_eq!(line.level, "WARN");
+    let mut fields = line.fields.clone();
+    let message = fields.remove("message").unwrap();
+    let named = [("server", "srv_1"), ("team", "team_default")];
+    assert_eq!(fields, named.map(|(name, value)| (name.to_owned(), value.to_owned())).into());
+    assert!(!message.contains("srv_1") && !message.contains("team_default"), "{message}");
+    assert!(line.span("request").is_some_and(|request| request.fields.contains_key("id")), "{line:?}");
 }
 
 /// A server installed before call keys keeps calling unsigned until its agent first signs, which binds that key pair;

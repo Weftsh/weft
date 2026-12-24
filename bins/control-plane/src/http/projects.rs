@@ -69,7 +69,7 @@ async fn default_branch<S: Stores>(state: &AppState<S>, team: &TeamId, repo: &st
     match app.apps().default_branch(team, &repo).await {
         Ok(named) => named,
         Err(error) => {
-            eprintln!("{repo}: GitHub did not say its default branch, so production's is main: {error}");
+            tracing::warn!(%repo, %error, "GitHub did not say the default branch, so production's is main");
             None
         }
     }

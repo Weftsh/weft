@@ -350,7 +350,8 @@ A new one goes at the end, under 600 characters; what takes more goes to `docs/s
   (`await expect(a.or(b).first()).toBeVisible()` before `isVisible()` or `count()`), and a scenario's cloud account has
   its autoscaler off. That is a second call, and a pass fell between the two: the test server now calls in before an
   account is connected and the account goes with its scenario (`noClouds` in `tests/steps/fixtures.ts`), so no pass
-  finds a server to add. To find these here, delay every `_next/static/chunks/` request after the first three by 1.5 s
+  finds a server to add. A pass may still finish a server the scenario is removing, which is retired first and destroyed
+  after: a step that removes one says so first (`removes` in `tests/scenario-clouds.ts`). To find these here, delay every `_next/static/chunks/` request after the first three by 1.5 s
   with `page.route` in the auto fixture of `tests/steps/fixtures.ts`, and run the whole suite.
 - The dashboard's gate failed with "TS6053: File '.../.next/types/cache-life.d.ts' not found" after a run that had
   passed, nothing in the dashboard changed, and five runs by hand never showed it: its `tsc` ran beside `next build`,
@@ -644,6 +645,13 @@ A new one goes at the end, under 600 characters; what takes more goes to `docs/s
   Caddy 2.6 cleans its storage while it makes its certificates, and deletes the folder of one whose key is not saved yet.
   Do not wait longer: give each site of the test `tls { on_demand }`, and ask only once the log says `finished cleaning
   storage units`, as `Front::start` does.
+- `never happened: it serves` in the agent's tests of its hosts, with nothing logged: another program held the port when the
+  server host looked, which took it for the app's own server and ended with status 0. It now looks again for a second,
+  and then says `EADDRINUSE` (`hosts_port_tests.rs`, issue 733).
+- A dashboard scenario that takes 4 s alone and 20 to 30 on CI: look for `clock.runFor` over minutes. It waits after each
+  timer it fires, and every server not installed that earlier scenarios left is a timer a second. `minutesPass`
+  (`web/dashboard/tests/page-clock.ts`) passes them, and ESLint refuses the other. To see which steps take the time, give
+  Playwright a reporter that prints each `onStepEnd`'s duration, and run the same shard (issue 733).
 - A dashboard scenario ran out of its time at `await (await page.waitForResponse(...)).finished()`, Chrome idle and answering
   (#740): the page open before `goto` was still reading the same address, its answer was the one picked up, and an answer whose
   page is left between its headers and its end never ends. Go to `about:blank` first, then wait for the response, then `goto`.

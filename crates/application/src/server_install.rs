@@ -229,6 +229,8 @@ where
     /// Checks the server `id`, one the release's team connected, and, if it can run Weft, installs the agent
     /// and router on it. Another team's connection is not found. With a one-time `password`, Weft first signs in
     /// with it to add its own key (decision 0070), and uses the key from then on; the password is not kept.
+    /// `keep_key` says that the team wants Weft's key kept, which counts from the beginning of the install, however it
+    /// ends (decision 0251); without it, what the team said before stands.
     ///
     /// Nothing is sent to the server unless the install is written down as begun, with the key it read still held.
     pub async fn install(
@@ -236,6 +238,7 @@ where
         id: &str,
         release: &Release<'_>,
         password: Option<&str>,
+        keep_key: bool,
     ) -> Result<Installed, InstallError> {
         let server = ServerId::parse(id).map_err(|_| ConnectError::NotFound(id.to_owned()))?;
         let connection = self
@@ -250,7 +253,7 @@ where
             .sealer
             .open(&key.sealed_key, &ssh_key_context(&server))
             .map_err(|_| InstallError::KeyDoesNotOpen)?;
-        self.begin(&connection, &key.public_key, release).await?;
+        self.begin(&connection, &key.public_key, release, keep_key).await?;
         let ended = self.run(&connection, (&key.public_key, &private), release, &script, password).await;
         let worked = ended.is_ok();
         if let Err(error) = self.installs.end_install(&server, release.stamp, worked).await {
@@ -268,10 +271,11 @@ where
         connection: &ServerConnection,
         public_key: &str,
         release: &Release<'_>,
+        keep_key: bool,
     ) -> Result<(), InstallError> {
         let server = &connection.id;
         let at = self.clock.now();
-        let install = InstallBegun { server, stamp: release.stamp, public_key, keep_key: false, at };
+        let install = InstallBegun { server, stamp: release.stamp, public_key, keep_key, at };
         if self.installs.begin_install(install).await.map_err(ConnectError::from)? {
             return Ok(());
         }

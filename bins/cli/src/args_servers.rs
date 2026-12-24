@@ -33,6 +33,10 @@ pub enum ServersCommand {
         /// The SSH port [default: 22]
         #[arg(long)]
         port: Option<String>,
+        /// Weft keeps its SSH key to the server, as it does when this is left out; `weft servers revoke-key` takes a
+        /// kept key off
+        #[arg(long)]
+        keep_key: bool,
     },
     /// Print the script that installs Weft on a connected server, to pipe into a root shell there
     InstallScript {
@@ -47,6 +51,10 @@ pub enum ServersCommand {
         /// one piped line, never an argument
         #[arg(long)]
         password: bool,
+        /// Weft keeps its SSH key to the server from now on. Left out, the choice made earlier stands: `weft servers
+        /// revoke-key` is the way to give a kept key up
+        #[arg(long)]
+        keep_key: bool,
     },
     /// Replace the SSH key Weft holds for a server: the new one goes on and is checked before the old one comes
     /// off, so Weft is never locked out; after a revoke, says how to add the new one by hand

@@ -11,6 +11,7 @@ GET /v1/servers
     "host": "root@203.0.113.10",
     "id": "srv_10",
     "install_command": "weft servers install-script srv_10 | ssh root@203.0.113.10 bash",
+    "keeps_ssh_key": true,
     "last_seen": 0,
     "reserved_mb": 0,
     "ssh_key": "held",

@@ -22,6 +22,7 @@ fn shows_each_server_with_how_long_ago_it_called() {
         add_key: None,
         install_command: None,
         ssh_key: None,
+        keeps_ssh_key: None,
         moving: Vec::new(),
         forwards: Vec::new(),
         states: None,
@@ -70,6 +71,7 @@ fn says_under_each_server_what_moves_onto_or_off_it_and_what_it_still_forwards()
         add_key: None,
         install_command: None,
         ssh_key: None,
+        keeps_ssh_key: None,
         moving: Vec::new(),
         forwards: Vec::new(),
         states: None,
@@ -141,6 +143,7 @@ fn shows_where_each_server_is_once_one_says() {
         add_key: None,
         install_command: None,
         ssh_key: None,
+        keeps_ssh_key: None,
         moving: Vec::new(),
         forwards: Vec::new(),
         states: None,
@@ -200,6 +203,32 @@ fn says_under_each_server_how_many_of_its_apps_sleep_and_how_many_more_fit() {
         "{printed}"
     );
     assert!(printed.ends_with("\n    shop previews; full: new apps wait for another server"), "{printed}");
+}
+
+/// The command that takes the key off is on a line of its own, after what else is said of the server.
+#[test]
+fn says_under_each_server_whether_weft_holds_a_key_to_it_and_keeps_it() {
+    let under = |more: serde_json::Value| -> Vec<String> {
+        let mut server = serde_json::json!({
+            "id": "srv_1", "agent_version": "0.1.0", "status": "online", "first_seen": 0, "last_seen": 95_000,
+            "apps": ["shop"]
+        });
+        server.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        let printed = servers(&[serde_json::from_value(server).unwrap()], 100_000);
+        printed.lines().skip(2).map(str::to_owned).collect()
+    };
+    let kept = under(serde_json::json!({"ssh_key": "held", "keeps_ssh_key": true}));
+    let line = "    Weft holds an SSH key and keeps it: `weft servers revoke-key srv_1` takes it off";
+    assert_eq!(kept, ["    shop", line]);
+    let held = under(serde_json::json!({"ssh_key": "held", "keeps_ssh_key": false}));
+    assert_eq!(held, ["    shop", "    Weft holds an SSH key: `weft servers revoke-key srv_1` takes it off"]);
+    assert_eq!(under(serde_json::json!({"ssh_key": "revoked"})), ["    shop; no SSH key"]);
+    assert_eq!(under(serde_json::json!({})), ["    shop"], "made in a cloud");
+    // Not installed yet: how to add the key is all there is to do with it.
+    let waiting = under(serde_json::json!({
+        "last_seen": 0, "apps": [], "add_key": "ssh root@203.0.113.10 ...", "ssh_key": "held", "keeps_ssh_key": true
+    }));
+    assert_eq!(waiting, ["    add its key: ssh root@203.0.113.10 ..."]);
 }
 
 #[test]
