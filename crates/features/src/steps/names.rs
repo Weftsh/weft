@@ -27,6 +27,17 @@ impl Answering {
 
 #[given("the control plane answers DNS for its domains")]
 async fn the_control_plane_answers_dns(world: &mut Weft) {
+    answers_dns(world, false).await;
+}
+
+/// As where the domains are only resolved inside one network, whose servers have private addresses
+/// (`WEFT_DNS_PRIVATE_ADDRESSES`): the scenario's real servers, each at an address of its own on the loopback.
+#[given("the control plane answers DNS for its domains inside one network")]
+async fn answers_dns_inside_one_network(world: &mut Weft) {
+    answers_dns(world, true).await;
+}
+
+async fn answers_dns(world: &mut Weft, private: bool) {
     let state = *world.control_plane.clone().expect("the control plane is not running");
     let authority =
         Authority::new(&[&state.domains.platform, &state.domains.previews], &["ns1.example.net"]).unwrap();
@@ -34,7 +45,7 @@ async fn the_control_plane_answers_dns(world: &mut Weft) {
     let serving = server.serve(([127, 0, 0, 1], 0).into()).await.unwrap();
     let address = serving.address;
     let mut loops = weft_control_plane::names_publish::answering(serving);
-    loops.start("names", weft_control_plane::names::run(state, server.clone(), false, Duration::ZERO));
+    loops.start("names", weft_control_plane::names::run(state, server.clone(), private, Duration::ZERO));
     world.dns = Some(Answering { server, address, _loops: loops });
 }
 

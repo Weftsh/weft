@@ -65,22 +65,53 @@ pub(super) async fn https_get(world: &Weft, host: &str) -> String {
 /// that one busy, the router's limit on a handshake (10 s) ran out on this request (CI run 51062250512).
 fn ask(address: SocketAddr, root: String, host: String) -> JoinHandle<String> {
     tokio::spawn(async move {
-        let mut got = Vec::new();
-        let mut stage = "no TCP connection";
-        let answered = get(address, &root, &host, &mut got, &mut stage);
-        match tokio::time::timeout(ANSWERED_WITHIN, answered).await {
-            Ok(()) => String::from_utf8(got).expect("the answer is not UTF-8"),
-            Err(_) => panic!(
-                "GET https://{host}/ had {stage} after {} s; read so far: {:?}",
-                ANSWERED_WITHIN.as_secs(),
-                String::from_utf8_lossy(&got)
-            ),
-        }
+        let answered = answer_at(address, &root, &host, "").await;
+        answered.unwrap_or_else(|unanswered| panic!("{}", unanswered.why))
     })
 }
 
-/// The request `ask` makes, saying in `stage` how far it got and keeping in `got` what it has read.
-async fn get(address: SocketAddr, root: &str, host: &str, got: &mut Vec<u8>, stage: &mut &'static str) {
+/// A request over HTTPS that got no whole answer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct Unanswered {
+    /// Whether the connection was refused before a request could be sent on it: at the TCP, or at the TLS.
+    pub(super) refused: bool,
+    pub(super) why: String,
+}
+
+const NO_CONNECTION: &str = "no TCP connection";
+const NO_HANDSHAKE: &str = "no TLS handshake";
+
+/// What the router serving HTTPS at `address` answers `GET /` for `host`, sent with `headers` (each line whole), to a
+/// client that trusts `root` alone.
+pub(super) async fn answer_at(
+    address: SocketAddr,
+    root: &str,
+    host: &str,
+    headers: &str,
+) -> Result<String, Unanswered> {
+    let mut got = Vec::new();
+    let mut stage = NO_CONNECTION;
+    let answered = get(address, root, (host, headers), &mut got, &mut stage);
+    let ended = match tokio::time::timeout(ANSWERED_WITHIN, answered).await {
+        Ok(Ok(())) => return Ok(String::from_utf8(got).expect("the answer is not UTF-8")),
+        Ok(Err(error)) => error.to_string(),
+        Err(_) => format!("nothing more in {} s", ANSWERED_WITHIN.as_secs()),
+    };
+    let read = String::from_utf8_lossy(&got);
+    Err(Unanswered {
+        refused: stage == NO_CONNECTION || stage == NO_HANDSHAKE,
+        why: format!("GET https://{host}/ had {stage}: {ended}; read so far: {read:?}"),
+    })
+}
+
+/// The request `answer_at` makes, saying in `stage` how far it got and keeping in `got` what it has read.
+async fn get(
+    address: SocketAddr,
+    root: &str,
+    (host, headers): (&str, &str),
+    got: &mut Vec<u8>,
+    stage: &mut &'static str,
+) -> std::io::Result<()> {
     let mut roots = rustls::RootCertStore::empty();
     for cert in rustls::pki_types::pem::PemObject::pem_slice_iter(root.as_bytes()) {
         roots.add(cert.unwrap()).unwrap();
@@ -91,22 +122,25 @@ async fn get(address: SocketAddr, root: &str, host: &str, got: &mut Vec<u8>, sta
         .unwrap()
         .with_root_certificates(roots)
         .with_no_client_auth();
-    let stream = tokio::net::TcpStream::connect(address).await.unwrap();
-    *stage = "no TLS handshake";
+    let stream = tokio::net::TcpStream::connect(address).await?;
+    *stage = NO_HANDSHAKE;
     let name = rustls::pki_types::ServerName::try_from(host.to_owned()).unwrap();
     let connector = tokio_rustls::TlsConnector::from(Arc::new(config));
-    let mut stream = connector.connect(name, stream).await.expect("no TLS handshake for that name");
+    let mut stream = connector.connect(name, stream).await?;
     *stage = "sent no request";
-    let request = format!("GET / HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n");
-    stream.write_all(request.as_bytes()).await.unwrap();
+    let request = format!("GET / HTTP/1.1\r\nHost: {host}\r\n{headers}Connection: close\r\n\r\n");
+    stream.write_all(request.as_bytes()).await?;
+    // Written, some of it may wait in the TLS session yet, when the socket could not take it at once: the router then
+    // hears no request, and closes the connection after its thirty seconds.
+    stream.flush().await?;
     *stage = "no whole answer";
     let mut buffer = [0u8; 4096];
     loop {
         match stream.read(&mut buffer).await {
-            Ok(0) => return,
+            Ok(0) => return Ok(()),
             Ok(read) => got.extend_from_slice(buffer.get(..read).expect("read past buffer")),
-            Err(error) if answer_ended(&error, got) => return,
-            Err(error) => panic!("GET https://{host}/ failed after {stage}: {error}"),
+            Err(error) if answer_ended(&error, got) => return Ok(()),
+            Err(error) => return Err(error),
         }
     }
 }
