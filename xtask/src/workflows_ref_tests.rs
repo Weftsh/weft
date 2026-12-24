@@ -1,4 +1,4 @@
-use super::problems;
+use super::{jobs, problems};
 
 /// live.yml as it was when run 51214482691 went red over a site that was fine.
 const LIVE: &str = r#"name: Live
@@ -79,11 +79,26 @@ fn said<'a>(text: &'a str, key: &str) -> &'a str {
 fn the_look_is_at_the_commit_the_deploy_put_live() {
     let (deploy, live) = (workflow("deploy.yml"), workflow("live.yml"));
     assert!(!said(&deploy, "DEPLOY_SHA:").is_empty());
-    assert_eq!(said(&deploy, "run-name:"), said(&deploy, "DEPLOY_SHA:"));
-    assert_eq!(
-        said(&live, "ref:"),
-        "${{ github.event_name == 'workflow_run' && github.event.workflow_run.display_title || github.sha }}"
-    );
+    assert_eq!(said(&deploy, "run-name:"), format!("Deploy {}", said(&deploy, "DEPLOY_SHA:")));
+    assert_eq!(said(&live, "DEPLOY_NAME:"), "${{ github.event.workflow_run.display_title }}");
+    assert_eq!(said(&live, "ref:"), "${{ steps.commit.outputs.sha || github.sha }}");
+
+    let look = jobs(&live).into_iter().find(|job| job.name == "look").unwrap();
+    let step = look.steps.iter().find(|step| step.env.iter().any(|(key, _)| key == "DEPLOY_NAME")).unwrap();
+    let commit = "7703952f0c1d2e3f405162738495a6b7c8d9e0f1";
+    // By hand there is no deploy to name a commit, and the look is at main as it is.
+    for (name, sha) in [(format!("Deploy {commit}"), commit), (String::new(), "")] {
+        let out = std::env::temp_dir().join(format!("weft-live-commit-{}-{}", std::process::id(), sha.len()));
+        let ran = std::process::Command::new("bash")
+            .args(["-eo", "pipefail", "-c", step.run.as_deref().unwrap()])
+            .env("DEPLOY_NAME", &name)
+            .env("GITHUB_OUTPUT", &out)
+            .status()
+            .unwrap();
+        assert!(ran.success());
+        assert_eq!(std::fs::read_to_string(&out).unwrap(), format!("sha={sha}\n"), "{name}");
+        std::fs::remove_file(&out).unwrap();
+    }
 }
 
 /// `LiveLookMC.must-fail-cancels.cfg`: a look that ends another one can end the one at what is live.

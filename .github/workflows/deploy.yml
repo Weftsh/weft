@@ -17,7 +17,7 @@
 name: Deploy
 # The commit it puts live, which is DEPLOY_SHA below: live.yml takes it from here. The run's own head is main as it was
 # when GitHub made the run, and may be a newer one.
-run-name: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
+run-name: Deploy ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
 
 on:
   workflow_run:

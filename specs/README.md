@@ -89,6 +89,7 @@ Two kinds of specification live here, and both are executable.
 | `WarmDependencies.tla` | `main`'s compiled dependencies, kept as files of one GitHub release for cloud sessions (decision 0253; `tools/lib/warm-name.sh` names a file): pushes that change the toolchain and the manifests, go back to an earlier state of them or leave them, each starting a run; one run at a time asking whether its file is there, building it, clearing away one whose sending broke off, sending its own and removing the old ones, cut off at any step; and a session looking for a file, downloading it while it may go, and unpacking it or building without it | **Yes**, every CI run that touches a spec: every state of `WarmDependenciesMC` (63,214 of them: four pushes, up to three names, two files kept), with liveness, deadlock checking on. Four naive versions must break: runs that put up at the same time, a broken-off file that counts as there, a session that unpacks what it got without looking, and a run that asks before its turn |
 | `WarmCheckout.tla` | Runs of `tools/warm.sh` in one checkout, which share `target` and the folder `target.warm` beside it: each taking the lock or ending, looking for a `target`, clearing away what lies beside it, downloading, checking, unpacking and renaming; each program that breaks off; a run stopped at any step, with what it started, without it, or by a signal at which it clears away first; and a build that makes a `target` of its own meanwhile | **Yes**, every CI run that touches a spec: every state of `WarmCheckoutMC` (25,293 of them: three runs), with liveness, deadlock checking on. Five naive versions must break: no lock, a lock that what a run starts does not hold, unpacking as `target` itself, looking for a `target` only before the lock (in two ways), and heeding a signal during the rename |
 | `LiveLook.tla` | Looks at the site after each deploy (`.github/workflows/live.yml`, `.github/deploy/live-look.sh`) while others push and their deploys go out: CI passing or failing each commit, Deploy runs one at a time that let go to a newer push, succeed, or fail and put the site back, and looks that start any time later, take a while, and ask for the newer Deploy runs only once they failed | **Yes**, every CI run that touches a spec: every state of `LiveLookMC` (7,240 of them: three commits, each broken or not), with liveness. Five naive versions must break: a look with the newest `main`, one after a run that put nothing live, one whose every failure counts, one that takes a newer deploy that put the site back for one that was never there, and looks that end one another |
+| `ReleaseRuns.tla` | Runs of the Release workflow (`.github/workflows/release.yml`) started at any time, for one version or two, as releases or rehearsals: GitHub running one of a concurrency group at a time, a newer waiting run taking the place of an older one, each run asking whether its version is out, building, publishing and adding the Mac's CLI, failing at any of them, and one run's failed jobs run again without asking | **Yes**, every CI run that touches a spec: every state of `ReleaseRunsMC` (26,533 of them: three runs, two versions), with liveness. Four naive versions must break: no group, a group that ends the run that is going, one group for every version, and rehearsals in their version's group |
 | `ScenarioClouds.tla` | The cloud account a dashboard scenario connects, beside the autoscaler (`noClouds` in `web/dashboard/tests/steps/fixtures.ts`): scenarios one after another in one team, each connecting an account whose autoscaler is on and turned off a call later or left on, the test server going quiet, and passes that read the account at any time and add a server any time after, to whichever account is there by then | **Yes**, every CI run that touches a spec: every state of `ScenarioCloudsMC` (13 of them), with liveness. Two naive versions must break: turning the account off and nothing else, and an account that stays on after its scenario |
 
 ## What `Idempotency` claims
@@ -1833,6 +1834,24 @@ answer to it.
 
 Taken from GitHub: Deploy runs go one at a time, and a run's number grows with its start. Taken as given: an older commit
 never goes out after a newer one (`not-older.sh`). Not modelled: a person who runs a workflow again.
+
+## What `ReleaseRuns` claims
+
+- `OneAtATime`: two runs never make one version at once.
+- `BuildsNothingThatIsOut`: a run whose version is out refuses before it builds, unless it is a run's failed jobs run again.
+- `NoneIsEnded`: no run ends one that is going.
+- `WaitsForItsOwnVersion`: a run waits only for one of its own version, and no rehearsal waits or is waited for.
+- `Ends`: a run that waits goes on, or a newer one takes its place.
+- `OutUnlessAllFailed`: a version somebody released is out in the end, unless each run for it failed or was replaced by one
+  that failed. So a run that waited for one that failed goes on and may publish.
+
+`ReleaseRunsMC.must-fail.cfg` has no group, as `release.yml` had none. In `ReleaseRunsMC.must-fail-cancels.cfg` a second run
+ends the first. `ReleaseRunsMC.must-fail-wide.cfg` has one group for every version, and
+`ReleaseRunsMC.must-fail-rehearsals.cfg` puts a version's rehearsals in its group. `cargo xtask check` refuses each of the
+four in `release.yml`.
+
+Taken from GitHub: what it does with a concurrency group, and that `gh release create` refuses a version that is out. That
+is all that stops the failed jobs of an older run, run again after another run published: they build, and publish nothing.
 
 ## What `ScenarioClouds` claims
 
