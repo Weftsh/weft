@@ -44,6 +44,18 @@ fn reads_each_standing_and_says_it_back_as_it_was_said() {
 }
 
 #[test]
+fn only_a_name_that_waits_for_dns_and_was_given_no_address_is_one_no_address_was_found_for() {
+    let nowhere = SaidTls { observed: vec![], ..waiting("a.example.com") };
+    let refused = SaidTls { state: "refused".to_owned(), ..nowhere.clone() };
+    let held = |said: SaidTls| ServerTls::held([said, waiting("b.example.com")]);
+    assert!(held(nowhere.clone()).finds_no_address("a.example.com"));
+    assert!(!held(nowhere).finds_no_address("b.example.com"), "it has another's address");
+    assert!(!held(refused).finds_no_address("a.example.com"));
+    assert!(!held(active("a.example.com")).finds_no_address("a.example.com"));
+    assert!(!held(active("a.example.com")).finds_no_address("c.example.com"), "nothing is said of it");
+}
+
+#[test]
 fn a_certificate_is_active_only_until_it_runs_out_whatever_is_said_beside_it() {
     let renewal =
         SaidTls { failures: Some(3), detail: Some("rateLimited".to_owned()), ..active("a.example.com") };

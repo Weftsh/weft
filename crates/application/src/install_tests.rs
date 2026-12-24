@@ -205,6 +205,7 @@ fn choose_port(held: &str) -> (String, String) {
     std::fs::set_permissions(&ss, std::fs::Permissions::from_mode(0o755)).unwrap();
     let path = format!("{}:{}", dir.path().display(), std::env::var("PATH").unwrap_or_default());
     let out = Command::new("bash")
+        .env("LC_ALL", "C")
         .arg("-c")
         .arg(format!("set -euo pipefail\n{functions}\nrouter_port 80 8080"))
         .env("PATH", path)
@@ -225,7 +226,8 @@ fn subordinate_ids(before: Option<&str>) -> String {
         std::fs::write(&file, text).unwrap();
     }
     let run = format!("set -euo pipefail\n{function}\nsubordinate_ids \"$1\"\nsubordinate_ids \"$1\"");
-    let out = Command::new("bash").args(["-c", &run, "subids"]).arg(&file).output().unwrap();
+    let out =
+        Command::new("bash").env("LC_ALL", "C").args(["-c", &run, "subids"]).arg(&file).output().unwrap();
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
     std::fs::read_to_string(&file).unwrap()
 }

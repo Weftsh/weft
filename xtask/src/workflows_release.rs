@@ -278,5 +278,9 @@ fn mentions_macos(job: &Job) -> bool {
 mod tests;
 
 #[cfg(test)]
+#[path = "workflows_first_job_tests.rs"]
+mod first_job;
+
+#[cfg(test)]
 #[path = "workflows_mac_tests.rs"]
 mod mac;

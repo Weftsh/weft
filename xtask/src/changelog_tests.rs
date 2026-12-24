@@ -149,17 +149,18 @@ fn release_notes_refuse_a_version_the_changelog_has_no_section_for() {
 }
 
 /// What a release ships was walked as people use it (docs/e2e.md, "The walk"): asked in the first job, before anything
-/// is built, with the script and the record among the few files that job checks out. What the job answers is held in
-/// `workflows_release_tests.rs`.
+/// is built, with the scripts and the record among the few files that job checks out. What the job answers is held in
+/// `workflows_first_job_tests.rs`, and what it asks GitHub in `tools/lib/release-walk_test.sh`.
 #[test]
 fn a_release_asks_first_whether_what_it_ships_was_walked() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
     let workflow = std::fs::read_to_string(root.join(".github/workflows/release.yml")).unwrap();
     let (first, _) = workflow.split_once("\n  build-linux:").unwrap();
     for asked in [
+        "\n            tools/lib/release-walk.sh\n",
         "\n            tools/walk/walked.sh\n",
         "\n            tools/walk/recorded/walked\n",
-        "tools/walk/walked.sh check \"$UNWALKED\"",
+        "tools/lib/release-walk.sh \"$UNWALKED\"",
         "tools/walk/walked.sh note \"$UNWALKED\" >> notes/NOTES.md",
     ] {
         assert!(first.contains(asked), "the first job has no {asked}");

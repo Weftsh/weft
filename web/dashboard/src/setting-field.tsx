@@ -74,7 +74,7 @@ export function SettingField({
             disabled={pending}
             focusableWhenDisabled
             data-agent-confirm={consequence}
-            aria-label={`Save ${label.toLowerCase()}`}
+            aria-label={`${pending ? "Saving…" : "Save"} ${label.toLowerCase()}`}
           >
             {pending ? "Saving…" : "Save"}
           </Button>
