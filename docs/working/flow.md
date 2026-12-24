@@ -91,10 +91,13 @@ in this order, every time. None is optional because a change feels small or urge
     stand each time it is called. Once all passed, `publish <version> --read <what was read> --apply` starts the release,
     or names what speaks against it. Called again, it says when the release is out.
     `tools/lib/changelog.sh check <version> <last release's tag> HEAD` says whether a note is left out, and the
-    workflow's first job refuses the release if one is. A release branch (`release/v<version>`) is merged back into
-    `main` right after its release, by a pull request as any other: the next release refuses to start without its section
-    in `CHANGELOG.md`. That section stays as `git show v<version>:CHANGELOG.md` has it, and that pull request may change
-    nothing else there. What `main` gained meanwhile is in its commits, for the next release's list.
+    workflow's first job refuses the release if one is. The section of a release comes back to `main` right after it, by
+    a pull request as any other, which `tools/factory/release.py Weftsh/weft section <version> --apply` opens: the next
+    release refuses to start without that section in `CHANGELOG.md`. It stays as `git show v<version>:CHANGELOG.md` has
+    it, and that pull request may change nothing else there. Whatever else the release's branch changed, as the recordings of its
+    walk or a fix, comes back too, or the next release ships without it: `section` names each such file, and a pull
+    request of its own that merges `v<version>` into `main`, with `CHANGELOG.md` as `main` has it, brings them. What `main`
+    gained meanwhile is in its commits, for the next release's list.
     Publishing moves no hosted server. Once `main` has the section, a pull request of one line does:
     `WEFT_RELEASE_VERSION=<version>` in `.github/deploy/control-plane.public.env`. Its merge deploys, and the servers take
     the release in stages, the hosted server watched first. Reverting that pull request takes it back, in stages too. For

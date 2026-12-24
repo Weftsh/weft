@@ -5,7 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { E } from "./stack.mjs";
 import { Failed, notHere, quietly } from "./transcript.mjs";
-import { api, run, until, visit, weft } from "./send.mjs";
+import { api, RanOut, run, until, visit, weft } from "./send.mjs";
 
 export * from "./stack.mjs";
 export * from "./normalise.mjs";
@@ -19,8 +19,42 @@ const deployments = async (project, options) => {
   return answer.json();
 };
 export { deployments };
-/** Waits for the newest deployment of `project` (or `id`) to be built, and answers it. */
-export async function built(project, { id, status = "ready", timeout = 140_000, ...options } = {}) {
+/** srv_a, the operator's own server, by its whole id: one made up for another server may begin with the same letters. */
+export const SRV_A = /\bsrv_a\b/;
+/** The last lines of `text` that say something, on one line: a step's failure is one line of the job's log. */
+const lastOf = (text, lines = 5) => text.split("\n").filter((line) => line.trim()).slice(-lines).map((line) => line.trim().slice(0, 300)).join(" | ") || "nothing";
+/** What became of the newest deployment of `project` (or `id`), for a wait that ran out: none, or how it stands and what its build last printed. */
+async function became(project, { id, ...options }) {
+  const soon = { ...options, timeout: 10_000 };
+  const list = await deployments(project, soon);
+  const one = id ? list.find((d) => d.id === id) : list[0];
+  if (!one) return `${project} has no deployment${id ? ` ${id}` : ""}`;
+  const said = await quietly(() => api("GET", `/v1/projects/${project}/deployments/${one.id}/logs`, soon));
+  const output = said.status === 200 ? lastOf(said.json().lines.map((line) => line.text).join("\n")) : `${said.status} ${said.text.slice(0, 200)}`;
+  return `${one.id} is ${one.status}, its error: ${one.error ?? "none"}, its build's output ends: ${output}`;
+}
+/**
+ * Waits for the newest deployment of `project` (or `id`) to be built, and answers it. Where the wait runs out, the failure
+ * says what became of it, and the last lines of `logs`: what each is, and what reads it.
+ */
+export async function built(project, { logs = {}, ...options } = {}) {
+  try {
+    return await ended(project, options);
+  } catch (error) {
+    if (!(error instanceof RanOut)) throw error;
+    const parts = [error.message, await became(project, options).catch((why) => `what became of it is not known: ${why.message}`)];
+    for (const [what, read] of Object.entries(logs)) {
+      try {
+        parts.push(`${what} ends: ${lastOf(read())}`);
+      } catch (why) {
+        parts.push(`${what} cannot be read: ${why.message}`);
+      }
+    }
+    // On one line, since a step writes down only the first few of its failure.
+    throw new Failed(parts.join("; ").replace(/\s*\n\s*/g, " | "));
+  }
+}
+async function ended(project, { id, status = "ready", timeout = 140_000, ...options }) {
   const found = await until(
     `${project}'s deployment to end`,
     async () => {
@@ -47,6 +81,15 @@ export async function deploy(project, args = [], options = {}) {
   const ran = await weft(["--json", "deploy", project, ...args], { code: 0, token, as, ...rest });
   const { id } = ran.json().deployment ?? ran.json();
   return built(project, { id, status, token });
+}
+/**
+ * `weft deploy` of `folder` as it is on this machine, and what it became, whatever that is. A deploy that ends other than 0
+ * fails at once with what it said: it may have made no deployment, and there is nothing to wait for.
+ */
+export async function deployFolder(project, folder, { token, as, api: base, ...options } = {}) {
+  const ran = await weft(["deploy", project, "--folder", "."], { cwd: folder, code: 0, token, as, api: base });
+  await built(project, { token, base, status: null, ...options });
+  return ran;
 }
 /** Waits until a visitor to `host` is answered as `held` wants. */
 export async function serves(host, at, held, options = {}) {
