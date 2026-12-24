@@ -4,12 +4,14 @@
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::time::{Duration, Instant};
 
 use cucumber::{given, then, when};
 use weft_domain::TeamId;
-use weft_ports::{ObjectStore, UploadStore};
+use weft_ports::{DeploymentStore, ObjectStore, ServerStore, UploadStore};
 use weft_testkit::TempDir;
 
+use crate::steps::pool::WITHIN;
 use crate::steps::projects::weft;
 use crate::world::{TOKEN, Weft};
 
@@ -101,6 +103,23 @@ const FROM_THE_FOLDER: &str = "weft deploy shop --folder .";
 async fn runs_the_folder(world: &mut Weft, id: String, memory_mb: u64) {
     super::pool::join(world, &id, memory_mb).await;
     super::moves::deploy_shop_by(world, FROM_THE_FOLDER, &id).await;
+}
+
+#[given(regex = r"^docs, deployed from the folder, is live on (srv_\d+) too$")]
+async fn docs_is_live(world: &mut Weft, id: String) {
+    for command in ["weft projects create docs --repo acme/docs", "weft deploy docs --folder ."] {
+        let outcome = weft(world, command, TOKEN).await;
+        assert_eq!(outcome.code, 0, "{outcome:?}");
+    }
+    let state = world.control_plane.clone().expect("the control plane is not running");
+    let docs = state.projects().get(&TeamId::first(), "docs").await.unwrap().id;
+    let deadline = Instant::now() + WITHIN;
+    while state.deployments.alias(&docs).await.unwrap().current().is_none() {
+        assert!(Instant::now() < deadline, "docs is not live");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let placements = state.servers.placements().await.unwrap();
+    assert!(placements.iter().any(|p| p.project == docs && p.server.as_str() == id), "{placements:?}");
 }
 
 #[given(
