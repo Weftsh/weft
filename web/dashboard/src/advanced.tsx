@@ -19,12 +19,12 @@ export function Advanced({ defaults, wrong = false, children, className = "" }: 
   return (
     <details className={`text-sm ${className}`}>
       <summary
-        className="w-fit cursor-pointer text-muted-foreground hover:text-foreground"
+        className="w-fit cursor-pointer py-0.5 text-muted-foreground hover:text-foreground"
         onClick={(event) => wrong && event.preventDefault()}
       >
         Advanced: <Words text={defaults} />
       </summary>
-      <div className="mt-3 grid gap-3 sm:grid-cols-2">{children}</div>
+      <div className="mt-2.5 grid gap-3 sm:grid-cols-2">{children}</div>
     </details>
   );
 }

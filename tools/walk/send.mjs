@@ -216,6 +216,8 @@ export async function weft(args, { token = operator(), as = "the operator", code
   }
   return ran;
 }
+/** A wait of `until` that ran out, told apart from a check that failed. */
+export class RanOut extends Failed {}
 /** Asks `fn` again until it answers something true, writing nothing down; the time runs out as a failure. */
 export async function until(what, fn, { timeout = 60_000, every = 500 } = {}) {
   timeout *= PATIENCE;
@@ -229,7 +231,7 @@ export async function until(what, fn, { timeout = 60_000, every = 500 } = {}) {
     } catch (error) {
       last = error;
     }
-    if (Date.now() > by) throw new Failed(`${what}: not within ${timeout / 1000} s${last ? ` (${String(last.message ?? last).slice(0, 300)})` : ""}`);
+    if (Date.now() > by) throw new RanOut(`${what}: not within ${timeout / 1000} s${last ? ` (${String(last.message ?? last).slice(0, 300)})` : ""}`);
     await sleep(every);
   }
 }

@@ -42,3 +42,4 @@ Feature: The dashboard: extra settings wait under "Advanced"
     And I open its "Advanced"
     Then axe finds nothing wrong at desktop and phone widths
     And nothing scrolls sideways on a phone
+    And the line that opens "Advanced" is big enough for a thumb
