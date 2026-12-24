@@ -3,6 +3,9 @@ use proptest::prelude::*;
 use super::*;
 use crate::custom_domain::is_hostname;
 
+#[path = "log_line_encoded_tests.rs"]
+mod encoded;
+
 /// Hexadecimal as long as a session's or a signature's, made up.
 const HEX: &str = "00112233445566778899aabbccddeeff";
 
@@ -256,8 +259,30 @@ fn a_long_line_is_cleaned_in_time_that_grows_with_its_length() {
     // the next space, before it knows that it has to takes minutes over some of them. Side by side and not waited for, so
     // that such a rule fails in seconds, with every line it is slow on.
     let mut left = vec![
-        "\"a\" ", "a=a&", "'", "`", "\"", "\\\"", "bearer ", "bearer/", "aaaaaa:", "weft_a=", "a@", "a%40",
-        "1.", "a:", "://",
+        "\"a\" ",
+        "a=a&",
+        "'",
+        "`",
+        "\"",
+        "\\\"",
+        "bearer ",
+        "bearer/",
+        "aaaaaa:",
+        "weft_a=",
+        "a@",
+        "a%40",
+        "1.",
+        "a:",
+        "://",
+        "%22",
+        "%22a%22 ",
+        "a%27 ",
+        "%20",
+        "bearer%20",
+        "%3D",
+        "weft_a%3D",
+        "aaaaaa%3A",
+        "00112233445566778899aabbccddeeff'",
     ];
     let (done, cleaned) = std::sync::mpsc::channel();
     for piece in left.clone() {
@@ -297,6 +322,11 @@ fn tangled() -> impl Strategy<Value = String> {
             "[host]",
             "'s ",
             "std::fs",
+            "%22",
+            "%27",
+            "%20",
+            "%3A",
+            "%3d",
             "xn--a",
             "\0",
             "\u{200b}",

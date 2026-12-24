@@ -3,6 +3,8 @@
 //! value, an address or a key is replaced by a word that says what stood there.
 
 mod cleaned;
+mod encoded;
+mod spans;
 
 use crate::Timestamp;
 use crate::ids::is_id;
