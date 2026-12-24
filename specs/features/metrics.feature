@@ -40,6 +40,32 @@ Feature: Metrics
     Then `weft metrics shop` shows "Fullest instance: production 84 of 512 MB, previews 61 of 256 MB"
     And the newest deployment's metrics show "Fullest instance: previews 61 of 256 MB"
 
+  Scenario: A deployment production leaves in a rollback keeps production's memory, also once it is started again
+    Given the repository acme/shop changes to answer "goodbye"
+    And I ran `weft deploy shop`
+    And the server took its next job
+    When I run `weft rollback shop`
+    And the server takes its next turn
+    And the app's process on that server dies
+    And the server takes its next turn
+    And the newest deployment's app uses 240 MB of memory
+    And the server takes its next turn
+    Then the newest deployment's metrics show "previews 240 of 512 MB"
+
+  Scenario: A preview that production served itself gets a preview's memory again once it uses little enough
+    Given the repository acme/shop changes to answer "goodbye"
+    And I ran `weft deploy shop --branch feature/login`
+    And the server took its next job
+    And the newest deployment's app uses 240 MB of memory
+    And production is pointed at deployment 2 itself, as before decision 0248
+    When the server takes its next turn
+    And I run `weft rollback shop`
+    And the server takes its next turn
+    Then the newest deployment's metrics show "previews 240 of 512 MB"
+    When the newest deployment's app uses 200 MB of memory
+    And the server takes its next turn
+    Then the newest deployment's metrics show "previews 200 of 256 MB"
+
   Scenario: A project nothing has asked for yet says so
     When I run `weft projects create blog --repo acme/blog`
     Then `weft metrics blog` shows "Nothing counted for blog in the last 60 minutes"

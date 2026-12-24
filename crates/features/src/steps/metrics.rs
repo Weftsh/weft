@@ -49,6 +49,7 @@ async fn the_json_says_latency_and_memory(world: &mut Weft) {
     assert!(totals.memory_mb.is_some_and(|mb| mb > 0), "{}", outcome.stdout);
 }
 
+#[when(regex = r"^the newest deployment's app uses (\d+) MB of memory$")]
 #[given(regex = r"^the newest deployment's app uses (\d+) MB of memory$")]
 async fn the_newest_deployments_app_uses(world: &mut Weft, used_mb: u64) {
     let state = world.control_plane.as_ref().expect("the control plane is not running");
