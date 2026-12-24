@@ -5,11 +5,12 @@ import { mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { expect, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 import type { EnvExported } from "@weft/sdk";
 import { createBdd } from "playwright-bdd";
 
 import { asOperator, buildEverything, reveal, test } from "./fixtures.ts";
+import { openComing } from "./slow-reads.ts";
 
 const { Given, When, Then } = createBdd(test);
 
@@ -103,6 +104,82 @@ When("I save the edit of {string} with previews unticked and no new value", asyn
   await form.getByRole("checkbox", { name: "Previews" }).uncheck();
   await form.getByRole("button", { name: "Save changes" }).click();
   await expect(form).toHaveCount(0);
+});
+
+/** What stands on the variables page, as the scenarios name it: a form, the list, or the words of a button or a line. */
+const FORMS: Readonly<Record<string, string>> = {
+  "the set form": "Set a variable",
+  "the copy form": "Copy variables from another project",
+  "the export form": "Export encrypted environment variables",
+};
+
+function standing(page: Page, what: string): Locator {
+  if (what === "the variables") return page.getByRole("list", { name: "Variables" });
+  const form = FORMS[what];
+  if (form) return page.getByRole("form", { name: form });
+  const words = what.replaceAll('"', "");
+  return page.getByRole("button", { name: words, exact: true }).or(page.getByRole("main").getByText(words)).first();
+}
+
+Then(/^on a desktop and a phone I see (.+), from the top$/, async ({ page }, order: string) => {
+  const parts = order.split(", ");
+  for (const width of [1280, 375]) {
+    await page.setViewportSize({ width, height: 900 });
+    for (const part of parts) await expect(standing(page, part)).toBeVisible();
+    // Each ends above where the next begins. Asked again until it holds, as what was just opened may still be drawn.
+    await expect(async () => {
+      let above = { part: "the top", end: 0 };
+      for (const part of parts) {
+        const box = await standing(page, part).boundingBox();
+        if (!box) throw new Error(`${part} is not drawn`);
+        expect(box.y, `at ${width}px, ${part} under ${above.part}`).toBeGreaterThanOrEqual(above.end);
+        above = { part, end: box.y + box.height };
+      }
+    }).toPass({ timeout: 5_000 });
+  }
+});
+
+When("I press {string} of the variables", async ({ page }, name: string) => {
+  await page.getByRole("button", { name, exact: true }).click();
+});
+
+Then("I see no copy form and no export form", async ({ page }) => {
+  await expect(standing(page, "the copy form")).toHaveCount(0);
+  await expect(standing(page, "the export form")).toHaveCount(0);
+});
+
+/** For each page, what lets go of the variables it waits for. */
+const letGo = new WeakMap<Page, () => void>();
+
+Given(
+  "the variables of {string} are held back, then refused, saying {string}",
+  async ({ page }, name: string, message: string) => {
+    const released = new Promise<void>((resolve) => letGo.set(page, resolve));
+    await page.route(`**/v1/projects/${name}/env`, async (route) => {
+      // The page asks before anyone has signed in too, and is refused at once.
+      if (!route.request().headers()["cookie"]) return route.fallback();
+      await released;
+      await route.fulfill({ status: 500, json: { code: "internal", message } });
+    });
+  },
+);
+
+When(
+  "I open the variables of {string} signed in as {string}, and they are still coming",
+  async ({ page }, name: string, login: string) => {
+    await openComing(page, `/project/?name=${encodeURIComponent(name)}&tab=variables`, login, "Loading variables…");
+  },
+);
+
+Then("{string} and {string} are not there yet", async ({ page }, one: string, other: string) => {
+  await expect(page.getByText("Loading variables…")).toBeVisible();
+  for (const name of [one, other]) await expect(page.getByRole("button", { name, exact: true })).toHaveCount(0);
+});
+
+When("the variables held back are refused", ({ page }) => {
+  const release = letGo.get(page);
+  if (!release) throw new Error("the scenario never held the variables back");
+  release();
 });
 
 When("I open copy from project", async ({ page }) => {
