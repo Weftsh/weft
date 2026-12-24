@@ -110,6 +110,12 @@ test("what sudo does not hand on reaches the walk, which starts its browser once
   assert.equal(started, "<at>/home/.cache/ms-playwright/chromium-1/chrome\nclosed\n");
 });
 
+test("a machine without getent, as a Mac, says nothing of it", () => {
+  const { code, said } = on({ programs: { getent: null } });
+  assert.equal(code, 0, said);
+  assert.equal(said, "walked with NODE_PATH=<at>/packages PLAYWRIGHT_BROWSERS_PATH=<at>/home/.cache/ms-playwright\n");
+});
+
 test("what the caller did hand over is what counts, a browser named by CHROME_PATH too", () => {
   const theirs = on({ env: { NODE_PATH: "<at>/packages:/theirs", PLAYWRIGHT_BROWSERS_PATH: "<at>/none", CHROME_PATH: "<at>/postgres/initdb" } });
   assert.equal(theirs.said, "walked with NODE_PATH=<at>/packages:/theirs PLAYWRIGHT_BROWSERS_PATH=<at>/none\n");
@@ -130,6 +136,14 @@ test("a pasta older than Weft needs, or none, is refused with the command that i
   // The oldest that will do is said in one place alone.
   refused({ edit: { [SINCE]: (code) => code.replace(`SINCE: u32 = ${since}`, `SINCE: u32 = ${since + 1}`) } }, new RegExp(`git${since + 1} or later`), mended);
   refused({ edit: { [SINCE]: (code) => code.replace("const SINCE", "const OLDEST") } }, /network_version\.rs no longer says/);
+});
+
+test("the install's own lines, marked or named another way, are refused by the file they are no longer in", () => {
+  const others = [["keepalive: begin", "keep-alive: begin"], ["keepalive: end", "keep-alive: end"], ["pasta_says()", "pasta_said()"]];
+  for (const [was, is] of others) {
+    const said = refused({ edit: { [INSTALL]: (code) => code.replace(was, is) } }, /install_pasta_keepalive\.rs no longer has/);
+    assert.equal(said.trim().split("\n").length, 1, said);
+  }
 });
 
 test("a pasta that says nothing through a pipe, as Debian 13's, is judged by its package", () => {

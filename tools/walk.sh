@@ -46,7 +46,7 @@ whole "$WALK/as-caller.sh" --over web --over target sh "$WALK/walked.sh" build |
 # machine has them, unless the caller says. The last is a cloud session's.
 export NODE_PATH=${NODE_PATH:-$(npm root -g 2> /dev/null)}
 if [ -z "${PLAYWRIGHT_BROWSERS_PATH:-}${CHROME_PATH:-}" ]; then
-  for browsers in "$HOME/.cache/ms-playwright" "$(getent passwd "${SUDO_USER:-root}" | cut -d: -f6)/.cache/ms-playwright" /opt/pw-browsers; do
+  for browsers in "$HOME/.cache/ms-playwright" "$(getent passwd "${SUDO_USER:-root}" 2> /dev/null | cut -d: -f6)/.cache/ms-playwright" /opt/pw-browsers; do
     if compgen -G "$browsers/chromium*" > /dev/null; then export PLAYWRIGHT_BROWSERS_PATH=$browsers; break; fi
   done
 fi

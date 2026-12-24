@@ -9,8 +9,13 @@
 set -u
 WALK=$(cd "$(dirname "$0")" && pwd); ROOT=$(cd "$WALK/../.." && pwd)
 SINCE=crates/adapters/runc/src/network_version.rs
+INSTALL=crates/application/src/install_pasta_keepalive.rs
 # `pasta_says`, `pasta_keepalive_date` and `pasta_keeps_tcp_alive`, as a server's install has them.
-eval "$(sed -n '/pasta-keepalive: begin/,/pasta-keepalive: end/{/pasta-keepalive:/!p;}' "$ROOT/crates/application/src/install_pasta_keepalive.rs")"
+if ! eval "$(sed -n '/pasta-keepalive: begin/,/pasta-keepalive: end/{/pasta-keepalive:/!p;}' "$ROOT/$INSTALL")" 2> /dev/null ||
+  ! declare -F pasta_says pasta_keepalive_date pasta_keeps_tcp_alive > /dev/null; then
+  echo "nothing walked: $INSTALL no longer has the install's lines on pasta between its two \`pasta-keepalive\` marks: put that right in tools/walk/needs.sh"
+  exit 2
+fi
 
 case ${1:-} in
   machine)
