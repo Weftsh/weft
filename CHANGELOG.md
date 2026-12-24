@@ -5,6 +5,67 @@ its own section, and no other change writes here: [decision 0110](docs/decisions
 
 ## Unreleased
 
+## 0.1.18 (2026-12-24)
+
+### Previews
+
+- **`weft previews remove <project> <branch>` removes a branch's preview at once**, and so does the MCP tool
+  `remove_preview`. Its address stops answering and its server runs nothing of it. Production keeps what it serves and
+  can still be rolled back to (#826).
+- The preview of a branch you delete on GitHub goes 7 days later, unless you push the branch again. Previews of
+  branches deleted before this release stay until you remove them with `weft previews remove` (#920).
+
+### Deploys
+
+- **A new project's first deploy opens over HTTPS within about a minute.** It could take up to an hour (#894).
+- `weft deploy --folder` takes a large folder also when the control plane's database is slow. This was under "Known"
+  in 0.1.17 (#872).
+- `weft link` in an app's folder of a monorepo links that app's project also when you reached the folder through a
+  symbolic link. It linked the project at the repository's root before (#885).
+
+### Apps on several servers
+
+- **Visitors get their answer all through an app's move to another server.** Some got a 502 for a moment, which was
+  under "Known" in 0.1.17, or "No app is deployed" as the move ended or when an app was first deployed on another
+  server. An app that runs on several servers no longer answers some visitors with an error while it moves. Every
+  release is now tested to keep an app answering over HTTPS all through its move (#844, #847, #903, #919).
+- A busy production that spreads to another server sends visitors there only once that server has the app's
+  certificates, so none is refused on the way (#813).
+
+### Servers
+
+- A server whose agent was stopped or killed as it started runs its apps in containers when the agent starts again
+  (#886).
+- A full disk no longer ends the router, which goes on freezing apps and renewing certificates, or stops an agent as
+  it starts. Every line the two write in the server's log says how serious it is (#848, #875).
+
+### Dashboard
+
+- **A project's page opens faster**: its details and its list of deployments are each read in one go. Lists and
+  project pages open as fast after a quiet half hour as in the middle of a busy one (#857, #890).
+- **A deployment's row has one line to open**, with its run steps, what it runs and its build output together under it
+  (#867).
+- The Logs tab and a deployment's build output show only what your builds and apps printed, without the
+  `weft:progress` lines Weft writes to itself. Pausing the logs holds the view still, as before, and a test now fails
+  if it ever stops doing so (#854, #859).
+- A project's settings stand under Deploys, Build, Running and Alerts, and the uptime mail settings that follow the
+  team say what the team has. A project's variables come right under "Set a variable", with copying from another
+  project and exporting an encrypted .env below them (#863, #864).
+- The Servers page fills from the top, so nothing on it jumps. A server that waits for Weft's key says so first, and
+  shows progress only once you press install. That progress, or why the install failed, is still there when you come
+  back from another page (#815, #860).
+- When you connect a server you can say that Weft keeps its SSH key after the install, and the server's row says when
+  it does. For now Weft holds the key either way, until you revoke it (#774).
+- Every button, folded line and link is at least 24 pixels tall, so it is easier to hit with a thumb (#774, #915).
+- For voice control and screen readers, buttons are named by the words they show also while they work: Diagnose, Stop
+  draining and Rotate key on a server's row, Make a server, every Save, and the one that changes where a service's
+  backups go (#889, #899).
+
+### Known
+
+- An app that runs on several servers, or has just moved to another, can be refused when it calls another app in its
+  private network, as in the releases before: <https://github.com/Weftsh/weft/issues/902>.
+
 ## 0.1.17 (2026-12-24)
 
 ### Deploys
