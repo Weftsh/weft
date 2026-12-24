@@ -1,6 +1,7 @@
 """What merge.py answers, over a made-up GitHub in place of the `gh` program. No network.
 
-A verdict that a merge of main came after needs real git histories: those tests are in merge_history_test.py."""
+A verdict that a merge of main came after needs real git histories: those tests are in merge_history_test.py. So does
+the check on the pull request joined with main as it is now: merge_joined_test.py."""
 
 import contextlib
 import io
@@ -41,7 +42,10 @@ class GitHub:
         self.comments, self.files, self.stops = passed(A), [], []
         self.runs = [self.check("gates"), self.check("signed"), self.check("factory")]
         self.status = {"state": "pending", "total_count": 0}
-        self.commits = {"main": {"sha": MAIN, "parents": [{"sha": BEFORE}, {"sha": B}]}}
+        # main is where it was when CI started. What moves it since is in merge_joined_test.py.
+        dated = {"committer": {"date": "2026-12-24T08:00:00Z"}}
+        self.commits = {"main": {"sha": MAIN, "parents": [{"sha": BEFORE}, {"sha": B}], "commit": dated}}
+        self.ci = [{"id": 1, "created_at": "2026-12-24T09:00:00Z", "conclusion": "success"}]
         self.asked, self.before, self.fails, self.git = [], {}, None, None
         self.runs_of = {}  # The checks of a commit that has others than `runs`.
         self.at = {}  # What somebody else does once that many seconds were waited.
@@ -90,6 +94,9 @@ class GitHub:
             of = self.runs_of.get(path.split("/")[-2], self.runs)
             runs = [r for r in of if "check_name=" not in query or r["name"] == "factory"]
             return 200, {"total_count": len(runs), "check_runs": cut(runs)}
+        if (method, path) == ("GET", f"{merge.REPO}/actions/workflows/ci.yml/runs"):
+            assert "event=pull_request&" in query and re.search(r"\bhead_sha=[0-9a-f]{40}&", query), query
+            return 200, {"total_count": len(self.ci), "workflow_runs": cut(self.ci)}
         if method == "GET" and path.endswith("/status"):
             return 200, self.status
         if method == "GET" and path.startswith(f"{merge.REPO}/commits/"):
@@ -124,7 +131,7 @@ class Asked(unittest.TestCase):
         for patch in (
             mock.patch.object(merge.subprocess, "run", lambda argv, **how: self.hub.run(argv, **how)),
             mock.patch.object(merge.time, "sleep", self.sleep),
-            mock.patch.dict(merge.os.environ, {"FACTORY_ACCOUNT": "duet"}),
+            mock.patch.dict(merge.os.environ, {"FACTORY_ACCOUNT": "duet", "XDG_CACHE_HOME": "/nowhere"}),
         ):
             patch.start()
             self.addCleanup(patch.stop)
@@ -586,7 +593,7 @@ class WithoutAnAnswer(Asked):
         self.hub.commits |= {A: {"commit": {"tree": {"sha": "2" * 40}}}, BEFORE: {"commit": {"tree": {"sha": "3" * 40}}}}
         self.assertRegex(self.ask(), "^yes")
         looked = sorted({call.partition("?")[0] for call in self.hub.asked})
-        self.assertEqual(len(looked), 9)
+        self.assertEqual(len(looked), 10)
         for call in [*looked, "check_name=factory"]:
             with self.subTest(call=call):
                 self.hub.asked, self.hub.fails = [], re.escape(call) + r"($|[?&])"

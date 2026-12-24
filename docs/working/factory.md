@@ -229,7 +229,14 @@ makes of its two parents. Only `CHANGELOG.md`, `skills/weft/reference.md` and `d
 compares them. `merge.py` holds that rule for the check and the merger both (decision 0256). What cannot be found out does
 not count, and a pull request with a data migration needs both verdicts on its newest commit.
 
-The merger asks for more than that: green CI and no conflict. A revert that undoes exactly the newest merge, and nothing
+The merger asks for more than that: green CI and no conflict. When `main` has moved since that CI, `merge.py --act` also
+runs `cargo xtask check` on the pull request joined with `main` as it is now, in a folder of its own under `~/.cache/weft`,
+once nothing else stands in the way. It takes half a minute to a minute, and needs Rust on the merger's machine. A check that
+fails is the merger's to repair, one that cannot run or has not ended after three minutes is an error, and one that passed
+is followed by a new look at everything. What is left are the seconds between that look and the merge, in which `main` can
+still move: GitHub holds a merge to the pull request's commit and not to `main`'s. CI on `main` finds what comes of that.
+
+A revert that undoes exactly the newest merge, and nothing
 in the database, needs no verdicts. Any other revert does: it starts at `needs-qa`.
 
 ## What the maintainer does
