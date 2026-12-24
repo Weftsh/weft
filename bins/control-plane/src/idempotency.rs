@@ -83,7 +83,7 @@ pub(crate) async fn once_per_key<S: Stores>(
             };
             if let Err(error) = keys.finish(&scope, &key, parts.status.as_u16(), &kept, wrote).await {
                 // The write happened; only its record is missing. Say so on the side and answer as usual.
-                eprintln!("idempotency: the answer under `{key}` was not kept: {error}");
+                tracing::error!(%key, %error, "the answer under an idempotency key was not kept");
             }
             Response::from_parts(parts, Body::from(body))
         }

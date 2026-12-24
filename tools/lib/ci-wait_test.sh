@@ -65,4 +65,11 @@ at=2026-12-24T01:02:03.0000000Z esc=$(printf '\033')
 printf '%s\n' "$at ##[group]Run cargo" "$at $esc[31;1merror$esc[0m: it broke" "$at ##[error]exit code 1" >"$tmp/log"
 waits 1 'job "rust" failed at: The tests'
 waits 1 "    error: it broke"
+
+# On main a push waits while a run is going, and a newer push takes its place: the wait goes on with that one's run, which
+# checked this commit too (decision 0264).
+newer=0123456789012345678901234567890123456789
+echo "{\"workflow_runs\":[$(run 5 cancelled "$new")]}" >"$tmp/new.json"
+echo "{\"workflow_runs\":[$(run 6 success "$newer"),$(run 5 cancelled "$new"),$(run 4 success "$old")]}" >"$tmp/old.json"
+waits 0 "CI passed on ${newer:0:7}, which checked ${new:0:7}'s changes too: https://x/6"
 echo "ci-wait_test: ok"

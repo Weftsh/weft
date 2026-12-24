@@ -24,6 +24,13 @@ pub(crate) const CONNECT: Operation = Operation {
             flag: false,
         },
         Input { name: "port", summary: "The SSH port [default: 22]", required: false, flag: false },
+        Input {
+            name: "keep_key",
+            summary: "Whether Weft keeps its SSH key to the server: true keeps it, false does not \
+                      [default: true]. `weft servers revoke-key` takes a kept key off",
+            required: false,
+            flag: true,
+        },
     ],
 };
 
@@ -66,6 +73,13 @@ pub(crate) const INSTALL: Operation = Operation {
                       `--password` reads it from WEFT_SSH_PASSWORD or one piped line, never an argument",
             required: false,
             flag: false,
+        },
+        Input {
+            name: "keep_key",
+            summary: "Weft keeps its SSH key to the server from now on. Left out or false, the choice made earlier \
+                      stands: `weft servers revoke-key` is the way to give a kept key up",
+            required: false,
+            flag: true,
         },
     ],
 };

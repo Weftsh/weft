@@ -107,6 +107,7 @@ impl From<DeployError> for Failure {
             | DeployError::Status(_)
             | DeployError::MadeAsPreview(_)
             | DeployError::NoCommit(_)
+            | DeployError::Gone(_)
             | DeployError::NotSmokeTested(_) => ErrorCode::Conflict,
         };
         Self::new(code, error.to_string())

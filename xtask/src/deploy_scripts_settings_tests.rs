@@ -51,6 +51,33 @@ fn the_release_named_for_the_servers_has_a_section_of_its_own_in_the_changelog()
     }
 }
 
+/// A value the control plane refuses to start with (decision 0262) is told of before the merge, not by a deploy that is
+/// put back. systemd hands over what stands after the `=`, a comment there too.
+#[test]
+fn whether_the_control_planes_log_lines_are_sent_is_a_value_it_starts_with() {
+    for taken in [
+        "WEFT_POSTHOG_LOGS=1",
+        "WEFT_POSTHOG_LOGS=0",
+        "WEFT_POSTHOG_LOGS_LEVEL=error",
+        "WEFT_POSTHOG_LOGS_LEVEL=warn",
+        "WEFT_POSTHOG_LOGS_LEVEL=info",
+    ] {
+        assert_eq!(conf(taken), Vec::<String>::new(), "{taken}");
+    }
+    for (name, refused) in [
+        ("WEFT_POSTHOG_LOGS", ["true", "2", "", "1 # on"]),
+        ("WEFT_POSTHOG_LOGS_LEVEL", ["debug", "INFO", "1", "info # all"]),
+    ] {
+        for value in refused {
+            let found = conf(&format!("{name}={value}"));
+            let says = format!(".github/deploy/control-plane.public.env:3: {name} ");
+            assert!(found.len() == 1 && found[0].starts_with(&says), "{name}={value}: {found:?}");
+        }
+    }
+    // The key they are sent with is on the server alone.
+    assert!(conf("WEFT_POSTHOG_KEY=made-up")[0].contains("/etc/weft/control-plane.env"));
+}
+
 #[test]
 fn a_deploys_settings_are_read_before_the_control_plane_starts_again() {
     let box_env = Sandbox::with_settings("settings");

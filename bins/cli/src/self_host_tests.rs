@@ -142,3 +142,32 @@ fn tells_its_servers_agent_the_public_address_the_operator_gave() {
         assert_eq!(told_the_install(unsaid), "", "{unsaid:?}");
     }
 }
+
+/// What self-host prints when it is done, with the domains this run settled on.
+fn last_words(domain: &str, previews_domain: &str) -> String {
+    let script = script();
+    let words = from(&script, "  cat <<DONE\n");
+    let words = &words[..in_self_host(words, "\nDONE\n") + "\nDONE\n".len()];
+    let out = Command::new("bash")
+        .args(["-euo", "pipefail", "-c", words])
+        .env("domain", domain)
+        .env("previews_domain", previews_domain)
+        .envs([
+            ("version", "1.2.3"),
+            ("public_url", "http://203.0.113.9:4700"),
+            ("env_file", "/etc/weft/env"),
+        ])
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{}", said(&out));
+    String::from_utf8(out.stdout).unwrap()
+}
+
+/// The installer's last words named `<project>.<domain>`, where no app has answered since decision 0195.
+#[test]
+fn ends_with_the_addresses_apps_answer_at() {
+    let words = last_words("apps.example.com", "example-previews.dev");
+    assert!(words.contains("http://<project>-<scope>.apps.example.com\n"), "{words}");
+    assert!(words.contains("http://<branch>--<project>-<scope>.example-previews.dev\n"), "{words}");
+    assert!(words.contains("weft projects get <project>"), "says where to read the address: {words}");
+}

@@ -13,8 +13,8 @@ use std::collections::BTreeSet;
 use weft_domain::moves::with_bookings;
 use weft_domain::spreads::with_spreads;
 use weft_domain::{
-    EnvTarget, Job, JobId, Move, Need, NoPlacement, Placement, ProjectId, RevisionId, ServerCapacity,
-    ServerId, ServerRecord, Spread, TeamId, Timestamp, Work, capacities, place_new,
+    EnvTarget, Job, JobId, Move, Need, NoPlacement, Placement, ProjectId, Revision, RevisionId,
+    ServerCapacity, ServerId, ServerRecord, Spread, TeamId, Timestamp, Work, capacities, place_new,
 };
 use weft_ports::{Clock, MoveStore, ServerStore, ServerStoreError, SpreadStore};
 
@@ -104,6 +104,36 @@ pub(crate) fn room_of(
     with_spreads(with_bookings(capacities(records, placements, None, now), moving), spreads)
 }
 
+/// Where a team's deploys go, as its servers, placements, spreads and moves were read.
+#[derive(Debug)]
+pub struct WhereTo {
+    pub(crate) records: Vec<ServerRecord>,
+    pub(crate) placements: Vec<Placement>,
+    pub(crate) moving: Vec<Move>,
+    room: Vec<ServerCapacity>,
+}
+
+impl WhereTo {
+    /// The server `app`'s next build goes to, or why it waits: the server it is placed on, or the one placement would
+    /// choose now.
+    pub fn server_for(&self, app: &App, at_work: &AtWork) -> Result<ServerId, NoPlacement> {
+        if let Some(placed) = self.placed(app) {
+            return Ok(placed.server.clone());
+        }
+        let doing = |id: &ServerId| at_work.of_server(id, &self.placements);
+        place_new(&Need::for_environment(app.1), &self.room, doing)
+    }
+
+    /// Why no server can take `deploy` now, as a dry run of it would say; none when one can.
+    pub fn nowhere_for(&self, deploy: &Revision) -> Option<NoPlacement> {
+        self.server_for(&(deploy.project.clone(), deploy.environment), &AtWork::default()).err()
+    }
+
+    pub(crate) fn placed(&self, app: &App) -> Option<&Placement> {
+        self.placements.iter().find(|placement| is_of(placement, app))
+    }
+}
+
 #[derive(Debug)]
 pub struct Placing<'a, S: ?Sized, C: ?Sized> {
     pub servers: &'a S,
@@ -111,25 +141,15 @@ pub struct Placing<'a, S: ?Sized, C: ?Sized> {
 }
 
 impl<S: ServerStore + MoveStore + SpreadStore + ?Sized, C: Clock + ?Sized> Placing<'_, S, C> {
-    /// The server an app's next build would go to, or why it would wait: the server it is placed on, or the
-    /// one placement would choose now. Reads only, so a dry run places nothing.
-    pub async fn server_for(
-        &self,
-        team: &TeamId,
-        project: &ProjectId,
-        environment: EnvTarget,
-        at_work: &AtWork,
-    ) -> Result<Result<ServerId, NoPlacement>, ServerStoreError> {
-        let spreads = self.servers.spreads().await?;
-        let placements = self.servers.placements().await?;
-        if let Some(placed) =
-            placements.iter().find(|p| &p.project == project && p.environment == environment)
-        {
-            return Ok(Ok(placed.server.clone()));
-        }
-        let room = self.room(team, &placements, &spreads).await?;
-        let doing = |id: &ServerId| at_work.of_server(id, &placements);
-        Ok(place_new(&Need::for_environment(environment), &room, doing))
+    /// Where `team`'s deploys go now, read once for all of them. `ours` are the team's projects, every one of them: no
+    /// other's app is on its servers (decision 0041), so none is read. Reads only, so a dry run places nothing.
+    pub async fn where_to(&self, team: &TeamId, ours: &[ProjectId]) -> Result<WhereTo, ServerStoreError> {
+        let spreads = self.servers.spreads_of(ours).await?;
+        let placements = self.servers.placements_of(ours).await?;
+        let records = self.servers.list(team).await?;
+        let moving = self.servers.moving_in(team).await?;
+        let room = room_of(&records, &placements, &moving, &spreads, self.clock.now());
+        Ok(WhereTo { records, placements, moving, room })
     }
 
     /// The room each of `team`'s servers has beside `placements`, what booked moves hold on it and `spreads`.

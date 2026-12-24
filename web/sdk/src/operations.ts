@@ -129,9 +129,9 @@ export interface Inputs extends MarketplaceInputs, WebhookInputs {
   "members.add": { login: string };
   "members.list": Record<string, never>;
   "members.remove": { login: string };
-  "servers.connect": { host: string; user?: string; port?: string };
+  "servers.connect": { host: string; user?: string; port?: string; keep_key?: boolean };
   "servers.install_script": { id: string };
-  "servers.install": { id: string; password?: string };
+  "servers.install": { id: string; password?: string; keep_key?: boolean };
   "servers.list": Record<string, never>;
   "servers.diagnose": { id: string };
   "servers.remove": { id: string };
@@ -248,8 +248,8 @@ export const ROUTES: { readonly [Id in SessionOperationId]: readonly [Method, st
   "auth.whoami": ["GET", "/v1/me"],
   "members.list": ["GET", "/v1/members"],
   "members.remove": ["DELETE", "/v1/members/{login}"],
-  "servers.connect": ["POST", "/v1/servers", "host", "user?", "port?"],
-  "servers.install": ["POST", "/v1/servers/{id}/install", "password?"],
+  "servers.connect": ["POST", "/v1/servers", "host", "user?", "port?", "keep_key?"],
+  "servers.install": ["POST", "/v1/servers/{id}/install", "password?", "keep_key?"],
   "servers.list": ["GET", "/v1/servers"],
   "servers.diagnose": ["GET", "/v1/servers/{id}/diagnose"],
   "servers.remove": ["POST", "/v1/servers/{id}/remove"],
@@ -365,9 +365,9 @@ export const OPERATIONS: { readonly [Id in OperationId]: OperationSpec } = {
   "members.add": { id: "members.add", method: "POST", path: "/v1/members", does: "opens", summary: "Add someone to the team by GitHub login: they can sign in, use the API and open previews", inputs: [{ name: "login", summary: "A GitHub login, such as octocat", required: true, flag: false }] },
   "members.list": { id: "members.list", method: "GET", path: "/v1/members", does: "reads", summary: "List the team's members", inputs: [] },
   "members.remove": { id: "members.remove", method: "DELETE", path: "/v1/members/{login}", does: "overwrites", summary: "Remove someone from the team: their tokens and sessions stop on their next request", inputs: [{ name: "login", summary: "A GitHub login, such as octocat", required: true, flag: false }] },
-  "servers.connect": { id: "servers.connect", method: "POST", path: "/v1/servers", does: "opens", summary: "Connect a server over SSH: Weft makes it a key of its own and says how to add it", inputs: [{ name: "host", summary: "The server's host name or IP address", required: true, flag: false }, { name: "user", summary: "The user to connect as [default: root]", required: false, flag: false }, { name: "port", summary: "The SSH port [default: 22]", required: false, flag: false }] },
+  "servers.connect": { id: "servers.connect", method: "POST", path: "/v1/servers", does: "opens", summary: "Connect a server over SSH: Weft makes it a key of its own and says how to add it", inputs: [{ name: "host", summary: "The server's host name or IP address", required: true, flag: false }, { name: "user", summary: "The user to connect as [default: root]", required: false, flag: false }, { name: "port", summary: "The SSH port [default: 22]", required: false, flag: false }, { name: "keep_key", summary: "Whether Weft keeps its SSH key to the server: true keeps it, false does not [default: true]. `weft servers revoke-key` takes a kept key off", required: false, flag: true }] },
   "servers.install_script": { id: "servers.install_script", method: "GET", path: "/v1/servers/{id}/install-script", does: "hands_out", summary: "The script that installs Weft on a connected server, to run there as root", inputs: [{ name: "id", summary: "The server's id, from `weft servers connect`", required: true, flag: false }] },
-  "servers.install": { id: "servers.install", method: "POST", path: "/v1/servers/{id}/install", does: "adds", summary: "Install Weft on a connected server over SSH: check it first, then install the agent and router", inputs: [{ name: "id", summary: "The server's id, from `weft servers connect`", required: true, flag: false }, { name: "password", summary: "A one-time password for the user Weft connects as, to add Weft's key with and never kept: `--password` reads it from WEFT_SSH_PASSWORD or one piped line, never an argument", required: false, flag: false }] },
+  "servers.install": { id: "servers.install", method: "POST", path: "/v1/servers/{id}/install", does: "adds", summary: "Install Weft on a connected server over SSH: check it first, then install the agent and router", inputs: [{ name: "id", summary: "The server's id, from `weft servers connect`", required: true, flag: false }, { name: "password", summary: "A one-time password for the user Weft connects as, to add Weft's key with and never kept: `--password` reads it from WEFT_SSH_PASSWORD or one piped line, never an argument", required: false, flag: false }, { name: "keep_key", summary: "Weft keeps its SSH key to the server from now on. Left out or false, the choice made earlier stands: `weft servers revoke-key` is the way to give a kept key up", required: false, flag: true }] },
   "servers.list": { id: "servers.list", method: "GET", path: "/v1/servers", does: "reads", summary: "List the servers whose agents have connected, and whether each is online", inputs: [] },
   "servers.diagnose": { id: "servers.diagnose", method: "GET", path: "/v1/servers/{id}/diagnose", does: "reads", summary: "Bundle what Weft knows of a server for support: its agent's health, the apps on it and what is moving, where the team's builds are kept, and the recent activity that names it; nothing secret", inputs: [{ name: "id", summary: "The server's id, from `weft servers list`", required: true, flag: false }] },
   "servers.remove": { id: "servers.remove", method: "POST", path: "/v1/servers/{id}/remove", does: "overwrites", summary: "Remove a server Weft did not make: refused while apps run on it; Weft takes itself off it over SSH, forgets its key and answers its agent no more", inputs: [{ name: "id", summary: "The server's id, from `weft servers list`", required: true, flag: false }] },

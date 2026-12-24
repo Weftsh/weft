@@ -51,8 +51,8 @@ down gets paid for again.
   you changed are green. CI runs every other gate the change reaches, and may be where one of those first fails:
   decision 0250, which replaces what was said on 2 December 2026 ("CI confirms, it does not discover").
 - When CI fails on a push, it is fixed before anything else. After every push to `main`, run `tools/ci-wait.sh`
-  before starting the next thing: it waits for the push's run (or the run that took it over when a later push
-  cancelled it) and, when it is red, prints the failed step and the lines of the log that say why. Fix it in the
+  before starting the next thing: it waits for the push's run (or the run of a later push that
+  took its place) and, when it is red, prints the failed step and the lines of the log that say why. Fix it in the
   same session, starting with a test that fails for its reason, or revert the change; never call a failure a
   flake without finding its cause (`852f24c` is how: a race the run found, a test that failed for it, then the
   fix). Nothing else lands on a red `main`: `.githooks/pre-push` refuses a push to it until the one that fixes or

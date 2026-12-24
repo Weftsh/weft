@@ -12,6 +12,11 @@ use crate::semgrep::Lint;
 use crate::site::Pages;
 use crate::specs::Specs;
 
+#[path = "affected_web.rs"]
+mod web;
+
+use web::{APP_SDK_INPUTS, DASHBOARD_INPUTS, SITE_INPUTS, WEB_LINT_INPUTS, WEB_SHARED};
+
 /// The workflow that runs the gates. GitHub's other workflows (the heavy suites, releases, the CLA check) run on
 /// their own: the static checks read them, and a few tests do (`READ_BY_TESTS`).
 const CI_WORKFLOW: &str = ".github/workflows/ci.yml";
@@ -68,63 +73,6 @@ const HOW_TLC_CHECKS: &str = "tools/check-specs.sh";
 /// The model TLC checks, with its must-fail configs, when how the gates run changed but how TLC checks did not:
 /// proof that it still starts and judges on the runner, where every other model would give the answer it gave.
 pub(crate) const TLC_SMOKE: &str = "CloudLimit";
-
-/// What every web package shares, and how the web gates run (the workflow, and the part of xtask that runs them,
-/// not its fuzz, mutants or coverage commands): inputs of every web gate.
-const WEB_SHARED: [&str; 13] = [
-    "web/package.json",
-    "web/pnpm-lock.yaml",
-    "web/pnpm-workspace.yaml",
-    "web/.node-version",
-    // Shared Playwright UI/API/visual helpers used by site and dashboard gates (WEF-84).
-    "web/guardrails/",
-    CI_WORKFLOW,
-    "xtask/src/gates.rs",
-    "xtask/src/legs.rs",
-    "xtask/src/background.rs",
-    "xtask/src/web_rules.rs",
-    "xtask/src/site.rs",
-    "xtask/src/dashboard.rs",
-    "xtask/src/app_sdk.rs",
-];
-/// Inputs of ESLint and Prettier (decision 0128) beyond what every web package shares: everything they read is in
-/// `web/`, their configuration with it, and the xtask code that runs them alone.
-const WEB_LINT_INPUTS: [&str; 2] = ["web/", "xtask/src/web_lint.rs"];
-/// Inputs of the marketing site's gate beyond what every web package shares: the site, its scenarios, the agent skill
-/// it serves, the guides it renders at /docs (decision 0104), and production's Caddyfile, whose redirects its server
-/// reads. Every other file in `docs/` is copy whose words the static checks read on every run (`licence_words.rs`): it
-/// starts CI and needs no browser.
-const SITE_INPUTS: [&str; 7] = [
-    "web/site/",
-    "specs/features/site/",
-    "skills/",
-    "docs/guide.md",
-    "docs/self-hosting.md",
-    "README.md",
-    ".github/deploy/Caddyfile",
-];
-/// Inputs of the app SDK's gate (decision 0105) beyond what every web package shares: the package, and the list of
-/// operations its routes are held to.
-const APP_SDK_INPUTS: [&str; 2] = ["web/app-sdk/", "web/sdk/src/operations.ts"];
-/// Inputs of the dashboard's gate (decision 0042) beyond what every web package shares: its packages and
-/// scenarios, and what its browser features run against (the control plane's HTTP layer, where sessions and the
-/// dashboard's files are served; the contract; the GitHub stand-in they sign in through, the Hetzner one they
-/// make servers in, the Vercel one they import from, the S3 one they connect a bucket at and the SMTP one their
-/// alerts' confirmation links are mailed through).
-const DASHBOARD_INPUTS: [&str; 11] = [
-    "web/sdk/",
-    "web/ui/",
-    "web/dashboard/",
-    "specs/features/dashboard/",
-    "bins/control-plane/src/http/",
-    "crates/contracts/",
-    // github.mjs and the modules it imports (github-app.mjs, github-prs.mjs).
-    "tools/e2e/github",
-    "tools/e2e/cloud.mjs",
-    "tools/e2e/vercel.mjs",
-    "tools/e2e/s3.mjs",
-    "tools/e2e/smtp.mjs",
-];
 
 /// Directories some crate reads (at compile time or when it runs) without them being inside the crate.
 const READ_BY: [(&str, &str); 13] = [

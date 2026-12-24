@@ -1196,7 +1196,7 @@
             ]
           },
           "url": {
-            "description": "The branch's preview URL; production's URL when `production` is true: its verified custom domain when the\nproject has one, else `https://<project>.<platform domain>`.",
+            "description": "The branch's preview URL, `https://<branch>--<project>-<scope>.<previews domain>`, such as\n`https://main--shop-r7yy2576.preview.example.com`; production's URL when `production` is true: its verified\ncustom domain when the project has one, else `https://<project>-<scope>.<platform domain>`.",
             "type": "string"
           },
           "waits": {
@@ -1332,7 +1332,7 @@
             "type": "array"
           },
           "host": {
-            "description": "Production's own name on the platform domain, such as `shop.weft.sh`.",
+            "description": "Production's own name on the platform domain, `<project>-<scope>.<platform domain>`, such as\n`shop-r7yy2576.apps.example.com`.",
             "type": "string"
           },
           "published": {
@@ -3114,7 +3114,7 @@
             "type": "boolean"
           },
           "url": {
-            "description": "Where production is served: its verified custom domain when it has one (the shortest, then the first by\nname), else `https://<project>.<platform domain>`; for a private project, where its networks reach it,\n`http://<project>.internal`.",
+            "description": "Where production is served: its verified custom domain when it has one (the shortest, then the first by\nname), else `https://<project>-<scope>.<platform domain>`, such as `https://shop-r7yy2576.apps.example.com`;\nfor a private project, where its networks reach it, `http://<project>.internal`.",
             "type": "string"
           },
           "worker_only": {
@@ -4113,6 +4113,13 @@
             "description": "For as long as `add_key` is there: the command that installs Weft over a person's own SSH, run where they ran\n`weft login`. It holds no key: the CLI in it asks for the script that does.",
             "type": [
               "string",
+              "null"
+            ]
+          },
+          "keeps_ssh_key": {
+            "description": "While `ssh_key` is `held`: whether the team wants the key kept, as `servers.connect` or `servers.install` was\ntold. Absent when Weft holds no key, and for a server Weft made in a cloud.",
+            "type": [
+              "boolean",
               "null"
             ]
           },
@@ -12422,6 +12429,10 @@
                     "description": "The server's host name or IP address",
                     "type": "string"
                   },
+                  "keep_key": {
+                    "description": "Whether Weft keeps its SSH key to the server: true keeps it, false does not [default: true]. `weft servers revoke-key` takes a kept key off",
+                    "type": "boolean"
+                  },
                   "port": {
                     "description": "The SSH port [default: 22]",
                     "type": "string"
@@ -12653,6 +12664,10 @@
               "schema": {
                 "additionalProperties": false,
                 "properties": {
+                  "keep_key": {
+                    "description": "Weft keeps its SSH key to the server from now on. Left out or false, the choice made earlier stands: `weft servers revoke-key` is the way to give a kept key up",
+                    "type": "boolean"
+                  },
                   "password": {
                     "description": "A one-time password for the user Weft connects as, to add Weft's key with and never kept: `--password` reads it from WEFT_SSH_PASSWORD or one piped line, never an argument",
                     "type": "string"
