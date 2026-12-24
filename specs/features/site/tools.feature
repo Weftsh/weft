@@ -218,6 +218,39 @@ Feature: weft.sh tools: what each works out, for a person on its page and for an
     Then the page's address keeps "acme/not-public" in its fragment alone
     And no request carried "not-public"
 
+  Scenario: Nothing typed into the compose converter is told to analytics
+    When a visitor types into every field of "/tools/compose-to-weft":
+      | field                                            | typed                                    | looked for |
+      | Your GitHub repository                           | acme/unsaid                              | unsaid     |
+      | A name to put before each project's              | unsaid                                   | unsaid     |
+      | docker-compose.yml, at the top of the repository | services: {unsaid: {image: acme/unsaid}} | unsaid     |
+    Then the page's address holds none of it outside its fragment
+    And the page shows it only where analytics does not look
+
+  Scenario: Nothing typed into the .env checker is told to analytics
+    When a visitor types into every field of "/tools/env-linter":
+      | field                | typed                                     | looked for |
+      | .env                 | UNSAID=postgres://unsaid@localhost/unsaid | unsaid     |
+      | Your project on Weft | unsaid                                    | unsaid     |
+    Then the page's address holds none of it outside its fragment
+    And the page shows it only where analytics does not look
+
+  Scenario: Nothing typed into the cron reader is told to analytics
+    When a visitor types into every field of "/tools/cron-healthcheck":
+      | field                   | typed                  | looked for |
+      | Schedule, in UTC        | 41 3 * * 2             | 41 3 * * 2 |
+      | minute                  | 51-53                  | 51-53      |
+      | hour                    | 13-17                  | 13-17      |
+      | day of month            | 11-19                  | 11-19      |
+      | month                   | 5-11                   | 5-11       |
+      | day of week             | 2-4                    | 2-4        |
+      | Path or command         | /unsaid                | unsaid     |
+      | Address                 | https://unsaid.test/up | unsaid     |
+      | Status it should answer | 417                    | 417        |
+      | Seconds it may take     | 113                    | 113        |
+    Then the page's address holds none of it outside its fragment
+    And the page shows it only where analytics does not look
+
   Scenario: A paste far larger than any compose file is turned away before it is read
     When a visitor pastes 5 MB into the compose converter
     Then the compose converter says "compose files of up to 256 KB"
