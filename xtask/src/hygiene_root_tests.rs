@@ -1,4 +1,5 @@
 use super::*;
+use crate::scan::{Strings, at_the_edges};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -133,5 +134,18 @@ fn string_containing_block_comment_opener_does_not_swallow_a_later_etc_literal()
     .unwrap();
     let bad = shape(&root);
     assert!(bad.iter().any(|p| p.contains("hardcoded")), "{bad:?}");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn is_asked_the_hard_cases() {
+    let root = temp_dir("edges");
+    let path = root.join(COLLECT);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let strings = Strings::Read("the path it looks for is in one");
+    at_the_edges("const P: &str = \"/etc/ssh/sshd_config\";", strings, |text| {
+        std::fs::write(&path, text).unwrap();
+        shape(&root).iter().any(|problem| problem.contains("hardcoded"))
+    });
     let _ = std::fs::remove_dir_all(&root);
 }

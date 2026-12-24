@@ -139,6 +139,7 @@ differ. It is a few lines in the review's comment:
 - Long names in `Confirm` and `Command` (#83, #150, #154): every step that opens a dialog holds its words and buttons
   inside it (`onScreen` in `tests/steps/confirm.ts`), by each button's own edges, as what runs out on the left adds
   nothing to `scrollWidth`.
-- Any new `xtask` static gate that parses code/SQL/config must ship adversarial parser-boundary unit tests:
-  comments with unmatched quotes, char literals `'"'` / `b'"'`, trailing clauses (`RETURNING` / `ORDER BY` /
-  `LIMIT`), earliest-match clause ordering, and optional SQL keywords (`IF NOT EXISTS` / `IF EXISTS`).
+- Any new `xtask` static gate that parses SQL or config must ship adversarial parser-boundary unit tests: comments with
+  unmatched quotes, a quote in quotes (`'"'`), trailing clauses (`RETURNING` / `ORDER BY` / `LIMIT`), earliest-match
+  clause ordering, and optional SQL keywords (`IF NOT EXISTS` / `IF EXISTS`). One that reads Rust is held to its own
+  hard cases (`xtask` `hard_cases`).

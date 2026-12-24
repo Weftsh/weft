@@ -23,6 +23,7 @@ mod factory_check_tests;
 mod factory_scripts;
 mod fuzz;
 mod gates;
+mod hard_cases;
 mod hygiene_root;
 mod images;
 mod leave_behind;
