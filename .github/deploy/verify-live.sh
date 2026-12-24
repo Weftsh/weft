@@ -138,7 +138,7 @@ check_site_posthog() {
   code=$(status_of /dev/null -I "$SITE_URL/")
   csp=$(tr -d '\r' < "$tmp_dir/headers" | awk 'BEGIN{IGNORECASE=1} /^content-security-policy:/{sub(/^[^:]*:[[:space:]]*/,""); print}')
   if [ -n "$csp" ]; then
-    if echo "$csp" | grep -Eqi 'connect-src|default-src'; then
+    if echo "$csp" | grep -Eqi 'connect-src|script-src|default-src'; then
       if ! echo "$csp" | grep -Fq 'us.i.posthog.com' || ! echo "$csp" | grep -Fq 'us-assets.i.posthog.com'; then
         echo "FAIL: Content-Security-Policy on ${SITE_URL} blocks PostHog hosts" >&2
         echo "  CSP: $csp" >&2
@@ -212,6 +212,36 @@ check_assets "$APP_URL" "$tmp_dir/app.html" '/_next/static/[A-Za-z0-9._/-]+' "_n
 
 check_site_posthog "$tmp_dir/astro_js" \
   "$tmp_dir/site.html" "$tmp_dir/pricing.html" "$tmp_dir/docs.html"
+
+# Whether URL's answer sends each header given (`Name: value`), once: said twice, it is two answers to one question (#274).
+check_guard() {
+  local url=$1 code want name sent
+  shift
+  code=$(status_of /dev/null "$url")
+  for want in "$@"; do
+    name=${want%%:*}
+    sent=$(tr -d '\r' < "$tmp_dir/headers" | grep -i "^$name:" || true)
+    if [ "$(grep -c . <<< "$sent")" != 1 ] || ! grep -qixF -- "$want" <<< "$sent"; then
+      echo "FAIL: GET $url ($code) should send \`$want\` once, and sent: ${sent:-no $name}" >&2
+      return 1
+    fi
+  done
+  echo "ok: GET $url ($code) sends each of its $# guarding headers once"
+}
+
+# What the Caddyfile has each name send: a page, what the control plane answers, and an address with nothing there.
+check_every_guard() {
+  local every=("Strict-Transport-Security: max-age=63072000" "X-Content-Type-Options: nosniff")
+  local site=("${every[@]}" "Referrer-Policy: strict-origin-when-cross-origin"
+    "Content-Security-Policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'")
+  check_guard "${SITE_URL}/" "${site[@]}" &&
+    check_guard "${SITE_URL}/no-such-page-of-weft" "${site[@]}" &&
+    check_guard "${SITE_URL}/api/tools/vps-size" "${every[@]}" &&
+    check_guard "${APP_URL}/" "${every[@]}" &&
+    check_guard "${MCP_URL}/healthz" "${every[@]}" &&
+    check_guard "${MCP_URL}/" "${every[@]}"
+}
+check_every_guard
 
 check_post_rejected "${APP_URL}/v1/feedback"
 check_post_rejected "${APP_URL}/v1/client-errors"
