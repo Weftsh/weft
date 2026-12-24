@@ -44,6 +44,7 @@ pub mod names_publish;
 mod names_settings;
 pub mod offline;
 mod own_macs;
+mod plan_moved;
 pub mod posthog_log_settings;
 pub mod posthog_logs;
 mod project_deletion;
