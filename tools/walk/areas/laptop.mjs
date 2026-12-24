@@ -57,8 +57,8 @@ await step("a checkout git cannot read is an error in git's words, not a folder 
   put(other, { ...site, ".gitignore": "secret.txt\n", "secret.txt": "not to be sent\n" });
   await git(other, "init", "-q");
   await quietly(() => run("chown", ["-R", "1234:1234", other]));
-  // Under sudo, git trusts what belongs to who called it too: nobody did here.
-  const owned = await weft(`deploy ${P} --folder . --dry-run`, { cwd: other, env: { ...env, GIT_CONFIG_GLOBAL: "/dev/null", SUDO_UID: undefined } });
+  // Nor is what a machine's own settings have git trust taken for an answer: a GitHub runner's say every folder.
+  const owned = await weft(`deploy ${P} --folder . --dry-run`, { cwd: other, env: { ...env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" } });
   check(owned.code !== 0, "it packed a checkout git refuses to read for its owner");
   const plain = `${home}/plain`;
   put(plain, site);

@@ -101,7 +101,10 @@ await step("promoted on the dashboard, a preview is said to be on its way, and w
   equal((await at(live, "pl-page")).text, "page v1\n", "what production serves meanwhile");
   await answers(live, "pl-page", "page v2");
   // The page reads again by itself: nobody reloads it.
-  await until("the page to say that production is the preview's build", async () => (await says(0)) === "Running Production next", { timeout: 30_000 });
+  // Read in the moment before the server says what its app does, it says "Ready" and is not read again.
+  let last;
+  await until("the page to say that production is the preview's build", async () => /^(Running|Ready) Production next$/.test((last = await says(0))), { timeout: 30_000 })
+    .catch((error) => { throw new Error(`${error.message}; its first row says: ${last}`); });
   await shot(page, "places-promoted-375");
   equal(page.met, [], "errors in their browser");
   await page.context().close();
