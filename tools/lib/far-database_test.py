@@ -4,6 +4,7 @@ when WEFT_E2E_DATABASE_DELAY_MS asks for one. Run by `cargo xtask check` and by 
 
 import hashlib
 import os
+import queue
 import shutil
 import socket
 import subprocess
@@ -20,22 +21,30 @@ ROWS = 10
 BAD = ["abc", "-1", "1.5", "70ms", "10000", " 70"]
 
 
-def database(server):
-    """Answers each line with ten rows, each a packet of its own that says how many milliseconds after the question it was
-    sent, and `big` with more than one read holds. As slow as on a busy machine, so that every run shows that its own time
+def database(server, pause):
+    """Answers each line with ten rows, each a packet of its own that says when the question reached it and when the row was
+    sent, by the clock the test reads too, and `big` with more than one read holds. It reads apart from answering, so a
+    question it is not ready for has still arrived. As slow as on a busy machine, so that every run shows that its own time
     is not taken for distance (issue 736)."""
 
+    def read(sock, asked):
+        with sock.makefile("rb") as lines:
+            for line in lines:
+                asked.put((line, time.monotonic()))
+        asked.put(None)
+
     def serve(sock):
-        with sock, sock.makefile("rb") as asked:
+        asked = queue.SimpleQueue()
+        with sock:
             sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-            for line in asked:
+            threading.Thread(target=read, args=(sock, asked), daemon=True).start()
+            for line, came in iter(asked.get, None):
                 if line == b"big\n":
                     sock.sendall(BIG)
                     continue
-                began = time.monotonic()
                 for _ in range(ROWS):
-                    time.sleep(0.005)
-                    sock.sendall(b"row %.3f\n" % ((time.monotonic() - began) * 1000))
+                    time.sleep(pause)
+                    sock.sendall(f"row {came!r} {time.monotonic()!r}\n".encode())
 
     while True:
         try:
@@ -48,15 +57,28 @@ def database(server):
 BIG = b"".join(hashlib.sha256(str(n).encode()).digest() for n in range(60_000))
 
 
+# What makes the relay let each question wait for a trip of its own, however soon after the last one it was asked.
+SHARES = 'near.on("data", (said) => send(() => far.write(said)));'
+SHARES_NOT = """let free = 0;
+  near.on("data", (said) => {
+    if (!String(said).startsWith("ask")) return send(() => far.write(said));
+    for (const question of String(said).match(/ask\\n/g)) {
+      const at = Math.max(performance.now(), free);
+      free = at + 2 * ms;
+      setTimeout(() => send(() => far.write(question)), at - performance.now());
+    }
+  });"""
+
+
 class FarDatabase(unittest.TestCase):
-    def setUp(self):
+    def connect(self, script=RELAY, pause=0.005):
         server = socket.create_server(("127.0.0.1", 0))
         self.addCleanup(server.close)
-        threading.Thread(target=database, args=(server,), daemon=True).start()
+        threading.Thread(target=database, args=(server, pause), daemon=True).start()
         with socket.create_server(("127.0.0.1", 0)) as free:
             port = free.getsockname()[1]
         relay = subprocess.Popen(
-            ["node", RELAY, str(port), str(server.getsockname()[1]), str(DELAY)], stdout=subprocess.PIPE, text=True
+            ["node", script, str(port), str(server.getsockname()[1]), str(DELAY)], stdout=subprocess.PIPE, text=True
         )
         self.addCleanup(lambda: (relay.kill(), relay.wait(), relay.stdout.close()))
         self.assertIn("listening", relay.stdout.readline())
@@ -67,14 +89,19 @@ class FarDatabase(unittest.TestCase):
         self.ask()  # The connection's own trip is over once this is answered.
 
     def ask(self, times=1):
-        """The milliseconds the questions were on the way: until the last row was here, less the database's own time."""
-        started = time.monotonic()
+        """The milliseconds of a trip: the longest a question was on its way there, and the longest a row was on its way
+        back. What the database does in between is in neither."""
+        there, back = [], []
+        asked = time.monotonic()
         self.sock.sendall(b"ask\n" * times)
-        rows = [self.answer.readline() for _ in range(ROWS * times)]
-        took = (time.monotonic() - started) * 1000
-        for row in rows:
-            self.assertRegex(row, rb"^row [0-9.]+\n$")
-        return took - sum(float(row.split()[1]) for row in rows[ROWS - 1 :: ROWS])
+        for _ in range(ROWS * times):
+            row = self.answer.readline()
+            here = time.monotonic()
+            self.assertRegex(row, rb"^row [0-9.]+ [0-9.]+\n$")
+            came, sent = map(float, row.split()[1:])
+            there.append(came - asked)
+            back.append(here - sent)
+        return (max(there) + max(back)) * 1000
 
     def least(self, times=1):
         """The least of three, or the first under two trips."""
@@ -85,15 +112,26 @@ class FarDatabase(unittest.TestCase):
         return took
 
     def test_an_answer_of_ten_packets_waits_for_one_trip(self):
+        self.connect()
         took = self.least()
         self.assertGreaterEqual(took, DELAY)
         self.assertLess(took, 2 * DELAY)
 
     def test_what_is_sent_without_waiting_shares_a_trip_and_what_waits_does_not(self):
+        self.connect()
         self.assertLess(self.least(times=3), 2 * DELAY)
         self.assertGreaterEqual(self.ask() + self.ask() + self.ask(), 3 * DELAY)
 
+    def test_a_relay_that_makes_each_question_wait_is_seen_however_slow_the_database_is(self):
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        self.assertEqual(RELAY.read_text().count(SHARES), 1)
+        (tmp / RELAY.name).write_text(RELAY.read_text().replace(SHARES, SHARES_NOT))
+        self.connect(tmp / RELAY.name, pause=0.01)
+        self.assertGreaterEqual(self.ask(times=3), 2 * DELAY)
+
     def test_every_byte_comes_through_in_order_and_so_does_the_end(self):
+        self.connect()
         self.sock.sendall(b"big\n")
         self.sock.shutdown(socket.SHUT_WR)
         self.assertEqual(hashlib.sha256(self.answer.read()).digest(), hashlib.sha256(BIG).digest())
