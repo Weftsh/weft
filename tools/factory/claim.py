@@ -5,10 +5,17 @@
   claim.py REPO LABEL next              claim the next free one: urgent ones first, then the oldest
   claim.py REPO LABEL NUMBER --to NEW   move it from LABEL to NEW
   claim.py REPO LABEL NUMBER --to LABEL put LABEL on again, to start its agent once more
+  claim.py REPO LABEL NUMBER --to needs-fix --why "REASON"
+                                        write the reason as a comment, and give it to the fixer
 
 Claim before you begin on an item, and move it as the last thing you do. Several agents may start on one item, and
 only one of them is told "mine". An item has one claim: where a label starts two kinds of agent side by side, only the
 kind that moves the item claims it.
+
+A pull request goes to the fixer only with something to fix. That is one of these, as GitHub has it now: the newest
+VERDICT or TEST VERDICT is BLOCK and no "Fixed:" came after it, the newest run of a check on the newest commit failed, or
+it conflicts. Anything else is a reason in words: --why. A cancelled run that a newer one replaced is no failure, nor is
+`mac` that waits or was cancelled, nor `factory`. When GitHub does not know yet whether it conflicts, it is moved.
 
 It prints one line, the answer and then the item:
   mine   it is yours, for an hour or until its label is put on again
@@ -17,6 +24,9 @@ It prints one line, the answer and then the item:
   gone   it is closed, a draft, an epic, or no longer has LABEL: stop. Nothing was changed
   none   "next" found nothing that is free
   moved  LABEL is off and NEW is on
+  no-reason  there is nothing to fix that GitHub shows, and no --why. Nothing was changed, and the exit code is 1: leave
+         the label as it is, or say why. After "mine" it is a second line, for the fixer: it is yours, and unless a
+         comment asks for something, put needs-qa back
   error  GitHub did not answer, or FACTORY_ACCOUNT is not set or not the account `gh` acts as. The reason follows, and
          the exit code is 1
 
@@ -41,6 +51,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 from datetime import datetime, timedelta, timezone
 from urllib.parse import quote
 
@@ -50,6 +61,13 @@ ACTIONS = "github-actions[bot]"
 # At most ten calls of a minute are made with a lock, and seldom more than one of them is slow: whoever made one this old
 # is gone. So is the look of whoever then asks for a label to be put on again.
 TEN_MINUTES = timedelta(minutes=10)
+FIXER = "needs-fix"
+IDLE = "mine, and there is nothing to fix"
+TEAM = ("OWNER", "MEMBER", "COLLABORATOR")
+NOTHING = (
+    'no VERDICT or TEST VERDICT is BLOCK since the last "Fixed:", no check failed on the newest commit, and there is no '
+    "conflict"
+)
 
 
 class Failed(Exception):
@@ -82,13 +100,16 @@ def read(path, kind):
     return body
 
 
-def every(path):
+def every(path, inside=None):
     """All rows of a list, page by page: `gh api --paginate` can stop after the first without a word."""
     rows, page = [], 1
     while True:
-        got = read(f"{path}{'&' if '?' in path else '?'}per_page=100&page={page}", list)
-        rows += got
-        if len(got) < 100:
+        got = read(f"{path}{'&' if '?' in path else '?'}per_page=100&page={page}", dict if inside else list)
+        part = got[inside] if inside else got
+        rows += part
+        if len(part) < 100:
+            if inside and len(rows) < got["total_count"]:
+                raise Failed(f"GitHub gave {len(rows)} of {got['total_count']} rows of {path}")
             return rows
         page += 1
 
@@ -136,7 +157,43 @@ def locks(item):
     return [r for r in every(f"{item}/reactions") if r["content"] == "rocket" and not older(r, TEN_MINUTES)]
 
 
+def failed(runs):
+    """Whether the newest run of a check failed. As checked() in brief.py; to ci() in merge.py one that failed counts also
+    when it ran again (claim_fixer_test.py)."""
+    newest = {run["name"]: run for run in sorted(runs, key=lambda run: run["id"])}
+    # GitHub can be out of Macs, and ends a job no Mac took as cancelled. `factory` waits for the verdicts.
+    if newest.get("mac", {}).get("conclusion") == "cancelled":
+        del newest["mac"]
+    newest.pop("factory", None)
+    ended = (run["conclusion"] for run in newest.values() if run["status"] == "completed")
+    return any(how not in ("success", "neutral", "skipped") for how in ended)
+
+
+def something_to_fix(repo, number, in_words=False):
+    """Whether GitHub shows what the fixer could do, or cannot say yet. `in_words`: a reason somebody wrote counts too."""
+    comments = every(f"repos/{repo}/issues/{number}/comments")
+    said = [(c["body"] or "").lstrip() for c in comments if c["author_association"] in TEAM]
+    fixed = max((at for at, body in enumerate(said) if body.startswith("Fixed:")), default=-1)
+    said = said[fixed + 1 :]
+    verdicts = filter(None, (re.match(r"((?:TEST )?VERDICT): (PASS|BLOCK)\s*$", body, re.M) for body in said))
+    if "BLOCK" in {verdict[1]: verdict[2] for verdict in verdicts}.values():
+        return True
+    # The second is what merge.py writes when it hands one on.
+    handed = re.compile(rf"Needs fix:|Not merged\..*^Next: `{FIXER}`", re.M | re.S)
+    if in_words and any(handed.match(body) for body in said):
+        return True
+    for _ in range(6):
+        pull = read(f"repos/{repo}/pulls/{number}", dict)
+        if pull["mergeable"] is not None:
+            break
+        time.sleep(4)
+    if pull["mergeable"] is not True:
+        return True
+    return failed(every(f"repos/{repo}/commits/{pull['head']['sha']}/check-runs", "check_runs"))
+
+
 def claim(repo, label, number, account):
+    """The answer, or IDLE."""
     item = f"repos/{repo}/issues/{number}"
     if not claimable(read(item, dict), label):
         return "gone"
@@ -160,7 +217,10 @@ def claim(repo, label, number, account):
     if code != 201:
         return "taken"
     try:
-        return settle(item, label, mine, account)
+        # Before the last look at the label, so that nothing comes between that and "mine".
+        idle = label == FIXER and not something_to_fix(repo, number, in_words=True)
+        answer = settle(item, label, mine, account)
+        return IDLE if answer == "mine" and idle else answer
     except Failed as why:
         # Whoever asked is told of an error and stops, and restart.py takes a claim that stays for an agent at work.
         try:
@@ -184,14 +244,19 @@ def settle(item, label, mine, account):
     return "taken" if there else "gone"
 
 
-def take_off(item, old, new):
-    """Whether this mover, which has the lock, took the old label off."""
+def take_off(item, old, new, reason=None):
+    """Whether this mover, which has the lock, took the old label off. `reason` is written down before."""
     if not in_state(read(item, dict), old):
         return False
+    if reason:
+        _, said = github("POST", f"{item}/comments", f"body=Needs fix: {reason}\n\n`{old}` came off for it.\n\n— Duet")
     try:
         code, _ = github("DELETE", f"{item}/labels/{quote(old, safe='')}", missing_is_fine=True)
     except Failed as why:
         raise Failed(f"{old} may be off: look, and if it is, {new} is still to be added. {why}") from why
+    if code == 404 and reason:
+        # Somebody took it off by hand since it was read.
+        github("DELETE", f"{item.rpartition('/')[0]}/comments/{said['id']}", missing_is_fine=True)
     return code != 404
 
 
@@ -204,11 +269,14 @@ def not_just_now(item, label, account):
     return all(older(made, TEN_MINUTES) for made in (put_on, *claims))
 
 
-def move(repo, old, number, new, holds=lambda account: account == ACTIONS, still=None):
-    """`holds` says whether another account's lock counts. `still` is asked once the lock is there, and may refuse."""
+def move(repo, old, number, new, holds=lambda account: account == ACTIONS, still=None, why=None):
+    """`holds` says whether another account's lock counts. `still` is asked once the lock is there, and may refuse. `why`
+    is the reason in words the fixer gets it for."""
     item = f"repos/{repo}/issues/{number}"
     if not in_state(read(item, dict), old):
         return "gone"
+    if new == FIXER != old and not why and not something_to_fix(repo, number):
+        return "no-reason"
     code, lock = github("POST", f"{item}/reactions", "content=rocket")
     # That the label was put on again ends no lock: its mover may still be at work.
     if code != 201 and older(lock, TEN_MINUTES):
@@ -219,7 +287,7 @@ def move(repo, old, number, new, holds=lambda account: account == ACTIONS, still
     still = still or (lambda: old != new or not_just_now(item, old, by(lock)))
     try:
         free = not any(by(other) != by(lock) and holds(by(other)) for other in locks(item)) and still()
-        off = free and take_off(item, old, new)
+        off = free and take_off(item, old, new, why)
     except Failed:
         # What failed first is what to tell. A lock that stays because of this one runs out by itself.
         with contextlib.suppress(Failed):
@@ -249,13 +317,21 @@ def main(args):
     parser.add_argument("label", metavar="LABEL", help="the state label the item has now")
     parser.add_argument("which", metavar="NUMBER|next")
     parser.add_argument("--to", metavar="NEW", help="the state label it gets instead")
+    parser.add_argument("--why", metavar="REASON", help="what the fixer is to do, when GitHub does not show it")
     asked = parser.parse_args(args)
     which = asked.which
     if not re.fullmatch(r"[1-9][0-9]*", which) and (which != "next" or asked.to is not None):
         parser.error("which one? A number, or `next` to claim")
+    why = asked.why and asked.why.strip()
+    if asked.why is not None and (not why or asked.to != FIXER):
+        parser.error(f"--why is the reason in words for --to {FIXER}: what is there to fix?")
     try:
         if asked.to is not None:
-            print(move(asked.repo, asked.label, which, asked.to), which)
+            answer = move(asked.repo, asked.label, which, asked.to, why=why)
+            if answer == "no-reason":
+                print(answer, which, f"nothing was changed: {NOTHING}. Leave {asked.label} as it is, or give --why")
+                return 1
+            print(answer, which)
             return 0
         account = os.environ.get("FACTORY_ACCOUNT", "").strip()
         if not account:
@@ -263,6 +339,10 @@ def main(args):
         for number in in_turn(asked.repo, asked.label) if which == "next" else [which]:
             which = number
             answer = claim(asked.repo, asked.label, number, account)
+            if answer == IDLE:
+                print("mine", number)
+                print("no-reason", number, f"{NOTHING}. Unless a comment asks for something, put needs-qa back")
+                return 0
             if answer == "mine" or asked.which != "next":
                 print(answer, number)
                 return 0

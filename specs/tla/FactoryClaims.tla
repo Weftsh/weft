@@ -30,6 +30,11 @@
 (* new label on last. It may be gone after any step, and its lock stays:   *)
 (* after ten minutes the next mover removes it, by its id.                 *)
 (*                                                                         *)
+(* One that gives the fixer a reason in words writes it as a comment in    *)
+(* "holds": it has the lock, and saw the old label. So whoever says why is *)
+(* who moves it. That it first looks whether there is something to fix     *)
+(* only reads, before the lock, and is left out.                           *)
+(*                                                                         *)
 (* Mode "right" is the script. The naive versions: "deaf" takes any answer *)
 (* to its reaction for a yes, "any" removes whatever claim or lock there   *)
 (* is and not the one it read, "once" does not read the item again,        *)
@@ -272,6 +277,9 @@ MineInState == [][\A a \in Askers : (asker[a] # "mine" /\ asker'[a] = "mine") =>
 
 (* An item never has two state labels, so each time the old one is on, one mover at most adds its own. *)
 OneState == Cardinality(labels) <= 1
+
+(* A mover that writes its reason down has the item to move: no other one took it on. *)
+ReasonIsActedOn == \A m \in Movers : mover[m] = "holds" => Old \in labels
 
 (* A claimer that is gone does not hold the item: while it stays in the state and somebody asks who was told the right
    account, one has it again. *)
