@@ -1,14 +1,18 @@
-//! Cookies the sign-in pages set and read: `HttpOnly`, `SameSite=Lax`, `Path=/`, and whenever the control plane is
-//! reached over HTTPS, `Secure` under a `__Host-` name, which no other host can set or replace (decision 0173). Only
-//! that name is read: a cookie a script on an app set for the whole domain, under the plain name, is not.
+//! Cookies the sign-in pages set and read: `HttpOnly` but for the mark, `SameSite=Lax`, `Path=/`, and whenever the
+//! control plane is reached over HTTPS, `Secure` under a `__Host-` name, which no other host can set or replace
+//! (decision 0173). Only that name is read: a cookie a script on an app set for the whole domain, under the plain name,
+//! is not.
 
 use axum::http::{HeaderMap, header};
 use weft_domain::own_cookie;
+use weft_ports::Tokens;
 
 /// The browser's sign-in session (decision 0013).
 pub(super) const SESSION: &str = "weft_session";
 /// The OAuth `state` and where to go after, while GitHub has the browser.
 pub(super) const OAUTH: &str = "weft_oauth";
+/// Tells the dashboard's scripts one sign-in from another, and is read by nothing here (decision 0259).
+const MARK: &str = "weft_mark";
 
 fn https(public_url: &str) -> bool {
     public_url.starts_with("https://")
@@ -27,11 +31,34 @@ pub(super) fn read<'a>(headers: &'a HeaderMap, name: &str, public_url: &str) -> 
 
 /// A `Set-Cookie` value for the whole of this host: `max_age` in seconds, 0 to clear it.
 pub(super) fn set(name: &str, value: &str, max_age: u64, public_url: &str) -> String {
+    written(name, value, max_age, "; HttpOnly", public_url)
+}
+
+fn written(name: &str, value: &str, max_age: u64, http_only: &str, public_url: &str) -> String {
     let https = https(public_url);
     let secure = if https { "; Secure" } else { "" };
     let name = own_cookie(name, https);
-    format!("{name}={value}; Path=/; Max-Age={max_age}; HttpOnly; SameSite=Lax{secure}")
+    format!("{name}={value}; Path=/; Max-Age={max_age}{http_only}; SameSite=Lax{secure}")
 }
+
+/// Sets the mark of the sign-in whose session is `session`, for as long as that one's cookie. Only a sign-in may: an
+/// answer that did could come after its person signed out, and bring their mark back (`specs/tla/KeptAnswers.tla`).
+pub(super) fn set_mark(tokens: &dyn Tokens, session: &str, max_age: u64, public_url: &str) -> String {
+    written(MARK, &mark_of(tokens, session), max_age, "", public_url)
+}
+
+pub(super) fn clear_mark(public_url: &str) -> String {
+    written(MARK, "", 0, "", public_url)
+}
+
+/// One way from the session's token, and under a label, so it is not the digest the database keeps.
+fn mark_of(tokens: &dyn Tokens, session: &str) -> String {
+    tokens.digest(&format!("{MARK} of {session}"))
+}
+
+#[cfg(test)]
+#[path = "mark_tests.rs"]
+mod mark_tests;
 
 #[cfg(test)]
 mod tests {
@@ -65,6 +92,11 @@ mod tests {
         let kept = set(SESSION, "v", 60, HTTPS);
         assert_eq!(kept, "__Host-weft_session=v; Path=/; Max-Age=60; HttpOnly; SameSite=Lax; Secure");
         assert_eq!(set(OAUTH, "v", 0, HTTP), "weft_oauth=v; Path=/; Max-Age=0; HttpOnly; SameSite=Lax");
+        assert_eq!(
+            clear_mark(HTTP),
+            "weft_mark=; Path=/; Max-Age=0; SameSite=Lax",
+            "scripts may read this one"
+        );
     }
 
     #[test]

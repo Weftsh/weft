@@ -582,7 +582,7 @@ and joins again gets back in once they sign in again.
 
 Each rule below names the action of `KeptAnswers.tla` it puts in words. Where the two differ, the model is right.
 
-What the control plane has to keep:
+What the control plane has to keep (decision 0259; held by `bins/control-plane/src/http/mark_tests.rs`):
 
 1. Each sign-in gives the browser a new mark, together with the session's cookie, also when the same person signs in
    again. No mark is ever used twice (`SignIn`).
