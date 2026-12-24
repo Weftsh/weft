@@ -314,7 +314,7 @@ fn tells_the_scenarios_of_weft_features_from_those_a_browser_runs() {
     repo.write("specs/features/b.feature", &feature(""));
     repo.write("specs/features/c.feature", &feature("@load"));
     let here = ("specs/features/b.feature:3".to_owned(), "New".to_owned());
-    assert_eq!(of_weft_features(&repo.0, "main").unwrap(), [here.clone()]);
+    assert_eq!(of_weft_features(&repo.0, "main").unwrap(), std::slice::from_ref(&here));
     assert_eq!(at(&repo.0, "b.feature:3").unwrap(), here);
     for (place, how) in [("dashboard/a.feature:3", "Playwright"), ("c.feature:3", "tools/load-test.sh")] {
         let refused = at(&repo.0, place).unwrap_err().to_string();
