@@ -5,11 +5,12 @@
 use std::path::Path;
 
 use crate::scan::{blank_literals, strip_comments_preserving_newlines};
+use crate::security::without_tests;
 
 const READERS: [&str; 3] = ["strip_comments_preserving_newlines", "blank_literals", "split_rust_statements"];
 /// Where the readers are, which `scan_rust_tests.rs` asks more than this.
 const THEIR_OWN: [&str; 2] = ["xtask/src/scan.rs", "xtask/src/scan_rust.rs"];
-const ASKS: &str = "at_the_edges(";
+const HELPER: &str = "at_the_edges";
 
 /// The checks that are not asked, each with why. It only gets shorter: an entry that is not needed is refused.
 const NOT_ASKED: [(&str, &str); 1] =
@@ -62,18 +63,34 @@ fn unasked_reader(file: &str, text: &str, read: impl Fn(&str) -> Option<String>)
     }
     let said = strip_comments_preserving_newlines(text);
     let code = blank_literals(&said);
-    let (check, tests) = code.split_at(code.find("#[cfg(test)]").unwrap_or(code.len()));
-    let reader = READERS.into_iter().find(|reader| check.contains(reader))?;
+    // Test items may stand above what ships: each is blanked where it is, and no line moves.
+    let ships = without_tests(&code);
+    let reader = READERS.into_iter().find(|reader| named(&ships, reader).next().is_some())?;
     let dir = file.rsplit_once('/').map_or("", |(dir, _)| dir);
-    let asked = tests.contains(ASKS)
+    let asked = asks(&code)
         || code
             .lines()
             .zip(said.lines())
-            .skip(check.matches('\n').count())
-            .filter(|(code, _)| code.trim_start().starts_with("#[path = "))
-            .filter_map(|(_, said)| read(&format!("{dir}/{}", said.split('"').nth(1)?)))
-            .any(|tests| blank_literals(&strip_comments_preserving_newlines(&tests)).contains(ASKS));
+            .zip(ships.lines())
+            .filter(|((code, _), ships)| code.contains("#[path = ") && ships.is_empty())
+            .filter_map(|((_, said), _)| {
+                read(&format!("{dir}/{}", said.split_once("#[path = \"")?.1.split('"').next()?))
+            })
+            .any(|tests| asks(&blank_literals(&strip_comments_preserving_newlines(&tests))));
     (!asked).then_some(reader)
+}
+
+/// Whether `code` calls the helper. It is there for tests alone, so nothing that ships can.
+fn asks(code: &str) -> bool {
+    named(code, HELPER).any(|(before, after)| after.starts_with('(') && !before.trim_end().ends_with("fn"))
+}
+
+/// What stands before and after each place where `code` has `name` as a whole word.
+fn named<'a>(code: &'a str, name: &'a str) -> impl Iterator<Item = (&'a str, &'a str)> {
+    let of_a_word = |c: char| c.is_alphanumeric() || c == '_';
+    code.match_indices(name)
+        .filter_map(move |(at, _)| Some((code.get(..at)?, code.get(at + name.len()..)?)))
+        .filter(move |(before, after)| !before.ends_with(of_a_word) && !after.starts_with(of_a_word))
 }
 
 #[cfg(test)]

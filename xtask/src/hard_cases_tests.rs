@@ -61,6 +61,8 @@ fn refuses_each_reader_until_the_checks_own_tests_ask() {
             "// at_the_edges(BAD, Strings::Skipped, seen);\n",
             "const A: &str = \"at_the_edges(\";\n",
             "use crate::scan::at_the_edges;\n",
+            "#[test]\nfn cuts_at_the_edges() {}\n",
+            "#[test]\nfn at_the_edges() {}\n",
         ] {
             let tree = [("xtask/src/security/a.rs", beside.as_str()), ("xtask/src/security/a_tests.rs", not)];
             assert_eq!(found(&tree).len(), 1, "{not}");
@@ -70,6 +72,33 @@ fn refuses_each_reader_until_the_checks_own_tests_ask() {
         let tree = [("xtask/src/security/a.rs", other.as_str()), ("xtask/src/security/a_tests.rs", ASKING)];
         assert_eq!(found(&tree).len(), 1);
     }
+}
+
+/// Where a file's tests stand says nothing of what is below them: `site_cli.rs` has a test item above its code.
+#[test]
+fn sees_a_reader_below_any_test_item() {
+    let uses = "fn read(text: &str) -> String {\n    blank_literals(text)\n}\n";
+    let file = "xtask/src/a.rs";
+    let beside = "#[cfg(test)]\n#[path = \"a_tests.rs\"]\nmod tests;\n";
+    for item in [
+        beside,
+        "#[cfg(test)]\nmod tests; // why it is here\n",
+        "#[cfg(test)]\nmod early {}\n",
+        "#[cfg(test)] mod early {}\n",
+        "#[cfg(test)]\npub(super) use part::{a, b};\n",
+        "#[cfg(test)]\nfn early() {\n    let brace = \"{\";\n}\n",
+        "#[cfg(test)]\nfn early<T, U>(\n    a: T,\n    b: U,\n) -> Vec<T>\nwhere\n    T: From<U>,\n{\n}\n",
+        "#[cfg(test)]\nconst EARLY: &str = r#\"\n#[cfg(test)]\nfn a() {\n\"#;\n",
+    ] {
+        let refused = found(&[(file, &format!("{item}{uses}"))]);
+        assert!(refused.len() == 1 && refused[0].contains("`blank_literals`"), "{item}{refused:?}");
+    }
+    // Declared above the code, its tests are still its own.
+    let check = format!("{beside}{uses}");
+    assert!(found(&[(file, &check), ("xtask/src/a_tests.rs", ASKING)]).is_empty());
+    // A module that ships is not one of its tests for standing below them.
+    let part = format!("{uses}#[cfg(test)]\nmod early {{}}\n#[path = \"part.rs\"]\nmod part;\n");
+    assert_eq!(found(&[(file, &part), ("xtask/src/part.rs", ASKING)]).len(), 1);
 }
 
 #[test]
