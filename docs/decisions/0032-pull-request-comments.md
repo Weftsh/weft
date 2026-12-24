@@ -35,6 +35,8 @@ acceptance list says "A push to a branch creates a protected preview and comment
   instances and a restart need nothing shared. GitHub offers no compare-and-set on comments: two updates at the
   same moment for a pull request with no comment yet can both add one. That costs a second comment, which later
   updates leave alone (they edit the first), and no model was written for it.
+- Two updates may also overtake each other, and GitHub keep the older one's words. Whoever wrote reads the deployment
+  again and writes until it has not changed (24 December 2026, #724; decision 0084, `specs/tla/PreviewComment.tla`).
 
 ## What this leaves for later
 
