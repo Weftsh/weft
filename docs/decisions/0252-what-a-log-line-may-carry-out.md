@@ -34,6 +34,9 @@ nowhere else, so what sends lines cannot be handed one that was not cleaned. Not
   that does not close on its line hides the rest of that line. When a later line has a mark that could close it, all up to
   the end of the last such line goes, because which mark opens and which closes cannot be told. So does the rest of a line
   after a quote with an escaped mark in it.
+- **What follows `Bearer`, the value of a cookie or setting, a URL and an email are looked for in the same text**, and
+  those that overlap go as one. One after the other, an email in a query (`?as=ada%40example.com&auth=Bearer …`) takes
+  the word `Bearer` away with it, and the token after it stays.
 - **One of Weft's own ids leaves as it is** in a field that holds ids. In a message it may be replaced.
 - **Cleaned until nothing changes.** What comes out is what another cleaning would leave alone, the cut at 1,000
   characters included. So nothing the rules know can be left in it by the order they run in. A text that still changes

@@ -61,6 +61,7 @@ mod referrals;
 mod remote_shell;
 mod repo_files;
 mod rollouts;
+mod room;
 mod runtime;
 mod sealed;
 mod sealer;

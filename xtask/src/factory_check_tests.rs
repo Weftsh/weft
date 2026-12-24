@@ -3,7 +3,7 @@
 use std::path::Path;
 use std::process::Command;
 
-const NEW: &str = "1111111111111111111111111111111111111111";
+pub(super) const NEW: &str = "1111111111111111111111111111111111111111";
 const OLD: &str = "2222222222222222222222222222222222222222";
 
 const BEFORE: &str = "3333333333333333333333333333333333333333";
@@ -34,27 +34,33 @@ gh() {
 "#;
 
 /// What GitHub says of one pull request, each part as its API writes it.
-struct Said<'a> {
-    name: &'a str,
-    branch: &'a str,
-    labels: &'a [&'a str],
-    comments: Vec<String>,
+pub(super) struct Said<'a> {
+    pub(super) name: &'a str,
+    /// Its newest commit.
+    pub(super) head: &'a str,
+    /// Where the script runs. Without one there is no history to look at.
+    pub(super) checkout: Option<&'a Path>,
+    pub(super) branch: &'a str,
+    pub(super) labels: &'a [&'a str],
+    pub(super) comments: Vec<String>,
     /// The files it changes, each as GitHub lists it.
-    files: Vec<String>,
+    pub(super) files: Vec<String>,
     /// How many of them there are, by the pull request itself.
-    changed: usize,
+    pub(super) changed: usize,
     /// The newest commit on `main`.
-    main: String,
+    pub(super) main: String,
     /// The tree of the pull request's newest commit, and the one `main` held before its newest merge.
-    trees: [&'a str; 2],
+    pub(super) trees: [&'a str; 2],
     /// The question GitHub does not answer, by how its address ends, and what it prints instead.
-    fails: (&'a str, &'a str),
+    pub(super) fails: (&'a str, &'a str),
 }
 
 impl Default for Said<'_> {
     fn default() -> Self {
         Self {
             name: "",
+            head: NEW,
+            checkout: None,
             branch: "claude/a-change",
             labels: &["review-pass"],
             comments: vec![comment("TEST VERDICT: PASS", NEW), comment("VERDICT: PASS", NEW)],
@@ -68,7 +74,7 @@ impl Default for Said<'_> {
 }
 
 /// A verdict as an agent posts it, about `commit`.
-fn comment(verdict: &str, commit: &str) -> String {
+pub(super) fn comment(verdict: &str, commit: &str) -> String {
     written(verdict, commit, "teammate", r#"{"slug": "claude"}"#)
 }
 
@@ -84,17 +90,26 @@ fn saying(verdict: &str, more: &str) -> String {
     comment(verdict, NEW).replacen("`\"}", &format!("`\\r\\n\\r\\n{more}\"}}"), 1)
 }
 
-fn file(path: &str) -> String {
+pub(super) fn file(path: &str) -> String {
     format!(r#"{{"filename": "{path}", "status": "modified"}}"#)
 }
 
+/// Neither this machine's settings for git nor the repository of a hook that runs the tests.
+pub(super) fn without_git(command: &mut Command) -> &mut Command {
+    for (name, _) in std::env::vars_os().filter(|(name, _)| name.to_string_lossy().starts_with("GIT_")) {
+        command.env_remove(name);
+    }
+    command.env("GIT_CONFIG_GLOBAL", "/dev/null").env("GIT_CONFIG_SYSTEM", "/dev/null")
+}
+
 /// What the check prints, and whether the pull request may merge.
-fn check(said: &Said<'_>) -> (String, bool) {
+pub(super) fn check(said: &Said<'_>) -> (String, bool) {
     let dir = std::env::temp_dir().join(format!("xtask-factory-{}-{}", std::process::id(), said.name));
     std::fs::create_dir_all(&dir).unwrap();
     let labels: Vec<String> = said.labels.iter().map(|l| format!(r#"{{"name": "{l}"}}"#)).collect();
     let pull = format!(
-        r#"{{"head": {{"sha": "{NEW}", "ref": "{}"}}, "changed_files": {}, "labels": [{}]}}"#,
+        r#"{{"head": {{"sha": "{}", "ref": "{}"}}, "changed_files": {}, "labels": [{}]}}"#,
+        said.head,
         said.branch,
         said.changed,
         labels.join(",")
@@ -111,14 +126,14 @@ fn check(said: &Said<'_>) -> (String, bool) {
         std::fs::write(dir.join(file), text).unwrap();
     }
     let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tools/factory-check.sh");
-    let ran = Command::new("sh")
-        .args(["-c", WITH_GH, "sh", "7"])
+    let ran = without_git(Command::new("sh").args(["-c", WITH_GH, "sh", "7"]))
         .arg(dir.join("answers"))
         .env("GITHUB_REPOSITORY", "x/y")
         .env("SCRIPT", script)
         .env("SAID", &dir)
         .env("FAILS", said.fails.0)
         .env("PRINTS", said.fails.1)
+        .current_dir(said.checkout.unwrap_or(&dir))
         .output()
         .unwrap();
     std::fs::remove_dir_all(&dir).unwrap();
@@ -126,7 +141,7 @@ fn check(said: &Said<'_>) -> (String, bool) {
     (String::from_utf8_lossy(&ran.stdout).into_owned(), ran.status.success())
 }
 
-fn refused(said: &Said<'_>, why: &str) {
+pub(super) fn refused(said: &Said<'_>, why: &str) {
     let (printed, ok) = check(said);
     assert!(!ok && printed.contains(why), "{}: {printed}", said.name);
 }
@@ -195,7 +210,7 @@ fn nothing_waits_for_a_person_and_no_label_stands_in_for_a_verdict() {
     );
 }
 
-const NOT_SOUND: &str = "the reviewer did not write `Architecture: sound`";
+pub(super) const NOT_SOUND: &str = "the reviewer did not write `Architecture: sound`";
 
 #[test]
 fn a_change_to_the_rules_the_checks_or_the_pipeline_also_needs_the_reviewer_to_call_it_sound() {

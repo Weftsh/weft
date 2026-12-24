@@ -11,12 +11,13 @@ use weft_adapter_crypto::HmacSha256;
 use weft_application::{Billing, Passed, PlanError, PlanMoved, Rereads};
 use weft_domain::{Activity, NeedsPlan, PriceTiers, Project, ServerCap, TeamId};
 use weft_ports::{
-    ActivityStore, BillingError, BillingProvider, CheckoutSession, Clock, MessageAuth, NewCheckout,
-    Subscription,
+    ActivityStore, BillingError, BillingEvents, BillingProvider, CheckoutSession, Clock, MessageAuth,
+    NewCheckout, Subscription,
 };
 
 use crate::autoscaler::EVERY;
 use crate::state::{AppState, Stores};
+use crate::stripe_endpoint::ListEndpoints;
 
 /// The events the webhook acts on, so what the operator's endpoint at Stripe must send. One that is not sent is never
 /// missed by anything else: `cargo xtask check` holds docs/self-hosting.md and tools/stripe-test.sh to this list.
@@ -203,6 +204,8 @@ impl BillingProvider for Stripe {
 #[derive(Clone)]
 pub struct Billed {
     pub(crate) stripe: Stripe,
+    /// The webhook endpoints of the operator's account, for the check on them (`crate::stripe_endpoint`).
+    pub(crate) endpoints: Arc<dyn ListEndpoints>,
     /// HMAC-SHA256 under the webhook secret, whole (`whsec_...`), as Stripe signs.
     pub(crate) webhook: Arc<dyn MessageAuth>,
     /// Told as an event of Stripe's is kept, for the loop that handles it (`crate::stripe_events`).
@@ -239,11 +242,12 @@ impl<S: Stores> AppState<S> {
     #[must_use]
     pub fn with_stripe(
         mut self,
-        stripe: Arc<impl BillingProvider + 'static>,
+        stripe: Arc<impl BillingProvider + BillingEvents + 'static>,
         webhook_secret: &str,
         price: &str,
     ) -> Self {
         self.stripe = Some(Billed {
+            endpoints: stripe.clone(),
             stripe: Stripe(stripe),
             webhook: Arc::new(HmacSha256::new(webhook_secret)),
             kept: Arc::default(),

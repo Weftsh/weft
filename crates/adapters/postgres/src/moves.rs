@@ -11,6 +11,7 @@ use weft_domain::{
 use weft_ports::{MoveStore, ServerStoreError};
 
 use crate::pool::locked;
+use crate::room::taken;
 use crate::servers::unavailable;
 use crate::{PgStores, corrupt, millis, readable, timestamp};
 
@@ -158,12 +159,9 @@ async fn may_fail_over(
              WHERE p.project = $1 AND p.environment = $2 AND p.server = $3 \
              AND f.standing <> 'retired' AND f.last_seen <= $5 \
              AND t.standing = 'active' AND t.team = f.team AND t.last_seen > $5 \
-             AND (t.memory_mb IS NULL OR p.memory_mb \
-                  + (SELECT COALESCE(SUM(memory_mb), 0) FROM placements WHERE server = $4) \
-                  + (SELECT COALESCE(SUM(memory_mb), 0) FROM moves WHERE to_server = $4 AND ",
-            holds_room!(),
-            ") + (SELECT COALESCE(SUM(memory_mb), 0) FROM spreads WHERE server = $4 \
-                     AND NOT (project = $1 AND $2 = 'production')) <= t.memory_mb) \
+             AND (t.memory_mb IS NULL OR p.memory_mb + ",
+            taken!("$4", " AND NOT (project = $1 AND $2 = 'production')"),
+            " <= t.memory_mb) \
              AND NOT EXISTS (SELECT 1 FROM moves WHERE project = $1 AND environment = $2 AND ",
             holds_room!(),
             "))"

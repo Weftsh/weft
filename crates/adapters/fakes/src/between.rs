@@ -1,5 +1,6 @@
-//! What another control plane commits between two reads of the stores one after the other: a test says it, and it
-//! happens once, right after the next read of where apps are placed or spread, or of a team's servers or its edge.
+//! What another control plane commits between two calls of the stores one after the other: a test says it, and it
+//! happens once, right after the next read of where apps are placed or spread, or of a team's servers or its edge, or
+//! right before the next booking of a move.
 
 use std::fmt;
 use std::sync::Mutex;
@@ -19,11 +20,13 @@ impl fmt::Debug for Between {
     }
 }
 
-/// The reads of one team's servers and of its edge: how many there were, and what happens after the next.
+/// The reads of one team's servers and of its edge: how many there were, and what happens after the next. Also what
+/// happens before the next booking.
 #[derive(Debug, Default)]
 pub(crate) struct Looks {
     reads: Reads,
     between: Between,
+    booking: Between,
     /// How often an app's newest move was read.
     pub(crate) last_moves: Reads,
 }
@@ -32,6 +35,19 @@ impl MemoryServers {
     /// Has `change` happen right after the next read of a team's servers or of its edge, whichever comes first.
     pub fn after_the_next_look(&self, change: impl FnOnce(&Self) + Send + 'static) {
         *lock(&self.11.between.0) = Some(Box::new(change));
+    }
+
+    /// Has `change` happen right before the next booking of a move, after everything its caller read to choose it.
+    pub fn before_the_next_booking(&self, change: impl FnOnce(&Self) + Send + 'static) {
+        *lock(&self.11.booking.0) = Some(Box::new(change));
+    }
+
+    /// Whatever a test has happen before a booking, once.
+    pub(crate) fn about_to_book(&self) {
+        let change = lock(&self.11.booking.0).take();
+        if let Some(change) = change {
+            change(self);
+        }
     }
 
     /// How often one team's servers or its edge were read.
