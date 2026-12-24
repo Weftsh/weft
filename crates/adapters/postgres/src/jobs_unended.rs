@@ -39,7 +39,7 @@ mod tests {
     fn reads_no_build_that_ended_and_was_told() {
         run(async {
             let (stores, ()) = fresh().await;
-            let mut asked = stores.pool.acquire().await.unwrap();
+            let mut asked = stores.pool.pool().acquire().await.unwrap();
             // An empty table is read whole: that says nothing of what a full one does.
             sqlx::query("SET enable_seqscan = off").execute(&mut *asked).await.unwrap();
             let plan: Vec<String> = sqlx::query_scalar(concat!("EXPLAIN ", unended!()))

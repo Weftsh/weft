@@ -63,7 +63,7 @@ the toolchain's `llvm-tools` (`rustup component add llvm-tools`) for coverage (d
 domain's mutation score (decision 0114), `cargo-fuzz` and the nightly toolchain `xtask/src/fuzz.rs` pins for fuzzing
 (decision 0117), ast-grep at the release `.unslop/requirements.txt` pins for the Rust rule pack (`pip install -r
 .unslop/requirements.txt` in a virtualenv, its `bin` on `PATH`; decision 0130), Semgrep at the release `.semgrep/requirements.txt` pins (`python3 -m venv ~/.cache/weft-semgrep &&
-~/.cache/weft-semgrep/bin/pip install -r .semgrep/requirements.txt`, where the gates find it whether or not that folder's `bin` is on `PATH`, as CI does; decision 0119), docker for ZAP's image in `tools/zap-scan.sh` (decision 0120), moto's server for `tools/chaos-test.sh` (`pip install 'moto[server]'`, decision 0121), QEMU (`qemu-system-x86`, or `qemu-system-arm` and `qemu-efi-aarch64` on arm64, and `qemu-utils`) and the musl target for `tools/vm-test.sh` (decision 0124), Java 11+ for TLC,
+~/.cache/weft-semgrep/bin/pip install -r .semgrep/requirements.txt`, where the gates find it whether or not that folder's `bin` is on `PATH`, as CI does; decision 0119), docker for ZAP's image in `tools/zap-scan.sh` (decision 0120), moto's server for `tools/chaos-test.sh` and `tools/e2e/route53.sh` (`python3 -m venv ~/.cache/weft-moto && ~/.cache/weft-moto/bin/pip install 'moto[server]==5.2.6'`, decision 0121), QEMU (`qemu-system-x86`, or `qemu-system-arm` and `qemu-efi-aarch64` on arm64, and `qemu-utils`) and the musl target for `tools/vm-test.sh` (decision 0124), Java 11+ for TLC,
 and Postgres (`initdb`, `pg_ctl`) for `weft-adapter-postgres`'s tests and the control plane's `database_trips_tests`: `cargo xtask` starts a throwaway server
 for them on its own (decision 0004), and runc for `weft-adapter-runc`'s, which make real containers and so run as
 root: under `sudo -n` when the gates are not root (decision 0047), with nftables (`nft`) for the test that closes an
@@ -77,8 +77,10 @@ later (every CI runner has it). The web packages (`web/site`, `web/dashboard`) n
 pnpm (`corepack enable`; the version is pinned in `web/package.json`) and Google Chrome (`CHROME_PATH`). A local
 `gates` run skips a gate or crate whose tool is missing and says so; CI never skips.
 
-`tools/lib/sigstore-trusted-root.jsonl` holds Sigstore's public keys, which `tools/warm.sh` checks an attestation with,
-because a session may not ask Sigstore's own hosts for them. It is `trusted_root.json` of PyPI's `sigstore` 4.6.0, on one
+`tools/warm.sh` checks `main`'s compiled dependencies with no login and without GitHub's API: the bundle of a file's
+attestation lies beside it in the release, as `<name>.jsonl`.
+`tools/lib/sigstore-trusted-root.jsonl` holds Sigstore's public keys, which it checks that with, because a session may not
+ask Sigstore's own hosts for them. It is `trusted_root.json` of PyPI's `sigstore` 4.6.0, on one
 line. When Sigstore changes its keys, the script refuses `main`'s file and sessions build as before: then take it from the
 newest release, and see `tools/warm.sh` say "are now in" in a checkout without `target`:
 

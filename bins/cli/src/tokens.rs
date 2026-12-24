@@ -203,6 +203,7 @@ mod tests {
             agent: None,
             bills: false,
             mails: false,
+            apps_domain: None,
         };
         let said = agent(&who, &view(None), 0);
         assert!(

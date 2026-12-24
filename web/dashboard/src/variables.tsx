@@ -31,8 +31,13 @@ export function Variables({ project }: { project: Project }) {
           <SetVariable name={project.name} onSet={list.reload} />
         </Card>
       </Reveal>
-      <CopyVariables project={project} onCopied={list.reload} />
-      <ExportEncryptedEnv project={project} />
+      {/* Once the list has answered: an empty one opens the form above, which would push these down. */}
+      {variables || list.error ? (
+        <>
+          <CopyVariables project={project} onCopied={list.reload} />
+          <ExportEncryptedEnv project={project} />
+        </>
+      ) : null}
       {list.error ? <Notice tone="error">{list.error.message}</Notice> : null}
       {!variables && !list.error ? (
         <p aria-busy="true" className="text-sm text-muted-foreground">

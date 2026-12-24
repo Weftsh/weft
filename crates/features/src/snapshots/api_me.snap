@@ -4,6 +4,7 @@ source: crates/features/src/snapshots.rs
 GET /v1/me
 200
 {
+  "apps_domain": "weft.test",
   "operator": true,
   "team": "team_default"
 }
