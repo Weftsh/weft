@@ -4,7 +4,7 @@ Feature: A server's SSH key, rotated, revoked, or stood in for by a password
   then takes the old one off, so it never locks itself out. One command revokes it: Weft forgets the key and takes
   it off the server, and the server carries on over its agent's own connection. A server that lets its user in by
   password is installed with a one-time password, which Weft uses once to add its key and never keeps
-  (decision 0070).
+  (decision 0070). A team can say, as it connects a server or installs it, that Weft keeps the key (decision 0251).
 
   Background:
     Given the control plane is running
@@ -79,6 +79,27 @@ Feature: A server's SSH key, rotated, revoked, or stood in for by a password
     Then the command succeeds
     And it prints "run `sudo weft-uninstall` on it"
     And the server at 203.0.113.10 never ran weft-uninstall
+
+  Scenario: A team that says so as it connects a server has its key kept, and the list says it is
+    Given I ran `weft servers connect 203.0.113.11 --user deploy --keep-key`
+    And the server at 203.0.113.11 runs Ubuntu 24.04 and has Weft's key
+    And I ran `weft servers install srv_2`
+    And srv_2's agent has called in with 4096 MB
+    When I run `weft servers list`
+    Then the command succeeds
+    And it prints "Weft holds an SSH key and keeps it: `weft servers revoke-key srv_2` takes it off"
+
+  Scenario: A team that did not want a key kept can still say so as it installs
+    Given a program connected 203.0.113.11 as deploy, saying that Weft need not keep its key
+    And the server at 203.0.113.11 runs Ubuntu 24.04 and has Weft's key
+    And I ran `weft servers install srv_2`
+    And srv_2's agent has called in with 4096 MB
+    When I run `weft servers list`
+    Then it prints "Weft holds an SSH key: `weft servers revoke-key srv_2` takes it off"
+    When I run `weft servers install srv_2 --keep-key`
+    Then the command succeeds
+    When I run `weft servers list`
+    Then it prints "Weft holds an SSH key and keeps it: `weft servers revoke-key srv_2` takes it off"
 
   Scenario: A one-time password installs Weft, which keeps its key and not the password
     Given the server at 203.0.113.10 runs Ubuntu 24.04 and lets deploy in with a password

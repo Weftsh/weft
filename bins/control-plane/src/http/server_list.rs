@@ -182,6 +182,7 @@ fn of_record(
         add_key: None,
         install_command: None,
         ssh_key: ssh.map(key_held),
+        keeps_ssh_key: ssh.and_then(key_kept),
         moving: held.moving,
         forwards: held.forwards,
         states: None,
@@ -225,6 +226,7 @@ fn not_installed(c: &ServerConnection) -> ServerView {
         add_key: add_key(c),
         install_command: install_command(c),
         ssh_key: Some(key_held(c)),
+        keeps_ssh_key: key_kept(c),
         moving: Vec::new(),
         forwards: Vec::new(),
         states: None,
@@ -254,6 +256,7 @@ fn provisioning(c: &CloudServer) -> ServerView {
         add_key: None,
         install_command: None,
         ssh_key: None,
+        keeps_ssh_key: None,
         moving: Vec::new(),
         forwards: Vec::new(),
         states: None,
@@ -290,4 +293,9 @@ fn provision_view(
 /// `held` while Weft holds a key for a server connected over SSH, `revoked` once it holds none.
 fn key_held(connection: &ServerConnection) -> String {
     if connection.key.is_some() { "held" } else { "revoked" }.to_owned()
+}
+
+/// Whether its team wants the key kept, while Weft holds one.
+fn key_kept(connection: &ServerConnection) -> Option<bool> {
+    connection.key.as_ref().map(|_| connection.keep_key)
 }

@@ -104,7 +104,7 @@ async fn a_member_lists_and_revokes_only_their_own_teams_tokens_and_members() {
 async fn a_member_never_sees_nor_touches_another_teams_servers() {
     let state = state();
     let app = router(state.clone());
-    let at = json!({"host": "203.0.113.10", "user": "deploy"});
+    let at = json!({"host": "203.0.113.10", "user": "deploy", "keep_key": false});
     let (status, connected) = call(&app, Method::POST, "/v1/servers", Some(at), Some(TOKEN)).await;
     assert_eq!(status, StatusCode::CREATED, "{connected}");
     let id = connected["id"].as_str().unwrap().to_owned();
@@ -115,6 +115,7 @@ async fn a_member_never_sees_nor_touches_another_teams_servers() {
         (Method::GET, format!("/v1/servers/{id}/install-script"), None),
         (Method::POST, format!("/v1/servers/{id}/install"), None),
         (Method::POST, format!("/v1/servers/{id}/install"), Some(json!({"password": "guessed"}))),
+        (Method::POST, format!("/v1/servers/{id}/install"), Some(json!({"keep_key": true}))),
         (Method::POST, format!("/v1/servers/{id}/rotate-key"), None),
         (Method::POST, format!("/v1/servers/{id}/revoke-key"), None),
         (Method::PUT, format!("/v1/servers/{id}/labels"), Some(json!({"labels": "preview"}))),
@@ -131,6 +132,7 @@ async fn a_member_never_sees_nor_touches_another_teams_servers() {
     let ids: Vec<&str> = ours.as_array().unwrap().iter().map(|s| s["id"].as_str().unwrap()).collect();
     assert_eq!(ids, [id.as_str()], "the other team's server is theirs alone");
     assert_eq!(ours[0]["ssh_key"], "held", "their rotate and revoke reached nothing of ours");
+    assert_eq!(ours[0]["keeps_ssh_key"], json!(false), "nor did their word to keep its key");
 }
 
 #[tokio::test]

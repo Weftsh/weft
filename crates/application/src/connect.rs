@@ -44,6 +44,7 @@ impl<S: ServerStore, K: SshKeys + ?Sized, X: Sealer + ?Sized, I: Ids + ?Sized, C
 {
     /// Records a server at `host` and makes it a key of its own; the private half is sealed before it is kept. A team
     /// held to `cap` servers (`Billing::may_add_server`) is refused one past it, however many it adds at once.
+    /// `keep_key` is whether the team wants the key kept (decision 0251).
     pub async fn connect(
         &self,
         team: &TeamId,
@@ -51,6 +52,7 @@ impl<S: ServerStore, K: SshKeys + ?Sized, X: Sealer + ?Sized, I: Ids + ?Sized, C
         host: &str,
         user: Option<&str>,
         port: Option<&str>,
+        keep_key: bool,
     ) -> Result<ServerConnection, ConnectError> {
         let target = SshTarget::parse(host, user, port)?;
         let id =
@@ -63,7 +65,7 @@ impl<S: ServerStore, K: SshKeys + ?Sized, X: Sealer + ?Sized, I: Ids + ?Sized, C
             target,
             key: Some(ConnectionKey { public_key: pair.public, sealed_key }),
             host_key: None,
-            keep_key: true,
+            keep_key,
             key_mark: 0,
             created_at: self.clock.now(),
         };
@@ -96,10 +98,13 @@ mod tests {
         );
         let connect = Connect { store: &store, keys: &keys, sealer: &sealer, ids: &ids, clock: &clock };
         let team = TeamId::first();
-        let first = block_on(connect.connect(&team, None, "203.0.113.10", Some("deploy"), None)).unwrap();
-        let second = block_on(connect.connect(&team, None, "203.0.113.11", None, Some("2222"))).unwrap();
+        let first =
+            block_on(connect.connect(&team, None, "203.0.113.10", Some("deploy"), None, true)).unwrap();
+        let second =
+            block_on(connect.connect(&team, None, "203.0.113.11", None, Some("2222"), false)).unwrap();
         let (key, other) = (first.key.clone().unwrap(), second.key.clone().unwrap());
         assert_ne!(key.public_key, other.public_key);
+        assert_eq!((first.keep_key, second.keep_key), (true, false), "as the team said of each");
         assert!(key.public_key.ends_with(&format!("weft@{}", first.id)));
         let private = sealer.open(&key.sealed_key, &ssh_key_context(&first.id)).unwrap();
         assert!(private.starts_with("test-private-key-"));
@@ -122,7 +127,7 @@ mod tests {
         );
         let connect = Connect { store: &store, keys: &keys, sealer: &sealer, ids: &ids, clock: &clock };
         let cap = Some(ServerCap { most: 2, why: NeedsPlan::ThirdServer });
-        let add = |host| block_on(connect.connect(&TeamId::first(), cap, host, None, None));
+        let add = |host| block_on(connect.connect(&TeamId::first(), cap, host, None, None, true));
         assert!(add("203.0.113.10").is_ok() && add("203.0.113.11").is_ok());
         assert_eq!(add("203.0.113.12"), Err(ConnectError::NeedsPlan(NeedsPlan::ThirdServer)));
         assert_eq!(block_on(store.connections(&TeamId::first())).unwrap().len(), 2);
@@ -138,7 +143,8 @@ mod tests {
             ManualClock::at(5),
         );
         let connect = Connect { store: &store, keys: &keys, sealer: &sealer, ids: &ids, clock: &clock };
-        let refused = block_on(connect.connect(&TeamId::first(), None, "a.example; reboot", None, None));
+        let refused =
+            block_on(connect.connect(&TeamId::first(), None, "a.example; reboot", None, None, true));
         assert!(matches!(refused, Err(ConnectError::InvalidTarget(_))));
     }
 }
