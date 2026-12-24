@@ -5,6 +5,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use weft_domain::autoscale_load::PassedOver;
 use weft_domain::{
     AppLoad, EnvTarget, Placement, Pool, PoolState, Project, ProjectId, ScalingPolicy, ServerId, ServerLoad,
     ServerRecord, Timestamp,
@@ -215,7 +216,7 @@ fn apps_on(
             memory_mb,
             movable: false,
             pinned_by: None,
-            passed_over: None,
+            passed_over: whereabouts.only_here(project, environment).then_some(PassedOver::Folder),
             may_spread: may_spread(project, environment, minutes, whereabouts),
             spread: false,
             requests,
@@ -234,7 +235,8 @@ fn apps_on(
     placed.chain(spread).collect()
 }
 
-/// Whether `project`'s `environment` may spread (decision 0178): only a production anyone may reach, not moving now.
+/// Whether `project`'s `environment` may spread (decision 0178): only a production anyone may reach, whose build another
+/// server can get, not moving now.
 fn may_spread(
     project: &ProjectId,
     environment: EnvTarget,
@@ -245,7 +247,8 @@ fn may_spread(
         .moving
         .iter()
         .any(|m| m.phase.in_flight() && &m.project == project && m.environment == environment);
-    environment == EnvTarget::Production && !minutes.private.contains(project) && !moving
+    let kept = minutes.private.contains(project) || whereabouts.only_here(project, environment);
+    environment == EnvTarget::Production && !kept && !moving
 }
 
 /// Each project with only one of its production and its previews placed, and which.
@@ -267,10 +270,12 @@ fn name(minutes: &Minutes, project: &ProjectId, environment: EnvTarget) -> Strin
     }
 }
 
-/// Whether the autoscaler may move it: not a production a custom domain pins (decision 0071), and not moving now.
+/// Whether the autoscaler may move it: not a production a custom domain pins nor an app with its only build there (decision
+/// 0071), and not moving now.
 fn movable(placement: &Placement, whereabouts: &Whereabouts) -> bool {
     let moving = whereabouts.moving.iter().any(|m| m.phase.in_flight() && m.of(placement));
-    pinned_by(placement, whereabouts).is_none() && !moving
+    let only_here = whereabouts.only_here(&placement.project, placement.environment);
+    pinned_by(placement, whereabouts).is_none() && !only_here && !moving
 }
 
 /// The first by name of the custom domains that pin it to its server (decision 0071).
