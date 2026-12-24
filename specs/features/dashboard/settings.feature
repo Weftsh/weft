@@ -18,10 +18,20 @@ Feature: The dashboard: a project's settings
   production's own key (`WEFT_TOKEN`) was rotated and whether production's app holds the key now in use, as `weft
   app-key show` does; a member who thinks it leaked rotates it, after typing the project's name, as `weft app-key
   rotate` does: the old key is refused at once, and production is deployed again so its app is given the new one
-  (decision 0187).
+  (decision 0187). The settings stand under a few headings, and deleting the project is last, in a box of its own.
 
   Background:
     Given octocat is a member of the team
+
+  Scenario: The settings stand under a few headings, and deleting the project is last and by itself
+    Given the team has a project "grouped" from "acme/grouped"
+    When I open the settings of "grouped" signed in as "octocat"
+    Then the settings stand under these headings, and nothing else does:
+      | Deploys | Production branch, Auto-deploy, Branch previews                      |
+      | Build   | Root directory, Builds with, Worker-only                             |
+      | Running | Freezes, Production key                                              |
+      | Alerts  | Uptime alerts, Recovery emails, Downtime delay, Pause during deploys |
+    And "Delete project" is the last setting, in a box of its own
 
   Scenario: A member says which folder the project lives in, and the API has it
     Given the team has a project "mono" from "acme/mono"
