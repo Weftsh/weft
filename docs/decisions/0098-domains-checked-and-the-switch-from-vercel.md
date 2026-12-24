@@ -46,7 +46,7 @@ switch, and where do Vercel's dashboard settings go?
 - **Checked when it is read.** `domains.add` and `domains.list` (API, CLI, MCP, the dashboard's Domains tab) check each
   of the project's domains at once, each within five seconds, and a control plane keeps each check for twenty seconds
   so a page drawn twice asks once. Nothing acts on it: it is what people read, as the app states of decision 0097 are,
-  so it is not stored and needs no model.
+  so it is not stored. (What only shows a project does not wait for a check: changed 24 December 2026, below.)
 
 ### The switch from Vercel, walked
 
@@ -116,3 +116,26 @@ keeps what it has. A team's domains are checked 32 together at most, and every t
 checked is never what another waits for (`bins/control-plane/src/side_by_side.rs`, `team_turns.rs`); productions'
 uptime checks take turns the same way (decision 0055). A check is let go of once it is too old to answer with.
 ast-grep's `fan-out-without-a-most` refuses a `JoinSet`, or a spawn in a loop, anywhere else in the control plane.
+
+## Changed 24 December 2026: what only shows a project answers with the last known verdict
+
+Which address a project shows depends on whether its domain is verified, so `projects.list`, `projects.get`,
+`deployments.list` and `uptime.get` each waited for a look at DNS whenever the last was older than twenty seconds: most
+visits, for up to a few seconds where a domain's name server is slow. The verdict routes nothing there, only the words
+on the page depend on it.
+
+- **They answer with the last known verdict, however old**, and one older than twenty seconds has the domain looked at
+  again on the side, in the team's turns. What that look finds, `unchecked` too, is in the next answer after it. So a
+  domain taken off its record may be shown as a project's address for one more reading. What answers as they do
+  (`projects.create`, `projects.update`, a promote, a rollback) does the same.
+- **With no verdict they wait half a second at most**, for all of a call's domains together: where nobody has looked
+  since the control plane started, where the verdict was let go of, and where production moved, since a verdict counts
+  only for the address it was made against. After that the project shows its name on the platform's domain, and its own
+  domain once the look is done.
+- **`domains.list` and `domains.add` look as before**, as do a deploy and its dry run, the deploys a changed variable
+  starts and the uptime loop: there somebody waits for that very answer, or something acts on it.
+- **A verdict is let go of once nobody asked for it in a day**, and at once when its domain or its project is removed.
+  Before, it went after twenty seconds.
+- **Looks end in any order**, so each is numbered as it begins, and an older one never takes the place of a newer one's
+  verdict; one begun before a domain was removed is not kept (`specs/tla/DomainLooks.tla`,
+  `bins/control-plane/src/domain_verdicts.rs`). It stays one process's own: another control plane has its own verdicts.

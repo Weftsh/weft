@@ -20,8 +20,9 @@ macro_rules! placement_columns {
         "project, environment, server, memory_mb, placed_at"
     };
 }
+pub(crate) use placement_columns;
 
-type PlacementRow = (String, String, String, i64, i64);
+pub(crate) type PlacementRow = (String, String, String, i64, i64);
 
 pub(crate) fn placed(
     (project, environment, server, memory_mb, placed_at): PlacementRow,
