@@ -1,6 +1,6 @@
 // Steps for specs/features/dashboard/servers-draw.feature: which parts of the Servers page are drawn before the others
-// have answered, and that nothing on it jumps. The page alone sees the answers a scenario says: the shard's team keeps
-// the servers, accounts and bucket of other features.
+// have answered, and that nothing on it jumps. The page alone sees the answers a scenario says: the control
+// plane holds nothing as each scenario starts.
 
 import { expect, type Locator, type Page } from "@playwright/test";
 import type { Cloud, Outputs, Server } from "@weft/sdk";

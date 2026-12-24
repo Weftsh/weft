@@ -210,8 +210,8 @@ A new one goes at the end, under 600 characters; what takes more goes to `docs/s
   which nothing here can give it.
 - A dashboard scenario's project read "Not in production yet" after its Given built two deployments, but only in the
   whole run: every scenario's apps go to the one test server, `srv_browser`, 512 MB a production, and the run had
-  filled it, so new productions waited for room. It claims with room for the whole run (`MEMORY_MB` in
-  `web/dashboard/tests/steps/fixtures.ts`); raise it there when the run outgrows it.
+  filled it, so new productions waited for room. Each scenario has a control plane of its own now
+  (`web/dashboard/tests/anew.mjs`), so only its own apps count against `MEMORY_MB` in `tests/steps/fixtures.ts`.
 - A race test passed with the lock it guards taken out: its `tokio::spawn`s sat in a lazy `.map(..)` awaited one by
   one, so each task started only after the last had finished. Collect the handles (`let tasks: Vec<_> = ...collect()`)
   before awaiting any, and see a race test fail with its lock removed before trusting it. Three in
@@ -437,8 +437,8 @@ A new one goes at the end, under 600 characters; what takes more goes to `docs/s
   loops that print (jobs, crons, house-keeping) and each ended alone, while two that print nothing while idle kept the
   process up, so systemd (`Restart=always`) never started it again. A loop meant to last as long as its process ends the
   process when it ends (`together` in `bins/agent/src/held.rs`; the control plane's tasks, `Loops` in
-  `bins/control-plane/src/loops.rs`; the router's, `Duties` in `bins/router/src/duties.rs`, which says why it stops
-  without `eprintln!`, as that would panic again). `gdb -batch -p <pid> -ex 'thread apply all bt 3'` shows which loops a process has
+  `bins/control-plane/src/loops.rs`; the router's, `Duties` in `bins/router/src/duties.rs`; none
+  prints with `eprintln!`, and a `tracing` line the output refuses is dropped). `gdb -batch -p <pid> -ex 'thread apply all bt 3'` shows which loops a process has
   left; to try a full disk, give a program its output on a 64 KB tmpfs (`mount -t tmpfs -o size=64k`), padded to a whole
   page (tmpfs fills a page it has already handed out, and pads the log again once start-up has written to it), then fill
   the rest.

@@ -130,10 +130,9 @@ fn tests(root: &Path, found: BTreeSet<Test>, one: Option<&str>) -> Result<Option
     }
 }
 
-/// Whether CI shakes this change: a pull request alone, and only for a test or a scenario of its own that would run
-/// here. It is
-/// compared with the `main` it was merged into, `HEAD`'s first parent: the base GitHub names often trails that, and what
-/// `main` got since would count as this change's.
+/// Whether CI shakes this change: a pull request alone, and only for a test of its own or a scenario named for it
+/// that would run here. It is compared with the `main` it was merged into, `HEAD`'s first parent: the base GitHub names
+/// often trails that, and what `main` got since would count as this change's.
 pub(crate) fn wanted(root: &Path, event: Option<&str>) -> Result<bool> {
     if event != Some("pull_request") {
         return Ok(false);

@@ -91,3 +91,11 @@ start are named `tokio-rt-worker` too, LWP numbers wrap round in a long run, and
 a worker's `multi_thread::worker::run`. A thread in any other wait names, in the frames above it, the
 library and the step; if there is none, the run waits on a future nobody wakes, and the step that never ended is the
 place to read. Then write the cause here, with the test that fails for it.
+
+## One way that client was never answered, on 24 December 2026
+
+`get` in `https.rs` wrote its request and never flushed. `tokio-rustls` answers a write as done while some of it still
+waits in the TLS session, when the socket could not take it at once, and its documentation asks for a flush. The router
+then hears no request and closes the connection after its thirty seconds, which is what a run of `moves.feature` saw
+once in about 25. `get` flushes now. It fits the held step above, which had no limit then, but was not shown to be its
+cause.

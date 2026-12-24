@@ -60,6 +60,7 @@ mod tests {
             moving: None,
             spread_from: None,
             servers: Vec::new(),
+            published: Vec::new(),
         };
         RoutingTable {
             // One for each custom domain, and each branch that was ever built: as many as somebody builds (`ROUTES`).

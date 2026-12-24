@@ -1,7 +1,7 @@
 // Steps for specs/features/dashboard/storage.feature: the team's own bucket on the Servers page, against the S3
 // stand-in (tools/e2e/s3.mjs) the browser tests' control plane is pointed at. It knows the bucket `acme-weft`, the
 // key `AKIAWEFT`, which may do everything, and `AKIANODELETE`, which may not delete. Each scenario starts with no
-// bucket, so what one connects never leaks into the next. The secret is made fresh each run, to look for on the page.
+// bucket, on a control plane of its own. The secret is made fresh each run, to look for on the page.
 
 import { randomBytes } from "node:crypto";
 

@@ -87,6 +87,13 @@ impl<T: CertificateAuthority> IssueFrom for T {
     }
 }
 
+/// What went wrong with the certificate for `host`, for the log.
+#[derive(Debug)]
+pub struct Problem {
+    pub(crate) host: String,
+    pub(crate) why: String,
+}
+
 /// The server's certificates, its HTTP-01 answers, and the authority that issues them.
 pub struct Certificates {
     dir: PathBuf,
@@ -125,9 +132,9 @@ impl Certificates {
                 Some(kept) => {
                     loaded.insert(host, kept);
                 }
-                None => eprintln!(
-                    "{} is not a certificate Weft can serve; it will be issued again",
-                    path.display()
+                None => tracing::warn!(
+                    path = %path.display(),
+                    "a certificate kept here is not one Weft can serve; it will be issued again"
                 ),
             }
         }
@@ -192,14 +199,14 @@ impl Certificates {
     /// Writes again the certificates served from memory alone whose turn it is: a router started now would not have
     /// them, and would spend the few duplicates the authority issues in a week on new ones. What still fails, for the
     /// log.
-    fn keep_again(&self, now: Timestamp) -> Vec<String> {
+    fn keep_again(&self, now: Timestamp) -> Vec<Problem> {
         let loaded = self.loaded.read().unwrap_or_else(PoisonError::into_inner);
         let unkept = loaded.iter().filter_map(|(host, cert)| Some((host.clone(), cert.unkept.clone()?)));
         let again: Vec<_> = unkept.filter(|(_, unkept)| unkept.again <= now).collect();
         drop(loaded);
         let write = |(host, unkept): (String, Unkept)| {
             let unkept = unkept.write(&self.dir, &host, now);
-            let problem = unkept.as_ref().map(|unkept| format!("{host}: {}", unkept.why));
+            let problem = unkept.as_ref().map(|u| Problem { host: host.clone(), why: u.why.clone() });
             if let Some(cert) = self.loaded.write().unwrap_or_else(PoisonError::into_inner).get_mut(&host) {
                 cert.unkept = unkept;
             }
@@ -226,7 +233,7 @@ impl Certificates {
         hosts: &[String],
         previews: Option<(&str, &dyn Dns01)>,
         clock: &dyn Clock,
-    ) -> Vec<String> {
+    ) -> Vec<Problem> {
         let now = clock.now();
         let mut problems = self.keep_again(now);
         let wildcard = previews.map(|(domain, _)| format!("*.{domain}"));
@@ -251,7 +258,7 @@ impl Certificates {
             for host in some.iter().copied() {
                 let looked = self.looked(host, resolved.remove(host));
                 match self.pending.judge(host, self.runs_out(host), &looked, clock.now()) {
-                    Next::Wait(why) => problems.extend(why),
+                    Next::Wait(why) => problems.extend(why.map(|why| Problem { host: host.clone(), why })),
                     Next::Ask => {
                         let issued = self.authority.issue(host, self).await;
                         problems.extend(self.issued(host, issued, &looked, clock.now()));
@@ -277,20 +284,21 @@ impl Certificates {
         issued: Result<IssuedCertificate, CertError>,
         looked: &Looked,
         now: Timestamp,
-    ) -> Option<String> {
+    ) -> Option<Problem> {
+        let problem = |why| Problem { host: host.to_owned(), why };
         // One this router cannot serve is an answer of the authority's like a refusal: asked again at once, it would
         // spend the few duplicates of a certificate the authority issues in a week.
         match issued.map_err(|error| error.to_string()).and_then(|issued| Loaded::of(&issued)) {
             Ok((mut loaded, to_keep)) => {
                 self.pending.clear(host);
                 loaded.unkept = to_keep.write(&self.dir, host, now);
-                let problem = loaded.unkept.as_ref().map(|unkept| format!("{host}: {}", unkept.why));
+                let unkept = loaded.unkept.as_ref().map(|unkept| problem(unkept.why.clone()));
                 self.loaded.write().unwrap_or_else(PoisonError::into_inner).insert(host.to_owned(), loaded);
-                problem
+                unkept
             }
             Err(detail) => {
                 let wait = self.pending.refuse(host, self.runs_out(host), looked, detail.clone(), now);
-                Some(format!("{host}: {detail}; trying again in {}", said(wait)))
+                Some(problem(format!("{detail}; trying again in {}", said(wait))))
             }
         }
     }

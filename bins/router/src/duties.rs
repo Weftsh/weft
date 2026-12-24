@@ -2,9 +2,9 @@
 //! certificates, and holding each app's ports for its calls inside the team's networks. Each runs for the life of the
 //! router, so one that ends has failed, by a panic most likely, and the router then stops, gracefully, for systemd to
 //! start it again. Before, each was a `tokio::spawn` nobody held: one that panicked ended alone, and the router served
-//! on with, say, no certificate ever renewed or no app ever frozen again. A full disk shows it: `eprintln!` panics
-//! then, and the load report prints when it cannot write. The agent's loops (`held.rs`) and the control plane's
-//! (`loops.rs`) are held the same way.
+//! on with, say, no certificate ever renewed or no app ever frozen again. A full disk showed it: `eprintln!` panics
+//! then, and the load report printed when it could not write (`lines.rs` drops such a line now). The agent's loops
+//! (`held.rs`) and the control plane's (`loops.rs`) are held the same way.
 
 use std::any::Any;
 use std::collections::HashMap;
@@ -67,7 +67,7 @@ mod tests {
     async fn a_duty_that_panics_ends_the_wait_and_is_named() {
         let mut duties = Duties::default();
         duties.start("freeze sweep", steady());
-        // What `eprintln!` does once the disk its output goes to is full.
+        // What `eprintln!` did once the disk its output went to was full.
         duties.start("load report", async {
             panic!("failed printing to stderr: No space left on device (os error 28)")
         });

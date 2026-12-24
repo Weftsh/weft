@@ -1,13 +1,16 @@
 //! Steps for the control plane answering DNS for Weft's domains (decision 0050).
 
+use std::future::Future;
+use std::io;
 use std::net::IpAddr;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use cucumber::{given, then};
 use weft_adapter_nameserver::{Answered, Authority, NameServer, ask};
 use weft_control_plane::loops::Loops;
 
 use super::builds::a_server_is_connected;
+use super::https::ANSWERED_WITHIN;
 use crate::world::Weft;
 
 /// The control plane's name server and its names loop, both stopped with the scenario.
@@ -25,8 +28,34 @@ impl Answering {
     }
 }
 
+/// What `question` is answered, asked again while nobody answers it, as a resolver does: a datagram that was lost, or a
+/// name server that a busy machine did not run for the 2 seconds one question waits, says nothing about the name.
+pub(super) async fn asked_until_answered<T, F>(question: impl Fn() -> F) -> io::Result<T>
+where
+    F: Future<Output = io::Result<T>>,
+{
+    let deadline = Instant::now() + ANSWERED_WITHIN;
+    loop {
+        match question().await {
+            Err(error) if error.kind() == io::ErrorKind::TimedOut && Instant::now() < deadline => {}
+            answered => return answered,
+        }
+    }
+}
+
 #[given("the control plane answers DNS for its domains")]
 async fn the_control_plane_answers_dns(world: &mut Weft) {
+    answers_dns(world, false).await;
+}
+
+/// As where the domains are only resolved inside one network, whose servers have private addresses
+/// (`WEFT_DNS_PRIVATE_ADDRESSES`): the scenario's real servers, each at an address of its own on the loopback.
+#[given("the control plane answers DNS for its domains inside one network")]
+async fn answers_dns_inside_one_network(world: &mut Weft) {
+    answers_dns(world, true).await;
+}
+
+async fn answers_dns(world: &mut Weft, private: bool) {
     let state = *world.control_plane.clone().expect("the control plane is not running");
     let authority =
         Authority::new(&[&state.domains.platform, &state.domains.previews], &["ns1.example.net"]).unwrap();
@@ -34,7 +63,7 @@ async fn the_control_plane_answers_dns(world: &mut Weft) {
     let serving = server.serve(([127, 0, 0, 1], 0).into()).await.unwrap();
     let address = serving.address;
     let mut loops = weft_control_plane::names_publish::answering(serving);
-    loops.start("names", weft_control_plane::names::run(state, server.clone(), false, Duration::ZERO));
+    loops.start("names", weft_control_plane::names::run(state, server.clone(), private, Duration::ZERO));
     world.dns = Some(Answering { server, address, _loops: loops });
 }
 

@@ -1,5 +1,5 @@
-//! `weft deploy`, `weft deployments` (a project's deployments, and what each one's build printed) and `weft uploads`
-//! (a folder's archive sent by hand, decision 0096).
+//! `weft deploy`, `weft deployments` (a project's deployments, and what each one's build printed), `weft previews`
+//! (a branch's preview removed, decision 0258) and `weft uploads` (a folder's archive sent by hand, decision 0096).
 
 use std::path::PathBuf;
 
@@ -40,6 +40,18 @@ pub enum UploadsCommand {
         /// The archive's SHA-256, as 64 lowercase hex digits
         #[arg(long)]
         sha256: String,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum PreviewsCommand {
+    /// Remove a branch's preview at once: its address stops answering and its app stops, until the branch is deployed
+    /// again. What production serves or can be rolled back to stays
+    Remove {
+        /// The project's name
+        project: String,
+        /// The branch whose preview goes, never the production branch
+        branch: String,
     },
 }
 

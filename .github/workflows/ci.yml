@@ -327,9 +327,9 @@ jobs:
           PART: ${{ matrix.part }}
         run: cargo xtask ci --base "$BASE" --leg rust --part "$PART"
 
-  # The Rust tests in the files a pull request adds or edits, and the scenarios of weft-features it adds or edits, ten
-  # runs each beside loops that want every processor: one that fails on a busy machine is red here, and not on main or
-  # on somebody else's change later.
+  # The Rust tests in the files a pull request adds or edits, and the scenarios of weft-features it adds or edits or
+  # that use a step it changes, ten runs each beside loops that want every processor: one that fails on a busy machine
+  # is red here, and not on main or on somebody else's change later.
   shake:
     needs: plan
     if: needs.plan.outputs.shake == 'true'

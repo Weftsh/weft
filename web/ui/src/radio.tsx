@@ -43,7 +43,7 @@ export function RadioField({
         className="flex flex-wrap gap-x-5 gap-y-2"
       >
         {options.map((option) => (
-          <label key={option.value} className="inline-flex cursor-pointer items-center gap-2 text-sm">
+          <label key={option.value} className="inline-flex min-h-6 cursor-pointer items-center gap-2 text-sm">
             <Radio
               value={option.value}
               className={cx(

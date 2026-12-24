@@ -1,6 +1,7 @@
 //! `verify-live.sh`, whose word puts a deploy back: what it makes of a wrong answer, and of none.
 
-use std::process::{Command, Output};
+use crate::test_programs::program;
+use std::process::Output;
 
 use super::sandbox::{repo_root, temp_dir, write_executable};
 use super::{VERIFY_LIVE, asked_by_hand};
@@ -15,7 +16,7 @@ fn checks(label: &str, call: &str, curl: &str) -> (Output, usize) {
          eval \"$(sed -n '/^[a-z0-9_]*() {{/,/^}}/p' \"$SCRIPT\")\"\n{call}"
     );
     let path = format!("{}:{}", dir.display(), std::env::var("PATH").unwrap_or_default());
-    let out = Command::new("bash")
+    let out = program("bash")
         .args(["-c", &script])
         .env("PATH", path)
         .env("DIR", &dir)

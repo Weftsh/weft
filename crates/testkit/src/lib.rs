@@ -63,6 +63,7 @@ pub mod network_store;
 pub mod object_store;
 mod project_settings;
 pub mod project_store;
+pub mod published_name_store;
 pub mod pull_requests;
 pub mod real;
 pub mod redirect;

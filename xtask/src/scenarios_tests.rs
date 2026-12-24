@@ -323,6 +323,45 @@ fn tells_the_scenarios_of_weft_features_from_those_a_browser_runs() {
 }
 
 #[test]
+fn names_after_them_some_that_use_a_step_whose_code_changed_and_says_what_is_left_out() {
+    let repo = Repo::new("steps");
+    let steps = "crates/features/src/steps/shop.rs";
+    let step = |words: &str, does: &str| format!("#[given(\"{words}\")]\nfn a() {{\n    {does}();\n}}\n");
+    let text = |lamp: &str| {
+        let unused = step("a cellar", lamp);
+        format!("{}{}{unused}", step("a shop", "open"), step("the lamp is on", lamp))
+    };
+    repo.write(steps, &text("light"));
+    let many: String = (1..=14).map(|n| format!("  Scenario: N{n}\n    Given a shop\n")).collect();
+    repo.write("specs/features/many.feature", &format!("Feature: Many\n{many}"));
+    repo.commit();
+    repo.git(&["checkout", "-q", "-b", "change"]);
+    // Its own line changed, and it stands in a `Background`.
+    repo.write(steps, &text("lit"));
+    let three = "specs/features/shop.feature:39 Three";
+    assert_eq!(since(&repo.0, "main").unwrap().run, [three], "no feature file changed");
+    let shaken = of_weft_features(&repo.0, "main").unwrap();
+    assert_eq!(shaken, [("specs/features/shop.feature:39".to_owned(), "Three".to_owned())]);
+    repo.write("specs/features/new.feature", "Feature: New\n  Scenario: New\n    Given a shop\n");
+    repo.write("crates/features/src/world.rs", "struct World;\n");
+    let found = since(&repo.0, "main").unwrap();
+    assert_eq!(found.run, ["specs/features/new.feature:2 New", three]);
+    let unused = format!("no scenario that weft-features run uses `a cellar` ({steps}:9)");
+    let beside =
+        "nothing is run for crates/features/src/world.rs: it holds no step, and steps may use it".to_owned();
+    assert_eq!(found.unrun, [beside.clone(), unused.clone()]);
+
+    // Every step of the file for its helper, after that one: twelve of the 21 that use the first.
+    repo.write(steps, &format!("fn lit() {{}}\n{}", text("lit")));
+    let found = since(&repo.0, "main").unwrap();
+    assert_eq!(found.run.len(), 1 + 12);
+    assert_eq!(found.run.get(1).unwrap(), three);
+    assert_eq!(found.run.last().unwrap(), "specs/features/many.feature:22 N11");
+    let left = format!("left out: 8 of the 21 scenarios that use `a shop` ({steps}:2)");
+    assert_eq!(found.unrun, [beside, unused.replace(":9)", ":10)"), left]);
+}
+
+#[test]
 fn a_change_with_no_scenario_names_none_and_a_commit_that_is_not_there_is_refused() {
     let repo = Repo::new("none");
     std::fs::remove_file(repo.0.join("specs/features/shop.feature")).unwrap();

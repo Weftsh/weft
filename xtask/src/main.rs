@@ -45,6 +45,7 @@ mod readme_status;
 mod rule_pack;
 mod rust_tests;
 mod scan;
+mod scenario_steps;
 mod scenarios;
 mod secret_shapes;
 mod security;
@@ -58,6 +59,7 @@ mod site_copy;
 mod site_prose;
 mod specs;
 mod team_sql;
+mod test_programs;
 mod tlc;
 mod tool_hosts;
 mod tools_lib;
@@ -85,14 +87,14 @@ cargo xtask <command>
   pre-commit   formatting, the static checks, clippy, and the web lint when a web file is staged: what the git hook runs
   map          print the crate map in full; `map --write` rewrites the short one in CLAUDE.md
   scenarios    each scenario of specs/features that the change since --base (default origin/main) adds or edits, as
-               `file:line name`; one that neither weft-features nor the dashboard's tests run is said on stderr
+               `file:line name`, and some that use a step it changes; what is left out is said on stderr
   specs        model-check every TLA+ spec in specs/tla (needs Java)
   coverage     each gated crate's own tests measured and held to its layer's floor; name crates to measure only them
   mutants      the domain's mutation score, held to 70% (hours: `--shard k/n` runs a part, `--judge dir...` judges parts)
   semgrep      Weft's Semgrep rules against their fixtures, then every file (needs .semgrep/requirements.txt's release)
-  shake        the Rust tests and the scenarios of weft-features that the change since --base (default origin/main)
-               adds or edits, or the one `--test <name>`, or each `--scenario <file>:<line>`, ten runs each beside loops
-               that want every processor: which of them fail on a busy machine
+  shake        the Rust tests the change since --base (default origin/main) adds or edits, and the scenarios of
+               weft-features that `scenarios` names for it, or the one `--test <name>`, or each `--scenario
+               <file>:<line>`, ten runs each beside loops that want every processor: which of them fail on a busy machine
   fuzz         every fuzz target under cargo-fuzz, five minutes each (`--time s`, or name targets; needs the pinned nightly)
   leave-behind takes every file with what looks like a credential out of the folder a failed CI job leaves as an
                artifact, and says which

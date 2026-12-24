@@ -97,6 +97,7 @@ fn wanted_for(name: &str, file: &str, text: &str) -> bool {
     }
     let scripted = "crates/features/src/scripted.rs";
     repo.write(scripted, &std::fs::read_to_string(root().join(scripted)).unwrap());
+    repo.write("specs/features/there.feature", "Feature: A\n  Scenario: There\n    Given a shop\n");
     repo.commit("Two packages");
     let base = repo.git(&["rev-parse", "main"]);
     repo.git(&["checkout", "-q", "-b", "change"]);
@@ -145,6 +146,13 @@ fn ci_shakes_a_pull_request_for_a_scenario_of_weft_features_and_not_for_one_run_
     assert!(!wanted_for("site", "specs/features/site/a.feature", &scenario("@browser")));
     assert!(!wanted_for("script", "specs/features/a.feature", &scenario("@load")));
     assert!(!wanted_for("pending", "specs/features/a.feature", &scenario("@pending")));
+}
+
+#[test]
+fn ci_shakes_a_pull_request_that_changes_only_a_step_for_a_scenario_that_uses_it() {
+    let step = |words: &str| format!("#[given(\"{words}\")]\nfn a() {{}}\n");
+    assert!(wanted_for("step", "crates/features/src/steps/shop.rs", &step("a shop")));
+    assert!(!wanted_for("unused", "crates/features/src/steps/shop.rs", &step("a cellar")));
 }
 
 /// The job then stops on the commit it has not, and says so.

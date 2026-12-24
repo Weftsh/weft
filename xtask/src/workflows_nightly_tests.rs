@@ -1,7 +1,7 @@
 //! The night's heavy suites (decision 0243): what `nightly.yml` starts, and what `heavy.yml` says of a red one.
 
+use crate::test_programs::program;
 use std::path::Path;
-use std::process::Command;
 
 use super::{jobs, steps_of};
 
@@ -31,7 +31,7 @@ esac
 "#;
     write_program(&dir.join("gh"), gh);
     let path = format!("{}:{}", dir.display(), std::env::var("PATH").unwrap());
-    let out = Command::new("bash")
+    let out = program("bash")
         .args(["-eo", "pipefail", "-c", script])
         .env("PATH", path)
         .env("HERE", &dir)
@@ -142,7 +142,7 @@ exec env -i "${kept[@]}" "$@"
     write_program(&dir.join("tools/walk.sh"), &said);
     let step =
         steps_of(WALK).into_iter().filter_map(|step| step.run).find(|run| run.contains("tools/walk.sh"));
-    let out = Command::new("bash")
+    let out = program("bash")
         .args(["--noprofile", "--norc", "-eo", "pipefail", "-c", &step.unwrap()])
         .current_dir(&dir)
         .env("PATH", format!("{}:{}", dir.display(), std::env::var("PATH").unwrap()))
@@ -187,7 +187,7 @@ fn the_walks_action_publishes_nothing_itself() {
 #[test]
 fn the_walks_page_passes_its_own_tests() {
     let tests = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tools/walk/page.test.mjs");
-    let ran = Command::new("node").arg("--test").arg(tests).output().unwrap();
+    let ran = program("node").arg("--test").arg(tests).output().unwrap();
     assert!(ran.status.success(), "{}", String::from_utf8_lossy(&ran.stdout));
 }
 
@@ -196,6 +196,6 @@ fn the_walks_page_passes_its_own_tests() {
 #[test]
 fn the_walks_areas_find_what_they_import_and_stripes_stand_in_takes_a_discount_off() {
     let tests = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tools/walk/stand-ins.test.mjs");
-    let ran = Command::new("node").arg("--test").arg(tests).output().unwrap();
+    let ran = program("node").arg("--test").arg(tests).output().unwrap();
     assert!(ran.status.success(), "{}", String::from_utf8_lossy(&ran.stdout));
 }

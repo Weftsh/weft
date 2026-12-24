@@ -1,8 +1,8 @@
 //! Fail-loud `/etc/weft` verify and heal-before-restart (decision 0205).
 
+use crate::test_programs::program;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use super::sandbox::{HealthServer, Sandbox, repo_root};
 
@@ -38,7 +38,7 @@ fn stat_says(owner: &str, group: &str) -> String {
 fn run_verify(etc: &Path, shim: &Path) -> std::process::Output {
     let script = repo_root().join(".github/deploy/etc-weft.sh");
     let path = format!("{}:{}", shim.display(), std::env::var("PATH").unwrap_or_default());
-    Command::new("bash")
+    program("bash")
         .arg(&script)
         .arg("verify")
         .env("PATH", path)

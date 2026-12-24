@@ -169,16 +169,16 @@ fn start(data: &Path, releases: &Path) -> (Child, mpsc::Receiver<String>, Socket
         .spawn()
         .unwrap();
     let said = lines(&mut router);
-    let on = wait_for(&said, "weft router on http://");
+    let on = wait_for(&said, "INFO weft router serves over HTTP ");
     let address: SocketAddr =
-        on.split("http://").nth(1).and_then(|s| s.split_whitespace().next()).unwrap().parse().unwrap();
+        on.split("address=").nth(1).and_then(|s| s.split_whitespace().next()).unwrap().parse().unwrap();
     assert!(ask(address), "the first router answers");
     (router, said, address)
 }
 
-/// The process a router's "handed over to process <pid>: ..." names.
+/// The process a router's "handed over" names, in `pid`.
 fn handed_to(line: &str) -> u32 {
-    line.split("process ").nth(1).and_then(|s| s.split(':').next()).unwrap().parse().unwrap()
+    line.split("pid=").nth(1).and_then(|s| s.split_whitespace().next()).unwrap().parse().unwrap()
 }
 
 #[test]
@@ -194,7 +194,9 @@ fn moves_to_the_next_release_with_nobody_refused_and_stays_on_one_that_cannot_se
         std::thread::sleep(Duration::from_millis(10));
     }
     switch(&releases, "1.5.0");
-    let pid = handed_to(&wait_for(&said, "handed over to process"));
+    // The router taking over shares this one's output, and its first line has a level too.
+    wait_for(&said, "INFO weft router serves over HTTP ");
+    let pid = handed_to(&wait_for(&said, "INFO weft router handed over"));
     stops.0.push(pid);
     let deadline = Instant::now() + Duration::from_secs(30);
     let status = loop {
@@ -245,7 +247,7 @@ fn moves_as_soon_as_an_agent_restarting_beside_it_answers_again() {
     std::thread::sleep(Duration::from_secs(25));
     agent(&data);
     let back = Instant::now();
-    let pid = handed_to(&wait_for(&said, "handed over to process"));
+    let pid = handed_to(&wait_for(&said, "INFO weft router handed over"));
     stops.0.push(pid);
     let waited = back.elapsed();
     assert!(

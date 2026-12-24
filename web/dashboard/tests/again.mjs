@@ -1,9 +1,9 @@
 // Runs scenarios of the dashboard many times, each time on new control planes and stand-ins, and says in how many runs
 // each failed: `node tests/again.mjs deployments.feature:49`, the line of `Scenario:` or of a row of `Examples`. For
-// whoever writes or mends one and wants to know whether it holds. `playwright test --repeat-each` repeats on one control
-// plane, where each run finds what the last one left, and sound scenarios fail. Each run here is a `playwright test` of
-// its own, one after the other, on the ports of `WEFT_TEST_SHARD` (playwright.config.ts). It needs what `pnpm test`
-// needs: `cargo build -p weft-control-plane` and `pnpm build`.
+// whoever writes or mends one and wants to know whether it holds. `playwright test --repeat-each` repeats on one set of
+// stand-ins and one control plane that bills, where each run finds what the last one left, and sound scenarios fail.
+// Each run here is a `playwright test` of its own, one after the other, on the ports of `WEFT_TEST_SHARD`
+// (playwright.config.ts). It needs what `pnpm test` needs: `cargo build -p weft-control-plane` and `pnpm build`.
 
 import { execFileSync, spawn } from "node:child_process";
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";

@@ -3,14 +3,15 @@
 //! ...), every router on the same port as on servers, so the one an app leaves forwards to the one it moved to for
 //! real. What each server's agent fetched is written down, and which servers run shop's processes is sampled.
 
-use std::net::{IpAddr, Ipv4Addr};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use weft_adapter_fakes::{ManualClock, TestCa};
 use weft_domain::{RepoRef, RepoToken, TeamId};
-use weft_ports::{Clock, Fetched, ServerStore, Source, SourceError};
+use weft_ports::{AppStateStore, Clock, Fetched, ServerStore, Source, SourceError};
 
 use super::builds::{Kit, repository, start};
 use super::held::{Running, running};
@@ -37,6 +38,8 @@ pub(crate) struct Pool {
     /// Requests arriving at a server until a step stops them, and what each was answered.
     pub(super) traffic: Option<(Arc<AtomicBool>, tokio::task::JoinHandle<()>)>,
     pub(super) answered: Arc<Mutex<Vec<(u16, String)>>>,
+    /// The same over HTTPS, all through a move.
+    pub(super) visitors: Option<super::visitors::Visitors>,
     /// The ports of the routers of servers a scenario failed, each held by a socket bound beside its router before
     /// it stopped and never listening: a connection there is refused, as at a failed server, and no other scenario's
     /// listener is given the port, as one binding port 0 was once the router let go of it.
@@ -59,6 +62,10 @@ pub(super) struct Server {
     /// The agent the loop runs, held here too: cut off, its loop stopped, it still runs its apps.
     _agent: Arc<weft_agent::Agent>,
     pub(super) router: Arc<weft_router::RouterState>,
+    /// Where its router serves HTTPS, when it does.
+    pub(super) https: Option<SocketAddr>,
+    /// Its agent's clock, which passes with the scenario's in `time_passes`.
+    clock: Arc<ManualClock>,
     pub(super) fetched: Fetches,
     /// Whether the scenario's repositories are in its reach: a scenario takes them out of one server's alone.
     pub(super) reach: Arc<AtomicBool>,
@@ -111,11 +118,13 @@ pub(super) fn server<'a>(world: &'a Weft, id: &str) -> &'a Server {
     pool(world).servers.iter().find(|s| s.id == id).unwrap_or_else(|| panic!("{id} is not running"))
 }
 
-/// A server of `memory_mb` joins the pool, at the next address on the loopback, and has called in once it returns.
+/// A server of `memory_mb` joins the pool, at the next address on the loopback, and has called in once it returns. Its
+/// router serves HTTPS where the scenario has an authority.
 pub(super) async fn join(world: &mut Weft, id: &str, memory_mb: u64) {
     let count = world.pool.as_ref().map_or(0, |p| p.servers.len());
     let address = IpAddr::V4(Ipv4Addr::new(127, 0, 0, u8::try_from(count + 1).unwrap()));
-    join_at(world, id, memory_mb, address, None).await;
+    let channel = world.authority.is_some().then(|| super::places::channel_at(world, address));
+    join_at(world, id, memory_mb, address, channel).await;
 }
 
 /// A server of `memory_mb` joins the pool at `address`, its router serving HTTPS and taking the channel from the
@@ -128,6 +137,11 @@ pub(super) async fn join_at(
     address: IpAddr,
     channel: Option<tokio::net::TcpListener>,
 ) {
+    let taken = world.pool.as_ref().is_some_and(|pool| pool.servers.iter().any(|server| server.id == id));
+    assert!(
+        !taken,
+        "{id} is another server of this scenario's: one Weft makes takes the next number of all ids"
+    );
     let places = world.pool.as_mut().and_then(|pool| pool.places.take());
     let mut places = places.unwrap_or_else(Places::held);
     let listener = places.listen(address);
@@ -137,6 +151,11 @@ pub(super) async fn join_at(
         Some(repositories) => Box::new(repositories),
         None => Box::new(repository(world)),
     };
+    // The scenario's, one for all of them, so a visitor who trusts it may arrive at any; without one, servers that only
+    // take the channel have each its own, which nobody asks.
+    let shared = world.authority.clone();
+    let own = || Arc::new(TestCa::new().unwrap());
+    let authority = channel.is_some().then(|| shared.clone().unwrap_or_else(own));
     let kit = Kit {
         id: id.to_owned(),
         memory_mb: Some(memory_mb),
@@ -144,12 +163,23 @@ pub(super) async fn join_at(
         address: Some(address),
         listener: Some(listener),
         forwarder: Some(weft_router::Forwarder::plain(port)),
-        authority: channel.as_ref().map(|_| Arc::new(weft_adapter_fakes::TestCa::new().unwrap())),
+        authority,
         source: Box::new(Recorded { source, fetched: fetched.clone(), reach: Arc::clone(&reach) }),
         calls: world.apps_have_networks,
         channel,
     };
-    let started = start(world, kit).await;
+    let mut started = start(world, kit).await;
+    if started.https.is_some() && shared.is_some() {
+        // As the router's own loop asks for certificates, but more often than its ten seconds.
+        let router = Arc::clone(&started.router_state);
+        let asks = tokio::spawn(async move {
+            loop {
+                router.issue_certificates().await;
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        });
+        started.data.hold(asks.abort_handle());
+    }
     let agent = Arc::new(started.agent);
     let loop_ = running(world, Arc::clone(&agent), &started.data);
     let run = started.data.path().join("run");
@@ -162,6 +192,8 @@ pub(super) async fn join_at(
         running: Some(loop_),
         _agent: agent,
         router: started.router_state,
+        https: started.https,
+        clock: started.clock,
         fetched,
         reach,
         data: started.data,
@@ -223,10 +255,12 @@ pub(crate) async fn everyone_calls_in(world: &Weft) {
     let Some(pool) = &world.pool else { return };
     let state = world.control_plane.as_ref().expect("the control plane is not running");
     let now = state.clock.now();
-    state.changes.announce(None).await;
     let deadline = Instant::now() + WITHIN;
     for server in pool.servers.iter().filter(|server| server.running.is_some()) {
         loop {
+            // Each look anew: a claim that was counted before the time passed, and began to listen after it was made
+            // known, would hear of it no more and be held for twenty seconds of the machine's own time.
+            state.changes.announce(None).await;
             let records = state.servers.list(&TeamId::first()).await.unwrap();
             if records.iter().any(|r| r.id.as_str() == server.id && r.last_seen >= now) {
                 break;
@@ -234,5 +268,36 @@ pub(crate) async fn everyone_calls_in(world: &Weft) {
             assert!(Instant::now() < deadline, "{} did not call in again", server.id);
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
+    }
+}
+
+/// `by` passes for the pool's servers and the control plane alike, and a minute more for as long as one has not said again
+/// what it says every minute of its apps and their certificates: a turn that was under way as the time passed may have
+/// been too early to.
+pub(super) async fn time_passes(world: &Weft, by: Duration) {
+    let state = world.control_plane.as_ref().expect("the control plane is not running");
+    let clock = world.clock.as_ref().expect("the control plane is not running");
+    let servers = &pool(world).servers;
+    let deadline = Instant::now() + WITHIN;
+    let mut passes = by;
+    loop {
+        // The servers' first: a claim ends by the control plane's, and its agent then has something to say.
+        servers.iter().for_each(|server| server.clock.advance(passes));
+        clock.advance(passes);
+        let now = clock.now();
+        everyone_calls_in(world).await;
+        let mut quiet = None;
+        for _ in 0..25 {
+            let words = state.app_states.read(&TeamId::first(), now).await.unwrap();
+            let said = |server: &&Server| words.iter().any(|word| word.server.as_str() == server.id);
+            quiet = servers.iter().find(|server| !said(server));
+            if quiet.is_none() {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        let quiet = quiet.map(|server| &server.id);
+        assert!(Instant::now() < deadline, "{quiet:?} did not say again what it serves");
+        passes = Duration::from_secs(60);
     }
 }

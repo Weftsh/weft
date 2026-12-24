@@ -33,6 +33,8 @@
 (* Flaw is "none", or the one thing done wrong:                            *)
 (* "by-name": the 7 days over, the branch's deployments are removed by its *)
 (*   name alone, whatever was deployed since.                              *)
+(* "asked-by-name": a person's request removes the branch's deployments by  *)
+(*   its name alone, not up to the newest it read.                         *)
 (* "trusting": that pass removes what it read as due a step before,        *)
 (*   without looking whether the removal still waits.                      *)
 (* "any-request": that pass takes as much as a person's request that is in  *)
@@ -168,7 +170,7 @@ PersonAsks(p) ==
 
 PersonRemoves(p) ==
     /\ job[p].does = "remove"
-    /\ Remove(p, job[p].of)
+    /\ Remove(p, IF Flaw = "asked-by-name" THEN made ELSE job[p].of)
     /\ excused' = (excused \/ stands \in 1..job[p].of)
     /\ UNCHANGED <<deployments, builds, alias, waits, due, told, word, stands, before>>
 
