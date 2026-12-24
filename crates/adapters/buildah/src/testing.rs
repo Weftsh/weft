@@ -12,6 +12,7 @@ use weft_ports::{ImageBuild, ImageBuildError, ImageBuilder, LARGEST_REPO_FILE};
 use weft_testkit::TempDir;
 
 use super::Buildah;
+use super::run::Limit;
 use super::store::Store;
 use super::wall::Behind;
 
@@ -58,6 +59,8 @@ pub(crate) struct With<'a> {
     pub(crate) cache: ImageCache<'a>,
     pub(crate) args: &'a [(String, String)],
     pub(crate) timeout: Duration,
+    /// What the log holds once the timeout is over: it runs out as soon as this is printed, and never before.
+    pub(crate) over_at: Option<&'a str>,
     pub(crate) rootfs: Option<&'a Path>,
 }
 
@@ -68,6 +71,7 @@ impl Default for With<'_> {
             cache: SHOP,
             args: &[],
             timeout: Duration::from_secs(120),
+            over_at: None,
             rootfs: None,
         }
     }
@@ -193,7 +197,15 @@ impl Own {
         let rootfs = with.rootfs.map_or_else(|| checkout.with_extension("rootfs"), Path::to_owned);
         let _ = weft_folders::remove(&rootfs);
         self.store(with.cache);
-        let config = self.buildah.build(&ImageBuild {
+        let limit = match with.over_at.map(str::to_owned) {
+            Some(last) => {
+                let (whole, log) = (with.timeout, log.clone());
+                let printed = move || std::fs::read_to_string(&log).is_ok_and(|text| text.contains(&last));
+                Limit { whole, spent: Box::new(move || if printed() { whole } else { Duration::ZERO }) }
+            }
+            None => Limit::from_now(with.timeout),
+        };
+        let build = ImageBuild {
             context: checkout,
             dockerfile: with.dockerfile,
             tag: "localhost/weft-prj_shop",
@@ -202,7 +214,8 @@ impl Own {
             rootfs: &rootfs,
             timeout: with.timeout,
             output: Some(&log),
-        });
+        };
+        let config = self.buildah.build_within(&build, &limit);
         Built { config, log: std::fs::read_to_string(&log).unwrap_or_default(), rootfs }
     }
 
