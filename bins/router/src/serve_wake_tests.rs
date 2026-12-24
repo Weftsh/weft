@@ -1,4 +1,3 @@
-// For the times of #769 alone.
 //! Freezing idle apps and waking them (decision 0017), against an agent in memory that does what the real
 //! one does to `upstreams.json`.
 
