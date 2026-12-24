@@ -21,7 +21,9 @@ BAD = ["abc", "-1", "1.5", "70ms", "10000", " 70"]
 
 
 def database(server):
-    """Answers each line with ten rows, each a packet of its own, and `big` with more than one read holds."""
+    """Answers each line with ten rows, each a packet of its own that says how many milliseconds after the question it was
+    sent, and `big` with more than one read holds. As slow as on a busy machine, so that every run shows that its own time
+    is not taken for distance (issue 736)."""
 
     def serve(sock):
         with sock, sock.makefile("rb") as asked:
@@ -30,9 +32,10 @@ def database(server):
                 if line == b"big\n":
                     sock.sendall(BIG)
                     continue
+                began = time.monotonic()
                 for _ in range(ROWS):
-                    sock.sendall(b"row\n")
-                    time.sleep(0.001)
+                    time.sleep(0.005)
+                    sock.sendall(b"row %.3f\n" % ((time.monotonic() - began) * 1000))
 
     while True:
         try:
@@ -64,19 +67,30 @@ class FarDatabase(unittest.TestCase):
         self.ask()  # The connection's own trip is over once this is answered.
 
     def ask(self, times=1):
+        """The milliseconds the questions were on the way: until the last row was here, less the database's own time."""
         started = time.monotonic()
         self.sock.sendall(b"ask\n" * times)
-        for _ in range(ROWS * times):
-            self.assertEqual(self.answer.readline(), b"row\n")
-        return (time.monotonic() - started) * 1000
+        rows = [self.answer.readline() for _ in range(ROWS * times)]
+        took = (time.monotonic() - started) * 1000
+        for row in rows:
+            self.assertRegex(row, rb"^row [0-9.]+\n$")
+        return took - sum(float(row.split()[1]) for row in rows[ROWS - 1 :: ROWS])
+
+    def least(self, times=1):
+        """The least of three, or the first under two trips."""
+        took = self.ask(times)
+        for _ in range(2):
+            if took >= 2 * DELAY:
+                took = min(took, self.ask(times))
+        return took
 
     def test_an_answer_of_ten_packets_waits_for_one_trip(self):
-        took = min(self.ask() for _ in range(3))
+        took = self.least()
         self.assertGreaterEqual(took, DELAY)
         self.assertLess(took, 2 * DELAY)
 
     def test_what_is_sent_without_waiting_shares_a_trip_and_what_waits_does_not(self):
-        self.assertLess(min(self.ask(times=3) for _ in range(3)), 2 * DELAY)
+        self.assertLess(self.least(times=3), 2 * DELAY)
         self.assertGreaterEqual(self.ask() + self.ask() + self.ask(), 3 * DELAY)
 
     def test_every_byte_comes_through_in_order_and_so_does_the_end(self):
