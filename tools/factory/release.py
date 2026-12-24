@@ -58,10 +58,10 @@ class Parser(argparse.ArgumentParser):
         self.exit(1, f"{self.prog}: {message}\n")
 
 
-def ask(*asked, cwd=None, **env):
+def ask(*asked, cwd=None, name=None, **env):
     """What a program prints. After a minute it is ended with all it started: a `gh` left behind would hold its output."""
     asked = [str(part) for part in asked]
-    name = " ".join(Path(part).name for part in asked[:2])
+    name = name or " ".join(Path(part).name for part in asked[:2])
     env = {**os.environ, "GIT_TERMINAL_PROMPT": "0", **env}
     pipes = {"stdin": subprocess.DEVNULL, "stdout": subprocess.PIPE, "stderr": subprocess.PIPE}
     try:
@@ -81,7 +81,7 @@ def ask(*asked, cwd=None, **env):
 
 def git(*asked):
     # No hook runs: it would be the one of whatever branch is checked out.
-    return ask("git", "-c", "core.hooksPath=/dev/null", *asked)
+    return ask("git", "-c", "core.hooksPath=/dev/null", *asked, name=f"git {asked[0]}")
 
 
 def inside(path, key):
@@ -179,7 +179,8 @@ def put_live(repo, run):
 def newest_live(repo, tag):
     """The newest commit on main's own line that the release does not contain, passed CI and is live. None: there is none."""
     main, release = "+refs/heads/main:refs/remotes/origin/main", f"refs/tags/{tag}:refs/tags/{tag}"
-    git("fetch", "-q", "--no-tags", "origin", main, release)
+    # Not with -q: it leaves out why git refuses a tag that is another commit here.
+    git("fetch", "--no-tags", "origin", main, release)
     # It refuses a clone too shallow, in which the line below ends too early.
     ask("sh", CHANGELOG, "own", tag, "origin/main")
     line = [row.split() for row in git("log", "--first-parent", "--format=%H %ct", f"{tag}..origin/main").splitlines()]

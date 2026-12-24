@@ -309,6 +309,7 @@ class ItCannotSay(Due):
     def cannot(self, said):
         self.assertIn("\nunknown ", "\n" + said)
         self.assertRegex(said.splitlines()[-1], "^Whether a release is due cannot be said: ")
+        self.assertNotRegex(said, r"(?m)^unknown .*:\s*$", "it says why")
 
     def test_the_clone_is_too_shallow(self):
         self.as_main_is()
@@ -331,6 +332,10 @@ class ItCannotSay(Due):
         down.touch()
         self.cannot(self.again(1))
         down.unlink()
+        self.git("tag", "-f", "v0.1.15", "HEAD", at=self.here)
+        said = self.again(1)
+        self.cannot(said)
+        self.assertRegex(said, r"(?m)^unknown  git fetch ended with 1: .* v0\.1\.15 .*would clobber existing tag")
         self.git("remote", "set-url", "origin", "/nowhere", at=self.here)
         self.cannot(self.again(1))
 
