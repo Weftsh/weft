@@ -31,7 +31,7 @@ export function LiveUrl({
         href={url}
         target="_blank"
         rel="noreferrer"
-        className="min-w-0 max-w-full break-all text-sm text-accent underline-offset-4 hover:underline sm:truncate sm:break-normal"
+        className="min-w-0 max-w-full break-all py-0.5 text-sm text-accent underline-offset-4 hover:underline sm:truncate sm:break-normal"
         title={`${label}: ${url}`}
       >
         {host} ↗

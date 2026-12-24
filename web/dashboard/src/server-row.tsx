@@ -96,7 +96,7 @@ function Apps({
         <a
           key={app}
           href={projectHref(app.replace(/ previews$/, ""))}
-          className="font-mono text-accent hover:underline"
+          className="min-w-6 py-0.5 font-mono text-accent hover:underline"
         >
           {app}
         </a>

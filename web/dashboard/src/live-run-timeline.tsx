@@ -130,7 +130,7 @@ function Steps({
       ) : null}
       {logsSlot ? (
         <details className="mt-2 text-sm">
-          <summary className="cursor-pointer text-muted-foreground hover:text-foreground">Raw logs</summary>
+          <summary className="cursor-pointer py-0.5 text-muted-foreground hover:text-foreground">Raw logs</summary>
           <div className="mt-2 min-w-0">{logsSlot}</div>
         </details>
       ) : null}
@@ -188,7 +188,7 @@ export function LiveRunTimelineCard({
       <Button
         type="button"
         variant="ghost"
-        className="flex h-auto w-full min-w-0 items-center gap-3 px-0 py-0 text-left font-normal"
+        className="flex h-auto w-full min-w-0 items-center gap-3 px-0 py-0.5 text-left font-normal"
         aria-expanded={open}
         aria-controls={panelId}
         onClick={() => setOpen((was) => !was)}

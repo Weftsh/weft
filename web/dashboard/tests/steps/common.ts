@@ -4,7 +4,7 @@
 
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Locator, type Page } from "@playwright/test";
-import { smallTicks } from "@weft/guardrails";
+import { smallTargets } from "@weft/guardrails";
 import { createBdd } from "playwright-bdd";
 
 import { controls, unclear } from "./agent-reading.ts";
@@ -106,7 +106,7 @@ Then("axe finds nothing wrong at desktop and phone widths", async ({ page }) => 
     const found = violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`);
     expect(found, `at ${size.width}px`).toEqual([]);
     expect(unclear(await controls(page)), `what a browser agent cannot tell apart at ${size.width}px`).toEqual([]);
-    expect(await smallTicks(page), `boxes to tick too small for a thumb at ${size.width}px`).toEqual([]);
+    expect(await smallTargets(page), `too small for a thumb at ${size.width}px`).toEqual([]);
   }
 });
 

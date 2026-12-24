@@ -75,33 +75,38 @@ pub(crate) fn alias(
     Ok(alias.passing_over(all(&passed_over)?))
 }
 
+/// Writes a new revision, alone or in the transaction `to` belongs to.
+pub(crate) async fn add(to: impl sqlx::PgExecutor<'_>, r: Revision) -> Result<(), DeploymentStoreError> {
+    sqlx::query(concat!(
+        "INSERT INTO revisions (",
+        columns!(),
+        ") VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)"
+    ))
+    .bind(r.id.as_str())
+    .bind(r.project.as_str())
+    .bind(&r.branch)
+    .bind(&r.commit)
+    .bind(status_text(r.status))
+    .bind(&r.failure)
+    .bind(&r.warnings)
+    .bind(millis(r.created_at))
+    .bind(r.environment.as_str())
+    .bind(r.running.as_ref().map(json).transpose()?)
+    .bind(r.smoke.as_ref().map(smoke_json).transpose()?)
+    .bind(r.github.as_ref().map(github_json).transpose()?)
+    .bind(r.commit_message.map(without_nul))
+    .bind(r.promoted_from.as_ref().map(RevisionId::as_str))
+    .bind(r.removed.as_ref().map(|removed| millis(removed.at)))
+    .bind(r.removed.map(|removed| removed.by))
+    .execute(to)
+    .await
+    .map_err(unavailable)?;
+    Ok(())
+}
+
 impl DeploymentStore for PgStores {
     async fn add_revision(&self, r: Revision) -> Result<(), DeploymentStoreError> {
-        sqlx::query(concat!(
-            "INSERT INTO revisions (",
-            columns!(),
-            ") VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)"
-        ))
-        .bind(r.id.as_str())
-        .bind(r.project.as_str())
-        .bind(&r.branch)
-        .bind(&r.commit)
-        .bind(status_text(r.status))
-        .bind(&r.failure)
-        .bind(&r.warnings)
-        .bind(millis(r.created_at))
-        .bind(r.environment.as_str())
-        .bind(r.running.as_ref().map(json).transpose()?)
-        .bind(r.smoke.as_ref().map(smoke_json).transpose()?)
-        .bind(r.github.as_ref().map(github_json).transpose()?)
-        .bind(r.commit_message.map(without_nul))
-        .bind(r.promoted_from.as_ref().map(RevisionId::as_str))
-        .bind(r.removed.as_ref().map(|removed| millis(removed.at)))
-        .bind(r.removed.map(|removed| removed.by))
-        .execute(&self.pool)
-        .await
-        .map_err(unavailable)?;
-        Ok(())
+        add(&self.pool, r).await
     }
 
     #[allow(clippy::too_many_arguments)] // mirrors DeploymentStore::set_status
@@ -299,7 +304,10 @@ impl DeploymentStore for PgStores {
         newest: Option<&RevisionId>,
         removed: Removed,
     ) -> Result<Vec<RevisionId>, DeploymentStoreError> {
-        self.mark_removed(project, branch, newest, &removed).await
+        let mut tx = self.pool.begin().await.map_err(unavailable)?;
+        let marked = Self::mark_removed(&mut tx, project, branch, newest, &removed).await?;
+        tx.commit().await.map_err(unavailable)?;
+        Ok(marked)
     }
 
     /// Two reads whatever the number of projects: each one's newest revision, and the revision its alias serves.

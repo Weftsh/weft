@@ -6,7 +6,7 @@
 //! at its next deploy. A branch whose preview was removed is left out (decision 0258). A deploy without a commit (a folder's)
 //! cannot be made again from here, and says so.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
 use crate::alias::RevisionStatus;
@@ -28,6 +28,13 @@ pub struct Redeploy {
     pub promoted_from: Option<RevisionId>,
 }
 
+impl Redeploy {
+    /// What is said of it where its branch was deleted.
+    pub fn kept_as_its_branch_goes(self) -> Kept {
+        Kept { environment: self.environment, branch: self.branch, because: KeptBecause::BranchDeleted }
+    }
+}
+
 /// Why something that runs the old values is not deployed again.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum KeptBecause {
@@ -35,6 +42,8 @@ pub enum KeptBecause {
     NoCommit,
     /// Production's branch is another now, which has not been deployed.
     BranchChanged { now: String },
+    /// Its branch was deleted on GitHub, and its removal waits (decision 0258): nothing would ever take a new one.
+    BranchDeleted,
 }
 
 /// Something that runs the old values and is not deployed again, with why.
@@ -60,6 +69,12 @@ impl std::fmt::Display for Kept {
             KeptBecause::BranchChanged { now } => write!(
                 f,
                 "{what} serves {}, and its branch is {now} now: deploy {now} to take the new values",
+                self.branch
+            ),
+            KeptBecause::BranchDeleted => write!(
+                f,
+                "{what} keeps the old values: its branch was deleted on GitHub, which removes it within 7 days. A push \
+                 of {} keeps it, and a new commit takes the new values",
                 self.branch
             ),
         }
@@ -132,6 +147,16 @@ pub fn redeploys(
 }
 
 impl Redeploys {
+    /// Keeps the previews of `deleted`, the branches whose removal waits, on the old values.
+    #[must_use]
+    pub fn but_of(mut self, deleted: &BTreeSet<String>) -> Self {
+        let goes = |r: &Redeploy| r.environment == EnvTarget::Preview && deleted.contains(&r.branch);
+        let (kept, deploy) = self.deploy.into_iter().partition(goes);
+        self.deploy = deploy;
+        self.kept.extend(Vec::into_iter(kept).map(Redeploy::kept_as_its_branch_goes));
+        self
+    }
+
     fn add(&mut self, revision: &Revision, environment: EnvTarget) {
         let own = (revision.environment != environment).then(|| revision.id.clone());
         match &revision.commit {

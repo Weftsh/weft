@@ -52,6 +52,7 @@ impl Loops {
         loops.start_finishing("SSH keys given up", |stopping| {
             crate::ssh_keys_given_up::run(state.clone(), stopping)
         });
+        loops.start("deleted branches' previews", crate::deleted_branches::run(state.clone()));
         loops.start("moves", crate::moving::run(state.clone()));
         loops.start("servers' standing", crate::offline::run(state.clone(), probe.direct()));
         if state.mails() {
