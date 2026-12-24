@@ -3,7 +3,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import { chromium, close, person, settled, shot, sideways, signIn } from "../browser.mjs";
-import { address, api, area, ask, built, check, CP, deployments, done, equal, includes, PATIENCE, put, quietly, SCRATCH, sha256, sleep, step, until, write } from "../lib.mjs";
+import { address, api, area, ask, built, check, CP, deployFolder, deployments, done, E, equal, includes, PATIENCE, put, quietly, SCRATCH, sha256, sleep, step, until, write } from "../lib.mjs";
 import { begun, connection, head, trickled } from "../sockets.mjs";
 import { newcomer, server } from "../team.mjs";
 
@@ -76,15 +76,12 @@ await step("two folders near the size limit, deployed at once, both go live whol
     sums[name] = sha256(data);
     put(`${SCRATCH}/${name}`, { "index.html": `<h1>${name}</h1>\n`, "data.bin": data });
   }
-  const ran = await quietly(() => atWork(async () => {
-    const both = await Promise.all(["in-one", "in-two"].map((name) => iris.weft(["deploy", name, "--folder", "."], { cwd: `${SCRATCH}/${name}` })));
-    await Promise.all(["in-one", "in-two"].map((name) => built(name, { token: iris.token, status: null })));
-    return both;
-  }));
+  const logs = { "the control plane's log": () => fs.readFileSync(`${E}/cp.log`, "utf8"), "m's agent's log": () => m.said() };
+  const deploys = (name) => deployFolder(name, `${SCRATCH}/${name}`, { token: iris.token, as: iris.login, logs });
+  const ran = await quietly(() => atWork(() => Promise.all(["in-one", "in-two"].map(deploys))));
   for (const [i, name] of ["in-one", "in-two"].entries()) {
     write(`${name}: weft deploy --folder ended ${ran[i].code}`);
-    equal(ran[i].code, 0, `${name}'s deploy, which said ${ran[i].all.slice(-300)}`);
-    const one = await built(name, { token: iris.token });
+    const one = await built(name, { token: iris.token, logs });
     const host = await address(name, { token: iris.token });
     await until(`${name} to answer`, async () => (await m.visit(host)).text.includes(name));
     const data = await quietly(() => m.visit(host, "/data.bin"));

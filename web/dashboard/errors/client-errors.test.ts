@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { ApiError } from "@weft/sdk";
+import { ApiError, call } from "@weft/sdk";
 
 import {
   CLIENT_ERRORS,
@@ -38,6 +38,17 @@ test("a refused call's report carries its status, 0 included, and its code, cut;
   assert.deepEqual(of(503, 14 as unknown as string), [503, "14"]);
   const other = reportOf(new TypeError("x is undefined"), "", "/");
   assert.ok(!("status" in other) && !("code" in other));
+});
+
+test("a gateway's bare answer is reported with its status, and neither what was asked nor the page's query", async () => {
+  for (const status of [502, 503, 504]) {
+    globalThis.fetch = (async () => new Response(null, { status })) as typeof fetch;
+    const thrown = await call("projects.delete", { name: "asked-for" }).catch((error: unknown) => error);
+    const { stack, ...sent } = reportOf(thrown, "", "/servers/?token=secret#tab");
+    const message = `the control plane did not answer (${status}): try again in a moment`;
+    assert.deepEqual(sent, { type: "ApiError", message, path: "/servers/", status, code: "internal" });
+    assert.doesNotMatch(stack, /asked-for|secret/);
+  }
 });
 
 test("what is thrown that is no error is still reported, in words", () => {
