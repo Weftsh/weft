@@ -69,6 +69,11 @@ fn each(path: &str) -> Vec<String> {
 }
 
 fn reaches(path: &str, file: &str) -> bool {
+    // Most files are nowhere near most paths, and every one is asked about each.
+    let literal = path.split('*').next().unwrap_or_default().trim_end_matches('/');
+    if !file.starts_with(literal) {
+        return false;
+    }
     let mut parts = file.split('/');
     let mut names = path.trim_end_matches('/').split('/').peekable();
     while let Some(name) = names.next() {
