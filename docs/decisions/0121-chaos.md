@@ -60,8 +60,9 @@ the app answered again within a second.
 
 - A deploy made while the team's bucket is out of reach takes about a minute longer than one made while it answers.
 
-- The suite needs moto's server (`pip install 'moto[server]'`), Postgres, git, python3, openssl, curl and ss, as the
-  upgrade test does; the heavy job installs moto in a virtual environment.
+- The suite needs Postgres, git, python3, openssl, curl and ss, as the upgrade test does, and moto's server, in a
+  virtualenv as in the heavy job (`tools/lib/moto.sh` finds it there):
+  `python3 -m venv ~/.cache/weft-moto && ~/.cache/weft-moto/bin/pip install 'moto[server]==5.2.6'`.
 - Apps run as plain processes on GitHub's runner, which is not root, and in runc's containers where it runs as root.
 - What it does not cover: a bucket that stops answering in the middle of moving a large object (each such request
   still waits out its half hour), and DNS failing, which a server meets only through its control plane's and bucket's
