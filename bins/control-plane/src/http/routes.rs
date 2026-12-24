@@ -139,7 +139,10 @@ pub fn router<S: Stores>(state: AppState<S>) -> Router {
         .route_layer(middleware::from_fn_with_state(state.clone(), crate::analytics::capture_operations::<S>))
         // Outside the counting, so an answer given again is neither run nor counted twice (decision 0031).
         .route_layer(middleware::from_fn_with_state(state.clone(), crate::idempotency::once_per_key::<S>))
-        .route_layer(middleware::from_fn_with_state(state.clone(), auth::require_token::<S>));
+        .route_layer(middleware::map_response(crate::timing::known))
+        .route_layer(middleware::from_fn_with_state(state.clone(), auth::require_token::<S>))
+        // Outside the token check, whose reads a caller waits for too. It sends the event the counting left.
+        .route_layer(middleware::from_fn_with_state(state.clone(), crate::timing::timed::<S>));
     let agents = agent_routes(&state);
     // MCP's authenticated calls go to the API; keyless tools go to `/api/tools/*` (decisions 0161, 0213).
     // A failure in there is reported in there: MCP's own answer around it is a 200.

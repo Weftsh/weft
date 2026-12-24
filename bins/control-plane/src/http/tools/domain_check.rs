@@ -120,6 +120,7 @@ fn track<S: Stores>(state: &AppState<S>, advice: &DomainAdvice, source: super::T
             ("can_have_public_certificate".to_owned(), advice.can_have_public_certificate.to_string()),
             ("dns_type".to_owned(), advice.recommended.dns.kind.to_owned()),
         ]),
+        numbers: BTreeMap::new(),
         at: state.clock.now(),
     };
     crate::loops::aside(async move {

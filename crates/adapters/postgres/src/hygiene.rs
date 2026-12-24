@@ -23,6 +23,13 @@ fn attention_since(body: &str) -> Option<Timestamp> {
     serde_json::from_str::<HygieneBody>(body).ok()?.attention_since
 }
 
+/// A server's kept report, from its server, when it was said and what it said.
+pub(crate) fn report((server, at, body): (String, i64, String)) -> Result<ServerHygiene, String> {
+    let body: HygieneBody = serde_json::from_str(&body).map_err(|e| corrupt("server_hygiene", e))?;
+    let server = weft_domain::ServerId::parse(&server).map_err(|e| corrupt("server_hygiene", e))?;
+    Ok(body.into_report(server, Timestamp::from_millis(unsigned(at))))
+}
+
 impl HygieneStore for PgStores {
     async fn record(
         &self,
@@ -71,10 +78,6 @@ impl HygieneStore for PgStores {
         .fetch_all(&self.pool)
         .await
         .map_err(unavailable)?;
-        Ok(readable(rows, |(server, at, body)| {
-            let body: HygieneBody = serde_json::from_str(&body).map_err(|e| corrupt("server_hygiene", e))?;
-            let server = weft_domain::ServerId::parse(&server).map_err(|e| corrupt("server_hygiene", e))?;
-            Ok::<_, String>(body.into_report(server, Timestamp::from_millis(unsigned(at))))
-        }))
+        Ok(readable(rows, report))
     }
 }

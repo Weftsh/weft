@@ -113,7 +113,13 @@ fn exception(
     for (key, value) in detail.properties {
         all.insert((*key).to_owned(), value.clone());
     }
-    Captured { event: EXCEPTION.to_owned(), distinct_id: distinct_id.to_owned(), properties: all, at }
+    Captured {
+        event: EXCEPTION.to_owned(),
+        distinct_id: distinct_id.to_owned(),
+        properties: all,
+        numbers: BTreeMap::new(),
+        at,
+    }
 }
 
 /// Reports every panic from here on to PostHog at `host` with `key`, labeled `source: weft-backend`, before the

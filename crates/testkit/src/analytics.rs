@@ -11,6 +11,7 @@ pub fn event(name: &str) -> Captured {
         event: name.to_owned(),
         distinct_id: "weft-contract".to_owned(),
         properties: BTreeMap::from([("utm_source".to_owned(), "x".to_owned())]),
+        numbers: BTreeMap::from([("took_ms".to_owned(), 12)]),
         at: Timestamp::from_millis(1_000),
     }
 }

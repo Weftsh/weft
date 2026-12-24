@@ -22,6 +22,8 @@ mod bypass;
 mod call_signature;
 mod canonical;
 #[cfg(test)]
+mod canonical_last_known_tests;
+#[cfg(test)]
 mod canonical_tests;
 mod challenges;
 mod cli_login;
@@ -271,6 +273,8 @@ mod spreads_tests;
 mod standing_in_tests;
 #[cfg(test)]
 mod standing_tests;
+#[cfg(test)]
+mod timing_tests;
 #[cfg(test)]
 mod uploads_tests;
 #[cfg(test)]

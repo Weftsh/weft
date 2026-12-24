@@ -22,6 +22,13 @@ operation get an event without anyone remembering, and what does a self-hosted c
   `visitor` id when the link carries one, so the visits before sign-in join the team's events;
   `server_connected` on a server's first call; and `live_url` whenever production goes live, `first` on a
   project's first.
+- **How long each operation took** (added 2026-12-24, issue 402): its event also carries three numbers, sent as JSON
+  numbers so that PostHog can take the slowest twentieth of them: `took_ms`, all of the request from before its token
+  is checked; `database_ms`, how long it waited for its statements; and `database_statements`, how many it ran, as sqlx
+  tells of them (it tells of no `BEGIN`). Nothing else is added: no statement's words, no name, no address. The same
+  times are on the answer, in the `Server-Timing` header, for whoever has the browser's network panel open. Only a
+  caller the token check let in is told: how long a refusal took is nobody's business. What a request leaves running
+  after its answer is not counted (`bins/control-plane/src/timing.rs`).
 - **By team, never by person**: events go under the team's id; no login, name or address is sent.
 - **Behind a port** (`Analytics`), with a recording fake and a PostHog adapter (`weft-adapter-posthog`, one
   `POST /batch/` per batch with the project's key, which is public by design). Sending is on the side: a

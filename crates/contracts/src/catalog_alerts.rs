@@ -24,7 +24,7 @@ pub(crate) const ADD: Operation = Operation {
     cli: &["alerts", "add"],
     mcp_tool: "add_alert_address",
     effect: Effect::OPENS.every_time().outside(),
-    summary: "Mail the team's alerts (a server offline or back, production down or back up, the servers limit near, a takedown) to an address, once someone opens the link mailed to it and confirms",
+    summary: "Mail the team's alerts (a server offline or back, production down or back up, a Weft release that broke apps, the servers limit near, a takedown) to an address, once someone opens the link mailed to it and confirms",
     inputs: &[Input {
         name: "address",
         summary: "The email address, such as ops@example.com",
