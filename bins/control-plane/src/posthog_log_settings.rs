@@ -5,6 +5,7 @@
 use tracing::Level;
 
 use crate::config::PostHogSettings;
+use crate::egress::posthog_at;
 
 /// Reads both settings through `get`: the level lines are sent from, or nothing when they are not sent. Any value it
 /// does not know is refused, naming the setting, and so is sending with no project (`posthog`) to send to.
@@ -44,7 +45,7 @@ pub fn said(posthog: Option<&PostHogSettings>, from: Option<Level>) -> String {
     match (posthog, from) {
         (Some(posthog), Some(level)) => format!(
             "the control plane's own log lines go to PostHog at {}, from level {} (WEFT_POSTHOG_LOGS_LEVEL)",
-            posthog.host,
+            posthog_at(posthog),
             level.as_str().to_lowercase()
         ),
         _ => "the control plane's own log lines are sent nowhere (set WEFT_POSTHOG_LOGS=1, beside WEFT_POSTHOG_KEY, \
@@ -113,9 +114,20 @@ mod tests {
             PostHogSettings { host: "https://eu.i.posthog.com".to_owned(), key: "phc_1".to_owned() };
         assert_eq!(
             said(Some(&posthog), Some(Level::INFO)),
-            "the control plane's own log lines go to PostHog at https://eu.i.posthog.com, from level info \
+            "the control plane's own log lines go to PostHog at eu.i.posthog.com:443, from level info \
              (WEFT_POSTHOG_LOGS_LEVEL)"
         );
         assert!(said(Some(&posthog), None).contains("are sent nowhere"));
+    }
+
+    #[test]
+    fn never_says_a_password_the_address_holds() {
+        for host in
+            ["https://weft:the/proxy@password@posthog.example.com", "weft:password@posthog.example.com"]
+        {
+            let posthog = PostHogSettings { host: host.to_owned(), key: "phc_1".to_owned() };
+            let said = said(Some(&posthog), Some(Level::WARN));
+            assert!(!said.contains("password") && !said.contains("weft:"), "{said}");
+        }
     }
 }

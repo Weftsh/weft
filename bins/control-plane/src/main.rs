@@ -149,7 +149,10 @@ fn with_github<S: Stores>(state: AppState<S>, config: &Config) -> AppState<S> {
         state.with_importer(config.vercel_api.as_deref().map_or_else(VercelApi::default, VercelApi::at));
     let state = match &config.posthog {
         Some(posthog) => {
-            eprintln!("product analytics go to PostHog at {}", posthog.host);
+            eprintln!(
+                "product analytics go to PostHog at {}",
+                weft_control_plane::egress::posthog_at(posthog)
+            );
             state.with_analytics(weft_adapter_posthog::PostHog::new(&posthog.host, &posthog.key))
         }
         None => state,
