@@ -54,8 +54,7 @@ Given(
   },
 );
 
-Given("the team has a DigitalOcean account in {string}", async ({ request, noClouds }, region: string) => {
-  await noClouds();
+async function connectDigitalOcean(request: APIRequestContext, region: string): Promise<void> {
   token = randomBytes(16).toString("hex");
   await asOperator(request, "POST", "/v1/clouds", {
     provider: "digitalocean",
@@ -64,6 +63,16 @@ Given("the team has a DigitalOcean account in {string}", async ({ request, noClo
     token,
   });
   await asOperator(request, "PUT", "/v1/clouds/digitalocean/scaling", { mode: "off" });
+}
+
+Given("the team has a DigitalOcean account in {string}", async ({ request, noClouds }, region: string) => {
+  await noClouds();
+  await connectDigitalOcean(request, region);
+});
+
+// Beside the account an earlier step connected, which stays: a name that says too little is told apart only with two.
+Given("the team has a DigitalOcean account in {string} too", async ({ request }, region: string) => {
+  await connectDigitalOcean(request, region);
 });
 
 const cloudForm = (page: Page) => page.getByRole("form", { name: "Connect a cloud account" });
@@ -141,9 +150,13 @@ When("I click {string} in hetzner's account", async ({ page }, name: string) => 
 
 When("I set autoscaling in hetzner to {string}", async ({ page }, mode: string) => {
   await account(page, "hetzner")
-    .getByRole("radiogroup", { name: "Autoscaling" })
+    .getByRole("radiogroup", { name: "Autoscaling in Hetzner" })
     .getByRole("radio", { name: mode })
     .click();
+});
+
+Then("one choice each is named {string} and {string}", async ({ page }, one: string, other: string) => {
+  for (const name of [one, other]) await expect(page.getByRole("radiogroup", { name, exact: true })).toHaveCount(1);
 });
 
 When("I make a server in hetzner", async ({ page, request }) => {

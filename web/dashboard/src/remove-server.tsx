@@ -60,7 +60,7 @@ export function RemoveServer({
       verb="Remove"
       subject={id}
       title={`Remove ${id}?`}
-      consequence="Weft takes itself off the server (its agent, its router, every app and all they kept), forgets the key it made to reach it, and answers its agent no more. Weft refuses while an app runs on it. The machine itself stays."
+      consequence="Weft takes itself off the server (its agent, its router, every app and all they kept), forgets the key it made to reach it, and answers its agent no more. Weft refuses while an app runs on it."
       details={<Impact server={server} peers={peers} />}
       action={remove}
     />

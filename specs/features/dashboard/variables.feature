@@ -27,6 +27,7 @@ Feature: The dashboard: a project's variables
     Then "Set a variable" is the page's one filled button
     And "Copy from project" is a quiet button
     And "Export encrypted .env" is a quiet button
+    And I see "One environment, by mail"
 
   Scenario: Edit pre-fills the name and scopes so a member updates without retyping the name
     Given the team has a project "vars-edit" with a variable "API_URL" for production only

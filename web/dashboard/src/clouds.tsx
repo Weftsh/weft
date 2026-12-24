@@ -120,7 +120,7 @@ function Account({ cloud, onChanged }: { cloud: Cloud; onChanged: () => void }) 
       <div data-agent-confirm="Decides whether Weft makes and removes servers in the account by itself.">
         <RadioField
           name={`scaling-${cloud.provider}`}
-          label="Autoscaling"
+          label={`Autoscaling in ${providerName(cloud.provider)}`}
           options={SCALING}
           defaultValue={cloud.scaling}
           onChange={scale}
