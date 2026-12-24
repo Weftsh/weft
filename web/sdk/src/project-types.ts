@@ -33,3 +33,12 @@ export interface Freeze {
   /** What `default` comes to for previews on this platform; absent when they stay on. Production's is always on. */
   readonly default_previews_after_minutes?: number;
 }
+
+/** `PreviewRemoved`: what removing a branch's preview did (decision 0258). */
+export interface PreviewRemoved {
+  readonly branch: string;
+  /** The deployments it removed, newest first: none when the preview was removed already. */
+  readonly removed: readonly string[];
+  /** Those of them that stay for production, which serves them or can be rolled back to them. */
+  readonly kept_for_production: readonly string[];
+}

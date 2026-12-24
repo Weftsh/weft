@@ -14,15 +14,15 @@ use crate::state::{AppState, Stores};
 #[derive(Debug, Clone)]
 pub(crate) struct Refused(pub(crate) String);
 
-/// The projects a request that succeeded named beside its path's, in its answer's extensions: a copy of variables is
-/// logged with the project they came from (`from blog`), which its path does not say.
+/// What a request that succeeded named that its path does not say, in its answer's extensions: a copy of variables is
+/// logged with the project they came from (`from blog`), a removed preview with its branch (`branch feature/login`).
 #[derive(Debug, Clone)]
 pub(crate) struct AlsoNamed(pub(crate) String);
 
 /// What a request did, as the audit trail writes it.
 pub(crate) enum Done {
-    /// A change, or why it was `not` one (a dry run, a removal of what was not there), and the projects it named beside its
-    /// path's.
+    /// A change, or why it was `not` one (a dry run, a removal of what was not there), and what it named beside its
+    /// path.
     Change { not: Option<&'static str>, also: String },
     /// A read that handed out a secret (`weft_contracts::secrets`): every other read reveals nothing a member cannot
     /// see, and is not written down.
@@ -75,11 +75,16 @@ pub(crate) async fn write<S: Stores>(state: &AppState<S>, asked: &Asked<'_>, don
             }
         }
     };
-    let by = match through {
+    let by = by(caller, *through);
+    record(state, Activity { team: (*team).clone(), at: state.clock.now(), by, what, why, done }).await;
+}
+
+/// Who did it, as the trail names them.
+pub(crate) fn by(caller: &Caller, through: Option<&Through>) -> String {
+    match through {
         Some(through) => format!("{}, through {through}", caller.named()),
         None => caller.named(),
-    };
-    record(state, Activity { team: (*team).clone(), at: state.clock.now(), by, what, why, done }).await;
+    }
 }
 
 /// Writes down what `login` did on a page of this control plane's rather than by an operation of the contract, which no

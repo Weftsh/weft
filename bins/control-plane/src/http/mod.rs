@@ -68,6 +68,7 @@ mod page_policy;
 mod pages;
 mod personal_tokens;
 mod preview_sign_in;
+mod previews;
 mod production_key;
 mod project_list;
 pub(crate) mod projects;
@@ -255,6 +256,8 @@ mod older_agent_tests;
 mod operation_inputs_tests;
 #[cfg(test)]
 mod posthog_logs_tests;
+#[cfg(test)]
+mod previews_tests;
 #[cfg(test)]
 mod project_limits_tests;
 #[cfg(test)]

@@ -94,6 +94,10 @@ deployments.create | previews | 404 | 404 | {"name":"acme-shop","branch":"featur
 deployments.promote | production | 200 | 404 | {"name":"acme-shop","id":"$shop_preview"}
 deployments.promote | production | 404 | 404 | {"name":"acme-shop","id":"$blog_preview"}
 projects.rollback | production | 200, then 409 | 404 | {"name":"acme-shop"}
+previews.remove | previews | 200 | 404 | {"name":"acme-shop","branch":"feature"}
+previews.remove | previews | 404 | 404 | {"name":"acme-shop","branch":"never"}
+previews.remove | production | 409 | 404 | {"name":"acme-shop","branch":"main"}
+previews.remove | blog's production | 404 | 404 | {"name":"acme-blog","branch":"never"}
 uploads.create | previews | 201 | 404 | {"name":"acme-shop","bytes":"3","sha256":"ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"}
 
 # What a project's visitors, logs and jobs are read by

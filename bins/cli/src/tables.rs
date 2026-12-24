@@ -158,8 +158,11 @@ pub(crate) fn deployments(list: &[DeploymentView]) -> String {
     let branch_width = list.iter().map(|d| d.branch.len()).max().unwrap_or(0).max(6);
     let mut lines = vec![format!("  {:<id_width$}  {:<branch_width$}  {:<8}  URL", "ID", "BRANCH", "STATUS")];
     lines.extend(list.iter().map(|d| {
+        // Removed from its branch's address (decision 0258), which production's row does not have.
+        let removed = d.removed_at.is_some() && !d.production;
         // A build a server serves says what its app is doing (decision 0097).
         let status = match (d.status, &d.app) {
+            _ if removed => "removed",
             (DeploymentStatus::Building, _) => "building",
             (DeploymentStatus::Ready, Some(app)) => app.state.as_str(),
             (DeploymentStatus::Ready, None) => "ready",
@@ -169,10 +172,14 @@ pub(crate) fn deployments(list: &[DeploymentView]) -> String {
         let live = if d.production { "*" } else { " " };
         let mut row =
             format!("{live} {:<id_width$}  {:<branch_width$}  {status:<8}  {}", d.id, d.branch, d.url);
+        if removed {
+            row = format!("{live} {:<id_width$}  {:<branch_width$}  {status}", d.id, d.branch);
+            row.push_str(&format!("\n    removed by {}", d.removed_by.as_deref().unwrap_or("someone")));
+        }
         if let Some(preview) = &d.promoted_from {
             row.push_str(&format!("\n    production's build of {preview}, promoted"));
         }
-        if let Some(line) = d.app.as_ref().and_then(app_note) {
+        if let Some(line) = d.app.as_ref().filter(|_| !removed).and_then(app_note) {
             row.push_str(&format!("\n    {line}"));
         }
         if let Some(line) = runs_on(&d.runs_on) {
@@ -184,7 +191,7 @@ pub(crate) fn deployments(list: &[DeploymentView]) -> String {
         if let Some(reason) = d.error.as_deref().and_then(failure) {
             row.push_str(&format!("\n    {reason}"));
         }
-        if let Some(why) = &d.waits {
+        if let Some(why) = d.waits.as_ref().filter(|_| !removed) {
             row.push_str(&format!("\n    waiting for a server: {why}"));
         }
         if let Some(why) = &d.skipped {
@@ -198,7 +205,7 @@ pub(crate) fn deployments(list: &[DeploymentView]) -> String {
         }
         if let Some(smoke) = &d.smoke {
             row.push_str(&format!("\n    smoke test: {}", smoke.said()));
-            if let Some(token) = &smoke.screenshot {
+            if let Some(token) = smoke.screenshot.as_ref().filter(|_| !removed) {
                 row.push_str(&format!(", screenshot at {}{}", d.url.trim_end_matches('/'), token.path()));
             }
         }

@@ -6,7 +6,8 @@ use std::future::pending;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use tokio::io::copy_bidirectional;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::tcp::{ReadHalf, WriteHalf};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::watch;
 use tokio::time::{Instant, sleep, timeout};
@@ -19,15 +20,22 @@ use crate::tests_idle_connections::{SOON, beside, open_all, quiet, quiet_beside,
 use crate::{PgStores, Times};
 
 /// A way to a database on which the first so many connections can be made to go silent. Those made after them pass.
-struct Silencer {
-    url: String,
+pub(crate) struct Silencer {
+    pub(crate) url: String,
     first: watch::Sender<usize>,
     /// The connections on which something may still pass.
     pass: watch::Receiver<BTreeSet<usize>>,
+    /// How many bytes it has carried, both ways together.
+    carried: watch::Receiver<u64>,
 }
 
 impl Silencer {
     async fn before(url: &str) -> Self {
+        Self::slow(url, u64::MAX).await
+    }
+
+    /// One that carries no more than `pace` bytes a second each way on a connection.
+    pub(crate) async fn slow(url: &str, pace: u64) -> Self {
         let (base, name) = url.rsplit_once('/').unwrap();
         let (user, server) = base.rsplit_once('@').unwrap();
         let server = server.to_owned();
@@ -35,18 +43,20 @@ impl Silencer {
         let through = format!("{user}@{}/{name}", listener.local_addr().unwrap());
         let (first, silent) = watch::channel(0);
         let (passes, pass) = watch::channel(BTreeSet::new());
+        let (carries, carried) = watch::channel(0);
         tokio::spawn(async move {
             let mut made = 0;
             while let Ok((mut theirs, _)) = listener.accept().await {
                 let mut postgres = TcpStream::connect(&server).await.unwrap();
                 let (number, mut silent, passes) = (made, silent.clone(), passes.clone());
+                let carries = carries.clone();
                 made += 1;
                 passes.send_modify(|pass| {
                     pass.insert(number);
                 });
                 tokio::spawn(async move {
                     let ended = tokio::select! {
-                        _ = copy_bidirectional(&mut theirs, &mut postgres) => true,
+                        () = carry(&mut theirs, &mut postgres, pace, &carries) => true,
                         _ = silent.wait_for(|first| number < *first) => false,
                     };
                     passes.send_modify(|pass| {
@@ -61,17 +71,49 @@ impl Silencer {
                 });
             }
         });
-        Self { url: through, first, pass }
+        Self { url: through, first, pass, carried }
+    }
+
+    /// Returns once it has carried `bytes` more than it had.
+    pub(crate) async fn carries(&self, bytes: u64) {
+        let mut carried = self.carried.clone();
+        let until = *carried.borrow() + bytes;
+        let carries = async { carried.wait_for(|carried| *carried >= until).await.map(drop) };
+        timeout(SOON, carries).await.expect("nothing is carried").unwrap();
     }
 
     /// Silences the first so many, and returns once nothing passes on them any more: a ping sent after it is never
     /// answered.
-    async fn silence(&self, first: u32) {
+    pub(crate) async fn silence(&self, first: u32) {
         let first = first as usize;
         self.first.send(first).unwrap();
         let silent =
             async { self.pass.clone().wait_for(|pass| pass.range(..first).next().is_none()).await.map(drop) };
         timeout(SOON, silent).await.expect("a connection did not go silent").unwrap();
+    }
+}
+
+/// Carries what either end sends to the other, until one of them ends.
+async fn carry(theirs: &mut TcpStream, postgres: &mut TcpStream, pace: u64, carries: &watch::Sender<u64>) {
+    let (from_theirs, to_theirs) = theirs.split();
+    let (from_postgres, to_postgres) = postgres.split();
+    tokio::select! {
+        () = one_way(from_theirs, to_postgres, pace, carries) => {}
+        () = one_way(from_postgres, to_theirs, pace, carries) => {}
+    }
+}
+
+async fn one_way(mut from: ReadHalf<'_>, mut to: WriteHalf<'_>, pace: u64, carries: &watch::Sender<u64>) {
+    let mut piece = vec![0; 256 * 1024];
+    while let Ok(read @ 1..) = from.read(&mut piece).await {
+        if to.write_all(&piece[..read]).await.is_err() {
+            return;
+        }
+        carries.send_modify(|carried| *carried += read as u64);
+        let takes = Duration::from_micros(read as u64 * 1_000_000 / pace);
+        if !takes.is_zero() {
+            sleep(takes).await;
+        }
     }
 }
 
