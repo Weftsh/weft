@@ -20,6 +20,14 @@ Feature: The dashboard: a project's variables
     And the page does not show "https://api.example.com"
     And the API has "API_URL" on "vars" for production only
 
+  Scenario: Setting a variable is the one thing that stands out, and what is needed rarely does not
+    Given the team has a project "vars-plain" with a variable "API_URL" for production only
+    And the team has a project "vars-other" from "acme/vars-other"
+    When I open the variables of "vars-plain" signed in as "octocat"
+    Then "Set a variable" is the page's one filled button
+    And "Copy from project" is a quiet button
+    And "Export encrypted .env" is a quiet button
+
   Scenario: Edit pre-fills the name and scopes so a member updates without retyping the name
     Given the team has a project "vars-edit" with a variable "API_URL" for production only
     When I open the variables of "vars-edit" signed in as "octocat"

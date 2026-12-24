@@ -65,7 +65,11 @@ export function ExportEncryptedEnv({ project }: { project: Project }) {
   }
 
   return (
-    <Reveal heading={<h3 className="text-sm font-semibold">Export encrypted .env</h3>} action="Export encrypted .env">
+    <Reveal
+      quiet
+      heading={<p className="text-sm text-muted-foreground">All of them, by mail</p>}
+      action="Export encrypted .env"
+    >
       <Card>
         <form aria-label="Export encrypted environment variables" className="grid gap-4" onSubmit={submit}>
           <SelectField

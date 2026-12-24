@@ -2,7 +2,7 @@
 // page, and the checks every page passes (axe at desktop and phone widths, nothing scrolling sideways).
 
 import AxeBuilder from "@axe-core/playwright";
-import { expect, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 import { createBdd } from "playwright-bdd";
 
 import { controls, unclear } from "./agent-reading.ts";
@@ -203,4 +203,40 @@ Then("opened on a phone, the open tab {string} is in view", async ({ page }, lab
   const tab = page.getByRole("link", { name: label, exact: true });
   await expect(tab).toHaveAttribute("aria-current", "page");
   await expect(tab).toBeInViewport({ ratio: 1 });
+});
+
+/** What a control is filled with. */
+const filledWith = (control: Locator) => control.evaluate((el) => getComputedStyle(el).backgroundColor);
+
+/** A colour of the theme, by its name there, as the browser says it. */
+const themed = (page: Page, name: string) =>
+  page.evaluate((colour) => {
+    const probe = document.body.appendChild(document.createElement("i"));
+    probe.style.backgroundColor = `var(--${colour})`;
+    const said = getComputedStyle(probe).backgroundColor;
+    probe.remove();
+    return said;
+  }, name);
+
+Then("{string} is a quiet button", async ({ page }, name: string) => {
+  const button = page.getByRole("button", { name, exact: true });
+  await expect(button).toBeVisible();
+  await page.mouse.move(0, 0);
+  expect([await themed(page, "primary"), await themed(page, "danger")]).not.toContain(await filledWith(button));
+});
+
+Then("{string} is the page's one filled button", async ({ page }, name: string) => {
+  // A button under the mouse is filled a little lighter.
+  await page.mouse.move(0, 0);
+  const primary = await themed(page, "primary");
+  const buttons = page.getByRole("main").getByRole("button");
+  await expect(buttons.filter({ hasText: name })).toBeVisible();
+  await expect
+    .poll(async () => {
+      const filled = [];
+      for (const button of await buttons.all())
+        if ((await filledWith(button)) === primary) filled.push(await button.innerText());
+      return filled;
+    })
+    .toEqual([name]);
 });

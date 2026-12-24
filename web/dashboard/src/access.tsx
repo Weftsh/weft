@@ -64,7 +64,7 @@ export function Access({ project, onChanged }: { project: Project; onChanged: ()
         label="Networks"
         state={networks.data ? inNetworks(name, networks.data) : networks.error?.message}
         action={
-          <a href={NETWORKS_HREF} className="font-medium text-accent underline-offset-4 hover:underline">
+          <a href={NETWORKS_HREF} className="text-sm font-medium text-accent underline-offset-4 hover:underline">
             See networks
           </a>
         }

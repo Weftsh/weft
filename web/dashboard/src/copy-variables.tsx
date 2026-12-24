@@ -77,7 +77,11 @@ export function CopyVariables({ project, onCopied }: { project: Project; onCopie
   }
 
   return (
-    <Reveal heading={<h3 className="text-sm font-semibold">Copy from project</h3>} action="Copy from project">
+    <Reveal
+      quiet
+      heading={<p className="text-sm text-muted-foreground">From another project</p>}
+      action="Copy from project"
+    >
       <Card>
         <form aria-label="Copy variables from another project" className="grid gap-4" onSubmit={submit}>
           <SelectField

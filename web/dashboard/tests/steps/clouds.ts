@@ -141,7 +141,7 @@ When("I click {string} in hetzner's account", async ({ page }, name: string) => 
 
 When("I set autoscaling in hetzner to {string}", async ({ page }, mode: string) => {
   await account(page, "hetzner")
-    .getByRole("radiogroup", { name: "Autoscaling in hetzner" })
+    .getByRole("radiogroup", { name: "Autoscaling" })
     .getByRole("radio", { name: mode })
     .click();
 });

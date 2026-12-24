@@ -68,7 +68,7 @@ Feature: The dashboard: new-user onboarding
     When I reload the dashboard
     Then I do not see "Get your first app live"
     And I see "Worth doing next"
-    And I see "First deploy"
+    And I see "Add a custom domain"
     When I dismiss worth doing next
     Then I do not see "Worth doing next"
 

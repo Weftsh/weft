@@ -32,10 +32,7 @@ function Impact({ server, peers }: { server: Server; peers: readonly Server[] })
       />
       <div className="grid gap-1">
         <p className="font-medium text-foreground">Infrastructure</p>
-        <p>
-          Weft takes itself off this server (its agent, its router, every app and all they kept) and forgets the SSH key
-          it made to reach it. The underlying machine is yours: Weft does not delete the VM or its disk.
-        </p>
+        <p>The machine is yours and stays: Weft does not delete the VM or its disk.</p>
       </div>
       <div className="grid gap-1">
         <p className="font-medium text-foreground">Billing</p>
@@ -65,7 +62,6 @@ export function RemoveServer({
       title={`Remove ${id}?`}
       consequence="Weft takes itself off the server (its agent, its router, every app and all they kept), forgets the key it made to reach it, and answers its agent no more. Weft refuses while an app runs on it. The machine itself stays."
       details={<Impact server={server} peers={peers} />}
-      triggerVariant="danger"
       action={remove}
     />
   );
