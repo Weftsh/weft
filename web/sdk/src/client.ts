@@ -48,7 +48,7 @@ export interface Answer {
 }
 
 /** Runs as a request is sent, a second try too. What it gives runs as the answer comes, and says whether to use it. */
-export type Watch = (id: SessionOperationId) => (answer: Answer) => boolean;
+export type Watch = (id: SessionOperationId, inputs: unknown) => (answer: Answer) => boolean;
 
 let watching: Watch | undefined;
 
@@ -240,7 +240,7 @@ export async function call<Id extends SessionOperationId>(
   if (body !== undefined) init.body = body;
   if (options.signal) init.signal = options.signal;
   const sleep = options.sleep ?? defaultSleep;
-  const ask = () => once(url, init, (options.watch ?? watching)?.(id));
+  const ask = () => once(url, init, (options.watch ?? watching)?.(id, inputs));
 
   const ended = method === "GET" ? undefined : changing?.();
   let answer: unknown;

@@ -51,5 +51,5 @@ Leaving out one more field empties no browser: what was kept before goes within 
 
 ## Evidence
 
-- `web/dashboard/src/kept-answers.test.ts` names the rule each test holds; `kept-list.test.ts` holds the list.
-- No page uses it yet: #709 does.
+- `web/dashboard/src/kept-answers.test.ts`, the rules; `kept-list.test.ts`, the list; `kept.test.ts`
+  (#709). `scripts/shape.mjs`, the shape.

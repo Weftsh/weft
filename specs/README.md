@@ -706,7 +706,10 @@ What the control plane has to keep (decision 0259; held by `bins/control-plane/s
    `KeptAnswersMC.must-fail-guessed.cfg` takes them to be of the team heard last: an answer on its way while its member
    was moved passes for the other team's. Not keeping such an answer is not enough, as it is shown all the same.
 
-What the dashboard has to keep:
+What the dashboard has to keep. Held in `web/dashboard/src`: what a tab shows (rules 2, 4, 5, 7 to 9) by `whose.test.ts`
+and `use-operation-teams.test.ts`, what is kept (1, 3, 4, 6, 10) by `kept-answers.test.ts`, and that the two are joined, from
+the page's first draw on, by `kept.test.ts`. The scenarios of `features/dashboard/moving-around.feature` under "What I have
+seen is there at once after a reload and in a new tab" hold it in a browser, against the real control plane:
 
 1. Keep an answer under the mark the tab read before it asked, with the team it names and the time it was asked, never
    under a login (`Ask`, `Write`). `KeptAnswersMC.must-fail-login.cfg` draws what was kept before the same person signed

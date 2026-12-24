@@ -237,8 +237,9 @@ export function ServerRow({ server, peers, cloud, edge, oldSince, onChanged, onR
         />
       ) : null}
       {takesApps && server.labels?.length ? <What server={server} onChanged={onChanged} /> : null}
-      {/* Not installed yet, the install above says how to add the key: only then is there something to say of it. */}
-      {server.ssh_key === "revoked" || (server.ssh_key === "held" && !server.add_key) ? (
+      {/* Not installed yet, the install above says how to add the key, and there is nothing to say of it here. Drawn from
+          an earlier visit there is no install either: its commands are never kept (decision 0263). */}
+      {server.ssh_key === "revoked" || (server.ssh_key === "held" && server.status !== "not installed") ? (
         <SshKey server={server} onChanged={onChanged} />
       ) : null}
       {/* Safe actions left; Destroy / Remove on their own row on a phone, and past a rule on a desktop, so they

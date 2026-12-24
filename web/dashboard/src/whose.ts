@@ -28,12 +28,18 @@ export function looked(tab: Tab, mark: string | undefined): Tab {
 }
 
 /** The team an answer names, `null` for none, or nothing when it says nothing of it. */
-function teamOf(id: SessionOperationId, { status, team, body }: Answer): string | null | undefined {
+export function teamOf(id: SessionOperationId, { status, team, body }: Answer): string | null | undefined {
   if (id !== "auth.whoami") return team;
   // Rule 9: of `auth.whoami` alone, a 403 says that the session is on no team.
   if (status === 403) return null;
   // Its body named the team before any answer had the header.
   return team ?? (body as { team?: string } | null)?.team;
+}
+
+/** The tab once it drew what was kept of `team` before anything answered. The first answer that names another takes
+ * that down (rule 8), so it counts as told by a question older than any. */
+export function drew(tab: Tab, team: string): Tab {
+  return tab.told ? tab : { ...tab, told: { team, at: 0 } };
 }
 
 /** What an answer makes of the tab, and whether it may be shown. `mark` is the browser's as the answer comes. */

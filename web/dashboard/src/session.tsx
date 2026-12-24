@@ -5,14 +5,15 @@
 
 import { JOIN_URL, SIGN_OUT_URL, type WhoAmI } from "@weft/sdk";
 import { Button, buttonClass, Card, Notice, Words } from "@weft/ui";
-import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 
 import { AgentBridge } from "./agent-bridge.tsx";
 import { later } from "./later.tsx";
 import { MARKETPLACE_HREF, SERVERS_HREF, teamHref } from "./links.ts";
 import { Navigation } from "./navigation.tsx";
 import { SignIn } from "./sign-in.tsx";
-import { asApiError, began, keptAnswer, onBeganAfresh, read } from "./use-operation.ts";
+import { sweep } from "./kept.ts";
+import { asApiError, began, drawWhoBefore, keptAnswer, onBeganAfresh, read } from "./use-operation.ts";
 
 export type Session =
   | { readonly state: "loading" }
@@ -30,12 +31,18 @@ function sessionOf(answer: { me: WhoAmI } | { thrown: unknown }): Session {
   return { state: "unreachable", message: error.message };
 }
 
-/** Who is signed in: as last seen at once on a page opened from another, then as the control plane says now. */
+/** Who is signed in: as last seen at once, on a page opened from another and on one just loaded, then as the control
+ * plane says now. */
 export function useSession(): Session {
   const [session, setSession] = useState<Session>(() => {
     const me = keptAnswer("auth.whoami", {});
     return me ? { state: "member", me } : { state: "loading" };
   });
+  // A page just loaded is first drawn as its file has it, or React throws that away. This is after that, and before the
+  // browser paints.
+  useLayoutEffect(() => {
+    drawWhoBefore((me) => setSession({ state: "member", me }));
+  }, []);
   useEffect(() => {
     let current = true;
     read("auth.whoami", {}, "on-its-way").then(
@@ -141,6 +148,8 @@ interface FrameProps {
  * found to act for another team, for none, or to be over, so nothing of the old one stays: no list, no open form.
  */
 export function Shell(props: FrameProps) {
+  // Every page removes what another sign-in left, the sign-in page too: whoever signed out may have closed theirs.
+  useEffect(sweep, []);
   return <Frame key={useSyncExternalStore(onBeganAfresh, began, began)} {...props} />;
 }
 
