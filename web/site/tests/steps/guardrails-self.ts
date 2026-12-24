@@ -21,8 +21,11 @@ const FAULTY = page(
    <details><summary style="height:20px">Run details</summary></details>
    <p style="font:14px/20px sans-serif"><a href="#">← Projects</a></p>
    <p style="font:14px/20px sans-serif">Which of them reach each other:<br><a href="#">Networks</a> · <a href="#">Servers</a></p>
+   <p style="font:14px/20px sans-serif"><a href="#">Tools</a> · Badge</p>
+   <p style="font:14px/20px sans-serif">Runs on <b>Weft</b> <span>·</span> <a href="#">Change</a></p>
    <p style="display:flex;font:14px/20px sans-serif">Runs <a href="#">shop</a></p>
-   <p style="font:14px/20px sans-serif">Already use Weft? <b><a href="#">Sign in</a></b>, or read <a href="#">how</a>.</p>`,
+   <p style="font:14px/20px sans-serif">Already use Weft? <b><a href="#">Sign in</a></b>, or read <a href="#">how</a>.</p>
+   <p style="font:14px/20px sans-serif">2 hours ago · by <a href="#">octocat</a> · <a href="#">main</a> it was</p>`,
 );
 const SOUND = page(
   `<a style="font-size:27px">Weft</a><nav><a>Docs</a></nav><a style="padding:10px">Deploy</a>`,
@@ -70,7 +73,7 @@ Then("the guardrails name each of them", () => {
     expect.stringMatching(/^"Change" is \d+ by 20px to tap$/),
     '"Close" is 20 by 24px to tap',
     expect.stringMatching(/^"Run details" is \d+ by 20px to tap$/),
-    ...["← Projects", "Networks", "Servers", "shop"].map((words) =>
+    ...["← Projects", "Networks", "Servers", "Tools", "Change", "shop"].map((words) =>
       expect.stringMatching(new RegExp(`^"${words}" is \\d+ by (1\\d|20)px to tap$`)),
     ),
   ]);

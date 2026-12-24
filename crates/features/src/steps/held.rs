@@ -1,16 +1,22 @@
 //! A server waiting for work in a held claim (decision 0043): the real agent's own loop, on a thread of its
-//! own, against the scenario's control plane.
+//! own, against the scenario's control plane, which notes how each claim was answered.
 
 use std::path::PathBuf;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
+use axum::body::{Body, to_bytes};
+use axum::extract::{Request, State};
+use axum::middleware::{Next, from_fn, from_fn_with_state};
+use axum::response::Response;
 use cucumber::{given, then};
+use weft_contracts::Claimed;
 use weft_control_plane::changes::Changes;
 use weft_domain::TeamId;
 
 use super::builds::{connect, through_the_router};
+use super::https::ANSWERED_WITHIN;
 use super::server_data::{ServerData, Writes};
 use crate::world::Weft;
 
@@ -25,6 +31,8 @@ pub(crate) struct Running {
     /// The agent's folder, and whether its server is still there: a loop slower to stop writes on into it.
     folder: PathBuf,
     writes: Writes,
+    /// Its claims for work, when the scenario connected it to a control plane that notes them.
+    claims: Claims,
 }
 
 impl Running {
@@ -48,7 +56,8 @@ pub(super) fn running(world: &Weft, agent: Arc<weft_agent::Agent>, data: &Server
     let running = Arc::clone(&stop);
     let thread = std::thread::spawn(move || agent.run_until(&running));
     let changes = world.control_plane.as_ref().expect("the control plane is not running").changes.clone();
-    Running { stop, changes, thread: Some(thread), folder: data.path().to_owned(), writes: data.writes() }
+    let (folder, writes) = (data.path().to_owned(), data.writes());
+    Running { stop, changes, thread: Some(thread), folder, writes, claims: Claims::default() }
 }
 
 impl Drop for Running {
@@ -63,36 +72,132 @@ impl Drop for Running {
     }
 }
 
+/// How a claim for work was answered.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Answered {
+    /// With something to do.
+    Given,
+    /// The routing table moved: the agent reads it and claims again.
+    Changed,
+    /// With nothing, as when its hold ran out.
+    Nothing,
+    /// Not with a claim's answer.
+    Failed(String),
+}
+
+/// The agent's claims for work: how many were asked, and how each was answered, in the order of the answers.
+#[derive(Debug, Clone, Default)]
+struct Claims(Arc<Mutex<(usize, Vec<Answered>)>>);
+
+impl Claims {
+    fn noted(&self) -> MutexGuard<'_, (usize, Vec<Answered>)> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn one_waits(&self) -> bool {
+        let noted = self.noted();
+        noted.0 > noted.1.len()
+    }
+}
+
+/// The layer that notes them, in front of the control plane the agent calls.
+async fn note(State(claims): State<Claims>, request: Request, next: Next) -> Response {
+    if request.uri().path() != "/v1/agent/claim" {
+        return next.run(request).await;
+    }
+    claims.noted().0 += 1;
+    let (parts, body) = next.run(request).await.into_parts();
+    let bytes = to_bytes(body, usize::MAX).await.unwrap_or_default();
+    let answered = match serde_json::from_slice::<Claimed>(&bytes) {
+        Ok(claimed) if parts.status.is_success() => match claimed {
+            Claimed { job: Some(_), .. } | Claimed { update: Some(_), .. } => Answered::Given,
+            Claimed { changed: true, .. } => Answered::Changed,
+            _ => Answered::Nothing,
+        },
+        _ => Answered::Failed(format!("{}: {}", parts.status, String::from_utf8_lossy(&bytes))),
+    };
+    claims.noted().1.push(answered);
+    Response::from_parts(parts, Body::from(bytes))
+}
+
+/// Whether the deploy was given to the claim that waited for it: `before` are the answers up to when the deploy had
+/// been asked for, and `since` those after. None while no answer says so yet. A claim that was open then, or came
+/// later, finds the deploy as it is woken or as it looks first; only one that nothing woke, and that waited out its
+/// hold, is answered with nothing.
+fn given_to_the_one_waiting(before: &[Answered], since: &[Answered]) -> Option<Result<(), String>> {
+    if before.contains(&Answered::Given) {
+        return Some(Ok(()));
+    }
+    match since.iter().find(|answered| **answered != Answered::Changed)? {
+        Answered::Given => Some(Ok(())),
+        Answered::Failed(why) => Some(Err(format!("the claim failed: {why}"))),
+        _ => Some(Err(
+            "the deploy did not wake it: the claim waited out its hold, answered with nothing".into()
+        )),
+    }
+}
+
 #[given("a server is connected and waiting for work")]
 async fn a_server_waiting_for_work(world: &mut Weft) {
-    // Told to wait a minute between claims answered at once, the server can only start a deploy in time if
-    // its claim is held and answered as the deploy is asked for.
+    // Told to wait a minute between claims answered at once, the server is not there to be given a deploy unless its
+    // claim is held and answered as the deploy is asked for.
     world.server_poll = Some(Duration::from_secs(60));
+    let state = world.control_plane.as_deref().expect("the control plane is not running").clone();
+    let changes = state.changes.clone();
+    // The same control plane at an address of the server's own, where its claims are noted.
+    let claims = Claims::default();
+    let noting = weft_control_plane::router(state)
+        .layer(from_fn(crate::answers::held))
+        .layer(from_fn_with_state(claims.clone(), note));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let noted_at = format!("http://{}", listener.local_addr().unwrap());
+    let serving = tokio::spawn(async move { axum::serve(listener, noting).await });
+    let api = world.api.replace(noted_at);
     connect(world).await;
+    world.api = api;
+    world.agent_data.as_mut().expect("no server is connected").hold(serving.abort_handle());
     run(world);
-    let changes = world.control_plane.as_ref().expect("the control plane is not running").changes.clone();
-    // The turn before its claim takes seconds on a busy machine (`turns.rs`).
-    let deadline = Instant::now() + super::https::ANSWERED_WITHIN;
-    while changes.held(&TeamId::first()) == 0 {
-        assert!(Instant::now() < deadline, "the server's claim was never held");
+    world.running.as_mut().expect("no server is running").claims = claims.clone();
+    // The turn before its claim takes seconds on a busy machine (`turns.rs`). Its claim for background jobs is held too.
+    let deadline = Instant::now() + ANSWERED_WITHIN;
+    while !claims.one_waits() || changes.held(&TeamId::first()) == 0 {
+        assert!(Instant::now() < deadline, "the server's claim was never held: {:?}", claims.noted());
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
 }
 
-#[then(expr = "within {int} seconds the router serves {string} at {string}")]
-async fn within_seconds_the_router_serves(
-    world: &mut Weft,
-    seconds: u64,
-    body: String,
-    host_and_path: String,
-) {
-    let deadline = Instant::now() + Duration::from_secs(seconds);
+#[then("the server is given the deploy in the claim it was waiting in")]
+async fn given_the_deploy_as_it_waited(world: &mut Weft) {
+    let claims = &world.running.as_ref().expect("no server is running").claims;
+    let asked_by = claims.noted().1.len();
+    let deadline = Instant::now() + ANSWERED_WITHIN;
     loop {
+        let last = Instant::now() >= deadline;
+        let noted = claims.noted().clone();
+        let (before, since) = noted.1.split_at(asked_by);
+        if let Some(given) = given_to_the_one_waiting(before, since) {
+            given.unwrap_or_else(|why| panic!("{why}; {} claims, answered {:?}", noted.0, noted.1));
+            return;
+        }
+        assert!(!last, "the server was never given the deploy: {} claims, answered {:?}", noted.0, noted.1);
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
+#[then(expr = "the router comes to serve {string} at {string}")]
+async fn the_router_comes_to_serve(world: &mut Weft, body: String, host_and_path: String) {
+    let deadline = Instant::now() + ANSWERED_WITHIN;
+    loop {
+        let last = Instant::now() >= deadline;
         let (status, text) = through_the_router(world, &host_and_path).await;
         if status == 200 && text.contains(&body) {
             return;
         }
-        assert!(Instant::now() < deadline, "after {seconds} s the router answered {status}: {text}");
+        assert!(!last, "after {ANSWERED_WITHIN:?} the router still answered {status}: {text}");
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
 }
+
+#[cfg(test)]
+#[path = "held_tests.rs"]
+mod tests;

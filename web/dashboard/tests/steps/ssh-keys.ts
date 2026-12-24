@@ -46,8 +46,7 @@ async function fillIn(page: Page, host: string, port: string, label: string) {
   const box = form.getByRole("checkbox", { name: label, exact: true });
   await expect(box).not.toBeChecked();
   await expect(box).toHaveAccessibleDescription(
-    "Nothing routine needs it: builds, deploys and sleep go through the server's agent. " +
-      "For now Weft holds it either way, until you revoke it.",
+    "Left off, Weft gives the key up once the server's agent has called in. Nothing routine needs it.",
   );
   return box;
 }
@@ -136,6 +135,26 @@ When("I install Weft on that server with the password {string}", async ({ page }
 Then("that server says {string}", async ({ page }, words: string) => {
   await expect(row(page, keyedServer()).getByText(words)).toBeVisible();
 });
+
+// Nothing here can be installed over SSH, so the API's answer to one that worked is played.
+When("I install Weft on that server over SSH, and it works", async ({ page }) => {
+  const { id } = thatServer();
+  keyed = id;
+  const json = { id, system: "Ubuntu 24.04", arch: "x86_64", log: "Weft is installed", keeps_ssh_key: false };
+  await page.route(`**/v1/servers/${id}/install`, async (route) => route.fulfill({ json }), { times: 1 });
+  await row(page, id)
+    .getByRole("button", { name: `Install over SSH on ${id}` })
+    .click();
+});
+
+Then(
+  "that server's command {string} is set as code, with no backticks around it",
+  async ({ page }, command: string) => {
+    const here = row(page, keyedServer());
+    await expect(here.locator("code").filter({ hasText: `${command} ${keyedServer()}` })).toBeVisible();
+    await expect(here).not.toContainText("`");
+  },
+);
 
 Then("that server does not say {string}", async ({ page }, words: string) => {
   await expect(row(page, keyedServer())).not.toContainText(words);

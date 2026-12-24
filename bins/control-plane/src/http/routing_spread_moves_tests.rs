@@ -201,6 +201,42 @@ async fn each_end_of_a_move_and_the_spread_name_each_other_from_the_booking_unti
     }
 }
 
+/// The servers `table` says shop's production may call from.
+fn callers(table: &RoutingTable) -> BTreeSet<String> {
+    let calls = table.calls.as_ref().unwrap();
+    let shop = calls.apps.iter().find(|app| app.revision == "rev_shop").unwrap();
+    shop.server.iter().chain(&shop.also_on).cloned().collect()
+}
+
+#[tokio::test]
+async fn every_table_says_shop_may_call_from_its_home_its_spread_and_both_ends_of_its_move() {
+    let shop = shop().await;
+    let all = shop.every_step(&LED_ONCE_IT_RUNS).await;
+    let last = all.len() - 1;
+    for (i, (step, tables)) in all.iter().enumerate() {
+        let on = [(OLD, i < last), (NEW, i > 0), (SPREAD, true)];
+        let expected: BTreeSet<String> = on.iter().filter(|(_, on)| *on).map(|(n, _)| named(*n)).collect();
+        for (n, table) in tables {
+            assert_eq!(callers(table), expected, "{n}, {step}");
+            assert!(lists(table, SPREAD), "{n}, {step}");
+        }
+    }
+    let unasked = table_for(&shop.plane.state, &shop.team, None).await.ok().unwrap();
+    assert_eq!(callers(&unasked), BTreeSet::from([named(NEW), named(SPREAD)]), "one no server asks for");
+    let (servers, on) = (&shop.plane.state.servers, id(&named(SPREAD)));
+    for (event, gone) in [(SpreadEvent::End, false), (SpreadEvent::Gone, true)] {
+        assert!(servers.advance_spread(&shop.app.project, &on, event).await.unwrap());
+        servers.names_left(&shop.app.project, &on, shop.plane.clock.now()).await.unwrap();
+        for (n, table) in shop.tables().await {
+            assert_eq!(
+                (callers(&table).contains(&named(SPREAD)), lists(&table, SPREAD)),
+                (!gone, !gone),
+                "{n}"
+            );
+        }
+    }
+}
+
 #[tokio::test]
 async fn a_cancelled_move_leaves_every_table_as_it_was() {
     for steps in 0..2 {

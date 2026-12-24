@@ -4,7 +4,8 @@
 // freezes) or sleeps until the next visit (decision 0097), a warning when its app keeps files on its server's disk
 // (decision 0082), which one production serves, and the address of each one an address serves. All else there is to
 // read of one is under the one line it has to open (`deployment-details.tsx`). Promote a ready one to production, or
-// roll production back, without rebuilding while its server has its build.
+// roll production back, without rebuilding while its server has its build. The row a preview's address is on removes
+// the preview (`remove-preview.tsx`); what went with it stays in the list, and says who removed it (decision 0258).
 // Moving production carries `data-agent-confirm`, so a browser agent leaves it to a person (decision 0042). "Deploy a
 // branch" opens its form above the list (most deploys come from a push or `weft deploy`). The list is read again
 // every two seconds while a build is running, and every half minute while an app is idle or waking; one that cannot be
@@ -12,7 +13,7 @@
 
 import { call, type Deployment, type Project } from "@weft/sdk";
 import { Badge, Button, Card, Notice, Words } from "@weft/ui";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 
 import { APP_STATUS, appNote, movingOver, runsOn } from "./app-words.ts";
 import { CommitOnRow } from "./commit-on-row.tsx";
@@ -21,6 +22,8 @@ import { later } from "./later.tsx";
 import { LiveUrl } from "./live-url.tsx";
 import { Coming, isOld, Old, useUnanswered } from "./old-answer.tsx";
 import { PrivateAddress } from "./private-address.tsx";
+import { RemovedLine, RemovePreview, useRemovePreview } from "./remove-preview.tsx";
+import { isRemoved } from "./removed.ts";
 import { Reveal } from "./reveal.tsx";
 import { servesAt } from "./serves-at.ts";
 import { ToServers } from "./to-servers.tsx";
@@ -41,6 +44,7 @@ const STATUS: Record<Deployment["status"], { word: string; dot: string; text: st
   skipped: { word: "Skipped", dot: "bg-muted-foreground", text: "text-muted-foreground" },
 };
 
+const REMOVED = { word: "Removed", dot: "bg-muted-foreground", text: "text-muted-foreground" };
 const WAITING = { word: "Waiting for a server", dot: "bg-busy", text: "text-busy" };
 
 /** How the build went, as a dot and a word: quiet when it is ready, loud when it is not. A ready one says what its app
@@ -48,7 +52,8 @@ const WAITING = { word: "Waiting for a server", dot: "bg-busy", text: "text-busy
 function Status({ deployment }: { deployment: Deployment }) {
   const waiting = deployment.status === "building" && deployment.waits;
   const app = deployment.status === "ready" ? deployment.app : undefined;
-  const { word, dot, text } = waiting ? WAITING : app ? APP_STATUS[app.state] : STATUS[deployment.status];
+  const built = waiting ? WAITING : app ? APP_STATUS[app.state] : STATUS[deployment.status];
+  const { word, dot, text } = isRemoved(deployment) ? REMOVED : built;
   return (
     <span className={`inline-flex items-center gap-1.5 text-xs font-medium ${text}`}>
       <span aria-hidden="true" className={`size-2 rounded-full ${dot}`} />
@@ -81,10 +86,15 @@ interface RowProps {
     readonly confirm: string;
     readonly act: () => Promise<void>;
   };
+  /** What removes the preview, on the row that shows its address. */
+  readonly remove?: ReactNode;
 }
 
-function Row({ name, deployment, oldSince, address, isPrivate, openAtFirst = false, over, jobs, move }: RowProps) {
-  const building = deployment.status === "building";
+function Row({ name, deployment, oldSince, address, isPrivate, openAtFirst = false, over, jobs, ...acts }: RowProps) {
+  const { move, remove } = acts;
+  // Of one that was removed nothing runs, waits or keeps files any more: its row says who removed it.
+  const removed = isRemoved(deployment);
+  const building = deployment.status === "building" && !removed;
   const [open, setOpen] = useState(openAtFirst);
   return (
     <li className="grid min-w-0 grid-cols-1 gap-2 overflow-hidden px-4 py-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-start sm:gap-4">
@@ -100,6 +110,7 @@ function Row({ name, deployment, oldSince, address, isPrivate, openAtFirst = fal
           </time>
         </p>
         <CommitOnRow deployment={deployment} />
+        {removed ? <RemovedLine deployment={deployment} /> : null}
         {address && isPrivate ? <PrivateAddress url={address} /> : null}
         {address && !isPrivate ? (
           <LiveUrl
@@ -108,7 +119,7 @@ function Row({ name, deployment, oldSince, address, isPrivate, openAtFirst = fal
             label={deployment.production ? `${deployment.branch} production` : deployment.branch}
           />
         ) : null}
-        {deployment.status === "ready" && deployment.app && appNote(deployment.app) ? (
+        {deployment.status === "ready" && !removed && deployment.app && appNote(deployment.app) ? (
           <p className="text-sm text-muted-foreground">{appNote(deployment.app)}</p>
         ) : null}
         {deployment.runs_on && runsOn(deployment.runs_on) ? (
@@ -138,7 +149,7 @@ function Row({ name, deployment, oldSince, address, isPrivate, openAtFirst = fal
           <DeployRunTimeline name={name} deployment={deployment} oldSince={oldSince} onOpenLogs={() => setOpen(true)} />
         ) : null}
         {/* Above the line: what opens under it would push the warning off the screen. */}
-        {deployment.disk_writes ? <DiskWarning writes={deployment.disk_writes} /> : null}
+        {deployment.disk_writes && !removed ? <DiskWarning writes={deployment.disk_writes} /> : null}
         <DeploymentDetails
           name={name}
           deployment={deployment}
@@ -149,11 +160,14 @@ function Row({ name, deployment, oldSince, address, isPrivate, openAtFirst = fal
         />
         {deployment.warnings?.length ? <ConfigWarnings warnings={deployment.warnings} /> : null}
       </div>
-      {move ? (
-        <div className="sm:pt-0.5">
-          <Button size="sm" onClick={move.act} data-agent-confirm={move.confirm} aria-label={move.names}>
-            {move.label}
-          </Button>
+      {move || remove ? (
+        <div className="flex flex-wrap items-center gap-2 sm:pt-0.5">
+          {move ? (
+            <Button size="sm" onClick={move.act} data-agent-confirm={move.confirm} aria-label={move.names}>
+              {move.label}
+            </Button>
+          ) : null}
+          {remove}
         </div>
       ) : null}
     </li>
@@ -211,11 +225,18 @@ export function Deployments({ project, onProductionMoved }: { project: Project; 
       const back = act(() => call("projects.rollback", { name }));
       return { label: "Roll back", names: "Roll back", confirm: ROLLS_BACK, act: back };
     }
-    if (deployment.status !== "ready") return undefined;
+    if (deployment.status !== "ready" || isRemoved(deployment)) return undefined;
     const promote = () => call("deployments.promote", { name, id: deployment.id });
     const which = [deployment.branch, deployment.commit?.slice(0, 7), deployment.id].filter(Boolean).join(" ");
     return { label: "Promote", names: `Promote ${which}`, confirm: MOVES_PRODUCTION, act: act(promote) };
   };
+
+  const removal = useRemovePreview(name, reload);
+  // Production's row has production's address, and the production branch has no preview to remove.
+  const removeFrom = ({ id, branch, production }: Deployment) =>
+    addresses.has(id) && !production && branch !== project.production_branch ? (
+      <RemovePreview branch={branch} ask={removal.ask} />
+    ) : undefined;
 
   const autoDeployOff = project.auto_deploy === false;
   const heading = (
@@ -290,10 +311,12 @@ export function Deployments({ project, onProductionMoved }: { project: Project; 
               }
               jobs={deployment.production ? jobPaths : undefined}
               move={moveFrom(deployment)}
+              remove={removeFrom(deployment)}
             />
           ))}
         </ul>
       ) : null}
+      {removal.dialog}
     </section>
   );
 }

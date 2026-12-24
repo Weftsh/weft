@@ -97,7 +97,8 @@ pub struct ConnectServer {
     /// The SSH port [default: 22].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub port: Option<String>,
-    /// Whether Weft keeps its SSH key to the server [default: true].
+    /// Whether Weft keeps its SSH key to the server [default: false]: without it, Weft takes the key off again once the
+    /// server's agent has called in after the install.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub keep_key: Option<bool>,
 }
@@ -136,6 +137,10 @@ pub struct ServerInstalled {
     pub warnings: Vec<String>,
     /// What the install script printed.
     pub log: String,
+    /// Whether Weft keeps its SSH key to the server. When it does not, it gives the key up once the server's agent has
+    /// called in, within about a minute.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub keeps_ssh_key: Option<bool>,
 }
 
 /// The key of the team's bucket, which a server that leaves was handed and Weft cannot take back (decision 0063): the

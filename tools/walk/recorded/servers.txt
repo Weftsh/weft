@@ -238,8 +238,8 @@ $   (as sv-kai)
 -> ok       a team's app is placed on its own server, served there, and nowhere else
 
 == on a server whose kernel has no IPv6, apps still run each in a container
-apps run in containers, each held to its limits
-builds run in containers, each command held to its limits
+apps run in containers, each held to its limits engine="runc"
+builds run in containers, each command held to its limits engine="runc"
 -> ok       on a server whose kernel has no IPv6, apps still run each in a container
 
 == diagnose says what it finds of a server, and what it could not ask over SSH

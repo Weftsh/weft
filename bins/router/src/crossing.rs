@@ -1,7 +1,7 @@
 //! A call to an app on another of the team's servers (decision 0167). The router behind the app that called sends it
 //! on over the channel between routers (`hop`), naming the revision that called; the router of the server the called
 //! app runs on takes the channel only from the routers its table lists, each by its key, believes the revision only
-//! from the server that runs it, and decides the call again from its own table, as if the app had called it there.
+//! from a server that runs it, and decides the call again from its own table, as if the app had called it there.
 //! A call crosses once: one that came over the channel and does not find its app on this server goes no further.
 
 use std::collections::BTreeSet;
@@ -13,7 +13,7 @@ use axum::http::{HeaderValue, StatusCode};
 use axum::response::Response;
 use rustls::pki_types::CertificateDer;
 use weft_adapter_crypto::ed25519_spki;
-use weft_contracts::{CallServer, Calls};
+use weft_contracts::{CallServer, Calls, InternalApp};
 
 use crate::calls::{Caller, Decided};
 use crate::hop::peer_key;
@@ -119,10 +119,11 @@ pub(crate) fn from(
     Some(Hopped { server, address })
 }
 
-/// Whether the app running `revision` runs on `server`, by this router's table: the channel is believed about which
-/// app called only from the server that runs it.
+/// Whether the app running `revision` may call from `server`, by this router's table: the channel is believed about
+/// which app called only from the server it is placed on and those it spreads to or moves between.
 pub(crate) fn runs_on(calls: &Calls, revision: &str, server: &str) -> bool {
-    calls.apps.iter().any(|app| app.revision == revision && app.server.as_deref() == Some(server))
+    let on = |app: &InternalApp| app.server.iter().chain(&app.also_on).any(|on| on == server);
+    calls.apps.iter().any(|app| app.revision == revision && on(app))
 }
 
 /// The revision a request over the channel says called, taken off it so no app is ever sent it.

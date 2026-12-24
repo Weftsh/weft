@@ -4,8 +4,8 @@
 use std::io::BufRead;
 
 use weft_contracts::{
-    ApiError, ConnectServer, InstallServer, KeyRevoked, KeyRotated, LabelServer, ServerDrained,
-    ServerUndrained,
+    ApiError, ConnectServer, InstallServer, KeyRevoked, KeyRotated, LabelServer, ServerConnected,
+    ServerDrained, ServerInstalled, ServerUndrained,
 };
 
 use crate::args::ServersCommand;
@@ -36,7 +36,7 @@ pub(crate) fn execute(
         }
         ServersCommand::Connect { host, user, port, keep_key } => {
             let asked = ConnectServer { host, user, port, keep_key: keep_key.then_some(true) };
-            client.post("/v1/servers", &asked).map(Done::ServerConnected)
+            client.post("/v1/servers", &asked).map(|made| Done::ServerConnected(made, keep_key))
         }
         ServersCommand::InstallScript { id } => {
             client.get(&path(&id, "install-script")).map(Done::InstallScript)
@@ -68,6 +68,50 @@ pub(crate) fn execute(
             .put(&path(&id, "labels"), &LabelServer { labels })
             .map(|server| Done::Servers(vec![server], now_millis())),
     }
+}
+
+/// What connecting a server did and what comes next, and whether the key made for it is `kept` after the install.
+pub(crate) fn connected(server: &ServerConnected, kept: bool) -> String {
+    let id = &server.id;
+    let key = if kept {
+        keeps_key(id)
+    } else {
+        format!(
+            "Weft takes its key off {id} again once the server's agent has called in: `--keep-key` keeps it."
+        )
+    };
+    format!(
+        "Connected {id} ({}). Weft made it a key of its own; add the public half to the server:\n  {}\n{key}\n\
+         Then install Weft on it. Weft checks the server over SSH first, and installs nothing on one that \
+         cannot run it:\n  {}",
+        server.ssh, server.add_key, server.install
+    )
+}
+
+fn keeps_key(id: &str) -> String {
+    format!("Weft keeps its SSH key to {id}. `weft servers revoke-key {id}` takes it off.")
+}
+
+/// What an install did, and what becomes of Weft's key, where the control plane says so.
+pub(crate) fn installed_on(installed: &ServerInstalled) -> String {
+    let id = &installed.id;
+    let mut lines = vec![format!(
+        "Installed Weft on {id} ({}, {}). Its agent dials out to the control plane, and the server shows as \
+         online in `weft servers list` within seconds.",
+        installed.system, installed.arch
+    )];
+    lines.extend(installed.keeps_ssh_key.map(|kept| {
+        if kept {
+            return keeps_key(id);
+        }
+        format!(
+            "Weft gives up its SSH key to {id} once the server's agent has called in, within about a minute. To give \
+             Weft a new one later: `weft servers rotate-key {id}`."
+        )
+    }));
+    lines.extend(installed.warnings.iter().map(|w| format!("Warning: {w}")));
+    lines.extend(installed.log.lines().map(|line| format!("  | {line}")));
+    lines.join("\n")
 }
 
 /// What a drain began, in words: the move, then each custom domain's record to change by hand, last, so each copies

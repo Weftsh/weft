@@ -49,6 +49,7 @@ fn found_the_value(world: &mut Weft, name: String) {
 async fn nothing_is_published(world: &mut Weft, name: String) {
     let at = name_server(world);
     let mut values = weft_adapter_nameserver::ask_txt(at, &name).await.unwrap();
+    // ast-grep-ignore: test-wait-counted-in-looks -- limited by looks, not by a time: #924.
     for _ in 0..100 {
         if values.is_empty() {
             break;

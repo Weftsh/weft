@@ -20,9 +20,9 @@ pub struct Calls {
     pub networks: Vec<CallNetwork>,
     /// Every app of the projects in a network, wherever it runs.
     pub apps: Vec<InternalApp>,
-    /// The team's servers those apps run on, and both ends of a move of one until it is over, each with the address a call from another server reaches its router at
-    /// and the key that router must prove itself with; a server whose agent has said neither is left out, and a call
-    /// from another server reaches none of its apps.
+    /// The team's servers those apps run on or may call from (`InternalApp::also_on`), each with the address a call
+    /// from another server reaches its router at and the key that router must prove itself with; a server whose agent
+    /// has said neither is left out, and a call from another server reaches none of its apps.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub servers: Vec<CallServer>,
 }
@@ -87,6 +87,11 @@ pub struct InternalApp {
     /// The team's server it runs on; absent while it is placed on none, when the server asking runs it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub server: Option<String>,
+    /// The other servers it may call from, each believed about it as `server` is: those its production spreads to
+    /// (decision 0178), and both ends of a move of it until that is over (`specs/tla/SpreadCallers.tla`). A router from
+    /// before this reads past it, and believes `server` alone.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub also_on: Vec<String>,
     /// The name a call to it is served at, its route's host on the server it runs on; absent for a build of the
     /// production branch that production does not serve, which calls but is never called.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -114,3 +119,7 @@ pub struct CallerPort {
     /// The revision whose processes call through it.
     pub revision: String,
 }
+
+#[cfg(test)]
+#[path = "agent_calls_tests.rs"]
+mod tests;
