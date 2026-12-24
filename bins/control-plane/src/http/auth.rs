@@ -66,7 +66,7 @@ pub(super) async fn require_token<S: Stores>(
 /// `auth.whoami`'s path.
 const WHO_AM_I: &str = "/v1/me";
 
-/// Clears the mark of the browser's sign-in where `refused` tells it that its session is over (decision 0258). A read
+/// Clears the mark of the browser's sign-in where `refused` tells it that its session is over (decision 0259). A read
 /// alone does: a form on another site may send anything else to that path, and comes without the session's cookie.
 fn with_no_mark_left(request: &Request, mut refused: Response, public_url: &str) -> Response {
     let asked = request.method() == Method::GET && request.uri().path() == WHO_AM_I;

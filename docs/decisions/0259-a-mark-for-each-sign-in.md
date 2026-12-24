@@ -1,4 +1,4 @@
-# 0258: A browser is given a mark for each sign-in, and keeps answers under it alone
+# 0259: A browser is given a mark for each sign-in, and keeps answers under it alone
 
 Date: 2026-12-24. Status: accepted. Issue #413, of epic #398. It adds to 0013 and 0042.
 

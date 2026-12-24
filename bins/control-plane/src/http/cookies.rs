@@ -11,7 +11,7 @@ use weft_ports::Tokens;
 pub(super) const SESSION: &str = "weft_session";
 /// The OAuth `state` and where to go after, while GitHub has the browser.
 pub(super) const OAUTH: &str = "weft_oauth";
-/// Tells the dashboard's scripts one sign-in from another, and is read by nothing here (decision 0258).
+/// Tells the dashboard's scripts one sign-in from another, and is read by nothing here (decision 0259).
 const MARK: &str = "weft_mark";
 
 fn https(public_url: &str) -> bool {

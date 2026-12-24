@@ -1,4 +1,4 @@
-//! The mark of a browser's sign-in (decision 0258), held to what `specs/tla/KeptAnswers.tla` asks of the control plane:
+//! The mark of a browser's sign-in (decision 0259), held to what `specs/tla/KeptAnswers.tla` asks of the control plane:
 //! its `SignIn`, `SignOut`, `Answer` and `Refused`. And tried as an attacker would, who has the mark and wants in.
 
 use std::collections::{BTreeMap, BTreeSet};
