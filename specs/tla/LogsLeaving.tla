@@ -1,13 +1,18 @@
 ---------------------------- MODULE LogsLeaving ----------------------------
 (***************************************************************************)
-(* The control plane's own log lines on their way to PostHog (decision    *)
-(* 0262; bins/control-plane/src/posthog_logs.rs): requests on many threads *)
-(* put lines in one buffer, which never waits, and one loop takes them out *)
-(* in batches, each tried once.                                            *)
+(* Log lines on their way to PostHog (decision 0262): requests on many     *)
+(* threads put lines in one buffer, which never waits, and one loop takes  *)
+(* them out in batches, each tried once. The control plane has two such    *)
+(* buffers, which share nothing, each with a loop and a count of its own;  *)
+(* this is the model of either:                                            *)
+(*   its own lines           bins/control-plane/src/posthog_logs.rs;       *)
+(*   the lines from servers  bins/control-plane/src/server_lines.rs.       *)
 (*                                                                         *)
 (* A line that finds the buffer full is dropped, and counted in a second   *)
-(* step, by the request's own thread. A batch PostHog does not take, in    *)
-(* time or at all, is dropped and counted by the loop. The loop says on    *)
+(* step, by the request's own thread. So is a line from a server that is   *)
+(* not let in though there may be room: its server is past its limit, or   *)
+(* no line could be made of what it sent. A batch PostHog does not take,   *)
+(* in time or at all, is dropped and counted by the loop. The loop says on *)
 (* standard error how many were dropped since it last said so, at most     *)
 (* once a minute. PostHog may answer, refuse or be silent for ever, and    *)
 (* the requests may stop at any moment.                                    *)
@@ -28,7 +33,7 @@ CONSTANTS
 VARIABLES
     written,    \* lines the requests have written
     waiting,    \* lines in the buffer
-    uncounted,  \* lines that found it full, their threads about to count them
+    uncounted,  \* lines that found it full or were not let in, their threads about to count them
     full,       \* the count those threads and the loop share
     sending,    \* lines in the batch on its way; 0 when there is none
     refused,    \* lines of batches not taken, not yet told
@@ -56,10 +61,18 @@ Write ==
        ELSE uncounted' = uncounted + 1 /\ UNCHANGED waiting
     /\ UNCHANGED <<full, sending, refused, taken, told, read, minute, ended>>
 
+\* A line that is not let in, whether or not there is room: past its server's limit, or not a line at all.
+NotLetIn ==
+    /\ written < MaxLines
+    /\ written' = written + 1
+    /\ uncounted' = uncounted + 1
+    /\ UNCHANGED <<waiting, full, sending, refused, taken, told, read, minute, ended>>
+
+\* A thread counts what it dropped: one line, or several of one call at once.
 Count ==
-    /\ uncounted > 0
-    /\ uncounted' = uncounted - 1
-    /\ full' = full + 1
+    /\ \E n \in 1..uncounted :
+        /\ uncounted' = uncounted - n
+        /\ full' = full + n
     /\ UNCHANGED <<written, waiting, sending, refused, taken, told, read, minute, ended>>
 
 \* The loop takes what waits, as much as goes in a batch or less, when no other batch is on its way.
@@ -127,7 +140,7 @@ Settled == waiting = 0 /\ uncounted = 0 /\ sending = 0 /\ taken + told = written
 
 Rest == Settled /\ UNCHANGED vars
 
-Next == Write \/ Count \/ Send \/ End \/ Tell \/ ReadCount \/ ClearCount \/ MinutePasses \/ Rest
+Next == Write \/ NotLetIn \/ Count \/ Send \/ End \/ Tell \/ ReadCount \/ ClearCount \/ MinutePasses \/ Rest
 
 Spec ==
     /\ Init

@@ -102,11 +102,9 @@ pub struct Parts<S: Stores> {
     pub(crate) webhook_sending: crate::hooks::Sending,
     /// What a hosted control plane holds back (decision 0088): nothing, self-hosted.
     pub abuse: crate::config::AbuseSettings,
-    /// When each caller, team and server may next call the API (decision 0184), and which callers' refusals of which
-    /// operations went into the activity log in the last minute (decision 0190).
+    /// When each caller, team and server may next call the API (decision 0184), which callers' refusals of which
+    /// operations went into the activity log in the last minute (decision 0190), and what else each had it do.
     pub(crate) counted: Arc<crate::api_limits::Counted>,
-    /// What each caller, team and visitor has had it do this minute, beside its calls (`crate::quotas`).
-    pub(crate) quotas: Arc<crate::quotas::Quotas>,
     /// Who sends requests that name no caller, by address, and what each may still ask.
     pub(crate) visitors: Arc<crate::visitors::Visitors>,
     /// Stripe and its settings, when the operator bills (decision 0087); `None` charges, asks for and refuses nothing.
@@ -141,6 +139,9 @@ pub struct Parts<S: Stores> {
     pub(crate) mailer: Option<Arc<dyn crate::alerts::SendMail>>,
     /// Where product analytics go (decision 0028); `None` sends nothing anywhere.
     pub(crate) analytics: Option<Arc<dyn crate::analytics::Capture>>,
+    /// Takes the lines servers send of Weft's own programs (decision 0262); `None` while the control plane does not send
+    /// its own.
+    pub server_lines: Option<Arc<crate::server_lines::ServerLines>>,
     /// Makes each connected server a key of its own (decision 0016).
     pub ssh_keys: Arc<dyn SshKeys>,
     /// Runs commands on connected servers over SSH, to install Weft on them.
@@ -237,7 +238,6 @@ impl<S: Stores> AppState<S> {
             webhook_sending: crate::hooks::Sending::new(),
             abuse: config.abuse,
             counted: Arc::default(),
-            quotas: Arc::default(),
             visitors: Arc::default(),
             stripe: None,
             buckets: crate::buckets::Opener::s3(config.private_buckets),
@@ -255,6 +255,7 @@ impl<S: Stores> AppState<S> {
             app_pull_requests: None,
             mailer: None,
             analytics: None,
+            server_lines: None,
             ssh_keys: Arc::new(Ed25519SshKeys),
             shell: Shell::over_ssh(config.private_ssh),
             releases_url: config.releases_url.clone(),
