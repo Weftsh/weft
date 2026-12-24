@@ -108,13 +108,15 @@ await step("promoted on the dashboard, a preview is said to be on its way, at 12
   equal((await at(live, "pl-page")).text, "page v1\n", "what production serves meanwhile");
   await answers(live, "pl-page", "page v2");
   equal((await at(live, "pl-page", "/greeting")).text, "in production\n", "the value production's own build of it runs with");
-  equal(await previewed(), itsOwn, "the preview at its own address, once promoted");
+  // The table that made it production's would have brought the preview's address along to this server.
+  equal((await quietly(() => live.visit(hostOf(preview.url), "/", { headers }))).status, 404, "the preview's address on production's server");
   // The page reads again by itself: nobody reloads it.
   // Read in the moment before the server says what its app does, it says "Ready" and is not read again.
   let last;
   await until("the page to say that production is the preview's build", async () => /^(Running|Ready) Production next$/.test((last = await says(0))), { timeout: 30_000 })
     .catch((error) => { throw new Error(`${error.message}; its first row says: ${last}`); });
   await shot(page, "places-promoted-375");
+  equal(await previewed(), itsOwn, "the preview at its own address, once promoted");
   equal(page.met, [], "errors in their browser");
   await page.context().close();
 }, { timeout: 200_000 });
