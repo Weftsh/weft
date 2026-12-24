@@ -55,7 +55,7 @@ its own section, and no other change writes here: [decision 0110](docs/decisions
   shows progress only once you press install. That progress, or why the install failed, is still there when you come
   back from another page (#815, #860).
 - When you connect a server you can say that Weft keeps its SSH key after the install, and the server's row says when
-  it does (#774).
+  it does. For now Weft holds the key either way, until you revoke it (#774).
 - Every button, folded line and link is at least 24 pixels tall, so it is easier to hit with a thumb (#774, #915).
 - For voice control and screen readers, buttons are named by the words they show also while they work: Diagnose, Stop
   draining and Rotate key on a server's row, Make a server, every Save, and the one that changes where a service's
