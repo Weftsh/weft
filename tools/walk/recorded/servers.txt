@@ -1,0 +1,395 @@
+# A team's own servers
+
+== a server is connected by its address, and its install script, printed twice, differs in its key alone
+$ weft --json servers connect 127.0.0.2 --user deploy --port 2222
+$   (as sv-kai)
+  {
+   "id": "srv_<id>",
+   "ssh": "deploy@127.0.0.2:<port>",
+   "public_key": "ssh-ed25519 <key> weft@srv_<id>",
+   "add_key": "ssh -p 2222 deploy@127.0.0.2 \"mkdir -p ~/.ssh && echo 'ssh-ed25519 <key> weft@srv_<id>' >> ~/.ssh/authorized_keys\"",
+   "install": "weft servers install srv_<id>"
+  }
+  = 0
+$ weft servers install-script srv_<id>
+$   (as sv-kai)
+  (in short) a script of over a hundred lines that sets
+  WEFT_CONTROL_PLANE=http://127.0.0.1:4700
+  WEFT_SERVER_ID=srv_<id>
+  WEFT_AGENT_TOKEN=wse1.<key>
+  WEFT_DATA_DIR=/var/lib/weft
+  WEFT_RUNTIME_SOCKET=/run/weft-runtime/socket
+  WEFT_DATA_DIR=/var/lib/weft
+  WEFT_ROUTER_LISTEN=0.0.0.0:$http_port
+  WEFT_ROUTER_TLS_LISTEN=0.0.0.0:$https_port
+  = 0
+$ weft servers install-script srv_<id>
+$   (as sv-kai)
+  (in short) a script of over a hundred lines that sets
+  WEFT_CONTROL_PLANE=http://127.0.0.1:4700
+  WEFT_SERVER_ID=srv_<id>
+  WEFT_AGENT_TOKEN=wse1.<key>
+  WEFT_DATA_DIR=/var/lib/weft
+  WEFT_RUNTIME_SOCKET=/run/weft-runtime/socket
+  WEFT_DATA_DIR=/var/lib/weft
+  WEFT_ROUTER_LISTEN=0.0.0.0:$http_port
+  WEFT_ROUTER_TLS_LISTEN=0.0.0.0:$https_port
+  = 0
+-> ok       a server is connected by its address, and its install script, printed twice, differs in its key alone
+
+== the server comes online with its own key, and a key opens nothing for another server or with a letter changed
+$ weft servers list
+$   (as sv-kai)
+  ID                    AGENT  STATUS  LAST SEEN  ADDRESS    MEMORY     HOST
+  srv_<id>  0.0.0  online  <ago>  127.0.0.2  0/8192 MB  deploy@127.0.0.2
+      room for 16 more productions or 32 more projects' previews; hygiene attention: SSH passwords on, unattended-upgrades inactive (patch status and firewall not known)
+      Weft holds an SSH key and keeps it: `weft servers revoke-key srv_<id>` takes it off
+  = 0
+online: online, 8192 MB, address 127.0.0.2
+> GET http://127.0.0.1:4700/v1/agent/routes?server=srv_<id>
+>   (as an agent)
+>   authorization: Bearer <the token of an agent>
+>   x-weft-server: srv_<id>
+< 401
+<   cache-control: no-store
+<   content-type: application/json
+<   x-content-type-options: nosniff
+  {
+   "code": "unauthorized",
+   "message": "an install key works only on a call signed with the key pair the agent makes (decision 0181): this agent signs nothing, so it is older than the control plane. Install the server again with this control plane's release"
+  }
+its routes with its key: 401
+> GET http://127.0.0.1:4700/v1/agent/routes?server=srv_<id>
+>   (as an agent)
+>   authorization: Bearer <the token of an agent>
+>   x-weft-server: srv_<id>
+< 401
+<   cache-control: no-store
+<   content-type: application/json
+<   x-content-type-options: nosniff
+  {
+   "code": "unauthorized",
+   "message": "send `Authorization: Bearer <key>` with the server's key from its install script, or the operator's WEFT_AGENT_TOKEN"
+  }
+> GET http://127.0.0.1:4700/v1/agent/routes?server=srv_a
+>   (as an agent)
+>   authorization: Bearer <the token of an agent>
+>   x-weft-server: srv_a
+< 401
+<   cache-control: no-store
+<   content-type: application/json
+<   x-content-type-options: nosniff
+  {
+   "code": "unauthorized",
+   "message": "an install key works only on a call signed with the key pair the agent makes (decision 0181): this agent signs nothing, so it is older than the control plane. Install the server again with this control plane's release"
+  }
+-> ok       the server comes online with its own key, and a key opens nothing for another server or with a letter changed
+
+== labels say what a server takes; one that is neither is refused
+$ weft servers label srv_<id> production,preview
+$   (as sv-kai)
+  error: `production` is not a server label: a server takes prod, preview and build apps, or some of them
+  = 3
+$ weft servers label srv_<id> prod,preview
+$   (as sv-kai)
+  ID                    AGENT  STATUS  LAST SEEN  ADDRESS    MEMORY     HOST
+  srv_<id>  0.0.0  online  <ago>  127.0.0.2  0/8192 MB  deploy@127.0.0.2
+      room for 16 more productions or 32 more projects' previews; hygiene attention: SSH passwords on, unattended-upgrades inactive (patch status and firewall not known); takes preview, prod
+      Weft holds an SSH key and keeps it: `weft servers revoke-key srv_<id>` takes it off
+  = 0
+$ weft servers label srv_<id> nonsense
+$   (as sv-kai)
+  error: `nonsense` is not a server label: a server takes prod, preview and build apps, or some of them
+  = 3
+labels: ["preview","prod"]
+-> ok       labels say what a server takes; one that is neither is refused
+
+== a team's app is placed on its own server, served there, and nowhere else
+$ weft projects create roam --repo acme/roam
+$   (as sv-kai)
+  Created roam
+    repo    acme/roam
+    root    (the repository's root)
+    branch  main
+    url     https://roam-<scope>.weft.localhost
+    previews  on
+    auto-deploy  on
+    worker-only  off
+    freeze  previews after 15 idle minutes (default); production stays on (default)
+    build   (the repository's or its framework's)
+  = 0
+$ weft --json deploy roam
+$   (as sv-kai)
+  {
+   "id": "rev_<id>",
+   "branch": "main",
+   "status": "building",
+   "production": false,
+   "url": "https://main--roam-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy main",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+$ weft --json projects get roam
+$   (as sv-kai)
+  {
+   "id": "prj_<id>",
+   "name": "roam",
+   "repo": "acme/roam",
+   "production_branch": "main",
+   "branch_previews_enabled": true,
+   "auto_deploy": true,
+   "url": "https://roam-<scope>.weft.localhost",
+   "freeze": {
+    "previews": "default",
+    "production": "default",
+    "previews_after_minutes": 15,
+    "default_previews_after_minutes": 15
+   },
+   "created_at": <ms>,
+   "production": {
+    "id": "rev_<id>",
+    "branch": "main",
+    "commit": "<hash>",
+    "commit_title": "v1",
+    "status": "ready",
+    "running": {
+     "site": {
+      "kind": "server",
+      "command": "npm run start",
+      "framework": "node"
+     },
+     "toolchain": {
+      "node": "22.24.0"
+     }
+    },
+    "production": true,
+    "url": "https://roam-<scope>.weft.localhost",
+    "created_at": <ms>,
+    "timeline": {
+     "kind": "deploy",
+     "title": "Deploy main",
+     "steps": [
+      {
+       "id": "clone",
+       "name": "Clone",
+       "state": "complete"
+      },
+      {
+       "id": "build",
+       "name": "Build",
+       "state": "complete"
+      },
+      {
+       "id": "health",
+       "name": "Health check",
+       "state": "complete"
+      },
+      {
+       "id": "cutover",
+       "name": "Cutover",
+       "state": "complete"
+      }
+     ],
+     "started_at": <ms>,
+     "current_index": 3
+    }
+   }
+  }
+  = 0
+> GET http://roam-<scope>.weft.localhost/
+>   (to 127.0.0.2:8080)
+< 200
+  roam from home
+> GET http://roam-<scope>.weft.localhost/
+>   (to 127.0.0.1:8080)
+< 404
+<   content-type: text/plain; charset=utf-8
+  No app is deployed at roam-<scope>.weft.localhost.
+-> ok       a team's app is placed on its own server, served there, and nowhere else
+
+== on a server whose kernel has no IPv6, apps still run each in a container
+apps run in containers, each held to its limits
+builds run in containers, each command held to its limits
+-> ok       on a server whose kernel has no IPv6, apps still run each in a container
+
+== diagnose says what it finds of a server, and what it could not ask over SSH
+$ weft servers diagnose srv_<id>
+$   (as sv-kai)
+  srv_<id>: online
+  Its agent runs 0.0.0, and last called <ago>.
+  Takes prod and preview.
+  512 of 8192 MB set aside for its apps.
+  Runs roam (512 MB).
+  Builds are kept on each server's own disk: the team has connected no bucket.
+  Server Hygiene & Patch Status is attention: SSH passwords on, unattended-upgrades inactive (patch status and firewall not known).
+  Recent activity that names it, newest first:
+    <ago>  sv-kai  servers.label /v1/servers/srv_<id>/labels
+    <ago>  sv-kai  servers.install_script /v1/servers/srv_<id>/install-script
+    <ago>  sv-kai  servers.install_script /v1/servers/srv_<id>/install-script
+  For support, `weft --json servers diagnose srv_<id> > srv_<id>.json` saves all of it. Nothing in it is secret.
+  = 0
+-> ok       diagnose says what it finds of a server, and what it could not ask over SSH
+
+== the servers list tells each server's hygiene: its disk, memory, agent and key
+hygiene has {"checked_at":"number","standing":"string","unknown":["string"],"summary":"string","reboot_required":"boolean","unattended_upgrades":"string","ssh_password_auth":"boolean","agent_version":"string","target_version":"string","version_drift":"boolean","cve_summary":{"source":"string","findings":"number","note":"string"}}
+-> ok       the servers list tells each server's hygiene: its disk, memory, agent and key
+
+== a second server joins, the first is drained, and its app moves without missing a visitor
+$ weft --json servers connect 127.0.0.3 --user deploy --port 2222
+$   (as sv-kai)
+  {
+   "id": "srv_<id>",
+   "ssh": "deploy@127.0.0.3:<port>",
+   "public_key": "ssh-ed25519 <key> weft@srv_<id>",
+   "add_key": "ssh -p 2222 deploy@127.0.0.3 \"mkdir -p ~/.ssh && echo 'ssh-ed25519 <key> weft@srv_<id>' >> ~/.ssh/authorized_keys\"",
+   "install": "weft servers install srv_<id>"
+  }
+  = 0
+$ weft servers install-script srv_<id>
+$   (as sv-kai)
+  (in short) a script of over a hundred lines that sets
+  WEFT_CONTROL_PLANE=http://127.0.0.1:4700
+  WEFT_SERVER_ID=srv_<id>
+  WEFT_AGENT_TOKEN=wse1.<key>
+  WEFT_DATA_DIR=/var/lib/weft
+  WEFT_RUNTIME_SOCKET=/run/weft-runtime/socket
+  WEFT_DATA_DIR=/var/lib/weft
+  WEFT_ROUTER_LISTEN=0.0.0.0:$http_port
+  WEFT_ROUTER_TLS_LISTEN=0.0.0.0:$https_port
+  = 0
+$ weft servers drain srv_<id>
+$   (as sv-kai)
+  Moving roam from srv_<id> to srv_<id>.
+  = 0
+$ weft activity
+$   (as sv-kai)
+  <ago>  sv-kai: servers.drain /v1/servers/srv_<id>/drain
+  <ago>  sv-kai: moving roam's production from srv_<id> to srv_<id>
+           srv_<id> is draining
+  <ago>  sv-kai: servers.install_script /v1/servers/srv_<id>/install-script
+  <ago>  sv-kai: servers.connect /v1/servers
+  <ago>  sv-kai: deployments.create /v1/projects/roam/deployments
+  <ago>  sv-kai: projects.create /v1/projects
+  <ago>  sv-kai: servers.label /v1/servers/srv_<id>/labels
+  <ago>  sv-kai: servers.install_script /v1/servers/srv_<id>/install-script
+  <ago>  sv-kai: servers.install_script /v1/servers/srv_<id>/install-script
+  <ago>  sv-kai: servers.connect /v1/servers
+  <ago>  sv-kai: signed in with `weft login`: token tok_<id> works for 90 days
+  = 0
+$ weft servers undrain srv_<id>
+$   (as sv-kai)
+  srv_<id> takes apps again. The apps already moved off it stay moved.
+  = 0
+-> ok       a second server joins, the first is drained, and its app moves without missing a visitor
+
+== a server's key is changed over SSH, or by installing it again: the agent takes the new one and the old ones open nothing
+$ weft servers rotate-key srv_<id>
+$   (as sv-kai)
+  error: srv_<id>: could not reach the server over SSH: 127.0.0.2:<port>: Connection refused (os error 111)
+  = 7
+> GET http://127.0.0.1:4700/v1/agent/routes?server=srv_<id>
+>   (as someone with a copy of its own key, and not the key pair its calls are signed with)
+>   authorization: Bearer <the token of someone with a copy of its own key, and not the key pair its calls are signed with>
+>   x-weft-server: srv_<id>
+< 401
+<   cache-control: no-store
+<   content-type: application/json
+<   x-content-type-options: nosniff
+  {
+   "code": "unauthorized",
+   "message": "this call carries srv_<id>'s key unsigned: the key opens nothing without the key pair its agent made when it was installed. If this is the server's own agent and it lost its data folder, install the server again"
+  }
+> GET http://127.0.0.1:4700/v1/agent/routes?server=srv_<id>
+>   (as someone with a copy of the first install's key)
+>   authorization: Bearer <the token of someone with a copy of the first install's key>
+>   x-weft-server: srv_<id>
+< 401
+<   cache-control: no-store
+<   content-type: application/json
+<   x-content-type-options: nosniff
+  {
+   "code": "unauthorized",
+   "message": "an install key works only on a call signed with the key pair the agent makes (decision 0181): this agent signs nothing, so it is older than the control plane. Install the server again with this control plane's release"
+  }
+$ weft servers install-script srv_<id>
+$   (as sv-kai)
+  (in short) a script of over a hundred lines that sets
+  WEFT_CONTROL_PLANE=http://127.0.0.1:4700
+  WEFT_SERVER_ID=srv_<id>
+  WEFT_AGENT_TOKEN=wse1.<key>
+  WEFT_DATA_DIR=/var/lib/weft
+  WEFT_RUNTIME_SOCKET=/run/weft-runtime/socket
+  WEFT_DATA_DIR=/var/lib/weft
+  WEFT_ROUTER_LISTEN=0.0.0.0:$http_port
+  WEFT_ROUTER_TLS_LISTEN=0.0.0.0:$https_port
+  = 0
+installed again, its agent holds a key of its own again, the same as before: true
+> GET http://127.0.0.1:4700/v1/agent/routes?server=srv_<id>
+>   (as someone with a copy of its own key)
+>   authorization: Bearer <the token of someone with a copy of its own key>
+>   x-weft-server: srv_<id>
+< 401
+<   cache-control: no-store
+<   content-type: application/json
+<   x-content-type-options: nosniff
+  {
+   "code": "unauthorized",
+   "message": "this call carries srv_<id>'s key unsigned: the key opens nothing without the key pair its agent made when it was installed. If this is the server's own agent and it lost its data folder, install the server again"
+  }
+> GET http://127.0.0.1:4700/v1/agent/routes?server=srv_<id>
+>   (as someone with a copy of the second install's key)
+>   authorization: Bearer <the token of someone with a copy of the second install's key>
+>   x-weft-server: srv_<id>
+< 401
+<   cache-control: no-store
+<   content-type: application/json
+<   x-content-type-options: nosniff
+  {
+   "code": "unauthorized",
+   "message": "an install key works only on a call signed with the key pair the agent makes (decision 0181): this agent signs nothing, so it is older than the control plane. Install the server again with this control plane's release"
+  }
+-> ok       a server's key is changed over SSH, or by installing it again: the agent takes the new one and the old ones open nothing
+
+== edge mode: refused where a team has too few servers in a connected cloud
+$ weft edge
+$   (as sv-kai)
+  Edge mode is off: each app answers at its own server's address. Turn it on with `weft edge enable --cloud <provider>`: one permanent address for every app, starting with one online production server and adding automatic failover standby when a second joins.
+  = 0
+$ weft edge enable --cloud hetzner
+$   (as sv-kai)
+  error: hetzner is not connected: connect it with `weft clouds connect hetzner --region <region>`
+  = 5
+-> ok       edge mode: refused where a team has too few servers in a connected cloud
+
+== edge mode holding one address for every app, passed on by its holder
+-> not-here edge mode holding one address for every app, passed on by its holder: not run here: it takes the address on this machine's interface, by the helper an install puts in /usr/local/lib/weft, and routes of its own (docs/e2e.md, flow 74): changes to this machine, outside the walk's folder

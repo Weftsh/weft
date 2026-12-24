@@ -1,0 +1,483 @@
+# A control plane's limits, sign-up rules and the hosted plan
+
+== a control plane given a setting it cannot use says which and does not start
+$ weft-control-plane (WEFT_API_LIMIT=ten/60)
+$   (in /tmp/weft-e2e)
+  weft control plane 0.0.0 is starting
+  Error: WEFT_API_LIMIT `ten/60` is not requests in seconds, such as 1200/60, or `off`
+  = 1
+$ weft-control-plane (WEFT_TOKEN=short)
+$   (in /tmp/weft-e2e)
+  weft control plane 0.0.0 is starting
+  Error: WEFT_TOKEN must be at least 32 characters
+  = 1
+$ weft-control-plane (WEFT_LISTEN=somewhere)
+$   (in /tmp/weft-e2e)
+  weft control plane 0.0.0 is starting
+  Error: WEFT_LISTEN `somewhere` is not an address such as 127.0.0.1:4700
+  = 1
+$ weft-control-plane (WEFT_DATABASE_URL=mysql://127.0.0.1/weft)
+$   (in /tmp/weft-e2e)
+  weft control plane 0.0.0 is starting
+  Error: WEFT_DATABASE_URL must be a postgres:// URL, such as postgres://weft@127.0.0.1/weft
+  = 1
+$ weft-control-plane (WEFT_PUBLIC_URL=weft.example.com)
+$   (in /tmp/weft-e2e)
+  weft control plane 0.0.0 is starting
+  Error: WEFT_PUBLIC_URL must be an http:// or https:// URL, such as https://weft.example.com
+  = 1
+-> ok       a control plane given a setting it cannot use says which and does not start
+
+== closed to sign-up, someone nobody added is told so, and one the operator adds is let in
+> GET http://127.0.0.1:4790/v1/me
+>   (as li-ann)
+>   cookie: weft_session=<value>; weft_mark=<value>
+< 403
+<   cache-control: no-store
+<   content-type: application/json
+<   x-content-type-options: nosniff
+  {
+   "code": "forbidden",
+   "message": "signed in with GitHub as li-ann, who is not a member of a team yet: ask a member to add you with `weft members add li-ann`"
+  }
+$ weft members add li-ann
+$   (WEFT_API_URL=http://127.0.0.1:4790)
+  Added li-ann: they can sign in with GitHub, use the API and open previews.
+  = 0
+> GET http://127.0.0.1:4790/v1/me
+>   (as li-ann)
+>   cookie: weft_session=<value>; weft_mark=<value>
+< 200
+<   cache-control: no-store
+<   content-type: application/json
+<   server-timing: total;dur=0.4, db;dur=0.0;desc="0 statements"
+<   x-content-type-options: nosniff
+<   x-weft-team: team_default
+  {"login":"li-ann","operator":false,"team":"team_default"}
+-> ok       closed to sign-up, someone nobody added is told so, and one the operator adds is let in
+
+== each token is held to its rate and told when to come back, a team's together to theirs, the operator never
+$ weft projects create slow --repo acme/slow
+$   (WEFT_API_URL=http://127.0.0.1:4790)
+  Created slow
+    repo    acme/slow
+    root    (the repository's root)
+    branch  main
+    url     https://slow-<scope>.weft.localhost
+    previews  on
+    auto-deploy  on
+    worker-only  off
+    freeze  previews after 15 idle minutes (default); production stays on (default)
+    build   (the repository's or its framework's)
+  = 0
+$ weft --json tokens create --name claude --project slow
+$   (WEFT_API_URL=http://127.0.0.1:4790)
+  {
+   "token": "wbt_<token>",
+   "id": "tok_<id>",
+   "name": "claude",
+   "project": "slow",
+   "reach": "previews",
+   "created_at": <ms>,
+   "expires_at": <ms>
+  }
+  = 0
+$ weft --json tokens create --name codex --project slow
+$   (WEFT_API_URL=http://127.0.0.1:4790)
+  {
+   "token": "wbt_<token>",
+   "id": "tok_<id>",
+   "name": "codex",
+   "project": "slow",
+   "reach": "previews",
+   "created_at": <ms>,
+   "expires_at": <ms>
+  }
+  = 0
+$ weft deployments list slow
+$   (as claude)
+$   (WEFT_API_URL=http://127.0.0.1:4790)
+  error: too many requests from agent token claude (tok_<id>) of the operator: the API takes 5 a minute from each person and agent token (decision 0184): try again in <a while>
+  = 9
+> GET http://127.0.0.1:4790/v1/projects/slow
+>   (as claude)
+>   authorization: Bearer <the token of claude>
+< 429
+<   cache-control: no-store
+<   content-type: application/json
+<   retry-after: <n>
+<   x-content-type-options: nosniff
+  {
+   "code": "rate_limited",
+   "message": "too many requests from agent token claude (tok_<id>) of the operator: the API takes 5 a minute from each person and agent token (decision 0184): try again in <a while>"
+  }
+codex, beside claude: exits 0 0 9 9 9
+-> ok       each token is held to its rate and told when to come back, a team's together to theirs, the operator never
+
+== a control plane on the internet does not reach into its own network for a bucket or a server
+$ weft storage connect --endpoint http://127.0.0.1:<port> --region us-east-1 --bucket walk-weft --access-key-id x
+$   (WEFT_API_URL=http://127.0.0.1:4790)
+$   (given "x\n" on its input)
+  error: the bucket could not be reached: io: the endpoint is not at a public address
+  = 3
+$ weft storage connect --endpoint http://169.254.169.254 --region us-east-1 --bucket walk-weft --access-key-id x
+$   (WEFT_API_URL=http://127.0.0.1:4790)
+$   (given "x\n" on its input)
+  error: the bucket could not be reached: io: the endpoint is not at a public address
+  = 3
+$ weft storage connect --endpoint http://10.0.0.8:9000 --region us-east-1 --bucket walk-weft --access-key-id x
+$   (WEFT_API_URL=http://127.0.0.1:4790)
+$   (given "x\n" on its input)
+  error: the bucket could not be reached: io: the endpoint is not at a public address
+  = 3
+$ weft storage connect --endpoint 'http://[::1]:<port>' --region us-east-1 --bucket walk-weft --access-key-id x
+$   (WEFT_API_URL=http://127.0.0.1:4790)
+$   (given "x\n" on its input)
+  error: `http://[::1]:<port>` is not an S3 endpoint: give its address with https:// and no path, such as https://s3.eu-central-1.amazonaws.com
+  = 3
+$ weft --json servers connect 127.0.0.1 --user root
+$   (WEFT_API_URL=http://127.0.0.1:4790)
+  {
+   "id": "srv_<id>",
+   "ssh": "root@127.0.0.1:22",
+   "public_key": "ssh-ed25519 <key> weft@srv_<id>",
+   "add_key": "ssh root@127.0.0.1 \"mkdir -p ~/.ssh && echo 'ssh-ed25519 <key> weft@srv_<id>' >> ~/.ssh/authorized_keys\"",
+   "install": "weft servers install srv_<id>"
+  }
+  = 0
+connecting 127.0.0.1 ended 0
+$ weft servers install srv_<id>
+$   (WEFT_API_URL=http://127.0.0.1:4790)
+  error: could not reach the server over SSH: 127.0.0.1:22: not at a public address
+  = 7
+-> ok       a control plane on the internet does not reach into its own network for a bucket or a server
+
+== open to sign-up with rules, a GitHub account made today gets no team of its own; one of 2011 does
+> GET http://127.0.0.1:4790/v1/me
+>   (as li-new)
+>   cookie: weft_session=<value>; weft_mark=<value>
+< 403
+<   cache-control: no-store
+<   content-type: application/json
+<   x-content-type-options: nosniff
+  {
+   "code": "forbidden",
+   "message": "li-new's GitHub account is 0 days old: a team of your own here needs one at least 30 days old, in 30 days. A member of a team can add you now with `weft members add li-new`."
+  }
+> GET http://127.0.0.1:4790/v1/me
+>   (as li-pay)
+>   cookie: weft_session=<value>; weft_mark=<value>
+< 200
+<   cache-control: no-store
+<   content-type: application/json
+<   server-timing: total;dur=1.8, db;dur=0.0;desc="0 statements"
+<   x-content-type-options: nosniff
+<   x-weft-team: team_gh_li-pay
+  {"login":"li-pay","operator":false,"team":"team_gh_li-pay","bills":true}
+-> ok       open to sign-up with rules, a GitHub account made today gets no team of its own; one of 2011 does
+
+== a team adds as many projects and servers in a day as it may, a refused name costing nothing
+> POST http://127.0.0.1:4790/v1/projects
+>   (as li-pay)
+>   cookie: weft_session=<value>; weft_mark=<value>
+>   origin: http://127.0.0.1:4790
+>   content-type: application/json
+>
+> {"name":"one","repo":"acme/one"}
+< 201
+<   cache-control: no-store
+<   content-type: application/json
+<   server-timing: total;dur=10.0, db;dur=0.0;desc="0 statements"
+<   x-content-type-options: nosniff
+<   x-weft-team: team_gh_li-pay
+  {
+   "id": "prj_<id>",
+   "name": "one",
+   "repo": "acme/one",
+   "production_branch": "main",
+   "branch_previews_enabled": true,
+   "auto_deploy": true,
+   "url": "https://one-<scope>.weft.localhost",
+   "freeze": {
+    "previews": "default",
+    "production": "default",
+    "previews_after_minutes": 15,
+    "default_previews_after_minutes": 15
+   },
+   "created_at": <ms>
+  }
+> POST http://127.0.0.1:4790/v1/projects
+>   (as li-pay)
+>   cookie: weft_session=<value>; weft_mark=<value>
+>   origin: http://127.0.0.1:4790
+>   content-type: application/json
+>
+> {"name":"one","repo":"acme/one"}
+< 409
+<   cache-control: no-store
+<   content-type: application/json
+<   server-timing: total;dur=0.9, db;dur=0.0;desc="0 statements"
+<   x-content-type-options: nosniff
+<   x-weft-team: team_gh_li-pay
+  {"code":"conflict","message":"one is taken in this team: pick another name"}
+> POST http://127.0.0.1:4790/v1/projects
+>   (as li-pay)
+>   cookie: weft_session=<value>; weft_mark=<value>
+>   origin: http://127.0.0.1:4790
+>   content-type: application/json
+>
+> {"name":"two","repo":"acme/two"}
+< 201
+<   cache-control: no-store
+<   content-type: application/json
+<   server-timing: total;dur=0.9, db;dur=0.0;desc="0 statements"
+<   x-content-type-options: nosniff
+<   x-weft-team: team_gh_li-pay
+  {
+   "id": "prj_<id>",
+   "name": "two",
+   "repo": "acme/two",
+   "production_branch": "main",
+   "branch_previews_enabled": true,
+   "auto_deploy": true,
+   "url": "https://two-<scope>.weft.localhost",
+   "freeze": {
+    "previews": "default",
+    "production": "default",
+    "previews_after_minutes": 15,
+    "default_previews_after_minutes": 15
+   },
+   "created_at": <ms>
+  }
+> POST http://127.0.0.1:4790/v1/projects
+>   (as li-pay)
+>   cookie: weft_session=<value>; weft_mark=<value>
+>   origin: http://127.0.0.1:4790
+>   content-type: application/json
+>
+> {"name":"three","repo":"acme/three"}
+< 429
+<   cache-control: no-store
+<   content-type: application/json
+<   server-timing: total;dur=0.6, db;dur=0.0;desc="0 statements"
+<   x-content-type-options: nosniff
+<   x-weft-team: team_gh_li-pay
+  {
+   "code": "rate_limited",
+   "message": "This team has added 2 projects in the last 24 hours, as many as this control plane allows in a day: the next can be added in <a while>."
+  }
+> POST http://127.0.0.1:4790/v1/servers
+>   (as li-pay)
+>   cookie: weft_session=<value>; weft_mark=<value>
+>   origin: http://127.0.0.1:4790
+>   content-type: application/json
+>
+> {"host":"203.0.113.10","user":"deploy"}
+< 201
+<   cache-control: no-store
+<   content-type: application/json
+<   server-timing: total;dur=0.9, db;dur=0.0;desc="0 statements"
+<   x-content-type-options: nosniff
+<   x-weft-team: team_gh_li-pay
+  {
+   "id": "srv_<id>",
+   "ssh": "deploy@203.0.113.<clock>",
+   "public_key": "ssh-ed25519 <key> weft@srv_<id>",
+   "add_key": "ssh deploy@203.0.113.10 \"mkdir -p ~/.ssh && echo 'ssh-ed25519 <key> weft@srv_<id>' >> ~/.ssh/authorized_keys\"",
+   "install": "weft servers install srv_<id>"
+  }
+> POST http://127.0.0.1:4790/v1/servers
+>   (as li-pay)
+>   cookie: weft_session=<value>; weft_mark=<value>
+>   origin: http://127.0.0.1:4790
+>   content-type: application/json
+>
+> {"host":"203.0.113.11","user":"deploy"}
+< 429
+<   cache-control: no-store
+<   content-type: application/json
+<   server-timing: total;dur=0.4, db;dur=0.0;desc="0 statements"
+<   x-content-type-options: nosniff
+<   x-weft-team: team_gh_li-pay
+  {
+   "code": "rate_limited",
+   "message": "This team has added 1 server in the last 24 hours, as many as this control plane allows in a day: the next can be added in <a while>."
+  }
+-> ok       a team adds as many projects and servers in a day as it may, a refused name costing nothing
+
+== the hosted plan: a link to pay at, the plan on, a failed card, a cancelled plan and what waits for it
+> GET http://127.0.0.1:4790/v1/billing
+>   (as li-pay)
+>   cookie: weft_session=<value>; weft_mark=<value>
+< 200
+<   cache-control: no-store
+<   content-type: application/json
+<   server-timing: total;dur=0.7, db;dur=0.0;desc="0 statements"
+<   x-content-type-options: nosniff
+<   x-weft-team: team_gh_li-pay
+  {
+   "bills": true,
+   "says": "no plan yet: free until your first app is live",
+   "standing": "none",
+   "servers": 0,
+   "monthly_cents": 500,
+   "currency": "USD",
+   "may_deploy": true
+  }
+> POST http://127.0.0.1:4790/v1/billing/checkout
+>   (as li-pay)
+>   cookie: weft_session=<value>; weft_mark=<value>
+>   origin: http://127.0.0.1:4790
+>   content-type: application/json
+>
+> {}
+< 200
+<   cache-control: no-store
+<   content-type: application/json
+<   server-timing: total;dur=75.4, db;dur=0.0;desc="0 statements"
+<   x-content-type-options: nosniff
+<   x-weft-team: team_gh_li-pay
+  {"url":"http://127.0.0.1:<port>/c/pay/cs_test_<n>"}
+> POST http://127.0.0.1:<port>/c/pay/cs_test_<n>
+>   (as li-pay)
+>   origin: http://127.0.0.1:<port>
+< 303
+<   location: http://127.0.0.1:4790/team/?tab=plan&paid=1
+> GET http://127.0.0.1:4790/v1/billing
+>   (as li-pay)
+>   cookie: weft_session=<value>; weft_mark=<value>
+< 200
+<   cache-control: no-store
+<   content-type: application/json
+<   server-timing: total;dur=51.9, db;dur=0.0;desc="0 statements"
+<   x-content-type-options: nosniff
+<   x-weft-team: team_gh_li-pay
+  {
+   "bills": true,
+   "says": "on: 1 server, $5.00 a month",
+   "standing": "active",
+   "servers": 0,
+   "monthly_cents": 500,
+   "currency": "USD",
+   "period_end": <ms>,
+   "may_deploy": true
+  }
+> POST http://127.0.0.1:4790/v1/billing/portal
+>   (as li-pay)
+>   cookie: weft_session=<value>; weft_mark=<value>
+>   origin: http://127.0.0.1:4790
+>   content-type: application/json
+>
+> {}
+< 200
+<   cache-control: no-store
+<   content-type: application/json
+<   server-timing: total;dur=10.3, db;dur=0.0;desc="0 statements"
+<   x-content-type-options: nosniff
+<   x-weft-team: team_gh_li-pay
+  {"url":"http://127.0.0.1:<port>/p/session/bps_test_<n>"}
+> GET http://127.0.0.1:<port>/p/session/bps_test_<n>
+>   (as li-pay)
+< 200
+<   content-type: text/html; charset=utf-8
+  <!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Billing</title><body style="font:16px system-ui;max-width:28rem;margin:3rem auto;padding:0 1rem"><p style="color:#635bff;font-weight:600">Stripe stand-in</p><h1>Your plan</h1><ul><li>1 servers, active</li></ul><form method="post" action="/p/session/bps_test_<n>/cancel"><button>Cancel plan</button></form><form method="post" action="/p/session/bps_test_<n>/fail"><button>Make the card fail</button></form><form method="post" action="/p/session/bps_test_<n>/discount"><label>Promotion code <input name="code"></label><button>Apply promotion code</button></form><form method="post" action="/p/session/bps_test_<n>/discount"><button>Remove discount</button></form><p><a href="http://127.0.0.1:4790/team/?tab=plan">Return to Weft</a></p></body>
+> POST http://127.0.0.1:<port>/p/session/bps_test_<n>/fail
+>   (as li-pay)
+>   origin: http://127.0.0.1:<port>
+< 303
+<   location: http://127.0.0.1:4790/team/?tab=plan
+> GET http://127.0.0.1:4790/v1/billing
+>   (as li-pay)
+>   cookie: weft_session=<value>; weft_mark=<value>
+< 200
+<   cache-control: no-store
+<   content-type: application/json
+<   server-timing: total;dur=7.6, db;dur=0.0;desc="0 statements"
+<   x-content-type-options: nosniff
+<   x-weft-team: team_gh_li-pay
+  {
+   "bills": true,
+   "says": "on, but the last payment failed: Stripe is trying again",
+   "standing": "past_due",
+   "servers": 0,
+   "monthly_cents": 500,
+   "currency": "USD",
+   "period_end": <ms>,
+   "may_deploy": true
+  }
+> POST http://127.0.0.1:<port>/p/session/bps_test_<n>/cancel
+>   (as li-pay)
+>   origin: http://127.0.0.1:<port>
+< 303
+<   location: http://127.0.0.1:4790/team/?tab=plan
+> GET http://127.0.0.1:4790/v1/billing
+>   (as li-pay)
+>   cookie: weft_session=<value>; weft_mark=<value>
+< 200
+<   cache-control: no-store
+<   content-type: application/json
+<   server-timing: total;dur=1.5, db;dur=0.0;desc="0 statements"
+<   x-content-type-options: nosniff
+<   x-weft-team: team_gh_li-pay
+  {
+   "bills": true,
+   "says": "lapsed: new deploys and servers wait for a card (weft billing checkout)",
+   "standing": "lapsed",
+   "servers": 0,
+   "monthly_cents": 500,
+   "currency": "USD",
+   "may_deploy": false,
+   "why_not": "Your plan has lapsed: new deploys and servers wait for a card (weft billing checkout)"
+  }
+> POST http://127.0.0.1:4790/v1/projects/one/deployments
+>   (as li-pay)
+>   cookie: weft_session=<value>; weft_mark=<value>
+>   origin: http://127.0.0.1:4790
+>   content-type: application/json
+>
+> {}
+< 402
+<   cache-control: no-store
+<   content-type: application/json
+<   server-timing: total;dur=0.7, db;dur=0.0;desc="0 statements"
+<   x-content-type-options: nosniff
+<   x-weft-team: team_gh_li-pay
+  {
+   "code": "billing_required",
+   "message": "Your plan has lapsed: new deploys and servers wait for a card (weft billing checkout)"
+  }
+> GET http://127.0.0.1:4790/v1/referrals
+>   (as li-pay)
+>   cookie: weft_session=<value>; weft_mark=<value>
+< 200
+<   cache-control: no-store
+<   content-type: application/json
+<   server-timing: total;dur=0.3, db;dur=0.0;desc="0 statements"
+<   x-content-type-options: nosniff
+<   x-weft-team: team_gh_li-pay
+  {
+   "code": "<referral code>",
+   "link": "https://weft.sh/r/<referral code>",
+   "signed_up": 0,
+   "converted": 0,
+   "free_months": 0,
+   "earned_cents": 0
+  }
+-> ok       the hosted plan: a link to pay at, the plan on, a failed card, a cancelled plan and what waits for it
+
+== a webhook Stripe did not sign changes nothing
+> POST http://127.0.0.1:4790/v1/webhooks/stripe
+>   (as not Stripe)
+>   content-type: application/json
+>   stripe-signature: t=<s>,v1=<hash>
+>
+> {"id":"evt_1","type":"customer.subscription.updated"}
+< 400
+<   cache-control: no-store
+<   content-type: application/json
+<   x-content-type-options: nosniff
+  {
+   "code": "invalid_input",
+   "message": "the delivery is not signed with this webhook's secret, or was signed more than five minutes ago"
+  }
+-> ok       a webhook Stripe did not sign changes nothing

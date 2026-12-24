@@ -42,6 +42,7 @@ use weft_domain::ImageConfig;
 use weft_os::{PrivateDir, output_within};
 use weft_ports::{ImageBuild, ImageBuildError, ImageBuilder};
 
+use self::run::Limit;
 use self::store::{Store, Stores};
 use self::wall::Behind;
 
@@ -96,7 +97,7 @@ impl Buildah {
     pub fn stop_leftovers(&self) {
         let left = capped::stop_leftovers();
         if left > 0 {
-            eprintln!("buildah: stopped {left} build(s) an agent before this one left running");
+            tracing::info!(builds = left, "buildah: stopped builds an agent before this one left running");
         }
     }
 
@@ -104,6 +105,16 @@ impl Buildah {
     pub fn available(&self) -> bool {
         let asked = output_within(command_for(&self.program).arg("--version"), QUICK);
         asked.is_ok_and(|out| out.status.success())
+    }
+
+    /// Builds in `limit`, whatever `build` says of its time.
+    fn build_within(&self, build: &ImageBuild<'_>, limit: &Limit) -> Result<ImageConfig, ImageBuildError> {
+        let built = self.build_image(build, limit);
+        // After every build, whether it succeeded, failed or was stopped: what it left unused goes now.
+        if let Some(store) = build.cache.folder().and_then(|folder| self.stores.of(&folder).ok()) {
+            self.prune(&store);
+        }
+        built
     }
 
     /// What buildah says when it is asked `args` of `store`, which takes no network, and whether it did as it was
@@ -167,12 +178,7 @@ fn is_root() -> bool {
 
 impl ImageBuilder for Buildah {
     fn build(&self, build: &ImageBuild<'_>) -> Result<ImageConfig, ImageBuildError> {
-        let built = self.build_image(build);
-        // After every build, whether it succeeded, failed or was stopped: what it left unused goes now.
-        if let Some(store) = build.cache.folder().and_then(|folder| self.stores.of(&folder).ok()) {
-            self.prune(&store);
-        }
-        built
+        self.build_within(build, &Limit::from_now(build.timeout))
     }
 
     fn prune_unused(&self) {

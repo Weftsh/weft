@@ -1,0 +1,1425 @@
+# What a deploy's address serves
+
+== a Procfile with only a worker: it runs, its logs come in, and its address answers as one with no app, whatever the repository holds
+$ weft projects create wk --repo acme/wk
+  Created wk
+    repo    acme/wk
+    root    (the repository's root)
+    branch  main
+    url     https://wk-<scope>.weft.localhost
+    previews  on
+    auto-deploy  on
+    worker-only  off
+    freeze  previews after 15 idle minutes (default); production stays on (default)
+    build   (the repository's or its framework's)
+  = 0
+$ weft env set wk QUEUE emails
+  Set QUEUE for production and preview on wk.
+  It applies from the next deploy.
+  = 0
+$ weft --json deploy wk
+  {
+   "id": "rev_<id>",
+   "branch": "main",
+   "status": "building",
+   "production": false,
+   "url": "https://main--wk-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy main",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+weft logs wk: worker: started with 6 letters
+> GET http://wk-<scope>.weft.localhost/
+>   (to 127.0.0.1:8080)
+< 404
+<   content-type: text/plain; charset=utf-8
+  No app is deployed at wk-<scope>.weft.localhost.
+> GET http://wk-<scope>.weft.localhost/index.html
+>   (to 127.0.0.1:8080)
+< 404
+<   content-type: text/plain; charset=utf-8
+  No app is deployed at wk-<scope>.weft.localhost.
+> GET http://wk-<scope>.weft.localhost/worker.js
+>   (to 127.0.0.1:8080)
+< 404
+<   content-type: text/plain; charset=utf-8
+  No app is deployed at wk-<scope>.weft.localhost.
+> GET http://wk-<scope>.weft.localhost/package.json
+>   (to 127.0.0.1:8080)
+< 404
+<   content-type: text/plain; charset=utf-8
+  No app is deployed at wk-<scope>.weft.localhost.
+> GET http://wk-<scope>.weft.localhost/notes.txt
+>   (to 127.0.0.1:8080)
+< 404
+<   content-type: text/plain; charset=utf-8
+  No app is deployed at wk-<scope>.weft.localhost.
+> GET http://wk-<scope>.weft.localhost/config/keys.json
+>   (to 127.0.0.1:8080)
+< 404
+<   content-type: text/plain; charset=utf-8
+  No app is deployed at wk-<scope>.weft.localhost.
+> GET http://wk-<scope>.weft.localhost/.weft/
+>   (to 127.0.0.1:8080)
+< 404
+<   content-type: text/plain; charset=utf-8
+  No app is deployed at wk-<scope>.weft.localhost.
+> GET http://wk-<scope>.weft.localhost/.git/config
+>   (to 127.0.0.1:8080)
+< 404
+<   content-type: text/plain; charset=utf-8
+  No app is deployed at wk-<scope>.weft.localhost.
+> GET http://wk-<scope>.weft.localhost/.env
+>   (to 127.0.0.1:8080)
+< 404
+<   content-type: text/plain; charset=utf-8
+  No app is deployed at wk-<scope>.weft.localhost.
+> GET http://wk-<scope>.weft.localhost/Procfile
+>   (to 127.0.0.1:8080)
+< 404
+<   content-type: text/plain; charset=utf-8
+  No app is deployed at wk-<scope>.weft.localhost.
+> POST http://wk-<scope>.weft.localhost/
+>   (to 127.0.0.1:8080)
+>
+> a=1
+< 404
+<   content-type: text/plain; charset=utf-8
+  No app is deployed at wk-<scope>.weft.localhost.
+$ weft deployments list wk
+    ID                    BRANCH  STATUS    URL
+  * rev_<id>  main    running   https://wk-<scope>.weft.localhost
+      runs: nothing that answers visitors
+      runs: the worker worker, `node worker.js`
+      runs on Node 22.24.0 with npm
+  * production
+  = 0
+$ weft projects get wk
+  wk
+    repo    acme/wk
+    root    (the repository's root)
+    branch  main
+    url     https://wk-<scope>.weft.localhost
+    previews  on
+    auto-deploy  on
+    worker-only  off
+    freeze  previews after 15 idle minutes (default); production stays on (default)
+    build   (the repository's or its framework's)
+  = 0
+-> ok       a Procfile with only a worker: it runs, its logs come in, and its address answers as one with no app, whatever the repository holds
+
+== its preview runs the worker with the previews' variables, and answers no visitor either
+$ weft env set wk QUEUE try --environment preview
+  Set QUEUE for preview (replacing its value) on wk.
+  It applies from the next deploy.
+  = 0
+$ weft --json deploy wk --branch try-it
+  {
+   "id": "rev_<id>",
+   "branch": "try-it",
+   "status": "building",
+   "production": false,
+   "url": "https://try-it--wk-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy try-it",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+> GET http://try-it--wk-<scope>.preview.weft.localhost/
+>   (to 127.0.0.1:8080)
+< 401
+<   content-type: text/plain; charset=utf-8
+  This preview is open to people who sign in with GitHub: open it in a browser. Automation can send a bypass token (`weft bypass create`) in the x-weft-protection-bypass header.
+> GET http://try-it--wk-<scope>.preview.weft.localhost/
+>   (to 127.0.0.1:8080)
+< 401
+<   content-type: text/plain; charset=utf-8
+  This preview is open to people who sign in with GitHub: open it in a browser. Automation can send a bypass token (`weft bypass create`) in the x-weft-protection-bypass header.
+> GET http://try-it--wk-<scope>.preview.weft.localhost/notes.txt
+>   (to 127.0.0.1:8080)
+< 401
+<   content-type: text/plain; charset=utf-8
+  This preview is open to people who sign in with GitHub: open it in a browser. Automation can send a bypass token (`weft bypass create`) in the x-weft-protection-bypass header.
+-> ok       its preview runs the worker with the previews' variables, and answers no visitor either
+
+== a web process added beside the worker opens the address, and taken away again closes it
+$ weft --json deploy wk
+  {
+   "id": "rev_<id>",
+   "branch": "main",
+   "status": "building",
+   "production": false,
+   "url": "https://main--wk-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy main",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+> GET http://wk-<scope>.weft.localhost/
+>   (to 127.0.0.1:8080)
+< 200
+  open for visitors
+> GET http://wk-<scope>.weft.localhost/notes.txt
+>   (to 127.0.0.1:8080)
+< 200
+  open for visitors
+$ weft --json deploy wk
+  {
+   "id": "rev_<id>",
+   "branch": "main",
+   "status": "building",
+   "production": false,
+   "url": "https://main--wk-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy main",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+> GET http://wk-<scope>.weft.localhost/
+>   (to 127.0.0.1:8080)
+< 404
+<   content-type: text/plain; charset=utf-8
+  No app is deployed at wk-<scope>.weft.localhost.
+> GET http://wk-<scope>.weft.localhost/
+>   (to 127.0.0.1:8080)
+< 404
+<   content-type: text/plain; charset=utf-8
+  No app is deployed at wk-<scope>.weft.localhost.
+> GET http://wk-<scope>.weft.localhost/index.html
+>   (to 127.0.0.1:8080)
+< 404
+<   content-type: text/plain; charset=utf-8
+  No app is deployed at wk-<scope>.weft.localhost.
+> GET http://wk-<scope>.weft.localhost/worker.js
+>   (to 127.0.0.1:8080)
+< 404
+<   content-type: text/plain; charset=utf-8
+  No app is deployed at wk-<scope>.weft.localhost.
+> GET http://wk-<scope>.weft.localhost/package.json
+>   (to 127.0.0.1:8080)
+< 404
+<   content-type: text/plain; charset=utf-8
+  No app is deployed at wk-<scope>.weft.localhost.
+> GET http://wk-<scope>.weft.localhost/notes.txt
+>   (to 127.0.0.1:8080)
+< 404
+<   content-type: text/plain; charset=utf-8
+  No app is deployed at wk-<scope>.weft.localhost.
+> GET http://wk-<scope>.weft.localhost/config/keys.json
+>   (to 127.0.0.1:8080)
+< 404
+<   content-type: text/plain; charset=utf-8
+  No app is deployed at wk-<scope>.weft.localhost.
+> GET http://wk-<scope>.weft.localhost/.weft/
+>   (to 127.0.0.1:8080)
+< 404
+<   content-type: text/plain; charset=utf-8
+  No app is deployed at wk-<scope>.weft.localhost.
+> GET http://wk-<scope>.weft.localhost/.git/config
+>   (to 127.0.0.1:8080)
+< 404
+<   content-type: text/plain; charset=utf-8
+  No app is deployed at wk-<scope>.weft.localhost.
+> GET http://wk-<scope>.weft.localhost/.env
+>   (to 127.0.0.1:8080)
+< 404
+<   content-type: text/plain; charset=utf-8
+  No app is deployed at wk-<scope>.weft.localhost.
+> POST http://wk-<scope>.weft.localhost/
+>   (to 127.0.0.1:8080)
+>
+> a=1
+< 404
+<   content-type: text/plain; charset=utf-8
+  No app is deployed at wk-<scope>.weft.localhost.
+-> ok       a web process added beside the worker opens the address, and taken away again closes it
+
+== a site beside a worker: the folder platform.json names is served, and nothing else of the repository
+$ weft projects create wks --repo acme/wks
+  Created wks
+    repo    acme/wks
+    root    (the repository's root)
+    branch  main
+    url     https://wks-<scope>.weft.localhost
+    previews  on
+    auto-deploy  on
+    worker-only  off
+    freeze  previews after 15 idle minutes (default); production stays on (default)
+    build   (the repository's or its framework's)
+  = 0
+$ weft --json deploy wks
+  {
+   "id": "rev_<id>",
+   "branch": "main",
+   "status": "building",
+   "production": false,
+   "url": "https://main--wks-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy main",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+> GET http://wks-<scope>.weft.localhost/
+>   (to 127.0.0.1:8080)
+< 200
+<   cache-control: public, max-age=0, must-revalidate
+<   content-type: text/html; charset=utf-8
+  <h1>the worker's page</h1>
+> GET http://wks-<scope>.weft.localhost/worker.js
+>   (to 127.0.0.1:8080)
+< 404
+<   content-type: text/plain; charset=utf-8
+  Not found.
+> GET http://wks-<scope>.weft.localhost/notes.txt
+>   (to 127.0.0.1:8080)
+< 404
+<   content-type: text/plain; charset=utf-8
+  Not found.
+> GET http://wks-<scope>.weft.localhost/platform.json
+>   (to 127.0.0.1:8080)
+< 404
+<   content-type: text/plain; charset=utf-8
+  Not found.
+> GET http://wks-<scope>.weft.localhost/config/keys.json
+>   (to 127.0.0.1:8080)
+< 404
+<   content-type: text/plain; charset=utf-8
+  Not found.
+> GET http://wks-<scope>.weft.localhost/public/index.html
+>   (to 127.0.0.1:8080)
+< 404
+<   content-type: text/plain; charset=utf-8
+  Not found.
+-> ok       a site beside a worker: the folder platform.json names is served, and nothing else of the repository
+
+== a Procfile with only a cron runs it, and answers no visitor
+$ weft projects create wkc --repo acme/wkc
+  Created wkc
+    repo    acme/wkc
+    root    (the repository's root)
+    branch  main
+    url     https://wkc-<scope>.weft.localhost
+    previews  on
+    auto-deploy  on
+    worker-only  off
+    freeze  previews after 15 idle minutes (default); production stays on (default)
+    build   (the repository's or its framework's)
+  = 0
+$ weft --json deploy wkc
+  {
+   "id": "rev_<id>",
+   "branch": "main",
+   "status": "building",
+   "production": false,
+   "url": "https://main--wkc-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy main",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+$ weft deployments list wkc
+    ID                    BRANCH  STATUS    URL
+  * rev_<id>  main    running   https://wkc-<scope>.weft.localhost
+      runs: nothing that answers visitors
+      runs: a cron running `node nightly.js` at * * * * *
+      runs on Node 22.24.0 with npm
+  * production
+  = 0
+> GET http://wkc-<scope>.weft.localhost/
+>   (to 127.0.0.1:8080)
+< 404
+<   content-type: text/plain; charset=utf-8
+  No app is deployed at wkc-<scope>.weft.localhost.
+> GET http://wkc-<scope>.weft.localhost/index.html
+>   (to 127.0.0.1:8080)
+< 404
+<   content-type: text/plain; charset=utf-8
+  No app is deployed at wkc-<scope>.weft.localhost.
+> GET http://wkc-<scope>.weft.localhost/worker.js
+>   (to 127.0.0.1:8080)
+< 404
+<   content-type: text/plain; charset=utf-8
+  No app is deployed at wkc-<scope>.weft.localhost.
+> GET http://wkc-<scope>.weft.localhost/package.json
+>   (to 127.0.0.1:8080)
+< 404
+<   content-type: text/plain; charset=utf-8
+  No app is deployed at wkc-<scope>.weft.localhost.
+> GET http://wkc-<scope>.weft.localhost/notes.txt
+>   (to 127.0.0.1:8080)
+< 404
+<   content-type: text/plain; charset=utf-8
+  No app is deployed at wkc-<scope>.weft.localhost.
+> GET http://wkc-<scope>.weft.localhost/config/keys.json
+>   (to 127.0.0.1:8080)
+< 404
+<   content-type: text/plain; charset=utf-8
+  No app is deployed at wkc-<scope>.weft.localhost.
+> GET http://wkc-<scope>.weft.localhost/.weft/
+>   (to 127.0.0.1:8080)
+< 404
+<   content-type: text/plain; charset=utf-8
+  No app is deployed at wkc-<scope>.weft.localhost.
+> GET http://wkc-<scope>.weft.localhost/.git/config
+>   (to 127.0.0.1:8080)
+< 404
+<   content-type: text/plain; charset=utf-8
+  No app is deployed at wkc-<scope>.weft.localhost.
+> GET http://wkc-<scope>.weft.localhost/.env
+>   (to 127.0.0.1:8080)
+< 404
+<   content-type: text/plain; charset=utf-8
+  No app is deployed at wkc-<scope>.weft.localhost.
+> GET http://wkc-<scope>.weft.localhost/Procfile
+>   (to 127.0.0.1:8080)
+< 404
+<   content-type: text/plain; charset=utf-8
+  No app is deployed at wkc-<scope>.weft.localhost.
+> GET http://wkc-<scope>.weft.localhost/nightly.js
+>   (to 127.0.0.1:8080)
+< 404
+<   content-type: text/plain; charset=utf-8
+  No app is deployed at wkc-<scope>.weft.localhost.
+> POST http://wkc-<scope>.weft.localhost/
+>   (to 127.0.0.1:8080)
+>
+> a=1
+< 404
+<   content-type: text/plain; charset=utf-8
+  No app is deployed at wkc-<scope>.weft.localhost.
+weft logs wkc: cron: ran
+-> ok       a Procfile with only a cron runs it, and answers no visitor
+
+== a platform.json with only a command to run at a time answers no visitor, and hands out none of the repository
+$ weft projects create wkp --repo acme/wkp
+  Created wkp
+    repo    acme/wkp
+    root    (the repository's root)
+    branch  main
+    url     https://wkp-<scope>.weft.localhost
+    previews  on
+    auto-deploy  on
+    worker-only  off
+    freeze  previews after 15 idle minutes (default); production stays on (default)
+    build   (the repository's or its framework's)
+  = 0
+$ weft --json deploy wkp
+  {
+   "id": "rev_<id>",
+   "branch": "main",
+   "status": "building",
+   "production": false,
+   "url": "https://main--wkp-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy main",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+weft logs wkp: cron: ran
+> GET http://wkp-<scope>.weft.localhost/
+>   (to 127.0.0.1:8080)
+< 404
+<   content-type: text/plain; charset=utf-8
+  No app is deployed at wkp-<scope>.weft.localhost.
+> GET http://wkp-<scope>.weft.localhost/nightly.js
+>   (to 127.0.0.1:8080)
+< 404
+<   content-type: text/plain; charset=utf-8
+  No app is deployed at wkp-<scope>.weft.localhost.
+> GET http://wkp-<scope>.weft.localhost/worker.js
+>   (to 127.0.0.1:8080)
+< 404
+<   content-type: text/plain; charset=utf-8
+  No app is deployed at wkp-<scope>.weft.localhost.
+> GET http://wkp-<scope>.weft.localhost/notes.txt
+>   (to 127.0.0.1:8080)
+< 404
+<   content-type: text/plain; charset=utf-8
+  No app is deployed at wkp-<scope>.weft.localhost.
+> GET http://wkp-<scope>.weft.localhost/config/keys.json
+>   (to 127.0.0.1:8080)
+< 404
+<   content-type: text/plain; charset=utf-8
+  No app is deployed at wkp-<scope>.weft.localhost.
+> GET http://wkp-<scope>.weft.localhost/package.json
+>   (to 127.0.0.1:8080)
+< 404
+<   content-type: text/plain; charset=utf-8
+  No app is deployed at wkp-<scope>.weft.localhost.
+> GET http://wkp-<scope>.weft.localhost/platform.json
+>   (to 127.0.0.1:8080)
+< 404
+<   content-type: text/plain; charset=utf-8
+  No app is deployed at wkp-<scope>.weft.localhost.
+-> ok       a platform.json with only a command to run at a time answers no visitor, and hands out none of the repository
+
+== a site beside such a schedule is served once platform.json names the project's own folder, with a dot
+$ weft projects create wks-dot --repo acme/wks-dot
+  Created wks-dot
+    repo    acme/wks-dot
+    root    (the repository's root)
+    branch  main
+    url     https://wks-dot-<scope>.weft.localhost
+    previews  on
+    auto-deploy  on
+    worker-only  off
+    freeze  previews after 15 idle minutes (default); production stays on (default)
+    build   (the repository's or its framework's)
+  = 0
+$ weft --json deploy wks-dot
+  {
+   "id": "rev_<id>",
+   "branch": "main",
+   "status": "building",
+   "production": false,
+   "url": "https://main--wks-dot-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy main",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+> GET http://wks-dot-<scope>.weft.localhost/
+>   (to 127.0.0.1:8080)
+< 200
+<   cache-control: public, max-age=0, must-revalidate
+<   content-type: text/html; charset=utf-8
+  <h1>a site with a schedule</h1>
+> GET http://wks-dot-<scope>.weft.localhost/style.css
+>   (to 127.0.0.1:8080)
+< 200
+<   cache-control: public, max-age=0, must-revalidate
+<   content-type: text/css; charset=utf-8
+  h1 { color: teal }
+$ weft --json deploy wks-dot
+  {
+   "id": "rev_<id>",
+   "branch": "main",
+   "status": "building",
+   "production": false,
+   "url": "https://main--wks-dot-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy main",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+> GET http://wks-dot-<scope>.weft.localhost/
+>   (to 127.0.0.1:8080)
+< 404
+<   content-type: text/plain; charset=utf-8
+  No app is deployed at wks-dot-<scope>.weft.localhost.
+> GET http://wks-dot-<scope>.weft.localhost/index.html
+>   (to 127.0.0.1:8080)
+< 404
+<   content-type: text/plain; charset=utf-8
+  No app is deployed at wks-dot-<scope>.weft.localhost.
+> GET http://wks-dot-<scope>.weft.localhost/nightly.js
+>   (to 127.0.0.1:8080)
+< 404
+<   content-type: text/plain; charset=utf-8
+  No app is deployed at wks-dot-<scope>.weft.localhost.
+> GET http://wks-dot-<scope>.weft.localhost/platform.json
+>   (to 127.0.0.1:8080)
+< 404
+<   content-type: text/plain; charset=utf-8
+  No app is deployed at wks-dot-<scope>.weft.localhost.
+-> ok       a site beside such a schedule is served once platform.json names the project's own folder, with a dot
+
+== a Dockerfile that runs only a worker: with worker-only on it runs without a port, and its address answers as one with no app
+$ weft projects create wkd --repo acme/wkd
+  Created wkd
+    repo    acme/wkd
+    root    (the repository's root)
+    branch  main
+    url     https://wkd-<scope>.weft.localhost
+    previews  on
+    auto-deploy  on
+    worker-only  off
+    freeze  previews after 15 idle minutes (default); production stays on (default)
+    build   (the repository's or its framework's)
+  = 0
+$ weft env set wkd QUEUE pictures
+  Set QUEUE for production and preview on wkd.
+  It applies from the next deploy.
+  = 0
+$ weft projects update wkd --worker-only on
+  Updated wkd: from now
+    repo    acme/wkd
+    root    (the repository's root)
+    branch  main
+    url     https://wkd-<scope>.weft.localhost
+    previews  on
+    auto-deploy  on
+    worker-only  on
+    freeze  previews after 15 idle minutes (default); production stays on (default)
+    build   (the repository's or its framework's)
+  = 0
+$ weft --json deploy wkd
+  {
+   "id": "rev_<id>",
+   "branch": "main",
+   "status": "building",
+   "production": false,
+   "url": "https://main--wkd-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy main",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+weft logs wkd: worker: started with 8 letters
+$ weft deployments list wkd
+    ID                    BRANCH  STATUS    URL
+  * rev_<id>  main    running   https://wkd-<scope>.weft.localhost
+      warning: Dockerfile: USER (line 4): not switched to: the app runs as the container's root, which is this server's unprivileged weft user, and every file of the image is its own
+      runs: the image `Dockerfile` builds, which answers no visitors
+      runs: the worker worker, `docker-entrypoint.sh node worker.js`
+      writes to its server's disk: 3 files, 94 bytes, in etc/
+      lost when it moves or is deployed again, and unseen by its replicas on other servers: keep such files in a database or the team's bucket (`weft blobs`)
+  * production
+  = 0
+> GET http://wkd-<scope>.weft.localhost/
+>   (to 127.0.0.1:8080)
+< 404
+<   content-type: text/plain; charset=utf-8
+  No app is deployed at wkd-<scope>.weft.localhost.
+> GET http://wkd-<scope>.weft.localhost/index.html
+>   (to 127.0.0.1:8080)
+< 404
+<   content-type: text/plain; charset=utf-8
+  No app is deployed at wkd-<scope>.weft.localhost.
+> GET http://wkd-<scope>.weft.localhost/worker.js
+>   (to 127.0.0.1:8080)
+< 404
+<   content-type: text/plain; charset=utf-8
+  No app is deployed at wkd-<scope>.weft.localhost.
+> GET http://wkd-<scope>.weft.localhost/package.json
+>   (to 127.0.0.1:8080)
+< 404
+<   content-type: text/plain; charset=utf-8
+  No app is deployed at wkd-<scope>.weft.localhost.
+> GET http://wkd-<scope>.weft.localhost/notes.txt
+>   (to 127.0.0.1:8080)
+< 404
+<   content-type: text/plain; charset=utf-8
+  No app is deployed at wkd-<scope>.weft.localhost.
+> GET http://wkd-<scope>.weft.localhost/config/keys.json
+>   (to 127.0.0.1:8080)
+< 404
+<   content-type: text/plain; charset=utf-8
+  No app is deployed at wkd-<scope>.weft.localhost.
+> GET http://wkd-<scope>.weft.localhost/.weft/
+>   (to 127.0.0.1:8080)
+< 404
+<   content-type: text/plain; charset=utf-8
+  No app is deployed at wkd-<scope>.weft.localhost.
+> GET http://wkd-<scope>.weft.localhost/.git/config
+>   (to 127.0.0.1:8080)
+< 404
+<   content-type: text/plain; charset=utf-8
+  No app is deployed at wkd-<scope>.weft.localhost.
+> GET http://wkd-<scope>.weft.localhost/.env
+>   (to 127.0.0.1:8080)
+< 404
+<   content-type: text/plain; charset=utf-8
+  No app is deployed at wkd-<scope>.weft.localhost.
+> GET http://wkd-<scope>.weft.localhost/Dockerfile
+>   (to 127.0.0.1:8080)
+< 404
+<   content-type: text/plain; charset=utf-8
+  No app is deployed at wkd-<scope>.weft.localhost.
+> GET http://wkd-<scope>.weft.localhost/etc/passwd
+>   (to 127.0.0.1:8080)
+< 404
+<   content-type: text/plain; charset=utf-8
+  No app is deployed at wkd-<scope>.weft.localhost.
+> GET http://wkd-<scope>.weft.localhost/app/worker.js
+>   (to 127.0.0.1:8080)
+< 404
+<   content-type: text/plain; charset=utf-8
+  No app is deployed at wkd-<scope>.weft.localhost.
+> POST http://wkd-<scope>.weft.localhost/
+>   (to 127.0.0.1:8080)
+>
+> a=1
+< 404
+<   content-type: text/plain; charset=utf-8
+  No app is deployed at wkd-<scope>.weft.localhost.
+-> ok       a Dockerfile that runs only a worker: with worker-only on it runs without a port, and its address answers as one with no app
+
+== an output directory is one folder however it is written, and one outside the project stops the deploy and says so
+$ weft projects create wko --repo acme/wko
+  Created wko
+    repo    acme/wko
+    root    (the repository's root)
+    branch  main
+    url     https://wko-<scope>.weft.localhost
+    previews  on
+    auto-deploy  on
+    worker-only  off
+    freeze  previews after 15 idle minutes (default); production stays on (default)
+    build   (the repository's or its framework's)
+  = 0
+$ weft --json deploy wko
+  {
+   "id": "rev_<id>",
+   "branch": "main",
+   "status": "building",
+   "production": false,
+   "url": "https://main--wko-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy main",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+> GET http://wko-<scope>.weft.localhost/
+>   (to 127.0.0.1:8080)
+< 200
+<   cache-control: public, max-age=0, must-revalidate
+<   content-type: text/html; charset=utf-8
+  <h1>built</h1>
+> GET http://wko-<scope>.weft.localhost/secret.txt
+>   (to 127.0.0.1:8080)
+< 404
+<   content-type: text/plain; charset=utf-8
+  Not found.
+> GET http://wko-<scope>.weft.localhost/package.json
+>   (to 127.0.0.1:8080)
+< 404
+<   content-type: text/plain; charset=utf-8
+  Not found.
+> GET http://wko-<scope>.weft.localhost/vercel.json
+>   (to 127.0.0.1:8080)
+< 404
+<   content-type: text/plain; charset=utf-8
+  Not found.
+> GET http://wko-<scope>.weft.localhost/dist/index.html
+>   (to 127.0.0.1:8080)
+< 404
+<   content-type: text/plain; charset=utf-8
+  Not found.
+$ weft --json deploy wko
+  {
+   "id": "rev_<id>",
+   "branch": "main",
+   "status": "building",
+   "production": false,
+   "url": "https://main--wko-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy main",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+> GET http://wko-<scope>.weft.localhost/
+>   (to 127.0.0.1:8080)
+< 200
+<   cache-control: public, max-age=0, must-revalidate
+<   content-type: text/html; charset=utf-8
+  <h1>built</h1>
+> GET http://wko-<scope>.weft.localhost/secret.txt
+>   (to 127.0.0.1:8080)
+< 404
+<   content-type: text/plain; charset=utf-8
+  Not found.
+> GET http://wko-<scope>.weft.localhost/package.json
+>   (to 127.0.0.1:8080)
+< 404
+<   content-type: text/plain; charset=utf-8
+  Not found.
+> GET http://wko-<scope>.weft.localhost/vercel.json
+>   (to 127.0.0.1:8080)
+< 404
+<   content-type: text/plain; charset=utf-8
+  Not found.
+> GET http://wko-<scope>.weft.localhost/dist/index.html
+>   (to 127.0.0.1:8080)
+< 404
+<   content-type: text/plain; charset=utf-8
+  Not found.
+$ weft --json deploy wko
+  {
+   "id": "rev_<id>",
+   "branch": "main",
+   "status": "building",
+   "production": false,
+   "url": "https://main--wko-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy main",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+> GET http://wko-<scope>.weft.localhost/
+>   (to 127.0.0.1:8080)
+< 200
+<   cache-control: public, max-age=0, must-revalidate
+<   content-type: text/html; charset=utf-8
+  <h1>built</h1>
+> GET http://wko-<scope>.weft.localhost/secret.txt
+>   (to 127.0.0.1:8080)
+< 404
+<   content-type: text/plain; charset=utf-8
+  Not found.
+> GET http://wko-<scope>.weft.localhost/package.json
+>   (to 127.0.0.1:8080)
+< 404
+<   content-type: text/plain; charset=utf-8
+  Not found.
+> GET http://wko-<scope>.weft.localhost/vercel.json
+>   (to 127.0.0.1:8080)
+< 404
+<   content-type: text/plain; charset=utf-8
+  Not found.
+> GET http://wko-<scope>.weft.localhost/dist/index.html
+>   (to 127.0.0.1:8080)
+< 404
+<   content-type: text/plain; charset=utf-8
+  Not found.
+$ weft --json deploy wko
+  {
+   "id": "rev_<id>",
+   "branch": "main",
+   "status": "building",
+   "production": false,
+   "url": "https://main--wko-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy main",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+> GET http://wko-<scope>.weft.localhost/
+>   (to 127.0.0.1:8080)
+< 200
+<   cache-control: public, max-age=0, must-revalidate
+<   content-type: text/html; charset=utf-8
+  <h1>built</h1>
+> GET http://wko-<scope>.weft.localhost/secret.txt
+>   (to 127.0.0.1:8080)
+< 404
+<   content-type: text/plain; charset=utf-8
+  Not found.
+> GET http://wko-<scope>.weft.localhost/package.json
+>   (to 127.0.0.1:8080)
+< 404
+<   content-type: text/plain; charset=utf-8
+  Not found.
+> GET http://wko-<scope>.weft.localhost/vercel.json
+>   (to 127.0.0.1:8080)
+< 404
+<   content-type: text/plain; charset=utf-8
+  Not found.
+> GET http://wko-<scope>.weft.localhost/dist/index.html
+>   (to 127.0.0.1:8080)
+< 404
+<   content-type: text/plain; charset=utf-8
+  Not found.
+$ weft --json deploy wko
+  {
+   "id": "rev_<id>",
+   "branch": "main",
+   "status": "building",
+   "production": false,
+   "url": "https://main--wko-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy main",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+> GET http://wko-<scope>.weft.localhost/
+>   (to 127.0.0.1:8080)
+< 200
+<   cache-control: public, max-age=0, must-revalidate
+<   content-type: text/html; charset=utf-8
+  <h1>built</h1>
+> GET http://wko-<scope>.weft.localhost/secret.txt
+>   (to 127.0.0.1:8080)
+< 404
+<   content-type: text/plain; charset=utf-8
+  Not found.
+> GET http://wko-<scope>.weft.localhost/package.json
+>   (to 127.0.0.1:8080)
+< 404
+<   content-type: text/plain; charset=utf-8
+  Not found.
+> GET http://wko-<scope>.weft.localhost/vercel.json
+>   (to 127.0.0.1:8080)
+< 404
+<   content-type: text/plain; charset=utf-8
+  Not found.
+> GET http://wko-<scope>.weft.localhost/dist/index.html
+>   (to 127.0.0.1:8080)
+< 404
+<   content-type: text/plain; charset=utf-8
+  Not found.
+$ weft --json deploy wko
+  {
+   "id": "rev_<id>",
+   "branch": "main",
+   "status": "building",
+   "production": false,
+   "url": "https://main--wko-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy main",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+failed: vercel.json: `outputDirectory` must be a folder inside the project's, such as `dist`, which `../dist` is not
+> GET http://wko-<scope>.weft.localhost/
+>   (to 127.0.0.1:8080)
+< 200
+<   cache-control: public, max-age=0, must-revalidate
+<   content-type: text/html; charset=utf-8
+  <h1>built</h1>
+-> ok       an output directory is one folder however it is written, and one outside the project stops the deploy and says so
+
+== a preview of a branch with a two-letter name has an address a certificate can be had for
+$ weft projects create wkq --repo acme/wkq
+  Created wkq
+    repo    acme/wkq
+    root    (the repository's root)
+    branch  main
+    url     https://wkq-<scope>.weft.localhost
+    previews  on
+    auto-deploy  on
+    worker-only  off
+    freeze  previews after 15 idle minutes (default); production stays on (default)
+    build   (the repository's or its framework's)
+  = 0
+$ weft --json deploy wkq
+  {
+   "id": "rev_<id>",
+   "branch": "main",
+   "status": "building",
+   "production": false,
+   "url": "https://main--wkq-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy main",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+$ weft --json deploy wkq --branch qa
+  {
+   "id": "rev_<id>",
+   "branch": "qa",
+   "status": "building",
+   "production": false,
+   "url": "https://qa-rbar1u--wkq-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy qa",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+the preview is at qa-rbar1u--wkq-<scope>.preview.weft.localhost
+> GET http://qa-rbar1u--wkq-<scope>.preview.weft.localhost/
+>   (to 127.0.0.1:8080)
+< 401
+<   content-type: text/plain; charset=utf-8
+  This preview is open to people who sign in with GitHub: open it in a browser. Automation can send a bypass token (`weft bypass create`) in the x-weft-protection-bypass header.
+> GET http://qa--wkq-<scope>.preview.weft.localhost/
+>   (to 127.0.0.1:8080)
+< 401
+<   content-type: text/plain; charset=utf-8
+  This preview is open to people who sign in with GitHub: open it in a browser. Automation can send a bypass token (`weft bypass create`) in the x-weft-protection-bypass header.
+-> ok       a preview of a branch with a two-letter name has an address a certificate can be had for

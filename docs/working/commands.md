@@ -13,9 +13,11 @@ cargo run -p weft-cli -- reference > skills/weft/reference.md   # after changing
 WEFT_WRITE=1 cargo nextest run -p weft-contracts typescript   # after changing an operation: web/sdk's list of them, held by a test
 WEFT_WRITE=1 cargo nextest run -p weft-contracts openapi   # after changing an operation or what one answers: docs/openapi.json, held by a test
 WEFT_WRITE=1 cargo nextest run -p weft-contracts site_marketplace   # after changing the marketplace catalog: web/site's held JSON for /marketplace
+cargo xtask scenarios      # which scenarios of specs/features the change since origin/main (`--base <commit>`) adds or edits: `file:line name`, one a line; those a script, the site or nothing yet runs are said on stderr
 cargo xtask specs          # TLC on every TLA+ model in specs/tla (needs Java 11+)
 cargo xtask coverage       # each gated crate's own tests measured against its layer's floor; name crates to measure only them
 cargo xtask mutants        # the domain's mutation score, held to 70% (hours: `--shard k/n` runs a part; decision 0114)
+cargo xtask shake          # the Rust tests the change since origin/main (`--base <commit>`) adds or edits, or one (`--test <name>`), ten runs each beside ten endless loops a processor: which of them fail on a busy machine (three minutes at most, after the build; Linux)
 cargo xtask fuzz           # every fuzz target under cargo-fuzz, 5 minutes each (`--time s`, or name targets; decision 0117)
 cargo xtask semgrep        # Weft's Semgrep rules against their fixtures, then every file (decision 0119; the gates read only what changed)
 tools/upgrade-test.sh <ref>...   # older releases, oldest first, upgraded to this tree with every app serving (decision 0116)
@@ -33,6 +35,7 @@ cargo nextest run -p weft-domain    # one crate's tests
 INSTA_UPDATE=always cargo nextest run -p weft-features snapshots   # after changing what the CLI prints or the API answers: rewrite their snapshots, then read the diff (decision 0122)
 cargo nextest run -p weft-features --no-capture   # the Cucumber features in specs/features, step by step
 WEFT_FEATURE=replicas cargo nextest run -p weft-features --no-capture   # only the features whose file name holds it
+WEFT_SCENARIO=replicas.feature:46,spreads.feature:13 cargo nextest run -p weft-features   # only the scenarios that stand there: the line of `Scenario:`, or of a row of `Examples`. However a run was started, each scenario that failed has a line at its end that begins with `scenario-failed: `
 WEFT_FEATURE_PART=1/2 cargo nextest run -p weft-features   # the scenarios CI's first part of the rust leg runs (`crates/features/src/part.rs`)
 tools/warm.sh              # a fresh cloud session in about a minute: the cargo-nextest CI uses, ready-made, and main's compiled dependencies as `target`, when there is none and `warm.yml` made them on main for these manifests (decision 0253); else one line says why, and the build works as before. Also as a Claude cloud environment's setup script (the documentation does not say whether the repository is there before it runs: on 2026-12-23 it was; without it only cargo-nextest is put in place)
 git config core.hooksPath .githooks # once per clone: `cargo xtask pre-commit` before each commit, no push to a red main
@@ -49,6 +52,7 @@ pnpm --dir web install && pnpm --dir web/site dev    # weft.sh, the marketing si
 pnpm --dir web/site run live   # every page of https://weft.sh and app.weft.sh's first, as deployed: a picture of each at 1280 and 375 in web/site/live, and what is broken named (or name a local site and dashboard after it)
 pnpm --dir web/dashboard build && WEFT_DASHBOARD_DIR=web/dashboard/out WEFT_TOKEN=... cargo run -p weft-control-plane   # the dashboard at 127.0.0.1:4700
 pnpm --dir web/dashboard test   # its features in Chrome against the real control plane (after the build and `cargo build -p weft-control-plane`)
+node web/dashboard/tests/again.mjs deployments.feature:49   # one scenario or more (the line of `Scenario:` or of a row of `Examples`) ten times, each on a new control plane, and in how many runs each failed: does it hold? `--runs`, `--seconds` (180), `--json <file>`; needs what the line above does
 WEFT_E2E_DATABASE_DELAY_MS=70 tools/e2e/up.sh   # the stack with its database 70 ms a trip away, as production's is: what a visitor waits for there (tools/factory/stack.sh up takes it too)
 node web/dashboard/scripts/api-timing.mjs [base] [login]   # against that stack: each call a dashboard page makes when it opens, four times, lowest and highest in ms (flow-timing.mjs beside it times the pages)
 pnpm --dir web/app-sdk test && pnpm --dir web/app-sdk typecheck   # @weftsh/app, the SDK an app imports (decision 0105)

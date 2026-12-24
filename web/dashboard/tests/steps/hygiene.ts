@@ -38,5 +38,10 @@ Then("the server {string} shows Server Hygiene & Patch Status needing attention"
   await expect(card.getByText("attention", { exact: true })).toBeVisible();
   await expect(card.getByText(/security update/)).toBeVisible();
   await expect(card.getByText(/reboot required/)).toBeVisible();
-  await expect(card.getByText(/You own your server/)).toBeVisible();
+  await expect(page.getByText(/You own your servers' security/)).toBeVisible();
+});
+
+Then("what the hygiene checks are worth is said once, under the list", async ({ page }) => {
+  await expect(page.getByText(/You own your server/)).toHaveCount(1);
+  await expect(page.getByRole("list", { name: "Servers" }).getByText(/not 0-day protection/)).toHaveCount(0);
 });

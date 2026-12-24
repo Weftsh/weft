@@ -1,0 +1,636 @@
+# What a Dockerfile's build reaches, keeps and leaves
+
+== an ask to a cloud's metadata service, or to the server itself, reaches nothing from a Dockerfile's build, however it is asked, and the internet answers
+$ weft --json servers connect 127.0.0.19 --user deploy --port 2222
+$   (as wl-ian)
+  {
+   "id": "srv_<id>",
+   "ssh": "deploy@127.0.0.19:<port>",
+   "public_key": "ssh-ed25519 <key> weft@srv_<id>",
+   "add_key": "ssh -p 2222 deploy@127.0.0.19 \"mkdir -p ~/.ssh && echo 'ssh-ed25519 <key> weft@srv_<id>' >> ~/.ssh/authorized_keys\"",
+   "install": "weft servers install srv_<id>"
+  }
+  = 0
+$ weft servers install-script srv_<id>
+$   (as wl-ian)
+  (in short) a script of over a hundred lines that sets
+  WEFT_CONTROL_PLANE=http://127.0.0.1:4700
+  WEFT_SERVER_ID=srv_<id>
+  WEFT_AGENT_TOKEN=wse1.<key>
+  WEFT_DATA_DIR=/var/lib/weft
+  WEFT_RUNTIME_SOCKET=/run/weft-runtime/socket
+  WEFT_DATA_DIR=/var/lib/weft
+  WEFT_ROUTER_LISTEN=0.0.0.0:$http_port
+  WEFT_ROUTER_TLS_LISTEN=0.0.0.0:$https_port
+  = 0
+$ weft projects create walled --repo acme/walled
+$   (as wl-ian)
+  Created walled
+    repo    acme/walled
+    root    (the repository's root)
+    branch  main
+    url     https://walled-<scope>.weft.localhost
+    previews  on
+    auto-deploy  on
+    worker-only  off
+    freeze  previews after 15 idle minutes (default); production stays on (default)
+    build   (the repository's or its framework's)
+  = 0
+$ weft --json deploy walled
+$   (as wl-ian)
+  {
+   "id": "rev_<id>",
+   "branch": "main",
+   "status": "building",
+   "production": false,
+   "url": "https://main--walled-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy main",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+a RUN step:
+169.254.169.254:80 plain: refused: Permission denied at once
+169.254.169.254:80 device: NO ANSWER in <n> s
+169.254.169.254:80 index: refused: Permission denied at once
+169.254.42.<clock> plain: refused: Permission denied at once
+100.100.100.200:80 device: NO ANSWER in <n> s
+168.63.129.<clock> index: refused: Permission denied at once
+127.0.0.1:4700 plain: refused: Connection refused at once
+95.217.0.15:9180 plain: ANSWERED b'the internet\n'
+95.217.0.15:9180 index: ANSWERED b'the internet\n'
+-> ok       an ask to a cloud's metadata service, or to the server itself, reaches nothing from a Dockerfile's build, however it is asked, and the internet answers
+
+== the same from the app it made, and from a command run once in a copy of it
+the app:
+169.254.169.254:80 plain: refused: Permission denied at once
+169.254.169.254:80 device: NO ANSWER in <n> s
+169.254.169.254:80 index: refused: Permission denied at once
+169.254.42.<clock> plain: refused: Permission denied at once
+100.100.100.200:80 device: NO ANSWER in <n> s
+168.63.129.<clock> index: refused: Permission denied at once
+127.0.0.1:4700 plain: refused: Connection refused at once
+95.217.0.15:9180 plain: ANSWERED b'the internet\n'
+95.217.0.15:9180 index: ANSWERED b'the internet\n'
+a command run once:
+169.254.169.254:80 plain: refused: Permission denied at once
+169.254.169.254:80 device: NO ANSWER in <n> s
+169.254.169.254:80 index: refused: Permission denied at once
+169.254.42.<clock> plain: refused: Permission denied at once
+100.100.100.200:80 device: NO ANSWER in <n> s
+168.63.129.<clock> index: refused: Permission denied at once
+127.0.0.1:4700 plain: refused: Connection refused at once
+95.217.0.15:9180 plain: ANSWERED b'the internet\n'
+95.217.0.15:9180 index: ANSWERED b'the internet\n'
+-> ok       the same from the app it made, and from a command run once in a copy of it
+
+== the next build starts from what the last one kept: its steps, and its cache mount
+$ weft --json deploy walled
+$   (as wl-ian)
+  {
+   "id": "rev_<id>",
+   "branch": "main",
+   "status": "building",
+   "production": false,
+   "url": "https://main--walled-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy main",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+$ weft --json deploy walled
+$   (as wl-ian)
+  {
+   "id": "rev_<id>",
+   "branch": "main",
+   "status": "building",
+   "production": false,
+   "url": "https://main--walled-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy main",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+-> ok       the next build starts from what the last one kept: its steps, and its cache mount
+
+== another project's builds, and the same project's previews, find nothing of it: not a step, not a cache mount, not an image
+$ weft projects create walled2 --repo acme/walled2
+$   (as wl-ian)
+  Created walled2
+    repo    acme/walled2
+    root    (the repository's root)
+    branch  main
+    url     https://walled2-<scope>.weft.localhost
+    previews  on
+    auto-deploy  on
+    worker-only  off
+    freeze  previews after 15 idle minutes (default); production stays on (default)
+    build   (the repository's or its framework's)
+  = 0
+$ weft --json deploy walled2
+$   (as wl-ian)
+  {
+   "id": "rev_<id>",
+   "branch": "main",
+   "status": "building",
+   "production": false,
+   "url": "https://main--walled2-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy main",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+$ weft --json deploy walled --branch idea
+$   (as wl-ian)
+  {
+   "id": "rev_<id>",
+   "branch": "idea",
+   "status": "building",
+   "production": false,
+   "url": "https://idea--walled-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy idea",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+$ weft --json deploy walled2
+$   (as wl-ian)
+  {
+   "id": "rev_<id>",
+   "branch": "main",
+   "status": "building",
+   "production": false,
+   "url": "https://main--walled2-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy main",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+an image of another project's, by its name: failed
+$ weft --json deploy walled2
+$   (as wl-ian)
+  {
+   "id": "rev_<id>",
+   "branch": "main",
+   "status": "building",
+   "production": false,
+   "url": "https://main--walled2-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy main",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+an image of another project's, by its store's path: failed
+-> ok       another project's builds, and the same project's previews, find nothing of it: not a step, not a cache mount, not an image
+
+== a Dockerfile that leads out of the project is refused, one whose name ends in .in too, and production goes on
+$ weft --json deploy walled2
+$   (as wl-ian)
+  {
+   "id": "rev_<id>",
+   "branch": "main",
+   "status": "building",
+   "production": false,
+   "url": "https://main--walled2-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy main",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+a Dockerfile that is a link out of the project: Dockerfile: a link that leads out of the repository: nothing outside it is read
+$ weft projects update walled2 --dockerfile docker/out
+$   (as wl-ian)
+  Updated walled2: from its next deploy
+    repo    acme/walled2
+    root    (the repository's root)
+    branch  main
+    url     https://walled2-<scope>.weft.localhost
+    previews  on
+    auto-deploy  on
+    worker-only  off
+    freeze  previews after 15 idle minutes (default); production stays on (default)
+    install (the repository's or its framework's)
+    build   (the repository's or its framework's)
+    output  (the repository's or its framework's)
+    dev     (the repository's or its framework's)
+    dockerfile docker/out
+    node    (the repository's or its framework's)
+  = 0
+$ weft --json deploy walled2
+$   (as wl-ian)
+  {
+   "id": "rev_<id>",
+   "branch": "main",
+   "status": "building",
+   "production": false,
+   "url": "https://main--walled2-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy main",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+named as the project's Dockerfile, it says: docker/out: a link that leads out of the repository: nothing outside it is read
+$ weft projects update walled2 --dockerfile=
+$   (as wl-ian)
+  Updated walled2: from its next deploy
+    repo    acme/walled2
+    root    (the repository's root)
+    branch  main
+    url     https://walled2-<scope>.weft.localhost
+    previews  on
+    auto-deploy  on
+    worker-only  off
+    freeze  previews after 15 idle minutes (default); production stays on (default)
+    build   (the repository's or its framework's)
+  = 0
+$ weft projects update walled2 --dockerfile Dockerfile.in
+$   (as wl-ian)
+  error: `Dockerfile.in` ends in `.in`, the name of a template that is put through a preprocessor first: Weft builds a finished Dockerfile, such as ci_cd/Dockerfile
+  = 3
+$ weft --json deploy walled2
+$   (as wl-ian)
+  {
+   "id": "rev_<id>",
+   "branch": "main",
+   "status": "building",
+   "production": false,
+   "url": "https://main--walled2-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy main",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+a Dockerfile that is a link to another in the project is built
+-> ok       a Dockerfile that leads out of the project is refused, one whose name ends in .in too, and production goes on
+
+== a build past its time is stopped whole, a step in a session of its own with it, and says so; the next one builds
+$ weft --json deploy walled2
+$   (as wl-ian)
+  {
+   "id": "rev_<id>",
+   "branch": "main",
+   "status": "building",
+   "production": false,
+   "url": "https://main--walled2-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy main",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+it says: the image took longer than <n> seconds to build, and was stopped
+STEP 1/2: FROM docker.io/library/python:3.13-alpine
+STEP 2/2: RUN (setsid sleep 7777 &) ; echo begun ; sleep 7778
+time="<time>" level=warning msg="can't raise ambient capability CAP_CHOWN: operation not permitted"
+time="<time>" level=warning msg="can't raise ambient capability CAP_DAC_OVERRIDE: operation not permitted"
+time="<time>" level=warning msg="can't raise ambient capability CAP_FOWNER: operation not permitted"
+time="<time>" level=warning msg="can't raise ambient capability CAP_FSETID: operation not permitted"
+time="<time>" level=warning msg="can't raise ambient capability CAP_KILL: operation not permitted"
+time="<time>" level=warning msg="can't raise ambient capability CAP_NET_BIND_SERVICE: operation not permitted"
+time="<time>" level=warning msg="can't raise ambient capability CAP_SETFCAP: operation not permitted"
+time="<time>" level=warning msg="can't raise ambient capability CAP_SETGID: operation not permitted"
+time="<time>" level=warning msg="can't raise ambient capability CAP_SETPCAP: operation not permitted"
+time="<time>" level=warning msg="can't raise ambient capability CAP_SETUID: operation not permitted"
+time="<time>" level=warning msg="can't raise ambient capability CAP_SYS_CHROOT: operation not permitted"
+begun
+the image took longer than <n> seconds to build, and was stopped
+nothing of it is left running
+-> ok       a build past its time is stopped whole, a step in a session of its own with it, and says so; the next one builds
+
+== a build whose project is deleted, or whose agent is stopped, leaves nothing running; the agent builds again once it is back
+$ weft projects create walled3 --repo acme/walled3
+$   (as wl-ian)
+  Created walled3
+    repo    acme/walled3
+    root    (the repository's root)
+    branch  main
+    url     https://walled3-<scope>.weft.localhost
+    previews  on
+    auto-deploy  on
+    worker-only  off
+    freeze  previews after 15 idle minutes (default); production stays on (default)
+    build   (the repository's or its framework's)
+  = 0
+$ weft deploy walled3
+$   (as wl-ian)
+  Deploying walled3 (main) as rev_<id>: building.
+  It serves at its URL once a server has built it.
+    url   https://main--walled3-<scope>.preview.weft.localhost
+  = 0
+the agent killed, and started again: the build it left is stopped
+> GET http://walled-<scope>.weft.localhost/
+>   (to 127.0.0.19:8080)
+< 200
+<   server: BaseHTTP/0.6 Python/3.13.18
+  boxed v3
+-> ok       a build whose project is deleted, or whose agent is stopped, leaves nothing running; the agent builds again once it is back
+
+== a build's processes and memory are held to a limit
+-> not-here a build's processes and memory are held to a limit: not run here: a build is held by the cgroup (of version 2) systemd hands an agent it runs, and the walk starts its agents itself: they say they run builds at a low priority alone

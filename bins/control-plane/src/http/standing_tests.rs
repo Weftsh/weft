@@ -263,7 +263,7 @@ async fn a_reader_of_one_project_is_told_why_it_waits_by_the_room_every_project_
         weft_domain::Caller::Reader { id: "tok_1".to_owned(), client: "Claude".to_owned(), of, reads };
     let team = super::Team(TeamId::first());
     let state = axum::extract::State(plane.state.clone());
-    let listed = super::projects::list(state, team, axum::Extension(caller)).await.ok().unwrap().0;
+    let listed = super::project_list::list(state, team, axum::Extension(caller)).await.ok().unwrap().0;
     let said: Vec<_> = listed.iter().map(|p| p.newest.as_ref().and_then(|n| n.waits.as_deref())).collect();
     assert_eq!(said, [Some(NO_ROOM)]);
 }

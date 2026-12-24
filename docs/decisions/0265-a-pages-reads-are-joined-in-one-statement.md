@@ -46,3 +46,8 @@ another's page?
 - Measured with 200 teams of 50 servers and 50 projects each: every table by an index, about 3 ms.
 - The next page's reads are joined the same way, in a module of their own, with their number lowered in `CALLS`
   (`bins/control-plane/src/http/database_trips_tests.rs`).
+- `projects.list` is the second (#407): one statement, as nothing it reads may fail alone. What both statements are
+  written with is in `gathered.rs`. The newest row of each project is looked up project by project (`CROSS JOIN LATERAL`
+  with `LIMIT 1`): with `DISTINCT ON`, Postgres reads every deployment a project ever had to show one.
+- A project's page is next (#409): `projects.get` is the statement of `projects.list`, as a build waits for others'.
+  `deployments.list` asks it and `project_deployments.rs` at once.

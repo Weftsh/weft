@@ -6,7 +6,7 @@ use weft_domain::{
 };
 use weft_ports::{DeploymentStore, DeploymentStoreError, Routed, Standing};
 
-use crate::deployments_row::{Row, github_json, json, revision, smoke_json, status_text, unavailable};
+use crate::deployments_row::{Row, github_json, json, revision, smoke_json, status_text, stood, unavailable};
 use crate::{PgStores, corrupt, millis, readable};
 
 /// The columns a revision is read from, as a macro so every query stays a literal `concat!` builds.
@@ -16,6 +16,7 @@ macro_rules! columns {
          commit_message, promoted_from, removed_at, removed_by"
     };
 }
+pub(crate) use columns as revision_columns;
 
 /// The same columns, of `revisions` joined as `r`.
 macro_rules! joined_columns {
@@ -24,24 +25,55 @@ macro_rules! joined_columns {
          r.smoke, r.github, r.commit_message, r.promoted_from, r.removed_at, r.removed_by"
     };
 }
+pub(crate) use joined_columns as joined_revision_columns;
 
-/// The newest deployment of each branch of `$1` that its name may reach (`Revision::answers_for_its_branch`), read from
-/// the index `revisions_routed_by_branch`.
+/// The newest deployment of each branch of the projects `$of` names that the branch's name may reach
+/// (`Revision::answers_for_its_branch`), read from the index `revisions_routed_by_branch`.
+macro_rules! newest_routed {
+    ($of:expr) => {
+        concat!(
+            "(SELECT DISTINCT ON (project, branch) * FROM revisions WHERE ",
+            $of,
+            " AND status = 'ready' AND promoted_from IS NULL AND removed_at IS NULL",
+            " ORDER BY project, branch, seq DESC) newest"
+        )
+    };
+}
+pub(crate) use newest_routed;
+
 macro_rules! routed {
     () => {
-        concat!(
-            "SELECT ",
-            columns!(),
-            " FROM (SELECT DISTINCT ON (project, branch) * FROM revisions WHERE project = ANY($1)",
-            " AND status = 'ready' AND promoted_from IS NULL AND removed_at IS NULL",
-            " ORDER BY project, branch, seq DESC) newest ORDER BY seq DESC"
-        )
+        concat!("SELECT ", columns!(), " FROM ", newest_routed!("project = ANY($1)"), " ORDER BY seq DESC")
     };
 }
 
 /// An alias as its row holds it: current, previous (oldest first), keep, version, whether it was rolled back, and the
 /// builds passed over.
-type AliasRow = (Option<String>, Vec<String>, i32, i64, bool, Vec<String>);
+pub(crate) type AliasRow = (Option<String>, Vec<String>, i32, i64, bool, Vec<String>);
+
+macro_rules! alias_columns {
+    () => {
+        "current, previous, keep, version, rolled_back, passed_over"
+    };
+}
+pub(crate) use alias_columns;
+
+/// One project's own alias, written back as it is read: whole, or not at all.
+pub(crate) fn alias(
+    (current, previous, keep, version, rolled_back, passed_over): AliasRow,
+) -> Result<ProductionAlias, DeploymentStoreError> {
+    let parse = |id: &str| RevisionId::parse(id).map_err(|e| unavailable(corrupt("aliases", e)));
+    // ast-grep-ignore: list-read-fails-whole
+    let all = |ids: &[String]| ids.iter().map(|id| parse(id)).collect::<Result<Vec<_>, _>>();
+    let alias = ProductionAlias::from_parts(
+        current.as_deref().map(parse).transpose()?,
+        all(&previous)?,
+        usize::try_from(keep).unwrap_or(0),
+        u64::try_from(version).unwrap_or(0),
+        rolled_back,
+    );
+    Ok(alias.passing_over(all(&passed_over)?))
+}
 
 impl DeploymentStore for PgStores {
     async fn add_revision(&self, r: Revision) -> Result<(), DeploymentStoreError> {
@@ -214,28 +246,13 @@ impl DeploymentStore for PgStores {
     }
 
     async fn alias(&self, project: &ProjectId) -> Result<ProductionAlias, DeploymentStoreError> {
-        let row: Option<AliasRow> = sqlx::query_as(
-            "SELECT current, previous, keep, version, rolled_back, passed_over FROM aliases WHERE project = $1",
-        )
-        .bind(project.as_str())
-        .fetch_optional(&self.pool)
-        .await
-        .map_err(unavailable)?;
-        let Some((current, previous, keep, version, rolled_back, passed_over)) = row else {
-            return Ok(ProductionAlias::default());
-        };
-        let parse = |id: &str| RevisionId::parse(id).map_err(|e| unavailable(corrupt("aliases", e)));
-        // One project's own alias, written back as it is read: whole, or not at all.
-        // ast-grep-ignore: list-read-fails-whole
-        let all = |ids: &[String]| ids.iter().map(|id| parse(id)).collect::<Result<Vec<_>, _>>();
-        let alias = ProductionAlias::from_parts(
-            current.as_deref().map(parse).transpose()?,
-            all(&previous)?,
-            usize::try_from(keep).unwrap_or(0),
-            u64::try_from(version).unwrap_or(0),
-            rolled_back,
-        );
-        Ok(alias.passing_over(all(&passed_over)?))
+        let row: Option<AliasRow> =
+            sqlx::query_as(concat!("SELECT ", alias_columns!(), " FROM aliases WHERE project = $1"))
+                .bind(project.as_str())
+                .fetch_optional(&self.pool)
+                .await
+                .map_err(unavailable)?;
+        row.map(alias).transpose().map(Option::unwrap_or_default)
     }
 
     /// The compare-and-set: written only if the stored version is still `read_at` (no row counts as 0).
@@ -307,18 +324,7 @@ impl DeploymentStore for PgStores {
         .fetch_all(&self.pool)
         .await
         .map_err(unavailable)?;
-        let by_project = |rows: Vec<Row>| -> HashMap<ProjectId, Revision> {
-            readable(rows, revision).into_iter().map(|r| (r.project.clone(), r)).collect()
-        };
-        let (newest, production) = (by_project(newest), by_project(production));
-        Ok(projects
-            .iter()
-            .map(|project| Standing {
-                project: project.clone(),
-                newest: newest.get(project).cloned(),
-                production: production.get(project).cloned(),
-            })
-            .collect())
+        Ok(stood(projects, newest, production))
     }
 
     /// Two reads whatever the number of projects: the newest deployment of each of their branches (`routed!`), and what
