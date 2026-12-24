@@ -6,6 +6,9 @@
 //! with addresses in both families, does not know every address it is reached at. So DNS may delay an order and never
 //! forbid it (`due`): at once where the name leads here, sparingly where DNS cannot tell, and once an hour all the same
 //! where it plainly leads elsewhere. A certificate in force is renewed whatever DNS says.
+//!
+//! A name at the team's edge address leads to the same address wherever that one is, so its refusals are held against the
+//! server the routing table says has it (`Edge`): `specs/tla/EdgeCertificates.tla`.
 
 use core::net::IpAddr;
 use std::collections::BTreeSet;
@@ -37,6 +40,11 @@ pub fn retry_after(failures: u32) -> Duration {
     let step = usize::try_from(failures.saturating_sub(1)).unwrap_or(usize::MAX);
     RETRY_AFTER.get(step).or(RETRY_AFTER.last()).copied().unwrap_or(HELD_AT_MOST)
 }
+
+/// After the first refusal in a row of a name at the edge address, and after each later one: at 0, 1, 21 and 41 minutes,
+/// four in the first hour.
+const EDGE_RETRY: Duration = Duration::from_secs(60);
+const EDGE_RETRY_LATER: Duration = Duration::from_secs(20 * 60);
 
 /// What DNS says of where an authority asking for a host's challenge lands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -97,33 +105,72 @@ pub fn leads(resolved: &[IpAddr], reached: Reached<'_>) -> Leads {
     }
 }
 
+/// What the routing table says of the team's edge address (decision 0086), for one name.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Edge<'a> {
+    /// The server the address was last read to be at; none while it is being moved, and where the table does not say.
+    pub server: Option<&'a str>,
+    /// Whether the name leads to the address, or may through Cloudflare, in a table that says where the address is.
+    pub led_to: bool,
+}
+
+/// Whether a name at `resolved` is one at the edge address `edge`: so are all at Cloudflare, as nobody else knows where
+/// such a name leads on.
+pub fn at_edge(resolved: &[IpAddr], edge: IpAddr) -> bool {
+    resolved.contains(&edge)
+        || (!resolved.is_empty() && resolved.iter().all(|address| is_cloudflare(*address)))
+}
+
 /// The authority's last refusal of a host, and how many in a row it was.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Refused {
     pub at: Timestamp,
     pub failures: u32,
+    /// The server the edge address was said to be at when the refused order began.
+    under: Option<String>,
+    /// When the three orders refused before this one were, the newest first.
+    earlier: [Option<Timestamp>; 3],
 }
 
 impl Refused {
-    /// The refusal at `at`, after `before`, of an order for a host that led to `led`. One made while DNS led elsewhere
-    /// was bound to fail, and counts as the first of a row: once DNS leads here, the host is asked for soon, however
-    /// long it was held.
-    pub const fn after(before: Option<Self>, led: Leads, at: Timestamp) -> Self {
-        let failures = match (before, led) {
-            (Some(before), Leads::Here | Leads::Unsure) => before.failures.saturating_add(1),
+    /// The refusal at `at`, after `before`, of an order for a host that led to `led`, begun while the table said `edge`.
+    /// One made while DNS led elsewhere was bound to fail, and counts as the first of a row: once DNS leads here, the
+    /// host is asked for soon, however long it was held.
+    pub fn after(before: Option<&Self>, led: Leads, edge: Edge<'_>, at: Timestamp) -> Self {
+        let failures = match before {
+            Some(before) if edge.led_to || led != Leads::Elsewhere => before.failures.saturating_add(1),
             _ => 1,
         };
-        Self { at, failures }
+        let earlier = before.map_or([None; 3], |before| {
+            let [second, third, _] = before.earlier;
+            [Some(before.at), second, third]
+        });
+        Self { at, failures, under: edge.server.map(str::to_owned), earlier }
+    }
+
+    /// When a name at the edge address is asked for again: at once where the address is said to be at another server than
+    /// when the refused order began, and never while four refused orders lie in the last hour.
+    fn again_at_edge(&self, edge: Edge<'_>) -> Timestamp {
+        let moved = edge.server.is_some() && edge.server != self.under.as_deref();
+        let wait = match self.failures {
+            _ if moved => Duration::ZERO,
+            0 | 1 => EDGE_RETRY,
+            _ => EDGE_RETRY_LATER,
+        };
+        let [_, _, fourth] = self.earlier;
+        self.at.plus(wait).max(fourth.map_or(self.at, |fourth| fourth.plus(HELD_AT_MOST)))
     }
 }
 
 /// When the authority is next asked for a host whose certificate runs out at `certificate`, that was last `refused`,
-/// that DNS has held back since `parked`, and that leads to `leads`: now, or a time not yet come.
+/// that DNS has held back since `parked`, and that leads to `leads` while the table says `edge`: now, or a time not yet
+/// come.
 pub fn due(
     certificate: Option<Timestamp>,
-    refused: Option<Refused>,
+    refused: Option<&Refused>,
     parked: Option<Timestamp>,
     leads: Leads,
+    edge: Edge<'_>,
     now: Timestamp,
 ) -> Timestamp {
     let in_force = certificate.is_some_and(|until| now < until);
@@ -132,6 +179,7 @@ pub fn due(
     };
     let due = match leads {
         _ if in_force => after(Duration::ZERO),
+        _ if edge.led_to => refused.map_or(now, |refused| refused.again_at_edge(edge)),
         Leads::Here => after(Duration::ZERO),
         Leads::Unsure => after(UNSURE_RETRY),
         Leads::Elsewhere => refused.map(|refused| refused.at).or(parked).unwrap_or(now).plus(HELD_AT_MOST),
