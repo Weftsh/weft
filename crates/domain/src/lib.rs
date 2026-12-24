@@ -257,7 +257,7 @@ pub use deploy_spec::{
 pub use discount::{Discount, discount_words, discounted, running};
 pub use disk_floor::{DiskFloor, DiskFloorError, FreeDisk, Short, Written, grew_most};
 pub use disk_writes::{DiskWrites, MOST_PLACES};
-pub use dns::{RECORD_TTL_SECONDS, Zone, ZoneChange, wanted_zone, zone_changes};
+pub use dns::{RECORD_TTL_SECONDS, Zone, ZoneChange, wanted_zone, zone_changes, zone_name};
 pub use dns_challenge::{
     CHALLENGE_LABEL, ChallengeChange, Challenges, challenge_changes, challenge_name, is_challenge_name,
     is_challenge_value,
