@@ -115,17 +115,27 @@ impl Folder {
     /// A new file beside `name`, renamed over it once `fill` has made it whole: a link there is replaced, never
     /// followed, and whoever reads it meanwhile reads the one before.
     fn put(&self, name: &str, fill: impl FnOnce(&mut File) -> Result<()>) -> Result<()> {
-        static NEXT: AtomicU64 = AtomicU64::new(0);
         let target = plain(name)?;
-        let (id, n) = (std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed));
-        let staging = plain(&format!(".{name}.weft-{id}-{n}"))?;
-        let written = new_file(self.at(), &staging, 0o644)
-            .and_then(|mut file| fill(&mut file))
-            .and_then(|()| Ok(renameat(self, &staging, self, &target)?));
+        let (staging, mut file) = self.staging(name)?;
+        let written = fill(&mut file).and_then(|()| Ok(renameat(self, &staging, self, &target)?));
         if written.is_err() {
             let _ = unlinkat(self, &staging, AtFlags::empty());
         }
         written
+    }
+
+    /// The first file beside `name` that is made afresh, and its name: one that is there is passed over, as a process
+    /// killed while it wrote had the same id.
+    fn staging(&self, name: &str) -> Result<(CString, File)> {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        loop {
+            let (id, n) = (std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed));
+            let staging = plain(&format!(".{name}.weft-{id}-{n}"))?;
+            match new_file(self.at(), &staging, 0o644) {
+                Err(error) if error.kind() == ErrorKind::AlreadyExists => {}
+                made => return Ok((staging, made?)),
+            }
+        }
     }
 
     /// Moves what is at `from` (a file, or a link as itself) to `to`, which it replaces.

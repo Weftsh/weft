@@ -136,8 +136,8 @@ pub async fn ends_no_session_that_was_paid_first(host: &impl StripeHost) {
 }
 
 pub async fn makes_a_team_one_customer_however_often_it_is_asked(host: &impl StripeHost) {
-    // A team of this run's own: Stripe remembers what it made for a day.
-    let team = TeamId::parse(&format!("team_{}", std::process::id())).unwrap();
+    // A team of this run's own: Stripe remembers what it made for a day, and a process id comes back sooner.
+    let team = TeamId::parse(&format!("team_{}", crate::real::random_hex(8))).unwrap();
     let made = host.make_customer(&team, None).await.unwrap();
     assert_eq!(host.make_customer(&team, None).await.unwrap(), made);
     host.delete_customer(&made);

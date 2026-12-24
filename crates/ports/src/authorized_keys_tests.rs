@@ -14,10 +14,22 @@ struct Home(PathBuf);
 impl Home {
     fn new() -> Self {
         static NEXT: AtomicU64 = AtomicU64::new(0);
-        let n = NEXT.fetch_add(1, Ordering::Relaxed);
-        let path = std::env::temp_dir().join(format!("weft-keys-{}-{n}", std::process::id()));
-        std::fs::create_dir_all(&path).unwrap();
-        Self(path)
+        Self::within(&std::env::temp_dir(), &NEXT)
+    }
+
+    /// The first in `base` that is made afresh: a test that was killed may have left one under this process's id.
+    fn within(base: &Path, next: &AtomicU64) -> Self {
+        loop {
+            let n = next.fetch_add(1, Ordering::Relaxed);
+            let path = base.join(format!("weft-keys-{}-{n}", std::process::id()));
+            match std::fs::create_dir(&path) {
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+                made => {
+                    made.unwrap();
+                    return Self(path);
+                }
+            }
+        }
     }
 
     fn file(&self) -> PathBuf {
@@ -150,4 +162,16 @@ fn keeps_the_files_mode_and_writes_through_a_symlink() {
     let left: Vec<_> =
         std::fs::read_dir(&home.0).unwrap().filter_map(Result::ok).map(|e| e.file_name()).collect();
     assert_eq!(left.len(), 2, "no temporary file is left: {left:?}");
+}
+
+/// The machine gives a process id again, so a test that was killed may have left its home under this one's name.
+#[test]
+fn a_home_never_starts_in_what_a_killed_test_left() {
+    let base = Home::new();
+    let left = base.0.join(format!("weft-keys-{}-0", std::process::id()));
+    std::fs::create_dir_all(left.join(".ssh")).unwrap();
+    std::fs::write(left.join(".ssh/authorized_keys"), OWN).unwrap();
+    let home = Home::within(&base.0, &AtomicU64::new(0));
+    assert_eq!(home.read(), None);
+    assert_eq!(std::fs::read_to_string(left.join(".ssh/authorized_keys")).unwrap(), OWN, "not ours to take");
 }
