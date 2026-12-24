@@ -7,7 +7,7 @@ use weft_domain::{ProjectId, ServerId, Spread, SpreadEvent, SpreadPhase, TeamId,
 use weft_ports::{ServerStoreError, SpreadStore};
 
 use crate::moves::{in_flight, under_way};
-use crate::pool::locked;
+use crate::pool::{locked, locked_for};
 use crate::room::taken;
 use crate::servers::unavailable;
 use crate::{PgStores, corrupt, millis, readable, timestamp};
@@ -133,7 +133,7 @@ async fn may_spread(
 
 impl SpreadStore for PgStores {
     async fn spread(&self, spread: Spread, cutoff: Timestamp) -> Result<bool, ServerStoreError> {
-        let mut tx = locked(self).await?;
+        let Some(mut tx) = locked_for(self, &spread.project).await? else { return Ok(false) };
         let home: Option<(String, i64)> = sqlx::query_as(
             "SELECT server, memory_mb FROM placements WHERE project = $1 AND environment = 'production'",
         )

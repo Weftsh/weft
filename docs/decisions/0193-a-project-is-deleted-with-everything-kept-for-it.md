@@ -45,3 +45,13 @@ kept in the bucket beside that stays, as the team's own: its builds (`images/`, 
   what an expanding migration may not add (decision 0112).
 - **A new project of its name takes none of its keys** (decision 0187): that table also keeps the generation past every
   production key the project had.
+
+## Changed 23 December 2026
+
+- **Where a deleted project's app runs is never written.** A claim that read the project before it went placed its app
+  after, and until the next pass the drain of that server booked a move for it, then failed: "the move ... is of a project
+  not found". Placing an app, booking its move and starting its spread now hold the project's row, which the deletion
+  takes for itself, and write nothing once the project was deleted (`specs/tla/GoneProject.tla`). The other rows are still
+  cleared by the pass: they harm nobody meanwhile, while a placement is read by the drain, the autoscaler and all that
+  counts the room on a server.
+- **A project deleted between the booking and the answer** is no error: the drain, or its end, names no move.

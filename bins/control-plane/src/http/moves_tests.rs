@@ -392,3 +392,6 @@ mod forwarded;
 
 #[path = "drains_refused_tests.rs"]
 mod refused;
+
+#[path = "drains_deleted_tests.rs"]
+mod deleted;

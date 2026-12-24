@@ -6,7 +6,7 @@ use weft_domain::{EnvTarget, Move, Need, ProjectId};
 use weft_ports::ServerStoreError;
 
 use super::{MoveRow, Tx, exists, read};
-use crate::pool::{locked, megabytes};
+use crate::pool::{locked_for, megabytes};
 use crate::room::{has_room, taken};
 use crate::servers::unavailable;
 use crate::{PgStores, millis};
@@ -98,13 +98,13 @@ async fn as_seen(tx: &mut Tx, booking: &Move, seen: &EvenSeen) -> Result<bool, S
     Ok(!in_the_way && !changed)
 }
 
-/// Books `booking` if it may be; one that evens servers out only while the pool is as `seen`.
+/// Books `booking` if it may be and its project was not deleted; one that evens servers out only while the pool is as `seen`.
 pub(super) async fn book(
     stores: &PgStores,
     booking: Move,
     seen: Option<&EvenSeen>,
 ) -> Result<bool, ServerStoreError> {
-    let mut tx = locked(stores).await?;
+    let Some(mut tx) = locked_for(stores, &booking.project).await? else { return Ok(false) };
     let allowed = may_book(&mut tx, &booking).await?
         && match seen {
             Some(seen) => as_seen(&mut tx, &booking, seen).await?,
