@@ -100,7 +100,7 @@ Screens are kept in `target/walk/shots`, at 1280 and 375 wide, to be looked at.
 | `clouds`, `machines` | servers made in a cloud account, and removed at every moment of their lives, at three providers' stand-ins | 160, 181 |
 | `unread` | what a later release left in the database that this one cannot read: it costs the one project that has it, and keeps closed what it guarded; how much a project may hold. Walked last, by itself | 3, 35, 164 |
 | `trees`, `walls` | the folders a build and an app write, the disk's floor; what a Dockerfile's build reaches, keeps and leaves | 180, 186 |
-| `installs` | the install script, `self-host.sh` and `install.sh` on a server of its own, over the release before, and from releases whose signature is wrong; an agent moving to the next release | 163, 193 |
+| `installs` | the install script, `self-host.sh` and `install.sh` on a server of its own, over the release before, and from releases whose signature is wrong; a Dockerfile built there; an agent moving to the next release | 163, 193 |
 | `storage` | a team's own bucket: files, builds kept and taken back | 24, 25, 37 |
 | `mcp`, `clients`, `webhooks`, `market`, `abuse`, `tools` | an agent over `weft mcp`, clients that sign in to the control plane's own MCP, a team's webhooks, the marketplace, reports and takedowns, the keyless tools and the API's document | 10, 77, 99, 141 |
 | `dashboard`, `buttons`, `website` | every page, form and button, by mouse and by keyboard, and weft.sh | 18, 44, 152, 153, 188 |
