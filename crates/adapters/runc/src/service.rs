@@ -168,6 +168,7 @@ impl RuntimeService {
             Request::MemoryStops(id) => {
                 known(&id, || service_wire::memory_stops(self.runtime.memory_stops(&id)))
             }
+            Request::HeldTo(id) => known(&id, || service_wire::held_to(self.runtime.held_to(&id))),
             Request::Pids(id) => known(&id, || Answer::Pids(self.runtime.pids(&id))),
             Request::Listening(id) => known(&id, || Answer::Listening(self.runtime.listening(&id))),
         }

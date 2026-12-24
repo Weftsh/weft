@@ -3,7 +3,9 @@
 use std::collections::BTreeSet;
 use std::future::Future;
 
-use weft_domain::{ProductionAlias, ProjectId, Revision, RevisionId, RevisionStatus, Running, SmokeTest};
+use weft_domain::{
+    ProductionAlias, ProjectId, Removed, Revision, RevisionId, RevisionStatus, Running, SmokeTest,
+};
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum DeploymentStoreError {
@@ -24,7 +26,7 @@ pub struct Standing {
 }
 
 /// What a server's routing table needs of a project (decision 0162): the revision its production serves, and the
-/// newest ready revision of each of its branches, newest first.
+/// newest ready revision of each of its branches that was not removed, newest first.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Routed {
     pub project: ProjectId,
@@ -37,7 +39,8 @@ pub struct Routed {
 /// - `revisions` lists a project's revisions newest first.
 /// - `standing` answers for many projects at once, in the order asked, what `revisions` and `alias` would.
 /// - `routed` answers for many projects at once, in the order asked: the revision `alias` says production serves,
-///   and of `revisions` the newest ready one of each branch, in their order.
+///   and of `revisions` the newest of each branch that its name may reach (`Revision::answers_for_its_branch`), in
+///   their order.
 /// - `alias` of a project with none yet is an empty alias at version 0.
 /// - `save_alias` is a compare-and-set: it stores `alias` only if the stored alias is still at `read_at`,
 ///   and otherwise answers `Conflict` and changes nothing (`specs/tla/AliasSwap.tla`).
@@ -121,6 +124,20 @@ pub trait DeploymentStore: Send + Sync {
         read_at: u64,
     ) -> impl Future<Output = Result<(), DeploymentStoreError>> + Send;
 
+    /// Marks `branch`'s deployments as `removed` in one step (decision 0258; `Remove` in
+    /// `specs/tla/PreviewRemoval.tla`), and says which it marked, newest first: every one up to and with `newest`, or all
+    /// there are, whatever its status or environment, but production's builds of a promoted preview (`promoted_from`).
+    /// The step moves the version of `project`'s alias on, also of one never saved, so a promote that read it before is
+    /// refused its write. One marked before keeps its first time and name, and where nothing is left to mark, nothing
+    /// changes. A `newest` that is not a deployment of `project` and `branch` is an `UnknownRevision`.
+    fn remove_branch(
+        &self,
+        project: &ProjectId,
+        branch: &str,
+        newest: Option<&RevisionId>,
+        removed: Removed,
+    ) -> impl Future<Output = Result<Vec<RevisionId>, DeploymentStoreError>> + Send;
+
     /// Where each of `projects` stands, for a list of them (`projects.list`). This reads each one's revisions
     /// and alias in turn; a store that can answer in one read does so instead.
     fn standing(
@@ -154,11 +171,7 @@ pub trait DeploymentStore: Send + Sync {
             for project in projects {
                 let mut branches = BTreeSet::new();
                 let ready = self.revisions(project).await?.into_iter();
-                let ready = ready.filter(|r| {
-                    r.status == RevisionStatus::Ready
-                        && r.promoted_from.is_none()
-                        && branches.insert(r.branch.clone())
-                });
+                let ready = ready.filter(|r| r.answers_for_its_branch() && branches.insert(r.branch.clone()));
                 let ready = ready.collect();
                 let production = self.alias(project).await?.current().cloned();
                 all.push(Routed { project: project.clone(), production, ready });

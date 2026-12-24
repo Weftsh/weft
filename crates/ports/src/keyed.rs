@@ -43,8 +43,9 @@ pub trait KeyedServers: Send + Sync {
 ///
 /// - `key_revision` records the key a project's revision was given, in place of the one before; an unknown revision
 ///   is `UnknownRevision`. `revision_key` reads it: `None` for a revision built before keys were recorded.
-/// - `in_service_off` lists the revisions in service (the one each production serves, and each branch's newest ready
-///   one) whose recorded key is not `key`, or that have none, by project and then revision.
+/// - `in_service_off` lists the revisions in service, which are those `DeploymentStore::routed` names: the one each
+///   production serves, and each branch's newest ready one that is neither removed nor production's build of a promoted
+///   preview. Of them it lists those whose recorded key is not `key`, or that have none, by project and then revision.
 pub trait KeyedRevisions: Send + Sync {
     fn key_revision(
         &self,

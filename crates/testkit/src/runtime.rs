@@ -143,6 +143,23 @@ pub fn says_what_was_stopped_for_memory_only_of_a_process_it_knows(runtime: &imp
     assert_eq!(runtime.memory_stops(&spec.id), None);
 }
 
+/// One that holds processes to limits, which is one that says what was stopped for reaching them, says which those are
+/// now; one that holds nothing says nothing.
+pub fn says_what_a_running_process_is_held_to_now(runtime: &impl Runtime, builds: &Path) {
+    let dir = TempDir::within(builds, "runtime-contract");
+    let spec = long_running("prj_1.rev_1.web", &dir);
+    let limits = || runtime.held_to(&spec.id).map(|held| held.limits);
+    assert_eq!(runtime.held_to("prj_9.rev_9.web"), None);
+    runtime.start(&spec).unwrap();
+    let holds = runtime.memory_stops(&spec.id).is_some();
+    assert_eq!(limits(), holds.then_some(spec.limits), "those it was started with");
+    let raised = AppLimits::for_environment(EnvTarget::Production);
+    runtime.limit(&spec.id, raised).unwrap();
+    assert_eq!(limits(), holds.then_some(raised), "those it was given since");
+    runtime.stop(&spec.id).unwrap();
+    assert_eq!(runtime.held_to(&spec.id), None, "a stopped process is held to nothing");
+}
+
 #[macro_export]
 macro_rules! runtime_contract {
     ($make:expr) => {
@@ -154,6 +171,7 @@ macro_rules! runtime_contract {
             $builds;
             says_nothing_of_what_a_process_it_does_not_run_used,
             says_what_was_stopped_for_memory_only_of_a_process_it_knows,
+            says_what_a_running_process_is_held_to_now,
             runs_a_process_it_starts,
             leaves_a_running_process_alone_when_started_again,
             stops_a_process_and_forgets_it,

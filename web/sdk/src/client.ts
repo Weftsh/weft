@@ -32,6 +32,31 @@ export class ApiError extends Error {
   }
 }
 
+/** The header in which an answer names the team it was made for (decision 0259). */
+const TEAM_HEADER = "x-weft-team";
+
+/** The code of the `ApiError` a call throws when its `Watch` would not have the answer. */
+export const DROPPED = "dropped";
+
+/** What came back for a question, refused or not. */
+export interface Answer {
+  readonly status: number;
+  /** The team it was made for, if it names one. */
+  readonly team: string | undefined;
+  /** What it holds, or nothing when that could not be read. */
+  readonly body: unknown;
+}
+
+/** Runs as a request is sent, a second try too. What it gives runs as the answer comes, and says whether to use it. */
+export type Watch = (id: SessionOperationId) => (answer: Answer) => boolean;
+
+let watching: Watch | undefined;
+
+/** Has `watch` see every call that does not bring a `watch` of its own. */
+export function watchCalls(watch: Watch | undefined): void {
+  watching = watch;
+}
+
 export interface CallOptions {
   /** Where the API is: this page's own origin when left out, as the dashboard is served by the control plane. */
   readonly base?: string;
@@ -40,6 +65,8 @@ export interface CallOptions {
   readonly idempotencyKey?: string;
   /** Wait between GET retries; the real clock when left out. Tests pass a no-op. */
   readonly sleep?: Sleep;
+  /** Sees this call, in the place of the one that sees them all. */
+  readonly watch?: Watch;
 }
 
 type Value = string | boolean;
@@ -154,41 +181,38 @@ type Once =
   | { readonly ok: true; readonly answer: unknown }
   | { readonly ok: false; readonly status: number; readonly answer: unknown };
 
-async function once(url: string, init: RequestInit): Promise<Once> {
+async function once(url: string, init: RequestInit, uses: ReturnType<Watch> | undefined): Promise<Once> {
   const response = await fetch(url, init);
-  if (!response.ok) {
-    let answer: unknown;
-    try {
-      answer = parseBody(await response.text());
-    } catch {
-      answer = null;
-    }
-    return { ok: false, status: response.status, answer };
+  const { ok, status, headers } = response;
+  const came = ok ? answerOf(response) : response.text().then(parseBody, () => null);
+  const body = await came.catch(() => null);
+  // The head names the team, so it is heard when the body broke off, too.
+  if (uses && !uses({ status, team: headers.get(TEAM_HEADER) ?? undefined, body })) {
+    throw new ApiError(0, DROPPED, "you act for another team, or signed in again, since this was asked");
   }
-  return { ok: true, answer: await answerOf(response) };
+  return ok ? { ok, answer: await came } : { ok, status, answer: body };
 }
 
 /** One GET try, then the next after backoff when the answer was a transient blip. */
 async function getWithRetries(
-  url: string,
-  init: RequestInit,
+  ask: () => Promise<Once>,
   sleep: Sleep,
   signal: AbortSignal | undefined,
   attempt: number,
 ): Promise<unknown> {
   try {
-    const result = await once(url, init);
+    const result = await ask();
     if (result.ok) return result.answer;
     if (mayRetryGet("GET", result.status) && attempt + 1 < GET_TRIES) {
       await sleep(GET_BACKOFF_MS[attempt] ?? GET_BACKOFF_MS[GET_BACKOFF_MS.length - 1]!);
-      return getWithRetries(url, init, sleep, signal, attempt + 1);
+      return getWithRetries(ask, sleep, signal, attempt + 1);
     }
     throw refusalOf(result.status, result.answer);
   } catch (error) {
     if (error instanceof ApiError) throw error;
     if (!isTransientNetworkError(error, signal) || attempt + 1 >= GET_TRIES) throw error;
     await sleep(GET_BACKOFF_MS[attempt] ?? GET_BACKOFF_MS[GET_BACKOFF_MS.length - 1]!);
-    return getWithRetries(url, init, sleep, signal, attempt + 1);
+    return getWithRetries(ask, sleep, signal, attempt + 1);
   }
 }
 
@@ -206,13 +230,14 @@ export async function call<Id extends SessionOperationId>(
   if (body !== undefined) init.body = body;
   if (options.signal) init.signal = options.signal;
   const sleep = options.sleep ?? defaultSleep;
+  const ask = () => once(url, init, (options.watch ?? watching)?.(id));
 
   let answer: unknown;
   try {
     if (method === "GET") {
-      answer = await getWithRetries(url, init, sleep, options.signal, 0);
+      answer = await getWithRetries(ask, sleep, options.signal, 0);
     } else {
-      const result = await once(url, init);
+      const result = await ask();
       if (!result.ok) throw refusalOf(result.status, result.answer);
       answer = result.answer;
     }

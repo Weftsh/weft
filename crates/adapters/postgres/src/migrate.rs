@@ -131,6 +131,7 @@ const MIGRATIONS: &[Migration] = &[
     (121, "agent_rollout_hours", include_str!("../migrations/0121_agent_rollout_hours.sql")),
     (122, "ssh_installs", include_str!("../migrations/0122_ssh_installs.sql")),
     (123, "move_led_at", include_str!("../migrations/0123_move_led_at.sql")),
+    (124, "removed_deployments", include_str!("../migrations/0124_removed_deployments.sql")),
 ];
 
 /// An arbitrary, fixed key for `pg_advisory_xact_lock`: "weft" in ASCII.

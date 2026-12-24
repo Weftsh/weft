@@ -22,6 +22,18 @@ fn points_production_at_a_ready_revision() {
 }
 
 #[test]
+fn refuses_a_promote_that_read_it_before_it_moved_on() {
+    let (before, mut alias) = (promoted(&[1]), promoted(&[1]));
+    alias.move_on();
+    let read = before.version();
+    assert_eq!(
+        alias.promote(&rev(2), RevisionStatus::Ready, read),
+        Err(AliasError::Conflict { read, now: read + 1 })
+    );
+    assert_eq!((alias.current(), alias.previous()), (before.current(), before.previous()));
+}
+
+#[test]
 fn refuses_a_revision_that_is_not_ready() {
     let mut alias = promoted(&[1]);
     let read = alias.version();

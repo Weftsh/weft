@@ -101,6 +101,15 @@ impl MemoryStops {
     }
 }
 
+/// What a running process (and everything it started) is held to now, and what it uses of that memory.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct HeldTo {
+    pub limits: AppLimits,
+    /// The memory it uses without its file cache, in MB: what the kernel could not take back if its limit were lowered.
+    /// `Usage::memory_mb` counts that cache.
+    pub used_mb: u64,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum RuntimeError {
     #[error("could not start `{id}`: {reason}")]
@@ -161,6 +170,14 @@ pub trait Runtime {
     /// How often the process `id`, running or exited, had something stopped for memory: kept until it is stopped or
     /// started again. `None` when this runtime cannot tell, which is never to be read as none, or does not know `id`.
     fn memory_stops(&self, id: &str) -> Option<MemoryStops> {
+        let _ = id;
+        None
+    }
+
+    /// The limits the running process `id` is held to now, and the memory it uses without its file cache. Asked of each
+    /// process every second, so it starts no program. `None` when this runtime cannot tell either of the two, which
+    /// is never to be read as no limit or nothing used, or does not run `id`.
+    fn held_to(&self, id: &str) -> Option<HeldTo> {
         let _ = id;
         None
     }
@@ -260,6 +277,10 @@ impl<R: Runtime + ?Sized> Runtime for Arc<R> {
 
     fn memory_stops(&self, id: &str) -> Option<MemoryStops> {
         (**self).memory_stops(id)
+    }
+
+    fn held_to(&self, id: &str) -> Option<HeldTo> {
+        (**self).held_to(id)
     }
 
     fn pids(&self, id: &str) -> Option<Vec<u32>> {

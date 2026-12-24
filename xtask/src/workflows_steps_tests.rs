@@ -80,6 +80,51 @@ fn refuses_to_ship_a_build_that_knows_no_release_key() {
     assert_eq!(said("deploy-build.yml", &workflow(&keyed)), "");
 }
 
+/// live.yml's own lines. With the first step's `id` renamed, `ref` was `github.sha`, so the look after a deploy was at the
+/// newest main and not at the commit that is live, and every test passed.
+#[test]
+fn refuses_to_read_a_step_that_is_not_there() {
+    let look = |id: &str| {
+        workflow(&format!(
+            "    steps:\n      - name: The commit that deploy put live\n        id: {id}\n        run: echo \"sha=\" >> \"$GITHUB_OUTPUT\"\n      - uses: actions/checkout@v5\n        with:\n          ref: ${{{{ steps.commit.outputs.sha || github.sha }}}}\n"
+        ))
+    };
+    assert_eq!(said("live.yml", &look("commit")), "");
+    assert_eq!(said("live.yml", &look("commit # Why.")), "");
+    let renamed = said("live.yml", &look("deployed-commit"));
+    assert!(renamed.starts_with("16: reads `steps.commit`"), "{renamed}");
+    assert_eq!(renamed.lines().count(), 1, "{renamed}");
+}
+
+#[test]
+fn a_step_is_read_only_after_it_ran_and_in_its_own_job() {
+    let sets = "      - id: want\n        run: echo\n";
+    let reads = "      - if: steps.want.outcome == 'failure'\n        run: echo\n";
+    let outputs = "    outputs:\n      site: ${{ steps.want.outputs.site }}\n";
+    let why = "reads `steps.want`";
+    for (body, refused) in [
+        (format!("    steps:\n{sets}{reads}"), false),
+        (format!("    steps:\n{reads}{sets}"), true),
+        // Its own answer is there only once it is over.
+        (
+            "    steps:\n      - id: want\n        if: steps.want.conclusion == ''\n        run: echo\n"
+                .to_owned(),
+            true,
+        ),
+        // A job's outputs are read when all its steps are over, wherever they stand.
+        (format!("{outputs}    steps:\n{sets}"), false),
+        (format!("    steps:\n{sets}{outputs}"), false),
+        (format!("{outputs}    steps:\n      - run: echo\n"), true),
+        (format!("    steps:\n{sets}  other:\n    steps:\n{reads}"), true),
+        // An `id` handed to an action names no step.
+        (format!("    steps:\n      - uses: a/b@v1\n        with:\n          id: want\n{reads}"), true),
+        // Neither a comment nor a file's name reads one.
+        ("    steps:\n      # steps.want.outputs.site\n      - run: cat kept/steps.txt\n".to_owned(), false),
+    ] {
+        assert_eq!(said("ci.yml", &workflow(&body)).contains(why), refused, "{body}");
+    }
+}
+
 #[test]
 fn holds_the_deploys_build_to_the_pushes_ci_starts_for() {
     let files = |build: &str, ci: &str| {

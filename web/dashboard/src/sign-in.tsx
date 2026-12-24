@@ -5,14 +5,25 @@
 
 import { signInUrl } from "@weft/sdk";
 import { buttonClass } from "@weft/ui";
+import { useEffect, useState, type ComponentType } from "react";
 
 import { pathHere } from "./asked.ts";
-import { SignInPreview } from "./sign-in-preview.tsx";
 
 export function SignIn() {
   const href = signInUrl(pathHere());
+  // The picture's code comes after the page, as only somebody signed out sees it (decision 0042). Not with `later`,
+  // which puts an error in place of the page when code does not load: the page is whole without its picture.
+  const [Preview, setPreview] = useState<ComponentType>();
+  useEffect(() => {
+    import("./sign-in-preview.tsx").then(
+      (m) => setPreview(() => m.SignInPreview),
+      () => undefined,
+    );
+  }, []);
+  // Below the card the picture has its room kept (`min-h`, with lines to spare for fonts that wrap more): a page that
+  // grew would get a scrollbar, and move.
   return (
-    <div className="mx-auto grid min-w-0 max-w-4xl gap-8 lg:grid-cols-2 lg:items-start lg:gap-10">
+    <div className="mx-auto grid min-w-0 max-w-4xl content-start gap-8 max-lg:min-h-192 lg:grid-cols-2 lg:items-start lg:gap-10">
       <div className="min-w-0 rounded-lg border border-border bg-card px-5 py-8 text-center sm:px-8 sm:py-10 lg:text-left">
         <p className="flex items-center justify-center gap-2 font-semibold tracking-tight lg:justify-start">
           <span aria-hidden="true" className="inline-block size-3 rotate-45 rounded-[2px] bg-accent" />
@@ -34,7 +45,7 @@ export function SignIn() {
           </a>
         </p>
       </div>
-      <SignInPreview />
+      {Preview ? <Preview /> : null}
     </div>
   );
 }
