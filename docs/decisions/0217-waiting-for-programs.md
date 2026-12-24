@@ -15,10 +15,10 @@ once before, where it was found. How does the next one not happen?
 - **Every wait for another program has a limit**, in one place: `weft-os` (`crates/os`), a crate of its own the adapters
   and bins may use and nothing pure may (layer `support` in `architecture.json`), because an adapter may not depend on
   another. `output_within`, `printing_within`, `status_within` and `wait_within` each take how long the program may
-  take, and stop it with everything it started once it has taken longer. A fetch has ten minutes, and ends
-  sooner when not a byte has come over HTTPS for two; what a container runtime answers at once has a minute, and what
-  makes, freezes or restores a container nine, as the agent waits ten for its runtime service. The limits are far above
-  what the work takes: they end what hangs, not what is slow.
+  take, and stop it with everything it started once it has taken longer. A fetch has `WITHIN`, and ends sooner after
+  `SILENCE` with nothing received over HTTPS, both in `crates/adapters/git/src/lib.rs`; what a container runtime answers
+  at once has a minute, and what makes, freezes or restores a container nine, as the agent waits ten for its runtime
+  service. The limits are far above what the work takes: they end what hangs, not what is slow.
 - **A thread meant to last as long as its process** is started through `bins/agent/src/lasting.rs`, with what happens
   when it ends: the agent leaves, and systemd starts it again, as it does when one of its loops ends (`held.rs`). A
   listener refuses the connection it has no thread for and takes the next (`weft_os::answer_each`), for the agent's
