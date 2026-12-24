@@ -13,6 +13,7 @@ use std::fs::File;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::{Command, Stdio};
+use std::time::Duration;
 
 use weft_os::{output, output_within};
 use weft_ports::ProcessSpec;
@@ -20,7 +21,7 @@ use weft_ports::ProcessSpec;
 use crate::RuncRuntime;
 use crate::cli;
 use crate::config::fingerprint;
-use crate::launch::made_within;
+use crate::launch::{cut_short, made_within};
 
 /// Why an image app is never snapshotted (decision 0077): it runs in pasta's user namespace.
 const NOT_AN_IMAGE: &str = "an app built from a Dockerfile is not snapshotted: runc snapshots no process in a user namespace it did not make";
@@ -108,10 +109,7 @@ impl RuncRuntime {
             .arg(image)
             .arg(id)
             .env(NO_PAGEMAP_CACHE.0, NO_PAGEMAP_CACHE.1);
-        let ran = output_within(&mut checkpoint, cli::MAKING).map_err(|e| format!("cannot run runc: {e}"))?;
-        if !ran.status.success() {
-            return Err(why(&ran.stderr, &image.join("dump.log")));
-        }
+        saved_within(&mut checkpoint, image, cli::MAKING)?;
         self.known().remove(id);
         // Saved without its network (runc leaves out a namespace it was given by path), which `bring_back` makes anew:
         // its port on the server is free while it is frozen.
@@ -191,6 +189,14 @@ impl RuncRuntime {
     }
 }
 
+/// Has `checkpoint`, which is runc, save a container in `image`, and says what CRIU logged there where it fails or is
+/// stopped at `limit`.
+fn saved_within(checkpoint: &mut Command, image: &Path, limit: Duration) -> Result<(), String> {
+    let log = image.join("dump.log");
+    let ran = output_within(checkpoint, limit).map_err(|e| cut_short("runc", &e, || why(&[], &log)))?;
+    if ran.status.success() { Ok(()) } else { Err(why(&ran.stderr, &log)) }
+}
+
 /// What went wrong, from CRIU's own log (its errors), or runc's.
 fn why(runc_said: &[u8], criu_log: &Path) -> String {
     let logged = std::fs::read_to_string(criu_log).unwrap_or_default();
@@ -234,13 +240,36 @@ mod tests {
     }
 
     #[test]
+    fn a_snapshot_stopped_at_its_limit_is_told_with_criu_s_errors() {
+        let dir = weft_testkit::TempDir::new("runc-save-stopped");
+        let stopped = |script: &str| {
+            let mut checkpoint = Command::new("sh");
+            checkpoint.args(["-c", script, "sh"]).arg(dir.path().join("dump.log"));
+            saved_within(&mut checkpoint, dir.path(), Duration::from_millis(500)).unwrap_err()
+        };
+        let only = "sh had not ended after 500 ms, and was stopped";
+        assert_eq!(stopped("sleep 60"), format!("cannot run runc: {only}"));
+        let logged = "echo '(00.02) Error (criu/seize.c:1): Busy' > \"$1\"";
+        let error = "(00.02) Error (criu/seize.c:1): Busy";
+        assert_eq!(
+            stopped(&format!("{logged}; sleep 60")),
+            format!("cannot run runc: {only}\n{error}\n{only}")
+        );
+        assert_eq!(
+            stopped(&format!("{logged}; echo freezing >&2; sleep 60")),
+            format!("cannot run runc: {only}\nsh said:\nfreezing\n{error}\n{only}")
+        );
+        assert_eq!(stopped(&format!("{logged}; exit 1")), error);
+    }
+
+    #[test]
     fn a_restore_stopped_at_its_limit_is_told_with_criu_s_errors() {
         let dir = weft_testkit::TempDir::new("runc-restore-stopped");
         let log = dir.path().join("restore.log");
         let stopped = |script: &str| {
             let mut restore = Command::new("sh");
             restore.args(["-c", script, "sh"]).arg(&log).stdin(Stdio::null());
-            let limit = std::time::Duration::from_millis(500);
+            let limit = Duration::from_millis(500);
             made_within(&mut restore, "runc", limit, || why(&[], &log)).unwrap_err()
         };
         let only = "sh had not ended after 500 ms, and was stopped";

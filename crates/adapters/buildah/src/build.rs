@@ -59,9 +59,14 @@ impl Buildah {
         registries::ensure_dockerhub_search();
         let scratch = own.join("log");
         let log = build.output.unwrap_or(&scratch);
+        let seconds = build.timeout.as_secs();
         let left = || build.timeout.saturating_sub(started.elapsed());
         for image in bases::bases(&dockerfile, &declared) {
-            self.pull(&store, &image, left(), log)?;
+            self.pull(&store, &image, left(), log).map_err(|error| match error {
+                // The time that ran out is the build's, of which this image had what was left.
+                ImageBuildError::TimedOut { said, .. } => ImageBuildError::TimedOut { seconds, said },
+                other => other,
+            })?;
         }
 
         // The network is the wall's: buildah's own way to one, where it has any, would lead around it.
@@ -96,7 +101,7 @@ impl Buildah {
             },
         )?;
         if outcome.timed_out {
-            return Err(ImageBuildError::TimedOut(build.timeout.as_secs()));
+            return Err(ImageBuildError::TimedOut { seconds, said: outcome.tail });
         }
         if !outcome.succeeded {
             return Err(ImageBuildError::Failed(outcome.tail));
@@ -109,7 +114,8 @@ impl Buildah {
 
     /// Has the builds of `store` start from `image`, pulled into its own store of base images unless it was. Nothing but
     /// what the registry has by that name ever goes there, so buildah has no other image to take for it. What goes wrong
-    /// is in the log and otherwise left to the build, which asks for the image again and says what became of it.
+    /// is in the log and otherwise left to the build, which asks for the image again and says what became of it; but no
+    /// time is left for a build once it ran out here.
     pub(crate) fn pull(
         &self,
         store: &Store,
@@ -137,6 +143,9 @@ impl Buildah {
                     log,
                 },
             )?;
+            if outcome.timed_out {
+                return Err(ImageBuildError::TimedOut { seconds: timeout.as_secs(), said: outcome.tail });
+            }
             // Without the mark the next build asks again, and buildah finds what it has of it.
             if !outcome.succeeded || std::fs::write(base.pulled(), "").is_err() {
                 return Ok(());

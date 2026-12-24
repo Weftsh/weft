@@ -16,9 +16,12 @@ fn never_held(script: &str, limit: Duration) -> String {
 
 #[test]
 fn a_network_not_made_in_time_is_told_with_what_pasta_had_said() {
-    let script = "echo 'Failed to open /dev/net/tun' >&2; exec sleep 60";
+    let script =
+        "echo 'Failed to open /dev/net/tun' >&2; echo 'Failed to set up tap device' >&2; exec sleep 60";
     let said = never_held(script, Duration::from_millis(500));
-    assert_eq!(said, "pasta never made its network: Failed to open /dev/net/tun");
+    let lines = "Failed to open /dev/net/tun\nFailed to set up tap device";
+    // What failed is its last line too, the only one a list of failures shows.
+    assert_eq!(said, format!("pasta never made its network: {lines}\npasta never made its network"));
     assert_eq!(never_held("exec sleep 60", Duration::from_millis(500)), "pasta never made its network");
 }
 

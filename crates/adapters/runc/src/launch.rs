@@ -2,7 +2,7 @@
 //! it (`isolation`), its `config.json`, and its engine run on it, detached.
 
 use std::fs::File;
-use std::io::ErrorKind;
+use std::io::{Error, ErrorKind};
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::Path;
 use std::process::{Command, ExitStatus, Stdio};
@@ -135,21 +135,29 @@ impl RuncRuntime {
 }
 
 /// Has `command` run `program`, which makes or restores a container and prints to a file, and answers how it ended.
-/// Stopped at `limit`, the error holds what `said` finds had been printed by then, as that of one that fails does,
-/// between two lines that say it was stopped: a pull request's comment shows only the first line of a failure, and a
-/// list of failures only the last.
+/// Stopped at `limit`, the error holds what `said` finds had been printed by then (`cut_short`).
 pub(crate) fn made_within(
     command: &mut Command,
     program: &str,
     limit: Duration,
     said: impl FnOnce() -> String,
 ) -> Result<ExitStatus, String> {
-    status_within(command, limit).map_err(|e| {
-        // One that could not be run at all printed nothing: what is there is an earlier one's.
-        let said = if e.kind() == ErrorKind::TimedOut { said() } else { String::new() };
-        let why = format!("cannot run {program}: {e}");
-        if said.is_empty() { why } else { format!("{why}\n{said}\n{e}") }
-    })
+    status_within(command, limit).map_err(|e| cut_short(program, &e, said))
+}
+
+/// What is told of `program` when `error` came in place of how it ended. Of one stopped at its limit that is also what
+/// `said` finds it had printed to a file by then, as it is of one that fails, before the line that says again that it
+/// was stopped: a pull request's comment shows only the first line of a failure, and a list of failures only the last.
+pub(crate) fn cut_short(program: &str, error: &Error, said: impl FnOnce() -> String) -> String {
+    // One that could not be run at all printed nothing: what is there is an earlier one's.
+    let said = if error.kind() == ErrorKind::TimedOut { said() } else { String::new() };
+    let why = error.to_string();
+    if said.is_empty() {
+        return format!("cannot run {program}: {why}");
+    }
+    // Where the error holds what was printed to a pipe, it says already first and last that it was stopped.
+    let (first, stopped) = why.rsplit_once('\n').unwrap_or((&why, &why));
+    format!("cannot run {program}: {first}\n{said}\n{stopped}")
 }
 
 /// Who owns a build: its app runs as them, and never as root.

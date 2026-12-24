@@ -195,8 +195,9 @@ fn held(pasta: &mut Child, errors: &Errors, limit: Duration) -> Result<u32, Stri
             return Ok(holder);
         }
         if Instant::now() > deadline {
+            // Again at the end: a list of failures shows only the last line of one.
             let (never, said) = ("pasta never made its network", errors.said());
-            return Err(if said.is_empty() { never.to_owned() } else { format!("{never}: {said}") });
+            return Err(if said.is_empty() { never.to_owned() } else { format!("{never}: {said}\n{never}") });
         }
         std::thread::sleep(Duration::from_millis(5));
     }

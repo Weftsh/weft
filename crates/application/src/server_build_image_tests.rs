@@ -3,6 +3,7 @@
 use weft_adapter_config_dockerfile::Dockerfile;
 use weft_adapter_fakes::FakeImageBuilder;
 use weft_domain::{ImageConfig, ServiceKind};
+use weft_ports::ImageBuildError;
 
 use super::*;
 
@@ -143,14 +144,23 @@ fn refuses_an_image_that_names_nothing_to_run() {
 #[test]
 fn says_why_an_image_did_not_build() {
     /// A builder whose every build fails as buildah's does, with the end of what it printed.
-    struct Refusing;
+    struct Refusing(ImageBuildError);
     impl ImageBuilder for Refusing {
-        fn build(&self, _: &weft_ports::ImageBuild<'_>) -> Result<ImageConfig, weft_ports::ImageBuildError> {
-            Err(weft_ports::ImageBuildError::Failed("RUN npm ci: exit status 1".to_owned()))
+        fn build(&self, _: &weft_ports::ImageBuild<'_>) -> Result<ImageConfig, ImageBuildError> {
+            Err(self.0.clone())
         }
     }
-    let (outcome, _, _) = build_image(&[("Dockerfile", NODE_APP)], &BTreeMap::new(), Some(&Refusing));
-    assert_eq!(outcome.result, Err("the image did not build: RUN npm ci: exit status 1".to_owned()));
+    let why = |error: ImageBuildError| {
+        let files = [("Dockerfile", NODE_APP)];
+        build_image(&files, &BTreeMap::new(), Some(&Refusing(error))).0.result.unwrap_err()
+    };
+    let failed = ImageBuildError::Failed("RUN npm ci: exit status 1".to_owned());
+    assert_eq!(why(failed), "the image did not build: RUN npm ci: exit status 1");
+    // That it was stopped is said first and last: one place shows only the first line, another only the last.
+    let stopped = "the image took longer than 600 seconds to build, and was stopped";
+    let late = |said: &str| ImageBuildError::TimedOut { seconds: 600, said: said.to_owned() };
+    assert_eq!(why(late("RUN npm ci\nfetching")), format!("{stopped}\nRUN npm ci\nfetching\n{stopped}"));
+    assert_eq!(why(late("")), stopped);
 }
 
 /// A Dockerfile that `COPY . .` then checks the tree must not see Weft's `.weft-image` (git clone and
