@@ -24,7 +24,8 @@ One day's work on this repository, 17,010 calls of the model, counted from its t
   moved there word for word. Known fixes are looked up (`tools/known.sh <word>...`), never read through. The crate map is a
   few words a crate; `cargo xtask map` prints it in full.
 - `cargo xtask check` refuses `CLAUDE.md` over that size or sending its reader to a file that is not there, an agent in
-  `.claude/agents/` with every tool or a long brief, and a decision from this one on over 4,000 bytes.
+  `.claude/agents/` with every tool or a long brief, a file in `.claude/skills/` of 60 lines or more or naming a script in
+  `tools/` that is not there, and a decision from this one on over 4,000 bytes.
 - `.claude/agents/` has three that begin small, each with two to four tools, for where one fits: `fix`, `review` and `walk`.
 - `.claude/settings.json`: what a command prints is cut at 10,000 characters, the rest kept in a file to search (27% of
   what tools printed was past that), seen to work, as were the agents' own `model` and `tools`. `autoCompactWindow` (200,000

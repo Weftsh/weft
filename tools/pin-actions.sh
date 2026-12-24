@@ -2,7 +2,7 @@
 # The line a workflow names an action by: its commit, with the release beside it (decision 0215). A tag is whatever
 # its owner says it is today; a commit is what was read. Usage:
 #   tools/pin-actions.sh actions/checkout@v5     # prints: actions/checkout@<commit> # v5.1.0
-#   tools/pin-actions.sh                         # every action the workflows use, at its newest release of the same
+#   tools/pin-actions.sh                         # every action the workflows and our own use, at its newest release of the same
 #                                                # major version, `=` where that is what they name already
 # Read what changed between the two commits before taking a newer one. It reads GitHub over git and changes nothing.
 set -euo pipefail
@@ -36,7 +36,7 @@ if [ $# -gt 0 ]; then
   exit
 fi
 
-grep -rhoE 'uses: [^ ./][^ ]*@[0-9a-f]{40} # v[0-9.]+' .github/workflows | sed 's/^uses: //' | sort -u |
+grep -rhoE 'uses: [^ ./][^ ]*@[0-9a-f]{40} # v[0-9.]+' .github/workflows .github/actions | sed 's/^uses: //' | sort -u |
   while read -r named; do
     version=${named##* # }
     now=$(line "$named" "${version%%.*}")

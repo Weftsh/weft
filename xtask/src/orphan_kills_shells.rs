@@ -23,7 +23,7 @@ pub(super) fn shape(root: &Path, files: &[String]) -> Vec<String> {
 }
 
 fn scanned(file: &str) -> bool {
-    file.ends_with(".sh") || file.starts_with(crate::workflows::DIR) || file == FLOWS
+    file.ends_with(".sh") || crate::workflows::holds_steps(file) || file == FLOWS
 }
 
 fn found_in(file: &str, text: &str) -> Vec<String> {

@@ -19,8 +19,17 @@ mod sh_scripts;
 #[path = "workflows_triggers.rs"]
 mod triggers;
 
-/// Where the workflows are.
-pub(crate) const DIR: &str = ".github/workflows";
+/// Where the workflows are. Not for a check elsewhere, which asks `holds_steps`.
+const DIR: &str = ".github/workflows";
+/// Where our own actions are.
+const ACTIONS: &str = ".github/actions";
+
+/// Whether `file` holds steps GitHub runs, as a workflow or as an action of ours. Whatever reads such steps asks this: a
+/// check that knew the workflows' folder alone let through in an action what it refused in a workflow (#681).
+pub(crate) fn holds_steps(file: &str) -> bool {
+    let within = |dir: &str| file.strip_prefix(dir).is_some_and(|rest| rest.starts_with('/'));
+    (within(DIR) || within(ACTIONS)) && (file.ends_with(".yml") || file.ends_with(".yaml"))
+}
 
 /// What goes on when GitHub does not answer.
 pub(crate) use gh::loses_githubs_answer;
@@ -71,6 +80,7 @@ pub(crate) fn shape(root: &Path) -> Vec<String> {
         }
     }
     found.extend(jobs::deploys_what_ci_passes(&files));
+    found.extend(jobs::actions_shape(root, &files));
     if files.iter().all(|(name, _)| name != CI_YML) {
         found.push(format!("{DIR}/{CI_YML} is missing: the rust job timeout budget cannot be checked"));
     }
@@ -363,3 +373,7 @@ mod tests;
 #[cfg(test)]
 #[path = "workflows_gates_tests.rs"]
 mod gates_tests;
+
+#[cfg(test)]
+#[path = "workflows_actions_tests.rs"]
+mod actions_tests;
