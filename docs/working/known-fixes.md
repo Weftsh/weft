@@ -681,8 +681,8 @@ A new one goes at the end, under 600 characters; what takes more goes to `docs/s
   Set `profile.release.package.<crate>.strip` too; `cargo build --unit-graph` shows what each crate really gets.
 - `ls: cannot access 'target/debug/deps': No such file or directory`, or no `target/debug/deps/weft_agent-*`, when you look
   for a built test program to run in a loop: cargo 1.100 puts it at `target/debug/build/<crate>/<hash>/out/<crate>-<hash>`.
-  `cargo test --no-run -p <crate>` prints its path, and `cargo nextest list -p <crate> --message-format json` has it as
-  `binary-path`.
+  `cargo test --no-run -p <crate>` prints its path, and `cargo nextest list -p <crate> --list-type binaries-only
+  --message-format json` has it as `binary-path`.
 - `could not read the root certificates in /root/.ccr/ca-bundle.crt: Permission denied` from an agent that was installed: it
   runs as `weft`, and `/root` is closed to it. Copy the bundle to `/etc/weft-ca.crt` with mode 644, and name that as
   `SSL_CERT_FILE` in `/etc/weft/agent.env`.
@@ -719,3 +719,10 @@ A new one goes at the end, under 600 characters; what takes more goes to `docs/s
   builds the dashboard at every start. Copy it in after `up`; no restart is needed.
 - `could not open '.git/worktrees/<name>/FETCH_HEAD'` from `git merge FETCH_HEAD`: it belongs to the worktree that fetched.
   Merge the commit's id (`git rev-parse FETCH_HEAD` where you fetched), or fetch again in this one.
+- A router of the test stack never says `waiting for DNS`, and has a certificate for a name nobody made: with `WEFT_ACME_ROOT`
+  (`WEFT_E2E_ACME=1` sets it) it asks for any name and looks none up. To see the look, start it with
+  `SSL_CERT_FILE=<stack>/ca/ca.pem` in its place, for a name that is not under `.localhost` or `.test`: for those it never asks.
+  A line in `/etc/hosts` is an answer of DNS to it.
+- A spread that was put in the database by hand is gone, and `weft activity` says `stopped spreading <app>'s production to
+  <server>`: the autoscaler ends one whose servers all used 30% of their processors or less for three minutes, also for a team
+  with no cloud. Start the agents with `WEFT_CPUS=1`, and have the app keep one thread busy on its home.
