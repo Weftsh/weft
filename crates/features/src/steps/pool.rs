@@ -287,6 +287,7 @@ pub(super) async fn time_passes(world: &Weft, by: Duration) {
         let now = clock.now();
         everyone_calls_in(world).await;
         let mut quiet = None;
+        // ast-grep-ignore: test-wait-counted-in-looks -- the deadline above ends it: these looks are one round.
         for _ in 0..25 {
             let words = state.app_states.read(&TeamId::first(), now).await.unwrap();
             let said = |server: &&Server| words.iter().any(|word| word.server.as_str() == server.id);
