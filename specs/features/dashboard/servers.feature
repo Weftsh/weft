@@ -80,6 +80,15 @@ Feature: The dashboard: a team's servers
     When I open the servers signed in as "octocat"
     Then the server "srv_hygiene" shows Server Hygiene & Patch Status needing attention
 
+  Scenario: What is true of every server is said once under the list, and no row's Remove is louder than what it is for
+    Given a server "srv_first" with 512 MB has called in
+    And the server "srv_first" reports 2 pending security updates and reboot required
+    And a server "srv_second" with 512 MB has called in
+    And the server "srv_second" reports 1 pending security updates and reboot required
+    When I open the servers signed in as "octocat"
+    Then what the hygiene checks are worth is said once, under the list
+    And "Remove srv_first" is a quiet button
+
   Scenario: A member narrows what a server takes
     Given a server "srv_spare" with 256 MB has called in
     When I open the servers signed in as "octocat"

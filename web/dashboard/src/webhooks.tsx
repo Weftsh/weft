@@ -245,7 +245,6 @@ function Row({
             verb="Remove"
             subject={hook.url}
             confirmLabel="Remove endpoint"
-            triggerVariant="danger"
             title={`Remove ${hook.url}?`}
             consequence={`${hook.url} receives no more events. Deliveries already queued are not sent.`}
             action={remove}
@@ -289,7 +288,7 @@ export function Webhooks() {
               Webhooks
             </h2>
             <p className="text-sm text-muted-foreground">
-              Signed Standard Webhooks POSTed when deploys run or a server goes offline.
+              A signed request (Standard Webhooks) for each deploy that starts or ends, and each server in trouble.
             </p>
           </div>
         }
