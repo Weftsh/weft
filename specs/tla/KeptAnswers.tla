@@ -31,6 +31,7 @@
 (* "left": what shows stays until its own next answer. "stays": that there *)
 (* is no team is taken for an error, and what is kept stays. "forgotten":  *)
 (* another team's answers are removed, and the word that did it not kept.  *)
+(* "markless": an answer to a browser without a mark is not shown either.  *)
 (***************************************************************************)
 EXTENDS Naturals, Sequences
 
@@ -170,13 +171,14 @@ Refused(q) ==
     /\ UNCHANGED <<who, live, teamOf, moves, cookie, kept, said, asked, tab, told, screen, stray, heard>>
 
 \* An answer comes. The tab looks at the mark again: one asked under another is dropped, and so is one of another
-\* team than a newer question's answer named. What is left is shown, and kept in the next step. Told another team, or
-\* none, the tab takes down what it shows of the one before, whichever of its answers said so.
+\* team than a newer question's answer named. What is left is shown, and kept in the next step: without a mark then and
+\* now, only shown. Told another team, or none, the tab takes down what it shows of the one before, whichever of its
+\* answers said so.
 Arrive(q, shows) ==
     LET it == question[q]
         t == it.tab
         now == IF it.mends THEN it.by ELSE mark
-        ours == Mode = "unlooked" \/ it.under = now
+        ours == Mode = "unlooked" \/ (it.under = now /\ (Mode = "markless" => now # 0))
         newest == q > told[t].at
         team == IF it.names THEN it.team ELSE told[t].team      \* the team the tab takes it to be of
         fits == ours /\ (newest \/ team = told[t].team)
@@ -288,6 +290,13 @@ OnlyTheTeamTold == \A t \in Tabs : told[t].at # 0 /\ screen[t] # "none" => scree
 (* never drawn, and GoneInTheEnd says that it goes.                                                              *)
 OnlyTheTeamSaid ==
     kept.at # 0 /\ kept.by = mark /\ heard.at > kept.at => kept.team = heard.team
+
+(* An answer is shown when it comes under the mark its question was asked under, or under none if there was none, and *)
+(* no newer one has named the team. The claims above say only what is never shown: showing nothing would keep them.  *)
+NothingHeldBack ==
+    [][\A q \in 1..Questions :
+        LET it == question[q]
+        IN  Arrive(q, TRUE) /\ it.under = mark /\ q > told[it.tab].at => screen'[it.tab] = it.team]_vars
 
 (* An older answer never takes the place of a newer one that is kept. *)
 NeverOlder == [][kept.at # 0 /\ kept'.at # 0 => kept'.at >= kept.at]_vars
