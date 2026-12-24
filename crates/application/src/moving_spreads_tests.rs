@@ -79,9 +79,9 @@ fn where_weft_publishes_no_names_the_first_look_at_a_leaving_spread_records_that
     let world = pool();
     world.spread("srv_2", &LEAVING);
     let first = world.clock.now();
-    assert!(!block_on(world.moving().step(false)).unwrap());
+    assert!(!block_on(world.moving().step(false, &world.builds())).unwrap());
     assert_eq!(world.spread_on("srv_2"), Some((SpreadPhase::Leaving, Some(first))));
     world.clock.advance(Duration::from_secs(30));
-    block_on(world.moving().step(false)).unwrap();
+    block_on(world.moving().step(false, &world.builds())).unwrap();
     assert_eq!(world.spread_on("srv_2"), Some((SpreadPhase::Leaving, Some(first))), "the first time is kept");
 }

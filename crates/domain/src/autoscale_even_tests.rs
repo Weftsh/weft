@@ -11,16 +11,16 @@ use crate::spreads::{Spread, SpreadPhase};
 use crate::time::Timestamp;
 use EnvTarget::{Preview, Production};
 
-pub(super) fn id(s: &str) -> ServerId {
+pub(crate) fn id(s: &str) -> ServerId {
     ServerId::parse(s).unwrap()
 }
 
-pub(super) fn project(s: &str) -> ProjectId {
+pub(crate) fn project(s: &str) -> ProjectId {
     ProjectId::parse(s).unwrap()
 }
 
 /// A production of 512 MB, or a project's previews of 256 MB.
-pub(super) fn app(name: &str, environment: EnvTarget) -> AppLoad {
+pub(crate) fn app(name: &str, environment: EnvTarget) -> AppLoad {
     let memory_mb = if environment == Production { 512 } else { 256 };
     AppLoad { environment, memory_mb, ..steady(name, 0, 100) }
 }
@@ -30,12 +30,12 @@ fn productions(names: &[&str]) -> Vec<AppLoad> {
 }
 
 /// An active server of `total` MB whose processors are idle, with what `apps` set aside.
-pub(super) fn holding(name: &str, total: u64, apps: Vec<AppLoad>) -> PoolServer {
+pub(crate) fn holding(name: &str, total: u64, apps: Vec<AppLoad>) -> PoolServer {
     let reserved = apps.iter().map(|a| a.memory_mb).sum();
     PoolServer { memory_total_mb: total, memory_reserved_mb: reserved, ..loaded(name, 2, &[0, 0, 0], apps) }
 }
 
-pub(super) fn pool(servers: Vec<PoolServer>) -> Pool {
+pub(crate) fn pool(servers: Vec<PoolServer>) -> Pool {
     Pool { servers, waiting_mb: 0, max_servers: 3, spreads: vec![], under_way: vec![] }
 }
 

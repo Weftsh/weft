@@ -56,7 +56,7 @@ fn evens_out_what_would_otherwise_be_steady() {
 /// `pool` with the apps `passed` says asked already: they may not move for this now.
 fn passing(mut pool: Pool, passed: impl Fn(&AppLoad) -> bool) -> Pool {
     for app in pool.servers.iter_mut().flat_map(|s| &mut s.load.apps) {
-        app.passed_over = passed(app);
+        app.passed_over = passed(app).then_some(PassedOver::Moved);
     }
     pool
 }

@@ -85,6 +85,7 @@ impl World {
             domains: &self.domains,
             metrics: &self.metrics,
             deployments: &self.deployments,
+            bucket: Some(false),
             published: false,
             sealer: &self.sealer,
             ids: &self.ids,
@@ -197,7 +198,9 @@ fn holds_at_the_accounts_limit_and_says_so_once() {
         (held.what.as_str(), held.done),
         ("held at the limit of 1 server in hetzner: raise it with `weft clouds limit hetzner 3`", false)
     );
-    assert!(held.why.ends_with("at the limit of 2 servers"), "{}", held.why);
+    let why = "at the limit of 2 servers. srv_1 has 100% of its memory free, and nothing can move there. No app on \
+               srv_own is small enough to make the two more even.";
+    assert!(held.why.ends_with(why), "{}", held.why);
     assert_eq!(world.tick(), None);
     assert_eq!(world.machines(), 1);
 }
@@ -339,3 +342,5 @@ mod moves;
 mod plan;
 #[path = "removing_made_tests.rs"]
 mod removing_made;
+#[path = "autoscale_stays_tests.rs"]
+mod stays;

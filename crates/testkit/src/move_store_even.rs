@@ -4,8 +4,8 @@
 
 use weft_domain::autoscale_even::{EvenSeen, ServerSeen};
 use weft_domain::{
-    AgentReport, EnvTarget, Move, MoveEvent, MovePhase, ProjectId, ServerLabel, Spread, SpreadPhase,
-    Standing, Timestamp,
+    AgentReport, EnvTarget, Move, MoveEvent, MovePhase, Placement, ProjectId, ServerLabel, Spread,
+    SpreadPhase, Standing, Timestamp,
 };
 use weft_ports::{MoveStore, ServerStore, SpreadStore};
 
@@ -147,7 +147,7 @@ async fn last(store: &impl MoveStore, environment: EnvTarget) -> Option<(String,
 }
 
 pub async fn finds_the_last_move_of_an_app_over_or_not(store: &(impl ServerStore + MoveStore)) {
-    use EnvTarget::{Preview, Production};
+    use EnvTarget::Production;
     pool(store).await;
     assert_eq!(last(store, Production).await, None, "it never moved");
     assert!(store.book(shop("mov_1", 5)).await.unwrap());
@@ -157,5 +157,27 @@ pub async fn finds_the_last_move_of_an_app_over_or_not(store: &(impl ServerStore
     assert!(store.advance(&id("mov_0"), MoveEvent::Cancel, at(7), None).await.unwrap());
     assert!(store.book(shop("mov_2", 8)).await.unwrap());
     assert_eq!(last(store, Production).await, Some(("mov_2".to_owned(), MovePhase::Booked, at(8))));
+    finds_those_of_many_at_once(store).await;
+}
+
+/// After `mov_0` of `blog` and `mov_1` and `mov_2` of `shop`: once its previews moved too, the newest of each app.
+async fn finds_those_of_many_at_once(store: &(impl ServerStore + MoveStore)) {
+    use EnvTarget::Preview;
     assert_eq!(last(store, Preview).await, None, "its previews are an app of their own");
+    let previews = Placement {
+        project: ProjectId::parse("shop").unwrap(),
+        environment: Preview,
+        server: server("srv_1"),
+        memory_mb: 256,
+        placed_at: at(8),
+    };
+    store.place(previews).await.unwrap();
+    assert!(store.advance(&id("mov_2"), MoveEvent::Cancel, at(9), None).await.unwrap());
+    let previews = Move { environment: Preview, ..booking("mov_3", "shop", "srv_1", "srv_2", 10) };
+    assert!(store.book(previews).await.unwrap());
+    let asked = ["shop", "never", "blog"].map(|p| ProjectId::parse(p).unwrap());
+    let ids = |moves: Vec<Move>| moves.into_iter().map(|m| m.id.to_string()).collect::<Vec<_>>();
+    assert_eq!(ids(store.last_moves(&asked).await.unwrap()), ["mov_0", "mov_2", "mov_3"], "of each app one");
+    assert_eq!(ids(store.last_moves(&asked[2..]).await.unwrap()), ["mov_0"], "of those asked about alone");
+    assert_eq!(store.last_moves(&[]).await.unwrap(), Vec::new());
 }

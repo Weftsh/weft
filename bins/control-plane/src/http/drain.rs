@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use axum::extract::{Path, State};
 use axum::{Extension, Json};
-use weft_contracts::{DomainView, ErrorCode, MoveView, ServerDrained, ServerUndrained};
+use weft_contracts::{DomainView, MoveView, ServerDrained, ServerUndrained};
 use weft_domain::{Caller, EnvTarget, Move, ServerId, TeamId};
 use weft_ports::{ProjectStore, ServerStore};
 
@@ -22,15 +22,18 @@ pub(super) async fn drain<S: Stores>(
     Extension(caller): Extension<Caller>,
     Path(id): Path<String>,
 ) -> Result<Json<ServerDrained>, Failure> {
-    let drained = state.moving(&team).drain(&id, &caller.named()).await?;
-    let (moving, repoint) = match &drained.moving {
-        Some(booked) => {
-            let (moving, repoint) = described(&state, &team, booked).await?;
-            (Some(moving), repoint)
-        }
-        None => (None, Vec::new()),
+    // Asked by a person: a connection that cannot be read is said, not taken for none.
+    let bucket = state.storage(&team).connection().await?.is_some();
+    let drained = state.moving(&team).drain(&id, &caller.named(), &state.builds_kept(Some(bucket))).await?;
+    let (apps, moving, repoint) = match &drained.moving {
+        Some(booked) => match described(&state, &team, booked).await? {
+            Some((moving, repoint)) => (drained.apps, Some(moving), repoint),
+            // It went with its project.
+            None => (drained.apps.saturating_sub(1), None, Vec::new()),
+        },
+        None => (drained.apps, None, Vec::new()),
     };
-    let apps = u64::try_from(drained.apps).unwrap_or(u64::MAX);
+    let apps = u64::try_from(apps).unwrap_or(u64::MAX);
     Ok(Json(ServerDrained { id: drained.server.to_string(), apps, moving, repoint }))
 }
 
@@ -43,7 +46,7 @@ pub(super) async fn undrain<S: Stores>(
 ) -> Result<Json<ServerUndrained>, Failure> {
     let undrained = state.moving(&team).undrain(&id, &caller.named()).await?;
     let moving = match &undrained.moving {
-        Some(moving) => Some(described(&state, &team, moving).await?.0),
+        Some(moving) => described(&state, &team, moving).await?.map(|(moving, _)| moving),
         None => None,
     };
     let id = undrained.server.to_string();
@@ -51,25 +54,23 @@ pub(super) async fn undrain<S: Stores>(
 }
 
 /// The move `booked` as the wire shows it, and, for a production, its custom domains that reach it by address with
-/// the records they need at the server it moves to.
+/// the records they need at the server it moves to. None when its project was deleted since the move was read.
 async fn described<S: Stores>(
     state: &AppState<S>,
     team: &TeamId,
     booked: &Move,
-) -> Result<(MoveView, Vec<DomainView>), Failure> {
+) -> Result<Option<(MoveView, Vec<DomainView>)>, Failure> {
     let projects = state.projects.list(team).await.map_err(unavailable)?;
-    let not_found =
-        || Failure::new(ErrorCode::Unavailable, format!("the move {} is of a project not found", booked.id));
-    let moving = move_view(&projects, booked).ok_or_else(not_found)?;
-    let project = projects.into_iter().find(|p| p.id == booked.project).ok_or_else(not_found)?;
+    let Some(moving) = move_view(&projects, booked) else { return Ok(None) };
+    let Some(project) = projects.into_iter().find(|p| p.id == booked.project) else { return Ok(None) };
     if booked.environment != EnvTarget::Production {
-        return Ok((moving, Vec::new()));
+        return Ok(Some((moving, Vec::new())));
     }
     let domains = state.custom_domains().list(&project).await?;
     let servers = state.servers.list(team).await.map_err(unavailable)?;
     let to = servers.iter().find(|server| server.id == booked.to).and_then(|server| server.address);
     let repoint = state.domain_records().to_repoint(&project, domains, to).into_iter().map(view).collect();
-    Ok((moving, repoint))
+    Ok(Some((moving, repoint)))
 }
 
 /// The custom domains `server` forwards on for productions that moved off it (decision 0071), each with the record

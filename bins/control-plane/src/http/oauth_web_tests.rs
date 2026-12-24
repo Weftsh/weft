@@ -7,7 +7,7 @@ use std::sync::Arc;
 use axum::Router;
 use axum::http::{Method, StatusCode, header};
 use serde_json::{Value, json};
-use weft_adapter_fakes::FakeGitHub;
+use weft_adapter_fakes::{AccountRead, FakeGitHub};
 use weft_domain::oauth::McpClient;
 use weft_domain::{ClientAccess, ProjectId, TeamId};
 
@@ -243,4 +243,30 @@ async fn a_team_sees_what_each_client_was_let_do_and_can_end_it() {
     let path = format!("/v1/tokens/{}", one["id"].as_str().unwrap());
     assert_eq!(authed(&web.app, Method::DELETE, &path, None).await.0, StatusCode::OK);
     assert_eq!(web.ask(&some, Method::GET, "/v1/projects", None).await.0, StatusCode::UNAUTHORIZED);
+}
+
+/// A page without projects would say the team has none, and one that failed to load is told apart from it.
+#[tokio::test]
+async fn the_page_is_not_shown_without_projects_while_they_cannot_be_read() {
+    let web = web().await;
+    let unread = async |why: &str| {
+        let page = web.page().await;
+        assert_eq!(page.status, StatusCode::SERVICE_UNAVAILABLE, "{}", page.body);
+        assert!(page.body.contains("Sign-in failed") && page.body.contains(why), "{}", page.body);
+        let sent = choose(&web.app, &web.jar, &web.asks(), "access=read&decision=allow").await;
+        assert_eq!((sent.status, sent.body), (page.status, page.body), "as the form's answer is");
+    };
+    web.state.projects.fail(true);
+    unread("the fake projects were told to fail").await;
+    web.state.projects.fail(false);
+    web.state.accounts.fail_read(AccountRead::Memberships);
+    unread("told to fail Memberships").await;
+    web.state.accounts.fail_read(None);
+    let page = web.page().await;
+    assert!(page.status == StatusCode::OK && page.body.contains("shop"), "{}", page.body);
+
+    // Somebody on no team has no project to choose, and is still asked.
+    let jar = browser(&web.state, "monalisa", false).await;
+    let page = Web { jar, ..web }.page().await;
+    assert!(page.status == StatusCode::OK && !page.body.contains("shop"), "{}", page.body);
 }

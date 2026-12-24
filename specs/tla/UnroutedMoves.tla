@@ -11,6 +11,10 @@
 (* One app placed on A, which a person drains until it is empty. It may be *)
 (* building its first build on A, be taken down and put back, and come from*)
 (* a folder whose only build is where it was made (the team has no bucket).*)
+(* It may also be deployed again, from a commit or a folder, while nothing *)
+(* moves it, as when another app of the drain is on its way. A deploy that *)
+(* ends between the question a booking asks and the booking is one that    *)
+(* ends just after it: nobody looks at the booking in between.             *)
 (* The moves loop runs much more often than a deadline passes, and agents  *)
 (* call in much more often too: a deadline is taken only when nobody has   *)
 (* another step to take.                                                   *)
@@ -20,13 +24,14 @@
 (*             same once it has waited its time                            *)
 (*   Heeds     what the loop waits for or refuses first: "all", or nothing *)
 (*             of a build under way ("not-builds"), or of an app's only    *)
-(*             build ("not-only")                                          *)
+(*             build ("not-only"); or a move is booked without asking      *)
+(*             whether the app has its only build here ("not-asked")       *)
 (***************************************************************************)
 EXTENDS Naturals
 
 CONSTANTS MaxFlips, Carried, Started, Heeds
 
-ASSUME Heeds \in {"all", "not-builds", "not-only"}
+ASSUME Heeds \in {"all", "not-builds", "not-only", "not-asked"}
 
 VARIABLES
     phase,      \* the newest move's phase, as in Moves.tla
@@ -37,7 +42,7 @@ VARIABLES
     down,       \* the operator took it down
     folder,     \* it came from a folder, and no bucket keeps its builds
     starts,     \* its process starts on B
-    flips       \* how often it was taken down or put back
+    flips       \* how often it was taken down, put back or deployed again
 
 vars == <<phase, place, drains, building, built, down, folder, starts, flips>>
 
@@ -60,8 +65,16 @@ Same == UNCHANGED <<building, built, down, folder, starts, flips>>
 
 Book ==
     /\ drains /\ place = "A" /\ phase \notin InFlight
+    /\ Heeds = "not-asked" \/ ~OnlyHere
     /\ phase' = "booked"
     /\ UNCHANGED <<place, drains>> /\ Same
+
+\* No other server can get its build: the drain is refused, or stops where it is, and A takes apps again.
+Keep ==
+    /\ drains /\ place = "A" /\ phase \notin InFlight
+    /\ Heeds # "not-asked" /\ OnlyHere
+    /\ drains' = FALSE
+    /\ UNCHANGED <<phase, place>> /\ Same
 
 \* Nothing of it runs anywhere, so there is nothing to stage, stop or start.
 Carry ==
@@ -106,7 +119,7 @@ BuildEnds ==
     /\ building' = FALSE /\ built' \in {built, TRUE}
     /\ UNCHANGED <<phase, place, drains, down, folder, starts, flips>>
 
-Acts == Book \/ Carry \/ Refuse \/ End \/ Stage \/ Stopped \/ Runs \/ BuildEnds
+Acts == Book \/ Keep \/ Carry \/ Refuse \/ End \/ Stage \/ Stopped \/ Runs \/ BuildEnds
 
 (* ---- time, and the operator ---- *)
 
@@ -125,7 +138,13 @@ Flip ==
     /\ down' = ~down /\ flips' = flips + 1
     /\ UNCHANGED <<phase, place, drains, building, built, folder, starts>>
 
-Next == Acts \/ Overdue \/ StartOverdue \/ Flip
+\* A newer build of it is ready on A, and is the one routed from now on.
+Deployed ==
+    /\ flips < MaxFlips /\ place = "A" /\ phase \notin InFlight /\ ~building
+    /\ built' = TRUE /\ folder' \in BOOLEAN /\ flips' = flips + 1
+    /\ UNCHANGED <<phase, place, drains, building, down, starts>>
+
+Next == Acts \/ Overdue \/ StartOverdue \/ Flip \/ Deployed
 
 Spec == Init /\ [][Next]_vars /\ WF_vars(Acts) /\ WF_vars(Overdue) /\ WF_vars(StartOverdue)
 
@@ -137,9 +156,15 @@ TypeOK ==
 \* An app whose only build is on A stays there.
 KeepsItsOnlyBuild == OnlyHere => place = "A"
 
+\* No move is booked for an app whose only build is on A.
+BooksWhatCanGo == [][phase' = "booked" /\ phase # "booked" => ~OnlyHere]_vars
+
 \* A move that is booked ends, so neither server waits on it for good.
 MoveEnds == phase \in InFlight ~> phase \notin InFlight
 
 \* A drain empties its server, unless what is left there can run nowhere else.
 DrainEmpties == drains ~> (place = "B" \/ OnlyHere)
+
+\* And when it cannot, the server takes apps again.
+DrainEnds == drains ~> (place = "B" \/ ~drains)
 =============================================================================

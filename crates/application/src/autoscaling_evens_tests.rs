@@ -15,7 +15,7 @@ impl World {
     }
 
     /// `name`'s production, 512 MB of `server`, serving a deployment of a commit, or of a folder.
-    fn serving(&self, name: &str, server: &str, commit: Option<&str>) {
+    pub(super) fn serving(&self, name: &str, server: &str, commit: Option<&str>) {
         let prj = format!("prj_{name}");
         let project = weft_testkit::project_store::project(&prj, self.team.as_str(), name);
         let placement = Placement {
@@ -34,13 +34,13 @@ impl World {
         block_on(self.deployments.add_revision(ready)).unwrap();
     }
 
-    fn full(&self, server: &str, names: &[&str]) {
+    pub(super) fn full(&self, server: &str, names: &[&str]) {
         self.calling(server, u64::try_from(names.len()).unwrap() * 512);
         names.iter().for_each(|name| self.serving(name, server, Some("c0ffee")));
     }
 
     /// The one move under way.
-    fn under_way(&self) -> Option<Move> {
+    pub(super) fn under_way(&self) -> Option<Move> {
         let moving = block_on(self.servers.moving()).unwrap();
         assert!(moving.len() <= 1, "one at a time: {moving:?}");
         moving.into_iter().next()
@@ -51,7 +51,7 @@ impl World {
     }
 
     /// Five minutes go by, and every server goes on calling in.
-    fn cooled_down(&self) {
+    pub(super) fn cooled_down(&self) {
         self.clock.advance(Duration::from_secs(300));
         for server in block_on(self.servers.list(&self.team)).unwrap() {
             self.calling(server.id.as_str(), server.memory_mb.unwrap());
@@ -113,7 +113,7 @@ impl World {
     }
 
     /// The move under way is cancelled: its target says that it cannot build the app.
-    fn cancel_it(&self) {
+    pub(super) fn cancel_it(&self) {
         let booked = self.under_way().expect("a move is under way");
         let failed = MoveStep::Failed("no space left".to_owned());
         let cancelled = block_on(self.autoscaling().moving().report(&booked.to, &booked.id, failed));
@@ -241,7 +241,7 @@ fn says_the_hold_once_though_the_move_before_it_ends_after_it() {
             }
         }
         world.cooled_down();
-        block_on(world.autoscaling().moving().step(false)).unwrap();
+        block_on(world.autoscaling().moving().step(false, &world.autoscaling().builds())).unwrap();
     }
     let log = block_on(world.activity.recent_by(&world.team, AUTOSCALER, 50)).unwrap();
     let log: Vec<&str> = log.iter().rev().map(|e| e.what.as_str()).collect();
@@ -297,7 +297,13 @@ fn weighs_no_other_teams_servers_and_reads_nothing_more_where_no_two_are_far_apa
     // Another team's move on its way holds nothing of ours up.
     let theirs = Autoscaling { team: &theirs, ..world.autoscaling() };
     let t1 = ProjectId::parse("prj_t1").unwrap();
-    let moved = block_on(theirs.moving().relieve(&id("srv_t1"), &id("srv_t2"), &t1, EnvTarget::Production));
+    let moved = block_on(theirs.moving().relieve(
+        &id("srv_t1"),
+        &id("srv_t2"),
+        &t1,
+        EnvTarget::Production,
+        &theirs.builds(),
+    ));
     assert!(moved.unwrap().is_some());
     world.serving("a3", "srv_z", Some("c0ffee"));
     world.calling("srv_new", 1024);

@@ -202,6 +202,8 @@ export interface Cloud {
   readonly raise_to?: number;
   /** What the account costs a month at most once raised to `raise_to`, in words. */
   readonly raised_a_month?: string;
+  /** Why its apps stay where they are, at its limit with a server nearly empty: a sentence each (decision 0254). */
+  readonly stays?: readonly string[];
   /** The size of the servers Weft makes there, as the provider names it: the one picked, or the one Weft picks. */
   readonly size?: string;
   /**

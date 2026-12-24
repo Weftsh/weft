@@ -118,6 +118,8 @@ not before the push (decision 0250).
   download stopped a deploy (#628). `cargo xtask check` holds every such download to it (`xtask/src/workflows_downloads.rs`).
   Never build with the runner's floating stable: see "Known fixes".
 - No scheduled workflow without the maintainer's agreement, which the heavy suites have (decision 0243). A new one goes
-  to `workflow_dispatch` first. `factory-restarts.yml` has a schedule at once: decision 0255 says why.
+  to `workflow_dispatch` first, and keeps it: `cargo xtask check` refuses a `schedule` without one
+  (`xtask/src/workflows_triggers.rs`), because GitHub starts a schedule hours late or not at all.
+  `factory-restarts.yml` had a schedule at once (decision 0255), and that was not enough (decision 0260).
 - GitHub bills each job rounded up to a whole minute, so the target is every run under one minute. A change
   that adds more than 30 seconds to a warm run says why in its commit message.

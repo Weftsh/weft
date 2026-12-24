@@ -92,7 +92,12 @@ impl Plane {
 
     /// srv_1 starts draining: shop's production is booked onto srv_2.
     async fn drain(&self) -> MoveId {
-        let drained = self.state.moving(&TeamId::first()).drain("srv_1", "octocat").await.unwrap();
+        let drained = self
+            .state
+            .moving(&TeamId::first())
+            .drain("srv_1", "octocat", &self.state.builds_kept(Some(false)))
+            .await
+            .unwrap();
         drained.moving.unwrap().id
     }
 }
@@ -384,3 +389,9 @@ mod agent_reads;
 
 #[path = "moves_forwarded_tests.rs"]
 mod forwarded;
+
+#[path = "drains_refused_tests.rs"]
+mod refused;
+
+#[path = "drains_deleted_tests.rs"]
+mod deleted;

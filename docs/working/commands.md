@@ -33,7 +33,7 @@ cargo nextest run -p weft-domain    # one crate's tests
 INSTA_UPDATE=always cargo nextest run -p weft-features snapshots   # after changing what the CLI prints or the API answers: rewrite their snapshots, then read the diff (decision 0122)
 cargo nextest run -p weft-features --no-capture   # the Cucumber features in specs/features, step by step
 WEFT_FEATURE=replicas cargo nextest run -p weft-features --no-capture   # only the features whose file name holds it
-tools/warm.sh              # the cargo-nextest CI uses, ready-made, in seconds; also as a Claude cloud environment's setup script (the documentation does not say whether the repository is there before it runs: on 2026-12-23 it was, and the script does not need it)
+tools/warm.sh              # a fresh cloud session in about a minute: the cargo-nextest CI uses, ready-made, and main's compiled dependencies as `target`, when there is none and `warm.yml` made them on main for these manifests (decision 0253); else one line says why, and the build works as before. Also as a Claude cloud environment's setup script (the documentation does not say whether the repository is there before it runs: on 2026-12-23 it was; without it only cargo-nextest is put in place)
 git config core.hooksPath .githooks # once per clone: `cargo xtask pre-commit` before each commit, no push to a red main
 tools/pin-actions.sh       # each action the workflows use at its newest release's commit, as they must name it (decision 0215)
 tools/second-tree.sh <ref> <folder>   # `main`, or any commit, beside a change: a worktree with a `target/` of its own that never runs what this tree built (build there before you start a program: it brings none); one that shares `CARGO_TARGET_DIR` or is given a copy of `target/` by hand does
@@ -48,6 +48,8 @@ pnpm --dir web install && pnpm --dir web/site dev    # weft.sh, the marketing si
 pnpm --dir web/site run live   # every page of https://weft.sh and app.weft.sh's first, as deployed: a picture of each at 1280 and 375 in web/site/live, and what is broken named (or name a local site and dashboard after it)
 pnpm --dir web/dashboard build && WEFT_DASHBOARD_DIR=web/dashboard/out WEFT_TOKEN=... cargo run -p weft-control-plane   # the dashboard at 127.0.0.1:4700
 pnpm --dir web/dashboard test   # its features in Chrome against the real control plane (after the build and `cargo build -p weft-control-plane`)
+WEFT_E2E_DATABASE_DELAY_MS=70 tools/e2e/up.sh   # the stack with its database 70 ms a trip away, as production's is: what a visitor waits for there (tools/factory/stack.sh up takes it too)
+node web/dashboard/scripts/api-timing.mjs [base] [login]   # against that stack: each call a dashboard page makes when it opens, four times, lowest and highest in ms (flow-timing.mjs beside it times the pages)
 pnpm --dir web/app-sdk test && pnpm --dir web/app-sdk typecheck   # @weftsh/app, the SDK an app imports (decision 0105)
 pnpm --dir web run lint    # ESLint, Prettier and Unslop's TS packs on every web package; `run format` writes Prettier's layout (decisions 0128, 0129)
 ```
@@ -70,3 +72,13 @@ the release `.github/workflows/ci.yml` takes). `weft-features` runs a build outp
 later (every CI runner has it). The web packages (`web/site`, `web/dashboard`) need Node (pinned in `web/.node-version`),
 pnpm (`corepack enable`; the version is pinned in `web/package.json`) and Google Chrome (`CHROME_PATH`). A local
 `gates` run skips a gate or crate whose tool is missing and says so; CI never skips.
+
+`tools/lib/sigstore-trusted-root.jsonl` holds Sigstore's public keys, which `tools/warm.sh` checks an attestation with,
+because a session may not ask Sigstore's own hosts for them. It is `trusted_root.json` of PyPI's `sigstore` 4.6.0, on one
+line. When Sigstore changes its keys, the script refuses `main`'s file and sessions build as before: then take it from the
+newest release, and see `tools/warm.sh` say "are now in" in a checkout without `target`:
+
+```sh
+pip download --no-deps -d /tmp/sigstore sigstore
+unzip -p /tmp/sigstore/sigstore-*.whl '*tuf-repo-cdn.sigstore.dev/trusted_root.json' | jq -c . > tools/lib/sigstore-trusted-root.jsonl
+```

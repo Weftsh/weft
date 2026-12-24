@@ -9,7 +9,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use serde::Deserialize;
 use weft_application::AccountError;
-use weft_domain::{LocalPath, Membership, SESSION_LENGTH};
+use weft_domain::{GitHubUser, LocalPath, Membership, SESSION_LENGTH};
 use weft_ports::{GitHubError, SentFor};
 
 use super::cookies::{self, OAUTH, SESSION};
@@ -113,7 +113,10 @@ async fn start<S: Stores>(
     // Only a fresh session (decision 0072): a preview's sign-in sends a browser whose session is past its refresh
     // through GitHub again, which says afresh who they are and which organisations they are in, and skipping that
     // would send it back and forth.
-    let signed_in = super::cli_login::session(&state, &headers).await;
+    let signed_in = super::cli_login::session(&state, &headers).await.unwrap_or_else(|error| {
+        eprintln!("a sign-in goes through GitHub: whether the browser is signed in was not read: {error}");
+        None
+    });
     if let Some(session) = signed_in.filter(|session| session.fresh(state.clock.now()))
         && installation.is_empty()
     {
@@ -202,31 +205,35 @@ async fn callback<S: Stores>(
     {
         eprintln!("signing {} in again: their previous session was not ended: {error}", user.login);
     }
-    let had_team = state.accounts().memberships(&user.account()).await.is_ok_and(|on| !on.is_empty());
+    let new_team = on_no_team_yet(&state, &user).await;
     let on = state.accounts().team_of(&user).await;
     // What someone on no team does is no team's, and least of all the first's, which is the operator's.
     if let Ok(Some(Membership { team, .. })) = &on {
         // Mint a personal code on every sign-in that has a team; attribute a new open-signup team when `ref` names one
         // (decision 0197). Errors here never block sign-in.
         if let Err(error) =
-            attribute_signup(&state, &user.login, team, !had_team, from.get("ref").map(String::as_str)).await
+            attribute_signup(&state, &user.login, team, new_team, from.get("ref").map(String::as_str)).await
         {
             eprintln!("referral attribution for {}: {error}", user.login);
         }
         signed_in_event(&state, team, from);
     }
     let next = landing(&next, &on);
-    let session = cookies::set(SESSION, &token, SESSION_LENGTH.as_secs(), &state.public_url);
-    let cleared = cookies::set(OAUTH, "", 0, &state.public_url);
+    let length = SESSION_LENGTH.as_secs();
+    let set = [
+        cookies::set(SESSION, &token, length, &state.public_url),
+        cookies::set_mark(state.tokens.as_ref(), &token, length, &state.public_url),
+        cookies::set(OAUTH, "", 0, &state.public_url),
+    ];
     match linked {
-        Ok(()) => redirect(&next, &[session, cleared]),
+        Ok(()) => redirect(&next, &set),
         // Signed in all the same: the page says why the installation is not the team's, and leads on.
         Err(why) => {
             let body =
                 format!("<p>{}</p><p><a href=\"{}\">Carry on to Weft</a></p>", escape(&why), escape(&next));
             let mut response =
                 (StatusCode::FORBIDDEN, page("The App was not connected", &body)).into_response();
-            for cookie in [session, cleared] {
+            for cookie in set {
                 if let Ok(value) = cookie.parse() {
                     response.headers_mut().append(header::SET_COOKIE, value);
                 }
@@ -236,9 +243,9 @@ async fn callback<S: Stores>(
     }
 }
 
-/// `POST /v1/auth/sign-out`: ends this browser's session, wherever its cookie is kept, clears the cookie, and
-/// goes back to the dashboard (decision 0042). Only this control plane's own pages may sign a browser out: a form on
-/// another site comes without the cookie, and the answer would clear it all the same.
+/// `POST /v1/auth/sign-out`: ends this browser's session, wherever its cookie is kept, clears the cookie and
+/// its mark, and goes back to the dashboard (decision 0042). Only this control plane's own pages may sign a browser out:
+/// a form on another site comes without the cookie, and the answer would clear it all the same.
 async fn sign_out<S: Stores>(State(state): State<AppState<S>>, headers: HeaderMap) -> Response {
     if !super::auth::from_here(&headers, &state.public_url) {
         let why = "Signing out must come from this control plane's own pages.";
@@ -249,7 +256,23 @@ async fn sign_out<S: Stores>(State(state): State<AppState<S>>, headers: HeaderMa
     {
         return unavailable("Not signed out", &error);
     }
-    redirect("/", &[cookies::set(SESSION, "", 0, &state.public_url)])
+    let cleared = [cookies::set(SESSION, "", 0, &state.public_url), cookies::clear_mark(&state.public_url)];
+    redirect("/", &cleared)
+}
+
+/// Whether a team `user` is on after this sign-in is a new one. Not known is not new: a referral may be lost to a failed
+/// read, and none is made up.
+async fn on_no_team_yet<S: Stores>(state: &AppState<S>, user: &GitHubUser) -> bool {
+    match state.accounts().memberships(&user.account()).await {
+        Ok(on) => on.is_empty(),
+        Err(error) => {
+            eprintln!(
+                "signing {} in: not counted as referred, their teams were not read: {error}",
+                user.login
+            );
+            false
+        }
+    }
 }
 
 /// Ensures `login` has a referral code, and when `new_team` attributes them under `ref_code` if it names another
@@ -298,15 +321,19 @@ fn signed_in_event<S: Stores>(
     state.capture(team, weft_domain::funnel::SIGNED_IN, from);
 }
 
+/// The title of a page that would say who is signed in, when that could not be read.
+const NOT_LOOKED_UP: &str = "Could not look up who you are";
+
 /// `GET /v1/auth/signed-in`: who this browser is signed in as, and whether they are on the team.
 async fn signed_in<S: Stores>(State(state): State<AppState<S>>, headers: HeaderMap) -> Response {
-    let session = match cookies::read(&headers, SESSION, &state.public_url) {
-        Some(token) => state.accounts().signed_in(token).await.ok().flatten(),
-        None => None,
-    };
-    let Some(session) = session else {
-        let body = "<p>You are not signed in.</p><p><a href=\"/v1/auth/github\">Sign in with GitHub</a></p>";
-        return page("Not signed in", body).into_response();
+    let session = match super::cli_login::session(&state, &headers).await {
+        Ok(Some(session)) => session,
+        Ok(None) => {
+            let body =
+                "<p>You are not signed in.</p><p><a href=\"/v1/auth/github\">Sign in with GitHub</a></p>";
+            return page("Not signed in", body).into_response();
+        }
+        Err(error) => return unavailable(NOT_LOOKED_UP, &error),
     };
     let status = match state.accounts().team_of(&session.user).await {
         Ok(Some(_)) => {
@@ -316,7 +343,8 @@ async fn signed_in<S: Stores>(State(state): State<AppState<S>>, headers: HeaderM
         Err(invited @ AccountError::Invited(_)) => {
             format!("{}. <a href=\"{}\">Say which</a>.", escape(&invited.to_string()), join::before("/"))
         }
-        Ok(None) | Err(_) => format!(
+        Err(error) => return unavailable(NOT_LOOKED_UP, &error),
+        Ok(None) => format!(
             "You are not a member of any team yet: a member can add you with <code>weft members add {}</code>.",
             escape(session.user.login.as_str())
         ),
@@ -330,3 +358,7 @@ async fn signed_in<S: Stores>(State(state): State<AppState<S>>, headers: HeaderM
     )
     .into_response()
 }
+
+#[cfg(test)]
+#[path = "sign_in_referred_tests.rs"]
+mod referred_tests;

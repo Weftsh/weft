@@ -3,7 +3,9 @@
 
   ask.py <http://address:port/path> <host> <seconds between> <file> [<ca.pem> [<address to ask from>]]
 
-With https:// the server is asked for <host>'s certificate, which <ca.pem> must have signed.
+With https:// the server is asked for <host>'s certificate, which <ca.pem> must have signed. With `dns` as the address
+it is asked where Weft's own name server (127.0.0.1:5353) says <host> is, looked up again once that answer has run out,
+as a visitor's resolver does.
 
 Asks until it is sent SIGTERM (or SIGINT), writing a line for each answer to <file>: when it asked, in milliseconds
 since 1970, how long the answer took, its status and the first line of its body. Then prints each run of the same
@@ -27,6 +29,35 @@ for sent in (signal.SIGTERM, signal.SIGINT):
     signal.signal(sent, lambda *_: stop.set())
 
 
+class Resolver:
+    """Where <host> is: the first address Weft's name server gave, kept for as long as it said."""
+
+    until, address, looking = 0.0, None, threading.Lock()
+
+    def now(self):
+        with self.looking:
+            if time.time() >= self.until:
+                self.look()
+            return self.address
+
+    def look(self):
+        name = b"".join(bytes([len(label)]) + label.encode() for label in host.split(".")) + b"\0"
+        question = b"\0\1\1\0\0\1\0\0\0\0\0\0" + name + b"\0\1\0\1"
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as resolver:
+            resolver.settimeout(5)
+            resolver.sendto(question, ("127.0.0.1", 5353))
+            answer = resolver.recv(1500)
+        # After the question: a name, which is a pointer of two bytes, A, IN, how long to keep it, four, and the address.
+        record = answer[len(question):len(question) + 16]
+        if answer[6:8] == b"\0\0" or record[2:6] != b"\0\1\0\1":
+            raise OSError(f"{host} has no address")
+        self.until = time.time() + int.from_bytes(record[6:10], "big")
+        self.address = socket.inet_ntoa(record[12:16])
+
+
+resolver = Resolver()
+
+
 class Connection(http.client.HTTPConnection):
     """To the address in the URL, in TLS for <host>, whatever the address."""
 
@@ -41,7 +72,8 @@ class Connection(http.client.HTTPConnection):
 def ask():
     asked = time.time()
     try:
-        connection = Connection(to.hostname, to.port, timeout=30)
+        at = resolver.now() if to.hostname == "dns" else to.hostname
+        connection = Connection(at, to.port, timeout=30)
         connection.request("GET", to.path or "/", headers={"host": host})
         answer = connection.getresponse()
         said = answer.read(400).decode("utf-8", "replace").strip().split("\n")[0][:120]

@@ -72,5 +72,7 @@ test("says the most a month that the control plane worked out, whatever a new se
 test("says what happens next near and at the limit, and nothing with room to spare", () => {
   assert.equal(headroom(hetzner), undefined);
   assert.match(headroom({ ...hetzner, headroom: "near" }) ?? "", /^Near its limit: one more server/);
-  assert.match(headroom({ ...hetzner, headroom: "at-limit" }) ?? "", /^At its limit: Weft adds no servers/);
+  assert.match(headroom({ ...hetzner, headroom: "at-limit" }) ?? "", /^At its limit: Weft adds no servers, and/);
+  const stays = ["srv_3 has 88% of its memory free, and nothing can move there."];
+  assert.equal(headroom({ ...hetzner, headroom: "at-limit", stays }), "At its limit: Weft adds no servers.");
 });

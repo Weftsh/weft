@@ -71,9 +71,13 @@ export function limited(cloud: Cloud): string {
   return `${cloud.provider} may now run ${upTo(cloud, "")}.`;
 }
 
-/** Near or at its limit, what happens next; nothing with room to spare. */
+/**
+ * Near or at its limit, what happens next; nothing with room to spare. Where the API says why apps stay where they are
+ * (`stays`), that follows it, in place of apps serving on.
+ */
 export function headroom(cloud: Cloud): string | undefined {
   if (cloud.headroom === "near") return "Near its limit: one more server and Weft adds no more.";
+  if (cloud.headroom === "at-limit" && cloud.stays?.length) return "At its limit: Weft adds no servers.";
   if (cloud.headroom === "at-limit") return "At its limit: Weft adds no servers, and apps keep serving on what exists.";
   return undefined;
 }

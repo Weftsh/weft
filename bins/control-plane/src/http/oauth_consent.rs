@@ -84,16 +84,22 @@ pub(super) async fn ask<S: Stores>(
         .map(|(name, value)| format!("{name}={}", query_value(value)))
         .collect();
     let here = format!("{AUTHORIZE_PATH}?{}", again.join("&"));
-    let Some(signed_in) = session(&state, &headers).await else {
-        return see_other(&format!("/v1/auth/github?next={}", query_value(&here)));
+    let signed_in = match session(&state, &headers).await {
+        Ok(Some(signed_in)) => signed_in,
+        Ok(None) => return see_other(&format!("/v1/auth/github?next={}", query_value(&here))),
+        Err(error) => return failed(&error),
     };
     if let Some(first) = join::asked_first(&state, &signed_in.user, &here).await {
         return first;
     }
     // On no team, there is nothing to choose among: answering the page says so to the client.
     let projects = match state.accounts().team_of(&signed_in.user).await {
-        Ok(Some(on)) => state.projects().list(&on.team).await.unwrap_or_default(),
-        _ => Vec::new(),
+        Ok(Some(on)) => match state.projects().list(&on.team).await {
+            Ok(projects) => projects,
+            Err(error) => return failed(&error),
+        },
+        Ok(None) | Err(AccountError::TooNew(_) | AccountError::Invited(_)) => Vec::new(),
+        Err(error) => return failed(&error),
     };
     consent(&state, &authorization, &signed_in, &projects, None)
 }
@@ -147,9 +153,13 @@ pub(super) async fn answer<S: Stores>(
         Ok(authorization) => authorization,
         Err(refused) => return refused,
     };
-    let Some(signed_in) = session(&state, &headers).await else {
-        let why = "<p>Sign the program in again from the start.</p>";
-        return (StatusCode::UNAUTHORIZED, page("Not signed in", why)).into_response();
+    let signed_in = match session(&state, &headers).await {
+        Ok(Some(signed_in)) => signed_in,
+        Ok(None) => {
+            let why = "<p>Sign the program in again from the start.</p>";
+            return (StatusCode::UNAUTHORIZED, page("Not signed in", why)).into_response();
+        }
+        Err(error) => return failed(&error),
     };
     if form_field(&body, "decision").as_deref() != Some("allow") {
         return see_other(&authorization.error_back("access_denied", "the person did not let it in"));

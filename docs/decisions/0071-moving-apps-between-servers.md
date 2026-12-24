@@ -34,6 +34,15 @@ while the app's names still point at the server it is leaving?
   placement itself still never changes a placement (`specs/tla/Placement.tla`). Changed 23 December 2026: the autoscaler
   also moves an app off a busy server (decision 0093) and from a full server to an emptier one, to even them out
   (decision 0246), and a failover starts a failed server's apps elsewhere (decision 0177).
+- **An app with its only build on its server.** Changed 23 December 2026 (`UnroutedMoves.tla`, `BooksWhatCanGo`). An app
+  deployed from a folder has no commit another server could build, so with no bucket the only build is where it was
+  made. A drain booked its move by room alone, and the server it was to go to waited 45 minutes for a build it could
+  never get. Now every booking asks first. A person's drain and the autoscaler's look at every app on the server before
+  they move any, and are refused as a whole, naming each such app and what to do; one that becomes such an app after the
+  drain began stops it at its turn, as an app that fits nowhere does; and the autoscaler moves none off a busy server or
+  to even two out. While whether the team has a bucket cannot be read, that is not taken for "none": a person's drain is
+  refused with that reason, one under way waits at such an app, and the next turn asks again. A move that is booked
+  already is not cancelled by this: an app with nothing routed yet is built by the server it moves to.
 - **How a move goes** (`specs/tla/Moves.tla`):
   1. **Booked.** The control plane books the move with a compare-and-set on the app's placement: still on the server
      it leaves, the target still active and with room. The booking counts against the target's memory at once, so
@@ -92,6 +101,8 @@ while the app's names still point at the server it is leaving?
   for no certificate there: its names point elsewhere, and a refused request would hold up the next for an hour.
   Changed 21 December 2026: a challenge is passed on as a request of the router's own, with its path and host alone. It
   crosses in plain HTTP, and carried the visitor's cookies when a browser asked for one.
+  Changed 24 December 2026: one that another router marked as sent on is not passed on. It gets this router's answer or
+  a 404, since the router that marked it asks the app's other servers itself.
 - **A frozen app moves frozen.** It has no process to stop, so it is handed over at once, and the next request wakes
   it on the target. Its snapshot stays behind and is removed by the leaving agent's reconcile loop.
 - **Production and a preview promoted to it** are one revision with two placements, each moved by a move of its own.

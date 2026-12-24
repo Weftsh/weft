@@ -77,7 +77,7 @@ async fn fill(stores: &PgStores, project: &str, name: &str) {
     .unwrap();
 }
 
-async fn project(stores: &PgStores, id: &str, name: &str) {
+pub(super) async fn project(stores: &PgStores, id: &str, name: &str) {
     sqlx::query("INSERT INTO projects (id, team, name, repo, created_at) VALUES ($1, 'team_default', $2, 'acme/x', 1)")
         .bind(id)
         .bind(name)

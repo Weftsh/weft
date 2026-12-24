@@ -53,6 +53,10 @@ pub struct AppsReport {
     #[serde(default, skip_serializing_if = "ServerTls::is_empty")]
     #[schema(value_type = Vec<crate::TlsHostStatus>)]
     pub tls: ServerTls,
+    /// Whether the router beside it says that it answers an authority's challenge another router sent on where it
+    /// lands: a server that does can get its certificate while a spread on it still starts. Absent when it does not say.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub answers_sent_on_challenges: bool,
 }
 
 /// The most apps one server's word is read for: more than one server holds, and few enough to keep.

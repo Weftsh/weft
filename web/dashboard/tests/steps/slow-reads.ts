@@ -1,4 +1,4 @@
-// Steps for a page whose reads are slow or fail (specs/features/dashboard, servers and metrics): the scenario holds an
+// Steps for a page whose reads are slow or fail (specs/features/dashboard: servers, metrics, projects and deployments): the scenario holds an
 // operation's answers back, then gives or refuses them. The page's clock is the test's ("the page's timers run as the
 // scenario says"), so nothing waits the seconds that pass.
 
@@ -15,6 +15,8 @@ const { Given, When, Then } = createBdd(test);
 /** What the page reads, as the scenarios name it. */
 const READS: Readonly<Record<string, RegExp>> = {
   "servers list": /\/v1\/servers$/,
+  "projects list": /\/v1\/projects$/,
+  "deployments list": /\/v1\/projects\/[^/]+\/deployments$/,
   "cloud accounts": /\/v1\/clouds$/,
   "edge address": /\/v1\/edge$/,
   metrics: /\/v1\/projects\/[^/]+\/metrics(\?|$)/,
@@ -130,13 +132,25 @@ Given("the team has no server", async ({ page }) => {
   await page.route(READS["servers list"] ?? "", (route) => route.fulfill({ json: [] }));
 });
 
-When("I open the servers signed in as {string}, and they are still coming", async ({ page }, login: string) => {
-  await page.goto("/servers/");
+/** Opens the page at `path` signed in as `login`, and waits for no more than `loading`, what it says until its list is in. */
+async function openComing(page: Page, path: string, login: string, loading: string): Promise<void> {
+  await page.goto(path);
   await page.getByRole("link", { name: "Continue with GitHub" }).click();
   await page.getByLabel("GitHub login").fill(login);
   await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page.getByText("Loading servers…")).toBeVisible();
+  await expect(page.getByText(loading)).toBeVisible();
+}
+
+When("I open the servers signed in as {string}, and they are still coming", async ({ page }, login: string) => {
+  await openComing(page, "/servers/", login, "Loading servers…");
 });
+
+When(
+  "I open the project {string} signed in as {string}, and its deployments are still coming",
+  async ({ page }, name: string, login: string) => {
+    await openComing(page, `/project/?name=${encodeURIComponent(name)}`, login, "Loading deployments…");
+  },
+);
 
 When("I go to the projects and back to the servers", async ({ page }) => {
   await page.getByRole("link", { name: "Projects", exact: true }).click();
@@ -177,6 +191,10 @@ When(
 Then("the page has asked for the {string} once", ({ page }, what: string) => {
   const { asked } = heldBack(page, what);
   expect(asked.filter((url) => url === asked.at(-1))).toHaveLength(1);
+});
+
+Then("the page has not asked for the {string}", ({ page }, what: string) => {
+  expect(heldBack(page, what).asked).toEqual([]);
 });
 
 Then("the page asks for the {string} afresh, beside the one on its way", async ({ page }, what: string) => {

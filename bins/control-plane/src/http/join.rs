@@ -115,8 +115,12 @@ async fn ask<S: Stores>(
     RawQuery(query): RawQuery,
 ) -> Response {
     let next = next_of(&query.unwrap_or_default());
-    let Some(signed_in) = session(&state, &headers).await else {
-        return see_other(&format!("/v1/auth/github?next={}", query_value(&before(next.as_str()))));
+    let signed_in = match session(&state, &headers).await {
+        Ok(Some(signed_in)) => signed_in,
+        Ok(None) => {
+            return see_other(&format!("/v1/auth/github?next={}", query_value(&before(next.as_str()))));
+        }
+        Err(error) => return unavailable(&error, &next),
     };
     match offers(&state, &signed_in.user, &next).await {
         Ok(Some(body)) => page("You are asked onto a team", &body).into_response(),
@@ -164,15 +168,23 @@ async fn offers<S: Stores>(
 /// on the team that asked, or on one of their own, and on to where they were going (`go_on`).
 async fn answer<S: Stores>(State(state): State<AppState<S>>, headers: HeaderMap, body: String) -> Response {
     let next = next_of(&body);
-    let Some(signed_in) = session(&state, &headers).await else {
-        return said(StatusCode::UNAUTHORIZED, "Not signed in", "Sign in with GitHub again.", &next);
+    let signed_in = match session(&state, &headers).await {
+        Ok(Some(signed_in)) => signed_in,
+        Ok(None) => {
+            return said(StatusCode::UNAUTHORIZED, "Not signed in", "Sign in with GitHub again.", &next);
+        }
+        Err(error) => return unavailable(&error, &next),
     };
     let user = &signed_in.user;
     let team = form_field(&body, "team").and_then(|team| TeamId::parse(&team).ok());
     let own = team.is_none() && form_field(&body, "own").is_some();
     // Asked for once more, by a second click or by hand, it is no news to the team they are on.
-    if own && state.accounts().memberships(&user.account()).await.is_ok_and(|on| !on.is_empty()) {
-        return go_on(&next);
+    if own {
+        match state.accounts().memberships(&user.account()).await {
+            Ok(on) if on.is_empty() => {}
+            Ok(_) => return go_on(&next),
+            Err(error) => return unavailable(&error, &next),
+        }
     }
     let on = match team {
         Some(team) => state.accounts().join(&user.account(), &team).await,

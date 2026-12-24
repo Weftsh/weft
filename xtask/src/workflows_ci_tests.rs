@@ -123,6 +123,30 @@ fn refuses_a_query_that_takes_a_forks_main_for_ours() {
     assert_eq!(trusts_a_forks_run(&root(), &files), Vec::<String>::new());
 }
 
+/// The scripts of the plan's two steps that fetch: the base, then main and the history.
+fn plans_fetches() -> Vec<String> {
+    let text = ci();
+    let jobs = jobs(&text);
+    let plan = jobs.iter().find(|job| job.name == "plan").unwrap();
+    let steps: Vec<_> =
+        plan.steps.iter().filter_map(|s| s.run.clone()).filter(|run| run.contains("git fetch")).collect();
+    assert_eq!(steps.len(), 2, "{steps:?}");
+    steps
+}
+
+/// The next test fails without the base's filter only where git has the bug, so this one reads the steps, on any git.
+/// The base's fetch looks as if it could do without, like the other jobs' own: they fetch no history after it. Here,
+/// without it, git 2.56.1 stops with a `BUG:` on every branch that merged the newest main.
+#[test]
+fn every_fetch_of_the_plan_has_a_filter() {
+    let steps = plans_fetches();
+    let fetches: Vec<_> = steps.iter().flat_map(|s| s.lines()).filter(|l| l.contains("git fetch")).collect();
+    assert_eq!(fetches.len(), 3, "{fetches:?}");
+    for fetch in fetches {
+        assert!(fetch.contains(" --filter="), "no filter, so git 2.56.1 stops with a `BUG:`: {fetch}");
+    }
+}
+
 /// #545 got no CI: its branch had merged the newest main, as every one here does, and git 2.56.1 stopped with a `BUG:`
 /// where the plan's job fetched the history without its files (`--filter`) into a clone that had main's tip alone.
 #[test]
@@ -143,18 +167,14 @@ fn the_plan_gets_the_history_of_a_branch_that_merged_the_newest_main() {
     let clone = Repo { dir: repo.dir.with_extension("plan") };
     std::fs::create_dir_all(&clone.dir).unwrap();
     clone.git(&["init", "-q"]);
+    // As much as CI fetches stays in packs; git would unpack this little, and then not stop on the base's fetch.
+    clone.git(&["config", "fetch.unpackLimit", "1"]);
     clone.git(&["remote", "add", "origin", &format!("file://{}", repo.dir.display())]);
     clone.git(&["fetch", "-q", "--depth=1", "origin", &merged]);
     clone.git(&["checkout", "-q", "FETCH_HEAD"]);
-    let text = ci();
-    let jobs = jobs(&text);
-    let plan = jobs.iter().find(|job| job.name == "plan").unwrap();
-    let steps: Vec<_> =
-        plan.steps.iter().filter_map(|s| s.run.as_deref()).filter(|run| run.contains("git fetch")).collect();
-    assert_eq!(steps.len(), 2, "{steps:?}");
-    for step in steps {
+    for step in plans_fetches() {
         let ran = Command::new("bash")
-            .args(["-eo", "pipefail", "-c", step])
+            .args(["-eo", "pipefail", "-c", &step])
             .current_dir(&clone.dir)
             .env("BASE", &base)
             .env("GITHUB_SHA", &merged)

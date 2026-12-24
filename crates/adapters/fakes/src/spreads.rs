@@ -40,6 +40,10 @@ fn oldest_first(spreads: &Spreads, asked: impl Fn(&Spread) -> bool) -> Vec<Sprea
 
 impl SpreadStore for MemoryServers {
     async fn spread(&self, spread: Spread, cutoff: Timestamp) -> Result<bool, ServerStoreError> {
+        let deleted = lock(&self.12);
+        if deleted.contains(&spread.project) {
+            return Ok(false);
+        }
         let servers = lock(&self.0);
         let placements = lock(&self.2);
         let moves = lock(&self.3);

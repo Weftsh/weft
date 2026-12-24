@@ -1,7 +1,7 @@
 ---
 name: fix
 description: Fixes one named thing in this repository, with a test that fails for its reason first. Give it the file, the fault and how it shows.
-tools: Bash, Read, Edit, Write
+tools: Bash, Read, Edit, Write, Skill
 maxTurns: 80
 ---
 
