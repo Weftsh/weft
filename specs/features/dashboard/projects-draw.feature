@@ -63,6 +63,19 @@ Feature: The dashboard: the list of projects draws at once and holds still
     Then the "New project" form is open
     And I see "No projects yet"
 
+  Scenario: Skipping the card before the servers have answered takes nothing else off the page
+    Given the dashboard lists 0 live projects and 1 server
+    And the "servers list" is slow to come
+    When I open the dashboard
+    And I sign in with GitHub as "octocat"
+    Then I see "No projects yet"
+    When I skip first-run onboarding
+    Then I see "No projects yet"
+    And I do not see "Loading projects…"
+    When the "servers list" comes
+    Then the "New project" form is open
+    And I see "No projects yet"
+
   Scenario: A team that skipped the card sees "No projects yet" once the servers are refused
     Given the dashboard lists 0 live projects and 1 server
     And octocat skipped the first-run card in this browser

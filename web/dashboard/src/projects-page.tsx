@@ -196,10 +196,15 @@ function Projects({ me }: { me: WhoAmI }) {
   // are refused, or late, hold it back no longer.
   const serversLate = useUnanswered(servers).slow !== undefined;
   const serversComing = !servers.last && !servers.error && !serversLate;
-  const listWaits = mayOpen && (serversComing || (opens && !formThere));
+  const held = mayOpen && (serversComing || (opens && !formThere));
+  // A list once drawn is never taken back, as by "Skip for now" pressed before the servers have answered.
+  const [drawn, setDrawn] = useState(false);
+  const draws = Boolean(data) && (drawn || !held);
+  if (draws !== drawn) setDrawn(draws);
+  const listWaits = Boolean(data) && !draws;
 
   // What stands under the list is drawn with it, or with why there is none.
-  const listDrawn = Boolean(data ?? projects.error) && !listWaits;
+  const listDrawn = draws || Boolean(!data && projects.error);
 
   function openProjectForm() {
     // Prefer the New project control: Reveal's button carries the action text.

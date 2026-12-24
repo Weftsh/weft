@@ -6,7 +6,7 @@ import { expect, type Page } from "@playwright/test";
 import type { Deployment, Project, Server } from "@weft/sdk";
 import { createBdd } from "playwright-bdd";
 
-import { GOOD_SHIFT, shiftSoFar, watchShift } from "../layout-shift.ts";
+import { GOOD_SHIFT, layoutShift } from "../layout-shift.ts";
 import { test } from "./fixtures.ts";
 
 const { Given, When, Then } = createBdd(test);
@@ -152,8 +152,7 @@ async function shiftsWith(page: Page, late: List): Promise<number[]> {
     letGo();
     await (await last).finished();
     await page.waitForLoadState("networkidle");
-    await page.waitForTimeout(500);
-    shifts.push(await shiftSoFar(page));
+    shifts.push(await layoutShift(page));
   }
   return shifts;
 }
@@ -169,7 +168,6 @@ When(
     await page.getByLabel("GitHub login").fill(login);
     await page.getByRole("button", { name: "Sign in" }).click();
     await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
-    await watchShift(page);
     shifted.set(page, await shiftsWith(page, late));
   },
 );
