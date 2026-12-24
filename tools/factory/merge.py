@@ -205,6 +205,9 @@ def ci(sha):
     # `mac` (mac.yml) counts once a Mac runs it: GitHub can be out of them, and ends a job no Mac took as cancelled.
     no_mac = lambda r: r["name"] == "mac" and (r["status"] == "queued" or r["conclusion"] == "cancelled")
     runs = [r for r in every(f"{REPO}/commits/{sha}/check-runs", "check_runs") if r["name"] != "factory" and not no_mac(r)]
+    # A cancelled run that a newer one of its name replaced says nothing (specs/tla/BuildTime.tla). One that failed does.
+    newest = {r["name"]: r["id"] for r in sorted(runs, key=lambda r: r["id"])}
+    runs = [r for r in runs if r["conclusion"] != "cancelled" or r["id"] == newest[r["name"]]]
     if any(r["status"] == "completed" and r["conclusion"] not in ("success", "neutral", "skipped") for r in runs):
         return "failed"
     green = {r["name"] for r in runs if r["conclusion"] == "success"}

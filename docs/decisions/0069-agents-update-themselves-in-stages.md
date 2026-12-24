@@ -191,7 +191,17 @@ apps of a server passed every stage unless a person halted it.
   release late and was not heard for ten minutes, which is told nothing when it calls after all, by its first call on the
   release (`Taken.healthy_at`), which only this one has.
 - **Its hour ends no sooner for it**: the quiet hour begins when that server's own would have ended.
-- **The operator reads how many apps, never which** (`weft agents rollout`). Whose apps they are is their team's to know.
+- **The server's team is told once, and which apps** (`TellsOfRollout`): an entry in its activity log, mailed at once to
+  its confirmed addresses, for each server that turns unhealthy for its apps. It says that the server goes back, and
+  the team's other servers with it where they do, and names at most five apps. The rollout's change and the word are
+  written in one step, so said again at later claims, or to two control planes at once, it tells nobody again, and a word
+  that cannot be written leaves the server to say so again. A release started again after a halt is a rollout of its own.
+- **A server is not trusted with the ids it sends.** They are looked up among the projects of the team its key belongs to
+  and nowhere else, as it turns unhealthy and not at every claim. Any other id is a number, to its team as well. Where the
+  names cannot be read the server goes back all the same, and its team reads the number alone.
+- **The operator reads how many apps, never which** (`weft agents rollout`, the control plane's log): a number, and never
+  a name. Whose apps they are is their team's to know. A team is not told here of a server that went back by itself, or
+  that did not call in.
 
 What is left: a server that stops calling, or a control plane that is away, for the rest of the server's hour. Nobody hears
 then that its apps are silent, and it counts as healthy, as before. And no agent says it yet: this is the control plane's
@@ -200,7 +210,8 @@ untruly that it went back.
 
 `specs/tla/AgentUpdateAppsMC.tla` has releases that run and break the apps of some servers or all: `BrokenNeverPassesCanary`
 and `LateGoesBack`, with an hour that is waited and nobody listened to, and a finished rollout that sends nobody back, as
-the must-fails.
+the must-fails. `specs/tla/RolloutTold.tla` has two control planes hear the same server: its team is told once and truly, and
+always, with a word written after the save, and one written whether or not the save took, as the must-fails.
 
 ## Consequences
 

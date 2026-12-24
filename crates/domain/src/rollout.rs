@@ -17,6 +17,8 @@ mod away;
 mod hour;
 #[path = "rollout_silent.rs"]
 mod silent;
+#[path = "rollout_told.rs"]
+mod told;
 pub use away::{LISTENING_GAP_SECONDS, Listening};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]

@@ -22,6 +22,8 @@ mod bypass;
 mod call_signature;
 mod canonical;
 #[cfg(test)]
+mod canonical_last_known_tests;
+#[cfg(test)]
 mod canonical_tests;
 mod challenges;
 mod cli_login;
@@ -100,6 +102,7 @@ mod uptime;
 mod waits;
 
 pub(crate) use self::agent_report::deploy_over;
+pub(crate) use self::app_states::lead_moves;
 pub(crate) use self::auth::BySession;
 pub(crate) use self::dashboard::page_at;
 pub(crate) use self::failure::Failure;
@@ -270,6 +273,8 @@ mod spreads_tests;
 mod standing_in_tests;
 #[cfg(test)]
 mod standing_tests;
+#[cfg(test)]
+mod timing_tests;
 #[cfg(test)]
 mod uploads_tests;
 #[cfg(test)]
