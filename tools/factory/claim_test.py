@@ -111,8 +111,10 @@ def labeled(name, minutes, by="duet", event="labeled"):
 
 
 class Asked(unittest.TestCase):
+    HUB = GitHub
+
     def setUp(self):
-        self.hub = GitHub()
+        self.hub = self.HUB()
         self.hub.item(7, "building")
         for patch in (
             mock.patch.object(claim.subprocess, "run", self.hub.run),
@@ -125,7 +127,7 @@ class Asked(unittest.TestCase):
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
             code = claim.main([REPO, *(str(arg) for arg in args)])
-        self.assertEqual(code, 1 if out.getvalue().startswith("error") else 0)
+        self.assertEqual(code, 1 if out.getvalue().startswith(("error", "no-reason")) else 0)
         return out.getvalue().strip()
 
 
@@ -443,7 +445,7 @@ class Help(unittest.TestCase):
         out = io.StringIO()
         with contextlib.redirect_stdout(out), self.assertRaises(SystemExit):
             claim.main(["--help"])
-        for answer in ("mine", "taken", "gone", "none", "moved", "error", "FACTORY_ACCOUNT"):
+        for answer in ("mine", "taken", "gone", "none", "moved", "no-reason", "--why", "error", "FACTORY_ACCOUNT"):
             self.assertIn(answer, out.getvalue())
 
 

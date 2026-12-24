@@ -5,13 +5,13 @@
 
 use std::time::Duration;
 
-use sqlx::PgPool;
 use weft_domain::{
     TeamId, Timestamp, WEBHOOK_DELIVERIES_KEPT, WEBHOOK_GIVE_UP_AFTER, WebhookDelivery, WebhookDeliveryEnd,
     WebhookDeliveryStatus, WebhookEndpointId, WebhookEventType,
 };
 use weft_ports::{WebhookMessage, WebhookQueued, WebhookStoreError};
 
+use crate::connections::Connections;
 use crate::webhooks::{limit, unavailable};
 use crate::{corrupt, millis, readable, timestamp};
 
@@ -66,7 +66,7 @@ fn delivery(row: DeliveryRow) -> Result<WebhookDelivery, String> {
 }
 
 pub(crate) async fn enqueue(
-    pool: &PgPool,
+    pool: &Connections,
     (team, endpoint): (&TeamId, &WebhookEndpointId),
     message: &WebhookMessage<'_>,
     most: usize,
@@ -124,7 +124,7 @@ pub(crate) async fn enqueue(
 /// team's second. The row lock is asked for outside the numbering, which Postgres will not lock under, so what makes a
 /// row due is asked again there, of the row as another control plane left it.
 pub(crate) async fn claim(
-    pool: &PgPool,
+    pool: &Connections,
     now: Timestamp,
     lease: Duration,
     n: usize,
@@ -159,7 +159,12 @@ pub(crate) async fn claim(
 
 /// A delivery this release cannot read is another release's to send, which takes it once its lease is up: it is given
 /// up only as any other is, a day after it was raised.
-async fn give_up_unread(pool: &PgPool, team: &str, id: i64, now: Timestamp) -> Result<(), WebhookStoreError> {
+async fn give_up_unread(
+    pool: &Connections,
+    team: &str,
+    id: i64,
+    now: Timestamp,
+) -> Result<(), WebhookStoreError> {
     sqlx::query(
         "UPDATE webhook_deliveries SET status = 'gave_up', lease_until = 0, \
          last_error = 'no control plane could read this delivery for a day' \
@@ -175,7 +180,7 @@ async fn give_up_unread(pool: &PgPool, team: &str, id: i64, now: Timestamp) -> R
 }
 
 pub(crate) async fn end(
-    pool: &PgPool,
+    pool: &Connections,
     row: &WebhookDelivery,
     end: WebhookDeliveryEnd,
 ) -> Result<bool, WebhookStoreError> {
@@ -224,7 +229,7 @@ pub(crate) async fn end(
 }
 
 pub(crate) async fn deliveries(
-    pool: &PgPool,
+    pool: &Connections,
     team: &TeamId,
     endpoint: &WebhookEndpointId,
     n: usize,
@@ -245,7 +250,7 @@ pub(crate) async fn deliveries(
 
 /// Every end forgets the endpoint's oldest ended deliveries past the hundred it keeps, and what waits is bounded as it is
 /// queued: so an endpoint's rows are, with nothing that sweeps them by age.
-async fn prune_oldest(pool: &PgPool, team: &str, endpoint: &str) -> Result<(), WebhookStoreError> {
+async fn prune_oldest(pool: &Connections, team: &str, endpoint: &str) -> Result<(), WebhookStoreError> {
     sqlx::query(
         "DELETE FROM webhook_deliveries WHERE team = $1 AND endpoint_id = $2 AND id IN (\
          SELECT id FROM webhook_deliveries WHERE team = $1 AND endpoint_id = $2 \

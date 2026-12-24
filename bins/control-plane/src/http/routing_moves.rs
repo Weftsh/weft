@@ -6,6 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use weft_application::pinned_among;
 use weft_contracts::{HostRoute, RouteEnvironment, RouteMove};
+use weft_domain::moves::led::as_led;
 use weft_domain::{
     CustomDomain, EnvTarget, MovePart, Placement, ProjectId, RevisionId, ServerId, ServerRecord, TeamId,
 };
@@ -23,9 +24,13 @@ pub(super) struct Parts {
     lingering: BTreeMap<ProjectId, (RouteMove, Vec<String>)>,
     /// The servers that forward to the asking one, each through a move's forwarding window or for a custom domain on
     /// its address.
-    pub(super) forwarders: BTreeSet<ServerId>,
+    forwarders: BTreeSet<ServerId>,
     /// The team's servers, as read for the moves; none while no move touches the asking server.
     pub(super) records: Vec<ServerRecord>,
+    /// Where the team's apps are placed, as visitors are led to them (`as_led`); none for a table no server asks for.
+    pub(super) led: Vec<Placement>,
+    /// Each app that moves to the asking server and is led to the one it leaves still, with that one.
+    coming: BTreeMap<(ProjectId, EnvTarget), ServerId>,
 }
 
 impl Parts {
@@ -41,6 +46,7 @@ impl Parts {
     ) -> Result<Self, Failure> {
         let Some(asking) = asking else { return Ok(Self::default()) };
         let moving = state.servers.moving_in(team).await.map_err(unavailable)?;
+        let led = as_led(placements.to_vec(), &moving);
         let mine: Vec<_> = moving.into_iter().filter(|m| m.touches(asking)).collect();
         let moving = state.moving(team);
         let pinned = pinned_among(domains, moving.published);
@@ -48,7 +54,7 @@ impl Parts {
         let lingering: Vec<_> =
             lingering.into_iter().filter(|l| &l.from == asking || &l.to == asking).collect();
         if mine.is_empty() && lingering.is_empty() {
-            return Ok(Self::default());
+            return Ok(Self { led, ..Self::default() });
         }
         let records = state.servers.list(team).await.map_err(unavailable)?;
         let address = |server: &ServerId| records.iter().find(|r| &r.id == server).and_then(|r| r.address);
@@ -64,7 +70,14 @@ impl Parts {
                 forwarded.insert(lingers.project, (part, domains));
             }
         }
+        // A router with no key takes what the old server sends on here for a visitor's, and one of a release from
+        // before keys would pass it back. Such a server leads nobody back.
+        let keyed = records.iter().any(|r| &r.id == asking && r.router_key.is_some());
+        let mut coming = BTreeMap::new();
         for moving in mine {
+            if keyed && &moving.to == asking && (moving.phase.holds_room() || moving.waits_to_be_led()) {
+                coming.insert((moving.project.clone(), moving.environment), moving.from.clone());
+            }
             if moving.forwards_to(asking) {
                 forwarders.insert(moving.from.clone());
             }
@@ -81,7 +94,7 @@ impl Parts {
             };
             parts.insert((moving.project, moving.environment), part);
         }
-        Ok(Self { parts, lingering: forwarded, forwarders, records })
+        Ok(Self { parts, lingering: forwarded, forwarders, records, led, coming })
     }
 
     /// The routes the asking server forwards on for `project`'s production, `live`, once it has moved off it: one per
@@ -113,5 +126,18 @@ impl Parts {
     /// The asking server's part in moving the app `project`'s `environment`, if it moves through it.
     pub(super) fn part(&self, project: &ProjectId, environment: EnvTarget) -> Option<&RouteMove> {
         self.parts.get(&(project.clone(), environment))
+    }
+
+    /// Whether `project`'s `environment` moves here and its visitors are led to the server it leaves still.
+    pub(super) fn comes(&self, project: &ProjectId, environment: EnvTarget) -> bool {
+        self.coming.contains_key(&(project.clone(), environment))
+    }
+
+    /// The servers forwarding to the asking one, and, while it has a part in the edge, those it leads visitors back
+    /// to: each sends an authority's challenge on to here from the switch, which this table may not say yet
+    /// (`specs/tla/MovedCertificates.tla`).
+    pub(super) fn forwarding(&self, in_the_edge: bool) -> BTreeSet<ServerId> {
+        let led_back_to = self.coming.values().filter(|_| in_the_edge);
+        self.forwarders.iter().chain(led_back_to).cloned().collect()
     }
 }

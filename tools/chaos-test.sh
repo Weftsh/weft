@@ -18,15 +18,18 @@
 #
 # Its ports (control plane :4775 and its relay :4776, moto :4777 and its relay :4778, router :8175, Postgres :55475) and
 # folders are its own, so the e2e stack can stay up beside it. Logs stay in target/chaos-test/log. Needs Postgres
-# (initdb, pg_ctl), git, python3, openssl, curl, ss and moto's server (`pip install 'moto[server]'`, or MOTO_SERVER
-# naming it). Apps run in runc's containers where it runs as root, as on a server, and as plain processes otherwise.
+# (initdb, pg_ctl), git, python3, openssl, curl, ss and moto's server, in a virtualenv (tools/lib/moto.sh finds it, or
+# the one MOTO_SERVER names):
+#   python3 -m venv ~/.cache/weft-moto && ~/.cache/weft-moto/bin/pip install 'moto[server]==5.2.6'
+# Apps run in runc's containers where it runs as root, as on a server, and as plain processes otherwise.
 set -eEuo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 C=${WEFT_CHAOS_DIR:-$ROOT/target/chaos-test}
 CP=4775 CP_RELAY=4776 S3=4777 S3_RELAY=4778 ROUTER=8175 PGPORT=55475
 LOG=$C/log
-MOTO=${MOTO_SERVER:-$(command -v moto_server || true)}
-[ -x "$MOTO" ] || { echo "needs moto's server: pip install 'moto[server]', or MOTO_SERVER naming it" >&2; exit 2; }
+# shellcheck source=tools/lib/moto.sh
+. "$ROOT/tools/lib/moto.sh"
+MOTO=$(weft_moto_server) || exit 2
 for port in $CP $CP_RELAY $S3 $S3_RELAY $ROUTER $PGPORT; do
   if ss -ltnH "sport = :$port" | grep -q .; then echo "port $port is taken: is another chaos test running?" >&2; exit 1; fi
 done

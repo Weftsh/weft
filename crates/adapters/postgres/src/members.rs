@@ -2,7 +2,7 @@
 //! account's id, kept in `github_id` from their first sign-in, and the login is what the row is listed by. What reads
 //! which teams a person is on and then writes takes a lock of that person's own, so their requests take turns.
 
-use sqlx::PgConnection;
+use sqlx::{PgConnection, PgExecutor};
 use weft_domain::{GitHubAccount, GitHubLogin, Member, Membership, TeamId, Timestamp};
 use weft_ports::{AccountStoreError, Removal};
 
@@ -120,12 +120,12 @@ pub(crate) async fn remove_unless_last(
     Ok(if remove(tx, from, name).await? { Removal::Done } else { Removal::NotThere })
 }
 
-pub(crate) async fn of(tx: &mut PgConnection, of: &TeamId) -> Result<Vec<Member>> {
+pub(crate) async fn of(on: impl PgExecutor<'_>, of: &TeamId) -> Result<Vec<Member>> {
     let rows: Vec<(String, Option<i64>, i64)> = sqlx::query_as(
         "SELECT login, github_id, added_at FROM members WHERE team = $1 ORDER BY login COLLATE \"C\"",
     )
     .bind(of.as_str())
-    .fetch_all(tx)
+    .fetch_all(on)
     .await
     .map_err(unavailable)?;
     Ok(readable(rows, |(name, id, at)| {
@@ -140,14 +140,14 @@ pub(crate) async fn of(tx: &mut PgConnection, of: &TeamId) -> Result<Vec<Member>
 
 /// The teams `account` is on, the one it joined first first: by its id, or by login where nobody has signed in under
 /// it since it was added (`GitHubAccount::is`).
-pub(crate) async fn teams(tx: &mut PgConnection, account: &GitHubAccount) -> Result<Vec<Membership>> {
+pub(crate) async fn teams(on: impl PgExecutor<'_>, account: &GitHubAccount) -> Result<Vec<Membership>> {
     let rows: Vec<(String, String)> = sqlx::query_as(
         "SELECT team, login FROM members WHERE github_id = $1 OR (github_id IS NULL AND login = $2) \
          ORDER BY added_at, team COLLATE \"C\"",
     )
     .bind(id(account)?)
     .bind(account.login().as_str())
-    .fetch_all(tx)
+    .fetch_all(on)
     .await
     .map_err(unavailable)?;
     Ok(memberships(rows))
@@ -169,7 +169,7 @@ pub(crate) async fn found(
     at: Timestamp,
 ) -> Result<Membership> {
     one_at_a_time(tx, founder).await?;
-    if let Some(first) = teams(tx, founder).await?.into_iter().next() {
+    if let Some(first) = teams(&mut *tx, founder).await?.into_iter().next() {
         return Ok(first);
     }
     let own = TeamId::own(founder.login());
@@ -181,7 +181,7 @@ pub(crate) async fn found(
             .await
             .map_err(unavailable)?;
     // The release before founds a team without the row, so one with somebody on it was founded too.
-    let empty = new.rows_affected() > 0 && of(tx, &own).await?.is_empty();
+    let empty = new.rows_affected() > 0 && of(&mut *tx, &own).await?.is_empty();
     let team = if empty { own } else { fresh };
     sqlx::query("INSERT INTO members (team, login, github_id, added_at) VALUES ($1, $2, $3, $4)")
         .bind(team.as_str())

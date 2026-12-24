@@ -9,9 +9,10 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::Duration;
 
-use sqlx::{PgPool, Postgres, Transaction};
+use sqlx::{Postgres, Transaction};
 use tokio::sync::{Mutex as Turn, OwnedMutexGuard, OwnedSemaphorePermit, Semaphore};
 
+use crate::connections::Connections;
 use crate::shares::Shares;
 
 /// How long one who wants a team's lock waits for it in all: for its turn here, for one of the locks' places, and for the lock
@@ -53,7 +54,7 @@ impl PgLock {
 /// The locks this control plane holds, on connections of the stores' own pool.
 #[derive(Debug, Clone)]
 pub(crate) struct Locks {
-    pool: PgPool,
+    pool: Connections,
     /// One for each connection that locks may take at once.
     places: Arc<Semaphore>,
     turns: Arc<Mutex<HashMap<String, Weak<Turn<()>>>>>,
@@ -62,7 +63,7 @@ pub(crate) struct Locks {
 impl Locks {
     /// The locks held while another service is asked, and the same locks for a deploy to go live under, whose places
     /// are apart so that no number of checkouts that wait for Stripe keeps a finished deploy from going live.
-    pub(crate) fn sharing(pool: &PgPool, shares: Shares) -> (Self, Self) {
+    pub(crate) fn sharing(pool: &Connections, shares: Shares) -> (Self, Self) {
         let locks = Self { pool: pool.clone(), places: places(shares.locks()), turns: Arc::default() };
         let for_deploys = Self { places: places(shares.deploy_locks()), ..locks.clone() };
         (locks, for_deploys)
