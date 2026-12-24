@@ -99,6 +99,13 @@ fn the_static_checks_read_the_words_of_every_doc_and_ci_runs_for_each() {
     assert!(!ci.contains("!docs/"), "no doc is left out of what starts CI");
 }
 
+/// #336 and #370 left decision 0042 saying something else than the contract, and no test read it.
+#[test]
+fn tests_the_contract_when_the_decision_it_is_held_to_changes_alone() {
+    let plan = plan_for(&files(&["docs/decisions/0042-the-dashboard.md"]), &workspace());
+    assert_eq!((plan.site, plan.rust), (None, crates(&["weft-contracts"])));
+}
+
 #[test]
 fn copy_that_is_no_page_of_the_site_is_read_by_the_static_checks_and_starts_no_browser() {
     for path in ["CONTRIBUTING.md", "CLAUDE.md", "ROADMAP.md"] {
