@@ -144,18 +144,20 @@ async fn answers_what_is_in_flight_when_it_stops_and_then_closes() {
 
 #[tokio::test]
 async fn serves_a_listener_and_says_who_called() {
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let address = listener.local_addr().unwrap();
+    // Its port stays the test's once it is let go, so that no other test answers there.
+    let (listener, kept) = weft_testkit::kept_listener();
+    listener.set_nonblocking(true).unwrap();
+    let listener = TcpListener::from_std(listener).unwrap();
     let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
     let serving = tokio::spawn(serve(listener, app(), async move { drop(stopped.await) }));
-    let mut caller = TcpStream::connect(address).await.unwrap();
+    let mut caller = TcpStream::connect(kept.address()).await.unwrap();
     caller.write_all(b"GET /peer HTTP/1.1\r\nHost: weft.test\r\nConnection: close\r\n\r\n").await.unwrap();
     let mut answer = String::new();
     caller.read_to_string(&mut answer).await.unwrap();
     assert!(answer.ends_with(&caller.local_addr().unwrap().to_string()), "{answer}");
     drop(stop);
     serving.await.unwrap();
-    assert!(TcpStream::connect(address).await.is_err(), "stopped, it lets its port go");
+    assert!(TcpStream::connect(kept.address()).await.is_err(), "stopped, it lets its port go");
 }
 
 #[test]

@@ -102,3 +102,28 @@ fn a_red_night_opens_one_issue_and_the_next_one_adds_to_it() {
     assert!(second.contains("issues/512/comments"), "{second}");
     assert!(!second.contains("title="), "never a second issue while the first is open: {second}");
 }
+
+/// What the walk found is on its run's page and in its artifact, whether or not it went well, and never the folder that
+/// holds the keys it made up: the run is anybody's to read.
+#[test]
+fn a_walk_that_failed_says_what_failed_on_its_own_run_and_keeps_no_keys() {
+    let (_, walk) = HEAVY.split_once("\n  walk:\n").unwrap();
+    let (walk, _) = walk.split_once("\n  report:\n").unwrap();
+    let (_, after) = walk.split_once("tools/walk.sh steps").unwrap();
+    let steps: Vec<&str> = after.split("\n      - ").skip(1).collect();
+    let [page, kept] = steps[..] else { panic!("the page and what is kept: {steps:?}") };
+    assert!(page.contains("if: always()") && page.contains("tools/walk/page.mjs"), "{page}");
+    assert!(page.contains(">> \"$GITHUB_STEP_SUMMARY\""), "{page}");
+    assert!(kept.contains("if: always()") && kept.contains("retention-days: 14"), "{kept}");
+    let folders: Vec<&str> =
+        kept.lines().filter_map(|line| line.trim().strip_prefix("target/walk/")).collect();
+    assert_eq!(folders, ["steps.txt", "said", "norm", "shots", "stack"]);
+}
+
+/// The page itself: what it says of each result, and of a walk that never started.
+#[test]
+fn the_walks_page_passes_its_own_tests() {
+    let tests = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tools/walk/page.test.mjs");
+    let ran = Command::new("node").arg("--test").arg(tests).output().unwrap();
+    assert!(ran.status.success(), "{}", String::from_utf8_lossy(&ran.stdout));
+}

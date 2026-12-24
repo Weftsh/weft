@@ -3,9 +3,9 @@
 use std::sync::atomic::Ordering;
 
 use weft_application::{
-    Accounts, AgentUpdates, Allowances, Audited, Autoscaling, Builds, Bypass, Clouds, Connect, Deployments,
-    DomainRecords, Domains as CustomDomains, EnvVars, Idempotency, Install, Logs, ProductionKeys, Projects,
-    ReferralRewards, Referrals, Removal, Servers, ShareLinks, SshKey,
+    Accounts, AgentUpdates, Allowances, Audited, Autoscaling, Builds, BuildsKept, Bypass, Clouds, Connect,
+    Deployments, DomainRecords, Domains as CustomDomains, EnvVars, Idempotency, Install, Logs,
+    ProductionKeys, Projects, ReferralRewards, Referrals, Removal, Servers, ShareLinks, SshKey,
 };
 use weft_domain::{CloudKind, OurDomains, TeamId};
 use weft_ports::{Clock, Ids, MessageAuth, Sealer, SshKeys, Tokens};
@@ -269,6 +269,7 @@ impl<S: Stores> AppState<S> {
             domains: &self.custom_domains,
             metrics: &self.metrics,
             deployments: &self.deployments,
+            bucket: None,
             published: self.names_published.load(Ordering::Relaxed),
             sealer: &*self.sealer,
             ids: &*self.ids,
@@ -277,6 +278,12 @@ impl<S: Stores> AppState<S> {
             plan: Ok(None),
             stranded: &[],
         }
+    }
+
+    /// Where a team's builds are kept, which every move asks before it is booked: `bucket`, whether it has one,
+    /// or `None` when that could not be read.
+    pub fn builds_kept(&self, bucket: Option<bool>) -> BuildsKept<'_, S::Deployments> {
+        BuildsKept { deployments: &self.deployments, bucket }
     }
 
     /// Apps moving between `team`'s servers (decision 0071).

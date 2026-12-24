@@ -20,7 +20,7 @@ fn mixed(third: Option<Arch>, room_mb: u64) -> World {
 }
 
 fn drained_by(world: &World, cause: MoveCause) -> Result<Drained, MoveError> {
-    block_on(world.moving().drain_for("srv_1", cause, "autoscaler"))
+    block_on(world.moving().drain_for("srv_1", cause, "autoscaler", &world.builds()))
 }
 
 fn goes_to(drained: Drained) -> String {
@@ -67,7 +67,7 @@ fn the_autoscalers_drain_stops_at_a_later_app_with_room_only_on_another_kind() {
             let report = AgentReport { arch, ..AgentReport::new("0.1.0", Some(memory_mb)) };
             block_on(world.servers.seen(&server(id), &world.team, &report, world.clock.now())).unwrap();
         }
-        block_on(world.moving().step(false)).unwrap();
+        block_on(world.moving().step(false, &world.builds())).unwrap();
     }
     assert_eq!(world.where_is("shop"), "srv_1", "it stays");
     assert_eq!(world.standing("srv_1"), Standing::Active, "and its server takes apps again");

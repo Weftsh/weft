@@ -1,23 +1,15 @@
 // The walk's table: every step of every area, its result and why, and the counts.
 import fs from "node:fs";
+import { stepsOf } from "./steps.mjs";
 const [out, took] = process.argv.slice(2);
-const files = fs.existsSync(`${out}/said`) ? fs.readdirSync(`${out}/said`).sort() : [];
-const lines = [];
-const counts = {};
-for (const file of files) {
-  const area = file.replace(/\.txt$/, "");
-  for (const line of fs.readFileSync(`${out}/said/${file}`, "utf8").split("\n")) {
-    const m = /^\[[^\]]+\] (ok|ok-now|FAIL|known|not-here) +(.*?)( \(([\d.]+) s\))?$/.exec(line);
-    if (!m) continue;
-    counts[m[1]] = (counts[m[1]] ?? 0) + 1;
-    lines.push(`${m[1].padEnd(8)} ${area.padEnd(10)} ${m[2]}  ${m[4] ?? "?"} s`);
-  }
-}
+const steps = stepsOf(out);
+const lines = steps.map(({ how, area, said, took }) => `${how.padEnd(8)} ${area.padEnd(10)} ${said}  ${took} s`);
+const count = (how) => steps.filter((step) => step.how === how).length;
 fs.writeFileSync(`${out}/steps.txt`, lines.join("\n") + "\n");
 for (const line of lines.filter((l) => !l.startsWith("ok "))) console.log(line);
 console.log(
-  `${lines.length} steps in ${took} s: ${counts.ok ?? 0} ok, ${counts.FAIL ?? 0} FAIL, ${counts.known ?? 0} known broken on main, ` +
-    `${counts["ok-now"] ?? 0} known broken that now work, ${counts["not-here"] ?? 0} not run here. Every step: ${out}/steps.txt`,
+  `${lines.length} steps in ${took} s: ${count("ok")} ok, ${count("FAIL")} FAIL, ${count("known")} known broken on main, ` +
+    `${count("ok-now")} known broken that now work, ${count("not-here")} not run here. Every step: ${out}/steps.txt`,
 );
 if (!lines.length) console.log("nothing was walked");
-process.exitCode = counts.FAIL || !lines.length ? 1 : 0;
+process.exitCode = count("FAIL") || !lines.length ? 1 : 0;

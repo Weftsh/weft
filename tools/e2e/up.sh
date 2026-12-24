@@ -9,6 +9,7 @@ E=${WEFT_E2E:-/tmp/weft-e2e}; mkdir -p $E
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 BIN=$ROOT/target/${WEFT_E2E_PROFILE:-debug}
 PG=/tmp/weft-e2e-pg
+PGBIN=${WEFT_POSTGRES_BIN:-$(ls -d /usr/lib/postgresql/*/bin 2> /dev/null | sort -V | tail -1)}
 cd $E
 # shellcheck source=tools/lib/e2e-stop.sh
 . "$ROOT/tools/lib/e2e-stop.sh"
@@ -19,10 +20,10 @@ umask 077
 [ -f secret-key ] || openssl rand -hex 32 > secret-key
 [ -f webhook-secret ] || openssl rand -hex 32 > webhook-secret
 # Postgres, as the postgres user, in a folder it can reach (CLAUDE.md, Known fixes).
-if ! runuser -u postgres -- /usr/lib/postgresql/16/bin/pg_ctl -D $PG/data status >/dev/null 2>&1; then
+if ! runuser -u postgres -- $PGBIN/pg_ctl -D $PG/data status >/dev/null 2>&1; then
   rm -rf $PG && mkdir -p $PG && chown postgres $PG
-  runuser -u postgres -- /usr/lib/postgresql/16/bin/initdb -D $PG/data -U weft --auth=trust -E UTF8 --no-sync --no-instructions >/dev/null
-  runuser -u postgres -- /usr/lib/postgresql/16/bin/pg_ctl -D $PG/data -o "-p 55432 -k $PG -c listen_addresses=127.0.0.1" -l $PG/log -w -s start
+  runuser -u postgres -- $PGBIN/initdb -D $PG/data -U weft --auth=trust -E UTF8 --no-sync --no-instructions >/dev/null
+  runuser -u postgres -- $PGBIN/pg_ctl -D $PG/data -o "-p 55432 -k $PG -c listen_addresses=127.0.0.1" -l $PG/log -w -s start
 fi
 export WEFT_TOKEN=$(cat token) WEFT_AGENT_TOKEN=$(cat agent-token) WEFT_SECRET_KEY=$(cat secret-key) \
   WEFT_GITHUB_WEBHOOK_SECRET=$(cat webhook-secret)

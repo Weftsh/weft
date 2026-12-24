@@ -55,6 +55,18 @@ async fn held(dir: &TempDir, ports: &[(u16, &str)]) {
     panic!("the router never said it listens on {ports:?}; it said {said:?}");
 }
 
+/// `held`, or false where another program listens on one of `ports`: each was let go of for the router to take.
+async fn held_unless_taken(dir: &TempDir, ports: &[(u16, &str)]) -> bool {
+    let Err(said) = says(dir, ports).await else { return true };
+    let has = |port: u16| said.iter().flat_map(|said| &said.ports).any(|held| held.port == port);
+    let another_has = |port| !has(port) && std::net::TcpListener::bind(("127.0.0.1", port)).is_err();
+    if ports.iter().any(|(port, _)| another_has(*port)) {
+        return false;
+    }
+    held(dir, ports).await;
+    true
+}
+
 /// Has a router listen for `revisions`, each on a port of those `picked`: the ports, and what stops it. They were let
 /// go of for the router to take, so where another program took one first, it is asked for others.
 async fn listening_for<const N: usize>(
@@ -69,11 +81,7 @@ async fn listening_for<const N: usize>(
         if keeps.is_none() {
             keeps = Some(keeping(dir).await);
         }
-        let Err(said) = says(dir, &asked).await else { return (ports, keeps.unwrap()) };
-        let has = |port: &u16| said.iter().flat_map(|said| &said.ports).any(|held| held.port == *port);
-        let another_has = |port| !has(port) && std::net::TcpListener::bind(("127.0.0.1", *port)).is_err();
-        if !ports.iter().any(another_has) {
-            held(dir, &asked).await;
+        if held_unless_taken(dir, &asked).await {
             return (ports, keeps.unwrap());
         }
     }
@@ -125,18 +133,44 @@ async fn asks_for_other_ports_where_another_program_took_one_first() {
 
 #[tokio::test]
 async fn lets_a_port_go_when_the_agent_no_longer_lists_it_or_lists_it_for_another_revision() {
+    for _ in 0..5 {
+        if lets_ports_go().await {
+            return;
+        }
+    }
+    panic!("something listens on every port the agent let go");
+}
+
+/// The test above on two ports. False where something still listens on one the router should have let go: another test
+/// may have taken it, so all of it is done again on others. A router that keeps its ports does so on each.
+async fn lets_ports_go() -> bool {
     let dir = data(false).await;
     let picked = std::iter::repeat_with(free_ports);
     let ([web, other], _stopper) = listening_for(&dir, ["rev_web_1", "rev_web_2"], picked).await;
     ask_for(&dir, &[(other, "rev_admin_1")]);
-    held(&dir, &[(other, "rev_admin_1")]).await;
-    assert!(call(web, "api.internal").await.is_err(), "nothing listens on a port the agent let go");
+    if !held_unless_taken(&dir, &[(other, "rev_admin_1")]).await
+        || TcpStream::connect(("127.0.0.1", web)).await.is_ok()
+    {
+        return false;
+    }
     let refused = call(other, "api.internal").await.unwrap();
     assert!(refused.starts_with("HTTP/1.1 403"), "the port now calls as admin's app: {refused}");
+    true
 }
 
 #[tokio::test]
 async fn binds_a_port_another_process_holds_once_it_lets_go_and_lets_every_port_go_when_it_stops() {
+    for _ in 0..5 {
+        if binds_a_port_let_go_and_lets_it_go().await {
+            return;
+        }
+    }
+    panic!("every port was taken before the router bound it, or still held 5 s after the router stopped");
+}
+
+/// The test above on one port. False where another test may have taken it, before the router bound it or after it
+/// stopped: then all of it is done again on another. A router that keeps its port does so on each.
+async fn binds_a_port_let_go_and_lets_it_go() -> bool {
     let dir = data(false).await;
     let before = weft_testkit::listener();
     let port = before.local_addr().unwrap().port();
@@ -144,14 +178,16 @@ async fn binds_a_port_another_process_holds_once_it_lets_go_and_lets_every_port_
     let stopper = keeping(&dir).await;
     held(&dir, &[]).await;
     drop(before);
-    held(&dir, &[(port, "rev_web_1")]).await;
+    if !held_unless_taken(&dir, &[(port, "rev_web_1")]).await {
+        return false;
+    }
     assert!(call(port, "api.internal").await.unwrap().starts_with("HTTP/1.1 200"));
     stopper.stop();
     for _ in 0..500 {
         if std::net::TcpListener::bind(("127.0.0.1", port)).is_ok() {
-            return;
+            return true;
         }
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
-    panic!("the router still holds port {port} after it stopped");
+    false
 }

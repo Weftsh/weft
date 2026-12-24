@@ -21,8 +21,8 @@ function Impact({ server, peers }: { server: Server; peers: readonly Server[] })
         <p className="font-medium text-foreground">What draining does</p>
         <p>
           {server.id} takes no new apps. Each app below moves to another of your team&apos;s servers one at a time, with
-          no request failing. Weft refuses when its next app fits on no other server. Stop draining at any time: apps
-          already moved stay moved.
+          no request failing. Weft refuses when an app was deployed from a folder and your team has no bucket, or when
+          its next app fits on no other server. Stop draining at any time: apps already moved stay moved.
         </p>
       </div>
       <MovingAppsImpact server={server} peers={peers} />
@@ -48,7 +48,7 @@ export function DrainServer({
       verb="Drain"
       subject={id}
       title={`Drain ${id}?`}
-      consequence="It takes no new apps, and its apps move to your team's other servers one at a time, with no request failing. Weft refuses when its next app fits on no other server. Stop draining it at any time: the apps already moved stay moved."
+      consequence="It takes no new apps, and its apps move to your team's other servers one at a time, with no request failing. Weft refuses when an app was deployed from a folder and your team has no bucket, or when its next app fits on no other server. Stop draining it at any time: the apps already moved stay moved."
       details={<Impact server={server} peers={peers} />}
       action={drain}
     />

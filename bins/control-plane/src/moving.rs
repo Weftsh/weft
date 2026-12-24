@@ -43,13 +43,21 @@ async fn step_team<S: Stores>(
     team: &TeamId,
     names_published: bool,
 ) -> Result<bool, String> {
-    // A connection that cannot be read holds back no move: an app whose only build may be on its server stays there.
-    let bucket = state.storage(team).connection().await.is_ok_and(|connected| connected.is_some());
+    // One that cannot be read is not "none", which would end a drain: only what hangs on it waits for the next turn.
+    let bucket = match state.storage(team).connection().await {
+        Ok(connected) => Some(connected.is_some()),
+        Err(error) => {
+            eprintln!("moves: {team}: {error}");
+            None
+        }
+    };
     let unrouted = Unrouted { deployments: &*state.deployments, abuse: &*state.reports, bucket };
     let moving = state.moving(team);
     let ended = moving.end_unrouted_spreads(&*state.reports).await.map_err(|e| e.to_string())?;
     let carried = moving.carry_unrouted(unrouted).await.map_err(|e| e.to_string())?;
-    Ok(moving.step(names_published).await.map_err(|e| e.to_string())? || carried || ended)
+    Ok(moving.step(names_published, &state.builds_kept(bucket)).await.map_err(|e| e.to_string())?
+        || carried
+        || ended)
 }
 
 /// The teams with a move in flight, a server draining or a spread (decision 0178): one leaving is taken on, and one of a

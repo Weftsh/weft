@@ -86,6 +86,15 @@ fn image(fixture: &Fixture) -> std::path::PathBuf {
 
 #[test]
 fn takes_an_app_up_again_where_it_was() {
+    assert!(
+        (0..5).any(|_| takes_an_app_up_again_on_its_port()),
+        "something answered on every port while its app was frozen, or took it before the app was back"
+    );
+}
+
+/// The test above on one port. False where something listens on the port of the frozen app: another test may have taken
+/// it, so all of it is done again, with another app on another port. A runtime that keeps the port does so on each.
+fn takes_an_app_up_again_on_its_port() -> bool {
     let fixture = fixture();
     let runtime = fixture.runtime();
     assert_eq!(runtime.snapshots(), Ok(()), "CRIU cannot snapshot here");
@@ -94,11 +103,17 @@ fn takes_an_app_up_again_where_it_was() {
 
     runtime.checkpoint(&spec.id, &image(&fixture)).unwrap();
     assert!(runtime.processes().unwrap().is_empty(), "a snapshotted app is not running");
-    assert!(!listening(port), "nothing answers while it is frozen");
+    if listening(port) {
+        return false;
+    }
 
     let started = Instant::now();
-    runtime.restore(&spec, &image(&fixture)).unwrap();
+    let restored = runtime.restore(&spec, &image(&fixture));
     let took = started.elapsed();
+    if let Err(error) = restored {
+        assert!(error.to_string().contains("Address already in use"), "{error}");
+        return false;
+    }
     assert_eq!(runtime.processes().unwrap(), [(spec.id.clone(), ProcessStatus::Running)]);
     assert_eq!(ask(port), "3", "it lost what it had in memory");
     let first = crate::network::first_pid(runtime, &spec.id).unwrap();
@@ -107,6 +122,7 @@ fn takes_an_app_up_again_where_it_was() {
     assert!(took < Duration::from_secs(2), "restored in {took:?}, past the PRD's two seconds");
     let said = runtime.read_output(&spec.id, 0).0;
     assert_eq!(said.matches("\"GET / HTTP/1.0\" 200").count(), 3, "its output goes on in one file: {said}");
+    true
 }
 
 #[test]

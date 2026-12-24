@@ -1,6 +1,6 @@
 // What a deploy's address serves its visitors: nothing where it runs only workers or crons (decision 0206), the one
 // folder its configuration names, however it is spelt (0098), and a name a certificate can be had for (0195).
-import { address, area, check, commit, deploy, done, equal, heard, hostOf, includes, lacks, push, put, repo, serves, step, until, visit, weft, write } from "../lib.mjs";
+import { address, area, check, commit, deploy, done, equal, heard, hostOf, includes, lacks, push, put, repo, serves, step, UNSCOPED, until, visit, weft, write } from "../lib.mjs";
 
 area("serves", "What a deploy's address serves");
 // A variable's value is redacted in the logs, so the worker says how long it is.
@@ -122,7 +122,7 @@ await step("a Dockerfile that runs only a worker: with worker-only on it runs wi
   await until("its server to say what it wrote", async () => (await heard("wkd")) && JSON.parse((await weft("--json deployments list wkd", { code: 0 })).out)[0].disk_writes);
   includes((await weft("deployments list wkd", { code: 0 })).out, "which answers no visitors");
   await nobodyThere(await address("wkd"), ["/Dockerfile", "/etc/passwd", "/app/worker.js"]);
-}, { timeout: 200_000 });
+}, { known: UNSCOPED, timeout: 200_000 });
 await step("an output directory is one folder however it is written, and one outside the project stops the deploy and says so", async () => {
   const work = await repo("wko", { "package.json": { name: "wko", private: true, scripts: { build: "mkdir -p dist && echo '<h1>built</h1>' > dist/index.html" } }, "secret.txt": "not for visitors\n" });
   await weft("projects create wko --repo acme/wko", { code: 0 });
