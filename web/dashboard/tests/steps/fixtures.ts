@@ -88,7 +88,9 @@ export const test = base.extend<Fixtures>({
   // An account starts with its autoscaler on, whose pass comes every half minute and adds a server whenever none is
   // online with room, which the test server is only for the minute after it called in. So it calls in before a
   // scenario connects an account, and the account goes when the scenario ends, sooner than that minute (a scenario has
-  // 30 s): no pass ever reads one it would add a server to, and none is still at it when the next account comes.
+  // 30 s): no pass ever reads one it would add a server to. As the control plane is started anew (`anew`) and its first
+  // pass comes 30 s later, only one that falls in this clean-up, which has 30 s of its own, still meets an account. The
+  // check after it stays for that one, and for an autoscaler that would look sooner.
   noClouds: async ({ request }, use) => {
     const began = Date.now();
     const call: Call = (method, path) => asOperator(request, method, path);

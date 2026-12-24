@@ -10,7 +10,9 @@
 // ends when it is told to or when whoever started it is gone, however that went: its standard input then closes.
 
 import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { createServer } from "node:http";
+import { connect } from "node:net";
 import { setTimeout as sleep } from "node:timers/promises";
 
 /** How much of what it prints is kept, in characters. */
@@ -59,6 +61,21 @@ async function answers() {
   }
 }
 
+/** Whether some program listens at `url`. With the one started here gone it is another's, and would pass for a new one. */
+async function taken() {
+  const { hostname, port: at } = new URL(url);
+  const socket = connect(Number(at), hostname);
+  try {
+    await once(socket, "connect");
+    return true;
+  } catch {
+    // Nobody listens there.
+    return false;
+  } finally {
+    socket.destroy();
+  }
+}
+
 /** @type {Started | undefined} */
 let running;
 
@@ -66,6 +83,7 @@ let running;
 async function anew() {
   running?.kill();
   await running?.gone;
+  if (await taken()) return `${url} is already used, by a program that tests/anew.mjs did not start.`;
   const one = (running = start());
   const late = Date.now() + Number(seconds) * 1000;
   while (one.ended === undefined && Date.now() < late) {
@@ -91,4 +109,9 @@ createServer(async (request, response) => {
   const why =
     request.method === "POST" ? await anew() : running?.ended === undefined ? undefined : said(running, running.ended);
   response.writeHead(why ? 500 : 200, { "content-type": "text/plain" }).end(why);
-}).listen(Number(port), "127.0.0.1");
+})
+  .on("error", (why) => {
+    console.error(why.message);
+    stop(1);
+  })
+  .listen(Number(port), "127.0.0.1");
