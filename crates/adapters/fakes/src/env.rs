@@ -13,10 +13,12 @@ pub(crate) type EnvValues = BTreeMap<(ProjectId, EnvName, EnvTarget), StoredEnv>
 #[derive(Debug, Clone, Default)]
 pub struct MemoryEnv {
     pub(crate) values: Arc<Mutex<EnvValues>>,
+    failing: Arc<Mutex<Option<String>>>,
 }
 
 impl EnvStore for MemoryEnv {
     async fn set(&self, project: &ProjectId, value: StoredEnv) -> Result<(), EnvStoreError> {
+        self.reached()?;
         lock(&self.values).insert((project.clone(), value.name.clone(), value.target), value);
         Ok(())
     }
@@ -38,11 +40,22 @@ impl EnvStore for MemoryEnv {
     }
 
     async fn list(&self, project: &ProjectId) -> Result<Vec<StoredEnv>, EnvStoreError> {
+        self.reached()?;
         Ok(lock(&self.values).iter().filter(|((p, _, _), _)| p == project).map(|(_, v)| v.clone()).collect())
     }
 }
 
 impl MemoryEnv {
+    /// Makes every later write of a value, and every read, fail, saying `words`: a database's own can quote what it was
+    /// given.
+    pub fn fail_saying(&self, words: &str) {
+        *lock(&self.failing) = Some(words.to_owned());
+    }
+
+    fn reached(&self) -> Result<(), EnvStoreError> {
+        lock(&self.failing).clone().map_or(Ok(()), |words| Err(EnvStoreError::Unavailable(words)))
+    }
+
     /// Forgets the project's variables, for deleting it (decision 0193).
     pub fn forget_project(&self, project: &ProjectId) {
         lock(&self.values).retain(|(of, _, _), _| of != project);

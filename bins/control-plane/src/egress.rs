@@ -4,6 +4,7 @@
 //! otherwise. A URL's user and password never reach the log.
 
 use crate::Config;
+use crate::config::PostHogSettings;
 
 /// A host the control plane's settings make it reach, as `host:port`, and what for.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -69,7 +70,13 @@ pub fn reaches(config: &Config, relay: Option<&str>, get: &impl Fn(&str) -> Opti
         );
     }
     if let Some(posthog) = &config.posthog {
-        add(&mut found, &posthog.host, "product analytics in PostHog");
+        let logs = crate::posthog_log_settings::sent_from(Some(posthog), get).ok().flatten().is_some();
+        let why = if logs {
+            "product analytics and the control plane's own log lines in PostHog"
+        } else {
+            "product analytics in PostHog"
+        };
+        add(&mut found, &posthog.host, why);
     }
     match get("WEFT_DOMAIN_RESOLVER").map(|v| v.trim().to_owned()).filter(|v| !v.is_empty()) {
         Some(resolver) => {
@@ -94,6 +101,11 @@ fn add(found: &mut Vec<Reach>, url: &str, why: &'static str) {
     if let Some(host) = authority(url) {
         found.push(Reach { host, why });
     }
+}
+
+/// Where PostHog is, for the lines that say what goes there.
+pub fn posthog_at(posthog: &PostHogSettings) -> String {
+    authority(&posthog.host).unwrap_or_else(|| "a WEFT_POSTHOG_HOST that is no URL".to_owned())
 }
 
 /// The lines the control plane logs as it starts: each host, and the addresses teams name.

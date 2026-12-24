@@ -48,7 +48,7 @@ fn assert_cymbal_custom_frames(event: &Captured, lang: &str) {
 }
 
 /// A PostHog on this machine that answers 200 and hands over every body it was sent.
-fn posthog_here() -> (String, std::sync::mpsc::Receiver<(String, Value)>) {
+pub(crate) fn posthog_here() -> (String, std::sync::mpsc::Receiver<(String, Value)>) {
     use std::io::{BufRead, BufReader, Read, Write};
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let host = format!("http://{}", listener.local_addr().unwrap());

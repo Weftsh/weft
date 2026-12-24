@@ -5086,6 +5086,7 @@ dependencies = [
  "tokio",
  "tokio-rustls",
  "tower",
+ "tracing",
  "ureq",
  "weft-adapter-config-dockerfile",
  "weft-adapter-config-procfile",

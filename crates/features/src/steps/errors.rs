@@ -3,7 +3,12 @@
 
 use cucumber::{given, then, when};
 use tower::ServiceExt;
-use weft_adapter_fakes::RecordingAnalytics;
+use tracing::instrument::WithSubscriber;
+use weft_adapter_fakes::{RecordingAnalytics, RecordingControlPlaneLog};
+use weft_control_plane::config::PostHogSettings;
+use weft_control_plane::{posthog_log_settings, posthog_logs, telemetry};
+use weft_domain::Captured;
+use weft_domain::log_line::FieldValue;
 use weft_testkit::{TracedEvent, traced_through};
 
 use crate::world::{TOKEN, Weft};
@@ -14,6 +19,9 @@ const WHY: &str = "the fake domains were told to fail";
 #[derive(Debug, Default)]
 pub(crate) struct Errors {
     posthog: RecordingAnalytics,
+    /// `WEFT_POSTHOG_LOGS`, once a scenario set it, and the lines PostHog got.
+    logs_setting: Option<String>,
+    posthog_logs: RecordingControlPlaneLog,
     status: u16,
     lines: Vec<TracedEvent>,
 }
@@ -26,12 +34,31 @@ impl Errors {
         let request = line.span("request").unwrap_or_else(|| panic!("in no request: {line:?}"));
         (line, &request.fields["id"])
     }
+
+    /// The error PostHog has. It is sent on the side of the request.
+    async fn exception(&self) -> Captured {
+        let sent = async {
+            loop {
+                let sent = self.posthog.captured();
+                if let Some(error) = sent.into_iter().find(|event| event.event == "$exception") {
+                    return error;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+        };
+        tokio::time::timeout(std::time::Duration::from_secs(10), sent).await.expect("no $exception")
+    }
 }
 
 #[given("the control plane sends its errors to PostHog")]
 fn sends_its_errors(world: &mut Weft) {
     let state = world.control_plane.take().expect("the control plane is not running");
     world.control_plane = Some(Box::new(state.with_analytics(world.errors.posthog.clone())));
+}
+
+#[given(regex = r#"^the operator set WEFT_POSTHOG_LOGS to "([^"]*)"$"#)]
+fn set_the_logs(world: &mut Weft, value: String) {
+    world.errors.logs_setting = Some(value);
 }
 
 #[given("the database no longer answers for domains")]
@@ -49,9 +76,26 @@ async fn asks_for_the_domains(world: &mut Weft, project: String, called: String)
         .header("x-request-id", called)
         .body(axum::body::Body::empty())
         .unwrap();
-    let (response, lines) = traced_through(weft_control_plane::router(state).oneshot(request)).await;
+    let asked = weft_control_plane::router(state).oneshot(request);
+    let response = if let Some(value) = &world.errors.logs_setting {
+        // Through the control plane's own subscriber, as its settings have it.
+        let posthog = PostHogSettings { host: "https://us.i.posthog.com".to_owned(), key: "phc".to_owned() };
+        let get = |name: &str| (name == "WEFT_POSTHOG_LOGS").then(|| value.clone());
+        let level = posthog_log_settings::sent_from(Some(&posthog), get).unwrap();
+        let (subscriber, _telemetry, logs) = telemetry::subscriber();
+        let kept = level.and_then(|level| logs.on(level));
+        drop(logs);
+        let response = asked.with_subscriber(subscriber).await;
+        if let Some(kept) = kept {
+            posthog_logs::send_on(kept, world.errors.posthog_logs.clone()).await;
+        }
+        response
+    } else {
+        let (response, lines) = traced_through(asked).await;
+        world.errors.lines = lines;
+        response
+    };
     world.errors.status = response.unwrap().status().as_u16();
-    world.errors.lines = lines;
 }
 
 #[then(regex = r"^the program is answered (\d+)$")]
@@ -70,17 +114,7 @@ fn one_line_says_why(world: &mut Weft) {
 #[then("PostHog has the error with the same request id, and not why")]
 async fn posthog_has_the_same_id(world: &mut Weft) {
     let (_, id) = world.errors.line();
-    // It is sent on the side of the request.
-    let sent = async {
-        loop {
-            let sent = world.errors.posthog.captured();
-            if let Some(error) = sent.into_iter().find(|event| event.event == "$exception") {
-                return error;
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-        }
-    };
-    let error = tokio::time::timeout(std::time::Duration::from_secs(10), sent).await.expect("no $exception");
+    let error = world.errors.exception().await;
     assert_eq!(error.properties["request_id"], id);
     assert!(!format!("{error:?}").contains(WHY), "{error:?}");
 }
@@ -89,4 +123,20 @@ async fn posthog_has_the_same_id(world: &mut Weft) {
 fn the_id_is_not(world: &mut Weft, called: String) {
     let (_, id) = world.errors.line();
     assert!(id.starts_with("req_") && id != called, "{id}");
+}
+
+#[then("PostHog has the error, and a log line with the same request id that says why")]
+async fn posthog_has_the_line(world: &mut Weft) {
+    let error = world.errors.exception().await;
+    let sent = world.errors.posthog_logs.sent();
+    let [line] = sent.as_slice() else { panic!("one line: {sent:?}") };
+    assert_eq!(line.request_id(), Some(error.properties["request_id"].as_str()));
+    let why = line.fields().iter().find(|(name, _)| *name == "error").map(|(_, why)| why);
+    assert!(matches!(why, Some(FieldValue::Text(why)) if why.contains(WHY)), "{line:?}");
+}
+
+#[then("PostHog has the error, and no log line")]
+async fn posthog_has_no_line(world: &mut Weft) {
+    world.errors.exception().await;
+    assert_eq!(world.errors.posthog_logs.sent(), []);
 }
