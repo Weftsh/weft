@@ -1,0 +1,126 @@
+# Keeps main's compiled dependencies as an attested file of the release `warm-dependencies`, for cloud sessions to start
+# with (decision 0253). A file is for one state of the toolchain and the manifests, which its name says
+# (tools/lib/warm-name.sh), so most pushes find theirs there and end in the first job. Nothing waits for this workflow.
+#
+# `build` runs what every dependency brought, so it holds no key and may change nothing, and it starts from no cache,
+# which any job on main can write. `publish` may write to releases and runs none of it. `cargo xtask check` holds both
+# (decision 0215, xtask/src/workflows_supply.rs).
+name: Warm dependencies
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# The whole run, not one job: specs/tla/WarmDependencies.tla breaks when a run asks before its turn. Of the runs that
+# wait only the newest stays.
+concurrency:
+  group: warm-dependencies
+  cancel-in-progress: false
+
+# `bash -eo pipefail`: a step fails when any part of a pipe does, not only its last (decision 0215).
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  ask:
+    # A fork makes no files of its own.
+    if: github.repository == 'Weftsh/weft'
+    # The system a cloud session has: the file's name says it.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      name: ${{ steps.ask.outputs.name }}
+      there: ${{ steps.ask.outputs.there }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - name: Whether a whole file for this state of the manifests is there
+        id: ask
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          name=$(tools/lib/warm-name.sh)
+          there=$(tools/lib/warm-publish.sh there "$name")
+          echo "$name is there: $there"
+          printf 'name=%s\nthere=%s\n' "$name" "$there" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: ask
+    if: needs.ask.outputs.there == 'false'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      # As in a cloud session, or Cargo compiles everything again there. For the same reason nothing here sets
+      # CARGO_INCREMENTAL or a CARGO_PROFILE_*, as ci.yml does.
+      CARGO_HOME: /root/.cargo
+      NAME: ${{ needs.ask.outputs.name }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - name: A session is root, a runner is not
+        run: |
+          sudo chmod a+x /root
+          sudo install -d -o "$(id -u)" -g "$(id -g)" "$CARGO_HOME"
+      - name: The toolchain pinned in rust-toolchain.toml
+        run: rustup show active-toolchain
+      - name: The whole workspace, then each crate alone, which gives the dependencies other features
+        run: |
+          cargo test --workspace --no-run --locked
+          crates=$(cargo metadata --no-deps --format-version 1 --locked | jq -r '.packages[].name')
+          for crate in $crates; do
+            echo "::group::$crate"
+            cargo test -p "$crate" --no-run --locked
+            echo "::endgroup::"
+          done
+      - name: Pack all but our own crates
+        run: |
+          crates=$(cargo metadata --no-deps --format-version 1 --locked | jq -r '.packages[] | "-p", .name')
+          cargo clean $crates
+          tar -czf "$RUNNER_TEMP/$NAME" target
+          size=$(stat -c %s "$RUNNER_TEMP/$NAME")
+          echo "$NAME: $size bytes"
+          [ "$size" -lt 2147483648 ] || { echo "::error::$NAME is $size bytes, and GitHub takes no file of 2 GiB or more in a release"; exit 1; }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: warm
+          path: ${{ runner.temp }}/${{ needs.ask.outputs.name }}
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error
+
+  publish:
+    needs: [ask, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      # The release's files.
+      contents: write
+      # Sigstore signs the attestation with this workflow's identity.
+      id-token: write
+      attestations: write
+    env:
+      FILE: warm/${{ needs.ask.outputs.name }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          sparse-checkout: tools/lib/warm-publish.sh
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: warm
+          path: warm
+      # Before it is sent: a session that finds the file can always check it.
+      - uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2.4.0
+        with:
+          subject-path: ${{ env.FILE }}
+      - name: Send it, and leave the newest three
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: tools/lib/warm-publish.sh up "$FILE"
