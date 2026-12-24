@@ -106,6 +106,8 @@ jobs:
         uses: ./.github/actions/walk
         with:
           mode: changed
+          # Two builds of minutes, which that area alone installs.
+          releases: ${{ contains(steps.reached.outputs.areas, 'installs') }}
           log: "false"
       - name: What may be told of it
         if: always() && steps.reached.outputs.areas != ''
@@ -133,8 +135,8 @@ jobs:
             echo "::notice title=The walk::$said"
           else
             said=$(node tools/walk/verdict.mjs sum --main "$RUNNER_TEMP/main-steps.txt" walk.json) || code=$?
-            # An area it did not come to is not in the answer.
-            if [ "$code" -eq 0 ] && [ "$ENDED" != passed ] && [ "$ENDED" != failed ]; then
+            # An area it did not come to is not in the answer, whatever the others said.
+            if [ "$code" -ne 2 ] && [ "$ENDED" != passed ] && [ "$ENDED" != failed ]; then
               said+=$'\n\n'"The walk was stopped before it ended: not every area is in this answer."
               said+=$'\n'"::error title=The walk was stopped::It ended before every area was walked."
               code=2

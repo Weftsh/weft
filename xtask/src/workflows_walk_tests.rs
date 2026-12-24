@@ -45,7 +45,12 @@ fn broken(text: &str) -> Vec<&'static str> {
             jobs(text).iter().map(|job| job.name.as_str()).eq(["walk"]) && !text.contains("\n    name:"),
         ),
         ("log", walks.len() == 1 && walks.iter().all(|step| with(step, "log") == Some("false"))),
-        ("shown", !text.contains("walk.log") && text.matches("target/walk").count() == 1),
+        (
+            "shown",
+            // The action says where the folder is, too.
+            !["walk.log", "outputs.kept"].iter().any(|kept| text.contains(kept))
+                && text.matches("target/walk").count() == 1,
+        ),
         (
             "kept",
             kept.len() == 1
@@ -76,6 +81,11 @@ fn a_strangers_walk_reads_and_shows_no_more_than_it_may() {
         ("log", "          log: \"false\"\n", ""),
         ("log", "log: \"false\"", "log: \"true\""),
         ("shown", "part target/walk walk.json", "part target/walk walk.json; cat target/walk/said/*"),
+        (
+            "shown",
+            "part target/walk walk.json",
+            "part x walk.json; cat ${{ steps.walked.outputs.kept }}/said/*",
+        ),
         ("kept", "path: walk.json", "path: target/walk"),
         ("kept", "retention-days: 14", "retention-days: 90"),
     ] {
@@ -168,6 +178,8 @@ fn the_check_is_red_for_what_is_held_against_the_change_and_for_no_answer() {
         ("fails", "FAIL", "", &[], 1, "No walk of main to compare with"),
         ("on-main", "FAIL", MAIN, &[], 0, "Also fails on main, and is not held against the change"),
         ("killed", "ok", "", &[("ENDED", "stopped")], 2, "The walk was stopped before it ended"),
+        // Another area, that it did not come to, would else read as one that passed.
+        ("killed-red", "FAIL", "", &[("ENDED", "stopped")], 2, "The walk was stopped before it ended"),
         ("no-build", "none", "", &[("ENDED", "not-started")], 2, "is missing or cannot be read"),
         ("nothing", "none", "", &[("AREAS", "")], 0, "Nothing to walk"),
         ("no-areas", "none", "", &[("REACHED", "failure"), ("AREAS", "")], 2, "The walk could not start"),
