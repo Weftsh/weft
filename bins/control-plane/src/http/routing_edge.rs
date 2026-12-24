@@ -5,7 +5,8 @@
 //! the provider has moved the address away from it, whatever became of it meanwhile. Every
 //! server of the team is given those servers as forwarders, so its router believes the visitor's address they pass on.
 //! A production spread across the team's servers is passed to each of them in turn (decision 0178,
-//! `routing_edge_spreads`).
+//! `routing_edge_spreads`). The visitors of an app that moves are led to the server it leaves until its move is led,
+//! also from the server it moves to, which has no certificate for it yet (`specs/tla/MovedCertificates.tla`).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::net::IpAddr;
@@ -39,8 +40,8 @@ pub(super) struct EdgeParts {
 
 impl EdgeParts {
     /// What `asking` does in `team`'s edge, until its address is given back, with the team's productions placed by
-    /// `placements` and spread by `spreads`; nothing for a table no server asks for. `records` are the team's servers,
-    /// read before this reads its edge (`with_a_part` says why).
+    /// `placements`, as visitors are led to them, and spread by `spreads`; nothing for a table no server asks for.
+    /// `records` are the team's servers, read before this reads its edge (`with_a_part` says why).
     pub(super) async fn of<S: Stores>(
         state: &AppState<S>,
         team: &TeamId,
@@ -70,9 +71,10 @@ impl EdgeParts {
     }
 
     /// The asking server's role, with each host in `elsewhere` (with the app that serves it) passed on to the server
-    /// that app is placed on, where that server said where it is, or to each server serving it in turn for a spread
-    /// production; and each of its own `routes` of a spread production's live build passed on in turn too, a turn
-    /// answered here. And `forwarders` with the edge's among them. `records` are the team's servers.
+    /// that app is placed on, by `placements` as visitors are led to them, where that server said where it is, or to
+    /// each server serving it in turn for a spread production; and each of its own `routes` of a spread production's
+    /// live build passed on in turn too, a turn answered here. And `forwarders` with the edge's among them. `records`
+    /// are the team's servers.
     pub(super) fn role(
         self,
         routes: &[HostRoute],
@@ -97,7 +99,10 @@ impl EdgeParts {
                 spread.or_else(|| to(project, *environment).map(|to| EdgePass::to(host.clone(), to)))
             })
             .collect();
-        passes.extend(live(routes).filter_map(|(host, project)| in_turn(host, &project)));
+        // A host of an app that is still to come here is led elsewhere already.
+        let led: BTreeSet<&str> = elsewhere.iter().map(|(host, ..)| host.as_str()).collect();
+        let here = live(routes).filter(|(host, _)| !led.contains(host));
+        passes.extend(here.filter_map(|(host, project)| in_turn(host, &project)));
         passes.sort();
         passes.dedup();
         (Some(EdgeRole { address, passes }), forwarders)

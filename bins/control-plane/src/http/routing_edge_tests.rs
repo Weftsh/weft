@@ -80,8 +80,8 @@ impl Plane {
         (team, pair)
     }
 
-    /// The app `name` of `team`, live, its production on `server`.
-    async fn app(&self, team: &TeamId, name: &str, server: &ServerId) {
+    /// The app `name` of `team`, live, its production on `server`: its project.
+    async fn app(&self, team: &TeamId, name: &str, server: &ServerId) -> ProjectId {
         let new = weft_application::NewProject {
             name: name.to_owned(),
             repo: format!("acme/{name}"),
@@ -112,13 +112,14 @@ impl Plane {
         self.state.deployments.add_revision(revision).await.unwrap();
         self.state.deployments().promote(&project, &live).await.unwrap();
         let placement = Placement {
-            project,
+            project: project.clone(),
             environment: EnvTarget::Production,
             server: server.clone(),
             memory_mb: 512,
             placed_at: Timestamp::from_millis(0),
         };
         self.state.servers.place(placement).await.unwrap();
+        project
     }
 
     async fn table(&self, team: &TeamId, server: &ServerId) -> RoutingTable {
@@ -278,3 +279,6 @@ async fn the_table_of_each_of_ten_servers_with_a_hundred_projects_is_far_from_la
     }
     assert!(sizes.iter().all(|bytes| bytes * 100 < LARGE_TABLE), "{sizes:?}");
 }
+
+#[path = "routing_edge_moves_tests.rs"]
+mod moves;
