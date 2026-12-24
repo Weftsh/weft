@@ -2,7 +2,12 @@
 
 use axum::http::{Method, StatusCode};
 
-use super::tests::{authed, project_with_builds};
+use serde_json::json;
+use weft_domain::{BuildEnd, Removed, RevisionId, TeamId, Timestamp};
+use weft_ports::DeploymentStore;
+
+use super::routes::router;
+use super::tests::{authed, project_with_builds, state};
 
 #[tokio::test]
 async fn starts_a_deploy_that_builds_before_it_serves() {
@@ -99,4 +104,25 @@ async fn explains_what_cannot_be_promoted_or_rolled_back() {
         (status, body["message"].as_str()),
         (StatusCode::CONFLICT, Some("there is no earlier revision to roll back to"))
     );
+}
+
+/// Refused whatever it was made as, and before a preview's build is asked for (decision 0258).
+#[tokio::test]
+async fn refuses_to_promote_one_whose_preview_was_removed() {
+    let state = state();
+    let app = router(state.clone());
+    authed(&app, Method::POST, "/v1/projects", Some(json!({"name": "shop", "repo": "acme/shop"}))).await;
+    let shop = state.projects().get(&TeamId::first(), "shop").await.unwrap().id;
+    let deploys = "/v1/projects/shop/deployments";
+    let (_, made) = authed(&app, Method::POST, deploys, Some(json!({"branch": "feature/x"}))).await;
+    let id = RevisionId::parse(made["id"].as_str().unwrap()).unwrap();
+    state.deployments().finish(&shop, &id, BuildEnd::Ready, Vec::new(), None, None).await.unwrap();
+    let removed = Removed { at: Timestamp::from_millis(1), by: "ana".to_owned() };
+    let marked = state.deployments.remove_branch(&shop, "feature/x", None, removed).await.unwrap();
+    assert_eq!(marked, std::slice::from_ref(&id));
+    let (status, body) = authed(&app, Method::POST, &format!("{deploys}/{id}/promote"), None).await;
+    assert_eq!((status, body["code"].as_str()), (StatusCode::CONFLICT, Some("conflict")));
+    let message = body["message"].as_str().unwrap();
+    assert!(message.contains("its preview was removed"), "{message}");
+    assert!(message.contains("deploy the branch again"), "{message}");
 }
