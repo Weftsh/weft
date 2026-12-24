@@ -3,7 +3,6 @@
 // Covers: crates/contracts/src/{openapi,schemas,keyless_mcp,errors,answers}
 // Covers: bins/control-plane/src/{errors,refusals,idempotency} bins/cli/src/{reference,args,site_tools.txt}
 // Covers: crates/adapters/config-vercel/src/compatibility
-// For the trial of the check `walk` (#525), taken out again.
 import fs from "node:fs";
 import { api, area, ask, check, CP, done, equal, includes, lacks, sha256, step, TREE, titled, weft, write } from "../lib.mjs";
 
