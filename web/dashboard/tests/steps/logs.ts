@@ -27,6 +27,15 @@ Given(
   },
 );
 
+Given("the first read of the logs never ends", async ({ page }) => {
+  let stalled = false;
+  await page.route(/\/logs\?lines=\d+$/, (route) => {
+    // The page asks before anyone has signed in too, and is refused at once.
+    if (stalled || !route.request().headers()["cookie"]) return route.fallback();
+    stalled = true;
+  });
+});
+
 When("its {string} process prints {string}", async ({ page, request }, process: string, text: string) => {
   const name = new URL(page.url()).searchParams.get("name") ?? "";
   await print(request, name, process, [text]);

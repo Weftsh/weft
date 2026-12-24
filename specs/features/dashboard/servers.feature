@@ -277,7 +277,9 @@ Feature: The dashboard: a team's servers
     And the page's timers run as the scenario says
     When I open the servers signed in as "octocat"
     Given the "servers list" is slow to come
-    When I go to the projects and back to the servers
+    # Back within a second of the last answer being asked for, the page takes that one as it is.
+    When 2 seconds pass
+    And I go to the projects and back to the servers
     Then the server "srv_kept" is "online"
     When the page asks for the "servers list"
     And 11 seconds pass
