@@ -18,14 +18,14 @@ use super::*;
 use crate::http::router;
 use crate::http::tests::state;
 
-async fn captured(analytics: &RecordingAnalytics) -> Vec<Captured> {
+pub(super) async fn captured(analytics: &RecordingAnalytics) -> Vec<Captured> {
     for _ in 0..50 {
         tokio::task::yield_now().await;
     }
     analytics.captured()
 }
 
-fn exceptions(events: &[Captured]) -> Vec<&Captured> {
+pub(super) fn exceptions(events: &[Captured]) -> Vec<&Captured> {
     events.iter().filter(|e| e.event == "$exception").collect()
 }
 
@@ -80,7 +80,7 @@ fn posthog_here() -> (String, std::sync::mpsc::Receiver<(String, Value)>) {
     (host, received)
 }
 
-fn posted(body: &str, site: Option<&str>) -> Request<Body> {
+pub(super) fn posted(body: &str, site: Option<&str>) -> Request<Body> {
     let mut request = Request::builder()
         .method(Method::POST)
         .uri(CLIENT_ERRORS)
@@ -92,7 +92,7 @@ fn posted(body: &str, site: Option<&str>) -> Request<Body> {
     request.body(Body::from(body.to_owned())).unwrap()
 }
 
-async fn status(app: &Router, request: Request<Body>) -> StatusCode {
+pub(super) async fn status(app: &Router, request: Request<Body>) -> StatusCode {
     app.clone().oneshot(request).await.unwrap().status()
 }
 
