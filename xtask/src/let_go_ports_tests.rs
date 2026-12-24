@@ -72,6 +72,18 @@ fn reads_a_production_file_from_its_tests_on() {
 }
 
 #[test]
+fn passes_what_ships_below_a_test_item() {
+    let file = "bins/agent/src/app_ports.rs";
+    let text = |line| {
+        format!(
+            "#[cfg(test)]\nfn early() {{\n    {line}\n}}\nfn ships() {{\n    {line}\n}}\n#[cfg(test)]\nmod tests {{\n{line}\n}}\n"
+        )
+    };
+    assert_eq!(bound_in(file, &text(SEEN)), [3, 10]);
+    assert_eq!(dropped_in(file, &text(GONE)), [3, 10]);
+}
+
+#[test]
 fn passes_a_port_kept_for_another_program_and_a_line_that_is_no_code() {
     for fine in [
         "let port = free_port();\nlet before = TcpListener::bind((\"127.0.0.1\", port)).unwrap();",
