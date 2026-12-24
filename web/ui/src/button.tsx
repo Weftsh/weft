@@ -18,7 +18,7 @@ const VARIANTS = {
   secondary: "own:border own:border-border own:bg-card own:text-foreground own:hover:bg-muted",
   danger: "own:bg-danger own:text-danger-foreground own:hover:bg-danger/90",
   ghost: "own:text-foreground own:hover:bg-muted",
-  link: "own:text-accent own:underline-offset-4 own:hover:underline",
+  link: "own:min-h-6 own:min-w-6 own:text-accent own:underline-offset-4 own:hover:underline",
 } as const satisfies Record<ButtonVariant, string>;
 
 export const buttonClass = (variant: ButtonVariant = "secondary", size: "sm" | "md" = "md") =>

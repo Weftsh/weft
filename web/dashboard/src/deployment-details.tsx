@@ -40,7 +40,7 @@ export function DeploymentDetails({ name, deployment, oldSince, jobs = [], open,
   return (
     <details className="text-sm" open={open} onToggle={(event) => onOpen(event.currentTarget.open)}>
       <summary
-        className="w-fit cursor-pointer text-muted-foreground hover:text-foreground"
+        className="w-fit cursor-pointer py-0.5 text-muted-foreground hover:text-foreground"
         onPointerEnter={preload}
         onFocus={preload}
       >

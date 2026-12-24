@@ -29,7 +29,7 @@ class Boundary extends Component<{ children: ReactNode }, Caught> {
         <h1 className="text-xl font-semibold">This page did not load</h1>
         <p className="mt-2 text-sm text-muted-foreground">Something went wrong while drawing it.</p>
         <p className="mt-6">
-          <a href="/" className="font-medium text-accent underline underline-offset-4">
+          <a href="/" className="inline-block py-0.5 font-medium text-accent underline underline-offset-4">
             Go to your projects
           </a>
         </p>

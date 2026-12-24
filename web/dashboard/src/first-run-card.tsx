@@ -116,7 +116,7 @@ export function FirstRunCard({
                   <div className="mt-3 flex min-w-0 flex-wrap items-center gap-3">
                     <a
                       href={SERVERS_HREF}
-                      className="text-sm font-medium text-accent underline-offset-4 hover:underline"
+                      className="py-0.5 text-sm font-medium text-accent underline-offset-4 hover:underline"
                     >
                       Add a server
                     </a>
@@ -179,7 +179,7 @@ export function WorthNextCard({ me }: { me: WhoAmI }) {
               ·
             </span>
             {item.href ? (
-              <a href={item.href} className="text-accent underline-offset-4 hover:underline">
+              <a href={item.href} className="py-0.5 text-accent underline-offset-4 hover:underline">
                 {item.title}
               </a>
             ) : (
