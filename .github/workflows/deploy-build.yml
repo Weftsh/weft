@@ -81,7 +81,7 @@ jobs:
           # A release's settings, but for this one crate: it is the most of the build, and in one part it is compiled
           # on one processor of the four.
           cargo build --release --locked --target "$TARGET" -p weft-control-plane \
-            --config 'profile.release.package.weft-control-plane.codegen-units=16'
+            --config 'profile.release.package.weft-control-plane.codegen-units=16' --config 'profile.release.lto=false'
           file "target/$TARGET/release/weft-control-plane"
           grep -aqF "$WEFT_RELEASE_PUBLIC_KEY" "target/$TARGET/release/weft-control-plane" || {
             echo "::error::the control plane was built without Weft's release key"
