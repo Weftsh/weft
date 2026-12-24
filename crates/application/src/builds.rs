@@ -99,8 +99,8 @@ impl<
         self.start_as(project, branch, commit, pushed, id, github, commit_message).await
     }
 
-    /// What `deploy` would do, refused for whatever `deploy` would be refused for. `ours` are its team's projects, whose
-    /// jobs say which servers are at work; with none, only whether a server takes it is asked, not which.
+    /// What `deploy` would do, refused for whatever `deploy` would be refused for. `ours` are all of its team's projects,
+    /// whose apps take room on its servers and whose jobs say which of them are at work.
     pub async fn plan(
         &self,
         project: &Project,
@@ -114,9 +114,9 @@ impl<
             EnvTarget::Production => self.deployments().list(&project.id).await?.production,
             EnvTarget::Preview => None,
         };
-        let placing = Placing { servers: self.servers, clock: self.clock };
         let at_work = self.at_work(ours).await?;
-        let server = placing.server_for(&project.team, &project.id, environment, &at_work).await?;
+        let to = self.where_to(&project.team, ours).await?;
+        let server = self.server_now(&to, &(project.id.clone(), environment), &at_work).await?;
         Ok(DeployPlan { environment, replaces, server })
     }
 

@@ -24,14 +24,14 @@ use super::session_tests::send;
 const CALLS: [(&str, usize, usize); 13] = [
     ("auth.whoami", 1, 1),
     ("servers.list", 12, 12),
-    ("projects.list", 15, 60),
+    ("projects.list", 14, 14),
     ("clouds.list", 3, 3),
     ("edge.show", 2, 2),
     ("storage.show", 3, 3),
     ("projects.get", 15, 15),
     ("deployments.list", 18, 18),
-    ("uptime.get", 12, 12),
-    ("domains.list", 20, 20),
+    ("uptime.get", 11, 11),
+    ("domains.list", 17, 17),
     ("env.list", 3, 3),
     ("jobs.list", 3, 3),
     ("metrics.get", 3, 3),
@@ -66,6 +66,29 @@ async fn an_account_at_its_limit_says_why_apps_stay_in_as_many_trips_for_fifty_p
         wrong.extend(verdict(&format!("clouds.list at the limit of a team of {size}"), AT_ITS_LIMIT, &made));
     }
     assert!(wrong.is_empty(), "{wrong}");
+}
+
+/// The rows of every team grow with each customer: where a team's projects stand is read from its own alone.
+#[tokio::test]
+async fn where_projects_stand_is_read_from_the_rows_of_their_own_team() {
+    let database = new_database("own_rows").await;
+    let jar = teams::two_teams(&teams::plane(&database).await, 1).await;
+    for call in ["projects.list", "projects.get", "deployments.list"] {
+        let (_, made) = count(&database, &jar, call).await;
+        let mut read = Vec::new();
+        for trip in &made.trips {
+            let Trip::Ran(words) = trip else { continue };
+            for table in ["placements", "spreads", "moves", "takedowns"] {
+                let Some((_, which)) = words.split_once(&format!(" FROM {table} ")) else { continue };
+                let own = which.starts_with("WHERE team = $1") || which.contains("project = ANY($1)");
+                assert!(own, "{call} reads every team's {table}: {words}");
+                read.push(table);
+            }
+        }
+        for table in ["placements", "spreads", "moves"] {
+            assert!(read.contains(&table), "{call} reads no {table}: {made:?}");
+        }
+    }
 }
 
 /// Counts every call for a team of `size` and says all that is wrong at once.
