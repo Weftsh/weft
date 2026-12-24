@@ -3,6 +3,8 @@
 //! projects is a page that gets slower with every project. Nobody sees that beside a local database, so it is counted
 //! here, over the real router and a real Postgres, by a relay between them (`relay`).
 
+#[path = "database_trips_projects_tests.rs"]
+mod projects;
 #[path = "database_trips_read_tests.rs"]
 mod read;
 #[path = "database_trips_relay_tests.rs"]
@@ -30,7 +32,7 @@ use super::session_tests::send;
 const CALLS: [(&str, usize, usize); 13] = [
     ("auth.whoami", 1, 1),
     ("servers.list", 3, 3),
-    ("projects.list", 14, 14),
+    ("projects.list", 2, 2),
     ("clouds.list", 3, 3),
     ("edge.show", 2, 2),
     ("storage.show", 3, 3),
@@ -91,12 +93,13 @@ async fn the_fullest_instance_is_read_in_as_many_trips_for_fifty_projects_as_for
     assert!(wrong.is_empty(), "{wrong}");
 }
 
-/// The rows of every team grow with each customer: where a team's projects stand is read from its own alone.
+/// The rows of every team grow with each customer: where a team's projects stand is read from its own alone. What
+/// `projects.list` reads is one statement, whose every table is held to that beside it (`project_list` in the adapter).
 #[tokio::test]
 async fn where_projects_stand_is_read_from_the_rows_of_their_own_team() {
     let database = new_database("own_rows").await;
     let jar = teams::two_teams(&teams::plane(&database).await, 1).await;
-    for call in ["projects.list", "projects.get", "deployments.list"] {
+    for call in ["projects.get", "deployments.list"] {
         let (_, made) = count(&database, &jar, call).await;
         let mut read = Vec::new();
         for trip in &made.trips {

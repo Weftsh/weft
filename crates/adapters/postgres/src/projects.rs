@@ -66,7 +66,7 @@ pub(crate) fn project<R: Columns>(row: &R) -> Result<Project, ProjectStoreError>
     })
 }
 
-fn unavailable(error: impl std::fmt::Display) -> ProjectStoreError {
+pub(crate) fn unavailable(error: impl std::fmt::Display) -> ProjectStoreError {
     ProjectStoreError::Unavailable(error.to_string())
 }
 

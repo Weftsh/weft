@@ -1,28 +1,67 @@
 //! What each deploy that nobody has begun to build waits behind: the job its server is at work on, and the builds before
-//! it. Everything is read once, however many deploys wait. The words are `weft_domain::placement::Behind`'s.
+//! it. Everything is read once, however many deploys wait, and `WhereTo::behind` works on what was read. The words are `weft_domain::placement::Behind`'s.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use weft_domain::placement::{Behind, WorksOn};
 use weft_domain::{
-    Job, JobId, JobState, NoPlacement, Prebuild, ProjectId, Revision, RevisionId, ServerId, ServerRecord,
-    TeamId, Timestamp, may_build_for_busy,
+    EnvTarget, Job, JobState, Move, NoPlacement, Prebuild, ProjectId, Revision, RevisionId, ServerId,
+    ServerRecord, TeamId, Timestamp, may_build_for_busy, routed_as,
 };
-use weft_ports::{Clock, DeploymentStore, Ids, JobQueue, MoveStore, ServerStore, SpreadStore};
+use weft_ports::{Clock, DeploymentStore, Ids, JobQueue, MoveStore, ServerStore, SpreadStore, Standing};
 
 use crate::builds::{BuildError, Builds};
 use crate::deployments::DeployError;
 use crate::free_gate::PlanGate;
-use crate::placing::{App, AtWork, Placing, WhereTo, app_of};
+use crate::placing::{App, AtWork, Placing, WhereTo, app_of, booked_away};
 
-/// A team's jobs, as they were read: those that wait, then those under a live lease.
-struct Queue {
-    waiting: Vec<Job>,
-    leased: Vec<Job>,
-    now: Timestamp,
+/// A team's jobs, as they were read at `now`, and what became of what they are for.
+#[derive(Debug)]
+pub struct Queue {
+    /// Those that wait, the oldest first.
+    pub waiting: Vec<Job>,
+    /// Those under a live lease. Read apart from those that wait, they are read after them: one handed out in between is
+    /// then among both, and is being built.
+    pub leased: Vec<Job>,
+    /// What became of the prebuilds of the deploys that wait. One that has none is not among them.
+    pub prebuilds: BTreeMap<RevisionId, Prebuild>,
+    /// The deployments of the deploys that wait which have not ended.
+    pub building: BTreeSet<RevisionId>,
+    /// The apps a booked move takes elsewhere of which nothing is routed.
+    pub unrouted: BTreeSet<App>,
+    pub now: Timestamp,
+}
+
+/// The apps of the booked ones of `moving` of which nothing is routed (`Queue::unrouted`), by where their projects stand
+/// and the `ready` deployments their branches' names may reach (`DeploymentStore::routed`).
+pub fn unrouted(moving: &[Move], stands: &[Standing], ready: &[Revision]) -> BTreeSet<App> {
+    let nothing_routed = |moved: &&Move| {
+        let own: Vec<Revision> = ready.iter().filter(|r| r.project == moved.project).cloned().collect();
+        let serves = |stands: &Standing| stands.project == moved.project && stands.production.is_some();
+        let live = moved.environment == EnvTarget::Production && stands.iter().any(serves);
+        !live && routed_as(moved.environment, None, &own).is_empty()
+    };
+    let booked = moving.iter().filter(|moved| moved.phase.holds_room());
+    booked.filter(nothing_routed).map(|moved| (moved.project.clone(), moved.environment)).collect()
 }
 
 impl Queue {
+    /// The deploys' own jobs that wait.
+    fn deploys(&self) -> impl Iterator<Item = &Job> {
+        self.waiting.iter().filter(|job| job.kind.is_deploy())
+    }
+
+    /// The jobs of those of `deploys` that no server has.
+    fn of(&self, deploys: &[&Revision]) -> Vec<&Job> {
+        deploys.iter().filter_map(|deploy| self.waiting_for(&deploy.id)).collect()
+    }
+
+    /// Whether `job` waits though its deployment has ended, as one does whose prebuild failed: its server closes it with
+    /// no work done, so nothing waits behind it.
+    fn is_over(&self, job: &Job) -> bool {
+        job.kind.is_deploy() && !self.building.contains(job.kind.revision())
+    }
+
     /// `revision`'s own job, while no server has it.
     fn waiting_for(&self, revision: &RevisionId) -> Option<&Job> {
         let own = |job: &&Job| job.kind.is_deploy() && job.kind.revision() == revision;
@@ -85,84 +124,88 @@ impl<
         Ok(on.map_or_else(|| to.server_for(app, at_work), Ok))
     }
 
-    /// What each of `deploys` waits behind, by its revision, among the jobs of `ours`, its team's projects. One that a
-    /// server builds, or has built ahead, is not in the answer, nor one whose server is at work on nothing.
+    /// `WhereTo::behind`, among the jobs of `ours`, the team's projects.
     pub async fn behind(
         &self,
         to: &WhereTo,
         ours: &[ProjectId],
         deploys: &[&Revision],
     ) -> Result<BTreeMap<RevisionId, Behind>, BuildError> {
-        let mut behind = BTreeMap::new();
         if deploys.is_empty() {
-            return Ok(behind);
+            return Ok(BTreeMap::new());
         }
         let now = self.clock.now();
-        // Those that wait first: one handed out in between is then among both, and is being built.
         let waiting = self.jobs.waiting(ours, now).await?;
-        let queue = Queue { leased: self.jobs.leased(ours, now).await?, waiting, now };
-        let waits: Vec<&Job> = deploys.iter().filter_map(|r| queue.waiting_for(&r.id)).collect();
+        let leased = self.jobs.leased(ours, now).await?;
+        let (prebuilds, building, unrouted) = Default::default();
+        let mut queue = Queue { waiting, leased, prebuilds, building, unrouted, now };
+        let waits = queue.of(deploys);
         if waits.is_empty() || queue.leased.is_empty() {
-            return Ok(behind);
+            return Ok(BTreeMap::new());
         }
-        let prebuilds = self.prebuilds_of(&waits).await?;
-        let at_work = AtWork::of(&queue.waiting, &queue.leased, &BTreeSet::new(), now);
-        let goes_to = self.goes_to(to, &queue, &at_work).await?;
-        let over = self.over(&queue).await?;
-        let seen = Seen { to, queue: &queue, at_work, goes_to, over };
-        for deploy in waits {
-            let revision = deploy.kind.revision();
-            behind.extend(seen.behind(deploy, prebuilds.get(revision)).map(|b| (revision.clone(), b)));
+        queue.prebuilds = self.prebuilds_of(&waits).await?;
+        queue.unrouted = self.unrouted(to, &queue).await?;
+        let waiting: Vec<&Job> = queue.deploys().collect();
+        let named = waiting.iter().map(|job| job.kind.revision().clone()).collect();
+        let projects = crate::prebuilds::projects_of(&waiting);
+        queue.building = self.deployments.building(&projects, &named).await.map_err(DeployError::from)?;
+        Ok(to.behind(&queue, deploys))
+    }
+
+    /// The apps deploys of `queue` wait for that a booked move takes elsewhere, and of which nothing is routed.
+    async fn unrouted(&self, to: &WhereTo, queue: &Queue) -> Result<BTreeSet<App>, BuildError> {
+        let mut unrouted = BTreeSet::new();
+        for app in queue.deploys().map(app_of).collect::<BTreeSet<App>>() {
+            let booked = to.placed(&app).and_then(|placed| booked_away(placed, &to.moving));
+            if booked.is_some() && self.nothing_routed(&app.0, app.1).await? {
+                unrouted.insert(app);
+            }
         }
-        Ok(behind)
+        Ok(unrouted)
+    }
+}
+
+impl WhereTo {
+    /// What each of `deploys` waits behind in its team's `queue`, by its revision. One that a server builds, or has built
+    /// ahead, is not in the answer, nor one whose server is at work on nothing.
+    pub fn behind(&self, queue: &Queue, deploys: &[&Revision]) -> BTreeMap<RevisionId, Behind> {
+        let waits = queue.of(deploys);
+        if waits.is_empty() || queue.leased.is_empty() {
+            return BTreeMap::new();
+        }
+        let at_work = AtWork::of(&queue.waiting, &queue.leased, &BTreeSet::new(), queue.now);
+        let goes_to = self.goes_to(queue, &at_work);
+        let seen = Seen { to: self, queue, at_work, goes_to };
+        let behind = |deploy: &Job| Some((deploy.kind.revision().clone(), seen.behind(deploy)?));
+        waits.into_iter().filter_map(behind).collect()
     }
 
     /// The server each app that a deploy waits for goes to: where it is placed or moves to, or where placement would put
     /// it now. An app that no server takes is not in the answer.
-    async fn goes_to(
-        &self,
-        to: &WhereTo,
-        queue: &Queue,
-        at_work: &AtWork,
-    ) -> Result<BTreeMap<App, ServerId>, BuildError> {
-        let mut goes_to = BTreeMap::new();
-        let apps: BTreeSet<App> =
-            queue.waiting.iter().filter(|job| job.kind.is_deploy()).map(app_of).collect();
-        for app in apps {
-            if let Ok(on) = self.server_now(to, &app, at_work).await? {
-                goes_to.insert(app, on);
-            }
-        }
-        Ok(goes_to)
-    }
-
-    /// The deploys' jobs that wait though their deployment has ended, as one does whose prebuild failed: its server closes
-    /// it with no work done, so nothing waits behind it.
-    async fn over(&self, queue: &Queue) -> Result<BTreeSet<JobId>, BuildError> {
-        let deploys: Vec<&Job> = queue.waiting.iter().filter(|job| job.kind.is_deploy()).collect();
-        let named = deploys.iter().map(|job| job.kind.revision().clone()).collect();
-        let projects = crate::prebuilds::projects_of(&deploys);
-        let building = self.deployments.building(&projects, &named).await.map_err(DeployError::from)?;
-        let ended = deploys.into_iter().filter(|job| !building.contains(job.kind.revision()));
-        Ok(ended.map(|job| job.id.clone()).collect())
+    fn goes_to(&self, queue: &Queue, at_work: &AtWork) -> BTreeMap<App, ServerId> {
+        let on = |app: &App| {
+            let booked = self.placed(app).and_then(|placed| booked_away(placed, &self.moving));
+            let moves = booked.filter(|_| queue.unrouted.contains(app)).map(|moved| moved.to.clone());
+            moves.or_else(|| self.server_for(app, at_work).ok())
+        };
+        let apps: BTreeSet<App> = queue.deploys().map(app_of).collect();
+        apps.into_iter().filter_map(|app| on(&app).map(|server| (app, server))).collect()
     }
 }
 
-/// What was read, once for every deploy that waits.
+/// What was read, and what was worked out of it, once for every deploy that waits.
 struct Seen<'a> {
     to: &'a WhereTo,
     queue: &'a Queue,
     at_work: AtWork,
     /// The server each app's deploys are for.
     goes_to: BTreeMap<App, ServerId>,
-    /// The jobs that nothing waits behind.
-    over: BTreeSet<JobId>,
 }
 
 impl Seen<'_> {
-    /// What `deploy`, whose prebuild is `prebuild`, waits behind; none when it is built ahead, or no server that it
-    /// waits for is at work.
-    fn behind(&self, deploy: &Job, prebuild: Option<&Prebuild>) -> Option<Behind> {
+    /// What `deploy` waits behind; none when it is built ahead, or no server that it waits for is at work.
+    fn behind(&self, deploy: &Job) -> Option<Behind> {
+        let prebuild = self.queue.prebuilds.get(deploy.kind.revision());
         if matches!(prebuild, Some(Prebuild::Held(_) | Prebuild::Done)) {
             return None;
         }
@@ -198,7 +241,7 @@ impl Seen<'_> {
     /// Whether `job`, a build that waits, is for `server`.
     fn is_for(&self, job: &Job, server: &ServerId) -> bool {
         let on = job.kind.only_for().or_else(|| self.goes_to.get(&app_of(job)));
-        on == Some(server) && !self.over.contains(&job.id)
+        on == Some(server) && !self.queue.is_over(job)
     }
 
     /// The job `deploy` waits behind and the server at work on it: its own `server`'s, or another's build of an older
