@@ -217,19 +217,17 @@ pub(crate) async fn run_every<S: Stores, U: UptimeProbe>(
     tokio::join!(choose(&state, &probe, started, pause, &chosen), first, second, third);
 }
 
-/// The lines the control plane's log keeps of one look, the team named where it was one's.
-fn said(whose: Option<&TeamId>, outcome: &Result<Vec<Activity>, String>) -> Vec<String> {
-    let edge = whose.map_or_else(|| "edge".to_owned(), |team| format!("edge: {team}"));
-    match outcome {
-        Ok(told) => told.iter().map(|entry| format!("{edge}: {}: {}", entry.what, entry.why)).collect(),
-        Err(error) => vec![format!("{edge}: {error}")],
-    }
-}
-
+/// Says what each look changed or why it failed, the team named where it was one's.
 fn say(looked: Vec<Looked>) {
     for (whose, outcome) in looked {
-        for line in said(whose.as_ref(), &outcome) {
-            eprintln!("{line}");
+        let team = whose.as_ref().map(tracing::field::display);
+        match outcome {
+            Ok(told) => {
+                for Activity { what, why, .. } in told {
+                    tracing::info!(team, what, why, "an edge changed");
+                }
+            }
+            Err(error) => tracing::error!(team, %error, "edges were not looked after"),
         }
     }
 }

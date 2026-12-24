@@ -41,7 +41,7 @@ pub async fn handle_due<S: Stores>(state: &AppState<S>) {
 
 async fn take<S: Stores>(state: &AppState<S>) -> Option<TakenEvent> {
     state.plan()?.take().await.unwrap_or_else(|error| {
-        eprintln!("billing: Stripe's next event was not taken: {error}");
+        tracing::error!(%error, "Stripe's next event was not taken");
         None
     })
 }
@@ -56,17 +56,15 @@ async fn handle<S: Stores>(state: &AppState<S>, taken: &TakenEvent) {
         Ok(Handled::Plan(kept)) => state.capture_plan(&kept.billing.team, kept.moved),
         Ok(Handled::Credited(awarded)) => capture_credit(state, awarded),
         Ok(Handled::Nothing) => {}
-        Err(why) => eprintln!(
-            "billing: Stripe's {} ({}) was not handled and is tried again in {} seconds: {why}",
-            event.kind,
-            event.id,
-            stripe_retry_after(taken.tries).as_secs()
+        Err(error) => tracing::warn!(
+            kind = event.kind, id = event.id, seconds = stripe_retry_after(taken.tries).as_secs(), %error,
+            "an event of Stripe's was not handled and is tried again"
         ),
     }
     if let Err(error) = plan.end(taken, handled.is_ok()).await {
-        eprintln!(
-            "billing: Stripe's {} ({}) is handled again once its lease is over: {error}",
-            event.kind, event.id
+        tracing::warn!(
+            kind = event.kind, id = event.id, %error,
+            "an event of Stripe's is handled again once its lease is over"
         );
     }
 }
