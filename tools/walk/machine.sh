@@ -26,6 +26,23 @@ case "$what" in
       mount --rbind /dev "$root/dev" && mount --rbind /sys "$root/sys"
       mount -t tmpfs tmpfs "$root/tmp" && chmod 1777 "$root/tmp"
       mount -t tmpfs -o mode=0755 tmpfs "$root/run"
+      # Open to every user, as udev makes them on a server: a sandbox may hold them for root alone. Nodes of its own, so
+      # that the ones of this machine stay as they are.
+      for node in "fuse 229" "net/tun 200"; do
+        read -r name minor <<< "$node"
+        [ -e "$root/dev/$name" ] || continue
+        mknod -m 0666 "$1/own/${name##*/}" c 10 "$minor" && mount --bind "$1/own/${name##*/}" "$root/dev/$name"
+      done
+      # Its /var/lib is on the disk itself, as a server has it: the kernel mounts no overlay, as a build is, with its upper
+      # folder on another. What this machine has there is laid in, not copied, but for what a server starts without.
+      mkdir "$1/own/lib"
+      for one in "$root"/var/lib/*; do
+        case ${one##*/} in weft | containers) continue ;; esac
+        if [ -d "$one" ] && [ ! -L "$one" ]; then
+          mkdir "$1/own/lib/${one##*/}" && mount --bind "$one" "$1/own/lib/${one##*/}"
+        else cp -a "$one" "$1/own/lib/"; fi
+      done
+      mount --rbind "$1/own/lib" "$root/var/lib"
       mkdir -p "$root/opt/walk" && mount --bind "$2" "$root/opt/walk"
       if [ ! -e /proc/net/if_inet6 ]; then
         cp "$3/pasta" "$root/media/pasta" && cp "$4/pasta.sh" "$root/usr/bin/pasta" && chmod 0755 "$root/media/pasta" "$root/usr/bin/pasta"
