@@ -26,10 +26,11 @@ pub(super) const WEB_SHARED: [&str; 13] = [
 pub(super) const WEB_LINT_INPUTS: [&str; 2] = ["web/", "xtask/src/web_lint.rs"];
 /// Inputs of the marketing site's gate beyond what every web package shares: the site, its scenarios, the agent skill
 /// it serves, the guides it renders at /docs (decision 0104), production's Caddyfile, whose redirects its server reads,
-/// and what its tests hold its pages to: the API's document and the commands its tools give. Every other file in
-/// `docs/` is copy whose words the static checks read on every run (`licence_words.rs`): it starts CI and needs no
-/// browser.
-pub(super) const SITE_INPUTS: [&str; 9] = [
+/// what its tests hold its pages to (the API's document and the commands its tools give), and what answers its tools'
+/// pages: the control plane's handlers of `/api/tools/*`, and the reader of vercel.json, whose report one of them hands
+/// on as it is. Every other file in `docs/` is copy whose words the static checks read on every run
+/// (`licence_words.rs`): it starts CI and needs no browser.
+pub(super) const SITE_INPUTS: [&str; 11] = [
     "web/site/",
     "specs/features/site/",
     "skills/",
@@ -39,6 +40,8 @@ pub(super) const SITE_INPUTS: [&str; 9] = [
     ".github/deploy/Caddyfile",
     "docs/openapi.json",
     "bins/cli/src/site_tools.txt",
+    "bins/control-plane/src/http/tools/",
+    "crates/adapters/config-vercel/",
 ];
 /// Inputs of the app SDK's gate (decision 0105) beyond what every web package shares: the package, and the list of
 /// operations its routes are held to.

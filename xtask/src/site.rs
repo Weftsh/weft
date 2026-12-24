@@ -18,14 +18,17 @@ const CHROME: &str = "/usr/bin/google-chrome";
 /// (`web/site/src/pages/docs/[guide].astro`); other docs (decisions, runbooks), the agent skill, the dashboard's
 /// `src/`, and the repository copy files (`CONTRIBUTING.md`, `CLAUDE.md`, `ROADMAP.md`) are copy whose words the
 /// static checks read (`licence_words.rs`), which Lighthouse never judges. More-specific `docs/` paths must come before
-/// `docs/`. The commands the tools give (`site_tools.txt`) are read by the site's own tests and built into no page.
-const ONE_PAGE: [(&str, Option<&str>); 10] = [
+/// `docs/`. The commands the tools give (`site_tools.txt`) are read by the site's own tests and built into no page, and
+/// what answers the tools' pages is asked by pages Lighthouse does not measure.
+const ONE_PAGE: [(&str, Option<&str>); 12] = [
     ("docs/guide.md", Some("/docs/guide")),
     ("docs/self-hosting.md", Some("/docs/self-hosting")),
     ("docs/", None),
     ("README.md", Some("/docs")),
     ("skills/", None),
     ("bins/cli/src/site_tools.txt", None),
+    ("bins/control-plane/src/http/tools/", None),
+    ("crates/adapters/config-vercel/", None),
     ("web/dashboard/src/", None),
     ("CONTRIBUTING.md", None),
     ("CLAUDE.md", None),
@@ -77,7 +80,7 @@ pub(crate) fn gate(root: &Path, mode: Mode, pages: &Pages) -> Result {
         Pages::Every => pnpm(&site, &["run", "lighthouse"], &env),
         Pages::Only(pages) if pages.is_empty() => {
             println!(
-                "Lighthouse: no page this change can move (it is served as text, or only the tests read it)"
+                "Lighthouse: no page this change can move (no page Lighthouse measures is built from it)"
             );
             Ok(())
         }

@@ -123,6 +123,80 @@ fn every_file_outside_web_that_the_site_reads_runs_the_sites_gate() {
     );
 }
 
+/// The control plane's code that answers the site's pages, which the site's gate starts it for: the files beside the one
+/// that names the paths they fetch (`"/api/tools/vps-size"`), and the adapters those hand their answer on from.
+fn answers_the_site(root: &Path) -> BTreeSet<String> {
+    let read =
+        |file: &str| std::fs::read_to_string(root.join(file)).unwrap_or_else(|e| panic!("{file}: {e}"));
+    let config = read("web/site/playwright.config.ts");
+    assert_eq!(
+        paths_after(&config, "target/debug/"),
+        ["weft-control-plane"],
+        "web/site/playwright.config.ts starts other programs now: teach `answers_the_site` where their code is"
+    );
+    let tracked = crate::scan::repo_files(root).expect("ls-files");
+    let code: Vec<(&str, String)> = tracked
+        .iter()
+        .filter(|file| file.starts_with("bins/control-plane/src/") && file.ends_with(".rs"))
+        .filter(|file| !file.ends_with("tests.rs"))
+        .map(|file| (file.as_str(), read(file)))
+        .collect();
+    let mut answers = BTreeSet::new();
+    for script in tracked.iter().filter(|file| file.starts_with("web/site/src/")) {
+        let Ok(text) = std::fs::read_to_string(root.join(script)) else { continue };
+        for path in paths_after(&text, "fetch(\"/api/") {
+            let named = format!("\"/api/{path}\"");
+            let (route, _) = code.iter().find(|(_, text)| text.contains(&named)).unwrap_or_else(|| {
+                panic!("{script} fetches {named}, which no file of the control plane names")
+            });
+            for (file, text) in code.iter().filter(|(file, _)| folder(file) == folder(route)) {
+                answers.insert((*file).to_owned());
+                let adapters = text.lines().filter_map(|line| line.strip_prefix("use weft_adapter_"));
+                // PostHog's counts a call and answers nothing.
+                for name in
+                    adapters.filter_map(|line| line.split("::").next()).filter(|name| *name != "posthog")
+                {
+                    let lib = format!("crates/adapters/{}/src/lib.rs", name.replace('_', "-"));
+                    assert!(tracked.contains(&lib), "{file} uses weft_adapter_{name}, and there is no {lib}");
+                    answers.insert(lib);
+                }
+            }
+        }
+    }
+    answers
+}
+
+#[test]
+fn what_answers_the_sites_pages_runs_the_sites_gate_and_moves_no_page() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let answers = answers_the_site(&root);
+    for known in [
+        "bins/control-plane/src/http/tools/vps_size.rs",
+        "bins/control-plane/src/http/tools/domain_check.rs",
+        "crates/adapters/config-vercel/src/lib.rs",
+    ] {
+        assert!(answers.contains(known), "{known} answers the site, and is not found in {answers:?}");
+    }
+    let site = |file: &str| plan_for(&files(&[file]), &workspace()).site;
+    let forgotten: Vec<&String> = answers.iter().filter(|file| site(file).is_none()).collect();
+    assert!(
+        forgotten.is_empty(),
+        "the site's pages get their answers from {forgotten:?}, and a change to one alone does not run its gate: add \
+         it to `SITE_INPUTS` in xtask/src/affected_web.rs"
+    );
+    // Lighthouse serves the built pages with no control plane, and measures none that asks one.
+    let measured =
+        std::fs::read_to_string(root.join("web/site/tests/lighthouse.mjs")).expect("lighthouse.mjs");
+    assert!(!measured.contains("\"/tools"), "Lighthouse measures a tool's page now: say so in `ONE_PAGE`");
+    for file in &answers {
+        assert_eq!(
+            site(file),
+            Some(Pages::Only(BTreeSet::new())),
+            "{file} is on no page Lighthouse measures"
+        );
+    }
+}
+
 #[test]
 fn what_only_the_sites_tests_read_moves_no_page_and_still_runs_its_rust_tests() {
     let mut packages = workspace();
