@@ -1,6 +1,7 @@
 # 0215: The pipeline gives no key to code it did not write, and gets faster doing it
 
-Date: 2026-12-21. Status: accepted. Amends 0060, 0069, 0105, 0113 and 0208.
+Date: 2026-12-21. Status: accepted; how the deploy's control plane is compiled, by
+decision 0264. Amends 0060, 0069, 0105, 0113 and 0208.
 
 ## Question
 
