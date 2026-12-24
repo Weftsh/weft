@@ -1,0 +1,791 @@
+# The marketplace: what there is, and that nothing on its way can be started
+
+== the catalog is the same from the CLI, the API and an agent, each app with its standing
+$ weft marketplace catalog
+$   (as mk-mia)
+  neon — Self-Hosted Neon [coming_soon] (recommended): Postgres 16, backed up to your own bucket
+  logto — Logto [coming_soon]: Open-code auth and user management
+  authentik — Authentik [coming_soon]: Identity provider and SSO
+  valkey — Valkey [coming_soon] (recommended): In-memory cache and queues (Redis-compatible)
+  garage — Garage [coming_soon]: S3-compatible object storage across your servers
+  seaweedfs — SeaweedFS [coming_soon]: Distributed object and file storage
+  lago — Lago [coming_soon]: Usage-based billing and metering
+  svix — Svix [coming_soon] (recommended): Webhooks as a service: deliver, retry, and verify outbound events
+  umami — Umami [coming_soon]: Privacy-friendly web analytics
+  plausible-ce — Plausible CE [coming_soon]: Community Edition web analytics
+  glitchtip — GlitchTip [coming_soon]: Error tracking (Sentry-compatible)
+  uptime-kuma — Uptime Kuma [coming_soon]: Uptime monitoring and status pages
+  meilisearch — Meilisearch [coming_soon]: Typo-tolerant full-text search
+  typesense — Typesense [coming_soon]: Instant search engine
+  n8n — n8n [coming_soon]: Workflow automation
+  inngest — Inngest [coming_soon]: Event-driven background jobs and workflows
+  trigger-dev — Trigger.dev [coming_soon]: Background jobs for TypeScript apps
+  soketi — Soketi [coming_soon]: Self-hosted Pusher-compatible WebSockets
+  listmonk — Listmonk [coming_soon]: Newsletter and mailing lists
+  gotenberg — Gotenberg [coming_soon]: PDF and document conversion API
+  actions-runner — GitHub Actions runner [coming_soon]: Self-hosted runners for GitHub Actions on your Weft servers
+  = 0
+$ weft --json marketplace catalog
+$   (as mk-mia)
+  (in short) 21 templates, the first {"id":"neon","name":"Self-Hosted Neon","summary":"Postgres 16, backed up to your own bucket","category":"database","category_label":"Database","status":"coming_soon","exports":["DATABASE_URL"],"backup_byo_s3":true,"backup_scheduled":true,"backup_restore":true,"recommended":true}
+  = 0
+> GET http://127.0.0.1:4700/v1/marketplace/catalog
+>   (as mk-mia)
+>   authorization: Bearer <the token of mk-mia>
+< 200
+<   cache-control: no-store
+<   content-type: application/json
+<   server-timing: total;dur=28.2, db;dur=5.4;desc="2 statements"
+<   x-content-type-options: nosniff
+  (in short) 21 templates, the first {"id":"neon","name":"Self-Hosted Neon","summary":"Postgres 16, backed up to your own bucket","category":"database","category_label":"Database","status":"coming_soon","exports":["DATABASE_URL"],"backup_byo_s3":true,"backup_scheduled":true,"backup_restore":true,"recommended":true}
+mcp> list_marketplace_catalog {}
+mcp< answered
+  [
+   {
+    "backup_byo_s3": true,
+    "backup_restore": true,
+    "backup_scheduled": true,
+    "category": "database",
+    "category_label": "Database",
+    "exports": [
+     "DATABASE_URL"
+    ],
+    "id": "neon",
+    "name": "Self-Hosted Neon",
+    "recommended": true,
+    "status": "coming_soon",
+    "summary": "Postgres 16, backed up to your own bucket"
+   },
+   {
+    "backup_byo_s3": false,
+    "backup_restore": false,
+    "backup_scheduled": false,
+    "category": "auth",
+    "category_label": "Auth",
+    "exports": [],
+    "id": "logto",
+    "name": "Logto",
+    "recommended": false,
+    "status": "coming_soon",
+    "summary": "Open-code auth and user management"
+   },
+   {
+    "backup_byo_s3": false,
+    "backup_restore": false,
+    "backup_scheduled": false,
+    "category": "auth",
+    "category_label": "Auth",
+    "exports": [],
+    "id": "authentik",
+    "name": "Authentik",
+    "recommended": false,
+    "status": "coming_soon",
+    "summary": "Identity provider and SSO"
+   },
+   {
+    "backup_byo_s3": false,
+    "backup_restore": false,
+    "backup_scheduled": false,
+    "category": "cache_queues",
+    "category_label": "Cache & Queues",
+    "exports": [],
+    "id": "valkey",
+    "name": "Valkey",
+    "recommended": true,
+    "status": "coming_soon",
+    "summary": "In-memory cache and queues (Redis-compatible)"
+   },
+   {
+    "backup_byo_s3": false,
+    "backup_restore": false,
+    "backup_scheduled": false,
+    "category": "object_storage",
+    "category_label": "Object Storage",
+    "exports": [],
+    "id": "garage",
+    "name": "Garage",
+    "recommended": false,
+    "status": "coming_soon",
+    "summary": "S3-compatible object storage across your servers"
+   },
+   {
+    "backup_byo_s3": false,
+    "backup_restore": false,
+    "backup_scheduled": false,
+    "category": "object_storage",
+    "category_label": "Object Storage",
+    "exports": [],
+    "id": "seaweedfs",
+    "name": "SeaweedFS",
+    "recommended": false,
+    "status": "coming_soon",
+    "summary": "Distributed object and file storage"
+   },
+   {
+    "backup_byo_s3": false,
+    "backup_restore": false,
+    "backup_scheduled": false,
+    "category": "billing",
+    "category_label": "Billing",
+    "exports": [],
+    "id": "lago",
+    "name": "Lago",
+    "recommended": false,
+    "status": "coming_soon",
+    "summary": "Usage-based billing and metering"
+   },
+   {
+    "backup_byo_s3": false,
+    "backup_restore": false,
+    "backup_scheduled": false,
+    "category": "webhooks",
+    "category_label": "Webhooks",
+    "exports": [],
+    "id": "svix",
+    "name": "Svix",
+    "recommended": true,
+    "status": "coming_soon",
+    "summary": "Webhooks as a service: deliver, retry, and verify outbound events"
+   },
+   {
+    "backup_byo_s3": false,
+    "backup_restore": false,
+    "backup_scheduled": false,
+    "category": "analytics",
+    "category_label": "Analytics",
+    "exports": [],
+    "id": "umami",
+    "name": "Umami",
+    "recommended": false,
+    "status": "coming_soon",
+    "summary": "Privacy-friendly web analytics"
+   },
+   {
+    "backup_byo_s3": false,
+    "backup_restore": false,
+    "backup_scheduled": false,
+    "category": "analytics",
+    "category_label": "Analytics",
+    "exports": [],
+    "id": "plausible-ce",
+    "name": "Plausible CE",
+    "recommended": false,
+    "status": "coming_soon",
+    "summary": "Community Edition web analytics"
+   },
+   {
+    "backup_byo_s3": false,
+    "backup_restore": false,
+    "backup_scheduled": false,
+    "category": "errors_uptime",
+    "category_label": "Errors & Uptime",
+    "exports": [],
+    "id": "glitchtip",
+    "name": "GlitchTip",
+    "recommended": false,
+    "status": "coming_soon",
+    "summary": "Error tracking (Sentry-compatible)"
+   },
+   {
+    "backup_byo_s3": false,
+    "backup_restore": false,
+    "backup_scheduled": false,
+    "category": "errors_uptime",
+    "category_label": "Errors & Uptime",
+    "exports": [],
+    "id": "uptime-kuma",
+    "name": "Uptime Kuma",
+    "recommended": false,
+    "status": "coming_soon",
+    "summary": "Uptime monitoring and status pages"
+   },
+   {
+    "backup_byo_s3": false,
+    "backup_restore": false,
+    "backup_scheduled": false,
+    "category": "search",
+    "category_label": "Search",
+    "exports": [],
+    "id": "meilisearch",
+    "name": "Meilisearch",
+    "recommended": false,
+    "status": "coming_soon",
+    "summary": "Typo-tolerant full-text search"
+   },
+   {
+    "backup_byo_s3": false,
+    "backup_restore": false,
+    "backup_scheduled": false,
+    "category": "search",
+    "category_label": "Search",
+    "exports": [],
+    "id": "typesense",
+    "name": "Typesense",
+    "recommended": false,
+    "status": "coming_soon",
+    "summary": "Instant search engine"
+   },
+   {
+    "backup_byo_s3": false,
+    "backup_restore": false,
+    "backup_scheduled": false,
+    "category": "jobs_workflows",
+    "category_label": "Jobs & Workflows",
+    "exports": [],
+    "id": "n8n",
+    "name": "n8n",
+    "recommended": false,
+    "status": "coming_soon",
+    "summary": "Workflow automation"
+   },
+   {
+    "backup_byo_s3": false,
+    "backup_restore": false,
+    "backup_scheduled": false,
+    "category": "jobs_workflows",
+    "category_label": "Jobs & Workflows",
+    "exports": [],
+    "id": "inngest",
+    "name": "Inngest",
+    "recommended": false,
+    "status": "coming_soon",
+    "summary": "Event-driven background jobs and workflows"
+   },
+   {
+    "backup_byo_s3": false,
+    "backup_restore": false,
+    "backup_scheduled": false,
+    "category": "jobs_workflows",
+    "category_label": "Jobs & Workflows",
+    "exports": [],
+    "id": "trigger-dev",
+    "name": "Trigger.dev",
+    "recommended": false,
+    "status": "coming_soon",
+    "summary": "Background jobs for TypeScript apps"
+   },
+   {
+    "backup_byo_s3": false,
+    "backup_restore": false,
+    "backup_scheduled": false,
+    "category": "realtime_utilities",
+    "category_label": "Realtime & Utilities",
+    "exports": [],
+    "id": "soketi",
+    "name": "Soketi",
+    "recommended": false,
+    "status": "coming_soon",
+    "summary": "Self-hosted Pusher-compatible WebSockets"
+   },
+   {
+    "backup_byo_s3": false,
+    "backup_restore": false,
+    "backup_scheduled": false,
+    "category": "realtime_utilities",
+    "category_label": "Realtime & Utilities",
+    "exports": [],
+    "id": "listmonk",
+    "name": "Listmonk",
+    "recommended": false,
+    "status": "coming_soon",
+    "summary": "Newsletter and mailing lists"
+   },
+   {
+    "backup_byo_s3": false,
+    "backup_restore": false,
+    "backup_scheduled": false,
+    "category": "realtime_utilities",
+    "category_label": "Realtime & Utilities",
+    "exports": [],
+    "id": "gotenberg",
+    "name": "Gotenberg",
+    "recommended": false,
+    "status": "coming_soon",
+    "summary": "PDF and document conversion API"
+   },
+   {
+    "backup_byo_s3": false,
+    "backup_restore": false,
+    "backup_scheduled": false,
+    "category": "ci_runners",
+    "category_label": "CI Runners",
+    "exports": [],
+    "id": "actions-runner",
+    "name": "GitHub Actions runner",
+    "recommended": false,
+    "status": "coming_soon",
+    "summary": "Self-hosted runners for GitHub Actions on your Weft servers"
+   }
+  ]
+> GET http://127.0.0.1:4700/v1/marketplace/catalog
+>   (as the operator)
+< 401
+<   cache-control: no-store
+<   content-type: application/json
+<   x-content-type-options: nosniff
+  {
+   "code": "unauthorized",
+   "message": "send `Authorization: Bearer <token>` with a valid token: run `weft login`, or use the operator's token"
+  }
+-> ok       the catalog is the same from the CLI, the API and an agent, each app with its standing
+
+== nothing on its way is started, by its name or by one there is not, and nothing is left behind
+> POST http://127.0.0.1:4700/v1/marketplace/services
+>   (as mk-mia)
+>   authorization: Bearer <the token of mk-mia>
+>   content-type: application/json
+>
+> {"template":"neon","name":"mk-neon"}
+< 400
+<   cache-control: no-store
+<   content-type: application/json
+<   server-timing: total;dur=36.4, db;dur=0.9;desc="2 statements"
+<   x-content-type-options: nosniff
+  {"code":"invalid_input","message":"`neon` is listed as coming soon: it cannot be provisioned yet"}
+> POST http://127.0.0.1:4700/v1/marketplace/services
+>   (as mk-mia)
+>   authorization: Bearer <the token of mk-mia>
+>   content-type: application/json
+>
+> {"template":"logto","name":"mk-logto"}
+< 400
+<   cache-control: no-store
+<   content-type: application/json
+<   server-timing: total;dur=120.2, db;dur=10.8;desc="2 statements"
+<   x-content-type-options: nosniff
+  {"code":"invalid_input","message":"`logto` is listed as coming soon: it cannot be provisioned yet"}
+> POST http://127.0.0.1:4700/v1/marketplace/services
+>   (as mk-mia)
+>   authorization: Bearer <the token of mk-mia>
+>   content-type: application/json
+>
+> {"template":"authentik","name":"mk-authentik"}
+< 400
+<   cache-control: no-store
+<   content-type: application/json
+<   server-timing: total;dur=23.6, db;dur=2.2;desc="2 statements"
+<   x-content-type-options: nosniff
+  {
+   "code": "invalid_input",
+   "message": "`authentik` is listed as coming soon: it cannot be provisioned yet"
+  }
+> POST http://127.0.0.1:4700/v1/marketplace/services
+>   (as mk-mia)
+>   authorization: Bearer <the token of mk-mia>
+>   content-type: application/json
+>
+> {"template":"valkey","name":"mk-valkey"}
+< 400
+<   cache-control: no-store
+<   content-type: application/json
+<   server-timing: total;dur=51.9, db;dur=8.2;desc="2 statements"
+<   x-content-type-options: nosniff
+  {"code":"invalid_input","message":"`valkey` is listed as coming soon: it cannot be provisioned yet"}
+> POST http://127.0.0.1:4700/v1/marketplace/services
+>   (as mk-mia)
+>   authorization: Bearer <the token of mk-mia>
+>   content-type: application/json
+>
+> {"template":"garage","name":"mk-garage"}
+< 400
+<   cache-control: no-store
+<   content-type: application/json
+<   server-timing: total;dur=109.6, db;dur=1.3;desc="2 statements"
+<   x-content-type-options: nosniff
+  {"code":"invalid_input","message":"`garage` is listed as coming soon: it cannot be provisioned yet"}
+> POST http://127.0.0.1:4700/v1/marketplace/services
+>   (as mk-mia)
+>   authorization: Bearer <the token of mk-mia>
+>   content-type: application/json
+>
+> {"template":"seaweedfs","name":"mk-seaweedfs"}
+< 400
+<   cache-control: no-store
+<   content-type: application/json
+<   server-timing: total;dur=73.6, db;dur=3.9;desc="2 statements"
+<   x-content-type-options: nosniff
+  {
+   "code": "invalid_input",
+   "message": "`seaweedfs` is listed as coming soon: it cannot be provisioned yet"
+  }
+> POST http://127.0.0.1:4700/v1/marketplace/services
+>   (as mk-mia)
+>   authorization: Bearer <the token of mk-mia>
+>   content-type: application/json
+>
+> {"template":"lago","name":"mk-lago"}
+< 400
+<   cache-control: no-store
+<   content-type: application/json
+<   server-timing: total;dur=18.9, db;dur=1.5;desc="2 statements"
+<   x-content-type-options: nosniff
+  {"code":"invalid_input","message":"`lago` is listed as coming soon: it cannot be provisioned yet"}
+> POST http://127.0.0.1:4700/v1/marketplace/services
+>   (as mk-mia)
+>   authorization: Bearer <the token of mk-mia>
+>   content-type: application/json
+>
+> {"template":"svix","name":"mk-svix"}
+< 400
+<   cache-control: no-store
+<   content-type: application/json
+<   server-timing: total;dur=18.4, db;dur=2.0;desc="2 statements"
+<   x-content-type-options: nosniff
+  {"code":"invalid_input","message":"`svix` is listed as coming soon: it cannot be provisioned yet"}
+> POST http://127.0.0.1:4700/v1/marketplace/services
+>   (as mk-mia)
+>   authorization: Bearer <the token of mk-mia>
+>   content-type: application/json
+>
+> {"template":"umami","name":"mk-umami"}
+< 400
+<   cache-control: no-store
+<   content-type: application/json
+<   server-timing: total;dur=46.4, db;dur=5.3;desc="2 statements"
+<   x-content-type-options: nosniff
+  {"code":"invalid_input","message":"`umami` is listed as coming soon: it cannot be provisioned yet"}
+> POST http://127.0.0.1:4700/v1/marketplace/services
+>   (as mk-mia)
+>   authorization: Bearer <the token of mk-mia>
+>   content-type: application/json
+>
+> {"template":"plausible-ce","name":"mk-plausible-ce"}
+< 400
+<   cache-control: no-store
+<   content-type: application/json
+<   server-timing: total;dur=68.2, db;dur=35.2;desc="2 statements"
+<   x-content-type-options: nosniff
+  {
+   "code": "invalid_input",
+   "message": "`plausible-ce` is listed as coming soon: it cannot be provisioned yet"
+  }
+> POST http://127.0.0.1:4700/v1/marketplace/services
+>   (as mk-mia)
+>   authorization: Bearer <the token of mk-mia>
+>   content-type: application/json
+>
+> {"template":"glitchtip","name":"mk-glitchtip"}
+< 400
+<   cache-control: no-store
+<   content-type: application/json
+<   server-timing: total;dur=76.9, db;dur=8.3;desc="2 statements"
+<   x-content-type-options: nosniff
+  {
+   "code": "invalid_input",
+   "message": "`glitchtip` is listed as coming soon: it cannot be provisioned yet"
+  }
+> POST http://127.0.0.1:4700/v1/marketplace/services
+>   (as mk-mia)
+>   authorization: Bearer <the token of mk-mia>
+>   content-type: application/json
+>
+> {"template":"uptime-kuma","name":"mk-uptime-kuma"}
+< 400
+<   cache-control: no-store
+<   content-type: application/json
+<   server-timing: total;dur=13.3, db;dur=0.1;desc="2 statements"
+<   x-content-type-options: nosniff
+  {
+   "code": "invalid_input",
+   "message": "`uptime-kuma` is listed as coming soon: it cannot be provisioned yet"
+  }
+> POST http://127.0.0.1:4700/v1/marketplace/services
+>   (as mk-mia)
+>   authorization: Bearer <the token of mk-mia>
+>   content-type: application/json
+>
+> {"template":"meilisearch","name":"mk-meilisearch"}
+< 400
+<   cache-control: no-store
+<   content-type: application/json
+<   server-timing: total;dur=74.3, db;dur=39.5;desc="2 statements"
+<   x-content-type-options: nosniff
+  {
+   "code": "invalid_input",
+   "message": "`meilisearch` is listed as coming soon: it cannot be provisioned yet"
+  }
+> POST http://127.0.0.1:4700/v1/marketplace/services
+>   (as mk-mia)
+>   authorization: Bearer <the token of mk-mia>
+>   content-type: application/json
+>
+> {"template":"typesense","name":"mk-typesense"}
+< 400
+<   cache-control: no-store
+<   content-type: application/json
+<   server-timing: total;dur=38.5, db;dur=12.0;desc="2 statements"
+<   x-content-type-options: nosniff
+  {
+   "code": "invalid_input",
+   "message": "`typesense` is listed as coming soon: it cannot be provisioned yet"
+  }
+> POST http://127.0.0.1:4700/v1/marketplace/services
+>   (as mk-mia)
+>   authorization: Bearer <the token of mk-mia>
+>   content-type: application/json
+>
+> {"template":"n8n","name":"mk-n8n"}
+< 400
+<   cache-control: no-store
+<   content-type: application/json
+<   server-timing: total;dur=37.5, db;dur=1.1;desc="2 statements"
+<   x-content-type-options: nosniff
+  {"code":"invalid_input","message":"`n8n` is listed as coming soon: it cannot be provisioned yet"}
+> POST http://127.0.0.1:4700/v1/marketplace/services
+>   (as mk-mia)
+>   authorization: Bearer <the token of mk-mia>
+>   content-type: application/json
+>
+> {"template":"inngest","name":"mk-inngest"}
+< 400
+<   cache-control: no-store
+<   content-type: application/json
+<   server-timing: total;dur=44.8, db;dur=4.0;desc="2 statements"
+<   x-content-type-options: nosniff
+  {
+   "code": "invalid_input",
+   "message": "`inngest` is listed as coming soon: it cannot be provisioned yet"
+  }
+> POST http://127.0.0.1:4700/v1/marketplace/services
+>   (as mk-mia)
+>   authorization: Bearer <the token of mk-mia>
+>   content-type: application/json
+>
+> {"template":"trigger-dev","name":"mk-trigger-dev"}
+< 400
+<   cache-control: no-store
+<   content-type: application/json
+<   server-timing: total;dur=22.9, db;dur=7.6;desc="2 statements"
+<   x-content-type-options: nosniff
+  {
+   "code": "invalid_input",
+   "message": "`trigger-dev` is listed as coming soon: it cannot be provisioned yet"
+  }
+> POST http://127.0.0.1:4700/v1/marketplace/services
+>   (as mk-mia)
+>   authorization: Bearer <the token of mk-mia>
+>   content-type: application/json
+>
+> {"template":"soketi","name":"mk-soketi"}
+< 400
+<   cache-control: no-store
+<   content-type: application/json
+<   server-timing: total;dur=98.1, db;dur=83.4;desc="2 statements"
+<   x-content-type-options: nosniff
+  {"code":"invalid_input","message":"`soketi` is listed as coming soon: it cannot be provisioned yet"}
+> POST http://127.0.0.1:4700/v1/marketplace/services
+>   (as mk-mia)
+>   authorization: Bearer <the token of mk-mia>
+>   content-type: application/json
+>
+> {"template":"listmonk","name":"mk-listmonk"}
+< 400
+<   cache-control: no-store
+<   content-type: application/json
+<   server-timing: total;dur=28.0, db;dur=6.5;desc="2 statements"
+<   x-content-type-options: nosniff
+  {
+   "code": "invalid_input",
+   "message": "`listmonk` is listed as coming soon: it cannot be provisioned yet"
+  }
+> POST http://127.0.0.1:4700/v1/marketplace/services
+>   (as mk-mia)
+>   authorization: Bearer <the token of mk-mia>
+>   content-type: application/json
+>
+> {"template":"gotenberg","name":"mk-gotenberg"}
+< 400
+<   cache-control: no-store
+<   content-type: application/json
+<   server-timing: total;dur=19.2, db;dur=2.5;desc="2 statements"
+<   x-content-type-options: nosniff
+  {
+   "code": "invalid_input",
+   "message": "`gotenberg` is listed as coming soon: it cannot be provisioned yet"
+  }
+> POST http://127.0.0.1:4700/v1/marketplace/services
+>   (as mk-mia)
+>   authorization: Bearer <the token of mk-mia>
+>   content-type: application/json
+>
+> {"template":"actions-runner","name":"mk-actions-runner"}
+< 400
+<   cache-control: no-store
+<   content-type: application/json
+<   server-timing: total;dur=4.3, db;dur=0.5;desc="2 statements"
+<   x-content-type-options: nosniff
+  {
+   "code": "invalid_input",
+   "message": "`actions-runner` is listed as coming soon: it cannot be provisioned yet"
+  }
+$ weft marketplace provision neon mk-db
+$   (as mk-mia)
+  error: `neon` is listed as coming soon: it cannot be provisioned yet
+  = 3
+$ weft marketplace provision nothing-like-it mk-none
+$   (as mk-mia)
+  error: the catalog has no template `nothing-like-it`
+  = 5
+$ weft marketplace provision neon 'Not A Name'
+$   (as mk-mia)
+  error: `neon` is listed as coming soon: it cannot be provisioned yet
+  = 3
+$ weft marketplace list
+$   (as mk-mia)
+  No marketplace services. None can be provisioned yet: `weft marketplace catalog` lists what is coming.
+  = 0
+$ weft --json marketplace list
+$   (as mk-mia)
+  []
+  = 0
+$ weft activity
+$   (as mk-mia)
+  <ago>  mk-mia: signed in with `weft login`: token tok_<id> works for 90 days
+  = 0
+-> ok       nothing on its way is started, by its name or by one there is not, and nothing is left behind
+
+== of a service there is not, every command says so and changes nothing
+$ weft projects create market --repo acme/market
+$   (as mk-mia)
+  Created market
+    repo    acme/market
+    root    (the repository's root)
+    branch  main
+    url     https://market-<scope>.weft.localhost
+    previews  on
+    auto-deploy  on
+    worker-only  off
+    freeze  previews after 15 idle minutes (default); production stays on (default)
+    build   (the repository's or its framework's)
+  = 0
+$ weft marketplace show mk-db
+$   (as mk-mia)
+  error: the team has no marketplace service named mk-db
+  = 5
+$ weft marketplace link mk-db market
+$   (as mk-mia)
+  error: the team has no marketplace service named mk-db
+  = 5
+$ weft marketplace unlink mk-db market
+$   (as mk-mia)
+  error: the team has no marketplace service named mk-db
+  = 5
+$ weft marketplace backup mk-db
+$   (as mk-mia)
+  error: the team has no marketplace service named mk-db
+  = 5
+$ weft marketplace backups mk-db
+$   (as mk-mia)
+  error: the team has no marketplace service named mk-db
+  = 5
+$ weft marketplace restore mk-db bak_none
+$   (as mk-mia)
+  error: the team has no marketplace service named mk-db
+  = 5
+$ weft marketplace delete mk-db
+$   (as mk-mia)
+  The team has no marketplace service named mk-db.
+  = 0
+$ weft marketplace backup-config mk-db https://s3.walk.example eu-central-1 walk AKIAWALK --secret-stdin
+$   (as mk-mia)
+$   (WEFT_BACKUP_SECRET=walk-backup-word)
+  error: the team has no marketplace service named mk-db
+  = 5
+$ weft --json env list market
+$   (as mk-mia)
+  {
+    "variables": []
+  }
+  = 0
+-> ok       of a service there is not, every command says so and changes nothing
+
+== the activity log says of a service deleted that was not there that nothing was done
+the activity log: <ago>  mk-mia: marketplace.delete /v1/marketplace/services/mk-db (nothing there, not done)
+-> ok       the activity log says of a service deleted that was not there that nothing was done
+
+== weft secret-key status counts a service's password and its backups' key, sealed under a key that is gone
+$ weft secret-key status
+$   (WEFT_API_URL=http://127.0.0.1:<port>)
+  Settled on the secret key <key>: no change of it is under way. To change it, start every control plane with the next key in WEFT_SECRET_KEY_NEXT beside it.
+
+  1 service password and 1 backup secret sealed under no key this control plane holds (WEFT_SECRET_KEY_LOST): they stay as they are, unread. Set each again where it came from.
+  = 0
+-> ok       weft secret-key status counts a service's password and its backups' key, sealed under a key that is gone
+
+== an agent asks for each of them over MCP and is told the same, and one held to a project may not ask
+mcp> list_marketplace_services {}
+mcp< answered
+  []
+mcp> provision_marketplace_service {"template":"neon","name":"mk-db"}
+mcp< an error
+  `neon` is listed as coming soon: it cannot be provisioned yet (invalid_input)
+mcp> get_marketplace_service {"service":"mk-db"}
+mcp< an error
+  the team has no marketplace service named mk-db (not_found)
+mcp> link_marketplace_service {"service":"mk-db","project":"market"}
+mcp< an error
+  the team has no marketplace service named mk-db (not_found)
+mcp> unlink_marketplace_service {"service":"mk-db","project":"market"}
+mcp< an error
+  the team has no marketplace service named mk-db (not_found)
+mcp> configure_marketplace_backup {"service":"mk-db","endpoint":"https://s3.walk.example","region":"eu-central-1","bucket":"walk","access_key":"AKIAWALK","secret":"walk-backup-word"}
+mcp< an error
+  the team has no marketplace service named mk-db (not_found)
+mcp> backup_marketplace_service {"service":"mk-db"}
+mcp< an error
+  the team has no marketplace service named mk-db (not_found)
+mcp> list_marketplace_backups {"service":"mk-db"}
+mcp< an error
+  the team has no marketplace service named mk-db (not_found)
+mcp> restore_marketplace_service {"service":"mk-db","backup":"bak_none"}
+mcp< an error
+  the team has no marketplace service named mk-db (not_found)
+mcp> delete_marketplace_service {"service":"mk-db"}
+mcp< answered
+  {
+    "deleted": false,
+    "service": "mk-db"
+  }
+$ weft --json tokens create --name held --project market
+$   (as mk-mia)
+  {
+   "token": "wbt_<token>",
+   "id": "tok_<id>",
+   "name": "held",
+   "owner": "mk-mia",
+   "project": "market",
+   "reach": "previews",
+   "created_at": <ms>,
+   "expires_at": <ms>
+  }
+  = 0
+> GET http://127.0.0.1:4700/v1/marketplace/services
+>   (as an agent held to market)
+>   authorization: Bearer <the token of an agent held to market>
+< 403
+<   cache-control: no-store
+<   content-type: application/json
+<   server-timing: total;dur=75.4, db;dur=2.8;desc="3 statements"
+<   x-content-type-options: nosniff
+  {
+   "code": "forbidden",
+   "message": "an agent token cannot do this: it needs a person's token or the operator's"
+  }
+> DELETE http://127.0.0.1:4700/v1/marketplace/services/mk-db
+>   (as an agent held to market)
+>   authorization: Bearer <the token of an agent held to market>
+< 403
+<   cache-control: no-store
+<   content-type: application/json
+<   server-timing: total;dur=108.0, db;dur=38.9;desc="3 statements"
+<   x-content-type-options: nosniff
+  {
+   "code": "forbidden",
+   "message": "an agent token cannot do this: it needs a person's token or the operator's"
+  }
+-> ok       an agent asks for each of them over MCP and is told the same, and one held to a project may not ask
+
+== from Projects a person reaches the marketplace, sees what is on its way and is offered nothing to press, at 1280 and at 375
+(browser) signed in as mk-mia at /
+its buttons and links: []
+-> ok       from Projects a person reaches the marketplace, sees what is on its way and is offered nothing to press, at 1280 and at 375

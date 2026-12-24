@@ -1,0 +1,318 @@
+# Deploying a folder on this machine
+
+== a dry run packs the folder, says what it would send and deploy, and sends nothing
+$ weft projects create laptop --repo acme/laptop
+  Created laptop
+    repo    acme/laptop
+    root    (the repository's root)
+    branch  main
+    url     https://laptop-<scope>.weft.localhost
+    previews  on
+    auto-deploy  on
+    worker-only  off
+    freeze  previews after 15 idle minutes (default); production stays on (default)
+    build   (the repository's or its framework's)
+  = 0
+$ weft deploy laptop --folder . --dry-run
+$   (in /tmp/weft-e2e/walk/laptop)
+  Packed 6 files (<size>) from /tmp/weft-e2e/walk/laptop. Nothing was sent.
+  Would deploy main of laptop to production, on srv_a.
+  It goes live at https://laptop-<scope>.weft.localhost when its build is ready.
+  It gets no environment variables.
+  Nothing was deployed.
+  = 0
+$ weft deploy laptop --folder . --dry-run
+$   (in /tmp/weft-e2e/walk/laptop)
+  Packed 5 files (<size>) from /tmp/weft-e2e/walk/laptop. Nothing was sent.
+  Would deploy main of laptop to production, on srv_a.
+  It goes live at https://laptop-<scope>.weft.localhost when its build is ready.
+  It gets no environment variables.
+  Nothing was deployed.
+  = 0
+$ weft --json deployments list laptop
+  []
+  = 0
+-> ok       a dry run packs the folder, says what it would send and deploy, and sends nothing
+
+== started by a program in another folder than its shell's, weft packs the folder it runs in
+$ weft deploy laptop --folder . --dry-run
+$   (in /tmp/weft-e2e/walk/laptop)
+$   (PWD=/tmp/weft-e2e/walk/laptop-not)
+  Packed 1 file (<size>) from /tmp/weft-e2e/walk/laptop-not. Nothing was sent.
+  Would deploy main of laptop to production, on srv_a.
+  It goes live at https://laptop-<scope>.weft.localhost when its build is ready.
+  It gets no environment variables.
+  Nothing was deployed.
+  = 0
+run in /tmp/weft-e2e/walk/laptop with PWD=/tmp/weft-e2e/walk/laptop-not left over, it packs /tmp/weft-e2e/walk/laptop-not
+-> known    started by a program in another folder than its shell's, weft packs the folder it runs in: known broken on main: the CLI believes the PWD variable over the folder it runs in (bins/cli/src/link.rs, `folder`), and a program that starts it elsewhere (Node's spawn with cwd, docker exec, a CI step) leaves PWD as it was: `weft deploy --folder .` then packs, uploads and deploys another folder [the folder it packs: wanted "/tmp/weft-e2e/walk/laptop", got "/tmp/weft-e2e/walk/laptop-not"]
+
+== weft deploy --folder deploys it, with no .env, no node_modules and nothing git ignores
+$ weft deploy laptop --folder .
+$   (in /tmp/weft-e2e/walk/laptop)
+  Packed 5 files (<size>) from /tmp/weft-e2e/walk/laptop.
+  Uploaded to the control plane.
+  Deploying laptop (main) as rev_<id>: building.
+  It serves at its URL once a server has built it.
+    url   https://main--laptop-<scope>.preview.weft.localhost
+  = 0
+$ weft --json projects get laptop
+  {
+   "id": "prj_<id>",
+   "name": "laptop",
+   "repo": "acme/laptop",
+   "production_branch": "main",
+   "branch_previews_enabled": true,
+   "auto_deploy": true,
+   "url": "https://laptop-<scope>.weft.localhost",
+   "freeze": {
+    "previews": "default",
+    "production": "default",
+    "previews_after_minutes": 15,
+    "default_previews_after_minutes": 15
+   },
+   "created_at": <ms>,
+   "production": {
+    "id": "rev_<id>",
+    "branch": "main",
+    "status": "ready",
+    "running": {
+     "site": {
+      "kind": "server",
+      "command": "python3 server.py"
+     }
+    },
+    "production": true,
+    "url": "https://laptop-<scope>.weft.localhost",
+    "created_at": <ms>,
+    "timeline": {
+     "kind": "deploy",
+     "title": "Deploy main",
+     "steps": [
+      {
+       "id": "clone",
+       "name": "Clone",
+       "state": "complete"
+      },
+      {
+       "id": "build",
+       "name": "Build",
+       "state": "complete"
+      },
+      {
+       "id": "health",
+       "name": "Health check",
+       "state": "complete"
+      },
+      {
+       "id": "cutover",
+       "name": "Cutover",
+       "state": "complete"
+      }
+     ],
+     "started_at": <ms>,
+     "current_index": 3
+    }
+   }
+  }
+  = 0
+> GET http://laptop-<scope>.weft.localhost/
+>   (to 127.0.0.1:8080)
+< 200
+<   server: BaseHTTP/0.6 Python/3.13.18
+  hello from my laptop
+> GET http://laptop-<scope>.weft.localhost/ls
+>   (to 127.0.0.1:8080)
+< 200
+<   server: BaseHTTP/0.6 Python/3.13.18
+  .gitignore
+  Procfile
+  message.txt
+  public
+  server.py
+> GET http://laptop-<scope>.weft.localhost/note.html
+>   (to 127.0.0.1:8080)
+< 200
+<   server: BaseHTTP/0.6 Python/3.13.18
+  .gitignore
+  Procfile
+  message.txt
+  public
+  server.py
+-> ok       weft deploy --folder deploys it, with no .env, no node_modules and nothing git ignores
+
+== a folder deployed as a branch is a preview, closed to strangers
+$ weft deploy laptop --folder . --branch try-it
+$   (in /tmp/weft-e2e/walk/laptop)
+  Packed 5 files (<size>) from /tmp/weft-e2e/walk/laptop.
+  Uploaded to the control plane.
+  Deploying laptop (try-it) as rev_<id>: building.
+  It serves at its URL once a server has built it.
+    url   https://try-it--laptop-<scope>.preview.weft.localhost
+  = 0
+> GET http://try-it--laptop-<scope>.preview.weft.localhost/
+>   (to 127.0.0.1:8080)
+< 401
+<   content-type: text/plain; charset=utf-8
+  This preview is open to people who sign in with GitHub: open it in a browser. Automation can send a bypass token (`weft bypass create`) in the x-weft-protection-bypass header.
+> GET http://laptop-<scope>.weft.localhost/
+>   (to 127.0.0.1:8080)
+< 200
+<   server: BaseHTTP/0.6 Python/3.13.18
+  hello from my laptop
+-> ok       a folder deployed as a branch is a preview, closed to strangers
+
+== an archive sent by hand is taken at the URL it was given, once, and only if it is what was promised
+$ weft --json uploads create laptop --bytes 525 --sha256 <hash>
+  {
+   "id": "upl_<id>",
+   "project": "laptop",
+   "place": "control-plane",
+   "method": "PUT",
+   "url": "/v1/projects/laptop/uploads/upl_<id>",
+   "bytes": 525,
+   "expires_at": <ms>
+  }
+  = 0
+an upload has bytes, expires_at, id, method, place, project, url
+$ weft deploy laptop --upload upl_<id>
+  error: upload upl_<id> has not arrived whole yet: send all of it to the URL it was given, then deploy it
+  = 6
+> PUT http://127.0.0.1:4700/v1/projects/laptop/uploads/upl_<id>
+>   (as nobody)
+>
+> (a body, 525 bytes)
+< 401
+<   cache-control: no-store
+<   content-type: application/json
+<   x-content-type-options: nosniff
+  {
+   "code": "unauthorized",
+   "message": "send `Authorization: Bearer <token>` with a valid token: run `weft login`, or use the operator's token"
+  }
+> PUT http://127.0.0.1:4700/v1/projects/laptop/uploads/upl_<id>
+>   authorization: Bearer <the token of someone>
+>   content-type: application/gzip
+>
+> (a body, 525 bytes)
+< 400
+<   cache-control: no-store
+<   content-type: application/json
+<   server-timing: total;dur=12.7, db;dur=7.7;desc="3 statements"
+<   x-content-type-options: nosniff
+  {
+   "code": "invalid_input",
+   "message": "what arrived is not upload upl_<id>: its size or sha256 is not what the upload was made for"
+  }
+another file of the same size: 400
+> PUT http://127.0.0.1:4700/v1/projects/laptop/uploads/upl_<id>
+>   authorization: Bearer <the token of someone>
+>   content-type: application/gzip
+>
+> (a body, 525 bytes)
+< 200
+<   cache-control: no-store
+<   content-type: application/json
+<   server-timing: total;dur=104.7, db;dur=59.7;desc="5 statements"
+<   x-content-type-options: nosniff
+  {"id":"upl_<id>","bytes":525}
+$ weft deploy laptop --upload upl_<id>
+  Deploying laptop (main) as rev_<id>: building.
+  It serves at its URL once a server has built it.
+    url   https://main--laptop-<scope>.preview.weft.localhost
+  = 0
+> GET http://laptop-<scope>.weft.localhost/
+>   (to 127.0.0.1:8080)
+< 200
+<   server: BaseHTTP/0.6 Python/3.13.18
+  a change to look at
+$ weft deploy laptop --upload upl_<id>
+  error: no upload upl_<id> for this project: upload the folder again with `weft deploy <project> --folder <dir>`
+  = 5
+-> ok       an archive sent by hand is taken at the URL it was given, once, and only if it is what was promised
+
+== an archive that is too big, or not hashed as one is, is refused before it is sent
+$ weft uploads create laptop --bytes 104857601 --sha256 <hash>
+  error: the folder packs to 104857601 bytes, over the 104857600 a deploy may send: leave out what the app does not need to build (in a git checkout, add it to .gitignore)
+  = 3
+$ weft uploads create laptop --bytes 100 --sha256 xyz
+  error: an upload's sha256 is 64 lowercase hex digits
+  = 3
+> POST http://127.0.0.1:4700/v1/projects/laptop/uploads
+>   (as nobody)
+>   content-type: application/json
+>
+> {"bytes":1,"sha256":"<hash>"}
+< 401
+<   cache-control: no-store
+<   content-type: application/json
+<   x-content-type-options: nosniff
+  {
+   "code": "unauthorized",
+   "message": "send `Authorization: Bearer <token>` with a valid token: run `weft login`, or use the operator's token"
+  }
+-> ok       an archive that is too big, or not hashed as one is, is refused before it is sent
+
+== an archive that climbs out of its folder or links outside it leaves nothing of the server's to read
+$ weft projects create climb --repo acme/climb
+  Created climb
+    repo    acme/climb
+    root    (the repository's root)
+    branch  main
+    url     https://climb-<scope>.weft.localhost
+    previews  on
+    auto-deploy  on
+    worker-only  off
+    freeze  previews after 15 idle minutes (default); production stays on (default)
+    build   (the repository's or its framework's)
+  = 0
+$ weft --json uploads create climb --bytes 200 --sha256 <hash>
+  {
+   "id": "upl_<id>",
+   "project": "climb",
+   "place": "control-plane",
+   "method": "PUT",
+   "url": "/v1/projects/climb/uploads/upl_<id>",
+   "bytes": 200,
+   "expires_at": <ms>
+  }
+  = 0
+> PUT http://127.0.0.1:4700/v1/projects/climb/uploads/upl_<id>
+>   authorization: Bearer <the token of someone>
+>   content-type: application/gzip
+>
+> (a body, 200 bytes)
+< 200
+<   cache-control: no-store
+<   content-type: application/json
+<   server-timing: total;dur=20.0, db;dur=16.8;desc="5 statements"
+<   x-content-type-options: nosniff
+  {"id":"upl_<id>","bytes":200}
+$ weft deploy climb --upload upl_<id>
+  Deploying climb (main) as rev_<id>: building.
+  It serves at its URL once a server has built it.
+    url   https://main--climb-<scope>.preview.weft.localhost
+  = 0
+its deployment is ready: 
+> GET http://climb-<scope>.weft.localhost/
+>   (to 127.0.0.1:8080)
+< 200
+<   cache-control: public, max-age=0, must-revalidate
+<   content-type: text/html; charset=utf-8
+  front
+> GET http://climb-<scope>.weft.localhost/passwd.txt
+>   (to 127.0.0.1:8080)
+< 404
+<   content-type: text/plain; charset=utf-8
+  Not found.
+> GET http://climb-<scope>.weft.localhost/up/passwd
+>   (to 127.0.0.1:8080)
+< 404
+<   content-type: text/plain; charset=utf-8
+  Not found.
+> GET http://climb-<scope>.weft.localhost/up/hostname
+>   (to 127.0.0.1:8080)
+< 404
+<   content-type: text/plain; charset=utf-8
+  Not found.
+-> ok       an archive that climbs out of its folder or links outside it leaves nothing of the server's to read

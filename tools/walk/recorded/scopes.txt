@@ -1,0 +1,540 @@
+# What an agent's token reaches
+
+== a token for one project's previews sets and reads their variables, and production's stay out of its reach
+$ weft projects create sc-one --repo acme/shop
+$   (as sc-ada)
+  Created sc-one
+    repo    acme/shop
+    root    (the repository's root)
+    branch  main
+    url     https://sc-one-<scope>.weft.localhost
+    previews  on
+    auto-deploy  on
+    worker-only  off
+    freeze  previews after 15 idle minutes (default); production stays on (default)
+    build   (the repository's or its framework's)
+  = 0
+$ weft env set sc-one KEY $'sc-one\'s in production' --environment production
+$   (as sc-ada)
+  Set KEY for production on sc-one.
+  It applies from the next deploy.
+  = 0
+$ weft env set sc-one KEY $'sc-one\'s in previews' --environment preview
+$   (as sc-ada)
+  Set KEY for preview on sc-one.
+  It applies from the next deploy.
+  = 0
+$ weft projects create sc-two --repo acme/shop
+$   (as sc-ada)
+  Created sc-two
+    repo    acme/shop
+    root    (the repository's root)
+    branch  main
+    url     https://sc-two-<scope>.weft.localhost
+    previews  on
+    auto-deploy  on
+    worker-only  off
+    freeze  previews after 15 idle minutes (default); production stays on (default)
+    build   (the repository's or its framework's)
+  = 0
+$ weft env set sc-two KEY $'sc-two\'s in production' --environment production
+$   (as sc-ada)
+  Set KEY for production on sc-two.
+  It applies from the next deploy.
+  = 0
+$ weft env set sc-two KEY $'sc-two\'s in previews' --environment preview
+$   (as sc-ada)
+  Set KEY for preview on sc-two.
+  It applies from the next deploy.
+  = 0
+$ weft --json tokens create --name previews --project sc-one
+$   (as sc-ada)
+  {
+   "token": "wbt_<token>",
+   "id": "tok_<id>",
+   "name": "previews",
+   "owner": "sc-ada",
+   "project": "sc-one",
+   "reach": "previews",
+   "created_at": <ms>,
+   "expires_at": <ms>
+  }
+  = 0
+$ weft whoami
+$   (as agent previews)
+  agent token previews (tok_<id>) of sc-ada: it reaches previews of sc-one, for 30 more days
+  = 0
+$ weft env set sc-one MINE 'of the agent' --environment preview
+$   (as agent previews)
+  Set MINE for preview on sc-one.
+  It applies from the next deploy.
+  = 0
+$ weft env pull sc-one --environment preview
+$   (as agent previews)
+  # weft env pull sc-one --environment preview
+  KEY="sc-one's in previews"
+  MINE="of the agent"
+  = 0
+$ weft env set sc-one MINE 'in production' --environment production
+$   (as agent previews)
+  error: this token reaches the previews of sc-one only: this changes or reads production. Make a token with `--reach production` for that
+  = 4
+$ weft env set sc-one MINE 'in both'
+$   (as agent previews)
+  error: this token reaches the previews of sc-one only: this changes or reads production. Make a token with `--reach production` for that
+  = 4
+$ weft env pull sc-one --environment production
+$   (as agent previews)
+  error: this token reaches the previews of sc-one only: this changes or reads production. Make a token with `--reach production` for that
+  = 4
+$ weft env export sc-one --environment production
+$   (as agent previews)
+  error: this token reaches the previews of sc-one only: this changes or reads production. Make a token with `--reach production` for that
+  = 4
+$ weft env unset sc-one KEY
+$   (as agent previews)
+  error: this token reaches the previews of sc-one only: this changes or reads production. Make a token with `--reach production` for that
+  = 4
+$ weft --json env pull sc-one --environment production
+$   (as sc-ada)
+  {
+    "environment": "production",
+    "values": {
+      "KEY": "sc-one's in production"
+    }
+  }
+  = 0
+-> ok       a token for one project's previews sets and reads their variables, and production's stay out of its reach
+
+== another project named in a request is refused as one in its address is
+$ weft env copy-from sc-one --from sc-two --environment preview
+$   (as agent previews)
+  error: this token reaches sc-one only, not sc-two
+  = 4
+$ weft env copy-from sc-two --from sc-one --environment preview
+$   (as agent previews)
+  error: this token reaches sc-one only, not sc-two
+  = 4
+$ weft env list sc-two
+$   (as agent previews)
+  error: this token reaches sc-one only, not sc-two
+  = 4
+$ weft --json env pull sc-one --environment preview
+$   (as sc-ada)
+  {
+   "environment": "preview",
+   "values": {
+    "KEY": "sc-one's in previews",
+    "MINE": "of the agent"
+   }
+  }
+  = 0
+-> ok       another project named in a request is refused as one in its address is
+
+== a request that could be read two ways is refused before a scope is judged by it
+> PUT http://127.0.0.1:4700/v1/projects/sc-one/env/SNEAKED
+>   (as agent previews)
+>   authorization: Bearer <the token of agent previews>
+>   content-type: application/json
+>
+> {"value":"sneaked in","environment":"preview"}
+< 400
+<   cache-control: no-store
+<   content-type: application/json
+<   server-timing: total;dur=34.3, db;dur=0.2;desc="2 statements"
+<   x-content-type-options: nosniff
+  {
+   "code": "invalid_input",
+   "message": "env.set does not take `environment`: beside its path it takes `value`, `environments`, `only`, `dry_run`, `no_redeploy`"
+  }
+> PUT http://127.0.0.1:4700/v1/projects/sc-one/env/SNEAKED
+>   (as agent previews)
+>   authorization: Bearer <the token of agent previews>
+>   content-type: application/json
+>
+> {"value":"sneaked in","environments":"preview","environment":"production"}
+< 400
+<   cache-control: no-store
+<   content-type: application/json
+<   server-timing: total;dur=8.7, db;dur=6.4;desc="2 statements"
+<   x-content-type-options: nosniff
+  {
+   "code": "invalid_input",
+   "message": "env.set does not take `environment`: beside its path it takes `value`, `environments`, `only`, `dry_run`, `no_redeploy`"
+  }
+> PUT http://127.0.0.1:4700/v1/projects/sc-one/env/SNEAKED
+>   (as agent previews)
+>   authorization: Bearer <the token of agent previews>
+>   content-type: application/json
+>
+> {"value": "sneaked in", "environments": "preview", "environments": "production"}
+< 400
+<   cache-control: no-store
+<   content-type: application/json
+<   server-timing: total;dur=6.8, db;dur=0.2;desc="2 statements"
+<   x-content-type-options: nosniff
+  {"code":"invalid_input","message":"`environments` is given twice"}
+> PUT http://127.0.0.1:4700/v1/projects/sc-one/env/SNEAKED
+>   (as agent previews)
+>   authorization: Bearer <the token of agent previews>
+>   content-type: application/json
+>
+> {"value": "sneaked in", "environments": "preview", "\u0065nvironments": "production"}
+< 400
+<   cache-control: no-store
+<   content-type: application/json
+<   server-timing: total;dur=51.5, db;dur=6.8;desc="2 statements"
+<   x-content-type-options: nosniff
+  {"code":"invalid_input","message":"`environments` is given twice"}
+> PUT http://127.0.0.1:4700/v1/projects/sc-one/env/SNEAKED
+>   (as agent previews)
+>   authorization: Bearer <the token of agent previews>
+>   content-type: application/json
+>
+> ["sneaked in","production"]
+< 400
+<   cache-control: no-store
+<   content-type: application/json
+<   server-timing: total;dur=14.3, db;dur=0.2;desc="2 statements"
+<   x-content-type-options: nosniff
+  {"code":"invalid_input","message":"the request's body is not a JSON object"}
+> PUT http://127.0.0.1:4700/v1/projects/sc-one/env/SNEAKED
+>   (as agent previews)
+>   authorization: Bearer <the token of agent previews>
+>   content-type: application/json
+>
+> {"value":"sneaked in","environments":["production"]}
+< 403
+<   cache-control: no-store
+<   content-type: application/json
+<   server-timing: total;dur=15.9, db;dur=7.0;desc="2 statements"
+<   x-content-type-options: nosniff
+  {
+   "code": "forbidden",
+   "message": "this token reaches the previews of sc-one only: this changes or reads production. Make a token with `--reach production` for that"
+  }
+> PUT http://127.0.0.1:4700/v1/projects/sc-one/env/SNEAKED?environments=preview
+>   (as agent previews)
+>   authorization: Bearer <the token of agent previews>
+>   content-type: application/json
+>
+> {"value":"sneaked in","environments":"production"}
+< 400
+<   cache-control: no-store
+<   content-type: application/json
+<   server-timing: total;dur=29.9, db;dur=18.9;desc="2 statements"
+<   x-content-type-options: nosniff
+  {
+   "code": "invalid_input",
+   "message": "env.set reads `environments` in its JSON body, not in a query string"
+  }
+> POST http://127.0.0.1:4700/v1/projects/sc-one/bypass-tokens
+>   (as agent previews)
+>   authorization: Bearer <the token of agent previews>
+>   content-type: application/json
+>
+> ["production"]
+< 400
+<   cache-control: no-store
+<   content-type: application/json
+<   server-timing: total;dur=12.9, db;dur=0.9;desc="2 statements"
+<   x-content-type-options: nosniff
+  {"code":"invalid_input","message":"the request's body is not a JSON object"}
+> GET http://127.0.0.1:4700/v1/projects/sc-one/env/values/production%2
+>   (as agent previews)
+>   authorization: Bearer <the token of agent previews>
+< 400
+<   cache-control: no-store
+<   content-type: application/json
+<   server-timing: total;dur=17.1, db;dur=5.0;desc="2 statements"
+<   x-content-type-options: nosniff
+  {
+   "code": "invalid_input",
+   "message": "the request's path cannot be read: a `%` in it is not two hex digits of UTF-8"
+  }
+$ weft --json env pull sc-one --environment production
+$   (as sc-ada)
+  {
+    "environment": "production",
+    "values": {
+      "KEY": "sc-one's in production"
+    }
+  }
+  = 0
+$ weft --json env pull sc-one --environment preview
+$   (as sc-ada)
+  {
+   "environment": "preview",
+   "values": {
+    "KEY": "sc-one's in previews",
+    "MINE": "of the agent"
+   }
+  }
+  = 0
+-> ok       a request that could be read two ways is refused before a scope is judged by it
+
+== a variable edited without a value keeps each environment's own, and loses those left out only where asked to
+$ weft env set sc-one KEY '' --no-redeploy
+$   (as sc-ada)
+  Set KEY for production (keeping its value) and preview (keeping its value) on sc-one.
+  = 0
+$ weft --json env pull sc-one --environment production
+$   (as sc-ada)
+  {
+    "environment": "production",
+    "values": {
+      "KEY": "sc-one's in production"
+    }
+  }
+  = 0
+$ weft --json env pull sc-one --environment preview
+$   (as sc-ada)
+  {
+   "environment": "preview",
+   "values": {
+    "KEY": "sc-one's in previews",
+    "MINE": "of the agent"
+   }
+  }
+  = 0
+$ weft env set sc-one KEY '' --environment preview
+$   (as agent previews)
+  Set KEY for preview (keeping its value) on sc-one.
+  = 0
+$ weft --json env pull sc-one --environment preview
+$   (as sc-ada)
+  {
+   "environment": "preview",
+   "values": {
+    "KEY": "sc-one's in previews",
+    "MINE": "of the agent"
+   }
+  }
+  = 0
+$ weft env set sc-one ONLY_PRODUCTION 'for production' --environment production --no-redeploy
+$   (as sc-ada)
+  Set ONLY_PRODUCTION for production on sc-one.
+  It applies from the next deploy.
+  = 0
+$ weft env set sc-one ONLY_PRODUCTION '' --environment preview
+$   (as agent previews)
+  error: production's `ONLY_PRODUCTION` is not this token's to read, change or remove: it reaches previews alone. Give previews a value of their own, or ask with a token that reaches production
+  = 4
+$ weft --json env pull sc-one --environment preview
+$   (as sc-ada)
+  {
+   "environment": "preview",
+   "values": {
+    "KEY": "sc-one's in previews",
+    "MINE": "of the agent"
+   }
+  }
+  = 0
+$ weft env set sc-one KEY '' --environment production --only --no-redeploy
+$   (as sc-ada)
+  Set KEY for production (keeping its value) on sc-one. Removed from preview.
+  It applies from the next deploy.
+  = 0
+$ weft --json env pull sc-one --environment production
+$   (as sc-ada)
+  {
+   "environment": "production",
+   "values": {
+    "KEY": "sc-one's in production",
+    "ONLY_PRODUCTION": "for production"
+   }
+  }
+  = 0
+$ weft --json env pull sc-one --environment preview
+$   (as sc-ada)
+  {
+    "environment": "preview",
+    "values": {
+      "MINE": "of the agent"
+    }
+  }
+  = 0
+$ weft env set sc-one KEY mine --environment preview --only
+$   (as agent previews)
+  error: production's `KEY` is not this token's to read, change or remove: it reaches previews alone. Give previews a value of their own, or ask with a token that reaches production
+  = 4
+-> ok       a variable edited without a value keeps each environment's own, and loses those left out only where asked to
+
+== the dashboard's session lists the variables' names and is never given their values, which a token is
+> GET http://127.0.0.1:4700/v1/projects/sc-one/env
+>   (as sc-ada)
+>   cookie: weft_session=<value>; weft_mark=<value>
+< 200
+<   cache-control: no-store
+<   content-type: application/json
+<   server-timing: total;dur=56.0, db;dur=21.1;desc="3 statements"
+<   x-content-type-options: nosniff
+<   x-weft-team: team_gh_sc-ada
+  {
+   "variables": [
+    {
+     "name": "KEY",
+     "environments": [
+      "production"
+     ],
+     "updated_at": <ms>
+    },
+    {
+     "name": "MINE",
+     "environments": [
+      "preview"
+     ],
+     "updated_at": <ms>
+    },
+    {
+     "name": "ONLY_PRODUCTION",
+     "environments": [
+      "production"
+     ],
+     "updated_at": <ms>
+    }
+   ]
+  }
+> GET http://127.0.0.1:4700/v1/projects/sc-one/env/values/production
+>   (as sc-ada)
+>   cookie: weft_session=<value>; weft_mark=<value>
+< 403
+<   cache-control: no-store
+<   content-type: application/json
+<   server-timing: total;dur=68.4, db;dur=21.6;desc="2 statements"
+<   x-content-type-options: nosniff
+<   x-weft-team: team_gh_sc-ada
+  {
+   "code": "forbidden",
+   "message": "a browser's session is not given a project's variables: run `weft env pull`"
+  }
+-> ok       the dashboard's session lists the variables' names and is never given their values, which a token is
+
+== an idempotency key stands for the whole request: asked otherwise it is refused, and never answered with another's answer
+$ weft env set sc-one GOES soon --no-redeploy
+$   (as sc-ada)
+  Set GOES for production and preview on sc-one.
+  It applies from the next deploy.
+  = 0
+> DELETE http://127.0.0.1:4700/v1/projects/sc-one/env/GOES?dry_run=true&no_redeploy=true
+>   (as sc-ada)
+>   authorization: Bearer <the token of sc-ada>
+>   idempotency-key: sc-key-1
+< 200
+<   cache-control: no-store
+<   content-type: application/json
+<   server-timing: total;dur=89.0, db;dur=22.2;desc="10 statements"
+<   x-content-type-options: nosniff
+  {"name":"GOES","environments":[],"removed":true,"dry_run":true}
+> DELETE http://127.0.0.1:4700/v1/projects/sc-one/env/GOES?no_redeploy=true
+>   (as sc-ada)
+>   authorization: Bearer <the token of sc-ada>
+>   idempotency-key: sc-key-1
+< 400
+<   cache-control: no-store
+<   content-type: application/json
+<   server-timing: total;dur=5.9, db;dur=1.0;desc="5 statements"
+<   x-content-type-options: nosniff
+  {
+   "code": "invalid_input",
+   "message": "idempotency key `sc-key-1` was used for another request: use a new key for a new request"
+  }
+$ weft --json env pull sc-one --environment production
+$   (as sc-ada)
+  {
+   "environment": "production",
+   "values": {
+    "GOES": "soon",
+    "KEY": "sc-one's in production",
+    "ONLY_PRODUCTION": "for production"
+   }
+  }
+  = 0
+> DELETE http://127.0.0.1:4700/v1/projects/sc-one/env/GOES?no_redeploy=true
+>   (as sc-ada)
+>   authorization: Bearer <the token of sc-ada>
+>   idempotency-key: sc-key-2
+< 200
+<   cache-control: no-store
+<   content-type: application/json
+<   server-timing: total;dur=93.5, db;dur=57.7;desc="10 statements"
+<   x-content-type-options: nosniff
+  {"name":"GOES","environments":[],"removed":true}
+> DELETE http://127.0.0.1:4700/v1/projects/sc-one/env/GOES?no_redeploy=true
+>   (as sc-ada)
+>   authorization: Bearer <the token of sc-ada>
+>   idempotency-key: sc-key-2
+< 200
+<   cache-control: no-store
+<   content-type: application/json
+<   idempotent-replayed: true
+<   server-timing: total;dur=78.6, db;dur=11.1;desc="6 statements"
+<   x-content-type-options: nosniff
+  {"name":"GOES","environments":[],"removed":true}
+$ weft --json env pull sc-one --environment production
+$   (as sc-ada)
+  {
+   "environment": "production",
+   "values": {
+    "KEY": "sc-one's in production",
+    "ONLY_PRODUCTION": "for production"
+   }
+  }
+  = 0
+-> ok       an idempotency key stands for the whole request: asked otherwise it is refused, and never answered with another's answer
+
+== over MCP the same token reaches the same: its project's previews, and nothing else
+mcp> set_env {"name":"sc-one","key":"OVER_MCP","value":"set","environments":"preview"}
+mcp< answered
+  {
+    "environments": [
+      "preview"
+    ],
+    "name": "OVER_MCP"
+  }
+mcp> set_env {"name":"sc-one","key":"OVER_MCP","value":"set","environments":"production"}
+mcp< an error
+  this token reaches the previews of sc-one only: this changes or reads production. Make a token with `--reach production` for that (forbidden)
+mcp> set_env {"name":"sc-one","key":"OVER_MCP","value":"set"}
+mcp< an error
+  this token reaches the previews of sc-one only: this changes or reads production. Make a token with `--reach production` for that (forbidden)
+mcp> set_env {"name":"sc-one","key":"OVER_MCP","value":"set","environment":"preview"}
+mcp< an error
+  `set_env` takes no `environment`
+mcp> pull_env {"name":"sc-one","environment":"production"}
+mcp< an error
+  this token reaches the previews of sc-one only: this changes or reads production. Make a token with `--reach production` for that (forbidden)
+mcp> copy_env_from {"name":"sc-one","from":"sc-two","environment":"preview"}
+mcp< an error
+  this token reaches sc-one only, not sc-two (forbidden)
+mcp> get_project {"name":"sc-two"}
+mcp< an error
+  this token reaches sc-one only, not sc-two (forbidden)
+mcp> promote_deployment {"name":"sc-one","id":"rev_<id>"}
+mcp< an error
+  this token reaches the previews of sc-one only: this changes or reads production. Make a token with `--reach production` for that (forbidden)
+$ weft --json env pull sc-one --environment production
+$   (as sc-ada)
+  {
+   "environment": "production",
+   "values": {
+    "KEY": "sc-one's in production",
+    "ONLY_PRODUCTION": "for production"
+   }
+  }
+  = 0
+-> ok       over MCP the same token reaches the same: its project's previews, and nothing else
+
+== the activity log says who was refused, and which project a copy was from
+$ weft env copy-from sc-one --from sc-two --environment production --overwrite --no-redeploy
+$   (as sc-ada)
+  Copied from sc-two into sc-one (production)
+    overwritten: KEY
+  = 0
+$ weft activity
+$   (as sc-ada)
+  (in short) agent token previews (tok_<id>) of sc-ada: refused
+  sc-ada: env.copy_from /v1/projects/sc-one/env/copy-from
+  sc-ada: refused
+  = 0
+-> ok       the activity log says who was refused, and which project a copy was from
