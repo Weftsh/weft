@@ -9,21 +9,42 @@ use super::failure::Failure;
 use crate::state::{AppState, Stores};
 
 /// Why each of `revisions`, `team`'s, that nobody has begun to build waits; one that is being built, or that ended, is
-/// not in the answer. All of them are answered from one read of the team's servers and one of its jobs, and nothing is
-/// read when none is building. `caller` is told the names of the projects it may see, and no other.
+/// not in the answer. Nothing is read when none is building.
 pub(super) async fn of<'r, S: Stores>(
     state: &AppState<S>,
     team: &TeamId,
     caller: &Caller,
     revisions: impl Iterator<Item = &'r Revision>,
 ) -> Result<BTreeMap<RevisionId, String>, Failure> {
-    let building: Vec<&Revision> = revisions.filter(|r| r.status == RevisionStatus::Building).collect();
+    let building: Vec<&Revision> = revisions.filter(|r| is_building(r)).collect();
+    if building.is_empty() {
+        return Ok(BTreeMap::new());
+    }
+    let projects = state.projects().list(team).await?;
+    among(state, team, &projects, caller, building.into_iter()).await
+}
+
+fn is_building(revision: &Revision) -> bool {
+    revision.status == RevisionStatus::Building
+}
+
+/// `of`, given all of `team`'s `projects`. Every revision is answered from one read of the team's servers and one of its
+/// jobs. `caller` is told the names of the projects it may see, and no other.
+pub(super) async fn among<'r, S: Stores>(
+    state: &AppState<S>,
+    team: &TeamId,
+    projects: &[Project],
+    caller: &Caller,
+    revisions: impl Iterator<Item = &'r Revision>,
+) -> Result<BTreeMap<RevisionId, String>, Failure> {
+    let building: Vec<&Revision> = revisions.filter(|r| is_building(r)).collect();
     let mut waits = BTreeMap::new();
     if building.is_empty() {
         return Ok(waits);
     }
+    let ours: Vec<ProjectId> = projects.iter().map(|project| project.id.clone()).collect();
     let builds = state.builds();
-    let to = builds.where_to(team).await?;
+    let to = builds.where_to(team, &ours).await?;
     let mut deploys = Vec::new();
     for revision in building {
         match to.nowhere_for(revision) {
@@ -36,8 +57,6 @@ pub(super) async fn of<'r, S: Stores>(
     if deploys.is_empty() {
         return Ok(waits);
     }
-    let projects = state.projects().list(team).await?;
-    let ours: Vec<ProjectId> = projects.iter().map(|project| project.id.clone()).collect();
     let behind = builds.behind(&to, &ours, &deploys).await?;
     // Whether the team has a bucket matters only where one would help.
     let would_help = behind.values().any(|behind| behind.could_build.is_some());
