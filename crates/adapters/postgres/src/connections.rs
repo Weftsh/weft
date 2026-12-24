@@ -8,8 +8,14 @@ use std::time::Duration;
 
 use futures_util::future::BoxFuture;
 use futures_util::stream::{self, BoxStream, TryStreamExt};
+use sqlx::pool::PoolConnection;
 use sqlx::postgres::{PgListener, PgQueryResult, PgRow, PgStatement, PgTypeInfo};
 use sqlx::{Either, Error, Execute, Executor, PgPool, Postgres, SqlStr, Transaction};
+use tokio::sync::oneshot;
+use tokio::time::sleep;
+
+/// How often a caller who waits for a connection looks whether one was given back.
+const LOOKS_AGAIN: Duration = Duration::from_millis(5);
 
 tokio::task_local! {
     /// Set while whoever takes a connection has it asked first, however short ago it was used.
@@ -47,8 +53,31 @@ impl Connections {
     /// A transaction on a connection that has answered: what silences it later is met as it would be with a ping
     /// before.
     pub(crate) async fn begin(&self) -> Result<Transaction<'static, Postgres>, Error> {
-        let connection = self.pool.acquire().await?;
+        let connection = self.acquire().await?;
         answered(self.gives_up, Transaction::begin(connection, None)).await
+    }
+
+    /// One to ask through. Where none is idle, whichever is first: one that is given back, which takes two trips, or
+    /// another, which takes many to open (decision 0268). That one is opened in a task of its own, so that it is there for
+    /// the next call if this one no longer needs it.
+    async fn acquire(&self) -> Result<PoolConnection<Postgres>, Error> {
+        if self.pool.num_idle() > 0 {
+            return self.pool.acquire().await;
+        }
+        let (hands, mut opened) = oneshot::channel();
+        let pool = self.pool.clone();
+        // Its caller waits for it, or is answered already: it opens one connection, within the pool's limit, and ends.
+        // ast-grep-ignore: task-nobody-holds
+        tokio::spawn(async move { hands.send(pool.acquire().await) });
+        loop {
+            tokio::select! {
+                opened = &mut opened => return opened.unwrap_or(Err(Error::WorkerCrashed)),
+                // It was asked just now, as it was given back.
+                () = sleep(LOOKS_AGAIN) => if let Some(back) = self.pool.try_acquire() {
+                    return Ok(back);
+                }
+            }
+        }
     }
 
     /// One that listens on `channel`. It waits for news without a limit and connects again by itself, so what it does
@@ -105,7 +134,7 @@ impl<'c> Executor<'c> for &'c Connections {
         E: 'q + Execute<'q, Postgres>,
     {
         let read = async move {
-            let mut connection = self.pool.acquire().await?;
+            let mut connection = self.acquire().await?;
             let mut answers = connection.fetch_many(query);
             let mut read = Vec::new();
             while let Some(answer) = answered(self.silence(), answers.try_next()).await? {
@@ -122,7 +151,7 @@ impl<'c> Executor<'c> for &'c Connections {
         E: 'q + Execute<'q, Postgres>,
     {
         Box::pin(async move {
-            let mut connection = self.pool.acquire().await?;
+            let mut connection = self.acquire().await?;
             answered(self.silence(), connection.fetch_optional(query)).await
         })
     }
@@ -136,7 +165,7 @@ impl<'c> Executor<'c> for &'c Connections {
         'c: 'e,
     {
         Box::pin(async move {
-            let mut connection = self.pool.acquire().await?;
+            let mut connection = self.acquire().await?;
             answered(self.silence(), connection.prepare_with(sql, parameters)).await
         })
     }

@@ -47,6 +47,10 @@ const CALLS: [(&str, usize, usize); 13] = [
     ("metrics.get", 3, 3),
 ];
 
+/// The calls that make their number on a connection just opened too: the pool prepares what they run as it opens one
+/// (`crates/adapters/postgres/src/prepared.rs`).
+const FRESH: [&str; 5] = ["auth.whoami", "servers.list", "projects.list", "projects.get", "deployments.list"];
+
 /// The most times a call is made before every connection it gets has seen its statements.
 const MOST_CALLS: usize = 40;
 
@@ -130,6 +134,13 @@ async fn hold(name: &str, size: usize, number: fn((&'static str, usize, usize)) 
         let (fresh, made) = count(&database, &jar, call).await;
         println!("{call:>17} {:>3} {:>3}   and {} pings", made.trips.len(), fresh.trips.len(), made.pings);
         wrong.extend(verdict(&format!("{call} of a team of {size}"), number, &made));
+        if FRESH.contains(&call) {
+            wrong.extend(verdict(
+                &format!("{call} of a team of {size} on a fresh connection"),
+                number,
+                &fresh,
+            ));
+        }
     }
     assert!(wrong.is_empty(), "{wrong}");
 }
