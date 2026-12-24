@@ -23,6 +23,26 @@ Feature: Working on a project on my own machine
     When I run `weft link` in the checkout's folder "apps/admin", reached through a link
     Then it prints "Linked this folder to admin"
 
+  Scenario Outline: Linking finds the project that names its folder by a link committed in the repository
+    Given the checkout's "site" is a link to its folder "packages/site"
+    And I ran `weft projects create named --repo acme/shop --root-directory site`
+    And I ran `weft projects create real --repo acme/shop --root-directory packages/site`
+    When I run `weft link` in the checkout's folder "<folder>"<way>
+    Then it prints "Linked this folder to <project>"
+
+    Examples:
+      | folder        | way                       | project |
+      | site          |                           | named   |
+      | site          | , reached through a link  | named   |
+      | packages/site |                           | real    |
+      | packages/site | , reached through a link  | real    |
+
+  Scenario: A folder reached by a link no project names is still the folder it leads to
+    Given the checkout's "site" is a link to its folder "packages/site"
+    And I ran `weft projects create real --repo acme/shop --root-directory packages/site`
+    When I run `weft link` in the checkout's folder "site"
+    Then it prints "Linked this folder to real"
+
   Scenario: A command left without a project, outside a linked folder, says what to do
     When I run `weft deploy` in an empty folder
     Then the command fails with exit code 3

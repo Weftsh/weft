@@ -88,13 +88,16 @@ fn from_remote(client: &Client, folder: &Path) -> Result<String, ApiError> {
         })?;
     let repo = github_repo(&url)
         .ok_or_else(|| refuse(format!("`{url}` is not a GitHub repository: name the project")))?;
-    // Git's own word for where the folder is: `folder` may lead there through a link, and git's top folder never does.
-    let within = printed(folder, &["rev-parse", "--show-prefix"]).unwrap_or_default();
-    let within = within.trim_end_matches('/');
     let projects: Vec<ProjectView> = client.get("/v1/projects")?;
     let of_repo: Vec<&ProjectView> = projects.iter().filter(|p| p.repo.eq_ignore_ascii_case(&repo)).collect();
-    let here: Vec<&ProjectView> =
-        of_repo.iter().copied().filter(|p| p.root_directory.clone().unwrap_or_default() == within).collect();
+    let at = |within: &String| -> Vec<&ProjectView> {
+        of_repo
+            .iter()
+            .copied()
+            .filter(|p| p.root_directory.as_deref().unwrap_or_default() == within)
+            .collect()
+    };
+    let here = names_in_checkout(folder).iter().map(at).find(|found| !found.is_empty()).unwrap_or_default();
     match (here.as_slice(), of_repo.as_slice()) {
         ([one], _) | ([], [one]) => Ok(one.name.clone()),
         (_, []) => Err(refuse(format!(
@@ -105,6 +108,19 @@ fn from_remote(client: &Client, folder: &Path) -> Result<String, ApiError> {
             of_repo.iter().map(|p| p.name.as_str()).collect::<Vec<_>>().join(", ")
         ))),
     }
+}
+
+/// What a project's root directory may call `folder`, the likeliest first. A repository can hold a link to an app's
+/// folder and a project be named by it, so first comes the way `folder` leads there from the checkout's top, wherever
+/// that is reached from; then git's own word for the folder, which has no links in it.
+fn names_in_checkout(folder: &Path) -> Vec<String> {
+    let top = printed(folder, &["rev-parse", "--show-toplevel"])
+        .and_then(|top| Path::new(&top).canonicalize().ok());
+    let is_top = |dir: &&Path| top.is_some() && dir.canonicalize().ok() == top;
+    let walked = folder.ancestors().filter(is_top).last().and_then(|top| folder.strip_prefix(top).ok());
+    let real = printed(folder, &["rev-parse", "--show-prefix"]).unwrap_or_default();
+    let walked = walked.map(|within| within.to_string_lossy().into_owned());
+    walked.into_iter().chain([real.trim_end_matches('/').to_owned()]).collect()
 }
 
 /// `owner/name` of a GitHub remote, over HTTPS or SSH (including HTTPS with a userinfo token, as CI and
