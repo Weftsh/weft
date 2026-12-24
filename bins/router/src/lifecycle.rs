@@ -224,8 +224,8 @@ impl Lifecycle {
         loop {
             match self.link.send(AgentCommand::Hello { boot: self.boot.clone() }).await {
                 Ok(AgentAnswer::Hello { frozen }) => return self.heard(frozen),
-                Ok(other) => eprintln!("the agent answered a hello with {other:?}; asking again"),
-                Err(reason) => eprintln!("{reason}; asking again"),
+                Ok(other) => tracing::warn!(reason = ?other, "the agent said no hello back; asking again"),
+                Err(reason) => tracing::warn!(reason, "the agent did not answer a hello; asking again"),
             }
             tokio::time::sleep(Duration::from_secs(1)).await;
         }
@@ -249,19 +249,23 @@ impl Lifecycle {
         self.changed.notify_waiters();
     }
 
-    /// Sends a freeze or wake. An agent that restarted has heard no hello since and does nothing until it
+    /// Has the agent freeze or wake an app, or says why it did not. An agent that restarted has heard no hello since and does nothing until it
     /// has: the router says hello again and sends the command once more (`SayAgain` in
     /// `specs/tla/FreezeWake.tla`), or it would refuse every command until the router restarted.
-    async fn command(&self, command: AgentCommand) -> Result<AgentAnswer, String> {
-        let answer = self.link.send(command.clone()).await;
-        if answer != Ok(AgentAnswer::Unheard) {
-            return answer;
+    async fn command(&self, command: AgentCommand) -> Result<(), String> {
+        let mut answer = self.link.send(command.clone()).await?;
+        if answer == AgentAnswer::Unheard {
+            match self.link.send(AgentCommand::Hello { boot: self.boot.clone() }).await? {
+                AgentAnswer::Hello { frozen } => self.heard(frozen),
+                other => return Err(format!("the agent answered a hello with {other:?}")),
+            }
+            answer = self.link.send(command).await?;
         }
-        match self.link.send(AgentCommand::Hello { boot: self.boot.clone() }).await? {
-            AgentAnswer::Hello { frozen } => self.heard(frozen),
-            other => return Err(format!("the agent answered a hello with {other:?}")),
+        match answer {
+            AgentAnswer::Done => Ok(()),
+            AgentAnswer::Failed { reason } => Err(reason),
+            other => Err(format!("the agent answered {other:?}")),
         }
-        self.link.send(command).await
     }
 
     /// Waits until `key` is open (waking it if it is frozen), up to `wait`.
@@ -348,14 +352,11 @@ impl Lifecycle {
         if let Some(app) = apps.apps.get_mut(&key) {
             app.busy = false;
             match answer {
-                Ok(AgentAnswer::Done) => go(app, ModeEvent::Woken),
-                failed => {
+                Ok(()) => go(app, ModeEvent::Woken),
+                Err(reason) => {
                     go(app, ModeEvent::WakeFailed);
                     app.failures += 1;
-                    app.failure = match failed {
-                        Ok(AgentAnswer::Failed { reason }) | Err(reason) => reason,
-                        Ok(other) => format!("the agent answered {other:?}"),
-                    };
+                    app.failure = reason;
                 }
             }
         }
@@ -385,10 +386,9 @@ impl Lifecycle {
             let answer =
                 self.command(AgentCommand::Freeze { boot: self.boot.clone(), app: key.clone() }).await;
             // Anything but done leaves it marked frozen: the next request wakes it, which finds it running.
-            match answer {
-                Ok(AgentAnswer::Done) => {}
-                Ok(AgentAnswer::Failed { reason }) | Err(reason) => eprintln!("freezing {key}: {reason}"),
-                Ok(other) => eprintln!("freezing {key}: the agent answered {other:?}"),
+            if let Err(reason) = answer {
+                let (project, revision) = key.split_once('/').unwrap_or((&key, ""));
+                tracing::warn!(project, revision, reason, "an idle app was not frozen");
             }
             if let Some(app) = self.lock().apps.get_mut(&key) {
                 app.busy = false;

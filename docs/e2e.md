@@ -1076,8 +1076,8 @@ whose first route's source is the fuzzer's, calling itself with `(?P>0)`, and wh
 as the router cannot read the pattern `^/P~~...` (it uses a subroutine call, which JavaScript's regular expressions
 do not have)" and the same for the condition ("it uses a conditional"); `/`, `/h` with `x-a: ab`, `/Psourcespi` and
 `/anything` answered the page in 7 to 9 ms each. A `vercel.json` rewrite whose source holds the other finding,
-`/((?(5)LQp!T)*/x)`, was refused by the router ("this build cannot be served: ... it uses a conditional, which
-JavaScript's regular expressions do not have"), where before it compiled and the engine panicked as it matched; but
+`/((?(5)LQp!T)*/x)`, was refused by the router ("this build cannot be served" with `reason="... it uses a conditional,
+which JavaScript's regular expressions do not have"`), where before it compiled and the engine panicked as it matched; but
 that deploy had gone ready and to production, and every request to it answered 503, the reason only in the router's
 log. With the agent rebuilt again (a route the router could not compile now stops the deploy): `rx225` deployed a
 good folder (`/go` rewritten to the about page) to production, then the folder with the conditional. That build
@@ -3784,14 +3784,14 @@ sleep 4; ln -sfn 1.0.2 releases/current.next && mv -T releases/current.next rele
 ```
 
 The load answered 17,309 requests with 200 and refused none. The router said "the release changed: handing over to
-releases/1.0.2/weft-router", then, from the new process, "weft router serving in place of the router before it", and
-the old one "handed over to process 31580: answering what is in flight" before it went. `ss` showed :8080 and :8443
-held by 31580, running `releases/1.0.2/weft-router`. `load.json`'s minute counted 17,315 requests: the load and six
+its router" with `path=releases/1.0.2/weft-router`, then, from the new process, "weft router serving in place of the
+router before it", and the old one "weft router handed over: answering what is in flight" with `pid=31580` before it
+went. `ss` showed :8080 and :8443 held by 31580, running `releases/1.0.2/weft-router`. `load.json`'s minute counted 17,315 requests: the load and six
 readiness and uptime checks, so the requests on either side of the handover were counted once each.
 
-Then `current` led to 1.0.3, whose router is a script that exits 1: "releases/1.0.3/weft-router did not take over (it
-exited: exit status: 1): this router serves on", and shop still answered 200 from 31580 on 1.0.2. Back to 1.0.1 under
-two visitors' load, as a halted rollout points `current` at `previous`: 11,452 answered and none refused, and 1.0.1's
+Then `current` led to 1.0.3, whose router is a script that exits 1: "the next router did not take over: this one serves
+on" with `path=releases/1.0.3/weft-router error="it exited: exit status: 1"`, and shop still answered 200 from
+31580 on 1.0.2. Back to 1.0.1 under two visitors' load, as a halted rollout points `current` at `previous`: 11,452 answered and none refused, and 1.0.1's
 router held both sockets. A preview frozen before all this (`feature-login--shop`) woke for a bypass token through
 that router, two handovers on, so the agent took its wakes; the token was revoked after.
 
@@ -3824,7 +3824,7 @@ the routes 0.0.2's and 0.0.3's agents wrote. On 0.0.3, a new commit of the app w
 served. 34,367 visitors to each app were answered by it, and none was not.
 
 From 2ebeafb alone, the router handed over too: "weft router serving in place of the router before it", the old one
-"handed over to process 25348", 0.0.2's router holding :8160; 16,802 and 16,804 visitors answered, none not.
+"weft router handed over" with `pid=25348`, 0.0.2's router holding :8160; 16,802 and 16,804 visitors answered, none not.
 
 The first run did not build 2ebeafb: one target folder for two source folders let cargo take 07d2d2e's `weft-domain`
 for 2ebeafb's (CLAUDE.md, Known fixes); every release is now built from one folder. Last run 7 December 2026.

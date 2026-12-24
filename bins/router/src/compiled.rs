@@ -37,7 +37,7 @@ impl CompiledBuilds {
         if let Some(found) = self.0.lock().unwrap_or_else(PoisonError::into_inner).get(&key) {
             return Ok(Arc::clone(found));
         }
-        let compiled = Arc::new(read(builds, route, &key)?);
+        let compiled = Arc::new(read(builds, route)?);
         let table = newest();
         let named: HashSet<String> =
             table.every_route().map(|route| Upstreams::key(&route.project, &route.revision)).collect();
@@ -48,7 +48,7 @@ impl CompiledBuilds {
     }
 }
 
-fn read(builds: &Path, route: &HostRoute, key: &str) -> Result<Compiled, String> {
+fn read(builds: &Path, route: &HostRoute) -> Result<Compiled, String> {
     let path = builds.join(format!("{}.deploy.json", route.revision));
     let bytes = std::fs::read(&path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
     let spec: DeploySpec = serde_json::from_slice(&bytes).map_err(|e| format!("{}: {e}", path.display()))?;
@@ -56,8 +56,9 @@ fn read(builds: &Path, route: &HostRoute, key: &str) -> Result<Compiled, String>
     let table = RouteTable::compile_with(&spec, &env).map_err(|e| e.to_string())?;
     let output = spec.output.as_ref().map(|output| {
         let (routes, skipped) = output.compile_with(&env);
-        for route in skipped {
-            eprintln!("{key}: a route in .vercel/output/config.json is left out: {route}");
+        for pattern in skipped {
+            let HostRoute { project, revision, .. } = route;
+            tracing::warn!(project, revision, pattern, "a route in .vercel/output/config.json is left out");
         }
         routes
     });

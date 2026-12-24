@@ -28,7 +28,11 @@ impl Identities {
             match IdentityKey::kept_at(&data_dir.join(IDENTITY_KEY_FILE)) {
                 Ok(key) => *kept = Some(Arc::new(key)),
                 Err(error) => {
-                    eprintln!("cannot read or make {IDENTITY_KEY_FILE}, so apps are told nobody: {error}");
+                    tracing::error!(
+                        path = IDENTITY_KEY_FILE,
+                        %error,
+                        "cannot read or make the key that says who asks, so apps are told nobody"
+                    );
                 }
             }
         }
