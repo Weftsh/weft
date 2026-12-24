@@ -130,7 +130,7 @@ fn a_team_that_pays_as_its_deploy_is_held_back_has_it_built() {
     let builds = team.builds_of(gate);
     let handed = ["srv_a", "srv_b"].into_iter().find_map(|server| {
         let server = ServerId::parse(server).unwrap();
-        block_on(builds.claim_for(&server, &team.world.team, true, &team.ids(), true)).unwrap().job
+        block_on(builds.claim_for(&server, &team.world.team, true, &team.projects(), true)).unwrap().job
     });
     assert_eq!(handed.map(|job| job.kind.revision().clone()), Some(second.clone()));
     assert_eq!(team.status(&blog, &second), (RevisionStatus::Building, None));
@@ -238,7 +238,8 @@ fn a_deploy_held_back_by_a_claim_that_fails_is_handed_out_to_be_told_of() {
     team.deploys(&blog, "feature/login");
     let server = ServerId::parse("srv_a").unwrap();
     let claim = team.builds_of(Falters::default());
-    let failed = block_on(claim.claim_for(&server, &team.world.team, true, &team.ids(), true)).unwrap_err();
+    let failed =
+        block_on(claim.claim_for(&server, &team.world.team, true, &team.projects(), true)).unwrap_err();
     assert!(matches!(failed, BuildError::Deploy(_)), "{failed:?}");
     assert_eq!(block_on(team.builds().expire()).unwrap(), Ended::default(), "another may be telling them");
     team.world.clock.advance(UNTOLD_AFTER);

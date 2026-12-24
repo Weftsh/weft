@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use weft_adapter_fakes::{CannedProbe, ManualClock, MemoryWebhookPoster};
 use weft_application::BuildPolicy;
 use weft_domain::{
-    AgentReport, ProjectId, ServerHygiene, ServerId, ServerLabel, TeamId, Timestamp, UnattendedStanding,
+    AgentReport, ServerHygiene, ServerId, ServerLabel, TeamId, Timestamp, UnattendedStanding,
     WebhookEventType,
 };
 use weft_ports::{Clock, DeploymentStore, HygieneStore, ServerStore};
@@ -159,7 +159,6 @@ async fn a_deploy_whose_prebuild_fails_is_told_failed() {
         state.servers.label(&team, &server, ServerLabel::parse_set(labels).unwrap()).await.unwrap();
     }
     let projects = state.projects().list(&team).await.unwrap();
-    let projects: Vec<ProjectId> = projects.into_iter().map(|project| project.id).collect();
     let asks = |id: &str| {
         let (state, team, server) = (state.clone(), team.clone(), ServerId::parse(id).unwrap());
         let projects = projects.clone();
