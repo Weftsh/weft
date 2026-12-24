@@ -52,6 +52,8 @@ fn takes_the_tests_of_the_files_the_change_adds_or_edits_and_no_others() {
     let root = std::env::temp_dir().join(format!("weft-xtask-shake-{}", std::process::id()));
     drop(std::fs::remove_dir_all(&root));
     std::fs::create_dir_all(root.join("one/src")).unwrap();
+    // A Mac's temporary directory is a link, and cargo says where the packages are without it.
+    let root = root.canonicalize().unwrap();
     let write = |file: &str, text: &str| std::fs::write(root.join(file), text).unwrap();
     let git = |args: &str| {
         let who = ["-c", "user.name=a", "-c", "user.email=a@example.com", "-c", "commit.gpgsign=false"];
