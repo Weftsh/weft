@@ -1,4 +1,5 @@
-//! The scenarios a change adds or edits, one a line, so that they can be run without the rest of their file.
+//! The scenarios a change adds or edits, one a line, so that they can be run without the rest of their file, and after
+//! them some that use a step it changes (`scenario_steps.rs`).
 //!
 //! A scenario is compared with those its file had before, by all that decides how it runs: its own lines, its
 //! `Background`s and the tags above it. So one that only moved down its file is not named, nor one whose neighbour
@@ -9,6 +10,7 @@ use std::process::Command;
 
 use crate::Result;
 use crate::affected::changed_files;
+use crate::scenario_steps;
 
 const FEATURES: &str = "specs/features/";
 /// Where the tags stand whose scenarios a script carries out.
@@ -16,7 +18,7 @@ const SCRIPTED: &str = "crates/features/src/scripted.rs";
 
 /// A scenario, or one row of an outline's `Examples`.
 #[derive(Debug)]
-struct Scenario {
+pub(crate) struct Scenario {
     /// The line of `Scenario:`, or of the row.
     line: usize,
     name: String,
@@ -24,14 +26,25 @@ struct Scenario {
     tags: Vec<String>,
     /// All that decides how it runs.
     is: Vec<String>,
+    /// Those of its `Background`s first.
+    pub(crate) steps: Vec<Step>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Step {
+    /// `given`, `when` or `then`: an `And` is what the step before it is.
+    pub(crate) kind: &'static str,
+    pub(crate) text: String,
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]
 struct Since {
-    /// Those `weft-features` or the dashboard's tests run.
+    /// Those `weft-features` or the dashboard's tests run, and then what steps add to them.
     run: Vec<String>,
     /// The others, each with what does run it.
     elsewhere: Vec<String>,
+    /// What is not run for the steps it changes.
+    unrun: Vec<String>,
 }
 
 pub(crate) fn run(root: &Path, base: &str) -> Result {
@@ -39,9 +52,13 @@ pub(crate) fn run(root: &Path, base: &str) -> Result {
     for named in &since.elsewhere {
         eprintln!("left out: {named}");
     }
+    for said in &since.unrun {
+        eprintln!("{said}");
+    }
     if since.run.is_empty() {
         eprintln!(
-            "no scenario that weft-features or the dashboard's tests run was added or edited since {base}"
+            "no scenario that weft-features or the dashboard's tests run was added or edited since {base}, or uses a \
+             step that was"
         );
     }
     for named in &since.run {
@@ -70,18 +87,43 @@ fn since(root: &Path, base: &str) -> Result<Since> {
         let before = git(root, &["show", &format!("{began}:{file}")])?.unwrap_or_default();
         let after = std::fs::read_to_string(path).map_err(|why| format!("{file}: {why}"))?;
         for scenario in touched(&before, &after) {
-            let named = format!("{file}:{} {}", scenario.line, scenario.name);
+            let named = scenario.named(file);
             match elsewhere(file, &scenario.tags, &scripts) {
                 Some(how) => since.elsewhere.push(format!("{named}: {how}")),
                 None => since.run.push(named),
             }
         }
     }
+    let steps = scenario_steps::since(root, began, &files, &since.run)?;
+    since.run.extend(steps.run);
+    since.unrun = steps.unrun;
     Ok(since)
 }
 
+impl Scenario {
+    fn named(&self, file: &str) -> String {
+        format!("{file}:{} {}", self.line, self.name)
+    }
+}
+
+/// Every scenario that `weft-features` or the dashboard's tests run, as it is named, by file and line.
+pub(crate) fn all_run(root: &Path) -> Result<Vec<(String, Scenario)>> {
+    let scripts = scripts(root)?;
+    let mut all = Vec::new();
+    let mut files = crate::scan::repo_files(root)?;
+    files.retain(|file| is_feature(file) && root.join(file).exists());
+    files.sort();
+    for file in files {
+        let text = std::fs::read_to_string(root.join(&file)).map_err(|why| format!("{file}: {why}"))?;
+        let mut scenarios = read(&text);
+        scenarios.retain(|scenario| elsewhere(&file, &scenario.tags, &scripts).is_none());
+        all.extend(scenarios.into_iter().map(|scenario| (scenario.named(&file), scenario)));
+    }
+    Ok(all)
+}
+
 /// What git prints, or nothing when it has no such commit or file.
-fn git(root: &Path, args: &[&str]) -> Result<Option<String>> {
+pub(crate) fn git(root: &Path, args: &[&str]) -> Result<Option<String>> {
     let output = Command::new("git").args(args).current_dir(root).output()?;
     Ok(output.status.success().then(|| String::from_utf8_lossy(&output.stdout).into_owned()))
 }
@@ -136,6 +178,7 @@ struct Part<'a> {
     lines: Vec<&'a str>,
     header: Option<&'a str>,
     rows: Vec<(usize, &'a str)>,
+    steps: Vec<Step>,
 }
 
 impl Part<'_> {
@@ -164,11 +207,24 @@ fn parts(text: &str) -> Vec<Part<'_>> {
             let tags = tags.map(str::to_owned).collect();
             let mut lines = std::mem::take(&mut above);
             lines.push(raw);
-            parts.push(Part { kind, line, name, tags, lines, header: None, rows: Vec::new() });
+            parts.push(Part {
+                kind,
+                line,
+                name,
+                tags,
+                lines,
+                header: None,
+                rows: Vec::new(),
+                steps: Vec::new(),
+            });
             continue;
         }
         let Some(part) = parts.last_mut() else { continue };
         part.lines.append(&mut above);
+        if quotes.is_none() && matches!(part.kind, Kind::Background | Kind::Scenario) {
+            let before = part.steps.last().map_or("given", |step| step.kind);
+            part.steps.extend(step(said, before));
+        }
         match quotes {
             Some(open) if said.starts_with(open) => quotes = None,
             Some(_) => {}
@@ -189,11 +245,26 @@ fn parts(text: &str) -> Vec<Part<'_>> {
     parts
 }
 
+/// The step that the line `said` is, if it is one.
+fn step(said: &str, before: &'static str) -> Option<Step> {
+    let words = [
+        ("Given ", "given"),
+        ("When ", "when"),
+        ("Then ", "then"),
+        ("And ", before),
+        ("But ", before),
+        ("* ", before),
+    ];
+    let (kind, text) = words.iter().find_map(|(word, kind)| Some((*kind, said.strip_prefix(word)?)))?;
+    Some(Step { kind, text: text.trim().to_owned() })
+}
+
 /// What a scenario has from the feature or the rule it stands in.
 #[derive(Debug, Clone, Default)]
 struct Around {
     tags: Vec<String>,
     background: String,
+    steps: Vec<Step>,
 }
 
 fn read(text: &str) -> Vec<Scenario> {
@@ -203,8 +274,11 @@ fn read(text: &str) -> Vec<Scenario> {
     while let Some(part) = parts.next() {
         match part.kind {
             Kind::Feature => feature.tags = part.tags,
-            Kind::Rule => rule = Some(Around { tags: part.tags, background: String::new() }),
-            Kind::Background => rule.as_mut().unwrap_or(&mut feature).background = part.text(),
+            Kind::Rule => rule = Some(Around { tags: part.tags, ..Around::default() }),
+            Kind::Background => {
+                let around = rule.as_mut().unwrap_or(&mut feature);
+                (around.background, around.steps) = (part.text(), part.steps);
+            }
             Kind::Examples => {}
             Kind::Scenario => {
                 let mut examples = Vec::new();
@@ -226,19 +300,34 @@ fn expand(part: &Part<'_>, examples: &[Part<'_>], around: &[&Around]) -> Vec<Sce
     is.extend(examples.iter().map(Part::text));
     let tags: Vec<String> =
         around.iter().flat_map(|around| &around.tags).chain(&part.tags).cloned().collect();
+    let steps = |filled: &dyn Fn(&str) -> String| {
+        let own = part.steps.iter().map(|step| Step { kind: step.kind, text: filled(&step.text) });
+        around.iter().flat_map(|around| around.steps.clone()).chain(own).collect()
+    };
     if examples.is_empty() {
-        return vec![Scenario { line: part.line, name: part.name.to_owned(), tags, is }];
+        let steps = steps(&str::to_owned);
+        return vec![Scenario { line: part.line, name: part.name.to_owned(), tags, is, steps }];
     }
     let mut scenarios = Vec::new();
     for (at, table) in examples.iter().enumerate() {
         let header = cells(table.header.unwrap_or_default());
         for (line, row) in &table.rows {
-            let name = header.iter().zip(cells(row)).fold(part.name.to_owned(), |name, (column, cell)| {
-                name.replace(&format!("<{column}>"), &cell)
-            });
+            let cells = cells(row);
+            let filled = |text: &str| {
+                header
+                    .iter()
+                    .zip(&cells)
+                    .fold(text.to_owned(), |text, (column, cell)| text.replace(&format!("<{column}>"), cell))
+            };
             let tags = tags.iter().chain(&table.tags).cloned().collect();
             let is = is.iter().cloned().chain([at.to_string(), (*row).to_owned()]).collect();
-            scenarios.push(Scenario { line: *line, name, tags, is });
+            scenarios.push(Scenario {
+                line: *line,
+                name: filled(part.name),
+                tags,
+                is,
+                steps: steps(&filled),
+            });
         }
     }
     scenarios

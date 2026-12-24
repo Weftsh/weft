@@ -104,9 +104,13 @@ fn tests_xtask_for_the_code_the_walk_reads() {
 /// and failed the next change that did.
 #[test]
 fn tests_xtask_for_the_code_of_the_scenarios_runner_that_it_reads() {
-    for file in
-        ["crates/features/src/lib.rs", "crates/features/src/part.rs", "crates/features/src/scripted.rs"]
-    {
+    for file in [
+        "crates/features/src/lib.rs",
+        "crates/features/src/part.rs",
+        "crates/features/src/scripted.rs",
+        "crates/features/src/steps/apps.rs",
+        "web/dashboard/tests/steps/deployments.ts",
+    ] {
         let plan = plan_for(&files(&[file]), &workspace());
         assert!(matches!(&plan.rust, Scope::Packages(tested) if tested.contains("xtask")), "{file}");
     }
