@@ -8,7 +8,7 @@ use std::pin::Pin;
 use std::sync::Arc;
 
 use weft_adapter_crypto::HmacSha256;
-use weft_application::{Billing, Passed, PlanError, Rereads};
+use weft_application::{Billing, Passed, PlanError, PlanMoved, Rereads};
 use weft_domain::{Activity, NeedsPlan, PriceTiers, Project, ServerCap, TeamId};
 use weft_ports::{
     ActivityStore, BalanceCredit, BillingError, BillingEvents, BillingProvider, CheckoutSession, Clock,
@@ -339,6 +339,16 @@ impl<S: Stores> AppState<S> {
         };
         self.activity.record(entry).await.map_err(|e| PlanError::Unavailable(e.to_string()))?;
         Ok(Some(why))
+    }
+
+    /// `plan_started` or `plan_lapsed` for `team`, when its plan moved to one (decision 0087).
+    pub(crate) fn capture_plan(&self, team: &TeamId, moved: Option<PlanMoved>) {
+        let event = match moved {
+            Some(PlanMoved::Started) => "plan_started",
+            Some(PlanMoved::Lapsed) => "plan_lapsed",
+            Some(PlanMoved::Declined) | None => return,
+        };
+        self.capture_with_price(team, event);
     }
 }
 

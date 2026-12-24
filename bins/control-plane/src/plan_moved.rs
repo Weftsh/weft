@@ -3,21 +3,16 @@
 
 use std::collections::BTreeMap;
 
-use weft_application::{PlanError, PlanMoved};
+use weft_application::PlanError;
 use weft_domain::billing::{PriceTiers, monthly};
 use weft_domain::{TeamBilling, TeamId, Timestamp, running};
 
 use crate::state::{AppState, Stores};
 
 impl<S: Stores> AppState<S> {
-    /// `plan_started` or `plan_lapsed` for `team`, when its plan moved to one. What it carries is read on the side, so
-    /// that nobody who pays, and nothing of Stripe's, waits for it or fails with it.
-    pub(crate) fn capture_plan(&self, team: &TeamId, moved: Option<PlanMoved>) {
-        let event = match moved {
-            Some(PlanMoved::Started) => "plan_started",
-            Some(PlanMoved::Lapsed) => "plan_lapsed",
-            Some(PlanMoved::Declined) | None => return,
-        };
+    /// Sends `event` for `team` with what its plan costs. That is read on the side, so that nobody who pays, and nothing
+    /// of Stripe's, waits for it or fails with it.
+    pub(crate) fn capture_with_price(&self, team: &TeamId, event: &'static str) {
         if self.analytics.is_none() {
             return;
         }
