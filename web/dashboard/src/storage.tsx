@@ -67,8 +67,13 @@ export function Storage({ read, onChanged }: { read: Read<StorageStatus>; onChan
             <dd className="min-w-0 break-all font-mono">
               {bucket.endpoint} <span className="text-muted-foreground">{bucket.region}</span>
             </dd>
-            <dt className="text-muted-foreground">Access key</dt>
-            <dd className="min-w-0 break-all font-mono">{bucket.access_key_id}</dd>
+            {/* Left out of what a browser keeps between visits (decision 0263): there once the bucket is read anew. */}
+            {bucket.access_key_id ? (
+              <>
+                <dt className="text-muted-foreground">Access key</dt>
+                <dd className="min-w-0 break-all font-mono">{bucket.access_key_id}</dd>
+              </>
+            ) : null}
           </dl>
           <Confirm
             verb="Disconnect"

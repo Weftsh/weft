@@ -12,7 +12,7 @@ import { Button, Command, Notice, TextField, Words } from "@weft/ui";
 import { useState, type FormEvent } from "react";
 
 import { install, useInstall } from "./installs.ts";
-import { keyAfterInstall } from "./server-words.ts";
+import { keyAfterInstall } from "./key-words.ts";
 
 /** What installing did, in the CLI's words, with what it ran. */
 export function Installed({ installed }: { installed: ServerInstalled }) {

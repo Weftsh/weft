@@ -5,6 +5,7 @@ import { expect, type Page, type Route } from "@playwright/test";
 import { createBdd } from "playwright-bdd";
 
 import { projectHref, type Tab, TABS } from "../../src/links.ts";
+import { ENTRY } from "../../src/kept-draw.ts";
 import { GOOD_SHIFT, layoutShift } from "../layout-shift.ts";
 import { test } from "./fixtures.ts";
 import { holdBack, letCome, openComing } from "./slow-reads.ts";
@@ -83,8 +84,14 @@ function noneJumped(shifts: Readonly<Record<string, number>>): void {
   expect(jumped, `the tabs that jump, of ${JSON.stringify(shifts)}`).toEqual([]);
 }
 
+/** Has every page be one this browser has never seen: what it kept of the answers is gone before the page's own code
+ * runs, so the page waits for each of them. */
+const neverSeen = (page: Page) =>
+  page.addInitScript((entry) => location.protocol === "about:" || localStorage.removeItem(entry), ENTRY);
+
 // Each tab by its address, as a link or a reload opens it; every one measured, so a failure names all that jump.
 Then("no tab of {string} jumps when the project comes late", async ({ page }, name: string) => {
+  await neverSeen(page);
   const shifts: Record<string, number> = {};
   for (const { id } of TABS) {
     await holdBack(page, "project");
@@ -103,6 +110,7 @@ Then(
   "no tab of {string} jumps when its code and answers come one by one after the project, the {word} first",
   async ({ page }, name: string, first: string) => {
     if (first !== "code" && first !== "answers") throw new Error(`"${first}" is neither code nor answers`);
+    await neverSeen(page);
     const shifts: Record<string, number> = {};
     for (const { id } of TABS) {
       await comeOneByOne(page, { name, tab: id, first });

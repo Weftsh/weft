@@ -8,7 +8,7 @@ import { call, type EnvVar, type Project } from "@weft/sdk";
 import { Badge, Button, Confirm } from "@weft/ui";
 import { useState } from "react";
 
-import { SetVariable } from "./set-variable.tsx";
+import { EditVariable } from "./set-variable.tsx";
 import { appliesIn, awaitsDeploy } from "./variable-words.ts";
 import { ago, at } from "./when.ts";
 
@@ -34,13 +34,9 @@ export function VariableRow({
   if (editing) {
     return (
       <li className="px-4 py-3">
-        <SetVariable
+        <EditVariable
           name={project}
-          draft={{
-            key: variable.name,
-            environments: variable.environments,
-            editing: true,
-          }}
+          draft={{ key: variable.name, environments: variable.environments }}
           onSet={onChanged}
           onCancel={() => setEditing(false)}
         />

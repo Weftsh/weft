@@ -11,8 +11,9 @@ import type { Project, WhoAmI } from "@weft/sdk";
 import { Badge, Button, Card, Notice, Words } from "@weft/ui";
 import { useEffect, useState } from "react";
 
+import { browserStorage } from "./browser-storage.ts";
 import { FirstRunCard, WorthNextCard } from "./first-run-card.tsx";
-import { browserStorage, firstRunOf, showFirstRun, showWorthNext } from "./first-run.ts";
+import { firstRunOf, showFirstRun, showWorthNext } from "./first-run.ts";
 import { deletedWords, tabStorage, takeDeleted } from "./just-deleted.ts";
 import { MARKETPLACE_HREF, NETWORKS_HREF, projectHref } from "./links.ts";
 import { later, useCodeOf } from "./later.tsx";

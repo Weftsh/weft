@@ -8,6 +8,7 @@ import { call, type Server } from "@weft/sdk";
 import { Button, CheckboxField, Notice } from "@weft/ui";
 import { useState, type FormEvent } from "react";
 
+import { startsFrom } from "./current.tsx";
 import { asApiError } from "./use-operation.ts";
 
 const KINDS = [
@@ -22,7 +23,7 @@ function described(labels: readonly string[]): string {
   return words.length > 1 ? `${words.slice(0, -1).join(", ")} and ${words.at(-1) ?? ""}` : (words[0] ?? "");
 }
 
-export function Takes({ server, onSaved }: { server: Server; onSaved: () => void }) {
+function TakesForm({ server, onSaved }: { server: Server; onSaved: () => void }) {
   const [error, setError] = useState<string>();
   const [saved, setSaved] = useState<string>();
 
@@ -68,3 +69,5 @@ export function Takes({ server, onSaved }: { server: Server; onSaved: () => void
     </form>
   );
 }
+
+export const Takes = startsFrom("servers.list", TakesForm);
