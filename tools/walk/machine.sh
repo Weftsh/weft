@@ -1,8 +1,9 @@
 #!/bin/bash
 # machine.sh start <folder> | in <folder> <command>... | stop <folder>: a server to install Weft on, made of this one. Its
 # files are this machine's as they are, and what it writes stays in <folder>; its processes and its network are its own
-# (10.91.7.2, this machine 10.91.7.1 to it), so a firewall loaded there closes nothing here. systemd is
-# tools/e2e/systemctl, put first on its PATH. Takes root, iproute2 and util-linux.
+# (10.91.7.2, this machine 10.91.7.1 to it), so a firewall loaded there closes nothing here. Its apt asks the proxies
+# machine.mjs has at 10.91.7.1 in a walk, and is refused at once when there is none. systemd is tools/e2e/systemctl, put
+# first on its PATH. Takes root, iproute2 and util-linux.
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 what=$1 at=$2; shift 2
@@ -47,6 +48,11 @@ case "$what" in
       if [ ! -e /proc/net/if_inet6 ]; then
         cp "$3/pasta" "$root/media/pasta" && cp "$4/pasta.sh" "$root/usr/bin/pasta" && chmod 0755 "$root/media/pasta" "$root/usr/bin/pasta"
       fi
+      # That network has no way to the internet, and what sshd opens there has no http_proxy: apt would try each address
+      # for minutes. The ports are those of machine.mjs: 3128 for http, and for https the one of HTTPS_PROXY.
+      way=${HTTPS_PROXY:-http://10.91.7.1:3128}
+      mkdir -p "$root/etc/apt/apt.conf.d"
+      printf "Acquire::%s::Proxy \"%s\";\n" http http://10.91.7.1:3128 https "${way/127.0.0.1/10.91.7.1}" > "$root/etc/apt/apt.conf.d/zz-walk"
       echo ready > "$1/up"
       cd "$root" && mkdir -p mnt && pivot_root . mnt && umount -l /mnt
       # Its first program: a shell, which takes leave of whatever ends there.
