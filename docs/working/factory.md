@@ -13,7 +13,7 @@ the board comes here, not even a link.
 | --- | --- | --- |
 | A session a person started, with a change to land | Build it, open the pull request, get CI green | It is out of draft and you added `needs-qa`. The factory has it from there |
 | A session on a pull request the factory has | Leave its branch alone. To take it back, make it a draft and take its label off first | It is ready again, with `needs-qa` |
-| An agent of the factory | The one row with your name below, and nothing from another row | You put on the next label, as the very last thing you do |
+| An agent of the factory | The one row with your name below, and nothing from another row | You put on the next label, as the very last thing you do. Only the reviewer beside QA puts on none: it is done with its verdict |
 | Somebody with a bug or a wish | Open an issue here, with what you saw and what you expected | It is open. A team member's goes to the issue checker within the hour, anyone else's waits for the maintainer |
 | The maintainer | Drop PRDs, pick the designs of a new PRD, answer `needs-lundin` | See "What the maintainer does" |
 
@@ -66,9 +66,9 @@ opened a pull request, and `review-maxed` that three reviews ended in BLOCK.
 | Design explorer | `needs-design` | Three designs of a screen, at 1280 and 375 pixels, on one private Claude whiteboard for each issue. For an issue here it picks one, comments it under "Design" with the whiteboard's link, and sets `agent-ready` | Picks for a new PRD, or copies anybody's code or pictures |
 | Issue checker | `needs-check` | Sees that an issue is true, still needed, small, and has a "Done when" that can be tested. Sends a new screen without a design to the design explorer | Builds it |
 | Coordinator | every merge, a pull request to `main` that is opened or leaves draft, and every hour as the backstop | Runs a script that gives each issue and pull request its next label | Judges the work |
-| Builder | `building` | One issue, one small pull request, green, then `needs-qa` | Builds what the issue does not ask |
+| Builder | `building` | One issue, one small pull request, green, then `needs-qa`. An issue whose screen needs a design and has none goes to the design explorer in place of being built | Builds what the issue does not ask |
 | QA tester | `needs-qa` | Uses the change by hand on the real programs, with Stripe's test mode for billing. Looks for overlap with the other open pull requests. Its pictures are on one private Claude page for each pull request, "Pictures #N", which the verdict links. Writes `TEST VERDICT: PASS` or `BLOCK` | Reviews code, or puts pictures in the repository |
-| Reviewer | `needs-qa`, `needs-review` | Reads the diff by `REVIEW.md`, with its design review for whatever has something to look at. Looks for overlap with the other open pull requests, and judges whether a changed rule or check makes sense in the long run. Writes `VERDICT: PASS` or `BLOCK` | Changes code |
+| Reviewer | `needs-qa`, `needs-review` | Reads the diff by `REVIEW.md`, with its design review for whatever has something to look at. Looks for overlap with the other open pull requests, and judges whether a changed rule or check makes sense in the long run. Writes `VERDICT: PASS` or `BLOCK` | Changes code, or a label when it runs beside QA: there QA puts on the next one |
 | Fixer | `needs-fix` | Conflicts, failed CI, findings: a test that fails first, then the fix, one push | Loosens a test or a check |
 | Merger | `review-pass` | Holds the pull request until it is merged: merges `main` in, resolves conflicts, gets CI green, and merges by a script that looks again at everything. Gives it back only when the code itself has to change | Overrules the script |
 | Deploy watcher | every merge | Watches production for 15 minutes. If it got worse, opens the revert | Merges it |
@@ -144,7 +144,8 @@ at all, or you: `gh api -X POST repos/Weftsh/weft/actions/workflows/factory-rest
 - **`Blocked by #N`**, on a line of its own, makes an issue wait until that one is closed. It is only for what cannot be
   built or tested without the other: no chains, and no pull request on top of another.
 - **No collisions**: the builder, PostHog fixes and the gardener open no pull request in files that an open one changes.
-- **A screen has a design first** when an issue adds one or changes much of one. A repair, a speed-up, a changed word, or
+- **A screen has a design first** when an issue adds one or changes much of one. The issue checker, or the builder when it
+  comes that far, gives an issue without one `needs-design`. A repair, a speed-up, a changed word, or
   one more line, field or button on a screen that exists needs none, and `urgent` does not wait for one. Other sites and
   component libraries may give ideas. Weft's own rules decide: `@weft/ui`, and "Design review" in `REVIEW.md`.
 - **A release starts every four hours** when something merged since the last one. The watch of the release before does not
