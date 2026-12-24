@@ -33,13 +33,18 @@ type Runner = Box<dyn CommandRunner + Send + Sync>;
 pub(crate) fn chosen(config: &Config) -> std::io::Result<(Box<dyn Runtime + Send + Sync>, Runner, bool)> {
     let mut runtime = pick(config)?;
     runtime.chosen = crate::split_runtime::split(config, runtime.chosen)?;
-    match runtime.snapshots() {
-        Ok(()) => eprintln!("frozen apps are snapshotted with CRIU, and woken where they were"),
-        Err(why) => eprintln!("frozen apps are stopped, and started afresh when woken: {why}"),
-    }
+    say_freezes(runtime.snapshots());
     let contained = runtime.contained();
     let runner = if contained { builds(config, &runtime.engine)? } else { plain(&runtime.why_plain) };
     Ok((runtime.chosen, runner, contained))
+}
+
+/// Says whether a frozen app is snapshotted, and why not (decision 0052).
+pub(crate) fn say_freezes(snapshots: Result<(), String>) {
+    match snapshots {
+        Ok(()) => tracing::info!("frozen apps are snapshotted with CRIU, and woken where they were"),
+        Err(why) => tracing::warn!(error = why, "frozen apps are stopped, and started afresh when woken"),
+    }
 }
 
 /// The image previews' screenshots are taken with (decision 0084), where this server can take them: Chrome runs in a
@@ -50,11 +55,11 @@ pub(crate) fn screenshots(image: Option<String>, contained: bool, buildah: bool)
         Some(_) if !contained => "Chrome runs in a container, and commands here run as plain processes",
         Some(_) if !buildah => "Chrome's image is built with buildah, which is not installed",
         Some(image) => {
-            eprintln!("previews are smoke-tested with a screenshot, by Chrome from {image}");
+            tracing::info!(image, "previews are smoke-tested with a screenshot, by Chrome");
             return Some(image);
         }
     };
-    eprintln!("previews are smoke-tested without a screenshot: {why}");
+    tracing::warn!(error = why, "previews are smoke-tested without a screenshot");
     None
 }
 
@@ -66,11 +71,11 @@ pub(crate) fn systems(image: Option<String>, contained: bool, buildah: bool) -> 
         Some(_) if !contained => "they build in a container, and commands here run as plain processes",
         Some(_) if !buildah => "their system is built with buildah, which is not installed",
         Some(image) => {
-            eprintln!("Jekyll and Middleman sites build on Ruby's system, from {image}");
+            tracing::info!(image, "Jekyll and Middleman sites build on Ruby's system");
             return Some(image);
         }
     };
-    eprintln!("Jekyll and Middleman sites cannot build here: {why}");
+    tracing::warn!(error = why, "Jekyll and Middleman sites cannot build here");
     None
 }
 
@@ -93,20 +98,12 @@ fn builds(config: &Config, engine: &Engine) -> std::io::Result<Runner> {
         });
     match made {
         Ok(runner) => {
-            match runner.limits() {
-                Ok(()) => eprintln!("builds run in {}, each command held to its limits", containers(engine)),
-                Err(why) => eprintln!("{}", unlimited("builds", engine, &why)),
-            }
+            say_builds_run_in(engine, runner.limits());
             Ok(Box::new(runner))
         }
         Err(error) if config.runtime == RuntimeChoice::Either => Ok(plain(&error.to_string())),
         Err(error) => Err(std::io::Error::new(error.kind(), format!("{}: {error}", setting(config)))),
     }
-}
-
-/// What a person is told apps and builds run in.
-fn containers(engine: &Engine) -> String {
-    if engine.gvisor() { format!("containers under {}", engine.describe()) } else { "containers".to_owned() }
 }
 
 /// The setting that promised containers, for an error that says it cannot keep the promise.
@@ -119,26 +116,46 @@ fn setting(config: &Config) -> &'static str {
 pub(crate) fn images(data: &Path) -> Option<Box<dyn ImageBuilder>> {
     let buildah = Buildah::new(data);
     if buildah.available() {
-        eprintln!("Dockerfiles are built with buildah");
+        tracing::info!("Dockerfiles are built with buildah");
         buildah.stop_leftovers();
         Some(Box::new(buildah))
     } else {
-        eprintln!("Dockerfiles cannot be built here: buildah is not installed (Weft's install puts it in)");
+        tracing::warn!(
+            "Dockerfiles cannot be built here: buildah is not installed (Weft's install puts it in)"
+        );
         None
     }
 }
 
-/// What says that `what` run in containers held to no limits, and why: the agent is not root, and was handed no
-/// cgroup to hold them in (decision 0078).
-fn unlimited(what: &str, engine: &Engine, why: &str) -> String {
-    format!(
-        "{what} run in {}, isolated but held to no limits: the agent is not root, and {why}",
-        containers(engine)
-    )
+/// Says that apps run in `engine`'s containers, held to `limits` or, where the agent is not root and was handed no
+/// cgroup to hold them in (decision 0078), to none, and why.
+fn say_apps_run_in(engine: &Engine, limits: Result<(), String>) {
+    let engine = engine.describe();
+    match limits {
+        Ok(()) => tracing::info!(engine, "apps run in containers, each held to its limits"),
+        Err(why) => tracing::warn!(
+            engine,
+            error = why,
+            "apps run in containers, isolated but held to no limits: the agent is not root"
+        ),
+    }
+}
+
+/// As [`say_apps_run_in`], of builds' commands.
+fn say_builds_run_in(engine: &Engine, limits: Result<(), String>) {
+    let engine = engine.describe();
+    match limits {
+        Ok(()) => tracing::info!(engine, "builds run in containers, each command held to its limits"),
+        Err(why) => tracing::warn!(
+            engine,
+            error = why,
+            "builds run in containers, isolated but held to no limits: the agent is not root"
+        ),
+    }
 }
 
 fn plain(why: &str) -> Runner {
-    eprintln!("builds run as plain processes of the agent's user, isolated from nothing: {why}");
+    tracing::warn!(error = why, "builds run as plain processes of the agent's user, isolated from nothing");
     Box::new(ShellRunner)
 }
 
@@ -166,7 +183,7 @@ fn pick(config: &Config) -> std::io::Result<Picked> {
     let gvisor = config.data_dir.join("gvisor");
     let gvisor_engine = Engine::Gvisor { platform: config.gvisor_platform.clone() };
     if config.runtime == RuntimeChoice::Processes {
-        eprintln!("apps run as plain processes of the agent's user (WEFT_RUNTIME=processes)");
+        tracing::info!("apps run as plain processes of the agent's user (WEFT_RUNTIME=processes)");
         retire_containers(&runc, Engine::Runc);
         retire_containers(&gvisor, gvisor_engine);
         let chosen = Box::new(ProcessRuntime::new(processes)?);
@@ -188,10 +205,7 @@ fn pick(config: &Config) -> std::io::Result<Picked> {
         match made {
             Ok(runtime) => {
                 let engine = runtime.engine().clone();
-                match runtime.limits() {
-                    Ok(()) => eprintln!("apps run in {}, each held to its limits", containers(&engine)),
-                    Err(why) => eprintln!("{}", unlimited("apps", &engine, &why)),
-                }
+                say_apps_run_in(&engine, runtime.limits());
                 retire(&processes)?;
                 match engine.gvisor() {
                     true => retire_containers(&runc, Engine::Runc),
@@ -200,9 +214,10 @@ fn pick(config: &Config) -> std::io::Result<Picked> {
                 return Ok(Picked { chosen: Box::new(runtime), why_plain: String::new(), engine });
             }
             Err(error) if waiting_for_pasta(&error) && started.elapsed() < PASTA_WAIT => {
-                eprintln!(
-                    "waiting for pasta / weft-runtime before starting apps ({:.0}s left): {error}",
-                    (PASTA_WAIT - started.elapsed()).as_secs_f32()
+                tracing::warn!(
+                    seconds_left = PASTA_WAIT.saturating_sub(started.elapsed()).as_secs(),
+                    %error,
+                    "waiting for pasta / weft-runtime before starting apps"
                 );
                 std::thread::sleep(Duration::from_millis(500));
             }
@@ -232,7 +247,7 @@ fn either_plain_or_refuse(
              weft-runtime first: {error} (decision 0207)"
         )));
     }
-    eprintln!("apps run as plain processes of the agent's user, isolated from nothing: {error}");
+    tracing::warn!(%error, "apps run as plain processes of the agent's user, isolated from nothing");
     let chosen = Box::new(ProcessRuntime::new(processes)?);
     Ok(Picked { chosen, why_plain: error.to_string(), engine: Engine::Runc })
 }
@@ -286,14 +301,24 @@ fn retire(dir: &Path) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use weft_testkit::TempDir;
+    use weft_testkit::{TempDir, traced};
 
     #[test]
     fn says_gvisor_runs_the_containers_it_cannot_hold_to_limits() {
-        let said = unlimited("apps", &Engine::Gvisor { platform: None }, "it was handed no cgroup");
-        assert!(said.starts_with("apps run in containers under gVisor"), "{said}");
-        let said = unlimited("builds", &Engine::Runc, "it was handed no cgroup");
-        assert!(said.starts_with("builds run in containers, isolated"), "{said}");
+        let none = || Err("it was handed no cgroup".to_owned());
+        let ((), events) = traced(|| {
+            say_apps_run_in(&Engine::Gvisor { platform: None }, none());
+            say_builds_run_in(&Engine::Runc, none());
+        });
+        let [apps, builds] = events.as_slice() else { panic!("a line each: {events:?}") };
+        assert!(apps.message().starts_with("apps run in containers, isolated"), "{apps:?}");
+        assert_eq!(apps.fields.get("engine").map(String::as_str), Some("gVisor (runsc)"));
+        assert!(builds.message().starts_with("builds run in containers, isolated"), "{builds:?}");
+        assert_eq!(builds.fields.get("engine").map(String::as_str), Some("runc"));
+        for event in [apps, builds] {
+            assert_eq!(event.level, "WARN");
+            assert_eq!(event.fields.get("error").map(String::as_str), Some("it was handed no cgroup"));
+        }
     }
 
     #[test]
