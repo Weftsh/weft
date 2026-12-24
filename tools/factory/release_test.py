@@ -167,11 +167,14 @@ class Due(unittest.TestCase):
 
     def ran(self, code, *more, clone=(), red=()):
         """What `due` says, in a clone, when CI passed on all of main but `red`."""
+        self.cloned(clone, red)
+        return self.again(code, *more)
+
+    def cloned(self, clone=(), red=()):
         shutil.rmtree(self.here, ignore_errors=True)
         self.git("clone", "-q", "--no-tags", *clone, f"file://{self.there}", str(self.here))
         commits = [c for c in self.git("rev-list", "main").split() if c not in red]
         self.ci.write_text(json.dumps([{**run_of("CI", event="push", head_sha=c), "id": n} for n, c in enumerate(commits)]))
-        return self.again(code, *more)
 
     def again(self, code, *more):
         before, out = self.checkout(), io.StringIO()

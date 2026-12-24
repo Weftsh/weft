@@ -137,7 +137,7 @@ When("I connect it all the same, leaving those servers", async ({ page }) => {
   await dialog.getByRole("button", { name: "Connect and leave them" }).click();
 });
 
-const account = (page: Page, provider: string) =>
+export const account = (page: Page, provider: string) =>
   page.getByRole("list", { name: "Cloud accounts" }).getByRole("listitem", { name: provider });
 
 Then("hetzner's account says {string}", async ({ page }, words: string) => {

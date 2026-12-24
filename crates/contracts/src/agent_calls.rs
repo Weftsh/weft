@@ -20,7 +20,7 @@ pub struct Calls {
     pub networks: Vec<CallNetwork>,
     /// Every app of the projects in a network, wherever it runs.
     pub apps: Vec<InternalApp>,
-    /// The team's servers those apps run on, each with the address a call from another server reaches its router at
+    /// The team's servers those apps run on, and both ends of a move of one until it is over, each with the address a call from another server reaches its router at
     /// and the key that router must prove itself with; a server whose agent has said neither is left out, and a call
     /// from another server reaches none of its apps.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

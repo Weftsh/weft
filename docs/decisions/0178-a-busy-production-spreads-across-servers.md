@@ -104,6 +104,13 @@ several servers running one app?
   starts, as a wake holds it, and never sent on again. A WebSocket sent on stays on that one connection, and so on that
   server, until it closes: sticky. Load between servers is shared by the names. Each server's router shares its own load
   among its replicas, as before (decision 0035).
+  Changed 24 December 2026: while the home moves (decision 0071), its new server and each spread name each other, and
+  list each other's key, from the booking on, the new one as running nothing until the switch; the old one names the
+  spreads until the move is over. They learned each other at the switch, which each reads at a moment of its own, so one
+  that read it first, or last, sent a visitor to a router that refused it. For the same reason both ends of the move and
+  every spread list a server that still forwards a custom domain of the app from an earlier move, a spread always, as a
+  failover makes it the home with nothing said before; and both ends of an app's move are listed for calls in a private
+  network until it is over (`specs/tla/SpreadMoves.tla`).
 - **Deploys roll server by server.** A new revision goes live once its home has built and started it, as before. Each
   spread's table then names it, and the spread takes the build and starts it. Its old replicas, which its router no
   longer sends anything to, go out of service as the table moves on, as the home's do (`plan_processes`): unpublished,
@@ -182,3 +189,27 @@ it held room on a server and never served. The autoscaler makes none, and spread
 instead. The same is asked again as a spread is made. So the look at a team with no cloud reads whether it has a bucket too.
 A production that is spread already and is then deployed from a folder keeps its spread, which sends requests on to the home
 until the app is quiet.
+
+## Changed 24 December 2026: a spread serves only once its server has the certificates the home has
+
+A spread served as soon as its app ran. Its router had asked for the app's certificates since the spread started, but
+nothing looked at whether they came. With an authority that is slow or refuses, every second or third visitor got a
+refused connection. Now a starting spread serves once its server says that the production's current revision runs there
+and that it lacks no certificate the home has. The names looked at are those that show the live build: the production's
+own name, its custom domains, and the preview name of its branch while that build is the branch's newest. In four cases
+no certificate holds it up, and it serves as soon as the app runs, as before:
+
+1. The home says nothing of certificates, or has none in force for the app: an agent from before decision 0210, or
+   routers that serve no TLS.
+2. The home has been quiet as long as a failover waits. The spread may have to take its place.
+3. The spread's server does not say that it answers a challenge another router sent on to it
+   (`answers_sent_on_challenges`). In edge mode its router may get no certificate until the spread serves, so waiting
+   could last for good.
+4. DNS gives the name other addresses, so its visitors come to neither server. The same goes for a name DNS gives no
+   address, a custom domain whose record was removed, once the spread is two minutes old: a lookup that failed says the
+   same as a name with no record, and the router looks again every 20 seconds.
+
+A server's word keeps 1,000 hosts (decision 0210). One that is full holds no spread up for a name it leaves out.
+A spread that waits holds its room on the server until the autoscaler or a drain ends it, as one whose app never starts
+does. One that serves goes on serving, whatever its server says of a certificate later. `specs/tla/Spreads.tla` says it as
+`ServesCertified` and `CertifiedServes`, and its broken version `uncertified` serves as soon as the app runs.

@@ -3,13 +3,16 @@
 //! route of a production it runs, home or spread, names the app's other serving servers, the home first, with the
 //! revisions each one's agent last said run there, so a router whose own replicas are not up sends a visitor on, once,
 //! to one that runs the routed revision. A starting or leaving spread is named running nothing: no router sends to
-//! it, but each believes the visitors it sends on.
+//! it, but each believes the visitors it sends on. While the home moves (decision 0071), the server it moves to and each
+//! spread name each other from the booking on, that server running nothing before the switch; and the one it leaves names
+//! the spreads until the move is over. One of them may send to another by a table from after a change that the other has
+//! yet to read, or from before one that it has read (`specs/tla/SpreadMoves.tla`).
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use weft_contracts::{HostRoute, RouteEnvironment, RouteMove, RouteServer};
 use weft_domain::{
-    Awake, EnvTarget, Placement, ProjectId, ServerApps, ServerId, ServerRecord, Spread, SpreadPhase,
+    Awake, EnvTarget, Move, Placement, ProjectId, ServerApps, ServerId, ServerRecord, Spread, SpreadPhase,
     Standing, TeamId, Timestamp, failover,
 };
 use weft_ports::{AppStateStore, Clock, SpreadStore};
@@ -24,7 +27,8 @@ use crate::state::{AppState, Stores};
 pub(super) struct SpreadParts {
     /// The home of each production the asking server runs as a spread.
     from: BTreeMap<ProjectId, ServerId>,
-    /// The other servers serving each production the asking server runs that spreads, the home first.
+    /// The other servers serving each production that spreads and that the asking server runs or that moves through it,
+    /// the home first.
     servers: BTreeMap<ProjectId, Vec<RouteServer>>,
 }
 
@@ -46,24 +50,24 @@ pub(super) async fn team_spreads<S: Stores>(
 }
 
 impl SpreadParts {
-    /// What `asking` does in each of `team`'s `spreads` (`team_spreads`) that it runs, with `placements` their homes
-    /// and `records` the team's servers. Nothing for a table no server asks for.
+    /// What `asking` does in each of `team`'s `spreads` (`team_spreads`) that it runs, with `placements` their homes,
+    /// `moving` the team's moves, read after both, and `records` its servers. Nothing for a table no server asks for.
     pub(super) async fn of<S: Stores>(
         state: &AppState<S>,
         team: &TeamId,
         asking: Option<&ServerId>,
         records: &[ServerRecord],
-        (placements, spreads): (&[Placement], &[Spread]),
+        (placements, spreads, moving): (&[Placement], &[Spread], &[Move]),
     ) -> Result<Self, Failure> {
         let Some(asking) = asking else { return Ok(Self::default()) };
-        let homes = touched(asking, placements, spreads);
+        let homes = touched(asking, placements, spreads, moving);
         if homes.is_empty() {
             return Ok(Self::default());
         }
         let now = state.clock.now();
         let since = Timestamp::from_millis(now.as_millis().saturating_sub(FRESH_MS));
         let words = state.app_states.read(team, since).await?;
-        Ok(parted(asking, &homes, spreads, records, &words, now))
+        Ok(parted(asking, &homes, (spreads, moving), records, &words, now))
     }
 
     /// Whether the asking server runs `project`'s `environment` as a spread.
@@ -73,7 +77,8 @@ impl SpreadParts {
 
     /// Marks each of `routes` that serves a spread production's live build here, which its production route names:
     /// with the app's home where the asking server runs it as a spread, and with its other serving servers. A route
-    /// this server forwards on, once the app has moved off it, is left as it is.
+    /// this server forwards on, once the app has moved off it, is of no spread, but names the servers whose visitors it
+    /// still believes.
     pub(super) fn mark(&self, routes: &mut [HostRoute]) {
         if self.from.is_empty() && self.servers.is_empty() {
             return;
@@ -86,38 +91,50 @@ impl SpreadParts {
         for route in routes {
             let forwarded = matches!(route.moving, Some(RouteMove::Forwarding { .. }));
             let Ok(project) = ProjectId::parse(&route.project) else { continue };
-            if forwarded || live.get(&route.project) != Some(&route.revision) {
+            if live.get(&route.project) != Some(&route.revision) {
                 continue;
             }
-            route.spread_from = self.from.get(&project).map(ToString::to_string);
+            route.spread_from = self.from.get(&project).filter(|_| !forwarded).map(ToString::to_string);
             route.servers = self.servers.get(&project).cloned().unwrap_or_default();
         }
     }
 }
 
-/// The homes, among `placements`, of the productions that spread and that `asking` runs: as their home, or as a spread
-/// starting, serving or leaving.
-fn touched<'a>(asking: &ServerId, placements: &'a [Placement], spreads: &[Spread]) -> Vec<&'a Placement> {
-    let runs_here = |project: &ProjectId| {
-        spreads.iter().any(|s| &s.project == project && &s.server == asking && s.phase.runs())
-    };
+/// Whether `asking` runs `project` as a spread, starting, serving or leaving.
+fn spread_on(asking: &ServerId, project: &ProjectId, spreads: &[Spread]) -> bool {
+    spreads.iter().any(|s| &s.project == project && &s.server == asking && s.phase.runs())
+}
+
+/// The homes, among `placements`, of the productions that spread and that `asking` runs, as their home or as a spread,
+/// or that move to it or off it.
+fn touched<'a>(
+    asking: &ServerId,
+    placements: &'a [Placement],
+    spreads: &[Spread],
+    moving: &[Move],
+) -> Vec<&'a Placement> {
+    let moves_here = |home: &Placement| moving.iter().any(|m| m.of(home) && m.touches(asking));
     placements
         .iter()
         .filter(|home| home.environment == EnvTarget::Production)
         .filter(|home| spreads.iter().any(|s| s.project == home.project))
-        .filter(|home| &home.server == asking || runs_here(&home.project))
+        .filter(|home| {
+            &home.server == asking || spread_on(asking, &home.project, spreads) || moves_here(home)
+        })
         .collect()
 }
 
 /// The parts of `asking` in the productions whose `homes` it touches: each spread's home, and each production's other
-/// servers, the home first, then its serving spreads, oldest first, then those starting or leaving, named running
-/// nothing so that no router sends to them, while the router of each believes the visitors they send on. A server
+/// servers, the home first, then its serving spreads, oldest first, then those starting or leaving and the server it
+/// moves to, named running nothing so that no router sends to them, while the router of each believes the visitors they
+/// send on. The two ends of a move name the spreads alone: neither is ever sent a visitor by the other but through the
+/// move, and an authority's challenge would go back and forth (`specs/tla/MovedCertificates.tla`). A server
 /// with no address is left out, as is one quiet as long as a failover waits, as Weft's names leave it out (decision
 /// 0177); a serving server's revisions are those its agent last said run there, by `words`.
 fn parted(
     asking: &ServerId,
     homes: &[&Placement],
-    spreads: &[Spread],
+    (spreads, moving): (&[Spread], &[Move]),
     records: &[ServerRecord],
     words: &[ServerApps],
     now: Timestamp,
@@ -130,7 +147,8 @@ fn parted(
     };
     let mut parts = SpreadParts::default();
     for home in homes {
-        if &home.server != asking {
+        let spread = &home.server != asking && spread_on(asking, &home.project, spreads);
+        if spread {
             parts.from.insert(home.project.clone(), home.server.clone());
         }
         let of_app = |phase: fn(SpreadPhase) -> bool| {
@@ -142,9 +160,13 @@ fn parted(
         // One starting or leaving is named running nothing: never sent to, but believed about what it sends on.
         let sending =
             of_app(|phase| phase.runs() && phase != SpreadPhase::Serving).map(|server| (server, false));
+        // The one it moves to sends on from the switch, which this server may read after it.
+        let coming = moving.iter().filter(|m| m.of(home) && m.to != home.server).map(|m| (&m.to, false));
         let others: Vec<RouteServer> = std::iter::once((&home.server, true))
+            .filter(|_| spread)
             .chain(serving)
             .chain(sending)
+            .chain(coming.filter(|_| spread))
             .filter(|(server, _)| *server != asking)
             .filter_map(|(server, serves)| {
                 let address = reached(server)?;

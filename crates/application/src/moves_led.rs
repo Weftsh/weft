@@ -11,8 +11,8 @@
 use std::time::Duration;
 
 use weft_domain::{
-    Activity, EnvTarget, Move, OurDomains, Project, ServerApps, ServerId, ServerTls, TeamId, Timestamp,
-    app_names, moves::LEAD_DEADLINE, moves::led::lacking,
+    Activity, EnvTarget, Move, OurDomains, Project, RevisionId, ServerApps, ServerId, ServerTls, TeamId,
+    Timestamp, app_names, moves::LEAD_DEADLINE, moves::led::lacking,
 };
 use weft_ports::{
     ActivityStore, Clock, DeploymentStore, DomainStore, MoveStore, ProjectStore, ServerStoreError,
@@ -88,17 +88,36 @@ where
         Ok(led)
     }
 
-    /// The names the app answers on: those Weft gives it, and a production's custom domains.
     async fn names(&self, project: &Project, app: EnvTarget) -> Result<Vec<String>, MoveError> {
-        let revisions = self.deployments.revisions(&project.id).await?;
         let alias = self.deployments.alias(&project.id).await?;
-        let ours = app_names(&project.name, &project.id, alias.current(), &revisions, self.ours);
-        let mut names: Vec<String> = ours.into_iter().filter(|n| n.runs_as == app).map(|n| n.host).collect();
-        if app == EnvTarget::Production {
-            names.extend(self.domains.list(&project.id).await?.iter().map(ToString::to_string));
-        }
-        Ok(names)
+        let stores = (self.deployments, self.domains);
+        let names = names_of(stores, self.ours, project, app, alias.current()).await?;
+        Ok(names.into_iter().map(|(name, _)| name).collect())
     }
+}
+
+/// The names `project`'s `app` answers on, its production at `current`, each with the build it shows: those Weft gives
+/// it, and a production's custom domains.
+pub(crate) async fn names_of<R, D>(
+    (deployments, domains): (&R, &D),
+    ours: OurDomains<'_>,
+    project: &Project,
+    app: EnvTarget,
+    current: Option<&RevisionId>,
+) -> Result<Vec<(String, Option<RevisionId>)>, MoveError>
+where
+    R: DeploymentStore + ?Sized,
+    D: DomainStore + ?Sized,
+{
+    let revisions = deployments.revisions(&project.id).await?;
+    let given = app_names(&project.name, &project.id, current, &revisions, ours);
+    let its = given.into_iter().filter(|name| name.runs_as == app);
+    let mut names: Vec<_> = its.map(|name| (name.host, Some(name.revision))).collect();
+    if app == EnvTarget::Production {
+        let custom = domains.list(&project.id).await?;
+        names.extend(custom.iter().map(|domain| (domain.to_string(), current.cloned())));
+    }
+    Ok(names)
 }
 
 /// Whether `moving`, of an app that answers on `names`, is led now: `None` while it waits, or the names its new server

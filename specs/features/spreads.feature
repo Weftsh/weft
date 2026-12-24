@@ -36,6 +36,18 @@ Feature: A busy production spreads across the team's servers
     When a visitor asks srv_2's router for shop
     Then srv_1 answers the visitor "hello at /", while srv_2 runs no process of shop's
 
+  Scenario: Visitors reach a server a production spreads to only once it has the app's certificates
+    Given srv_1 with 2048 MB and 2 processors runs shop's production, taking spreads
+    And srv_2 with 2048 MB and 2 processors is connected, taking spreads
+    And I ran `weft domains add shop shop.example.com`
+    And srv_1 gets a certificate for shop.example.com
+    When shop's production spreads to srv_2, which runs it and has no certificate for it yet
+    And a minute passes
+    Then shop's visitors are sent to srv_1 alone
+    When srv_2 gets a certificate for shop.example.com
+    Then shop's production is served by srv_1 and srv_2
+    And shop's visitors are sent to srv_1 and srv_2
+
   Scenario: A quiet app's spread leaves, and stops once nothing can still send to it
     Given srv_1 with 2048 MB and 2 processors runs shop's production, taking spreads
     And srv_2 with 2048 MB and 2 processors is connected, taking spreads

@@ -266,13 +266,13 @@ fn reads_the_routers_address_and_port() {
     assert_eq!(quote("it's"), r"'it'\''s'");
 }
 
-/// Runs `screenshot.sh` with `chrome`, a Python program, as Chrome: how it ended, and the picture it left.
-fn drawn_by(chrome: &str) -> (std::process::Output, Option<Vec<u8>>) {
+/// Runs `screenshot.sh`, after `clock`, with `chrome`, a Python program, as Chrome: how it ended, and the picture it left.
+fn drawn_by(clock: &str, chrome: &str) -> (std::process::Output, Option<Vec<u8>>) {
     let folder = TempDir::new("agent-screenshot-draw");
     let (program, shot) = (folder.path().join("chrome.py"), folder.path().join(SHOT));
     std::fs::write(&program, chrome).unwrap();
     let mut bash = std::process::Command::new("bash");
-    bash.args(["-c", DRAW, "chrome"]).arg(&shot).arg("python3").arg(&program);
+    bash.args(["-c", &[clock, DRAW].concat(), "chrome"]).arg(&shot).arg("python3").arg(&program);
     let ended = bash.args(["--headless", "http://x--shop.preview.test/?weft-smoke=1.a"]).output().unwrap();
     (ended, std::fs::read(shot).ok())
 }
@@ -306,20 +306,16 @@ while True:
         if method == "Page.navigate":
             say({"method": "Page.loadEventFired", "params": {"timestamp": 1.0}, "sessionId": "S1"})
         if method == "Page.captureScreenshot":
-            assert not select.select([3], [], [], 0)[0] and loaded, "drawn before it had loaded"
             first = asked.count(method) == 1
-            assert first or page != "stays", "asked once is enough"
-            if page == "never":
-                say({"method": "Page.loadEventFired", "params": {"timestamp": 2.0}, "sessionId": "S1"})
-                continue
-            if page == "moves" and first:
+            again = page != "large" and select.select([3], [], [], 0.5 if page == "stays" else 0)[0]
+            assert loaded and not again and (first or page != "stays"), "asked before it had loaded, or once too often"
+            if page in ("moves", "leaves"):
                 url = "http://x--shop.preview.test/next"
+            if page == "never" or page == "moves" and first:
                 say({"method": "Page.loadEventFired", "params": {"timestamp": 2.0}, "sessionId": "S1"})
                 continue
             if page == "leaves" and first:
-                url = "http://x--shop.preview.test/next"
-                error = {"code": -32000, "message": "Not attached to an active page"}
-                say({"id": message["id"], "error": error, "sessionId": "S1"})
+                say({"id": message["id"], "error": {"code": -32000, "message": "Not attached to an active page"}, "sessionId": "S1"})
                 continue
             drawn = url if first or page != "large" else "asked again"
             answer = {"data": base64.b64encode(b"\x89PNG\r\n\x1a\n" + drawn.encode() * 9000).decode()}
@@ -345,8 +341,12 @@ while True:
 
 /// Holds the picture of a page that does `page` to be the whole one of `address`.
 fn draws(page: &str, address: &str) {
-    let (ended, picture) = drawn_by(&format!("page = '{page}'\n{DEVTOOLS}"));
-    assert!(ended.status.success(), "{page}: {ended:?}");
+    // With bash's clock stopped, no machine is so busy that the script asks again because time went by.
+    let clock = if page == "large" { "" } else { "unset SECONDS; SECONDS=0\n" };
+    let (ended, picture) = drawn_by(clock, &format!("page = '{page}'\n{DEVTOOLS}"));
+    // What the stand-in refuses it may refuse with the whole picture already on its way.
+    let refused = String::from_utf8_lossy(&ended.stderr).contains("AssertionError");
+    assert!(ended.status.success() && !refused, "{page}: {ended:?}");
     let whole = [PNG, address.repeat(9000).as_bytes()].concat();
     assert!(picture.is_some_and(|png| png == whole), "{page}: the whole picture");
 }
@@ -390,7 +390,7 @@ fn leaves_it_to_the_runner_to_say_that_time_is_up() {
 #[test]
 fn asks_chrome_for_the_picture_over_devtools() {
     draws("stays", "http://x--shop.preview.test/?weft-smoke=1.a");
-    let (ended, picture) = drawn_by("import sys; sys.exit('cannot start')");
+    let (ended, picture) = drawn_by("", "import sys; sys.exit('cannot start')");
     assert!(!ended.status.success() && picture.is_none());
     assert_eq!(
         String::from_utf8(ended.stderr).unwrap().lines().next(),
