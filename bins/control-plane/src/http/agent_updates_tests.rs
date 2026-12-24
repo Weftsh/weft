@@ -4,8 +4,8 @@
 use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 use weft_application::ServerKeys;
-use weft_domain::{ServerId, TeamId, cohort};
-use weft_ports::ServerStore as _;
+use weft_domain::{EmailAddress, ServerId, TeamId, cohort};
+use weft_ports::{ActivityStore as _, AlertStore as _, Clock as _, ProjectStore as _, ServerStore as _};
 
 use super::router;
 use super::tests::{AGENT_TOKEN, TOKEN, call, state};
@@ -175,6 +175,48 @@ async fn one_teams_server_cannot_send_another_teams_servers_back() {
     assert_eq!(claim(&app, ours("1.4.0")).await.get("update"), None, "another team's server decides nothing");
     let (_, view) = call(&app, Method::GET, "/v1/agents/rollout", None, Some(TOKEN)).await;
     assert_eq!((&view["halted"], &view["held_back"]), (&json!(false), &json!(["team_other"])), "{view}");
+}
+
+/// The attack: a server of one team says that a release broke the app of another team's project, to read its name. The
+/// name is in neither team's log, in no mail, in no line the control plane writes and not in the operator's view.
+#[tokio::test]
+async fn a_server_that_names_another_teams_project_learns_nothing_of_it() {
+    weft_testkit::traced::heard_on_every_thread();
+    let state = releasing();
+    let (theirs, now) = (TeamId::parse("team_other").unwrap(), state.clock.now());
+    let key = outsiders_key(&state, &ServerId::parse("srv_9").unwrap());
+    let app = router(state.clone());
+    let made = json!({"name": "zebrafinch", "repo": "acme/shop"});
+    assert_eq!(
+        call(&app, Method::POST, "/v1/projects", Some(made), Some(TOKEN)).await.0,
+        StatusCode::CREATED
+    );
+    let ours = state.projects.list(&TeamId::first()).await.unwrap()[0].id.clone();
+    for (team, digest) in [(&TeamId::first(), "one"), (&theirs, "two")] {
+        let ops = EmailAddress::parse("ops@example.com").unwrap();
+        let until = now.plus(std::time::Duration::from_secs(3600));
+        state.activity.add_address(team, &ops, digest, now, until).await.unwrap();
+        state.activity.confirm(digest, now).await.unwrap().unwrap();
+    }
+    let runs = |version: &str| json!({"server": "srv_9", "version": version, "updates_itself": true});
+    assert_eq!(claim_with(&app, &key, runs("1.3.0")).await["update"]["action"], "take");
+    let mut silent = runs("1.4.0");
+    silent["apps_silent"] =
+        json!({"version": "1.4.0", "projects": [ours.as_str(), "prj_none", ours.as_str()]});
+    let (told, lines) = weft_testkit::traced::traced_through(claim_with(&app, &key, silent)).await;
+    assert_eq!(told["update"], json!({"action": "go_back"}));
+
+    let log = state.activity.recent(&theirs, 100).await.unwrap();
+    let why = "2 apps answered before it took 1.4.0, and have not for ten minutes since";
+    assert_eq!(log.iter().map(|entry| entry.why.as_str()).collect::<Vec<_>>(), [why]);
+    let far = now.plus(std::time::Duration::from_secs(3600));
+    let mailed = state.activity.claim_alerts(far, std::time::Duration::from_secs(60), 100).await.unwrap();
+    assert_eq!(mailed.iter().map(|alert| &alert.entry.team).collect::<Vec<_>>(), [&theirs]);
+    let own = state.activity.recent(&TeamId::first(), 100).await.unwrap();
+    assert!(!own.iter().any(|entry| entry.what.contains("srv_9")), "{own:?}");
+    let (_, view) = call(&app, Method::GET, "/v1/agents/rollout", None, Some(TOKEN)).await;
+    let seen = format!("{log:?}{mailed:?}{lines:?}{view}");
+    assert!(!seen.contains("zebrafinch") && !seen.contains(ours.as_str()), "{seen}");
 }
 
 /// The attack: the server the canary would reach first says it can take a release, and never what it runs, so it is
