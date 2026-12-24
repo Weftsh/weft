@@ -98,6 +98,19 @@ pub(crate) fn run(root: &Path, args: &[String]) -> Result {
     }
 }
 
+/// Whether CI shakes this change: a pull request alone, and only for a test of its own that would run here. It is
+/// compared with the `main` it was merged into, `HEAD`'s first parent: the base GitHub names often trails that, and what
+/// `main` got since would count as this change's.
+pub(crate) fn wanted(root: &Path, event: Option<&str>) -> Result<bool> {
+    if event != Some("pull_request") {
+        return Ok(false);
+    }
+    // Without that commit the job starts, and says what is wrong.
+    let Some(files) = changed_files(root, "HEAD^1")? else { return Ok(true) };
+    let found = tests_of(root, &files)?;
+    Ok(found.iter().any(|(package, name)| left_out(package, name).is_none() && !by_a_macro(name)))
+}
+
 fn count(tests: usize) -> String {
     format!("{tests} {}", if tests == 1 { "test" } else { "tests" })
 }
@@ -196,6 +209,11 @@ fn tests_in(text: &str) -> Vec<String> {
     names
 }
 
+/// Whether a macro names the test: `$case` is no name, and would be an end of line to nextest.
+fn by_a_macro(name: &str) -> bool {
+    name.contains('$')
+}
+
 /// Whether the test nextest lists is the one found in a file.
 fn is(listed: &Test, found: &Test) -> bool {
     listed.0 == found.0 && function(&listed.1) == found.1
@@ -205,8 +223,7 @@ fn is(listed: &Test, found: &Test) -> bool {
 fn selection(tests: &[Test]) -> Vec<String> {
     let mut packages: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
     for (package, name) in tests {
-        // `$case` is no name, and would be an end of line to nextest.
-        let name = Some(name.as_str()).filter(|name| !name.contains('$'));
+        let name = Some(name.as_str()).filter(|name| !by_a_macro(name));
         packages.entry(package).or_default().extend(name);
     }
     packages.retain(|_, names| !names.is_empty());

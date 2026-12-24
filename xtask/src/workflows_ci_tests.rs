@@ -26,7 +26,7 @@ fn passes_cis_own_workflow() {
 
 /// The `gates` job's script, run with what GitHub would give it. `said` is the plan's word for each leg that may be
 /// skipped, `ended` how that leg ended.
-fn gates(plan: &str, lint: &str, said: [&str; 5], ended: [&str; 5]) -> bool {
+fn gates(plan: &str, lint: &str, said: [&str; 6], ended: [&str; 6]) -> bool {
     let text = ci();
     let jobs = jobs(&text);
     let step = jobs.iter().find(|job| job.name == "gates").unwrap().steps.first().unwrap();
@@ -35,7 +35,7 @@ fn gates(plan: &str, lint: &str, said: [&str; 5], ended: [&str; 5]) -> bool {
     for (name, value) in &step.env {
         let from = value.trim_start_matches("${{ needs.").trim_end_matches(" }}");
         let leg = |name: &str| {
-            ["rust", "containers", "coverage", "site", "dashboard"].iter().position(|l| *l == name)
+            ["rust", "shake", "containers", "coverage", "site", "dashboard"].iter().position(|l| *l == name)
         };
         let given = match (from.strip_prefix("plan.outputs."), from.strip_suffix(".result")) {
             (Some(output), _) => said[leg(output).unwrap()],
@@ -49,22 +49,23 @@ fn gates(plan: &str, lint: &str, said: [&str; 5], ended: [&str; 5]) -> bool {
     command.output().unwrap().status.success()
 }
 
-const ALL: [&str; 5] = ["true"; 5];
-const PASSED: [&str; 5] = ["success"; 5];
+const ALL: [&str; 6] = ["true"; 6];
+const PASSED: [&str; 6] = ["success"; 6];
 
 #[test]
 fn the_required_check_passes_when_every_leg_did_what_the_plan_said() {
     assert!(gates("success", "success", ALL, PASSED));
-    assert!(gates("success", "success", ["false"; 5], ["skipped"; 5]));
-    let some = ["true", "false", "true", "false", "true"];
-    assert!(gates("success", "success", some, ["success", "skipped", "success", "skipped", "success"]));
+    assert!(gates("success", "success", ["false"; 6], ["skipped"; 6]));
+    let some = ["true", "false", "true", "false", "true", "false"];
+    let ended = ["success", "skipped", "success", "skipped", "success", "skipped"];
+    assert!(gates("success", "success", some, ended));
 }
 
 /// Before, a plan whose command failed left its output empty, the browser legs were skipped for it, and the required
 /// check, which took any skip, passed.
 #[test]
 fn the_required_check_fails_on_a_leg_skipped_that_the_plan_did_not_say_to_skip() {
-    for at in 0..5 {
+    for at in 0..6 {
         for said in ["", "true", "maybe"] {
             let (mut plan, mut ended) = (ALL, PASSED);
             plan[at] = said;
@@ -84,6 +85,36 @@ fn the_required_check_fails_on_a_leg_skipped_that_the_plan_did_not_say_to_skip()
         assert!(!gates(bad, "success", ALL, PASSED), "plan {bad:?}");
         assert!(!gates("success", bad, ALL, PASSED), "lint {bad:?}");
     }
+}
+
+/// `pull_request.base.sha` often trails the `main` a run merged into: from there, another's test would stop this change.
+#[test]
+fn the_tests_of_a_pull_request_are_shaken_from_the_main_it_is_merged_into() {
+    let text = ci();
+    let jobs = jobs(&text);
+    let shake = jobs.iter().find(|job| job.name == "shake").unwrap();
+    let run = |part: &str| shake.steps.iter().filter_map(|s| s.run.as_deref()).find(|run| run.contains(part));
+    let repo = Repo::new("shake-job");
+    repo.branch("change", "main", &["The change"]);
+    let base = repo.git(&["rev-parse", "main"]);
+    repo.git(&["checkout", "-q", "main"]);
+    repo.commit("Main goes on");
+    let main = repo.git(&["rev-parse", "main"]);
+    repo.merge("main", 1, "change");
+    repo.git(&["config", "uploadpack.allowAnySHA1InWant", "true"]);
+    let clone = repo.shallow("main", "1");
+    let env = clone.dir.join(".git/env");
+    let ran = Command::new("bash")
+        .args(["-eo", "pipefail", "-c", run("git fetch").unwrap()])
+        .current_dir(&clone.dir)
+        .env("BASE", &base)
+        .env("GITHUB_ENV", &env)
+        .output()
+        .unwrap();
+    assert!(ran.status.success(), "{}", String::from_utf8_lossy(&ran.stderr));
+    assert_eq!(std::fs::read_to_string(env).unwrap(), format!("MAIN={main}\n"));
+    assert_eq!(clone.git(&["cat-file", "-t", &main]), "commit");
+    assert_eq!(run("cargo xtask"), Some("cargo xtask shake --base \"$MAIN\""));
 }
 
 #[test]

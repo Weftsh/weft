@@ -162,7 +162,8 @@ fn plan(root: &Path, base: Option<&str>, event: Option<&str>) -> Result {
     if let Some(change) = changelog::Change::of_event(event) {
         changelog::hold(root, change)?;
     }
-    for (name, value) in legs::outputs(root, &affected::plan_since(root, base)?)? {
+    let shake = shake::wanted(root, event)?;
+    for (name, value) in legs::outputs(root, &affected::plan_since(root, base)?, shake)? {
         println!("{name}={value}");
     }
     Ok(())

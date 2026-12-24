@@ -90,6 +90,7 @@ jobs:
     # What `cargo xtask plan` prints, name by name (`cargo xtask check` holds the two together).
     outputs:
       rust: ${{ steps.want.outputs.rust }}
+      shake: ${{ steps.want.outputs.shake }}
       containers: ${{ steps.want.outputs.containers }}
       coverage: ${{ steps.want.outputs.coverage }}
       site: ${{ steps.want.outputs.site }}
@@ -324,6 +325,71 @@ jobs:
         env:
           PART: ${{ matrix.part }}
         run: cargo xtask ci --base "$BASE" --leg rust --part "$PART"
+
+  # The Rust tests in the files a pull request adds or edits, ten runs each beside loops that want every processor: one
+  # that fails on a busy machine is red here, and not on main or on somebody else's change later.
+  shake:
+    needs: plan
+    if: needs.plan.outputs.shake == 'true'
+    runs-on: ${{ vars.WEFT_LINUX_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 15
+    env:
+      CADDY: 2.6.2
+      CADDY_SHA256: 5af0ee65a0220108b7b96322b0418abcda526d5f7fec5afaea029f1aebcca62a
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      # Not the base GitHub names, as in the other legs: it often trails main, and main's newer tests would be shaken too.
+      - name: Fetch main as this is merged into it
+        run: |
+          main=$(git cat-file -p HEAD | sed -n 's/^parent //p' | sed -n 1p)
+          git fetch --no-tags --depth=1 origin "$main"
+          echo "MAIN=$main" >> "$GITHUB_ENV"
+      - name: Read the pinned toolchain
+        run: |
+          toolchain=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
+          echo "TOOLCHAIN=$toolchain-x86_64-unknown-linux-gnu" >> "$GITHUB_ENV"
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            ~/.rustup/toolchains/${{ env.TOOLCHAIN }}
+            ~/.rustup/update-hashes/${{ env.TOOLCHAIN }}
+          key: rustup-${{ env.TOOLCHAIN }}-llvm-tools
+      - name: LLVM's tools for the pinned toolchain
+        run: cargo --version && rustup component add llvm-tools
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: ci-rust
+          save-if: false
+      - id: tools
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/.cargo/bin/cargo-nextest
+          key: tools-cargo-nextest@0.9.154
+      - if: steps.tools.outputs.cache-hit != 'true'
+        uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
+        with:
+          tool: cargo-nextest@0.9.154
+      # The version weft.sh runs, which production's Caddyfile is tried on (#328): not whatever Ubuntu has by now.
+      - id: caddy
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ runner.temp }}/caddy.tar.gz
+          key: caddy-${{ env.CADDY }}
+      - if: steps.caddy.outputs.cache-hit != 'true'
+        name: Caddy's archive
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/caddy.tar.gz" \
+            "https://github.com/caddyserver/caddy/releases/download/v$CADDY/caddy_${CADDY}_linux_amd64.tar.gz"
+      - name: Caddy
+        run: |
+          echo "$CADDY_SHA256  $RUNNER_TEMP/caddy.tar.gz" | sha256sum -c -
+          sudo tar -xzf "$RUNNER_TEMP/caddy.tar.gz" -C /usr/local/bin caddy
+          caddy version
+      - name: The change's own Rust tests, on a busy machine
+        run: cargo xtask shake --base "$MAIN"
 
   # The tests that make real containers, as root.
   containers:
@@ -582,7 +648,7 @@ jobs:
   # legs of a change that reached them and passed (decision 0215).
   gates:
     if: always() && !cancelled()
-    needs: [plan, lint, rust, containers, coverage, site, dashboard]
+    needs: [plan, lint, rust, shake, containers, coverage, site, dashboard]
     runs-on: ${{ vars.WEFT_LINUX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 2
     steps:
@@ -592,6 +658,8 @@ jobs:
           LINT: ${{ needs.lint.result }}
           RUST: ${{ needs.rust.result }}
           WANT_RUST: ${{ needs.plan.outputs.rust }}
+          SHAKE: ${{ needs.shake.result }}
+          WANT_SHAKE: ${{ needs.plan.outputs.shake }}
           CONTAINERS: ${{ needs.containers.result }}
           WANT_CONTAINERS: ${{ needs.plan.outputs.containers }}
           COVERAGE: ${{ needs.coverage.result }}
@@ -611,6 +679,7 @@ jobs:
           leg plan true "$PLAN"
           leg lint true "$LINT"
           leg rust "$WANT_RUST" "$RUST"
+          leg shake "$WANT_SHAKE" "$SHAKE"
           leg containers "$WANT_CONTAINERS" "$CONTAINERS"
           leg coverage "$WANT_COVERAGE" "$COVERAGE"
           leg site "$WANT_SITE" "$SITE"
