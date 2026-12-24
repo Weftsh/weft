@@ -117,9 +117,14 @@ as a walk runs, so that nothing sent to them leaves it.
 A whole walk with no step failing, of a commit with nothing uncommitted beside it, writes `tools/walk/recorded/walked`:
 the commit walked and git's ids of what may ship of it, on one line; not for another checkout's (`WALK_TREE`). A walk that
 passed and could not be written down ends in 1. Two branches that each wrote one conflict there: keep either, and walk
-what the merge ships before a release. The Release workflow refuses a commit that ships anything else
-(`tools/walk/walked.sh`, decision 0237), so walk `main` with `record` and merge the recordings before a release. One that
-cannot wait for that is started with a reason in `unwalked`, which its notes then hold.
+what the merge ships before a release.
+
+A release is walked in one of two ways, and the Release workflow refuses a commit that has neither
+(`tools/lib/release-walk.sh`, decisions 0174 and 0237): the suite `walk` passed on exactly its commit, started on the
+release's branch as above, or the committed record fits what it ships (`tools/walk/walked.sh`), after a walk of `main`
+with `record` whose recordings are merged. The page of the workflow's first job says which, and names the steps the suite
+found `known` or `not-here`: what is left to try by hand. A release that cannot wait for a walk is started with a reason
+in `unwalked`, which its notes then hold.
 
 What takes another machine, a public name or real time stays a flow run by hand: an install over SSH (11, 41, 42), an
 upgrade with the suites' own releases (101, 102), load (103), snapshots (31), edge mode (74), servers evened

@@ -64,8 +64,10 @@ deploy (`tools/conformance-test.sh`, decision 0131, its scenario
 RustSec's advisories as they are today, the Zola pins, every Zola archive an agent would fetch that GitHub keeps no
 digest of summed again as GitHub serves it and held to `zola.sums` (`tools/program-pins.sh`, decision 0157), and the
 walk, all of Weft on one machine used as people and their agents use it, failing on any step that does not do what it says
-(`tools/walk.sh steps`, decision 0243; the run's page says which, and its artifact `walk` holds what each said). Each runs alone with `-f 'inputs[suites]=<name>'`. A release waits on three
-of them passing on its own commit: conformance, upgrade and load (decision 0174). Real-vendor contracts run on demand in
+(`tools/walk.sh steps`, decision 0243; the run's page says which, its artifact `walk` holds what each said, and
+`walk-steps` how each ended). Each runs alone with `-f 'inputs[suites]=<name>'`. A release waits on three
+of them passing on its own commit: conformance, upgrade and load (decision 0174). It also asks for the walk, passed on
+its own commit or committed by somebody (`tools/lib/release-walk.sh`). Real-vendor contracts run on demand in
 `.github/workflows/vendors.yml` (decision 0125): each port's contract, unchanged, behind a cargo feature of its adapter,
 against the real vendor the maintainer's secrets name (`-f 'inputs[vendors]=openssh bucket'`), each case in a place of its own
 that the run removes; OpenSSH needs no secret.
