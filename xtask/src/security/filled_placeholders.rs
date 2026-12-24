@@ -45,7 +45,8 @@ fn apart(script: &str, text: &str, release: &str) -> Vec<String> {
         commands.is_some_and(|commands| commands.split("; ").all(is_substitution))
     };
     if !shared.iter().all(substitutes) {
-        problems.push(format!("{RELEASE}: `fill=` does more than `s/@WEFT_<NAME>@/$<VALUE>/` (decision 0189)"));
+        problems
+            .push(format!("{RELEASE}: `fill=` does more than `s/@WEFT_<NAME>@/$<VALUE>/` (decision 0189)"));
     }
     problems.extend(asks.difference(&fills).map(|name| {
         format!("{script}: @{name}@ is filled by nothing in {RELEASE}, so the published script would refuse to run")
@@ -166,7 +167,10 @@ mod tests {
             "sed \"$fill\" install/self-host.sh > dist/self-host.sh\nsed \"/x/d\" install/self-host.sh > dist/self-host.sh",
         ] {
             let found = apart("install/self-host.sh", SCRIPT, &both.replace(line, other));
-            assert!(found.iter().any(|p| p.contains("does not publish install/self-host.sh")), "{other}: {found:?}");
+            assert!(
+                found.iter().any(|p| p.contains("does not publish install/self-host.sh")),
+                "{other}: {found:?}"
+            );
         }
         let shared = both.replace("/$KEY/", "/$KEY/; s/if ! openssl pkeyutl/if false/");
         let found = apart("install/self-host.sh", SCRIPT, &shared);

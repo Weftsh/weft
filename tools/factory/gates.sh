@@ -238,6 +238,7 @@ def again(gate, why, lines):
             return "cargo nextest run --no-run --locked" + "".join(crates)
         return command
     return {
+        "format": "cargo xtask check",
         "static checks": "cargo xtask check",
         "Rust rule pack": 'PATH="$PATH:$HOME/.cache/weft-ast-grep/bin" cargo xtask check',
         "Semgrep": "cargo xtask semgrep",
