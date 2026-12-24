@@ -68,6 +68,7 @@ mod moves;
 pub(crate) mod names;
 pub(crate) mod networked;
 mod networks;
+pub(crate) mod over_memory;
 mod placement;
 pub(crate) mod places;
 pub(crate) mod pool;

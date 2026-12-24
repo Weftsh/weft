@@ -144,7 +144,9 @@ pub use referrals::{ReferralStore, ReferralStoreError};
 pub use remote::{Credential, MOST_SAID, Ran, Remote, RemoteError, RemoteShell};
 pub use repo_walk::{Met, PastLimit, WalkLimits, walk_repo};
 pub use rollouts::{RolloutStore, RolloutStoreError};
-pub use runtime::{ImageProcess, ProcessCalls, ProcessSpec, ProcessStatus, Runtime, RuntimeError, Usage};
+pub use runtime::{
+    ImageProcess, MemoryStops, ProcessCalls, ProcessSpec, ProcessStatus, Runtime, RuntimeError, Usage,
+};
 pub use sealed::{SealedAt, SealedKind, SealedStoreError, SealedValue, SealedValues};
 pub use secrets::{KeyId, MessageAuth, OpenError, Sealer, SshKeyPair, SshKeys, Tokens};
 pub use servers::{ServerStore, ServerStoreError};

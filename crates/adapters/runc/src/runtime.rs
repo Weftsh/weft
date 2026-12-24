@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 
 use weft_domain::AppLimits;
 use weft_os::output;
-use weft_ports::{ProcessSpec, ProcessStatus, Runtime, RuntimeError, Usage};
+use weft_ports::{MemoryStops, ProcessSpec, ProcessStatus, Runtime, RuntimeError, Usage};
 
 use crate::cli::{self, Engine, Oci};
 use crate::config::fingerprint;
@@ -279,6 +279,15 @@ impl Runtime for RuncRuntime {
         usage::of(&format!("{parent}/{id}"))
     }
 
+    /// From the container's cgroup, which stays until the container is deleted, whatever ended it.
+    fn memory_stops(&self, id: &str) -> Option<MemoryStops> {
+        let parent = self.cgroups.as_ref().ok()?;
+        if !self.known().contains(id) {
+            return None;
+        }
+        usage::memory_stops(&format!("{parent}/{id}"))
+    }
+
     /// Every process in its cgroup; none known without cgroups of its own.
     fn pids(&self, id: &str) -> Option<Vec<u32>> {
         let parent = self.cgroups.as_ref().ok()?;
@@ -351,6 +360,10 @@ pub(crate) mod tests;
 #[cfg(test)]
 #[path = "kept_tests.rs"]
 mod kept;
+
+#[cfg(test)]
+#[path = "memory_stops_tests.rs"]
+mod memory_stops;
 
 #[cfg(test)]
 #[path = "unlisted_tests.rs"]
