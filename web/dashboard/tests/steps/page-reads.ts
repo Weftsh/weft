@@ -1,8 +1,8 @@
 // Steps for specs/features/dashboard/page-reads.feature: every page and every tab opened by its address, its answers
 // held back and let go in the order the scenario says, and each read it made noted. The page's clock stands still but
-// for the moments React waits (`quiet`), so what a page repeats every few seconds is asked for once.
+// for the moments React waits (`until`), so what a page repeats every few seconds is asked for once.
 
-import { expect, type BrowserContext, type Page, type Route } from "@playwright/test";
+import { expect, type BrowserContext, type Page, type Request, type Route } from "@playwright/test";
 import { ROUTES, type SessionOperationId, type WhoAmI } from "@weft/sdk";
 import { createBdd } from "playwright-bdd";
 
@@ -68,9 +68,12 @@ function readAt(url: string): SessionOperationId {
   return read.id;
 }
 
-/** How long React keeps "Loading…" on a page once it is there, by a timer: `later.tsx`. */
+/** How long React may keep back a part whose code came late, by a timer: `later.tsx`. It does so before a page's first
+ * read too, so on a clock that never moved one page in eight asked for nothing when its scripts came in another order. */
 const REACT_WAITS_MS = 300;
-/** So often the clock may go on by that: what a page repeats is asked for again after two seconds at the soonest. */
+/** A page that has asked for nothing this long, and has all it asked for, is done, or waits for its clock. */
+const IDLE_MS = 250;
+/** So often a page's clock may go on by that: what a page repeats is asked for again after two seconds at the soonest. */
 const REACT_WAITS_AT_MOST = 5;
 
 interface Asked {
@@ -84,25 +87,31 @@ interface Asked {
 class Held {
   readonly asked: Asked[] = [];
   private waiting: { readonly read: SessionOperationId; readonly go: () => Promise<void> }[] = [];
+  /** All it asked for and has not got, its code too. */
+  private readonly onTheirWay = new Set<Request>();
+  private lastSeen = Date.now();
   private answered = false;
   private letGo = false;
-  private onTheirWay = 0;
-  private lastSeen = Date.now();
+  private waits = 0;
 
-  constructor(readonly page: Page) {}
+  constructor(readonly page: Page) {
+    const seen = (change: () => void) => {
+      change();
+      this.lastSeen = Date.now();
+    };
+    page.on("request", (request) => seen(() => this.onTheirWay.add(request)));
+    page.on("requestfinished", (request) => seen(() => this.onTheirWay.delete(request)));
+    page.on("requestfailed", (request) => seen(() => this.onTheirWay.delete(request)));
+  }
 
   async hold(): Promise<void> {
     await this.page.route("**/v1/**", async (route) => {
       const read = readAt(route.request().url());
       this.asked.push({ read, url: route.request().url(), atOnce: !this.answered });
-      this.lastSeen = Date.now();
-      this.onTheirWay += 1;
       const go = async () => {
         this.answered = true;
         await answer(route, read);
         await (await route.request().response())?.finished();
-        this.onTheirWay -= 1;
-        this.lastSeen = Date.now();
       };
       if (this.letGo) await go();
       else this.waiting.push({ read, go });
@@ -121,21 +130,35 @@ class Held {
     await this.release(() => true);
   }
 
-  /** Waits until the page has drawn all it has, and asks for nothing more. */
-  async quiet(): Promise<void> {
-    const loading = this.page.locator('[aria-busy="true"]');
-    let waits = 0;
-    const drawn = async () => {
-      if (this.onTheirWay > 0 || Date.now() - this.lastSeen < 250) return false;
-      if ((await loading.count()) === 0) return true;
-      if (waits < REACT_WAITS_AT_MOST) await this.page.clock.runFor(REACT_WAITS_MS);
-      waits += 1;
-      this.lastSeen = Date.now();
+  private idle(): boolean {
+    const held = this.waiting.length;
+    return this.onTheirWay.size <= held && Date.now() - this.lastSeen >= IDLE_MS;
+  }
+
+  /** Waits until the page is as `what` says, moving its clock on only when it is idle and is not. */
+  async until(what: string, done: () => boolean | Promise<boolean>): Promise<void> {
+    const look = async () => {
+      if (await done()) return true;
+      if (this.idle() && this.waits < REACT_WAITS_AT_MOST) {
+        this.waits += 1;
+        await this.page.clock.runFor(REACT_WAITS_MS);
+        this.lastSeen = Date.now();
+      }
       return false;
     };
-    await expect
-      .poll(drawn, { message: `${this.page.url()} has drawn all it reads`, intervals: [50], timeout: 15_000 })
-      .toBe(true);
+    const message = `${this.page.url()} ${what}`;
+    await expect.poll(look, { message, intervals: [20], timeout: 15_000 }).toBe(true);
+  }
+
+  signedIn(): Promise<void> {
+    return this.until("shows who is signed in", () => this.page.getByRole("button", { name: "Sign out" }).isVisible());
+  }
+
+  /** Waits until the page has drawn all it has, and asks for nothing more. */
+  async quiet(): Promise<void> {
+    await this.signedIn();
+    const loading = this.page.locator('[aria-busy="true"]');
+    await this.until("has drawn all it reads", async () => this.idle() && (await loading.count()) === 0);
   }
 }
 
@@ -172,11 +195,10 @@ async function openEach(
       await held.hold();
       await page.goto(opened.href);
       // The page asks who I am last of what it asks at once.
-      await expect.poll(() => held.asked.some(({ read }) => isWho(read)), { intervals: [20] }).toBe(true);
+      await held.until("asks who I am", () => held.asked.some(({ read }) => isWho(read)));
       await order(held);
       await held.releaseAll();
       await held.quiet();
-      await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
       if (opened.tab) {
         const tab = page.getByRole("link", { name: opened.name, exact: true });
         await expect(tab).toHaveAttribute("aria-current", "page");
@@ -207,7 +229,7 @@ When(`${BY_ITS_ADDRESS} who I am is the last answer to come`, async ({ context }
 When(`${BY_ITS_ADDRESS} who I am is the first answer to come`, async ({ context }, project: string) => {
   const order = async (held: Held) => {
     await held.release(isWho);
-    await expect(held.page.getByRole("button", { name: "Sign out" })).toBeVisible();
+    await held.signedIn();
   };
   seen.set(context, await openEach(context, project, order));
 });
