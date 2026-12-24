@@ -49,6 +49,7 @@ mod projects;
 mod projects_fields;
 mod referrals;
 mod rollouts;
+mod room;
 mod rows;
 mod sealed;
 mod server_cap;

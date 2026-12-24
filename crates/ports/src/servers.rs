@@ -37,8 +37,11 @@ pub enum ServerStoreError {
 ///   holds the key whose public half is `from` (or none), and says whether it did: a compare-and-set, so of two
 ///   rotations, or a rotation and a revocation, one wins (`specs/tla/SshKey.tla`).
 /// - `place` is a compare-and-set (`specs/tla/Placement.tla`): it records the placement only if the app (its
-///   project and environment) has none and its server stands active (one never seen counts as active), and
-///   returns the placement the app has afterwards, whichever won, or `None` if it has none.
+///   project and environment) has none, its server stands active (one never seen counts as active) and has room for
+///   `memory_mb` beside what is placed on it, the moves booked onto it hold and is spread on it (room for anything while
+///   its agent has not said its memory), all judged in one step, and returns the placement the app has afterwards,
+///   whichever won, or `None` if it has none. `place_regardless` does the same but for the room, for an app that
+///   nothing but that server can run.
 ///   `placements` lists them all, by project, then environment by name, and `placements_of` those of them that are
 ///   of one of `projects`.
 /// - `stand` and `retire` are the autoscaler's compare-and-sets (`specs/tla/Autoscaler.tla`): `stand` moves a
@@ -112,6 +115,11 @@ pub trait ServerStore: Send + Sync {
     ) -> impl Future<Output = Result<bool, ServerStoreError>> + Send;
 
     fn place(
+        &self,
+        placement: Placement,
+    ) -> impl Future<Output = Result<Option<Placement>, ServerStoreError>> + Send;
+
+    fn place_regardless(
         &self,
         placement: Placement,
     ) -> impl Future<Output = Result<Option<Placement>, ServerStoreError>> + Send;

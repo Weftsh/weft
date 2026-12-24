@@ -13,6 +13,10 @@ pub use connections::*;
 mod bucket;
 pub use bucket::*;
 
+#[path = "server_store_room.rs"]
+mod room;
+pub use room::*;
+
 #[path = "server_store_spreads.rs"]
 mod spreads;
 pub use spreads::*;
@@ -317,6 +321,8 @@ macro_rules! server_store_contract {
                 rotates_revokes_and_makes_a_key_anew_by_compare_and_set,
                 keeps_the_first_placement_of_an_app_and_says_which_won,
                 places_nothing_on_a_server_that_does_not_stand_active,
+                places_an_app_only_where_its_server_has_room, places_any_app_where_its_server_has_not_said_its_memory,
+                keeps_a_placement_however_full_its_server_is, places_regardless_of_room_only_on_an_active_server,
                 drains_and_undrains_only_as_the_autoscaler_model_allows,
                 keeps_one_server_active_in_each_teams_pool,
                 retires_only_a_draining_server_that_runs_no_apps,
@@ -347,6 +353,8 @@ macro_rules! server_store_contract {
                 rotates_revokes_and_makes_a_key_anew_by_compare_and_set,
                 keeps_the_first_placement_of_an_app_and_says_which_won,
                 places_nothing_on_a_server_that_does_not_stand_active,
+                places_an_app_only_where_its_server_has_room, places_any_app_where_its_server_has_not_said_its_memory,
+                keeps_a_placement_however_full_its_server_is, places_regardless_of_room_only_on_an_active_server,
                 drains_and_undrains_only_as_the_autoscaler_model_allows,
                 keeps_one_server_active_in_each_teams_pool,
                 retires_only_a_draining_server_that_runs_no_apps,
