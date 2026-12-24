@@ -343,8 +343,11 @@ async fn router_beside(
         router_state = router_state.with_clock(Arc::clone(clock));
     }
     let certificates = authority.map(|authority| {
-        let certificates = weft_router::Certificates::load(data.path().join("certs"), authority)
-            .with_dns(weft_router::tls::AlwaysResolves);
+        let certificates = weft_router::Certificates::load(data.path().join("certs"), authority);
+        let certificates = match world.finds_no_name {
+            true => certificates.with_dns(super::published_names::FindsNoName),
+            false => certificates.with_dns(weft_router::tls::AlwaysResolves),
+        };
         Arc::new(if world.any_name { certificates.asking_for_any_name() } else { certificates })
     });
     let hop = channel.as_ref().map(|bound| bound.local_addr().unwrap().port());

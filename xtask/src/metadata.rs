@@ -32,16 +32,18 @@ pub(crate) struct Package {
 }
 
 pub(crate) fn workspace_packages(root: &Path) -> Result<Vec<Package>> {
+    // cargo says where a package is without the links on the way there, such as a Mac's temporary directory.
+    let root = root.canonicalize()?;
     let output = Command::new(cargo())
         .args(["metadata", "--format-version", "1", "--no-deps", "--offline"])
-        .current_dir(root)
+        .current_dir(&root)
         .output()?;
     if !output.status.success() {
         return Err(format!("cargo metadata failed: {}", String::from_utf8_lossy(&output.stderr)).into());
     }
     let json: Value = serde_json::from_slice(&output.stdout)?;
     let packages = field(&json, "packages").as_array().ok_or("cargo metadata returned no packages")?;
-    packages.iter().map(|package| parse_package(root, package)).collect()
+    packages.iter().map(|package| parse_package(&root, package)).collect()
 }
 
 fn parse_package(root: &Path, package: &Value) -> Result<Package> {
@@ -86,3 +88,7 @@ pub(crate) fn field<'a>(value: &'a Value, key: &str) -> &'a Value {
 pub(crate) fn cargo() -> String {
     std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_owned())
 }
+
+#[cfg(test)]
+#[path = "metadata_tests.rs"]
+mod tests;

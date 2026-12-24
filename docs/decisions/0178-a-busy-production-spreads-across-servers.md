@@ -104,6 +104,13 @@ several servers running one app?
   starts, as a wake holds it, and never sent on again. A WebSocket sent on stays on that one connection, and so on that
   server, until it closes: sticky. Load between servers is shared by the names. Each server's router shares its own load
   among its replicas, as before (decision 0035).
+  Changed 24 December 2026: while the home moves (decision 0071), its new server and each spread name each other, and
+  list each other's key, from the booking on, the new one as running nothing until the switch; the old one names the
+  spreads until the move is over. They learned each other at the switch, which each reads at a moment of its own, so one
+  that read it first, or last, sent a visitor to a router that refused it. For the same reason both ends of the move and
+  every spread list a server that still forwards a custom domain of the app from an earlier move, a spread always, as a
+  failover makes it the home with nothing said before; and both ends of an app's move are listed for calls in a private
+  network until it is over (`specs/tla/SpreadMoves.tla`).
 - **Deploys roll server by server.** A new revision goes live once its home has built and started it, as before. Each
   spread's table then names it, and the spread takes the build and starts it. Its old replicas, which its router no
   longer sends anything to, go out of service as the table moves on, as the home's do (`plan_processes`): unpublished,

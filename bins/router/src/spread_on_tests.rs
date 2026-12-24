@@ -171,6 +171,41 @@ async fn a_spread_serves_its_own_visitors_once_a_replica_of_it_is_up() {
     assert_eq!((status, told.as_str()), (StatusCode::OK, "srv_b 198.51.100.7 http -"));
 }
 
+/// The home has moved on to srv_c, which the spread's table does not say yet: the old home forwards for shop and names
+/// the spread still, so it sends the visitor on as who they are. One that names it no longer takes them for a call.
+#[tokio::test]
+async fn an_old_home_that_names_the_spread_sends_its_visitor_on_to_where_the_app_moved() {
+    let next = IpAddr::from([127, 0, 0, 3]);
+    for (named, expected) in [(true, StatusCode::OK), (false, StatusCode::NOT_FOUND)] {
+        let keys = [(); 3].map(|()| TempDir::new("router-spread-keys"));
+        let [spread, old, new] = [0, 1, 2].map(|n| key(&keys[n]).1);
+        let [here, there, at_next] = weft_testkit::listeners([HERE, THERE, next]);
+        let port = here.local_addr().unwrap().port();
+        let new_dir = shop_at(&[], &[], &[("srv_a", THERE, &old)], Some("srv_c")).await;
+        let names_spread: &[(&str, IpAddr, &[&str])] = if named { &[("srv_b", HERE, &[])] } else { &[] };
+        let routers = [("srv_b", HERE, &*spread), ("srv_c", next, &*new)];
+        let old_dir = shop_at(names_spread, &[], &routers, None).await;
+        with(&new_dir, |table| table["forwarders"] = json!([THERE]));
+        let moving = json!({"id": "mov_1", "part": "forwarding", "to": next});
+        with(&old_dir, |table| table["routes"][0]["moving"] = moving);
+        serve_on(at_next, &new_dir, router_for(&new_dir, port, &keys[2]));
+        serve_on(there, &old_dir, router_for(&old_dir, port, &keys[1]));
+        drop(here);
+        let dir = shop_at(&[("srv_a", THERE, &["rev_1"])], &[], &[("srv_a", THERE, &old)], None).await;
+        let (status, said) = visit(&router_for(&dir, port, &keys[0]), VISITOR_AT, &[]).await;
+        assert_eq!(status, expected, "named: {named}: {said}");
+        assert!(!named || said == "srv_c 198.51.100.7 http -", "{said}");
+    }
+}
+
+/// Changes the table in `dir`.
+fn with(dir: &TempDir, change: impl FnOnce(&mut Value)) {
+    let path = dir.path().join("routes.json");
+    let mut table = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    change(&mut table);
+    std::fs::write(path, table.to_string()).unwrap();
+}
+
 #[tokio::test]
 async fn sends_nothing_on_to_a_server_whose_agent_does_not_say_it_runs_the_routed_revision() {
     let servers =

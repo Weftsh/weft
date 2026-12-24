@@ -45,6 +45,7 @@ mod readme_status;
 mod rule_pack;
 mod rust_tests;
 mod scan;
+mod scenario_steps;
 mod scenarios;
 mod secret_shapes;
 mod security;
@@ -57,6 +58,7 @@ mod site_cli;
 mod site_copy;
 mod site_prose;
 mod specs;
+mod started_by_path;
 mod team_sql;
 mod test_programs;
 mod tlc;
@@ -86,7 +88,7 @@ cargo xtask <command>
   pre-commit   formatting, the static checks, clippy, and the web lint when a web file is staged: what the git hook runs
   map          print the crate map in full; `map --write` rewrites the short one in CLAUDE.md
   scenarios    each scenario of specs/features that the change since --base (default origin/main) adds or edits, as
-               `file:line name`; one that neither weft-features nor the dashboard's tests run is said on stderr
+               `file:line name`, and some that use a step it changes; what is left out is said on stderr
   specs        model-check every TLA+ spec in specs/tla (needs Java)
   coverage     each gated crate's own tests measured and held to its layer's floor; name crates to measure only them
   mutants      the domain's mutation score, held to 70% (hours: `--shard k/n` runs a part, `--judge dir...` judges parts)
