@@ -46,7 +46,8 @@ function server(id: string): Server {
 }
 
 function answersFor(servers: number, clouds: number): Answers {
-  const ids = Array.from({ length: servers }, (_, i) => `srv_${i + 1}`);
+  // As long as the ids Weft makes: beside a shorter one the time of the last call fits on the same line, until it grows.
+  const ids = Array.from({ length: servers }, (_, i) => `srv_mshp2pdxtn6zrv9${i + 1}`);
   const account: Cloud = {
     provider: "hetzner",
     region: "fsn1",
@@ -208,6 +209,9 @@ async function shiftsWith(page: Page, late: string): Promise<number[]> {
     const last = comes(late as keyof typeof PATHS);
     await letCome(page, late);
     await (await last).finished();
+    // What it brings may load code of its own, which takes its time on a busy machine.
+    await expect(page.getByRole("heading", { name: "Storage" })).toBeVisible();
+    await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
     shifts.push(await layoutShift(page));
   }
   return shifts;
