@@ -48,53 +48,76 @@ function Uptime({ name }: { name: string }) {
   );
 }
 
-function Header({ project }: { project: Project }) {
-  // Which code it is, and where production serves it: an address only once one does.
-  const autoDeployOff = project.auto_deploy === false;
+/** Which code it is, and where production serves it: an address only once one does. */
+function Facts({ project }: { project: Project }) {
+  return (
+    <>
+      <span className="min-w-0 break-all">
+        {project.repo}
+        {project.root_directory ? ` · ${project.root_directory}` : ""}
+      </span>
+      {project.auto_deploy === false ? (
+        <span title="GitHub pushes do not deploy; deploy a branch or commit by hand">
+          <Badge tone="neutral">Auto-deploy off</Badge>
+        </span>
+      ) : null}
+      {project.taken_down ? null : project.production && project.private ? (
+        // Nothing checks a private project from outside, where it has no address (decision 0167).
+        <PrivateAddress url={project.url} />
+      ) : project.production ? (
+        <span className="flex min-w-0 flex-wrap items-center gap-2">
+          <LiveUrl url={project.url} label="production" />
+          <Uptime name={project.name} />
+        </span>
+      ) : (
+        <span>Not in production yet</span>
+      )}
+    </>
+  );
+}
+
+/** The name is the address's, so it is there before the project is; the line under it keeps one line's room till then. */
+function Header({ name, project }: { name: string; project: Project | undefined }) {
   return (
     <div className="grid min-w-0 gap-1 overflow-hidden">
       <a href="/" className="text-sm text-muted-foreground hover:text-foreground">
         ← Projects
       </a>
-      <h1 className="min-w-0 break-all font-mono text-2xl font-semibold tracking-tight">{project.name}</h1>
-      <p className="flex min-w-0 flex-wrap gap-x-3 gap-y-1 text-sm text-muted-foreground">
-        <span className="min-w-0 break-all">
-          {project.repo}
-          {project.root_directory ? ` · ${project.root_directory}` : ""}
-        </span>
-        {autoDeployOff ? (
-          <span title="GitHub pushes do not deploy; deploy a branch or commit by hand">
-            <Badge tone="neutral">Auto-deploy off</Badge>
-          </span>
-        ) : null}
-        {project.taken_down ? null : project.production && project.private ? (
-          // Nothing checks a private project from outside, where it has no address (decision 0167).
-          <PrivateAddress url={project.url} />
-        ) : project.production ? (
-          <span className="flex min-w-0 flex-wrap items-center gap-2">
-            <LiveUrl url={project.url} label="production" />
-            <Uptime name={project.name} />
-          </span>
-        ) : (
-          <span>Not in production yet</span>
-        )}
+      <h1 className="min-w-0 break-all font-mono text-2xl font-semibold tracking-tight">{name}</h1>
+      <p className={`flex min-w-0 flex-wrap gap-x-3 gap-y-1 text-sm text-muted-foreground ${project ? "" : "h-8"}`}>
+        {project ? <Facts project={project} /> : null}
       </p>
     </div>
   );
 }
 
+/** The open tab, which needs the project. */
+function Tabbed({ project, tab, period, reload }: { project: Project; tab: Tab; period: Period; reload: () => void }) {
+  switch (tab) {
+    case "deployments":
+      return <Deployments project={project} onProductionMoved={reload} />;
+    case "variables":
+      return <Variables project={project} />;
+    case "domains":
+      return <Domains project={project} />;
+    case "logs":
+      return <Logs project={project} />;
+    case "metrics":
+      return <Metrics project={project} period={period} />;
+    case "jobs":
+      return <Jobs project={project} />;
+    case "access":
+      return <Access project={project} onChanged={reload} />;
+    case "settings":
+      return <Settings project={project} onChanged={reload} />;
+  }
+}
+
 function Opened({ name, tab, period }: { name: string; tab: Tab; period: Period }) {
-  const project = useOperation("projects.get", { name });
+  const { data: project, error, reload } = useOperation("projects.get", { name });
   // The Jobs tab only once there is a job to show; the tab reads the same answer, so this costs no second read.
   const hasJobs = (useOperation("jobs.list", { name }).data?.jobs.length ?? 0) > 0;
-  if (project.error) return <Notice tone="error">{project.error.message}</Notice>;
-  if (!project.data) {
-    return (
-      <p aria-busy="true" className="text-sm text-muted-foreground">
-        Loading {name}…
-      </p>
-    );
-  }
+  if (error) return <Notice tone="error">{error.message}</Notice>;
   const tabs = TABS.filter((t) => t.id !== "jobs" || tab === "jobs" || hasJobs).map((t) => ({
     id: t.id,
     label: t.label,
@@ -103,21 +126,23 @@ function Opened({ name, tab, period }: { name: string; tab: Tab; period: Period 
   return (
     // `grid-cols-1` keeps a long free host from widening the page on a phone (decision 0195).
     <div className="grid grid-cols-1 gap-6">
-      <Header project={project.data} />
-      {project.data.taken_down ? (
+      <Header name={name} project={project} />
+      {project?.taken_down ? (
         <Notice tone="error">
-          {name} was {project.data.taken_down.said}. It serves nothing; ask the operator if this is wrong.
+          {name} was {project.taken_down.said}. It serves nothing; ask the operator if this is wrong.
         </Notice>
       ) : null}
       <TabLinks label={`${name}'s pages`} tabs={tabs} current={tab} />
-      {tab === "deployments" ? <Deployments project={project.data} onProductionMoved={project.reload} /> : null}
-      {tab === "variables" ? <Variables project={project.data} /> : null}
-      {tab === "domains" ? <Domains project={project.data} /> : null}
-      {tab === "logs" ? <Logs project={project.data} /> : null}
-      {tab === "metrics" ? <Metrics project={project.data} period={period} /> : null}
-      {tab === "jobs" ? <Jobs project={project.data} /> : null}
-      {tab === "access" ? <Access project={project.data} onChanged={project.reload} /> : null}
-      {tab === "settings" ? <Settings project={project.data} onChanged={project.reload} /> : null}
+      {/* Room for a tab before it is there, so that the page's foot does not leap down when it comes. */}
+      <div className="min-h-96 min-w-0">
+        {project ? (
+          <Tabbed project={project} tab={tab} period={period} reload={reload} />
+        ) : (
+          <p aria-busy="true" className="text-sm text-muted-foreground">
+            Loading {name}…
+          </p>
+        )}
+      </div>
     </div>
   );
 }

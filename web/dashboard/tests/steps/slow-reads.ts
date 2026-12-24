@@ -16,6 +16,8 @@ const { Given, When, Then } = createBdd(test);
 const READS: Readonly<Record<string, RegExp>> = {
   "servers list": /\/v1\/servers$/,
   "projects list": /\/v1\/projects$/,
+  project: /\/v1\/projects\/[^/]+$/,
+  "jobs list": /\/v1\/projects\/[^/]+\/jobs$/,
   "deployments list": /\/v1\/projects\/[^/]+\/deployments$/,
   "cloud accounts": /\/v1\/clouds$/,
   "edge address": /\/v1\/edge$/,
@@ -133,7 +135,7 @@ Given("the team has no server", async ({ page }) => {
 });
 
 /** Opens the page at `path` signed in as `login`, and waits for no more than `loading`, what it says until its list is in. */
-async function openComing(page: Page, path: string, login: string, loading: string): Promise<void> {
+export async function openComing(page: Page, path: string, login: string, loading: string): Promise<void> {
   await page.goto(path);
   await page.getByRole("link", { name: "Continue with GitHub" }).click();
   await page.getByLabel("GitHub login").fill(login);
