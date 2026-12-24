@@ -18,6 +18,11 @@ Feature: Working on a project on my own machine
     When I run `weft link` in the checkout
     Then it prints "Linked this folder to shop"
 
+  Scenario: Linking finds the project of an app's folder also when the checkout is reached through a link
+    Given I ran `weft projects create admin --repo acme/shop --root-directory apps/admin`
+    When I run `weft link` in the checkout's folder "apps/admin", reached through a link
+    Then it prints "Linked this folder to admin"
+
   Scenario: A command left without a project, outside a linked folder, says what to do
     When I run `weft deploy` in an empty folder
     Then the command fails with exit code 3

@@ -48,3 +48,13 @@ async fn i_run_in_an_empty_folder(world: &mut Weft, command: String) {
     let empty = TempDir::new("empty");
     world.last = Some(run_in(world, &command, empty.path()).await);
 }
+
+#[when(regex = r#"^I run `(.+)` in the checkout's folder "([^"]+)", reached through a link$"#)]
+async fn i_run_in_a_folder_through_a_link(world: &mut Weft, command: String, folder: String) {
+    let checkout = world.checkout.as_ref().expect("no checkout").path().to_owned();
+    std::fs::create_dir_all(checkout.join(&folder)).unwrap();
+    let beside = TempDir::new("linked-checkout");
+    let link = beside.path().join("shop");
+    std::os::unix::fs::symlink(&checkout, &link).unwrap();
+    world.last = Some(run_in(world, &command, &link.join(folder)).await);
+}

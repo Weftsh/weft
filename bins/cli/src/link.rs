@@ -88,11 +88,11 @@ fn from_remote(client: &Client, folder: &Path) -> Result<String, ApiError> {
         })?;
     let repo = github_repo(&url)
         .ok_or_else(|| refuse(format!("`{url}` is not a GitHub repository: name the project")))?;
-    let top = printed(folder, &["rev-parse", "--show-toplevel"]).map(PathBuf::from);
-    let within = top.and_then(|top| folder.strip_prefix(top).ok().map(|p| p.to_string_lossy().into_owned()));
+    // Git's own word for where the folder is: `folder` may lead there through a link, and git's top folder never does.
+    let within = printed(folder, &["rev-parse", "--show-prefix"]).unwrap_or_default();
+    let within = within.trim_end_matches('/');
     let projects: Vec<ProjectView> = client.get("/v1/projects")?;
     let of_repo: Vec<&ProjectView> = projects.iter().filter(|p| p.repo.eq_ignore_ascii_case(&repo)).collect();
-    let within = within.unwrap_or_default();
     let here: Vec<&ProjectView> =
         of_repo.iter().copied().filter(|p| p.root_directory.clone().unwrap_or_default() == within).collect();
     match (here.as_slice(), of_repo.as_slice()) {
