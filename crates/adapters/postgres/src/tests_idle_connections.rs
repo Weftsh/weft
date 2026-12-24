@@ -52,8 +52,15 @@ pub(crate) async fn read(stores: &PgStores) -> Result<i32, sqlx::Error> {
 
 /// Waits until no connection is in use and `many` are open, or more: a call that finds none idle opens another.
 pub(crate) async fn quiet(stores: &PgStores, many: u32) {
+    quiet_beside(stores, 0, many).await;
+}
+
+/// The same, beside `used` that stay in use.
+pub(crate) async fn quiet_beside(stores: &PgStores, used: u32, many: u32) {
     let settled = async {
-        while stores.pool.size() < many || stores.pool.pool().num_idle() != stores.pool.size() as usize {
+        while stores.pool.size() < many
+            || stores.pool.pool().num_idle() + used as usize != stores.pool.size() as usize
+        {
             sleep(Duration::from_millis(5)).await;
         }
     };
@@ -97,6 +104,8 @@ fn a_maintenance_pass_does_not_make_a_connection_nobody_used_trusted_again() {
         let url = empty().await;
         let stores = PgStores::connect_timed(&url, Shares::default(), times).await.unwrap();
         assert_eq!(read(&stores).await.unwrap(), 1);
+        // One still being opened would come after the cut.
+        quiet(&stores, stores.shares.kept()).await;
         let (admin, name) = beside(&url).await;
         cut(&admin, &name).await;
         sleep(Duration::from_millis(1100)).await;
@@ -120,13 +129,13 @@ fn after_a_restart_each_connection_fails_one_call_at_most() {
         open_all(&stores).await;
 
         // Under calls that never stop.
-        let (back, done) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicBool::new(false)));
+        let back = Arc::new(AtomicBool::new(false));
         let callers: Vec<_> = (0..all * 2)
             .map(|_| {
-                let (stores, back, done) = (stores.clone(), Arc::clone(&back), Arc::clone(&done));
+                let (stores, back) = (stores.clone(), Arc::clone(&back));
                 tokio::spawn(async move {
                     let (mut answered, mut failed) = (0, 0);
-                    while !done.load(Ordering::Relaxed) {
+                    while answered < 20 {
                         let since = back.load(Ordering::Relaxed);
                         match read(&stores).await {
                             Ok(_) if since => answered += 1,
@@ -135,7 +144,7 @@ fn after_a_restart_each_connection_fails_one_call_at_most() {
                         }
                         sleep(Duration::from_millis(1)).await;
                     }
-                    (answered, failed)
+                    failed
                 })
             })
             .collect();
@@ -145,13 +154,9 @@ fn after_a_restart_each_connection_fails_one_call_at_most() {
         sleep(Duration::from_millis(200)).await;
         accepts(&admin, &name, true).await;
         back.store(true, Ordering::Relaxed);
-        sleep(Duration::from_millis(500)).await;
-        done.store(true, Ordering::Relaxed);
         let mut failures = 0;
         for caller in callers {
-            let (answered, failed) = caller.await.unwrap();
-            assert!(answered > 0, "a caller was never answered again");
-            failures += failed;
+            failures += timeout(SOON, caller).await.expect("a caller was never answered again").unwrap();
         }
         assert!(failures <= all, "{failures} calls failed once the database was back");
 
@@ -177,8 +182,16 @@ fn a_quiet_pool_keeps_its_number_open_after_start_and_after_the_old_ones_are_clo
             let stores = PgStores::connect_timed(&url, shares, times).await.unwrap();
             let (admin, name) = beside(&url).await;
             // The reads below come one at a time and need no more than two: the rest are there because they are kept.
-            open_all(&stores).await;
+            // They are looked at while all are held: on a busy machine the first is too old by the time the last is open,
+            // and is closed as it is given back.
+            let mut held = Vec::new();
+            for _ in 0..shares.all() {
+                held.push(stores.pool.pool().acquire().await.unwrap());
+            }
             let first = processes(&admin, &name).await;
+            // Or more: one the migrations grew too old for may still be on its way out.
+            assert!(first.len() >= shares.all() as usize, "{} seen of {}", first.len(), shares.all());
+            drop(held);
             sleep(times.lives).await;
             let replaced = async {
                 while !processes(&admin, &name).await.is_disjoint(&first) {

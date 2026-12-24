@@ -1,6 +1,7 @@
 //! Connections whose other end is gone without a word, as when a database fails over or a network between forgets them:
 //! what is sent on one is never answered, nor refused (decision 0244).
 
+use std::collections::BTreeSet;
 use std::future::pending;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -14,13 +15,15 @@ use weft_ports::{ChangeFeed, Heard};
 
 use crate::shares::Shares;
 use crate::tests::{empty, run};
-use crate::tests_idle_connections::{SOON, beside, open_all, quiet, read};
+use crate::tests_idle_connections::{SOON, beside, open_all, quiet, quiet_beside, read};
 use crate::{PgStores, Times};
 
 /// A way to a database on which the first so many connections can be made to go silent. Those made after them pass.
 struct Silencer {
     url: String,
     first: watch::Sender<usize>,
+    /// The connections on which something may still pass.
+    pass: watch::Receiver<BTreeSet<usize>>,
 }
 
 impl Silencer {
@@ -31,16 +34,26 @@ impl Silencer {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let through = format!("{user}@{}/{name}", listener.local_addr().unwrap());
         let (first, silent) = watch::channel(0);
+        let (passes, pass) = watch::channel(BTreeSet::new());
         tokio::spawn(async move {
             let mut made = 0;
             while let Ok((mut theirs, _)) = listener.accept().await {
                 let mut postgres = TcpStream::connect(&server).await.unwrap();
-                let (number, mut silent) = (made, silent.clone());
+                let (number, mut silent, passes) = (made, silent.clone(), passes.clone());
                 made += 1;
+                passes.send_modify(|pass| {
+                    pass.insert(number);
+                });
                 tokio::spawn(async move {
-                    tokio::select! {
-                        _ = copy_bidirectional(&mut theirs, &mut postgres) => return,
-                        _ = silent.wait_for(|first| number < *first) => {}
+                    let ended = tokio::select! {
+                        _ = copy_bidirectional(&mut theirs, &mut postgres) => true,
+                        _ = silent.wait_for(|first| number < *first) => false,
+                    };
+                    passes.send_modify(|pass| {
+                        pass.remove(&number);
+                    });
+                    if ended {
+                        return;
                     }
                     // Both ends stay open, and nothing passes.
                     pending::<()>().await;
@@ -48,11 +61,17 @@ impl Silencer {
                 });
             }
         });
-        Self { url: through, first }
+        Self { url: through, first, pass }
     }
 
-    fn silence(&self, first: u32) {
-        self.first.send(first as usize).unwrap();
+    /// Silences the first so many, and returns once nothing passes on them any more: a ping sent after it is never
+    /// answered.
+    async fn silence(&self, first: u32) {
+        let first = first as usize;
+        self.first.send(first).unwrap();
+        let silent =
+            async { self.pass.clone().wait_for(|pass| pass.range(..first).next().is_none()).await.map(drop) };
+        timeout(SOON, silent).await.expect("a connection did not go silent").unwrap();
     }
 }
 
@@ -67,7 +86,7 @@ fn a_connection_that_stopped_answering_is_replaced_while_its_caller_still_waits(
         };
         let stores = PgStores::connect_timed(&way.url, Shares::default(), times).await.unwrap();
         quiet(&stores, stores.shares.kept()).await;
-        way.silence(stores.shares.kept());
+        way.silence(stores.shares.kept()).await;
         sleep(times.trusted * 2).await;
         assert_eq!(read(&stores).await.unwrap(), 1);
     });
@@ -84,7 +103,7 @@ fn a_call_on_a_connection_that_just_went_silent_is_refused_in_time_and_the_next_
             let stores = PgStores::connect_timed(&way.url, Shares::default(), times).await.unwrap();
             let all = stores.shares.all();
             open_all(&stores).await;
-            way.silence(all);
+            way.silence(all).await;
             let asked = Instant::now();
             let calls: Vec<_> = (0..all)
                 .map(|_| {
@@ -120,7 +139,7 @@ fn a_caller_who_leaves_a_silent_connection_leaves_its_place_free() {
         let stores = PgStores::connect_timed(&way.url, Shares::default(), times).await.unwrap();
         let all = stores.shares.all();
         open_all(&stores).await;
-        way.silence(all);
+        way.silence(all).await;
         let mut held = Vec::new();
         for _ in 0..all {
             held.push(stores.pool.pool().acquire().await.unwrap());
@@ -158,7 +177,7 @@ fn whoever_starts_to_listen_is_given_no_silent_connection() {
         let times = Times { gives_up: Duration::from_secs(2), ..Times::default() };
         let stores = PgStores::connect_timed(&way.url, Shares::default(), times).await.unwrap();
         quiet(&stores, stores.shares.kept()).await;
-        way.silence(2);
+        way.silence(2).await;
         listening(&stores).await;
     });
 }
@@ -180,10 +199,8 @@ fn whoever_listens_again_is_given_no_silent_connection() {
         // It listens on the newest, since every other is in use.
         let heard = listening(&stores).await;
         drop(held);
-        while stores.pool.pool().num_idle() < others as usize {
-            sleep(Duration::from_millis(5)).await;
-        }
-        way.silence(others);
+        quiet_beside(&stores, 1, others).await;
+        way.silence(others).await;
         let (admin, name) = beside(&url).await;
         let listens = "SELECT count(pg_terminate_backend(pid)) FROM pg_stat_activity \
                        WHERE datname = $1 AND query LIKE 'LISTEN%'";
