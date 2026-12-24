@@ -1,0 +1,910 @@
+# The dashboard, page by page and form by form
+
+== a team with a project in production, a preview, a failed build, a domain, variables, jobs and tokens
+$ weft members add da-mem
+$   (as da-own)
+  da-mem is asked onto your team: they are on it once they say yes at http://127.0.0.1:4700/v1/auth/join
+  = 0
+$ weft projects create gallery --repo acme/gallery
+$   (as da-own)
+  Created gallery
+    repo    acme/gallery
+    root    (the repository's root)
+    branch  main
+    url     https://gallery-<scope>.weft.localhost
+    previews  on
+    auto-deploy  on
+    worker-only  off
+    freeze  previews after 15 idle minutes (default); production stays on (default)
+    build   (the repository's or its framework's)
+  = 0
+$ weft --json servers connect 127.0.0.5 --user deploy --port 2222
+$   (as da-own)
+  {
+   "id": "srv_<id>",
+   "ssh": "deploy@127.0.0.5:<port>",
+   "public_key": "ssh-ed25519 <key> weft@srv_<id>",
+   "add_key": "ssh -p 2222 deploy@127.0.0.5 \"mkdir -p ~/.ssh && echo 'ssh-ed25519 <key> weft@srv_<id>' >> ~/.ssh/authorized_keys\"",
+   "install": "weft servers install srv_<id>"
+  }
+  = 0
+$ weft servers install-script srv_<id>
+$   (as da-own)
+  (in short) a script of over a hundred lines that sets
+  WEFT_CONTROL_PLANE=http://127.0.0.1:4700
+  WEFT_SERVER_ID=srv_<id>
+  WEFT_AGENT_TOKEN=wse1.<key>
+  WEFT_DATA_DIR=/var/lib/weft
+  WEFT_RUNTIME_SOCKET=/run/weft-runtime/socket
+  WEFT_DATA_DIR=/var/lib/weft
+  WEFT_ROUTER_LISTEN=0.0.0.0:$http_port
+  WEFT_ROUTER_TLS_LISTEN=0.0.0.0:$https_port
+  = 0
+$ weft env set gallery GREETING
+$   (as da-own)
+$   (given "hello" on its input)
+  Set GREETING for production and preview on gallery.
+  It applies from the next deploy.
+  = 0
+$ weft env set gallery API_KEY --environment production
+$   (as da-own)
+$   (given "sealed-value" on its input)
+  Set API_KEY for production on gallery.
+  It applies from the next deploy.
+  = 0
+$ weft --json deploy gallery
+$   (as da-own)
+  {
+   "id": "rev_<id>",
+   "branch": "main",
+   "status": "building",
+   "production": false,
+   "url": "https://main--gallery-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy main",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+$ weft --json deploy gallery
+$   (as da-own)
+  {
+   "id": "rev_<id>",
+   "branch": "main",
+   "status": "building",
+   "production": false,
+   "url": "https://main--gallery-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy main",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+$ weft --json deploy gallery --branch second
+$   (as da-own)
+  {
+   "id": "rev_<id>",
+   "branch": "second",
+   "status": "building",
+   "production": false,
+   "url": "https://second--gallery-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy second",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+$ weft --json deploy gallery --branch broken
+$   (as da-own)
+  {
+   "id": "rev_<id>",
+   "branch": "broken",
+   "status": "building",
+   "production": false,
+   "url": "https://broken--gallery-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy broken",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+$ weft domains add gallery gallery.walk.example.edu
+$   (as da-own)
+  Added gallery.walk.example.edu to gallery. Make this record at the DNS provider for example.edu:
+    CNAME  gallery.walk  gallery-<scope>.weft.localhost
+  Production answers on https://gallery.walk.example.edu once it resolves.
+  DNS has no record for it yet: make the record shown.
+  = 0
+$ weft jobs enqueue gallery --path /api/work --attempts 1
+$   (as da-own)
+  Queued bgj_<id>: gallery's production gets POST /api/work as soon as its server takes it, and again until it answers 2xx, once at most.
+  = 0
+$ weft bypass create gallery
+$   (as da-own)
+  wbt_<token>
+  A bypass token for gallery's previews, shown this once: keep it in your CI's secrets. It opens them within seconds, once each server's router has it.
+  Send it in the x-weft-protection-bypass header, to them alone. For a browser, send it once with x-weft-set-bypass-cookie: true and open pages with the cookie that comes back.
+    id    byp_<id>
+  = 0
+$ weft access allow gallery share-links
+$   (as da-own)
+  gallery's previews are open to:
+    team-members
+    share-links
+  Production is public.
+  = 0
+$ weft share gallery --branch second
+$   (as da-own)
+  https://second--gallery-<scope>.preview.weft.localhost/.weft/share?link=<value>
+  Anyone with this link can open the preview for 7 days. Revoke it alone with `weft share-links revoke gallery shl_<id>`; stop every link at once with `weft access deny gallery share-links`.
+  = 0
+$ weft tokens create --name da-own-agent --project gallery
+$   (as da-own)
+  Made da-own-agent (tok_<id>): it reaches previews of gallery, for 30 more days.
+  Give it to the agent as WEFT_TOKEN. It is shown this once:
+
+    wbt_<token>
+  = 0
+$ weft networks create hall
+$   (as da-own)
+  Created the network hall. Add projects with `weft networks add hall <project>...`.
+  = 0
+$ weft networks add hall gallery
+$   (as da-own)
+  hall holds gallery alone: add another for it to reach. Servers apply it within seconds.
+  = 0
+$ weft alerts add da-own@example.test
+$   (as da-own)
+  da-own@example.test will get alerts once it confirms: a link is on its way, which works for a day, and nothing is mailed there until someone opens it and presses Confirm.
+  = 0
+-> ok       a team with a project in production, a preview, a failed build, a domain, variables, jobs and tokens
+
+== someone asked onto the team reads who asks and who is on it, says yes, and has the team's first page
+(browser) da-mem reads: You are asked onto a team
+Signed in with GitHub as da-mem.
+da-own asked you onto their team (team_gh_da-own). On it: da-own.
+Join da-own's team
+You then act for that team: what you deploy and connect here is the whole team's, and everyone on it can see and change it.
+Or start a team that is yours alone, and join another later, on this page:
+Start a team of my own
+(browser) signed in as da-mem at /
+-> ok       someone asked onto the team reads who asks and who is on it, says yes, and has the team's first page
+
+== every page and tab, as the owner and as someone they added, at 1280 and 375: no error, no failed request, nothing sideways
+da-own at 1280:
+projects
+  headings: Projects | Worth doing next
+  buttons: Sign out | New project | Dismiss | Feedback
+  links: Weft | Projects | Servers | Marketplace | Team | Invite a teammate | gallery | gallery in production: https://gallery-<scope>.weft.localhost
+  fields: 
+project-deployments
+  headings: gallery | Deployments
+  buttons: Sign out | Copy URL · production | Deploy a branch | Run details | Build output | 1 configuration warning | Copy URL · second | Runs a web process and 1 cron job | 2 configuration warnings | Promote second d61f6db rev_<id> | Copy URL · main production | Runs a web process, 1 cron job and background jobs | Roll back | Promote main d61f6db rev_<id> | Feedback
+  links: Weft | Projects | Servers | Marketplace | Team | ← Projects | gallery-<scope>.weft.localhost ↗ | Open · production | Deployments | Variables | Domains | Logs | Metrics | Jobs | Access | Settings | second--gallery-<scope>.preview.weft.localhost ↗ | Open · second | Open · main production
+  fields: 
+project-variables
+  headings: gallery | Variables | Export encrypted .env
+  buttons: Sign out | Copy URL · production | Set a variable | Export encrypted .env | Edit API_KEY | Remove API_KEY | Edit GREETING | Remove GREETING | Feedback
+  links: Weft | Projects | Servers | Marketplace | Team | ← Projects | gallery-<scope>.weft.localhost ↗ | Open · production | Deployments | Variables | Domains | Logs | Metrics | Jobs | Access | Settings
+  fields: 
+project-domains
+  headings: gallery | Domains
+  buttons: Sign out | Copy URL · production | Add a domain | Remove gallery.walk.example.edu | Copy the name of the CNAME record for gallery.walk.example.edu | Copy the value of the CNAME record for gallery.walk.example.edu | Feedback
+  links: Weft | Projects | Servers | Marketplace | Team | ← Projects | gallery-<scope>.weft.localhost ↗ | Open · production | Deployments | Variables | Domains | Logs | Metrics | Jobs | Access | Settings | gallery.walk.example.edu
+  fields: 
+project-logs
+  headings: gallery | Logs
+  buttons: Sign out | Copy URL · production | Whole log | Pause | Feedback
+  links: Weft | Projects | Servers | Marketplace | Team | ← Projects | gallery-<scope>.weft.localhost ↗ | Open · production | Deployments | Variables | Domains | Logs | Metrics | Jobs | Access | Settings
+  fields: 
+project-metrics
+  headings: gallery | Metrics | Busiest routes | Slowest requests
+  buttons: Sign out | Copy URL · production | Every minute | Feedback
+  links: Weft | Projects | Servers | Marketplace | Team | ← Projects | gallery-<scope>.weft.localhost ↗ | Open · production | Deployments | Variables | Domains | Logs | Metrics | Jobs | Access | Settings | 1 hour | 6 hours | 24 hours | 7 days | 14 days
+  fields: 
+project-jobs
+  headings: gallery | Jobs
+  buttons: Sign out | Copy URL · production | Feedback
+  links: Weft | Projects | Servers | Marketplace | Team | ← Projects | gallery-<scope>.weft.localhost ↗ | Open · production | Deployments | Variables | Domains | Logs | Metrics | Jobs | Access | Settings
+  fields: 
+project-access
+  headings: gallery
+  buttons: Sign out | Copy URL · production | Make private | Change who may open previews | Ask for sign-in on production | Manage share links | Manage bypass tokens | Change which addresses reach it | Change the rate limit | Put Cloudflare in front | Feedback
+  links: Weft | Projects | Servers | Marketplace | Team | ← Projects | gallery-<scope>.weft.localhost ↗ | Open · production | Deployments | Variables | Domains | Logs | Metrics | Jobs | Access | Settings | See networks
+  fields: 
+project-settings
+  headings: gallery
+  buttons: Sign out | Copy URL · production | Change the production branch | Turn off auto-deploy | Turn on worker-only | Turn off branch previews | Change the root directory | Change the build settings | Change when apps freeze | Mute uptime alerts | Turn off recovery emails | Change the downtime delay | Change pause during deploys | Rotate gallery | Delete gallery | Feedback
+  links: Weft | Projects | Servers | Marketplace | Team | ← Projects | gallery-<scope>.weft.localhost ↗ | Open · production | Deployments | Variables | Domains | Logs | Metrics | Jobs | Access | Settings
+  fields: 
+team-members
+  headings: Team | Members
+  buttons: Sign out | Add a member | Remove da-mem | Remove da-own | Feedback
+  links: Weft | Projects | Servers | Marketplace | Team | Members | Tokens | Alerts | Webhooks | Activity | Storage
+  fields: 
+team-tokens
+  headings: Team | Tokens
+  buttons: Sign out | New token | Revoke tok_<id> | Revoke tok_<id> | Feedback
+  links: Weft | Projects | Servers | Marketplace | Team | Members | Tokens | Alerts | Webhooks | Activity | Storage
+  fields: 
+team-alerts
+  headings: Team | Alerts | Uptime mail
+  buttons: Sign out | Add an address | Remove da-own@example.test | ✓ | Save uptime alert defaults | Feedback
+  links: Weft | Projects | Servers | Marketplace | Team | Members | Tokens | Alerts | Webhooks | Activity | Storage
+  fields: 
+team-webhooks
+  headings: Team | Webhooks
+  buttons: Sign out | Add an endpoint | Add endpoint | Feedback
+  links: Weft | Projects | Servers | Marketplace | Team | Members | Tokens | Alerts | Webhooks | Activity | Storage
+  fields: URL
+team-activity
+  headings: Team
+  buttons: Sign out | Feedback
+  links: Weft | Projects | Servers | Marketplace | Team | Members | Tokens | Alerts | Webhooks | Activity | Storage
+  fields: 
+team-storage
+  headings: Team | Storage
+  buttons: Sign out | Connect a bucket | Feedback
+  links: Weft | Projects | Servers | Marketplace | Team | Members | Tokens | Alerts | Webhooks | Activity | Storage
+  fields: 
+team-plan
+  headings: Team | Members
+  buttons: Sign out | Add a member | Remove da-mem | Remove da-own | Feedback
+  links: Weft | Projects | Servers | Marketplace | Team | Members | Tokens | Alerts | Webhooks | Activity | Storage
+  fields: 
+servers
+  headings: Servers | Storage
+  buttons: Sign out | Add a server | Change what srv_<id> takes | Rotate key for srv_<id> | Revoke the key for srv_<id> | Diagnose srv_<id> | Drain srv_<id> | Remove srv_<id> | Connect a bucket | Feedback
+  links: Weft | Projects | Servers | Marketplace | Team | gallery previews | gallery
+  fields: 
+networks
+  headings: Networks | hall
+  buttons: Sign out | New network | Delete hall | Take out gallery from hall | Let previews reach production | Feedback
+  links: Weft | Projects | Servers | Marketplace | Team | gallery
+  fields: 
+marketplace
+  headings: Marketplace | Your services | Coming soon | Database | Auth | Cache & Queues | Object Storage | Billing | Webhooks | Analytics | Errors & Uptime | Search | Jobs & Workflows | Realtime & Utilities | CI Runners
+  buttons: Sign out | Feedback
+  links: Weft | Projects | Servers | Marketplace | Team
+  fields: 
+not-there
+  headings: 
+  buttons: Sign out | Feedback
+  links: Weft | Projects | Servers | Marketplace | Team
+  fields: 
+da-own at 375:
+projects
+  headings: Projects | Worth doing next
+  buttons: Sign out | New project | Dismiss | Feedback
+  links: Weft | Projects | Servers | Marketplace | Team | Invite a teammate | gallery | gallery in production: https://gallery-<scope>.weft.localhost
+  fields: 
+project-deployments
+  headings: gallery | Deployments
+  buttons: Sign out | Copy URL · production | Deploy a branch | Run details | Build output | 1 configuration warning | Copy URL · second | Runs a web process and 1 cron job | 2 configuration warnings | Promote second d61f6db rev_<id> | Copy URL · main production | Runs a web process, 1 cron job and background jobs | Roll back | Promote main d61f6db rev_<id> | Feedback
+  links: Weft | Projects | Servers | Marketplace | Team | ← Projects | gallery-<scope>.weft.localhost ↗ | Open · production | Deployments | Variables | Domains | Logs | Metrics | Jobs | Access | Settings | second--gallery-<scope>.preview.weft.localhost ↗ | Open · second | Open · main production
+  fields: 
+project-variables
+  headings: gallery | Variables | Export encrypted .env
+  buttons: Sign out | Copy URL · production | Set a variable | Export encrypted .env | Edit API_KEY | Remove API_KEY | Edit GREETING | Remove GREETING | Feedback
+  links: Weft | Projects | Servers | Marketplace | Team | ← Projects | gallery-<scope>.weft.localhost ↗ | Open · production | Deployments | Variables | Domains | Logs | Metrics | Jobs | Access | Settings
+  fields: 
+project-domains
+  headings: gallery | Domains
+  buttons: Sign out | Copy URL · production | Add a domain | Remove gallery.walk.example.edu | Copy the name of the CNAME record for gallery.walk.example.edu | Copy the value of the CNAME record for gallery.walk.example.edu | Feedback
+  links: Weft | Projects | Servers | Marketplace | Team | ← Projects | gallery-<scope>.weft.localhost ↗ | Open · production | Deployments | Variables | Domains | Logs | Metrics | Jobs | Access | Settings | gallery.walk.example.edu
+  fields: 
+project-logs
+  headings: gallery | Logs
+  buttons: Sign out | Copy URL · production | Whole log | Pause | Feedback
+  links: Weft | Projects | Servers | Marketplace | Team | ← Projects | gallery-<scope>.weft.localhost ↗ | Open · production | Deployments | Variables | Domains | Logs | Metrics | Jobs | Access | Settings
+  fields: 
+project-metrics
+  headings: gallery | Metrics | Busiest routes | Slowest requests
+  buttons: Sign out | Copy URL · production | Every minute | Feedback
+  links: Weft | Projects | Servers | Marketplace | Team | ← Projects | gallery-<scope>.weft.localhost ↗ | Open · production | Deployments | Variables | Domains | Logs | Metrics | Jobs | Access | Settings | 1 hour | 6 hours | 24 hours | 7 days | 14 days
+  fields: 
+project-jobs
+  headings: gallery | Jobs
+  buttons: Sign out | Copy URL · production | Feedback
+  links: Weft | Projects | Servers | Marketplace | Team | ← Projects | gallery-<scope>.weft.localhost ↗ | Open · production | Deployments | Variables | Domains | Logs | Metrics | Jobs | Access | Settings
+  fields: 
+project-access
+  headings: gallery
+  buttons: Sign out | Copy URL · production | Make private | Change who may open previews | Ask for sign-in on production | Manage share links | Manage bypass tokens | Change which addresses reach it | Change the rate limit | Put Cloudflare in front | Feedback
+  links: Weft | Projects | Servers | Marketplace | Team | ← Projects | gallery-<scope>.weft.localhost ↗ | Open · production | Deployments | Variables | Domains | Logs | Metrics | Jobs | Access | Settings | See networks
+  fields: 
+project-settings
+  headings: gallery
+  buttons: Sign out | Copy URL · production | Change the production branch | Turn off auto-deploy | Turn on worker-only | Turn off branch previews | Change the root directory | Change the build settings | Change when apps freeze | Mute uptime alerts | Turn off recovery emails | Change the downtime delay | Change pause during deploys | Rotate gallery | Delete gallery | Feedback
+  links: Weft | Projects | Servers | Marketplace | Team | ← Projects | gallery-<scope>.weft.localhost ↗ | Open · production | Deployments | Variables | Domains | Logs | Metrics | Jobs | Access | Settings
+  fields: 
+team-members
+  headings: Team | Members
+  buttons: Sign out | Add a member | Remove da-mem | Remove da-own | Feedback
+  links: Weft | Projects | Servers | Marketplace | Team | Members | Tokens | Alerts | Webhooks | Activity | Storage
+  fields: 
+team-tokens
+  headings: Team | Tokens
+  buttons: Sign out | New token | Revoke tok_<id> | Revoke tok_<id> | Feedback
+  links: Weft | Projects | Servers | Marketplace | Team | Members | Tokens | Alerts | Webhooks | Activity | Storage
+  fields: 
+team-alerts
+  headings: Team | Alerts | Uptime mail
+  buttons: Sign out | Add an address | Remove da-own@example.test | ✓ | Save uptime alert defaults | Feedback
+  links: Weft | Projects | Servers | Marketplace | Team | Members | Tokens | Alerts | Webhooks | Activity | Storage
+  fields: 
+team-webhooks
+  headings: Team | Webhooks
+  buttons: Sign out | Add an endpoint | Add endpoint | Feedback
+  links: Weft | Projects | Servers | Marketplace | Team | Members | Tokens | Alerts | Webhooks | Activity | Storage
+  fields: URL
+team-activity
+  headings: Team
+  buttons: Sign out | Feedback
+  links: Weft | Projects | Servers | Marketplace | Team | Members | Tokens | Alerts | Webhooks | Activity | Storage
+  fields: 
+team-storage
+  headings: Team | Storage
+  buttons: Sign out | Connect a bucket | Feedback
+  links: Weft | Projects | Servers | Marketplace | Team | Members | Tokens | Alerts | Webhooks | Activity | Storage
+  fields: 
+team-plan
+  headings: Team | Members
+  buttons: Sign out | Add a member | Remove da-mem | Remove da-own | Feedback
+  links: Weft | Projects | Servers | Marketplace | Team | Members | Tokens | Alerts | Webhooks | Activity | Storage
+  fields: 
+servers
+  headings: Servers | Storage
+  buttons: Sign out | Add a server | Change what srv_<id> takes | Rotate key for srv_<id> | Revoke the key for srv_<id> | Diagnose srv_<id> | Drain srv_<id> | Remove srv_<id> | Connect a bucket | Feedback
+  links: Weft | Projects | Servers | Marketplace | Team | gallery previews | gallery
+  fields: 
+networks
+  headings: Networks | hall
+  buttons: Sign out | New network | Delete hall | Take out gallery from hall | Let previews reach production | Feedback
+  links: Weft | Projects | Servers | Marketplace | Team | gallery
+  fields: 
+marketplace
+  headings: Marketplace | Your services | Coming soon | Database | Auth | Cache & Queues | Object Storage | Billing | Webhooks | Analytics | Errors & Uptime | Search | Jobs & Workflows | Realtime & Utilities | CI Runners
+  buttons: Sign out | Feedback
+  links: Weft | Projects | Servers | Marketplace | Team
+  fields: 
+not-there
+  headings: 
+  buttons: Sign out | Feedback
+  links: Weft | Projects | Servers | Marketplace | Team
+  fields: 
+da-mem at 1280:
+projects
+  headings: Projects | Worth doing next
+  buttons: Sign out | New project | Dismiss | Feedback
+  links: Weft | Projects | Servers | Marketplace | Team | Invite a teammate | gallery | gallery in production: https://gallery-<scope>.weft.localhost
+  fields: 
+project-deployments
+  headings: gallery | Deployments
+  buttons: Sign out | Copy URL · production | Deploy a branch | Run details | Build output | 1 configuration warning | Copy URL · second | Runs a web process and 1 cron job | 2 configuration warnings | Promote second d61f6db rev_<id> | Copy URL · main production | Runs a web process, 1 cron job and background jobs | Roll back | Promote main d61f6db rev_<id> | Feedback
+  links: Weft | Projects | Servers | Marketplace | Team | ← Projects | gallery-<scope>.weft.localhost ↗ | Open · production | Deployments | Variables | Domains | Logs | Metrics | Jobs | Access | Settings | second--gallery-<scope>.preview.weft.localhost ↗ | Open · second | Open · main production
+  fields: 
+project-variables
+  headings: gallery | Variables | Export encrypted .env
+  buttons: Sign out | Copy URL · production | Set a variable | Export encrypted .env | Edit API_KEY | Remove API_KEY | Edit GREETING | Remove GREETING | Feedback
+  links: Weft | Projects | Servers | Marketplace | Team | ← Projects | gallery-<scope>.weft.localhost ↗ | Open · production | Deployments | Variables | Domains | Logs | Metrics | Jobs | Access | Settings
+  fields: 
+project-domains
+  headings: gallery | Domains
+  buttons: Sign out | Copy URL · production | Add a domain | Remove gallery.walk.example.edu | Copy the name of the CNAME record for gallery.walk.example.edu | Copy the value of the CNAME record for gallery.walk.example.edu | Feedback
+  links: Weft | Projects | Servers | Marketplace | Team | ← Projects | gallery-<scope>.weft.localhost ↗ | Open · production | Deployments | Variables | Domains | Logs | Metrics | Jobs | Access | Settings | gallery.walk.example.edu
+  fields: 
+project-logs
+  headings: gallery | Logs
+  buttons: Sign out | Copy URL · production | Whole log | Pause | Feedback
+  links: Weft | Projects | Servers | Marketplace | Team | ← Projects | gallery-<scope>.weft.localhost ↗ | Open · production | Deployments | Variables | Domains | Logs | Metrics | Jobs | Access | Settings
+  fields: 
+project-metrics
+  headings: gallery | Metrics | Busiest routes | Slowest requests
+  buttons: Sign out | Copy URL · production | Every minute | Feedback
+  links: Weft | Projects | Servers | Marketplace | Team | ← Projects | gallery-<scope>.weft.localhost ↗ | Open · production | Deployments | Variables | Domains | Logs | Metrics | Jobs | Access | Settings | 1 hour | 6 hours | 24 hours | 7 days | 14 days
+  fields: 
+project-jobs
+  headings: gallery | Jobs
+  buttons: Sign out | Copy URL · production | Feedback
+  links: Weft | Projects | Servers | Marketplace | Team | ← Projects | gallery-<scope>.weft.localhost ↗ | Open · production | Deployments | Variables | Domains | Logs | Metrics | Jobs | Access | Settings
+  fields: 
+project-access
+  headings: gallery
+  buttons: Sign out | Copy URL · production | Make private | Change who may open previews | Ask for sign-in on production | Manage share links | Manage bypass tokens | Change which addresses reach it | Change the rate limit | Put Cloudflare in front | Feedback
+  links: Weft | Projects | Servers | Marketplace | Team | ← Projects | gallery-<scope>.weft.localhost ↗ | Open · production | Deployments | Variables | Domains | Logs | Metrics | Jobs | Access | Settings | See networks
+  fields: 
+project-settings
+  headings: gallery
+  buttons: Sign out | Copy URL · production | Change the production branch | Turn off auto-deploy | Turn on worker-only | Turn off branch previews | Change the root directory | Change the build settings | Change when apps freeze | Mute uptime alerts | Turn off recovery emails | Change the downtime delay | Change pause during deploys | Rotate gallery | Delete gallery | Feedback
+  links: Weft | Projects | Servers | Marketplace | Team | ← Projects | gallery-<scope>.weft.localhost ↗ | Open · production | Deployments | Variables | Domains | Logs | Metrics | Jobs | Access | Settings
+  fields: 
+team-members
+  headings: Team | Members
+  buttons: Sign out | Add a member | Remove da-mem | Remove da-own | Feedback
+  links: Weft | Projects | Servers | Marketplace | Team | Members | Tokens | Alerts | Webhooks | Activity | Storage
+  fields: 
+team-tokens
+  headings: Team | Tokens
+  buttons: Sign out | New token | Revoke tok_<id> | Revoke tok_<id> | Feedback
+  links: Weft | Projects | Servers | Marketplace | Team | Members | Tokens | Alerts | Webhooks | Activity | Storage
+  fields: 
+team-alerts
+  headings: Team | Alerts | Uptime mail
+  buttons: Sign out | Add an address | Remove da-own@example.test | ✓ | Save uptime alert defaults | Feedback
+  links: Weft | Projects | Servers | Marketplace | Team | Members | Tokens | Alerts | Webhooks | Activity | Storage
+  fields: 
+team-webhooks
+  headings: Team | Webhooks
+  buttons: Sign out | Add an endpoint | Add endpoint | Feedback
+  links: Weft | Projects | Servers | Marketplace | Team | Members | Tokens | Alerts | Webhooks | Activity | Storage
+  fields: URL
+team-activity
+  headings: Team
+  buttons: Sign out | Feedback
+  links: Weft | Projects | Servers | Marketplace | Team | Members | Tokens | Alerts | Webhooks | Activity | Storage
+  fields: 
+team-storage
+  headings: Team | Storage
+  buttons: Sign out | Connect a bucket | Feedback
+  links: Weft | Projects | Servers | Marketplace | Team | Members | Tokens | Alerts | Webhooks | Activity | Storage
+  fields: 
+team-plan
+  headings: Team | Members
+  buttons: Sign out | Add a member | Remove da-mem | Remove da-own | Feedback
+  links: Weft | Projects | Servers | Marketplace | Team | Members | Tokens | Alerts | Webhooks | Activity | Storage
+  fields: 
+servers
+  headings: Servers | Storage
+  buttons: Sign out | Add a server | Change what srv_<id> takes | Rotate key for srv_<id> | Revoke the key for srv_<id> | Diagnose srv_<id> | Drain srv_<id> | Remove srv_<id> | Connect a bucket | Feedback
+  links: Weft | Projects | Servers | Marketplace | Team | gallery previews | gallery
+  fields: 
+networks
+  headings: Networks | hall
+  buttons: Sign out | New network | Delete hall | Take out gallery from hall | Let previews reach production | Feedback
+  links: Weft | Projects | Servers | Marketplace | Team | gallery
+  fields: 
+marketplace
+  headings: Marketplace | Your services | Coming soon | Database | Auth | Cache & Queues | Object Storage | Billing | Webhooks | Analytics | Errors & Uptime | Search | Jobs & Workflows | Realtime & Utilities | CI Runners
+  buttons: Sign out | Feedback
+  links: Weft | Projects | Servers | Marketplace | Team
+  fields: 
+not-there
+  headings: 
+  buttons: Sign out | Feedback
+  links: Weft | Projects | Servers | Marketplace | Team
+  fields: 
+da-mem at 375:
+projects
+  headings: Projects | Worth doing next
+  buttons: Sign out | New project | Dismiss | Feedback
+  links: Weft | Projects | Servers | Marketplace | Team | Invite a teammate | gallery | gallery in production: https://gallery-<scope>.weft.localhost
+  fields: 
+project-deployments
+  headings: gallery | Deployments
+  buttons: Sign out | Copy URL · production | Deploy a branch | Run details | Build output | 1 configuration warning | Copy URL · second | Runs a web process and 1 cron job | 2 configuration warnings | Promote second d61f6db rev_<id> | Copy URL · main production | Runs a web process, 1 cron job and background jobs | Roll back | Promote main d61f6db rev_<id> | Feedback
+  links: Weft | Projects | Servers | Marketplace | Team | ← Projects | gallery-<scope>.weft.localhost ↗ | Open · production | Deployments | Variables | Domains | Logs | Metrics | Jobs | Access | Settings | second--gallery-<scope>.preview.weft.localhost ↗ | Open · second | Open · main production
+  fields: 
+project-variables
+  headings: gallery | Variables | Export encrypted .env
+  buttons: Sign out | Copy URL · production | Set a variable | Export encrypted .env | Edit API_KEY | Remove API_KEY | Edit GREETING | Remove GREETING | Feedback
+  links: Weft | Projects | Servers | Marketplace | Team | ← Projects | gallery-<scope>.weft.localhost ↗ | Open · production | Deployments | Variables | Domains | Logs | Metrics | Jobs | Access | Settings
+  fields: 
+project-domains
+  headings: gallery | Domains
+  buttons: Sign out | Copy URL · production | Add a domain | Remove gallery.walk.example.edu | Copy the name of the CNAME record for gallery.walk.example.edu | Copy the value of the CNAME record for gallery.walk.example.edu | Feedback
+  links: Weft | Projects | Servers | Marketplace | Team | ← Projects | gallery-<scope>.weft.localhost ↗ | Open · production | Deployments | Variables | Domains | Logs | Metrics | Jobs | Access | Settings | gallery.walk.example.edu
+  fields: 
+project-logs
+  headings: gallery | Logs
+  buttons: Sign out | Copy URL · production | Whole log | Pause | Feedback
+  links: Weft | Projects | Servers | Marketplace | Team | ← Projects | gallery-<scope>.weft.localhost ↗ | Open · production | Deployments | Variables | Domains | Logs | Metrics | Jobs | Access | Settings
+  fields: 
+project-metrics
+  headings: gallery | Metrics | Busiest routes | Slowest requests
+  buttons: Sign out | Copy URL · production | Every minute | Feedback
+  links: Weft | Projects | Servers | Marketplace | Team | ← Projects | gallery-<scope>.weft.localhost ↗ | Open · production | Deployments | Variables | Domains | Logs | Metrics | Jobs | Access | Settings | 1 hour | 6 hours | 24 hours | 7 days | 14 days
+  fields: 
+project-jobs
+  headings: gallery | Jobs
+  buttons: Sign out | Copy URL · production | Feedback
+  links: Weft | Projects | Servers | Marketplace | Team | ← Projects | gallery-<scope>.weft.localhost ↗ | Open · production | Deployments | Variables | Domains | Logs | Metrics | Jobs | Access | Settings
+  fields: 
+project-access
+  headings: gallery
+  buttons: Sign out | Copy URL · production | Make private | Change who may open previews | Ask for sign-in on production | Manage share links | Manage bypass tokens | Change which addresses reach it | Change the rate limit | Put Cloudflare in front | Feedback
+  links: Weft | Projects | Servers | Marketplace | Team | ← Projects | gallery-<scope>.weft.localhost ↗ | Open · production | Deployments | Variables | Domains | Logs | Metrics | Jobs | Access | Settings | See networks
+  fields: 
+project-settings
+  headings: gallery
+  buttons: Sign out | Copy URL · production | Change the production branch | Turn off auto-deploy | Turn on worker-only | Turn off branch previews | Change the root directory | Change the build settings | Change when apps freeze | Mute uptime alerts | Turn off recovery emails | Change the downtime delay | Change pause during deploys | Rotate gallery | Delete gallery | Feedback
+  links: Weft | Projects | Servers | Marketplace | Team | ← Projects | gallery-<scope>.weft.localhost ↗ | Open · production | Deployments | Variables | Domains | Logs | Metrics | Jobs | Access | Settings
+  fields: 
+team-members
+  headings: Team | Members
+  buttons: Sign out | Add a member | Remove da-mem | Remove da-own | Feedback
+  links: Weft | Projects | Servers | Marketplace | Team | Members | Tokens | Alerts | Webhooks | Activity | Storage
+  fields: 
+team-tokens
+  headings: Team | Tokens
+  buttons: Sign out | New token | Revoke tok_<id> | Revoke tok_<id> | Feedback
+  links: Weft | Projects | Servers | Marketplace | Team | Members | Tokens | Alerts | Webhooks | Activity | Storage
+  fields: 
+team-alerts
+  headings: Team | Alerts | Uptime mail
+  buttons: Sign out | Add an address | Remove da-own@example.test | ✓ | Save uptime alert defaults | Feedback
+  links: Weft | Projects | Servers | Marketplace | Team | Members | Tokens | Alerts | Webhooks | Activity | Storage
+  fields: 
+team-webhooks
+  headings: Team | Webhooks
+  buttons: Sign out | Add an endpoint | Add endpoint | Feedback
+  links: Weft | Projects | Servers | Marketplace | Team | Members | Tokens | Alerts | Webhooks | Activity | Storage
+  fields: URL
+team-activity
+  headings: Team
+  buttons: Sign out | Feedback
+  links: Weft | Projects | Servers | Marketplace | Team | Members | Tokens | Alerts | Webhooks | Activity | Storage
+  fields: 
+team-storage
+  headings: Team | Storage
+  buttons: Sign out | Connect a bucket | Feedback
+  links: Weft | Projects | Servers | Marketplace | Team | Members | Tokens | Alerts | Webhooks | Activity | Storage
+  fields: 
+team-plan
+  headings: Team | Members
+  buttons: Sign out | Add a member | Remove da-mem | Remove da-own | Feedback
+  links: Weft | Projects | Servers | Marketplace | Team | Members | Tokens | Alerts | Webhooks | Activity | Storage
+  fields: 
+servers
+  headings: Servers | Storage
+  buttons: Sign out | Add a server | Change what srv_<id> takes | Rotate key for srv_<id> | Revoke the key for srv_<id> | Diagnose srv_<id> | Drain srv_<id> | Remove srv_<id> | Connect a bucket | Feedback
+  links: Weft | Projects | Servers | Marketplace | Team | gallery previews | gallery
+  fields: 
+networks
+  headings: Networks | hall
+  buttons: Sign out | New network | Delete hall | Take out gallery from hall | Let previews reach production | Feedback
+  links: Weft | Projects | Servers | Marketplace | Team | gallery
+  fields: 
+marketplace
+  headings: Marketplace | Your services | Coming soon | Database | Auth | Cache & Queues | Object Storage | Billing | Webhooks | Analytics | Errors & Uptime | Search | Jobs & Workflows | Realtime & Utilities | CI Runners
+  buttons: Sign out | Feedback
+  links: Weft | Projects | Servers | Marketplace | Team
+  fields: 
+not-there
+  headings: 
+  buttons: Sign out | Feedback
+  links: Weft | Projects | Servers | Marketplace | Team
+  fields: 
+-> ok       every page and tab, as the owner and as someone they added, at 1280 and 375: no error, no failed request, nothing sideways
+
+== a variable is set, seen in the list without its value, and removed once its name is typed
+(browser) signed in as da-own at /
+(browser) the dialog says: Remove PAINT? Removes PAINT from every environment of gallery, and deploys again what runs so it goes without it. This cannot be undone. Type PAINT to confirm Cancel Remove PAINT
+-> ok       a variable is set, seen in the list without its value, and removed once its name is typed
+
+== a button, a field and a box to tick look like what they are: apart from the page around them
+{
+ "Save variable": {
+  "filled": true,
+  "edged": false
+ },
+ "Name": {
+  "filled": true,
+  "edged": true
+ },
+ "Previews": {
+  "filled": true,
+  "edged": true,
+  "shown": true
+ }
+}
+-> ok       a button, a field and a box to tick look like what they are: apart from the page around them
+
+== a domain is added with its record shown, and removed
+(browser) the dialog says: Remove form.walk.example.edu? gallery's production stops answering on form.walk.example.edu at once, for everyone who visits it. Type form.walk.example.edu to confirm Cancel Remove form.walk.example.edu
+-> ok       a domain is added with its record shown, and removed
+
+== a branch is deployed from the page, its build followed live, then promoted and rolled back
+-> ok       a branch is deployed from the page, its build followed live, then promoted and rolled back
+
+== a member is added and removed, and an agent's token, made with the command the page writes, comes into its list and is revoked
+Asked onto your team
+da-guest is asked onto your team: they are on it once they say yes at http://127.0.0.1:4700/v1/auth/join
+Back to your team
+(browser) the dialog says: Remove da-guest? da-guest is not on the team yet, and can no longer say yes to it. Type da-guest to confirm Cancel Remove da-guest
+$ weft tokens create --name da-form --project gallery
+$   (as da-own)
+  Made da-form (tok_<id>): it reaches previews of gallery, for 30 more days.
+  Give it to the agent as WEFT_TOKEN. It is shown this once:
+
+    wbt_<token>
+  = 0
+> GET http://127.0.0.1:4700/v1/projects/gallery
+>   (as da-form)
+>   authorization: Bearer <the token of da-form>
+< 200
+<   cache-control: no-store
+<   content-type: application/json
+<   server-timing: total;dur=8.5, db;dur=3.4;desc="11 statements"
+<   x-content-type-options: nosniff
+  {
+   "id": "prj_<id>",
+   "name": "gallery",
+   "repo": "acme/gallery",
+   "production_branch": "main",
+   "branch_previews_enabled": true,
+   "auto_deploy": true,
+   "url": "https://gallery-<scope>.weft.localhost",
+   "freeze": {
+    "previews": "default",
+    "production": "default",
+    "previews_after_minutes": 15,
+    "default_previews_after_minutes": 15
+   },
+   "created_at": <ms>,
+   "production": {
+    "id": "rev_<id>",
+    "branch": "main",
+    "commit": "<hash>",
+    "commit_title": "Hang two more pictures",
+    "status": "ready",
+    "warnings": [
+     "vercel.json: regions: ignored: autoscaling decides placement",
+     "vercel.json: functions: applies to the functions a build leaves in .vercel/output; this app runs as a process, with no time limit per request"
+    ],
+    "running": {
+     "site": {
+      "kind": "server",
+      "command": "npm run start",
+      "framework": "node"
+     },
+     "toolchain": {
+      "node": "22.24.0"
+     },
+     "crons": [
+      {
+       "path": "/api/tick",
+       "schedule": "0 5 * * *"
+      }
+     ]
+    },
+    "production": true,
+    "url": "https://gallery-<scope>.weft.localhost",
+    "created_at": <ms>,
+    "timeline": {
+     "kind": "deploy",
+     "title": "Deploy main",
+     "steps": [
+      {
+       "id": "clone",
+       "name": "Clone",
+       "state": "complete"
+      },
+      {
+       "id": "build",
+       "name": "Build",
+       "state": "complete"
+      },
+      {
+       "id": "health",
+       "name": "Health check",
+       "state": "complete"
+      },
+      {
+       "id": "cutover",
+       "name": "Cutover",
+       "state": "complete"
+      }
+     ],
+     "started_at": <ms>,
+     "current_index": 3
+    }
+   },
+   "newest": {
+    "id": "rev_<id>",
+    "branch": "second",
+    "promoted_from": "rev_<id>",
+    "commit": "<hash>",
+    "commit_title": "Open the gallery",
+    "status": "ready",
+    "warnings": [
+     "vercel.json: regions: ignored: autoscaling decides placement",
+     "vercel.json: functions: applies to the functions a build leaves in .vercel/output; this app runs as a process, with no time limit per request"
+    ],
+    "running": {
+     "site": {
+      "kind": "server",
+      "command": "npm run start",
+      "framework": "node"
+     },
+     "toolchain": {
+      "node": "22.24.0"
+     },
+     "crons": [
+      {
+       "path": "/api/tick",
+       "schedule": "0 5 * * *"
+      }
+     ]
+    },
+    "production": false,
+    "url": "https://gallery-<scope>.weft.localhost",
+    "created_at": <ms>,
+    "timeline": {
+     "kind": "deploy",
+     "title": "Deploy second",
+     "steps": [
+      {
+       "id": "clone",
+       "name": "Clone",
+       "state": "complete"
+      },
+      {
+       "id": "build",
+       "name": "Build",
+       "state": "complete"
+      },
+      {
+       "id": "health",
+       "name": "Health check",
+       "state": "complete"
+      },
+      {
+       "id": "cutover",
+       "name": "Cutover",
+       "state": "complete"
+      }
+     ],
+     "started_at": <ms>,
+     "current_index": 3
+    }
+   }
+  }
+(browser) the dialog says: Revoke da-form? Whatever uses tok_<id> is refused from its next request. This cannot be undone. Type tok_<id> to confirm Cancel Revoke tok_<id>
+> GET http://127.0.0.1:4700/v1/projects/gallery
+>   (as da-form)
+>   authorization: Bearer <the token of da-form>
+< 401
+<   cache-control: no-store
+<   content-type: application/json
+<   x-content-type-options: nosniff
+  {
+   "code": "unauthorized",
+   "message": "send `Authorization: Bearer <token>` with a valid token: run `weft login`, or use the operator's token"
+  }
+-> ok       a member is added and removed, and an agent's token, made with the command the page writes, comes into its list and is revoked
+
+== a project is made from the form, deployed at once, and deleted once its name is typed
+$ weft domains add easel easel.walk.example
+$   (as da-own)
+  Added easel.walk.example to easel. Make this record at the DNS provider for walk.example:
+    CNAME  easel  easel-<scope>.weft.localhost
+  Production answers on https://easel.walk.example once it resolves.
+  DNS has no record for it yet: make the record shown.
+  = 0
+(browser) the dialog says: Delete easel? easel's deployments, variables, custom domains, logs and the rest are deleted, its apps stop within seconds, and its servers get their memory back. Builds, caches and files it kept in a bucket of the team's own stay there. This cannot be undone. Type easel to confirm Cancel Delete easel
+Deleted easel. Its deployments, variables and domains are gone, its apps stop within seconds, and its servers get their memory back. Builds, caches and files it kept in a bucket of the team's own stay there. easel.walk.example pointed at it: remove its DNS record.
+-> ok       a project is made from the form, deployed at once, and deleted once its name is typed
+
+== a wrong name is refused in the form, in words, with nothing made
+(browser) the form says: a project name uses lowercase letters, digits and single hyphens only
+-> ok       a wrong name is refused in the form, in words, with nothing made
+
+== someone removed from the team has no page of it from their next look
+(browser) signed in as da-mem at /
+$ weft members remove da-mem
+$   (as da-own)
+  Removed da-mem: their tokens and sessions stop working now.
+  = 0
+-> ok       someone removed from the team has no page of it from their next look
+
+== signing out ends it: the page asks to sign in, and Back shows nothing of the team
+-> ok       signing out ends it: the page asks to sign in, and Back shows nothing of the team

@@ -70,6 +70,7 @@ mod personal_tokens;
 mod preview_sign_in;
 mod previews;
 mod production_key;
+mod project_list;
 pub(crate) mod projects;
 mod referrals;
 mod related;
@@ -258,6 +259,8 @@ mod posthog_logs_tests;
 mod previews_tests;
 #[cfg(test)]
 mod project_limits_tests;
+#[cfg(test)]
+mod project_list_teams_tests;
 #[cfg(test)]
 mod router_links_tests;
 #[cfg(test)]

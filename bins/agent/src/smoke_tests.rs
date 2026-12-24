@@ -4,6 +4,10 @@ use std::sync::{Arc, Mutex};
 
 use serde_json::{Value, json};
 use weft_adapter_fakes::{FixtureSource, ManualClock, MemoryRuntime, ScriptedRunner};
+use weft_domain::ImageConfig;
+use weft_ports::{
+    CommandError, CommandOutcome, CommandRunner, CommandSpec, ImageBuild, ImageBuildError, ImageBuilder,
+};
 use weft_testkit::TempDir;
 
 use super::*;
@@ -62,7 +66,11 @@ impl StandIn {
                 reader.read_exact(&mut body).unwrap();
                 let body = String::from_utf8(body).unwrap();
                 seeing.lock().unwrap().push(Seen { line: line.trim_end().to_owned(), headers, body });
-                let (status, text) = answering.lock().unwrap().clone();
+                let (mut status, text) = answering.lock().unwrap().clone();
+                // Of what a running agent asks, only its reports are answered.
+                if line.contains(" /v1/agent/") && !line.contains("/smoke-tests ") {
+                    status = 503;
+                }
                 let reply = format!(
                     "HTTP/1.1 {status} X\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{text}",
                     text.len()
@@ -80,10 +88,57 @@ impl StandIn {
     fn answer(&self, status: u16, body: &str) {
         *self.answer.lock().unwrap() = (status, body.to_owned());
     }
+
+    /// The reports this control plane was sent.
+    fn reports(&self) -> Vec<Value> {
+        let told = self.seen().into_iter().filter(|seen| seen.line.contains("/smoke-tests "));
+        told.map(|seen| serde_json::from_str(&seen.body).unwrap()).collect()
+    }
+}
+
+/// Chrome's image, there at once.
+struct ChromeImage;
+
+impl ImageBuilder for ChromeImage {
+    fn build(&self, _: &ImageBuild<'_>) -> Result<ImageConfig, ImageBuildError> {
+        Ok(ImageConfig { entrypoint: vec!["chrome".to_owned()], ..ImageConfig::default() })
+    }
+}
+
+/// Chrome, which draws a page once `held` is let go, and counts the times it was started.
+#[derive(Clone, Default)]
+struct Chrome {
+    held: Arc<Mutex<()>>,
+    started: Arc<Mutex<Vec<String>>>,
+}
+
+impl CommandRunner for Chrome {
+    fn run(&self, spec: &CommandSpec<'_>) -> Result<CommandOutcome, CommandError> {
+        self.started.lock().unwrap().push(spec.command.to_owned());
+        let _drawing = self.held.lock().unwrap();
+        std::fs::write(spec.image_root.unwrap().join("weft-shot.png"), b"\x89PNG\r\n\x1a\n").unwrap();
+        Ok(CommandOutcome {
+            succeeded: true,
+            exit_code: Some(0),
+            timed_out: false,
+            output_tail: String::new(),
+        })
+    }
 }
 
 /// An agent beside `router`, telling `control_plane`, taking no screenshots.
 fn agent(data: &TempDir, router: &str, control_plane: &str, clock: &Arc<ManualClock>) -> Agent {
+    agent_with(data, router, control_plane, clock, None)
+}
+
+/// The same, taking its screenshots with `chrome`, if any.
+fn agent_with(
+    data: &TempDir,
+    router: &str,
+    control_plane: &str,
+    clock: &Arc<ManualClock>,
+    chrome: Option<&Chrome>,
+) -> Agent {
     let config = Config {
         control_plane: control_plane.to_owned(),
         token: "t".to_owned(),
@@ -99,7 +154,7 @@ fn agent(data: &TempDir, router: &str, control_plane: &str, clock: &Arc<ManualCl
         runtime: RuntimeChoice::Processes,
         gvisor_platform: None,
         public_address: None,
-        screenshot_image: None,
+        screenshot_image: chrome.map(|_| "chrome:1".to_owned()),
         ruby_image: None,
         node_dist: None,
         npm_registry: String::new(),
@@ -112,20 +167,36 @@ fn agent(data: &TempDir, router: &str, control_plane: &str, clock: &Arc<ManualCl
     Agent::new(
         config,
         Box::new(FixtureSource::new("acme/shop", &[])),
-        Box::new(ScriptedRunner::default()),
+        chrome.map_or_else(
+            || Box::new(ScriptedRunner::default()) as Box<dyn CommandRunner + Send + Sync>,
+            |chrome| Box::new(chrome.clone()),
+        ),
         Box::new(Arc::new(MemoryRuntime::default())),
     )
+    .with_images(ChromeImage)
     .with_disk(|_| None)
     .with_clock(Arc::clone(clock))
 }
 
 /// The routing table: `rev_1` of `prj_1` at `HOST`, in `environment`.
 fn route(data: &TempDir, environment: &str) {
-    let routes = json!({"routes": [
-        {"host": "shop.weft.test", "project": "prj_1", "revision": "rev_0", "environment": "production"},
-        {"host": HOST, "project": "prj_1", "revision": "rev_1", "environment": environment}
-    ]});
-    std::fs::write(data.path().join("routes.json"), routes.to_string()).unwrap();
+    route_all(data, &[("rev_0", "production"), ("rev_1", environment)]);
+}
+
+/// The routing table: each of `prj_1`'s deployments in its environment, `rev_1` at `HOST`.
+fn route_all(data: &TempDir, revisions: &[(&str, &str)]) {
+    let route = |(revision, environment): &(&str, &str)| {
+        let host = if *revision == "rev_1" {
+            HOST.to_owned()
+        } else {
+            format!("{}.weft.test", revision.replace('_', "-"))
+        };
+        json!({"host": host, "project": "prj_1", "revision": revision, "environment": environment})
+    };
+    let routes = json!({"routes": revisions.iter().map(route).collect::<Vec<_>>()});
+    let (table, temp) = (data.path().join("routes.json"), data.path().join("routes.next"));
+    std::fs::write(&temp, routes.to_string()).unwrap();
+    std::fs::rename(temp, table).unwrap();
 }
 
 fn noted(data: &TempDir) -> bool {
@@ -232,3 +303,6 @@ fn smoke_tests_a_preview_built_here_or_on_a_build_server_but_not_production_or_a
     assert!(!due(false, false, true), "a rebuild taken from the bucket was tested where it was first built");
     assert!(!due(true, true, false), "production is not smoke-tested");
 }
+
+#[path = "smoke_pictures_tests.rs"]
+mod pictures;

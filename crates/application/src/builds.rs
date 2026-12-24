@@ -18,7 +18,7 @@ use crate::builds_kept::kept_message;
 use crate::deployments::{DeployError, Deployments, check};
 use crate::free_gate::PlanGate;
 use crate::offers::Offer;
-use crate::placing::{Placed, Placing, app_of};
+use crate::placing::{Placed, Placing, app_of, booked_away};
 
 pub use crate::build_policy::{BuildPolicy, Claim};
 
@@ -289,8 +289,7 @@ impl<
         let Some(placed) = placements.iter().find(|p| p.project == app.0 && p.environment == app.1) else {
             return Ok(None);
         };
-        let leaving = moving.iter().find(|m| m.phase.holds_room() && m.of(placed) && m.from == placed.server);
-        Ok(Some(match leaving {
+        Ok(Some(match booked_away(placed, moving) {
             Some(leaving) if self.nothing_routed(&app.0, app.1).await? => leaving.to.clone(),
             _ => placed.server.clone(),
         }))
@@ -298,7 +297,11 @@ impl<
 
     /// Whether nothing of `project`'s `environment` is routed: no server's routing table names it, and a move of it is
     /// seen by neither server.
-    async fn nothing_routed(&self, project: &ProjectId, environment: EnvTarget) -> Result<bool, BuildError> {
+    pub(crate) async fn nothing_routed(
+        &self,
+        project: &ProjectId,
+        environment: EnvTarget,
+    ) -> Result<bool, BuildError> {
         let list = self.deployments().list(project).await?;
         Ok(routed_as(environment, list.production.as_ref(), &list.revisions).is_empty())
     }

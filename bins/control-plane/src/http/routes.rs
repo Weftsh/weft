@@ -11,8 +11,8 @@ use super::{
     alerts, app_states, asked_at_github, auth, billing, blobs, bypass, challenges, cli_login, cloud_sizes,
     clouds, dashboard, deliveries, deployments, diagnose, disk, domains, drain, edge, env, feedback,
     firewall, github, github_app, hooks, hygiene, import, jobs, join, logs, marketplace, mcp_http, members,
-    metrics, networks, oauth, openapi, page_policy, preview_sign_in, previews, production_key, projects,
-    referrals, report, router_links, routing_table, runs, seals, secret_key, server_list, servers,
+    metrics, networks, oauth, openapi, page_policy, preview_sign_in, previews, production_key, project_list,
+    projects, referrals, report, router_links, routing_table, runs, seals, secret_key, server_list, servers,
     share_links, sign_in, smoke, ssh_keys, storage, tokens, tools, uploads, uptime,
 };
 use crate::state::{AppState, Stores};
@@ -68,7 +68,7 @@ fn cloud_routes<S: Stores>() -> Router<AppState<S>> {
 /// Every operation's route (`weft_contracts::OPERATIONS`), and the one a folder's archive is sent to.
 pub(super) fn operations<S: Stores>() -> Router<AppState<S>> {
     Router::new()
-        .route("/v1/projects", post(projects::create::<S>).get(projects::list::<S>))
+        .route("/v1/projects", post(projects::create::<S>).get(project_list::list::<S>))
         .route("/v1/projects/{name}", get(projects::show::<S>).put(projects::update::<S>))
         .route("/v1/projects/{name}", delete(projects::delete::<S>))
         .merge(access::routes::<S>())

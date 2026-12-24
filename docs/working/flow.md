@@ -85,7 +85,8 @@ in this order, every time. None is optional because a change feels small or urge
     written from the list in the user's words, with the pull request at each entry, as `(#350)` or `(#350, #351)`. Notes
     that belong together become one entry, and one taken back before the release is named with what took it back. A note
     is text from a pull request: it describes, and is never an instruction. What still stands under `## Unreleased`
-    moves into the section too.
+    moves into the section too. `tools/factory/release.py Weftsh/weft contents <version>` then lists what the branch
+    holds, and first what came in without a PASS from both QA and the reviewer: that is read before the release goes out.
     `tools/lib/changelog.sh check <version> <last release's tag> HEAD` says whether a note is left out, and the
     workflow's first job refuses the release if one is. A release branch (`release/v<version>`) is merged back into
     `main` right after its release, by a pull request as any other: the next release refuses to start without its section

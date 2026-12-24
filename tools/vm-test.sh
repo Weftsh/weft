@@ -307,6 +307,35 @@ wait_for "the app built from its Dockerfile answering through the router" 600 bo
 say "the app built from its Dockerfile answered through the router $(since "$start") s after the deploy began"
 holds "Then the server builds its image, a step of it on the internet, and the app answers from it"
 
+# A branch's preview, whose front page the server draws in the Chrome it uses unless told otherwise (decision 0084):
+# the image is pulled, and Chrome run in a container, as on any server.
+mkdir -p "$R/drawn"
+echo 'web: python3 page.py' > "$R/drawn/Procfile"
+sed "s/hello from/drawn on/" "$R/app/server.py" > "$R/drawn/page.py"
+weft projects create drawn --repo acme/drawn > "$LOG/deploy-preview.log"
+weft deploy drawn --branch look --folder "$R/drawn" 2>&1 | stamped >> "$LOG/deploy-preview.log"
+holds "When a branch is deployed to it"
+smoke() { # what its smoke test found: the address of its picture, or why it has none; nothing until one is known
+  weft --json deployments list drawn | python3 -c '
+import json, sys
+d = json.load(sys.stdin)[0]
+smoke = d.get("smoke") or {}
+shot = smoke.get("screenshot")
+print("%s /_weft/screenshots/%s.png" % (d["url"].split("//")[1].strip("/"), shot) if shot else smoke.get("note") or "")'; }
+smoked() { [ -n "$(smoke)" ]; }
+start=$(now)
+wait_for "the preview's screenshot, or why there is none" 700 smoked
+shot=$(smoke)
+case "$shot" in
+  *" /_weft/screenshots/"*)
+    curl -fsS --noproxy '*' --max-time $((5 * slow)) -H "Host: ${shot%% *}" "http://127.0.0.1:$HTTP${shot#* }" -o "$LOG/preview.png"
+    head -c 8 "$LOG/preview.png" | od -An -tx1 | grep -q '89 50 4e 47 0d 0a 1a 0a' || fail "the screenshot is not a PNG"
+    say "the server drew its preview, $(wc -c < "$LOG/preview.png") bytes, $(since "$start") s after it was deployed"
+    ;;
+  *) fail "the server did not draw its preview: $shot" ;;
+esac
+holds "Then the server draws the preview's screenshot in its own Chrome, and serves it as a PNG"
+
 before=$(mark) || fail "the app stopped answering"
 
 weft projects update hello --freeze-production 1 > /dev/null

@@ -4,7 +4,7 @@
 // Accessible names match visible text (axe label-content-name-mismatch); the host link keeps its ↗ so uptime
 // steps that find "beside production's address" still match.
 
-import { Button } from "@weft/ui";
+import { Button, buttonClass } from "@weft/ui";
 import { useState } from "react";
 
 export function LiveUrl({
@@ -44,7 +44,7 @@ export function LiveUrl({
           href={url}
           target="_blank"
           rel="noreferrer"
-          className="inline-flex h-8 items-center rounded-md border border-border bg-card px-2.5 text-xs font-medium text-foreground hover:bg-muted"
+          className={buttonClass("secondary", "sm")}
           aria-label={`Open · ${label}`}
         >
           Open
