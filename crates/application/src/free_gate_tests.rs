@@ -314,3 +314,46 @@ fn a_deploy_held_back_ends_at_once_while_a_build_server_holds_its_prebuild() {
     assert_eq!((claim.job, claim.ended.0.len()), (None, 1));
     assert_eq!(team.status(&blog, &held), wants_a_card());
 }
+
+fn removes(team: &Team, project: &Project, branch: &str) {
+    let removed = weft_domain::Removed { at: Timestamp::from_millis(1), by: "ada".to_owned() };
+    block_on(team.world.deployments.remove_branch(&project.id, branch, None, removed)).unwrap();
+}
+
+fn live_apps(team: &Team) -> Vec<String> {
+    let live = block_on(team.world.plan().live_apps(&team.world.team)).unwrap();
+    live.into_iter().map(|app| app.branch).collect()
+}
+
+/// As a deleted project does (`Delete` in `specs/tla/FreeGate.tla`), and deployed again it is one app, not two.
+#[test]
+fn removing_the_free_apps_preview_makes_room_for_another_until_it_is_deployed_again() {
+    let team = Team::new();
+    let (shop, blog) = (team.world.project("prj_1", "shop"), team.world.project("prj_2", "blog"));
+    team.deploys(&shop, "feature/login");
+    team.reports(&team.taken(), BuildEnd::Ready);
+    assert_eq!(live_apps(&team), ["feature/login"]);
+    removes(&team, &shop, "feature/login");
+    assert_eq!((live_apps(&team), team.may_build()), (Vec::new(), Ok(())));
+    let other = team.deploys(&blog, "main");
+    team.reports(&team.taken(), BuildEnd::Ready);
+    assert_eq!((team.status(&blog, &other), live_apps(&team)), (LIVE, vec!["main".to_owned()]));
+    team.deletes(&blog);
+    let again = [team.deploys(&shop, "feature/login"), team.deploys(&shop, "feature/login")];
+    for id in again {
+        team.reports(&team.taken(), BuildEnd::Ready);
+        assert_eq!((team.status(&shop, &id), live_apps(&team)), (LIVE, vec!["feature/login".to_owned()]));
+    }
+}
+
+#[test]
+fn a_removed_deployment_that_production_serves_is_still_the_free_app() {
+    let team = Team::new();
+    let shop = team.world.project("prj_1", "shop");
+    let id = team.deploys(&shop, "main");
+    team.reports(&team.taken(), BuildEnd::Ready);
+    removes(&team, &shop, "main");
+    assert_eq!(team.production(&shop), Some(id));
+    assert_eq!(live_apps(&team), ["main"]);
+    assert_eq!(team.may_build(), Err(PlanError::NeedsPlan(NeedsPlan::FirstAppLive)));
+}

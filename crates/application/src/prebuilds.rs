@@ -225,8 +225,9 @@ impl<
     }
 
     /// What a job just claimed by `server` comes to: itself to hand out, or nothing when it was closed with no work: a
-    /// prebuild nobody needs, a deploy whose deployment ended already, whatever became of its prebuild, or a deploy whose
-    /// prebuild failed (which fails its deployment with why). A deployment it fails joins `ended`.
+    /// prebuild nobody needs, a deploy whose deployment ended already, whatever became of its prebuild, or was removed
+    /// since the server asked, or a deploy whose prebuild failed (which fails its deployment with why). A deployment it
+    /// ends joins `ended`.
     pub(crate) async fn settle(
         &self,
         server: &ServerId,
@@ -242,7 +243,8 @@ impl<
             return Ok(Some(job));
         }
         let (project, revision) = (job.kind.app().0, job.kind.revision());
-        if self.deployments().find(project, revision).await?.status != RevisionStatus::Building {
+        let found = self.deployments().find(project, revision).await?;
+        if found.status != RevisionStatus::Building || found.removed.is_some() {
             // One kept ready meanwhile, its build queued again as its report seemed lost, may not be live yet.
             if let Some(closed) = self.close(server, &job, Ok(())).await? {
                 self.carry_on(&closed, ended).await;
@@ -260,7 +262,7 @@ impl<
 
     /// Ends a job `server` holds, or that waits, with no work done, changing no deployment, and returns it as it ended:
     /// none if another took it since.
-    async fn close(
+    pub(crate) async fn close(
         &self,
         server: &ServerId,
         job: &Job,

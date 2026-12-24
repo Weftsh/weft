@@ -18,8 +18,8 @@ export const operator = () => fs.readFileSync(`${E}/token`, "utf8").trim();
 export const PATIENCE = Number(process.env.WALK_PATIENCE ?? 2);
 export const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 export const sha256 = (text) => crypto.createHash("sha256").update(text).digest("hex");
-/** Why a Dockerfile is not built here, for a step's `known`: nothing where systemd does not run, since it is built there. */
-export const UNSCOPED = fs.existsSync("/run/systemd/system") ? "#622: systemd refuses the scope a root agent outside a service builds a Dockerfile in" : undefined;
+/** Why no preview has a screenshot here, for a step's `known`: nothing where systemd does not run, the agents' sandbox, whose own Chrome draws. */
+export const UNDRAWN = fs.existsSync("/run/systemd/system") ? "#724: the agent's Chrome never draws here, and each preview's screenshot holds up the next for a minute" : undefined;
 /** Playwright: the dashboard's own, or the machine's. */
 export function playwright() {
   try {

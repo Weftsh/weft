@@ -104,3 +104,20 @@ or for builds.
 - **The model.** In `Autoscaler.tla` each server takes some kinds of app and a person may change which at any time; no move
   lands its app on a server that does not take its kind at that moment. A version that re-checks everything but the label must
   break.
+
+## Changed 24 December 2026: an app stays on the one server that has its build
+
+An app deployed from a folder, in a team with no bucket, has its only build on the server it runs on (decision 0071). The
+autoscaler chose it all the same, was refused as it booked the move, and chose it again at the next look, so a busy server
+got no relief and a quiet one was never removed. It now treats such an app as it does a production that a custom domain
+pins:
+
+- **A busy server** gives up its next busiest app. One whose apps all stay is not busy, and no server is added for it.
+- **A quiet server** Weft made that runs one is not drained. Another that may go goes in its place. The team goes on paying
+  for the server that is kept, until it connects a bucket and deploys the app again, or deploys it from its repository.
+- **The activity log** says nothing of it at a look, as of a pinned production. It says why only where an app came from a
+  folder between a decision and its drain.
+- **Who is asked.** Each look reads what the team's own placed projects serve, in two reads for them all (decision 0162), and
+  nothing with a bucket. A bucket connection that cannot be read counts as no bucket for that look.
+- **The model.** In `Autoscaler.tla` an app may come to have its only build where it runs at any time. It is never moved and
+  its server never drained. A version that re-checks everything but this must break.

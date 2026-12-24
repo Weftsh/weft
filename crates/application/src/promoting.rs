@@ -30,14 +30,14 @@ impl<
 {
     /// Points `project`'s production at `revision`, and returns it. It is placed first, so no routing table names it
     /// everywhere, and nothing is left to fail once production has moved. `ours` are its team's projects. For a preview,
-    /// it is the build of it that is returned, still to be made.
+    /// it is the build of it that is returned, still to be made. One that is gone is refused before any of that.
     pub async fn promote(
         &self,
         ours: &[Project],
         project: &Project,
         revision: &RevisionId,
     ) -> Result<Revision, BuildError> {
-        let found = self.deployments().find(&project.id, revision).await?;
+        let (_, found) = self.deployments().promotable(&project.id, revision).await?;
         if found.environment == EnvTarget::Preview {
             return self.promote_preview(project, &found).await;
         }
@@ -95,6 +95,29 @@ impl<
 }
 
 impl<D: DeploymentStore, I: Ids + ?Sized, C: Clock + ?Sized> Deployments<'_, D, I, C> {
+    /// Production's own revision of `preview`, still to be built: the same commit, with production's variables and key
+    /// (decision 0248).
+    pub(crate) async fn start_promoted(&self, preview: &Revision) -> Result<Revision, DeployError> {
+        if preview.commit.is_none() {
+            return Err(DeployError::NoCommit(preview.id.clone()));
+        }
+        let revision = Revision {
+            id: self.next_id()?,
+            environment: EnvTarget::Production,
+            promoted_from: Some(preview.promoted_from.clone().unwrap_or_else(|| preview.id.clone())),
+            removed: None,
+            status: RevisionStatus::Building,
+            failure: None,
+            warnings: Vec::new(),
+            running: None,
+            smoke: None,
+            created_at: self.clock.now(),
+            ..preview.clone()
+        };
+        self.store.add_revision(revision.clone()).await?;
+        Ok(revision)
+    }
+
     /// What a rollback of production, standing as `alias`, goes back to: the newest it served before that it may serve
     /// again. One made as a preview, promoted before decision 0248, is passed over, and is the refusal where production
     /// served nothing else.

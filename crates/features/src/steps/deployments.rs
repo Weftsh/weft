@@ -1,7 +1,8 @@
 //! `deployments.feature`. Servers report builds through the control plane's own use case until agents exist.
 
 use cucumber::{given, then, when};
-use weft_domain::{ProjectId, RevisionId};
+use weft_domain::{ProjectId, Removed, RevisionId, Timestamp};
+use weft_ports::DeploymentStore;
 
 use super::projects::weft;
 use crate::world::{TOKEN, Weft};
@@ -111,4 +112,13 @@ async fn production_serves_nth(world: &mut Weft, n: usize) {
 async fn i_promote_nth(world: &mut Weft, n: usize) {
     let revision = nth(world, n).await;
     world.last = Some(weft(world, &format!("weft promote shop {revision}"), TOKEN).await);
+}
+
+/// The store's own step, as nobody can ask for it yet (decision 0258).
+#[given(regex = r"^the deployments of (\S+) were removed$")]
+async fn were_removed(world: &mut Weft, branch: String) {
+    let state = world.control_plane.as_ref().expect("the control plane is not running");
+    let removed = Removed { at: Timestamp::from_millis(1), by: "ana".to_owned() };
+    let marked = state.deployments.remove_branch(&shop(world).await, &branch, None, removed).await.unwrap();
+    assert!(!marked.is_empty(), "{branch} has no deployment");
 }

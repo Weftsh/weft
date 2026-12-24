@@ -235,9 +235,11 @@ pub(super) async fn deliver<S: Stores>(
     };
     // Stripe sends it again on anything but a 2xx, and never after one: it is told so only once the event is kept.
     plan.accept(&event).await.map_err(|e| {
-        eprintln!(
-            "billing: Stripe's {} ({}) was not kept, and Stripe sends it again: {e}",
-            event.kind, event.id
+        tracing::error!(
+            kind = %event.kind,
+            id = %event.id,
+            error = %e,
+            "an event of Stripe's was not kept, and Stripe sends it again"
         );
         Failure::from(e)
     })?;

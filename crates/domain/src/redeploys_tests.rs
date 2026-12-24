@@ -157,3 +157,44 @@ fn says_production_waits_for_its_new_branch_and_leaves_that_branchs_preview_to_i
         ["Production serves main, and its branch is release now: deploy release to take the new values"]
     );
 }
+
+fn removed(revision: Revision) -> Revision {
+    let removed = crate::revision::Removed { at: Timestamp::from_millis(NOW), by: "ada".to_owned() };
+    Revision { removed: Some(removed), ..revision }
+}
+
+#[test]
+fn leaves_out_a_branch_whose_preview_was_removed_and_does_not_name_it() {
+    let folder = revision("rev_4", "folder", EnvTarget::Preview, None, 99);
+    let revisions = [
+        removed(preview("rev_1", "feature", "f1", 97)),
+        removed(preview("rev_2", "feature", "f2", 98)),
+        removed(folder),
+        removed(preview("rev_5", "back", "b1", 98)),
+        preview("rev_6", "back", "b1", 99),
+    ];
+    let none = Production { serves: None, rolled_back: false, branch: "main" };
+    let found = at_now(&revisions, none, BOTH);
+    assert_eq!(found, Redeploys { deploy: vec![redeploy(EnvTarget::Preview, "back", "b1")], kept: vec![] });
+}
+
+#[test]
+fn never_deploys_an_older_preview_in_place_of_a_removed_one() {
+    let revisions = [preview("rev_1", "feature", "f1", 97), removed(preview("rev_2", "feature", "f2", 98))];
+    let none = Production { serves: None, rolled_back: false, branch: "main" };
+    assert_eq!(at_now(&revisions, none, BOTH), Redeploys::default());
+}
+
+/// A branch that used to be the production branch has deployments made as production's, which go with its preview.
+#[test]
+fn takes_a_removed_deployment_for_productions_only_while_production_serves_it() {
+    let old = Revision { branch: "old".to_owned(), ..production("rev_2", "o1", 98) };
+    let revisions = [production("rev_1", "c1", 97), removed(old)];
+    let found = at_now(&revisions, serving(&revisions[0].id), BOTH);
+    assert_eq!(
+        found,
+        Redeploys { deploy: vec![redeploy(EnvTarget::Production, "main", "c1")], kept: vec![] }
+    );
+    let found = at_now(&revisions, serving(&revisions[1].id), BOTH);
+    assert_eq!((found.deploy.len(), found.kept.len()), (0, 1), "it runs the old values: {found:?}");
+}

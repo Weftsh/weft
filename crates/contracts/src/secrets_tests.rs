@@ -23,6 +23,7 @@ const NO_SECRET: &[(&str, &str)] = &[
     ("ServerConnected.public_key", "public"),
     ("ServerRemoved.bucket_key", "which key the server was handed, by its id"),
     ("ServerView.add_key", "the command that puts the public half on a server"),
+    ("ServerView.keeps_ssh_key", "whether the team wants Weft's key kept, true or false"),
     ("ServerView.ssh_key", "the public half"),
     ("StorageView.access_key_id", "the key's id, which opens nothing without its secret"),
     ("TokenCreated.token", "made by the request itself, and kept as its digest alone"),
@@ -42,6 +43,8 @@ const NO_SECRET_INPUT: &[(&str, &str)] = &[
     ("env.set.key", "a variable's name: `value` is the secret"),
     ("env.unset.key", "a variable's name"),
     ("marketplace.backup_config.access_key", "names a bucket's key: `secret` is what goes with it"),
+    ("servers.connect.keep_key", "whether Weft keeps its key, true or false"),
+    ("servers.install.keep_key", "whether Weft keeps its key, true or false"),
     ("storage.connect.access_key_id", "names a bucket's key: `secret_access_key` is what goes with it"),
 ];
 

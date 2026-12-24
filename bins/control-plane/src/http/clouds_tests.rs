@@ -2,7 +2,7 @@
 
 use axum::http::{Method, StatusCode};
 use serde_json::json;
-use weft_ports::ServerStore as _;
+use weft_ports::{DeploymentStore as _, ServerStore as _, StorageStore as _};
 
 use super::router;
 use super::tests::{TOKEN, call, state};
@@ -57,7 +57,7 @@ async fn an_account_at_its_limit_says_why_its_apps_stay_in_the_list_alone() {
     assert!(listed[0].get("stays").is_none(), "no two servers are far apart: {listed}");
 
     let team = weft_domain::TeamId::first();
-    for (server, memory_mb) in [("srv_full", 512), ("srv_empty", 4096)] {
+    for (server, memory_mb) in [("srv_full", 768), ("srv_empty", 4096)] {
         let server = weft_domain::ServerId::parse(server).unwrap();
         let report = weft_domain::AgentReport::new("0.1.0", Some(memory_mb));
         state.servers.seen(&server, &team, &report, state.clock.now()).await.unwrap();
@@ -72,7 +72,30 @@ async fn an_account_at_its_limit_says_why_its_apps_stay_in_the_list_alone() {
         memory_mb: 512,
         placed_at: state.clock.now(),
     };
+    let shop = placement.project.clone();
+    let previews = weft_domain::EnvTarget::Preview;
+    let beside = weft_domain::Placement { environment: previews, memory_mb: 256, ..placement.clone() };
     state.servers.place(placement).await.unwrap();
+    state.servers.place(beside).await.unwrap();
+
+    // Deployed from a folder, only its server has its build, unless the team's bucket keeps it (decision 0071).
+    let ready = weft_domain::RevisionStatus::Ready;
+    let of = |id: &str| weft_testkit::deployment_store::revision(id, shop.as_str(), ready, 1);
+    let production = weft_domain::Revision { commit: None, ..of("rev_folder") };
+    let branch = "login".to_owned();
+    let preview = weft_domain::Revision { branch, environment: previews, commit: None, ..of("rev_login") };
+    for folder in [production, preview] {
+        state.deployments.add_revision(folder).await.unwrap();
+    }
+    let (_, listed) = call(&app, Method::GET, "/v1/clouds", None, Some(TOKEN)).await;
+    let folder = "shop's production was deployed from a folder, so only srv_full has its build. Deploy it from its \
+                  repository, and it can move.";
+    assert_eq!(listed[0]["stays"][1], folder, "{listed}");
+    let bucket = weft_testkit::storage_store::connection(team.as_str(), "acme-weft", None);
+    state.storage.connect(bucket).await.unwrap();
+    let (_, listed) = call(&app, Method::GET, "/v1/clouds", None, Some(TOKEN)).await;
+    assert!(listed[0].get("stays").is_none(), "it may go: {listed}");
+
     let off = json!({"mode": "off"});
     let (status, changed) =
         call(&app, Method::PUT, "/v1/clouds/hetzner/scaling", Some(off), Some(TOKEN)).await;

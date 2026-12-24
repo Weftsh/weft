@@ -1,4 +1,4 @@
-# 0264: The control plane a deploy ships is compiled in sixteen parts, not in one
+# 0266: The control plane a deploy ships is compiled in sixteen parts, not in one
 
 Date: 2026-12-24. Status: accepted. Issue #249, of epic #136. Amends 0215.
 

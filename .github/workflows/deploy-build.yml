@@ -1,7 +1,8 @@
 # Builds what deploy.yml puts on weft-sh, as soon as a commit reaches main and beside CI, so that once every gate is
 # green there is nothing left to build (decision 0215). It deploys nothing: a commit CI refuses is built and thrown
-# away. The control plane's own crate is compiled in sixteen parts, on every processor, where a release's is in one:
-# 295 seconds for the job in place of 514 (decision 0264).
+# away, and so is one whose CI run gave its place to a newer push. The control plane's own crate is compiled in
+# sixteen parts, on every processor, where a release's is in one: 295 seconds for the job in place of 514
+# (decision 0266).
 #
 # It runs what every dependency brought (build scripts, install scripts), so it holds no key, may change nothing, and
 # is a workflow of its own: a run's artifacts can be written by any job of that run, and CI's jobs run far more than
@@ -34,9 +35,11 @@ on:
 permissions:
   contents: read
 
+# Every commit is built, and no push ends another commit's build: CI may pass on that one yet (decision 0264,
+# specs/tla/MainDeploys.tla).
 concurrency:
-  group: deploy-build-${{ github.ref }}
-  cancel-in-progress: true
+  group: deploy-build-${{ github.sha }}
+  cancel-in-progress: false
 
 # `bash -eo pipefail`: a step fails when any part of a pipe does, not only its last (decision 0215).
 defaults:
@@ -80,7 +83,7 @@ jobs:
           target_flags="CARGO_TARGET_$(echo "$TARGET" | tr 'a-z-' 'A-Z_')_RUSTFLAGS"
           export RUSTFLAGS="${!target_flags:-} --remap-path-prefix=$GITHUB_WORKSPACE=/weft --remap-path-prefix=$HOME/.cargo=/cargo --remap-path-prefix=$HOME/.rustup=/rustup"
           # A release's settings, but for this one crate: it is the most of the build, and in one part it is compiled
-          # on one processor of the four (decision 0264).
+          # on one processor of the four (decision 0266).
           cargo build --release --locked --target "$TARGET" -p weft-control-plane \
             --config 'profile.release.package.weft-control-plane.codegen-units=16'
           file "target/$TARGET/release/weft-control-plane"
