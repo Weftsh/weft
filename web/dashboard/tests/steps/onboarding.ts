@@ -1,12 +1,17 @@
 // Steps for specs/features/dashboard/onboarding.feature: sign-in promise, first-run checklist, repo picker
 // prefill, first-deploy build output and live URL Copy/Open, at phone and desktop widths in light and dark.
 
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+
 import { expect, type Page, type Route } from "@playwright/test";
 import { createBdd } from "playwright-bdd";
 
 import { asOperator, reveal, test } from "./fixtures.ts";
 
 const { Given, When, Then } = createBdd(test);
+
+const BUILT = "out/_next/static";
 
 Given("onboarding guidance is fresh", async ({ page }) => {
   // Other scenarios may have skipped or dismissed in this browser; first-run keys are per login.
@@ -45,13 +50,13 @@ Given("the team has no projects for onboarding", async ({ request }) => {
   }
 });
 
-// The sign-in picture's file has a name made by the build, so it is known by the picture's own label.
+// The sign-in picture's file has a name made by the build, so it is found there by the picture's own label.
 async function pictureCode(page: Page, answer: (route: Route) => Promise<void>): Promise<void> {
-  await page.route("**/_next/static/**/*.js", async (route) => {
-    const response = await route.fetch();
-    if ((await response.text()).includes("How a first deploy looks")) await answer(route);
-    else await route.fulfill({ response });
-  });
+  const files = readdirSync(BUILT, { recursive: true, encoding: "utf8" }).filter(
+    (name) => name.endsWith(".js") && readFileSync(join(BUILT, name), "utf8").includes("How a first deploy looks"),
+  );
+  expect(files, "the build's file with the sign-in picture").not.toEqual([]);
+  for (const name of files) await page.route(`**/_next/static/${name}`, answer);
 }
 
 const picture = (page: Page) => page.getByRole("complementary", { name: "How a first deploy looks" });
@@ -82,7 +87,7 @@ Then("the sign-in screen says nothing of its missing picture", async ({ page }) 
 });
 
 When(
-  "the code of the sign-in picture comes late, nothing on the sign-in screen moves at 375 and 1280",
+  "the code of the sign-in picture comes late, nothing on the sign-in screen moves at 320, 375 and 1280",
   async ({ page }) => {
     // The page's height too: one that grows past the window gets a scrollbar, which moves everything.
     const places = async () => ({
@@ -90,7 +95,7 @@ When(
       button: await page.getByRole("link", { name: "Continue with GitHub" }).boundingBox(),
       height: await page.evaluate(() => document.documentElement.scrollHeight),
     });
-    for (const width of [375, 1280]) {
+    for (const width of [320, 375, 1280]) {
       await page.setViewportSize({ width, height: 400 });
       let bring = () => {};
       const held = new Promise<void>((done) => (bring = done));
@@ -102,7 +107,7 @@ When(
       bring();
       await expect(picture(page)).toBeVisible();
       expect(await places(), `at ${width}px`).toEqual(before);
-      await page.unroute("**/_next/static/**/*.js");
+      await page.unrouteAll();
     }
   },
 );

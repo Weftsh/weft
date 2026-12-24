@@ -23,7 +23,7 @@ Feature: The dashboard: new-user onboarding
     And the sign-in screen says nothing of its missing picture
 
   Scenario: Nothing on the sign-in screen moves when its picture comes late
-    When the code of the sign-in picture comes late, nothing on the sign-in screen moves at 375 and 1280
+    When the code of the sign-in picture comes late, nothing on the sign-in screen moves at 320, 375 and 1280
 
   Scenario: A new team with no server is asked to add a server first, not dropped into New project
     Given octocat is a member of the team
