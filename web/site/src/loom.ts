@@ -32,7 +32,7 @@ export interface Loom {
 const TONES: Weft["tone"][] = ["clay", "ink", "olive"];
 
 /** A small, fixed wobble for crossing `k` of thread `i`, so the threads look laid by hand, not plotted. */
-function wobble(i: number, k: number): number {
+export function wobble(i: number, k: number): number {
   const n = Math.sin((i + 1) * 12.9898 + (k + 1) * 78.233) * 43758.5453;
   return n - Math.floor(n);
 }

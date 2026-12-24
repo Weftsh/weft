@@ -70,6 +70,8 @@ https://weft.sh {
 	}
 
 	handle {
+		# A page holds its style and its pictures, so it is a third of its size compressed. serve.mjs reads this line.
+		encode zstd gzip
 		root * /var/www/weft-site
 		@dotfiles path /.* */.*
 		respond @dotfiles 404
@@ -86,6 +88,7 @@ https://weft.sh {
 	handle_errors {
 		@missing expression {err.status_code} == 404
 		handle @missing {
+			encode zstd gzip
 			root * /var/www/weft-site
 			rewrite * /404.html
 			header -Etag

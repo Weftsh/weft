@@ -72,3 +72,34 @@ fn a_header_that_is_gone_is_told() {
     let gone: Vec<&str> = ours.lines().filter(|line| !line.contains("Content-Security-Policy")).collect();
     is_told(&gone.join("\n"), "content-security-policy");
 }
+
+/// What weft.sh answers a browser that reads gzip at `path`: its headers, and how many bytes came.
+fn packed(front: &Front, path: &str) -> (String, usize) {
+    let out = Command::new("curl")
+        .args(["-sk", "--noproxy", "*", "--max-time", "60", "-i", "-H", "Accept-Encoding: gzip"])
+        .args(["--resolve", &format!("weft.sh:4443:{}", front.address)])
+        .arg(format!("https://weft.sh:4443{path}"))
+        .output()
+        .expect("run curl")
+        .stdout;
+    let end = out.windows(4).position(|at| at == b"\r\n\r\n").expect("an end to the headers");
+    (String::from_utf8_lossy(&out[..end]).to_lowercase(), out.len() - end - 4)
+}
+
+/// weft.sh sent its pages as they are, the home page in 42 kB: a page and the page for an address with none are packed.
+#[test]
+fn a_page_of_the_site_is_sent_compressed() {
+    let site = temp_dir("site");
+    let page = "<p>Weft is the thread carried across the warp.</p>\n".repeat(200);
+    for name in ["index.html", "404.html"] {
+        std::fs::write(site.join(name), &page).expect("write a page");
+    }
+    let front = Front::start(&caddyfile().replace("/var/www/weft-site", &site.display().to_string()));
+    for (path, status) in [("/", "200"), ("/no-such-page", "404")] {
+        let (headers, bytes) = packed(&front, path);
+        assert!(headers.contains(status) && headers.contains("content-encoding: gzip"), "{path}: {headers}");
+        assert!(headers.contains("vary: accept-encoding"), "{path}: {headers}");
+        assert!(bytes < page.len() / 2, "{path}: {bytes} bytes of {}", page.len());
+    }
+    let _ = std::fs::remove_dir_all(&site);
+}

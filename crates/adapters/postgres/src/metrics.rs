@@ -1,4 +1,4 @@
-use weft_domain::{MinuteTotals, ProjectId, Timestamp};
+use weft_domain::{Fullness, MinuteTotals, ProjectId, Timestamp};
 use weft_ports::{MetricRow, MetricStore, MetricStoreError, kept_metric_minutes};
 
 use crate::{PgStores, corrupt, readable};
@@ -15,14 +15,33 @@ fn unsigned(value: i64) -> u64 {
     u64::try_from(value).unwrap_or(0)
 }
 
-type Row = (String, String, i64, i64, i64, i64, i64, i64, i64, i64, i64, Option<i64>, Option<i64>);
+/// A number the server's runtime may not have told.
+type Told = Option<i64>;
+
+type Row = (String, String, i64, i64, i64, i64, i64, i64, i64, i64, i64, Told, Told, Told, Told);
 
 /// A `Row` with the project it is of, last.
 type ProjectRow =
-    (String, String, i64, i64, i64, i64, i64, i64, i64, i64, i64, Option<i64>, Option<i64>, String);
+    (String, String, i64, i64, i64, i64, i64, i64, i64, i64, i64, Told, Told, Told, Told, String);
 
 fn row(
-    (revision, server, minute, requests, ok, redirects, client, server_errors, p50, p95, bytes, cpu, memory): Row,
+    (
+        revision,
+        server,
+        minute,
+        requests,
+        ok,
+        redirects,
+        client,
+        server_errors,
+        p50,
+        p95,
+        bytes,
+        cpu,
+        memory,
+        used,
+        limit,
+    ): Row,
 ) -> MetricRow {
     MetricRow {
         revision,
@@ -39,6 +58,9 @@ fn row(
             bytes_out: unsigned(bytes),
             cpu_ms: cpu.map(unsigned),
             memory_mb: memory.map(unsigned),
+            fullest: used
+                .zip(limit)
+                .map(|(used, limit)| Fullness { used_mb: unsigned(used), limit_mb: unsigned(limit) }),
         },
     }
 }
@@ -49,8 +71,10 @@ struct Columns<'a> {
     revisions: Vec<&'a str>,
     servers: Vec<&'a str>,
     numbers: [Vec<i64>; 9],
-    cpu: Vec<Option<i64>>,
-    memory: Vec<Option<i64>>,
+    cpu: Vec<Told>,
+    memory: Vec<Told>,
+    used: Vec<Told>,
+    limit: Vec<Told>,
 }
 
 impl<'a> Columns<'a> {
@@ -76,6 +100,8 @@ impl<'a> Columns<'a> {
             }
             columns.cpu.push(t.cpu_ms.map(signed));
             columns.memory.push(t.memory_mb.map(signed));
+            columns.used.push(t.fullest.map(|held| signed(held.used_mb)));
+            columns.limit.push(t.fullest.map(|held| signed(held.limit_mb)));
         }
         columns
     }
@@ -93,19 +119,21 @@ impl MetricStore for PgStores {
         if rows.is_empty() {
             return Ok(());
         }
-        let Columns { revisions, servers, numbers, cpu, memory } = Columns::of(&rows);
+        let Columns { revisions, servers, numbers, cpu, memory, used, limit } = Columns::of(&rows);
         let [minutes, requests, ok, redirects, client, server_errors, p50, p95, bytes] = numbers;
         let mut tx = self.pool.begin().await.map_err(unavailable)?;
         sqlx::query(
             "INSERT INTO metric_minutes (project, revision, server, minute, requests, ok, redirects, \
-             client_errors, server_errors, p50_us, p95_us, bytes_out, cpu_ms, memory_mb) \
+             client_errors, server_errors, p50_us, p95_us, bytes_out, cpu_ms, memory_mb, \
+             fullest_used_mb, fullest_limit_mb) \
              SELECT $1, * FROM UNNEST($2::text[], $3::text[], $4::bigint[], $5::bigint[], $6::bigint[], \
              $7::bigint[], $8::bigint[], $9::bigint[], $10::bigint[], $11::bigint[], $12::bigint[], \
-             $13::bigint[], $14::bigint[]) \
+             $13::bigint[], $14::bigint[], $15::bigint[], $16::bigint[]) \
              ON CONFLICT (project, minute, revision, server) DO UPDATE SET requests = EXCLUDED.requests, \
              ok = EXCLUDED.ok, redirects = EXCLUDED.redirects, client_errors = EXCLUDED.client_errors, \
              server_errors = EXCLUDED.server_errors, p50_us = EXCLUDED.p50_us, p95_us = EXCLUDED.p95_us, \
-             bytes_out = EXCLUDED.bytes_out, cpu_ms = EXCLUDED.cpu_ms, memory_mb = EXCLUDED.memory_mb",
+             bytes_out = EXCLUDED.bytes_out, cpu_ms = EXCLUDED.cpu_ms, memory_mb = EXCLUDED.memory_mb, \
+             fullest_used_mb = EXCLUDED.fullest_used_mb, fullest_limit_mb = EXCLUDED.fullest_limit_mb",
         )
         .bind(project.as_str())
         .bind(revisions)
@@ -121,6 +149,8 @@ impl MetricStore for PgStores {
         .bind(bytes)
         .bind(cpu)
         .bind(memory)
+        .bind(used)
+        .bind(limit)
         .execute(&mut *tx)
         .await
         .map_err(unavailable)?;
@@ -143,7 +173,7 @@ impl MetricStore for PgStores {
     ) -> Result<Vec<MetricRow>, MetricStoreError> {
         let rows: Vec<Row> = sqlx::query_as(
             "SELECT revision, server, minute, requests, ok, redirects, client_errors, server_errors, p50_us, \
-             p95_us, bytes_out, cpu_ms, memory_mb FROM metric_minutes \
+             p95_us, bytes_out, cpu_ms, memory_mb, fullest_used_mb, fullest_limit_mb FROM metric_minutes \
              WHERE project = $1 AND minute >= $2 AND ($3::text IS NULL OR revision = $3) \
              ORDER BY minute, revision COLLATE \"C\", server COLLATE \"C\"",
         )
@@ -164,7 +194,7 @@ impl MetricStore for PgStores {
         let ids: Vec<&str> = projects.iter().map(ProjectId::as_str).collect();
         let rows: Vec<ProjectRow> = sqlx::query_as(
             "SELECT revision, server, minute, requests, ok, redirects, client_errors, server_errors, p50_us, \
-             p95_us, bytes_out, cpu_ms, memory_mb, project FROM metric_minutes \
+             p95_us, bytes_out, cpu_ms, memory_mb, fullest_used_mb, fullest_limit_mb, project FROM metric_minutes \
              WHERE project = ANY($1) AND minute >= $2 \
              ORDER BY project COLLATE \"C\", minute, revision COLLATE \"C\", server COLLATE \"C\"",
         )
@@ -189,12 +219,14 @@ impl MetricStore for PgStores {
                 bytes,
                 cpu,
                 memory,
+                used,
+                limit,
                 project,
             )| {
                 let project = ProjectId::parse(&project).map_err(|e| corrupt("metric_minutes", e))?;
                 let read = (
                     revision, server, minute, requests, ok, redirects, client, errors, p50, p95, bytes, cpu,
-                    memory,
+                    memory, used, limit,
                 );
                 Ok::<_, String>((project, row(read)))
             },

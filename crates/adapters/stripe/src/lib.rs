@@ -307,5 +307,8 @@ mod adapter_tests;
 #[path = "events_tests.rs"]
 mod events_tests;
 #[cfg(test)]
+#[path = "promo_tests.rs"]
+mod promo_tests;
+#[cfg(test)]
 #[path = "tests.rs"]
 mod tests;

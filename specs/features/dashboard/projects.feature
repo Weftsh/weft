@@ -120,6 +120,7 @@ Feature: The dashboard: signing in and projects
 
   Scenario: A member makes a project from a repository, and it deploys at once
     Given octocat is a member of the team
+    And a server is connected
     When I open the dashboard
     And I sign in with GitHub as "octocat"
     And I make a project "journal" from "acme/journal"
