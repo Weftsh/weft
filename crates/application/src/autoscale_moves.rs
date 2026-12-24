@@ -1,6 +1,6 @@
 //! The autoscaler's moves of apps off a server (decision 0071): off one it means to remove, and off a busy one.
 
-use weft_domain::{EnvTarget, MoveCause, ProjectId, ServerId};
+use weft_domain::{EnvTarget, MoveCause, Project, ProjectId, ServerId};
 use weft_ports::{
     ActivityStore, AlertStore, Clock, CloudStore, DeploymentStore, DomainStore, EdgeStore, Ids, JobQueue,
     MetricStore, MoveStore, ProjectStore, Sealer, ServerStore, SpreadStore,
@@ -9,6 +9,7 @@ use weft_ports::{
 use crate::autoscaling::{AUTOSCALER, AutoscaleError, Autoscaling};
 use crate::moving::MoveError;
 use crate::only_builds::BuildsKept;
+use crate::whereabouts::Whereabouts;
 
 impl<Sv, Cl, Q, A, Pr, D, Me, Dp, X, I, C> Autoscaling<'_, Sv, Cl, Q, A, Pr, D, Me, Dp, X, I, C>
 where
@@ -27,6 +28,13 @@ where
     /// Where the team's builds are kept, which every move asks before it is booked.
     pub(crate) fn builds(&self) -> BuildsKept<'_, Dp> {
         BuildsKept { deployments: self.deployments, bucket: self.bucket }
+    }
+
+    /// Where the team's apps are, with those of `projects`, all of the team's, that no other server can get the build of.
+    pub(crate) async fn whereabouts(&self, projects: &[Project]) -> Result<Whereabouts, AutoscaleError> {
+        let whereabouts = self.moving().whereabouts().await?;
+        let only_builds = self.builds().only_builds(projects, &whereabouts.placements).await?;
+        Ok(Whereabouts { only_builds, ..whereabouts })
     }
 
     /// Drains `id`, moving its apps to the team's other servers one at a time (decision 0071): what it did, or

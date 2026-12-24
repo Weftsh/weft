@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use weft_testkit::TempDir;
 
 use super::cgroup::{AGENT_SUBGROUP, AGENT_WEIGHT, BUILD_WEIGHT, CONTROLLERS, LIMITS, PERIOD_US, ROOT};
-use super::{Caps, Mechanism, argv, command, command_under, systemd_run_works, test_delegated_base};
+use super::{Caps, Mechanism, argv, command, command_under, starts, test_delegated_base, wrap};
 
 fn sample() -> Caps {
     capped_at(300, 6 * 1024)
@@ -317,13 +317,57 @@ fn delegated_cgroup_caps_a_cpu_burner_without_systemd_run() {
     );
 }
 
+/// What systemd said on Ubuntu 24.04 to a scope with a niceness, which every build had asked for.
 #[test]
-fn systemd_run_probe_matches_whether_a_scope_starts() {
-    if !systemd_run_works() {
+fn a_scope_systemd_refuses_leaves_the_build_to_nice_and_says_what_systemd_said() {
+    let refused = "Unknown assignment: Nice=10";
+    let mut look = Command::new("sh");
+    look.args(["-c", &format!("echo '{refused}' >&2; exit 1")]);
+    let root = TempDir::new("buildah-capped-refused");
+    let own = "0::/user.slice/foo\n";
+    let wrapped = wrap(root.path(), own, uid(), Path::new("buildah"), &sample(), || starts(&mut look));
+    assert_eq!(wrapped.command.get_program(), "nice");
+    let Mechanism::NiceFallback { why } = &wrapped.mechanism else { panic!("{:?}", wrapped.mechanism) };
+    assert!(why.contains("systemd-run unavailable") && why.contains(refused), "{why}");
+    assert_eq!(starts(&mut Command::new("true")), Ok(()));
+}
+
+/// What a program in a scope of a build's own settings sees: how nice it is, its cgroup, and the limits of the scope,
+/// which is the cgroup around it.
+const SEEN: &str = "nice; own=$(sed -n 's/^0:://p' /proc/self/cgroup); echo \"$own\"; \
+    cd \"/sys/fs/cgroup${own%/*}\" && cat cpu.max memory.max pids.max";
+
+/// A setting a scope does not take is refused by systemd alone, so systemd is asked: as root, or through `sudo -n`.
+#[test]
+fn systemd_starts_a_scope_with_a_builds_own_settings_and_holds_it_to_them() {
+    if !Path::new("/run/systemd/system").is_dir() {
+        eprintln!("buildah capped_tests: systemd does not run here; left out starting a scope (CI does)");
+        return;
+    }
+    let sudo = ["sudo", "-n"].map(str::to_owned);
+    let sudo = if uid() == 0 { &sudo[..0] } else { &sudo[..] };
+    let may = uid() == 0
+        || Command::new("sudo").args(["-n", "true"]).output().is_ok_and(|asked| asked.status.success());
+    if !may {
+        assert!(std::env::var_os("CI").is_none(), "CI's runners have sudo without a password");
+        eprintln!(
+            "buildah capped_tests: neither root nor sudo without a password; left out starting a scope"
+        );
         return;
     }
     let caps = sample();
-    let words = argv(Path::new("/bin/true"), &caps, &Mechanism::SystemdRun, None);
-    let status = Command::new(&words[0]).args(&words[1..]).status().expect("systemd-run");
-    assert!(status.success(), "probe said systemd-run works, but {words:?} failed: {status}");
+    let words = [sudo, &argv(Path::new("sh"), &caps, &Mechanism::SystemdRun, None)].concat();
+    let ran = Command::new(&words[0]).args(&words[1..]).args(["-c", SEEN]).output().unwrap();
+    let said = String::from_utf8_lossy(&ran.stderr);
+    assert!(ran.status.success(), "no such scope from {words:?}: {said}");
+    let seen = String::from_utf8_lossy(&ran.stdout);
+    let seen: Vec<&str> = seen.lines().collect();
+    let own_nice = Command::new("nice").output().unwrap().stdout;
+    let own_nice: i32 = String::from_utf8_lossy(&own_nice).trim().parse().unwrap();
+    assert_eq!(seen[0], (own_nice + 10).min(19).to_string(), "how nice it is: {seen:?}");
+    assert!(seen[1].ends_with(".scope/buildah"), "one cgroup down in the scope: {seen:?}");
+    let quota_us = u64::from(caps.cpu_quota_percent) * (PERIOD_US / 100);
+    let limits =
+        [format!("{quota_us} {PERIOD_US}"), caps.memory_max_bytes.to_string(), caps.pids.to_string()];
+    assert_eq!(seen[2..], limits, "cpu.max, memory.max and pids.max");
 }

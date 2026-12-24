@@ -1,6 +1,7 @@
 # 0002: Gates run locally first; `main` is fast-forwarded; CI runs once
 
-Date: 2026-12-02. Status: accepted; what must be green before a push changed by decision 0250.
+Date: 2026-12-02. Status: accepted; what must be green before a push changed by decision 0250, and how
+pushes to `main` wait for each other by decision 0264.
 
 ## Decision
 

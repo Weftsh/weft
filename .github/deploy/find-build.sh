@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Finds what deploy.yml puts on weft-sh: the run of deploy-build.yml that built $DEPLOY_SHA, waited for while it is
-# still building. Prints `run=<its id>`, or nothing when a newer push took the build over, whose own deploy follows.
+# still building. Prints `run=<its id>`, or nothing when that build was cancelled and main has a newer commit, whose own
+# deploy follows. No push cancels a build (decision 0264), so only a person can have.
 # Only runs of this repository's main count, started by a push or by hand: a fork can call its branch main too, and a
 # pull request from it leaves runs beside ours (decision 0215).
 #

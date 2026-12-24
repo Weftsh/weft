@@ -174,3 +174,11 @@ Six naive versions must break:
   served once its agent stops saying it runs the app, and the autoscaler's next pass ends it.
 - An apex custom domain without edge mode gains from a spread only what its home sends on.
 - `SpreadStore` is a new port with a fake, a contract suite and a Postgres table. Its migration only adds.
+
+## Changed 24 December 2026: no spread of a production no other server can get the build of
+
+A production deployed from a folder, in a team with no bucket, has its only build on its home (decision 0071). A spread of
+it held room on a server and never served. The autoscaler makes none, and spreads the busy server's next production
+instead. The same is asked again as a spread is made. So the look at a team with no cloud reads whether it has a bucket too.
+A production that is spread already and is then deployed from a folder keeps its spread, which sends requests on to the home
+until the app is quiet.

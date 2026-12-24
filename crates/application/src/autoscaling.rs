@@ -164,7 +164,7 @@ where
         let now = self.clock.now();
         let projects = self.projects.list(self.team).await?;
         let waiting = Waiting { jobs: &self.waiting(&projects, now).await?, stranded: self.stranded };
-        let whereabouts = self.moving().whereabouts().await?;
+        let whereabouts = self.whereabouts(&projects).await?;
         let edge = self.servers.edge(self.team).await?;
         let mut pool = pool_of(account.max_servers, made, records, &whereabouts, edge.as_ref(), waiting, now);
         let minutes =

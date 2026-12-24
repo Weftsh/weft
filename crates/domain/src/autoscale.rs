@@ -46,7 +46,8 @@ pub struct PoolServer {
     /// the team's, and only ever adds capacity.
     pub removable: bool,
     /// Whether its apps may move to another server (decision 0071): not while one is a production whose custom
-    /// domain reaches it by this server's address, which only the domain's owner can point elsewhere.
+    /// domain reaches it by this server's address, which only the domain's owner can point elsewhere, nor while one has
+    /// its only build here.
     pub movable: bool,
     /// Kept for its team's edge (`EdgeRecord::keeps`, decision 0086). Removing one it names, as the holder of the edge
     /// address or the one standing by, would leave the address with one server, or none, until a look at the edge finds

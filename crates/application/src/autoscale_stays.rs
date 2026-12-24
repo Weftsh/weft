@@ -5,17 +5,16 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use weft_domain::autoscale_even::evening_out;
-use weft_domain::autoscale_load::PassedOver;
 use weft_domain::{
-    CloudAccount, CloudKind, CloudServer, EnvTarget, Headroom, HoldReason, Pool, PoolServer, Project,
-    ProjectId, Scaling, ScalingMode, explain, stays,
+    CloudAccount, CloudKind, CloudServer, Headroom, HoldReason, Pool, PoolServer, Project, ProjectId,
+    Scaling, ScalingMode, explain, stays,
 };
 use weft_ports::{
     ActivityStore, AlertStore, Clock, CloudStore, DeploymentStore, DomainStore, EdgeStore, Ids, JobQueue,
-    MetricStore, MoveStore, ProjectStore, Routed, Sealer, ServerStore, SpreadStore, Standing,
+    MetricStore, MoveStore, ProjectStore, Sealer, ServerStore, SpreadStore,
 };
 
-use crate::autoscale_evens::{from_a_folder, pass_over, rests};
+use crate::autoscale_evens::{pass_over, rests};
 use crate::autoscaling::{AutoscaleError, Autoscaling};
 use crate::pinned::pinned_productions;
 use crate::pool::{Waiting, pool_of};
@@ -65,10 +64,11 @@ where
             return Ok(BTreeMap::new());
         }
         let projects = self.projects.list(self.team).await?;
-        let mut pool = self.quiet_pool(&projects).await?;
         // The account the autoscaler scales, whichever is at its limit: with none, each one that is would have to.
         let scaled = accounts.iter().map(|(account, _)| account).find(|a| a.scaling != ScalingMode::Off);
-        if scaled.is_some_and(|a| a.scaling == ScalingMode::On) {
+        let on = scaled.is_some_and(|a| a.scaling == ScalingMode::On);
+        let mut pool = self.quiet_pool(&projects, on).await?;
+        if on {
             self.ask_every_app(&mut pool).await?;
         }
         let not_on = |kind| match scaled {
@@ -80,15 +80,19 @@ where
         Ok(said.filter(|(_, said)| !said.is_empty()).collect())
     }
 
-    /// The team's servers with where its apps are, read for this team alone, each server as if its apps did nothing.
-    async fn quiet_pool(&self, projects: &[Project]) -> Result<Pool, AutoscaleError> {
+    /// The team's servers with where its apps are, read for this team alone, each server as if its apps did nothing; with
+    /// `builds`, also which of them no other server can get the build of.
+    async fn quiet_pool(&self, projects: &[Project], builds: bool) -> Result<Pool, AutoscaleError> {
         let now = self.clock.now();
         let ids: Vec<ProjectId> = projects.iter().map(|project| project.id.clone()).collect();
         let records = self.servers.list(self.team).await?;
         // Before the placements, as `Moving::whereabouts` reads them: a failover makes a spread the app's home.
         let spreads = self.servers.spreads_of(&ids).await?;
+        let placements = self.servers.placements_of(&ids).await?;
+        let asked = if builds { projects } else { &[] };
         let whereabouts = Whereabouts {
-            placements: self.servers.placements_of(&ids).await?,
+            only_builds: self.builds().only_builds(asked, &placements).await?,
+            placements,
             moving: self.servers.moving_in(self.team).await?,
             pinned: pinned_productions(self.domains, &ids, self.published).await?,
             spreads,
@@ -106,77 +110,26 @@ where
         Ok(pool)
     }
 
-    /// Passes over in `pool` each app the rule names that may not go now, as a look does, until one may or none is left:
-    /// what says so is read once, for all of the pool's apps.
+    /// Passes over in `pool` each app the rule names that rests, as a look does, until one may go or none is left: what says
+    /// so is read once, for all of the pool's apps.
     async fn ask_every_app(&self, pool: &mut Pool) -> Result<(), AutoscaleError> {
         if evening_out(&self.policy, pool).is_none() {
-            return self.ask_what_a_drain_takes(pool).await;
+            return Ok(());
         }
         let now = self.clock.now();
         let ids = projects_on(pool.servers.iter());
         let moves = self.servers.last_moves(&ids).await?;
-        let builds = self.served(&ids).await?;
         while let Some(Scaling::Even { project, environment, .. }) = evening_out(&self.policy, pool) {
             let last = moves.iter().find(|m| m.project == project && m.environment == environment);
-            let why = last.and_then(|last| rests(last, &self.policy, now));
-            let Some(why) = why.or_else(|| builds.folder(&project, environment)) else { return Ok(()) };
+            let Some(why) = last.and_then(|last| rests(last, &self.policy, now)) else { return Ok(()) };
             pass_over(pool, &project, environment, why);
         }
-        pass_over_folders(pool, &builds);
         Ok(())
     }
-
-    /// Asks the apps the rule had no need to ask, on each server with an app that only a drain moves: one whose build is
-    /// on that server alone is in the drain's way.
-    pub(crate) async fn ask_what_a_drain_takes(&self, pool: &mut Pool) -> Result<(), AutoscaleError> {
-        let ids = projects_on(pool.servers.iter().filter(|s| holds_a_pinned(s)));
-        if ids.is_empty() {
-            return Ok(());
-        }
-        let builds = self.served(&ids).await?;
-        pass_over_folders(pool, &builds);
-        Ok(())
-    }
-
-    async fn served(&self, ids: &[ProjectId]) -> Result<Builds, AutoscaleError> {
-        let routed = self.deployments.routed(ids).await?;
-        Ok(Builds { routed, standing: self.deployments.standing(ids).await? })
-    }
-}
-
-/// What some projects' apps serve, read once for them all.
-struct Builds {
-    routed: Vec<Routed>,
-    standing: Vec<Standing>,
-}
-
-impl Builds {
-    fn folder(&self, project: &ProjectId, environment: EnvTarget) -> Option<PassedOver> {
-        // What production serves may be older than its branch's newest, which is all `routed` has.
-        let serves = self.standing.iter().find(|s| &s.project == project)?.production.clone();
-        let production = serves.as_ref().map(|r| r.id.clone());
-        let newest = self.routed.iter().find(|r| &r.project == project)?.ready.iter().cloned();
-        let revisions: Vec<_> = newest.chain(serves).collect();
-        from_a_folder(environment, production.as_ref(), &revisions)
-    }
-}
-
-fn holds_a_pinned(server: &PoolServer) -> bool {
-    server.load.apps.iter().any(|app| app.pinned_by.is_some())
 }
 
 /// The projects with an app on `servers`, each once.
 fn projects_on<'a>(servers: impl Iterator<Item = &'a PoolServer>) -> Vec<ProjectId> {
     let all: BTreeSet<_> = servers.flat_map(|s| &s.load.apps).map(|app| app.project.clone()).collect();
     all.into_iter().collect()
-}
-
-/// Passes over each app from a folder beside one that only a drain moves, also one that rests as well: it stays when it
-/// has rested, too.
-fn pass_over_folders(pool: &mut Pool, builds: &Builds) {
-    for server in pool.servers.iter_mut().filter(|s| holds_a_pinned(s)) {
-        for app in &mut server.load.apps {
-            app.passed_over = builds.folder(&app.project, app.environment).or(app.passed_over);
-        }
-    }
 }
