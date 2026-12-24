@@ -359,3 +359,6 @@ async fn a_table_reads_no_more_often_while_an_app_moves() {
         assert_eq!(reads().await, before, "{step:?}");
     }
 }
+
+#[path = "routing_spread_moves_tests.rs"]
+mod spreads;

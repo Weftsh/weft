@@ -92,6 +92,11 @@ pub(crate) struct Weft {
     pub(crate) authority: Option<Arc<weft_adapter_fakes::TestCa>>,
     /// Whether the server's router asks for names a public authority would not issue for (decision 0101).
     pub(crate) any_name: bool,
+    /// Whether the server's own resolver finds none of the names its router looks up, as one that asked before they were
+    /// made and remembers that they were not there.
+    pub(crate) finds_no_name: bool,
+    /// The domain apps are named under, where a scenario needs one a public authority issues for: `weft.test` otherwise.
+    pub(crate) platform: Option<String>,
     /// What the server's agent last answered a command sent over its socket.
     pub(crate) agent_answer: Option<weft_contracts::AgentAnswer>,
     /// A browser that keeps its cookies from one step to the next.

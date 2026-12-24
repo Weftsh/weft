@@ -78,7 +78,7 @@ fn says_nothing_of_calls_for_a_team_without_networks() {
         calls(
             std::slice::from_ref(&web),
             &[routed(&web, &["main"], Some("rev_web_0"))],
-            &[],
+            (&[], &[]),
             &[],
             (&[], NOW),
             OURS
@@ -99,7 +99,7 @@ fn lists_each_app_of_the_projects_a_network_holds_once_with_where_it_runs_and_is
     let placements =
         [placed(&web, EnvTarget::Production, "srv_a"), placed(&web, EnvTarget::Preview, "srv_b")];
     let shop = network("shop", &[&web, &api], true);
-    let calls = calls(&projects, &lists, &placements, &[shop], (&[], NOW), OURS).unwrap();
+    let calls = calls(&projects, &lists, (&placements, &[]), &[shop], (&[], NOW), OURS).unwrap();
     assert_eq!(calls.team, "team_a", "what a caller's claims name the team by");
     let names: Vec<_> = calls.projects.iter().map(|p| (p.id.as_str(), p.name.as_str())).collect();
     assert_eq!(names, [("prj_web", "web"), ("prj_api", "api"), ("prj_admin", "admin")], "for the hosts file");
@@ -135,9 +135,15 @@ fn a_build_of_the_production_branch_production_does_not_serve_calls_as_productio
     let web = project("web");
     // Production rolled back to an older build of main: the newest runs as production too, at main's preview name.
     let list = routed(&web, &["main"], Some("rev_web_old"));
-    let calls =
-        calls(std::slice::from_ref(&web), &[list], &[], &[network("solo", &[&web], false)], (&[], NOW), OURS)
-            .unwrap();
+    let calls = calls(
+        std::slice::from_ref(&web),
+        &[list],
+        (&[], &[]),
+        &[network("solo", &[&web], false)],
+        (&[], NOW),
+        OURS,
+    )
+    .unwrap();
     let newer = calls.apps.iter().find(|app| app.revision == "rev_web_0").unwrap();
     assert_eq!((newer.environment, newer.host.as_deref()), (RouteEnvironment::Production, None));
     let live = calls.apps.iter().find(|app| app.revision == "rev_web_old").unwrap();
@@ -166,7 +172,7 @@ fn lists_the_servers_its_apps_run_on_that_said_where_their_router_is_and_its_key
         server("srv_d", Some("203.0.113.4"), Some(&key(4))),
     ];
     let shop = network("shop", &[&web, &api], false);
-    let calls = calls(&projects, &lists, &placements, &[shop], (&servers, NOW), OURS).unwrap();
+    let calls = calls(&projects, &lists, (&placements, &[]), &[shop], (&servers, NOW), OURS).unwrap();
     let listed: Vec<_> =
         calls.servers.iter().map(|s| (s.id.as_str(), s.address.to_string(), s.router_key.clone())).collect();
     assert_eq!(
@@ -192,7 +198,7 @@ fn lists_the_server_that_was_at_an_address_first_before_another_that_says_it() {
         later.held.address = later.address.map(|address| (address, NOW));
         let servers = [later, server("srv_b", Some("10.0.0.2"), first_key)];
         let shop = network("shop", &[&web, &api], false);
-        let calls = calls(&projects, &lists, &placements, &[shop], (&servers, NOW), OURS).unwrap();
+        let calls = calls(&projects, &lists, (&placements, &[]), &[shop], (&servers, NOW), OURS).unwrap();
         calls.servers.into_iter().map(|server| server.id).collect()
     };
     assert_eq!(listed(Some(&key(2))), ["srv_b", "srv_a"]);
