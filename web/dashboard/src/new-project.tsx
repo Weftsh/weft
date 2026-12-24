@@ -19,14 +19,22 @@ import { asApiError } from "./use-operation.ts";
 
 const text = (form: FormData, name: string) => String(form.get(name) ?? "").trim();
 
-/** `other`: the way to make one another way instead, beside the heading. */
-export function NewProject({ onMade, other }: { onMade: () => void; other?: ReactNode }) {
+/** `other`: the way to make one another way instead, beside the heading. `appsDomain`: what `whoami` said, if it did. */
+export function NewProject({
+  onMade,
+  other,
+  appsDomain,
+}: {
+  onMade: () => void;
+  other?: ReactNode;
+  appsDomain: string | undefined;
+}) {
   const router = useRouter();
   const [error, setError] = useState<string>();
   const [pending, setPending] = useState(false);
   const [name, setName] = useState("");
   const [autoName, setAutoName] = useState<string>();
-  const host = futureHost(name);
+  const host = futureHost(name, appsDomain);
 
   function pick(choice: RepoChoice) {
     const slug = slugifyRepo(choice.repo);

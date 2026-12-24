@@ -18,7 +18,11 @@ test("isProjectName takes what the API would name a project, and nothing else", 
 });
 
 test("futureHost is empty until a name is typed, then shows the free-host pattern", () => {
-  assert.equal(futureHost(""), undefined);
-  assert.equal(futureHost("  "), undefined);
-  assert.equal(futureHost("journal"), "journal-…….weft.cx");
+  assert.equal(futureHost("", "apps.example.com"), undefined);
+  assert.equal(futureHost("  ", "apps.example.com"), undefined);
+  assert.equal(futureHost("journal", "apps.example.com"), "journal-…….apps.example.com");
+});
+
+test("futureHost guesses no domain where the control plane has not said its own", () => {
+  assert.equal(futureHost("journal", undefined), undefined);
 });
