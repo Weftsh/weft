@@ -5,16 +5,16 @@
 //! again every 20 s and asked for at once when it leads here, so pasting a DNS record or a zero-downtime cutover does
 //! not burn Let's Encrypt's failed-validation budget. DNS only delays an order: such a host is asked for once an hour
 //! all the same, and a certificate in force is renewed whatever DNS says (`weft_domain::certificate_orders`). A host
-//! the authority refuses waits longer with each refusal (30 s → 1 h). A host that leaves the routing table and comes
-//! back is tried at once.
+//! the authority refuses waits longer with each refusal (30 s → 1 h). One at the team's edge address waits 1 and then
+//! 20 minutes, and is asked for at once when that address is at another server (decision 0086). A host that leaves the
+//! routing table and comes back is tried at once.
 //!
 //! Where the routing table offers the previews wildcard, it asks for `*.<previews domain>` first, proved by a
 //! DNS-01 value the control plane publishes (decision 0101), and a preview it covers needs nothing of its own;
 //! until it has one, or once the authority refuses it, each preview is asked for by HTTP-01 as any host.
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 use std::future::Future;
-use std::net::IpAddr;
 use std::path::PathBuf;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
@@ -22,7 +22,6 @@ use std::time::Duration;
 
 use rustls::server::{ClientHello, ResolvesServerCert};
 use rustls::sign::CertifiedKey;
-use weft_domain::certificate_orders::{Leads, Reached, leads};
 use weft_domain::{Timestamp, can_have_public_certificate};
 use weft_ports::{CertError, CertificateAuthority, Clock, Dns01, Http01, IssuedCertificate};
 
@@ -30,6 +29,8 @@ use weft_ports::{CertError, CertificateAuthority, Clock, Dns01, Http01, IssuedCe
 mod tls_dns;
 #[path = "tls_keep.rs"]
 mod tls_keep;
+#[path = "tls_reached.rs"]
+mod tls_reached;
 #[path = "tls_run_out.rs"]
 mod tls_run_out;
 #[path = "tls_status.rs"]
@@ -38,6 +39,7 @@ mod tls_status;
 pub use tls_dns::{AlwaysResolves, HostDns, SystemDns};
 use tls_dns::{LOOKED_UP_AT_ONCE, LOOKUP_LIMIT, look_up};
 use tls_keep::{Loaded, Unkept, wildcard_over};
+use tls_reached::ReachedAt;
 use tls_status::{Looked, Next, Pending, said};
 
 #[cfg(test)]
@@ -83,18 +85,6 @@ impl<T: CertificateAuthority> IssueFrom for T {
     ) -> Pin<Box<dyn Future<Output = Result<IssuedCertificate, CertError>> + Send + 'a>> {
         Box::pin(CertificateAuthority::issue_wildcard(self, domain, dns01))
     }
-}
-
-/// Where an authority's challenge reaches this router, as the control plane last said.
-#[derive(Default)]
-struct ReachedAt {
-    /// This server's addresses. With no public one among them (local runs, behind NAT) any A/AAAA is enough to ask.
-    own: BTreeSet<IpAddr>,
-    /// By host, the servers that pass a challenge for it on here; and those that forward something here.
-    passing: HashMap<String, BTreeSet<IpAddr>>,
-    forwarding: BTreeSet<IpAddr>,
-    /// Custom domains Cloudflare is in front of (decision 0102): their DNS may be Cloudflare anycast alone.
-    cloudflare: BTreeSet<String>,
 }
 
 /// The server's certificates, its HTTP-01 answers, and the authority that issues them.
@@ -177,34 +167,6 @@ impl Certificates {
         self
     }
 
-    fn reach(&self, change: impl FnOnce(&mut ReachedAt)) {
-        change(&mut self.reached.write().unwrap_or_else(PoisonError::into_inner));
-    }
-
-    /// Addresses ACME HTTP-01 must hit this router at. Empty keeps the resolve-only pre-flight (local/dev).
-    pub fn set_reachable(&self, addresses: impl IntoIterator<Item = IpAddr>) {
-        self.reach(|reached| reached.own = addresses.into_iter().collect());
-    }
-
-    /// The servers that pass an authority's challenge on to this router, by the host it is for, and all those that
-    /// forward to it.
-    pub fn set_passing(
-        &self,
-        passing: HashMap<String, BTreeSet<IpAddr>>,
-        forwarding: impl IntoIterator<Item = IpAddr>,
-    ) {
-        self.reach(|reached| {
-            reached.passing = passing;
-            reached.forwarding = forwarding.into_iter().collect();
-        });
-    }
-
-    /// Custom domains Cloudflare is in front of (from the routing table's firewalls).
-    pub fn set_cloudflare(&self, hosts: impl IntoIterator<Item = impl AsRef<str>>) {
-        let hosts = hosts.into_iter().map(|h| h.as_ref().to_ascii_lowercase()).collect();
-        self.reach(|reached| reached.cloudflare = hosts);
-    }
-
     /// Whether `host` has a certificate to serve, its own or a wildcard's.
     pub fn has(&self, host: &str) -> bool {
         let loaded = self.loaded.read().unwrap_or_else(PoisonError::into_inner);
@@ -248,7 +210,7 @@ impl Certificates {
 
     fn wants(&self, host: &str, now: Timestamp) -> bool {
         let name = host.strip_prefix("*.").unwrap_or(host);
-        if self.pending.rests(host, now)
+        if self.rests(host, now)
             || !(self.any_name || can_have_public_certificate(name))
             || self.covered(host, now)
         {
@@ -274,7 +236,7 @@ impl Certificates {
             let wildcard = format!("*.{domain}");
             if self.wants(&wildcard, now) {
                 let issued = self.authority.issue_wildcard(domain, dns01).await;
-                problems.extend(self.issued(&wildcard, issued, Leads::Here, clock.now()));
+                problems.extend(self.issued(&wildcard, issued, &Looked::here(), clock.now()));
             }
         }
         // Only one that serves its hosts for a while yet: a wildcard near its end has them asked for on their own again,
@@ -287,34 +249,17 @@ impl Certificates {
             let unproved = some.iter().filter(|host| self.is_looked_up(host, clock.now()));
             let mut resolved = look_up(&self.dns, unproved.copied().cloned(), self.lookup_limit).await;
             for host in some.iter().copied() {
-                let looked =
-                    resolved.remove(host).map_or_else(Looked::here, |resolved| self.looked(host, resolved));
+                let looked = self.looked(host, resolved.remove(host));
                 match self.pending.judge(host, self.runs_out(host), &looked, clock.now()) {
                     Next::Wait(why) => problems.extend(why),
                     Next::Ask => {
                         let issued = self.authority.issue(host, self).await;
-                        problems.extend(self.issued(host, issued, looked.leads, clock.now()));
+                        problems.extend(self.issued(host, issued, &looked, clock.now()));
                     }
                 }
             }
         }
         problems
-    }
-
-    /// Whether DNS has a say in when `host` is asked for (decision 0210). It has none while a certificate of the host's
-    /// own is in force: that one was issued through whatever is in front of this server, which DNS here may not show.
-    fn is_looked_up(&self, host: &str, now: Timestamp) -> bool {
-        !self.any_name && self.runs_out(host).is_none_or(|until| until <= now)
-    }
-
-    /// Where `host` leads, which DNS says is at `resolved`.
-    fn looked(&self, host: &str, resolved: Vec<IpAddr>) -> Looked {
-        let reached = self.reached.read().unwrap_or_else(PoisonError::into_inner);
-        let (own, forwarding, nobody) = (&reached.own, &reached.forwarding, BTreeSet::new());
-        let passing = reached.passing.get(host).unwrap_or(&nobody);
-        let behind_cloudflare = reached.cloudflare.contains(host);
-        let leads = leads(&resolved, Reached { own, passing, forwarding, behind_cloudflare });
-        Looked { leads, resolved, expected: own.union(passing).copied().collect() }
     }
 
     fn forget_hosts_gone(&self, hosts: &[String], wildcard: Option<&str>) {
@@ -330,7 +275,7 @@ impl Certificates {
         &self,
         host: &str,
         issued: Result<IssuedCertificate, CertError>,
-        led: Leads,
+        looked: &Looked,
         now: Timestamp,
     ) -> Option<String> {
         // One this router cannot serve is an answer of the authority's like a refusal: asked again at once, it would
@@ -344,7 +289,7 @@ impl Certificates {
                 problem
             }
             Err(detail) => {
-                let wait = self.pending.refuse(host, self.runs_out(host), led, detail.clone(), now);
+                let wait = self.pending.refuse(host, self.runs_out(host), looked, detail.clone(), now);
                 Some(format!("{host}: {detail}; trying again in {}", said(wait)))
             }
         }
@@ -397,3 +342,7 @@ mod dns_tests;
 #[cfg(test)]
 #[path = "tls_gate_tests.rs"]
 mod gate_tests;
+
+#[cfg(test)]
+#[path = "tls_edge_tests.rs"]
+mod edge_tests;
