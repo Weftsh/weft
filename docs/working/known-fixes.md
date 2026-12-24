@@ -664,3 +664,7 @@ A new one goes at the end, under 600 characters; what takes more goes to `docs/s
 - A pull request closed by itself as merged, though nobody merged it (#201): it was to go into another branch, not `main`,
   and that branch took in its commits, which GitHub counts as a merge. It cannot be reopened: open a new one to `main` from
   the same branch (#254), and look whether `main` has the change before you call it done.
+- A release program was a third larger than it should be and `file` said "not stripped", with `strip = "symbols"` in
+  `[profile.release]`: Cargo 1.100.1 forgets the profile's `strip` for a package with settings of its own
+  (`profile.release.package.<crate>.codegen-units`), without a warning, and setting it on the profile again does not help.
+  Set `profile.release.package.<crate>.strip` too; `cargo build --unit-graph` shows what each crate really gets.

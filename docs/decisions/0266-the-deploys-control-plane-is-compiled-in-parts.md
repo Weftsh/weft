@@ -15,6 +15,8 @@ without a cache, which decision 0215 rules out?
 - **`deploy-build.yml` compiles that one crate in sixteen parts**
   (`--config 'profile.release.package.weft-control-plane.codegen-units=16'`), so it uses every processor. All else is a
   release's: the other crates, the optimisation level and the link-time optimisation across crates.
+- **The same line says `strip="symbols"` for that crate again.** Cargo 1.100.1 forgets the profile's `strip` for a crate
+  with settings of its own, and says nothing. The build step refuses a program that still holds its symbol table.
 - **A release is built as before.** `Cargo.toml` and `release.yml` do not change. So weft.sh runs a control plane that is
   optimised a little differently from the one a release holds, from the same code.
 - **Still nothing from a cache**, and `cargo xtask check` still refuses one.
@@ -46,8 +48,9 @@ None was quicker than the runners differ among themselves, so what is nearest to
 
 ## What it costs
 
-- **A larger program**: 53 MB in place of 32 MB. It names no path of the build machine, as before: `strings` finds no
-  `/home/runner` in either (run 51544346076).
+- **A larger program**: 41 MB in place of 32 MB. The runs above made one of 53 MB, because it kept its symbol table;
+  the 41 MB is from the workflow's own build step, run on another machine. It names no path of the build machine, as
+  before: `strings` finds no `/home/runner` in either (run 51544346076).
 - **The cost test** (decision 0162), forty servers for ten minutes, one build after the other on the same machine of four
   processors:
 
@@ -63,4 +66,4 @@ processor time and 5 MB more memory. It is one run of each, and Postgres, the sa
 
 ## Consequences
 
-- To go back, take the `--config` line out of `deploy-build.yml`. Nothing else depends on it.
+- To go back, take the two `--config` lines out of `deploy-build.yml`. Nothing else depends on it.

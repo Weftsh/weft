@@ -83,10 +83,16 @@ jobs:
           target_flags="CARGO_TARGET_$(echo "$TARGET" | tr 'a-z-' 'A-Z_')_RUSTFLAGS"
           export RUSTFLAGS="${!target_flags:-} --remap-path-prefix=$GITHUB_WORKSPACE=/weft --remap-path-prefix=$HOME/.cargo=/cargo --remap-path-prefix=$HOME/.rustup=/rustup"
           # A release's settings, but for this one crate: it is the most of the build, and in one part it is compiled
-          # on one processor of the four (decision 0266).
+          # on one processor of the four (decision 0266). Cargo forgets the profile's `strip` for a crate that has
+          # settings of its own, so it is said again.
           cargo build --release --locked --target "$TARGET" -p weft-control-plane \
-            --config 'profile.release.package.weft-control-plane.codegen-units=16'
+            --config 'profile.release.package.weft-control-plane.codegen-units=16' \
+            --config 'profile.release.package.weft-control-plane.strip="symbols"'
           file "target/$TARGET/release/weft-control-plane"
+          [[ "$(file "target/$TARGET/release/weft-control-plane")" == *", stripped"* ]] || {
+            echo "::error::the control plane still holds its symbol table, which a release's does not"
+            exit 1
+          }
           grep -aqF "$WEFT_RELEASE_PUBLIC_KEY" "target/$TARGET/release/weft-control-plane" || {
             echo "::error::the control plane was built without Weft's release key"
             exit 1
