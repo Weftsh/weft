@@ -45,8 +45,8 @@ class GitHub:
         self.at = {}  # What somebody else does once that many seconds were waited.
         self.changes("README.md")
 
-    def check(self, name, conclusion="success", status="completed"):
-        return {"id": 1, "name": name, "conclusion": conclusion, "status": status}
+    def check(self, name, conclusion="success", status="completed", id=1):
+        return {"id": id, "name": name, "conclusion": conclusion, "status": status}
 
     def changes(self, *files, status="modified"):
         self.files = [f if isinstance(f, dict) else {"filename": f, "status": status} for f in files]
@@ -242,6 +242,29 @@ class Waiting(Asked):
         for conclusion, status in ((None, "queued"), ("cancelled", "completed")):
             self.hub.runs[3:] = [self.hub.check("rust", conclusion, status)]
             self.assertRegex(self.ask(), "^no 7: ")
+
+    def test_a_cancelled_run_counts_until_a_newer_one_of_its_name_is_there(self):
+        # A label started build-time.yml again and so cancelled its run: #684's commit 8a2e2773 was green, and "failed".
+        # specs/tla/BuildTimeMC.must-fail-counts.cfg.
+        def build(id, conclusion, status="completed"):
+            return self.hub.check("clean-build", conclusion, status, id)
+
+        cancelled = build(2, "cancelled")
+        for what, runs, reason in (
+            ("a newer one passed", [cancelled, build(3, "success")], None),
+            ("GitHub lists the newest first", [build(3, "success"), cancelled], None),
+            ("the newer one still runs", [cancelled, build(3, None, "in_progress")], "CI is not finished"),
+            ("the newer one failed", [cancelled, build(3, "failure")], "CI failed"),
+            ("the newer one was cancelled too", [cancelled, build(3, "cancelled")], "CI failed"),
+            ("nothing newer", [build(1, "success"), cancelled], "CI failed"),
+            ("a newer one of another name", [cancelled, self.hub.check("rust", id=3)], "CI failed"),
+            ("one that failed, and a newer one passed", [build(2, "failure"), build(3, "success")], "CI failed"),
+        ):
+            with self.subTest(what=what):
+                self.hub.runs[3:] = runs
+                self.assertRegex(self.ask(), "^no 7: " if reason else "^yes 7: ")
+                if reason:
+                    self.assertIn(reason, "\n".join(self.reasons))
 
     def test_what_came_during_the_wait_stops_the_merge(self):
         # specs/tla/FactoryMergeMC.must-fail-stale.cfg: a merge on what the look before the wait said.
