@@ -113,6 +113,11 @@ function Tabbed({ project, tab, period, reload }: { project: Project; tab: Tab; 
   }
 }
 
+/** The least room the open tab has, the same at every step of its coming (the project, the tab's code, its answers): on
+ * a phone the page's foot is then just below what the screen shows (more than 16rem stands above the tab), so no step
+ * draws it in sight for the next to push far down. */
+const TAB_ROOM = "min-h-[calc(100dvh-16rem)] sm:min-h-96";
+
 function Opened({ name, tab, period }: { name: string; tab: Tab; period: Period }) {
   const { data: project, error, reload } = useOperation("projects.get", { name });
   // The Jobs tab only once there is a job to show; the tab reads the same answer, so this costs no second read.
@@ -134,15 +139,13 @@ function Opened({ name, tab, period }: { name: string; tab: Tab; period: Period 
       ) : null}
       <TabLinks label={`${name}'s pages`} tabs={tabs} current={tab} />
       {/* The line and the tab are two elements: one that held both would, as it moves down, count all that came in it
-          as having jumped.
-          While it loads, the page's foot is just below what a phone shows (more than 16rem stands above the tab):
-          a long tab would push it far down from there, and a short one draw it far up from further off. */}
+          as having jumped. */}
       {project ? (
-        <div className="min-h-96 min-w-0">
+        <div className={`${TAB_ROOM} min-w-0`}>
           <Tabbed project={project} tab={tab} period={period} reload={reload} />
         </div>
       ) : (
-        <p aria-busy="true" className="min-h-[calc(100dvh-16rem)] text-sm text-muted-foreground sm:min-h-96">
+        <p aria-busy="true" className={`${TAB_ROOM} text-sm text-muted-foreground`}>
           Loading {name}…
         </p>
       )}

@@ -104,3 +104,17 @@ Feature: The dashboard: a project's page before the project's answer
       | width |
       | 1280  |
       | 375   |
+
+  Scenario Outline: No tab jumps when its code and answers come after the project, the <first> first, at <width> by <height> pixels
+    Given the team has a project "new-<first>-<width>-<height>" from "acme/new"
+    And the window is <width> by <height> pixels
+    When I open the project "new-<first>-<width>-<height>" signed in as "octocat"
+    Then no tab of "new-<first>-<width>-<height>" jumps when its code and answers come one by one after the project, the <first> first
+
+    Examples:
+      | width | height | first   |
+      | 1280  | 844    | code    |
+      | 1280  | 844    | answers |
+      | 375   | 844    | code    |
+      | 375   | 844    | answers |
+      | 375   | 667    | answers |

@@ -1,10 +1,10 @@
 // Steps for specs/features/dashboard/project-page.feature: what a project's page shows before the project's own answer,
 // which slow-reads.ts holds back.
 
-import { expect, type Page } from "@playwright/test";
+import { expect, type Page, type Route } from "@playwright/test";
 import { createBdd } from "playwright-bdd";
 
-import { projectHref, TABS } from "../../src/links.ts";
+import { projectHref, type Tab, TABS } from "../../src/links.ts";
 import { GOOD_SHIFT, layoutShift } from "../layout-shift.ts";
 import { test } from "./fixtures.ts";
 import { holdBack, letCome, openComing } from "./slow-reads.ts";
@@ -15,6 +15,10 @@ const tabs = (page: Page) => page.getByRole("navigation", { name: /'s pages$/ })
 
 Given("the window is {int} pixels wide", async ({ page }, width: number) => {
   await page.setViewportSize({ width, height: 844 });
+});
+
+Given("the window is {int} by {int} pixels", async ({ page }, width: number, height: number) => {
+  await page.setViewportSize({ width, height });
 });
 
 When(
@@ -74,6 +78,11 @@ Then("nothing on the page has jumped since it was first drawn", async ({ page })
   expect(await layoutShift(page)).toBeLessThanOrEqual(GOOD_SHIFT);
 });
 
+function noneJumped(shifts: Readonly<Record<string, number>>): void {
+  const jumped = Object.entries(shifts).filter(([, shift]) => shift > GOOD_SHIFT);
+  expect(jumped, `the tabs that jump, of ${JSON.stringify(shifts)}`).toEqual([]);
+}
+
 // Each tab by its address, as a link or a reload opens it; every one measured, so a failure names all that jump.
 Then("no tab of {string} jumps when the project comes late", async ({ page }, name: string) => {
   const shifts: Record<string, number> = {};
@@ -86,6 +95,65 @@ Then("no tab of {string} jumps when the project comes late", async ({ page }, na
     await expect(page.locator('main [aria-busy="true"]')).toHaveCount(0);
     shifts[id] = await layoutShift(page, 200);
   }
-  const jumped = Object.entries(shifts).filter(([, shift]) => shift > GOOD_SHIFT);
-  expect(jumped, `the tabs that jump, of ${JSON.stringify(shifts)}`).toEqual([]);
+  noneJumped(shifts);
 });
+
+// The project first: the tab then waits for its code and its answers with the page's foot under it.
+Then(
+  "no tab of {string} jumps when its code and answers come one by one after the project, the {word} first",
+  async ({ page }, name: string, first: string) => {
+    if (first !== "code" && first !== "answers") throw new Error(`"${first}" is neither code nor answers`);
+    const shifts: Record<string, number> = {};
+    for (const { id } of TABS) {
+      await comeOneByOne(page, { name, tab: id, first });
+      shifts[id] = await layoutShift(page, 100);
+    }
+    noneJumped(shifts);
+  },
+);
+
+/** Opens a tab and gives what it waits for one at a time, each drawn before the next: the project, then its other
+ * answers in the order they were asked for, with the code the page's HTML does not name (the open tab's, its forms')
+ * in one step before or after them. */
+async function comeOneByOne(
+  page: Page,
+  { name, tab, first }: { name: string; tab: Tab; first: "code" | "answers" },
+): Promise<void> {
+  const address = projectHref(name, tab);
+  const html = await (await page.request.get(address)).text();
+  const pathOf = (route: Route) => new URL(route.request().url()).pathname;
+  const isCode = (route: Route) => route.request().resourceType() === "script" && !html.includes(pathOf(route));
+  // Not who is signed in: before that nothing is drawn, so nothing could be seen to jump.
+  const isAnswer = (route: Route) => /^\/v1\/(?!auth\/|me$)/.test(pathOf(route));
+  const isProject = (route: Route) => /^\/v1\/projects\/[^/]+$/.test(pathOf(route));
+  let waiting: Route[] = [];
+  const hold = async (route: Route) => {
+    if (isAnswer(route) || isCode(route)) waiting.push(route);
+    else await route.fallback();
+  };
+  const give = async (which: (route: Route) => boolean) => {
+    const given = waiting.filter(which);
+    waiting = waiting.filter((route) => !given.includes(route));
+    await Promise.all(
+      given.map((route) => Promise.all([page.waitForResponse(route.request().url()), route.fallback()])),
+    );
+    // Long enough for what came to be drawn: what is drawn together is counted as one move.
+    await page.waitForTimeout(60);
+  };
+  await page.route("**/*", hold);
+  await page.goto(address);
+  const loading = page.getByText(`Loading ${name}…`);
+  await expect(loading).toBeVisible();
+  await expect.poll(() => waiting.some(isProject), { intervals: [20] }).toBe(true);
+  await give(isProject);
+  await expect(loading).toHaveCount(0);
+  await page.waitForTimeout(60);
+  const busy = page.locator('main [aria-busy="true"]');
+  await expect(async () => {
+    const next = waiting.find(first === "code" ? isCode : isAnswer) ?? waiting[0];
+    await give((route) => route === next || (next !== undefined && isCode(next) && isCode(route)));
+    expect(waiting).toHaveLength(0);
+    expect(await busy.count()).toBe(0);
+  }).toPass({ intervals: [1], timeout: 15_000 });
+  await page.unroute("**/*", hold);
+}
