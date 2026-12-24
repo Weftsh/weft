@@ -101,6 +101,8 @@ while the app's names still point at the server it is leaving?
   for no certificate there: its names point elsewhere, and a refused request would hold up the next for an hour.
   Changed 21 December 2026: a challenge is passed on as a request of the router's own, with its path and host alone. It
   crosses in plain HTTP, and carried the visitor's cookies when a browser asked for one.
+  Changed 24 December 2026: one that another router marked as sent on is not passed on. It gets this router's answer or
+  a 404, since the router that marked it asks the app's other servers itself.
 - **A frozen app moves frozen.** It has no process to stop, so it is handed over at once, and the next request wakes
   it on the target. Its snapshot stays behind and is removed by the leaving agent's reconcile loop.
 - **Production and a preview promoted to it** are one revision with two placements, each moved by a move of its own.

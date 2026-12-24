@@ -7,6 +7,10 @@ use crate::autoscale_load::{Busy, busy, cpu_used};
 use crate::autoscale_spread::{busy_ones, made_for_nothing, production_on, servers_of};
 use crate::ids::ServerId;
 
+#[path = "autoscale_stays.rs"]
+mod why_apps_stay;
+pub use why_apps_stay::stays;
+
 /// Why `decision` was made, with the figures that decided it, for the activity log.
 pub fn explain(decision: &Scaling, policy: &ScalingPolicy, pool: &Pool) -> String {
     let (reserved, total) = active_memory(pool, None);

@@ -249,16 +249,19 @@ impl Client {
         Ok(())
     }
 
-    /// Says what each app this server serves is doing, and each host's TLS/ACME standing (decisions 0097 and 0210).
+    /// Says what each app this server serves is doing, and each host's TLS/ACME standing (decisions 0097 and 0210),
+    /// and whether its router says that it answers challenges sent on.
     pub(crate) fn app_states(
         &self,
         apps: Vec<weft_contracts::ReportedApp>,
         tls: Vec<weft_contracts::TlsHostStatus>,
+        answers_sent_on_challenges: bool,
     ) -> Result<(), ApiError> {
         let report = weft_contracts::AppsReport {
             server: self.server.as_str().into(),
             apps: apps.into(),
             tls: ServerTls::held(tls.into_iter().map(SaidTls::from)),
+            answers_sent_on_challenges,
         };
         let _: serde_json::Value = self.post(weft_contracts::APPS_ROUTE.1, &report)?;
         Ok(())

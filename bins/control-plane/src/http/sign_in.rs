@@ -113,7 +113,10 @@ async fn start<S: Stores>(
     // Only a fresh session (decision 0072): a preview's sign-in sends a browser whose session is past its refresh
     // through GitHub again, which says afresh who they are and which organisations they are in, and skipping that
     // would send it back and forth.
-    let signed_in = super::cli_login::session(&state, &headers).await;
+    let signed_in = super::cli_login::session(&state, &headers).await.unwrap_or_else(|error| {
+        eprintln!("a sign-in goes through GitHub: whether the browser is signed in was not read: {error}");
+        None
+    });
     if let Some(session) = signed_in.filter(|session| session.fresh(state.clock.now()))
         && installation.is_empty()
     {
@@ -313,15 +316,19 @@ fn signed_in_event<S: Stores>(
     state.capture(team, weft_domain::funnel::SIGNED_IN, from);
 }
 
+/// The title of a page that would say who is signed in, when that could not be read.
+const NOT_LOOKED_UP: &str = "Could not look up who you are";
+
 /// `GET /v1/auth/signed-in`: who this browser is signed in as, and whether they are on the team.
 async fn signed_in<S: Stores>(State(state): State<AppState<S>>, headers: HeaderMap) -> Response {
-    let session = match cookies::read(&headers, SESSION, &state.public_url) {
-        Some(token) => state.accounts().signed_in(token).await.ok().flatten(),
-        None => None,
-    };
-    let Some(session) = session else {
-        let body = "<p>You are not signed in.</p><p><a href=\"/v1/auth/github\">Sign in with GitHub</a></p>";
-        return page("Not signed in", body).into_response();
+    let session = match super::cli_login::session(&state, &headers).await {
+        Ok(Some(session)) => session,
+        Ok(None) => {
+            let body =
+                "<p>You are not signed in.</p><p><a href=\"/v1/auth/github\">Sign in with GitHub</a></p>";
+            return page("Not signed in", body).into_response();
+        }
+        Err(error) => return unavailable(NOT_LOOKED_UP, &error),
     };
     let status = match state.accounts().team_of(&session.user).await {
         Ok(Some(_)) => {
@@ -331,7 +338,8 @@ async fn signed_in<S: Stores>(State(state): State<AppState<S>>, headers: HeaderM
         Err(invited @ AccountError::Invited(_)) => {
             format!("{}. <a href=\"{}\">Say which</a>.", escape(&invited.to_string()), join::before("/"))
         }
-        Ok(None) | Err(_) => format!(
+        Err(error) => return unavailable(NOT_LOOKED_UP, &error),
+        Ok(None) => format!(
             "You are not a member of any team yet: a member can add you with <code>weft members add {}</code>.",
             escape(session.user.login.as_str())
         ),

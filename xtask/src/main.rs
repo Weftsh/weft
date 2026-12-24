@@ -25,6 +25,7 @@ mod fuzz;
 mod gates;
 mod hygiene_root;
 mod images;
+mod leave_behind;
 mod legs;
 mod let_go_ports;
 mod licence_words;
@@ -81,6 +82,8 @@ cargo xtask <command>
   mutants      the domain's mutation score, held to 70% (hours: `--shard k/n` runs a part, `--judge dir...` judges parts)
   semgrep      Weft's Semgrep rules against their fixtures, then every file (needs .semgrep/requirements.txt's release)
   fuzz         every fuzz target under cargo-fuzz, five minutes each (`--time s`, or name targets; needs the pinned nightly)
+  leave-behind takes every file with what looks like a credential out of the folder a failed CI job leaves as an
+               artifact, and says which
   build-time   this tree and --base built clean, one after the other: more than a tenth slower needs a sign-off
   plan         which legs `ci --base` would run, in how many parts, and what they install, `name=value` a line: the
                outputs of CI's plan job; `--event pull_request` also asks for its changelog note (decision 0110)
@@ -117,6 +120,7 @@ fn main() -> ExitCode {
         Some("mutants") => mutants::run(&root, args.get(1..).unwrap_or_default()),
         Some("fuzz") => fuzz::run(&root, args.get(1..).unwrap_or_default()),
         Some("build-time") => build_time::run(&root, args.get(1..).unwrap_or_default()),
+        Some("leave-behind") => leave_behind::clean(&root, args.get(1).map(String::as_str)),
         Some("semgrep") => semgrep::standalone(&root),
         Some("plan") => plan(&root, flag(&args, "--base").filter(|b| !b.is_empty()), flag(&args, "--event")),
         _ => {

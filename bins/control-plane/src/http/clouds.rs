@@ -37,7 +37,7 @@ pub(super) fn kind_and_provider<'a, S: Stores>(
     Ok((kind, provider))
 }
 
-fn view(account: &CloudAccount, servers: &[CloudServer]) -> CloudView {
+fn view(account: &CloudAccount, servers: &[CloudServer], stays: Vec<String>) -> CloudView {
     let kept = u32::try_from(servers.len()).unwrap_or(u32::MAX);
     let firewall_tags =
         (account.kind == CloudKind::DigitalOcean).then(|| weft_domain::do_firewall_tags(&account.team));
@@ -53,6 +53,7 @@ fn view(account: &CloudAccount, servers: &[CloudServer]) -> CloudView {
         headroom: Headroom::of(kept, account.max_servers).as_str().to_owned(),
         raise_to: account.raised(),
         raised_a_month: account.raised().and_then(|to| account.most_a_month(servers, to)).map(|p| p.words()),
+        stays,
         size: account.size().to_owned(),
         firewall_tags,
     }
@@ -69,7 +70,7 @@ pub(super) async fn account_view<S: Stores>(
         .iter()
         .find(|(a, _)| a.kind == kind)
         .ok_or_else(|| Failure::new(ErrorCode::NotFound, format!("{} is not connected", kind.as_str())))?;
-    Ok(view(account, servers))
+    Ok(view(account, servers, Vec::new()))
 }
 
 /// Sets the most servers Weft may run in the account, never below those it runs there (decision 0073).
@@ -146,7 +147,11 @@ pub(super) async fn list<S: Stores>(
     Team(team): Team,
 ) -> Result<Json<Vec<CloudView>>, Failure> {
     let accounts = state.clouds(&team).accounts().await?;
-    Ok(Json(accounts.iter().map(|(account, servers)| view(account, servers)).collect()))
+    let mut stays = state.autoscaling(&team).stays(&accounts).await?;
+    let views = accounts
+        .iter()
+        .map(|(account, servers)| view(account, servers, stays.remove(&account.kind).unwrap_or_default()));
+    Ok(Json(views.collect()))
 }
 
 pub(super) async fn disconnect<S: Stores>(

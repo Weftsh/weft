@@ -14,6 +14,7 @@ use axum::response::{IntoResponse, Response};
 use crate::https::Secure;
 use crate::moving;
 use crate::names::CHALLENGE_SENT_ON;
+use crate::proxy::plain as text;
 use crate::state::RouterState;
 
 /// Where an ACME authority asks for its HTTP-01 answers.
@@ -23,6 +24,17 @@ const ACME_CHALLENGES: &str = "/.well-known/acme-challenge/";
 /// channel between them (`asked_there`).
 pub(crate) fn is_one(request: &Request) -> bool {
     request.uri().path().starts_with(ACME_CHALLENGES)
+}
+
+/// Whether `request` is a challenge another router marked as sent on here: answered where it lands, and never asked of
+/// another server, whichever way this router has to one (its part in the edge, a move, a spread).
+pub(crate) fn sent_on(request: &Request) -> bool {
+    is_one(request) && request.headers().contains_key(CHALLENGE_SENT_ON)
+}
+
+/// What a challenge gets that no router asked has the answer to.
+pub(crate) fn none_such() -> Response {
+    text(StatusCode::NOT_FOUND, "No such challenge.")
 }
 
 /// What comes of a request before anything else looks at it.
@@ -60,9 +72,13 @@ pub(crate) async fn first(state: &RouterState, request: Request, host: &str) -> 
         if let Some(key_authorization) = weft_ports::Http01::answer(certificates.as_ref(), token) {
             return First::Answered(key_authorization.into_response());
         }
+        if sent_on(&request) {
+            return First::Answered(none_such());
+        }
+        let path = request.uri().path();
         return First::Answered(match moving::forwarding_to(state, host) {
-            Some(to) => moving::challenge(state, to, host, request.uri().path()).await,
-            None => crate::spread_on::challenge(state, host, request).await,
+            Some(to) => moving::challenge(state, to, host, path).await,
+            None => crate::spread_on::challenge(state, host, path).await,
         });
     }
     if request.extensions().get::<Secure>().is_some()

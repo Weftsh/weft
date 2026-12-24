@@ -16,7 +16,10 @@ import {
 import { ROUTES, type Inputs, type SessionOperationId } from "./operations.ts";
 import type { Outputs } from "./types.ts";
 
-/** What the API answered when it refused: its code (`not_found`, `conflict`, ...) and why, in words. */
+/**
+ * What the API answered when it refused: its code (`not_found`, `conflict`, ...) and why, in words. Its status is 0
+ * when no answer came that could be used, and its code then says what went wrong (`unanswered`).
+ */
 export class ApiError extends Error {
   readonly status: number;
   readonly code: string;
@@ -110,6 +113,43 @@ function parseBody(text: string): unknown {
   return text ? JSON.parse(text) : null;
 }
 
+/** An answer that said it went well, and then could not be used. */
+class Unusable extends Error {
+  readonly code: "broken_off" | "unreadable";
+
+  constructor(code: "broken_off" | "unreadable", message: string) {
+    super(message);
+    this.code = code;
+  }
+}
+
+/** What an answer that went well holds. Its head can come and its body not, and a Wi-Fi's sign-in page is no JSON. */
+async function answerOf(response: Response): Promise<unknown> {
+  const answer = `the control plane's answer (${response.status})`;
+  let text: string;
+  try {
+    text = await response.text();
+  } catch {
+    throw new Unusable("broken_off", `${answer} broke off: check your connection and try again`);
+  }
+  try {
+    return parseBody(text);
+  } catch {
+    throw new Unusable("unreadable", `${answer} could not be read: try again in a moment`);
+  }
+}
+
+/**
+ * What a call throws when nothing usable came back. Each way has its own words, since they are all that a person, and
+ * a report of the error, has to tell a lost connection from an answer that was no good. A call its caller cut short
+ * throws what `fetch` does: only the caller knows why.
+ */
+function unanswered(error: unknown, signal: AbortSignal | undefined): unknown {
+  if (error instanceof ApiError || signal?.aborted) return error;
+  if (error instanceof Unusable) return new ApiError(0, error.code, error.message);
+  return new ApiError(0, "unreachable", "the control plane could not be reached: check your connection and try again");
+}
+
 type Once =
   | { readonly ok: true; readonly answer: unknown }
   | { readonly ok: false; readonly status: number; readonly answer: unknown };
@@ -125,7 +165,7 @@ async function once(url: string, init: RequestInit): Promise<Once> {
     }
     return { ok: false, status: response.status, answer };
   }
-  return { ok: true, answer: parseBody(await response.text()) };
+  return { ok: true, answer: await answerOf(response) };
 }
 
 /** One GET try, then the next after backoff when the answer was a transient blip. */
@@ -152,7 +192,7 @@ async function getWithRetries(
   }
 }
 
-/** Calls `id` with `inputs`; what it answers, or an `ApiError` saying why not. */
+/** Calls `id` with `inputs`; what it answers, or an `ApiError` saying why not, unless `options.signal` cut it short. */
 export async function call<Id extends SessionOperationId>(
   id: Id,
   inputs: Inputs[Id],
@@ -168,12 +208,16 @@ export async function call<Id extends SessionOperationId>(
   const sleep = options.sleep ?? defaultSleep;
 
   let answer: unknown;
-  if (method === "GET") {
-    answer = await getWithRetries(url, init, sleep, options.signal, 0);
-  } else {
-    const result = await once(url, init);
-    if (!result.ok) throw refusalOf(result.status, result.answer);
-    answer = result.answer;
+  try {
+    if (method === "GET") {
+      answer = await getWithRetries(url, init, sleep, options.signal, 0);
+    } else {
+      const result = await once(url, init);
+      if (!result.ok) throw refusalOf(result.status, result.answer);
+      answer = result.answer;
+    }
+  } catch (error) {
+    throw unanswered(error, options.signal);
   }
   tellSuccess();
   return answer as Outputs[Id];

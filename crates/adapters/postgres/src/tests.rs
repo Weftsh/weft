@@ -30,6 +30,8 @@ mod domains;
 mod edges;
 #[path = "tests_failover.rs"]
 mod failover;
+#[path = "tests_gone_projects.rs"]
+mod gone_projects;
 #[path = "tests_install_keys.rs"]
 mod install_keys;
 #[path = "tests_migrations.rs"]

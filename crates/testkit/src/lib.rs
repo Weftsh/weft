@@ -36,6 +36,7 @@ pub mod env_store;
 pub mod framework_detector;
 pub mod github_app;
 pub mod github_sign_in;
+pub mod gone_projects;
 mod hostile;
 pub mod hygiene_store;
 pub mod idempotency_store;
