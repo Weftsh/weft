@@ -61,6 +61,7 @@ mod room;
 mod rows;
 mod sealed;
 mod server_cap;
+mod server_lines;
 mod server_list;
 mod server_rows;
 mod servers;
