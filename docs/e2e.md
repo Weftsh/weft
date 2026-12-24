@@ -2781,6 +2781,19 @@ sent by hand twice was kept once, one signed with another secret got `400`, and 
 (`kill -STOP`) was answered in 5 ms and handled once it went on. The activity log had each change once. Last run 23
 December 2026.
 
+What the control plane finds at Stripe's webhook endpoint as it starts, in `$WEFT_E2E/cp.log`. The stand-in begins with one
+that sends everything: "sends every event Weft acts on". Each change below, then the control plane started again:
+
+```sh
+S=127.0.0.1:4706/_stand-in/webhook_endpoints; U=http://127.0.0.1:4700/v1/webhooks/stripe
+curl -d "[{\"url\": \"$U\", \"status\": \"disabled\"}]" $S     # "is disabled, so Stripe tells Weft nothing: enable it ..."
+curl -d "[{\"url\": \"$U\", \"enabled_events\": [\"checkout.session.completed\", \"customer.subscription.created\",
+  \"customer.subscription.updated\", \"customer.subscription.deleted\"]}]" $S   # "does not send invoice.paid, which Weft acts on: ..."
+curl -d '{"may": "none"}' $S/key                               # "could not check ...: the key ... may not read webhook endpoints"
+```
+
+`/healthz` answered each time, and after the last one `$W billing checkout` still gave a link. Last run 23 December 2026.
+
 ### 76. Abuse controls
 
 The stack with the three settings (decision 0088):
