@@ -7,16 +7,18 @@ import { newcomer, server } from "../team.mjs";
 area("drains", "A server drained, with production on a promoted preview");
 const app = (version) => `require("http").createServer((q, r) => r.end("${version}\\n")).listen(process.env.PORT);\n`;
 const pkg = { name: "dr", private: true, scripts: { start: "node server.js" } };
+/** A build longer than the ten seconds a killed process has to be back in (`moves`): until it ends, only that process answers. */
+const slow = { "package.json": { ...pkg, scripts: { ...pkg.scripts, build: "sleep 15" } } };
 const psql = (sql) => quietly(() => run("psql", ["-qAt", "postgres://weft@127.0.0.1:55432/postgres", "-c", sql], { code: 0 })).then((ran) => ran.out.trim());
 
-/** A team with one server whose `project` runs, as production, what was its preview; and a second server, empty. */
-async function promoted(login, project, [here, there]) {
+/** A team with one server whose `project` runs, as production, what was its preview (`more` its files); and a second server, empty. */
+async function promoted(login, project, [here, there], more = {}) {
   const who = await newcomer(login);
   const mine = { token: who.token, as: login };
   const from = await server(who, { ...here, cgroups: true });
   const work = await repo(project, { "package.json": pkg, "server.js": app("one") });
   await git(work, "checkout", "-q", "-b", "idea");
-  put(work, { "server.js": app("two") });
+  put(work, { "server.js": app("two"), ...more });
   await commit(work, "idea");
   await push(work, project, "idea");
   await who.weft(`projects create ${project} --repo acme/${project}`, { code: 0 });
@@ -34,7 +36,7 @@ async function promoted(login, project, [here, there]) {
   return { who, project, from, ask, preview: preview.id, revision: own.id, to: await server(who, { ...there, cgroups: true }) };
 }
 /** Moves off `from` until `moved` of its apps are the other's, as `begin` starts it: every visitor of production's is
- * answered, and its process, killed as the first app leaves, is started again. */
+ * answered, and its process, killed as the other server makes the first app ready, is started again: it is the one that answers until then. */
 async function moves({ who, from, to, ask, revision }, moved, begin) {
   let [stop, sent, killed, longest] = [false, 0, false, 0];
   const missed = [];
@@ -42,8 +44,8 @@ async function moves({ who, from, to, ask, revision }, moved, begin) {
   // Killed between two visitors' answers it would cut one off, as any crash does: what counts here is what follows.
   const crash = (async () => {
     while (!stop && !killed) {
-      const table = fs.existsSync(`${from.data}/routes.json`) ? fs.readFileSync(`${from.data}/routes.json`, "utf8") : "";
-      if (/"part": ?"leaving"/.test(table)) {
+      const table = fs.existsSync(`${to.data}/routes.json`) ? fs.readFileSync(`${to.data}/routes.json`, "utf8") : "";
+      if (/"part": ?"arriving"/.test(table)) {
         const state = `${from.data}/containers/state`;
         const [web] = (await quietly(() => run("runc", ["--root", state, "list", "-q"]))).out.split("\n").filter((id) => id.includes(revision));
         // From before the kill is asked for: a visitor may be cut off by it before `runc kill` has ended.
@@ -65,7 +67,7 @@ async function moves({ who, from, to, ask, revision }, moved, begin) {
   if (missed.length > 0) console.log(`[drains] ${missed.length} of ${sent} visitors were not answered, over ${((missed.at(-1)[0] - missed[0][0]) / 1000).toFixed(0)} s: ${[...new Set(missed.map((m) => m[1]))].join(" | ")}`);
   check(handed, `after a minute and a half: ${left.join(" | ") || "nothing moves"}; ${missed.length > 0 ? "visitors of production's are not answered" : "production answers"}`);
   equal(late.length, 0, "visitors of production's not answered, but for one its process was killed under");
-  check(killed, "production's process was never killed: no app was seen leaving");
+  check(killed, "production's process was never killed: no app was seen on its way");
   return to;
 }
 let [gus, hal] = [];
@@ -82,13 +84,14 @@ await gus?.from.stop();
 await gus?.to.stop();
 
 await step("production leaves by itself, as the autoscaler moves an app off a busy server, and its previews stay", async () => {
-  hal = await promoted("dr-hal", "dr-bap", [{ name: "y", address: "127.0.0.25" }, { name: "z", address: "127.0.0.26" }]);
+  hal = await promoted("dr-hal", "dr-bap", [{ name: "y", address: "127.0.0.25" }, { name: "z", address: "127.0.0.26" }], slow);
   const [team, project, memory] = (await psql("SELECT p.team, p.id, l.memory_mb FROM projects p JOIN placements l ON l.project = p.id WHERE p.name = 'dr-bap' AND l.environment = 'production'")).split("|");
   // Booked as it books one: no server here is busy enough for it to.
   await moves(hal, 1, () => psql(`INSERT INTO moves (id, team, project, environment, from_server, to_server, memory_mb, phase, cause, booked_at, changed_at) SELECT 'mov_walkdr' || floor(random() * 1e6)::int, '${team}', '${project}', 'production', '${hal.from.id}', '${hal.to.id}', ${memory}, 'booked', 'autoscaler', now, now FROM (SELECT (extract(epoch FROM now()) * 1000)::bigint AS now) t`));
   equal((await hal.ask()).text, "two\n", "production, from its new server");
   const runs = async (at, revision) => (await quietly(() => run("runc", ["--root", `${at.data}/containers/state`, "list", "-q"]))).out.split("\n").filter((id) => id.includes(revision)).length;
-  equal([await runs(hal.from, hal.preview), await runs(hal.to, hal.preview), await runs(hal.to, hal.revision)], [1, 0, 1], "the processes of its preview on the first server and on the second, and of production on the second");
+  equal([await runs(hal.from, hal.preview), await runs(hal.to, hal.preview)], [1, 0], "the processes of its preview, on the first server and on the second");
+  equal([await runs(hal.from, hal.revision), await runs(hal.to, hal.revision)], [0, 1], "the processes of production's build, on the first server and on the second");
   write("production is handed over, and its previews run on where they were");
 }, { timeout: 400_000 });
 await hal?.from.stop();
