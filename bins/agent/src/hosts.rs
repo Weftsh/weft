@@ -115,3 +115,7 @@ mod bun_tests;
 #[cfg(test)]
 #[path = "hosts_visitor_tests.rs"]
 mod visitor_tests;
+
+#[cfg(test)]
+#[path = "hosts_port_tests.rs"]
+mod port_tests;

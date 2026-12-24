@@ -1,6 +1,6 @@
 // The lints that keep the page's frame from hiding what is too wide for it, a long word from being told not to wrap,
-// a refusal from squeezing the text beside it, and a page from reading itself again on a timer of its own
-// (eslint.config.mjs): on the text that made each necessary, and on what they must leave alone.
+// a refusal from squeezing the text beside it, a page from reading itself again on a timer of its own, and a scenario
+// from firing every timer of minutes in turn (eslint.config.mjs): on the text that made each necessary, and on what they must leave alone.
 
 import assert from "node:assert/strict";
 import { join } from "node:path";
@@ -116,5 +116,15 @@ test("a timer that reads nothing again is left alone", async () => {
     ["list.reload();", "dashboard/src/domains.tsx"],
   ]) {
     assert.deepEqual(await saidOf(`${line}\n`, file), [], line);
+  }
+});
+
+test("a scenario passes minutes a minute at a time, never by each timer in them", async () => {
+  const steps = "dashboard/tests/steps/slow-reads.ts";
+  for (const passing of ["3 * 60_000", "180_000", "2 * MINUTE_MS"]) {
+    assert.equal((await saidOf(`await page.clock.runFor(${passing});\n`, steps)).length, 1, passing);
+  }
+  for (const text of ["page.clock.runFor(EVERY_MS + 100)", "page.clock.runFor(5000)", "minutesPass(page, 3)"]) {
+    assert.deepEqual(await saidOf(`await ${text};\n`, steps), [], text);
   }
 });
