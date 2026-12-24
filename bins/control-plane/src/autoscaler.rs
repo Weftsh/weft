@@ -38,9 +38,9 @@ pub async fn autoscale_once<S: Stores>(
     let stranded = state.stranded.of(team);
     let mut scaling = state.autoscaling(team);
     scaling.stranded = &stranded;
-    // One that cannot be read is not "none": it is said, and no app that hangs on it is moved in this look.
-    let bucket = if cloud { state.storage(team).connection().await.map(Some) } else { Ok(None) };
-    scaling.bucket = bucket.as_ref().ok().and_then(|read| read.as_ref().map(Option::is_some));
+    // One that cannot be read is said, and no app that hangs on it is moved or spread in this look.
+    let bucket = state.storage(team).connection().await;
+    scaling.bucket = bucket.as_ref().ok().map(Option::is_some);
     // A third server needs the plan (decision 0087): what it would add waits, said once in the team's log.
     scaling.plan = match if cloud { state.may_add_server(team).await } else { Ok(None) } {
         Ok(cap) => Ok(cap),

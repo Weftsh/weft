@@ -65,7 +65,8 @@ pub(super) async fn two_teams(state: &AppState<Postgres>, size: usize) -> String
 }
 
 /// Leaves `octocat`'s account at its limit, with an empty server beside `size` that are three quarters full, and no app
-/// that may go there: it takes no previews, and each production, asked whether it may, came from a folder (decision 0254).
+/// that may go there: it takes no previews, and each production came from a folder, with no bucket to keep its build
+/// (decision 0254).
 pub(super) async fn at_its_limit(state: &AppState<Postgres>, size: usize) {
     let id = TeamId::parse("team_octocat").unwrap();
     let jar = cookie(&signed_in(state, "octocat").await);
@@ -73,6 +74,7 @@ pub(super) async fn at_its_limit(state: &AppState<Postgres>, size: usize) {
     team.ask(Method::PUT, "clouds/hetzner/limit", Some(json!({"max_servers": "1"}))).await;
     team.ask(Method::POST, "clouds/hetzner/servers", None).await;
     team.add_server(size).await;
+    assert!(StorageStore::disconnect(&*state.storage, &team.id).await.unwrap());
     let small = AgentReport { memory_mb: Some(1_024), ..report() };
     for i in 0..size {
         let server = ServerId::parse(&format!("srv_octocat_{i}")).unwrap();

@@ -344,6 +344,20 @@ Feature: Servers scale with load
     Then `weft servers list` shows "shop" on srv_a
     And `weft servers list` shows "blog" on srv_c
 
+  Scenario: On a busy server, an app deployed from a folder stays, and another app moves
+    Given I ran `weft clouds connect hetzner --region fsn1 --max-servers 3` with the hetzner token "provider-token"
+    And a folder holding an app whose message.txt says "hello"
+    And another server, srv_a, with 4096 MB and 2 processors calls in
+    And srv_a runs shop, deployed from the folder
+    And srv_a runs blog too
+    And another server, srv_b, with 4096 MB and 2 processors calls in
+    And shop used 60% of srv_a's processors in each of the last 15 minutes
+    And blog used 30% of srv_a's processors in each of the last 15 minutes
+    When the autoscaler looks at the pool
+    And I run `weft activity`
+    Then it prints "autoscaler: moving blog's production from srv_a to srv_b"
+    And it does not print "shop's production"
+
   Scenario: The app whose move is cancelled stays where it is, and the next look moves another
     Given I ran `weft clouds connect hetzner --region fsn1 --max-servers 2` with the hetzner token "provider-token"
     And srv_a, with 1024 MB, runs shop and blog

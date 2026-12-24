@@ -40,14 +40,16 @@ pub struct AppLoad {
     pub name: String,
     /// What it sets aside on the server.
     pub memory_mb: u64,
-    /// Whether it may move: not a production a custom domain reaches by this server's address (decision 0071).
+    /// Whether it may move: not a production a custom domain reaches by this server's address, nor an app with its only
+    /// build here (decision 0071).
     pub movable: bool,
     /// The custom domain that reaches it by this server's address, where one does: the first by name.
     pub pinned_by: Option<String>,
-    /// Asked, it may not move to even servers out now, and why (decision 0246): that alone, so a busy server may still
-    /// give it up.
+    /// It may not move to even servers out now, and why (decision 0246): but for `Folder`, that alone, so a busy server
+    /// may still give it up.
     pub passed_over: Option<PassedOver>,
-    /// Whether it may spread to another server (decision 0178): only ever a production anyone may reach, not moving.
+    /// Whether it may spread to another server (decision 0178): only ever a production anyone may reach, whose build
+    /// another server can get, not moving.
     pub may_spread: bool,
     /// Whether it runs here as a spread of a production whose home is another server: it never moves, and counts as
     /// one of the server's apps.
@@ -67,7 +69,7 @@ pub enum PassedOver {
     Moved,
     /// A move of it was cancelled within the policy's rest.
     Cancelled,
-    /// A deployment routed as it came from a folder: no other server is known to have its build.
+    /// It has its only build where it runs (`only_build_here`): no server ever takes it, for this or anything else.
     Folder,
 }
 

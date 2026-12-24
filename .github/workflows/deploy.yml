@@ -4,7 +4,8 @@
 #
 # It starts when CI finishes on main with every gate green (a push, or CI started by hand), and by hand:
 #   gh api -X POST repos/Weftsh/weft/actions/workflows/deploy.yml/dispatches -f ref=main
-# Deploys run one after another, never side by side, and a running one is never cancelled.
+# Deploys run one after another, never side by side, and a running one is never cancelled. Of those that wait GitHub keeps
+# the newest. A run that deploys nothing takes no place among them (decision 0264).
 #
 # Secret: WEFT_DEPLOY_SSH_KEY (a dedicated Ed25519 key in root's authorized_keys on weft-sh, comment weft-gha-deploy;
 # in the `production` environment, which only main may use).
@@ -31,8 +32,17 @@ permissions:
   # To find the run that built the commit and what it kept, and, for a deploy started by hand, that CI passed on it.
   actions: read
 
+# The condition is the one of the job `find`, word for word (`cargo xtask check` holds the two together): a run it lets
+# deploy nothing would else take the place of a deploy that waits, so it gets a group of its own
+# (specs/tla/MainDeploys.tla).
 concurrency:
-  group: deploy-production
+  group: >-
+    ${{ ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+    (github.event.workflow_run.conclusion == 'success' &&
+    github.event.workflow_run.head_branch == 'main' &&
+    github.event.workflow_run.head_repository.full_name == github.repository &&
+    (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'workflow_dispatch')))
+    && 'deploy-production' || format('deploys-nothing-{0}', github.run_id) }}
   cancel-in-progress: false
 
 # `bash -eo pipefail`: a step fails when any part of a pipe does, not only its last (decision 0215).
@@ -81,7 +91,7 @@ jobs:
   # dependency brought.
   deploy:
     needs: find
-    # Not when a newer push took the build over: its own deploy follows.
+    # Not when the build was cancelled by hand and main has a newer commit: that one's own deploy follows.
     if: needs.find.outputs.run != ''
     runs-on: ${{ vars.WEFT_LINUX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 15
