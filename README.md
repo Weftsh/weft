@@ -7,7 +7,7 @@ pick a repository, and get a URL. Every push deploys. Every branch gets its own 
 Idle previews freeze and wake on the next visit, so one small server holds many projects. Your code, builds and files
 stay on your servers and in your own S3 bucket.
 
-> **Status: 0.1.0, released.** The hosted Weft is live: the site and docs at [weft.sh](https://weft.sh), the
+> **Status: released.** The hosted Weft is live: the site and docs at [weft.sh](https://weft.sh), the
 > dashboard and control plane at [app.weft.sh](https://app.weft.sh). What this page describes works today and is
 > tested end to end ([docs/e2e.md](docs/e2e.md)).
 
@@ -50,7 +50,7 @@ Weft a domain of your own. [Self-hosting](docs/self-hosting.md) covers GitHub si
 
 ### Deploy an app from the command line
 
-Install the `weft` command (Linux or macOS, x86-64 or arm64):
+Install the `weft` command (Linux on x86-64 or arm64, or macOS on Apple Silicon):
 
 ```sh
 curl -fsSL https://github.com/Weftsh/weft/releases/latest/download/install.sh | sh
