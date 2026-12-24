@@ -5,6 +5,140 @@ its own section, and no other change writes here: [decision 0110](docs/decisions
 
 ## Unreleased
 
+## 0.1.16 (2026-12-24)
+
+### Deploys
+
+- **A deploy no longer waits behind another app's build while one of your servers has nothing to do.** With a bucket
+  connected, an idle server with the same kind of processor builds it at once, its `release:` command included, and the
+  app's own server puts it live. To keep a server from building for others, label it without `build`. Two deploys of one
+  app are built one after the other with several build servers too, so their `release:` commands no longer overlap
+  (decision 0094) (#503).
+- **A deploy that waits says what it waits behind**: what the server is building, how many builds come first, and
+  whether connecting a bucket would let another server build it now (#627).
+- A deploy whose `git` ran out of time says what `git` had said by then, not only that it was stopped after 20 minutes.
+  The token Weft reads your repository with is taken out of it (#543).
+- When an app's start, its return from a freeze, its network, a snapshot, a Dockerfile's build or a preview's screenshot
+  runs out of time, the reason also says what had been printed by then (#664).
+- An app with a Dockerfile builds on a server whose agent was started by hand as root. Every such build failed with
+  "Unknown assignment: Nice=10" (#701).
+- `weft deploy --dry-run` names the server an app is moving to when nothing of it runs yet, not the one it leaves
+  (#750).
+- While some of production's servers have yet to build a deployment, the dashboard says whose visitors get the one
+  before: only those servers' visitors while another serves the new one, all visitors where none does. The dashboard and
+  `weft deployments list` name each server that is behind, not only the first (`also_moving_over` in the API) (#528).
+
+### Apps on several servers
+
+- **With autoscaling on, apps move off a full server onto an almost empty one**, one at a time, until no two are 30
+  points of their memory apart. At the account's limit this makes room before Weft says that it holds. An app moves for
+  this once a day at most; one that a custom domain pins stays, and so does one from a folder when no bucket is
+  connected. `weft activity` names each move with both servers' shares, and `weft clouds scaling <cloud> dry-run` only
+  says what would move (decision 0246) (#488, #742).
+- **When an app moves to another server, visitors stay with the old one until the new one has the app's certificates**,
+  for a day at the most. The activity log names any name still without one. With edge mode on, an app that moves to the
+  server that holds the edge address is no longer refused over HTTPS while it moves (#753, #748).
+- With no bucket connected, an app you deployed from a folder no longer keeps the autoscaler from helping a busy server:
+  it moves or spreads the next app, and removes another quiet server (#742).
+- When a cloud account is at its limit and one server is nearly empty, `weft clouds list`, the Servers page, `weft
+  activity` and the alert say why no app moves there, and what would help. `weft servers drain` is named only where it
+  empties the server (#596).
+- Draining a server that runs an app deployed from a folder, in a team with no bucket, says at once why the app cannot
+  move and what to do. It waited 45 minutes before (#600).
+- `weft servers drain` and `weft servers undrain` no longer fail when a project whose app ran on the server was just
+  deleted (#667).
+- An app is never put on, or moved to, a server whose last free memory another app has just taken (#601).
+- A server that joins in serving a busy production gets its HTTPS certificate while it is still starting, also when the
+  app's first server cannot hold the edge address. Renewing it there no longer fails now and then (#640).
+
+### Apps
+
+- An app that is stopped for going over its memory says so in its log, with the limit it was held to, and a deploy that
+  fails for it says why (#676).
+- An app whose port another program held for a moment as it started now serves, and one that cannot says why in its logs
+  (#746).
+- An app woken just after its server's agent was started again gets its own memory, and is not started on a server it is
+  moving away from (#723).
+
+### Dashboard
+
+- **Pages open sooner.** The list of projects no longer waits for the servers, nor for the name servers of your own
+  domains, and is as fast for 50 projects with domains as for one. A project's page shows its name and tabs at once. The
+  list of servers no longer gets slower with more servers or as other teams grow. Each page asks the database less, and
+  a first visit downloads less JavaScript, the Servers page's the most (#740, #773, #750, #737, #764, #670, #690, #728).
+- Nothing on the projects page jumps when the servers come, nor on a project's page on a phone while the open tab loads
+  (#740, #737).
+- The lists of projects and deployments stay on the page when the control plane does not answer for a moment, say that
+  they are old, and go on by themselves once it answers (#645).
+- When the list of servers is old, each server says at what time it last called, instead of an age that keeps growing,
+  and the timer of a build stands still while the list of deployments is old (#574).
+- When the dashboard gets no usable answer, it says whether Weft could not be reached, the answer broke off, or
+  something else answered in its place (#661).
+- An open dashboard stops showing the old team's projects, servers and open forms as soon as it hears that you are on
+  another team, on none, or signed out (#730).
+- A long address, branch or program's name no longer pushes a page past the edge of a phone, taking its buttons with it
+  (#565).
+
+### CLI, API and MCP
+
+- `weft servers connect` and `weft servers install` take `--keep-key` (`keep_key` in the API and MCP) to say that Weft
+  keeps its SSH key to the server. `weft servers list` says where Weft holds a key, whether it keeps it, and how to
+  revoke it (#727).
+- `weft edge disable`, `weft diagnose`, a domain's status and alert mails give times as "2026-12-23 17:48 UTC", and
+  `weft promote --help` says that a preview is built again first (#575).
+- Opening a protected preview, signing in the CLI, connecting an MCP client or starting a team of your own while Weft
+  cannot read its store says so, not that you are not allowed or not signed in. The activity log no longer says that you
+  joined your team again (#668, #660).
+- The domain check, on the API and over MCP, gives the record your own control plane's apps need: a CNAME under your
+  platform domain, or an A record to your server where Weft does not publish its names in DNS (#739).
+- The self-host installer, the agent skill and the API's descriptions name the address an app really answers at,
+  `<project>-<scope>.<domain>`. The installer named one where no app answers (#738).
+- On a Mac, the install command works right after a release too: until that release's Mac build is out, it installs the
+  release before and says so (#743).
+- The README no longer names an old release as the newest, and says that the `weft` command for a Mac is for Apple
+  Silicon only (#712).
+
+### Running your own control plane
+
+- **When the control plane answers with a server error, its log has one line that says why**, with a request id that the
+  error in PostHog carries too (#594).
+- What the control plane logs while it answers a request has a level, the request's id and named fields, so you can find
+  a line by its server, team or repository (#747).
+- You can have the control plane's own log lines sent to your PostHog project with `WEFT_POSTHOG_LOGS=1`, and go from an
+  error there to the line that says why by its request id. Off by default (#685).
+- The first line a control plane writes as it starts says its version and the commit it was built from, such as
+  `0.1.13+84464c4f0a1b`, also when a setting then stops it (#647).
+- The log says which events the GitHub App is not sent, and where on GitHub to turn them on (#569).
+- A control plane that bills through Stripe checks its webhook endpoint there as it starts and once a day. It adds the
+  events that are missing when its key may, and otherwise says in its log which to add, or that the endpoint is missing
+  or disabled (#621, #702).
+- A browser's network panel shows how long each call to the control plane took and how much of that was its database.
+  With a PostHog key set, each operation's event carries the same times (#770).
+
+### Weft's own releases
+
+- A new Weft release reaches more servers only once those before them have run it for an hour, and `weft agents rollout`
+  says how long is left (#590).
+- Ready for a later release, and not in use yet: a server that says a Weft release broke its apps goes back to the
+  release before, with its team's other servers, and its team is told once, in the activity log and by alert mail, which
+  apps stopped. No agent says so yet (#715, #765).
+- Ready for a later release, and not in use yet: a preview that was removed stays away until its branch is deployed
+  again, and is never put in production unless production can still be rolled back to it. Previews cannot be removed yet
+  (#749, #756).
+- Ready for a later release, and not in use yet: once a server has taken the edge address over from one that failed, a
+  certificate refused until then is asked for again at once. Servers are not told yet that the address moved (#637).
+
+### weft.sh
+
+- No other site can show weft.sh's pages inside its own (#759).
+- What you type into the compose converter, the .env checker and the cron reader stays out of weft.sh's analytics, as
+  before, and a test now holds each of them to it (#710).
+
+### Known
+
+- With autoscaling on and edge mode off, a visitor can be refused for a moment while an app moves to another server,
+  until that server has the app's certificate: <https://github.com/Weftsh/weft/issues/607>.
+
 ## 0.1.15 (2026-12-23)
 
 ### Control plane
