@@ -197,14 +197,6 @@ impl Own {
         let rootfs = with.rootfs.map_or_else(|| checkout.with_extension("rootfs"), Path::to_owned);
         let _ = weft_folders::remove(&rootfs);
         self.store(with.cache);
-        let limit = match with.over_at.map(str::to_owned) {
-            Some(last) => {
-                let (whole, log) = (with.timeout, log.clone());
-                let printed = move || std::fs::read_to_string(&log).is_ok_and(|text| text.contains(&last));
-                Limit { whole, spent: Box::new(move || if printed() { whole } else { Duration::ZERO }) }
-            }
-            None => Limit::from_now(with.timeout),
-        };
         let build = ImageBuild {
             context: checkout,
             dockerfile: with.dockerfile,
@@ -215,7 +207,16 @@ impl Own {
             timeout: with.timeout,
             output: Some(&log),
         };
-        let config = self.buildah.build_within(&build, &limit);
+        let config = match with.over_at.map(str::to_owned) {
+            // Every other build goes through `ImageBuilder::build`, so that tests hold the limit it makes.
+            Some(last) => {
+                let (whole, log) = (with.timeout, log.clone());
+                let printed = move || std::fs::read_to_string(&log).is_ok_and(|text| text.contains(&last));
+                let spent = Box::new(move || if printed() { whole } else { Duration::ZERO });
+                self.buildah.build_within(&build, &Limit { whole, spent })
+            }
+            None => self.buildah.build(&build),
+        };
         Built { config, log: std::fs::read_to_string(&log).unwrap_or_default(), rootfs }
     }
 
