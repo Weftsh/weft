@@ -1,6 +1,6 @@
 //! What the deploy tells the hosted control plane (`.github/deploy/control-plane.public.env`, read by its unit last):
-//! public settings alone, each named here, no name a client connects to that Caddy does not serve, and no release for
-//! the servers that the changelog does not have.
+//! public settings alone, each named here, no name a client connects to that Caddy does not serve, no release for the
+//! servers that the changelog does not have, and no value for its log lines that it would refuse to start with.
 
 use std::path::Path;
 
@@ -14,6 +14,9 @@ const CADDYFILE: &str = ".github/deploy/Caddyfile";
 const ADDRESSES: &[&str] = &["WEFT_MCP_URL"];
 /// The release the servers run, which may stand there too (decision 0245).
 const RELEASE: &str = "WEFT_RELEASE_VERSION";
+/// Whether the control plane's own log lines go to PostHog, and from which level (decision 0262).
+const LOGS: &str = "WEFT_POSTHOG_LOGS";
+const LOGS_LEVEL: &str = "WEFT_POSTHOG_LOGS_LEVEL";
 
 pub(super) fn shape(root: &Path) -> Vec<String> {
     let read =
@@ -26,8 +29,8 @@ pub(super) fn shape(root: &Path) -> Vec<String> {
     }
 }
 
-/// Every line that is not a comment or a public setting; a URL on a host Caddy has no site for; and a release without
-/// a section of its own in the changelog.
+/// Every line that is not a comment or a public setting; a URL on a host Caddy has no site for; a release without a
+/// section of its own in the changelog; and a value for the log lines that the control plane does not know.
 pub(super) fn problems(conf: &str, caddyfile: &str, changelog: &str) -> Vec<String> {
     let lines = (1..).zip(conf.lines().map(str::trim));
     lines
@@ -46,6 +49,14 @@ pub(super) fn problems(conf: &str, caddyfile: &str, changelog: &str) -> Vec<Stri
                         return None;
                     }
                     "Caddy has no site by that address (.github/deploy/Caddyfile): a client told of it reaches nothing"
+                }
+                Some((LOGS, "0" | "1") | (LOGS_LEVEL, "error" | "warn" | "info")) => return None,
+                Some((LOGS, _)) => {
+                    "WEFT_POSTHOG_LOGS has to be 1 or 0, with nothing after it: the control plane starts with no other"
+                }
+                Some((LOGS_LEVEL, _)) => {
+                    "WEFT_POSTHOG_LOGS_LEVEL has to be error, warn or info, with nothing after it: the control plane \
+                     starts with no other"
                 }
                 _ => {
                     "only a public setting named in xtask/src/deploy_scripts_settings.rs may stand here: a secret goes \
