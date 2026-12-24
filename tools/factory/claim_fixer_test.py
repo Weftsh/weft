@@ -1,5 +1,5 @@
-"""When claim.py lets a pull request go to the fixer: over the made-up GitHub of claim_test.py, with comments, check runs
-and conflicts. And that claim.py, merge.py and brief.py, one file each, agree on which check failed. No network."""
+"""When claim.py lets a pull request go to the fixer, and what it tells the fixer that claims one: over the made-up GitHub
+of claim_test.py, with comments, check runs and conflicts. And that claim.py, merge.py and brief.py, one file each, agree on which check failed. No network."""
 
 import contextlib
 import io
@@ -58,15 +58,29 @@ UNFOUNDED = {
     ),
 }
 
+# What each pull request said when `needs-fix` was put on, December 23 and 24, 2026 (#856), and what it waits for.
+WAITING = {
+    "#567": ("Waits for #563", 563),
+    "#647": ("Waits for #650. The gate `dashboard (1/2)` stopped on \"A build whose server is building\"", 650),
+    "#654": ("Waits for #649, which #653 fixes.", 649),
+    "#731": ("This pull request waits for #735.", 735),
+    "#776": ("Waits for #775", 775),
+    "#793": ("Waits for #775.", 775),
+    "#837": ("This waits for #836. CI is red for that fault alone", 836),
+    "#847": ("**This waits for #834**, whose fix is #844. Nothing here needs changing for it.", 834),
+    "#847, in its text": ("**Waits for #834.** Two of the six scenarios found a bug in the programs", 834),
+    "#854": ("**This waits for #840.** CI is red on `e786cda0` for a cause that is not in this pull request", 840),
+}
+
 
 class Hub(GitHub):
     def __init__(self):
         super().__init__()
         self.comments, self.runs, self.mergeable, self.short = [], in_order(ran("gates")), [True], 0
 
-    def pull(self, label="needs-qa", comments=(), runs=(), mergeable=(True,)):
+    def pull(self, label="needs-qa", comments=(), runs=(), mergeable=(True,), body=None):
         """`mergeable`: what GitHub says of a conflict each time it is asked. The last answer stays."""
-        self.item(7, label, pull_request={}, draft=False)
+        self.item(7, label, pull_request={}, draft=False, body=body)
         self.comments = [comment | {"id": id} for id, comment in enumerate(comments, 1)]
         self.runs, self.mergeable, self.asked = in_order(runs or ran("gates")), list(mergeable), []
 
@@ -76,11 +90,13 @@ class Hub(GitHub):
         cut = lambda rows: rows[page * 100 : page * 100 + 100]
         if (method, bare) == ("GET", f"repos/{REPO}/pulls/7"):
             now = self.mergeable.pop(0) if len(self.mergeable) > 1 else self.mergeable[0]
-            return 200, {"mergeable": now, "head": {"sha": SHA}}
+            return 200, {"mergeable": now, "head": {"sha": SHA}, "body": self.items[7]["body"]}
         if (method, bare) == ("GET", f"repos/{REPO}/commits/{SHA}/check-runs"):
             return 200, {"total_count": len(self.runs) + self.short, "check_runs": cut(self.runs)}
         if (method, bare) == ("GET", f"{ITEM}/comments"):
             return 200, cut(self.comments)
+        if (method, bare) == ("GET", f"repos/{REPO}/issues/8/comments"):
+            return 200, [BLOCK]
         if (method, bare) == ("POST", f"{ITEM}/comments"):
             self.comments.append(said("") | {"id": 900 + len(self.comments), "body": fields[0].removeprefix("body=")})
             return 201, self.comments[-1]
@@ -278,6 +294,109 @@ class TheFixerClaims(ToTheFixer):
     def test_other_claims_look_for_none(self):
         self.hub.pull("needs-qa")
         self.assertEqual(self.ask("needs-qa", 7), "mine 7")
+
+
+class OnlyWaits(ToTheFixer):
+    """The fixer claims one that a check failed on, for a fault that is somebody else's to repair."""
+
+    RED = {"runs": ran("rust", "failure")}
+
+    def pull(self, *comments, other=5, state="open", **more):
+        self.hub.pull("needs-fix", comments, **{**self.RED, **more})
+        self.hub.item(other, "bug", state=state)
+
+    def told_to_wait(self, other=5):
+        self.assertRegex(self.ask("needs-fix", 7), rf"\Awaits 7 .*#{other}\b.*open.*[Ss]top.*change nothing.*needs-fix.*\Z")
+        self.assertEqual((self.hub.labels(7), self.hub.eyes[7], self.hub.changed()), (["needs-fix"], [], []))
+
+    def test_each_line_a_builder_wrote_is_answered_waits_and_leaves_no_claim(self):
+        for where, (line, other) in WAITING.items():
+            with self.subTest(where=where):
+                self.pull(PASS, said(f"CI is red.\n\n{line}\n\n— Duet, Builder"), other=other)
+                self.told_to_wait(other)
+                self.pull(body=f"Closes #1\r\n\r\n{line}\r\n", other=other)
+                self.told_to_wait(other)
+
+    def test_with_something_to_do_or_nothing_left_to_wait_for_it_is_mine(self):
+        line = said("Waits for #5")
+        for what, (comments, more) in {
+            "closed": ([line], {"state": "closed"}),
+            "a review's block": ([BLOCK, line], {}),
+            "QA's block": ([line, QA_BLOCK, PASS], {}),
+            "a reason in words": ([line, said("Needs fix: the button")], {}),
+            "the merger's reason": ([line, said("Not merged. It conflicts\n\nNext: `needs-fix`")], {}),
+            "a conflict": ([line], {"mergeable": [False]}),
+            "no answer about one": ([line], {"mergeable": [None]}),
+            "a stranger's line": ([said("Waits for #5", "NONE")], {}),
+            "a line that says the opposite": ([said("This no longer waits for #5.")], {}),
+        }.items():
+            with self.subTest(what=what):
+                self.pull(*comments, **more)
+                self.assertEqual(self.ask("needs-fix", 7), "mine 7")
+
+    def test_what_was_fixed_since_or_passed_since_is_no_work(self):
+        for comments in ([BLOCK, said("Needs fix: it"), FIXED], [QA_BLOCK, QA_PASS]):
+            with self.subTest(comments=comments):
+                self.pull(*comments, said("Waits for #5"))
+                self.told_to_wait()
+
+    def test_it_waits_without_a_failed_check_too_and_until_the_last_number_is_closed(self):
+        self.pull(said("Waits for #5 and #6"), runs=ran("gates"), state="closed")
+        self.hub.item(6, "bug")
+        self.told_to_wait(6)
+        self.hub.items[6]["state"] = "closed"
+        self.assertRegex(self.ask("needs-fix", 7), r"\Amine 7\nno-reason 7 ")
+
+    def test_next_goes_on_to_one_that_can_be_worked_on(self):
+        self.pull(said("Waits for #5"))
+        self.assertEqual(self.ask("needs-fix", "next"), "none")
+        self.assertEqual(self.hub.changed(), [])
+        self.hub.item(8, "needs-fix", minutes=60, pull_request={}, draft=False)
+        self.assertEqual(self.ask("needs-fix", "next"), "mine 8")
+        self.assertEqual(self.hub.eyes[7], [])
+
+    def test_a_claim_that_ran_out_goes_too(self):
+        self.pull(said("Waits for #5"))
+        self.hub.eyes[7] = [self.hub.reaction(65)]
+        self.assertRegex(self.ask("needs-fix", 7), "^waits 7 ")
+        self.assertEqual(self.hub.eyes[7], [])
+
+    def test_one_that_somebody_has_is_taken_and_only_the_fixer_is_told_to_wait(self):
+        self.pull(said("Waits for #5"))
+        self.hub.eyes[7] = [self.hub.reaction(5)]
+        self.assertEqual(self.ask("needs-fix", 7), "taken 7")
+        self.hub.pull("needs-qa", [said("Waits for #5")])
+        self.assertEqual(self.ask("needs-qa", 7), "mine 7")
+
+    def test_a_move_to_the_fixer_is_allowed_as_before(self):
+        self.pull(said("Waits for #5"))
+        self.hub.items[7]["labels"] = [{"name": "needs-qa"}]
+        self.assertEqual(self.move(), "moved 7")
+
+
+class TheLine(unittest.TestCase):
+    def test_every_form_says_what_it_waits_for(self):
+        for line, other in WAITING.values():
+            self.assertEqual(claim.waits_for(f"Red.\n{line}"), [str(other)], line)
+        for line, others in {
+            "Waits for #649 and #650": ["649", "650"],
+            "**This waits for #1, #2 and #3**, whose fix is #4": ["1", "2", "3"],
+            "This pull request waits for #1, and #2.\nWaits for #3": ["1", "2", "3"],
+        }.items():
+            self.assertEqual(claim.waits_for(line), others, line)
+
+    def test_other_words_do_not(self):
+        for text in (
+            None,
+            "",
+            "This no longer waits for #545",
+            "No longer waits for #545",
+            "This pull request no longer waits for #545.",
+            "This fixer's round is over. It waits for #834, whose fix is #844",
+            "This waits for nothing. Waits for #5 is what the other said.",
+            "Waits for CI on #5",
+        ):
+            self.assertEqual(claim.waits_for(text), [], text)
 
 
 class WhichCheckFailed(unittest.TestCase):
