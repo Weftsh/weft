@@ -88,7 +88,6 @@ rm -rf "$OUT"/{raw,norm,shots,results,stack,said} "$OUT/steps.txt"; mkdir -p "$O
 stop "$TREE" later >/dev/null 2>&1
 mkdir -p "$WEFT_E2E/walk/pids"; echo "$TREE" > "$WEFT_E2E/walk/tree"; chmod 0711 "$WEFT_E2E"
 for address in $PUBLIC; do ip address add "$address/32" dev lo || { echo "no $address on this machine's loopback: it takes root and iproute2"; exit 2; }; done
-export NODE_PATH=${NODE_PATH:-$(npm root -g)}
 # This sandbox's own settings reach nothing Weft runs: no made-up cloud keys, and both the proxy's and Mozilla's roots.
 unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY GH_TOKEN GITHUB_TOKEN
 cat /usr/share/ca-certificates/mozilla/*.crt /root/.ccr/ca-bundle.crt > "$WEFT_E2E/roots.pem" 2>/dev/null

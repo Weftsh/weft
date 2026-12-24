@@ -61,8 +61,11 @@ sudo env "PATH=$PATH" WALK_TREE=../weft-before WALK_OUT=/tmp/before tools/walk.s
 ```
 
 It takes fifteen to twenty-five minutes on four processors, by what else they do, one area one to six, and needs root,
-runc, buildah, Postgres, `ip` (iproute2), a `pasta` as new as Weft's install puts on a server (on Ubuntu 24.04 an agent
-replaces its own, decision 0202, which it cannot during a walk), and what `gates` needs for the web. A whole walk first
+`ip` (iproute2) and what `gates` needs for the web. Before it builds or starts anything it looks for the rest itself
+(`tools/walk/needs.sh`), and ends in 2 with what mends it: runc, buildah, Postgres, a `pasta` new enough for Weft
+(`sudo tools/walk/needs.sh pasta` installs the one a server gets, decision 0202), and, once that is built, a browser that
+starts. It takes the Playwright and the browsers this machine has, which `sudo` does not pass on; `NODE_PATH`,
+`PLAYWRIGHT_BROWSERS_PATH` or `CHROME_PATH` after `sudo env` names others. A whole walk first
 builds what it walks: the four debug binaries, the dashboard and the marketing site, with the `cargo` and `pnpm` on its
 path (sudo's own has no `~/.cargo/bin`, so it is given yours), as you where the checkout is yours, so that it stays
 yours. One of some areas takes what is there, and builds only a marketing site that is missing; build the rest with
