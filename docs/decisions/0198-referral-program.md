@@ -63,3 +63,29 @@ The key is the referral's id, as every release has sent it: a credit made and no
 before, is asked for again under the same key and found made. Stripe takes a key again only for the customer it first came
 with, so that customer is written on the referral beside the amount. A referrer whose customer was deleted at Stripe is
 given another, which is credited in its place (decision 0087) under a key that names it after the referral.
+
+## Changed 23 December 2026: one credit, also after Stripe forgot the key
+
+Only the idempotency key stopped a second credit, and Stripe may forget a key after 24 hours: a credit made and not
+marked would be made again by a try a day later. And only Stripe's event gave the credit, so one that never arrived left
+the referrer without it. These rules hold instead (`specs/tla/ReferralReward.tla`; the code follows in #540 and #542):
+
+1. The customer the credit is for is written on the referral before Stripe is asked. The first one written stands
+   (`must-fail-now`).
+2. Every try first looks whether that customer already has the credit. If so, it only marks the referral
+   (`must-fail-key`).
+3. The credit goes to the written customer, even when the referrer has another one by now. Only when Stripe no longer
+   has that customer is another written in its place, once, and credited (`must-fail-unwritten`).
+4. A try has a time limit far below the 24 hours after which Stripe may forget a key. So the key stops a second credit
+   while one is on its way, and the look stops it after that (`must-fail-slow`).
+5. A pass looks for paid invoices without waiting for an event (`must-fail-lost`). It may run beside the event's
+   handling, and follows the same rules.
+
+**No lock is held from the look to the mark**, while Stripe is asked for the credit. It would not help: a try that stops
+drops its lock while its request is still on the way. With a lock, looking at both customers and crediting the current
+one, two credits are still made: a try sends its credit and stops, the referrer's customer changes, the next try takes
+the lock, finds no credit on either customer and sends one to the new one, and both land. The billing lock is held as
+before, only while the referrer's customer is read or made.
+
+What this costs, and is accepted: if a first try fails and the referrer gets another customer before the next one, the
+credit sits on the earlier customer, where no invoice may use it. The other way round could credit twice.
