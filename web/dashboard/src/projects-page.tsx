@@ -15,7 +15,7 @@ import { FirstRunCard, WorthNextCard } from "./first-run-card.tsx";
 import { browserStorage, firstRunOf, showFirstRun, showWorthNext } from "./first-run.ts";
 import { deletedWords, tabStorage, takeDeleted } from "./just-deleted.ts";
 import { MARKETPLACE_HREF, NETWORKS_HREF, projectHref } from "./links.ts";
-import { later } from "./later.tsx";
+import { later, useCodeOf } from "./later.tsx";
 import { Reveal } from "./reveal.tsx";
 import { Shell } from "./session.tsx";
 import { PrivateAddress } from "./private-address.tsx";
@@ -155,15 +155,6 @@ function NewOrImported({ onMade, appsDomain }: { onMade: () => void; appsDomain:
     </Button>
   );
   return <NewProject onMade={onMade} other={vercel} appsDomain={appsDomain} />;
-}
-
-/** Whether the code of `part` is there, once it is `wanted`; true as well when it cannot be fetched, which drawing it says. */
-function useCodeOf(part: { there(): Promise<void> }, wanted: boolean): boolean {
-  const [there, setThere] = useState(false);
-  useEffect(() => {
-    if (wanted) void part.there().then(() => setThere(true));
-  }, [part, wanted]);
-  return there;
 }
 
 /** What the page says, once, of a project just deleted from its Settings tab. */
