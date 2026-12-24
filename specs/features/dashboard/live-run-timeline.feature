@@ -3,7 +3,7 @@ Feature: The dashboard: live run timeline
   While a deploy builds or a server provisions, the dashboard shows a Live Run Timeline card: collapsed
   with step progress and elapsed time, expandable to discrete steps with live sub-status from
   `weft:progress` log lines, a retry branch that collapses to a ↻ N pill, and raw logs one click away.
-  Idle list rows stay flat. The card holds at phone and desktop widths in light and dark.
+  Idle list rows stay flat, and so does a connected server that waits for its key: Weft is not at work on it. The card holds at phone and desktop widths in light and dark.
 
   Background:
     Given octocat is a member of the team
@@ -56,11 +56,36 @@ Feature: The dashboard: live run timeline
     When I open the servers signed in as "octocat"
     And I make a server in hetzner
     Then the new server is listed as "provisioning", made in hetzner
+    And the new server's row says "Made in Hetzner nbg1", and its id once
     And the live provision timeline is on the new server
     # The cloud create returns a machine id at once, so create is done and install is active (Step 2 of 4).
     And the live provision timeline on the new server says "Step 2 of 4"
     When I expand the live provision timeline on the new server
-    Then the live provision timeline on the new server lists the steps "Create droplet", "Install runtime", "Connect edge", "Ready"
+    Then the live provision timeline on the new server lists the steps "Create server, Install runtime, Connect edge, Ready"
+
+  Scenario: A connected server says what it waits for, and shows a timeline only while this page installs it
+    Given the team connected the server "127.0.0.1" on port "1"
+    And the page's timers run as the scenario says
+    When I open the servers signed in as "octocat"
+    Then no live run timeline is on that server
+    And right under that server's name and host stands the command that adds its key, then its install button
+    When 5 minutes pass before I install Weft on that server over SSH
+    Then the live provision timeline on that server says "Step 1 of 3"
+    And its timer counts from the press, not from when the server was connected
+    When I expand the live provision timeline on that server
+    Then the live provision timeline on that server lists the steps "Install runtime, Connect edge, Ready"
+    And I am told why Weft could not install it
+    And no live run timeline is on that server
+
+  Scenario: A connected server that waits for its key has nothing axe finds wrong, and nothing scrolls sideways
+    Given the team connected the server "127.0.0.1" on port "1"
+    When I open the servers signed in as "octocat"
+    Then axe finds nothing wrong at desktop and phone widths
+    And nothing scrolls sideways on a phone
+    When I install Weft on that server over SSH
+    Then the live provision timeline on that server says "Step 1 of 3"
+    And axe finds nothing wrong at desktop and phone widths
+    And nothing scrolls sideways on a phone
 
   Scenario: An online server does not show the live timeline
     Given the team has a project "steady" from "acme/steady"

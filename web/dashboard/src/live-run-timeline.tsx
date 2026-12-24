@@ -196,7 +196,15 @@ export function LiveRunTimelineCard({
         <StateIcon state={timeline.state} />
         <span className="grid min-w-0 flex-1 gap-0.5">
           <span className="flex min-w-0 flex-nowrap items-baseline gap-x-2 overflow-hidden">
-            <span className="truncate font-mono text-sm font-semibold text-foreground">{timeline.title}</span>
+            <span
+              className={cx(
+                "truncate text-sm font-semibold text-foreground",
+                // A branch and commit; a server's is the name of a step.
+                timeline.kind === "deploy" && "font-mono",
+              )}
+            >
+              {timeline.title}
+            </span>
             <span className="shrink-0 text-xs text-muted-foreground">
               Step {timeline.stepOf} of {timeline.stepTotal}
             </span>

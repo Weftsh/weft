@@ -41,7 +41,7 @@ export const DEPLOY_STEPS = [
 ] as const;
 
 export const PROVISION_STEPS = [
-  { id: "create", name: "Create droplet" },
+  { id: "create", name: "Create server" },
   { id: "install", name: "Install runtime" },
   { id: "edge", name: "Connect edge" },
   { id: "ready", name: "Ready" },
@@ -197,8 +197,8 @@ export function eventsFromLogs(lines: readonly { readonly at: number; readonly t
   });
 }
 
-function blank(kind: "deploy" | "provision"): TimelineStepView[] {
-  const table = kind === "deploy" ? DEPLOY_STEPS : PROVISION_STEPS;
+function blank(kind: "deploy" | "provision", connected: boolean): TimelineStepView[] {
+  const table = kind === "deploy" ? DEPLOY_STEPS : PROVISION_STEPS.filter((step) => !connected || step.id !== "create");
   return table.map((s) => ({ id: s.id, name: s.name, state: "pending" as StepState, retryCount: 0 }));
 }
 
@@ -247,6 +247,8 @@ function applyEvent(steps: TimelineStepView[], event: ProgressEvent): number {
 
 interface BuildArgs {
   readonly kind: "deploy" | "provision";
+  /** A server a person connected: Weft did not create it, so no step says so. */
+  readonly connected?: boolean;
   readonly title: string;
   readonly chips: readonly string[];
   readonly startedAt: number;
@@ -291,7 +293,7 @@ export function buildTimeline(args: BuildArgs): RunTimelineView {
     return fromApi(args.api, runState);
   }
 
-  const steps = blank(args.kind);
+  const steps = blank(args.kind, args.connected ?? false);
   if (events.length === 0) {
     if (args.waiting) activate(steps, 0, args.waiting, undefined);
     else if (!args.terminal) activate(steps, 0, undefined, undefined);
@@ -371,7 +373,7 @@ export function seedProvision(
   active?: number;
 } {
   const s = status.trim().toLowerCase();
-  if (s === "provisioning" && !hasAddress) return { waiting: "Waiting for the droplet", active: 0 };
+  if (s === "provisioning" && !hasAddress) return { waiting: "Waiting for the server", active: 0 };
   if (s === "provisioning" || s === "not installed") {
     return { waiting: "Installing the agent", completeThrough: 0, active: 1 };
   }

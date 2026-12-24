@@ -38,6 +38,7 @@ export function InstallServer({
   user,
   addKey,
   installCommand,
+  onInstalling,
   onInstalled,
 }: {
   id: string;
@@ -46,19 +47,26 @@ export function InstallServer({
   addKey: string;
   /** The command that installs Weft over the person's own SSH, as the API gives it. */
   installCommand?: string | undefined;
+  /** When an install button was pressed; `undefined` once the install was refused. */
+  onInstalling: (since: number | undefined) => void;
   onInstalled: (installed: ServerInstalled) => void;
 }) {
   const [refused, setRefused] = useState<string>();
   const [byHand, setByHand] = useState(false);
   const [withPassword, setWithPassword] = useState(false);
-  const [pending, setPending] = useState(false);
+  const [pending, setPending] = useState<"key" | "password">();
 
   async function install(password?: string) {
     setRefused(undefined);
+    onInstalling(Date.now());
+    setPending(password ? "password" : "key");
     try {
       onInstalled(await call("servers.install", password ? { id, password } : { id }));
     } catch (thrown) {
+      onInstalling(undefined);
       setRefused(asApiError(thrown).message);
+    } finally {
+      setPending(undefined);
     }
   }
 
@@ -67,12 +75,7 @@ export function InstallServer({
     const form = event.currentTarget;
     const password = String(new FormData(form).get("password") ?? "");
     form.reset();
-    setPending(true);
-    try {
-      await install(password);
-    } finally {
-      setPending(false);
-    }
+    await install(password);
   }
 
   return (
@@ -88,7 +91,7 @@ export function InstallServer({
           variant="primary"
           onClick={() => install()}
           data-agent-confirm={`Runs Weft's install as root on ${id}.`}
-          aria-label={`Install over SSH on ${id}`}
+          aria-label={pending === "key" ? `Installing… on ${id}` : `Install over SSH on ${id}`}
           pendingAnnouncement={`Installing Weft on ${id}…`}
         >
           {(state) => (state.pending ? "Installing…" : "Install over SSH")}
@@ -123,12 +126,12 @@ export function InstallServer({
           />
           <Button
             type="submit"
-            disabled={pending}
+            disabled={pending === "password"}
             focusableWhenDisabled
             className="sm:mt-6"
             data-agent-confirm={`Runs Weft's install as root on ${id}.`}
           >
-            {pending ? "Installing…" : "Install with the password"}
+            {pending === "password" ? "Installing…" : "Install with the password"}
           </Button>
         </form>
       ) : null}

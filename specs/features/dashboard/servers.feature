@@ -190,6 +190,8 @@ Feature: The dashboard: a team's servers
     Then I am not told "This list is" old
     And the server "srv_stale" says how long ago it "last called"
     And that server says how long ago it "connected"
+    # Only a server at work has a timer: this one from the press of the button.
+    When I install Weft on that server over SSH
     Given the "servers list" is slow to come
     When 6 seconds pass
     And the page asks for the "servers list"

@@ -15,6 +15,7 @@ import { Badge, Button, cx, type Tone } from "@weft/ui";
 import { useRef, useState } from "react";
 
 import { inStates } from "./app-words.ts";
+import { providerName } from "./cloud-words.ts";
 import { projectHref } from "./links.ts";
 import { later } from "./later.tsx";
 import { ServerHygiene } from "./server-hygiene.tsx";
@@ -155,16 +156,21 @@ interface RowProps {
 
 export function ServerRow({ server, peers, cloud, edge, oldSince, onChanged, onRemoved }: RowProps) {
   const now = useNow(60_000);
+  // When this page began to install it: only the page that pressed the button knows (decision 0224).
+  const [installing, setInstalling] = useState<number>();
   const [installed, setInstalled] = useState<ServerInstalled>();
   const openInstallLog = useRef<HTMLElement | null>(null);
   const room = roomOn(server);
   const provider = cloud?.provider;
-  const where = provider ? `Made in ${server.host ?? provider}` : server.host;
+  // While it is made its host is the provider's id and the region ("hetzner fsn1"); once its agent calls it has none.
+  const where = provider
+    ? `Made in ${(server.host ?? provider).replace(provider, providerName(provider))}`
+    : server.host;
   const agent = server.agent_version !== "-" ? `agent ${server.agent_version}` : undefined;
   const running = server.status !== "not installed" && server.status !== "provisioning";
   // A draining server takes no new apps whatever its labels say, so it says nothing of what it takes.
   const takesApps = server.status !== "draining" && server.status !== "removed";
-  const showTimeline = serverNeedsTimeline(server.status);
+  const showTimeline = serverNeedsTimeline(server.status, installing !== undefined);
   return (
     <li aria-label={server.id} className="grid gap-3 px-4 py-4">
       <div className="flex flex-wrap items-start justify-between gap-2">
@@ -184,7 +190,7 @@ export function ServerRow({ server, peers, cloud, edge, oldSince, onChanged, onR
       {showTimeline ? (
         <ProvisionRunTimeline
           server={server}
-          cloudProvider={provider}
+          since={installing}
           oldSince={oldSince}
           installLog={installed?.log}
           onOpenLogs={
@@ -223,6 +229,7 @@ export function ServerRow({ server, peers, cloud, edge, oldSince, onChanged, onR
           user={server.host?.split("@")[0]}
           addKey={server.add_key}
           installCommand={server.install_command}
+          onInstalling={setInstalling}
           onInstalled={(done) => {
             setInstalled(done);
             onChanged();

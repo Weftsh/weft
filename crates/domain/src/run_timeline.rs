@@ -76,7 +76,7 @@ const DEPLOY: &[(&str, &str)] =
     &[("clone", "Clone"), ("build", "Build"), ("health", "Health check"), ("cutover", "Cutover")];
 
 const PROVISION: &[(&str, &str)] = &[
-    ("create", "Create droplet"),
+    ("create", "Create server"),
     ("install", "Install runtime"),
     ("edge", "Connect edge"),
     ("ready", "Ready"),
