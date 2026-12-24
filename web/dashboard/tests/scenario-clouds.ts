@@ -1,0 +1,44 @@
+// The cloud accounts a scenario leaves behind, and what the autoscaler did while it had one (`noClouds` in
+// steps/fixtures.ts), as specs/tla/ScenarioClouds.tla has it.
+
+/** Calls the control plane as the operator. */
+export type Call = (method: "GET" | "DELETE", path: string) => Promise<unknown>;
+
+/** An entry of the team's activity log. */
+export interface Entry {
+  readonly at: number;
+  readonly by: string;
+  readonly what: string;
+  readonly done: boolean;
+}
+
+// The servers the scenarios asked Weft to remove. It marks one retired and then has the cloud destroy it, and a pass of
+// the autoscaler that falls between the two finishes it. It may write so only once the next scenario has begun, so
+// they are remembered for the whole run.
+const removed = new Set<string>();
+
+/** Says that the scenario removes `server`, so that it does not matter who finishes it. Call it before the removal. */
+export function removes(server: string): void {
+  removed.add(server);
+}
+
+/** Disconnects every cloud account the team has, and removes the servers in it. */
+export async function clearClouds(call: Call): Promise<void> {
+  const clouds = (await call("GET", "/v1/clouds")) as { provider: string; servers: string[] }[];
+  for (const { provider, servers } of clouds) {
+    for (const id of servers) {
+      removes(id);
+      await call("DELETE", `/v1/servers/${id}`);
+    }
+    await call("DELETE", `/v1/clouds/${provider}`);
+  }
+}
+
+// "destroyed srv_1 in hetzner", as crates/application/src/server_upkeep.rs writes it.
+const finished = ({ what }: Entry) => removed.has(/^destroyed (\S+) in \S+$/.exec(what)?.[1] ?? "");
+
+/** What the autoscaler did since `began`, but for finishing the removal of a server the scenarios removed. */
+export async function autoscalerDid(call: Call, began: number): Promise<Entry[]> {
+  const log = (await call("GET", "/v1/activity")) as Entry[];
+  return log.filter((entry) => entry.by === "autoscaler" && entry.done && entry.at >= began && !finished(entry));
+}
