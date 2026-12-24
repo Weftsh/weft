@@ -37,6 +37,9 @@ const PLAIN = DASHBOARD.replace(/<script>.*<\/script>/, "");
 const TOOL = `${PLAIN}<script>fetch("/api/tools/vps-size?source=web-widget", { method: "POST", body: "{}",
   headers: { "content-type": "application/json", "x-weft-tool-source": "web-widget" } });</script>`;
 
+/** A page that is given no frame after its first: whatever waits for one waits for ever. */
+const STUCK = `${PLAIN}<script>requestAnimationFrame = () => 0</script>`;
+
 /** Who the tool's API was told is asking, a question at a time. */
 let askedBy: unknown[] = [];
 
@@ -61,7 +64,7 @@ function closeServers() {
 }
 
 /** A site of these pages, its sitemap in the two files Astro writes, at the address the real one has. */
-const siteOf = (pages: Record<string, string>, missing?: string) =>
+const siteOf = (pages: Record<string, string | (() => string)>, missing?: string) =>
   serve((request, response) => {
     const path = request.url ?? "/";
     if (path.startsWith("/api/tools/")) {
@@ -72,7 +75,9 @@ const siteOf = (pages: Record<string, string>, missing?: string) =>
     if (path === "/sitemap-index.xml") return void response.end(list(["/sitemap-0.xml"]));
     if (path === "/sitemap-0.xml") return void response.end(list(Object.keys(pages)));
     if (path === "/favicon.ico") return void response.writeHead(204).end();
-    response.writeHead(path in pages ? 200 : 404, { "content-type": "text/html" }).end(pages[path] ?? missing);
+    const page = pages[path] ?? missing;
+    const body = typeof page === "function" ? page() : page;
+    response.writeHead(path in pages ? 200 : 404, { "content-type": "text/html" }).end(body);
   });
 
 Given(
@@ -93,9 +98,19 @@ Given("a site with a tool that calculates as its page opens", async () => {
   origins = [await siteOf({ "/tool": TOOL }, PLAIN)];
 });
 
-When("what is deployed there is looked at", async () => {
+Given("a site with a page that never draws another frame, beside a good one", async () => {
+  origins = [await siteOf({ "/good": PLAIN, "/stuck": STUCK }, PLAIN)];
+});
+
+Given("a site with a page that draws no more frames the first time it is opened", async () => {
+  let opened = 0;
+  origins = [await siteOf({ "/once": () => (opened++ === 0 ? STUCK : PLAIN) }, PLAIN)];
+});
+
+/** Runs the look at the sites of this scenario, as `pnpm run live` does. */
+async function lookAtThem(...options: string[]) {
   const out = mkdtempSync(join(tmpdir(), "weft-live-"));
-  const args = ["--experimental-strip-types", "--no-warnings", LIVE, ...origins, "--out", out];
+  const args = ["--experimental-strip-types", "--no-warnings", LIVE, ...origins, "--out", out, ...options];
   looked = await new Promise((done) => {
     execFile(process.execPath, args, (error, stdout, stderr) => {
       done({ code: error ? Number(error.code) : 0, said: stdout + stderr, pictures: readdirSync(out).sort() });
@@ -103,7 +118,13 @@ When("what is deployed there is looked at", async () => {
   });
   rmSync(out, { recursive: true, force: true });
   closeServers();
-});
+}
+
+When("what is deployed there is looked at", () => lookAtThem());
+
+When("what is deployed there is looked at, with {int} seconds for each look", ({}, seconds: number) =>
+  lookAtThem("--limit", String(seconds)),
+);
 
 Then("the look fails, naming the broken page with each of its faults and the unknown address", () => {
   const [site] = origins;
@@ -134,6 +155,30 @@ Then("it finds nothing wrong with the dashboard, whose refusals to somebody sign
 Then("there is a picture of every page at both widths, and a sheet of each width's", () => {
   const pictures = ["app", "broken", "no-such-page-of-weft", "sheet"];
   expect(looked.pictures).toEqual(pictures.flatMap((name) => [`${name}-1280.png`, `${name}-375.png`]));
+});
+
+Then(
+  "the look fails, naming at both widths the page whose look did not end in {int} seconds, and no other",
+  ({}, seconds: number) => {
+    expect(looked.code, looked.said).toBe(1);
+    for (const width of [1280, 375]) {
+      expect(looked.said).toContain(`${origins[0]}/stuck at ${width}px\n  its look did not end within ${seconds} s\n`);
+    }
+    expect(looked.said).toContain("6 looks in");
+    expect(looked.said).toContain("2 with something wrong");
+  },
+);
+
+Then("there is a picture of every other page at both widths, and a sheet of each width's", () => {
+  const pictures = ["good", "no-such-page-of-weft", "sheet"];
+  expect(looked.pictures).toEqual(pictures.flatMap((name) => [`${name}-1280.png`, `${name}-375.png`]));
+});
+
+Then("it says which page it looked at twice, and at which width", () => {
+  // Which width opened it first is chance: it is one of them, and once.
+  const twice = looked.said.match(/^.* looked at once more$/gm) ?? [];
+  expect(twice, looked.said).toHaveLength(1);
+  expect(twice[0]).toMatch(/\/once at (1280|375)px: its look did not end within 5 s, looked at once more$/);
 });
 
 When("the unknown address is opened and Chrome's own page for it is waited for", async ({ page }) => {

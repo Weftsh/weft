@@ -4,11 +4,13 @@
 
 mod cleaned;
 mod encoded;
+mod level;
 mod spans;
 
 use crate::Timestamp;
 use crate::ids::is_id;
 use cleaned::{cleaned, holds_a_key};
+pub use level::Level;
 
 /// The most characters of a message, or of a field, that leave.
 pub const MOST_CHARS: usize = 1_000;
@@ -45,15 +47,6 @@ const FIELDS: [&str; 24] = [
 /// Those that hold one of Weft's own ids, which leaves as it is however long it is.
 const HOLD_IDS: [&str; 9] =
     ["request_id", "id", "project", "revision", "deployment", "server", "team", "webhook", "delivery"];
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Level {
-    Error,
-    Warn,
-    Info,
-    Debug,
-    Trace,
-}
 
 /// What a field holds. A number or a yes or no says nothing that has to be cleaned.
 #[derive(Debug, Clone, PartialEq)]

@@ -101,6 +101,8 @@ fn limit(
 pub(crate) struct Counted {
     pub(crate) calls: ApiCounts,
     pub(crate) refusals: ApiCounts,
+    /// What each caller, team and visitor has had it do this minute, beside its calls.
+    pub(crate) quotas: crate::quotas::Quotas,
 }
 
 /// When each caller, team and server counted may next ask, under one lock, so requests at once never share a slot.

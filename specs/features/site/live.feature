@@ -20,3 +20,15 @@ Feature: weft.sh: a look at what is deployed
     When what is deployed there is looked at
     Then the look finds nothing wrong
     And every question the tool's API was asked came from "live-look"
+
+  Scenario: A page whose look never ends is named like any other fault, and the others are looked at all the same
+    Given a site with a page that never draws another frame, beside a good one
+    When what is deployed there is looked at, with 5 seconds for each look
+    Then the look fails, naming at both widths the page whose look did not end in 5 seconds, and no other
+    And there is a picture of every other page at both widths, and a sheet of each width's
+
+  Scenario: A page whose look did not end the first time is looked at once more, and that look counts
+    Given a site with a page that draws no more frames the first time it is opened
+    When what is deployed there is looked at, with 5 seconds for each look
+    Then the look finds nothing wrong
+    And it says which page it looked at twice, and at which width

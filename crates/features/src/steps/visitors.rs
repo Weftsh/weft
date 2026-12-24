@@ -19,7 +19,6 @@ use weft_ports::{CloudStore, MoveStore};
 use super::https::answer_at;
 use super::moves::{ANSWER, SHOP};
 use super::moves_https::an_order_takes_its_time;
-use super::names::asked_until_answered;
 use super::pool::{WITHIN, pool, time_passes};
 use crate::world::Weft;
 
@@ -89,7 +88,7 @@ impl Door {
 
 /// Where Weft's name server at `name_server` leads a visitor of `host`.
 async fn led_by_names(name_server: SocketAddr, port: u16, host: &str) -> Result<SocketAddr, String> {
-    match asked_until_answered(|| ask(name_server, host)).await {
+    match ask(name_server, host).await {
         Ok(Answered::Addresses(at)) if !at.is_empty() => Ok(SocketAddr::new(at[0], port)),
         other => Err(format!("Weft's DNS says {other:?} of {host}")),
     }
