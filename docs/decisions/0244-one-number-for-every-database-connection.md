@@ -38,8 +38,8 @@ say what it is?
 - **A statement that carries much has time for its size too** (#869), as its answer comes after all of it: a second more
   for each 512 KB, 200 for the largest folder. Only the two that write and read a folder's archive are such
   (`Connections::carrying`). One gone silent ends only then.
-- **sqlx's own passes over idle connections are off**, or each starts the 30 seconds again. One over 30 minutes old is
-  closed as it is given back.
+- **sqlx's own passes over idle connections are off**, or each starts the 30 seconds again. One past 30 minutes is
+  closed as it is given back: 0268.
 - **A quiet pool keeps open** what is always left to the stores, up to four.
 - **A 5xx names its kind** to error tracking, as `cause`: `no_connection_free` (all were in use for as long as a call
   waits), `no_connection_given` (fewer were open, and the database gave no other), `connection_refused`,

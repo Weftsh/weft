@@ -6,6 +6,7 @@
 //! hears from one that is newer. Nothing judges an agent's call by a field of its body, only by the key it carries.
 
 use std::collections::BTreeMap;
+use std::num::NonZeroU64;
 
 use serde::{Deserialize, Serialize};
 use weft_domain::{OneLine, SaidReason, SaidVersion};
@@ -151,6 +152,10 @@ pub struct AgentHello {
     /// only to be told of a release, which may be what reads the table: it is given no job.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub routes_unread: Option<SaidReason>,
+    /// The agent holds each app to the memory its routes and its build job say (decision 0257). One that does not say so
+    /// holds it to what every app of its environment gets.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub takes_memory: bool,
 }
 
 /// The most revisions without a build, or moves, one call names: more than the control plane acts on at once.
@@ -287,6 +292,14 @@ pub struct HostRoute {
     /// DNS provider, and every name of a control plane that publishes none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub published: Vec<core::net::IpAddr>,
+    /// The megabytes set aside on the asking server for the app this route is of (decision 0257), read by
+    /// `RoutingTable::memory_of`. Absent from a control plane that does not say: an app has what its environment gets.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::agent_memory::said"
+    )]
+    pub memory_mb: Option<NonZeroU64>,
 }
 
 /// What every router should serve: production for each project, and the latest ready build of each branch;

@@ -12,6 +12,8 @@ const TREE: &str = "4444444444444444444444444444444444444444";
 const OTHER_TREE: &str = "5555555555555555555555555555555555555555";
 const MERGE: &str = r#"{"parents": [{"sha": "3333333333333333333333333333333333333333"}, {"sha": "6"}]}"#;
 
+const MERGE_PY: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../tools/factory/merge.py");
+
 /// Runs the script with a `gh` that answers each question from a file, and as the real one does when it fails: what
 /// GitHub said on its output, and a 1. A function and not a program, which another test's fork could hold open.
 const WITH_GH: &str = r#"
@@ -39,7 +41,7 @@ pub(super) struct Said<'a> {
     pub(super) name: &'a str,
     /// Its newest commit.
     pub(super) head: &'a str,
-    /// Where the script runs. Without one there is no history to look at.
+    /// Where the script runs. Without one it has `merge.py`, and there is no history to look at.
     pub(super) checkout: Option<&'a Path>,
     pub(super) branch: &'a str,
     pub(super) labels: &'a [&'a str],
@@ -87,7 +89,7 @@ fn written(verdict: &str, commit: &str, login: &str, app: &str) -> String {
 }
 
 /// A verdict whose text goes on after the commit.
-fn saying(verdict: &str, more: &str) -> String {
+pub(super) fn saying(verdict: &str, more: &str) -> String {
     comment(verdict, NEW).replacen("`\"}", &format!("`\\r\\n\\r\\n{more}\"}}"), 1)
 }
 
@@ -106,7 +108,8 @@ pub(super) fn without_git(command: &mut Command) -> &mut Command {
 /// What the check prints, and whether the pull request may merge.
 pub(super) fn check(said: &Said<'_>) -> (String, bool) {
     let dir = std::env::temp_dir().join(format!("xtask-factory-{}-{}", std::process::id(), said.name));
-    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::create_dir_all(dir.join("tools/factory")).unwrap();
+    std::fs::copy(MERGE_PY, dir.join("tools/factory/merge.py")).unwrap();
     let labels: Vec<String> = said.labels.iter().map(|l| format!(r#"{{"name": "{l}"}}"#)).collect();
     let pull = format!(
         r#"{{"head": {{"sha": "{}", "ref": "{}"}}, "changed_files": {}, "labels": [{}]}}"#,
@@ -236,6 +239,7 @@ fn a_change_to_the_rules_the_checks_or_the_pipeline_also_needs_the_reviewer_to_c
         "tools/lib/main-runs.sh",
         "tools/factory/claim.py",
         "tools/walk/walked.sh",
+        "crates/application/src/billing.rs",
     ] {
         let said = |name, reviewer| Said {
             name,

@@ -29,6 +29,7 @@ fn moving(to: [u8; 4]) -> HostRoute {
         freeze_after_seconds: None,
         moving: Some(RouteMove::Forwarding { id: "mov_1".to_owned(), to: IpAddr::from(to) }),
         spread_from: None,
+        memory_mb: None,
         servers: Vec::new(),
         published: Vec::new(),
     }

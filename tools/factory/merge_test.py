@@ -9,12 +9,14 @@ import re
 import subprocess
 import sys
 import unittest
+from pathlib import Path
 from unittest import mock
 
 sys.dont_write_bytecode = True
 import merge
 
 A, B, MAIN, BEFORE = "a" * 40, "b" * 40, "e" * 40, "f" * 40
+FACTORY = Path(merge.__file__).resolve().parent
 ITEM, PULL = f"{merge.REPO}/issues/7", f"{merge.REPO}/pulls/7"
 
 
@@ -434,7 +436,8 @@ class Verdicts(Asked):
         changed = ["CLAUDE.md", "REVIEW.md", ".github/workflows/ci.yml", "xtask/src/scan.rs", "architecture.json",
                    "tools/ci-wait.sh", "tools/factory-check.sh", "tools/factory/claim.py", "bins/cli/src/auth.rs",
                    "crates/adapters/stripe/src/lib.rs"]  # fmt: skip
-        added = ["tools/factory/new.py", ".github/workflows/new.yml", "xtask/src/factory_check_more.rs"]
+        added = ["tools/factory/new.py", ".github/workflows/new.yml", "xtask/src/factory_check_more.rs", "xtask/src/new.rs",
+                 ".unslop/new.toml"]  # fmt: skip
         moved = {"filename": "old/claim.py", "previous_filename": "tools/factory/claim.py", "status": "renamed"}
         every = [(f, "modified") for f in changed] + [(f, "added") for f in added] + [(moved, "")]
         for file, status in every:
@@ -445,11 +448,44 @@ class Verdicts(Asked):
                 self.hub.comments = passed(A, "Architecture: sound")
                 self.assertRegex(self.ask(), "^yes")
         self.hub.comments = passed(A)
-        self.hub.changes("xtask/src/new.rs", "docs/auth.md", "crates/domain/src/session_tests.rs", status="added")
+        self.hub.changes("docs/auth.md", "crates/domain/src/session_tests.rs", status="added")
         self.assertRegex(self.ask(), "^yes")
 
+    def test_a_missing_line_hands_it_on_also_while_the_factory_check_is_red_for_it(self):
+        # It said "the factory check is not green yet" and waited, again and again (#636).
+        for red in (True, False):
+            with self.subTest(red=red):
+                self.hub = GitHub()
+                self.hub.changes("tools/lib/x.sh", "README.md")
+                self.hub.runs[2] = self.hub.check("factory", "failure" if red else "success")
+                self.assertRegex(self.ask("--act"), "^handed 7: the label is needs-review now")
+                self.assertEqual((self.hub.labels(), self.slept), (["needs-review"], []))
+                self.assertRegex(self.hub.comments[-1]["body"], r"no line `Architecture: sound`: tools/lib/x\.sh\n")
+
+    def test_a_second_architecture_line_that_says_something_else_hands_it_on_too(self):
+        # The check was red for it, and the merger, which found the one line it looked for, waited for the check (#636).
+        self.hub.changes("tools/lib/x.sh")
+        self.hub.runs[2] = self.hub.check("factory", "failure")
+        self.hub.comments = passed(A, "Architecture: sound", "Architecture: unsound")
+        self.assertRegex(self.ask("--act"), "^handed 7: the label is needs-review now")
+        self.assertRegex(self.hub.comments[-1]["body"], "another `Architecture:` line")
+
     def test_a_migration_needs_qas_word_and_is_never_edited(self):
-        file = "crates/adapters/postgres/migrations/0200_x.sql"
+        for file in ("crates/adapters/postgres/migrations/0200_x.sql", "migrations/0200_x.sql"):
+            with self.subTest(file=file):
+                self.migration(file)
+        self.hub.comments = passed(A)
+        self.hub.changes("docs/old_migrations/x.sql")
+        self.assertRegex(self.ask(), "^yes")
+
+    def test_what_a_data_migration_is_is_said_in_one_place(self):
+        # release.py had a narrower rule of its own (#636): `any("/migrations/" in path for file in files ...)`.
+        scripts = [*FACTORY.glob("*.py"), *FACTORY.parent.glob("*.sh")]
+        ours = [s.name for s in scripts if not s.name.endswith("_test.py") and "migrations/" in s.read_text("utf-8")]
+        self.assertEqual(ours, ["merge.py"])
+
+    def migration(self, file):
+        self.hub.comments = passed(A)
         self.hub.changes(file, status="added")
         self.refused("a data migration that QA has not tested", "needs-qa")
         self.hub.comments[0] = said("TEST VERDICT: PASS", A, "Migration tested: yes, on a stack with data")
@@ -466,6 +502,7 @@ class Verdicts(Asked):
         self.hub.changes("README.md")
         self.hub.pull["changed_files"] = 3001
         self.refused("3001 changed files and only 1 could be read", "needs-fix")
+        self.assertRegex("\n".join(self.reasons), "could not all be read, .* no line `Architecture: sound`: 1 of 3001 were")
 
 
 class Reverts(Asked):

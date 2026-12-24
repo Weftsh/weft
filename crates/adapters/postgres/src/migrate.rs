@@ -1,7 +1,11 @@
 //! Forward-only migrations, embedded in the binary and applied in order at start. Several control-plane
 //! instances starting at once take turns on an advisory lock, so each migration runs exactly once.
 
-use crate::connections::Connections;
+use std::time::Duration;
+
+use sqlx::{Connection, PgConnection};
+
+use crate::connections::answered;
 
 /// Its number, its name and its SQL.
 type Migration = (i32, &'static str, &'static str);
@@ -143,19 +147,31 @@ const LOCK: i64 = 0x7765_6674;
 #[cfg(test)]
 pub(crate) const COUNT: usize = MIGRATIONS.len();
 
-pub(crate) async fn migrate(pool: &Connections) -> Result<(), sqlx::Error> {
-    apply(pool, MIGRATIONS).await
+/// Over `connection`, which has `within` to begin.
+pub(crate) async fn migrate(connection: &mut PgConnection, within: Duration) -> Result<(), sqlx::Error> {
+    apply(connection, within, MIGRATIONS).await
 }
 
 /// The schema of the release before the migration `name`, for a test of what that migration makes of rows from then.
 #[cfg(test)]
-pub(crate) async fn migrate_before(pool: &Connections, name: &str) {
+pub(crate) async fn migrate_before(pool: &crate::Connections, name: &str) {
     let at = MIGRATIONS.iter().position(|(_, named, _)| *named == name).unwrap();
-    apply(pool, &MIGRATIONS[..at]).await.unwrap();
+    migrate_first(pool, at).await;
 }
 
-async fn apply(pool: &Connections, migrations: &[Migration]) -> Result<(), sqlx::Error> {
-    let mut tx = pool.begin().await?;
+/// The schema after the first `many` migrations.
+#[cfg(test)]
+pub(crate) async fn migrate_first(pool: &crate::Connections, many: usize) {
+    let mut connection = pool.pool().acquire().await.unwrap();
+    apply(&mut connection, Duration::from_secs(10), &MIGRATIONS[..many]).await.unwrap();
+}
+
+async fn apply(
+    connection: &mut PgConnection,
+    within: Duration,
+    migrations: &[Migration],
+) -> Result<(), sqlx::Error> {
+    let mut tx = answered(within, connection.begin()).await?;
     // Another control plane's migrations may take longer than a request waits for a lock.
     sqlx::query("SET LOCAL lock_timeout = 0").execute(&mut *tx).await?;
     sqlx::query("SELECT pg_advisory_xact_lock($1)").bind(LOCK).execute(&mut *tx).await?;

@@ -14,6 +14,13 @@ pub(crate) fn login(table: &str, text: &str) -> Result<GitHubLogin, AccountStore
     GitHubLogin::parse(text).map_err(|e| unavailable(corrupt(table, e)))
 }
 
+/// Who the browser with the session `$1` is, and the teams they are on. Whose a place on a team is, and which comes
+/// first, is said here as `members::teams` says it.
+pub(crate) const SIGN_IN_CHECK: &str = "SELECT s.github_id, s.login, s.name, s.orgs, s.teams, s.until, s.github_created_at, m.team, m.login \
+     FROM sessions s LEFT JOIN members m \
+       ON m.github_id = s.github_id OR (m.github_id IS NULL AND m.login = s.login) \
+     WHERE s.digest = $1 ORDER BY m.added_at, m.team COLLATE \"C\"";
+
 type SessionRow = (i64, String, Option<String>, Vec<String>, Vec<String>, i64, Option<i64>);
 /// A session beside one of the teams its person is on, with the login they are listed there by; beside none, once, where
 /// they are on none.
@@ -149,17 +156,8 @@ impl AccountStore for PgStores {
         &self,
         digest: &str,
     ) -> Result<Option<(SignedIn, Vec<Membership>)>, AccountStoreError> {
-        // Whose a place on a team is, and which comes first, is said here as `members::teams` says it.
-        let rows: Vec<SessionOnTeam> = sqlx::query_as(
-            "SELECT s.github_id, s.login, s.name, s.orgs, s.teams, s.until, s.github_created_at, m.team, m.login \
-             FROM sessions s LEFT JOIN members m \
-               ON m.github_id = s.github_id OR (m.github_id IS NULL AND m.login = s.login) \
-             WHERE s.digest = $1 ORDER BY m.added_at, m.team COLLATE \"C\"",
-        )
-        .bind(digest)
-        .fetch_all(&self.pool)
-        .await
-        .map_err(unavailable)?;
+        let rows: Vec<SessionOnTeam> =
+            sqlx::query_as(SIGN_IN_CHECK).bind(digest).fetch_all(&self.pool).await.map_err(unavailable)?;
         let (mut session, mut on) = (None, Vec::new());
         for (id, login, name, orgs, teams, until, created_at, team, listed_as) in rows {
             session = Some((id, login, name, orgs, teams, until, created_at));
