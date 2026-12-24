@@ -127,14 +127,22 @@ impl Camera<'_> {
         let ran = self.runner.run(&spec);
         let kept = picture(&copy).and_then(|png| self.keep(revision, &png));
         let _ = weft_folders::remove(&run);
+        let last = |tail: &str| {
+            tail.lines()
+                .rev()
+                .map(str::trim)
+                .find(|line| !line.is_empty())
+                .map(|line| format!("said `{line}`"))
+        };
         match (kept, ran) {
             (Ok(token), _) => Ok(token),
             (Err(_), Ok(outcome)) if outcome.timed_out => {
-                Err(format!("no screenshot: Chrome took longer than {} s", SHOT_LIMIT.as_secs()))
+                let said =
+                    last(&outcome.output_tail).map_or(String::new(), |said| format!(", and last {said}"));
+                Err(format!("no screenshot: Chrome took longer than {} s{said}", SHOT_LIMIT.as_secs()))
             }
             (Err(why), Ok(outcome)) => {
-                let last = outcome.output_tail.lines().rev().find(|line| !line.trim().is_empty());
-                Err(last.map_or(why, |last| format!("no screenshot: Chrome said `{}`", last.trim())))
+                Err(last(&outcome.output_tail).map_or(why, |said| format!("no screenshot: Chrome {said}")))
             }
             (Err(_), Err(error)) => Err(format!("no screenshot: Chrome did not start: {}", error.reason)),
         }

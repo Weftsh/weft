@@ -126,6 +126,23 @@ pub fn says_nothing_of_what_a_process_it_does_not_run_used(runtime: &impl Runtim
     assert_eq!(runtime.usage("prj_1.rev_1.web"), None, "a stopped process uses nothing");
 }
 
+/// One that cannot tell says nothing, never that there were none, and nothing of a process it does not know.
+pub fn says_what_was_stopped_for_memory_only_of_a_process_it_knows(runtime: &impl Runtime, builds: &Path) {
+    let dir = TempDir::within(builds, "runtime-contract");
+    let spec = long_running("prj_1.rev_1.web", &dir);
+    assert_eq!(runtime.memory_stops("prj_9.rev_9.web"), None);
+    runtime.start(&spec).unwrap();
+    if let Some(told) = runtime.memory_stops(&spec.id) {
+        assert_eq!((told.stopped, told.limit_mb), (0, spec.limits.memory_mb), "nothing was, under its limit");
+        let raised = AppLimits::for_environment(EnvTarget::Production);
+        runtime.limit(&spec.id, raised).unwrap();
+        let told = runtime.memory_stops(&spec.id).map(|told| (told.stopped, told.limit_mb));
+        assert_eq!(told, Some((0, raised.memory_mb)), "the limit it is held to now");
+    }
+    runtime.stop(&spec.id).unwrap();
+    assert_eq!(runtime.memory_stops(&spec.id), None);
+}
+
 #[macro_export]
 macro_rules! runtime_contract {
     ($make:expr) => {
@@ -136,6 +153,7 @@ macro_rules! runtime_contract {
             $make,
             $builds;
             says_nothing_of_what_a_process_it_does_not_run_used,
+            says_what_was_stopped_for_memory_only_of_a_process_it_knows,
             runs_a_process_it_starts,
             leaves_a_running_process_alone_when_started_again,
             stops_a_process_and_forgets_it,

@@ -68,6 +68,7 @@ Two kinds of specification live here, and both are executable.
 | `PlanStanding.tla` | A team's plan as Stripe's webhooks report it (decision 0087): Stripe changing the subscription and sending an event for each change, again until it is answered and now and then after, so events arrive twice, late or out of order, or never; control planes keeping each event before they answer and handling it after, two at once and perhaps both the same one, or looking with none, each stopping or failing part way; and a referral's reward storing the same row | **Yes**, every CI run that touches a spec: every state of `PlanStandingMC` (49,248 of them: two control planes, two changes, one event lost, one stop, one reward), with liveness. Six naive versions must break: storing the event's own copy, reading Stripe without the lock, answering before the event is kept, taking a kept event out before it is handled, never looking without an event, and a reward without the lock |
 | `ReferralReward.tla` | The credit a referrer gets once the team they referred has paid (decision 0198; the code follows with #540 and #542): a control plane handling Stripe's event, which may never arrive, and a pass that looks without one, each writing on the referral which customer the credit is for, looking whether that customer has it, sending it and marking the referral, and stopping at any step, so that what it sent lands after it is gone; Stripe forgetting an idempotency key, the referrer getting another customer, and a customer deleted at Stripe | **Yes**, every CI run that touches a spec: every state of `ReferralRewardMC` (18,948 of them: one control plane with the event, one pass, three customers, and one each of stops, changes of customer and deletions), with liveness. Five naive versions must break: trusting the key and never looking, crediting whoever the referrer's customer is now, not writing the customer that takes a deleted one's place, a try that may take longer than Stripe keeps a key, and nobody looking without an event |
 | `Checkout.tla` | A team asking for a Stripe Checkout link (decision 0087): two requests at once through two control planes, each reading the session it kept from Stripe and giving it again, or making a new one, a promotion code ending the one still open first; people paying at links they were given, links expiring, plans lapsing unpaid, paid again or ending, and the webhook storing the standing late | **Yes**, every CI run that touches a spec: every state of `CheckoutMC` (413,596 of them: two requests, three sessions, one stop). Three naive versions must break: asking without the lock, deciding by the store's standing instead of Stripe's, and leaving the first link open when a promotion code makes a second |
+| `StripeEndpoint.tla` | The list of events that Weft's webhook endpoint at Stripe sends (decision 0261), which Stripe only takes whole: an older and a newer control plane that need different events, each reading the list, writing it back with what is missing, stopping or being refused between the two, and checking again; and a person adding and removing events meanwhile, from any list to begin with | **Yes**, every CI run that touches a spec: every state of `StripeEndpointMC` (3,387 of them: two control planes, three events, two changes by a person), with liveness. Three versions must break: writing only the events needed, checking only at the start, and the claim that no event is ever taken away |
 | `FreeGate.tla` | A team with no card has one app live at a time (decision 0087; `crates/application/src/free_gate.rs`): deploys asked for together before any is live, taken, built and ended by its servers at once, their project deleted, the plan started and lapsed and the control plane stopped between any two steps | **Yes**, every CI run that touches a spec: every state of `FreeGateMC` (33,019 of them: three apps, one of them deployed twice), with liveness. Three naive versions must break: judging a deploy only as it is asked for, not judging it as it ends, and judging it then with no turn |
 | `DnsChallenges.tla` | The values of an ACME DNS-01 challenge for the previews wildcard (decision 0101; `crates/application/src/challenges.rs`, `crates/application/src/names.rs`): the routers of several servers each storing a value of their own at the one name, waiting until it is published, having the authority check it and taking it out again, or dying with it stored until its lease runs out; every control plane bringing the published values to the stored ones with no lock between them, a pass reading what is published, then what is stored, then adding and removing one value at a time | **Yes**, every CI run that touches a spec: every state of `DnsChallengesMC` (19,287 of them: two routers, two control planes), with liveness. Two naive designs must break: a pass that sets the name to exactly what it read as stored, and a router that has the authority check its value as soon as it is stored |
 | `PrerenderCache.tla` | A build output's prerendered functions cached by the router (decision 0148; `bins/router/src/prerender.rs`): visitors asking for a page and its page data, which share a group, each rendered while they wait when it has no entry, or answered stale and rendered again behind them; the app asking for a revalidation after changing its data, answered once the render is stored; the app's data changing and time passing | **Yes**, every CI run that touches a spec: every state of `PrerenderCacheMC` (132,126 of them: two keys of one group, the data changing twice, two revalidations, the clock to three), with liveness. Three naive designs must break: every request starting a render, a revalidation answered by a render already on its way, and a render a group mark started marking the group again |
@@ -1104,6 +1105,10 @@ and two revocations.
 Nor is it claimed that the agent on the server can still call when the key goes: an older install over SSH whose script
 runs last, after a newer install's agent has called, leaves one that is refused (decision 0251 says why the rule stays).
 
+The code is held to it by the contract of `SshInstallStore` (`crates/testkit/src/ssh_installs.rs`), a case for each part of
+the rule with its refusal, which Postgres and the fake both pass, and by two sessions on Postgres that begin an install and
+give the key up at once, in either order (`crates/adapters/postgres/src/ssh_installs_tests.rs`).
+
 ## What `Moves` claims
 
 - `OneLiveInstance`: the app never runs on two servers. The target starts it only once the placement has moved,
@@ -1404,6 +1409,25 @@ made, and it is paid too.
 A promotion code goes on a session as it is made, so an ask that names one ends the session still open at Stripe before
 it makes another; one paid meanwhile is not ended, and is the team's plan. `CheckoutMC.must-fail-promo.cfg` makes the
 new session beside the open one: both links are paid at.
+
+## What `StripeEndpoint` claims
+
+- `OnlyWhatCrossed`: a write never leaves out an event that was on the endpoint when that control plane read it. Only one
+  that somebody added between that read and that write can be lost.
+- `AllThereInTheEnd`: once a person stops changing the list, every event that a running Weft needs is there, and stays.
+
+Stripe takes the whole list and has no write that holds only if the list is unchanged. A control plane that finds an event
+missing writes back what it read and what is missing, and looks again at a later check, with no lock (decision 0261).
+
+`StripeEndpointMC.must-fail-replaces.cfg` writes only the events it needs: one that it read and does not need is gone.
+`StripeEndpointMC.must-fail-once.cfg` checks only as each control plane starts: the older one writes back what it read
+before the newer one wrote, and the event only the newer one needs stays gone. `StripeEndpointMC.must-fail-none.cfg` is
+the design as it is, held to `NoneTakenAway`, that no event is ever taken away: a person adds one between a read and a
+write, and it goes.
+
+Taken as given: a control plane that keeps checking is not stopped or refused before every write. A write whose answer is
+lost counts as made. Not modelled: an endpoint set to send every event (`*`), where none is missing, and one that is
+disabled or deleted. No code is held to this model yet: it comes with the check that adds the events.
 
 ## What `FreeGate` claims
 

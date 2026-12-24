@@ -6,14 +6,15 @@ use weft_domain::{
     ServerCap, ServerConnection, ServerId, ServerLabel, ServerRecord, Standing, TeamId, Timestamp,
     without_nul,
 };
-use weft_ports::{ServerStore, ServerStoreError};
+use weft_ports::{KeySeen, ServerStore, ServerStoreError};
 
 use crate::lock;
 use crate::room::{fits, taken};
 
 /// Servers, their connections, the placements of apps on them, the moves between them (`crate::moves`), each
 /// team's edge (`crate::edges`), the DNS-01 challenges servers asked for (`crate::challenges`), productions'
-/// spreads (`crate::spreads`) and how far each server's install keys have gone (`crate::install_keys`).
+/// spreads (`crate::spreads`), how far each server's install keys have gone (`crate::install_keys`) and its installs over
+/// SSH (`crate::ssh_installs`).
 #[derive(Debug, Default)]
 pub struct MemoryServers(
     pub(crate) Mutex<BTreeMap<ServerId, ServerRecord>>,
@@ -37,6 +38,8 @@ pub struct MemoryServers(
     pub(crate) crate::between::Looks,
     /// The projects that were deleted, held through every write for a project and before the other locks.
     pub(crate) Mutex<BTreeSet<ProjectId>>,
+    /// Each server's installs over SSH, taken after the connections.
+    pub(crate) Mutex<crate::ssh_installs::SshInstalls>,
 );
 
 /// A placement's key, in the order `placements` lists them: by project, then environment by name.
@@ -139,6 +142,9 @@ impl ServerStore for MemoryServers {
     async fn disconnect(&self, team: &TeamId, server: &ServerId) -> Result<bool, ServerStoreError> {
         let mut connections = lock(&self.1);
         let theirs = connections.get(server).is_some_and(|c| &c.team == team);
+        if theirs {
+            lock(&self.13).remove(server);
+        }
         Ok(theirs && connections.remove(server).is_some())
     }
 
@@ -153,15 +159,20 @@ impl ServerStore for MemoryServers {
         &self,
         team: &TeamId,
         server: &ServerId,
-        from: Option<&str>,
+        from: KeySeen<'_>,
         to: Option<ConnectionKey>,
     ) -> Result<bool, ServerStoreError> {
         let mut connections = lock(&self.1);
         let Some(connection) = connections.get_mut(server).filter(|c| &c.team == team) else {
             return Ok(false);
         };
-        if connection.key.as_ref().map(|key| key.public_key.as_str()) != from {
-            return Ok(false);
+        match (connection.key.as_ref(), from) {
+            (Some(held), KeySeen::Key(seen)) if held.public_key == seen => {}
+            (None, KeySeen::NoKey { stamp }) if to.is_some() => {
+                (connection.keep_key, connection.key_mark) = (false, stamp);
+            }
+            (None, KeySeen::NoKey { .. }) => {}
+            _ => return Ok(false),
         }
         connection.key = to;
         Ok(true)
@@ -328,6 +339,7 @@ mod tests {
     weft_testkit::move_store_contract!((MemoryServers::default(), ()));
     weft_testkit::keyed_servers_contract!((MemoryServers::default(), ()));
     weft_testkit::install_key_store_contract!((MemoryServers::default(), ()));
+    weft_testkit::ssh_install_store_contract!((MemoryServers::default(), ()));
     weft_testkit::spread_store_contract!((MemoryServers::default(), ()));
 
     #[test]

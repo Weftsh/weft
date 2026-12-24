@@ -125,8 +125,12 @@ fn a_build_stopped_at_its_timeout_leaves_nothing_running_and_no_working_containe
     // Given longer where the machine is too busy to have reached the step in that.
     let reached = [1, 4, 16, 64].into_iter().any(|seconds| {
         let stopped = build(&own, 1, &step, Duration::from_secs(seconds));
-        assert_eq!(stopped.config, Err(ImageBuildError::TimedOut(seconds)), "{}", stopped.log);
-        stopped.log.contains("RUN setsid")
+        let Err(ImageBuildError::TimedOut { seconds: after, said }) = stopped.config else {
+            panic!("{:?}: {}", stopped.config, stopped.log)
+        };
+        let reached = stopped.log.contains("RUN setsid");
+        assert_eq!((after, said.contains("RUN setsid")), (seconds, reached), "{said}\n{}", stopped.log);
+        reached
     });
     assert!(reached, "never came to its step");
     assert!(!runs_with(&forever), "the step it was stopped in runs on");

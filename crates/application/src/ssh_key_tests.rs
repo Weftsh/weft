@@ -9,6 +9,8 @@ use super::*;
 use crate::connect::Connect;
 
 const HOST: &str = "203.0.113.10";
+/// The install stamp a rotation is given.
+const STAMP: u64 = 41;
 const OWN: &str = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOwnerKey owner@laptop";
 
 struct World {
@@ -50,8 +52,16 @@ fn lines(world: &World) -> Vec<String> {
 fn ssh_key<'a, R: RemoteShell>(
     world: &'a World,
     shell: &'a R,
-) -> SshKey<'a, MemoryServers, TestSshKeys, TestSealer, R> {
-    SshKey { store: &world.store, keys: &world.keys, sealer: &world.sealer, shell }
+) -> SshKey<'a, MemoryServers, TestSshKeys, TestSealer, R, impl Fn() -> u64 + Send + Sync + 'a> {
+    let stamp = || {
+        assert_eq!(
+            held(world),
+            None,
+            "a stamp is asked for once no key is seen held, and before one is stored"
+        );
+        STAMP
+    };
+    SshKey { store: &world.store, keys: &world.keys, sealer: &world.sealer, shell, stamp }
 }
 
 fn rotate(world: &World) -> Result<Rotated, KeyError> {
@@ -148,7 +158,9 @@ impl RemoteShell for Overtaken<'_> {
     ) -> Result<Ran, RemoteError> {
         if command == "true" {
             let (team, id) = (TeamId::first(), &self.connection.id);
-            assert!(self.store.swap_key(&team, id, Some(&public(self.connection)), None).await.unwrap());
+            assert!(
+                self.store.swap_key(&team, id, KeySeen::Key(&public(self.connection)), None).await.unwrap()
+            );
         }
         self.servers.run(remote, command, stdin, limit).await
     }
@@ -199,6 +211,8 @@ fn rotating_a_revoked_key_makes_one_for_the_owner_to_add() {
     revoke(&world).unwrap();
     let Ok(Rotated::ToAdd { public_key }) = rotate(&world) else { panic!("no key made") };
     assert_eq!(held(&world), Some(public_key));
+    let made = block_on(world.store.connection(&TeamId::first(), &world.connection.id)).unwrap().unwrap();
+    assert_eq!((made.keep_key, made.key_mark), (false, STAMP), "only installs made after it count");
     assert_eq!(lines(&world), [OWN], "nothing reaches the server until its owner adds it");
 }
 

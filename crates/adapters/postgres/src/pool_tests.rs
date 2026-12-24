@@ -90,6 +90,7 @@ const KEPT: &[(&str, &str, &str)] = &[
     ("moves", "from_server", "what happened to the project's apps, cleared with it"),
     ("moves", "to_server", "what happened to the project's apps, cleared with it"),
     ("placements", "server", "none is left: a server with an app placed on it is not removed"),
+    ("ssh_installs", "server", "goes with its server's connection, by its foreign key"),
     ("spreads", "server", "none is left: a server an app is spread to is not removed"),
 ];
 

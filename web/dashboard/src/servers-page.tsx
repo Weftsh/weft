@@ -14,7 +14,7 @@ import { Card, Notice, Words } from "@weft/ui";
 import { useCallback, useState } from "react";
 
 import { later } from "./later.tsx";
-import { Coming, Old, useUnanswered } from "./old-answer.tsx";
+import { Coming, isOld, Old, useUnanswered } from "./old-answer.tsx";
 import { Reveal } from "./reveal.tsx";
 import { ServerRow } from "./server-row.tsx";
 import { inTeam } from "./server-words.ts";
@@ -37,11 +37,13 @@ interface ListProps {
   servers: readonly Server[];
   clouds: ReadonlyMap<string, Cloud>;
   edge?: Edge | undefined;
+  /** When the list was read, once it is old. */
+  oldSince: number | undefined;
   onChanged: () => void;
   onRemoved: (said: string) => void;
 }
 
-function ServerList({ servers, clouds, edge, onChanged, onRemoved }: ListProps) {
+function ServerList({ servers, clouds, edge, oldSince, onChanged, onRemoved }: ListProps) {
   if (servers.length === 0) {
     return (
       <Card>
@@ -60,6 +62,7 @@ function ServerList({ servers, clouds, edge, onChanged, onRemoved }: ListProps) 
           peers={servers}
           cloud={clouds.get(server.id)}
           edge={edge}
+          oldSince={oldSince}
           onChanged={onChanged}
           onRemoved={onRemoved}
         />
@@ -117,6 +120,7 @@ function Servers() {
           servers={listed}
           clouds={madeIn(clouds.last?.data)}
           edge={edge.last?.data.edge}
+          oldSince={isOld(going) ? going.at : undefined}
           onChanged={reload}
           onRemoved={(words) => {
             setSaid(words);

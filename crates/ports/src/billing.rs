@@ -80,6 +80,16 @@ pub struct Subscription {
     pub discounts: Vec<weft_domain::Discount>,
 }
 
+/// A credit on a customer's balance as Stripe holds it: a transaction that lowered what the customer owes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BalanceCredit {
+    /// The balance transaction's id, as `credit_balance` answered it.
+    pub id: String,
+    pub cents: u64,
+    /// What it was made with, if anything.
+    pub description: Option<String>,
+}
+
 /// Stripe, as hosted billing needs it.
 ///
 /// - Each answer holds what Stripe said, never a stand-in for what it left out: one that lacks what Weft acts on is
@@ -140,6 +150,12 @@ pub trait BillingProvider: Send + Sync {
         idempotency_key: &str,
         description: &str,
     ) -> impl Future<Output = Result<String, BillingError>> + Send;
+
+    /// Every credit on `customer`'s balance, whoever made it; `NoCustomer` for one Stripe does not have, or no more.
+    fn credits(
+        &self,
+        customer: &str,
+    ) -> impl Future<Output = Result<Vec<BalanceCredit>, BillingError>> + Send;
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]

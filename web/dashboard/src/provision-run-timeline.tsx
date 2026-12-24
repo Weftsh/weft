@@ -37,11 +37,14 @@ function seedEvents(status: string, hasAddress: boolean, at: number): ProgressEv
 export function ProvisionRunTimeline({
   server,
   cloudProvider,
+  oldSince,
   installLog,
   onOpenLogs,
 }: {
   readonly server: Server;
   readonly cloudProvider?: string;
+  /** When the server was read, once that is old. */
+  readonly oldSince: number | undefined;
   readonly installLog?: string;
   readonly onOpenLogs?: () => void;
 }) {
@@ -65,5 +68,5 @@ export function ProvisionRunTimeline({
     });
   }, [server, cloudProvider, installLog]);
 
-  return <LiveRunTimelineCard timeline={timeline} onOpenLogs={onOpenLogs} />;
+  return <LiveRunTimelineCard timeline={timeline} oldSince={oldSince} onOpenLogs={onOpenLogs} />;
 }

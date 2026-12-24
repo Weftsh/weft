@@ -40,6 +40,15 @@ impl Plane {
     }
 }
 
+/// What the agent's own lines in a project's logs call it.
+#[tokio::test]
+async fn a_servers_table_names_the_projects_it_routes_and_no_other() {
+    let plane = plane().await;
+    let unbuilt = json!({"name": "unbuilt", "repo": "acme/unbuilt"});
+    assert_eq!(authed(&plane.app, Method::POST, "/v1/projects", Some(unbuilt)).await.0, StatusCode::CREATED);
+    assert_eq!(plane.table("srv_1").await["names"], json!({"prj_1": "shop"}));
+}
+
 #[tokio::test]
 async fn what_an_agent_asks_every_few_seconds_reads_no_other_teams_rows() {
     let plane = plane().await;
