@@ -1896,8 +1896,9 @@ is all that stops the failed jobs of an older run, run again after another run p
 
 ## What `MainDeploys` claims
 
-It has the queues as they are to be: CI on `main` lets the run that is going end and keeps the newest push waiting, every
-commit's build is a queue of its own, and a Deploy run with nothing to deploy takes no place in the deploys' queue.
+It has the queues as they are since decision 0264, which `xtask/src/workflows_queues.rs` holds the workflows to: CI on
+`main` lets the run that is going end and keeps the newest push waiting, every commit's build is a queue of its own, and a
+Deploy run with nothing to deploy takes no place in the deploys' queue.
 
 - `RunsWhatPassed`: weft.sh runs only a commit that CI passed and that was built.
 - `NeverBack`: weft.sh never goes back to an older commit, also when a person runs an older commit's CI again.
@@ -1907,7 +1908,7 @@ commit's build is a queue of its own, and a Deploy run with nothing to deploy ta
 - `NewestIsLive`: when pushes stop, the newest commit CI passed is live, and stays.
 
 `MainDeploysMC.must-fail-cancels.cfg`, `MainDeploysMC.must-fail-builds.cfg` and `MainDeploysMC.must-fail-queue.cfg` are the
-three workflows as they were when this was written: a push cancels the CI run that is going; it cancels the build of a
+three workflows as they were before it: a push cancels the CI run that is going; it cancels the build of a
 commit CI passed; and the Deploy run of a CI run that failed takes the place of a deploy that waits, then deploys nothing.
 `MainDeploysAgainMC.must-fail-older.cfg` deploys without a look at what is live.
 

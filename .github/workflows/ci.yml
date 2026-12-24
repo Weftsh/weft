@@ -52,9 +52,12 @@ on:
       - "web/site/src/**/*.md"
       - "web/dashboard/src/**/*.md"
 
+# On a pull request a new push ends the run of the one before. On main the run that is going ends, or commits CI would
+# have passed never go live while pushes go on: the newest push waits, in the place of an older one that waited, and its
+# run checks what that one brought too (decision 0264, specs/tla/MainDeploys.tla; `cargo xtask check` holds it).
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 permissions:
   contents: read
