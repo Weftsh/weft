@@ -1,11 +1,16 @@
 # Weft Deploy
 
-Vercel simplicity on servers you own. [weft.sh](https://weft.sh)
+[Site](https://weft.sh) · [Docs](https://weft.sh/docs) · [Quick start](#quick-start) ·
+[Self-hosting](https://weft.sh/docs/self-hosting) · [Changelog](CHANGELOG.md) · [Roadmap](ROADMAP.md)
 
-Weft turns Linux servers you already have into a place to deploy web apps. Sign in with GitHub, connect a server,
-pick a repository, and get a URL. Every push deploys. Every branch gets its own preview that only your team can open.
-Idle previews freeze and wake on the next visit, so one small server holds many projects. Your code, builds and files
-stay on your servers and in your own S3 bucket.
+Weft is a self-hosted alternative to Vercel, Netlify and Heroku that runs your web apps on your own Linux servers. Sign
+in with GitHub, connect a server, pick a repository, and get a URL. Every push deploys, and every branch gets a preview
+deployment that only your team can open.
+
+Idle previews freeze and wake on the next visit, so one small server holds many projects. Weft is source-available
+([FSL-1.1-ALv2](LICENSE.md)): run all of it yourself for free, or use the hosted control plane with your own servers.
+
+![A project in the Weft dashboard: its production address, and its deployments, with a running preview for each of two branches above the one in production](docs/images/dashboard-project.png)
 
 > **Status: released.** The hosted Weft is live: the site and docs at [weft.sh](https://weft.sh), the
 > dashboard and control plane at [app.weft.sh](https://app.weft.sh). What this page describes works today and is
@@ -86,14 +91,17 @@ weft deploy shop --branch feature/login       # a preview of a branch
   apps keep serving.
 - On each server, the **agent** dials out to the control plane, builds deploys, and runs every app in a container
   with its own memory and CPU limits. The **router** beside it serves HTTPS and decides who may reach each app.
-- SSH is used once, to install. With a bucket connected, builds and files are kept in your own S3-compatible storage.
+- SSH is used only to install Weft on a server, look after its key there, and take Weft off again. With a bucket
+  connected, builds and files are kept in your own S3-compatible storage.
 
 ## Learn more
 
-- [The Weft guide](docs/guide.md): servers, deploys, previews, domains, scaling, and every other feature, with the
-  commands for each.
-- [Self-hosting](docs/self-hosting.md): your own control plane, GitHub sign-in, DNS, email, releases and updates.
-- [Reference](skills/weft/reference.md): every operation, with its command, MCP tool and HTTP route.
+- [The Weft guide](docs/guide.md) ([on weft.sh](https://weft.sh/docs/guide)): servers, deploys, previews, domains,
+  scaling, and every other feature, with the commands for each.
+- [Self-hosting](docs/self-hosting.md) ([on weft.sh](https://weft.sh/docs/self-hosting)): your own control plane, GitHub
+  sign-in, DNS, email, releases and updates.
+- [Reference](skills/weft/reference.md) ([on weft.sh](https://weft.sh/docs/reference.md)): every operation, with its
+  command, MCP tool and HTTP route.
 - [OpenAPI document](docs/openapi.json): the HTTP API, for generating a client; every control plane serves it at
   `/v1/openapi.json`.
 - [For coding agents](skills/weft/SKILL.md): a skill that teaches an agent to deploy, read failures and fix them.
