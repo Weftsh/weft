@@ -60,6 +60,9 @@ impl ServerStore for ReadBeforeAnotherPlaced {
     async fn place(&self, p: Placement) -> Result<Option<Placement>, ServerStoreError> {
         self.0.place(p).await
     }
+    async fn place_regardless(&self, p: Placement) -> Result<Option<Placement>, ServerStoreError> {
+        self.0.place_regardless(p).await
+    }
     async fn stand(&self, s: &ServerId, f: Standing, t: Standing, k: bool) -> Result<bool, ServerStoreError> {
         self.0.stand(s, f, t, k).await
     }

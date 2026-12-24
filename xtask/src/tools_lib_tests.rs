@@ -69,3 +69,17 @@ fn catches_a_failing_test_of_a_factory_script() {
     assert!(found[0].contains("bad_test.py") && found[0].contains("deliberate failure"), "{found:?}");
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[test]
+fn the_tests_run_side_by_side() {
+    let root = temp_dir("side-by-side");
+    // Each waits for the other to begin.
+    for (name, other) in [("a", "b"), ("b", "a")] {
+        let test = format!(
+            "cd \"$(dirname \"$0\")\"; touch {name}; for _ in $(seq 200); do [ -e {other} ] && exit; sleep 0.05; done; exit 1\n"
+        );
+        std::fs::write(root.join(format!("tools/lib/{name}_test.sh")), test).unwrap();
+    }
+    assert_eq!(shape(&root), Vec::<String>::new());
+    let _ = std::fs::remove_dir_all(&root);
+}

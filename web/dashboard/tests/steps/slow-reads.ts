@@ -5,6 +5,7 @@
 import { expect, type Page, type Route } from "@playwright/test";
 import { createBdd } from "playwright-bdd";
 
+import { lastRead, oldLine, stillAt } from "../last-read.ts";
 import { forPeriodShown } from "../period-shown.ts";
 import { longWord } from "./common.ts";
 import { test } from "./fixtures.ts";
@@ -188,23 +189,26 @@ Then("the page never had two of the {string} on their way", ({ page }, what: str
   expect(most).toBe(1);
 });
 
-/** The time of day a line about `what` gives, as the page's reader has it: "14:05". */
-const readAt = (page: Page, what: string) => page.getByText(new RegExp(`${what} old: last read at \\d\\d:\\d\\d\\.`));
+/** The line that says `what` is old. */
+const saidOld = (page: Page, what: string) => page.getByText(oldLine(what));
+
+/** When that line says it was last read, as the page's reader has it: "14:05", or "Sun 6 Dec 23:10". */
+const readAt = async (page: Page, what: string) => lastRead(await saidOld(page, what).innerText(), what);
 
 Then("I am told {string} old, and when it was last read", async ({ page }, what: string) => {
-  await expect(readAt(page, what)).toBeVisible();
-  const before = await readAt(page, what).innerText();
-  // The time is the last answer's, however long the page goes on without another.
+  await expect(saidOld(page, what)).toBeVisible();
+  const before = await readAt(page, what);
+  // The time is the last answer's, however long the page goes on without another: over midnight it gains its day.
   await page.clock.runFor(3 * 60_000);
-  await expect(readAt(page, what)).toHaveText(before);
+  await expect.poll(() => readAt(page, what)).toMatch(stillAt(before));
 });
 
 Then("I am told {string} old", async ({ page }, what: string) => {
-  await expect(readAt(page, what)).toBeVisible();
+  await expect(saidOld(page, what)).toBeVisible();
 });
 
 Then("I am not told {string} old", async ({ page }, what: string) => {
-  await expect(readAt(page, what)).toHaveCount(0);
+  await expect(saidOld(page, what)).toHaveCount(0);
 });
 
 /** What stands under the charts, at their left and right ends. */
@@ -216,8 +220,7 @@ Then("the charts go from {string} to {string}", async ({ page }, from: string, t
 
 /** The charts of old figures end at the time the line about `what` gives, and begin at one that reads as `from`. */
 async function endAtLastRead(page: Page, what: string, from: RegExp): Promise<void> {
-  const [time = ""] = (await readAt(page, what).innerText()).match(/\d\d:\d\d/) ?? [];
-  await expect(chartEnds(page)).toHaveText([from, time]);
+  await expect(chartEnds(page)).toHaveText([from, stillAt(await readAt(page, what))]);
 }
 
 // Just after midnight the hour before began yesterday, and says so.

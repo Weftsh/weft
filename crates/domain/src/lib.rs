@@ -26,7 +26,6 @@ pub mod autoscale;
 pub mod autoscale_even;
 pub mod autoscale_load;
 mod autoscale_spread;
-pub mod autoscale_stays;
 mod autoscale_words;
 pub mod background_job;
 pub mod base64url;
@@ -212,7 +211,7 @@ pub use app_states::{
 };
 pub use autoscale::{HoldReason, Pool, PoolServer, PoolState, Scaling, ScalingPolicy, spreading};
 pub use autoscale_load::{AppLoad, Busy, ServerLoad};
-pub use autoscale_words::{busy_words, explain};
+pub use autoscale_words::{busy_words, explain, stays};
 pub use background_job::{
     BackgroundJob, DEFAULT_ATTEMPTS, DELIVERY_LEASE, DELIVERY_LIMIT, Delivery, DeliveryError, DeliveryState,
     JobInputError, JobPath, JobRequest, LastAnswer, MAX_ATTEMPTS, MOST_WAITING, Outcome, backoff,
@@ -283,7 +282,8 @@ pub use held::{Held, holder_of_address, holder_of_key};
 pub use host_checks::*;
 pub use host_tls::{HostTls, SaidTls, ServerTls, TlsTrouble, TlsWhy};
 pub use hostname::{
-    AppName, OurDomains, PreviewLabel, ProductionLabel, app_names, preview_host, production_host, routed_as,
+    AppName, OurDomains, PreviewLabel, ProductionLabel, app_names, only_build_here, preview_host,
+    production_host, routed_as,
 };
 pub use idempotency::{IdempotencyKeyError, IdempotencyScope, KEY_KEPT_FOR, check_idempotency_key};
 pub use ids::{

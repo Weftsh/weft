@@ -2,7 +2,9 @@
 // moved to the test server, `srv_browser`, as each agent says what it reached. The move goes to srv_browser so that
 // no server the scenario made is left with room for later scenarios' apps: the one drained takes none.
 
-import { expect } from "@playwright/test";
+import { createHash } from "node:crypto";
+
+import { type APIRequestContext, expect } from "@playwright/test";
 import { createBdd } from "playwright-bdd";
 
 import { startConfirming, staysShutUntilTyped, typeAndConfirm } from "./confirm.ts";
@@ -20,26 +22,59 @@ interface Listed {
   readonly moving?: readonly { readonly id: string; readonly app: string }[];
 }
 
+interface Upload {
+  readonly id: string;
+  readonly url: string;
+}
+
+/** `project`'s production, deployed by `deploy` (which says what the build reports), runs on `server`. */
+async function runsOn(
+  request: APIRequestContext,
+  project: string,
+  server: string,
+  deploy: () => Promise<{ commit?: string }>,
+): Promise<void> {
+  // The test server must already be online so the drain has somewhere to move the app; earlier scenarios in a full
+  // run leave it, but a scenario run alone still needs it.
+  await asAgent(request, "/v1/agent/claim", {
+    server: SERVER,
+    memory_mb: MEMORY_MB,
+    address: SERVER_ADDRESS,
+  });
+  const hello = { server, memory_mb: ROOMIEST_MB, address: DRAINED_ADDRESS };
+  await asAgent(request, "/v1/agent/claim", hello);
+  await asOperator(request, "POST", "/v1/projects", { name: project, repo: `acme/${project}` });
+  const built = await deploy();
+  const { job } = (await asAgent(request, "/v1/agent/claim", hello)) as { job?: { id: string } };
+  if (!job) throw new Error(`${server} was given no build of ${project}`);
+  await asAgent(request, `/v1/agent/jobs/${job.id}/report`, { server, succeeded: true, ...built });
+}
+
 Given(
   "{string} runs on the server {string}, which has more room than any other",
   async ({ request }, project: string, server: string) => {
-    // The test server must already be online so the drain has somewhere to move the app; earlier scenarios in a full
-    // run leave it, but a scenario run alone still needs it.
-    await asAgent(request, "/v1/agent/claim", {
-      server: SERVER,
-      memory_mb: MEMORY_MB,
-      address: SERVER_ADDRESS,
+    await runsOn(request, project, server, async () => {
+      await asOperator(request, "POST", `/v1/projects/${project}/deployments`);
+      return { commit: "d".repeat(40) };
     });
-    const hello = { server, memory_mb: ROOMIEST_MB, address: DRAINED_ADDRESS };
-    await asAgent(request, "/v1/agent/claim", hello);
-    await asOperator(request, "POST", "/v1/projects", { name: project, repo: `acme/${project}` });
-    await asOperator(request, "POST", `/v1/projects/${project}/deployments`);
-    const { job } = (await asAgent(request, "/v1/agent/claim", hello)) as { job?: { id: string } };
-    if (!job) throw new Error(`${server} was given no build of ${project}`);
-    const built = { server, succeeded: true, commit: "d".repeat(40) };
-    await asAgent(request, `/v1/agent/jobs/${job.id}/report`, built);
   },
 );
+
+Given("{string} runs on the server {string}, deployed from a folder", async ({ request }, project: string, server) => {
+  await runsOn(request, project, server, async () => {
+    const archive = Buffer.from("a folder, packed");
+    const sha256 = createHash("sha256").update(archive).digest("hex");
+    const asked = { bytes: archive.length, sha256 };
+    const upload = (await asOperator(request, "POST", `/v1/projects/${project}/uploads`, asked)) as Upload;
+    const headers = { authorization: `Bearer ${process.env.WEFT_TEST_TOKEN}` };
+    const sent = await request.put(`${process.env.WEFT_TEST_URL}${upload.url}`, { headers, data: archive });
+    if (!sent.ok()) throw new Error(`PUT ${upload.url} answered ${sent.status()}: ${await sent.text()}`);
+    await asOperator(request, "POST", `/v1/projects/${project}/deployments`, { upload: upload.id });
+    return {};
+  });
+  // Its app stays on it: it says it has room for that one alone, so no later scenario's app is placed there.
+  await asAgent(request, "/v1/agent/claim", { server, memory_mb: 512, address: DRAINED_ADDRESS });
+});
 
 Given("the team drained {string}", async ({ request }, id: string) => {
   await asOperator(request, "POST", `/v1/servers/${id}/drain`);
@@ -69,6 +104,21 @@ Then("the drain dialog names {string} as an app that will move", async ({ page }
 
 Then("draining stays shut until {string} is typed", async ({ page }, id: string) => {
   await staysShutUntilTyped(page, "Drain", id);
+});
+
+Then("the drain dialog says {string}", async ({ page }, words: string) => {
+  // In both places: what draining does, and what is confirmed.
+  await expect(page.getByRole("alertdialog").getByText(words)).toHaveCount(2);
+});
+
+When("I type {string} and drain it, which is refused", async ({ page }, id: string) => {
+  const open = page.getByRole("alertdialog");
+  await open.getByLabel(`Type ${id} to confirm`).fill(id);
+  await open.getByRole("button", { name: `Drain ${id}` }).click();
+});
+
+Then("the drain dialog's refusal says {string}", async ({ page }, words: string) => {
+  await expect(page.getByRole("alertdialog").getByRole("alert")).toHaveText(words);
 });
 
 When("I type {string} and drain it", async ({ page }, id: string) => {

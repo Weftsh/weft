@@ -18,7 +18,10 @@ use weft_domain::{
 use weft_ports::{ServerStore, StorageStore};
 
 use super::super::session_tests::{cookie, send, signed_in};
-use super::super::{router, tests::TOKEN};
+use super::super::{
+    router,
+    tests::{AGENT_TOKEN, TOKEN},
+};
 use crate::config::Config;
 use crate::domain_checks::DomainChecking;
 use crate::state::{AppState, Postgres};
@@ -34,6 +37,7 @@ pub(super) const PROJECT: &str = "app-0";
 pub(super) async fn plane(url: &str) -> AppState<Postgres> {
     let config = Config::from_env(|key| match key {
         "WEFT_TOKEN" => Some(TOKEN.to_owned()),
+        "WEFT_AGENT_TOKEN" => Some(AGENT_TOKEN.to_owned()),
         "WEFT_PUBLIC_URL" => Some(HERE.to_owned()),
         _ => None,
     })

@@ -1,7 +1,7 @@
-// Production and the preview it was promoted from: one revision, two apps of it, each moved off a server by itself, in
-// either order, with visitors of production coming all the while and its process killed in the middle.
+// Production and the preview it was promoted from, built again as production's: two apps, each moved off a server by
+// itself, in either order, with visitors of production coming all the while and its process killed in the middle.
 import fs from "node:fs";
-import { address, area, check, commit, deploy, done, equal, git, heard, includes, lacks, push, put, quietly, repo, run, sleep, step, until, write } from "../lib.mjs";
+import { address, area, built, check, commit, deploy, done, equal, git, heard, includes, lacks, push, put, quietly, repo, run, sleep, step, until, write } from "../lib.mjs";
 import { newcomer, server } from "../team.mjs";
 
 area("drains", "A server drained, with production on a promoted preview");
@@ -24,11 +24,14 @@ async function promoted(login, project, [here, there]) {
   const preview = await deploy(project, ["--branch", "idea"], mine);
   await heard(project, { id: preview.id, ...mine });
   await who.weft(["promote", project, preview.id], { code: 0 });
+  // Production's own build of it, under production's variables: the newest deployment, and another revision.
+  const own = await built(project, mine);
+  check(own.id !== preview.id, "production runs the preview's own build");
   // Asked at the server its name led to at first: once it has moved, it is sent on from there.
   const host = await address(project, mine);
   const ask = async (wait = 20_000) => quietly(async () => from.visit(host, "/", { timeout: wait }).catch((e) => ({ status: String(e.message) })));
   await until("production to answer two", async () => (await ask()).text === "two\n", { timeout: 90_000 });
-  return { who, project, from, ask, revision: preview.id, to: await server(who, { ...there, cgroups: true }) };
+  return { who, project, from, ask, preview: preview.id, revision: own.id, to: await server(who, { ...there, cgroups: true }) };
 }
 /** Moves off `from` until `moved` of its apps are the other's, as `begin` starts it: every visitor of production's is
  * answered, and its process, killed as the first app leaves, is started again. */
@@ -84,8 +87,8 @@ await step("production leaves by itself, as the autoscaler moves an app off a bu
   // Booked as it books one: no server here is busy enough for it to.
   await moves(hal, 1, () => psql(`INSERT INTO moves (id, team, project, environment, from_server, to_server, memory_mb, phase, cause, booked_at, changed_at) SELECT 'mov_walkdr' || floor(random() * 1e6)::int, '${team}', '${project}', 'production', '${hal.from.id}', '${hal.to.id}', ${memory}, 'booked', 'autoscaler', now, now FROM (SELECT (extract(epoch FROM now()) * 1000)::bigint AS now) t`));
   equal((await hal.ask()).text, "two\n", "production, from its new server");
-  const ids = async (at) => (await quietly(() => run("runc", ["--root", `${at.data}/containers/state`, "list", "-q"]))).out.split("\n").filter((id) => id.includes(hal.revision)).length;
-  equal([await ids(hal.from), await ids(hal.to)], [1, 1], "the revision's processes, for its previews on the first server and production on the second");
+  const runs = async (at, revision) => (await quietly(() => run("runc", ["--root", `${at.data}/containers/state`, "list", "-q"]))).out.split("\n").filter((id) => id.includes(revision)).length;
+  equal([await runs(hal.from, hal.preview), await runs(hal.to, hal.preview), await runs(hal.to, hal.revision)], [1, 0, 1], "the processes of its preview on the first server and on the second, and of production on the second");
   write("production is handed over, and its previews run on where they were");
 }, { timeout: 400_000 });
 await hal?.from.stop();

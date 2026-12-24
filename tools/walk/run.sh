@@ -9,6 +9,8 @@
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
 export WEFT_E2E=${WEFT_E2E:-/tmp/weft-e2e}
+# As tools/e2e/up.sh finds the programs of the Postgres it starts, which is stopped here.
+PGBIN=${WEFT_POSTGRES_BIN:-$(ls -d /usr/lib/postgresql/*/bin 2> /dev/null | sort -V | tail -1)}
 # Addresses Weft takes for public ones: a server's, a webhook's receiver's, and one a name points at with nothing there.
 # Weft refuses every address kept for tests or documents, so these are of the block its tests take for servers
 # (95.217.0.0/24), which others have. This machine's own for as long as the walk runs, so that nothing sent to them
@@ -20,19 +22,19 @@ stop() { # <tree>: everything the walk started, and nothing else
   pkill -f "^node $tree/tools/e2e/acme.mjs" 2>/dev/null
   # Agents and routers go before the apps they would start again; down.sh does the rest.
   "$tree/tools/e2e/down.sh"
-  runuser -u postgres -- "$(ls -d /usr/lib/postgresql/*/bin | tail -1)/pg_ctl" -D /tmp/weft-e2e-pg/data -m fast -w -s stop 2>/dev/null
+  runuser -u postgres -- "$PGBIN/pg_ctl" -D /tmp/weft-e2e-pg/data -m fast -w -s stop 2>/dev/null
   # An agent finishes what it holds first, and would write its folder anew once that is moved away.
   for _ in $(seq 100); do pgrep -f "^$tree/target/debug/weft-" > /dev/null || break; sleep 0.2; done
   pkill -KILL -f "^$tree/target/debug/weft-" 2>/dev/null; sleep 0.5
   # An app from an image, or one started as down.sh read the list, outlives its container's state.
   for id in $(pgrep -f "^runc .*$WEFT_E2E/" 2>/dev/null); do kill "$id" 2>/dev/null; done
   # What runs on in the cgroups the walk made for its own servers: their apps, once their agents were killed.
-  for id in $(find /sys/fs/cgroup/*/walk-* -name cgroup.procs -exec cat {} + 2>/dev/null | sort -un); do kill -KILL "$id" 2>/dev/null; done
+  for id in $(find /sys/fs/cgroup/walk-* /sys/fs/cgroup/*/walk-* -name cgroup.procs -exec cat {} + 2>/dev/null | sort -un); do kill -KILL "$id" 2>/dev/null; done
   # The network of each app still up when its agent went: pasta and the `sleep` that holds it name no folder, but began
   # in the walk's (pasta.sh). The first of a process namespace takes no other signal from outside.
   for id in $(pgrep -x pasta) $(pgrep -f '^sleep infinity$'); do grep -qzx "PWD=$WEFT_E2E\(/.*\)\?" "/proc/$id/environ" 2>/dev/null && kill -KILL "$id" 2>/dev/null; done
   for address in $PUBLIC; do ip address del "$address/32" dev lo 2>/dev/null; done
-  find /sys/fs/cgroup/*/walk-* -depth -type d -exec rmdir {} + 2>/dev/null
+  find /sys/fs/cgroup/walk-* /sys/fs/cgroup/*/walk-* -depth -type d -exec rmdir {} + 2>/dev/null
   # Out of the way at once, then removed: hundreds of thousands of small files, which take a busy disk minutes.
   local gone; gone=$(mktemp -d "$WEFT_E2E.gone.XXXXXX")
   mv "$WEFT_E2E" /tmp/weft-e2e-pg "$gone/" 2>/dev/null
@@ -65,6 +67,9 @@ MOTO=${WALK_MOTO:-$HOME/.cache/weft-walk/moto}
 # each agent keeps its own, in the folder of the only one whose previews are looked at.
 KEPT=${WALK_IMAGES:-$HOME/.cache/weft-walk/images}
 chrome() { say "making Chrome's stand-in image"; sh "$TREE/tools/e2e/chrome-image.sh" "$KEPT" > /dev/null || echo "no screenshot image: previews' screenshots will say so"; }
+# That one is made of the cloud sandbox's own Chrome. A machine without it takes the image a server does.
+SHOOTS=(WEFT_SCREENSHOT_IMAGE=localhost/weft-try-cft:158)
+[ -d "$(sed -n 's/^CFT=//p' "$TREE/tools/e2e/chrome-image.sh")" ] || { SHOOTS=(); chrome() { :; }; }
 if grep -q image-builds "$TREE/tools/e2e/chrome-image.sh"; then
   [ -s "$KEPT/image-builds/base/store/overlay-images/images.json" ] || chrome
   # What most apps here start from, kept too: Docker Hub counts what an address asks of it, and refuses past a hundred
@@ -100,10 +105,10 @@ up() {
   # balancer would be, so a visitor's address can be given. Its router serves plain HTTP alone (one that also
   # serves HTTPS sends sign-in back over HTTPS whatever WEFT_ROUTER_SCHEME says): the `domains` area's own server has
   # HTTPS, with certificates over ACME.
-  WEFT_E2E_WEB_RISK=1 WEFT_E2E_MEMORY_MB=65536 WEFT_OPEN_SIGN_UP=1 \
+  env "${SHOOTS[@]}" WEFT_E2E_WEB_RISK=1 WEFT_E2E_MEMORY_MB=65536 WEFT_OPEN_SIGN_UP=1 \
     WEFT_STORAGE_PRIVATE_ENDPOINTS=1 WEFT_GITHUB_TOKEN=stand-in WEFT_TRUSTED_PROXIES=127.0.0.9/32 \
     WEFT_API_LIMIT=100000/60 WEFT_TEAM_API_LIMIT=100000/60 WEFT_SERVER_API_LIMIT=100000/60 \
-    WEFT_SCREENSHOT_IMAGE=localhost/weft-try-cft:158 "$TREE/tools/e2e/up.sh"
+    "$TREE/tools/e2e/up.sh"
 }
 # On a shared machine another program's outgoing connection may hold one of the stack's fixed ports for a moment.
 for try in 1 2 3 4; do

@@ -114,7 +114,7 @@ fn evens(policy: &ScalingPolicy, pool: &Pool, (from, to): (&PoolServer, &PoolSer
     apart(policy, from, to) && kept_by(policy, pool, (from, to), app).is_none()
 }
 
-/// What keeps an app from going to an emptier server (`crate::autoscale_stays` says it in words).
+/// What keeps an app from going to an emptier server (`crate::stays` says it in words).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum KeptBy {
     /// It is a spread, or a production with one there, or sets nothing aside: nothing a person would change.

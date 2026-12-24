@@ -77,7 +77,7 @@ where
         let Scaling::Even { from, to, project, environment } = decision else { return Ok(None) };
         let moving = self.moving();
         let seen = EvenSeen::of(&self.policy, pool, self.clock.now());
-        if moving.even(from, to, (project, *environment), &seen).await?.is_none() {
+        if moving.even(from, to, (project, *environment), &seen, &self.builds()).await?.is_none() {
             return Ok(None);
         }
         let app = moving.app(project, *environment).await?;

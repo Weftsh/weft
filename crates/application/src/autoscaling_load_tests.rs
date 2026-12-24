@@ -1,5 +1,6 @@
 //! The autoscaler reading the team's minutes (decision 0093): a busy server's app moves to a quiet one.
 
+use weft_domain::MoveCause;
 use weft_domain::{
     MinuteTotals, MovePhase, ProductionAlias, ProjectSlug, RepoRef, Revision, RevisionId, RevisionStatus,
 };
@@ -52,7 +53,7 @@ impl World {
             project: project.clone(),
             branch: "feature".to_owned(),
             environment: EnvTarget::Preview,
-            commit: None,
+            commit: Some("abc123".to_owned()),
             commit_message: None,
             status: RevisionStatus::Ready,
             failure: None,
@@ -192,7 +193,7 @@ fn a_move_off_a_busy_server_cancelled_leaves_it_as_it_was() {
     // srv_two stops calling in before it stages the build; srv_own goes on.
     world.clock.advance(Duration::from_secs(90));
     world.calls_in("srv_own", 2);
-    assert!(block_on(world.autoscaling().moving().step(false)).unwrap());
+    assert!(block_on(world.autoscaling().moving().step(false, &world.autoscaling().builds())).unwrap());
     let entry = block_on(world.activity.recent(&world.team, 1)).unwrap().remove(0);
     assert_eq!(entry.what, "stopped moving shop's production to srv_two: it stays on srv_own");
     assert_eq!(entry.why, "srv_two stopped calling in", "srv_own never stopped taking apps");

@@ -2,6 +2,7 @@
 //! (`FakeBuckets`): a test makes one, says what its policy refuses, and the control plane opens it by name.
 
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use weft_domain::{BucketPlace, StorageConnection, TeamId};
@@ -12,6 +13,14 @@ use crate::{MemoryStore, lock};
 #[derive(Debug, Default)]
 pub struct MemoryStorage {
     pub(crate) connections: Mutex<BTreeMap<TeamId, StorageConnection>>,
+    failing: AtomicBool,
+}
+
+impl MemoryStorage {
+    /// Whether no connection can be read from now on: as when Postgres goes away.
+    pub fn fail(&self, failing: bool) {
+        self.failing.store(failing, Ordering::Relaxed);
+    }
 }
 
 impl StorageStore for MemoryStorage {
@@ -21,6 +30,9 @@ impl StorageStore for MemoryStorage {
     }
 
     async fn connection(&self, team: &TeamId) -> Result<Option<StorageConnection>, StorageStoreError> {
+        if self.failing.load(Ordering::Relaxed) {
+            return Err(StorageStoreError::Unavailable("the connection was lost".to_owned()));
+        }
         Ok(lock(&self.connections).get(team).cloned())
     }
 

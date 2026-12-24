@@ -14,6 +14,7 @@ use crate::cloud::CloudKind;
 use crate::env::EnvTarget;
 use drain::{InTheWay, in_the_way};
 
+#[path = "autoscale_stays/drain.rs"]
 mod drain;
 
 /// The most reasons said: those that hold the most memory.

@@ -28,6 +28,8 @@ pub struct TestCa {
     found: Mutex<Vec<(String, String)>>,
     /// Whether it refuses wildcards, as Let's Encrypt does past five a week for the same names.
     no_wildcards: AtomicBool,
+    /// Whether it finds nobody at the address a host leads to, as when that is still at a server that stopped.
+    finds_nobody: AtomicBool,
 }
 
 impl std::fmt::Debug for TestCa {
@@ -54,6 +56,7 @@ impl TestCa {
             dns: None,
             found: Mutex::default(),
             no_wildcards: AtomicBool::new(false),
+            finds_nobody: AtomicBool::new(false),
         })
     }
 
@@ -71,6 +74,11 @@ impl TestCa {
     /// From now on, it refuses every wildcard, whatever DNS says.
     pub fn refuse_wildcards(&self) {
         self.no_wildcards.store(true, Ordering::SeqCst);
+    }
+
+    /// From now on, whether every HTTP-01 challenge is refused because nobody answers where the host leads.
+    pub fn find_nobody(&self, nobody: bool) {
+        self.finds_nobody.store(nobody, Ordering::SeqCst);
     }
 
     /// Every DNS-01 value it found, and the name it found it at, in order.
@@ -146,7 +154,7 @@ impl CertificateAuthority for TestCa {
         let token = format!("token-{}", self.orders.fetch_add(1, Ordering::Relaxed));
         let key_authorization = format!("{token}.test-thumbprint");
         http01.put(&token, &key_authorization);
-        let answered = http01.answer(&token);
+        let answered = http01.answer(&token).filter(|_| !self.finds_nobody.load(Ordering::SeqCst));
         http01.remove(&token);
         if answered.as_deref() != Some(key_authorization.as_str()) {
             let detail = "the challenge at /.well-known/acme-challenge/ was not answered".to_owned();

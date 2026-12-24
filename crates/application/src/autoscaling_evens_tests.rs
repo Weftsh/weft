@@ -241,7 +241,7 @@ fn says_the_hold_once_though_the_move_before_it_ends_after_it() {
             }
         }
         world.cooled_down();
-        block_on(world.autoscaling().moving().step(false)).unwrap();
+        block_on(world.autoscaling().moving().step(false, &world.autoscaling().builds())).unwrap();
     }
     let log = block_on(world.activity.recent_by(&world.team, AUTOSCALER, 50)).unwrap();
     let log: Vec<&str> = log.iter().rev().map(|e| e.what.as_str()).collect();
@@ -297,7 +297,13 @@ fn weighs_no_other_teams_servers_and_reads_nothing_more_where_no_two_are_far_apa
     // Another team's move on its way holds nothing of ours up.
     let theirs = Autoscaling { team: &theirs, ..world.autoscaling() };
     let t1 = ProjectId::parse("prj_t1").unwrap();
-    let moved = block_on(theirs.moving().relieve(&id("srv_t1"), &id("srv_t2"), &t1, EnvTarget::Production));
+    let moved = block_on(theirs.moving().relieve(
+        &id("srv_t1"),
+        &id("srv_t2"),
+        &t1,
+        EnvTarget::Production,
+        &theirs.builds(),
+    ));
     assert!(moved.unwrap().is_some());
     world.serving("a3", "srv_z", Some("c0ffee"));
     world.calling("srv_new", 1024);

@@ -34,6 +34,15 @@ while the app's names still point at the server it is leaving?
   placement itself still never changes a placement (`specs/tla/Placement.tla`). Changed 23 December 2026: the autoscaler
   also moves an app off a busy server (decision 0093) and from a full server to an emptier one, to even them out
   (decision 0246), and a failover starts a failed server's apps elsewhere (decision 0177).
+- **An app with its only build on its server.** Changed 23 December 2026 (`UnroutedMoves.tla`, `BooksWhatCanGo`). An app
+  deployed from a folder has no commit another server could build, so with no bucket the only build is where it was
+  made. A drain booked its move by room alone, and the server it was to go to waited 45 minutes for a build it could
+  never get. Now every booking asks first. A person's drain and the autoscaler's look at every app on the server before
+  they move any, and are refused as a whole, naming each such app and what to do; one that becomes such an app after the
+  drain began stops it at its turn, as an app that fits nowhere does; and the autoscaler moves none off a busy server or
+  to even two out. While whether the team has a bucket cannot be read, that is not taken for "none": a person's drain is
+  refused with that reason, one under way waits at such an app, and the next turn asks again. A move that is booked
+  already is not cancelled by this: an app with nothing routed yet is built by the server it moves to.
 - **How a move goes** (`specs/tla/Moves.tla`):
   1. **Booked.** The control plane books the move with a compare-and-set on the app's placement: still on the server
      it leaves, the target still active and with room. The booking counts against the target's memory at once, so
@@ -118,6 +127,40 @@ while the app's names still point at the server it is leaving?
   keeps the domain's certificate, and the target keeps it among its forwarders, for as long as the server is the
   team's or the domain the project's. The autoscaler counts such a forward as one of the server's apps, so it never
   destroys it; removing or destroying it by hand says the domain still pointed there, and the record to make.
+- **Visitors are led to the new server once it has the certificates.** Decided 23 December 2026
+  (`specs/tla/MovedCertificates.tla`), and built in parts: #605 to #608. The names, and the edge address (decision 0086),
+  led to the new server from the switch, or from the booking where that server held the address. It asks for its
+  certificates only once the app has arrived, so every visitor until then was refused at the TLS: seen on three
+  productions. A move now keeps since when visitors are led to its new server, `led_at`. It is written once, after the
+  switch, as soon as one of these is true:
+  - The new server says it has a certificate in force for each of the app's names that the old one says it has one for.
+  - The old server's agent has been quiet as long as a failover waits (decision 0177), a control plane's first minute not
+    counted, as every agent is quiet after an outage of its own.
+  - 24 hours have passed since the booking.
+
+  Until then both lead to the old server, which ends the TLS, and serves the app, holds the request or forwards it over
+  the channel between routers (decision 0167). It stops forwarding ten minutes after both `led_at` and the names' move. A
+  names pass records that move only for one that was led before the pass read where apps run. An authority's challenge
+  goes the way a visitor goes, and from the old server on to the new one, which answers it or says it cannot, and passes
+  on nothing the old server sent it, even while its own table is from before the switch.
+  - *Why the old server ends the TLS:* it has the certificate, and the channel needs none at the new one. So no private
+    key crosses between servers: each stays on the server that made it.
+  - *Why the new server does not ask before the switch:* the app may never come, as a move can be cancelled until then,
+    and an order refused for a name that leads elsewhere holds up the next one.
+  - *Why one word for the whole app:* the edge's table, the names and the end of the forwarding all go by it, and could
+    disagree about an app that was half led. The price is that one name whose certificate is late keeps the others at the
+    old server, where they are answered as before.
+  - *Why 24 hours:* the old server stays up, billed, and cannot be removed for as long as it leads. A day outlasts most
+    outages of the authority; a name it still refuses then needs a person. After it, visitors are led to the new server all
+    the same. The activity log says which name has no certificate there and what the authority answered, and that name's
+    visitors are refused until it has one.
+  - *Why a quiet old server is not asked whether its router still answers,* as a failover asks: that router may never have
+    read that the app was switched. It would hold every visitor and pass no challenge on, for up to the 24 hours. So a
+    server whose agent alone is cut off has its visitors led away too, and they may be refused until the new one has its
+    certificates, which it can then get by itself.
+  - *An agent from before decision 0210* says nothing of certificates. A move off its server lacks none, so it is led at
+    once and goes as it does today. A move onto its server is led after the 24 hours, and the old server answers until
+    then.
 - **A deploy during a move** builds where the app is placed when its build is claimed: on the leaving server before
   the hand-over, which the target then builds again from the same commit or takes from the bucket (decision 0036),
   and on the target after it.

@@ -24,7 +24,7 @@ nothing that can go there, what does Weft say, and where?
 - **Autoscaling that is not on** is said alone, whether or not an app could go. It names the account the autoscaler scales, the
   first that is not `off`, since turning on another changes nothing. With every account `off`, each at its limit names itself.
 - **The same words** are in `clouds.list`, in the reason of a hold in the activity log, and in its mail
-  (`weft_domain::autoscale_stays`).
+  (`weft_domain::stays`).
 - **`clouds.list` reads no metrics.** Pages ask for it often. It takes every server as quiet, so only the log says that a
   server's processors are at work. Where apps are is read for an account at its limit alone, in as many statements for fifty
   projects as for one.

@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use weft_contracts::TlsHostStatus;
 use weft_domain::Timestamp;
-use weft_domain::certificate_orders::{HELD_AT_MOST, Leads, Refused, due};
+use weft_domain::certificate_orders::{Edge, HELD_AT_MOST, Leads, Refused, due};
 
 use super::Certificates;
 use super::tls_keep::wildcard_over;
@@ -32,12 +32,37 @@ pub(crate) struct Looked {
     pub(crate) leads: Leads,
     pub(crate) resolved: Vec<IpAddr>,
     pub(crate) expected: BTreeSet<IpAddr>,
+    /// The server the table said the team's edge address is at, and whether the host leads to that address.
+    pub(crate) edge_server: Option<String>,
+    pub(crate) at_edge: bool,
 }
 
 impl Looked {
     /// A host DNS is not asked about: one whose certificate is in force, or any at an authority that takes any name.
     pub(crate) const fn here() -> Self {
-        Self { leads: Leads::Here, resolved: Vec::new(), expected: BTreeSet::new() }
+        Self {
+            leads: Leads::Here,
+            resolved: Vec::new(),
+            expected: BTreeSet::new(),
+            edge_server: None,
+            at_edge: false,
+        }
+    }
+
+    fn edge(&self) -> Edge<'_> {
+        Edge { server: self.edge_server.as_deref(), led_to: self.at_edge }
+    }
+
+    /// Whether DNS holds the host back.
+    fn is_elsewhere(&self) -> bool {
+        self.leads == Leads::Elsewhere && !self.at_edge
+    }
+
+    /// DNS may change what is due at any time; only a host known to lead here waits out its refusals, and not one at the
+    /// edge address, which its team may turn off.
+    fn look_again(&self, ask_at: Timestamp, now: Timestamp) -> Timestamp {
+        let known = self.leads == Leads::Here && !self.at_edge;
+        if known { ask_at } else { ask_at.min(now.plus(DNS_RETRY)) }
     }
 
     /// Why `host` is not asked for yet.
@@ -85,6 +110,8 @@ struct Waits {
     /// When it is next looked at; and when the authority is next asked, should DNS say what it said last.
     look_again: Timestamp,
     ask_at: Timestamp,
+    /// The server the edge address was said to be at when that was judged.
+    edge_server: Option<String>,
 }
 
 /// What the router remembers of each host it could not get a certificate for yet.
@@ -96,9 +123,15 @@ impl Pending {
         read(&mut self.0.lock().unwrap_or_else(PoisonError::into_inner))
     }
 
-    /// Whether `host` was looked at too short a while ago to look again.
-    pub(crate) fn rests(&self, host: &str, now: Timestamp) -> bool {
-        self.with(|hosts| hosts.get(host).is_some_and(|waits| now < waits.look_again))
+    /// Whether `host` was looked at too short a while ago to look again. It never was once the edge address is said to be
+    /// at another server, `edge_server`.
+    pub(crate) fn rests(&self, host: &str, edge_server: Option<&str>, now: Timestamp) -> bool {
+        self.with(|hosts| {
+            hosts.get(host).is_some_and(|waits| {
+                let moved = edge_server.is_some() && edge_server != waits.edge_server.as_deref();
+                now < waits.look_again && !moved
+            })
+        })
     }
 
     /// Judges `host`, whose certificate runs out at `certificate`, by where it leads.
@@ -113,40 +146,41 @@ impl Pending {
             let before = hosts.remove(host);
             let (refused, parked) = before.map_or((None, None), |waits| (waits.refused, waits.parked));
             let since = parked.map(|parked| parked.since);
-            let last = refused.as_ref().map(|(refused, _)| *refused);
-            let ask_at = due(certificate, last, since, looked.leads, now);
-            let parked = (looked.leads == Leads::Elsewhere).then(|| Parked {
+            let last = refused.as_ref().map(|(refused, _)| refused);
+            let ask_at = due(certificate, last, since, looked.leads, looked.edge(), now);
+            let parked = looked.is_elsewhere().then(|| Parked {
                 since: since.unwrap_or(now),
                 detail: looked.waiting(host),
                 observed: looked.resolved.clone(),
                 expected: looked.expected.iter().copied().collect(),
             });
             let why = parked.as_ref().map(|parked| parked.detail.clone());
-            let look_again = look_again(looked.leads, ask_at, now);
-            hosts.insert(host.to_owned(), Waits { refused, parked, look_again, ask_at });
+            let look_again = looked.look_again(ask_at, now);
+            let edge_server = looked.edge_server.clone();
+            hosts.insert(host.to_owned(), Waits { refused, parked, look_again, ask_at, edge_server });
             if ask_at <= now { Next::Ask } else { Next::Wait(why) }
         })
     }
 
-    /// The authority refused `host`, which led to `leads`, with `detail`: how long until it is asked again.
+    /// The authority refused `host`, as it was `looked` up, with `detail`: how long until it is asked again.
     pub(crate) fn refuse(
         &self,
         host: &str,
         certificate: Option<Timestamp>,
-        leads: Leads,
+        looked: &Looked,
         detail: String,
         now: Timestamp,
     ) -> Duration {
         self.with(|hosts| {
             let before = hosts.remove(host);
             let (refused, parked) = before.map_or((None, None), |waits| (waits.refused, waits.parked));
-            let refused = Refused::after(refused.map(|(refused, _)| refused), leads, now);
-            let ask_at = due(certificate, Some(refused), None, leads, now);
-            let look_again = look_again(leads, ask_at, now);
-            hosts.insert(
-                host.to_owned(),
-                Waits { refused: Some((refused, detail)), parked, look_again, ask_at },
-            );
+            let before = refused.as_ref().map(|(refused, _)| refused);
+            let refused = Refused::after(before, looked.leads, looked.edge(), now);
+            let ask_at = due(certificate, Some(&refused), None, looked.leads, looked.edge(), now);
+            let look_again = looked.look_again(ask_at, now);
+            let edge_server = looked.edge_server.clone();
+            let refused = Some((refused, detail));
+            hosts.insert(host.to_owned(), Waits { refused, parked, look_again, ask_at, edge_server });
             ask_at.since(now)
         })
     }
@@ -190,11 +224,6 @@ impl Pending {
             }
         })
     }
-}
-
-/// DNS may change what is due at any time; only a host known to lead here waits out its refusals.
-fn look_again(leads: Leads, ask_at: Timestamp, now: Timestamp) -> Timestamp {
-    if leads == Leads::Here { ask_at } else { ask_at.min(now.plus(DNS_RETRY)) }
 }
 
 impl Certificates {

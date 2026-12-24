@@ -7,7 +7,8 @@
 
 For the merger, once a pull request has review-pass and claim.py said "mine". It looks at everything again: labels,
 conflicts, CI, both verdicts and what came after them, migrations, and changes that need `Architecture: sound`. With
---act it waits up to about ten minutes for what is not finished.
+--act it waits up to about ten minutes for what is not finished. While that is CI alone it asks for nothing else, once
+a minute, and looks at everything again when CI has ended.
 
 It prints a line for each thing that stands in the way. The last line is the answer, the number and what to do next:
   yes      it may merge. Nothing was changed
@@ -58,6 +59,9 @@ CHECKS = re.compile(
     r"^(xtask/|\.unslop/|\.githooks/|architecture\.json$"
     r"|tools/(ci-wait|cla-check|factory-check|check-specs|pin-actions|program-pins)\.sh$)"
 )
+CI_RUNS = "CI is not finished"
+# Seconds. The pauses alone: with the calls it is about ten minutes, and a command may not run longer.
+PATIENCE, PAUSE, CI_PAUSE = 480, 20, 60
 PIPELINE = (".github/", "tools/factory/", "tools/factory-check", "xtask/src/factory_check")
 
 
@@ -293,7 +297,7 @@ def look(number, account):
     if state == "failed":
         seen.no("CI failed", "repair")
     elif state != "passed":
-        seen.no("CI is not finished")
+        seen.no(CI_RUNS)
     if every(f"{REPO}/issues?state=open&labels=stop-all"):
         seen.stopped = True
         seen.no("an open issue has the stop-all label")
@@ -369,11 +373,30 @@ def hand_on(number, sha, label, reasons):
     return True
 
 
+def after_ci(sha, left):
+    """The seconds left once the CI of `sha` has ended, or None when they ran out first.
+
+    How it ended is no answer: a push cancels it, and a label or stop-all may have come. Only a new look can tell."""
+    while left >= CI_PAUSE:
+        time.sleep(CI_PAUSE)
+        left -= CI_PAUSE
+        if ci(sha) != "waiting":
+            return left
+    return None
+
+
 def act(number, account):
     """The last look, and the answer."""
-    asked = None
-    for _ in range(24):
+    asked, seen, left = None, None, PATIENCE
+    while True:
         try:
+            if seen and seen.reasons == [CI_RUNS]:
+                left = after_ci(seen.sha, left)
+            elif seen:
+                time.sleep(PAUSE)
+                left = left - PAUSE if left > PAUSE else None
+            if left is None:
+                return seen, "wait"
             seen = look(number, account)
         except Failed as why:
             if asked:
@@ -397,8 +420,6 @@ def act(number, account):
             return seen, "repair"
         if seen.next:
             return seen, "handed" if hand_on(number, seen.sha, seen.next, seen.reasons) else "gone"
-        time.sleep(20)
-    return seen, "wait"
 
 
 NEXT = {

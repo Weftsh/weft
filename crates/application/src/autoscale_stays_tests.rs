@@ -66,7 +66,7 @@ fn empties(world: &World, server: &str) -> bool {
     let autoscaling = world.autoscaling();
     let moving = autoscaling.moving();
     for _ in 0..10 {
-        let Ok(drained) = block_on(moving.drain(server, "ops")) else { return false };
+        let Ok(drained) = block_on(moving.drain(server, "ops", &autoscaling.builds())) else { return false };
         let Some(booked) = drained.moving else { return drained.apps == 0 };
         for event in [MoveEvent::Stage, MoveEvent::Switch, MoveEvent::Start, MoveEvent::End] {
             let step = world.servers.advance(&booked.id, event, world.clock.now(), None);
@@ -116,6 +116,7 @@ fn names_no_drain_of_a_server_with_an_app_from_a_folder() {
                 production was deployed from a folder, so only srv_own has its build.";
     let said = world.said();
     assert_eq!(said[1..], [docs], "every app is pinned, so the rule names none");
+    assert!(!empties(&world, "srv_own"), "and the drain is refused");
     world.waiting_build_of(&world.team, "prj_waits", EnvTarget::Production);
     world.labelled("srv_own", "preview");
     block_on(world.servers.list(&world.team)).unwrap().iter().for_each(|s| {
@@ -168,7 +169,9 @@ fn says_what_each_app_that_was_asked_answered() {
     let goes = |from: &str, to: &str, events: &[MoveEvent]| {
         let autoscaling = world.autoscaling();
         let moving = autoscaling.moving();
-        let booked = block_on(moving.relieve(&id(from), &id(to), &shop, EnvTarget::Production)).unwrap();
+        let production = EnvTarget::Production;
+        let booked =
+            block_on(moving.relieve(&id(from), &id(to), &shop, production, &autoscaling.builds())).unwrap();
         assert_eq!(world.said(), Vec::<String>::new(), "a move is on its way");
         for event in events {
             let step = world.servers.advance(&booked.as_ref().unwrap().id, *event, world.clock.now(), None);

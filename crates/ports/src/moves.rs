@@ -13,8 +13,9 @@ use crate::ServerStoreError;
 ///
 /// - `book` records a booked move only if its app is placed on the server it leaves, no move of that app is in
 ///   flight, neither server takes part in a move in flight, its target stands active, is the move's team's and is
-///   labelled for the app (`Need::for_environment`) as its labels stand then, and no spread of the app runs on its
-///   target (`SpreadStore`). It says whether it did. A booking holds the target's room from then on
+///   labelled for the app (`Need::for_environment`) as its labels stand then, has room for the `memory_mb` the move
+///   holds beside what is taken there (as `ServerStore::place` counts it), and no spread of the app runs on its target
+///   (`SpreadStore`). It says whether it did. A booking holds the target's room from then on
 ///   (`weft_domain::moves::with_bookings`).
 /// - `book_even` books a move that evens two servers out (decision 0246, `specs/tla/Autoscaler.tla`): as `book`, and only
 ///   while the pool is as `seen` when it was decided, judged in the same step. No move of the team is under way, the

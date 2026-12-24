@@ -124,9 +124,10 @@ impl From<weft_application::MoveError> for Failure {
             MoveError::NotFound(_) => ErrorCode::NotFound,
             MoveError::Removed(_)
             | MoveError::FitsNowhere { .. }
+            | MoveError::OnlyBuildsHere { .. }
             | MoveError::Arriving { .. }
             | MoveError::Pinned { .. } => ErrorCode::Conflict,
-            MoveError::Unavailable(_) => ErrorCode::Unavailable,
+            MoveError::BucketUnread | MoveError::Unavailable(_) => ErrorCode::Unavailable,
         };
         Self::new(code, error.to_string())
     }

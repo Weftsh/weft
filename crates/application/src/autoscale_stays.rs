@@ -1,15 +1,14 @@
 //! Why a team's apps stay where they are while its account is at the limit (decision 0254): the sentences are
-//! `weft_domain::autoscale_stays`'s, and this reads what they are about, for the list of accounts and for the reason of a
+//! `weft_domain::stays`'s, and this reads what they are about, for the list of accounts and for the reason of a
 //! hold in the activity log.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use weft_domain::autoscale_even::evening_out;
 use weft_domain::autoscale_load::PassedOver;
-use weft_domain::autoscale_stays::stays;
 use weft_domain::{
     CloudAccount, CloudKind, CloudServer, EnvTarget, Headroom, HoldReason, Pool, PoolServer, Project,
-    ProjectId, Scaling, ScalingMode, explain,
+    ProjectId, Scaling, ScalingMode, explain, stays,
 };
 use weft_ports::{
     ActivityStore, AlertStore, Clock, CloudStore, DeploymentStore, DomainStore, EdgeStore, Ids, JobQueue,
@@ -116,7 +115,7 @@ where
         let now = self.clock.now();
         let ids = projects_on(pool.servers.iter());
         let moves = self.servers.last_moves(&ids).await?;
-        let builds = self.builds(&ids).await?;
+        let builds = self.served(&ids).await?;
         while let Some(Scaling::Even { project, environment, .. }) = evening_out(&self.policy, pool) {
             let last = moves.iter().find(|m| m.project == project && m.environment == environment);
             let why = last.and_then(|last| rests(last, &self.policy, now));
@@ -134,12 +133,12 @@ where
         if ids.is_empty() {
             return Ok(());
         }
-        let builds = self.builds(&ids).await?;
+        let builds = self.served(&ids).await?;
         pass_over_folders(pool, &builds);
         Ok(())
     }
 
-    async fn builds(&self, ids: &[ProjectId]) -> Result<Builds, AutoscaleError> {
+    async fn served(&self, ids: &[ProjectId]) -> Result<Builds, AutoscaleError> {
         let routed = self.deployments.routed(ids).await?;
         Ok(Builds { routed, standing: self.deployments.standing(ids).await? })
     }

@@ -46,7 +46,8 @@ fn labelled_meanwhile<'a>(
 fn a_drain_books_nothing_onto_a_server_labelled_otherwise_meanwhile_and_chooses_again() {
     let world = pool();
     let ids = LabelledMeanwhile(&world);
-    let drained = block_on(labelled_meanwhile(&world, &ids).drain("srv_1", "octocat")).unwrap();
+    let drained =
+        block_on(labelled_meanwhile(&world, &ids).drain("srv_1", "octocat", &world.builds())).unwrap();
     assert_eq!(
         (drained.apps, drained.moving),
         (2, None),
@@ -65,7 +66,7 @@ fn a_relief_books_nothing_onto_a_server_labelled_otherwise_meanwhile() {
     let (ids, docs) = (LabelledMeanwhile(&world), ProjectId::parse("docs").unwrap());
     let (from, to) = (server("srv_1"), server("srv_2"));
     let moving = labelled_meanwhile(&world, &ids);
-    let booked = block_on(moving.relieve(&from, &to, &docs, EnvTarget::Production)).unwrap();
+    let booked = block_on(moving.relieve(&from, &to, &docs, EnvTarget::Production, &world.builds())).unwrap();
     assert_eq!(booked, None);
     assert!(block_on(world.servers.moving()).unwrap().is_empty());
 }
