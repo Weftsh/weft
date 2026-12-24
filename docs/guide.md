@@ -707,13 +707,13 @@ for fewer days makes room sooner. One more is refused, saying from when the next
 beside Share links on the project's Access tab lists the same links, revokes one once its id is typed, and makes new
 ones.
 
-A preview you no longer need goes with `weft previews remove shop feature/login` (MCP `remove_preview`): within seconds
-its address answers 404 and its server runs nothing of it, frozen or not. Its deployments stay in `weft deployments list
-shop`, as removed and by whom, with their build logs, and the comment on its pull request says that it was removed. What
-production serves or can be rolled back to is never touched; the command names each such deployment. The project's
-production branch has no preview to remove. Whoever may deploy the branch may remove its preview, an agent token that
-reaches the project's previews too, and the next push or deploy of the branch brings it back at the same address
-(decision 0258).
+A preview you no longer need goes with `weft previews remove shop feature/login` (MCP `remove_preview`), or "Remove
+preview" on its row of the project's Deployments tab: within seconds its address answers 404 and its server runs nothing
+of it, frozen or not. Its deployments stay in `weft deployments list shop`, as removed and by whom, with their build
+logs, and the comment on its pull request says that it was removed. What production serves or can be rolled back to is
+never touched; the command names each such deployment. The project's production branch has no preview to remove. Whoever
+may deploy the branch may remove its preview, an agent token that reaches the project's previews too, and the next push
+or deploy of the branch brings it back at the same address (decision 0258).
 
 The app is told who opened it (decision 0059). A request the router let in by GitHub sign-in reaches the app with
 `x-weft-identity`, a JWT naming the person (`login`, `sub` `github:<login>`) for that host for a minute, signed with
