@@ -217,3 +217,20 @@ fn the_plan_gets_the_history_of_a_branch_that_merged_the_newest_main() {
     assert_eq!(clone.git(&["log", "--format=%s", "HEAD^1..HEAD^2"]), "Merge main\nOne of b");
     assert_eq!(clone.git(&["diff", "--name-only", "HEAD^1", "HEAD"]), "specs/features/b.feature");
 }
+
+/// `mac.yml` takes the Caddy that ci.yml names: with a second job that named it too, its step wrote two lines where GitHub
+/// takes one, and the Mac's run stopped there.
+#[test]
+fn the_mac_reads_one_caddy_from_cis_workflow() {
+    let mac = std::fs::read_to_string(root().join(".github/workflows/mac.yml")).unwrap();
+    let jobs = jobs(&mac);
+    let mut steps = jobs.iter().flat_map(|job| &job.steps).filter_map(|step| step.run.as_deref());
+    let step = steps.find(|run| run.contains("ci.yml")).unwrap();
+    let env = std::env::temp_dir().join(format!("weft-xtask-mac-caddy-{}", std::process::id()));
+    let mut command = Command::new("bash");
+    command.args(["-eo", "pipefail", "-c", step]).current_dir(root()).env("GITHUB_ENV", &env);
+    assert!(command.output().unwrap().status.success());
+    let said = std::fs::read_to_string(&env).unwrap();
+    std::fs::remove_file(&env).unwrap();
+    assert!(said.starts_with("CADDY=2") && said.lines().count() == 1, "{said:?}");
+}
