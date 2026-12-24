@@ -2,13 +2,14 @@
 //! now, as the zone of Weft's own names is (decision 0050), and never stored.
 
 use std::collections::BTreeSet;
+use std::slice::from_ref;
 
 // `core::net` holds addresses alone, no sockets.
 use core::net::IpAddr;
 
 use weft_domain::{
-    CustomDomain, DnsRecord, EnvTarget, Production, Project, Timestamp, points_by_address, production_host,
-    records_for,
+    CustomDomain, DnsRecord, EnvTarget, Move, Placement, Production, Project, ProjectId, ServerRecord,
+    TeamId, Timestamp, points_by_address, production_host, records_for,
 };
 use weft_ports::{DeploymentStore, EdgeStore, MoveStore, ServerStore};
 
@@ -51,11 +52,13 @@ impl<D: DeploymentStore, S: ServerStore + MoveStore + EdgeStore> DomainRecords<'
         project: &Project,
         now: Timestamp,
     ) -> Result<(String, BTreeSet<IpAddr>), DomainsError> {
-        let reached = self.production_reached_at(project, now).await?;
-        Ok((
-            production_host(&project.name, &weft_domain::project_scope(&project.id), self.platform_domain),
-            reached,
-        ))
+        let reached = self.reached(&project.team, from_ref(&project.id)).await?.production(&project.id, now);
+        Ok((self.host(project), reached))
+    }
+
+    /// Production's own name.
+    pub fn host(&self, project: &Project) -> String {
+        production_host(&project.name, &weft_domain::project_scope(&project.id), self.platform_domain)
     }
 
     /// Production's own name, whether Weft publishes it, and the addresses production is reached at: where a custom
@@ -78,8 +81,7 @@ impl<D: DeploymentStore, S: ServerStore + MoveStore + EdgeStore> DomainRecords<'
         domains: Vec<CustomDomain>,
         to: Option<IpAddr>,
     ) -> Vec<(CustomDomain, Vec<DnsRecord>)> {
-        let host =
-            production_host(&project.name, &weft_domain::project_scope(&project.id), self.platform_domain);
+        let host = self.host(project);
         let reached: BTreeSet<IpAddr> = to.into_iter().collect();
         let production = Production { host: &host, published: self.published, addresses: &reached };
         domains
@@ -92,39 +94,69 @@ impl<D: DeploymentStore, S: ServerStore + MoveStore + EdgeStore> DomainRecords<'
             .collect()
     }
 
-    /// The addresses production is reached at: its server's, once it is placed on one, or that of the server it is
-    /// booked to move to, from the booking (decision 0071); live and placed nowhere, those of the team's online
-    /// servers, as the zone points its name; otherwise none. While the team's edge mode is on, its edge address alone,
-    /// wherever production runs or before it runs anywhere (decision 0086).
-    async fn production_reached_at(
-        &self,
-        project: &Project,
-        now: Timestamp,
-    ) -> Result<BTreeSet<IpAddr>, DomainsError> {
+    /// Where the productions of `projects`, each one of `team`'s, are reached now, read once for all of them.
+    pub async fn reached(&self, team: &TeamId, projects: &[ProjectId]) -> Result<Reached, DomainsError> {
         let unavailable = |e: &dyn std::fmt::Display| DomainsError::Unavailable(e.to_string());
-        // The edge address never moves, so a domain may point at it before production runs anywhere.
-        if let Some(edge) =
-            self.servers.edge(&project.team).await.map_err(|e| unavailable(&e))?.filter(|e| e.on())
-        {
-            return Ok(BTreeSet::from([edge.address]));
+        let edge = self.servers.edge(team).await.map_err(|e| unavailable(&e))?;
+        if let Some(edge) = edge.filter(|e| e.on()) {
+            return Ok(Reached { edge: Some(edge.address), ..Reached::default() });
         }
-        let placements = self.servers.placements().await.map_err(|e| unavailable(&e))?;
-        let placed =
-            placements.iter().any(|p| p.project == project.id && p.environment == EnvTarget::Production);
-        let live =
-            self.deployments.alias(&project.id).await.map_err(|e| unavailable(&e))?.current().is_some();
-        if !placed && !live {
-            return Ok(BTreeSet::new());
+        let placements = self.servers.placements_of(projects).await.map_err(|e| unavailable(&e))?;
+        // Whether a production is live matters only where it is placed nowhere.
+        let nowhere: Vec<ProjectId> =
+            projects.iter().filter(|project| !is_placed(&placements, project)).cloned().collect();
+        let mut live = BTreeSet::new();
+        if !nowhere.is_empty() {
+            let stands = self.deployments.standing(&nowhere).await.map_err(|e| unavailable(&e))?;
+            let serving = nowhere.iter().zip(stands).filter(|(_, stands)| stands.production.is_some());
+            live.extend(serving.map(|(project, _)| project.clone()));
+            if nowhere.len() == projects.len() && live.is_empty() {
+                return Ok(Reached::default());
+            }
         }
-        let team = self.servers.list(&project.team).await.map_err(|e| unavailable(&e))?;
-        let moving = self.servers.moving().await.map_err(|e| unavailable(&e))?;
-        let booked = moving.iter().find(|m| {
-            m.project == project.id && m.environment == EnvTarget::Production && m.phase.holds_room()
+        let servers = self.servers.list(team).await.map_err(|e| unavailable(&e))?;
+        let moving = self.servers.moving_in(team).await.map_err(|e| unavailable(&e))?;
+        Ok(Reached { edge: None, placements, live, servers, moving })
+    }
+}
+
+fn is_placed(placements: &[Placement], project: &ProjectId) -> bool {
+    placements.iter().any(|p| &p.project == project && p.environment == EnvTarget::Production)
+}
+
+/// What the addresses a team's productions are reached at are worked out from.
+#[derive(Debug, Default)]
+pub struct Reached {
+    /// The team's edge address, while its edge mode is on.
+    edge: Option<IpAddr>,
+    placements: Vec<Placement>,
+    /// Those of the projects asked about that are live though placed nowhere.
+    live: BTreeSet<ProjectId>,
+    servers: Vec<ServerRecord>,
+    moving: Vec<Move>,
+}
+
+impl Reached {
+    /// The addresses `project`'s production is reached at: its server's, once it is placed on one, or that of the server
+    /// it is booked to move to, from the booking (decision 0071); live and placed nowhere, those of the team's online
+    /// servers, as the zone points its name; otherwise none. While the team's edge mode is on, its edge address alone,
+    /// wherever production runs or before it runs anywhere (decision 0086): that never moves, so a domain may point at it
+    /// before then.
+    pub fn production(&self, project: &ProjectId, now: Timestamp) -> BTreeSet<IpAddr> {
+        if let Some(edge) = self.edge {
+            return BTreeSet::from([edge]);
+        }
+        if !is_placed(&self.placements, project) && !self.live.contains(project) {
+            return BTreeSet::new();
+        }
+        let booked = self.moving.iter().find(|m| {
+            &m.project == project && m.environment == EnvTarget::Production && m.phase.holds_room()
         });
-        if let Some(to) = booked.and_then(|m| team.iter().find(|r| r.id == m.to)).and_then(|r| r.address) {
-            return Ok(BTreeSet::from([to]));
-        }
-        Ok(addresses(&team, &placements, &project.id, EnvTarget::Production, now))
+        let to = booked.and_then(|m| self.servers.iter().find(|r| r.id == m.to)).and_then(|r| r.address);
+        to.map_or_else(
+            || addresses(&self.servers, &self.placements, project, EnvTarget::Production, now),
+            |to| BTreeSet::from([to]),
+        )
     }
 }
 

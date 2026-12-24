@@ -130,15 +130,15 @@ async fn admitted<S: Stores>(
         Ok(InstallAdmission::Accepted) => None,
         Ok(InstallAdmission::Retired) => Some(removed(server)),
         Ok(InstallAdmission::Spent) => {
-            eprintln!(
-                "server keys: {server} of {team} called with an install key its own key has replaced, refused"
-            );
+            tracing::warn!(%server, %team, "called with an install key its own key has replaced, refused");
             Some(spent(server))
         }
         Ok(InstallAdmission::Taken) => {
-            eprintln!(
-                "server keys: {server} of {team} called with an install key another agent's key pair took first, \
-                 refused: someone else may hold a copy of the install. Install the server again"
+            tracing::warn!(
+                %server,
+                %team,
+                "called with an install key another agent's key pair took first, refused: someone else may hold a copy \
+                 of the install. Install the server again"
             );
             Some(taken(server))
         }
@@ -150,7 +150,7 @@ async fn admitted<S: Stores>(
 /// or the agent of an install since replaced.
 fn not_its_agent(server: &ServerId, team: &TeamId, refused: OwnAdmission) -> Response {
     let how = if refused == OwnAdmission::Unsigned { "unsigned" } else { "signed with another key pair" };
-    eprintln!("server keys: {server} of {team} called with its own key {how}, refused");
+    tracing::warn!(%server, %team, how, "called with the server's own key but not by its agent, refused");
     Failure::new(
         ErrorCode::Unauthorized,
         format!(
@@ -163,9 +163,10 @@ fn not_its_agent(server: &ServerId, team: &TeamId, refused: OwnAdmission) -> Res
 
 /// An install key on a call that is not signed: it works only for the agent whose key pair it binds.
 fn unsigned_install(server: &ServerId, team: &TeamId) -> Response {
-    eprintln!(
-        "server keys: {server} of {team} called with an install key unsigned, refused: its agent is older than the \
-         control plane"
+    tracing::warn!(
+        %server,
+        %team,
+        "called with an install key unsigned, refused: its agent is older than the control plane"
     );
     Failure::new(
         ErrorCode::Unauthorized,

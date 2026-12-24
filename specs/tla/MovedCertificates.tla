@@ -27,6 +27,13 @@
 (* the same: that table may be from before the switch, and then Old would  *)
 (* hold every visitor and answer no challenge.                             *)
 (*                                                                         *)
+(* The control plane knows Old's certificate by Old's word alone, which    *)
+(* names no host of an app that Old is handing over: its router holds that *)
+(* app's requests. So the last word heard at the switch says nothing of    *)
+(* the app, though Old has its certificate, until Old has read the switch  *)
+(* and said so. A word that names nothing leads no move until Old has had  *)
+(* the time for that.                                                      *)
+(*                                                                         *)
 (* A visitor's connection takes no steps of its own: the claims say of     *)
 (* every state where one that comes now ends up. The 24 hours may pass at  *)
 (* any moment after the switch, or never: each claim says which it takes.  *)
@@ -38,6 +45,7 @@
 (* quiet Old leads nothing on. "endless": there are no 24 hours. "reread": *)
 (* a names pass records by a lead it reads after it has published.         *)
 (* "bounced": New passes a challenge it cannot answer back to Old.         *)
+(* "unnamed": a word of Old's that names nothing leads the move at once.   *)
 (*                                                                         *)
 (* Left out: the steps before the switch, a cancelled move, New's start    *)
 (* and its death (`Moves.tla`); the times between refused orders           *)
@@ -47,8 +55,8 @@
 (* (`Names.tla`); wildcards; renewals; a holder cut off from the control   *)
 (* plane for longer than ten minutes; a custom domain on Old's own         *)
 (* address, which Old forwards for good; routers with no channel between   *)
-(* them; and an Old that says nothing of a certificate, whose move is led  *)
-(* at its switch.                                                          *)
+(* them; and an Old that never says anything of a certificate, whose move  *)
+(* is led a minute after its switch.                                       *)
 (***************************************************************************)
 EXTENDS Naturals
 
@@ -64,6 +72,7 @@ VARIABLES
     table,      \* the stage each server's router last read
     old,        \* Old: "calls", "cut" (its router alone works), "back" (calls again), "dead"
     day,        \* 24 hours have passed since the booking
+    named,      \* Old's last word names its certificate for the app
     names,      \* without an edge, the server Weft's names give
     seen,       \* and those a resolver may still give
     pass,       \* a names pass: "idle", "read", "published"
@@ -76,7 +85,7 @@ VARIABLES
     from,       \* the server that passed it there, or None
     sent        \* how often each server was passed it by another
 
-move == <<stage, day>>
+move == <<stage, day, named>>
 zone == <<names, seen, pass, knew, moved>>
 order == <<cert, ordering, willing>>
 challenge == <<asked, from, sent>>
@@ -101,7 +110,7 @@ EndsAt(door) == IF edge = None THEN door ELSE HolderLeads(door)
 
 Init ==
     /\ edge \in Holders /\ stage = "none" /\ table = [s \in Servers |-> "none"]
-    /\ old = "calls" /\ day = FALSE
+    /\ old = "calls" /\ day = FALSE /\ named = TRUE
     /\ names = Old /\ seen = {Old} /\ pass = "idle" /\ knew = "none" /\ moved = FALSE
     /\ cert = FALSE /\ ordering = FALSE /\ willing \in BOOLEAN
     /\ asked = None /\ from = None /\ sent = [s \in Servers |-> 0]
@@ -110,25 +119,31 @@ Init ==
 
 Book ==
     /\ stage = "none" /\ stage' = "booked"
-    /\ UNCHANGED <<edge, day, table, old, zone, order, challenge>>
+    /\ UNCHANGED <<edge, day, named, table, old, zone, order, challenge>>
 
 \* New has staged the build and Old has stopped the app, each by a table that has the move.
 Switch ==
     /\ stage = "booked" /\ table[Old] = "booked" /\ table[New] = "booked"
     /\ stage' = "switched"
-    /\ UNCHANGED <<edge, day, table, old, zone, order, challenge>>
+    /\ UNCHANGED <<edge, day, named, table, old, zone, order, challenge>>
 
 Lead ==
     /\ stage = "switched"
-    /\ \/ cert
+    /\ \/ cert /\ named
+       \/ ~named /\ Mode = "unnamed"
        \/ ~Hears(Old) /\ Mode # "quiet"
        \/ day /\ Mode # "endless"
     /\ stage' = "led"
-    /\ UNCHANGED <<edge, day, table, old, zone, order, challenge>>
+    /\ UNCHANGED <<edge, day, named, table, old, zone, order, challenge>>
 
 DayOver ==
     /\ stage \in {"switched", "led"} /\ ~day /\ day' = TRUE
-    /\ UNCHANGED <<edge, stage, table, old, zone, order, challenge>>
+    /\ UNCHANGED <<edge, stage, named, table, old, zone, order, challenge>>
+
+\* Old's agent says what its router has: nothing of the app while its table has it leaving.
+Says ==
+    /\ Hears(Old) /\ named # (table[Old] # "booked") /\ named' = ~named
+    /\ UNCHANGED <<edge, stage, day, table, old, zone, order, challenge>>
 
 \* Ten minutes after the lead and the names' move.
 End ==
@@ -136,7 +151,7 @@ End ==
     /\ moved /\ (edge = None => seen = {names})
     /\ \A s \in {Old, New, edge} \ {None} : Hears(s) => table[s] = stage
     /\ stage' = "done"
-    /\ UNCHANGED <<edge, day, table, old, zone, order, challenge>>
+    /\ UNCHANGED <<edge, day, named, table, old, zone, order, challenge>>
 
 (* ------------------------------ the servers ------------------------------ *)
 
@@ -219,14 +234,14 @@ Settle ==
     /\ UNCHANGED <<edge, move, table, old, zone, willing>>
 
 Next ==
-    \/ Book \/ Switch \/ Lead \/ DayOver \/ End
+    \/ Book \/ Switch \/ Lead \/ DayOver \/ Says \/ End
     \/ \E s \in Servers : Read(s)
     \/ \E how \in {"cut", "back", "dead"} : Falls(how)
     \/ PassReads \/ Publish \/ Record \/ Forget
     \/ Order \/ Relents \/ Ask \/ PassOn \/ Settle
 
 Fairness ==
-    /\ WF_vars(Switch) /\ WF_vars(Lead) /\ WF_vars(End) /\ \A s \in Servers : WF_vars(Read(s))
+    /\ WF_vars(Switch) /\ WF_vars(Lead) /\ WF_vars(Says) /\ WF_vars(End) /\ \A s \in Servers : WF_vars(Read(s))
     /\ WF_vars(PassReads) /\ WF_vars(Publish) /\ WF_vars(Record) /\ WF_vars(Forget)
     /\ WF_vars(Order) /\ WF_vars(Ask) /\ WF_vars(PassOn) /\ WF_vars(Settle)
 
@@ -238,7 +253,7 @@ TypeOK ==
     /\ edge \in Servers \cup {None} /\ stage \in Stages /\ table \in [Servers -> Stages]
     /\ old \in {"calls", "cut", "back", "dead"} /\ names \in {Old, New} /\ seen \subseteq {Old, New}
     /\ pass \in {"idle", "read", "published"} /\ knew \in Stages
-    /\ {day, moved, cert, ordering, willing} \subseteq BOOLEAN
+    /\ {day, named, moved, cert, ordering, willing} \subseteq BOOLEAN
     /\ {asked, from} \subseteq Servers \cup {None} /\ sent \in [Servers -> 0..2]
 
 \* While Old's agent has never gone quiet and the 24 hours are not over, a visitor's TLS ends where there is a

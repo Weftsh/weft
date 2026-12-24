@@ -114,7 +114,10 @@ async fn start<S: Stores>(
     // through GitHub again, which says afresh who they are and which organisations they are in, and skipping that
     // would send it back and forth.
     let signed_in = super::cli_login::session(&state, &headers).await.unwrap_or_else(|error| {
-        eprintln!("a sign-in goes through GitHub: whether the browser is signed in was not read: {error}");
+        tracing::warn!(
+            %error,
+            "a sign-in goes through GitHub: whether the browser is signed in was not read"
+        );
         None
     });
     if let Some(session) = signed_in.filter(|session| session.fresh(state.clock.now()))
@@ -200,10 +203,10 @@ async fn callback<S: Stores>(
         Err(error) => return unavailable("Sign-in failed", &error),
     };
     // A refresh (decision 0072), or signing in again: the new session takes the old one's place, which ends.
-    if let Some(old) = cookies::read(&headers, SESSION, &state.public_url)
-        && let Err(error) = state.accounts().sign_out(old).await
-    {
-        eprintln!("signing {} in again: their previous session was not ended: {error}", user.login);
+    if let Some(old) = cookies::read(&headers, SESSION, &state.public_url) {
+        state.accounts().sign_out(old).await.unwrap_or_else(|error| {
+            tracing::error!(login = %user.login, %error, "signed in again, and the previous session was not ended");
+        });
     }
     let new_team = on_no_team_yet(&state, &user).await;
     let on = state.accounts().team_of(&user).await;
@@ -211,11 +214,11 @@ async fn callback<S: Stores>(
     if let Ok(Some(Membership { team, .. })) = &on {
         // Mint a personal code on every sign-in that has a team; attribute a new open-signup team when `ref` names one
         // (decision 0197). Errors here never block sign-in.
-        if let Err(error) =
-            attribute_signup(&state, &user.login, team, new_team, from.get("ref").map(String::as_str)).await
-        {
-            eprintln!("referral attribution for {}: {error}", user.login);
-        }
+        attribute_signup(&state, &user.login, team, new_team, from.get("ref").map(String::as_str))
+            .await
+            .unwrap_or_else(|error| {
+                tracing::warn!(login = %user.login, %error, "a sign-in's referral was not looked at to the end");
+            });
         signed_in_event(&state, team, from);
     }
     let next = landing(&next, &on);
@@ -266,9 +269,10 @@ async fn on_no_team_yet<S: Stores>(state: &AppState<S>, user: &GitHubUser) -> bo
     match state.accounts().memberships(&user.account()).await {
         Ok(on) => on.is_empty(),
         Err(error) => {
-            eprintln!(
-                "signing {} in: not counted as referred, their teams were not read: {error}",
-                user.login
+            tracing::warn!(
+                login = %user.login,
+                %error,
+                "a sign-in is not counted as referred: the teams of who signed in were not read"
             );
             false
         }

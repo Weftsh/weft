@@ -209,10 +209,10 @@ pub(super) async fn ended<S: Stores>(
 ) {
     let bucket = match state.storage(team).open(&state.buckets).await {
         Ok(bucket) => bucket,
-        Err(error) => return eprintln!("uploads: {revision}'s folder is left for the sweep: {error}"),
+        Err(error) => return tracing::warn!(%revision, %error, "an uploaded folder is left for the sweep"),
     };
     if let Err(error) = state.uploads().ended(project, revision, bucket.as_ref()).await {
-        eprintln!("uploads: {revision}'s folder is left for the sweep: {error}");
+        tracing::warn!(%revision, %error, "an uploaded folder is left for the sweep");
     }
 }
 

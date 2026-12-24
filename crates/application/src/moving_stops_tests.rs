@@ -49,6 +49,7 @@ fn the_autoscalers_drain_stops_at_a_production_a_custom_domain_pins_and_a_person
     {
         assert!(world.report(from, &booked.id, step));
     }
+    assert!(world.lead(LedBy::Anything));
     assert!(block_on(world.servers.names_moved(&booked.id, world.clock.now())).unwrap());
     // No step ran in docs's forwarding window (the control plane was down, say): the step that ends it books next.
     world.clock.advance(Duration::from_secs(11 * 60));

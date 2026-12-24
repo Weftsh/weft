@@ -1,0 +1,165 @@
+//! When a moving app's visitors are led to its new server (decision 0071, `specs/tla/MovedCertificates.tla`): once that
+//! server says it has a certificate for each of the app's names that the old one says it has one for. A server's word
+//! leads it there and then, and the moves loop at its next turn. The loop also leads one whose old server is quiet or
+//! says nothing of certificates, and one booked a day ago whatever is lacking, which the activity log then says.
+//!
+//! The old server's word is not taken for "no certificate" while it may be from before the switch: its router names no
+//! host of an app it is handing over.
+//!
+//! `MoveStore::lead` writes it once, so of two control planes one leads the move, and that one says so.
+
+use std::time::Duration;
+
+use weft_domain::{
+    Activity, EnvTarget, Move, OurDomains, Project, ServerApps, ServerId, ServerTls, TeamId, Timestamp,
+    app_names, moves::LEAD_DEADLINE, moves::led::lacking,
+};
+use weft_ports::{
+    ActivityStore, Clock, DeploymentStore, DomainStore, MoveStore, ProjectStore, ServerStoreError,
+};
+
+use crate::moving::MoveError;
+
+/// How long after a move's last step a word may still say how things were before it. The old server's agent hears of the
+/// step at its next call, twenty seconds later at the most, and its router says what it has every second.
+const WORD_SETTLES: Duration = Duration::from_secs(60);
+
+#[derive(Debug)]
+pub struct MovesLed<'a, S: ?Sized, P: ?Sized, R: ?Sized, D: ?Sized, A: ?Sized, C: ?Sized> {
+    /// The team whose moves these are (decision 0041).
+    pub team: &'a TeamId,
+    pub servers: &'a S,
+    pub projects: &'a P,
+    pub deployments: &'a R,
+    pub domains: &'a D,
+    pub activity: &'a A,
+    pub ours: OurDomains<'a>,
+    pub clock: &'a C,
+}
+
+/// What a move may be led by.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LedBy {
+    /// The two servers' words on their certificates alone: on a server's word, and in a control plane's first minute,
+    /// as every agent is quiet after an outage of its own (`failover::FAILOVER_GRACE`).
+    Certificates,
+    /// The old server's silence and the time as well.
+    Anything,
+}
+
+impl<S, P, R, D, A, C> MovesLed<'_, S, P, R, D, A, C>
+where
+    S: MoveStore + ?Sized,
+    P: ProjectStore + ?Sized,
+    R: DeploymentStore + ?Sized,
+    D: DomainStore + ?Sized,
+    A: ActivityStore + ?Sized,
+    C: Clock + ?Sized,
+{
+    /// The team's moves that have switched and are not led, those onto `onto` alone where it is given. One read.
+    pub async fn waiting(&self, onto: Option<&ServerId>) -> Result<Vec<Move>, ServerStoreError> {
+        let mut moves = self.servers.moving_in(self.team).await?;
+        moves.retain(|m| m.waits_to_be_led() && onto.is_none_or(|server| &m.to == server));
+        Ok(moves)
+    }
+
+    /// Leads each of `waiting` that `by` allows, and says whether it led any. `words` are what the team's servers say
+    /// now: none of a server whose agent has been quiet as long as a failover waits (`failover::cutoff`), or has not
+    /// said a word for three minutes.
+    pub async fn lead(&self, waiting: &[Move], words: &[ServerApps], by: LedBy) -> Result<bool, MoveError> {
+        let projects = self.projects.list(self.team).await?;
+        let mut led = false;
+        for moving in waiting {
+            let project = projects.iter().find(|p| p.id == moving.project);
+            let names = match project {
+                Some(project) => self.names(project, moving.environment).await?,
+                None => Vec::new(),
+            };
+            let now = self.clock.now();
+            let Some(without) = leads(moving, &names, words, by, now) else { continue };
+            if !self.servers.lead(&moving.id, now).await? {
+                continue;
+            }
+            led = true;
+            if let Some(project) = project.filter(|_| !without.is_empty()) {
+                self.activity.record(led_without(project, moving, &without, words, now)).await?;
+            }
+        }
+        Ok(led)
+    }
+
+    /// The names the app answers on: those Weft gives it, and a production's custom domains.
+    async fn names(&self, project: &Project, app: EnvTarget) -> Result<Vec<String>, MoveError> {
+        let revisions = self.deployments.revisions(&project.id).await?;
+        let alias = self.deployments.alias(&project.id).await?;
+        let ours = app_names(&project.name, &project.id, alias.current(), &revisions, self.ours);
+        let mut names: Vec<String> = ours.into_iter().filter(|n| n.runs_as == app).map(|n| n.host).collect();
+        if app == EnvTarget::Production {
+            names.extend(self.domains.list(&project.id).await?.iter().map(ToString::to_string));
+        }
+        Ok(names)
+    }
+}
+
+/// Whether `moving`, of an app that answers on `names`, is led now: `None` while it waits, or the names its new server
+/// lacks a certificate for all the same, of which only the day's end leaves any.
+fn leads<'n>(
+    moving: &Move,
+    names: &'n [String],
+    words: &[ServerApps],
+    by: LedBy,
+    now: Timestamp,
+) -> Option<Vec<&'n str>> {
+    let anything = by == LedBy::Anything;
+    let Some(old) = words.iter().find(|word| word.server == moving.from) else {
+        return anything.then(Vec::new);
+    };
+    let leaves = &old.tls;
+    if !leaves.iter().any(|host| names.iter().any(|name| name == host.host())) {
+        return (anything && old.at >= moving.changed_at.plus(WORD_SETTLES)).then(Vec::new);
+    }
+    let nothing = ServerTls::default();
+    let takes = tls_of(words, &moving.to).unwrap_or(&nothing);
+    let without = lacking(leaves, takes, names.iter().map(String::as_str), now);
+    let day_over = anything && now.since(moving.booked_at) >= LEAD_DEADLINE;
+    (without.is_empty() || day_over).then_some(without)
+}
+
+fn tls_of<'w>(words: &'w [ServerApps], server: &ServerId) -> Option<&'w ServerTls> {
+    words.iter().find(|word| &word.server == server).map(|word| &word.tls)
+}
+
+/// The entry for `moving`, led a day after its booking though its new server has no certificate for `without`, with
+/// what the authority last answered where that server has said so.
+fn led_without(
+    project: &Project,
+    moving: &Move,
+    without: &[&str],
+    words: &[ServerApps],
+    now: Timestamp,
+) -> Activity {
+    let visitors = match moving.environment {
+        EnvTarget::Production => format!("{}'s visitors", project.name),
+        EnvTarget::Preview => format!("the visitors of {}'s previews", project.name),
+    };
+    let said = |name: &str| {
+        let host = tls_of(words, &moving.to)?.iter().find(|host| host.host() == name)?;
+        host.trouble().map(|trouble| trouble.detail.clone()).filter(|detail| !detail.is_empty())
+    };
+    let why: Vec<String> = match without {
+        [name] => said(name).into_iter().collect(),
+        _ => without.iter().filter_map(|name| Some(format!("{name}: {}", said(name)?))).collect(),
+    };
+    Activity {
+        team: moving.team.clone(),
+        at: now,
+        by: moving.cause.as_str().to_owned(),
+        what: format!(
+            "{visitors} go to {}, which has no certificate for {} a day after its move began",
+            moving.to,
+            without.join(", ")
+        ),
+        why: why.join("; "),
+        done: true,
+    }
+}

@@ -255,7 +255,7 @@ pub(crate) async fn report_server_errors<S: Stores>(
     );
     crate::loops::aside(async move {
         if let Err(error) = analytics.capture_boxed(vec![event]).await {
-            eprintln!("error tracking: {error}");
+            tracing::warn!(%error, "error tracking was not told of an error");
         }
     });
     response
@@ -349,7 +349,7 @@ pub(crate) async fn client_error<S: Stores>(
         );
         crate::loops::aside(async move {
             if let Err(error) = analytics.capture_boxed(vec![event]).await {
-                eprintln!("error tracking: {error}");
+                tracing::warn!(%error, "error tracking was not told of an error");
             }
         });
     }

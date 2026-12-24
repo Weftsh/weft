@@ -5,10 +5,12 @@ import type { Project, Server, WhoAmI } from "@weft/sdk";
 export type FirstRunStep = "server" | "repo" | "deploy" | "live";
 
 export interface FirstRunState {
-  readonly step: FirstRunStep;
+  /** Nothing until the servers have answered: which step is next is not known without them. */
+  readonly step?: FirstRunStep;
   /** True once production answers somewhere. */
   readonly live: boolean;
-  readonly hasServer: boolean;
+  /** Nothing until the servers have answered. */
+  readonly hasServer?: boolean;
   readonly hasProject: boolean;
 }
 
@@ -21,10 +23,12 @@ function key(prefix: string, me: WhoAmI): string {
   return `${prefix}${me.login ?? "team"}`;
 }
 
-export function firstRunOf(servers: readonly Server[], projects: readonly Project[]): FirstRunState {
-  const hasServer = servers.length > 0;
+/** Where a team is, by its projects and, once they have answered, its servers. */
+export function firstRunOf(servers: readonly Server[] | undefined, projects: readonly Project[]): FirstRunState {
   const hasProject = projects.length > 0;
   const live = projects.some((project) => Boolean(project.production) && !project.taken_down);
+  if (!servers) return { live, hasProject };
+  const hasServer = servers.length > 0;
   if (!hasServer) return { step: "server", live, hasServer, hasProject };
   if (!hasProject) return { step: "repo", live, hasServer, hasProject };
   if (!live) return { step: "deploy", live, hasServer, hasProject };

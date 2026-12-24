@@ -5,39 +5,15 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use weft_domain::placement::{Behind, WorksOn};
 use weft_domain::{
-    Job, JobId, JobState, Move, Need, NoPlacement, Placement, Prebuild, ProjectId, Revision, RevisionId,
-    ServerCapacity, ServerId, ServerRecord, TeamId, Timestamp, may_build_for_busy, place, place_new,
+    Job, JobId, JobState, NoPlacement, Prebuild, ProjectId, Revision, RevisionId, ServerId, ServerRecord,
+    TeamId, Timestamp, may_build_for_busy,
 };
 use weft_ports::{Clock, DeploymentStore, Ids, JobQueue, MoveStore, ServerStore, SpreadStore};
 
 use crate::builds::{BuildError, Builds};
 use crate::deployments::DeployError;
 use crate::free_gate::PlanGate;
-use crate::placing::{App, AtWork, app_of, is_of, room_of};
-
-/// Where a team's deploys go, as its servers and placements were read.
-#[derive(Debug)]
-pub struct WhereTo {
-    records: Vec<ServerRecord>,
-    placements: Vec<Placement>,
-    moving: Vec<Move>,
-    room: Vec<ServerCapacity>,
-}
-
-impl WhereTo {
-    /// Why no server can take `deploy` now, as a dry run of it would say; none when one can.
-    pub fn nowhere_for(&self, deploy: &Revision) -> Option<NoPlacement> {
-        let app = (deploy.project.clone(), deploy.environment);
-        if self.placed(&app).is_some() {
-            return None;
-        }
-        place(&Need::for_environment(app.1), &self.room).err()
-    }
-
-    fn placed(&self, app: &App) -> Option<&Placement> {
-        self.placements.iter().find(|placement| is_of(placement, app))
-    }
-}
+use crate::placing::{App, AtWork, Placing, WhereTo, app_of};
 
 /// A team's jobs, as they were read: those that wait, then those under a live lease.
 struct Queue {
@@ -92,14 +68,21 @@ impl<
     G: PlanGate,
 > Builds<'_, Q, D, S, I, C, G>
 {
-    /// Where `team`'s deploys go now.
-    pub async fn where_to(&self, team: &TeamId) -> Result<WhereTo, BuildError> {
-        let spreads = self.servers.spreads().await?;
-        let placements = self.servers.placements().await?;
-        let records = self.servers.list(team).await?;
-        let moving = self.servers.moving_in(team).await?;
-        let room = room_of(&records, &placements, &moving, &spreads, self.clock.now());
-        Ok(WhereTo { records, placements, moving, room })
+    /// Where `team`'s deploys go now, `ours` being all of its projects.
+    pub async fn where_to(&self, team: &TeamId, ours: &[ProjectId]) -> Result<WhereTo, BuildError> {
+        Ok(Placing { servers: self.servers, clock: self.clock }.where_to(team, ours).await?)
+    }
+
+    /// The server `app`'s next build goes to, or why it waits, for the list and for a dry run alike: where it is placed or
+    /// moves to, or where placement would put it now.
+    pub(crate) async fn server_now(
+        &self,
+        to: &WhereTo,
+        app: &App,
+        at_work: &AtWork,
+    ) -> Result<Result<ServerId, NoPlacement>, BuildError> {
+        let on = self.server_of(app, &to.placements, &to.moving).await?;
+        Ok(on.map_or_else(|| to.server_for(app, at_work), Ok))
     }
 
     /// What each of `deploys` waits behind, by its revision, among the jobs of `ours`, its team's projects. One that a
@@ -146,14 +129,7 @@ impl<
         let apps: BTreeSet<App> =
             queue.waiting.iter().filter(|job| job.kind.is_deploy()).map(app_of).collect();
         for app in apps {
-            let on = match self.server_of(&app, &to.placements, &to.moving).await? {
-                Some(on) => Some(on),
-                None => {
-                    let doing = |id: &ServerId| at_work.of_server(id, &to.placements);
-                    place_new(&Need::for_environment(app.1), &to.room, doing).ok()
-                }
-            };
-            if let Some(on) = on {
+            if let Ok(on) = self.server_now(to, &app, at_work).await? {
                 goes_to.insert(app, on);
             }
         }

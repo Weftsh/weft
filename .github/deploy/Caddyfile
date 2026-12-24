@@ -34,18 +34,32 @@ http://weft.sh, http://app.weft.sh, http://mcp.weft.sh {
 	}
 }
 
+# What a browser is told of every answer is Caddy's to say, for its own answers and its 502s have it too, so each name's
+# `header` below says it. The control plane says these two itself, for whoever runs one with no Caddy of ours before it
+# (decision 0183): its own are taken out here, or a browser is sent both. verify-live.sh asks each name for them.
+(said_once) {
+	header_down -Strict-Transport-Security
+	header_down -X-Content-Type-Options
+}
+
 # The Astro marketing site (web/site dist/): directory format, URLs without trailing slashes.
 https://weft.sh {
 	bind 127.0.0.1
+	# The policy names no source, so it stops nothing a page loads, analytics included: a `script-src` would have to name
+	# PostHog's hosts. serve.mjs reads this block.
 	header {
 		Strict-Transport-Security "max-age=63072000"
 		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+		Content-Security-Policy "frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'"
 	}
 
 	# Keyless marketing tools: served by weft-control-plane (Rust/Axum), not by static files.
 	handle /api/tools/* {
 		import once_it_is_up
-		reverse_proxy 127.0.0.1:4700
+		reverse_proxy 127.0.0.1:4700 {
+			import said_once
+		}
 	}
 
 	# Personal referral short links (decision 0198): `/r/<code>` → `/?ref=<code>`.
@@ -84,22 +98,32 @@ https://weft.sh {
 # The dashboard and control plane.
 https://app.weft.sh {
 	bind 127.0.0.1
-	header Strict-Transport-Security "max-age=63072000"
+	header {
+		Strict-Transport-Security "max-age=63072000"
+		X-Content-Type-Options nosniff
+	}
 	import once_it_is_up
-	reverse_proxy 127.0.0.1:4700
+	reverse_proxy 127.0.0.1:4700 {
+		import said_once
+	}
 }
 
 # Public MCP host (decision 0213): same control plane as app.weft.sh; set WEFT_MCP_URL=https://mcp.weft.sh.
 https://mcp.weft.sh {
 	bind 127.0.0.1
-	header Strict-Transport-Security "max-age=63072000"
+	header {
+		Strict-Transport-Security "max-age=63072000"
+		X-Content-Type-Options nosniff
+	}
 
 	# Only what an MCP client asks for: MCP, how to sign in (at app.weft.sh, which that names) and health. The rest of the
 	# API, the agents' calls and the dashboard are app.weft.sh's alone.
 	@mcp path /v1/mcp /v1/mcp/keyless /.well-known/* /healthz
 	handle @mcp {
 		import once_it_is_up
-		reverse_proxy 127.0.0.1:4700
+		reverse_proxy 127.0.0.1:4700 {
+			import said_once
+		}
 	}
 
 	handle {

@@ -15,8 +15,8 @@ use weft_contracts::{
 use weft_domain::abuse::Takedown;
 use weft_domain::allowance::Added;
 use weft_domain::reputation::{reads_like_a_sign_in, sign_in_refusal};
-use weft_domain::{Caller, Project, ProjectId, RepoRef, TeamId};
-use weft_ports::AbuseStore;
+use weft_domain::{Caller, Project, ProjectId, RepoRef, RevisionId, TeamId};
+use weft_ports::{AbuseStore, Standing};
 
 use super::Team;
 use super::failure::Failure;
@@ -69,7 +69,7 @@ async fn default_branch<S: Stores>(state: &AppState<S>, team: &TeamId, repo: &st
     match app.apps().default_branch(team, &repo).await {
         Ok(named) => named,
         Err(error) => {
-            eprintln!("{repo}: GitHub did not say its default branch, so production's is main: {error}");
+            tracing::warn!(%repo, %error, "GitHub did not say the default branch, so production's is main");
             None
         }
     }
@@ -80,12 +80,16 @@ pub(super) async fn list<S: Stores>(
     Team(team): Team,
     Extension(caller): Extension<Caller>,
 ) -> Result<Json<Vec<ProjectView>>, Failure> {
-    let mut projects = state.projects().list(&team).await?;
+    let ours = state.projects().list(&team).await?;
+    let mut projects = ours.clone();
     // A client a person let read some projects is told of no other (decision 0241).
     if let Caller::Reader { reads, .. } = &caller {
         projects.retain(|project| reads.reaches(&project.id));
     }
-    Ok(Json(standing(&state, &projects, &caller).await?))
+    let stands = stands(&state, &projects).await?;
+    let newest = stands.iter().filter_map(|stands| stands.newest.as_ref());
+    let waits = super::waits::among(&state, &team, &ours, &caller, newest).await?;
+    Ok(Json(standing(&state, &projects, stands, waits).await?))
 }
 
 pub(super) async fn show<S: Stores>(
@@ -263,37 +267,40 @@ pub(super) async fn one<S: Stores>(
     project: Project,
     caller: &Caller,
 ) -> Result<ProjectView, Failure> {
-    let mut views = standing(state, std::slice::from_ref(&project), caller).await?;
+    let projects = std::slice::from_ref(&project);
+    let stands = stands(state, projects).await?;
+    let newest = stands.iter().filter_map(|stands| stands.newest.as_ref());
+    let waits = super::waits::of(state, &project.team, caller, newest).await?;
+    let mut views = standing(state, projects, stands, waits).await?;
     Ok(views
         .pop()
         .unwrap_or_else(|| ProjectView::of(&project, &state.domains.platform, state.freeze_previews_after)))
 }
 
-/// The views of `projects`, each with where it stands: the deployment production serves, and the newest when it is
-/// another (a build under way, one that failed, a preview). One read of the store for all of them.
+async fn stands<S: Stores>(state: &AppState<S>, projects: &[Project]) -> Result<Vec<Standing>, Failure> {
+    let ids: Vec<ProjectId> = projects.iter().map(|p| p.id.clone()).collect();
+    Ok(state.deployments().standing(&ids).await?)
+}
+
+/// The views of `projects`, one team's, each with where it `stands`: the deployment production serves, and the newest
+/// when it is another (a build under way, one that failed, a preview), with why it `waits`. What it reads, it reads once
+/// for all of them.
 async fn standing<S: Stores>(
     state: &AppState<S>,
     projects: &[Project],
-    caller: &Caller,
+    stands: Vec<Standing>,
+    mut waits: BTreeMap<RevisionId, String>,
 ) -> Result<Vec<ProjectView>, Failure> {
     let ids: Vec<ProjectId> = projects.iter().map(|p| p.id.clone()).collect();
-    let stands = state.deployments().standing(&ids).await?;
     let down: BTreeMap<ProjectId, Takedown> = state
         .reports
-        .taken_down()
+        .taken_down_of(&ids)
         .await
         .map_err(AbuseError::from)?
         .into_iter()
         .map(|t| (t.project.clone(), t))
         .collect();
     let verified = super::canonical::verified_domains(state, projects).await?;
-    let mut waits = match projects.first() {
-        Some(first) => {
-            let newest = stands.iter().filter_map(|stands| stands.newest.as_ref());
-            super::waits::of(state, &first.team, caller, newest).await?
-        }
-        None => BTreeMap::new(),
-    };
     let mut views = Vec::with_capacity(projects.len());
     for (project, stands) in projects.iter().zip(stands) {
         let serving = stands.production.as_ref().map(|r| r.id.clone());

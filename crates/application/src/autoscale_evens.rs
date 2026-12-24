@@ -1,15 +1,12 @@
 //! The autoscaler's moves that even a full and an almost empty server out (decision 0246, `specs/tla/Autoscaler.tla`).
 //! The pool says which app would go (`weft_domain::autoscale_even`); what the pool does not hold is asked here, of that app
-//! alone: whether it has rested, and whether any server can build it again. If not, the rule is asked again without
-//! it, in the same look. Then the move is booked only while the pool is as it was when it was decided.
+//! alone: whether it has rested. If not, the rule is asked again without it, in the same look. Then the move is booked
+//! only while the pool is as it was when it was decided.
 
 use weft_domain::autoscale::decide;
 use weft_domain::autoscale_even::EvenSeen;
 use weft_domain::autoscale_load::PassedOver;
-use weft_domain::{
-    EnvTarget, HoldReason, Move, MovePhase, Pool, ProjectId, Revision, RevisionId, Scaling, ScalingPolicy,
-    Timestamp, routed_as,
-};
+use weft_domain::{EnvTarget, Move, MovePhase, Pool, ProjectId, Scaling, ScalingPolicy, Timestamp};
 use weft_ports::{
     ActivityStore, AlertStore, Clock, CloudStore, DeploymentStore, DomainStore, EdgeStore, Ids, JobQueue,
     MetricStore, MoveStore, ProjectStore, Sealer, ServerStore, SpreadStore,
@@ -44,11 +41,7 @@ where
             let Some(why) = self.passed_over(&project, environment, now).await? else { break };
             pass_over(pool, &project, environment, why);
         }
-        let decision = decide(&self.policy, pool, last_action, now);
-        if decision == Scaling::Hold(HoldReason::AtMaxServers) {
-            self.ask_what_a_drain_takes(pool).await?;
-        }
-        Ok(decision)
+        Ok(decide(&self.policy, pool, last_action, now))
     }
 
     /// Why an app may not move for this now, if it may not.
@@ -59,12 +52,7 @@ where
         now: Timestamp,
     ) -> Result<Option<PassedOver>, AutoscaleError> {
         let last = self.servers.last_move(project, environment).await?;
-        if let Some(rests) = last.and_then(|last| rests(&last, &self.policy, now)) {
-            return Ok(Some(rests));
-        }
-        let alias = self.deployments.alias(project).await?;
-        let revisions = self.deployments.revisions(project).await?;
-        Ok(from_a_folder(environment, alias.current(), &revisions))
+        Ok(last.and_then(|last| rests(&last, &self.policy, now)))
     }
 
     /// Books the move `decision` says, decided on `pool`: what it did, or `None` when the store refused it because the
@@ -98,15 +86,4 @@ pub(crate) fn rests(last: &Move, policy: &ScalingPolicy, now: Timestamp) -> Opti
     let cancelled = last.phase == MovePhase::Cancelled;
     let why = if cancelled { PassedOver::Cancelled } else { PassedOver::Moved };
     (last.changed_at > now.minus(policy.rest)).then_some(why)
-}
-
-/// An app stays if a deployment routed as it came from a folder: another server has that build only from the team's
-/// bucket (decision 0096), and nothing here says that the bucket holds it and that server's agent takes it.
-pub(crate) fn from_a_folder(
-    environment: EnvTarget,
-    production: Option<&RevisionId>,
-    revisions: &[Revision],
-) -> Option<PassedOver> {
-    let routed = routed_as(environment, production, revisions);
-    routed.iter().any(|r| r.commit.is_none()).then_some(PassedOver::Folder)
 }

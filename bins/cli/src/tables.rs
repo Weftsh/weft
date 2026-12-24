@@ -80,6 +80,14 @@ pub(crate) fn servers(list: &[ServerView], now: u64) -> String {
         let under: Vec<String> =
             [apps, states, room, hygiene, takes, key, revoked, router].into_iter().flatten().collect();
         let mut row = if under.is_empty() { row } else { format!("{row}\n    {}", under.join("; ")) };
+        // Before the agent has called there is only the key to add, which `add_key` says.
+        if let Some(kept) = s.keeps_ssh_key.filter(|_| s.last_seen != 0) {
+            let keeps = if kept { " and keeps it" } else { "" };
+            row.push_str(&format!(
+                "\n    Weft holds an SSH key{keeps}: `weft servers revoke-key {}` takes it off",
+                s.id
+            ));
+        }
         // Each move and each domain forwarded on a line of its own: the record a person makes copies whole.
         for line in s.moving.iter().map(moving).chain(s.forwards.iter().flat_map(forwards)) {
             row.push_str(&format!("\n    {line}"));
