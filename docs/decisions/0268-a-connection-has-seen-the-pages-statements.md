@@ -15,7 +15,8 @@ theirs, and three trips became six. How is a call on a connection just opened as
   `deployments.list`. What is prepared and what is run is one constant. The count of trips (`FRESH` in
   `bins/control-plane/src/http/database_trips_tests.rs`) finds one that is missing.
 - **At start, the connection that migrates is readied after it did**, and every other waits for that schema. The ones the
-  pool keeps are opened beside it, so all are ready at about the same time.
+  pool keeps are opened while it migrates, so all are ready at about the same time, and only once it is there: where the
+  database allows few connections, they would have them all and wait for one that is never let in.
 - **A statement that cannot be prepared** is said in the log and left to its own call. The others are prepared and the
   connection is used. While a table is locked, a new connection waits half a second for it and not ten.
 - **They are prepared again as a connection with 100 statements is given back**, after the caller has its answer: sqlx

@@ -189,10 +189,11 @@ impl PgStores {
                 prepared::open(connection, times.gives_up).await
             })
         });
-        // One connection is enough to start with. The others that are kept are opened meanwhile, and ready right after.
+        // One connection is enough to start with. The others that are kept are opened while it migrates, and ready right
+        // after. Never before it is there: where the database allows few, they would have them all and wait for it.
         let pool = options.connect_lazy(url)?;
-        let mut keeps = prepared::beside(&pool, shares.kept().saturating_sub(1));
         let mut first = prepared::MIGRATES.scope((), pool.acquire()).await?;
+        let mut keeps = prepared::beside(&pool, shares.kept().saturating_sub(1));
         migrate::migrate(&mut first, times.gives_up).await?;
         migrated.send_replace(true);
         prepared::open(&mut first, times.gives_up).await?;

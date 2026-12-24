@@ -14,6 +14,7 @@ use crate::connections::Connections;
 use crate::prepared::{AHEAD, open};
 use crate::shares::Shares;
 use crate::tests::{empty, run};
+use crate::tests_connections::allowing;
 use crate::tests_idle_connections::{SOON, beside, processes, quiet, read};
 use crate::{PgStores, Times, migrate};
 
@@ -49,6 +50,21 @@ fn every_connection_has_the_statements_once_the_schema_was_made_or_brought_up_to
         migrate::migrate_first(&before, migrate::COUNT - 1).await;
         let stores = PgStores::connect(&url).await.unwrap();
         all_prepared(&stores, "a migration behind").await;
+    });
+}
+
+/// As beside others on the same database, or an instance that is on its way out. Those that waited for the schema had
+/// every connection there was, and the one that was to make it had none. Which of them came first was chance.
+#[test]
+fn a_control_plane_starts_where_the_database_allows_fewer_connections_than_it_keeps() {
+    run(async {
+        for most in 2..=Shares::default().kept() {
+            for start in 0..5 {
+                let stores = PgStores::connect(&allowing(most).await).await;
+                let stores = stores.unwrap_or_else(|error| panic!("start {start} with {most}: {error}"));
+                assert_eq!(read(&stores).await.unwrap(), 1);
+            }
+        }
     });
 }
 
