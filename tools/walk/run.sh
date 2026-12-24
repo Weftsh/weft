@@ -149,6 +149,14 @@ wave() {
   for i in "${!pids[@]}"; do wait "${pids[$i]}" || echo "[${names[$i]}] FAIL     the area ended early ($?): $(tail -1 "$OUT/said/${names[$i]}.txt")" >> "$OUT/said/${names[$i]}.txt"; done
 }
 if [ -n "${WALK_KEEP:-}" ]; then trap 'say "the stack is still up: tools/walk.sh --stop"' EXIT; else trap 'stop "$TREE" > "$OUT/stack/down.log" 2>&1' EXIT; fi
+sample() {
+  while sleep 5; do
+    echo "$(date -u +%T) load $(cut -d' ' -f1 /proc/loadavg) | $(curl -fs --noproxy '*' http://127.0.0.1:4701/_comments | grep -oE 'rev_[a-z0-9]+|answered [0-9]+ in [0-9]+ ms|no screenshot[^`|\\]{0,300}|_weft/screenshots|[Cc]hecking[^|\\]{0,60}' | tr '\n' ' ' | tail -c 900)"
+    ps -eo etimes,ni,stat,args | grep -E 'smoke-chrome|headless-shell' | grep -v grep | grep -oE '^ *[0-9]+ +-?[0-9]+ +[A-Za-z+<]+ +[^ ]+|buildah.{0,12}(pull|build|from|mount|copy|inspect) |headless-shell' | tr '\n' ';' | cut -c1-600; echo
+    ls -d --time-style=+%T -l "$WEFT_E2E"/data-a/smoke-chrome/* 2>/dev/null | awk '{print $6, $7}' | tr '\n' ';'; echo
+  done
+}
+sample > "$OUT/probe.txt" 2>&1 & sampler=$!
 # shellcheck disable=SC2086
 wave $LONG & long=$!
 wave $FIRST; say "first wave done"
@@ -156,6 +164,10 @@ wave $SECOND; say "second wave done"
 wait "$long"; say "the long one done"
 wave $LAST; say "the last done"
 
+kill "$sampler"
+echo "##probe said"; cat "$OUT/said/previews.txt"
+echo "##probe agent"; grep -nE 'capping|screenshot|smoke' "$WEFT_E2E/agent-a.log" | cut -c1-400 | sort -t: -k2 -u | head -40
+echo "##probe samples"; cat -s "$OUT/probe.txt" | head -700
 # ---- what the stack said of itself, and the summary ------------------------------------------------------------------
 cp "$WEFT_E2E"/*.log "$WEFT_E2E"/walk/*.log "$OUT/stack/" 2>/dev/null
 node "$HERE/summary.mjs" "$OUT" "$(($(date +%s) - START))"
