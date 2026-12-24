@@ -13,7 +13,8 @@ import type {
 } from "@weft/sdk";
 
 import { fits } from "./app-words.ts";
-import { iso } from "./when.ts";
+import { stamp } from "./stamp.ts";
+import { ago, iso } from "./when.ts";
 
 /** The least an app sets aside (a preview's 256 MB; production takes 512): a server with less free takes no more. */
 export const SMALLEST_APP_MB = 256;
@@ -44,6 +45,23 @@ export function roomOn(server: Server): Room | undefined {
     return full ? { text, used, full } : { text, used, full, fits: fits(room) };
   }
   return { text, used, full: server.memory_mb - server.reserved_mb < SMALLEST_APP_MB };
+}
+
+/** When the server was last heard of: made or connected, until its agent first calls. */
+export function seenAt(server: Server): number {
+  const called = server.status !== "not installed" && server.status !== "provisioning";
+  return called ? server.last_seen : server.first_seen;
+}
+
+/** When the server was last heard of, in the words its state calls for: how long ago, or, on a list that is old, at
+ * what time. The server may have called since, which nobody here has heard, so an age counted on would be made up.
+ * `oldNow` is the time now, given for an old list alone: a time from before today carries its day. */
+export function seen(server: Server, oldNow: number | undefined, timeZone?: string): string {
+  const heard = seenAt(server);
+  const when = oldNow === undefined ? ago(heard) : `at ${stamp(heard, oldNow, timeZone)}`;
+  if (server.status === "not installed") return `connected ${when}`;
+  if (server.status === "provisioning") return `made ${when}`;
+  return `last called ${when}`;
 }
 
 /** What an offline server's red badge makes a person ask first: whether its apps went down with it. They keep serving
