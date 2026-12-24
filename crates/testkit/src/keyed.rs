@@ -2,7 +2,7 @@
 //! guard))` for a store that is a `ServerStore` too, and `keyed_revisions_contract!` for one that is a
 //! `DeploymentStore`.
 
-use weft_domain::{AgentReport, Revision, RevisionStatus, Standing, Timestamp};
+use weft_domain::{AgentReport, Removed, Revision, RevisionStatus, Standing, Timestamp};
 use weft_ports::{
     DeploymentStore, DeploymentStoreError, InService, KeyId, KeyedRevisions, KeyedServers, ServerOnKey,
     ServerStore,
@@ -123,7 +123,8 @@ async fn two_projects(store: &impl DeploymentStore) {
 
 /// The deployments in service are the revision each production serves and each branch's newest ready one, every
 /// project's: those not on the key are listed, by project then revision, whether recorded under another or not at all.
-/// An older ready revision, a failed one or one still building is not in service, whatever its key.
+/// An older ready revision, a failed one, one still building, a removed one or production's build of a promoted preview
+/// that production does not serve is not in service, whatever its key.
 pub async fn lists_the_deployments_in_service_not_yet_on_a_key(
     store: &(impl DeploymentStore + KeyedRevisions),
 ) {
@@ -152,6 +153,15 @@ pub async fn lists_the_deployments_in_service_not_yet_on_a_key(
         [on("prj_a", "rev_2")],
         "production no longer serves rev_6, and it is not its branch's newest"
     );
+    // Built as production's of a promoted preview, and never live; and a branch whose deployments are removed.
+    let of_a_preview = Revision {
+        promoted_from: Some(rev("rev_2")),
+        ..revision("rev_8", "prj_b", RevisionStatus::Ready, 8)
+    };
+    store.add_revision(of_a_preview).await.unwrap();
+    let removed = Removed { at: Timestamp::from_millis(9), by: "ada".to_owned() };
+    store.remove_branch(&prj("prj_a"), "feature/login", None, removed).await.unwrap();
+    assert_eq!(store.in_service_off(&key("new")).await.unwrap(), [], "no routing table names either");
 }
 
 #[macro_export]

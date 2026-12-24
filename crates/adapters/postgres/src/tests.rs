@@ -42,6 +42,8 @@ mod networks;
 mod offline;
 #[path = "tests_people.rs"]
 mod people;
+#[path = "tests_removed.rs"]
+mod removed;
 #[path = "tests_room.rs"]
 mod room;
 #[path = "tests_settings.rs"]
