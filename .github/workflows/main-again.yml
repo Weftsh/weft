@@ -1,0 +1,68 @@
+# Runs the failed jobs of a red CI run on main again, once, so that a test which fails now and then does not hold back the
+# deploy of everything merged (decision 0267). A real fault fails again, and main stays red. The script says what it leaves
+# alone: a pull request's run, a second attempt, and a run that a newer one answers for.
+#
+# It hides nothing: the deploy watcher opens its issue for the first attempt. This opens and closes none; what it did is in
+# its run's summary.
+#
+# It waits for the second attempt, because a run that a workflow asked for may start no other workflow: then this starts the
+# deploy. It runs `main`'s copy of the script, checks out nothing of the run that started it, and takes only its number.
+name: Main again
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+
+permissions: {}
+
+# One at a time, as specs/tla/MainDeploys.tla has it. The condition is the one of the job, word for word (`cargo xtask
+# check` holds the two together): a run with nothing to do would else take the place of one that waits.
+concurrency:
+  group: >-
+    ${{ (github.repository == 'Weftsh/weft' &&
+    github.event.workflow_run.conclusion == 'failure' &&
+    github.event.workflow_run.run_attempt == 1 &&
+    github.event.workflow_run.head_branch == 'main' &&
+    github.event.workflow_run.head_repository.full_name == github.repository &&
+    (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'workflow_dispatch'))
+    && 'main-again' || format('main-again-nothing-{0}', github.run_id) }}
+  cancel-in-progress: false
+
+# `bash -eo pipefail`: a step fails when any part of a pipe does, not only its last (decision 0215).
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  again:
+    if: >-
+      github.repository == 'Weftsh/weft' &&
+      github.event.workflow_run.conclusion == 'failure' &&
+      github.event.workflow_run.run_attempt == 1 &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    # Longer than the hour the script waits.
+    timeout-minutes: 75
+    permissions:
+      contents: read
+      # For stop-all.
+      issues: read
+      # To run the failed jobs again, and to start the deploy.
+      actions: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: main
+          sparse-checkout: |
+            tools/factory
+            tools/lib
+          persist-credentials: false
+      - name: Run the failed jobs again, and see it through
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ github.event.workflow_run.id }}
+        run: python3 tools/factory/main_again.py "$GITHUB_REPOSITORY" "$RUN"

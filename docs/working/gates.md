@@ -120,6 +120,9 @@ not before the push (decision 0250).
 - `concurrency`: on a pull request a new push cancels the run of the one before. On `main` the run that is going ends;
   the newest push waits, in the place of an older one that waited, and its run checks that one's changes too (decision
   0264, `specs/tla/MainDeploys.tla`).
+- A CI run on `main` that fails at its first attempt has its failed jobs run again, once, unless a newer run answers for it
+  (`main-again.yml`, decision 0267). Its run's summary names what failed and links the first attempt's log. That failure
+  still gets its issue and its fix. Nothing runs a test again inside a job, and a red pull request stays red.
 - Changes that touch only markdown outside `docs/` (`**/*.md`) do not start CI, except `CLAUDE.md`, whose map is
   checked, `CHANGELOG.md`, whose shape is checked, `skills/`, whose agent skill the CLI's tests hold to the contract,
   the other copy whose words the static checks read (`CONTRIBUTING.md`, `ROADMAP.md`, `README.md`, `.md` under
