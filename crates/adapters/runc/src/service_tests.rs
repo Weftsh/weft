@@ -143,6 +143,7 @@ fn refuses_a_process_id_that_names_a_path_before_touching_anything() {
         refused(fixture.service().handle(Request::ForgetSnapshot(id.to_owned())), "is not a process id");
         refused(fixture.service().handle(Request::Checkpoint(id.to_owned())), "is not a process id");
         refused(fixture.service().handle(Request::OutputTail(id.to_owned())), "is not a process id");
+        refused(fixture.service().handle(Request::HeldTo(id.to_owned())), "is not a process id");
     }
     assert_eq!(std::fs::read_to_string(victim.join("kept")).unwrap(), "kept");
 }

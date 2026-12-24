@@ -72,6 +72,15 @@ pub async fn keeps_when_a_server_first_called_in_on_the_release(store: &impl Rol
     let (kept, _) = store.current().await.unwrap().unwrap();
     assert_eq!(kept.taken()[&srv].healthy_at, Some(700));
     assert_eq!(kept, rollout);
+    // Kept for one that says later that its apps are silent: it tells it from one that never called in.
+    rollout.silent(&srv, "1.4.0", ("1.4.0", 1), 800);
+    let (_, revision) = store.current().await.unwrap().unwrap();
+    store.save(&rollout, Some(revision)).await.unwrap().unwrap();
+    let (kept, _) = store.current().await.unwrap().unwrap();
+    assert_eq!(
+        (kept.taken()[&srv].health, kept.taken()[&srv].healthy_at),
+        (Some(Health::Unhealthy), Some(700))
+    );
 }
 
 pub async fn refuses_a_save_from_a_stale_read(store: &impl RolloutStore) {

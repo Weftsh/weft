@@ -15,10 +15,12 @@ pub(super) fn in_minutes(seconds: u64) -> String {
 }
 
 impl Taken {
-    /// When a server that runs the release has for an hour.
-    fn hour_over(&self) -> Option<u64> {
-        let first_call = self.healthy_at.unwrap_or(self.at).max(self.at);
-        (self.health == Some(Health::Healthy)).then(|| first_call.saturating_add(SOAK_SECONDS))
+    /// When a server that called in on the release has run it for an hour, or would have: one that says in it that its
+    /// apps are silent ends it no sooner.
+    pub(super) fn hour_over(&self) -> Option<u64> {
+        let unkept = (self.health == Some(Health::Healthy)).then_some(self.at);
+        let first_call = self.healthy_at.or(unkept)?.max(self.at);
+        Some(first_call.saturating_add(SOAK_SECONDS))
     }
 }
 

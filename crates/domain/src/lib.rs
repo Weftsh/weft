@@ -348,7 +348,7 @@ pub use replicas::{
     TARGET_IN_FLIGHT, fewer_would_do, replicas_for,
 };
 pub use request_host::RequestHost;
-pub use revision::{BuildEnd, Revision, StatusChangeRefused};
+pub use revision::{BuildEnd, Removed, Revision, StatusChangeRefused};
 pub use rollout::{
     Health, Instruction, LISTENING_GAP_SECONDS, Listening, Moved, QUIET_SECONDS, Rollout, RolloutError,
     SOAK_SECONDS, Stage, TAKE_WITHIN_SECONDS, Taken, cohort,

@@ -175,6 +175,33 @@ any other. `specs/tla/AgentUpdateClaims.tla` holds the rule: `EachStageLastsItsH
 `NotFinishedInTheHour` and `LastStageLastsAnHour`, with a stage that does not wait, a quiet hour that counts from the last
 take, and a rollout that finishes as its last stage begins as the must-fails.
 
+## Changed 24 December 2026: a server that says the release broke its apps goes back
+
+The hour gave time to see that something is wrong, and nothing to say it with: a release that calls in and breaks the
+apps of a server passed every stage unless a person halted it.
+
+- **A claim may say that apps are silent** (`AgentHello.apps_silent`): the release, and the projects whose apps answered
+  before the server took it and no longer do. Said of the release rolled out, by a healthy server that runs it, within
+  that server's hour, it makes the server unhealthy. After the hour, of another release, or with no project named, it
+  changes nothing. A renewal of a job may carry it, and it is not read there.
+- **While the rollout is under way, the rest follows as for a server that went back by itself**: its team's servers go
+  back and are not offered the release again, and servers of several teams halt it for everyone, by the same shares.
+- **In a finished rollout that server alone goes back.** One that went back by itself runs the release before already;
+  this one still runs the new one, so it is told at every claim until it does not. It is told from a server that took the
+  release late and was not heard for ten minutes, which is told nothing when it calls after all, by its first call on the
+  release (`Taken.healthy_at`), which only this one has.
+- **Its hour ends no sooner for it**: the quiet hour begins when that server's own would have ended.
+- **The operator reads how many apps, never which** (`weft agents rollout`). Whose apps they are is their team's to know.
+
+What is left: a server that stops calling, or a control plane that is away, for the rest of the server's hour. Nobody hears
+then that its apps are silent, and it counts as healthy, as before. And no agent says it yet: this is the control plane's
+half. What a server says of itself is still all there is to go by, so it can say so untruly, which does no more than to say
+untruly that it went back.
+
+`specs/tla/AgentUpdateAppsMC.tla` has releases that run and break the apps of some servers or all: `BrokenNeverPassesCanary`
+and `LateGoesBack`, with an hour that is waited and nobody listened to, and a finished rollout that sends nobody back, as
+the must-fails.
+
 ## Consequences
 
 - Servers installed before this release start `/usr/local/bin/weft-agent`, which the agent cannot replace (it runs
@@ -184,9 +211,9 @@ take, and a rollout that finishes as its last stage begins as the must-fails.
   (`StartLimitIntervalSec=0`), so a release that dies at once is gone back from rather than left stopped.
 - The router's binary is moved with the agent's, and the running router follows it within seconds, handing its
   listening sockets to the new release's router so nobody is refused (decision 0115).
-- A stage moves on once its servers have run the release for an hour (changed 23 December 2026, below). What the agent
-  does not notice by calling in (an app that no longer starts, say) still gets past the canary unless somebody sees it
-  in that hour and halts the rollout; the agent's own checks can grow.
+- A stage moves on once its servers have run the release for an hour (changed 23 December 2026, above). What no agent
+  says in that hour (an app that no longer starts: the control plane listens for it since 24 December 2026, and no agent
+  says it yet) still gets past the canary unless somebody sees it and halts the rollout.
 - Until the release workflow has the signing key, releases cannot be published: the maintainer adds
   `WEFT_RELEASE_SIGNING_KEY` (an Ed25519 private key, PEM) as a secret and `WEFT_RELEASE_PUBLIC_KEY` (its raw public
   key, hex) as a variable.

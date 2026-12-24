@@ -15,6 +15,16 @@ Feature: The dashboard: new-user onboarding
     And I see "acme/web-app → web-app.weft.cx"
     And the sign-in screen fits without sideways scroll at 375 and 1280 in light and dark
 
+  Scenario: The sign-in screen works without its picture when the picture's code does not load
+    Given the code of the sign-in picture does not load
+    When I open the dashboard
+    Then I see "Your app, live on your own servers"
+    And I see "Continue with GitHub"
+    And the sign-in screen says nothing of its missing picture
+
+  Scenario: Nothing on the sign-in screen moves when its picture comes late
+    When the code of the sign-in picture comes late, nothing on the sign-in screen moves at 320, 375 and 1280
+
   Scenario: A new team with no server is asked to add a server first, not dropped into New project
     Given octocat is a member of the team
     And onboarding guidance is fresh

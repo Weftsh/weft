@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use weft_adapter_runc::ServiceRuntime;
 use weft_domain::AppLimits;
-use weft_ports::{MemoryStops, ProcessSpec, ProcessStatus, Runtime, RuntimeError, Usage};
+use weft_ports::{HeldTo, MemoryStops, ProcessSpec, ProcessStatus, Runtime, RuntimeError, Usage};
 
 use crate::config::{Config, RuntimeChoice};
 
@@ -197,6 +197,10 @@ impl Runtime for SplitRuntime {
 
     fn memory_stops(&self, id: &str) -> Option<MemoryStops> {
         self.of(id).memory_stops(id)
+    }
+
+    fn held_to(&self, id: &str) -> Option<HeldTo> {
+        self.of(id).held_to(id)
     }
 
     fn pids(&self, id: &str) -> Option<Vec<u32>> {

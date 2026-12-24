@@ -85,7 +85,7 @@ impl KeyedRevisions for PgStores {
             "SELECT project, id FROM revisions WHERE app_key IS DISTINCT FROM $1 AND (",
             " id IN (SELECT current FROM aliases WHERE current IS NOT NULL)",
             " OR id IN (SELECT DISTINCT ON (project, branch) id FROM revisions WHERE status = 'ready'",
-            " ORDER BY project, branch, seq DESC)) ORDER BY project, id"
+            " AND promoted_from IS NULL AND removed_at IS NULL ORDER BY project, branch, seq DESC)) ORDER BY project, id"
         ))
         .bind(key.as_str())
         .fetch_all(&self.pool)

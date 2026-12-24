@@ -19,6 +19,7 @@ fn revision(id: &str, branch: &str, environment: EnvTarget, commit: Option<&str>
         smoke: None,
         github: None,
         promoted_from: None,
+        removed: None,
         created_at: Timestamp::from_millis(day * DAY),
     }
 }

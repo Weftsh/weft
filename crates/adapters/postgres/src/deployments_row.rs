@@ -1,6 +1,6 @@
 //! A revision as its row holds it.
 
-use weft_domain::{GitHubIds, ProjectId, Revision, RevisionId, RevisionStatus, Running, SmokeTest};
+use weft_domain::{GitHubIds, ProjectId, Removed, Revision, RevisionId, RevisionStatus, Running, SmokeTest};
 use weft_ports::DeploymentStoreError;
 
 use crate::{corrupt, timestamp};
@@ -19,6 +19,8 @@ pub(crate) type Row = (
     Option<String>,
     Option<String>,
     Option<String>,
+    Option<String>,
+    Option<i64>,
     Option<String>,
 );
 
@@ -76,6 +78,8 @@ pub(crate) fn revision(
         github,
         commit_message,
         promoted_from,
+        removed_at,
+        removed_by,
     ): Row,
 ) -> Result<Revision, DeploymentStoreError> {
     let bad = |e: &dyn std::fmt::Display| unavailable(corrupt("revisions", e));
@@ -100,5 +104,6 @@ pub(crate) fn revision(
         smoke: facts(&id, smoke.map(|json| serde_json::from_str(&json))),
         github: facts(&id, github.map(|json| serde_json::from_str(&json))),
         created_at: timestamp(created_at),
+        removed: removed_at.map(|at| Removed { at: timestamp(at), by: removed_by.unwrap_or_default() }),
     })
 }

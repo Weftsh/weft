@@ -1,7 +1,8 @@
 //! What a container has used, from its cgroup (decision 0054): its CPU time since it started and the memory the
 //! cgroup holds now, from cgroup v2's `cpu.stat` and `memory.current`, or v1's `cpuacct.usage` and
 //! `memory.usage_in_bytes`, whichever the server has; the processes it runs, from `cgroup.procs`; and how often
-//! something in it was stopped for memory, from v2's `memory.events` or v1's `memory.oom_control`.
+//! something in it was stopped for memory, from v2's `memory.events` or v1's `memory.oom_control`; and the memory it
+//! uses without its file cache, from `memory.stat`.
 
 use std::path::Path;
 
@@ -68,6 +69,29 @@ fn memory_stops_under(root: &Path, group: &str) -> Option<MemoryStops> {
     })
 }
 
+/// The memory the cgroup `group` (`/weft/<id>`) holds without its file cache, in MB; `None` when it cannot be read.
+pub(crate) fn without_file_cache(group: &str) -> Option<u64> {
+    without_file_cache_under(Path::new(ROOT), group)
+}
+
+/// The cache is the files' pages the kernel has listed to take back (`active_file` and `inactive_file`), never all it
+/// calls `file` or `cache`: those count shared memory too, which it cannot drop.
+fn without_file_cache_under(root: &Path, group: &str) -> Option<u64> {
+    let group = group.trim_start_matches('/');
+    let (v2, v1) = (root.join(group), root.join("memory").join(group));
+    let (stat, held, listed) = match std::fs::read_to_string(v2.join("memory.stat")) {
+        Ok(stat) => (stat, v2.join("memory.current"), ["active_file", "inactive_file"]),
+        Err(_) => (
+            std::fs::read_to_string(v1.join("memory.stat")).ok()?,
+            v1.join("memory.usage_in_bytes"),
+            ["total_active_file", "total_inactive_file"],
+        ),
+    };
+    let [active, inactive] = listed.map(|name| counted(&stat, name));
+    // Read a moment apart, there may be more cache than there was memory in use.
+    Some(megabytes(read_number(&held)?.saturating_sub(active?.saturating_add(inactive?))))
+}
+
 /// The number beside `name` in a file of a cgroup that counts several things, one a line.
 fn counted(text: &str, name: &str) -> Option<u64> {
     text.lines().find_map(|line| line.strip_prefix(name)?.strip_prefix(' ')?.trim().parse().ok())
@@ -108,15 +132,20 @@ mod tests {
     fn reads_nothing_of_a_cgroup_that_is_not_there() {
         assert_eq!(of("/weft-tests/no-such-cgroup"), None);
         assert_eq!(memory_stops("/weft-tests/no-such-cgroup"), None);
+        assert_eq!(without_file_cache("/weft-tests/no-such-cgroup"), None);
     }
 
-    /// Writes `files` as the cgroup `/weft/app` under `root` has them, and reads its stops.
-    fn stops_of(root: &TempDir, controller: &str, files: &[(&str, &str)]) -> Option<MemoryStops> {
+    /// Writes `files` as the cgroup `/weft/app` under `root` has them.
+    fn write(root: &TempDir, controller: &str, files: &[(&str, &str)]) {
         let group = root.path().join(controller).join("weft/app");
         std::fs::create_dir_all(&group).unwrap();
         for (file, text) in files {
             std::fs::write(group.join(file), text).unwrap();
         }
+    }
+
+    fn stops_of(root: &TempDir, controller: &str, files: &[(&str, &str)]) -> Option<MemoryStops> {
+        write(root, controller, files);
         memory_stops_under(root.path(), "/weft/app")
     }
 
@@ -183,5 +212,38 @@ mod tests {
         assert_eq!(stops_of(&root, "memory", &old), None);
         let unlimited = [("memory.events", "oom 0\noom_kill 0\n"), ("memory.max", "max\n")];
         assert_eq!(stops_of(&root, "", &unlimited), None);
+    }
+
+    /// What an app holds of 300 MB: 40 of its own, 200 it shares (`shmem`), and 60 of files the kernel can drop.
+    #[test]
+    fn counts_shared_memory_as_used_and_the_file_cache_as_not() {
+        let root = TempDir::new("usage-cache-v2");
+        let stat = "anon 41943040\nfile 272629760\nshmem 209715200\ninactive_anon 251658240\nactive_anon 0\n\
+                    inactive_file 41943040\nactive_file 20971520\n";
+        write(&root, "", &[("memory.current", "314572800\n"), ("memory.stat", stat)]);
+        assert_eq!(without_file_cache_under(root.path(), "/weft/app"), Some(240));
+    }
+
+    /// v1's own lines leave out the cgroups below, which `memory.usage_in_bytes` counts: `total_` has them.
+    #[test]
+    fn takes_a_v1_cgroups_whole_file_cache_off() {
+        let root = TempDir::new("usage-cache-v1");
+        let stat = "cache 272629760\nshmem 209715200\ninactive_file 1048576\nactive_file 0\n\
+                    total_cache 272629760\ntotal_shmem 209715200\ntotal_inactive_file 41943040\n\
+                    total_active_file 20971520\n";
+        write(&root, "memory", &[("memory.usage_in_bytes", "314572800\n"), ("memory.stat", stat)]);
+        assert_eq!(without_file_cache_under(root.path(), "/weft/app"), Some(240));
+    }
+
+    #[test]
+    fn says_nothing_of_the_memory_used_where_a_line_is_missing_and_never_less_than_none() {
+        let root = TempDir::new("usage-cache-odd");
+        let read = |stat: &str| {
+            write(&root, "", &[("memory.current", "1048576\n"), ("memory.stat", stat)]);
+            without_file_cache_under(root.path(), "/weft/app")
+        };
+        assert_eq!(read("anon 0\nfile 4096\ninactive_file 4096\n"), None);
+        assert_eq!(read("anon 0\nfile 4096\nactive_file 4096\n"), None);
+        assert_eq!(read("inactive_file 1048576\nactive_file 4096\n"), Some(0), "more cache than was in use");
     }
 }

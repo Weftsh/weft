@@ -12,7 +12,7 @@ use weft_domain::{
     Awake, ProjectId, ServerApp, ServerApps, ServerId, ServerRecord, Standing, TeamId, Timestamp, failover,
     most_awake,
 };
-use weft_ports::{AppStateStore, AppStateStoreError, Clock};
+use weft_ports::{AppStateStore, AppStateStoreError, Clock, ServerStore};
 
 use super::agent_caller::AgentCaller;
 use super::failure::Failure;
@@ -81,13 +81,22 @@ pub(super) async fn record<S: Stores>(
 /// long as a failover waits, offline or not: their word is older than their silence, and a failed one's apps may
 /// have started on another by then (decision 0177). Nor for a server that was removed, which serves nothing.
 pub(super) async fn fresh<S: Stores>(state: &AppState<S>, team: &TeamId) -> Result<Vec<ServerApps>, Failure> {
+    let servers = state.servers.list(team).await.map_err(super::agent::unavailable)?;
+    fresh_among(state, team, &servers).await
+}
+
+/// `fresh`, given the team's servers.
+pub(super) async fn fresh_among<S: Stores>(
+    state: &AppState<S>,
+    team: &TeamId,
+    servers: &[ServerRecord],
+) -> Result<Vec<ServerApps>, Failure> {
     let now = state.clock.now();
     let since = now.as_millis().saturating_sub(FRESH_MS);
     let words = state.app_states.read(team, Timestamp::from_millis(since)).await?;
-    let servers = state.servers().list(team).await.map_err(super::agent::unavailable)?;
     let cutoff = failover::cutoff(now);
     let past = |s: &ServerRecord| s.standing == Standing::Retired || s.last_seen <= cutoff;
-    let gone = |id: &ServerId| servers.iter().any(|(s, _)| s.id == *id && past(s));
+    let gone = |id: &ServerId| servers.iter().any(|s| s.id == *id && past(s));
     Ok(words.into_iter().filter(|word| !gone(&word.server)).collect())
 }
 

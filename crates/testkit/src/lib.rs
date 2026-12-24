@@ -26,6 +26,7 @@ pub mod config_source;
 pub mod control_plane_log;
 mod deep;
 pub mod deployment_store;
+pub mod deployment_store_removed;
 pub mod disk_write_store;
 pub mod dns;
 pub mod domain_check;

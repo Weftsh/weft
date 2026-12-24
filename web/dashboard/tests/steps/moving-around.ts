@@ -1,7 +1,7 @@
 // Steps for specs/features/dashboard/moving-around.feature: moving between pages without loading them again, and
 // what a page seen before shows while the API is slow.
 
-import { expect } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import { createBdd } from "playwright-bdd";
 
 import { asOperator, test } from "./fixtures.ts";
@@ -59,6 +59,34 @@ Then("I see the project {string} before the API has answered", async ({ page }, 
 Then("then I see the project {string}", async ({ page }, name: string) => {
   const list = page.getByRole("list", { name: "Projects" });
   await expect(list.getByText(name, { exact: true })).toBeVisible({ timeout: 10_000 });
+});
+
+/** The pages that were told of the other team. */
+const told = new WeakSet<Page>();
+
+// `auth.whoami` alone answers for the other team, and once: whoever is moved for real is told so by any answer.
+When("the control plane next says I am on another team, whose projects are slow to come", async ({ page }) => {
+  await page.route("**/v1/projects", async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 10_000));
+    await route.continue().catch(() => undefined);
+  });
+  await page.route(
+    "**/v1/me",
+    async (route) => {
+      await route.fulfill({ json: { login: "octocat", operator: false, team: "the-other-team" } });
+      told.add(page);
+    },
+    { times: 1 },
+  );
+});
+
+Then("I am not shown the project {string} once I am on the other team", async ({ page }, name: string) => {
+  // The list has another ten seconds to come.
+  await expect.poll(() => told.has(page)).toBe(true);
+  await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
+  const list = page.getByRole("list", { name: "Projects" });
+  await expect(list.getByText(name, { exact: true })).toBeHidden({ timeout: 3_000 });
+  await expect(page.locator("main [aria-busy='true']").first()).toBeVisible();
 });
 
 When("I open the project {string} from the list in a new tab", async ({ page, context }, name: string) => {

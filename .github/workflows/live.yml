@@ -45,10 +45,15 @@ jobs:
     runs-on: ${{ vars.WEFT_LINUX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 8
     steps:
+      # deploy.yml calls its run "Deploy" and the commit it puts live. By hand there is no such run.
+      - name: The commit that deploy put live
+        id: commit
+        env:
+          DEPLOY_NAME: ${{ github.event.workflow_run.display_title }}
+        run: echo "sha=${DEPLOY_NAME#Deploy }" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
-          # deploy.yml calls its run by the commit it puts live.
-          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.display_title || github.sha }}
+          ref: ${{ steps.commit.outputs.sha || github.sha }}
           sparse-checkout: |
             web
             .github/deploy

@@ -15,6 +15,8 @@ use crate::text::without_nul;
 mod away;
 #[path = "rollout_hour.rs"]
 mod hour;
+#[path = "rollout_silent.rs"]
+mod silent;
 pub use away::{LISTENING_GAP_SECONDS, Listening};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -137,7 +139,7 @@ pub struct Taken {
     pub previous: String,
     pub at: u64,
     pub health: Option<Health>,
-    /// When it first called in on the release. One before `at`, or none though it is healthy, is of a control plane from
+    /// When it first called in on the release, kept when it says later that its apps are silent. One before `at`, or none though it is healthy, is of a control plane from
     /// before this was kept: its hour counts from `at` then.
     pub healthy_at: Option<u64>,
     /// What an unhealthy server said, or why it counts as unhealthy; or, before it is either, why it was offered the
@@ -265,7 +267,8 @@ impl Rollout {
             return (taken.is_some() && runs == self.version).then_some(Instruction::GoBack);
         }
         if runs == self.version {
-            return None;
+            // Held back from nobody, it took the release after the rollout had finished: it goes back alone.
+            return taken.is_some_and(Taken::said_silent).then_some(Instruction::GoBack);
         }
         match taken {
             // It took it and has not reported: the answer may have been lost, so it is given again.
@@ -310,7 +313,7 @@ impl Rollout {
         }
     }
 
-    /// Takes in what `heard` and `overdue` recorded: halts the rollout if that is enough to, or else moves it on as
+    /// Takes in what `heard`, `silent` and `overdue` recorded: halts the rollout if that is enough to, or else moves it on as
     /// many stages as it may, among the servers it moves (`moves`).
     pub fn settle(&mut self, moved: &[Moved], now: u64) {
         if self.finished_at.is_none() && self.judged_bad() {

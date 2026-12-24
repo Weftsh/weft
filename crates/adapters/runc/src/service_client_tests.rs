@@ -115,3 +115,37 @@ fn stops_for_memory_without_one_of_their_numbers_are_not_read() {
     let half = b"{\"memory_stops\":{\"stopped\":1,\"limit_mb\":512}}\n";
     assert!(service_wire::receive::<Answer>(&half[..]).is_err());
 }
+
+/// The service of the release before: it reads the calls it knows, and refuses this one as it does any it cannot read.
+#[test]
+fn a_service_that_cannot_be_asked_what_a_process_is_held_to_says_nothing_and_answers_the_next_call() {
+    let dir = TempDir::new("runtime-client");
+    let socket = dir.path().join("socket");
+    let listener = UnixListener::bind(&socket).unwrap();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let stream = stream.unwrap();
+            let asked: serde_json::Value = service_wire::receive(BufReader::new(&stream)).unwrap();
+            let answer = if asked.get("usage").is_some() {
+                service_wire::usage(Some(Usage { cpu_ms: 40, memory_mb: 12 }))
+            } else {
+                Answer::Failed("cannot read the request: unknown variant `held_to`".to_owned())
+            };
+            service_wire::send(&mut &stream, &answer).unwrap();
+        }
+    });
+    let runtime = ServiceRuntime::on(socket, Duration::from_secs(10));
+    assert_eq!(runtime.held_to("prj_a.rev_1.web"), None);
+    assert_eq!(runtime.usage("prj_a.rev_1.web"), Some(Usage { cpu_ms: 40, memory_mb: 12 }));
+}
+
+#[test]
+fn reads_what_a_process_is_held_to_as_the_service_says_it() {
+    let dir = TempDir::new("runtime-client");
+    let socket = dir.path().join("socket");
+    let limits = AppLimits { memory_mb: 512, cpu_millis: 1000, pids: 1024 };
+    let held = HeldTo { limits, used_mb: 240 };
+    service_from(&socket, Duration::ZERO, service_wire::held_to(Some(held)));
+    let runtime = ServiceRuntime::on(socket, Duration::from_secs(10));
+    assert_eq!(runtime.held_to("prj_a.rev_1.web"), Some(held));
+}
