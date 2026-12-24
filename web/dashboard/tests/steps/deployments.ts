@@ -85,6 +85,10 @@ When("the running build succeeds", async ({ request }) => {
   await report(request, running, { succeeded: true, commit: "a".repeat(40) });
 });
 
+Then("the newest deployment waits, for its server {string}", async ({ page }, words: string) => {
+  await expect(newest(page).getByRole("paragraph").filter({ hasText: words })).toBeVisible();
+});
+
 When("I open the newest deployment's build output", async ({ page }) => {
   // First deploy opens the log by itself; only click when it is still closed.
   if ((await buildOutput(page).count()) === 0) {

@@ -1193,7 +1193,7 @@
             "type": "string"
           },
           "waits": {
-            "description": "On a build no server can take yet, why it waits: no server has the room, or takes its kind, or is online.",
+            "description": "On a build nobody has begun, why it waits: no server has the room, or takes its kind, or is online, or the one\nthat could take it is at work on another job, and which. A project the caller may not see is `another app`.",
             "type": [
               "string",
               "null"
