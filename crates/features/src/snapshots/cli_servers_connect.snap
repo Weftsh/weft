@@ -6,6 +6,7 @@ exit 0
 --- stdout
 Connected srv_10 (root@203.0.113.10:22). Weft made it a key of its own; add the public half to the server:
   ssh root@203.0.113.10 "mkdir -p ~/.ssh && echo 'ssh-ed25519 <public key> weft@srv_10' >> ~/.ssh/authorized_keys"
+Weft takes its key off srv_10 again once the server's agent has called in: `--keep-key` keeps it.
 Then install Weft on it. Weft checks the server over SSH first, and installs nothing on one that cannot run it:
   weft servers install srv_10
 --- stderr

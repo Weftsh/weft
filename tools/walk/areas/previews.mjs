@@ -1,4 +1,18 @@
 // Previews: who may open one and how, the pull request's comment, and which deployment production points at.
+// Core: the one gate between a stranger and a preview, and how a push becomes a deployment
+// Covers: crates/*/src/{access,preview,previews,share,share_links,bypass,github_app,pull_requests}
+// Covers: crates/application/src/{preview_comments,previews_removing,redeploys,deployments}
+// Covers: crates/contracts/src/{catalog_access,catalog_previews,catalog_github,github,deployments}
+// Covers: crates/domain/src/{alias,git_ref,github_ids,redeploys}
+// Covers: bins/control-plane/src/http/{access,previews,preview_sign_in,share_links,bypass,github_app,hooks}
+// Covers: bins/control-plane/src/http/{deployments,related}
+// Covers: bins/control-plane/src/{pull_requests,github_app,github_events,github_settings,hooks}
+// Covers: crates/adapters/postgres/src/{bypass,share_links,installations,deployments}
+// Covers: bins/router/src/{preview,access,screenshots,smoke} bins/agent/src/{screenshot,smoke}
+// Covers: bins/cli/src/{access,previews,share_links,deploy,args_deployments}
+// Covers: web/dashboard/src/{access,access-who,access-words,share-link,share-link-list,bypass-tokens,branch-previews}
+// Covers: web/dashboard/src/{sign-in-preview,protect-production} web/sdk/src/{access-types,github-types}
+// Covers: crates/adapters/github tools/e2e/{github-app.mjs,github-prs.mjs,chrome-image.sh}
 import fs from "node:fs";
 import { area, ask, built, check, commit, deliver, deploy, deployments, done, equal, git, heard, hostOf, includes, lacks, push, put, quietly, repo, serves, sleep, step, until, visit, weft, write } from "../lib.mjs";
 import { close, github, letIn, person, shot, words } from "../browser.mjs";

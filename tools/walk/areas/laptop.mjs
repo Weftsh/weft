@@ -1,5 +1,7 @@
 // `weft` on a person's own machine, beside their keys: what a folder, a repository, a teammate's setting or a stray
 // file there may not have it do.
+// Covers: bins/cli/src/{dev,dev_command,link,folder,git,credentials,within,screen}
+// Covers: crates/domain/src/{local_env,local_path,dotenv,one_line}
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import { area, ask, built, check, CP, deploy, done, equal, git, includes, lacks, operator, put, quietly, repo, run, SCRATCH, step, until, W, weft, write } from "../lib.mjs";

@@ -1354,7 +1354,7 @@ Connect a server over SSH: Weft makes it a key of its own and says how to add it
 | `host` | required | The server's host name or IP address |
 | `user` | optional | The user to connect as [default: root] |
 | `port` | optional | The SSH port [default: 22] |
-| `keep_key` | flag | Whether Weft keeps its SSH key to the server: true keeps it, false does not [default: true]. `weft servers revoke-key` takes a kept key off |
+| `keep_key` | flag | Weft keeps its SSH key to the server. Left out or false, Weft takes the key off again once the server's agent has called in after the install |
 
 ## `weft servers install-script`
 

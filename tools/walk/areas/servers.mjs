@@ -1,6 +1,20 @@
 // A team's own servers: connected, installed, told apart, filled, emptied, failed and removed, with the mail that says so.
+// Covers: crates/application/src/{servers,server_build,server_install,server_keys,server_removal,server_upkeep}
+// Covers: crates/application/src/{ssh_key,ssh_sessions,connect,rekey,placing,only_builds}
+// Covers: crates/domain/src/{server,server_key,server_phase,connect,machine_id,placement}
+// Covers: crates/contracts/src/{server_views,diagnosis,disk,catalog_servers} crates/*/src/{servers,edge}
+// Covers: bins/control-plane/src/http/{servers,server_key,server_list,diagnose,disk,ssh_keys,edge,routing_edge}
+// Covers: crates/adapters/postgres/src/{servers,server_list,server_rows,server_cap,ssh_installs,edges}
+// Covers: crates/ports/src/{ssh_installs,authorized_keys,remote,edges}
+// Covers: bins/control-plane/src/{server_list_reads,rekeying,own_macs,edge}
+// Covers: bins/agent/src/{disk,this_server,server_key,edge} bins/cli/src/{servers,diagnose,args_servers,edge}
+// Covers: web/dashboard/src/{servers-page,server-row,server-words,server-takes,server-impact,server-needs-timeline}
+// Covers: web/dashboard/src/{add-server,connect-server,destroy-server,destroy-impact,remove-server,diagnose-server}
+// Covers: web/dashboard/src/{drain-server,disk-warning,disk-words,ssh-key,install-server,installs}
+// Covers: web/sdk/src/server-types web/dashboard/app/servers crates/adapters/ssh bins/router/src/edge tools/e2e/edge.sh
 import fs from "node:fs";
 import { area, ask, check, CP, deploy, done, E, equal, hostOf, includes, lacks, notHere, quietly, repo, run, SCRATCH, sha256, sleep, SRV_A, step, TREE, until, weft, write } from "../lib.mjs";
+import { howTheyRun, onOneLine } from "../agent-lines.mjs";
 import { alone, installKey, newcomer, server, settings } from "../team.mjs";
 
 area("servers", "A team's own servers");
@@ -64,9 +78,9 @@ await step("on a server whose kernel has no IPv6, apps still run each in a conta
     cwd: E,
     env: { WEFT_CONTROL_PLANE: "http://127.0.0.1:9", WEFT_SERVER_ID: "srv_plain", WEFT_AGENT_TOKEN: "x".repeat(40), WEFT_DATA_DIR: data, WEFT_GIT_BASE: "http://127.0.0.1:4701", WEFT_MEMORY_MB: "1024", WEFT_TOKEN: "" },
   })));
-  const said = ran.all.split("\n").filter((l) => /^(apps|builds) run/.test(l));
+  const said = howTheyRun(ran.all);
   write(said.join("\n"));
-  check(said.length === 2 && said.every((l) => / run in containers/.test(l)), said.join("; "));
+  check(said.length === 2 && said.every((l) => / run in containers/.test(l)), `the agent printed: ${onOneLine(ran.all)}`);
 });
 await step("diagnose says what it finds of a server, and what it could not ask over SSH", async () => {
   await kai.weft(["servers", "diagnose", b.id]);

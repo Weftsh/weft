@@ -123,7 +123,7 @@ not be settled by reading the repo, and says what would settle it. Keep it true:
 | A stale agent reporting a job it no longer holds | Leases (0003; `specs/tla/JobLease.tla`) | `refuses_a_report_after_the_lease_ran_out_even_from_the_last_holder` (`crates/domain/src/job_tests.rs`); against every job queue, Postgres's included, `gives_an_expired_lease_to_another_server_and_refuses_the_first` (`crates/testkit/src/job_queue.rs`) | — |
 | A server publishing DNS values it should not | Only `_acme-challenge.<previews domain>`, only from the operator's own team (0101) | `refuses_another_teams_server_and_a_server_acting_as_another`, `refuses_any_other_name_and_anything_that_is_not_a_challenges_value` (`bins/control-plane/src/http/challenges_tests.rs`) | — |
 | Someone on the path reading the agent's key and the variables it is sent | HTTPS (ureq with rustls) when the address is HTTPS | No test tries this | The agent takes an `http://` address (its own config tests use `http://cp`, `bins/agent/src/config.rs`). A self-hosted control plane answers plain HTTP until put behind HTTPS (0060). What is read off the wire is the server's key and the variables; the key opens nothing without the agent's key pair, but a call read can be sent again for five minutes (0181, in place of the PRD's mTLS: a signature crosses every proxy that ends TLS in front of the control plane). |
-| A compromised control plane taking servers over | It cannot hand a server a binary: releases are checked against Weft's key compiled into the agent (0069) | See 4.9 | It can send any build to any server, and with `WEFT_SECRET_KEY` it can open every SSH key not revoked: installs sign in as root or through `sudo -n` (0016, `install.feature`, "A user who is not root installs through sudo"). Weft keeps a server's key after install until someone revokes it (0070). |
+| A compromised control plane taking servers over | It cannot hand a server a binary: releases are checked against Weft's key compiled into the agent (0069) | See 4.9 | It can send any build to any server, and with `WEFT_SECRET_KEY` it can open every SSH key Weft still holds: installs sign in as root or through `sudo -n` (0016, `install.feature`, "A user who is not root installs through sudo"). Weft gives a server's key up once its agent has called in after the install (0251), so it holds one only where a team keeps it, an install did not finish, the agent has not yet called in with the server's own key, or the server was connected before that (§5, 19). |
 
 ### 4.6 Team and team
 
@@ -267,9 +267,11 @@ Each is stated as the code is today, with where it is tracked. "Not tracked" mea
     of either script from the repository has no key of its own and says so too.
 18. **Root on every server holds two helpers that act on what the `weft` user writes**: the runtime service (0132,
     which says so) and `weft-edge` (0086).
-19. **SSH keys stay after install** until a person revokes them (0070); the control plane holds a root or `sudo` way
-    into each such server. The PRD's "SSH keys idle after install" holds (nothing routine uses SSH:
-    `ssh-sessions.feature`), "revocable" holds, revoked by default does not.
+19. **Some SSH keys stay after install** (0070, 0251), each a root or `sudo` way into its server for the control plane:
+    where a team keeps the key, where an install did not finish, where the agent has not yet called in with the server's
+    own key (never installed, or calling with the operator's token), and where the server was connected before Weft gave
+    keys up. Every other goes by itself within about a minute of the agent's call (`ssh-keys.feature`); a line that could
+    not be taken off the server stays there, named in the activity log, and nobody holds its private half.
 20. **Each control plane counts the API's callers alone** (0184): a caller whose requests are spread over N control
     planes is held to N times its rate. A request the control plane cannot tie to a caller (a token it does not know,
     a sign-in page, an OAuth step, a signed webhook) is not counted; a flood of those is for what sits in front of it.

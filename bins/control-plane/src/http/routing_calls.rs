@@ -8,18 +8,45 @@ use std::collections::BTreeSet;
 use weft_contracts::{CallNetwork, CallProject, CallServer, Calls, InternalApp, RouteEnvironment};
 use weft_domain::network::Network;
 use weft_domain::{
-    EnvTarget, Move, OurDomains, Placement, Project, ProjectId, ServerId, ServerRecord, Timestamp, app_names,
-    holder_of_address,
+    EnvTarget, Move, OurDomains, Placement, Project, ProjectId, ServerId, ServerRecord, Spread, Timestamp,
+    app_names, holder_of_address,
 };
 use weft_ports::Routed;
 
-/// The calls section of a team's table, from its projects (with what each routes, in the same order), where their
-/// apps are placed and which of them move, its networks and its servers; absent while the team has no network, so
-/// nothing in a team without one changes.
+/// Where a team's apps are placed, which of them move, and where its productions spread.
+#[derive(Clone, Copy, Default)]
+pub(super) struct Places<'a> {
+    pub(super) placements: &'a [Placement],
+    pub(super) moving: &'a [Move],
+    pub(super) spreads: &'a [Spread],
+}
+
+impl Places<'_> {
+    /// The server `project`'s `environment` is placed on, and the others it may call from: those its production spreads
+    /// to, until each spread is gone, and both ends of its move, until that is over. Each router reads a spread's start
+    /// or a move's switch at a moment of its own, and until then takes the calls of the copy it has not read of for a
+    /// stranger's, so they are named from the start and from the booking on (`specs/tla/SpreadCallers.tla`).
+    fn of(&self, project: &ProjectId, environment: EnvTarget) -> (Option<String>, Vec<String>) {
+        let home = self.placements.iter().find(|p| &p.project == project && p.environment == environment);
+        let home = home.map(|p| &p.server);
+        let spreads = self
+            .spreads
+            .iter()
+            .filter(|s| environment == EnvTarget::Production && &s.project == project && s.phase.runs());
+        let moves = self.moving.iter().filter(|m| &m.project == project && m.environment == environment);
+        let on = spreads.map(|s| &s.server).chain(moves.flat_map(|m| [&m.from, &m.to]));
+        let also: BTreeSet<&ServerId> = on.filter(|server| Some(*server) != home).collect();
+        (home.map(ToString::to_string), also.into_iter().map(ToString::to_string).collect())
+    }
+}
+
+/// The calls section of a team's table, from its projects (with what each routes, in the same order), the `places`
+/// their apps run, its networks and its servers; absent while the team has no network, so nothing in a team without
+/// one changes.
 pub(super) fn calls(
     projects: &[Project],
     routed: &[Routed],
-    (placements, moving): (&[Placement], &[Move]),
+    places: Places<'_>,
     networks: &[Network],
     (servers, now): (&[ServerRecord], Timestamp),
     ours: OurDomains<'_>,
@@ -32,12 +59,9 @@ pub(super) fn calls(
         .iter()
         .zip(routed)
         .filter(|(project, _)| joined.contains(&project.id))
-        .flat_map(|(project, list)| apps_of(project, list, placements, ours))
+        .flat_map(|(project, list)| apps_of(project, list, places, ours))
         .collect();
-    // Both ends of a move all through it: each router reads the switch at a moment of its own, and until then calls the
-    // app where it was, or takes the calls of the one that is there now for a stranger's.
-    let ends = moving.iter().filter(|m| joined.contains(&m.project)).flat_map(|m| [&m.from, &m.to]);
-    let running = apps.iter().filter_map(|app| app.server.as_deref()).chain(ends.map(ServerId::as_str));
+    let running = apps.iter().flat_map(|app| app.server.iter().chain(&app.also_on)).map(String::as_str);
     let servers = reached(servers, &running.collect(), now);
     let team = networks.first().map(|network| network.team.to_string()).unwrap_or_default();
     let networks = networks
@@ -60,10 +84,10 @@ pub(super) fn calls(
     })
 }
 
-/// The servers `running` the apps, or that one moves between, whose agents have said where their router is and the key it
-/// proves itself with: a call from another of the team's servers reaches those alone. Two that say one address (each in a private network of its
-/// own, say) are both here, as each proves who calls by its own key, the server that is there first, which is the one
-/// a router finds by the address; and neither where that one has no key to be found.
+/// The servers `running` the apps, or that may, whose agents have said where their router is and the key it proves
+/// itself with: a call from another of the team's servers reaches those alone. Two that say one address (each in a
+/// private network of its own, say) are both here, as each proves who calls by its own key, the server that is there
+/// first, which is the one a router finds by the address; and neither where that one has no key to be found.
 fn reached(servers: &[ServerRecord], running: &BTreeSet<&str>, now: Timestamp) -> Vec<CallServer> {
     let mut found: Vec<(bool, CallServer)> = servers
         .iter()
@@ -83,12 +107,7 @@ fn reached(servers: &[ServerRecord], running: &BTreeSet<&str>, now: Timestamp) -
 /// A project's apps: production's, and each branch's newest ready build, once each. Production's build also answers
 /// at its branch's preview name, as one process (decision 0051): a call reaches it at production's name. A build of the
 /// production branch that production does not serve runs as production and calls as it, and no call reaches it.
-fn apps_of(
-    project: &Project,
-    list: &Routed,
-    placements: &[Placement],
-    ours: OurDomains<'_>,
-) -> Vec<InternalApp> {
+fn apps_of(project: &Project, list: &Routed, places: Places<'_>, ours: OurDomains<'_>) -> Vec<InternalApp> {
     let mut apps: Vec<InternalApp> = Vec::new();
     for name in app_names(&project.name, &project.id, list.production.as_ref(), &list.ready, ours) {
         let revision = name.revision.to_string();
@@ -98,10 +117,7 @@ fn apps_of(
         let live = name.environment == EnvTarget::Production;
         let preview = name.runs_as == EnvTarget::Preview;
         let branch = list.ready.iter().find(|r| r.id == name.revision).map(|r| r.branch.clone());
-        let server = placements
-            .iter()
-            .find(|p| p.project == project.id && p.environment == name.runs_as)
-            .map(|p| p.server.to_string());
+        let (server, also_on) = places.of(&project.id, name.runs_as);
         apps.push(InternalApp {
             project: project.id.to_string(),
             name: project.name.to_string(),
@@ -109,6 +125,7 @@ fn apps_of(
             environment: if preview { RouteEnvironment::Preview } else { RouteEnvironment::Production },
             branch: branch.filter(|_| preview),
             server,
+            also_on,
             host: (live || preview).then_some(name.host),
         });
     }

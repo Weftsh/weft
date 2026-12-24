@@ -52,7 +52,8 @@ else was walked at the time, the day), until #312 has shown that the same code r
 
 ```sh
 sudo env "PATH=$PATH" tools/walk.sh steps            # every area, and so without `steps`; exit 0: no step failed, 1: one did, 2: it could not start
-sudo env "PATH=$PATH" tools/walk.sh check            # the same, then what answers otherwise than tools/walk/recorded; 1 for that too
+sudo env "PATH=$PATH" tools/walk.sh changed          # only the areas a change reaches; `changed --list`, without sudo, only names them
+sudo env "PATH=$PATH" tools/walk.sh check            # the same as steps, then what answers otherwise than tools/walk/recorded; 1 for that too
 sudo env "PATH=$PATH" WALK_ONLY=shop tools/walk.sh   # one area, or some: WALK_ONLY="shop previews"
 sudo env "PATH=$PATH" tools/walk.sh record           # after a change that means to answer otherwise: records them, to read with git diff
 tools/walk.sh calls shop | head -1                   # the recorded calls as lines of JSON, each whole enough to send again
@@ -68,12 +69,20 @@ starts. It takes the Playwright and the browsers this machine has, which `sudo` 
 `PLAYWRIGHT_BROWSERS_PATH` or `CHROME_PATH` after `sudo env` names others. A whole walk first
 builds what it walks: the four debug binaries, the dashboard and the marketing site, with the `cargo` and `pnpm` on its
 path (sudo's own has no `~/.cargo/bin`, so it is given yours), as you where the checkout is yours, so that it stays
-yours. One of some areas takes what is there, and builds only a marketing site that is missing; build the rest with
+yours. One of the areas `WALK_ONLY` names takes what is there, and builds only a marketing site that is missing; build the rest with
 `cargo build -p weft-control-plane -p weft-agent -p weft-router -p weft-cli` and
 `(cd web && pnpm install --frozen-lockfile && pnpm --dir dashboard build)`. It installs moto in `~/.cache/weft-walk` once, and makes Chrome's image for previews'
 screenshots, kept in `~/.cache/weft-walk/images` or the folder `WALK_IMAGES` names (`tools/e2e/chrome-image.sh`; without
 it, their steps say so). On a machine shared with other work, `WALK_PATIENCE=3` waits longer before it says something
 did not happen. It stops what it started when it ends.
+
+`changed` walks what the difference between this checkout and `origin/main` reaches, committed or not, and first says which
+areas and because of which files. Each area names the paths it covers at the top of its own file (`// Covers:`): a folder or
+a file, and what is named after it (`src/tls` is `tls_dns.rs` too), `*` for any one folder and `{a,b}` for both. What may
+ship and no area covers is named, and walks the core areas, which say `// Core:` and why; so does a change to the walk's own
+files or to `tools/e2e/`. Tests, docs and checks walk nothing: with nothing else it says so and exits 0. It builds what it
+walks, and is never written down as a whole walk. A clone with no `origin/main` walks every area. `cargo xtask check`
+refuses an area that names no path, or one that does not exist: a file that moves takes its area's line with it.
 
 Every night `main` is walked on GitHub's runner (the `walk` job of `.github/workflows/heavy.yml`, decision 0243), and any
 branch when asked: `gh api -X POST repos/Weftsh/weft/actions/workflows/heavy.yml/dispatches -f ref=<branch> -f
@@ -293,6 +302,7 @@ or the dashboard done. Nothing of it is counted: the browser cannot reach the an
 | 143 | A call between a team's apps through the router (decision 0167), with the agent's part (layer 6) stood in by hand: on the stack with acme/site and acme/shop in the network `shop`, `callers.json` listing port 21901 for site's production revision; the router wrote it back in `callers-held.json` within 0.4 s; `curl -H 'Host: shop.internal' 127.0.0.1:21901` answered shop's own 200 ("shop v1 greeting=hello"), `billing.internal` a 404 "billing is no project of this team." and `shop.weft.localhost` a 404 that says how an app names another; with shop private, visitors got 404 for shop.weft.localhost and shop.internal at :8080 while the caller port still answered 200; with site taken out of the network, 403 "This app is in none of its team's networks.", and 200 again once it was back; shop's access log read "allowed a call from site's production (a private network) from 127.0.0.1"; the port left out of `callers.json` was let go within a second (connection refused) | 2026-12-10 | Pass |
 | 144 | A team's apps call each other by name (decision 0167), the agent's part included: acme/front deployed beside acme/shop and acme/site; the agent gave front's and shop's revisions a caller port each in `callers.json`, the router held both, and front's container read the team's three projects as `<project>.internal` in its `/etc/hosts`; front, in no network, got shop's 403 "This app is in none of its team's networks."; added to the network `shop`, within 1 s shop answered 200 "called by team:team_default:project:front:environment:production, checked", its `x-weft-caller` checked against its own `WEFT_IDENTITY_KEY`; `billing.internal` did not resolve (ENOTFOUND) and `site.internal` served site; with shop private, visitors got 404 at shop.weft.localhost and as `shop.internal` at :8080, and front's call 200; front taken out, 403 within 1 s; front's preview of `feature` got its own port, and its call 503 "shop has no preview of feature, and shop keeps previews from production."; the stack restarted, `callers.json` came back unchanged and the call answered at once; shop's access log read "allowed a call from front's production (a private network) from 127.0.0.1 at shop.weft.localhost"; with a router that counts refusals, front taken out of every network and then put in `edge` alone, shop's log read "refused a call from front's production (front is in none of the team's networks)" and "... (front shares no network with shop) from 127.0.0.1 at shop.weft.localhost: 2 requests", and front's call to `billing.internal` counted nowhere | 2026-12-10 | Pass |
 | 145 | A call to an app on another of the team's servers (decision 0167): `up.sh`'s stack with srv_a's router serving HTTPS on 127.0.0.1:8443, and a second root agent, srv_b (8192 MB, `WEFT_PUBLIC_ADDRESS=127.0.0.2`), with its router on 127.0.0.2:8080 and :8443; `billing` (acme/shop) placed on srv_b, and the routing table's `calls.servers` naming both servers with their routers' keys; front, on srv_a, calling `billing.internal` got 403 "front shares no network with billing.", decided on srv_a; within 2 s of `weft networks add shop billing`, 200 "called by team:team_default:project:front:environment:production, checked", signed by srv_b's router and checked with srv_b's `WEFT_IDENTITY_KEY`; billing's access log on srv_b read "allowed a call from front's production (a private network) from 127.0.0.1 at billing.weft.localhost: 22 requests"; srv_b's channel refused a TLS client with no certificate ("certificate required"), one with an Ed25519 key its table does not list ("access denied") and TLS 1.2 ("protocol version"); a visitor at srv_b sending `x-weft-hop-caller` and `x-weft-caller` got "called by no app"; with srv_b's router stopped, front's call answered 503 "billing runs on another of the team's servers, which cannot be reached right now." in 13 ms, and 200 once it started again; a call across took 8 ms through front, as one to shop on srv_a did; billing taken out of the network, 403 within 2 s | 2026-12-10 | Pass |
+| 145 | The same from a spread (decisions 0167 and 0178; `specs/tla/SpreadCallers.tla`): `up.sh`'s stack with HTTPS and srv_b at 127.0.0.2 as above, apps as plain processes, so srv_b's `callers.json` was written by hand with front's revision; `front` and `shop` both home on srv_a in one network. Before the spread, front's call from srv_b answered 502 "The server this app runs on did not take the call"; a spread of front on srv_b put in the store (as the autoscaler ends a quiet app's, within minutes), both tables named srv_b in front's `also_on` and listed its key, and the call answered 200 "called by team:team_default:project:front:environment:production, checked", serving and leaving alike; srv_b naming shop, which it does not run, got 403 "The server that sent this call does not run the app it names."; the spread gone, 502 again | 2026-12-24 | Pass |
 | 146 | A server whose apps run as plain processes is called out (decision 0167): a control plane in memory on 127.0.0.1:4790 with two real agents, srv_plain (`WEFT_RUNTIME=processes`, "apps run as plain processes of the agent's user") and srv_boxed (root, runc: "apps run in containers"); `weft servers diagnose srv_plain` printed "It runs apps as plain processes, so its apps cannot reach a private network (`journalctl -u weft-agent` says why)." under its agent's line, and srv_boxed's diagnosis said nothing of it; `--json` gave srv_plain's agent `plain_processes: true` and left the key out of srv_boxed's | 2026-12-10 | Pass |
 | 147 | Related projects (decision 0167): acme/relweb, whose vercel.json names `front` and `prj_nowhere` and whose build and server ask `@vercel/related-projects` 1.1.1 (installed by its build from npm) where `front` is; its production deploy warned "names prj_nowhere, which is no other public project of this team", and the package answered `https://front.weft.localhost` at build and run time; its preview of `feature` answered front's preview of `feature`, `https://feature--front.preview.weft.localhost` (front's preview frozen); a preview of `other`, of which front has none, the app's own default (`"preview":{}`); with front private, the deploy warned again and the variable was `[]`; `weft import vercel storefront` kept `prj_storefront` (Postgres's `imported_from`), and relweb's vercel.json naming `prj_storefront` gave the package `https://www.storefront.example`, the imported custom domain, as storefront's production | 2026-12-10 | Pass |
 | 148 | A private project's crons and jobs (decision 0167): on `up.sh`'s stack restarted on this build, with acme/shop (whose vercel.json runs `/api/tick` every minute) private since flow 142, shop's names were in `routes.json`'s `private` alone, and a visitor's `/api/tick` (with no key, and with a made-up `x-weft-local-key`) answered 404 "No app is deployed at shop.weft.localhost."; `weft logs shop` held no cron line after 02:29, when it was last public, until this build, whose agent called it at 09:48 and 09:49 (`cron ... GET /api/tick answered 200`); `weft jobs enqueue shop --path /api/email` was delivered on its first attempt (200, `done`). The first call, at 09:47:33, answered 502: the agent ran that minute's cron in the second it started shop again after `up.sh`, while the router still held the ports of the run before |
@@ -2132,6 +2142,25 @@ Weft's own line in `authorized_keys` (harmless, since Weft forgets the private h
 now takes it out, signing in with the key one last time (decision 0063). Run again, `weft servers remove` said "Removed
 srv_kv5dtrvmwp3wxw48 and took Weft off it." and left the user's own line alone in `authorized_keys`. Last run 5
 December 2026.
+
+Weft gives the key up by itself (decision 0251), on `up.sh`'s stack, with a real sshd on 127.0.0.1:2223 for `wefttest` and
+two servers' agents started by hand with their install scripts' keys, as plain processes:
+
+```sh
+weft servers connect 127.0.0.1 --port 2223 --user wefttest      # then its line into authorized_keys; again with --keep-key
+weft servers install srv_q5fjy0mw29gr1ecs                       # exit 6, "systemd is not running": the key stays
+weft servers install-script srv_q5fjy0mw29gr1ecs                # its agent started with the script's WEFT_AGENT_TOKEN
+weft servers list; weft activity
+```
+
+18 s after the agent started, Weft's line was gone from `authorized_keys` and the user's own was still there; the list said
+"no SSH key" with the server online, and the activity log had the SSH session and "weft: gave up its SSH key to srv_…". With
+sshd stopped before a second server's agent called, its key went all the same, and the entry said "Connection refused" and
+the line to remove. The dashboard's two sentences after an install and the box's description were looked at at 1280 and 375
+px, the install's answer played: nothing scrolls sideways. Not walked: an install over SSH that works, since this machine
+has no systemd. A control plane stopped (`kill -TERM`) while it signed in to a server that took the connection and never
+answered left after 4.8 s, `/healthz` still answering meanwhile, and its next start showed the entry with "Weft was stopped
+before the server had answered" and the line to remove. Last run 24 December 2026.
 
 ### 54. Moving apps off a server
 

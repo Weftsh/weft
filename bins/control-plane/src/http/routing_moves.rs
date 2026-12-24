@@ -127,6 +127,7 @@ impl Parts {
                 freeze_after_seconds,
                 moving: Some(part.clone()),
                 spread_from: None,
+                memory_mb: None,
                 servers: Vec::new(),
                 published: Vec::new(),
             })

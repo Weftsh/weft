@@ -1,6 +1,6 @@
 //! What the CLI prints: short text for people, the API's own JSON for programs.
 
-use weft_contracts::{ApiError, LogLineView, MemberList, MemberView, ServerConnected, ServerInstalled};
+use weft_contracts::{ApiError, LogLineView, MemberList, MemberView};
 
 use crate::Done;
 use crate::tables::{deployments, live, servers, table};
@@ -142,9 +142,9 @@ pub(crate) fn text(done: &Done) -> String {
         | Done::Members(_)
         | Done::MemberRemoved(_) => people(done),
         Done::Imported(report) => crate::import_words::imported(report),
-        Done::ServerConnected(server) => connected(server),
+        Done::ServerConnected(server, kept) => crate::servers::connected(server, *kept),
         Done::InstallScript(install) => install.script.trim_end().to_owned(),
-        Done::Installed(installed) => installed_on(installed),
+        Done::Installed(installed) => crate::servers::installed_on(installed),
         Done::Edge(_)
         | Done::Abuse(_)
         | Done::Billing(_)
@@ -273,7 +273,7 @@ pub(crate) fn json(done: &Done) -> String {
         Done::MemberAdded(added) => serde_json::to_string_pretty(added),
         Done::Members(list) => serde_json::to_string_pretty(list),
         Done::Imported(report) => serde_json::to_string_pretty(report),
-        Done::ServerConnected(server) => serde_json::to_string_pretty(server),
+        Done::ServerConnected(server, _) => serde_json::to_string_pretty(server),
         Done::InstallScript(install) => serde_json::to_string_pretty(install),
         Done::Installed(installed) => serde_json::to_string_pretty(installed),
         Done::Access(view) => serde_json::to_string_pretty(view),
@@ -329,26 +329,6 @@ pub(crate) fn json(done: &Done) -> String {
 
 pub(crate) fn json_error(error: &ApiError) -> String {
     serde_json::to_string_pretty(error).unwrap_or_else(|_| error.message.clone())
-}
-
-fn connected(server: &ServerConnected) -> String {
-    format!(
-        "Connected {} ({}). Weft made it a key of its own; add the public half to the server:\n  {}\n\
-         Then install Weft on it. Weft checks the server over SSH first, and installs nothing on one that \
-         cannot run it:\n  {}",
-        server.id, server.ssh, server.add_key, server.install
-    )
-}
-
-fn installed_on(installed: &ServerInstalled) -> String {
-    let mut lines = vec![format!(
-        "Installed Weft on {} ({}, {}). Its agent dials out to the control plane, and the server shows as \
-         online in `weft servers list` within seconds.",
-        installed.id, installed.system, installed.arch
-    )];
-    lines.extend(installed.warnings.iter().map(|w| format!("Warning: {w}")));
-    lines.extend(installed.log.lines().map(|line| format!("  | {line}")));
-    lines.join("\n")
 }
 
 fn members(list: &MemberList) -> String {

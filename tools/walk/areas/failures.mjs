@@ -1,5 +1,11 @@
 // A server that fails: its apps start on the team's other server, the team is mailed, and once it is back mailed too;
 // and a server taken out of the team. On a team of its own, beside every other area, since the mails take minutes.
+// Covers: crates/*/src/{alerts,failover,offline} crates/application/src/connection_alerts
+// Covers: crates/domain/src/{alert_confirmations,alert_fatigue,alert_settings} crates/contracts/src/catalog_alerts
+// Covers: crates/ports/src/mailer bins/control-plane/src/http/{alerts,failure,failure_servers}
+// Covers: bins/control-plane/src/{alerts,failover,offline,mail_settings}
+// Covers: crates/adapters/postgres/src/{alerts,alert_confirmations} bins/cli/src/alerts
+// Covers: web/dashboard/src/{alerts,alert-settings} web/sdk/src/alert-types crates/adapters/smtp tools/e2e/smtp.mjs
 import { address as addressOf, area, ask, check, CP, deploy, done, equal, quietly, repo, step, until, write } from "../lib.mjs";
 import { confirm, mail } from "../mail.mjs";
 import { newcomer, server } from "../team.mjs";

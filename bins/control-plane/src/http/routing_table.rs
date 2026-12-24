@@ -21,7 +21,7 @@ use weft_ports::{
 use super::agent::unavailable;
 use super::agent_caller::AgentCaller;
 use super::failure::Failure;
-use super::routing_calls::calls;
+use super::routing_calls::{Places, calls};
 use super::routing_edge::EdgeParts;
 use super::routing_moves::Parts;
 use super::routing_published::mark_published;
@@ -79,7 +79,7 @@ pub(super) async fn table_for<S: Stores>(
     // The spreads before the placements: a failover that lands between the two makes a spread's server the home, which
     // is then read as both, and never as neither, which would stop the app there (`specs/tla/SpreadTable.tla`).
     let open: Vec<_> = projects.iter().filter(|p| !p.access.private).map(|p| p.id.clone()).collect();
-    let team_spreads = team_spreads(state, team, asking, &open).await?;
+    let team_spreads = team_spreads(state, team, &open).await?;
     let placements = state.servers.placements_of(&ids).await.map_err(unavailable)?;
     let domains = state.custom_domains.of_projects(&ids).await.map_err(unavailable)?;
     let mut parts = Parts::of(state, team, asking, &domains, (&placements, &team_spreads)).await?;
@@ -119,8 +119,9 @@ pub(super) async fn table_for<S: Stores>(
         servers = state.servers.list(team).await.map_err(unavailable)?;
         parts.moving = state.servers.moving_in(team).await.map_err(unavailable)?;
     }
-    let (placed, now) = ((&*placements, &*parts.moving), state.clock.now());
-    let calls = calls(&projects, &routed, placed, &networks, (&servers, now), ours);
+    let now = state.clock.now();
+    let places = Places { placements: &placements, moving: &parts.moving, spreads: &team_spreads };
+    let calls = calls(&projects, &routed, places, &networks, (&servers, now), ours);
     let (bypass, sign_in) = openers(state, team, &ids).await?;
     let key = Some(state.signer.public_key());
     // While the secret key changes, a grant signed under either key is good at every router (decision 0176).
@@ -236,6 +237,7 @@ impl Sorted {
                 freeze_after_seconds,
                 moving,
                 spread_from: None,
+                memory_mb: None,
                 servers: Vec::new(),
                 published: Vec::new(),
             });
@@ -280,6 +282,7 @@ fn on_domains(
                 freeze_after_seconds: *freeze_after_seconds,
                 moving: moving.clone(),
                 spread_from: None,
+                memory_mb: None,
                 servers: Vec::new(),
                 published: Vec::new(),
             });

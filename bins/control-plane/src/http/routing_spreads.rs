@@ -32,18 +32,13 @@ pub(super) struct SpreadParts {
     servers: BTreeMap<ProjectId, Vec<RouteServer>>,
 }
 
-/// The spreads of `team`'s projects that `open` names, for a table `asking` asks for; none for a table no server asks
-/// for. A private project never spreads (decision 0167): were a spread of one left over, it would run nowhere but its
-/// home.
+/// The spreads of `team`'s projects that `open` names. A private project never spreads (decision 0167): were a spread
+/// of one left over, it would run nowhere but its home.
 pub(super) async fn team_spreads<S: Stores>(
     state: &AppState<S>,
     team: &TeamId,
-    asking: Option<&ServerId>,
     open: &[ProjectId],
 ) -> Result<Vec<Spread>, Failure> {
-    if asking.is_none() {
-        return Ok(Vec::new());
-    }
     let mut spreads = state.servers.spreads_of(open).await.map_err(unavailable)?;
     spreads.retain(|spread| &spread.team == team);
     Ok(spreads)

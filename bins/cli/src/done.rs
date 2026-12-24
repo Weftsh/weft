@@ -71,7 +71,8 @@ pub(crate) enum Done {
     Members(MemberList),
     MemberRemoved(MemberRemoved),
     Imported(Box<ImportReport>),
-    ServerConnected(ServerConnected),
+    /// And whether it was asked that Weft keep its key to it.
+    ServerConnected(ServerConnected, bool),
     InstallScript(InstallScript),
     Installed(ServerInstalled),
     Access(weft_contracts::AccessView),

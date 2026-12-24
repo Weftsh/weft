@@ -1,5 +1,9 @@
 // Where an app runs, and what follows it there: a preview promoted from one server to another, a release command, moves
 // off a server of apps that cannot run, and what waits for a project that is taken down.
+// Covers: crates/application/src/{placing,promoting,release_command,moving,moving_target,removing_made,whereabouts}
+// Covers: crates/application/src/rebuilds crates/domain/src/{placement,moves}
+// Covers: bins/control-plane/src/{project_deletion,moving} crates/adapters/postgres/src/{project_deletion,moves}
+// Covers: bins/agent/src/moving web/dashboard/src/{running-list,running-words}
 import { address, area, check, commit, CP, deploy, done, equal, git, heard, hostOf, includes, lacks, push, put, quietly, repo, sleep, step, until, weft, write } from "../lib.mjs";
 import { close, person, settled, shot, sideways, signIn } from "../browser.mjs";
 import { newcomer, server } from "../team.mjs";

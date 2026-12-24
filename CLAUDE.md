@@ -37,7 +37,7 @@ WEFT_FEATURE=<file> cargo nextest run -p weft-features   # one feature file
 cargo xtask map --write               # after a crate or its description changed
 cargo run -p weft-cli -- reference > skills/weft/reference.md   # after an operation changed, with the next line
 WEFT_WRITE=1 cargo nextest run -p weft-contracts typescript openapi
-INSTA_UPDATE=always cargo nextest run -p weft-features snapshots   # after what the CLI prints or the API answers changed
+sudo env "PATH=$PATH" tools/walk.sh changed   # the app used as people do, where the change reaches (`--list`: only says where)
 tools/e2e/up.sh                       # the real programs together, for a walk by hand (down.sh stops them)
 ```
 

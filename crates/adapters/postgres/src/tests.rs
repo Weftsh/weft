@@ -4,7 +4,6 @@
 //! affected; to run these by hand, point it at a server where the user may create databases.
 
 use std::future::Future;
-use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
 use weft_domain::{EnvTarget, RevisionId, RevisionStatus, ServerId, TeamId, Timestamp};
@@ -81,12 +80,11 @@ pub(super) async fn fresh() -> (PgStores, ()) {
 
 /// A new database with nothing in it, not even the schema: its address.
 pub(super) async fn empty() -> String {
-    static NEXT: AtomicU32 = AtomicU32::new(0);
     let admin = std::env::var("WEFT_TEST_DATABASE_URL")
         .expect("set WEFT_TEST_DATABASE_URL to a Postgres where databases can be created (`cargo xtask` does this for you)");
-    let name = format!("weft_test_{}_{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed));
+    let name = format!("weft_test_{}", weft_testkit::real::random_hex(8));
     let pool = sqlx::PgPool::connect(&admin).await.unwrap();
-    // The name is ours (a prefix, a process id and a counter), so building the statement is safe.
+    // The name is ours (a prefix and random hex), so building the statement is safe.
     sqlx::query(sqlx::AssertSqlSafe(format!("CREATE DATABASE {name}"))).execute(&pool).await.unwrap();
     pool.close().await;
     let base = admin.rsplit_once('/').map_or(admin.as_str(), |(base, _)| base);

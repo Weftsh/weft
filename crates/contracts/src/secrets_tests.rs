@@ -23,6 +23,7 @@ const NO_SECRET: &[(&str, &str)] = &[
     ("ServerConnected.public_key", "public"),
     ("ServerRemoved.bucket_key", "which key the server was handed, by its id"),
     ("ServerView.add_key", "the command that puts the public half on a server"),
+    ("ServerInstalled.keeps_ssh_key", "whether Weft keeps its key, true or false"),
     ("ServerView.keeps_ssh_key", "whether the team wants Weft's key kept, true or false"),
     ("ServerView.ssh_key", "the public half"),
     ("StorageView.access_key_id", "the key's id, which opens nothing without its secret"),

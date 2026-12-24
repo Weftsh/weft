@@ -133,7 +133,7 @@ fn a_connection_the_release_before_wrote_counts_as_kept() {
         let pool = Connections::to(&empty().await).await;
         crate::migrate::migrate_before(&pool, "ssh_installs").await;
         sql(&pool, CONNECT).await;
-        crate::migrate::migrate(&pool).await.unwrap();
+        crate::migrate::migrate_first(&pool, crate::migrate::COUNT).await;
         sql(
             &pool,
             "INSERT INTO server_connections (id, team, host, ssh_user, port, created_at) \

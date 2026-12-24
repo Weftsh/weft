@@ -1,6 +1,12 @@
 // When a domain's certificate is asked for (decision 0210), on a server with a public address, whose router asks an
 // authority it takes for a public one and looks each name up first: a domain that points here, one that points
 // elsewhere, ones no name server answers for, one behind Cloudflare; and what the CLI, an agent and the dashboard say.
+// Covers: bins/router/src/{tls,issuing,https,challenges,dns01}
+// Covers: crates/domain/src/{certificate_orders,dns_challenge,host_tls,domain_status}
+// Covers: crates/contracts/src/{tls_status,challenges} crates/*/src/{challenges,certificates}
+// Covers: crates/ports/src/challenge_store crates/application/src/domain_checks bins/agent/src/client_challenges
+// Covers: crates/adapters/postgres/src/challenges bins/control-plane/src/http/{challenges,domains_tls}
+// Covers: crates/adapters/acme tools/e2e/{acme.mjs,cert.sh,resolve.mjs}
 import dgram from "node:dgram";
 import fs from "node:fs";
 import { spawn } from "node:child_process";
