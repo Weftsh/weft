@@ -59,7 +59,7 @@ macro_rules! open_builds {
 }
 
 /// The team is `$1`. The newest deployment is looked up for each project: of all its deployments, only that is read.
-const LIST: &str = concat!(
+pub(crate) const LIST: &str = concat!(
     "SELECT ",
     gathered_by_name!(project_columns!(), "projects WHERE team = $1", "o.name"),
     ", ",

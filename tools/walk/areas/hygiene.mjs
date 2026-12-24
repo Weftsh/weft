@@ -1,5 +1,7 @@
 // Server Hygiene & Patch Status (decision 0212): three servers whose files are made up here, one kept well, one behind
 // and one that says too little; what the CLI, an agent and the dashboard say of each, and that none of it stops a deploy.
+// Covers: crates/*/src/hygiene crates/domain/src/hygiene_apt bins/agent/src/hygiene bins/control-plane/src/http/hygiene
+// Covers: crates/adapters/postgres/src/hygiene web/dashboard/src/server-hygiene
 import fs from "node:fs";
 import path from "node:path";
 import { address, area, check, deploy, done, E, equal, includes, quietly, repo, step, until, write } from "../lib.mjs";

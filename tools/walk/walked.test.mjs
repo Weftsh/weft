@@ -38,7 +38,7 @@ function tree() {
   const env = { ...own, PATH: `${at}/stand-ins:${process.env.PATH}`, BUILT: path.join(at, "target/built") };
   const start = (shell, script, args, more) => { const ran = spawnSync(shell, [path.join(at, script), ...args], { cwd: at, encoding: "utf8", env: { ...env, ...more } }); return { code: ran.status, said: ran.stdout + ran.stderr }; };
   const run = (...args) => start("sh", "tools/walk/walked.sh", args);
-  const walk = (more = {}, mode = "record") => start("bash", "tools/walk.sh", [mode], more);
+  const walk = (more = {}, mode = "record") => start("bash", "tools/walk.sh", mode.split(" "), more);
   git("init", "-q");
   for (const file of ["bins/a.rs", "crates/b.rs", "install/c.sh", "web/d.ts", "Cargo.lock", ...ONCE_FORGOTTEN, "README.md", "docs/README.md", "docs/e.md"]) put(file, "one\n");
   put("web/package.json", '{ "packageManager": "pnpm@10.28.0" }\n');
@@ -291,6 +291,32 @@ test("a walk of what does not build walks nothing, and one of some areas builds 
   assert.equal(broken.code, 2);
   assert.match(broken.said, /the screens do not build/);
   for (const file of ["shop.txt", "walked"]) assert.equal(fs.existsSync(path.join(t.at, "tools/walk/recorded", file)), false, file);
+  t.gone();
+});
+
+test("a walk of what changed is of the areas it reaches, with programs built for it, and never written down as whole", () => {
+  const t = tree();
+  const reaches = (does) => t.standIn("cargo", `case "$*" in "xtask walk-areas") ${does}; exit ;; esac\n${CARGO}`);
+  fs.appendFileSync(path.join(t.at, "tools/walk/run.sh"), 'echo "walked: $WALK_ONLY"; exit "$(cat target/ends 2> /dev/null || echo 0)"\n');
+  t.commit("a walk that says what it is of");
+  const kept = () => fs.existsSync(path.join(t.at, "tools/walk/recorded"));
+  reaches("echo 'why: shop' >&2; echo shop; echo env");
+  assert.deepEqual(t.walk({}, "changed --list"), { code: 0, said: "shop\nenv\nwhy: shop\n" });
+  assert.equal(t.read("target/built"), "", "a list builds nothing");
+  for (const [ends, code] of [["0", 0], ["1", 1], ["2", 2]]) {
+    t.put("target/ends", ends);
+    const walked = t.walk({}, "changed");
+    assert.equal(walked.code, code, walked.said);
+    assert.match(walked.said, /walked: shop env\n/);
+  }
+  assert.match(t.read("target/built"), /cargo build/);
+  t.put("target/built", "");
+  reaches("echo 'docs alone' >&2");
+  assert.deepEqual(t.walk({}, "changed"), { code: 0, said: "nothing to walk\ndocs alone\n" });
+  reaches("exit 1");
+  for (const more of [{}, { WALK_ONLY: "shop" }, { WALK_TREE: os.tmpdir() }]) assert.equal(t.walk(more, "changed").code, 2);
+  assert.equal(t.walk({}, "changed --lst").code, 2);
+  assert.equal(t.read("target/built") + kept(), "false", "nothing built, nothing written down");
   t.gone();
 });
 

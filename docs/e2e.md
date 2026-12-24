@@ -52,7 +52,8 @@ else was walked at the time, the day), until #312 has shown that the same code r
 
 ```sh
 sudo env "PATH=$PATH" tools/walk.sh steps            # every area, and so without `steps`; exit 0: no step failed, 1: one did, 2: it could not start
-sudo env "PATH=$PATH" tools/walk.sh check            # the same, then what answers otherwise than tools/walk/recorded; 1 for that too
+sudo env "PATH=$PATH" tools/walk.sh changed          # only the areas a change reaches; `changed --list`, without sudo, only names them
+sudo env "PATH=$PATH" tools/walk.sh check            # the same as steps, then what answers otherwise than tools/walk/recorded; 1 for that too
 sudo env "PATH=$PATH" WALK_ONLY=shop tools/walk.sh   # one area, or some: WALK_ONLY="shop previews"
 sudo env "PATH=$PATH" tools/walk.sh record           # after a change that means to answer otherwise: records them, to read with git diff
 tools/walk.sh calls shop | head -1                   # the recorded calls as lines of JSON, each whole enough to send again
@@ -68,12 +69,20 @@ starts. It takes the Playwright and the browsers this machine has, which `sudo` 
 `PLAYWRIGHT_BROWSERS_PATH` or `CHROME_PATH` after `sudo env` names others. A whole walk first
 builds what it walks: the four debug binaries, the dashboard and the marketing site, with the `cargo` and `pnpm` on its
 path (sudo's own has no `~/.cargo/bin`, so it is given yours), as you where the checkout is yours, so that it stays
-yours. One of some areas takes what is there, and builds only a marketing site that is missing; build the rest with
+yours. One of the areas `WALK_ONLY` names takes what is there, and builds only a marketing site that is missing; build the rest with
 `cargo build -p weft-control-plane -p weft-agent -p weft-router -p weft-cli` and
 `(cd web && pnpm install --frozen-lockfile && pnpm --dir dashboard build)`. It installs moto in `~/.cache/weft-walk` once, and makes Chrome's image for previews'
 screenshots, kept in `~/.cache/weft-walk/images` or the folder `WALK_IMAGES` names (`tools/e2e/chrome-image.sh`; without
 it, their steps say so). On a machine shared with other work, `WALK_PATIENCE=3` waits longer before it says something
 did not happen. It stops what it started when it ends.
+
+`changed` walks what the difference between this checkout and `origin/main` reaches, committed or not, and first says which
+areas and because of which files. Each area names the paths it covers at the top of its own file (`// Covers:`): a folder or
+a file, and what is named after it (`src/tls` is `tls_dns.rs` too), `*` for any one folder and `{a,b}` for both. What may
+ship and no area covers is named, and walks the core areas, which say `// Core:` and why; so does a change to the walk's own
+files or to `tools/e2e/`. Tests, docs and checks walk nothing: with nothing else it says so and exits 0. It builds what it
+walks, and is never written down as a whole walk. A clone with no `origin/main` walks every area. `cargo xtask check`
+refuses an area that names no path, or one that does not exist: a file that moves takes its area's line with it.
 
 Every night `main` is walked on GitHub's runner (the `walk` job of `.github/workflows/heavy.yml`, decision 0243), and any
 branch when asked: `gh api -X POST repos/Weftsh/weft/actions/workflows/heavy.yml/dispatches -f ref=<branch> -f

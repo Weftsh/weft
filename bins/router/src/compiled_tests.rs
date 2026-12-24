@@ -21,6 +21,7 @@ fn routed<const N: usize>(data: &Path, state: &RouterState, revisions: [&str; N]
             freeze_after_seconds: None,
             moving: None,
             spread_from: None,
+            memory_mb: None,
             servers: Vec::new(),
             published: Vec::new(),
         }

@@ -1,5 +1,8 @@
 // MCP clients that sign in (decisions 0161 and 0213): let in by a person in their browser, told what each tool does,
 // known by name afterwards and ended alone; and the tools anyone may call with no key.
+// Covers: crates/contracts/src/{mcp,mcp_annotations,mcp_apps,mcp_elicitation,mcp_newest,mcp_revision,mcp_skills}
+// Covers: crates/contracts/src/{mcp_skills_content,mcp_tasks,keyless_mcp,conform}
+// Covers: bins/control-plane/src/http/{mcp_http,mcp_signed,mcp_calls,oauth} crates/domain/src/{oauth,client_access}
 import fs from "node:fs";
 import http from "node:http";
 import { address, api, area, ask, built, check, CP, done, equal, includes, lacks, operator, quietly, repo, sorted, step, titled, TREE, until, write } from "../lib.mjs";

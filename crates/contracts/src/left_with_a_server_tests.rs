@@ -60,6 +60,7 @@ fn every_secret_a_server_is_handed_says_what_ends_it_once_the_server_leaves() {
         previous: some(),
         github: None,
         related: None,
+        memory_mb: None,
     };
     let job = crate::AssignedJob { id: String::new(), work, lease_seconds: 1 };
     let delivery = crate::AssignedDelivery {

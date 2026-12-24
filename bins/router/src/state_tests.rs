@@ -16,6 +16,7 @@ fn route() -> HostRoute {
         freeze_after_seconds: Some(60),
         moving: None,
         spread_from: None,
+        memory_mb: None,
         servers: Vec::new(),
         published: Vec::new(),
     }

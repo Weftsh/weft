@@ -1,5 +1,12 @@
 // Production and the preview it was promoted from, built again as production's: two apps, each moved off a server by
 // itself, in either order, with visitors of production coming all the while and its process killed in the middle.
+// Covers: crates/application/src/{moving,moves_led,autoscale_moves,autoscale_spreads,autoscale_evens,autoscale_stays}
+// Covers: crates/application/src/{lingering,unrouted_moves,spreads_served}
+// Covers: bins/control-plane/src/http/{drain,routing_moves,routing_calls,routing_spreads}
+// Covers: crates/domain/src/{moves,moves_led,spreads,autoscale_spread,autoscale_stays} crates/ports/src/{moves,spreads}
+// Covers: crates/adapters/postgres/src/{moves,spreads} bins/agent/src/{moved,moves,moving,spreads}
+// Covers: bins/router/src/{moving,handover,hop,hopped,spread_on,crossing} bins/control-plane/src/moving
+// Covers: crates/contracts/src/{agent_moves,agent_spreads,moves} tools/e2e/spread.sh web/dashboard/src/drain-server
 import fs from "node:fs";
 import { address, area, built, check, commit, deploy, done, equal, git, heard, includes, lacks, push, put, quietly, repo, run, sleep, step, until, write } from "../lib.mjs";
 import { newcomer, server } from "../team.mjs";

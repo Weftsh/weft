@@ -19,6 +19,8 @@ mod deploy_scripts;
 #[cfg(test)]
 mod factory_check_history_tests;
 #[cfg(test)]
+mod factory_check_paths_tests;
+#[cfg(test)]
 mod factory_check_tests;
 mod factory_scripts;
 mod fuzz;
@@ -68,6 +70,8 @@ mod tools_proxy;
 mod tools_schema;
 mod unnamed_files;
 mod upgrade_wiring;
+mod walk_areas;
+mod walk_changed;
 mod web_graph;
 mod web_lint;
 mod web_rules;
@@ -89,6 +93,8 @@ cargo xtask <command>
   map          print the crate map in full; `map --write` rewrites the short one in CLAUDE.md
   scenarios    each scenario of specs/features that the change since --base (default origin/main) adds or edits, as
                `file:line name`, and some that use a step it changes; what is left out is said on stderr
+  walk-areas   the areas of the walk that the change since --base (default origin/main) reaches, one a line, and on
+               stderr what each is walked for: what `tools/walk.sh changed` asks
   specs        model-check every TLA+ spec in specs/tla (needs Java)
   coverage     each gated crate's own tests measured and held to its layer's floor; name crates to measure only them
   mutants      the domain's mutation score, held to 70% (hours: `--shard k/n` runs a part, `--judge dir...` judges parts)
@@ -132,6 +138,7 @@ fn main() -> ExitCode {
         Some("pre-commit") => gates::pre_commit(&root),
         Some("map") => map::run(&root, args.get(1).is_some_and(|flag| flag == "--write")),
         Some("scenarios") => scenarios::run(&root, flag(&args, "--base").unwrap_or("origin/main")),
+        Some("walk-areas") => walk_changed::run(&root, flag(&args, "--base").unwrap_or("origin/main")),
         Some("specs") => gates::specs(&root, gates::Mode::Ci),
         Some("coverage") => coverage::standalone(&root, args.get(1..).unwrap_or_default()),
         Some("mutants") => mutants::run(&root, args.get(1..).unwrap_or_default()),

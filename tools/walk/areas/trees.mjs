@@ -1,5 +1,8 @@
 // The folders a repository, its build and its app write, as the server copies, keeps and removes them: links, trees as
 // deep as they come, files too big to read whole, an app that writes while it is copied; and a disk that runs short.
+// Covers: crates/folders crates/adapters/fs crates/adapters/runc/src/{snapshot,image}
+// Covers: bins/agent/src/{caches,disk_floor,filled,one_off,image_prune,archive_open} crates/application/src/build_root
+// Covers: crates/domain/src/{disk_floor,filled,build_headroom}
 import { address, area, built, check, deploy, done, equal, includes, lacks, notHere, quietly, repo, run, sleep, step, until, weft, write } from "../lib.mjs";
 import { newcomer, server } from "../team.mjs";
 

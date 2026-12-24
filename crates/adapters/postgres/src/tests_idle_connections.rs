@@ -23,17 +23,18 @@ pub(crate) async fn beside(url: &str) -> (PgPool, String) {
 }
 
 /// The server's processes for the connections to `name`.
-async fn processes(admin: &PgPool, name: &str) -> BTreeSet<i32> {
+pub(crate) async fn processes(admin: &PgPool, name: &str) -> BTreeSet<i32> {
     let pids = sqlx::query_scalar("SELECT pid FROM pg_stat_activity WHERE datname = $1").bind(name);
     pids.fetch_all(admin).await.unwrap().into_iter().collect()
 }
 
-/// Cuts every connection to `name`, and returns once the server has none.
+/// Cuts every connection to `name`, and returns once the server has none of them. A new one may be there by then.
 async fn cut(admin: &PgPool, name: &str) {
-    let ended = sqlx::query("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = $1");
-    ended.bind(name).execute(admin).await.unwrap();
+    let cuts = "SELECT pid, pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = $1";
+    let ended: Vec<(i32, bool)> = sqlx::query_as(cuts).bind(name).fetch_all(admin).await.unwrap();
+    let ended = ended.into_iter().map(|(pid, _)| pid).collect();
     let gone = async {
-        while !processes(admin, name).await.is_empty() {
+        while !processes(admin, name).await.is_disjoint(&ended) {
             sleep(Duration::from_millis(5)).await;
         }
     };

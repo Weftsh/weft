@@ -1,4 +1,7 @@
 // A report of abuse from anyone, and what the operator does with it; and the reputation check.
+// Covers: crates/*/src/{abuse,reputation} crates/contracts/src/catalog_abuse crates/adapters/*/src/abuse
+// Covers: bins/*/src/abuse bins/control-plane/src/http/abuse bins/control-plane/src/{reputation,web_risk_settings}
+// Covers: crates/adapters/webrisk tools/e2e/webrisk.mjs
 import { address, api, area, ask, check, CP, deploy, done, equal, includes, lacks, repo, run, serves, step, TREE, until, visit, weft } from "../lib.mjs";
 import { reportsOf } from "../reports.mjs";
 import { Person } from "../team.mjs";

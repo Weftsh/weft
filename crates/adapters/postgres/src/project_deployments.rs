@@ -34,7 +34,7 @@ macro_rules! of_the_project {
 }
 
 /// What servers said counts since `$2`, and what was measured of their disks since `$4`.
-const PAGE: &str = concat!(
+pub(crate) const PAGE: &str = concat!(
     "SELECT ",
     gathered!(revision_columns!(), concat!("revisions WHERE ", of_the_project!()), "seq DESC"),
     ", ",

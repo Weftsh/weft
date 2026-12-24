@@ -1,4 +1,8 @@
 // Each project's firewall and rate limit, for visitors behind a proxy the router trusts (127.0.0.1 here).
+// Covers: crates/*/src/firewall crates/domain/src/{ip_net,rate_counts,cloudflare} crates/contracts/src/catalog_firewall
+// Covers: bins/router/src/{firewall,limiter,proxy_v2,peers,remote} bins/control-plane/src/http/firewall
+// Covers: crates/adapters/postgres/src/firewall bins/cli/src/{firewall,args_firewall}
+// Covers: web/dashboard/src/{firewall,firewall-words,cloudflare-in-front}
 import { address, area, check, deploy, done, equal, includes, quietly, repo, serves, step, until, visit, weft } from "../lib.mjs";
 
 area("firewall", "Addresses a project lets in, refuses and holds to a rate");

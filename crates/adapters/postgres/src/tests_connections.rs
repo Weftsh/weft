@@ -17,7 +17,7 @@ use crate::{PgStores, Times, Trouble};
 const SOON: Duration = Duration::from_secs(5);
 
 /// An empty database of a role's own that may open `most` connections: its address, as that role.
-async fn allowing(most: u32) -> String {
+pub(crate) async fn allowing(most: u32) -> String {
     let url = empty().await;
     let (base, name) = url.rsplit_once('/').unwrap();
     let admin = sqlx::PgPool::connect(&url).await.unwrap();

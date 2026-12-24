@@ -1,6 +1,10 @@
 // Outbound webhooks (decision 0209): an address of a team's that Weft tells of its deploys and servers, from the CLI,
 // from an agent over MCP and from the Team page's Webhooks tab. Its secret is shown once, and nobody outside the team
 // sees or changes it.
+// Covers: crates/*/src/{webhooks,webhook_events,webhook_sign,webhook_url} crates/application/src/webhooks_deliver
+// Covers: crates/contracts/src/catalog_webhooks crates/adapters/*/src/{webhooks,webhook_outbox} bins/cli/src/webhooks
+// Covers: web/dashboard/src/webhooks web/sdk/src/{webhook-events,webhook-operations,webhook-types}
+// Covers: tools/walk/receiver.mjs
 import { api, area, check, deploy, done, equal, includes, lacks, put, quietly, commit, push, repo, run, settledLists, step, until, write } from "../lib.mjs";
 import { close, person, settled, shot, sideways, signIn, words } from "../browser.mjs";
 import { removing, reveal } from "../forms.mjs";
