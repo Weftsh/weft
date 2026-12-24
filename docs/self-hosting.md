@@ -106,7 +106,8 @@ release's SBOM lists every dependency, Rust and JavaScript. Its `SHA256SUMS` is 
 every agent checks before it takes the release (decision 0069): the workflow needs the `WEFT_RELEASE_SIGNING_KEY`
 secret (an Ed25519 private key, PEM, `openssl genpkey -algorithm ed25519`) and the `WEFT_RELEASE_PUBLIC_KEY` variable
 (its raw public key in hex, `openssl pkey -in key.pem -pubout -outform DER | tail -c 32 | od -An -tx1 | tr -d ' \n'`),
-and refuses to start without them.
+and refuses to start without them. Once a release is out, the same run installs it with the documented command on a clean
+Linux machine and a clean Mac, and is red when that does not work (`tools/lib/try-release.sh <version>` does it by hand).
 
 A server's install script downloads a release, which the hand-started
 Release workflow publishes; set `WEFT_RELEASES_URL` and `WEFT_RELEASE_VERSION` to use your own builds, with a

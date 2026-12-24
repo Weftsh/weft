@@ -17,6 +17,8 @@
 # no long-lived NPM_TOKEN. Bootstrap once (first publish by hand to our npm organization, `weftsh`, then on npmjs.com
 # link a Trusted Publisher to repo Weftsh/weft, workflow release.yml). A misconfigured publisher fails that job red;
 # the GitHub release stands.
+# Once each is out, `try-linux` and `try-macos` install it the way a person does (tools/lib/try-release.sh), and are red
+# with what that person would have met: nothing waits for them, and they take nothing back.
 # A version needs its own section in CHANGELOG.md, which becomes the release's notes (decision 0110): write
 # `## <version> (<date>)` in a commit before starting, from what `tools/lib/changelog.sh list <last tag> HEAD` prints,
 # with the pull request at each entry. The first job refuses one that leaves out a pull request with a note, or names one
@@ -625,6 +627,30 @@ jobs:
           gh release create "v$VERSION" dist/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "v$VERSION" --notes-file notes/NOTES.md --prerelease="$PRERELEASE"
 
+  # Installs what is out now as a person does. It runs the program that was just built, so it holds nothing, and nothing
+  # waits for it: whoever releases decides what a red one means. GitHub calls no version with a `-` in it the latest.
+  try-linux:
+    needs: publish
+    if: ${{ !inputs.rehearse }}
+    runs-on: ${{ vars.WEFT_LINUX_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+          sparse-checkout: tools/lib/try-release.sh
+          sparse-checkout-cone-mode: false
+      - name: The release installs on Linux, and all its files are there
+        env:
+          WEFT_RELEASE_PUBLIC_KEY: ${{ vars.WEFT_RELEASE_PUBLIC_KEY }}
+        run: |
+          case "$VERSION" in
+            *-*) bash tools/lib/try-release.sh "$VERSION" ;;
+            *) bash tools/lib/try-release.sh "$VERSION" --latest ;;
+          esac
+
   # Adds the Apple Silicon CLI once the Linux release (or a rehearsal's stand-in) is out, with sums and a signature of
   # its own: every agent reads the release's SHA256SUMS, which is never replaced (decision 0216).
   publish-macos:
@@ -716,6 +742,29 @@ jobs:
           path: dist/
           retention-days: 7
           if-no-files-found: error
+
+  # The same on a Mac, once its build is there. Without an `if` of its own GitHub would skip it with `rehearsal`.
+  try-macos:
+    needs: publish-macos
+    if: ${{ !cancelled() && !inputs.rehearse && needs.publish-macos.result == 'success' }}
+    runs-on: macos-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+          sparse-checkout: tools/lib/try-release.sh
+          sparse-checkout-cone-mode: false
+      - name: The release installs on a Mac, and its Mac files are there
+        env:
+          WEFT_RELEASE_PUBLIC_KEY: ${{ vars.WEFT_RELEASE_PUBLIC_KEY }}
+        run: |
+          case "$VERSION" in
+            *-*) bash tools/lib/try-release.sh "$VERSION" ;;
+            *) bash tools/lib/try-release.sh "$VERSION" --latest ;;
+          esac
 
   # A release whose Mac build got no runner, or failed, looks finished: it says so in an issue, and closes that once a
   # later attempt has added the files. Whether it is started again is for a person to say, who may start runs.

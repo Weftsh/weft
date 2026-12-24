@@ -7,6 +7,9 @@
 use super::super::{ends_yaml_block, key_value, unquote};
 use super::Job;
 
+#[path = "workflows_try.rs"]
+mod tried;
+
 const WHY: &str =
     "Linux agent/router/control-plane publish must not wait on macos-latest (decision 0216; run 50930661479)";
 
@@ -26,6 +29,7 @@ pub(super) fn release_problems(name: &str, text: &str) -> Vec<(usize, String)> {
     found.extend(asks_first(&jobs));
     found.extend(publish_graph(&jobs));
     found.extend(attach_graph(&jobs));
+    found.extend(tried::problems(&jobs));
     found.extend(macos_targets(text));
     found
 }

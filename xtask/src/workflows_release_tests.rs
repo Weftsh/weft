@@ -2,7 +2,7 @@ use super::release_problems;
 use crate::test_programs::program;
 
 /// The shape release.yml must keep: Linux publish never waits on macos-latest (decision 0216).
-const GOOD: &str = r#"
+pub(super) const GOOD: &str = r#"
 name: Release
 run-name: "${{ inputs.rehearse && 'Rehearse' || 'Release' }} ${{ inputs.version }}"
 concurrency:
@@ -50,6 +50,20 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - run: true
+  try-linux:
+    needs: publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - run: bash tools/lib/try-release.sh "$VERSION"
+  try-macos:
+    needs: publish-macos
+    runs-on: macos-latest
+    permissions:
+      contents: read
+    steps:
+      - run: bash tools/lib/try-release.sh "$VERSION"
   npm:
     needs: publish
     runs-on: ubuntu-latest
