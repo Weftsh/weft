@@ -19,8 +19,8 @@ Schibsted Grotesk for the rest, both self-hosted, and only when they are there f
 same room (`src/fonts.ts`), so nothing moves or wraps. Its first picture is a loom (`src/loom.ts`): in weaving the
 weft is the thread carried across the warp, so the servers are the warp and each app a thread across them,
 with a knot where it runs; the share picture draws the same loom. Every page ends in the name, woven
-(`src/weave.ts`): whole as it is served, and woven once more by a small script as a visitor comes to it. The other pieces are made of the product
-itself: a push as the server reports it, a vercel.json with what Weft does with it in the margin, the bill
+(`src/weave.ts`): whole as it is served, and woven once by a small script as a visitor comes to it. The other
+pieces are made of the product itself: a push as the server reports it, a vercel.json with what Weft does with it in the margin, the bill
 as a receipt. No stock images, no gradients, no cards in rows. Motion is movement only (never fading text),
 and none for a visitor who asks for less.
 
