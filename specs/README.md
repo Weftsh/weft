@@ -1107,7 +1107,9 @@ runs last, after a newer install's agent has called, leaves one that is refused 
 
 The code is held to it by the contract of `SshInstallStore` (`crates/testkit/src/ssh_installs.rs`), a case for each part of
 the rule with its refusal, which Postgres and the fake both pass, and by two sessions on Postgres that begin an install and
-give the key up at once, in either order (`crates/adapters/postgres/src/ssh_installs_tests.rs`).
+give the key up at once, in either order (`crates/adapters/postgres/src/ssh_installs_tests.rs`), and by the order of
+an install's own steps (`crates/application/src/server_install_written_tests.rs`): begun before its first sign-in, the one
+with a one-time password included, and only while the key it read is held, and ended after its last.
 
 ## What `Moves` claims
 

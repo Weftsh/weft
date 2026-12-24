@@ -55,6 +55,7 @@ impl From<InstallError> for Failure {
             // The server is not ready for Weft: what to change on it is in the message.
             InstallError::Unfit(_)
             | InstallError::NoKey(_)
+            | InstallError::KeyChanged(_)
             | InstallError::Remote(
                 RemoteError::KeyRefused(_)
                 | RemoteError::PasswordRefused(_)
@@ -130,5 +131,30 @@ impl From<weft_application::MoveError> for Failure {
             MoveError::BucketUnread | MoveError::Unavailable(_) => ErrorCode::Unavailable,
         };
         Self::new(code, error.to_string())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use axum::http::StatusCode;
+    use axum::response::IntoResponse;
+    use weft_domain::ServerId;
+
+    use super::*;
+
+    /// Nothing was sent to the server, and only a store that does not answer is Weft's own fault.
+    #[test]
+    fn an_install_that_never_began_says_whose_turn_it_is() {
+        let server = || ServerId::parse("srv_1").unwrap();
+        let gone = ConnectError::NotFound("srv_1".to_owned());
+        let down = ConnectError::Unavailable("the database does not answer".to_owned());
+        for (error, status) in [
+            (InstallError::NoKey(server()), StatusCode::CONFLICT),
+            (InstallError::KeyChanged(server()), StatusCode::CONFLICT),
+            (InstallError::Connect(gone), StatusCode::NOT_FOUND),
+            (InstallError::Connect(down), StatusCode::SERVICE_UNAVAILABLE),
+        ] {
+            assert_eq!(Failure::from(error.clone()).into_response().status(), status, "{error}");
+        }
     }
 }
