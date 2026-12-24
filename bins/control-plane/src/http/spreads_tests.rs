@@ -22,6 +22,9 @@ use super::router;
 use super::routing_table::challenges_passed_tests::passed_among;
 use super::tests::{AGENT_TOKEN, State, agent, authed, call, state};
 
+#[path = "spreads_certificates_tests.rs"]
+mod certificates;
+
 const NOW: u64 = 1_000_000;
 
 struct Plane {

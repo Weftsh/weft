@@ -3,6 +3,7 @@
 #
 #   tools/walk/walked.sh build <tree>        what a whole `tools/walk.sh` does first: builds all it walks from <tree>
 #   tools/walk/walked.sh write <tree>        and what it does once that walk passed
+#   tools/walk/walked.sh at                  the commit whose walk was of all HEAD ships; nothing where there was none
 #   tools/walk/walked.sh check [<reason>]    whether HEAD ships what was walked; with a reason it goes on, saying so
 #   tools/walk/walked.sh note [<reason>]     what a release's notes say of it: nothing where HEAD's was walked
 #
@@ -99,6 +100,7 @@ case ${1:-} in
     { say "# The last commit walked whole with no step failing, and git's ids of what may ship of it (tools/walk/walked.sh)."
       printf '%s\t%s\n' "$now" "$what"; } > "$last"
     say "wrote down $(git -C "$tree" rev-parse --short HEAD) as walked in tools/walk/recorded/walked" ;;
+  at) walked ;;
   check)
     at=$(walked) || exit 1
     [ -z "$at" ] || { say "what this commit ships was walked at $at"; exit 0; }

@@ -37,6 +37,7 @@ mcp< answered
     "project": "botany",
     "reach": "previews"
    },
+   "apps_domain": "weft.localhost",
    "mails": true,
    "operator": false,
    "team": "team_default"

@@ -143,7 +143,8 @@ export async function pressed(page, writes, at, button, how) {
   if (copied) said.push(`copies ${flat(copied).slice(0, 600)}`);
   if (page.saved.length) said.push(`downloads ${page.saved.join(", ")}`);
   if (writes.length) said.push(`sends ${writes.join("; ")}`);
-  const opened = (await buttons(page)).filter((b) => !names.has(named(b)));
+  // The button itself, when it has another name now ("Change…" is "Done…"), comes last: it folds away what it opened.
+  const opened = (await buttons(page)).filter((b) => !names.has(named(b))).sort((a, b) => (a.at === now.at) - (b.at === now.at));
   if (button.choice) said.push(`is ${await page.locator(BUTTONS).nth(now.at).evaluate((el) => (el.checked ?? el.getAttribute("aria-checked") === "true") ? "ticked" : "not ticked").catch(() => "gone")} now`);
   const now_ = await lines(page);
   const gone = [...before].filter((line) => line && !passing(line) && !now_.includes(line));

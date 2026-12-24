@@ -5,7 +5,7 @@
 | Gate | Pre-commit hook | CI (pull request and `main`) |
 | --- | --- | --- |
 | rustfmt | Yes | Yes |
-| Architecture (dependencies, the pnpm workspace's packages and imports, and no I/O calls in pure layers), file sizes, a Rust file that no `mod` names (`xtask/src/unnamed_files.rs`), a check that reads Rust and whose tests do not ask it the hard cases (`xtask/src/hard_cases.rs`), a test of xtask that starts `bash`, `sh` or `node` in its caller's language (`xtask/src/test_programs.rs`), crate map, secret scan, migration lint, Astro scoped CSS vs static template, what weft.sh and its tools' answers say and are drawn with (`xtask/src/site_copy.rs`: empty words, em dashes, decision numbers, an API route on a page for people, a marketplace that offers what nothing can install yet, one closing title for two pages, a colour, token or font weight the site does not have), an element's rule outside a layer where Tailwind is used, and each check made for a hole a review found (a file in `xtask/src/security/`: the build finds it, so adding the file is all it takes) (`cargo xtask check`) | Yes | Yes |
+| Architecture (dependencies, the pnpm workspace's packages and imports, and no I/O calls in pure layers), file sizes, a Rust file that no `mod` names (`xtask/src/unnamed_files.rs`), a check that reads Rust and whose tests do not ask it the hard cases (`xtask/src/hard_cases.rs`), a test of xtask that starts `bash`, `sh` or `node`, or one of a crate or a program that starts `bash`, in its caller's language (`xtask/src/test_programs.rs`), crate map, secret scan, migration lint, Astro scoped CSS vs static template, what weft.sh and its tools' answers say and are drawn with (`xtask/src/site_copy.rs`: empty words, em dashes, decision numbers, an API route on a page for people, a marketplace that offers what nothing can install yet, one closing title for two pages, a colour, token or font weight the site does not have), an element's rule outside a layer where Tailwind is used, and each check made for a hole a review found (a file in `xtask/src/security/`: the build finds it, so adding the file is all it takes) (`cargo xtask check`) | Yes | Yes |
 | Rust rule pack (`.unslop/`, decision 0130, in `cargo xtask check`): ast-grep's rules, each against its cases, then every Rust file: a value named as a secret in what prints or logs (the log-redaction lint), a lock taken again inside the block of the condition that holds it, a write to the job queue around its traced wrapper; an exception is a `// ast-grep-ignore: <rule>` that says why | Yes | Yes |
 | No migration the base has edited or removed (decision 0112) | | Yes |
 | clippy with `-D warnings` and the deny lints | Yes | Affected crates |
@@ -64,8 +64,10 @@ deploy (`tools/conformance-test.sh`, decision 0131, its scenario
 RustSec's advisories as they are today, the Zola pins, every Zola archive an agent would fetch that GitHub keeps no
 digest of summed again as GitHub serves it and held to `zola.sums` (`tools/program-pins.sh`, decision 0157), and the
 walk, all of Weft on one machine used as people and their agents use it, failing on any step that does not do what it says
-(`tools/walk.sh steps`, decision 0243; the run's page says which, and its artifact `walk` holds what each said). Each runs alone with `-f 'inputs[suites]=<name>'`. A release waits on three
-of them passing on its own commit: conformance, upgrade and load (decision 0174). Real-vendor contracts run on demand in
+(`tools/walk.sh steps`, decision 0243; the run's page says which, its artifact `walk` holds what each said, and
+`walk-steps` how each ended). Each runs alone with `-f 'inputs[suites]=<name>'`. A release waits on three
+of them passing on its own commit: conformance, upgrade and load (decision 0174). It also asks for the walk, passed on
+its own commit or committed by somebody (`tools/lib/release-walk.sh`). Real-vendor contracts run on demand in
 `.github/workflows/vendors.yml` (decision 0125): each port's contract, unchanged, behind a cargo feature of its adapter,
 against the real vendor the maintainer's secrets name (`-f 'inputs[vendors]=openssh bucket'`), each case in a place of its own
 that the run removes; OpenSSH needs no secret.
