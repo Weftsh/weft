@@ -1,4 +1,4 @@
-//! `projects.create`, `projects.list`, `projects.get`, `projects.update` (its root directory, its production
+//! `projects.create`, `projects.get`, `projects.update` (its root directory, its production
 //! branch: decision 0065, and when its apps freeze: decision 0051).
 
 use std::collections::BTreeMap;
@@ -73,23 +73,6 @@ async fn default_branch<S: Stores>(state: &AppState<S>, team: &TeamId, repo: &st
             None
         }
     }
-}
-
-pub(super) async fn list<S: Stores>(
-    State(state): State<AppState<S>>,
-    Team(team): Team,
-    Extension(caller): Extension<Caller>,
-) -> Result<Json<Vec<ProjectView>>, Failure> {
-    let ours = state.projects().list(&team).await?;
-    let mut projects = ours.clone();
-    // A client a person let read some projects is told of no other (decision 0241).
-    if let Caller::Reader { reads, .. } = &caller {
-        projects.retain(|project| reads.reaches(&project.id));
-    }
-    let stands = stands(&state, &projects).await?;
-    let newest = stands.iter().filter_map(|stands| stands.newest.as_ref());
-    let waits = super::waits::among(&state, &team, &ours, &caller, newest).await?;
-    Ok(Json(standing(&state, &projects, stands, waits).await?))
 }
 
 pub(super) async fn show<S: Stores>(
@@ -267,59 +250,39 @@ pub(super) async fn one<S: Stores>(
     project: Project,
     caller: &Caller,
 ) -> Result<ProjectView, Failure> {
-    let projects = std::slice::from_ref(&project);
-    let stands = stands(state, projects).await?;
+    let ids = std::slice::from_ref(&project.id);
+    let stands = state.deployments().standing(ids).await?.pop();
     let newest = stands.iter().filter_map(|stands| stands.newest.as_ref());
-    let waits = super::waits::of(state, &project.team, caller, newest).await?;
-    let mut views = standing(state, projects, stands, waits).await?;
-    Ok(views
-        .pop()
-        .unwrap_or_else(|| ProjectView::of(&project, &state.domains.platform, state.freeze_previews_after)))
+    let mut waits = super::waits::of(state, &project.team, caller, newest).await?;
+    let down = state.reports.taken_down_of(ids).await.map_err(AbuseError::from)?;
+    let domain = super::canonical::last_known_domain(state, &project).await?;
+    Ok(view(state, &project, stands, &mut waits, down.first(), domain.as_deref()))
 }
 
-async fn stands<S: Stores>(state: &AppState<S>, projects: &[Project]) -> Result<Vec<Standing>, Failure> {
-    let ids: Vec<ProjectId> = projects.iter().map(|p| p.id.clone()).collect();
-    Ok(state.deployments().standing(&ids).await?)
-}
-
-/// The views of `projects`, one team's, each with where it `stands`: the deployment production serves, and the newest
-/// when it is another (a build under way, one that failed, a preview), with why it `waits`. What it reads, it reads once
-/// for all of them.
-async fn standing<S: Stores>(
+/// `project`'s view, with where it `stands`: the deployment production serves, and the newest when it is another (a build
+/// under way, one that failed, a preview), with why it `waits`; its takedown, if it is `down`; and at the custom `domain`
+/// last known verified, if it has one.
+pub(super) fn view<S: Stores>(
     state: &AppState<S>,
-    projects: &[Project],
-    stands: Vec<Standing>,
-    mut waits: BTreeMap<RevisionId, String>,
-) -> Result<Vec<ProjectView>, Failure> {
-    let ids: Vec<ProjectId> = projects.iter().map(|p| p.id.clone()).collect();
-    let down: BTreeMap<ProjectId, Takedown> = state
-        .reports
-        .taken_down_of(&ids)
-        .await
-        .map_err(AbuseError::from)?
-        .into_iter()
-        .map(|t| (t.project.clone(), t))
-        .collect();
-    let verified = super::canonical::last_known_domains(state, projects).await?;
-    let mut views = Vec::with_capacity(projects.len());
-    for (project, stands) in projects.iter().zip(stands) {
-        let serving = stands.production.as_ref().map(|r| r.id.clone());
-        let mut view = ProjectView::of(project, &state.domains.platform, state.freeze_previews_after);
-        view.production =
-            stands.production.as_ref().map(|r| DeploymentView::of(project, r, true, &state.domains));
-        if let Some(newest) = stands.newest.filter(|r| Some(&r.id) != serving.as_ref()) {
-            let mut shown = DeploymentView::of(project, &newest, false, &state.domains);
-            shown.waits = waits.remove(&newest.id);
-            view.newest = Some(shown);
-        }
-        view.taken_down =
-            down.get(&project.id).map(|t| TakedownView::of(t, project.name.as_str(), project.team.as_str()));
-        if let Some(domain) = verified.get(&project.id) {
-            view.serve_at(domain);
-        }
-        views.push(view);
+    project: &Project,
+    stands: Option<Standing>,
+    waits: &mut BTreeMap<RevisionId, String>,
+    down: Option<&Takedown>,
+    domain: Option<&str>,
+) -> ProjectView {
+    let (production, newest) = stands.map_or((None, None), |stands| (stands.production, stands.newest));
+    let mut view = ProjectView::of(project, &state.domains.platform, state.freeze_previews_after);
+    view.production = production.as_ref().map(|r| DeploymentView::of(project, r, true, &state.domains));
+    if let Some(newest) = newest.filter(|r| Some(&r.id) != production.as_ref().map(|r| &r.id)) {
+        let mut shown = DeploymentView::of(project, &newest, false, &state.domains);
+        shown.waits = waits.remove(&newest.id);
+        view.newest = Some(shown);
     }
-    Ok(views)
+    view.taken_down = down.map(|t| TakedownView::of(t, project.name.as_str(), project.team.as_str()));
+    if let Some(domain) = domain {
+        view.serve_at(domain);
+    }
+    view
 }
 
 /// `projects.delete` (decision 0193): the project and everything kept for it here go, in one transaction on Postgres.

@@ -92,7 +92,7 @@ fn open_report(row: &PgRow) -> Result<Report, AbuseStoreError> {
 }
 
 /// A project is as down when this release cannot read who took it down, which its operator answers for.
-fn takedown(row: (String, String, String, i64)) -> Result<Takedown, AbuseStoreError> {
+pub(crate) fn takedown(row: (String, String, String, i64)) -> Result<Takedown, AbuseStoreError> {
     let (project, by, reason, at) = row;
     let bad = |what: &str| unavailable(corrupt("takedowns", format!("{what} of {project}")));
     Ok(Takedown {
