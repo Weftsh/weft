@@ -8,11 +8,13 @@ use std::cmp::Reverse;
 use std::collections::BTreeMap;
 
 use crate::autoscale::{Pool, PoolServer, ScalingPolicy};
-use crate::autoscale_drain::{InTheWay, in_the_way};
 use crate::autoscale_even::{KeptBy, evening_out, far_apart, kept_by, small_enough};
 use crate::autoscale_load::{AppLoad, PassedOver};
 use crate::cloud::CloudKind;
 use crate::env::EnvTarget;
+use drain::{InTheWay, in_the_way};
+
+mod drain;
 
 /// The most reasons said: those that hold the most memory.
 const MOST: usize = 3;

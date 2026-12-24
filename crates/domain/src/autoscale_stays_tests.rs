@@ -77,7 +77,7 @@ fn a_drain_that_would_not_empty_the_server_is_not_named_and_what_it_lacks_is() {
     let room = "no other server has room for everything on srv_1.";
     lacks(&to(2048, vec![of(3000, shop())]), room);
     let later = of(1800, over(PassedOver::Moved, called("wiki", Production)));
-    let both = to(2048, vec![shop(), later.clone()]);
+    let both = to(2048, vec![shop(), later]);
     assert!(
         said(&both)[1..].contains(&format!("{because}{room}")),
         "shop would move, and wiki not: {both:?}"

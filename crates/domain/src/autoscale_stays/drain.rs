@@ -1,5 +1,5 @@
 //! Whether a drain that a person starts would empty a server of the pool, and what is in its way if not: asked before
-//! the words of `crate::autoscale_stays` name `weft servers drain` (decision 0254). It places the server's apps one
+//! the words of `super` name `weft servers drain` (decision 0254). It places the server's apps one
 //! after another, in the order and with the very `place` the drain does, each beside those that went before it.
 
 use crate::autoscale::{Pool, PoolServer, PoolState};
@@ -10,7 +10,7 @@ use crate::placement::{Need, NoPlacement, ServerCapacity, place};
 
 /// What a drain of a server would meet before the server is empty.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum InTheWay<'a> {
+pub(super) enum InTheWay<'a> {
     /// No other server takes an app of this environment.
     Labels(EnvTarget),
     /// The others take its apps, and have not the room for them all.
@@ -24,7 +24,7 @@ pub(crate) enum InTheWay<'a> {
 
 /// The first thing in the way of draining `from`; `None` where the drain empties it. Its spreads end there, so they are
 /// asked nothing.
-pub(crate) fn in_the_way<'a>(pool: &Pool, from: &'a PoolServer) -> Option<InTheWay<'a>> {
+pub(super) fn in_the_way<'a>(pool: &Pool, from: &'a PoolServer) -> Option<InTheWay<'a>> {
     let others = || pool.servers.iter().filter(|s| s.id != from.id);
     let mut room: Vec<ServerCapacity> = others().map(capacity).collect();
     for app in from.load.apps.iter().filter(|app| !app.spread) {
