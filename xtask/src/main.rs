@@ -95,8 +95,9 @@ cargo xtask <command>
   coverage     each gated crate's own tests measured and held to its layer's floor; name crates to measure only them
   mutants      the domain's mutation score, held to 70% (hours: `--shard k/n` runs a part, `--judge dir...` judges parts)
   semgrep      Weft's Semgrep rules against their fixtures, then every file (needs .semgrep/requirements.txt's release)
-  shake        the Rust tests the change since --base (default origin/main) adds or edits, or the one `--test <name>`,
-               ten runs each beside loops that want every processor: which of them fail on a busy machine
+  shake        the Rust tests the change since --base (default origin/main) adds or edits, and the scenarios of
+               weft-features that `scenarios` names for it, or the one `--test <name>`, or each `--scenario
+               <file>:<line>`, ten runs each beside loops that want every processor: which of them fail on a busy machine
   fuzz         every fuzz target under cargo-fuzz, five minutes each (`--time s`, or name targets; needs the pinned nightly)
   leave-behind takes every file with what looks like a credential out of the folder a failed CI job leaves as an
                artifact, and says which

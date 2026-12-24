@@ -13,7 +13,7 @@ use std::sync::Arc;
 use axum::extract::Request;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
-use weft_contracts::HostRoute;
+use weft_contracts::{HostRoute, RouteServer};
 
 use crate::load::Matched;
 use crate::state::RouterState;
@@ -90,15 +90,16 @@ pub(crate) fn sends_here(state: &RouterState, headers: &HeaderMap, id: &str) -> 
     state.table(names) || state.fresh_table(names)
 }
 
-/// An authority's challenge for `host` this router has no answer to: tried on each of its app's other servers in turn,
+/// An authority's challenge for `host` this router has no answer to: tried on each of its app's other `servers` in turn,
 /// marked so that none sends it on again. The first answer that is not "No such challenge." is the authority's. One that
 /// came marked never gets here (`challenges::first`).
-pub(crate) async fn challenge(state: &RouterState, host: &str, path: &str) -> Response {
-    let servers: Vec<IpAddr> = state.table(|table| {
-        let route = table.routes.iter().find(|route| route.host.eq_ignore_ascii_case(host));
-        route.map(|route| route.servers.iter().map(|server| server.address).collect()).unwrap_or_default()
-    });
-    for to in servers {
+pub(crate) async fn challenge(
+    state: &RouterState,
+    servers: &[RouteServer],
+    host: &str,
+    path: &str,
+) -> Response {
+    for to in servers.iter().map(|server| server.address) {
         match crate::challenges::asked_there(state, to, host, path, true).await {
             Ok(answered) if answered.status() != StatusCode::NOT_FOUND => return answered,
             Ok(_) => {}

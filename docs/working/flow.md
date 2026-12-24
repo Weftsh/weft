@@ -42,6 +42,8 @@ in this order, every time. None is optional because a change feels small or urge
    on one line: `Changelog: <what a user can now do, or what no longer goes wrong>`. Any commit of the pull request may
    carry it; to put it right, a later one has `Changelog: replaces` on a line of its own and the right note after it. The
    gates refuse the change otherwise, and nobody but a release writes in `CHANGELOG.md` (decision 0110).
+   **What a decision says the code, a log, a model or a test does is tried first**, and the decision names the test or claim
+   that fails once it is untrue. A known fix is run too before it is written down.
 9. **Open a pull request.** Run `cargo xtask check` and the tests of what you changed, push the work branch
    (CI runs every gate it reaches), and say in the pull request what a person will
    notice, what now holds it, and what was run by hand. **Its review is the one on GitHub, and it is waited for**,

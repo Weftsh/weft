@@ -24,6 +24,8 @@ mod billing;
 mod clouds;
 #[path = "tests_contracts.rs"]
 mod contracts;
+#[path = "tests_deleted_branches.rs"]
+mod deleted_branches;
 #[path = "tests_domains.rs"]
 mod domains;
 #[path = "tests_edges.rs"]

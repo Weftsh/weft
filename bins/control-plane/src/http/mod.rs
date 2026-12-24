@@ -47,6 +47,7 @@ mod feedback;
 mod firewall;
 mod github;
 mod github_app;
+mod github_deleted;
 mod hooks;
 mod hygiene;
 mod import;

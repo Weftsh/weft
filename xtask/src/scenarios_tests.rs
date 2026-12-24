@@ -306,6 +306,23 @@ fn names_what_is_committed_and_what_is_not_by_file_and_line_and_apart_what_other
 }
 
 #[test]
+fn tells_the_scenarios_of_weft_features_from_those_a_browser_runs() {
+    let repo = Repo::new("browser");
+    let feature = |tag: &str| format!("{tag}\nFeature: A\n  Scenario: New\n    Then it is there\n");
+    std::fs::create_dir_all(repo.0.join("specs/features/dashboard")).unwrap();
+    repo.write("specs/features/dashboard/a.feature", &feature("@browser"));
+    repo.write("specs/features/b.feature", &feature(""));
+    repo.write("specs/features/c.feature", &feature("@load"));
+    let here = ("specs/features/b.feature:3".to_owned(), "New".to_owned());
+    assert_eq!(of_weft_features(&repo.0, "main").unwrap(), std::slice::from_ref(&here));
+    assert_eq!(at(&repo.0, "b.feature:3").unwrap(), here);
+    for (place, how) in [("dashboard/a.feature:3", "Playwright"), ("c.feature:3", "tools/load-test.sh")] {
+        let refused = at(&repo.0, place).unwrap_err().to_string();
+        assert!(refused.contains("is not run by weft-features") && refused.contains(how), "{refused}");
+    }
+}
+
+#[test]
 fn names_after_them_some_that_use_a_step_whose_code_changed_and_says_what_is_left_out() {
     let repo = Repo::new("steps");
     let steps = "crates/features/src/steps/shop.rs";
@@ -323,6 +340,8 @@ fn names_after_them_some_that_use_a_step_whose_code_changed_and_says_what_is_lef
     repo.write(steps, &text("lit"));
     let three = "specs/features/shop.feature:39 Three";
     assert_eq!(since(&repo.0, "main").unwrap().run, [three], "no feature file changed");
+    let shaken = of_weft_features(&repo.0, "main").unwrap();
+    assert_eq!(shaken, [("specs/features/shop.feature:39".to_owned(), "Three".to_owned())]);
     repo.write("specs/features/new.feature", "Feature: New\n  Scenario: New\n    Given a shop\n");
     repo.write("crates/features/src/world.rs", "struct World;\n");
     let found = since(&repo.0, "main").unwrap();

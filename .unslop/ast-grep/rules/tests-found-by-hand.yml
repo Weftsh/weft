@@ -1,0 +1,15 @@
+id: tests-found-by-hand
+language: Rust
+severity: error
+message: A check looks for `#[cfg(test)]` itself, which ends or begins no file's tests. Take what ships from `crate::security::without_tests`, and the tests from `crate::security::only_tests`
+note: |
+  A field, a function or a `mod` under `#[cfg(test)]` can stand anywhere in a file, and what comes below it ships. A
+  check that stops at the first one passes all of that and says nothing; one that begins there takes it for tests. The
+  two functions know where each test item ends, and leave every line where it was, so line numbers hold.
+files:
+  - xtask/src/**/*.rs
+ignores:
+  - xtask/src/security.rs
+rule:
+  kind: string_literal
+  regex: ^"#\[cfg\(test\)\]"$

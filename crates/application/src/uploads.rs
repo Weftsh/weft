@@ -267,7 +267,7 @@ impl<
             now_found.deployable_by(&project.id)?;
             return Err(UploadRefused::Expired(id.to_string()).into());
         }
-        Ok(self.start_as(project, branch, None, false, revision, None, None).await?)
+        Ok(self.start_as(project, branch, None, revision, None, None).await?)
     }
 }
 
