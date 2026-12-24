@@ -30,6 +30,21 @@ kept under. The session's cookie is `HttpOnly`, and stays so. What may a script 
 
 A browser signed in before this has no mark until its next sign-in, 12 hours away at most. It keeps nothing until then.
 
+## Every answer to a session names its team (#705)
+
+A person can be moved to another team while an answer is on its way, so a page cannot tell from the last `auth.whoami`
+whose answer it holds. The answer says so itself.
+
+- **The header is `x-weft-team`**, with the id `auth.whoami` gives as `team`. The token check sets it, from the team it
+  let the call through for, so it is on a refusal and a failure too, and on an answer given again for an
+  `Idempotency-Key`, which is kept without it.
+- **Who gets it: a browser's session whose team is known.** Not a bearer token, a 401, a 403 to somebody on no team, a
+  sign-in page, a server's agent or MCP. Nor a change from another site's page: it is refused before anybody looks whose
+  session it is.
+- **It tells nobody anything new.** The same browser is told the same id by `auth.whoami`. Another site's page cannot
+  read it: the control plane lets no other origin read its answers.
+- **It decides nothing.** On a request the header is not read.
+
 ## Other ways
 
 - **An id made at random for each sign-in, kept with the session.** It would do the same, for a column and a read more.
@@ -40,4 +55,5 @@ A browser signed in before this has no mark until its next sign-in, 12 hours awa
 
 - The model `specs/tla/KeptAnswers.tla` (#412): `must-fail-mended`, `must-fail-login` and `must-fail-signer` are the
   ways above that break it.
-- `bins/control-plane/src/http/mark_tests.rs` holds the control plane to its side.
+- `bins/control-plane/src/http/mark_tests.rs` holds the control plane to its side, and `team_named_tests.rs` beside it to
+  the team's name. `must-fail-guessed` is what goes wrong without it.

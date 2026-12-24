@@ -2,11 +2,11 @@
 //! or a browser's sign-in session (decision 0042). The caller and the team it acts for go with the request.
 
 use axum::extract::{Request, State};
-use axum::http::{HeaderMap, Method, StatusCode, header};
+use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use weft_application::{AccountError, AppKeys, Holder, SessionCaller};
-use weft_contracts::ErrorCode;
+use weft_contracts::{ErrorCode, TEAM_HEADER};
 use weft_domain::{Caller, TeamId};
 
 use super::cookies::{self, SESSION};
@@ -49,8 +49,10 @@ pub(super) async fn require_token<S: Stores>(
         Ok(found) => found,
         Err(refused) => return with_no_mark_left(&request, refused, &state.public_url),
     };
+    let to_a_session = request.extensions().get::<BySession>().is_some();
+    let named = |answer| if to_a_session { naming(&team, answer) } else { answer };
     if let Some(refused) = super::api_limits::hold_caller(&state, &team, &caller) {
-        return refused;
+        return named(refused);
     }
     request.extensions_mut().insert(caller);
     request.extensions_mut().insert(Team(team.clone()));
@@ -60,7 +62,18 @@ pub(super) async fn require_token<S: Stores>(
     if writes && response.status().is_success() {
         state.changes.announce(Some(&team)).await;
     }
-    response
+    named(response)
+}
+
+/// `answer`, saying that it was made for `team`: a browser's session acts for another once its member was moved, and a
+/// page must not take an answer that was on its way for the other's (decision 0259, `Answer` in
+/// `specs/tla/KeptAnswers.tla`).
+fn naming(team: &TeamId, mut answer: Response) -> Response {
+    // An id is small letters, digits, `_` and `-`, so it is always a header's value.
+    if let Ok(team) = HeaderValue::from_str(team.as_str()) {
+        answer.headers_mut().insert(TEAM_HEADER, team);
+    }
+    answer
 }
 
 /// `auth.whoami`'s path.
