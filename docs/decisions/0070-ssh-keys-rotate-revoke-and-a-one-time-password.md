@@ -1,6 +1,8 @@
 # 0070. A server's SSH key is rotated or revoked in one step, and a one-time password stands in for it
 
-Date: 2026-12-05. Status: accepted.
+Date: 2026-12-05. Status: accepted. Since decision 0251, Weft no longer keeps the key until a person revokes it: it
+gives the key up itself once the server's agent has called in after the install, unless the team said to keep it, or
+connected the server before that. Rotating and revoking are as below.
 
 ## Question
 

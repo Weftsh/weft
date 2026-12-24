@@ -1235,7 +1235,9 @@ The code is held to it by the contract of `SshInstallStore` (`crates/testkit/src
 the rule with its refusal, which Postgres and the fake both pass, and by two sessions on Postgres that begin an install and
 give the key up at once, in either order (`crates/adapters/postgres/src/ssh_installs_tests.rs`), and by the order of
 an install's own steps (`crates/application/src/server_install_written_tests.rs`): begun before its first sign-in, the one
-with a one-time password included, and only while the key it read is held, and ended after its last.
+with a one-time password included, and only while the key it read is held, and ended after its last. A turn's own steps,
+and a rotation, a revocation or a removal between them, are in `crates/application/src/ssh_key_given_up_tests.rs`, and the
+whole of it in `specs/features/ssh-keys.feature`.
 
 ## What `Moves` claims
 

@@ -113,7 +113,7 @@ async fn key_of(app: &axum::Router, id: &str) -> (serde_json::Value, serde_json:
 async fn a_server_shows_whether_its_key_is_kept_as_its_team_said_at_the_connect_for_as_long_as_weft_holds_it()
 {
     let app = router(state());
-    for (said, kept) in [(Some(true), true), (Some(false), false), (None, true)] {
+    for (said, kept) in [(Some(true), true), (Some(false), false), (None, false)] {
         let id = connected(&app, said).await;
         assert_eq!(key_of(&app, &id).await, (json!("held"), json!(kept)), "{said:?}, not installed yet");
         agent(&app, "/v1/agent/claim", json!({"server": id})).await;
@@ -140,6 +140,8 @@ async fn an_install_can_say_to_keep_the_key_and_never_takes_that_back() {
             let install = format!("/v1/servers/{id}/install");
             let (status, said) = call(&app, Method::POST, &install, Some(body.clone()), Some(TOKEN)).await;
             assert_eq!(status.is_success(), script == 0, "{body}: {said}");
+            let answered = if script == 0 { json!(kept) } else { json!(null) };
+            assert_eq!(said["keeps_ssh_key"], answered, "{body}: {said}");
             assert_eq!(key_of(&app, &id).await, (json!("held"), json!(kept)), "{body}, script {script}");
         }
     }
