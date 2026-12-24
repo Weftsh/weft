@@ -233,6 +233,11 @@ pub(super) async fn new_database(what: &str) -> String {
     format!("postgres://{user}@{server}/{name}")
 }
 
+/// Runs `statement` on the database at `url`, as whoever looks after it would.
+pub(super) async fn run(url: &str, statement: &str) {
+    Client::connect(url).await.send(&[(b'Q', &format!("{statement}\0"))]).await;
+}
+
 /// Two statements prepared, one of them run three times, a transaction of one more, and two pings between them.
 #[tokio::test]
 async fn a_known_number_of_statements_gives_that_number() {

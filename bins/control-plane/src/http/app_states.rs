@@ -82,22 +82,26 @@ pub(super) async fn record<S: Stores>(
 /// have started on another by then (decision 0177). Nor for a server that was removed, which serves nothing.
 pub(super) async fn fresh<S: Stores>(state: &AppState<S>, team: &TeamId) -> Result<Vec<ServerApps>, Failure> {
     let servers = state.servers.list(team).await.map_err(super::agent::unavailable)?;
-    fresh_among(state, team, &servers).await
+    let now = state.clock.now();
+    let words = state.app_states.read(team, since(now)).await?;
+    Ok(fresh_among(words, &servers, now))
 }
 
-/// `fresh`, given the team's servers.
-pub(super) async fn fresh_among<S: Stores>(
-    state: &AppState<S>,
-    team: &TeamId,
+/// Since when a server's word on its apps still holds at `now`.
+pub(super) fn since(now: Timestamp) -> Timestamp {
+    Timestamp::from_millis(now.as_millis().saturating_sub(FRESH_MS))
+}
+
+/// `fresh`, given the team's servers and their words since `since`.
+pub(super) fn fresh_among(
+    words: Vec<ServerApps>,
     servers: &[ServerRecord],
-) -> Result<Vec<ServerApps>, Failure> {
-    let now = state.clock.now();
-    let since = now.as_millis().saturating_sub(FRESH_MS);
-    let words = state.app_states.read(team, Timestamp::from_millis(since)).await?;
+    now: Timestamp,
+) -> Vec<ServerApps> {
     let cutoff = failover::cutoff(now);
     let past = |s: &ServerRecord| s.standing == Standing::Retired || s.last_seen <= cutoff;
     let gone = |id: &ServerId| servers.iter().any(|s| s.id == *id && past(s));
-    Ok(words.into_iter().filter(|word| !gone(&word.server)).collect())
+    words.into_iter().filter(|word| !gone(&word.server)).collect()
 }
 
 /// What each of `project`'s deployments is doing, by revision, as the servers serving it last said: the most awake

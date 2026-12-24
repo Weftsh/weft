@@ -5,6 +5,8 @@
 
 #[path = "database_trips_relay_tests.rs"]
 mod relay;
+#[path = "database_trips_servers_tests.rs"]
+mod servers;
 #[path = "database_trips_teams_tests.rs"]
 mod teams;
 #[path = "database_trips_two_copies_tests.rs"]
@@ -23,7 +25,7 @@ use super::session_tests::send;
 /// Each call with the trips it makes for a team of 1 server and 1 project, and of 50 and 50.
 const CALLS: [(&str, usize, usize); 13] = [
     ("auth.whoami", 1, 1),
-    ("servers.list", 12, 12),
+    ("servers.list", 3, 3),
     ("projects.list", 15, 60),
     ("clouds.list", 3, 3),
     ("edge.show", 2, 2),

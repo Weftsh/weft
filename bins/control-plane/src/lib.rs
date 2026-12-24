@@ -57,6 +57,7 @@ pub mod reputation;
 mod requests;
 mod scopes;
 pub mod secret_keys;
+mod server_list_reads;
 pub mod serving;
 mod shell;
 pub mod side_by_side;

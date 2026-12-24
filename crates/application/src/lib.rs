@@ -176,7 +176,7 @@ pub use idempotency::{Begun, Idempotency, IdempotencyError};
 pub use import_plan::{ImportPlan, PlannedVariable, plan_import};
 pub use install::{InstallSettings, UnsafeSetting, install_script};
 pub use invitations::Added;
-pub use lingering::Lingering;
+pub use lingering::{Lingering, lingering_by};
 pub use logs::{Logs, LogsError, redact, secrets};
 pub use marketplace::{
     CatalogItem, ConfigureBackup, Marketplace, MarketplaceError, Rewired, ShownService, TeamMarketplace,
