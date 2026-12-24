@@ -133,12 +133,16 @@ impl Team {
     /// What a visitor at `VISITOR` who asks for shop at the edge address gets over HTTPS, and never the holder's own
     /// answer: with a certificate shop's authority signed, or the visitor would have gone away.
     async fn visited(&self) -> Result<String, String> {
+        self.visited_from(VISITOR.into()).await
+    }
+
+    async fn visited_from(&self, visitor: IpAddr) -> Result<String, String> {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let client = TcpStream::connect(listener.local_addr().unwrap()).await.unwrap();
         let (stream, _) = listener.accept().await.unwrap();
         let holder = Arc::clone(&self.holder);
         let opened = tokio::spawn(async move {
-            let answered_here = super::open(&holder, stream, SocketAddr::from((VISITOR, 50_000))).await;
+            let answered_here = super::open(&holder, stream, SocketAddr::new(visitor, 50_000)).await;
             assert!(answered_here.is_none(), "the holder ends the TLS itself, and has no certificate");
         });
         let answer = tokio::time::timeout(Duration::from_secs(10), get(client, &self.authority, b"")).await;
@@ -176,6 +180,14 @@ async fn a_visitor_sees_the_old_servers_certificate_and_gets_the_new_ones_answer
         assert_eq!(answer.as_deref(), Ok("srv_new | / | 198.51.100.7"), "third: {third}");
         assert!(!team.certificates.has(HOST), "srv_new ended no visitor's TLS");
     }
+}
+
+/// With the channel, what srv_old's address opens over HTTPS is an app's there: a visitor's request comes by the channel.
+#[tokio::test]
+async fn an_app_on_the_old_server_is_led_as_any_visitor_is() {
+    let team = Team::of(false, "arrived", true).await;
+    let answer = team.visited_from(OLD).await;
+    assert!(answer.as_deref().is_ok_and(|told| told.starts_with("srv_new | / | ")), "{answer:?}");
 }
 
 /// With no channel between them, srv_old sends a visitor's request on as any client would. What it opens for that comes

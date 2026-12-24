@@ -68,7 +68,8 @@ apex needs an A record that follows it (decision 0064). How does a team get one 
   led (`led_at`), also when the holder is itself the new server: decision 0071, "Visitors are led to the new server once
   it has the certificates". Built 24 December 2026. The new server's table names the old one among its `forwarders` from
   the booking on, for the challenge the old one sends on. Where the two routers have no channel, the old one sends a
-  visitor's request on over ordinary HTTPS: the new one answers that connection itself, and does not pass it back. A
+  visitor's request on over ordinary HTTPS: the new one answers that connection itself, and does not pass it back. For an
+  app that does not come to the holder, such a connection is an app's on that server, and is passed on as any other. A
   holder that has said no key leads nobody back, since a router from before keys would pass it back.
 - **The address is on both servers where the provider needs it.** Hetzner and Vultr route the address to the server
   and leave it to the server to answer for it; DigitalOcean delivers a Reserved IP to the droplet's own anchor address,

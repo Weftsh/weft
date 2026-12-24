@@ -6,8 +6,8 @@
 //! in turn, a connection at a time, and answered here on this server's own turn where it serves it too; a request on
 //! a connection that took its turn here is answered here. A connection that starts with a PROXY header is believed only from the team's edge servers (the
 //! table's forwarders, as for moves), signed with the sending router's key where the table lists it (decision 0167,
-//! `signed_pass`), and closed otherwise; and one passed here is never passed on again, nor is any passed back to the server
-//! it came from where the two have no channel. On port 80 a request for such a
+//! `signed_pass`), and closed otherwise; and one passed here is never passed on again, nor is one for an app
+//! that comes here passed back to the server it came from where the two have no channel. On port 80 a request for such a
 //! host is sent on as a moved app's requests are (`hopped`): over the channel between routers where both have keys.
 
 use std::net::{IpAddr, SocketAddr};
@@ -18,6 +18,7 @@ use axum::http::StatusCode;
 use axum::response::Response;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
+use weft_contracts::RouteMove;
 
 use crate::firewall;
 use crate::https::Secure;
@@ -113,21 +114,34 @@ async fn decide(
     }
     let passes_any = state.table(|table| table.edge.as_ref().is_some_and(|edge| !edge.passes.is_empty()));
     let to = match passes_any {
-        true => server_name(stream, read).await?.and_then(|host| passed_to(state, &host)),
+        true => server_name(stream, read)
+            .await?
+            .and_then(|host| passed_to(state, &host).filter(|to| !sent_on_by(state, *to, &host, peer.ip()))),
         false => None,
     };
-    let to = to.filter(|to| !sent_on_by(state, *to, peer.ip()));
     Some(
         to.map_or(Decision::Here { visitor: peer, passed: false }, |to| Decision::Pass { visitor: peer, to }),
     )
 }
 
-/// Whether a connection from `peer`, about to be passed to the server at `to`, is one that server's router opened to send
-/// a visitor's request on here, for an app that has moved here and is not led yet (decision 0071): it does so as any
-/// client would where the two have no channel, and passed back to it, the request would go round until one of them has
-/// no file left to open. With the channel, it is an app's on that server.
-fn sent_on_by(state: &RouterState, to: IpAddr, peer: IpAddr) -> bool {
-    to.to_canonical() == peer.to_canonical() && crate::hopped::over_channel(state, to).is_none()
+/// Whether a connection from `peer` for `host`, about to be passed to the server at `to`, may be one that server's
+/// router opened to send a visitor's request on here, for an app that has moved here and is not led yet (decision
+/// 0071): it does so as any client would where the two have no channel, and passed back to it, the request would go
+/// round until one of them has no file left to open. With the channel, or for an app that does not come here, it is an
+/// app's on that server.
+fn sent_on_by(state: &RouterState, to: IpAddr, host: &str, peer: IpAddr) -> bool {
+    to.to_canonical() == peer.to_canonical()
+        && crate::hopped::over_channel(state, to).is_none()
+        && comes_here(state, host)
+}
+
+/// Whether this router's table has `host`'s app on this server or on its way here: a route, and not one that only sends
+/// on what still comes for an app that has left. The route of an app that has started here no longer names its move.
+fn comes_here(state: &RouterState, host: &str) -> bool {
+    state.table(|table| {
+        let route = table.routes.iter().find(|route| route.host.eq_ignore_ascii_case(host));
+        route.is_some_and(|route| !matches!(route.moving, Some(RouteMove::Forwarding { .. })))
+    })
 }
 
 /// The name the ClientHello at the start of `read` asks for, reading more of `stream` as it needs: none for a hello

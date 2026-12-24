@@ -1332,7 +1332,8 @@ Each broken version is checked against the one claim it is there for.
 (`bins/control-plane/src/http/routing_edge_moves_tests.rs`) holds the holder's table to `HolderLeads`, and
 `bins/router/src/edge_moves_tests.rs` holds the routers to where a visitor and a challenge end. That file also has what
 the model leaves out: with no channel between the two routers, the new server never passes back a connection the old one
-opened to send a visitor's request on.
+opened to send a visitor's request on. One for an app that does not come to the holder is passed to the server it came
+from, which runs that app (`bins/router/src/edge_tests.rs`).
 
 Two things do not hold, and are not claimed. A new server that holds the edge address gets a challenge twice while the
 move is not led: from outside, as the holder, and then from the old server. It is answered or ends there. And an old
