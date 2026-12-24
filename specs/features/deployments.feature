@@ -1,7 +1,8 @@
 Feature: Deployments
   Every deploy is an immutable revision. A ready build of the production branch goes live if it is newer than
   what production serves; promote and rollback move production between revisions without rebuilding anything,
-  and a rollback holds until someone promotes a deployment (decision 0040).
+  and a rollback holds until someone promotes a deployment (decision 0040). One whose preview was removed goes to
+  production only as long as production serves it or can be rolled back to it (decision 0258).
 
   Background:
     Given the control plane is running
