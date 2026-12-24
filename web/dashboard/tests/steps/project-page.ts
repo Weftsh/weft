@@ -4,9 +4,10 @@
 import { expect, type Page } from "@playwright/test";
 import { createBdd } from "playwright-bdd";
 
+import { projectHref, TABS } from "../../src/links.ts";
 import { GOOD_SHIFT, layoutShift } from "../layout-shift.ts";
 import { test } from "./fixtures.ts";
-import { openComing } from "./slow-reads.ts";
+import { holdBack, letCome, openComing } from "./slow-reads.ts";
 
 const { Given, When, Then } = createBdd(test);
 
@@ -71,4 +72,20 @@ Then("the line under the name takes at least {int} line(s)", async ({ page }, li
 
 Then("nothing on the page has jumped since it was first drawn", async ({ page }) => {
   expect(await layoutShift(page)).toBeLessThanOrEqual(GOOD_SHIFT);
+});
+
+// Each tab by its address, as a link or a reload opens it; every one measured, so a failure names all that jump.
+Then("no tab of {string} jumps when the project comes late", async ({ page }, name: string) => {
+  const shifts: Record<string, number> = {};
+  for (const { id } of TABS) {
+    await holdBack(page, "project");
+    await page.goto(projectHref(name, id));
+    await expect(page.getByText(`Loading ${name}…`)).toBeVisible();
+    await letCome(page, "project");
+    await expect(page.getByText(`Loading ${name}…`)).toHaveCount(0);
+    await expect(page.locator('main [aria-busy="true"]')).toHaveCount(0);
+    shifts[id] = await layoutShift(page, 200);
+  }
+  const jumped = Object.entries(shifts).filter(([, shift]) => shift > GOOD_SHIFT);
+  expect(jumped, `the tabs that jump, of ${JSON.stringify(shifts)}`).toEqual([]);
 });

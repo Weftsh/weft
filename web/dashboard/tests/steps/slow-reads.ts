@@ -54,7 +54,7 @@ function forWhatIsShown(page: Page, { waiting }: Held): Route[] {
   return waiting.filter((route) => forPeriodShown(route.request().url(), page.url()));
 }
 
-async function holdBack(page: Page, what: string): Promise<void> {
+export async function holdBack(page: Page, what: string): Promise<void> {
   const url = READS[what];
   if (!url) throw new Error(`no read is called "${what}"`);
   // Held back again: what the last time still held is let go.
@@ -169,8 +169,13 @@ When("the page asks for the {string}", async ({ page }, what: string) => {
   await expect.poll(() => forWhatIsShown(page, heldBack(page, what)).length).toBeGreaterThan(0);
 });
 
-When("the {string} come(s)", async ({ page }, what: string) => {
+/** Lets the oldest read on its way go on to its answer. */
+export async function letCome(page: Page, what: string): Promise<void> {
   await (await oldest(page, what)).fallback();
+}
+
+When("the {string} come(s)", async ({ page }, what: string) => {
+  await letCome(page, what);
 });
 
 async function refuse(page: Page, what: string, message: string): Promise<void> {

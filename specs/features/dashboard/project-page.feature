@@ -89,3 +89,18 @@ Feature: The dashboard: a project's page before the project's answer
       | width | lines |
       | 1280  | 1     |
       | 375   | 3     |
+
+  Scenario Outline: No tab jumps when the project's answer comes, at <width> pixels
+    Given the team has a project "tabs-<width>" from "acme/a-repository-with-a-long-name" in "apps/storefront/web"
+    And the project "tabs-<width>" is deployed
+    And the team has a project "gone-<width>" from "acme/gone"
+    And the operator took "gone-<width>" down for "phishing"
+    And the window is <width> pixels wide
+    When I open the project "tabs-<width>" signed in as "octocat"
+    Then no tab of "tabs-<width>" jumps when the project comes late
+    And no tab of "gone-<width>" jumps when the project comes late
+
+    Examples:
+      | width |
+      | 1280  |
+      | 375   |

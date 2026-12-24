@@ -133,16 +133,19 @@ function Opened({ name, tab, period }: { name: string; tab: Tab; period: Period 
         </Notice>
       ) : null}
       <TabLinks label={`${name}'s pages`} tabs={tabs} current={tab} />
-      {/* Room for a tab before it is there, so that the page's foot does not leap down when it comes. */}
-      <div className="min-h-96 min-w-0">
-        {project ? (
+      {/* The line and the tab are two elements: one that held both would, as it moves down, count all that came in it
+          as having jumped.
+          While it loads, the page's foot is just below what a phone shows (more than 16rem stands above the tab):
+          a long tab would push it far down from there, and a short one draw it far up from further off. */}
+      {project ? (
+        <div className="min-h-96 min-w-0">
           <Tabbed project={project} tab={tab} period={period} reload={reload} />
-        ) : (
-          <p aria-busy="true" className="text-sm text-muted-foreground">
-            Loading {name}…
-          </p>
-        )}
-      </div>
+        </div>
+      ) : (
+        <p aria-busy="true" className="min-h-[calc(100dvh-16rem)] text-sm text-muted-foreground sm:min-h-96">
+          Loading {name}…
+        </p>
+      )}
     </div>
   );
 }
