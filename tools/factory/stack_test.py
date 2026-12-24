@@ -36,7 +36,9 @@ case "${@: -1}" in
   start) [ ! -e "$FAKE/pg-broken" ] || { echo 'could not start server'; exit 1; }; touch "$FAKE/pg-runs" ;;
   stop) rm -f "$FAKE/pg-runs" ;;
 esac""",
+    # `hangs`: something listens and never answers, so a call ends only by a limit of its own.
     "curl": """[ ! -e "$FAKE/silent" ] || exit 7
+[ ! -e "$FAKE/hangs" ] || case "$*" in *--max-time*) exit 28 ;; *) echo "$$" >"$FAKE/curl-pid"; read -r _ <>"$FAKE/never" ;; esac
 [ -e "$FAKE/stranger" ] || grep -qa . "/proc/$(cat "$FAKE/control-plane-pid" 2>/dev/null || echo none)/cmdline" 2>/dev/null || exit 7
 case "$*" in *v1/servers*) echo "[{\\"id\\":\\"srv_a\\",\\"status\\":\\"online\\",\\"last_seen\\":$(cat "$FAKE/last-call" 2>/dev/null || date +%s%3N)}]" ;; esac""",
 }
@@ -45,7 +47,8 @@ meet() { # Fails unless the other one begins while this one runs.
   [ -e "$FAKE/meet" ] || return 0; touch "$FAKE/$1-began"
   for _ in $(seq 100); do [ ! -e "$FAKE/$2-began" ] || return 0; sleep 0.05; done; echo "$2 never began"; exit 1; }
 """
-# As the real one does it: a Postgres that does not run loses its data.
+# As the real one does it: a Postgres that does not run loses its data, and (with `hangs`) no agent is started before the
+# control plane was waited for, on the real one's own line.
 UP = """#!/bin/bash
 E=$WEFT_E2E; ROOT=$(cd "$(dirname "$0")/../.." && pwd); mkdir -p "$E"; cd "$E"
 PG=@PG@
@@ -62,6 +65,9 @@ for n in control-plane agent router; do
   echo "$!" >"$FAKE/$n-pid"
   # Until then it is a copy of this shell, about to become the program.
   until grep -qa "^$ROOT/target" "/proc/$!/cmdline"; do sleep 0.02; done
+  [ $n != control-plane ] || [ ! -e "$FAKE/hangs" ] || {
+@WAIT@
+  }
 done
 """
 
@@ -108,7 +114,9 @@ class Stack(unittest.TestCase):
         down, places = re.subn(r"(?m)^PG=.*$", f"PG={self.pg}", (ROOT / "tools/e2e/down.sh").read_text())
         self.assertEqual(places, 1)
         self.program(tree / "tools/e2e/down.sh", down)
-        self.program(tree / "tools/e2e/up.sh", UP.replace("@PG@", str(self.pg)))
+        waits = re.findall(r"(?m)^for i in .*:4700/healthz .*$", (ROOT / "tools/e2e/up.sh").read_text())
+        self.assertEqual(len(waits), 1)
+        self.program(tree / "tools/e2e/up.sh", UP.replace("@PG@", str(self.pg)).replace("@WAIT@", waits[0]))
         self.program(tree / "tools/e2e/repos.sh", '#!/bin/bash\necho repos.sh >>"$FAKE/asked"; mkdir -p "$WEFT_E2E/git"\n')
         (tree / "tools/e2e/github.mjs").write_text('read -r _ <>"$1"\n')
         subprocess.run(["git", "init", "-q", str(tree)], check=True)
@@ -219,6 +227,12 @@ class Stack(unittest.TestCase):
         self.assertTrue((self.fake / "pg-runs").exists())
         self.assertIn("Postgres goes on, with its data", last)
 
+    def test_down_from_another_checkout_stops_the_stack(self):
+        self.run_it("up")
+        self.run_it("down", tree=self.checkout("change"))
+        for name in ("control-plane", "agent", "router", "github"):
+            self.assertTrue(self.ends(self.pid(name)), name)
+
     def beside(self):
         """The agent of a second stack, started beside this one."""
         fake, tree = self.tmp / "fake-2", self.checkout("other")
@@ -275,18 +289,46 @@ class Stack(unittest.TestCase):
         self.assertIn("migration 0099 failed", said)
         self.assertIn("the control plane ended", last)
         self.assertTrue(self.ends(self.pid("agent")))
-        (self.fake / "control-plane-ends").unlink()
-        self.env["WEFT_STACK_WAIT"] = "1"
+
+    def test_a_control_plane_nothing_reaches_ends_it_within_the_limit(self):
+        self.env["WEFT_STACK_WAIT"] = "3"
         self.given("silent")
         said, last = self.run_it("up", code=1)
-        self.assertIn("the control plane did not answer within 1 seconds", last)
-        (self.fake / "silent").unlink()
-        # Online by the call of the agent before it.
+        self.assertIn("the control plane did not answer within 3 seconds", last)
+
+    def test_an_agent_online_by_the_call_of_the_one_before_it_is_not_up(self):
+        self.env["WEFT_STACK_WAIT"] = "4"
         self.given("last-call", str(int(time.time() * 1000) - 5000))
-        said, last = self.run_it("up", "--keep-data", code=1)
+        said, last = self.run_it("up", code=1)
         self.assertIn("agent began", said)
-        self.assertIn("the agent did not come online within 1 seconds", last)
+        self.assertIn("the agent did not come online within 4 seconds", last)
         self.assertTrue(self.ends(self.pid("control-plane")))
+
+    def test_a_control_plane_that_listens_and_never_answers_ends_it_within_the_limit(self):
+        self.env["WEFT_STACK_WAIT"] = "3"
+        self.given("hangs")
+        said, last = self.run_it("up", code=1)
+        self.assertIn("control-plane began", said)
+        self.assertIn("the control plane did not answer within 3 seconds", last)
+        for name in ("control-plane", "github", "curl"):
+            self.assertTrue(self.ends(self.pid(name)), name)
+        # up.sh was stopped too: left alone, it goes on to start the agent once the control plane is gone.
+        self.assertFalse((self.fake / "agent-pid").exists())
+        self.run_it("down")
+
+    def test_stopped_from_outside_while_the_programs_start_it_leaves_none_of_them(self):
+        self.given("hangs")
+        ran = subprocess.Popen(["bash", self.script, "up"], cwd=self.tree, env=self.env, start_new_session=True,
+                               stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.addCleanup(lambda: (ran.kill(), ran.wait()))
+        for _ in range(1000):
+            if (self.fake / "curl-pid").exists():
+                break
+            time.sleep(0.02)
+        ran.terminate()
+        self.assertEqual(ran.wait(10), 1)
+        for name in ("control-plane", "github", "curl"):
+            self.assertTrue(self.ends(self.pid(name)), name)
 
     def test_what_it_cannot_begin_with_is_refused_and_changes_nothing(self):
         self.given("uid", "1000")

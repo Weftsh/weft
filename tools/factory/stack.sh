@@ -11,8 +11,8 @@ Takes a machine to a running test stack (tools/e2e/), to use a change by hand.
   stack.sh down            stop the programs, the stand-ins and the apps. Postgres goes on, with its data
 
 Run it as root, anywhere in the checkout whose programs it is to start, and in the background: a first build takes
-minutes. What tools/e2e/up.sh reads from the environment (WEFT_E2E_HTTPS=1, for example) it reads here too. Once started,
-the programs get 180 seconds to answer (WEFT_STACK_WAIT=<seconds> gives them another limit).
+minutes. What tools/e2e/up.sh reads from the environment (WEFT_E2E_HTTPS=1, for example) it reads here too. Once built,
+the stack gets 180 seconds to start and answer (WEFT_STACK_WAIT=<seconds> gives it another limit).
 The last line says what happened and what to do next. Exit code 0: it is up, or down. 1: it failed, and the end of the
 log that says why stands above. 2: it could not begin, and changed nothing.
 HELP
@@ -172,7 +172,6 @@ else
   repos
 fi
 since=$(date +%s%3N); touch "$logs/started"
-WEFT_E2E_SRV_A=1 setsid -w bash tools/e2e/up.sh >"$logs/up" 2>&1 </dev/null 9>&-
 
 gave_up() { # <log> <what happened>
   tail -n 25 "$1"
@@ -180,7 +179,22 @@ gave_up() { # <log> <what happened>
   tools/e2e/down.sh >/dev/null 2>&1 9>&-
   fail "$2. The end of its log stands above, all of it is in $1. What had started is stopped again, and the database is as it left it. Next: put it right, and run this again"
 }
+# The limit covers up.sh too, which waits for as long as something listens and does not answer.
 end=$((SECONDS + limit))
+start up "WEFT_E2E_SRV_A=1 exec bash tools/e2e/up.sh"
+up=$!
+while kill -0 "$up" 2>/dev/null; do
+  [ $SECONDS -lt $end ] || {
+    log=$logs/up what="tools/e2e/up.sh did not end within $limit seconds"
+    ! runs control-plane || answers || { log=$E/cp.log what="the control plane did not answer within $limit seconds"; }
+    # First up.sh: with the control plane gone it would go on, and start the agent.
+    stop_jobs
+    gave_up "$log" "$what"
+  }
+  sleep 0.2
+done
+# What it started runs in its group, and is no job to stop on leaving.
+unset "job[$up]"
 until answers && online "$since" && runs router; do
   runs control-plane || { tail -n 5 "$logs/up"; gave_up "$E/cp.log" "the control plane ended"; }
   runs agent || gave_up "$E/agent-a.log" "the agent ended"
