@@ -653,6 +653,9 @@ A new one goes at the end, under 600 characters; what takes more goes to `docs/s
   timer it fires, and every server not installed that earlier scenarios left is a timer a second. `minutesPass`
   (`web/dashboard/tests/page-clock.ts`) passes them, and ESLint refuses the other. To see which steps take the time, give
   Playwright a reporter that prints each `onStepEnd`'s duration, and run the same shard (issue 733).
+- A dashboard scenario ran out of its time at `await (await page.waitForResponse(...)).finished()`, Chrome idle and answering
+  (#740): the page open before `goto` was still reading the same address, its answer was the one picked up, and an answer whose
+  page is left between its headers and its end never ends. Go to `about:blank` first, then wait for the response, then `goto`.
 - A test's Chrome (158 and later) is gone, "Target page, context or browser has been closed", and its log says `Check failed:
   has_site_`: the page holds a sandboxed iframe and was set with `setContent`, so it is `about:blank`, of no site. Serve it
   at an address, with `page.route` and `goto`, and give it an empty icon (`<link rel="icon" href="data:," />`), as `open`
@@ -664,3 +667,7 @@ A new one goes at the end, under 600 characters; what takes more goes to `docs/s
 - A pull request closed by itself as merged, though nobody merged it (#201): it was to go into another branch, not `main`,
   and that branch took in its commits, which GitHub counts as a merge. It cannot be reopened: open a new one to `main` from
   the same branch (#254), and look whether `main` has the change before you call it done.
+- A release program was a third larger than it should be and `file` said "not stripped", with `strip = "symbols"` in
+  `[profile.release]`: Cargo 1.100.1 forgets the profile's `strip` for a package with settings of its own
+  (`profile.release.package.<crate>.codegen-units`), without a warning, and setting it on the profile again does not help.
+  Set `profile.release.package.<crate>.strip` too; `cargo build --unit-graph` shows what each crate really gets.

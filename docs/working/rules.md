@@ -41,8 +41,8 @@ down gets paid for again.
   22 December 2026; before that green work landed without a review.)
 - The review waited for is the one on GitHub. No pull request merges before it has come and passed, unless the
   maintainer directly says otherwise: a pass from an agent of your own finds faults sooner and does not stand in for it.
-  While you wait, work on what does not depend on it, and answer each point as it comes. One labelled `review-maxed`
-  had three that ended in BLOCK: change the approach instead of asking. ("Looks like PR reviews are flowing in we just
+  While you wait, work on what does not depend on it, and answer each point as it comes. After two that
+  ended in BLOCK, change the approach instead of asking. ("Looks like PR reviews are flowing in we just
   need to wait for them. Maybe a rule in the Claude Md to wait for reviews unless directly told otherwise", said 22
   December 2026. For part of that day the review agent was out of usage and an agent of one's own stood in, on their
   word.)

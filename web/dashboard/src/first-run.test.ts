@@ -51,6 +51,14 @@ test("firstRunOf walks server → repo → deploy → live from real lists", () 
   );
 });
 
+test("until the servers have answered no step is next, and which card is due is known all the same", () => {
+  const live = { name: "shop", production: { id: "d1" } } as never;
+  assert.deepEqual(firstRunOf(undefined, []), { live: false, hasProject: false });
+  assert.deepEqual(firstRunOf(undefined, [live]), { live: true, hasProject: true });
+  assert.equal(showFirstRun(firstRunOf(undefined, []), me, memory()), true);
+  assert.equal(showWorthNext(firstRunOf(undefined, [live]), me, memory()), true);
+});
+
 test("skipFirstRun hides the guided card until a live project would replace it", () => {
   const storage = memory();
   assert.equal(showFirstRun(empty, me, storage), true);

@@ -12,11 +12,12 @@ use weft_adapter_fakes::{
 };
 use weft_adapter_postgres::PgStores;
 use weft_domain::{
-    AgentReport, BucketPlace, BuildEnd, CloudKind, EnvTarget, Fullness, MinuteTotals, Placement, RevisionId,
-    ServerId, ServerLabel, StorageConnection, TeamId, Timestamp,
+    AgentReport, BucketPlace, BuildEnd, CloudKind, CustomDomain, EnvTarget, Fullness, MinuteTotals,
+    MoveEvent, Placement, RevisionId, ServerId, ServerLabel, StorageConnection, TeamId, Timestamp,
 };
-use weft_ports::{MINUTE_MS, MetricRow, MetricStore as _, ServerStore, StorageStore};
+use weft_ports::{DomainStore, MINUTE_MS, MetricRow, MetricStore as _, ServerStore, StorageStore};
 
+use super::super::server_list_teams_tests::{OVER, moves};
 use super::super::session_tests::{cookie, send, signed_in};
 use super::super::{
     router,
@@ -103,6 +104,23 @@ pub(super) async fn measured(state: &AppState<Postgres>) {
         totals: MinuteTotals { requests: 1, fullest, ..MinuteTotals::default() },
     };
     state.metrics.record(&id, vec![row], Timestamp::from_millis(NOW)).await.unwrap();
+}
+
+/// Moves each of `octocat`'s `size` productions to a server of its own, half of the moves over and half under way, after
+/// giving each a domain that reaches it by its server's address, which the server it left then forwards.
+pub(super) async fn moved(state: &AppState<Postgres>, size: usize) {
+    let id = TeamId::parse("team_octocat").unwrap();
+    let jar = cookie(&signed_in(state, "octocat").await);
+    let team = Team { state, app: router(state.clone()), login: "octocat", id, jar };
+    for i in 0..size {
+        let to = team.add_server(size + i).await;
+        let project = state.projects().get(&team.id, &format!("app-{i}")).await.unwrap().id;
+        let domain = CustomDomain::parse(&format!("app-{i}.example"), &[]).unwrap();
+        state.custom_domains.add(&project, &domain).await.unwrap();
+        let from = ServerId::parse(&format!("srv_octocat_{i}")).unwrap();
+        let over: &[MoveEvent] = if i.is_multiple_of(2) { &OVER } else { &[] };
+        moves(state, &team.id, &project, (&from, &to), Timestamp::from_millis(NOW), over).await;
+    }
 }
 
 struct Team<'a> {

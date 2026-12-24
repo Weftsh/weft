@@ -1,14 +1,19 @@
 //! Agent updates (decision 0069): what each claim is answered with beside its job, and the operator's view of the
 //! rollout and its kill switch. Each change reads the rollout, changes it and saves it by compare-and-set, and
-//! reads it again when another control plane saved first (`specs/tla/AgentUpdate.tla`).
+//! reads it again when another control plane saved first (`specs/tla/AgentUpdate.tla`). A server that turns unhealthy
+//! because the release broke its apps is told of to its team, in the step that saves it (`specs/tla/RolloutTold.tla`).
 
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use weft_domain::{
-    Instruction, Listening, Moved, Rollout, RolloutError, ServerId, ServerRecord, Stage, TAKE_WITHIN_SECONDS,
-    TeamId, Timestamp,
+    Activity, Instruction, Listening, Moved, Rollout, RolloutError, ServerId, ServerRecord, Stage,
+    TAKE_WITHIN_SECONDS, TeamId, Timestamp,
 };
-use weft_ports::{Clock, RolloutStore, RolloutStoreError, ServerStore, ServerStoreError};
+use weft_ports::{
+    Clock, ProjectStore, RolloutStoreError, ServerStore, ServerStoreError, TellsOfRollout, Word,
+};
+
+use crate::offline::WATCHER;
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum AgentUpdateError {
@@ -37,8 +42,9 @@ pub struct Calling<'a> {
     pub went_back: Option<(&'a str, &'a str)>,
     /// It went back because no control plane answered it, as its agent says.
     pub unanswered: bool,
-    /// The release it says broke apps of its, and how many of them.
-    pub apps_silent: Option<(&'a str, usize)>,
+    /// The release it says broke apps of its, and the ids of their projects, each once. Nothing says that they are its
+    /// team's: only the names of those that are leave here, and to that team alone.
+    pub apps_silent: Option<(&'a str, &'a [&'a str])>,
 }
 
 /// The rollout as the operator sees it: the release named last, its rollout once a server has it or is to have it, why no
@@ -66,8 +72,11 @@ pub struct UpdateAnswer {
 }
 
 #[derive(Debug)]
-pub struct AgentUpdates<'a, R: ?Sized, S: ?Sized, C: ?Sized> {
+pub struct AgentUpdates<'a, R: ?Sized, A: ?Sized, P: ?Sized, S: ?Sized, C: ?Sized> {
     pub rollouts: &'a R,
+    /// The activity log, kept in the store of the rollouts.
+    pub activity: &'a A,
+    pub projects: &'a P,
     pub servers: &'a S,
     pub clock: &'a C,
     /// The release the control plane's servers run (`WEFT_RELEASE_VERSION`).
@@ -77,7 +86,14 @@ pub struct AgentUpdates<'a, R: ?Sized, S: ?Sized, C: ?Sized> {
     pub listening: &'a Mutex<Listening>,
 }
 
-impl<R: RolloutStore + ?Sized, S: ServerStore + ?Sized, C: Clock + ?Sized> AgentUpdates<'_, R, S, C> {
+impl<R, A, P, S, C> AgentUpdates<'_, R, A, P, S, C>
+where
+    R: TellsOfRollout<A> + ?Sized,
+    A: Sync + ?Sized,
+    P: ProjectStore + ?Sized,
+    S: ServerStore + ?Sized,
+    C: Clock + ?Sized,
+{
     /// What to tell a server that claims work: to take the release, to go back, or nothing. What it said is
     /// recorded first (healthy on the release, unhealthy if it went back from it or it broke its apps), then any server silent too
     /// long after taking it, then the stages move on as far as they may. "Take it" is answered only once the
@@ -95,9 +111,10 @@ impl<R: RolloutStore + ?Sized, S: ServerStore + ?Sized, C: Clock + ?Sized> Agent
                 calling.unanswered && rollout.excuse(calling.server, version, now, listening_since)
             });
             rollout.heard(calling.server, calling.runs, calling.went_back.filter(|_| !excused), now);
-            if let Some(said) = calling.apps_silent {
-                rollout.silent(calling.server, calling.runs, said, now);
-            }
+            // One found unhealthy already, by an earlier claim or another control plane, has been told of.
+            let broke = calling.apps_silent.and_then(|(version, apps)| {
+                rollout.silent(calling.server, calling.runs, (version, apps.len()), now).then_some(apps)
+            });
             rollout.overdue(now, &listening);
             let moved = self.moved(&rollout, &calling).await?;
             rollout.settle(&moved, now);
@@ -114,11 +131,34 @@ impl<R: RolloutStore + ?Sized, S: ServerStore + ?Sized, C: Clock + ?Sized> Agent
             let told =
                 instruction.map(|instruction| UpdateAnswer { instruction, release: rollout.version.clone() });
             // A new one is kept though no server has to move: that ends the rollout it takes the place of, a halted one too.
-            if rollout == before && started || self.save(&rollout, revision).await? {
+            if rollout == before && started {
+                return Ok(told);
+            }
+            let word = match broke {
+                Some(apps) => Some(self.word(&rollout, &calling, apps).await),
+                None => None,
+            };
+            if self.save(&rollout, revision, word.as_ref()).await? {
                 return Ok(told);
             }
         }
         Err(AgentUpdateError::Contended)
+    }
+
+    /// What the team of the server that called is told of `apps` of its that the release broke. Names are its own
+    /// projects' alone, looked for nowhere else; every other id is in the number. Names that cannot be read hold no
+    /// server on a release that broke its apps: the word has the number then.
+    async fn word(&self, rollout: &Rollout, calling: &Calling<'_>, apps: &[&str]) -> Word {
+        let Calling { server, team, .. } = *calling;
+        let own = self.projects.list(team).await.unwrap_or_else(|error| {
+            tracing::warn!(%server, %error, "its team is told how many apps a release broke, and not which");
+            Vec::new()
+        });
+        let name = |id: &&str| own.iter().find(|p| p.id.as_str() == *id).map(|p| p.name.as_str());
+        let names: Vec<&str> = apps.iter().filter_map(name).collect();
+        let (what, why) = rollout.broke_apps((server, team), &names, apps.len());
+        let (team, by) = (team.clone(), WATCHER.to_owned());
+        Word::mailed(Activity { team, at: self.clock.now(), by, what, why, done: true })
     }
 
     /// The kill switch: no server takes the release from now on, and those that did are told to go back. A
@@ -130,7 +170,7 @@ impl<R: RolloutStore + ?Sized, S: ServerStore + ?Sized, C: Clock + ?Sized> Agent
                 return self.overview().await;
             }
             rollout.kill();
-            if self.save(&rollout, revision).await? {
+            if self.save(&rollout, revision, None).await? {
                 return self.overview().await;
             }
         }
@@ -185,10 +225,20 @@ impl<R: RolloutStore + ?Sized, S: ServerStore + ?Sized, C: Clock + ?Sized> Agent
         }
     }
 
-    /// Saves over what was read at `revision`: whether it did, or another control plane saved first. What is saved is
-    /// the rollout to this one's release, or its release was there before.
-    async fn save(&self, rollout: &Rollout, revision: Option<u64>) -> Result<bool, AgentUpdateError> {
-        let saved = self.rollouts.save(rollout, revision).await?.is_some();
+    /// Saves over what was read at `revision`, with `word` of what it changes if there is one: whether it did, or
+    /// another control plane saved first. What is saved is the rollout to this one's release, or its release was there
+    /// before.
+    async fn save(
+        &self,
+        rollout: &Rollout,
+        revision: Option<u64>,
+        word: Option<&Word>,
+    ) -> Result<bool, AgentUpdateError> {
+        let saved = match word {
+            Some(word) => self.rollouts.save_telling(self.activity, rollout, revision, word).await?,
+            None => self.rollouts.save(rollout, revision).await?,
+        };
+        let saved = saved.is_some();
         if saved {
             self.listening().name();
         }

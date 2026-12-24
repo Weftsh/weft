@@ -7,8 +7,8 @@ use std::time::Duration;
 use cucumber::{given, then, when};
 use weft_application::ServerKeys;
 use weft_contracts::{AgentHello, AppsSilent, Claimed, RolloutView, Update, WentBack};
-use weft_domain::{AgentReport, ServerId, TeamId};
-use weft_ports::{Clock, ServerStore};
+use weft_domain::{AgentReport, ProjectSlug, ServerId, TeamId};
+use weft_ports::{Clock, ProjectStore, ServerStore};
 
 use super::projects::weft;
 use crate::world::{AGENT_TOKEN, TOKEN, Weft};
@@ -141,13 +141,40 @@ async fn one_goes_back(world: &mut Weft, runs: String, from: String, why: String
     regex = r#"^one server that took it claims work on agent "(.+)", saying that (\d+) apps? stopped answering$"#
 )]
 async fn one_says_its_apps_are_silent(world: &mut Weft, runs: String, apps: usize) {
+    one_says(world, runs, (0..apps).map(|n| format!("prj_{n}")).collect()).await;
+}
+
+#[when(
+    regex = r#"^one server that took it claims work on agent "(.+)", saying that the app of (\S+) stopped answering$"#
+)]
+async fn one_says_the_app_of(world: &mut Weft, runs: String, name: String) {
+    let state = world.control_plane.as_ref().expect("the control plane is not running");
+    let name = ProjectSlug::parse(&name).unwrap();
+    let project = state.projects.find(&TeamId::first(), &name).await.unwrap().expect("no such project");
+    one_says(world, runs, vec![project.id.to_string()]).await;
+}
+
+async fn one_says(world: &mut Weft, runs: String, projects: Vec<String>) {
     let server = fleet(world).told.iter().next().cloned().expect("a server was told to take the release");
-    let projects: Vec<_> = (0..apps).map(|n| format!("prj_{n}").as_str().into()).collect();
+    let projects: Vec<_> = projects.iter().map(|id| id.as_str().into()).collect();
     let silent = AppsSilent { version: runs.as_str().into(), projects: projects.into() };
     let answered = claim(world, &server, &runs, None, Some(silent)).await;
     let fleet = fleet(world);
     fleet.went_back = Some(server);
     fleet.answered = answered;
+}
+
+#[then(expr = "its team's activity log says once {string}")]
+async fn its_team_reads_once(world: &mut Weft, text: String) {
+    let outcome = weft(world, "weft activity", TOKEN).await;
+    assert_eq!(outcome.stdout.matches(&text).count(), 1, "{text:?} once in:\n{}", outcome.stdout);
+}
+
+#[then(regex = r"^`weft agents rollout` says that (\d+) app stopped answering, and does not name (\S+)$")]
+async fn rollout_names_no_app(world: &mut Weft, apps: usize, name: String) {
+    let text = weft(world, "weft agents rollout", TOKEN).await.stdout;
+    assert!(text.contains(&format!("{apps} app(s) that answered before it no longer do")), "{text}");
+    assert!(!text.contains(&name) && !text.contains("prj_"), "{text}");
 }
 
 #[then("that server is told to go back")]

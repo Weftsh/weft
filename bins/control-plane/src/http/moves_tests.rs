@@ -73,6 +73,7 @@ impl Plane {
         for (server, reached) in [("srv_2", "staged"), ("srv_1", "stopped"), ("srv_2", "running")] {
             self.says(server, id, reached).await;
         }
+        crate::moving::step_every_team(&self.state).await;
         self.clock.advance(Duration::from_secs(11 * 60));
         for (server, address) in [("srv_1", "203.0.113.1"), ("srv_2", "203.0.113.2")] {
             agent(&self.app, "/v1/agent/claim", json!({"server": server, "address": address})).await;
@@ -395,3 +396,5 @@ mod refused;
 
 #[path = "drains_deleted_tests.rs"]
 mod deleted;
+#[path = "moves_led_tests.rs"]
+mod led;

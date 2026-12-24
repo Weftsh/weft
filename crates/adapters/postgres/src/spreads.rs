@@ -20,10 +20,11 @@ macro_rules! spread_columns {
         "team, project, server, memory_mb, phase, made_at, left_at"
     };
 }
+pub(crate) use spread_columns;
 
-type SpreadRow = (String, String, String, i64, String, i64, Option<i64>);
+pub(crate) type SpreadRow = (String, String, String, i64, String, i64, Option<i64>);
 
-fn read(
+pub(crate) fn read(
     (team, project, server, memory_mb, phase, made_at, left_at): SpreadRow,
 ) -> Result<Spread, ServerStoreError> {
     let bad = |e: &dyn std::fmt::Display| unavailable(corrupt("spreads", e));

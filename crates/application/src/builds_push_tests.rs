@@ -2,6 +2,9 @@
 
 use super::*;
 
+#[path = "builds_unbuilt_tests.rs"]
+mod unbuilt;
+
 #[test]
 fn deploys_a_pushed_commit_once_however_often_it_is_delivered() {
     let world = World::new();

@@ -79,3 +79,13 @@ fn takes_a_turn_for_each_team_moving_draining_or_with_a_spread() {
     let teams: Vec<String> = moving_teams(&moves, &fleet, &spreads).iter().map(ToString::to_string).collect();
     assert_eq!(teams, ["team_draining", "team_leaving", "team_moving", "team_serving"]);
 }
+
+/// After an outage of every control plane, every agent has been quiet: none has failed for that (`failover`).
+#[test]
+fn a_control_planes_first_minute_leads_no_move_for_a_silence() {
+    let started = Timestamp::from_millis(5_000_000);
+    let after = |wait: Duration| led_by(started, started.plus(wait));
+    assert_eq!(after(Duration::ZERO), LedBy::Certificates);
+    assert_eq!(after(failover::FAILOVER_GRACE - Duration::from_millis(1)), LedBy::Certificates);
+    assert_eq!(after(failover::FAILOVER_GRACE), LedBy::Anything);
+}

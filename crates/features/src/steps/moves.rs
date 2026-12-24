@@ -166,10 +166,15 @@ async fn the_move_is_over(world: &mut Weft, to: String) {
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
     stop_requests(world).await;
-    world.clock.as_ref().expect("the control plane is not running").advance(Duration::from_secs(11 * 60));
-    everyone_calls_in(world).await;
-    for _ in 0..2 {
-        weft_control_plane::moving::step_every_team(&state).await;
+    // These routers serve no TLS, so minutes later nothing was said of a certificate, and visitors are led to the new
+    // server. Ten minutes after that the one it left forwards no more.
+    for (minutes, turns) in [(4, 1), (11, 2)] {
+        let clock = world.clock.as_ref().expect("the control plane is not running");
+        clock.advance(Duration::from_secs(minutes * 60));
+        everyone_calls_in(world).await;
+        for _ in 0..turns {
+            weft_control_plane::moving::step_every_team(&state).await;
+        }
     }
     let moving = state.servers.moving().await.unwrap();
     assert!(moving.iter().all(|m| m.to.as_str() != to || !m.phase.in_flight()), "{moving:?}");

@@ -108,6 +108,22 @@ mod tests {
         assert!(error.contains("WEFT_POSTHOG_LOGS=1 needs WEFT_POSTHOG_KEY"), "{error}");
     }
 
+    /// What weft.sh is told: `cargo xtask check` holds that file to values this knows, and this holds this to the file.
+    #[test]
+    fn starts_with_what_the_hosted_control_plane_is_told() {
+        let told = include_str!("../../../.github/deploy/control-plane.public.env");
+        let posthog =
+            PostHogSettings { host: "https://us.i.posthog.com".to_owned(), key: "phc_1".to_owned() };
+        let read = sent_from(Some(&posthog), |name| {
+            let settings = told.lines().filter(|line| !line.starts_with('#'));
+            settings
+                .filter_map(|line| line.split_once('='))
+                .find(|(is, _)| *is == name)
+                .map(|(_, to)| to.to_owned())
+        });
+        assert!(read.is_ok(), "{read:?}");
+    }
+
     #[test]
     fn says_where_the_lines_go_and_from_which_level_or_that_they_do_not() {
         let posthog =
