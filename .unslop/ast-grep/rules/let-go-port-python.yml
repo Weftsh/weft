@@ -9,35 +9,58 @@ note: |
   - let the program under test listen on port 0 itself and say which port it got, and read it there;
   - keep the listener open for as long as the port is counted on, and close it with `self.addCleanup(server.close)`;
   - where neither can be, a fixed port that no other suite takes.
-  The rule finds a listener on port 0 whose port is read as the last thing before it is closed, or returned from its own
-  `with`. It does not see one opened in one function and closed in another.
+  The rule finds a listener on port 0 whose port is read as the last thing before it is closed, or read last in, or
+  returned from, its own `with` or a `try` whose `finally` closes it. It does not see one opened in one function and
+  closed in another, nor a server's own socket (`server.socket.getsockname()`).
   A line it is wrong for takes `# ast-grep-ignore: let-go-port-python` on the line before, with why.
 rule:
   any:
-    # `with` closes it at its end.
-    - kind: with_statement
-      has: { stopBy: end, matches: on-port-0 }
-      any:
-        - has:
-            field: body
-            has: { nthChild: { position: 1, reverse: true }, matches: reads-the-port }
-        - has:
-            field: body
-            has:
-              kind: return_statement
-              has: { pattern: $PORT, kind: identifier }
-              follows: { stopBy: end, matches: reads-the-port, has: { pattern: $PORT = $READ } }
+    # `with` closes it at its end. One that closes something else, a lock or a folder, does not.
+    - all:
+        - kind: with_statement
+        - has: { field: body, matches: ends-by-reading-the-port }
+        - has: { kind: with_clause, has: { stopBy: end, kind: identifier, pattern: $S } }
+        - matches: opened-in-it-or-before
+    # `finally` closes it before the caller has the number.
+    - all:
+        - kind: try_statement
+        - has: { field: body, matches: ends-by-reading-the-port }
+        - has: { kind: finally_clause, has: { stopBy: end, pattern: $S.close() } }
+        - matches: opened-in-it-or-before
     - kind: expression_statement
       has: { pattern: $S.close() }
-      # The statement right before it, on its own line or past a `;`.
+      # The statement right before it, on its own line or past a `;`. A comment between the two is no statement.
       follows:
-        stopBy: { not: { regex: ^;$ } }
+        stopBy: { not: { any: [{ regex: ^;$ }, { kind: comment }] } }
         matches: reads-the-port
-        follows: { stopBy: end, has: { stopBy: end, matches: on-port-0 } }
+        follows: { stopBy: end, has: { stopBy: end, matches: listens-on-port-0 } }
 utils:
-  on-port-0:
+  opened-in-it-or-before:
+    any:
+      - has: { stopBy: end, matches: listens-on-port-0 }
+      - follows: { stopBy: end, has: { stopBy: end, matches: listens-on-port-0 } }
+  # The listener whose port is read, not another one near it: `$S = ...`, `... as $S` or `$S.bind(...)`.
+  listens-on-port-0:
+    all:
+      - any:
+          - kind: assignment
+            has: { field: left, pattern: $S }
+          - kind: as_pattern
+            has: { kind: as_pattern_target, has: { pattern: $S } }
+          - pattern: $S.bind($$$)
+      - has: { stopBy: end, matches: port-0 }
+  port-0:
     kind: argument_list
     has: { kind: tuple, regex: ',\s*0\s*(,.*)?\)$' }
+  ends-by-reading-the-port:
+    any:
+      - has:
+          nthChild: { position: 1, reverse: true, ofRule: { not: { kind: comment } } }
+          matches: reads-the-port
+      - has:
+          kind: return_statement
+          has: { pattern: $PORT, kind: identifier }
+          follows: { stopBy: end, matches: reads-the-port, has: { pattern: $PORT = $READ } }
   # Kept or returned as it is. What is given to a call is used while the listener is open.
   reads-the-port:
     any:

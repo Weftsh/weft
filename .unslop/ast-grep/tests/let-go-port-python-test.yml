@@ -24,6 +24,37 @@ valid:
     port = server.getsockname()[1]
     run(port)
     server.close()
+  # In a `with` that closes something else.
+  - |
+    with self.lock:
+        server = socket.create_server(("127.0.0.1", 0))
+        self.addCleanup(server.close)
+        self.port = server.getsockname()[1]
+  - |
+    with tempfile.TemporaryDirectory() as folder:
+        server = socket.create_server(("127.0.0.1", 0))
+        self.addCleanup(server.close)
+        port = server.getsockname()[1]
+        return port
+  - |
+    server = socket.create_server(("127.0.0.1", 0))
+    try:
+        port = server.getsockname()[1]
+        run(port)
+    finally:
+        server.close()
+  - |
+    server = socket.create_server(("127.0.0.1", 0))
+    try:
+        return run(server.getsockname()[1])
+    finally:
+        server.close()
+  # A connection to it that ends first.
+  - |
+    server = socket.create_server(("127.0.0.1", 0))
+    sock = socket.create_connection(server.getsockname())
+    mine = sock.getsockname()
+    sock.close()
   # A connection's own address, which nobody listens on.
   - |
     sock = socket.create_connection(("127.0.0.1", port))
@@ -58,3 +89,49 @@ invalid:
     host, port, *_ = s.getsockname()
     s.close()
     subprocess.Popen(["node", script, str(port)])
+  - |
+    def free_port():
+        with closing(socket.socket()) as s:
+            s.bind(("", 0))
+            return s.getsockname()[1]
+  # A comment is no statement: between the two, behind the first, and last in the block.
+  - |
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    port = s.getsockname()[1]
+    # let it go
+    s.close()
+    run(port)
+  - |
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    port = s.getsockname()[1]  # the port
+    s.close()
+    run(port)
+  - |
+    with socket.create_server(("127.0.0.1", 0)) as free:
+        port = free.getsockname()[1]  # the port
+    run(port)
+  - |
+    with socket.create_server(("127.0.0.1", 0)) as free:
+        port = free.getsockname()[1]
+        # free again
+    run(port)
+  # Closed on the way out, before the caller has the number.
+  - |
+    def free_port():
+        s = socket.create_server(("127.0.0.1", 0))
+        try:
+            return s.getsockname()[1]
+        finally:
+            s.close()
+  - |
+    def free_port():
+        s = socket.socket()
+        try:
+            s.bind(("127.0.0.1", 0))
+            port = s.getsockname()[1]
+            return port  # the port
+        finally:
+            # let it go
+            s.close()

@@ -55,6 +55,8 @@ rule. Which rules does the Rust pack hold, how do they run, and where does a rul
   `folder-by-path`, `read-without-a-limit` and `proc-off-linux`, each seen to find the code it was written for.
 - A new rule is a YAML file and its cases. `cargo xtask check` fails until every case holds, and until the tree passes
   it or says, line by line, why not.
+  A rule that reads what stands next to something (`follows`, `precedes`, `nthChild`) skips comments, which ast-grep
+  counts as neighbours, and one of its cases has a comment there.
 - `.unslop/` is a global input (`xtask/src/affected.rs`): a change to a rule runs every Rust gate, as a change to
   clippy's settings does.
 

@@ -43,6 +43,32 @@ valid:
       await new Promise((done) => server.close(done));
       return heard;
     }
+  - |
+    async function asked() {
+      try {
+        const { port } = server.address() as AddressInfo;
+        return await ask(port);
+      } finally {
+        server.close();
+      }
+    }
+  - |
+    async function asked() {
+      const { port } = server.address() as AddressInfo;
+      try {
+        await ask(port);
+      } finally {
+        server.close();
+      }
+    }
+  - |
+    async function asked() {
+      try {
+        return await ask((server.address() as AddressInfo).port);
+      } finally {
+        server.close();
+      }
+    }
 invalid:
   # Pull request 870, web/dashboard/tests/anew.test.ts at a1985c92.
   - |
@@ -104,3 +130,42 @@ invalid:
       port = (server.address() as AddressInfo).port;
       server.close();
     });
+  # What is waited for is the listener itself, and it closes next.
+  - |
+    async function freePort() {
+      const port = await new Promise<number>((resolve) => server.listen(0, () => resolve((server.address() as AddressInfo).port)));
+      server.close();
+      return port;
+    }
+  - |
+    async function freePort() {
+      const port = await new Promise<number>((resolve) => {
+        server.listen(0, "127.0.0.1", () => {
+          resolve((server.address() as AddressInfo).port);
+        });
+      });
+      // let it go
+      await new Promise((done) => server.close(done));
+      return port;
+    }
+  # Closed on the way out, before the caller has the number.
+  - |
+    async function freePort() {
+      await once(server, "listening");
+      try {
+        return (server.address() as AddressInfo).port;
+      } finally {
+        server.close();
+      }
+    }
+  - |
+    async function freePort() {
+      try {
+        await once(server, "listening");
+        const { port } = server.address() as AddressInfo;
+        // the port
+        return port;
+      } finally {
+        await new Promise((done) => server.close(done));
+      }
+    }

@@ -10,26 +10,38 @@ note: |
   - keep the listener open for as long as the port is counted on, and close it in an `after(...)`;
   - where neither can be, a fixed port that no other suite takes.
   The rule finds a listener whose address is kept and which is closed next, with nothing awaited in between: whoever
-  asks it something first has to wait for the answer. It does not see one opened in one function and closed in another.
+  asks it something first has to wait for the answer. A `finally` that closes it comes next too, after a `try` that keeps
+  or returns the address. It does not see one opened in one function and closed in another.
   A line it is wrong for takes `// ast-grep-ignore: let-go-port-javascript` on the line before, with why.
 rule:
   any:
-    # The listener is closed, waited for or not, and whatever comes once it is closed.
-    - kind: expression_statement
-      any:
-        - has: { pattern: $S.close($$$) }
+    - any:
+        # The listener is closed, waited for or not, and whatever comes once it is closed.
+        - kind: expression_statement
+          any:
+            - has: { pattern: $S.close($$$) }
+            - has:
+                kind: await_expression
+                any:
+                  - has: { pattern: $S.close($$$) }
+                  - has: { pattern: "once($S.close(), $EVENT)" }
+                  - has: { matches: promise-that-closes }
+        - kind: return_statement
+          has: { matches: promise-that-closes }
+      follows:
+        stopBy: { matches: awaits }
+        matches: keeps-the-address-alone
+    # `finally` closes it before the caller has the number.
+    - all:
+        - kind: try_statement
         - has:
-            kind: await_expression
-            any:
-              - has: { pattern: $S.close($$$) }
-              - has: { pattern: "once($S.close(), $EVENT)" }
-              - has: { matches: promise-that-closes }
-    - kind: return_statement
-      has: { matches: promise-that-closes }
-  follows:
-    stopBy: { matches: awaits }
-    matches: keeps-the-address
-    not: { matches: awaits }
+            field: body
+            has:
+              any:
+                - matches: keeps-the-address-alone
+                - matches: returns-the-address
+              not: { precedes: { stopBy: end, matches: awaits } }
+        - has: { field: finalizer, has: { stopBy: end, pattern: $S.close($$$) } }
 utils:
   promise-that-closes:
     kind: new_expression
@@ -44,3 +56,33 @@ utils:
     has: { stopBy: end, pattern: $S.address() }
   awaits:
     has: { stopBy: end, kind: await_expression }
+  # Nothing is waited for but the listener itself.
+  keeps-the-address-alone:
+    matches: keeps-the-address
+    any:
+      - not: { matches: awaits }
+      - has: { stopBy: end, matches: promise-of-the-address }
+  returns-the-address:
+    kind: return_statement
+    any:
+      - has: { stopBy: { kind: arguments }, pattern: $S.address() }
+      - has: { stopBy: end, matches: promise-of-the-address }
+  # `new Promise((resolve) => server.listen(0, () => resolve(server.address())))`: what it settles with is the address,
+  # as it is. Given to another call, `resolve(ask(server.address()))`, it is used while the listener is open.
+  promise-of-the-address:
+    all:
+      - kind: new_expression
+      - regex: ^new Promise\b
+      - has:
+          stopBy: end
+          any:
+            - kind: arrow_function
+              has: { field: parameter, pattern: $DONE }
+            - kind: formal_parameters
+              has: { stopBy: end, kind: identifier, pattern: $DONE }
+      - has:
+          stopBy: end
+          kind: call_expression
+          all:
+            - has: { field: function, pattern: $DONE }
+            - has: { field: arguments, has: { stopBy: { kind: arguments }, pattern: $S.address() } }
