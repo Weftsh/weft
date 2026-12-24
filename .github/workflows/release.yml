@@ -9,7 +9,8 @@
 # attests every file's provenance with this workflow's own identity (`gh attestation verify <file> --repo Weftsh/weft`),
 # and publishes the signed GitHub Release so live weft-agent servers can auto-upgrade. A later job adds the Apple
 # Silicon CLI with sums and a signature of its own (SHA256SUMS.macos), and touches nothing already published
-# (decision 0216). It needs the WEFT_RELEASE_SIGNING_KEY secret (an Ed25519 private key, PEM, kept in the
+# (decision 0216); until then install.sh gives a Mac the release before, and `mac-report` says in an issue when the
+# Mac build did not come. It needs the WEFT_RELEASE_SIGNING_KEY secret (an Ed25519 private key, PEM, kept in the
 # `release` environment, which only main and release/v* may use) and the WEFT_RELEASE_PUBLIC_KEY variable (its raw
 # public key, hex), and publishes nothing without them. Once the Linux release is out, it publishes the app SDK,
 # @weftsh/app, to npm at the same version with npm's provenance via Trusted Publishing / GitHub OIDC (decision 0105):
@@ -36,6 +37,13 @@
 #   gh api -X POST repos/Weftsh/weft/actions/workflows/release.yml/dispatches -f ref=main \
 #     -f 'inputs[version]=0.0.0-rehearsal' -f 'inputs[rehearse]=true'
 #
+# One run at a time for a version (`concurrency`). A second one, started by another person or script, waits until the
+# first is over, however it ends, and never ends it: it may be publishing. Its first job then finds the version's tag and
+# refuses, before anything is built. Side by side, both would find none, and both would build and sign the version. If
+# the first failed before it published, there is no tag, and the second goes on and may publish. GitHub lets one wait: a
+# third takes its place. Another version does not wait, since a run can wait long for a Mac, and neither does a rehearsal
+# (specs/tla/ReleaseRuns.tla).
+#
 # What a release signs runs as root on every server, so who can touch it is kept small (decision 0215): the jobs that
 # build and pack, which run what dependencies brought, hold no key and may change nothing; the jobs that hold one
 # (`sign`, with the signing key; `publish-macos`, which signs the Apple Silicon CLI's own sums; `publish` and
@@ -44,6 +52,8 @@
 # quick is that each target's servers' programs and its people's are built side by side. `cargo xtask check` holds all
 # of it (xtask/src/workflows_supply.rs, xtask/src/workflows_release.rs).
 name: Release
+# What GitHub's lists of runs say, and its API as `display_title`: it gives a run's inputs in no other way.
+run-name: "${{ inputs.rehearse && 'Rehearse' || 'Release' }} ${{ inputs.version }}"
 
 on:
   workflow_dispatch:
@@ -61,6 +71,10 @@ on:
 
 permissions:
   contents: read
+
+concurrency:
+  group: ${{ inputs.rehearse && format('rehearse-{0}', github.run_id) || format('release-{0}', inputs.version) }}
+  cancel-in-progress: false
 
 # `bash -eo pipefail`: a step fails when any part of a pipe does, not only its last (decision 0215).
 defaults:
@@ -373,8 +387,27 @@ jobs:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           path: built
+      # What install.sh gives a Mac until this release has its Mac build, minutes or hours after it (decision 0216).
+      - name: The highest release below this one that has a Mac build
+        id: mac
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          released=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '
+            .[] | select((.draft or .prerelease) | not) | (.tag_name | ltrimstr("v")) as $v
+            | select($v | test("^[0-9]+[.][0-9]+[.][0-9]+$"))
+            | select(["SHA256SUMS.macos", "SHA256SUMS.macos.sig", "weft-cli-\($v)-aarch64-apple-darwin.tar.gz"]
+                - [.assets[] | select(.state == "uploaded") | .name] == [])
+            | $v')
+          # Sorted with this one among them, the one before it. A pre-release comes before the version it is for.
+          own="${VERSION%%-*}"
+          before=$(printf '%s\n' "$released" "$own" | sort -V |
+            awk -v own="$own" '$0 == own { past = 1 } !past { before = $0 } END { print before }')
+          echo "Until its own Mac build is out, v$VERSION gives a Mac: ${before:-nothing, no release has one}"
+          echo "before=$before" >> "$GITHUB_OUTPUT"
       - name: Pack every build the same way every time
         env:
+          MAC_BEFORE: ${{ steps.mac.outputs.before }}
           WEFT_RELEASE_PUBLIC_KEY: ${{ vars.WEFT_RELEASE_PUBLIC_KEY }}
         run: |
           # Names, owners and times fixed (the commit's time), so the same binaries make the same archives.
@@ -399,7 +432,7 @@ jobs:
           done
           # The install scripts say which release they came with and hold the key they check it with (decision 0189).
           fill="s/@WEFT_VERSION@/$VERSION/; s/@WEFT_RELEASE_PUBLIC_KEY@/${WEFT_RELEASE_PUBLIC_KEY?}/"
-          sed "$fill" install/cli.sh > dist/install.sh
+          sed "$fill; s/@WEFT_VERSION_BEFORE@/$MAC_BEFORE/" install/cli.sh > dist/install.sh
           sed "$fill" install/self-host.sh > dist/self-host.sh
       - name: SHA256SUMS, which the install scripts check every download against
         working-directory: dist
@@ -672,6 +705,47 @@ jobs:
           path: dist/
           retention-days: 7
           if-no-files-found: error
+
+  # A release whose Mac build got no runner, or failed, looks finished: it says so in an issue, and closes that once a
+  # later attempt has added the files. Whether it is started again is for a person to say, who may start runs.
+  mac-report:
+    needs: [publish, build-macos, publish-macos]
+    # Also when the run was cancelled: the release is out by then, and its Mac build is not.
+    if: always() && !inputs.rehearse && needs.publish.result == 'success'
+    runs-on: ${{ vars.WEFT_LINUX_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: Say that the Mac build is not out, in the open issue or a new one, or that it now is
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILT: ${{ needs.build-macos.result }}
+          ADDED: ${{ needs.publish-macos.result }}
+        run: |
+          run="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          title="The Mac build of v$VERSION is not out"
+          open=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues?state=open&creator=github-actions%5Bbot%5D&per_page=100" \
+            --jq ".[] | select(.pull_request == null and .title == \"$title\") | .number")
+          open=${open%%$'\n'*}
+          if [ "$ADDED" = success ]; then
+            [ -n "$open" ] || exit 0
+            gh api -X POST "repos/$GITHUB_REPOSITORY/issues/$open/comments" --jq .html_url \
+              -f body="The Mac files of v$VERSION are on the release now, added by attempt $GITHUB_RUN_ATTEMPT of [its run]($run)."
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/$open" -f state=closed --jq .html_url
+            exit 0
+          fi
+          body=$(printf 'v%s is out for Linux, and attempt %s of [its run](%s) did not add its Mac files:\n\n' "$VERSION" "$GITHUB_RUN_ATTEMPT" "$run"
+            printf -- "- \`build-macos\`: %s\n- \`publish-macos\`: %s\n\n" "$BUILT" "$ADDED"
+            printf 'Until they are there, its install.sh gives a Mac the release before that has them, if one has (decision 0216).\n\n'
+            printf 'To start again what did not end well:\n\n'
+            printf "\`gh api -X POST repos/%s/actions/runs/%s/rerun-failed-jobs\`\n\n" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID"
+            printf 'Done when the Mac files are on the release: the attempt that adds them closes this issue.')
+          if [ -n "$open" ]; then
+            gh api -X POST "repos/$GITHUB_REPOSITORY/issues/$open/comments" -f body="$body" --jq .html_url
+          else
+            gh api -X POST "repos/$GITHUB_REPOSITORY/issues" -f title="$title" -f body="$body" -f 'labels[]=needs-lundin' --jq .html_url
+          fi
 
   npm:
     needs: [sdk, publish, rehearsal]

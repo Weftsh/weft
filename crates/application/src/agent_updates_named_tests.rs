@@ -17,7 +17,7 @@ impl World {
 }
 
 impl Plane<'_> {
-    fn updates(&self) -> AgentUpdates<'_, MemoryRollouts, MemoryServers, ManualClock> {
+    fn updates(&self) -> Updates<'_, MemoryRollouts> {
         AgentUpdates { release: self.release, listening: &self.listening, ..self.world.updates() }
     }
 

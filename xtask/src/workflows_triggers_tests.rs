@@ -1,5 +1,27 @@
 use super::{events, problems};
 
+/// What started build-time.yml, and what it ended, while every label on a pull request cancelled its two builds and
+/// began them again (#758).
+const BUILD_TIME: &str = r#"name: Build time
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    types: [opened, reopened, synchronize, labeled, unlabeled]
+    paths:
+      - "Cargo.toml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-time-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+"#;
+
 /// What started factory-restarts.yml while GitHub did not run it for four hours, and nobody else could (#671).
 const RESTARTS: &str = r#"name: Factory restarts
 
@@ -87,4 +109,83 @@ fn a_finished_ci_run_starts_the_restarts_and_tells_them_nothing() {
     );
     assert_eq!(plain.matches("actions/checkout@").count(), 1);
     assert_eq!(plain.matches("          ref: main\n").count(), 1);
+}
+
+#[test]
+fn refuses_a_workflow_that_any_label_starts_and_that_ends_the_run_that_is_going() {
+    let found = problems(BUILD_TIME);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0].0, 14);
+    assert!(found[0].1.contains("`github.event.label.name`"), "{found:?}");
+
+    let types = "[opened, reopened, synchronize, labeled, unlabeled]";
+    let group = "group: build-time-${{ github.ref }}\n  cancel-in-progress: true";
+    let concurrency = format!("concurrency:\n  {group}");
+    for (was, is) in [
+        (types, "[labeled]"),
+        (types, "\n      - opened\n      - 'unlabeled' # taken off"),
+        // The label is asked for, but not in the group.
+        ("  cancel-in-progress: true", "  # github.event.label.name\n  cancel-in-progress: true"),
+        ("in-progress: true", "in-progress: ${{ github.event.label.name != 'x' }}"),
+        (group, "cancel-in-progress: true\n  group: x"),
+        (concurrency.as_str(), "concurrency: { group: x, cancel-in-progress: true }"),
+        // A job's own.
+        (
+            concurrency.as_str(),
+            "jobs:\n  a:\n    concurrency:\n      group: x\n      cancel-in-progress: true",
+        ),
+    ] {
+        let text = BUILD_TIME.replace(was, is);
+        assert_ne!(text, BUILD_TIME, "{was}");
+        assert_eq!(problems(&text).len(), 1, "{text}");
+    }
+}
+
+#[test]
+fn passes_a_workflow_that_keeps_its_labels_apart_or_ends_no_run_or_starts_on_none() {
+    for (was, is) in [
+        ("${{ github.ref }}", "${{ github.ref }}-${{ github.event.label.name }}"),
+        (
+            "group: build-time-${{ github.ref }}",
+            "group: >-\n    build-time-${{ github.ref }}-${{\n    github.event.label.name }}",
+        ),
+        ("in-progress: true", "in-progress: false"),
+        ("  cancel-in-progress: true\n", ""),
+        (", labeled, unlabeled", ""),
+    ] {
+        let text = BUILD_TIME.replace(was, is);
+        assert_ne!(text, BUILD_TIME, "{was}");
+        assert_eq!(problems(&text), Vec::new(), "{text}");
+    }
+    assert_eq!(problems(&workflow("factory.yml")), Vec::new());
+}
+
+/// Another label than the sign-off's ends no run, builds nothing, and leaves no check with the builds' name, not even a
+/// skipped one, which would hide what they said (specs/tla/BuildTime.tla).
+#[test]
+fn only_the_sign_offs_label_starts_the_clean_builds_again() {
+    let text = crate::scan::strip_hash_comments(&workflow("build-time.yml"));
+    let words = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(words.contains("types: [opened, reopened, synchronize, labeled, unlabeled]"), "{words}");
+    // No label (a push), or the sign-off's: one group for the pull request. Any other label: a group of the run's own.
+    assert!(
+        words.contains(
+            "concurrency: group: >- build-time-${{ github.ref }}${{ github.event.label && github.event.label.name != \
+             'build-time-signed-off' && format('-{0}', github.run_id) || '' }} cancel-in-progress: true"
+        ),
+        "{words}"
+    );
+    let builds = "!github.event.label || github.event.label.name == 'build-time-signed-off'";
+    assert!(
+        words.contains(&format!(
+            "clean-build: name: >- ${{{{ ({builds}) && 'clean-build' || 'clean-build (not for this label)' }}}} \
+             env: BUILDS: >- ${{{{ {builds} }}}}"
+        )),
+        "{words}"
+    );
+    let steps = words.split_once(" steps: ").expect("steps").1;
+    let named = steps.matches("- name: ").count() + steps.matches("- uses: ").count();
+    assert!(named > 0, "{steps}");
+    assert_eq!(steps.matches(" if: env.BUILDS == 'true' ").count(), named, "{steps}");
+    assert_eq!(words.matches(" steps: ").count(), 1, "one job: {words}");
 }

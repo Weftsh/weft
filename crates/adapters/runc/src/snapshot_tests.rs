@@ -210,6 +210,7 @@ fn holds_a_restored_app_to_its_limits_as_they_are_now() {
         let production = ProcessSpec { limits: AppLimits::for_environment(EnvTarget::Production), ..spec };
         unless_taken(runtime.restore(&production, &image(&fixture)))?;
         assert_eq!(memory_limit(&fixture, &production.id), Some(512 * 1024 * 1024));
+        assert_eq!(runtime.held_to(&production.id).map(|held| held.limits), Some(production.limits));
         assert_eq!(ask(port), "1");
         Ok(())
     });

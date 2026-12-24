@@ -47,7 +47,10 @@ connect the bucket again with it ([a secret has leaked](self-hosting.md#a-secret
 `weft servers rotate-key <id>` replaces the key
 Weft holds for a server: the new one goes on and is checked before the old one comes off, so Weft is never locked out,
 and the server's other keys are left as they were. `weft servers revoke-key <id>` forgets it and takes it off the
-server; the agent carries on over its own connection, and rotating afterwards makes a key to add by hand. A server that
+server; the agent carries on over its own connection, and rotating afterwards makes a key to add by hand.
+`weft servers connect` and `weft servers install` take `--keep-key`, which says that Weft keeps that key, and
+`weft servers list` says under each server whether Weft holds a key to it and keeps it (it gives none up by itself yet,
+decision 0251). A server that
 lets its user in by password is installed with `weft servers install <id> --password`, the password read from
 `WEFT_SSH_PASSWORD` or one piped line: Weft signs in with it once to add its key and keeps it nowhere (decision 0070).
 Every SSH session these open is in the team's activity log (`weft activity`, and the server's Diagnose) under whoever
@@ -207,16 +210,17 @@ limit, it evens servers out (decision 0246): while one server has 30 points more
 one app moves from the first to the second, as a drain's apps do, to a server labelled for it, and the next goes five
 minutes after that at the soonest, once it runs there. An app moves for this once a day at most, and one whose move was
 cancelled is left alone as long. A production that a custom domain reaches by its server's address stays, and so does an
-app with a deployment that came from a folder. With the account at its limit, one server nearly empty and nothing that can
+app deployed from a folder while your team has no bucket, since no other server can get its build: neither moves off a
+busy server either, and the next app goes in its place. With the account at its limit, one server nearly empty and nothing that can
 move there, `weft clouds list`, the Servers page and the activity log's line that it holds say why, and what would help
 (decision 0254): a label to add, a server to drain (named only where your other servers can take everything on it),
 autoscaling to turn on. Agents say how many processors they have (`WEFT_CPUS` on the agent says otherwise). `weft activity` says what it did and why, with the
 figures, beside every change people made, under who made it (decision 0029). `weft clouds scaling hetzner dry-run` makes it only say what it would do (`off` leaves the account to
 you). In either, a server whose agent never calls in is not removed for you: `weft activity` and a mail say that it is
 billed, and how to remove it. When the load is low, a server Weft made is drained and then destroyed: its apps move to your other servers
-first, one at a time (decision 0071), unless one fits nowhere, was deployed from a folder while your team has no bucket (no other server can get its build),
-or is a production that a custom domain reaches by that server's address, which only you can point elsewhere; then it
-is kept, and `weft activity` says why. `weft servers drain <server>` moves a server's apps off by hand (`weft servers
+first, one at a time (decision 0071). A server that runs an app deployed from a folder while your team has no bucket, or a
+production that a custom domain reaches by that server's address, which only you can point elsewhere, is kept, and
+another one goes if it can. So is one with an app that fits nowhere else, and `weft activity` says so. `weft servers drain <server>` moves a server's apps off by hand (`weft servers
 undrain` stops it, letting the move under way finish). It is refused, and moves nothing, while an app on the server was
 deployed from a folder and your team has no bucket: connect one with `weft storage connect` and deploy the app again,
 or deploy it from its repository. And `weft servers destroy` refuses a server that still runs any. With edge mode on, one that visitors still reach by the
@@ -246,7 +250,8 @@ Once every server the production runs on is quiet again, and its requests are no
 ("shop's production leaves srv_2"): the names stop pointing at it, it serves whatever still reaches it for ten
 minutes, and then it stops. `weft servers drain` ends a server's spreads the same way. The autoscaler waits five
 minutes after each change before the next, so a spread and its end never flap. Previews and private projects never
-spread (making a project private ends its spreads), and a server whose agent is from before spreads gets none until it
+spread (making a project private ends its spreads), nor does a production deployed from a folder while the team has no
+bucket, whose build no other server can get, and a server whose agent is from before spreads gets none until it
 is updated.
 
 ### One address for every app (edge mode)
@@ -610,7 +615,7 @@ Every build also sees the variables Vercel gives its builds, which frameworks ma
 folder). A variable the project or its deploy file sets wins, so `weft env set shop CI 0` builds with `CI=0`
 (decision 0138). A Nitro or Nuxt build sees all but `VERCEL` and `VERCEL_ENV`, so it builds the server Weft runs. With `CI=1` a lockfile out of step with `package.json` fails pnpm's and Yarn's install, as it does on
 Vercel. Builds also see where the deploy is reached and which it is: `VERCEL_URL` and `VERCEL_BRANCH_URL` (the
-branch's own address, `<branch>--<project>.<previews domain>`; both production's for a preview you promoted),
+branch's own address, `<branch>--<project>-<scope>.<previews domain>`; both production's for a preview you promoted),
 `VERCEL_PROJECT_PRODUCTION_URL` (the shortest of the project's custom domains, or else its name on the platform's domain), `VERCEL_PROJECT_ID` and `VERCEL_DEPLOYMENT_ID`;
 the `ignoreCommand` also gets `VERCEL_GIT_PREVIOUS_SHA`, the commit the branch last went live with. The running app,
 its crons' commands and `weft run` see all of these but `CI` and the previous commit, so Next.js names the deploy's
@@ -700,8 +705,8 @@ visitor sends is dropped on every request, so the one an app reads is its server
 `.vercel/output`, its functions are told, its middleware is not, and a prerendered page, kept for everyone, only
 where its `allowHeader` lists `x-weft-identity`. Who was let in and who was not is in the project's logs from the
 process `access`, a line a minute for each person or credential and address (`allowed octocat (GitHub) from
-203.0.113.9 at feature-login--shop.preview.weft.sh: 14 requests`), and never a path: `weft logs shop`, its MCP tool
-and the dashboard show them with the app's own lines.
+203.0.113.9 at feature-login--shop-r7yy2576.preview.example.com: 14 requests`), and never a path: `weft logs shop`,
+its MCP tool and the dashboard show them with the app's own lines.
 
 What else a request says of its visitor is the router's word too. The address that asked is in `x-forwarded-for`,
 `x-real-ip` and `x-vercel-forwarded-for`, the host, scheme and port in `x-forwarded-host`, `x-forwarded-proto` and

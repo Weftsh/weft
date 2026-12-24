@@ -4,8 +4,9 @@
 //! `specs/tla/AliasSwap.tla` models.
 
 use weft_domain::{
-    AliasError, BuildEnd, EnvTarget, GitHubIds, Project, ProjectId, RefError, Revision, RevisionId,
-    RevisionStatus, Running, SmokeTest, StatusChangeRefused, check_branch, check_commit, held_message,
+    AliasError, BuildEnd, EnvTarget, GitHubIds, ProductionAlias, Project, ProjectId, RefError, Revision,
+    RevisionId, RevisionStatus, Running, SmokeTest, StatusChangeRefused, check_branch, check_commit,
+    held_message,
 };
 use weft_ports::{Clock, DeploymentStore, DeploymentStoreError, Ids, Standing};
 
@@ -32,6 +33,11 @@ pub enum DeployError {
          say): deploy the same code to the production branch instead. Production goes on serving what it served"
     )]
     NoCommit(RevisionId),
+    #[error(
+        "deployment {0} cannot go to production: its preview was removed, and its build may be deleted at any moment. To \
+         have it back, deploy the branch again, then promote that deployment"
+    )]
+    Gone(RevisionId),
     #[error("{0} is not a ready preview: only those are smoke-tested")]
     NotSmokeTested(RevisionId),
     #[error("production changed {ATTEMPTS} times while this was being applied: try again")]
@@ -115,6 +121,7 @@ impl<S: DeploymentStore, I: Ids + ?Sized, C: Clock + ?Sized> Deployments<'_, S, 
             smoke: None,
             github,
             promoted_from: None,
+            removed: None,
             created_at: self.clock.now(),
         };
         self.store.add_revision(revision.clone()).await?;
@@ -186,7 +193,8 @@ impl<S: DeploymentStore, I: Ids + ?Sized, C: Clock + ?Sized> Deployments<'_, S, 
     /// serves and production was not rolled back (decision 0040). "After" is judged against the alias read
     /// in the same compare-and-set, in the order the store keeps deploys (`specs/tla/Deploys.tla`'s
     /// `must-fail-stale` judges it against an earlier read, and an older build replaces a newer one). Production's
-    /// as it was deployed, whatever the project's branch is now (decision 0065); any other does nothing.
+    /// as it was deployed, whatever the project's branch is now (decision 0065); any other does nothing, nor does one
+    /// that is gone, looked at after the alias as `promotable` does.
     async fn go_live_if_newest(&self, built: &Revision) -> Result<(), DeployError> {
         if built.status != RevisionStatus::Ready || built.environment != weft_domain::EnvTarget::Production {
             return Ok(());
@@ -195,10 +203,13 @@ impl<S: DeploymentStore, I: Ids + ?Sized, C: Clock + ?Sized> Deployments<'_, S, 
         for _ in 0..ATTEMPTS {
             let mut alias = self.store.alias(project).await?;
             let read = alias.version();
-            let newer = match alias.current() {
-                None => true,
-                Some(serving) => self.deployed_after(project, revision, serving).await?,
-            };
+            // Newest first: `revision` was deployed after what production serves if it comes before that, or if the store
+            // no longer has that one, which is older than anything it has.
+            let made = self.store.revisions(project).await?;
+            if !made.iter().any(|r| &r.id == revision && !r.gone(&alias)) {
+                return Ok(());
+            }
+            let newer = made.iter().take_while(|r| Some(&r.id) != alias.current()).any(|r| &r.id == revision);
             if !alias.promote_finished(revision, RevisionStatus::Ready, newer, read)? {
                 return Ok(());
             }
@@ -208,45 +219,6 @@ impl<S: DeploymentStore, I: Ids + ?Sized, C: Clock + ?Sized> Deployments<'_, S, 
             }
         }
         Err(DeployError::Busy)
-    }
-
-    /// Whether `revision` was deployed after `serving`: the store lists a project's revisions newest first.
-    /// One production serves that the store no longer has is older than anything it has.
-    async fn deployed_after(
-        &self,
-        project: &ProjectId,
-        revision: &RevisionId,
-        serving: &RevisionId,
-    ) -> Result<bool, DeployError> {
-        let revisions = self.store.revisions(project).await?;
-        let position = |id: &RevisionId| revisions.iter().position(|r| &r.id == id);
-        Ok(match (position(revision), position(serving)) {
-            (Some(mine), Some(theirs)) => mine < theirs,
-            (_, None) => true,
-            (None, Some(_)) => false,
-        })
-    }
-
-    /// Production's own revision of `preview`, still to be built: the same commit, with production's variables and key
-    /// (decision 0248).
-    pub(crate) async fn start_promoted(&self, preview: &Revision) -> Result<Revision, DeployError> {
-        if preview.commit.is_none() {
-            return Err(DeployError::NoCommit(preview.id.clone()));
-        }
-        let revision = Revision {
-            id: self.next_id()?,
-            environment: EnvTarget::Production,
-            promoted_from: Some(preview.promoted_from.clone().unwrap_or_else(|| preview.id.clone())),
-            status: RevisionStatus::Building,
-            failure: None,
-            warnings: Vec::new(),
-            running: None,
-            smoke: None,
-            created_at: self.clock.now(),
-            ..preview.clone()
-        };
-        self.store.add_revision(revision.clone()).await?;
-        Ok(revision)
     }
 
     /// A person asked for `build`, production's of a preview: it goes live once it is ready, whatever was rolled back,
@@ -280,14 +252,30 @@ impl<S: DeploymentStore, I: Ids + ?Sized, C: Clock + ?Sized> Deployments<'_, S, 
         Ok(())
     }
 
+    /// The project's alias as it stands and, read after it, `revision`, which production may be pointed at as far as
+    /// removals go: one that is gone is refused. Never the other way around: a removal between the two reads would have
+    /// moved the alias on already, and the write would go through (`must-fail-read-first` of
+    /// `specs/tla/PreviewRemoval.tla`).
+    pub async fn promotable(
+        &self,
+        project: &ProjectId,
+        revision: &RevisionId,
+    ) -> Result<(ProductionAlias, Revision), DeployError> {
+        let alias = self.store.alias(project).await?;
+        let found = self.find(project, revision).await?;
+        if found.gone(&alias) {
+            return Err(DeployError::Gone(found.id));
+        }
+        Ok((alias, found))
+    }
+
     /// Points production at `revision`, and returns it. Nothing is rebuilt. The builds of production that stand ready
     /// and are newer are passed over: one whose promotion is still to be made, its report or its control plane lost on
     /// the way, does not take production from it later.
     pub async fn promote(&self, project: &ProjectId, revision: &RevisionId) -> Result<Revision, DeployError> {
-        let found = self.find(project, revision).await?;
-        Self::may_serve(&found)?;
         for _ in 0..ATTEMPTS {
-            let mut alias = self.store.alias(project).await?;
+            let (mut alias, found) = self.promotable(project, revision).await?;
+            Self::may_serve(&found)?;
             let read = alias.version();
             alias.promote(revision, found.status, read)?;
             let alias = alias.passing_over(self.ready_after(project, revision).await?);

@@ -30,7 +30,8 @@ fn world(keyed: bool) -> World {
     let (store, keys, sealer) = (MemoryServers::default(), TestSshKeys::default(), TestSealer::default());
     let (ids, clock) = (SequentialIds::default(), ManualClock::at(5));
     let connect = Connect { store: &store, keys: &keys, sealer: &sealer, ids: &ids, clock: &clock };
-    let connection = block_on(connect.connect(&TeamId::first(), None, HOST, Some("deploy"), None)).unwrap();
+    let connection =
+        block_on(connect.connect(&TeamId::first(), None, HOST, Some("deploy"), None, true)).unwrap();
     let servers = FakeServers::default();
     servers.add(HOST, |command, _stdin| {
         let said = if command == FACTS_COMMAND { UBUNTU } else { "done" };
@@ -67,7 +68,7 @@ fn install(world: &World, password: Option<&str>) -> Result<crate::Installed, In
         shell: &shell,
         clock: &world.clock,
     };
-    block_on(install.install(world.connection.id.as_str(), &test_release(), password))
+    block_on(install.install(world.connection.id.as_str(), &test_release(), password, false))
 }
 
 /// The team's log, oldest first.
@@ -182,7 +183,8 @@ fn opens_no_session_the_trail_cannot_take() {
         shell: &shell,
         clock: &world.clock,
     };
-    let error = block_on(install.install(world.connection.id.as_str(), &test_release(), None)).unwrap_err();
+    let error =
+        block_on(install.install(world.connection.id.as_str(), &test_release(), None, false)).unwrap_err();
     assert!(error.to_string().contains("the audit trail could not take the session"), "{error}");
     assert!(world.servers.ran().is_empty(), "nothing reached the server");
 }

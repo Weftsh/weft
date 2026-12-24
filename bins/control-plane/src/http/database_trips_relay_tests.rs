@@ -74,15 +74,17 @@ impl Connection {
     }
 }
 
-/// Enough of a statement to find it in the code by.
+/// Enough of a statement to find it in the code by: how it begins, and what it reads from on.
 fn first_words(sql: &[u8]) -> String {
     let sql = String::from_utf8_lossy(sql);
     let mut words: String = sql.split_whitespace().collect::<Vec<_>>().join(" ");
-    if let Some((end, _)) = words.char_indices().nth(90) {
-        words.truncate(end);
-        words.push_str("...");
+    if words.chars().count() <= 90 {
+        return words;
     }
-    words
+    let from: String =
+        words.rfind(" FROM ").map(|at| words[at..].chars().take(60).collect()).unwrap_or_default();
+    words = words.chars().take(60).collect();
+    format!("{words}...{from}")
 }
 
 /// The relay, for as long as the test's runtime lives.
@@ -231,6 +233,11 @@ pub(super) async fn new_database(what: &str) -> String {
     client.send(&[(b'Q', &format!("CREATE DATABASE {name}\0"))]).await;
     let Place { user, server, .. } = Place::of(&admin);
     format!("postgres://{user}@{server}/{name}")
+}
+
+/// Runs `statement` on the database at `url`, as whoever looks after it would.
+pub(super) async fn run(url: &str, statement: &str) {
+    Client::connect(url).await.send(&[(b'Q', &format!("{statement}\0"))]).await;
 }
 
 /// Two statements prepared, one of them run three times, a transaction of one more, and two pings between them.

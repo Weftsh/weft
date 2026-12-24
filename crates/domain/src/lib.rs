@@ -243,8 +243,8 @@ pub use cloud_tag::{CLOUD_TAG, do_firewall_tags, sanitize_do_tag, team_do_tag};
 pub use commit_note::{COMMIT_NOTE_BYTES, CommitNote, commit_body, commit_title, held_message};
 pub use config_warning::{ConfigWarning, MOST_WARNINGS, shown_name};
 pub use connect::{
-    Arch, ConnectionKey, RootAccess, ServerCheck, ServerConnection, ServerFacts, SshTarget, TargetError,
-    check_server, known_to_differ,
+    Arch, ConnectionKey, RootAccess, ServerCheck, ServerConnection, ServerFacts, ShownConnection, SshTarget,
+    TargetError, check_server, known_to_differ,
 };
 pub use cookie_site::{HOST_PREFIX, PreviewSite, own_cookie, public_suffix, site};
 pub use cron::{CronError, CronSchedule};
@@ -348,7 +348,7 @@ pub use replicas::{
     TARGET_IN_FLIGHT, fewer_would_do, replicas_for,
 };
 pub use request_host::RequestHost;
-pub use revision::{BuildEnd, Revision, StatusChangeRefused};
+pub use revision::{BuildEnd, Removed, Revision, StatusChangeRefused};
 pub use rollout::{
     Health, Instruction, LISTENING_GAP_SECONDS, Listening, Moved, QUIET_SECONDS, Rollout, RolloutError,
     SOAK_SECONDS, Stage, TAKE_WITHIN_SECONDS, Taken, cohort,

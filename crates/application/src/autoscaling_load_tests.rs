@@ -62,6 +62,7 @@ impl World {
             smoke: None,
             github: None,
             promoted_from: None,
+            removed: None,
             created_at: self.clock.now(),
         }))
         .unwrap();
@@ -200,5 +201,7 @@ fn a_move_off_a_busy_server_cancelled_leaves_it_as_it_was() {
     assert_eq!(world.standing(&id("srv_own")), Standing::Active);
 }
 
+#[path = "autoscaling_only_builds_tests.rs"]
+mod only_builds;
 #[path = "autoscaling_spreads_tests.rs"]
 mod spreads;

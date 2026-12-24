@@ -113,7 +113,13 @@ fn exception(
     for (key, value) in detail.properties {
         all.insert((*key).to_owned(), value.clone());
     }
-    Captured { event: EXCEPTION.to_owned(), distinct_id: distinct_id.to_owned(), properties: all, at }
+    Captured {
+        event: EXCEPTION.to_owned(),
+        distinct_id: distinct_id.to_owned(),
+        properties: all,
+        numbers: BTreeMap::new(),
+        at,
+    }
 }
 
 /// Reports every panic from here on to PostHog at `host` with `key`, labeled `source: weft-backend`, before the
@@ -255,7 +261,7 @@ pub(crate) async fn report_server_errors<S: Stores>(
     );
     crate::loops::aside(async move {
         if let Err(error) = analytics.capture_boxed(vec![event]).await {
-            eprintln!("error tracking: {error}");
+            tracing::warn!(%error, "error tracking was not told of an error");
         }
     });
     response
@@ -349,7 +355,7 @@ pub(crate) async fn client_error<S: Stores>(
         );
         crate::loops::aside(async move {
             if let Err(error) = analytics.capture_boxed(vec![event]).await {
-                eprintln!("error tracking: {error}");
+                tracing::warn!(%error, "error tracking was not told of an error");
             }
         });
     }

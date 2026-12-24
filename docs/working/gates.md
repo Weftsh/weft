@@ -18,10 +18,10 @@
 | cargo-machete: no crate declares a dependency it never uses (decision 0126) | | Yes |
 | Clean build time (decision 0163): this tree and its base built from nothing, one after the other on one runner; more than a tenth longer needs a maintainer's sign-off, a `Build-time-signed-off-by: <who>, <why>` trailer on a push to main (an agent writes it only with the maintainer's word for that change) or the `build-time-signed-off` label on a pull request | | In `build-time.yml`, beside CI, when a manifest, `Cargo.lock`, `rust-toolchain.toml` or `.cargo/` changed |
 | TLA+ model check, including every `must-fail` config breaking | | The models a changed spec reaches (`xtask/src/specs.rs`), and `CloudLimit` when `.github/workflows/ci.yml` or `xtask/` changed; every model when `tools/check-specs.sh` changed |
-| Dashboard (`web/sdk`, `web/ui`, `web/dashboard`, decision 0042): the SDK's and `web/ui`'s tests, every package's types, the static build, the browser features in `specs/features/dashboard/` (Playwright against the real control plane, in three shards, axe at desktop and phone widths, no sideways scroll, plus WEF-84 guardrails: UA buttons, controls drawn as their classes say, XHR 4xx/5xx, console/`pageerror`, five-width overflow, list/picker alignment via `@weft/guardrails`), the JavaScript budget | | When those, the contract, the control plane's HTTP layer, the GitHub, Hetzner, Vercel and S3 stand-ins, what the web packages share, or how the web gates run changed |
+| Dashboard (`web/sdk`, `web/ui`, `web/dashboard`, decision 0042): the SDK's and `web/ui`'s tests, every package's types, the static build, the browser features in `specs/features/dashboard/` (Playwright against the real control plane, in three shards, axe at desktop and phone widths, no sideways scroll, plus WEF-84 guardrails: UA buttons, controls drawn as their classes say, XHR 4xx/5xx, console/`pageerror`, five-width overflow, list/picker alignment via `@weft/guardrails`), the JavaScript budget | | When those, the contract, the control plane's HTTP layer, the GitHub, Hetzner, Vercel, S3, SMTP, DNS and Stripe stand-ins, what the web packages share, or how the web gates run changed |
 | Web lint (decision 0128): ESLint (JavaScript's, typescript-eslint's, Astro's and React's hooks rules), Prettier's layout and Unslop's TypeScript rule packs (`unslop check`, `web/unslop.config.json`, decision 0129) on every web package, `pnpm --dir web run lint`, beside clippy and the tests as Semgrep is | When the commit holds a file in `web/` | When anything in `web/` or how the web gates run changed |
 | App SDK (`web/app-sdk`, decision 0105): its tests (its routes held to the contract's), its types and the declarations it ships checked as an app would import them, and what `npm pack` would publish | | When `web/app-sdk/`, `web/sdk/src/operations.ts`, what the web packages share, or how the web gates run changed |
-| Marketing site (`web/site`) and the docs it renders at /docs: build, the scenarios in `specs/features/site/` (Playwright: every call to action sends its event, copy rules, attribution, every link in the guides leads somewhere, axe at desktop and phone widths, no sideways scroll, plus WEF-84 guardrails via `@weft/guardrails`), Lighthouse as a phone (performance and accessibility ≥ 95, LCP < 1.5 s) on every page a change can move: a guide alone moves only the page it renders at, `README.md` moves `/docs`, the agent skill (served as text) none (`xtask/src/site.rs`) | | When `web/`, `specs/features/site/`, `skills/`, `docs/guide.md`, `docs/self-hosting.md`, `README.md`, or how the web gates run changed |
+| Marketing site (`web/site`) and the docs it renders at /docs: build, the scenarios in `specs/features/site/` (Playwright: every call to action sends its event, copy rules, attribution, every link in the guides leads somewhere, axe at desktop and phone widths, no sideways scroll, plus WEF-84 guardrails via `@weft/guardrails`), Lighthouse as a phone (performance and accessibility ≥ 95, LCP < 1.5 s) on every page a change can move: a guide alone moves only the page it renders at, `README.md` moves `/docs`, the agent skill (served as text), `docs/openapi.json`, `site_tools.txt` and what answers the tools' pages none (`xtask/src/site.rs`) | | When `web/site`, `specs/features/site/`, `skills/`, `docs/guide.md`, `docs/self-hosting.md`, `README.md`, production's Caddyfile, `docs/openapi.json`, `bins/cli/src/site_tools.txt`, the control plane's `/api/tools/*` handlers, `crates/adapters/config-vercel`, what the web packages share, or how the web gates run changed |
 
 "Affected crates" means the crates a change touches and every crate that depends on them, tests included.
 A change to a global input runs everything: `Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml`, `rustfmt.toml`,
@@ -89,7 +89,9 @@ not before the push (decision 0250).
   code, and does not count as CI. It takes seconds.
 - Beside CI on a pull request also `cla.yml`, a two-minute job that reads no code: whether the author signed `CLA.md`
   (decision 0110), and, for a change to what the build compiles with (a manifest, `Cargo.lock`, the toolchain,
-  `.cargo/`), `build-time.yml`: two clean builds, about eight minutes (decision 0163). For a change to the scripts or
+  `.cargo/`), `build-time.yml`: two clean builds, about eight minutes (decision 0163), again for each push and for its
+  sign-off's label, and for no other: a workflow that starts on labels and ends the run that is going keeps them apart
+  in its `concurrency` group (`xtask/src/workflows_triggers.rs`). For a change to the scripts or
   `xtask/` also `mac.yml`: the static checks and `xtask`'s tests with a Mac's own bash, Python and tools. It is no job of
   `gates`, and a merge does not wait for a Mac that never comes: red counts only from one that ran. On `main`,
   `deploy-build.yml` builds what weft.sh runs beside CI, and `deploy.yml` ships it once CI is green (decision 0215).
@@ -99,22 +101,24 @@ not before the push (decision 0250).
   GitHub, before and after.
 - An action of ours (`.github/actions/<name>`, `walk` for one) is held to what a workflow's steps are: actions named by
   their commit, checkouts that keep no token, `bash` with `pipefail` (each `run` says `shell: bash`, as an action has no
-  `defaults:`), no line that loses a failure, releases that come from a cache first, pnpm from `web/`, no bash script
+  `defaults:`), no line that loses a failure, nothing read of a step (`steps.<id>`) that did not run before, releases that come from a cache first, pnpm from `web/`, no bash script
   started with `sh`. `$(gh ...)`, `pkill -f` and Semgrep's rule for expressions in a script are looked for in both,
   since each check that reads steps picks its files with `holds_steps` (`xtask/src/workflows.rs`). An action that is not
   there is refused, and so is any in a workflow that ships, whose rules read its own steps alone
   (`xtask/src/workflows_actions.rs`).
 - Coverage measures only the gated crates a change has files of, in a leg of its own, in place of their plain test run.
 - Only what a change affects runs (`cargo xtask ci --base <commit>`, see "Quality gates"). The base is the
-  pull request's base, or the newest commit on `main` whose run passed, so the changes of a run cancelled by the
-  next push, or of a red one, are checked by the next run rather than never; CI fetches only that one commit,
+  pull request's base, or the newest commit on `main` whose run passed, so the changes of a run that gave its place to
+  the next push, or of a red one, are checked by the next run rather than never; CI fetches only that one commit,
   never the history. An unknown base runs everything. Nothing is skipped because it is slow: it is skipped only because its inputs
   did not change.
 - Runs on pushes to `main` and on pull requests only; work-branch pushes run nothing. Before
   pushing, run `cargo xtask check` and the tests of what you changed (decision 0250). CI runs every gate the change reaches, in minutes
   and on a warm cache, and nothing merges before it is green. `cargo xtask affected` is the same set here, for when CI's
   answer has to be repeated by hand.
-- `concurrency` cancels a superseded run on the same branch.
+- `concurrency`: on a pull request a new push cancels the run of the one before. On `main` the run that is going ends;
+  the newest push waits, in the place of an older one that waited, and its run checks that one's changes too (decision
+  0264, `specs/tla/MainDeploys.tla`).
 - Changes that touch only markdown outside `docs/` (`**/*.md`) do not start CI, except `CLAUDE.md`, whose map is
   checked, `CHANGELOG.md`, whose shape is checked, `skills/`, whose agent skill the CLI's tests hold to the contract,
   the other copy whose words the static checks read (`CONTRIBUTING.md`, `ROADMAP.md`, `README.md`, `.md` under

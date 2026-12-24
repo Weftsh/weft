@@ -51,6 +51,18 @@ fn placing<'a, S: ServerStore + MoveStore + SpreadStore>(
 }
 
 impl<S: ServerStore + MoveStore + SpreadStore, C: Clock> Placing<'_, S, C> {
+    /// Where the next build of `project`'s `environment` goes, beside everything placed.
+    async fn server_for(
+        &self,
+        team: &TeamId,
+        project: &ProjectId,
+        environment: EnvTarget,
+        at_work: &AtWork,
+    ) -> Result<Result<ServerId, NoPlacement>, ServerStoreError> {
+        let placed: Vec<_> = self.servers.placements().await?.into_iter().map(|p| p.project).collect();
+        Ok(self.where_to(team, &placed).await?.server_for(&(project.clone(), environment), at_work))
+    }
+
     /// The apps of `waiting` that are `server`'s after one claim, while no server is at work.
     async fn apps_for(
         &self,

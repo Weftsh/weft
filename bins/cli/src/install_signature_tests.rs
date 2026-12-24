@@ -232,3 +232,6 @@ fn self_host_checks_weft_s_signature_as_a_servers_install_does() {
         "openssl is in place first"
     );
 }
+
+#[path = "install_mac_tests.rs"]
+mod install_mac_tests;

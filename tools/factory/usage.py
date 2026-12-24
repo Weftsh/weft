@@ -40,7 +40,8 @@ UNKNOWN = "not known"
 # The table "The agents" in docs/working/factory.md. A test holds the two to each other.
 ROLES = [
     *("planner", "design explorer", "issue checker", "coordinator", "builder", "QA tester", "reviewer", "fixer"),
-    *("merger", "deploy watcher", "release watcher", "PostHog fixes", "gardener", "scoreboard", "inbox watcher"),
+    *("merger", "deploy watcher", "releaser", "release watcher", "PostHog fixes", "gardener", "questions"),
+    *("scoreboard", "inbox watcher"),
 ]
 COUNTS = {
     "input": "input_tokens",

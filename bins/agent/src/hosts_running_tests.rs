@@ -60,7 +60,7 @@ impl Host {
     /// The server host on Bun: `bun` itself, or, for `node`, a Node that has what the hosts use of Bun (`STAND_IN`), so
     /// that what they do on Bun is tried where there is none.
     pub(super) fn on_bun(engine: &str, app: &str, functions: &[(&str, f64, &str)]) -> Self {
-        Self::server(if engine == "node" { "node --import ./bun.mjs" } else { engine }, app, functions)
+        Self::server(bun(engine), app, functions)
     }
 
     /// The server host, by the command `run`, over the app `app` exports, with these functions in `api/` beside it.
@@ -93,7 +93,27 @@ impl Host {
         Self::start(&DeploySpec { output: Some(output), ..serving(&command) }, &[], &files)
     }
 
+    /// The server host by the command `run`, over `app`, started on `port` whoever holds it, and not waited for.
+    pub(super) fn server_at(port: u16, run: &str, app: &str) -> Self {
+        let command = format!("exec {run} .weft/server-host.mjs app.mjs");
+        Self::begin(&serving(&command), &[], &[("app.mjs", app), ("bun.mjs", STAND_IN)], port)
+    }
+
     fn start(spec: &DeploySpec, functions: &[(&str, f64, &str)], files: &[(&str, &str)]) -> Self {
+        let mut host = Self::begin(spec, functions, files, free_port());
+        host.until("it serves", |host| {
+            // Its port was let go for it to take, and another test's host may have taken it first.
+            if host.ended().is_some() && host.said().contains("EADDRINUSE") {
+                host.port = free_port();
+                host.child = run(&spec.services[0].command, &host.work, host.port);
+            }
+            host.serves()
+        });
+        host
+    }
+
+    /// The host, begun on `port` and not waited for.
+    fn begin(spec: &DeploySpec, functions: &[(&str, f64, &str)], files: &[(&str, &str)], port: u16) -> Self {
         let work = TempDir::new("weft-hosts-running");
         std::fs::create_dir_all(work.path().join("api")).unwrap();
         for (name, _, source) in functions {
@@ -110,25 +130,24 @@ impl Host {
             functions.iter().map(|(name, seconds, _)| format!("\"api/{name}\":{seconds}")).collect();
         std::fs::write(work.path().join(".weft/function-limits.json"), format!("{{{}}}", limits.join(",")))
             .unwrap();
-        let command = spec.services[0].command.as_str();
-        let port = free_port();
-        let mut host = Self { child: run(command, &work, port), port, work };
-        host.until("it serves", |host| {
-            // Its port was let go for it to take, and another test's host may have taken it first.
-            if host.ended().is_some() && host.said().contains("EADDRINUSE") {
-                host.port = free_port();
-                host.child = run(command, &host.work, host.port);
-            }
-            owner(host.port, Some(&[host.child.id()])) == Owner::Ours
-        });
-        host
+        Self { child: run(&spec.services[0].command, &work, port), port, work }
     }
 
-    /// Waits until `holds`, and says what the host said when it never does.
+    /// Whether the host listens on its port.
+    pub(super) fn serves(&self) -> bool {
+        owner(self.port, Some(&[self.child.id()])) == Owner::Ours
+    }
+
+    /// Waits until `holds`, and says whether the host still runs, and what it said, when it never does.
     pub(super) fn until(&mut self, what: &str, mut holds: impl FnMut(&mut Self) -> bool) {
         let started = Instant::now();
         while !holds(self) {
-            assert!(started.elapsed() < Duration::from_secs(20), "never happened: {what}\n{}", self.said());
+            if started.elapsed() >= Duration::from_secs(20) {
+                let ended = self.child.try_wait().unwrap();
+                let state =
+                    ended.map_or_else(|| "still runs".to_owned(), |status| format!("ended, {status}"));
+                panic!("never happened: {what}; the host on port {} {state}\n{}", self.port, self.said());
+            }
             std::thread::sleep(Duration::from_millis(5));
         }
     }
@@ -165,6 +184,11 @@ impl Drop for Host {
         let _gone = Command::new("kill").args(["-KILL", "--", &group]).stderr(Stdio::null()).status();
         let _reaped = self.child.wait();
     }
+}
+
+/// The command for Bun: `bun` itself, or, for `node`, a Node that has what the hosts use of Bun (`STAND_IN`).
+pub(super) fn bun(engine: &str) -> &str {
+    if engine == "node" { "node --import ./bun.mjs" } else { engine }
 }
 
 /// `command` started in `work`, to serve on `port`.

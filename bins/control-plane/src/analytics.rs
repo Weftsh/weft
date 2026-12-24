@@ -21,6 +21,7 @@ use weft_ports::{Analytics, AnalyticsError};
 use crate::audit::{self, AlsoNamed, Asked, Done, Refused};
 use crate::http::Team;
 use crate::state::{AppState, Stores};
+use crate::timing::Untimed;
 
 /// `Analytics` with a boxed future, so the state can hold any of them.
 pub(crate) trait Capture: Send + Sync {
@@ -42,16 +43,28 @@ impl<T: Analytics> Capture for T {
 impl<S: Stores> AppState<S> {
     /// Sends `event` for `team`, with `properties`, on the side.
     pub(crate) fn capture(&self, team: &TeamId, event: &str, properties: BTreeMap<String, String>) {
+        self.capture_with(team, event, properties, BTreeMap::new());
+    }
+
+    /// The same, with `numbers` beside its words.
+    pub(crate) fn capture_with(
+        &self,
+        team: &TeamId,
+        event: &str,
+        properties: BTreeMap<String, String>,
+        numbers: BTreeMap<String, u64>,
+    ) {
         let Some(analytics) = self.analytics.clone() else { return };
         let captured = Captured {
             event: event.to_owned(),
             distinct_id: team.to_string(),
             properties,
+            numbers,
             at: self.clock.now(),
         };
         crate::loops::aside(async move {
             if let Err(error) = analytics.capture_boxed(vec![captured]).await {
-                eprintln!("analytics: {error}");
+                tracing::warn!(%error, "an analytics event was not sent");
             }
         });
     }
@@ -96,7 +109,7 @@ pub(crate) async fn capture_operations<S: Stores>(
     };
     let through = request.extensions().get::<Through>().cloned();
     let path = request.uri().path().to_owned();
-    let response = next.run(request).await;
+    let mut response = next.run(request).await;
     let Some(operation) = operation else { return response };
     let through = through.as_ref();
     let asked = Asked { team: &team, caller: &caller, through, operation: operation.id, path: &path };
@@ -122,7 +135,8 @@ pub(crate) async fn capture_operations<S: Stores>(
     if dry_run {
         properties.insert("dry_run".to_owned(), "true".to_owned());
     }
-    state.capture(&team, operation.id, properties);
+    // Sent once all the request asks of the database is counted, the audit trail's own write below with it.
+    response.extensions_mut().insert(Untimed { team: team.clone(), event: operation.id, properties });
     // Secret reads first: `env.export` is POST but still hands out a one-time key (decision 0200).
     if handed_out_by(operation.id).is_some() {
         audit::write(&state, &asked, Done::SecretRead).await;

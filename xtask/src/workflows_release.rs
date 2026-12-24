@@ -1,25 +1,93 @@
 //! Release workflow graph: Linux publish must not wait on macOS CLI builds (decision 0216;
 //! run 50930661479 cancelled `publish` after `macos-latest` sat in queue). After decision 0215 the
 //! Linux path is `build-linux` → `pack` → `sign` → `publish`; macOS is added after `publish`, and
-//! replaces nothing that is out.
+//! replaces nothing that is out. One version is released by one run at a time, and the name of a run says what it is for,
+//! which GitHub's API gives in no other way.
 
+use super::super::{ends_yaml_block, key_value, unquote};
 use super::Job;
 
 const WHY: &str =
     "Linux agent/router/control-plane publish must not wait on macos-latest (decision 0216; run 50930661479)";
 
+/// The group of a Release run: its version's, or its own when it rehearses (`Group` in `specs/tla/ReleaseRuns.tla`).
+const GROUP: &str = "${{ inputs.rehearse && format('rehearse-{0}', github.run_id) || format('release-{0}', inputs.version) }}";
+
 /// Problems in `release.yml` beyond the shared workflow rules, and in any workflow that changes a release.
 pub(super) fn release_problems(name: &str, text: &str) -> Vec<(usize, String)> {
     let mut found = replaces_what_is_out(text);
+    found.extend(run_name(name, text));
     if name != "release.yml" && name != "release.yaml" {
         return found;
     }
     let jobs = super::jobs(text);
+    found.extend(one_run_a_version(text));
     found.extend(missing_jobs(&jobs));
     found.extend(asks_first(&jobs));
     found.extend(publish_graph(&jobs));
     found.extend(attach_graph(&jobs));
     found.extend(macos_targets(text));
+    found
+}
+
+/// What the workflow says under `key` at its top level, and the line it is on.
+fn top<'a>(text: &'a str, key: &str) -> Option<(usize, &'a str)> {
+    (1..).zip(text.lines()).filter(|(_, line)| ends_yaml_block(line, 0)).find_map(|(at, line)| {
+        key_value(line).filter(|(named, _)| *named == key).map(|(_, value)| (at, value))
+    })
+}
+
+/// A run whose name does not say what it is for. Whoever reads GitHub's list of runs, a person or a script, has nothing
+/// else to go by: the API gives no run's inputs, and the commit it shows for a deploy is `main` as it was when the run
+/// was made (run 51223929110).
+fn run_name(name: &str, text: &str) -> Option<(usize, String)> {
+    let named = match name {
+        "release.yml" => "${{ inputs.rehearse && 'Rehearse' || 'Release' }} ${{ inputs.version }}".to_owned(),
+        "heavy.yml" => "Heavy suites: ${{ inputs.suites }}".to_owned(),
+        "deploy.yml" => {
+            let commit = text.lines().find_map(|line| line.trim().strip_prefix("DEPLOY_SHA:"));
+            format!("Deploy {}", commit.unwrap_or("<what DEPLOY_SHA is>").trim())
+        }
+        _ => return None,
+    };
+    let (at, says) = top(text, "run-name").unwrap_or((1, ""));
+    (unquote(says) != named).then(|| {
+        (at, format!("`run-name` must be `{named}`: the lists of runs say in no other way what a run is for"))
+    })
+}
+
+/// A release that does not wait for the run of its version that is going, waits for any other, or ends one. Each is a
+/// `must-fail` config of `specs/tla/ReleaseRuns.tla`.
+fn one_run_a_version(text: &str) -> Vec<(usize, String)> {
+    let text = crate::scan::strip_hash_comments(text);
+    let mut found = Vec::new();
+    let at = top(&text, "concurrency").map_or(1, |(at, _)| at);
+    let group = text
+        .lines()
+        .skip(at)
+        .take_while(|line| !ends_yaml_block(line, 0))
+        .find_map(|line| line.trim().strip_prefix("group:"));
+    if group.is_none_or(|group| unquote(group.trim()) != GROUP) {
+        found.push((
+            at,
+            format!(
+                "release.yml's `concurrency` must have the group `{GROUP}`: one run at a time for a version, which waits \
+                 for no other version's and for no rehearsal (specs/tla/ReleaseRuns.tla)"
+            ),
+        ));
+    }
+    for (at, line) in (1..).zip(text.lines()) {
+        let cancels =
+            line.split_once("cancel-in-progress:").and_then(|(_, value)| value.split([',', '}']).next());
+        if cancels.is_some_and(|value| value.trim() != "false") {
+            found.push((
+                at,
+                "ends a run that is going, which may be publishing: `cancel-in-progress` must be false \
+                 (specs/tla/ReleaseRuns.tla)"
+                    .to_owned(),
+            ));
+        }
+    }
     found
 }
 
@@ -208,3 +276,7 @@ fn mentions_macos(job: &Job) -> bool {
 #[cfg(test)]
 #[path = "workflows_release_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "workflows_mac_tests.rs"]
+mod mac;

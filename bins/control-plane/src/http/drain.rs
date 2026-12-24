@@ -5,8 +5,9 @@ use std::collections::BTreeMap;
 
 use axum::extract::{Path, State};
 use axum::{Extension, Json};
+use weft_application::Lingering;
 use weft_contracts::{DomainView, MoveView, ServerDrained, ServerUndrained};
-use weft_domain::{Caller, EnvTarget, Move, ServerId, TeamId};
+use weft_domain::{Caller, EnvTarget, Move, Project, ProjectId, ServerId, ServerRecord, TeamId};
 use weft_ports::{ProjectStore, ServerStore};
 
 use super::Team;
@@ -81,27 +82,27 @@ pub(super) async fn forwarded_by<S: Stores>(
     team: &TeamId,
     server: &str,
 ) -> Result<Vec<DomainView>, Failure> {
-    let forwarded = forwarded(state, team).await?;
-    Ok(forwarded
+    let projects = state.projects.list(team).await.map_err(unavailable)?;
+    let servers = state.servers.list(team).await.map_err(unavailable)?;
+    let ids: Vec<ProjectId> = projects.iter().map(|p| p.id.clone()).collect();
+    let placements = state.servers.placements_of(&ids).await.map_err(unavailable)?;
+    let lingering = state.moving(team).lingering(&projects, &servers, &placements).await?;
+    Ok(forwarded(state, lingering, &projects, &servers)
         .into_iter()
         .find(|(id, _)| id.as_str() == server)
         .map(|(_, domains)| domains)
         .unwrap_or_default())
 }
 
-/// The custom domains each of the team's servers forwards on for productions that moved off it, each with the
-/// record it needs at the server production runs on now.
-pub(super) async fn forwarded<S: Stores>(
+/// The custom domains each of the team's servers forwards on for productions that moved off it (`lingering`), each with
+/// the record it needs at the server production runs on now.
+pub(super) fn forwarded<S: Stores>(
     state: &AppState<S>,
-    team: &TeamId,
-) -> Result<BTreeMap<ServerId, Vec<DomainView>>, Failure> {
-    let lingering = state.moving(team).lingering().await?;
+    lingering: Vec<Lingering>,
+    projects: &[Project],
+    servers: &[ServerRecord],
+) -> BTreeMap<ServerId, Vec<DomainView>> {
     let mut forwarded: BTreeMap<ServerId, Vec<DomainView>> = BTreeMap::new();
-    if lingering.is_empty() {
-        return Ok(forwarded);
-    }
-    let projects = state.projects.list(team).await.map_err(unavailable)?;
-    let servers = state.servers.list(team).await.map_err(unavailable)?;
     let records = state.domain_records();
     for forward in lingering {
         let Some(project) = projects.iter().find(|p| p.id == forward.project) else { continue };
@@ -109,5 +110,5 @@ pub(super) async fn forwarded<S: Stores>(
         let views = records.to_repoint(project, forward.domains, to).into_iter().map(view);
         forwarded.entry(forward.from).or_default().extend(views);
     }
-    Ok(forwarded)
+    forwarded
 }

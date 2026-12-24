@@ -11,7 +11,7 @@ use weft_contracts::{
     ServerRemoved, ServerView,
 };
 use weft_domain::allowance::Added;
-use weft_domain::{Caller, ServerConnection, SshTarget, TeamId};
+use weft_domain::{Caller, ShownConnection, SshTarget, TeamId};
 
 use super::Team;
 use super::failure::Failure;
@@ -27,8 +27,11 @@ pub(super) async fn connect<S: Stores>(
     // A third server needs the plan (decision 0087).
     let cap = state.may_add_server(&team).await?;
     let connecting = state.connect();
-    let connect = connecting.connect(&team, cap, &input.host, input.user.as_deref(), input.port.as_deref());
+    let (user, port) = (input.user.as_deref(), input.port.as_deref());
+    let keep_key = input.keep_key.unwrap_or(true);
+    let connect = connecting.connect(&team, cap, &input.host, user, port, keep_key);
     let connection = writing(super::allowance::within(&state, &team, Added::Server, connect)).await?;
+    let connection = ShownConnection::from(connection);
     let target = &connection.target;
     Ok((
         StatusCode::CREATED,
@@ -36,15 +39,15 @@ pub(super) async fn connect<S: Stores>(
             id: connection.id.to_string(),
             ssh: format!("{}@{}:{}", target.user, target.host, target.port),
             add_key: add_key(&connection).unwrap_or_default(),
-            public_key: connection.key.as_ref().map(|key| key.public_key.clone()).unwrap_or_default(),
             install: format!("weft servers install {}", connection.id),
+            public_key: connection.public_key.unwrap_or_default(),
         }),
     ))
 }
 
 /// The command that adds the server's own public key to the user Weft connects as, while Weft holds one.
-pub(super) fn add_key(connection: &ServerConnection) -> Option<String> {
-    Some(add_key_to(&connection.target, &connection.key.as_ref()?.public_key))
+pub(super) fn add_key(connection: &ShownConnection) -> Option<String> {
+    Some(add_key_to(&connection.target, connection.public_key.as_ref()?))
 }
 
 /// The command that adds `public_key` to the user Weft connects to `target` as.
@@ -54,9 +57,9 @@ pub(super) fn add_key_to(target: &SshTarget, public_key: &str) -> String {
 
 /// The command that installs Weft on the server over a person's own SSH, for as long as `add_key` is given. It holds no
 /// key: the CLI asks for the script, which does, with the person's own token.
-pub(super) fn install_command(connection: &ServerConnection) -> Option<String> {
-    connection.key.as_ref()?;
-    let ServerConnection { id, target, .. } = connection;
+pub(super) fn install_command(connection: &ShownConnection) -> Option<String> {
+    connection.public_key.as_ref()?;
+    let ShownConnection { id, target, .. } = connection;
     let shell = if target.user == "root" { "bash" } else { "sudo -n bash" };
     Some(format!("weft servers install-script {id} | {} {shell}", ssh_to(target)))
 }
@@ -104,10 +107,11 @@ pub(super) async fn install<S: Stores>(
     Path(id): Path<String>,
     body: Result<Option<Json<InstallServer>>, JsonRejection>,
 ) -> Result<Json<ServerInstalled>, Failure> {
-    let password = body?.and_then(|Json(input)| input.password);
+    let InstallServer { password, keep_key } = body?.map(|Json(input)| input).unwrap_or_default();
     let by = caller.named();
     let ssh = state.ssh(&team, &id, &by, "installing Weft");
-    let installed = state.install(&ssh).install(&id, &release(&state, &team), password.as_deref()).await?;
+    let (release, keep_key) = (release(&state, &team), keep_key.unwrap_or(false));
+    let installed = state.install(&ssh).install(&id, &release, password.as_deref(), keep_key).await?;
     Ok(Json(ServerInstalled {
         id: installed.server.to_string(),
         system: installed.check.system,

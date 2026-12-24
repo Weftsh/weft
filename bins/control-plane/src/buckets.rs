@@ -29,9 +29,10 @@ fn taken_by(turns: &Arc<TeamTurns>, team: &TeamId) -> [Turn; 2] {
     };
     let all_are = move || {
         if everyones.first_to_find_none() {
-            eprintln!(
-                "all {ALL_TEAMS} calls the control plane makes to teams' buckets at once are under way, and one more \
-                 waited in vain: buckets that answer slowly, or not at all, hold them"
+            tracing::warn!(
+                most = ALL_TEAMS,
+                "all the calls the control plane makes to teams' buckets at once are under way, and one more waited in \
+                 vain: buckets that answer slowly, or not at all, hold them"
             );
         }
         "the control plane is busy with other teams' buckets: try again in a minute".to_owned()

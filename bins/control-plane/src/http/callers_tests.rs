@@ -8,6 +8,8 @@ mod asking;
 mod session;
 #[path = "callers_table.rs"]
 mod table;
+#[path = "team_named_tests.rs"]
+mod team_named;
 #[path = "callers_world.rs"]
 mod world;
 
@@ -146,7 +148,7 @@ const SAYS_SOMETHING: &str = "
     access_key access_key_id address after attempts auto_deploy branch branch_previews_enabled
     bucket build_command bytes cloud command commit days delay dev_command dockerfile_path
     downtime_alert_delay_seconds dry_run enabled endpoint environment environments event events
-    expires freeze_previews freeze_production host install_command key keys labels leave_servers lines login
+    expires freeze_previews freeze_production host install_command keep_key key keys labels leave_servers lines login
     max_servers minutes mode no_redeploy node_version only output_directory overwrite password path
     pause_alerts_during_deploy payload per port prefix private production_branch promo_code protect
     provider range reach reason region repo report requests root_directory schedule scope secret

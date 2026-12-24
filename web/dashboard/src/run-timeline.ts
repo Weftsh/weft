@@ -354,10 +354,6 @@ export function deployTitle(branch: string, commit?: string): string {
   return commit ? `${branch}@${commit.slice(0, 7)}` : branch;
 }
 
-export function serverNeedsTimeline(status: string): boolean {
-  return status === "provisioning" || status === "not installed";
-}
-
 export function provisionTerminal(status: string): "ready" | "failed" | undefined {
   const s = status.trim().toLowerCase();
   if (s === "online" || s === "active") return "ready";

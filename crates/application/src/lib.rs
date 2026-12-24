@@ -80,6 +80,7 @@ mod lockdown;
 pub mod logs;
 pub mod marketplace;
 pub mod metrics;
+pub mod moves_led;
 pub mod moving;
 mod moving_relief;
 mod moving_spreads;
@@ -176,12 +177,13 @@ pub use idempotency::{Begun, Idempotency, IdempotencyError};
 pub use import_plan::{ImportPlan, PlannedVariable, plan_import};
 pub use install::{InstallSettings, UnsafeSetting, install_script};
 pub use invitations::Added;
-pub use lingering::Lingering;
+pub use lingering::{Lingering, lingering_by};
 pub use logs::{Logs, LogsError, redact, secrets};
 pub use marketplace::{
     CatalogItem, ConfigureBackup, Marketplace, MarketplaceError, Rewired, ShownService, TeamMarketplace,
 };
 pub use metrics::{DEFAULT_MINUTES, MAX_ROWS_PER_BATCH, Metrics, MetricsError, Minute};
+pub use moves_led::{LedBy, MovesLed};
 pub use moving::{Drained, MoveError, MoveStep, Moving};
 pub use moving_undrain::Undrained;
 pub use names::{Names, NamesError, Pass};
@@ -189,7 +191,7 @@ pub use networks::{Networks, NetworksError};
 pub use offline::{Looked, Offline, OfflineError, Told, WATCHER};
 pub use only_builds::BuildsKept;
 pub use pinned::{Pinned, pinned_among, pinned_productions};
-pub use placing::{Placing, app_of};
+pub use placing::{Placing, WhereTo, app_of};
 pub use pool::pool_of;
 pub use preview_comments::{PreviewComments, PreviewNote};
 pub use processes::{
@@ -218,6 +220,5 @@ pub use stripe_events::{Handled, NotHandled};
 pub use unrouted_moves::Unrouted;
 pub use uploads::{FetchFrom, SendTo, Uploads, UploadsError};
 pub use uptime::{CanonicalProduction, Checked, PlatformOnly, UPTIME, Uptime, UptimeError, UptimeReport};
-pub use waiting::WhereTo;
 pub use webhooks::{DeliveryPass, ShownSecret, Webhooks, WebhooksError, secret_context};
 pub use whereabouts::Whereabouts;

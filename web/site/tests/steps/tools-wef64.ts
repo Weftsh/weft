@@ -63,6 +63,31 @@ Then("the domain check advises CNAME with CAA for letsencrypt and source {string
   expect(body.recommended.caa.some((c) => c.value === "letsencrypt.org")).toBe(true);
 });
 
+Then("the domain check points {string} at {string}", async ({}, name: string, value: string) => {
+  const { status, body } = JSON.parse(state.read) as {
+    status: number;
+    body: { recommended: { dns: { name: string; value: string } } };
+  };
+  expect(status).toBe(200);
+  expect(body.recommended.dns).toMatchObject({ name, value });
+});
+
+Then("the domain check refuses {string} as one of Weft's own domains", async ({}, name: string) => {
+  const { status, body } = JSON.parse(state.read) as { status: number; body: { error: string } };
+  expect(status).toBe(400);
+  expect(body.error).toBe(`${name} is one of Weft's own domains: projects get those by name`);
+});
+
+Then(
+  "it says the domain check's value ends in the control plane's {string}, {string} on the hosted Weft",
+  async ({}, setting: string, hosted: string) => {
+    const section = state.read.split("### POST ").find((part) => part.includes("/api/tools/domain-check\n"));
+    expect(section).toContain(
+      `The value ends in the control plane's \`${setting}\`, which is \`${hosted}\` on the hosted Weft`,
+    );
+  },
+);
+
 When("a visitor opens the domain checker with {string} on a desktop", async ({ page }, domain: string) => {
   await page.setViewportSize(DESKTOP);
   await page.goto(`/tools/domain-check?domain=${encodeURIComponent(domain)}`);

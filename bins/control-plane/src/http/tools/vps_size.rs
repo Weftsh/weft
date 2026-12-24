@@ -159,11 +159,12 @@ fn track<S: Stores>(state: &AppState<S>, result: &VpsResult, source: super::Tool
             ("droplet_slug".to_owned(), result.droplet.slug.to_owned()),
             ("total_usd".to_owned(), result.total_usd.to_string()),
         ]),
+        numbers: BTreeMap::new(),
         at: state.clock.now(),
     };
     crate::loops::aside(async move {
         if let Err(error) = analytics.capture_boxed(vec![event]).await {
-            eprintln!("{EVENT} tracking: {error}");
+            tracing::warn!(event = EVENT, %error, "the use of a tool was not counted");
         }
     });
 }

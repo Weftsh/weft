@@ -1,7 +1,7 @@
 # 0258: When a preview goes, and what never goes with it
 
 Date: 2026-12-24. Status: accepted. Adds to 0007 (pushes), 0046 (the bucket), 0109 (changed variables) and 0248
-(promoting a preview). Nothing is built yet.
+(promoting a preview). Its store and promotes are built.
 
 ## Decision
 
@@ -34,8 +34,8 @@ Only then is its build deleted, from the servers and the team's bucket.
 
 TLC finds a fault in `specs/tla/PreviewRemoval.tla` when any of these is done otherwise.
 
-- A removal moves the production alias's version on. A promote reads the alias, then the deployment, at every try; today
-  it reads the deployment first, and would miss a removal between the two.
+- A removal moves the production alias's version on. A promote, or a build that goes live, reads the
+  alias, then the deployment, at every try, or it would miss a removal between them.
 - A push calls a removal off as it arrives, and again in the transaction that writes its deployment.
 - A changed variable deploys no preview whose removal waits: nothing would ever take the new one. It keeps its old
   values, and the answer says so.

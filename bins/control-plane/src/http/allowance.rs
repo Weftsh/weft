@@ -39,7 +39,12 @@ where
         && let Some(slot) = slot
         && let Err(error) = state.allowances().give_back(slot).await
     {
-        eprintln!("{team}: a {} refused kept its slot in the day's allowance: {error}", kind.as_str());
+        tracing::error!(
+            %team,
+            kind = kind.as_str(),
+            %error,
+            "what was refused kept its slot in the day's allowance"
+        );
     }
     Ok(added?)
 }

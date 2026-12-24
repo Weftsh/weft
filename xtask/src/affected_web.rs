@@ -1,0 +1,71 @@
+//! What starts each web gate. These lists are written by hand; `affected_web_tests.rs` holds the dashboard's and the
+//! site's to the files that say what those gates start and read.
+
+use super::CI_WORKFLOW;
+
+/// What every web package shares, and how the web gates run (the workflow, and the part of xtask that runs them,
+/// not its fuzz, mutants or coverage commands): inputs of every web gate.
+pub(super) const WEB_SHARED: [&str; 13] = [
+    "web/package.json",
+    "web/pnpm-lock.yaml",
+    "web/pnpm-workspace.yaml",
+    "web/.node-version",
+    // Shared Playwright UI/API/visual helpers used by site and dashboard gates (WEF-84).
+    "web/guardrails/",
+    CI_WORKFLOW,
+    "xtask/src/gates.rs",
+    "xtask/src/legs.rs",
+    "xtask/src/background.rs",
+    "xtask/src/web_rules.rs",
+    "xtask/src/site.rs",
+    "xtask/src/dashboard.rs",
+    "xtask/src/app_sdk.rs",
+];
+/// Inputs of ESLint and Prettier (decision 0128) beyond what every web package shares: everything they read is in
+/// `web/`, their configuration with it, and the xtask code that runs them alone.
+pub(super) const WEB_LINT_INPUTS: [&str; 2] = ["web/", "xtask/src/web_lint.rs"];
+/// Inputs of the marketing site's gate beyond what every web package shares: the site, its scenarios, the agent skill
+/// it serves, the guides it renders at /docs (decision 0104), production's Caddyfile, whose redirects its server reads,
+/// what its tests hold its pages to (the API's document and the commands its tools give), and what answers its tools'
+/// pages: the control plane's handlers of `/api/tools/*`, and the reader of vercel.json, whose report one of them hands
+/// on as it is. Every other file in `docs/` is copy whose words the static checks read on every run
+/// (`licence_words.rs`): it starts CI and needs no browser.
+pub(super) const SITE_INPUTS: [&str; 11] = [
+    "web/site/",
+    "specs/features/site/",
+    "skills/",
+    "docs/guide.md",
+    "docs/self-hosting.md",
+    "README.md",
+    ".github/deploy/Caddyfile",
+    "docs/openapi.json",
+    "bins/cli/src/site_tools.txt",
+    "bins/control-plane/src/http/tools/",
+    "crates/adapters/config-vercel/",
+];
+/// Inputs of the app SDK's gate (decision 0105) beyond what every web package shares: the package, and the list of
+/// operations its routes are held to.
+pub(super) const APP_SDK_INPUTS: [&str; 2] = ["web/app-sdk/", "web/sdk/src/operations.ts"];
+/// Inputs of the dashboard's gate (decision 0042) beyond what every web package shares: its packages and
+/// scenarios, and what its browser features run against (the control plane's HTTP layer, where sessions and the
+/// dashboard's files are served; the contract; the GitHub stand-in they sign in through, the Hetzner one they
+/// make servers in, the Vercel one they import from, the S3 one they connect a bucket at, the DNS one their custom
+/// domains are checked against, the Stripe one they pay through and the SMTP one their alerts' confirmation links are
+/// mailed through).
+pub(super) const DASHBOARD_INPUTS: [&str; 13] = [
+    "web/sdk/",
+    "web/ui/",
+    "web/dashboard/",
+    "specs/features/dashboard/",
+    "bins/control-plane/src/http/",
+    "crates/contracts/",
+    // github.mjs and the modules it imports (github-app.mjs, github-prs.mjs).
+    "tools/e2e/github",
+    "tools/e2e/cloud.mjs",
+    "tools/e2e/vercel.mjs",
+    "tools/e2e/s3.mjs",
+    "tools/e2e/smtp.mjs",
+    "tools/e2e/dns.mjs",
+    // stripe.mjs and the module it imports (stripe-invoices.mjs).
+    "tools/e2e/stripe",
+];

@@ -242,6 +242,13 @@ impl DeploymentStore for AlwaysRacing {
     ) -> Result<std::collections::BTreeSet<RevisionId>, DeploymentStoreError> {
         self.0.building(p, named).await
     }
+    async fn removed(
+        &self,
+        p: &[ProjectId],
+        named: &std::collections::BTreeSet<RevisionId>,
+    ) -> Result<std::collections::BTreeSet<RevisionId>, DeploymentStoreError> {
+        self.0.removed(p, named).await
+    }
     async fn alias(&self, p: &ProjectId) -> Result<ProductionAlias, DeploymentStoreError> {
         self.0.alias(p).await
     }
@@ -252,6 +259,15 @@ impl DeploymentStore for AlwaysRacing {
         _: u64,
     ) -> Result<(), DeploymentStoreError> {
         Err(DeploymentStoreError::Conflict)
+    }
+    async fn remove_branch(
+        &self,
+        p: &ProjectId,
+        branch: &str,
+        newest: Option<&RevisionId>,
+        removed: weft_domain::Removed,
+    ) -> Result<Vec<RevisionId>, DeploymentStoreError> {
+        self.0.remove_branch(p, branch, newest, removed).await
     }
 }
 
@@ -370,3 +386,6 @@ fn keeps_how_a_ready_previews_smoke_test_went_and_no_one_elses() {
         Err(DeployError::UnknownRevision(preview))
     );
 }
+
+#[path = "deployments_removed_tests.rs"]
+mod removed;

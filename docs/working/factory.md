@@ -13,18 +13,22 @@ the board comes here, not even a link.
 | --- | --- | --- |
 | A session a person started, with a change to land | Build it, open the pull request, get CI green | It is out of draft and you added `needs-qa`. The factory has it from there |
 | A session on a pull request the factory has | Leave its branch alone. To take it back, make it a draft and take its label off first | It is ready again, with `needs-qa` |
-| An agent of the factory | The one row with your name below, and nothing from another row | You put on the next label, as the very last thing you do |
+| An agent of the factory | The one row with your name below, and nothing from another row | You put on the next label, as the very last thing you do. Only the reviewer beside QA puts on none: it is done with its verdict |
 | Somebody with a bug or a wish | Open an issue here, with what you saw and what you expected | It is open. A team member's goes to the issue checker within the hour, anyone else's waits for the maintainer |
-| The maintainer | Drop PRDs, pick designs, answer `needs-lundin` | See "What the maintainer does" |
+| The maintainer | Drop PRDs, pick the designs of a new PRD, answer `needs-lundin` | See "What the maintainer does" |
 
 ## The way through
 
 ```
 PRD on the board: prd -> Planner -> an epic here, with child issues
 issue:            needs-check -> agent-ready -> building -> a pull request
-pull request:     needs-qa -> needs-review -> review-pass -> merged -> deployed -> watched
-                      any of them can say needs-fix, and it starts at needs-qa again
+                      a new screen without a design: needs-design -> agent-ready
+pull request:     needs-qa -> QA tester -+-> review-pass -> merged -> deployed -> watched
+                           -> Reviewer  -+-> needs-fix -> needs-qa again
 ```
+
+QA and the reviewer start together on `needs-qa`, and each writes its own verdict. What both found goes to the fixer in one
+round. The merger then holds the pull request from `review-pass` until it is merged.
 
 Every push starts at `needs-qa` again: QA's and the reviewer's verdicts each name one commit, and count for that one. They
 still hold after merges of `main` that git makes by itself, and after nothing else ("What holds it").
@@ -34,38 +38,45 @@ still hold after merges of `main` that git makes by itself, and after nothing el
 | Label | On | Whose turn |
 | --- | --- | --- |
 | `prd`, `plan-approved` | the board | Planner. Only the maintainer adds these |
-| `needs-design` | the board | Design explorer |
+| `needs-design` | the board, or an issue | Design explorer |
 | `needs-check` | issue | Issue checker |
 | `needs-plan` | issue | Planner: split it or write it again |
 | `agent-ready` | issue | Nobody yet: it waits for the coordinator to give it a slot |
 | `building` | issue | Builder |
-| `needs-qa` | pull request | QA tester |
-| `needs-review` | pull request | Reviewer |
+| `needs-qa` | pull request | QA tester and reviewer, side by side |
+| `needs-review` | pull request | Reviewer: it has QA's verdict and lacks the reviewer's |
 | `needs-fix` | pull request | Fixer |
-| `review-pass` | pull request | Merger. Only the reviewer adds it, the coordinator once both verdicts pass, and the deploy watcher on a revert of the newest merge |
-| `needs-lundin` | issue, or a pull request from a stranger's fork | The maintainer. No agent goes on with it. Never on a pull request of ours |
+| `review-pass` | pull request | Merger. It goes on once both verdicts pass, by the one of QA and the reviewer that moves the label or by the coordinator. The deploy watcher adds it on a revert of the newest merge |
+| `needs-lundin` | issue, or a pull request from a stranger's fork | The maintainer, whom Questions asks. No other agent goes on with it. Never on a pull request of ours |
 | `stop-all` | any open issue | Nobody: all of the factory stands still until it is closed or the label is off |
+| `urgent` | issue, pull request | Says no turn: it is taken before the others |
+| `hold` | pull request | Says no turn: a draft nobody goes on with, and no agent touches it |
 
-An issue or pull request has one of these at a time. `epic` marks the parent of a PRD's issues, `gardener` and
-`posthog-fix` say who opened a pull request, and `review-maxed` that three reviews ended in BLOCK.
+An issue or pull request has one of these at a time, and `urgent` and `hold` can be on beside it. They say which stage
+something is in, never which module. `epic` marks the parent of a PRD's issues, `gardener` and `posthog-fix` say who
+opened a pull request, and `review-maxed` that three reviews ended in BLOCK.
+
+**The state label goes on last and alone.** Each label set on an item that already has its state label starts one more run.
 
 ## The agents
 
 | Agent | Starts on | Does | Never |
 | --- | --- | --- | --- |
-| Planner | `prd`, `plan-approved`, `needs-plan` | Turns a PRD into an epic and small issues in the order they are built. Asks when the PRD leaves open what gets built | Writes code |
-| Design explorer | `needs-design` | Three different designs of a new screen, as pictures at 1280 and 375 pixels | Picks one |
-| Issue checker | `needs-check` | Sees that an issue is true, still needed, small, and has a "Done when" that can be tested | Builds it |
-| Coordinator | every hour, every merge | Runs a script that gives each issue and pull request its next label | Judges the work |
-| Builder | `building` | One issue, one small pull request, green, then `needs-qa` | Builds what the issue does not ask |
-| QA tester | `needs-qa` | Uses the change by hand on the real programs, with photos. Writes `TEST VERDICT: PASS` or `BLOCK` | Reviews code |
-| Reviewer | `needs-review` | Reads the diff by `REVIEW.md`, and judges whether a changed rule or check makes sense in the long run. Writes `VERDICT: PASS` or `BLOCK` | Changes code |
+| Planner | `prd`, `plan-approved`, `needs-plan` | Turns a PRD into an epic and small issues in the order they are built, and cuts what came back. Asks when the PRD leaves open what gets built | Writes code |
+| Design explorer | `needs-design` | Three designs of a screen, at 1280 and 375 pixels, on one private Claude whiteboard for each issue. For an issue here it picks one, comments it under "Design" with the whiteboard's link, and sets `agent-ready` | Picks for a new PRD, or copies anybody's code or pictures |
+| Issue checker | `needs-check` | Sees that an issue is true, still needed, small, and has a "Done when" that can be tested. Sends a new screen without a design to the design explorer | Builds it |
+| Coordinator | every merge, a pull request to `main` that is opened or leaves draft, and every hour as the backstop | Runs a script that gives each issue and pull request its next label | Judges the work |
+| Builder | `building` | One issue, one small pull request, green, then `needs-qa`. An issue whose screen needs a design and has none goes to the design explorer in place of being built | Builds what the issue does not ask |
+| QA tester | `needs-qa` | Uses the change by hand on the real programs, with Stripe's test mode for billing. Looks for overlap with the other open pull requests. Its pictures are on one private Claude page for each pull request, "Pictures #N", which the verdict links. Writes `TEST VERDICT: PASS` or `BLOCK` | Reviews code, or puts pictures in the repository |
+| Reviewer | `needs-qa`, `needs-review` | Reads the diff by `REVIEW.md`, with its design review for whatever has something to look at. Looks for overlap with the other open pull requests, and judges whether a changed rule or check makes sense in the long run. Writes `VERDICT: PASS` or `BLOCK` | Changes code, or a label when it runs beside QA: there QA puts on the next one |
 | Fixer | `needs-fix` | Conflicts, failed CI, findings: a test that fails first, then the fix, one push | Loosens a test or a check |
-| Merger | `review-pass` | Runs a script that looks again at everything, and merges that exact commit or says why not | Overrules the script |
+| Merger | `review-pass` | Holds the pull request until it is merged: merges `main` in, resolves conflicts, gets CI green, and merges by a script that looks again at everything. Gives it back only when the code itself has to change | Overrules the script |
 | Deploy watcher | every merge | Watches production for 15 minutes. If it got worse, opens the revert | Merges it |
-| Release watcher | every hour | Installs each new release as a user would, and reports what is broken | Releases |
-| PostHog fixes | every hour | The worst new production error: a test that repeats it, and a fix | Guesses at a cause |
-| Gardener | every hour | Turns a mistake that keeps coming back into a check | Opens more than one pull request a run |
+| Releaser | every hour | Decides when a release is due, checks it, publishes it, moves our servers to it by a pull request of one line, and takes it back when it is bad | Publishes a release that did not pass the release steps (`docs/working/flow.md`, step 12, and decision 0174) |
+| Release watcher | every hour | Installs what was published as a user would, and reports what is broken | Releases |
+| PostHog fixes | every hour | The worst new production error: a test that repeats it, and a fix. Marks its PostHog issue resolved once the fix is live | Guesses at a cause, resolves an issue whose fix is not live, or touches another product's |
+| Gardener | every hour | Reads the comments of every pull request, the review agents' too, and turns a mistake that keeps coming back into a check, or into prose where no check can hold it | Has more than one pull request open |
+| Questions | `needs-lundin` | Asks the maintainer in Slack, waits for the reply in the thread, writes the answer on the item and gives it back to the agent that asked | Answers for the maintainer |
 | Scoreboard | every morning | One message to the maintainer: what waits for them, what is stuck, what is off target | Changes anything |
 | Inbox watcher | off, until its mailbox label is there | Turns alert mails into issues on the board | Reads any other mail |
 
@@ -105,7 +116,9 @@ usage=$(git show origin/main:tools/factory/usage.py) && python3 -I -c "$usage"
 
 ## When a start is lost
 
-A label starts its agent once, and that start can be lost, or late: agents have waited 35 minutes for their machine. So
+A label starts its agent once, and that start can be lost, or late: claude.ai drops GitHub's events above an hourly limit,
+and agents have waited 35 minutes for their machine. An issue checker therefore goes on to the next free issue when it is
+done, up to eight, and the coordinator's hourly run starts again what waits and has nobody on it. For pull requests,
 whenever a CI run ends, `restart.py` looks at every open pull request as it is. One that has `needs-qa`, `needs-fix` or
 `review-pass` for an hour, and that no agent claimed since, gets that label taken off and put on again, and so every hour
 until one comes (decisions 0255 and 0260). With no CI run, only GitHub's schedule starts it, which comes hours late or not
@@ -121,15 +134,43 @@ at all, or you: `gh api -X POST repos/Weftsh/weft/actions/workflows/factory-rest
 - **A second start does no harm**: `claim.py` tells the agent that comes second `taken`. The reviewer that `needs-qa` starts
   beside QA claims nothing, so a second one of those reads the change once more.
 
+## What starts, and in which order
+
+- **An issue starts when nothing else is in the modules it names.** The coordinator works that out on every run, from the
+  issue's "Where" and the files of the open pull requests: one piece of work at a time in a module.
+- **Order**: `urgent` first, then what the most other issues wait for, then the oldest.
+- **Stuck pull requests come before new work**: open for more than three hours, or blocked twice. They hold only their own
+  modules.
+- **`Blocked by #N`**, on a line of its own, makes an issue wait until that one is closed. It is only for what cannot be
+  built or tested without the other: no chains, and no pull request on top of another.
+- **No collisions**: the builder, PostHog fixes and the gardener open no pull request in files that an open one changes.
+- **A screen has a design first** when an issue adds one or changes much of one. The issue checker, or the builder when it
+  comes that far, gives an issue without one `needs-design`. A repair, a speed-up, a changed word, or
+  one more line, field or button on a screen that exists needs none, and `urgent` does not wait for one. Other sites and
+  component libraries may give ideas. Weft's own rules decide: `@weft/ui`, and "Design review" in `REVIEW.md`.
+- **A release starts every four hours** when something merged since the last one. The watch of the release before does not
+  hold up the next.
+
+## A bug is fixed for everyone
+
+A bug's issue names the cause, the same mistake elsewhere, and the earliest check that would have caught it. The builder
+adds that check, the reviewer blocks a fix of only the one spot, and the gardener turns what is left into rules.
+
+In a pull request, `PostHog-Issue: <id>` means "this fixes it": once it is merged and live, PostHog fixes marks that issue
+resolved and says so there. `PostHog-Related: <id>` is for one that only makes the next error say more. An error that comes
+back opens its issue again: the fix did not hold, and it is taken first.
+
 ## Limits
 
-- **Five pull requests.** While five or more are open and ready, nothing new is built: those are fixed and merged first.
-- One issue is built at a time for now, three pull requests are fixed, four are tested.
-- Three verdicts that end in BLOCK: the fixer stops mending one finding at a time and changes the approach. Six: the plan
-  was wrong. The issue goes back to the planner, and the pull request is closed as replaced by it.
+- Runs work side by side, each started by its own label, and claim an item before they begin (`claim.py`, the "eyes"
+  reaction), so that two never do the same work on one. Only the reviewer beside QA claims nothing.
+- At most eight issues start in an hour. Ten pull requests are tested and ten are fixed at once, and five plans are made.
+- About 400 changed lines with tests, better 200. Larger goes back to the planner.
+- From the second round the fixer changes the approach in place of mending one finding at a time. From the fourth the plan
+  was wrong: the issue goes back to the planner to be cut, and the pull request is closed as replaced by it.
+- PostHog fixes and the gardener keep one pull request each. What else they find becomes issues with `needs-check`.
 - Two hours at one label (three at `building`) with nothing to show: it is started once more. After that an issue is
   `needs-lundin`, and a pull request gets a new fixer, which goes on from the last one's comment.
-- An issue with `Blocked by #N` on a line of its own waits until that one is closed.
 - A pull request from outside the team, or from a fork, starts at `needs-lundin`: no agent runs a stranger's code before
   the maintainer let it in. An issue from outside gets no label until the maintainer adds `needs-check`.
 - A draft is left alone, and so is a pull request with no label whose CI fails or that conflicts, for an hour after its
@@ -166,10 +207,14 @@ in the database, needs no verdicts. Any other revert does: it starts at `needs-q
 ## What the maintainer does
 
 - **Start work**: an issue on the board with the PRD, or a link to it, and the label `prd`. Building starts by itself.
-- **Pick a design**: answer A, B or C and what to change, then `plan-approved`.
-- **Answer `needs-lundin`**: on an issue, answer and put back the label it had. On a stranger's pull request, read it, and
+- **Pick a design**, only for the screens of a new PRD: answer A, B or C and what to change, then `plan-approved`.
+- **Answer `needs-lundin`**: reply in the Slack thread, and Questions does the rest. Or answer on the issue and put back the
+  label it had. On a stranger's pull request, read it, and
   let it in with `needs-qa` or close it.
 - **Stop everything**: `stop-all` on any open issue.
+
+A phone notification comes only for what is critical: production broken for users, a security hole or a leaked key, data
+that may be lost, or `urgent` work that stands still until the answer.
 
 ## Changing the factory
 

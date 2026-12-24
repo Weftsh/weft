@@ -22,7 +22,11 @@ fn pinned() -> World {
 
 impl World {
     fn lingering(&self) -> Vec<(String, String, String, Vec<String>)> {
-        let found = block_on(self.moving().lingering()).unwrap();
+        let team = self.moving().team;
+        let projects = block_on(self.projects.list(team)).unwrap();
+        let servers = block_on(self.servers.list(team)).unwrap();
+        let placements = block_on(self.servers.placements()).unwrap();
+        let found = block_on(self.moving().lingering(&projects, &servers, &placements)).unwrap();
         found
             .into_iter()
             .map(|l| {
@@ -40,7 +44,7 @@ impl World {
         next.id
     }
 
-    /// The move goes the whole way: staged, handed over, running, its names moved, and its
+    /// The move goes the whole way: staged, handed over, running, led, its names moved, and its
     /// forwarding window over.
     fn moved(&self, id: &MoveId) {
         for (from, step) in
@@ -48,6 +52,7 @@ impl World {
         {
             assert!(self.report(from, id, step));
         }
+        assert!(self.lead(LedBy::Anything));
         assert!(block_on(self.servers.names_moved(id, self.clock.now())).unwrap());
         assert!(self.lingering().is_empty(), "a move in flight forwards through its own window");
         self.clock.advance(Duration::from_secs(11 * 60));

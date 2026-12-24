@@ -1341,6 +1341,7 @@ Connect a server over SSH: Weft makes it a key of its own and says how to add it
 | `host` | required | The server's host name or IP address |
 | `user` | optional | The user to connect as [default: root] |
 | `port` | optional | The SSH port [default: 22] |
+| `keep_key` | flag | Whether Weft keeps its SSH key to the server: true keeps it, false does not [default: true]. `weft servers revoke-key` takes a kept key off |
 
 ## `weft servers install-script`
 
@@ -1366,6 +1367,7 @@ Install Weft on a connected server over SSH: check it first, then install the ag
 | --- | --- | --- |
 | `id` | required | The server's id, from `weft servers connect` |
 | `password` | optional | A one-time password for the user Weft connects as, to add Weft's key with and never kept: `--password` reads it from WEFT_SSH_PASSWORD or one piped line, never an argument |
+| `keep_key` | flag | Weft keeps its SSH key to the server from now on. Left out or false, the choice made earlier stands: `weft servers revoke-key` is the way to give a kept key up |
 
 ## `weft servers list`
 
@@ -1492,7 +1494,7 @@ List the addresses the team's alerts are mailed to, each confirmed or waiting fo
 
 ## `weft alerts add`
 
-Mail the team's alerts (a server offline or back, production down or back up, the servers limit near, a takedown) to an address, once someone opens the link mailed to it and confirms.
+Mail the team's alerts (a server offline or back, production down or back up, a Weft release that broke apps, the servers limit near, a takedown) to an address, once someone opens the link mailed to it and confirms.
 
 - HTTP: `POST /v1/alerts`
 - MCP tool: `add_alert_address`

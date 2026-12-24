@@ -107,8 +107,9 @@ pub struct DeploymentView {
     /// that finish wait until one is promoted (decision 0040).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub rolled_back: bool,
-    /// The branch's preview URL; production's URL when `production` is true: its verified custom domain when the
-    /// project has one, else `https://<project>.<platform domain>`.
+    /// The branch's preview URL, `https://<branch>--<project>-<scope>.<previews domain>`, such as
+    /// `https://main--shop-r7yy2576.preview.example.com`; production's URL when `production` is true: its verified
+    /// custom domain when the project has one, else `https://<project>-<scope>.<platform domain>`.
     pub url: String,
     pub created_at: u64,
     /// On a build nobody has begun, why it waits: no server has the room, or takes its kind, or is online, or the one
