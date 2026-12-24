@@ -8,6 +8,8 @@ use weft_adapter_nameserver::{Answered, Authority, NameServer, ask};
 use weft_control_plane::loops::Loops;
 
 use super::builds::a_server_is_connected;
+use super::comes_to::comes_to;
+use super::https::ANSWERED_WITHIN;
 use crate::world::Weft;
 
 /// The control plane's name server and its names loop, both stopped with the scenario.
@@ -62,7 +64,7 @@ async fn comes_to_say(world: &Weft, name: &str, expected: &Answered) {
     let at = world.dns.as_ref().expect("the control plane answers no DNS").address;
     let said = async || ask(at, &name).await.unwrap();
     let place = format!("Weft's DNS, which should say {expected:?} of {name},");
-    super::comes_to::comes_to(super::https::ANSWERED_WITHIN, &place, said, |said| said == expected).await;
+    comes_to(ANSWERED_WITHIN, &place, said, |said| said == expected).await;
 }
 
 #[given(expr = "{string} resolves to {word}")]
