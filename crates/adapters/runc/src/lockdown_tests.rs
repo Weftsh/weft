@@ -25,13 +25,20 @@ print('ready', flush=True)
 sys.stdin.read()
 ";
 
-/// Calls out from the namespace: a TCP connection read to its end, then a datagram and its answer.
+/// Calls out from the namespace: a TCP connection read to its end, then a datagram and its answer, sent up to 3 times
+/// as one may be lost.
 const CALLER: &str = "\
 import socket, sys
 host, tcp, udp = sys.argv[1], int(sys.argv[2]), int(sys.argv[3])
 c = socket.create_connection((host, tcp), timeout=3); said = c.recv(16); c.close()
-u = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); u.settimeout(3); u.sendto(b'?', (host, udp))
-print(said.decode() + ' ' + u.recvfrom(16)[0].decode())
+u = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); u.settimeout(3)
+for last in (False, False, True):
+    u.sendto(b'?', (host, udp))
+    try:
+        told = u.recvfrom(16)[0]; break
+    except TimeoutError:
+        if last: raise
+print(said.decode() + ' ' + told.decode())
 ";
 
 /// A network namespace of the test's own, joined to this machine; it goes, and its cable with it, however the
@@ -139,6 +146,8 @@ fn lets_nothing_reach_the_server_but_ssh_and_its_routers_ports() {
         stream.write_all(b"called").unwrap();
         drop(stream);
         let mut buffer = [0; 16];
+        // The first is lost, as a datagram may be.
+        udp.recv_from(&mut buffer).unwrap();
         let (_, from) = udp.recv_from(&mut buffer).unwrap();
         udp.send_to(b"answered", from).unwrap();
     });
