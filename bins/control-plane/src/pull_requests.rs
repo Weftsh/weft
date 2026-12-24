@@ -189,10 +189,10 @@ impl<S: Stores> AppState<S> {
                 latest: latest.as_ref(),
             };
             let told = PreviewComments { pull_requests: &held }.tell(&project.repo, &note).await;
-            told.map_err(|e| e.to_string())?;
+            // Also when it failed: what GitHub did not answer it may have written all the same.
             let now = self.newest_of(&project.id, branch).await?;
             if now == latest {
-                return Ok(());
+                return told.map(|_| ()).map_err(|e| e.to_string());
             }
             latest = now;
         }

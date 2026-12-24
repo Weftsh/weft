@@ -92,11 +92,16 @@ longer than 60 s", on GitHub's runner and in the development sandbox, idle or bu
 - **Two reports, two writers of one comment.** Each report brings the pull request's comment up to date on the side, and
   GitHub may take the first one's words last, without the picture. So whoever wrote the comment reads the deployment
   again, and writes again for as long as it has changed: in any control plane, with no lock.
+  A write that GitHub did not answer counts as written, since it may have been. One cannot land long after it was given
+  up on: GitHub ends a request itself after 10 s, and the control plane waits for 15 s.
   `specs/tla/PreviewComment.tla` holds it, and breaks for a writer that stops after a set number of times.
 - **A page that moves on, or asks something.** Chrome never answers for a page on its way to another (a redirect by
   `<meta http-equiv="refresh">` or by script), so the picture is asked for again when the next page has loaded, when
   Chrome refuses, or after five seconds. A dialog (`alert`, `confirm`, `prompt`) is dismissed: the page and its picture
   wait for that. A page that loads itself again and again, or never stops running, may still get no picture.
+- **One clock says that time is up**: the runner's, which stops Chrome's container after 60 s. The script waits for as
+  long as it is left to, and ends early only when Chrome is gone. With a limit of its own it ended just before the
+  runner's, as if Chrome had failed, and the comment gave Chrome's last line of log for the reason.
 - **It draws on servers**: fresh Ubuntu 24.04, Ubuntu 26.04 and Debian 13 that Weft's install made, on x86-64 and arm64,
   each drew a preview with the default image, and so did GitHub's runner (heavy suites, run 51562190922). About 15 s
   after the first deploy on x86-64, the image's pull included; one to three minutes on arm64, which is emulated there.

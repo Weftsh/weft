@@ -309,6 +309,9 @@ while True:
             assert not select.select([3], [], [], 0)[0] and loaded, "drawn before it had loaded"
             first = asked.count(method) == 1
             assert first or page != "stays", "asked once is enough"
+            if page == "never":
+                say({"method": "Page.loadEventFired", "params": {"timestamp": 2.0}, "sessionId": "S1"})
+                continue
             if page == "moves" and first:
                 url = "http://x--shop.preview.test/next"
                 say({"method": "Page.loadEventFired", "params": {"timestamp": 2.0}, "sessionId": "S1"})
@@ -364,6 +367,24 @@ fn answers_a_page_that_opens_a_dialog() {
 #[test]
 fn cuts_no_picture_that_takes_long_to_read() {
     draws("large", "http://x--shop.preview.test/?weft-smoke=1.a");
+}
+
+/// The limit is the runner's alone: a script that gives up by its own clock ends as a failed Chrome, whose last line of
+/// log then stands on the pull request for why there is no picture. Bash takes `SECONDS`, its clock, from outside.
+#[test]
+fn leaves_it_to_the_runner_to_say_that_time_is_up() {
+    let folder = TempDir::new("agent-screenshot-never");
+    let program = folder.path().join("chrome.py");
+    std::fs::write(&program, format!("page = 'never'\n{DEVTOOLS}")).unwrap();
+    let mut bash = std::process::Command::new("bash");
+    bash.env("SECONDS", (SHOT_LIMIT.as_secs() - 1).to_string()).args(["-c", DRAW, "chrome"]);
+    bash.arg(folder.path().join(SHOT)).arg("python3").arg(&program).arg("http://x--shop.preview.test/");
+    let mut run = bash.spawn().unwrap();
+    std::thread::sleep(Duration::from_secs(4));
+    let ended = run.try_wait().unwrap();
+    let _ = run.kill();
+    run.wait().unwrap();
+    assert!(ended.is_none(), "it gave up by itself, past the runner's limit: {ended:?}");
 }
 
 #[test]

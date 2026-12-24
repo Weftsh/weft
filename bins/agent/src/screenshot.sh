@@ -8,6 +8,9 @@ coproc CHROME { exec "$@" 3<&0 4>&1 0</dev/null 1>&2; }
 # A subshell has no coprocess of its own to read, so its ends are kept under numbers.
 exec 5<&"${CHROME[0]}" 6>&"${CHROME[1]}"
 ask() { printf "%s\0" "$1" >&6; }
+# The runner alone says that time is up (`SHOT_LIMIT`), and stops this then: ending here first, for any other reason than
+# Chrome being gone, would tell its last line of log for why there is no picture.
+ever=$((SECONDS + 86400))
 part=
 hear() { # <until, by SECONDS> <words>...: the first message that holds any of them, left in `heard`
   local until=$1 words
@@ -32,15 +35,15 @@ hear() { # <until, by SECONDS> <words>...: the first message that holds any of t
 in_page() { ask "{\"id\":$1,\"sessionId\":\"$session\",\"method\":\"$2\",\"params\":{$3}}"; }
 
 ask "{\"id\":1,\"method\":\"Target.createTarget\",\"params\":{\"url\":\"about:blank\",\"width\":1280,\"height\":800}}"
-hear 60 "\"id\":1," || exit 1
+hear "$ever" "\"id\":1,"
 target=${heard#*\"targetId\":\"}
 ask "{\"id\":2,\"method\":\"Target.attachToTarget\",\"params\":{\"targetId\":\"${target%%\"*}\",\"flatten\":true}}"
-hear 60 "\"id\":2," || exit 1
+hear "$ever" "\"id\":2,"
 session=${heard#*\"sessionId\":\"} session=${session%%\"*}
 # Each is answered before the next is asked: a page opened before its events are on loads unheard, and the empty page
 # it takes the place of may still say that it has loaded.
 in_page 3 Page.enable
-hear 60 "\"id\":3," || exit 1
+hear "$ever" "\"id\":3,"
 in_page 4 Page.navigate "\"url\":\"$url\""
 # A page that has not loaded in ten seconds is drawn as far as it got.
 until=$((SECONDS + 10))
@@ -49,7 +52,6 @@ hear "$until" "\"id\":4," && hear "$until" "\"Page.loadEventFired\""
 # again once that one has loaded, or after five seconds. Whichever answer comes first is the picture.
 id=5 drawn="\"result\":{\"data\":\""
 until [[ $heard == *"$drawn"* ]]; do
-  [ "$SECONDS" -lt 60 ] || exit 1
   [ "$id" -eq 5 ] || sleep 0.2
   in_page "$id" Page.captureScreenshot "\"format\":\"png\""
   hear $((SECONDS + 5)) "$drawn" "\"id\":$id,\"error\"" "\"Page.loadEventFired\""

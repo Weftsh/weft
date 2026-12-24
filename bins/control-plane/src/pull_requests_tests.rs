@@ -41,6 +41,8 @@ async fn the_operators_token_does_nothing_for_a_team_that_only_names_the_reposit
 
 /// GitHub, slow to take the first comment it is asked to write.
 struct SlowOnce {
+    /// The first is written, and its answer lost on the way.
+    unanswered: bool,
     pulls: Arc<FakePullRequests>,
     /// How many comments it was asked to write, and how many it has written.
     asked: Arc<AtomicUsize>,
@@ -60,11 +62,15 @@ impl PullRequests for SlowOnce {
         number: u64,
         comment: &KeptComment,
     ) -> Result<(), PullRequestError> {
-        if self.asked.fetch_add(1, Ordering::SeqCst) == 0 {
+        let first = self.asked.fetch_add(1, Ordering::SeqCst) == 0;
+        if first {
             self.first.acquire().await.unwrap().forget();
         }
         self.pulls.upsert_comment(repo, number, comment).await?;
         self.written.fetch_add(1, Ordering::SeqCst);
+        if first && self.unanswered {
+            return Err(PullRequestError::Unavailable("no answer in 15 s".to_owned()));
+        }
         Ok(())
     }
 
@@ -88,11 +94,22 @@ async fn comes(so: impl Fn() -> bool) -> bool {
 /// to write the comment for the first than for the second.
 #[tokio::test]
 async fn a_comment_overtaken_by_the_next_report_still_ends_with_the_picture() {
+    ends_with_the_picture(false).await;
+}
+
+/// A write that was not answered may have been carried out all the same, with the older words.
+#[tokio::test]
+async fn a_comment_overtaken_by_a_write_without_an_answer_still_ends_with_the_picture() {
+    ends_with_the_picture(true).await;
+}
+
+async fn ends_with_the_picture(unanswered: bool) {
     let repo = RepoRef::parse("acme/shop").unwrap();
     let pulls = Arc::new(FakePullRequests::default());
     pulls.open(&repo, 7, "feature/login");
     let (asked, written, first) = (Arc::default(), Arc::default(), Arc::new(Semaphore::new(0)));
     let state = state().with_pull_requests(SlowOnce {
+        unanswered,
         pulls: Arc::clone(&pulls),
         asked: Arc::clone(&asked),
         written: Arc::clone(&written),
