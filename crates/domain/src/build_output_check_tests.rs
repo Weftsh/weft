@@ -213,6 +213,7 @@ fn a_pattern_that_calls_itself_or_asks_a_condition_is_left_out_and_named() {
     assert_eq!(skipped.len(), 2, "{skipped:?}");
     assert!(skipped[0].contains("(it uses a subroutine call, which JavaScript's"), "{skipped:?}");
     assert!(skipped[1].contains("(it uses a conditional, which JavaScript's"), "{skipped:?}");
+    // ast-grep-ignore: test-reads-the-clock-in-a-pure-layer — a wall clock holds this until #960
     let started = std::time::Instant::now();
     for path in ["/", "/Psourcespi", "/sourcespisourcespi", "/%2e%2e/etc"] {
         assert_eq!(walk(&routes, path, &[("x-a", "ab")]).outcome, function("page"), "{path}");

@@ -5,6 +5,10 @@ use crate::custom_domain::is_hostname;
 
 #[path = "log_line_encoded_tests.rs"]
 mod encoded;
+// Linux alone says what processor time a thread has had.
+#[cfg(target_os = "linux")]
+#[path = "log_line_work_tests.rs"]
+mod work;
 
 /// Hexadecimal as long as a session's or a signature's, made up.
 const HEX: &str = "00112233445566778899aabbccddeeff";
@@ -251,55 +255,6 @@ fn a_text_with_a_quote_on_each_of_its_lines_is_cleaned_in_one_go() {
     // Looked for from each quote on, the mark that ends it would take minutes here.
     let lines = " 'a\n".repeat(200_000);
     assert_eq!(message(&lines).chars().count(), MOST_CHARS);
-}
-
-#[test]
-fn a_long_line_is_cleaned_in_time_that_grows_with_its_length() {
-    // Each mark a rule looks for and each word it reads, over and over. A rule that reads on to the end of the line, or to
-    // the next space, before it knows that it has to takes minutes over some of them. Side by side and not waited for, so
-    // that such a rule fails in seconds, with every line it is slow on.
-    let mut left = vec![
-        "\"a\" ",
-        "a=a&",
-        "'",
-        "`",
-        "\"",
-        "\\\"",
-        "bearer ",
-        "bearer/",
-        "aaaaaa:",
-        "weft_a=",
-        "a@",
-        "a%40",
-        "1.",
-        "a:",
-        "://",
-        "%22",
-        "%22a%22 ",
-        "a%27 ",
-        "%20",
-        "bearer%20",
-        "%3D",
-        "weft_a%3D",
-        "aaaaaa%3A",
-        "00112233445566778899aabbccddeeff'",
-    ];
-    let (done, cleaned) = std::sync::mpsc::channel();
-    for piece in left.clone() {
-        let done = done.clone();
-        std::thread::spawn(move || {
-            message(&piece.repeat(400_000 / piece.len()));
-            done.send(piece)
-        });
-    }
-    let end = std::time::Instant::now() + std::time::Duration::from_secs(20);
-    while !left.is_empty() {
-        let rest = end.saturating_duration_since(std::time::Instant::now());
-        let Ok(piece) = cleaned.recv_timeout(rest) else {
-            panic!("400 KB on one line, not cleaned: {left:?}")
-        };
-        left.retain(|other| *other != piece);
-    }
 }
 
 /// Text made of what the rules look at, so that they meet: any text rarely has two of them side by side.
