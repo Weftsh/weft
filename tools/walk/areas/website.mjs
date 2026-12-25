@@ -35,6 +35,10 @@ await step("every page answers, and what programs read is there", async () => {
   const referral = await ask(`${AT}/r/abc123`);
   equal([referral.status, referral.headers.location], [302, "/?ref=abc123"], "a referral link");
 });
+await step("the privacy page says what PostHog is told of a team, and what was sent before", async () => {
+  const said = (await ask(`${AT}/privacy`, { short })).text;
+  for (const line of ["under an ID that does not say who the team is", "They name your team by that same ID", "What we sent up to 25 December 2026"]) includes(said, line);
+});
 await step("every page looks right at 1280 and 375: no console error, no failed request, nothing scrolling sideways", async () => {
   const looks = [[1280, 900], [375, 800]].map(async ([width, height]) =>
     lookAtEach(await person({ width, height }), PAGES.map((at) => [at, `${AT}${at}`]), {
@@ -74,6 +78,25 @@ await step("the tools work in the browser: savings, a vercel.json, a server's si
   await see("#df-dockerfile", "FROM node:");
   await page.goto(`${AT}/tools/badge`);
   await page.locator('img[alt="Deployed with Weft"]').first().waitFor();
+  equal(own(page), [], "errors in the browser");
+  await page.context().close();
+});
+await step("the cron page reads a schedule as a deploy does, and refuses one in a deploy's words", async () => {
+  const page = await person();
+  await page.goto(`${AT}/tools/cron-healthcheck`);
+  await settled(page);
+  for (const [schedule, held, taken] of [
+    ["53/1 * * * *", "53", true],
+    ["0 9 * * MON-FRI", "MON is not a number", false],
+    ["*/4294967296 * * * *", "4294967296 is too large", false],
+    ["daily", "it has 1 field, and a schedule has five", false],
+  ]) {
+    await page.locator("#cron-expression").fill(schedule);
+    const said = (await page.locator("#cron-words").innerText()).trim();
+    write(`${schedule}: ${said}`);
+    includes(said, held, schedule);
+    equal(await page.locator("#cron-file-part").isVisible(), taken, `a platform.json for ${schedule}`);
+  }
   equal(own(page), [], "errors in the browser");
   await page.context().close();
 });

@@ -71,6 +71,12 @@ operation get an event without anyone remembering, and what does a self-hosted c
   - For them PostHog keeps its id in memory alone, what an earlier visit left is removed before it starts, and a link to
     sign-in carries only the UTM parameters of the page's own address and the referral code, whose cookie works for
     everyone as before (decision 0198).
+  - Experiments run among joined visits only (added 2026-12-25, issue 1176). An unjoined visitor is somebody new to
+    PostHog on every page: they could see other words from one page to the next, and each page would count one more
+    person who can never sign in as that person. They see the words the site was built with, and no flag is read.
+    PostHog's script asks for none either (added 2026-12-25, issue 1202): it puts every flag it was told of on each event
+    after, so they would count in a variant they never saw. Whatever else in PostHog rides on flags, such as survey
+    targeting, is therefore off for them too.
 - **Behind a port** (`Analytics`), with a recording fake and a PostHog adapter (`weft-adapter-posthog`, one
   `POST /batch/` per batch with the project's key, which is public by design). Sending is on the side: a
   failure is logged and changes nothing a request does.

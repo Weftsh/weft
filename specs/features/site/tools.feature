@@ -303,6 +303,8 @@ Feature: weft.sh tools: what each works out, for a person on its page and for an
     And the check asks "https://shop.example.com/health" for 200 within 5 seconds
     And every visible button uses Weft's button styles, not the browser default
     And the page fits without scrolling sideways
+    When they write the schedule "*/4294967296 * * * *" there
+    Then the schedule is refused, naming "4294967296"
     When they write the schedule "0 0 * * MON" there
     Then the schedule is refused, naming "MON"
     When they open the same schedule on a phone

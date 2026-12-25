@@ -105,6 +105,29 @@ fn hygiene() -> HygieneReport {
     HygieneReport { server: "srv_a".into(), hygiene }
 }
 
+fn weft_lines() -> weft_lines::WeftLines {
+    let field = |value| weft_lines::WeftField { name: "error".into(), value };
+    let line = weft_lines::WeftLine {
+        at: 1,
+        level: "warn".into(),
+        module: "weft_agent".into(),
+        message: "no".into(),
+        fields: vec![
+            field(weft_lines::WeftValue::Text("no".into())),
+            field(weft_lines::WeftValue::Whole(1)),
+            field(weft_lines::WeftValue::Fraction(0.5)),
+            field(weft_lines::WeftValue::Flag(true)),
+        ]
+        .into(),
+    };
+    weft_lines::WeftLines {
+        server: "srv_a".into(),
+        program: weft_lines::LinesOf::Agent,
+        release: "1.4.0".into(),
+        lines: vec![line].into(),
+    }
+}
+
 /// A host in each state, each with all that state says.
 fn certificates() -> ServerTls {
     let host = |host: &str, state: &str| SaidTls {
@@ -188,6 +211,7 @@ fn bodies() -> Vec<Body> {
             &DiskReport { server: "srv_a".into(), apps: Batch::split([wrote]).remove(0) },
         ),
         body(HYGIENE_ROUTE, &hygiene()),
+        body(weft_lines::WEFT_LINES_ROUTE, &weft_lines()),
         body(gone_builds::GONE_BUILDS_ROUTE, &held),
         body(
             app_states::APPS_ROUTE,

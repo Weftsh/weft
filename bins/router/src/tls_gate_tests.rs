@@ -355,7 +355,8 @@ impl super::HostDns for Silent {
     }
 }
 
-#[tokio::test]
+/// On the clock of the test, which moves on only while nothing else runs: a busy machine uses up none of the second.
+#[tokio::test(start_paused = true)]
 async fn a_name_whose_lookup_never_ends_does_not_hold_up_the_others() {
     let dir = TempDir::new("router-silent-dns");
     let authority = SwitchableCa::new(true);

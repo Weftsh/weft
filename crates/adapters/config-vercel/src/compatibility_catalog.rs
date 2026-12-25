@@ -129,8 +129,8 @@ pub(super) fn walk_images(catalog: &Catalog, value: &Value, supported: &mut Note
                 let Some(pattern) = pattern.as_object() else { continue };
                 for key in pattern.keys() {
                     if !catalog.nested_images_remote_fields.contains(key) {
-                        let at = format!("images.remotePatterns[{i}].");
-                        unsupported.add(&[&at, key], "not supported by Weft; ignored", None);
+                        let nth = format!("remotePatterns[{i}].");
+                        unsupported.add(&["images.", &nth, key], "not supported by Weft; ignored", None);
                     }
                 }
             }

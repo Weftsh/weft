@@ -39,6 +39,10 @@ impl StorageStore for MemoryStorage {
     async fn disconnect(&self, team: &TeamId) -> Result<bool, StorageStoreError> {
         Ok(lock(&self.connections).remove(team).is_some())
     }
+
+    async fn connected(&self) -> Result<Vec<TeamId>, StorageStoreError> {
+        Ok(lock(&self.connections).keys().cloned().collect())
+    }
 }
 
 /// Buckets by name, each with the one access key and secret that open it. Opening a bucket it does not have,

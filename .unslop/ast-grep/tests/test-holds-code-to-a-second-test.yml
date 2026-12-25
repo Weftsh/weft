@@ -1,0 +1,117 @@
+id: test-holds-code-to-a-second
+valid:
+  # What `asks_eight_at_a_time_and_nobody_once_the_time_is_up` has in its place: the router answers nobody until eight wait.
+  - |
+    fn asks_eight_at_a_time_and_nobody_once_the_time_is_up() {
+        let limit = || (turns.fetch_add(1, Ordering::SeqCst) < AT_ONCE).then_some(Duration::from_secs(10));
+        let seen = agent.ask(&apps, &limit);
+        assert!(seen.iter().all(|(_, saw, _)| *saw == Saw::Answers), "asked at once");
+    }
+  # What `a_pattern_that_calls_itself_or_asks_a_condition_is_left_out_and_named` has: processor time.
+  - 'fn f() { assert!(hundredths < 98, "{hundredths} hundredths of a second of work"); }'
+  - 'fn f() { assert!(started.elapsed() < Duration::from_secs(10), "never happened"); }'
+  - 'fn f() { assert!(started.elapsed() < Duration::from_millis(5_000), "never happened"); }'
+  # A slow machine cannot break it.
+  - 'fn f() { assert!(started.elapsed() >= Duration::from_millis(500), "{:?}", started.elapsed()); }'
+  # It looks again until the time is up, and what it saw is held after.
+  - 'fn f() { while started.elapsed() < Duration::from_millis(400) { seen.push(look()); } }'
+  # The clock is the test's own.
+  - |
+    #[tokio::test(start_paused = true)]
+    async fn gives_up_after_its_limit() {
+        let started = Instant::now();
+        assert!(ask().await.is_err());
+        assert!(started.elapsed() < Duration::from_millis(600), "{:?}", started.elapsed());
+    }
+  - |
+    #[tokio::test(start_paused = true)]
+    // On Linux alone.
+    #[cfg(target_os = "linux")]
+    async fn gives_up_after_its_limit() {
+        for ask in asks() {
+            assert!(started.elapsed() < Duration::from_millis(600));
+        }
+    }
+  # How long is written as a number of its own: a net of ten seconds, and a time a slow machine cannot break.
+  - 'fn f() { assert!(started.elapsed().as_millis() < 10_000, "never happened"); }'
+  - 'fn f() { assert!(started.elapsed().as_secs() < 10); }'
+  - 'fn f() { assert!(started.elapsed().as_secs_f64() < 1.5); }'
+  - 'fn f() { assert!(started.elapsed().as_millis() >= 500); }'
+  - 'fn f() { assert!(500 <= started.elapsed().as_millis()); }'
+  - 'fn f() { assert!(Duration::from_millis(500) <= started.elapsed()); }'
+  - 'fn f() { assert!(Duration::from_secs(10) > started.elapsed()); }'
+  - 'fn f() { assert!(Duration::from_secs(1) > LEAST && waited); }'
+  # A wait that is to end has a net of a minute.
+  - 'async fn f() { tokio::time::timeout(Duration::from_secs(60), pass).await.expect("the pass never ended"); }'
+  # A wait that is to run out: a slow machine only makes it longer.
+  - 'async fn f() { assert!(tokio::time::timeout(Duration::from_millis(50), none.first_ended()).await.is_err()); }'
+  - 'async fn f() { timeout(Duration::from_millis(50), store.list("")).await.unwrap_err(); }'
+  - 'fn f() { let early = answer.recv_timeout(Duration::from_millis(200)); }'
+  # The short limit is another call's.
+  - 'async fn f() { timeout(Duration::from_secs(10), ask(&url, Duration::from_millis(200))).await.expect("no end"); }'
+  # `a_name_whose_lookup_never_ends_does_not_hold_up_the_others` as it is: the clock is the test's own.
+  - |
+    #[tokio::test(start_paused = true)]
+    async fn a_name_whose_lookup_never_ends_does_not_hold_up_the_others() {
+        tokio::time::timeout(Duration::from_secs(1), pass).await.expect("the pass never ended");
+    }
+invalid:
+  # `asks_eight_at_a_time_and_nobody_once_the_time_is_up` as it was.
+  - |
+    fn asks_eight_at_a_time_and_nobody_once_the_time_is_up() {
+        let started = Instant::now();
+        let seen = agent.ask(&apps, &limit);
+        assert!(started.elapsed() < Duration::from_millis(300) * 3, "at once: {:?}", started.elapsed());
+    }
+  # `a_pattern_that_calls_itself_or_asks_a_condition_is_left_out_and_named` as it was.
+  - |
+    fn a_pattern_that_calls_itself_or_asks_a_condition_is_left_out_and_named() {
+        assert!(started.elapsed() < std::time::Duration::from_secs(1), "{:?}", started.elapsed());
+    }
+  # `collect_is_file_only_and_finishes_immediately` as it was.
+  - |
+    fn collect_is_file_only_and_finishes_immediately() {
+        let started = std::time::Instant::now();
+        let _ = collect(dir.path(), &[], Timestamp::from_millis(1));
+        assert!(
+            started.elapsed() < std::time::Duration::from_millis(200),
+            "file-only collect must not stall house-keeping"
+        );
+    }
+  # `a_request_past_its_limit_counts_as_unanswered` as it was: how long it took has a name.
+  - 'fn f() { assert!(answers[0].took < Duration::from_secs(1)); }'
+  - 'fn f() { assert!(started.elapsed() <= Duration::from_millis(1_000)); }'
+  - 'fn f() { assert!(started.elapsed() < Duration::from_micros(900)); }'
+  - 'fn f() { assert!(started.elapsed() < Duration::from_secs_f64(0.5)); }'
+  - 'fn f() { debug_assert!(answered && started.elapsed() < Duration::from_millis(50)); }'
+  # As a number of its own, and the other way round (the review of #1208).
+  - 'fn f() { assert!(started.elapsed().as_millis() < 200); }'
+  - 'fn f() { assert!(started.elapsed().as_millis() <= 1_000, "at once"); }'
+  - 'fn f() { assert!(started.elapsed().as_millis() < 200_u128); }'
+  - 'fn f() { assert!(started.elapsed().as_micros() < 900_000); }'
+  - 'fn f() { assert!(started.elapsed().as_nanos() < 1_000_000_000); }'
+  - 'fn f() { assert!(started.elapsed().as_secs() < 1); }'
+  - 'fn f() { assert!(started.elapsed().as_secs_f64() < 0.5); }'
+  - 'fn f() { assert!(waited.as_secs_f32() <= 1.0); }'
+  - 'fn f() { assert!(Duration::from_millis(200) > started.elapsed()); }'
+  - 'fn f() { assert!(std::time::Duration::from_secs(1) >= answers[0].took, "at once"); }'
+  - 'fn f() { assert!(200 > started.elapsed().as_millis()); }'
+  # `a_name_whose_lookup_never_ends_does_not_hold_up_the_others` as it was: a wait that is to end.
+  - |
+    #[tokio::test]
+    async fn a_name_whose_lookup_never_ends_does_not_hold_up_the_others() {
+        tokio::time::timeout(Duration::from_secs(1), pass).await.expect("the pass never ended");
+    }
+  - 'async fn f() { let said = timeout(Duration::from_millis(500), answers.recv()).await.unwrap().unwrap(); }'
+  - 'fn f() { let said = answer.recv_timeout(std::time::Duration::from_millis(200)).unwrap(); }'
+  - 'async fn f() { assert!(tokio::time::timeout(Duration::from_millis(200), pass).await.is_ok()); }'
+  - 'fn f() { assert!(answer.recv_timeout(Duration::from_secs(1)).is_ok(), "at once"); }'
+  # The clock another test holds is not this one's.
+  - |
+    #[tokio::test(start_paused = true)]
+    async fn gives_up_after_its_limit() {}
+
+    #[tokio::test]
+    async fn answers_soon() {
+        assert!(started.elapsed() < Duration::from_millis(600));
+    }

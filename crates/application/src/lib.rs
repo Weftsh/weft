@@ -20,6 +20,7 @@ pub mod billing;
 pub mod billing_pass;
 pub mod billing_stripe;
 pub mod blobs;
+pub mod bucket_clearing;
 mod build_cache;
 mod build_commands;
 mod build_env;

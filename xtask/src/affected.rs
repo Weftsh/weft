@@ -99,9 +99,12 @@ const READ_BY: [(&str, &str); 13] = [
 ];
 
 /// Files only a crate's own tests read: that crate is tested, and nothing that depends on it.
-const READ_BY_TESTS: [(&str, &str); 19] = [
+const READ_BY_TESTS: [(&str, &str); 20] = [
     // Its lines on what a browser's session is given and refused are held to the contract's lists.
     ("docs/decisions/0042-the-dashboard.md", "weft-contracts"),
+    // The domain's cron parser, written again for weft.sh: the site's test holds it to `cron_answers.json`, and the
+    // domain's says whether that file is still the domain's word.
+    ("web/site/src/tools/cron-healthcheck/cron.ts", "weft-domain"),
     // `weft install`'s tests hold the script to what a release publishes, and to the heavy suites that try it.
     (".github/workflows/release.yml", "weft-cli"),
     (".github/workflows/heavy.yml", "weft-cli"),

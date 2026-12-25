@@ -51,6 +51,15 @@ pub async fn disconnecting_forgets_the_bucket_and_says_so(store: &impl StorageSt
     assert_eq!(store.connection(&team("team_a")).await.unwrap(), None);
 }
 
+pub async fn names_every_team_that_has_a_bucket(store: &impl StorageStore) {
+    assert_eq!(store.connected().await.unwrap(), []);
+    for of in ["team_b", "team_a", "team_c"] {
+        store.connect(connection(of, "acme-weft", None)).await.unwrap();
+    }
+    store.disconnect(&team("team_c")).await.unwrap();
+    assert_eq!(store.connected().await.unwrap(), [team("team_a"), team("team_b")]);
+}
+
 #[macro_export]
 macro_rules! storage_store_contract {
     (async $make:expr, $run:path) => {
@@ -59,7 +68,8 @@ macro_rules! storage_store_contract {
             use super::*;
             $crate::__contract_cases!(storage_store; async $make, $run;
                 keeps_a_teams_bucket_as_it_was_given, connecting_again_replaces_the_teams_bucket,
-                never_reads_or_removes_another_teams_bucket, disconnecting_forgets_the_bucket_and_says_so);
+                never_reads_or_removes_another_teams_bucket, disconnecting_forgets_the_bucket_and_says_so,
+                names_every_team_that_has_a_bucket);
         }
     };
     ($make:expr) => {
@@ -68,7 +78,8 @@ macro_rules! storage_store_contract {
             use super::*;
             $crate::__contract_cases!(storage_store; sync $make;
                 keeps_a_teams_bucket_as_it_was_given, connecting_again_replaces_the_teams_bucket,
-                never_reads_or_removes_another_teams_bucket, disconnecting_forgets_the_bucket_and_says_so);
+                never_reads_or_removes_another_teams_bucket, disconnecting_forgets_the_bucket_and_says_so,
+                names_every_team_that_has_a_bucket);
         }
     };
 }

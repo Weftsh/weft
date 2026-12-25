@@ -1,0 +1,23 @@
+id: hygiene-starts-a-program
+language: Rust
+severity: error
+message: Server hygiene starts a program, and the agent's house-keeping waits for as long as that takes
+note: |
+  Server hygiene is gathered within house-keeping, so it reads files and starts nothing (decision 0212): `systemctl` or
+  `apt` asked there holds up all the rest of it. Read the file the program itself would read, through
+  `crate::host_files`. A test held this by a limit of 200 ms, which a busy machine uses up with the code right (#1182).
+files:
+  - bins/agent/src/hygiene_collect.rs
+  - bins/agent/src/host_files.rs
+rule:
+  any:
+    # `std::process`, `tokio::process` and `rustix::process`, by whichever name they are reached.
+    - kind: identifier
+      regex: ^process$
+    - kind: identifier
+      regex: ^(Command|CommandRunner|CommandSpec)$
+    - kind: type_identifier
+      regex: ^(Command|CommandRunner|CommandSpec)$
+    # Its helpers start and wait for a program.
+    - kind: identifier
+      regex: ^weft_os$

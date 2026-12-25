@@ -93,7 +93,8 @@ security product (EDR, intrusion detection, or 0-day protection)?
   `52weft-upgrades`, `/etc/weft/firewall.nft`) beside conflicting provider defaults and asserts locked-down
   posture. Others spoil one file at a time of an Ubuntu server on which every check is well: a drop-in nobody can read,
   lists gone old, a masked timer, a package removed with its config left behind.
-- The Rust rule pack refuses a read in the collector that goes around `host_files` (`hygiene-read-around`), and a call
+- The Rust rule pack refuses a read in the collector that goes around `host_files` (`hygiene-read-around`), a program
+  started in either (`hygiene-starts-a-program`), and a call
   to the control plane made with the lock a job is worked on under held (`call-under-job-lock`): the report was once
   sent so, and a job claimed meanwhile lost its lease.
 - `cargo xtask check` names every text field an agent can fill, through the types inside its calls, that nothing holds to

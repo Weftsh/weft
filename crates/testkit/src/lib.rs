@@ -15,6 +15,7 @@ pub mod billing_events;
 pub mod billing_provider;
 pub mod billing_store;
 pub mod blob_store;
+pub mod bucket_passes;
 pub mod build_cache;
 pub mod bypass_store;
 pub mod certificate_authority;

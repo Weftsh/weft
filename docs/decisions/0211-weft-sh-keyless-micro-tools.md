@@ -16,7 +16,9 @@ agents, and what may a keyless domain tool never do?
 - **Source tagging.** Callers send `X-Weft-Tool-Source: web-widget` from site widgets, or omit it (default
   `agent-api`). Every 200 body echoes `source`. PostHog events (`weft_tool_*`) carry `source`, a truncated
   `user_agent`, and only non-sensitive properties (counts, grades, droplet slug — never domains, Dockerfile text,
-  or PII).
+  or PII). Of a `vercel.json`'s unsupported keys only the settings' names go: a `functions` pattern is a `*`, and a name
+  not spelled as Vercel spells a setting (letters alone, the first small) is left out, since it may be a file or a
+  domain. The answer to the visitor names each key in full.
 - **Discovery.** `/llms.txt` documents every keyless route, request schema, and response shape. xtask holds those
   paths equal to `bins/control-plane/src/http/tools/mod.rs` and the Caddyfile. No handlers under `web/site/api/`.
 - **Domain check is advice only.** `POST /api/tools/domain-check` parses the name with the domain layer and returns
