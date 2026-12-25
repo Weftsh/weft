@@ -12,7 +12,7 @@ use weft_domain::{
     Timestamp, capacities, place,
 };
 
-use crate::placing::{Figures, app_of, memory_there};
+use crate::placing::{app_of, memory_there};
 use crate::whereabouts::Whereabouts;
 
 /// What waits for a server: the builds of apps placed nowhere yet, and the apps failed servers hold for want of a
@@ -129,10 +129,10 @@ fn left_over_mb(waiting: Waiting<'_>, placements: &[Placement], mut room: Vec<Se
         let stays = server_of(&app).is_none_or(|server| server == &placed.server);
         stays.then_some((app, placed.memory_mb, None))
     });
-    let figures = Figures::of(waiting.projects);
+    let figures_of = |id: &ProjectId| waiting.projects.iter().find(|p| &p.id == id).map(|p| p.memory);
     let new = waiting.jobs.iter().map(app_of).filter(|app| server_of(app).is_none());
     let new = new.map(|app| {
-        let need = figures.need(&app);
+        let need = Need::by_figures(app.1, &figures_of(&app.0).unwrap_or_default());
         (app, need.memory_mb, Some(need))
     });
     let mut counted = BTreeSet::new();
