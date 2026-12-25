@@ -34,13 +34,30 @@ struct Ran {
     outputs: String,
 }
 
+/// A new folder for one run of a step of the job `of`: numbered, as `cargo test` runs every test in one process.
+fn folder(name: &str, of: &str) -> std::path::PathBuf {
+    static FOLDERS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let at = FOLDERS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let dir = std::env::temp_dir().join(format!("xtask-mac-{}-{at}-{of}-{name}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+#[test]
+fn two_runs_of_the_same_step_and_case_never_share_a_folder() {
+    let (one, other) = (folder("twice", "pack"), folder("twice", "pack"));
+    assert_ne!(one, other, "under `cargo test` one would remove it while the other reads it");
+    for dir in [one, other] {
+        std::fs::remove_dir(dir).unwrap();
+    }
+}
+
 /// Runs the step of the job `of` that asks GitHub, which answers `answer`, or nothing at all.
 fn run(name: &str, of: &str, answer: Option<&str>, env: &[(&str, &str)]) -> Ran {
     let jobs = jobs(RELEASE);
     let asks = |run: &&str| run.contains("gh api");
     let step = job(&jobs, of).steps.iter().filter_map(|step| step.run.as_deref()).find(asks).unwrap();
-    let dir = std::env::temp_dir().join(format!("xtask-mac-{}-{name}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = folder(name, of);
     std::fs::write(dir.join("gh"), GH).unwrap();
     std::fs::set_permissions(dir.join("gh"), std::fs::Permissions::from_mode(0o755)).unwrap();
     std::fs::write(dir.join("written"), r#"{"html_url": "https://github.com/Weftsh/weft/issues/9"}"#)

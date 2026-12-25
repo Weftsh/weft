@@ -194,15 +194,17 @@ mod tests {
     use super::*;
 
     fn scan(files: &[(&str, &str)]) -> Vec<String> {
-        let root =
-            std::env::temp_dir().join(format!("weft-web-rules-{}-{}", std::process::id(), files.len()));
+        static ROOTS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let at = ROOTS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let root = std::env::temp_dir().join(format!("weft-web-rules-{}-{at}", std::process::id()));
         for (path, text) in files {
             let path = root.join(path);
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(path, text).unwrap();
         }
-        let names: Vec<String> = files.iter().map(|(path, _)| (*path).to_owned()).collect();
-        pages(&root, &names)
+        let found = pages(&root, &files.iter().map(|(path, _)| (*path).to_owned()).collect::<Vec<_>>());
+        std::fs::remove_dir_all(root).unwrap();
+        found
     }
 
     #[test]
