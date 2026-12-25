@@ -1,5 +1,6 @@
-// What /privacy says, the text Lundin agreed to in #559: a change to it is theirs to agree to, and changes `updated`.
-// `cargo xtask check` holds the numbers to the code's (xtask/src/privacy_page.rs), row by row as they are written here.
+// What /privacy says, the text Lundin agreed to in #559 and #1095: a change to it is theirs to agree to, and changes `updated`.
+// `cargo xtask check` holds the numbers, row by row as they are written here, and what a team is sent to PostHog as to
+// the code's (xtask/src/privacy_page.rs).
 
 export const PRIVACY_PAGE = {
   path: "/privacy",
@@ -51,7 +52,7 @@ export const PRIVACY = {
           text: "If you sign in, we join your earlier visits to weft.sh with your team, so we know which posts and pages bring people to Weft. We remember where you first came from for 90 days. We do not do this for visitors from the EU, the EEA, the UK or Switzerland.",
         },
         {
-          text: "What you type into our free tools is never sent to PostHog. If you follow somebody's referral link, a cookie remembers their code for 90 days.",
+          text: "What you type into our free tools is not sent to PostHog, except the numbers and choices you enter and, from the vercel.json check, the names of settings Weft does not support. No domain and no file is sent. If you follow somebody's referral link, a cookie remembers their code for 90 days.",
         },
       ],
     },
@@ -80,10 +81,10 @@ export const PRIVACY = {
           ],
         },
         {
-          text: "We also send PostHog the actions a team takes in Weft, under a team ID. Feedback you send from the dashboard goes to PostHog too.",
+          text: "We also send PostHog the actions a team takes in Weft, under an ID that does not say who the team is. Feedback you send from the dashboard goes to PostHog too.",
         },
         {
-          text: "We also send PostHog the log lines of our own service, to find faults. They can name your team and project. We clean keys, addresses and quoted text out of them first.",
+          text: "We also send PostHog the log lines of our own service, to find faults. They name your team by that same ID and can hold a project's ID. An error's words in them can still name a project or a GitHub repository. We clean keys, addresses and quoted text out of them first. What we sent up to 25 December 2026 can hold a GitHub username, a project's name or a domain, until PostHog drops it: log lines after 14 days, the rest after 12 months.",
         },
       ],
     },
