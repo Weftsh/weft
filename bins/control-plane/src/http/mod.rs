@@ -227,6 +227,8 @@ mod build_log_tests;
 #[cfg(test)]
 mod callers_tests;
 #[cfg(test)]
+mod claim_lines_tests;
+#[cfg(test)]
 mod clouds_tests;
 #[cfg(test)]
 mod database_trips_tests;

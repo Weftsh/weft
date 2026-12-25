@@ -1,16 +1,20 @@
 //! What a server's claim costs, now that a build is handed out with what is set aside for its app (decision 0257):
-//! three reads for a build handed out, and none for a claim with nothing to do, which comes every few seconds.
+//! three reads for a build handed out, and none for a claim with nothing to do, which comes every few seconds. And what
+//! asking whether the server sends Weft's own lines costs: one read, where the control plane sends its own, or none.
 
 use axum::Router;
 use axum::http::{Method, header};
 use serde_json::{Value, json};
+use weft_domain::{ServerId, TeamId};
+use weft_ports::ServerStore as _;
 
 use super::super::session_tests::send;
 use super::super::tests::{AGENT_TOKEN, TOKEN};
 use super::MOST_CALLS;
-use super::relay::{Counted, Relay, Trip, new_database};
+use super::relay::{Counted, Relay, Trip, new_database, run};
 use super::teams::plane;
 use crate::http::router;
+use crate::server_lines::ServerLines;
 
 async fn ask(app: &Router, path: &str, body: Value) -> Value {
     let token = if path.starts_with("/v1/agent/") { AGENT_TOKEN } else { TOKEN };
@@ -58,4 +62,47 @@ async fn a_claim_reads_what_is_set_aside_only_as_it_hands_a_build_out() {
         return;
     }
     panic!("still prepares a statement after {MOST_CALLS} times");
+}
+
+/// The reads of the switch that says whether Weft's own lines may be taken from a server, among `made`.
+fn of_the_switch(made: &Counted) -> usize {
+    made.trips.iter().filter(|trip| matches!(trip, Trip::Ran(words) if words.contains("sends_lines"))).count()
+}
+
+#[tokio::test]
+async fn a_claim_asks_once_whether_its_server_sends_lines_and_only_where_the_control_plane_sends_its_own() {
+    let relay = Relay::to(&new_database("claim_lines").await).await;
+    let off = plane(&relay.url).await;
+    let on = off.clone().with_server_lines(ServerLines::taken_from(tracing::Level::WARN).0);
+    let mut made = Vec::new();
+    for app in [router(off), router(on)] {
+        for hello in [json!({"server": "srv_1"}), json!({"server": "srv_1", "routes_unread": "it is torn"})] {
+            relay.take();
+            assert_eq!(ask(&app, "/v1/agent/claim", hello).await, json!({}));
+            made.push(of_the_switch(&relay.take()));
+        }
+    }
+    assert_eq!(made, [0, 0, 1, 1]);
+}
+
+/// The switch alone cannot be read here: its column is gone from under the control plane.
+#[tokio::test]
+async fn a_job_is_handed_out_though_the_switch_cannot_be_read() {
+    let database = new_database("claim_unread_switch").await;
+    let state = plane(&database).await.with_server_lines(ServerLines::taken_from(tracing::Level::WARN).0);
+    let servers = state.servers.clone();
+    let app = router(state);
+    let hello = json!({"server": "srv_1", "memory_mb": 65536});
+    ask(&app, "/v1/agent/claim", hello.clone()).await;
+    let (team, server) = (TeamId::first(), ServerId::parse("srv_1").unwrap());
+    assert!(servers.send_lines(&team, &server, true).await.unwrap());
+    assert_eq!(ask(&app, "/v1/agent/claim", hello.clone()).await, json!({"lines_from": "warn"}));
+
+    run(&database, "ALTER TABLE servers RENAME COLUMN sends_lines TO gone").await;
+    assert!(servers.sending_lines(&team).await.is_err());
+    assert_eq!(ask(&app, "/v1/agent/claim", hello.clone()).await, json!({}));
+    ask(&app, "/v1/projects", json!({"name": "shop", "repo": "acme/shop"})).await;
+    ask(&app, "/v1/projects/shop/deployments", json!({})).await;
+    let given = ask(&app, "/v1/agent/claim", hello).await;
+    assert_eq!((given["job"].is_object(), given.get("lines_from")), (true, None), "{given}");
 }

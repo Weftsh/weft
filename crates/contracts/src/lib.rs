@@ -8,6 +8,7 @@ pub mod activity;
 pub mod agent;
 pub mod agent_calls;
 pub mod agent_jobs;
+pub mod agent_lines;
 pub mod agent_memory;
 pub mod agent_moves;
 pub mod agent_spreads;
@@ -133,6 +134,7 @@ pub use agent_calls::{
     ForwardingServer, InternalApp, ROUTER_KEY_FILE,
 };
 pub use agent_jobs::{AssignedDelivery, Deliveries, DeliveryClaim, DeliveryReport, MOST_DELIVERING};
+pub use agent_lines::LinesFrom;
 pub use agent_moves::{MoveReached, MoveReport, RouteMove};
 pub use agent_spreads::RouteServer;
 pub use agents::{RolloutView, RouterApartView, StuckView, TookView, Update};
