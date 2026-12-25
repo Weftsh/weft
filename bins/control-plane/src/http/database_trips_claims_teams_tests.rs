@@ -11,8 +11,8 @@ use serde_json::{Value, json};
 use weft_adapter_fakes::FakeBuckets;
 use weft_application::ServerKeys;
 use weft_domain::{
-    BucketPlace, EnvTarget, Move, MoveCause, MoveId, MovePhase, Placement, Project, RepoRef, ServerId,
-    ServerLabel, TeamId,
+    BucketPlace, BuildSetting, EnvTarget, Move, MoveCause, MoveId, MovePhase, Placement, Project, RepoRef,
+    ServerId, ServerLabel, TeamId,
 };
 use weft_ports::{MoveStore as _, ProjectStore as _, ServerStore as _};
 use weft_testkit::project_store::project;
@@ -67,13 +67,19 @@ impl<'a> Team<'a> {
 
     /// The job its server `i` is given as it asks for work.
     async fn claims(&self, i: usize) -> Option<Value> {
-        let hello = json!({"memory_mb": self.memory_mb, "arch": "x86_64", "builds_ahead": true});
+        self.claims_saying(i, json!({})).await
+    }
+
+    /// The same, as it says `more` of itself.
+    async fn claims_saying(&self, i: usize, more: Value) -> Option<Value> {
+        let mut hello = json!({"memory_mb": self.memory_mb, "arch": "x86_64", "builds_ahead": true});
+        hello.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
         self.asks(i, "claim", hello).await.get("job").cloned()
     }
 
     async fn ends(&self, i: usize, job: &Value) {
-        self.asks(i, &format!("jobs/{}/report", job["id"].as_str().unwrap()), json!({"succeeded": true}))
-            .await;
+        let well = json!({"succeeded": true, "commit": "0123456789abcdef0123456789abcdef01234567"});
+        self.asks(i, &format!("jobs/{}/report", job["id"].as_str().unwrap()), well).await;
     }
 
     /// Its project `app`, a deploy of which waits.
@@ -169,7 +175,7 @@ async fn each_of_two_teams_builds_its_own_new_app_and_its_own_moving_one_where_t
 const OF_ONE_APP: &str = "SELECT p.server, p.memory_mb, (SELECT to_server FROM moves W";
 
 /// The tables of what is placed, spread and moving that were read since `relay` was last taken from, each by a team, its
-/// projects or one server.
+/// projects or one server, or one move by its id.
 fn read_by_team(relay: &Relay, when: &str) -> BTreeSet<&'static str> {
     let mut read = BTreeSet::new();
     for trip in relay.take().trips {
@@ -179,7 +185,7 @@ fn read_by_team(relay: &Relay, when: &str) -> BTreeSet<&'static str> {
         }
         for table in ["placements", "spreads", "moves"] {
             let Some((_, which)) = words.split_once(&format!(" FROM {table} ")) else { continue };
-            let own = ["team", "project", "server"].map(|by| format!("WHERE {by} = "));
+            let own = ["team", "project", "server", "id"].map(|by| format!("WHERE {by} = "));
             assert!(
                 own.iter().any(|by| which.starts_with(by)),
                 "{when}, every team's {table} are read: {words}"
@@ -207,11 +213,12 @@ async fn no_statement_of_a_claim_reads_what_every_team_has_placed_spread_or_movi
 
     assert_eq!(claims(1, "with an empty queue").await, (None, none));
 
-    ours.moves("moving").await;
+    let moving = ours.moves("moving").await;
     let (job, read) = claims(1, "with an app that moves away").await;
     assert_eq!((job, read), (None, BTreeSet::from(["placements", "moves"])));
     let (job, _) = claims(2, "with an app that moves here").await;
-    ours.ends(2, &job.unwrap()).await;
+    let arrives = job.unwrap();
+    ours.ends(2, &arrives).await;
 
     ours.waits("new").await;
     let (job, read) = claims(1, "with a new app").await;
@@ -243,4 +250,20 @@ async fn no_statement_of_a_claim_reads_what_every_team_has_placed_spread_or_movi
     run(&database, "UPDATE jobs SET lease_until = 1, attempts = max_attempts WHERE state = 'leased'").await;
     let (_, read) = claims(2, "with a build ahead that nobody finished").await;
     assert_eq!(read, BTreeSet::from(["placements", "moves"]));
+
+    // The server an app moves to lacks its build, and its agent is too old for what that build asks: the claim itself
+    // ends the build, and the move with it.
+    let dockerfile = [(BuildSetting::Dockerfile, "ci/Dockerfile")];
+    state.projects().set_build(&ours.id(), "moving", &dockerfile).await.unwrap();
+    let missing = json!([{"project": moving.id.as_str(), "revision": arrives["work"]["revision"]}]);
+    relay.take();
+    let too_old = json!({"version": "0.1.1", "folder": "folder_2", "missing": missing});
+    assert_eq!(ours.claims_saying(2, too_old).await, None);
+    let read = read_by_team(&relay, "with a build again for a move that is refused");
+    assert_eq!(read, BTreeSet::from(["placements", "spreads", "moves"]));
+    let over = state.servers.find_move(&MoveId::parse("mov_octocat_moving").unwrap()).await.unwrap().unwrap();
+    assert!(
+        over.phase == MovePhase::Cancelled && over.why.as_ref().unwrap().contains("is 0.1.1"),
+        "{over:?}"
+    );
 }
