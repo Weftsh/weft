@@ -46,7 +46,7 @@ pub fn unrouted(moving: &[Move], stands: &[Standing], ready: &[Revision]) -> BTr
 
 impl Queue {
     /// The deploys' own jobs that wait.
-    fn deploys(&self) -> impl Iterator<Item = &Job> {
+    pub(crate) fn deploys(&self) -> impl Iterator<Item = &Job> {
         self.waiting.iter().filter(|job| job.kind.is_deploy())
     }
 
@@ -62,7 +62,7 @@ impl Queue {
     }
 
     /// `revision`'s own job, while no server has it.
-    fn waiting_for(&self, revision: &RevisionId) -> Option<&Job> {
+    pub(crate) fn waiting_for(&self, revision: &RevisionId) -> Option<&Job> {
         let own = |job: &&Job| job.kind.is_deploy() && job.kind.revision() == revision;
         self.waiting.iter().find(own).filter(|job| !self.is_leased(job))
     }
@@ -112,7 +112,7 @@ impl<
     }
 
     /// The server `app`'s next build goes to, or why it waits, for the list and for a dry run alike: where it is placed or
-    /// moves to, or where placement would put it now.
+    /// moves to and has the memory for it, or where placement would put it now.
     pub(crate) async fn server_now(
         &self,
         to: &WhereTo,
@@ -120,7 +120,11 @@ impl<
         at_work: &AtWork,
     ) -> Result<Result<ServerId, NoPlacement>, BuildError> {
         let on = self.server_of(app, &to.placements, &to.moving).await?;
-        Ok(on.map_or_else(|| to.server_for(app, at_work), Ok))
+        // A deploy made now is newer than whichever has the say over the app's memory.
+        Ok(match on {
+            Some(server) => to.no_room(app, self.clock.now(), None).map_or(Ok(server), Err),
+            None => to.server_for(app, at_work),
+        })
     }
 }
 
@@ -134,7 +138,7 @@ impl WhereTo {
         }
         let at_work = AtWork::of(&queue.waiting, &queue.leased, &BTreeSet::new(), queue.now);
         let goes_to = self.goes_to(queue, &at_work);
-        let seen = Seen { to: self, queue, at_work, goes_to };
+        let seen = Seen { to: self, queue, at_work, goes_to, no_room: self.waiting_for_memory(queue) };
         let behind = |deploy: &Job| Some((deploy.kind.revision().clone(), seen.behind(deploy)?));
         waits.into_iter().filter_map(behind).collect()
     }
@@ -159,6 +163,8 @@ struct Seen<'a> {
     at_work: AtWork,
     /// The server each app's deploys are for.
     goes_to: BTreeMap<App, ServerId>,
+    /// The deploys that wait for memory on the server their app runs on: it builds others before them.
+    no_room: BTreeSet<RevisionId>,
 }
 
 impl Seen<'_> {
@@ -197,10 +203,11 @@ impl Seen<'_> {
         })
     }
 
-    /// Whether `job`, a build that waits, is for `server`.
+    /// Whether `job`, a build that waits, is for `server`, which could take it.
     fn is_for(&self, job: &Job, server: &ServerId) -> bool {
         let on = job.kind.only_for().or_else(|| self.goes_to.get(&app_of(job)));
-        on == Some(server) && !self.queue.is_over(job)
+        let no_room = job.kind.is_deploy() && self.no_room.contains(job.kind.revision());
+        on == Some(server) && !self.queue.is_over(job) && !no_room
     }
 
     /// The job `deploy` waits behind and the server at work on it: its own `server`'s, or another's build of an older

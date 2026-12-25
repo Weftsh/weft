@@ -1,5 +1,5 @@
 //! Why a deployment waits, in the words its list, its project's row and `weft deployments list` show: no server can take
-//! it, or one that could is at work on another job.
+//! it, the one its app runs on has too little memory for it, or one that could is at work on another job.
 
 use std::collections::BTreeMap;
 
@@ -18,7 +18,7 @@ pub(super) fn among<'r>(
     caller: &Caller,
     revisions: impl Iterator<Item = &'r Revision>,
 ) -> BTreeMap<RevisionId, String> {
-    let (mut waits, deploys) = nowhere(to, revisions.filter(|r| is_building(r)));
+    let (mut waits, deploys) = refused(to, queue, revisions.filter(|r| is_building(r)));
     waits.extend(said(to.behind(queue, &deploys), bucket, projects, caller));
     waits
 }
@@ -27,14 +27,15 @@ fn is_building(revision: &Revision) -> bool {
     revision.status == RevisionStatus::Building
 }
 
-/// Why each of `building` that no server can take waits, and the others.
-fn nowhere<'r>(
+/// Why each of `building` that no server can take waits, or that its app's own has no memory for, and the others.
+fn refused<'r>(
     to: &WhereTo,
+    queue: &Queue,
     building: impl IntoIterator<Item = &'r Revision>,
 ) -> (BTreeMap<RevisionId, String>, Vec<&'r Revision>) {
     let (mut waits, mut deploys) = (BTreeMap::new(), Vec::new());
     for revision in building {
-        match to.nowhere_for(revision) {
+        match to.nowhere_for(revision).or_else(|| to.no_room_for(queue, revision)) {
             Some(why) => {
                 waits.insert(revision.id.clone(), why.to_string());
             }

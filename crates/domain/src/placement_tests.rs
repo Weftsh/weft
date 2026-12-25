@@ -242,3 +242,21 @@ fn reads_a_teams_labels_and_places_by_them() {
     let preview = place(&Need::for_environment(EnvTarget::Preview), &room);
     assert_eq!(preview, Ok(ServerId::parse("s1").unwrap()));
 }
+
+#[test]
+fn an_app_whose_server_has_too_little_for_its_next_deploy_is_told_what_helps() {
+    let said = |environment| {
+        let (app, server) = (ProjectSlug::parse("shop").unwrap(), ServerId::parse("srv_1").unwrap());
+        NoPlacement::NotEnoughWhereItRuns { app, environment, need_mb: 2048, server, room_mb: 1200 }
+            .to_string()
+    };
+    assert_eq!(
+        said(EnvTarget::Production),
+        "shop needs 2048 MB, and srv_1, where it runs, has room for 1200 MB: lower its memory, or make room there"
+    );
+    assert_eq!(
+        said(EnvTarget::Preview),
+        "shop's previews need 2048 MB, and srv_1, where they run, has room for 1200 MB: lower their memory, or make \
+         room there"
+    );
+}

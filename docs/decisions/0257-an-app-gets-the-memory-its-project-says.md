@@ -1,6 +1,6 @@
 # 0257: An app gets the memory its project says
 
-Date: 2026-12-23. Status: accepted, built with epic #371. It adds to 0024 and 0071.
+Date: 2026-12-23. Status: accepted, built with epic #371. It adds to 0024 and 0071. On several servers: 1028.
 
 ## Question
 

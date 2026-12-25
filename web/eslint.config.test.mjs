@@ -1,7 +1,8 @@
 // The lints that keep the page's frame from hiding what is too wide for it, a long word from being told not to wrap,
 // a refusal from squeezing the text beside it, a button from keeping one name while its words change, a page from reading itself again on a timer of its own, a scenario from
-// firing every timer of minutes in turn, a step from a clock the page's timers do not follow, and a form from starting
-// from an answer that may be old (eslint.config.mjs): on the text that made each necessary, and on what they must leave alone.
+// firing every timer of minutes in turn, a step from a clock the page's timers do not follow or
+// from looking what is in view on a page it reloaded, and a form from starting from an answer that may be old
+// (eslint.config.mjs): on the text that made each necessary, and on what they must leave alone.
 
 import assert from "node:assert/strict";
 import { join } from "node:path";
@@ -213,6 +214,29 @@ When("I open every page", async ({ page }) => openEach(page, "/"));
   ]) {
     assert.deepEqual(await saidOf(text, file), [], text);
   }
+});
+
+test("a step may not reload a page and then look what is in view", async () => {
+  const tab = `Then("opened on a phone, the open tab {string} is in view", async ({ page }, label: string) => {
+  await page.setViewportSize(PHONE);
+  await page.reload();
+  const tab = page.getByRole("link", { name: label, exact: true });
+  await expect(tab).toHaveAttribute("aria-current", "page");
+  await expect(tab).toBeInViewport({ ratio: 1 });
+});
+`;
+  const steps = "dashboard/tests/steps/common.ts";
+  const [message, ...more] = await saidOf(tab, steps);
+  assert.match(message ?? "", /old scroll position.*page\.goto\(page\.url\(\)\)/i);
+  assert.deepEqual(more, []);
+  const anew = tab.replace("page.reload()", "page.goto(page.url())");
+  const unseen = tab.replace("toBeInViewport({ ratio: 1 })", "toBeVisible()");
+  // One step reloads, the next one looks: each is its own.
+  const apart = `${unseen}Then("the button {string} is in view", async ({ page }, name: string) => {
+  await expect(page.getByRole("button", { name, exact: true })).toBeInViewport({ ratio: 1 });
+});
+`;
+  for (const text of [anew, unseen, apart]) assert.deepEqual(await saidOf(text, steps), [], text);
 });
 
 test("a form names the read it is filled from", async () => {

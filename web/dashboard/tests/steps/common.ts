@@ -202,7 +202,8 @@ Then("the button {string} is in view", async ({ page }, name: string) => {
 // The tabs scroll sideways inside their row on a phone; the one that is open must not start out of sight.
 Then("opened on a phone, the open tab {string} is in view", async ({ page }, label: string) => {
   await page.setViewportSize(PHONE);
-  await page.reload();
+  // Opened anew, not reloaded: a reload may put back how far down an earlier step had scrolled.
+  await page.goto(page.url());
   const tab = page.getByRole("link", { name: label, exact: true });
   await expect(tab).toHaveAttribute("aria-current", "page");
   await expect(tab).toBeInViewport({ ratio: 1 });
