@@ -12,7 +12,7 @@ export function paints(draw: () => void): void {
   draw();
   painting = new Promise<void>((done) => {
     // A frame's callbacks run before it is painted, and a timer set in one of them after.
-    requestAnimationFrame(() => setTimeout(done));
+    requestAnimationFrame(() => setTimeout(done, 0));
     setTimeout(done, NO_FRAME_MS);
   }).then(() => {
     painting = undefined;

@@ -135,8 +135,9 @@ and what makes it safe and easy for an agent in a browser to drive?
   build before it: a reload went from 68–75 ms to 54–56 in the middle, a new tab from 154–162 to 92–94. `flow-timing.mjs`,
   three times over, gave 53–79 ms and 80–116. What went was ours: scripts compiled a function at a time as the page was
   drawn (`scripts/hint.mjs` has Chrome compile them whole beside the page: 30 ms of a new tab, and a first visit ever went
-  from 365 to 325 ms), the first use of `Intl` in a new tab (10 ms: `src/when.ts` writes by hand what a page draws first),
-  and reads and later code sent for between drawing and painting (10 ms: `src/painted.ts`). What is left of a new tab after
+  from 365 to 325 ms; a script it changes gets a name of its own, as a browser keeps one for a year under its name and
+  would never see the hint), the first use of `Intl` in a new tab (10 ms: `src/when.ts` writes by hand what a page draws
+  first), and reads and later code sent for between drawing and painting (10 ms: `src/painted.ts`). What is left of a new tab after
   its scripts came is the browser starting a process and React in it: the first layout, held up by the compiling beside it
   (10–14 ms; hinting fewer scripts shortens it, and costs 20 ms more than it saves), taking in the three largest scripts
   (10 ms), starting Next and React (7 ms), taking up the page's file (5 ms), and drawing the page (18–25 ms, 3–5 of them our

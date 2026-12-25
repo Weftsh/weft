@@ -14,7 +14,8 @@ async function page() {
   const ask = (what: string) => painted.oncePainted(async () => called.push(what));
   return { ...painted, called, ask };
 }
-const macrotask = () => new Promise((done) => setTimeout(done));
+/** Lets all go on that waits for no timer: the tests below hold the clock, so a busy machine moves none of it. */
+const goOn = () => new Promise((done) => setImmediate(done));
 
 beforeEach(() => {
   frames = [];
@@ -26,24 +27,33 @@ test("where nothing kept is drawn, nothing waits", async () => {
   assert.deepEqual(called, ["a read"]);
 });
 
-test("what is asked while the kept answers are drawn waits for their frame, in order, and nothing after it does", async () => {
+test("what is asked while the kept answers are drawn waits for their frame, in order, and nothing after it does", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
   const { paints, ask, called } = await page();
   paints(() => undefined);
   const both = Promise.all([ask("a read"), ask("code")]);
-  await macrotask();
+  await goOn();
   assert.deepEqual(called, [], "before the frame");
   for (const frame of frames) frame();
+  await goOn();
   assert.deepEqual(called, [], "in the frame's callback, which is before it is painted");
+  t.mock.timers.tick(1);
   await both;
   assert.deepEqual(called, ["a read", "code"]);
-  await macrotask();
+  await goOn();
   void ask("another");
   assert.equal(called.length, 3);
 });
 
-test("a tab nobody looks at has no frame, and reads all the same", async () => {
+test("a tab nobody looks at has no frame, and reads all the same", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
   const { paints, ask, called } = await page();
   paints(() => undefined);
-  await ask("a read");
-  assert.deepEqual([called, frames.length], [["a read"], 1]);
+  const read = ask("a read");
+  t.mock.timers.tick(99);
+  await goOn();
+  assert.deepEqual([called, frames.length], [[], 1]);
+  t.mock.timers.tick(1);
+  await read;
+  assert.deepEqual(called, ["a read"]);
 });

@@ -24,8 +24,11 @@ const says =
     new Response(JSON.stringify(body), { status, headers: team ? { "x-weft-team": team } : {} });
 const settled = () => new Promise((done) => setTimeout(done, 20));
 
+/** What the browser does with the frame a page asks for: draws it at once, but where a test holds it. */
+let draws: (frame: () => void) => void;
+
 Object.assign(globalThis, {
-  requestAnimationFrame: (frame: () => void) => setTimeout(frame),
+  requestAnimationFrame: (frame: () => void) => draws(frame),
   window: {
     localStorage: {
       getItem: (key: string) => entries.get(key) ?? null,
@@ -53,13 +56,15 @@ async function visit() {
   page.drawWhoBefore((me) => (login = me.login));
   const projects = () => page.keptAnswer("projects.list", {});
   const ask = async (...ids: ("auth.whoami" | "projects.list")[]) => {
-    for (const id of ids) page.read(id, {}, "never").catch(() => undefined);
+    // The reads themselves are waited for: one is sent only once what was kept is painted, late on a busy machine.
+    await Promise.all(ids.map((id) => page.read(id, {}, "never").catch(() => undefined)));
     await settled();
   };
   return { page, login, projects, ask };
 }
 
 beforeEach(async () => {
+  draws = (frame) => setTimeout(frame);
   entries.clear();
   signIn("m1");
   answers = {
@@ -75,6 +80,25 @@ test("a page just loaded draws what an earlier visit was answered, under the mar
   const { login, projects } = await visit();
   assert.equal(login, "octocat");
   assert.deepEqual(projects(), [{ name: "shop" }]);
+});
+
+test("a page that draws what was kept sends its reads once that is painted, and not before", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const frames: (() => void)[] = [];
+  draws = (frame) => frames.push(frame);
+  const { page, projects } = await visit();
+  let sent = 0;
+  answers[PROJECTS] = () => {
+    sent += 1;
+    return says([{ name: "blog" }], "a")();
+  };
+  const read = page.read("projects.list", {}, "never");
+  await new Promise((done) => setImmediate(done));
+  assert.deepEqual([sent, frames.length, projects()], [0, 1, [{ name: "shop" }]]);
+  frames[0]!();
+  t.mock.timers.tick(1);
+  assert.deepEqual(await read, [{ name: "blog" }]);
+  assert.equal(sent, 1);
 });
 
 test("rule 4: under another mark, or none, nothing is drawn", async () => {
