@@ -127,6 +127,9 @@ async fn looked_at<S: Stores>(
 #[derive(Debug)]
 pub(crate) struct ReadAhead<S: Stores> {
     state: AppState<S>,
+    /// When all this was read. Which servers are online is judged as of then: by the time of a late check, one that
+    /// is well would look offline, only because nobody read again that it was heard from.
+    read_at: Timestamp,
     domains: HashMap<ProjectId, Vec<(CustomDomain, ProjectId)>>,
     reached: HashMap<TeamId, Reached>,
 }
@@ -135,7 +138,9 @@ impl<S: Stores> AppState<S> {
     /// Where each of `live` is served, projects of any team that all have something in production. Where they are
     /// reached is read only if one has a domain.
     pub(crate) async fn read_ahead(&self, live: &[Project]) -> Result<ReadAhead<S>, UptimeError> {
-        let mut ahead = ReadAhead { state: self.clone(), domains: HashMap::new(), reached: HashMap::new() };
+        let read_at = self.clock.now();
+        let mut ahead =
+            ReadAhead { state: self.clone(), read_at, domains: HashMap::new(), reached: HashMap::new() };
         if self.domain_checks.is_none() {
             return Ok(ahead);
         }
@@ -173,9 +178,8 @@ impl<S: Stores> CanonicalProduction for ReadAhead<S> {
     async fn verified_domain(&self, project: &Project) -> Result<Option<String>, UptimeError> {
         let of = (self.domains.get(&project.id), self.reached.get(&project.team));
         let (Some(domains), Some(reached)) = of else { return Ok(None) };
-        let now = self.state.clock.now();
-        let own = own_among(&self.state, from_ref(project), domains, reached, now);
-        Ok(looked_at(&self.state, project, &own, now).await)
+        let own = own_among(&self.state, from_ref(project), domains, reached, self.read_at);
+        Ok(looked_at(&self.state, project, &own, self.state.clock.now()).await)
     }
 }
 

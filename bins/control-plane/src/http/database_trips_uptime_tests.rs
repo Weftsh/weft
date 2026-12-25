@@ -8,6 +8,7 @@ use std::time::Duration;
 use tracing::Level;
 use weft_adapter_fakes::{ManualClock, MemoryCertificates, MemoryResolver, RecordingControlPlaneLog};
 use weft_adapter_postgres::PgStores;
+use weft_application::CanonicalProduction as _;
 use weft_domain::abuse::{Takedown, TakenDownBy};
 use weft_domain::{
     AgentReport, Check, CloudKind, CustomDomain, EdgeRecord, EnvTarget, Found, Placement, ProductionAlias,
@@ -83,9 +84,10 @@ async fn a_check_that_changes_nothing_is_kept_in_one_statement() {
     panic!("a check still prepares a statement after {MOST_CALLS} projects");
 }
 
-/// What a pass reads, however many productions of however many teams it checks: the projects, where they stand (two), and
-/// those taken down; then, where one has a domain of its own, the domains, and the edges, placements, moves and servers.
-const PASS: usize = 9;
+/// What a pass reads, however many productions of however many teams it checks: the projects, which have something in
+/// production, and those taken down; then the domains, and, where one has a domain of its own, the edges, placements,
+/// moves and servers.
+const PASS: usize = 8;
 
 /// A second into a minute.
 const AT: u64 = 29_413_440 * 60_000 + 1_000;
@@ -320,6 +322,21 @@ async fn each_production_is_checked_where_its_own_teams_servers_edge_and_moves_h
     let gone = world.next_pass().await;
     assert!(!gone.contains(&"https://placed.example/".to_owned()), "a look of the minute before: {gone:?}");
     assert_eq!((gone.len(), world.dns.asked().len()), (projects.len(), 2 * looked));
+}
+
+/// A server heard from 20 s before a pass reads it, and a check that starts 45 s into the pass: as it was read, not as
+/// offline by then, or its domain would not be known verified.
+#[tokio::test]
+async fn a_late_check_goes_by_the_servers_that_were_online_when_the_pass_read_them() {
+    let world = World::on(&new_database("uptime_late").await).await;
+    world.server("a", "home", "198.51.100.1").await;
+    let nowhere = world.live("a", "nowhere", |_| ()).await;
+    world.domain(&nowhere, "nowhere.example", "198.51.100.1").await;
+    world.clock.advance(Duration::from_secs(20));
+    let ahead = world.state.read_ahead(std::slice::from_ref(&nowhere)).await.unwrap();
+    world.clock.advance(Duration::from_secs(45));
+    assert_eq!(ahead.verified_domain(&nowhere).await.unwrap().as_deref(), Some("nowhere.example"));
+    assert_eq!(world.dns.asked(), ["nowhere.example"], "looked at as it is checked");
 }
 
 #[tokio::test]

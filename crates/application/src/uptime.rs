@@ -3,8 +3,6 @@
 //! and once when it comes back, in its activity log. Every control plane runs the checks with no lock between
 //! them: a minute's check is claimed in the store before it is made, and its result moves the standing there.
 
-use std::collections::BTreeSet;
-
 use weft_domain::{
     Activity, Check, DOWN_AFTER, KEPT_UPTIME_CHECKS, Project, ProjectId, UptimeChange, answered,
     check_minute, in_minutes, production_host, resolve_alert_prefs,
@@ -127,9 +125,7 @@ where
         let mut due = self.projects.all().await?;
         due.retain(|project| !project.worker_only);
         let ids: Vec<ProjectId> = due.iter().map(|project| project.id.clone()).collect();
-        let stands = self.deployments.standing(&ids).await?.into_iter();
-        let live: BTreeSet<ProjectId> =
-            stands.filter(|stands| stands.production.is_some()).map(|stands| stands.project).collect();
+        let live = self.deployments.in_production(&ids).await?;
         due.retain(|project| live.contains(&project.id));
         Ok(due)
     }

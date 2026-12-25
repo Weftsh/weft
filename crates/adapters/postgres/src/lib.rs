@@ -25,6 +25,7 @@ mod deployments;
 mod deployments_named;
 mod deployments_removed;
 mod deployments_row;
+mod deployments_standing;
 mod disk_writes;
 mod domains;
 mod edges;

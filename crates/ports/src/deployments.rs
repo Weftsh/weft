@@ -211,6 +211,26 @@ pub trait DeploymentStore: Send + Sync {
         }
     }
 
+    /// Those of `projects` with something in production, for a pass over every team's: one whose deployment there cannot
+    /// be read is not among them. A store reads no other deployment for it: what a project deployed before only grows,
+    /// and `standing` looks through all of it. This reads each one's alias and what it serves in turn; a store that can
+    /// answer in one read does so instead.
+    fn in_production(
+        &self,
+        projects: &[ProjectId],
+    ) -> impl Future<Output = Result<BTreeSet<ProjectId>, DeploymentStoreError>> + Send {
+        async move {
+            let mut live = BTreeSet::new();
+            for project in projects {
+                let Some(serves) = self.alias(project).await?.current().cloned() else { continue };
+                if self.revision(project, &serves).await?.is_some() {
+                    live.insert(project.clone());
+                }
+            }
+            Ok(live)
+        }
+    }
+
     /// What each of `projects` routes, for the routing tables servers ask for every few seconds. This reads each
     /// one's revisions and alias in turn; a store that can answer in one read does so instead.
     fn routed(
