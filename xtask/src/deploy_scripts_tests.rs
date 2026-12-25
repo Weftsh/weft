@@ -1,9 +1,25 @@
 use super::sandbox::{HealthServer, Sandbox, repo_root, write_executable};
-use super::shape;
+use super::{of_the_deploy, shape};
 
 #[test]
 fn deploy_scripts_pass_bash_syntax_check() {
-    assert_eq!(shape(&repo_root()), Vec::<String>::new());
+    assert_eq!(of_the_deploy(&repo_root()), Vec::<String>::new());
+}
+
+/// The tests of `tools_lib` run the repository's own script tests, once. That `cargo xtask check` does is held here.
+#[test]
+fn a_failing_script_test_is_a_problem_of_the_check() {
+    let root = std::env::temp_dir().join(format!("weft-deploy-scripts-shape-{}", std::process::id()));
+    for dir in ["tools/lib", "tools/factory"] {
+        std::fs::create_dir_all(root.join(dir)).expect("mkdir");
+    }
+    std::fs::write(root.join("tools/lib/bad_test.sh"), "echo 'deliberate failure'\nexit 1\n").expect("write");
+    let found = shape(&root);
+    std::fs::remove_dir_all(&root).expect("clean up");
+    let said = |problem: &String| {
+        problem.starts_with("tools/lib/bad_test.sh: exited with") && problem.contains("deliberate failure")
+    };
+    assert!(found.iter().any(said), "{found:?}");
 }
 
 #[test]

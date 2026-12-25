@@ -5,6 +5,8 @@
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::mpsc::{self, RecvTimeoutError};
+use std::time::{Duration, Instant};
 
 use regex_lite::Regex;
 
@@ -28,6 +30,15 @@ const LINUX_ONLY: &[(&str, &str)] = &[
 const VARIABLES: [(&str, Option<&str>); 4] =
     [("PATH", None), ("HOME", None), ("TMPDIR", None), ("LC_ALL", Some("C"))];
 
+/// When a script test is worth a line: it took `slow` or more, or it still runs after another `every`.
+struct Pace {
+    slow: Duration,
+    every: Duration,
+}
+
+/// A run that its time limit stops shows in its last lines what it waited for (issue 1112).
+const PACE: Pace = Pace { slow: Duration::from_secs(10), every: Duration::from_secs(60) };
+
 /// Whether `test` is left out here because this is a Mac, which it says on a line of its own. Never on Linux.
 pub(crate) fn left_out_on_a_mac(test: &str, why: &str) -> bool {
     if cfg!(target_os = "macos") {
@@ -40,7 +51,7 @@ pub(crate) fn left_out_on_a_mac(test: &str, why: &str) -> bool {
 pub(crate) fn shape(root: &Path) -> Vec<String> {
     let mut problems = bash_syntax(root);
     problems.extend(waits_for_any(root, &root.join("tools")));
-    problems.extend(run_tests(root));
+    problems.extend(run_tests(root, &PACE, &|line| println!("  {line}")));
     problems
 }
 
@@ -144,15 +155,30 @@ fn bash_syntax(root: &Path) -> Vec<String> {
     problems
 }
 
-/// Side by side: each has a folder of its own, and most of them wait more than they work.
-fn run_tests(root: &Path) -> Vec<String> {
+/// Side by side: each has a folder of its own, and most of them wait more than they work. `say` gets the lines of `pace`.
+fn run_tests(root: &Path, pace: &Pace, say: &dyn Fn(&str)) -> Vec<String> {
     let scripts = match list_scripts(root, &["sh", "py"]) {
         Ok(scripts) => scripts,
         Err(error) => return vec![error],
     };
+    let scripts: Vec<&PathBuf> = scripts.iter().filter(|script| runs_with(script).is_some()).collect();
     std::thread::scope(|scope| {
-        let running: Vec<_> =
-            scripts.iter().map(|script| (script, scope.spawn(move || run_test(root, script)))).collect();
+        let (ended, ends) = mpsc::channel();
+        let running: Vec<_> = scripts
+            .iter()
+            .map(|script| {
+                let ended = ended.clone();
+                let test = scope.spawn(move || {
+                    let found = run_test(root, script);
+                    // Whoever listens does so until the last test ended.
+                    let _ = ended.send(*script);
+                    found
+                });
+                (script, test)
+            })
+            .collect();
+        drop(ended);
+        tell(root, pace, say, scripts.clone(), &ends);
         running
             .into_iter()
             .filter_map(|(script, test)| {
@@ -162,17 +188,54 @@ fn run_tests(root: &Path) -> Vec<String> {
     })
 }
 
+/// Says which of the tests `running` took long, as each of them `ends`, and now and then which have not ended.
+fn tell(
+    root: &Path,
+    pace: &Pace,
+    say: &dyn Fn(&str),
+    mut running: Vec<&PathBuf>,
+    ends: &mpsc::Receiver<&PathBuf>,
+) {
+    let name = |script: &Path| script.strip_prefix(root).unwrap_or(script).display().to_string();
+    let started = Instant::now();
+    let mut next = pace.every;
+    loop {
+        match ends.recv_timeout(next.saturating_sub(started.elapsed())) {
+            Ok(script) => {
+                running.retain(|other| *other != script);
+                let took = started.elapsed();
+                if took >= pace.slow {
+                    say(&format!("{} took {:.0} s", name(script), took.as_secs_f64()));
+                }
+            }
+            Err(RecvTimeoutError::Timeout) => {
+                let names: Vec<_> = running.iter().map(|script| name(script)).collect();
+                say(&format!("after {:.0} s still running: {}", next.as_secs_f64(), names.join(", ")));
+                next += pace.every;
+            }
+            // Every test has ended, also one whose run broke off.
+            Err(RecvTimeoutError::Disconnected) => return,
+        }
+    }
+}
+
+/// What runs `script`, and its options, when it is a test.
+fn runs_with(script: &Path) -> Option<(&'static str, &'static [&'static str])> {
+    let name = script.file_name()?.to_str()?;
+    if name.ends_with("_test.sh") {
+        Some(("bash", &[]))
+    } else if name.ends_with("_test.py") {
+        // `-B`: no `__pycache__` beside the scripts, which other checks would read.
+        Some(("python3", &["-B"]))
+    } else {
+        None
+    }
+}
+
 /// What is wrong when `script` is a test that does not pass.
 fn run_test(root: &Path, script: &Path) -> Option<String> {
     let name = script.file_name().and_then(|n| n.to_str()).unwrap_or("");
-    // `-B`: no `__pycache__` beside the scripts, which other checks would read.
-    let (program, options): (&str, &[&str]) = if name.ends_with("_test.sh") {
-        ("bash", &[])
-    } else if name.ends_with("_test.py") {
-        ("python3", &["-B"])
-    } else {
-        return None;
-    };
+    let (program, options) = runs_with(script)?;
     let rel = script.strip_prefix(root).unwrap_or(script).display().to_string();
     if let Some((_, why)) = LINUX_ONLY.iter().find(|(test, _)| *test == name)
         && left_out_on_a_mac(&rel, why)

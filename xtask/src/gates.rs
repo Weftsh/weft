@@ -74,17 +74,27 @@ pub(crate) fn pre_commit(root: &Path) -> Result {
 /// `cargo xtask check`: what can be said of the tree in seconds, without compiling it. The layout is looked at beside the
 /// rest, so it adds little wait, and what either finds is said.
 pub(crate) fn check(root: &Path) -> Result {
+    let say = |line: &str| println!("{line}");
     let (laid_out, checked) = std::thread::scope(|threads| {
-        let layout = threads.spawn(|| layout::check(root).map_err(|error| error.to_string()));
-        let checked = static_checks(root);
+        let layout = threads
+            .spawn(|| timed("layout", &say, || layout::check(root)).map_err(|error| error.to_string()));
+        let checked = timed("static checks", &say, || static_checks(root));
         (layout.join().unwrap_or_else(|_| Err("the look at the layout stopped short".to_owned())), checked)
     });
     match (laid_out, checked) {
-        (Ok(()), Ok(())) => rule_pack::check(root, Mode::Local),
+        (Ok(()), Ok(())) => timed("Rust rule pack", &say, || rule_pack::check(root, Mode::Local)),
         (Err(layout), Err(checks)) => Err(format!("{checks}, and {layout}").into()),
         (Err(problem), Ok(())) => Err(problem.into()),
         (Ok(()), Err(problems)) => Err(problems),
     }
+}
+
+/// What `part` gives, once `say` got how long it took: also when it failed, as a slow one may.
+fn timed<T>(name: &str, say: &dyn Fn(&str), part: impl FnOnce() -> T) -> T {
+    let started = Instant::now();
+    let done = part();
+    say(&format!("{name} took {:.1} s", started.elapsed().as_secs_f64()));
+    done
 }
 
 /// The files the commit being made holds.
@@ -313,6 +323,21 @@ mod tests {
         run_with(&root, "bash", &["makes_a_repository_test.sh"], &told).unwrap();
         assert_eq!(state(), before);
         std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// Nothing in the log of a Mac's run said which part of the check took its five minutes (#1112).
+    #[test]
+    fn a_part_of_the_check_says_how_long_it_took_also_when_it_fails() {
+        let said = std::cell::RefCell::new(Vec::new());
+        let say = |line: &str| said.borrow_mut().push(line.to_owned());
+        assert_eq!(timed("layout", &say, || 1), 1);
+        assert_eq!(timed("static checks", &say, || Err::<(), _>("red")), Err("red"));
+        let said = said.into_inner();
+        assert_eq!(said.len(), 2, "{said:?}");
+        for (line, name) in said.iter().zip(["layout", "static checks"]) {
+            let took = line.strip_prefix(&format!("{name} took ")).and_then(|rest| rest.strip_suffix(" s"));
+            assert!(took.is_some_and(|seconds| seconds.parse::<f64>().is_ok()), "{line}");
+        }
     }
 
     /// Two merges of 21 December each left a check called twice, once from either side: a second for nothing, and every

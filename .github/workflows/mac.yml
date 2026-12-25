@@ -55,7 +55,7 @@ jobs:
   # fifteen minutes ("not acquired by Runner", five times of six on 2026-12-24), holds up no merge. One that ran counts.
   mac:
     runs-on: macos-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     env:
       CADDY_SHA256: 5cefeedec33aa732f3e04c2640c0c053afd7cf702d7e2afd1daa11f0595bfece
     steps:
@@ -108,7 +108,7 @@ jobs:
       # What hangs fails here, by a limit of its own. The job's would end it as `cancelled`, which is also what GitHub
       # calls a job no Mac took. The longest of 81 runs: 192 seconds here and 562 for the tests (2026-12-25).
       - name: cargo xtask check
-        timeout-minutes: 5
+        timeout-minutes: 8
         run: cargo xtask check
       # With what a test says that passed: one that is not run on a Mac says so there.
       - name: The tests of xtask
@@ -116,35 +116,56 @@ jobs:
         timeout-minutes: 14
         run: cargo nextest run -p xtask --locked --no-fail-fast --success-output immediate
 
-  # A failure on main becomes an issue. A job no Mac took, or that somebody stopped, is `cancelled` and says nothing.
+  # A failure on main becomes an issue, and so does a step that took more than four fifths of its limit: the next Mac may be
+  # slower (issue 1112). A job no Mac took, or that somebody stopped, is `cancelled` and says nothing.
   # main's runs go one at a time (`concurrency` above), so no two of them each open an issue.
   mac-report:
     needs: [mac]
-    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.mac.result == 'failure' }}
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && (needs.mac.result == 'failure' || needs.mac.result == 'success') }}
     runs-on: ${{ vars.WEFT_LINUX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 5
     permissions:
       actions: read
       issues: write
     steps:
-      - name: Say which steps failed, in the open issue or a new one
+      - name: Say which steps failed or came near their limit, in the open issue or a new one
         env:
           GH_TOKEN: ${{ github.token }}
+          # In minutes, as the steps above have them: a test holds the two to each other.
+          LIMITS: '{"cargo xtask check": 8, "The tests of xtask": 14}'
         run: |
           # A job that got no Mac has no steps, whatever GitHub calls its end.
-          failed=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100" \
-            --jq '.jobs[] | select(.name == "mac" and .conclusion == "failure" and (.steps | length) > 0)
-              | [.steps[] | select(.conclusion == "failure") | .name]
-              | if length > 0 then .[] else "none of its steps: the run says why the job ended" end')
-          if [ -z "$failed" ]; then
-            echo "No Mac took this run, or it did not fail: nothing to say."
+          said=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100" \
+            --jq '(env.LIMITS | fromjson) as $limits
+              | .jobs[] | select(.name == "mac" and (.steps | length) > 0)
+              | if .conclusion == "failure" then
+                  [.steps[] | select(.conclusion == "failure") | .name]
+                  | "failed", if length > 0 then .[] else "none of its steps: the run says why the job ended" end
+                elif .conclusion == "success" then
+                  [.steps[] | select($limits[.name])
+                    | ((.completed_at | fromdate) - (.started_at | fromdate)) as $took
+                    | select($took > $limits[.name] * 48)
+                    | "\(.name): \($took) of \($limits[.name] * 60) seconds"]
+                  | if length > 0 then "near", .[] else empty end
+                else empty end')
+          if [ -z "$said" ]; then
+            echo "No Mac took this run, or it passed with time to spare: nothing to say."
             exit 0
           fi
+          steps=$(sed -e 1d -e 's/^/- /' <<< "$said")
           run="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
-          body=$(printf 'Failed on a Mac in [this run](%s), on `%s`:\n\n%s\n\n' "$run" "$GITHUB_SHA" "$(sed 's/^/- /' <<< "$failed")"
-            printf 'Done when the cause is fixed and a run that a Mac took is green on `main` again:\n'
+          kind=${said%%$'\n'*}
+          if [ "$kind" = failed ]; then
+            title="The Mac run of main failed"
+            began="Failed on a Mac in"
+            until="Done when the cause is fixed and a run that a Mac took is green on \`main\` again:"
+          else
+            title="The Mac run of main is near its limit"
+            began="Passed, but a step took more than four fifths of its limit, in"
+            until="Done when it takes less again, or its limit in \`.github/workflows/mac.yml\` has room for a slower Mac, and a run says so:"
+          fi
+          body=$(printf '%s [this run](%s), on `%s`:\n\n%s\n\n%s\n' "$began" "$run" "$GITHUB_SHA" "$steps" "$until"
             printf "\`gh api -X POST repos/%s/actions/workflows/mac.yml/dispatches -f ref=main\`" "$GITHUB_REPOSITORY")
-          title="The Mac run of main failed"
           open=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues?state=open&creator=github-actions%5Bbot%5D&per_page=100" \
             --jq ".[] | select(.pull_request == null and .title == \"$title\") | .number")
           open=${open%%$'\n'*}
