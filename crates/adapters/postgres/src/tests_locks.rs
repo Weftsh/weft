@@ -56,6 +56,8 @@ fn a_call_gives_up_on_a_lock_in_postgres_rather_than_wait_for_ever() {
         let (stores, ()) = fresh().await;
         let limit: String = sqlx::query_scalar("SHOW lock_timeout").fetch_one(&stores.pool).await.unwrap();
         assert_eq!(limit, "10s");
+        // Its caller waits longer, so that Postgres is the one to say so.
+        assert!(stores.pool.silence() > Duration::from_secs(10), "{:?}", stores.pool.silence());
         assert_eq!(stores.pool.pool().options().get_acquire_timeout(), Duration::from_secs(10));
     });
 }
