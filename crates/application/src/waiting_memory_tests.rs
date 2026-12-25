@@ -18,6 +18,17 @@ impl FigureStore for Unasked {
     async fn hand_memory(&self, _: &Wants) -> Result<Result<u64, NotHanded>, ServerStoreError> {
         panic!("a list hands nothing out")
     }
+    async fn settle_memory(
+        &self,
+        _: &ProjectId,
+        _: weft_domain::EnvTarget,
+        _: &weft_domain::RevisionId,
+    ) -> Result<bool, ServerStoreError> {
+        panic!("a list sets nothing aside")
+    }
+    async fn figures_owed(&self) -> Result<Vec<AppSay>, ServerStoreError> {
+        panic!("a list sets nothing aside")
+    }
     async fn says_of(&self, _: &[ProjectId]) -> Result<Vec<AppSay>, ServerStoreError> {
         panic!("who has the say is read though no deploy would wait for memory")
     }

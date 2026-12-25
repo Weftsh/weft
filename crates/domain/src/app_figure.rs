@@ -1,6 +1,6 @@
 //! What memory a deploy gets as it is handed to its app's server, and which deploy decides that for the app (decision
 //! 0257): `Hand` in `specs/tla/AppMemory.tla`. More is set aside in the step that finds the room, less only once the
-//! deploy is live, which is a later step's.
+//! deploy is live, which is a later step's (`Settle`, `AppMemory::settled`).
 
 use crate::{EnvTarget, MemoryFigures, Need, ProjectId, RevisionId, ServerId, Timestamp};
 
@@ -66,6 +66,13 @@ impl AppMemory {
             Some(room_mb) if memory_mb > room_mb => Err(NotHanded::NoRoom { room_mb }),
             _ => Ok(memory_mb),
         }
+    }
+
+    /// What is set aside for the app from now on, `live` being its deploy that is live: less than was, or `None` to
+    /// change nothing. Only the deploy with the say decides it, and not while a move holds the old figure on its target.
+    pub fn settled(&self, live: &RevisionId) -> Option<u64> {
+        let say = self.say.as_ref().filter(|say| say.deploy == *live && self.moving_to.is_none())?;
+        (say.memory_mb < self.aside_mb).then_some(say.memory_mb)
     }
 
     /// Whether a deploy made after `made_at` has the say.
