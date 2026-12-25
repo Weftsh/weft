@@ -20,11 +20,16 @@ use crate::tests::{empty, run};
 use crate::tests_idle_connections::{SOON, beside, open_all, quiet, quiet_beside, read};
 use crate::{PgStores, Times};
 
+/// What a connection is asked with whether it is still there: a `Sync` by itself.
+const PING: &[u8] = b"S\0\0\0\x04";
+
 /// A way to a database on which the first so many open connections can be made to go silent. Those made after them pass.
 pub(crate) struct Silencer {
     pub(crate) url: String,
     /// How many of the connections ever made are silent, from the first on.
     first: watch::Sender<usize>,
+    /// How many of the first go silent at their next ping, which is not passed on.
+    at_ping: watch::Sender<usize>,
     /// The connections on which something may still pass.
     pass: watch::Receiver<BTreeSet<usize>>,
     /// How many bytes it has carried, both ways together.
@@ -44,6 +49,7 @@ impl Silencer {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let through = format!("{user}@{}/{name}", listener.local_addr().unwrap());
         let (first, silent) = watch::channel(0);
+        let (at_ping, pinged) = watch::channel(0);
         let (passes, pass) = watch::channel(BTreeSet::new());
         let (carries, carried) = watch::channel(0);
         tokio::spawn(async move {
@@ -51,14 +57,14 @@ impl Silencer {
             while let Ok((mut theirs, _)) = listener.accept().await {
                 let mut postgres = TcpStream::connect(&server).await.unwrap();
                 let (number, mut silent, passes) = (made, silent.clone(), passes.clone());
-                let carries = carries.clone();
+                let (carries, pinged) = (carries.clone(), pinged.clone());
                 made += 1;
                 passes.send_modify(|pass| {
                     pass.insert(number);
                 });
                 tokio::spawn(async move {
                     let ended = tokio::select! {
-                        () = carry(&mut theirs, &mut postgres, pace, &carries) => true,
+                        () = carry(&mut theirs, &mut postgres, pace, &carries, || number < *pinged.borrow()) => true,
                         _ = silent.wait_for(|first| number < *first) => false,
                     };
                     passes.send_modify(|pass| {
@@ -73,7 +79,7 @@ impl Silencer {
                 });
             }
         });
-        Self { url: through, first, pass, carried }
+        Self { url: through, first, at_ping, pass, carried }
     }
 
     /// Returns once it has carried `bytes` more than it had.
@@ -84,12 +90,23 @@ impl Silencer {
         timeout(SOON, carries).await.expect("nothing is carried").unwrap();
     }
 
+    /// Silences each that is open now at its next ping, and returns how many were made until now, those that are gone too.
+    fn silence_at_ping(&self) -> usize {
+        let made = self.pass.borrow().last().map_or(0, |last| last + 1);
+        self.at_ping.send(made).unwrap();
+        made
+    }
+
     /// Silences the first so many of those that are open, and returns once nothing passes on them any more: a ping sent
     /// after it is never answered.
     pub(crate) async fn silence(&self, many: u32) {
         let open: Vec<_> = self.pass.borrow().iter().copied().take(many as usize).collect();
         assert_eq!(open.len(), many as usize, "fewer are open than are to go silent");
-        let first = open.last().map_or(0, |last| last + 1);
+        self.silence_first_made(open.last().map_or(0, |last| last + 1)).await;
+    }
+
+    /// As `silence`, for the first so many ever made, whether they are still open or not.
+    async fn silence_first_made(&self, first: usize) {
         self.first.send(first).unwrap();
         let silent =
             async { self.pass.clone().wait_for(|pass| pass.range(..first).next().is_none()).await.map(drop) };
@@ -97,19 +114,35 @@ impl Silencer {
     }
 }
 
-/// Carries what either end sends to the other, until one of them ends.
-async fn carry(theirs: &mut TcpStream, postgres: &mut TcpStream, pace: u64, carries: &watch::Sender<u64>) {
+/// Carries what either end sends to the other, until one of them ends. A ping is kept from Postgres, and all that would
+/// follow it, once `silent_at_ping`.
+async fn carry(
+    theirs: &mut TcpStream,
+    postgres: &mut TcpStream,
+    pace: u64,
+    carries: &watch::Sender<u64>,
+    silent_at_ping: impl Fn() -> bool,
+) {
     let (from_theirs, to_theirs) = theirs.split();
     let (from_postgres, to_postgres) = postgres.split();
     tokio::select! {
-        () = one_way(from_theirs, to_postgres, pace, carries) => {}
-        () = one_way(from_postgres, to_theirs, pace, carries) => {}
+        () = one_way(from_theirs, to_postgres, pace, carries, silent_at_ping) => {}
+        () = one_way(from_postgres, to_theirs, pace, carries, || false) => {}
     }
 }
 
-async fn one_way(mut from: ReadHalf<'_>, mut to: WriteHalf<'_>, pace: u64, carries: &watch::Sender<u64>) {
+async fn one_way(
+    mut from: ReadHalf<'_>,
+    mut to: WriteHalf<'_>,
+    pace: u64,
+    carries: &watch::Sender<u64>,
+    silent_at_ping: impl Fn() -> bool,
+) {
     let mut piece = vec![0; 256 * 1024];
     while let Ok(read @ 1..) = from.read(&mut piece).await {
+        if piece[..read] == *PING && silent_at_ping() {
+            return pending().await;
+        }
         if to.write_all(&piece[..read]).await.is_err() {
             return;
         }
@@ -210,6 +243,61 @@ fn a_caller_who_leaves_a_silent_connection_leaves_its_place_free() {
         }
         drop(held);
         assert_eq!(read(&stores).await.unwrap(), 1);
+    });
+}
+
+/// Its caller has the answer by then, and nobody else gets the connection: its place is free as soon as it would be had
+/// it been silent before, and the pool opens another by itself where it now has fewer than it keeps.
+#[test]
+fn a_connection_that_goes_silent_between_an_answer_and_its_ping_is_replaced() {
+    run(async {
+        let way = Silencer::before(&empty().await).await;
+        let times = Times { gives_up: Duration::from_secs(8), ..Times::default() };
+        let stores = PgStores::connect_timed(&way.url, Shares::default(), times).await.unwrap();
+        let kept = stores.shares.kept();
+        quiet(&stores, kept).await;
+        let opened = stores.pool.size();
+        let made = way.silence_at_ping();
+        let asked = Instant::now();
+        for _ in 0..opened {
+            assert_eq!(read(&stores).await.unwrap(), 1);
+        }
+        assert!(asked.elapsed() < times.gives_up / 4, "answered after {:?}: with the ping", asked.elapsed());
+        assert_eq!(stores.pool.pool().num_idle(), 0, "a connection that did not answer is handed out again");
+
+        // Nobody asks for one from here on.
+        quiet(&stores, kept).await;
+        assert!(asked.elapsed() < times.gives_up, "replaced after {:?}", asked.elapsed());
+        way.silence_first_made(made).await;
+        for _ in 0..stores.shares.all() {
+            assert_eq!(read(&stores).await.unwrap(), 1);
+        }
+    });
+}
+
+/// The one connection there is to have is left with most of an answer still on its way.
+#[test]
+fn a_caller_who_leaves_in_the_middle_of_an_answer_leaves_none_of_it_to_the_next() {
+    run(async {
+        const LONG: u64 = 512 * 1024;
+        let way = Silencer::slow(&empty().await, LONG).await;
+        let stores = PgStores::connect_timed(&way.url, Shares::default(), Times::default()).await.unwrap();
+        open_all(&stores).await;
+        let mut held = Vec::new();
+        for _ in 1..stores.shares.all() {
+            held.push(stores.pool.pool().acquire().await.unwrap());
+        }
+        for number in 0..3 {
+            let long =
+                sqlx::query_scalar::<_, String>("SELECT repeat('x', 1024) FROM generate_series(1, $1)");
+            let long = long.bind(i32::try_from(LONG / 1024).unwrap()).fetch_all(&stores.pool);
+            tokio::select! {
+                _ = long => panic!("the answer was there before its caller left"),
+                () = way.carries(LONG / 4) => {}
+            }
+            let next = sqlx::query_scalar::<_, i32>("SELECT $1").bind(number).fetch_all(&stores.pool);
+            assert_eq!(next.await.unwrap(), [number]);
+        }
     });
 }
 
