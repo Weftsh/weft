@@ -129,20 +129,34 @@ await step("the plan ended at Stripe: what is live stays, deploys and servers wa
   await quietly(() => op(["deploy", waits[0]], { code: 0 }));
   equal((await newest(waits[0])).status, "ready", "a deploy once it is paid again");
 }, { timeout: 200_000 });
+const signs = async (login, code) => { const one = new Person(login); await quietly(() => one.through(`${AT}/v1/auth/github?next=%2F${code ? `&ref=${code}` : ""}`)); return one; };
+const call = (who, method, at, body) => who.open(`${AT}${at}`, { method, follow: false, ...(body === undefined ? {} : { body: JSON.stringify(body), headers: { "content-type": "application/json" } }) });
+let ref;
+const earned = async () => (await quietly(() => call(ref, "GET", "/v1/referrals"))).json();
+const friendPays = async (login, code, promo, wanted) => {
+  const friend = await signs(login, code);
+  const at = (await quietly(() => call(friend, "POST", "/v1/billing/checkout", promo ? { promo_code: promo } : {}))).json().url;
+  equal(await pay(at), 303, `${login} paying`);
+  await until(`what ${login} is worth`, async () => { const { signed_up, converted, earned_cents } = await earned(); return JSON.stringify([signed_up, converted, earned_cents]) === JSON.stringify(wanted); }, { timeout: 20_000 });
+};
 await step("a referral earns what the friend paid: nothing for a plan that is free, and five dollars for one of five", async () => {
-  const signs = async (login, code) => { const one = new Person(login); await quietly(() => one.through(`${AT}/v1/auth/github?next=%2F${code ? `&ref=${code}` : ""}`)); return one; };
-  const call = (who, method, at, body) => who.open(`${AT}${at}`, { method, follow: false, ...(body === undefined ? {} : { body: JSON.stringify(body), headers: { "content-type": "application/json" } }) });
-  const ref = await signs("bl-ref");
-  const earned = async () => (await quietly(() => call(ref, "GET", "/v1/referrals"))).json();
+  ref = await signs("bl-ref");
   const { code } = await earned();
   check(code, "no code to give a friend");
   for (const [login, promo, wanted] of [["bl-free", codeOf("promo_forever_100"), [1, 0, 0]], ["bl-paid", undefined, [2, 1, 500]]]) {
-    const friend = await signs(login, code);
-    const at = (await quietly(() => call(friend, "POST", "/v1/billing/checkout", promo ? { promo_code: promo } : {}))).json().url;
-    equal(await pay(at), 303, `${login} paying`);
-    await until(`what ${login} is worth`, async () => { const { signed_up, converted, earned_cents } = await earned(); return JSON.stringify([signed_up, converted, earned_cents]) === JSON.stringify(wanted); }, { timeout: 20_000 });
+    await friendPays(login, code, promo, wanted);
     write(`${login}, ${promo ? "on a plan that is free" : "who paid $5.00"}: signed up ${wanted[0]}, paid ${wanted[1]}, earned ${wanted[2]} cents`);
   }
+});
+await step("a credit Stripe has under a key it forgot, and Weft did not mark, is marked and not made again", async () => {
+  equal(await pay((await quietly(() => call(ref, "POST", "/v1/billing/checkout", {}))).json().url), 303, "the referrer paying");
+  const { customer } = (await quietly(() => ask(`${STRIPE}/_stand-in/subscriptions`))).json().at(-1);
+  const balance = (method, body) => quietly(() => ask(`${STRIPE}/v1/customers/${customer}/balance_transactions`, { method, body, headers: { authorization: "Bearer sk_test_stand_in", "stripe-version": "2025-03-31.basil", "content-type": "application/x-www-form-urlencoded" } }));
+  equal((await balance("POST", "amount=-500&currency=usd&description=Weft+referral%3A+bl-owed+signed+up")).status, 200, "the credit made before");
+  await friendPays("bl-owed", (await earned()).code, undefined, [3, 2, 1000]);
+  const made = (await balance("GET")).json().data.map((one) => one.description).sort();
+  equal(made, ["Weft referral: bl-owed signed up", "Weft referral: bl-paid signed up"], "the referrer's credits at Stripe");
+  write("the friend's payment was marked with the credit that was there: two friends paid, two credits");
 });
 for (const agent of agents) await agent.stop();
 await stop();

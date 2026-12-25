@@ -9,6 +9,8 @@ use weft_domain::{
     ServerLabel, ServerRecord, Standing, TeamId, Timestamp,
 };
 
+use crate::FigureStore;
+
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum ServerStoreError {
     #[error("the server registry is unavailable: {0}")]
@@ -76,8 +78,9 @@ pub enum KeySeen<'a> {
 ///   on. A server with no record is not.
 /// - `team_of` says whose a server is: the team whose agent first called for it or that buried it, retired or not,
 ///   and `None` for one with no record. It reads that server's record alone.
+/// - How much memory a placed app has set aside changes as a deploy is handed out, in the same store: `FigureStore`.
 /// - What a server's team was last told of it changes with the word that tells it: `TellsOfServers`.
-pub trait ServerStore: Send + Sync {
+pub trait ServerStore: FigureStore {
     fn seen(
         &self,
         server: &ServerId,

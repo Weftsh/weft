@@ -1,4 +1,4 @@
-//! Which of the builds a server holds are gone (`POST /v1/agent/builds/gone`, decision 0271): the server deletes them.
+//! Which of the builds a server holds are gone (`POST /v1/agent/builds/gone`, decision 1000): the server deletes them.
 
 use std::collections::BTreeSet;
 

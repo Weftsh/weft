@@ -9,11 +9,14 @@ fail() { echo "e2e-stop_test: $1" >&2; exit 1; }
 
 # A tree of its own, with the scripts as they are and made-up programs that wait until they are stopped.
 tree=$tmp/weft
-mkdir -p "$tree/tools" "$tree/target/debug" "$tmp/bin"
+mkdir -p "$tree/tools" "$tree/target/debug" "$tree/target/release" "$tmp/bin"
 cp -r "$root/tools/lib" "$root/tools/e2e" "$tree/tools/"
 mkfifo "$tmp/never"
 program=$tree/target/debug/weft-made-up
 cp "$(command -v bash)" "$program"
+# One of a profile that is not the one asked for: it held the next stack's ports (issue 470).
+released=$tree/target/release/weft-made-up
+cp "$program" "$released"
 echo "read -r _ <>'$tmp/never'" | tee "$tree/tools/e2e/github.mjs" "$tree/tools/e2e/acme.mjs" \
   "$tree/tools/e2e/far-database.mjs" >"$tmp/bin/moto_server"
 
@@ -24,6 +27,7 @@ chmod +x "$tmp/bin/pkill"
 
 moto="$tmp/bin/moto_server -H 127.0.0.1 -p 4705"
 "$program" "$tmp/bin/moto_server" & started=("$!")
+"$released" "$tmp/bin/moto_server" & started+=("$!")
 (exec -a node bash "$tree/tools/e2e/github.mjs" 4701) & started+=("$!")
 (exec -a node bash "$tree/tools/e2e/acme.mjs" 14000) & started+=("$!")
 (exec -a node bash "$tree/tools/e2e/far-database.mjs" 55433 55432 70) & started+=("$!")

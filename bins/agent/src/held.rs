@@ -2,7 +2,7 @@
 //! routing table moves, crons checked every second, the apps reconciled and their log lines sent every second,
 //! background jobs claimed and delivered as they come due, new previews smoke-tested once routed here, their pictures
 //! taken after, the disk looked at every second against its floor (decision 0185), and the builds of removed previews
-//! deleted (decision 0271), each on a thread of its own, so neither a held claim nor a Chrome that never draws delays the
+//! deleted (decision 1000), each on a thread of its own, so neither a held claim nor a Chrome that never draws delays the
 //! rest. A loop that panics stops the others, so the
 //! agent leaves and systemd starts it again, rather than running on with no loop left to call the control plane.
 

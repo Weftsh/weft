@@ -1,4 +1,4 @@
-# 0271: A server asks which of its builds are gone, and deletes those
+# 1000: A server asks which of its builds are gone, and deletes those
 
 Date: 2026-12-25. Status: accepted. Adds to 0258 (when a preview goes), 0185 (the disk floor) and 0036 (a build made
 again where it is missing).

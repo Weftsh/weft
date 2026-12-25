@@ -11,8 +11,9 @@ Takes a machine to a running test stack (tools/e2e/), to use a change by hand.
   stack.sh down            stop the programs, the stand-ins and the apps. Postgres goes on, with its data
 
 Run it as root, anywhere in the checkout whose programs it is to start, and in the background: a first build takes
-minutes. What tools/e2e/up.sh reads from the environment (WEFT_E2E_HTTPS=1, for example) it reads here too. Once built,
-the stack gets 180 seconds to start and answer (WEFT_STACK_WAIT=<seconds> gives it another limit).
+minutes. What tools/e2e/up.sh reads from the environment (WEFT_E2E_HTTPS=1, for example) it reads here too. With
+WEFT_E2E_SRV_A=0 it starts no agent and no router, for a flow that starts its own servers, and is up once the control
+plane answers. Once built, the stack gets 180 seconds to start and answer (WEFT_STACK_WAIT=<seconds> gives it another limit).
 The last line says what happened and what to do next. Exit code 0: it is up, or down. 1: it failed, and the end of the
 log that says why stands above. 2: it could not begin, and changed nothing.
 HELP
@@ -35,7 +36,9 @@ esac
 [ "$(uname -s)" = Linux ] || refuse "the stack runs on Linux alone, and this is $(uname -s). Next: run it on a Linux machine"
 limit=${WEFT_STACK_WAIT:-180}
 [[ $limit =~ ^[1-9][0-9]*$ ]] || refuse "WEFT_STACK_WAIT is a number of seconds, not \`$limit\`"
-me="bash $(realpath "$0")"
+# srv_a, the server up.sh starts unless told not to.
+srv_a=1; [ "${WEFT_E2E_SRV_A:-1}" != 0 ] || srv_a=0
+me="$([ $srv_a = 1 ] || echo 'WEFT_E2E_SRV_A=0 ')bash $(realpath "$0")"
 root=$(git rev-parse --show-toplevel 2>/dev/null) && cd "$root" && [ -f tools/e2e/up.sh ] && [ -f tools/lib/e2e-stop.sh ] ||
   refuse "this is no checkout of Weft. Next: cd into one, and run it again"
 [ "$(id -u)" = 0 ] || refuse "Postgres and the agent's containers take root. Next: sudo $me $*"
@@ -89,6 +92,8 @@ online() {
     python3 -I -c 'import json, sys
 sys.exit(not any(s["id"] == "srv_a" and s["status"] == "online" and s["last_seen"] >= int(sys.argv[1]) for s in json.load(sys.stdin)))' "$1"
 } 2>/dev/null
+# Whether all that was asked for is up, srv_a online since then.
+whole() { answers && { [ $srv_a = 0 ] || { online "$1" && runs agent && runs router; }; }; }
 postgres() { (cd / && runuser -u postgres -- "$PGBIN/pg_ctl" -D "$PG/data" "$@"); }
 environment() { # <checkout> <profile>
   [ "$E" = /tmp/weft-e2e ] || printf 'export WEFT_E2E=%q; ' "$E"
@@ -109,7 +114,9 @@ read -r _ tree bin _ < <(programs) || tree=
 if [ -z "$tree" ]; then
   ! answers || refuse "another program answers at $API, and is not of the stack in $E. Next: stop it (\`ss -ltnp 'sport = :4700'\` names it), and run this again"
 elif [ $keep = 0 ]; then
-  answers && online 0 && runs agent && runs router && {
+  [ $srv_a = 1 ] || ! runs agent ||
+    refuse "the stack of $tree is up with an agent, and WEFT_E2E_SRV_A=0 asks for none. Next: \`$me up --keep-data\` to start it again without, on its data, or \`$me down\` and then \`$me up\` to start on an empty database"
+  whole 0 && {
     echo "Already up, and nothing changed: the programs of $tree, as they were when it started. To run what this checkout holds now: \`$me up --keep-data\`, or \`$me down\` and then \`$me up\`. To use it as it is: dashboard $API. Next: $(environment "$tree" "${bin##*/}")"
     exit 0
   }
@@ -191,7 +198,7 @@ gave_up() { # <log> <what happened>
 }
 # The limit covers up.sh too, which waits for as long as something listens and does not answer.
 end=$((SECONDS + limit))
-start up "WEFT_E2E_SRV_A=1 exec bash tools/e2e/up.sh"
+start up "WEFT_E2E_SRV_A=$srv_a exec bash tools/e2e/up.sh"
 up=$!
 while kill -0 "$up" 2>/dev/null; do
   [ $SECONDS -lt $end ] || {
@@ -205,10 +212,11 @@ while kill -0 "$up" 2>/dev/null; do
 done
 # What it started runs in its group, and is no job to stop on leaving.
 unset "job[$up]"
-until answers && online "$since" && runs router; do
+wait "$up" || gave_up "$logs/up" "tools/e2e/up.sh did not start the stack, for the reason it gives"
+until whole "$since"; do
   runs control-plane || { tail -n 5 "$logs/up"; gave_up "$E/cp.log" "the control plane ended"; }
-  runs agent || gave_up "$E/agent-a.log" "the agent ended"
-  runs router || gave_up "$E/router-a.log" "the router ended"
+  [ $srv_a = 0 ] || runs agent || gave_up "$E/agent-a.log" "the agent ended"
+  [ $srv_a = 0 ] || runs router || gave_up "$E/router-a.log" "the router ended"
   if [ $SECONDS -ge $end ]; then
     answers || gave_up "$E/cp.log" "the control plane did not answer within $limit seconds"
     gave_up "$E/agent-a.log" "the agent did not come online within $limit seconds"
@@ -219,7 +227,8 @@ done
 taken=$(find "$E" -maxdepth 1 -name '*.log' ! -name 'agent-*' -newer "$logs/started" -exec grep -l EADDRINUSE {} + | head -1)
 [ -z "$taken" ] || gave_up "$taken" "another program holds the port of the stand-in $(basename "$taken" .log) (\`pgrep -af tools/e2e\` may name it)"
 
-plain=$(grep -m1 "^ *[A-Z]* apps run as plain processes" "$E/agent-a.log")
+plain=; [ $srv_a = 0 ] || plain=$(grep -m1 "^ *[A-Z]* apps run as plain processes" "$E/agent-a.log")
 [ -z "$plain" ] || echo "No containers on this machine: apps run as plain processes (${plain#* error=})" | cut -c1-400
+grep '^A second team: \|^Next: ' "$logs/up"
 rm -rf "$logs"
 echo "Up after ${SECONDS}s, on $([ $keep = 1 ] && echo "the database that was there" || echo "an empty database"). Dashboard: $API. Next: $(environment "$root" "$profile")"

@@ -1,4 +1,4 @@
-//! What a server asks about the builds it holds and does not use (decisions 0258 and 0271): which of them are gone, their preview
+//! What a server asks about the builds it holds and does not use (decisions 0258 and 1000): which of them are gone, their preview
 //! removed and production neither serving them nor able to go back to them. The server deletes those, and those alone.
 //! One that is not its team's, or that there is not, is left out of the answer without a word.
 

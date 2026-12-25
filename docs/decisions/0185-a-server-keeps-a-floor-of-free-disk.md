@@ -26,7 +26,7 @@ snapshot and log of the server is, as Kubernetes' kubelet keeps one for a node (
   until the disk is above the floor, each with what was kept beside it (its variables, its log). A rollback to one builds
   it again, from the team's bucket or from the same commit, as on a server that never had it (0036).
 - **The build of a removed preview does not wait for that**: its server deletes it within a quarter of an hour, however
-  much of the disk is free (0271).
+  much of the disk is free (1000).
 - **Then it stops the writer.** From twice the floor down, it measures each running app's folder (each file changed
   since its build was kept there, its size and how many, no folder left out as 0082 leaves out caches) every ten
   seconds, and at every look under the floor; at its first look under the floor it stops the app whose folder grew most

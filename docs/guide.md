@@ -717,7 +717,7 @@ may deploy the branch may remove its preview, an agent token that reaches the pr
 or deploy of the branch brings it back at the same address (decision 0258). Its server deletes its builds within a quarter
 of an hour, with their variables, logs and snapshots there, and has the disk back; a server that is offline does so once it
 is online again. The build of a deployment production serves or can be rolled back to stays until it no longer can be
-(decision 0271).
+(decision 1000).
 
 The app is told who opened it (decision 0059). A request the router let in by GitHub sign-in reaches the app with
 `x-weft-identity`, a JWT naming the person (`login`, `sub` `github:<login>`) for that host for a minute, signed with

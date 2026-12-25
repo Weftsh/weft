@@ -1,4 +1,4 @@
-//! Deletes the builds of removed previews (decisions 0258 and 0271): every ten minutes the server asks the control plane
+//! Deletes the builds of removed previews (decisions 0258 and 1000): every ten minutes the server asks the control plane
 //! which of the builds it holds and does not use are gone, and deletes those with everything kept beside them. What is
 //! gone is so for good, so one that cannot go right now goes later, with no need to ask again. Each step is one of
 //! `specs/tla/PreviewRemovalServer.tla`.

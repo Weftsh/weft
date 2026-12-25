@@ -1,6 +1,6 @@
 ------------------------ MODULE PreviewRemovalServer ------------------------
 (***************************************************************************)
-(* How a server deletes the builds that are gone (decision 0271;          *)
+(* How a server deletes the builds that are gone (decision 1000;          *)
 (* bins/agent/src/gone_builds.rs). `PreviewRemoval` says when one is gone, *)
 (* and that it is so for good.                                             *)
 (*                                                                         *)

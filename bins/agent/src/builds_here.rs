@@ -1,5 +1,5 @@
 //! The builds this server holds, which of them it uses, and deleting one: what the disk floor (`disk_floor`, decision
-//! 0185) and the deletion of what is gone (`gone_builds`, decision 0271) share. One build is deleted at a time, and no
+//! 0185) and the deletion of what is gone (`gone_builds`, decision 1000) share. One build is deleted at a time, and no
 //! job begins to make one meanwhile, nor a command to run in a copy of one (`specs/tla/PreviewRemovalServer.tla`).
 
 use std::collections::BTreeSet;
