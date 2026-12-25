@@ -11,7 +11,8 @@ import { advanced, asOperator, test } from "./fixtures.ts";
 const { When, Then } = createBdd(test);
 
 const cloudForm = (page: Page) => page.getByRole("form", { name: "Connect a cloud account" });
-const account = (page: Page) =>
+/** The row of the team's Hetzner account. */
+export const account = (page: Page) =>
   page.getByRole("list", { name: "Cloud accounts" }).getByRole("listitem", { name: "hetzner" });
 
 Then("Advanced says {string}", async ({ page }, words: string) => {

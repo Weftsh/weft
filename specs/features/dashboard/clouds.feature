@@ -78,6 +78,14 @@ Feature: The dashboard: a team's cloud accounts
     Then I see "Autoscaling in hetzner is a dry run"
     And the API says autoscaling in hetzner is "dry-run"
 
+  Scenario: A choice for the autoscaler that is refused goes back to how it is
+    Given the team has a Hetzner account in "nbg1"
+    When I open the servers signed in as "octocat"
+    And I set autoscaling in hetzner to "Dry run", which the API refuses with "The database is away"
+    Then I see "The database is away"
+    And autoscaling in hetzner shows "Off"
+    And the API says autoscaling in hetzner is "off"
+
   Scenario: A member makes a server in the account, and destroys it after typing its id
     Given the team has a Hetzner account in "nbg1"
     When I open the servers signed in as "octocat"

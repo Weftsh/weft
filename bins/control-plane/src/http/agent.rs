@@ -6,7 +6,7 @@ use axum::extract::{Extension, Path, State};
 use std::time::Duration;
 
 use weft_application::{BuildError, Ended, MoveStep};
-use weft_contracts::{AgentHello, AssignedJob, Claimed, ErrorCode, MAX_HOLD_SECONDS, MoveReached};
+use weft_contracts::{AgentHello, AssignedJob, Claimed, ErrorCode, LinesFrom, MAX_HOLD_SECONDS, MoveReached};
 use weft_domain::{
     BuildEnd, DeployUrls, EnvTarget, JobId, JobKind, LeaseError, OurDomains, Project, RevisionId, ServerId,
     TeamId, previous_commit,
@@ -20,10 +20,8 @@ use super::routing_table;
 use crate::changes::HeldFor;
 use crate::state::{AppState, Stores};
 
-/// The next job for the agent's server. A claim that may be held (`wait_seconds`, decision 0043) and finds
-/// nothing to do, with the agent's routing table still current, waits for a change of its team and looks again,
-/// until the hold runs out or the server's next claim takes its place. It subscribes before it reads anything
-/// (`specs/tla/HeldClaim.tla`).
+/// What the agent's server is to do next, and whether it is to send Weft's own lines as it does (decision 0262): read
+/// last, so a claim that was held says how the switch stands now.
 pub(super) async fn claim<S: Stores>(
     State(state): State<AppState<S>>,
     Extension(agent): Extension<AgentCaller>,
@@ -31,32 +29,59 @@ pub(super) async fn claim<S: Stores>(
 ) -> Result<Json<Claimed>, Failure> {
     let Json(hello) = body?;
     let server = agent.as_server(&hello.server)?;
-    if let Some(why) = &hello.routes_unread {
-        return only_a_release(&state, &agent.team, &server, &hello, why).await.map(Json);
+    let next = match &hello.routes_unread {
+        Some(why) => only_a_release(&state, &agent.team, &server, &hello, why).await?,
+        None => next_for(&state, &agent.team, &server, &hello).await?,
+    };
+    Ok(Json(Claimed { lines_from: lines_from(&state, &agent.team, &server).await, ..next }))
+}
+
+/// From which level `team`'s `server` is to send Weft's own lines: `None`, which is none, while it is off or the control
+/// plane does not send its own. The switch failing to answer never stops a claim, which may have a job to hand out.
+async fn lines_from<S: Stores>(state: &AppState<S>, team: &TeamId, server: &ServerId) -> Option<LinesFrom> {
+    let level = LinesFrom::level(state.server_lines.as_ref()?.level())?;
+    match state.servers.sending_lines(team).await {
+        Ok(on) => on.contains(server).then_some(level),
+        Err(error) => {
+            tracing::warn!(%server, %error, "could not read whether a server sends Weft's own lines");
+            None
+        }
     }
+}
+
+/// The next job for the agent's server. A claim that may be held (`wait_seconds`, decision 0043) and finds
+/// nothing to do, with the agent's routing table still current, waits for a change of its team and looks again,
+/// until the hold runs out or the server's next claim takes its place. It subscribes before it reads anything
+/// (`specs/tla/HeldClaim.tla`).
+async fn next_for<S: Stores>(
+    state: &AppState<S>,
+    team: &TeamId,
+    server: &ServerId,
+    hello: &AgentHello,
+) -> Result<Claimed, Failure> {
     let hold = hello.wait_seconds.map(|seconds| Duration::from_secs(seconds.min(MAX_HOLD_SECONDS)));
-    let mut held = hold.map(|hold| state.changes.hold(&agent.team, &server, HeldFor::Work, hold));
-    heartbeat(&state, &agent.team, &server, &hello).await?;
-    take_moves(&state, &agent.team, &server, &hello).await?;
+    let mut held = hold.map(|hold| state.changes.hold(team, server, HeldFor::Work, hold));
+    heartbeat(state, team, server, hello).await?;
+    take_moves(state, team, server, hello).await?;
     // Moving the agent comes before any work: it is told with no job, so it is idle when it acts (decision 0069).
-    if let Some(update) = super::agent_updates::update_for(&state, &agent.team, &server, &hello).await {
-        return Ok(Json(Claimed { job: None, changed: false, update: Some(update) }));
+    if let Some(update) = super::agent_updates::update_for(state, team, server, hello).await {
+        return Ok(Claimed { job: None, changed: false, update: Some(update), lines_from: None });
     }
     // A team with its own bucket may build on its build servers and hand the builds over in it (decision 0094).
-    let mut bucket = state.storage(&agent.team).connection().await?.is_some();
-    rebuild_missing(&state, &agent.team, &server, &hello, bucket).await?;
+    let mut bucket = state.storage(team).connection().await?.is_some();
+    rebuild_missing(state, team, server, hello, bucket).await?;
     // A hold ends on the control plane's clock too, so time that passes in one step (a test's clock) ends it as soon
     // as anything wakes the claim: the server calls in again, and is seen since.
     let due = hold.map(|hold| state.clock.now().plus(hold));
-    let answer = |job, changed| Ok(Json(Claimed { job, changed, update: None }));
+    let answer = |job, changed| Ok(Claimed { job, changed, update: None, lines_from: None });
     loop {
-        if let Some(job) = claim_one(&state, &agent.team, &server, &hello, bucket).await? {
+        if let Some(job) = claim_one(state, team, server, hello, bucket).await? {
             return answer(Some(job), false);
         }
         let on = !state.changes.closing() && due.is_some_and(|due| state.clock.now() < due);
         let Some(hold) = held.take().filter(|_| on) else { return answer(None, false) };
-        let current = routing_table::table_for(&state, &agent.team, Some(&server)).await?;
-        if hello.routes.as_deref() != Some(routing_table::tagged(&state, &current).1.as_str()) {
+        let current = routing_table::table_for(state, team, Some(server)).await?;
+        if hello.routes.as_deref() != Some(routing_table::tagged(state, &current).1.as_str()) {
             return answer(None, true);
         }
         // Something of the team changed: look again (it may be another server's, which leaves this one waiting).
@@ -65,7 +90,7 @@ pub(super) async fn claim<S: Stores>(
             return answer(None, false);
         }
         // The team may have connected its bucket, or disconnected it, while this claim was held.
-        bucket = state.storage(&agent.team).connection().await?.is_some();
+        bucket = state.storage(team).connection().await?.is_some();
     }
 }
 
@@ -84,7 +109,7 @@ async fn only_a_release<S: Stores>(
     // A server is the team's whose agent first called for it, which a heartbeat checks.
     let ours = state.servers.list(team).await.map_err(unavailable)?.iter().any(|record| &record.id == server);
     let update = if ours { super::agent_updates::update_for(state, team, server, hello).await } else { None };
-    Ok(Claimed { job: None, changed: false, update })
+    Ok(Claimed { job: None, changed: false, update, lines_from: None })
 }
 
 /// One of the team's builds for `server`, with its variables and those Weft gives every app, if there is one to

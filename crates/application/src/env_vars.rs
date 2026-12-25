@@ -163,7 +163,7 @@ impl<S: EnvStore, X: Sealer + ?Sized, C: Clock + ?Sized> EnvVars<'_, S, X, C> {
     /// Every variable and the environments it has a value for, sorted by name.
     pub async fn list(&self, project: &ProjectId) -> Result<Vec<EnvListing>, EnvVarError> {
         let mut listing: Vec<EnvListing> = Vec::new();
-        for stored in self.store.list(project).await? {
+        for stored in self.store.names(project).await? {
             match listing.last_mut() {
                 Some(last) if last.name == stored.name => {
                     last.targets.push(stored.target);

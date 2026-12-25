@@ -92,19 +92,6 @@ async fn last_known<S: Stores>(
     found
 }
 
-/// The custom domain of one project last known verified, if it has one.
-pub(crate) async fn last_known_domain<S: Stores>(
-    state: &AppState<S>,
-    project: &Project,
-) -> Result<Option<String>, Failure> {
-    if state.domain_checks.is_none() {
-        return Ok(None);
-    }
-    let now = state.clock.now();
-    let own = own_domains(state, project, now).await?;
-    Ok(last_known(state, from_ref(project), own, now).await.remove(&project.id))
-}
-
 /// The verified custom domain of one project, if it has one, looked at now unless it was within the last seconds: for
 /// what acts on the answer, a deploy or an uptime check.
 pub(crate) async fn verified_domain<S: Stores>(
@@ -130,12 +117,12 @@ impl<S: Stores> CanonicalProduction for AppState<S> {
     }
 }
 
-/// Production's address as it is shown: the custom domain last known verified.
+/// Production's address as it is shown: the custom domain last known verified, once it was looked up (`last_known_among`).
 #[derive(Debug)]
-pub(crate) struct LastKnown<'a, S: Stores>(pub(crate) &'a AppState<S>);
+pub(super) struct Known(pub(super) Option<String>);
 
-impl<S: Stores> CanonicalProduction for LastKnown<'_, S> {
-    async fn verified_domain(&self, project: &Project) -> Result<Option<String>, UptimeError> {
-        last_known_domain(self.0, project).await.map_err(|failure| uptime_unread(&failure))
+impl CanonicalProduction for Known {
+    async fn verified_domain(&self, _: &Project) -> Result<Option<String>, UptimeError> {
+        Ok(self.0.clone())
     }
 }

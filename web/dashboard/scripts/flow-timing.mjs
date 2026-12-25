@@ -2,7 +2,8 @@
 // construction"): the projects page opened, a project opened from it, another tab, and back to the projects; then the
 // servers page opened by its address, reloaded, and opened in a new tab. All of it twice, the second time on pages
 // seen before. Each is timed from the click (or the address typed) to what the person came for being on screen, and
-// the dashboard is given a second to be idle between steps, as a person reading would.
+// the dashboard is given a second to be idle between steps, as a person reading would. For the reload and the new tab it
+// also says how much of that came after the last byte of the page's HTML: what the page itself takes, whatever the link.
 // `node web/dashboard/scripts/flow-timing.mjs [base] [login] [slow]` against a control plane signed in through
 // the e2e stack's GitHub stand-in, with `login` a member and at least one project and one server.
 
@@ -29,27 +30,29 @@ await throttle(page);
 
 /**
  * Waits, checking every frame, until `tab` has on screen what was asked for: a list by its label, or a heading by
- * its text with its section's answer drawn (nothing in it still `aria-busy`).
+ * its text with its section's answer drawn (nothing in it still `aria-busy`). Gives when that was, on the page's own clock.
  */
 function onScreen(tab, { list, heading }) {
   return tab.waitForFunction(
     ({ list, heading }) => {
-      if (list) return document.querySelector(`ul[aria-label="${list}"]`) !== null;
+      if (list) return document.querySelector(`ul[aria-label="${list}"]`) !== null && performance.now();
       const found = [...document.querySelectorAll("h1, h2, h3")].find((h) => h.textContent?.trim() === heading);
       const section = found?.closest("section") ?? found?.parentElement;
-      return section !== undefined && section !== null && section.querySelector('[aria-busy="true"]') === null;
+      return section && section.querySelector('[aria-busy="true"]') === null && performance.now();
     },
     { list, heading },
     { polling: "raf" },
   );
 }
 
-async function timed(what, act, shown, tab = page) {
+async function timed(what, act, shown, tab = page, fromHtml = false) {
   await tab.waitForTimeout(1000);
   const started = performance.now();
   await act();
-  await onScreen(tab, shown);
-  console.log(`${what}: ${Math.round(performance.now() - started)} ms`);
+  const at = await (await onScreen(tab, shown)).jsonValue();
+  const all = Math.round(performance.now() - started);
+  const html = fromHtml && (await tab.evaluate(() => performance.getEntriesByType("navigation")[0].responseEnd));
+  console.log(`${what}: ${all} ms${fromHtml ? `, ${Math.round(at - html)} ms of it after the page's HTML` : ""}`);
 }
 
 console.log(`signed in as ${login}, over ${link.mbps} Mbps with ${link.latency} ms round trips`);
@@ -65,10 +68,10 @@ for (let round = 1; round <= 2; round += 1) {
   await timed("back to the projects", () => back.click({ noWaitAfter: true }), projects);
   const byAddress = (tab) => () => tab.goto(`${base}/servers/`, { waitUntil: "commit" });
   await timed("servers page, opened", byAddress(page), servers);
-  await timed("servers page, reloaded", () => page.reload({ waitUntil: "commit" }), servers);
+  await timed("servers page, reloaded", () => page.reload({ waitUntil: "commit" }), servers, page, true);
   const beside = await page.context().newPage();
   await throttle(beside);
-  await timed("servers page, in a new tab", byAddress(beside), servers, beside);
+  await timed("servers page, in a new tab", byAddress(beside), servers, beside, true);
   await beside.close();
 }
 await browser.close();

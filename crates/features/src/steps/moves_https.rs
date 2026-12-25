@@ -20,6 +20,9 @@ use crate::world::{TOKEN, Weft};
 
 /// How long the authority takes over each order.
 const TAKES: Duration = Duration::from_secs(3);
+/// For how long a step watches that an authority that refuses has nobody led to the new server: what is watched, not a
+/// limit, so it is as long on any machine.
+const WATCHED: Duration = Duration::from_millis(500);
 
 /// How many orders the authority takes its time over now.
 fn orders(world: &Weft) -> usize {
@@ -150,7 +153,7 @@ async fn moves_for_23_hours(world: &mut Weft, from: String) {
     a_long_wait(world, Duration::from_secs(23 * 60 * 60)).await;
     // Asked again after so long, the authority refuses again.
     let refused = Instant::now();
-    while refused.elapsed() < Duration::from_millis(500) {
+    while refused.elapsed() < WATCHED {
         let shop = goes_on(world, &state).await.expect("the move is over");
         assert!(shop.led_at.is_none(), "visitors are led to a server with no certificate: {shop:?}");
     }

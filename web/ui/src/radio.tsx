@@ -1,7 +1,8 @@
 "use client";
 
 // A labelled group of radios: the UI SDK's, one tab stop with arrow keys between them, submitting `name=value`
-// with its form. `onChange` hears a choice as it is made, for a setting saved at once (how a cloud is scaled).
+// with its form. `onChange` hears a choice as it is made, for a setting saved at once (how a cloud is scaled): such a
+// one takes `value`, which it follows, where `defaultValue` is only what a form starts from.
 
 import { Radio, RadioGroup, RadioIndicator } from "@ui-sdk/react/radio";
 import { useId } from "react";
@@ -17,6 +18,7 @@ export function RadioField({
   name,
   label,
   options,
+  value,
   defaultValue,
   onChange,
   disabled,
@@ -24,6 +26,7 @@ export function RadioField({
   name: string;
   label: string;
   options: readonly RadioOption[];
+  value?: string;
   defaultValue?: string;
   onChange?: (value: string) => void;
   disabled?: boolean;
@@ -37,8 +40,8 @@ export function RadioField({
       <RadioGroup
         name={name}
         aria-labelledby={id}
-        defaultValue={defaultValue ?? null}
-        onValueChange={(value) => value !== null && onChange?.(value)}
+        {...(value === undefined ? { defaultValue: defaultValue ?? null } : { value })}
+        onValueChange={(chosen) => chosen !== null && onChange?.(chosen)}
         disabled={disabled ?? false}
         className="flex flex-wrap gap-x-5 gap-y-2"
       >

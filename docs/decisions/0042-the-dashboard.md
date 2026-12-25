@@ -116,7 +116,10 @@ and what makes it safe and easy for an agent in a browser to drive?
   of every page and of the open page's tabs is fetched, so a page opened for the first time waits only for its
   answers. A page's own reads go out beside the sign-in check, not after it.
 - **A page seen before shows what it showed, then catches up.** Answers are kept while the dashboard is open
-  (`src/use-operation.ts`): a page draws its last answer at once and reads again behind it. A page that opens shares a
+  (`src/use-operation.ts`): a page draws its last answer at once and reads again behind it. Those that fill the pages
+  opened most are also kept between visits, in the browser's storage, for as long as the person stays signed in: a page
+  reloaded or opened in a new tab draws them right after its first draw, before the browser paints and before the API has
+  answered (`src/kept.ts`; which ones, for whom, and when they go is decision 0263). A page that opens shares a
   read still on its way (its preload's), and a part of it that is drawn later takes the answer already in and asks
   nothing, when all three hold: it was asked for since the page was opened (its address loaded, a link to it clicked,
   the browser's back or forward button) or at most a second before; it came at most ten seconds ago; and no change was

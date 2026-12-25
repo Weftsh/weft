@@ -52,6 +52,7 @@ pub mod posthog_logs;
 mod project_deletion;
 mod project_deployments_reads;
 mod project_list_reads;
+mod project_metrics_reads;
 mod pull_requests;
 mod quotas;
 mod readers;

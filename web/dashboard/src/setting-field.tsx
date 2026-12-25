@@ -7,11 +7,12 @@
 import { Button, Notice, TextField, Words } from "@weft/ui";
 import { useState, type FormEvent } from "react";
 
+import { startsFrom } from "./current.tsx";
 import { asApiError } from "./use-operation.ts";
 
 export type Saved = { value: string; words: string };
 
-export function SettingField({
+function Field({
   name,
   label,
   value,
@@ -85,3 +86,6 @@ export function SettingField({
     </form>
   );
 }
+
+/** Both are the project's. */
+export const SettingField = startsFrom("projects.get", Field);

@@ -1,0 +1,57 @@
+projects/acme-blog/domains 200 {"domains":[{"domain":"octocat.example","records":[{"name":"@","type":"A","value":"203.0.113.1","zone":"octocat.example"}],"status":"waiting","url":"https://octocat.example"}],"target":{"addresses":["203.0.113.1"],"host":"acme-blog-4480dgt0.weft.test","published":false}}
+projects/acme-blog/uptime 200 {"answered":0,"checked":0,"checks":[],"outages":[]}
+projects/acme-blog/metrics 200 {"minutes":[]}
+projects/acme-blog/env 200 {"variables":[]}
+projects/acme-blog/jobs 200 {"jobs":[],"project":"acme-blog"}
+projects/acme-docs/domains 200 {"domains":[{"domain":"octocat-docs.example","records":[{"name":"@","type":"A","value":"203.0.113.3","zone":"octocat-docs.example"}],"status":"waiting","url":"https://octocat-docs.example"}],"target":{"addresses":["203.0.113.3"],"host":"acme-docs-35jed6t0.weft.test","published":false}}
+projects/acme-docs/uptime 200 {"answered":0,"checked":0,"checks":[],"outages":[]}
+projects/acme-docs/metrics 200 {"minutes":[]}
+projects/acme-docs/env 200 {"variables":[]}
+projects/acme-docs/jobs 200 {"jobs":[],"project":"acme-docs"}
+projects/acme-later/domains 200 {"domains":[{"domain":"octocat-later.example","status":"waiting","url":"https://octocat-later.example"},{"domain":"www.octocat-later.example","status":"waiting","url":"https://www.octocat-later.example"}]}
+projects/acme-later/uptime 200 {"answered":0,"checked":0,"checks":[],"outages":[]}
+projects/acme-later/metrics 200 {"minutes":[]}
+projects/acme-later/env 200 {"variables":[]}
+projects/acme-later/jobs 200 {"jobs":[],"project":"acme-later"}
+projects/acme-shop/domains 200 {"domains":[{"domain":"secure.octocat-shop.com","records":[{"name":"secure","type":"A","value":"203.0.113.1","zone":"octocat-shop.com"}],"status":"certificate","status_detail":"the authority found no answer","url":"https://secure.octocat-shop.com"},{"domain":"www.octocat-shop.example","records":[{"name":"www","type":"A","value":"203.0.113.1","zone":"octocat-shop.example"}],"status":"http","url":"https://www.octocat-shop.example"}],"target":{"addresses":["203.0.113.1"],"host":"acme-shop-26usdws0.weft.test","published":false}}
+projects/acme-shop/uptime 200 {"answered":2,"checked":4,"checks":[{"at":99820000,"status":200,"took_ms":7,"up":true},{"at":99880000,"status":502,"took_ms":7,"up":false},{"at":99940000,"status":502,"took_ms":7,"up":false}],"outages":[{"reason":"502","started":99880000}],"since":99880000,"status":"down","url":"https://www.octocat-shop.example/"}
+projects/acme-shop/metrics 200 {"fullest_previews":{"at":99960000,"limit_mb":512,"used_mb":61},"fullest_production":{"at":99900000,"limit_mb":512,"used_mb":90},"minutes":[{"at":99900000,"bytes_out":0,"client_errors":0,"fullest":{"limit_mb":512,"used_mb":90},"ok":20,"p50_us":0,"p95_us":0,"redirects":0,"requests":22,"server_errors":0},{"at":99960000,"bytes_out":0,"client_errors":0,"fullest":{"limit_mb":512,"used_mb":61},"ok":9,"p50_us":0,"p95_us":0,"redirects":0,"requests":10,"server_errors":0}]}
+projects/acme-shop/env 200 {"variables":[{"environments":["production","preview"],"name":"API_URL","updated_at":100000000}]}
+projects/acme-shop/jobs 200 {"jobs":[{"attempts":0,"created_at":100000000,"due":100000000,"id":"bgj_19","max_attempts":5,"path":"/octocat","size":0,"state":"waiting"}],"project":"acme-shop"}
+projects/acme-wiki/domains 200 {"domains":[],"target":{"addresses":["203.0.113.3"],"host":"acme-wiki-53xlcqt0.weft.test","published":false}}
+projects/acme-wiki/uptime 200 {"answered":0,"checked":0,"checks":[],"outages":[]}
+projects/acme-wiki/metrics 200 {"minutes":[]}
+projects/acme-wiki/env 200 {"variables":[]}
+projects/acme-wiki/jobs 200 {"jobs":[],"project":"acme-wiki"}
+projects/acme-nothing/domains 404 {"code":"not_found","message":"no project called acme-nothing"}
+projects/acme-nothing/uptime 404 {"code":"not_found","message":"no project called acme-nothing"}
+projects/acme-nothing/metrics 404 {"code":"not_found","message":"no project called acme-nothing"}
+projects/acme-nothing/env 404 {"code":"not_found","message":"no project called acme-nothing"}
+projects/acme-nothing/jobs 404 {"code":"not_found","message":"no project called acme-nothing"}
+projects/acme-Not-A-Name/domains 404 {"code":"not_found","message":"no project called acme-Not-A-Name"}
+projects/acme-Not-A-Name/uptime 404 {"code":"not_found","message":"no project called acme-Not-A-Name"}
+projects/acme-Not-A-Name/metrics 404 {"code":"not_found","message":"no project called acme-Not-A-Name"}
+projects/acme-Not-A-Name/env 404 {"code":"not_found","message":"no project called acme-Not-A-Name"}
+projects/acme-Not-A-Name/jobs 404 {"code":"not_found","message":"no project called acme-Not-A-Name"}
+projects/mine-hubot/domains 404 {"code":"not_found","message":"no project called mine-hubot"}
+projects/mine-hubot/uptime 404 {"code":"not_found","message":"no project called mine-hubot"}
+projects/mine-hubot/metrics 404 {"code":"not_found","message":"no project called mine-hubot"}
+projects/mine-hubot/env 404 {"code":"not_found","message":"no project called mine-hubot"}
+projects/mine-hubot/jobs 404 {"code":"not_found","message":"no project called mine-hubot"}
+projects/acme-shop/metrics?deployment=rev_7 200 {"fullest_production":{"at":99900000,"limit_mb":512,"used_mb":90},"minutes":[{"at":99900000,"bytes_out":0,"client_errors":0,"fullest":{"limit_mb":512,"used_mb":90},"ok":20,"p50_us":0,"p95_us":0,"redirects":0,"requests":22,"server_errors":0}]}
+projects/acme-shop/metrics?deployment=rev_17&minutes=1 200 {"fullest_previews":{"at":99960000,"limit_mb":512,"used_mb":61},"minutes":[{"at":99960000,"bytes_out":0,"client_errors":0,"fullest":{"limit_mb":512,"used_mb":61},"ok":9,"p50_us":0,"p95_us":0,"redirects":0,"requests":10,"server_errors":0}]}
+projects/acme-shop/metrics?minutes=1440 200 {"fullest_previews":{"at":99960000,"limit_mb":512,"used_mb":61},"fullest_production":{"at":95760000,"limit_mb":512,"used_mb":500},"minutes":[{"at":95760000,"bytes_out":0,"client_errors":0,"fullest":{"limit_mb":512,"used_mb":500},"ok":79,"p50_us":0,"p95_us":0,"redirects":0,"requests":80,"server_errors":0},{"at":99900000,"bytes_out":0,"client_errors":0,"fullest":{"limit_mb":512,"used_mb":90},"ok":20,"p50_us":0,"p95_us":0,"redirects":0,"requests":22,"server_errors":0},{"at":99960000,"bytes_out":0,"client_errors":0,"fullest":{"limit_mb":512,"used_mb":61},"ok":9,"p50_us":0,"p95_us":0,"redirects":0,"requests":10,"server_errors":0}]}
+projects/acme-shop/metrics?deployment=rev_unknown 404 {"code":"not_found","message":"no deployment rev_unknown in this project"}
+projects/acme-shop/metrics?deployment=not%20an%20id 404 {"code":"not_found","message":"no deployment not an id in this project"}
+projects/acme-blog/metrics?deployment=rev_7 404 {"code":"not_found","message":"no deployment rev_7 in this project"}
+projects/acme-nothing/metrics?deployment=not%20an%20id 404 {"code":"not_found","message":"no project called acme-nothing"}
+projects/acme-blog/domains 200 {"domains":[{"domain":"octocat.example","records":[{"name":"@","type":"A","value":"203.0.113.1","zone":"octocat.example"}],"status":"waiting","url":"https://octocat.example"}],"target":{"addresses":["203.0.113.1"],"host":"acme-blog-4480dgt0.weft.test","published":true}}
+projects/acme-docs/domains 200 {"domains":[{"domain":"octocat-docs.example","records":[{"name":"@","type":"A","value":"203.0.113.3","zone":"octocat-docs.example"}],"status":"waiting","url":"https://octocat-docs.example"}],"target":{"addresses":["203.0.113.3"],"host":"acme-docs-35jed6t0.weft.test","published":true}}
+projects/acme-later/domains 200 {"domains":[{"domain":"octocat-later.example","status":"waiting","url":"https://octocat-later.example"},{"domain":"www.octocat-later.example","records":[{"name":"www","type":"CNAME","value":"acme-later-62m7c0u0.weft.test","zone":"octocat-later.example"}],"status":"waiting","url":"https://www.octocat-later.example"}],"target":{"addresses":[],"host":"acme-later-62m7c0u0.weft.test","published":true}}
+projects/acme-shop/domains 200 {"domains":[{"domain":"secure.octocat-shop.com","records":[{"name":"secure","type":"CNAME","value":"acme-shop-26usdws0.weft.test","zone":"octocat-shop.com"}],"status":"certificate","status_detail":"the authority found no answer","url":"https://secure.octocat-shop.com"},{"domain":"www.octocat-shop.example","records":[{"name":"www","type":"CNAME","value":"acme-shop-26usdws0.weft.test","zone":"octocat-shop.example"}],"status":"http","url":"https://www.octocat-shop.example"}],"target":{"addresses":["203.0.113.1"],"host":"acme-shop-26usdws0.weft.test","published":true}}
+projects/acme-wiki/domains 200 {"domains":[],"target":{"addresses":["203.0.113.3"],"host":"acme-wiki-53xlcqt0.weft.test","published":true}}
+projects/acme-blog/domains 200 {"domains":[{"domain":"octocat.example","records":[{"name":"@","type":"A","value":"198.51.100.9","zone":"octocat.example"}],"status":"waiting","url":"https://octocat.example"}],"target":{"addresses":["198.51.100.9"],"host":"acme-blog-4480dgt0.weft.test","published":false}}
+projects/acme-docs/domains 200 {"domains":[{"domain":"octocat-docs.example","records":[{"name":"@","type":"A","value":"198.51.100.9","zone":"octocat-docs.example"}],"status":"waiting","url":"https://octocat-docs.example"}],"target":{"addresses":["198.51.100.9"],"host":"acme-docs-35jed6t0.weft.test","published":false}}
+projects/acme-later/domains 200 {"domains":[{"domain":"octocat-later.example","records":[{"name":"@","type":"A","value":"198.51.100.9","zone":"octocat-later.example"}],"status":"waiting","url":"https://octocat-later.example"},{"domain":"www.octocat-later.example","records":[{"name":"www","type":"A","value":"198.51.100.9","zone":"octocat-later.example"}],"status":"waiting","url":"https://www.octocat-later.example"}],"target":{"addresses":["198.51.100.9"],"host":"acme-later-62m7c0u0.weft.test","published":false}}
+projects/acme-shop/domains 200 {"domains":[{"domain":"secure.octocat-shop.com","records":[{"name":"secure","type":"A","value":"198.51.100.9","zone":"octocat-shop.com"}],"status":"elsewhere","status_detail":"203.0.113.1","url":"https://secure.octocat-shop.com"},{"domain":"www.octocat-shop.example","records":[{"name":"www","type":"A","value":"198.51.100.9","zone":"octocat-shop.example"}],"status":"http","url":"https://www.octocat-shop.example"}],"target":{"addresses":["198.51.100.9"],"host":"acme-shop-26usdws0.weft.test","published":false}}
+projects/acme-wiki/domains 200 {"domains":[],"target":{"addresses":["198.51.100.9"],"host":"acme-wiki-53xlcqt0.weft.test","published":false}}

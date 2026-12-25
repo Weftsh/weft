@@ -56,12 +56,3 @@ export function showWorthNext(state: FirstRunState, me: WhoAmI, storage: Storage
 export function dismissWorthNext(me: WhoAmI, storage: Storage | undefined): void {
   storage?.setItem(key(NEXT_PREFIX, me), "1");
 }
-
-export function browserStorage(): Storage | undefined {
-  if (typeof window === "undefined") return undefined;
-  try {
-    return window.localStorage;
-  } catch {
-    return undefined;
-  }
-}

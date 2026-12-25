@@ -69,7 +69,7 @@ async fn take<T: Future<Output = String>>(
 }
 
 /// The processes the server runs of `project`, by the records the process runtime keeps until it has stopped them.
-fn processes_of(data: &Path, project: &str) -> Vec<String> {
+pub(super) fn processes_of(data: &Path, project: &str) -> Vec<String> {
     std::fs::read_dir(data.join("run"))
         .expect("the process runtime has no folder")
         .flatten()

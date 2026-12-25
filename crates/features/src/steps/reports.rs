@@ -1,11 +1,10 @@
 //! `abuse-takedown.feature`'s reports and reputation check (decision 0089): someone with no account reporting an app
 //! at the real control plane's `/report`, as a program sends it, and the check asking a Web Risk in memory.
 
-use std::time::Duration;
-
 use cucumber::{given, then, when};
 use weft_domain::reputation::Threat;
 
+use super::https::ANSWERED_WITHIN;
 use crate::world::Weft;
 
 /// A report as a program sends it to `/report`: what the control plane answered, and its words.
@@ -18,7 +17,7 @@ async fn someone_reports(world: &mut Weft, address: String, reason: String, deta
     let answer = tokio::task::spawn_blocking(move || {
         let agent: ureq::Agent = ureq::Agent::config_builder()
             .http_status_as_error(false)
-            .timeout_global(Some(Duration::from_secs(10)))
+            .timeout_global(Some(ANSWERED_WITHIN))
             .build()
             .into();
         let mut sent = agent.post(&url).header("content-type", "application/json").send(&body).unwrap();

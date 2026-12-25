@@ -6,41 +6,51 @@
 
 import { call, type Cloud, type CloudSizes } from "@weft/sdk";
 import { Button } from "@weft/ui";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { money } from "./cloud-words.ts";
+import { startsFrom } from "./current.tsx";
 import { SizePicker } from "./size-picker.tsx";
 import { accountSize } from "./size-words.ts";
 import { asApiError } from "./use-operation.ts";
 
-export function AccountSize({ cloud, onSaved }: { cloud: Cloud; onSaved: (said: string, failed?: string) => void }) {
-  const [open, setOpen] = useState(false);
+interface Props {
+  readonly cloud: Cloud;
+  readonly onSaved: (said: string) => void;
+}
+
+interface ChangeProps extends Props {
+  readonly onClose: () => void;
+}
+
+const Change = startsFrom("clouds.list", function ChangeSize({ cloud, onSaved, onClose }: ChangeProps) {
   const [offered, setOffered] = useState<CloudSizes>();
   const [choice, setChoice] = useState(accountSize(cloud));
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState<string>();
+  const provider = cloud.provider;
 
-  async function show() {
-    setOpen(true);
-    setChoice(accountSize(cloud));
-    setProblem(undefined);
-    try {
-      setOffered(await call("clouds.sizes", { provider: cloud.provider }));
-    } catch (thrown) {
-      setProblem(asApiError(thrown).message);
-    }
-  }
+  useEffect(() => {
+    let shown = true;
+    call("clouds.sizes", { provider }).then(
+      (sizes) => shown && setOffered(sizes),
+      (thrown: unknown) => shown && setProblem(asApiError(thrown).message),
+    );
+    return () => {
+      shown = false;
+    };
+  }, [provider]);
 
   async function save() {
     setSaving(true);
     setProblem(undefined);
     try {
-      const changed = await call("clouds.size", { provider: cloud.provider, size: choice });
-      setOpen(false);
+      const changed = await call("clouds.size", { provider, size: choice });
       const each =
         changed.price_cents !== undefined && changed.currency
           ? `, ${money(changed.price_cents, changed.currency)} a month each`
           : "";
+      onClose();
       onSaved(
         `${changed.provider} now makes servers of ${accountSize(changed)} from now on${each}; those already made keep their size.`,
       );
@@ -51,22 +61,15 @@ export function AccountSize({ cloud, onSaved }: { cloud: Cloud; onSaved: (said: 
     }
   }
 
-  if (!open) {
-    return (
-      <Button variant="secondary" size="sm" onClick={show}>
-        Change size<span className="sr-only"> in {cloud.provider}</span>
-      </Button>
-    );
-  }
   return (
     <div
       className="grid w-full min-w-0 gap-2 rounded-md bg-muted px-3 py-3"
       role="group"
-      aria-label={`Server size in ${cloud.provider}`}
+      aria-label={`Server size in ${provider}`}
     >
       <SizePicker
-        provider={cloud.provider}
-        label={`Server size in ${cloud.provider}`}
+        provider={provider}
+        label={`Server size in ${provider}`}
         offered={offered}
         value={choice}
         onChange={setChoice}
@@ -88,10 +91,20 @@ export function AccountSize({ cloud, onSaved }: { cloud: Cloud; onSaved: (said: 
         >
           {saving ? "Saving…" : "Save the size"}
         </Button>
-        <Button size="sm" onClick={() => setOpen(false)}>
+        <Button size="sm" onClick={onClose}>
           Cancel
         </Button>
       </div>
     </div>
+  );
+});
+
+export function AccountSize({ cloud, onSaved }: Props) {
+  const [open, setOpen] = useState(false);
+  if (open) return <Change cloud={cloud} onSaved={onSaved} onClose={() => setOpen(false)} />;
+  return (
+    <Button variant="secondary" size="sm" onClick={() => setOpen(true)}>
+      Change size<span className="sr-only"> in {cloud.provider}</span>
+    </Button>
   );
 }
