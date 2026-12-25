@@ -56,6 +56,6 @@ fn looks_at_edges_never_take_every_lock() {
         assert!(all >= 1 && all < locks as usize, "{all} of {locks}");
         assert!(places.each >= 1 && (all < 3 || places.each * CloudKind::ALL.len() <= all));
     }
-    let most = EdgePlaces::default();
+    let most = EdgePlaces::among(16);
     assert_eq!((most.each, most.all.available_permits()), (3, 9));
 }

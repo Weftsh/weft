@@ -10,7 +10,7 @@ use axum::body::Body;
 use axum::extract::Request;
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use weft_contracts::{EdgePass, RouteMove};
+use weft_contracts::RouteMove;
 
 use crate::https::Secure;
 use crate::moving;
@@ -80,15 +80,13 @@ pub(crate) async fn first(state: &RouterState, request: Request, host: &str) -> 
         // By one table: one read since `edge::to_pass` looked may pass the host on by now.
         let known = state.table(|table| {
             let known = crate::edge::route_or_pass(table, host);
-            known
-                .map(|route| (route.moving.clone(), route.servers.clone()))
-                .map_err(Option::<&EdgePass>::cloned)
+            known.map(|route| (route.moving.clone(), route.servers.clone()))
         });
         return First::Answered(match known {
             Ok((Some(RouteMove::Forwarding { to, .. }), _)) => moving::challenge(state, to, host, path).await,
             Ok((_, servers)) => crate::spread_on::challenge(state, &servers, host, path).await,
             Err(pass) => match crate::edge::late(state, pass, host, &request) {
-                Some(to) => crate::edge::send_on(state, to, host, request).await,
+                Some(to) => crate::edge::send_on(state, &to, host, request).await,
                 None => none_such(),
             },
         });

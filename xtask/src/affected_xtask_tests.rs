@@ -125,6 +125,42 @@ fn tests_xtask_for_the_code_of_the_scenarios_runner_that_it_reads() {
     }
 }
 
+/// Each is read or run by name in the test beside it, and a change to it alone ran none of xtask's: it could break that
+/// test in a pull request that was green, and fail the next one that did run it.
+#[test]
+fn tests_xtask_for_every_file_that_a_test_of_its_own_names() {
+    let named = [
+        ("tools/cla-check.sh", "changelog_tests.rs"),
+        ("tools/release-notes.sh", "changelog_tests.rs"),
+        ("tools/pin-actions.sh", "workflows_supply_tests.rs"),
+        ("web/site/src/docs-links.mjs", "affected_docs_tests.rs"),
+        ("web/site/tests/steps/licence.ts", "affected_docs_tests.rs"),
+        ("web/site/tests/lighthouse.mjs", "affected_web_tests.rs"),
+        ("web/site/tests/serve.mjs", "started_by_path_tests.rs"),
+        ("web/dashboard/playwright.config.ts", "workflows_again_tests.rs"),
+        ("web/site/playwright.config.ts", "affected_web_reads.rs"),
+        ("web/site/src/content-starter.ts", "security/reader_copy.rs"),
+        ("README.md", "readme_status.rs"),
+        (".gitignore", "public_leaks_tests.rs"),
+        (".semgrep/secret-compared-with-eq.yml", "secret_shapes_tests.rs"),
+        ("docs/decisions/0526-the-walk-of-a-pull-request-is-spread.md", "workflows_walk_tests.rs"),
+        ("bins/control-plane/src/http/mod.rs", "rust_tests.rs"),
+        ("bins/cli/src/args.rs", "site_cli_tests.rs"),
+        ("crates/features/src/failed.rs", "shake_scenarios_tests.rs"),
+        (".unslop/ast-grep/rules/secret-in-log.yml", "secret_shapes_tests.rs"),
+        (".unslop/ast-grep/rules/test-wait-counted-in-looks.yml", "rule_pack_tests.rs"),
+        ("fuzz/fuzz_targets/agent_protocol.rs", "fuzz_tests.rs"),
+        ("specs/features/replicas.feature", "shake_scenarios_tests.rs"),
+        ("specs/features/dashboard/deployments.feature", "shake_dashboard_tests.rs"),
+    ];
+    let starts_none = |file: &str| !plan_for(&files(&[file]), &workspace()).rust.has("xtask");
+    let forgotten: Vec<_> = named.into_iter().filter(|(file, _)| starts_none(file)).collect();
+    assert!(
+        forgotten.is_empty(),
+        "a change to one of these alone does not run the test beside it: {forgotten:#?}"
+    );
+}
+
 #[test]
 fn every_rule_left_out_of_a_full_run_is_a_file_there_is() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");

@@ -43,7 +43,8 @@ list `forbiddenCode` (`std::fs`, `std::net`, `std::process`, `std::env`, `System
   environment, never in code or in a committed file (the static checks scan for credential shapes).
 - **Migrations expand, then contract** (decision 0112): a migration only widens what the release before it may do, and
   what narrows it (a drop, a rename, a new constraint) waits for a later one that says `-- contract: <release>`;
-  a migration `main` has is never edited. `cargo xtask check` holds the first, the affected gates the second.
+  a migration `main` has is never edited. `cargo xtask check` holds the first, the affected gates the second. A new one
+  is a file in `crates/adapters/postgres/migrations` with the number of its issue, listed nowhere: `0317_words.sql`.
 - **Small files, one job each.** Under 400 lines (`.rs`, `.ts`, `.tsx`, `.tla`, `.astro`, `.mjs`, and under `web/` every
   kind of JavaScript and TypeScript, counted as the web lint does), enforced. Split by responsibility before a file
   takes on a second job; tests for a large module go in a sibling `<module>_tests.rs` included with `#[path]`.

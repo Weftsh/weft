@@ -441,6 +441,13 @@ class WithoutAnAnswer(Asked):
                 self.assertRegex(self.ask("building", 7), "^error 7 GitHub did not answer")
 
 
+class WhatItWaitsFor(unittest.TestCase):
+    def test_blocked_by_is_read_as_waits_for(self):
+        """The first lines of the builder's comment on #1126. A fixer was started for nothing."""
+        line = "Blocked by #1137\n\n`rust (2/2)` is red for a cause that is not in this pull request."
+        self.assertEqual(claim.waits_for(line), ["1137"])
+
+
 class Help(unittest.TestCase):
     def test_it_names_every_answer(self):
         out = io.StringIO()
