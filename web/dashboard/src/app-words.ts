@@ -1,9 +1,10 @@
 // What a ready deployment's row says of its app (decision 0097), apart from the page so a test can hold it: whether it
 // runs, is idle and when it freezes, is frozen until the next visit, is waking, or was stopped by its server and why
-// (decision 0185), in the words `weft deployments list` uses; how many of a server's apps are in each state, and how many more fit on it; and the servers a production spread
-// across them runs on (decision 0178).
+// (decision 0185), in the words `weft deployments list` uses; and the servers a production spread across them runs on
+// (decision 0178). What a server's row says of its apps is in `server-apps-words.ts`: no page shows both rows, and each
+// would carry the other's words.
 
-import type { AppView, Deployment, RoomLeft, RunsOn, States } from "@weft/sdk";
+import type { AppView, Deployment, RunsOn } from "@weft/sdk";
 
 import { source } from "./standing.ts";
 
@@ -37,32 +38,6 @@ export function appNote(app: AppView): string | undefined {
   const until = Math.ceil(left / 60);
   const freezes = until === 0 ? "freezes now" : until === 1 ? "freezes within a minute" : `freezes in ${until}`;
   return `Idle for ${minutes(idle)}: ${freezes} unless someone opens it.`;
-}
-
-/** "1 running, 2 frozen"; empty when its server said it serves nothing. */
-export function inStates(states: States): string {
-  const counts: [number | undefined, string][] = [
-    [states.running, "running"],
-    [states.idle, "idle"],
-    [states.frozen, "frozen"],
-    [states.waking, "waking"],
-    [states.stopped, "stopped for filling the disk"],
-  ];
-  return counts
-    .filter((pair): pair is [number, string] => (pair[0] ?? 0) > 0)
-    .map(([count, state]) => `${count} ${state}`)
-    .join(", ");
-}
-
-/** "room for 3 more productions or 7 more projects' previews", or that only previews fit, or that new apps wait for
- * another server, as `weft servers list` says it. */
-export function fits(room: RoomLeft): string {
-  const productions = room.productions === 1 ? "1 more production" : `${room.productions} more productions`;
-  const previews = room.previews === 1 ? "1 more project's previews" : `${room.previews} more projects' previews`;
-  if (room.productions === 0 && room.previews === 0) return "full: new apps wait for another server";
-  if (room.productions === 0) return `room for ${previews}, and no production`;
-  if (room.previews === 0) return `room for ${productions}`;
-  return `room for ${productions} or ${previews}`;
 }
 
 type Behind = NonNullable<Deployment["moving_over"]>;
