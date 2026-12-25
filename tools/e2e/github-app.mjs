@@ -29,7 +29,8 @@ for (const pair of (process.env.WEFT_E2E_ADMINS ?? "").split(",").filter(Boolean
 const installations = new Map();
 /** Installation token → { installation, names: lowercased full names it covers, permissions: as asked }. */
 const tokens = new Map();
-let next = 1;
+/** Counted from when it started: a database that outlives it holds the installations it numbered before. */
+let next = Date.now();
 
 const escape = (text) => String(text).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 

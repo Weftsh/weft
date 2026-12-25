@@ -45,7 +45,8 @@ const balanceCredits = new Map();
 const transactions = [];
 /** The customer made under each Idempotency-Key. */
 const customersMade = new Map();
-let next = 1;
+/** Counted from when it started: a database that outlives it holds the ids it gave before, and an event's only once. */
+let next = Date.now();
 /** What the key may do with webhook endpoints: `write`, which reads too, `read` or `none`; `nothing` is no call at all. */
 let endpointsKey = "write";
 /** The kinds of event it sends none of. */
