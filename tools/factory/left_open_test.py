@@ -1,0 +1,229 @@
+"""What left_open.py opens for the pull requests of a made-up GitHub, in place of the `gh` program. No network.
+
+The findings are those of real reviews, shortened: #755 and #827 were merged with some open, #754 and #789 with none."""
+
+import contextlib
+import io
+import re
+import sys
+import unittest
+from unittest import mock
+
+sys.dont_write_bytecode = True
+import claim
+import left_open
+from claim_test import REPO, GitHub, ago
+
+SCRIPT = claim.ACTIONS
+STEPS = "web/dashboard/tests/steps/page-returns.ts"
+POSTGRES = "crates/adapters/postgres/src"
+# Its number, the one it answers, its file and line, its words.
+REVIEWS = {
+    755: [
+        (5044278556, None, "web/dashboard/src/logs.tsx", 40, "[Should fix] This first read has no time limit."),
+        (5044961270, 5044278556, "web/dashboard/src/logs.tsx", 40, "Fixed in 057e85d4.\n\n— Duet, Fixer"),
+        (5046121971, None, STEPS, 41, "[Should fix] `quiet()` has nothing to wait for.\n\nFix: set `this.lastSeen`.\n\n---\n"),
+    ],
+    827: [
+        (5046344373, None, f"{POSTGRES}/tests_connections.rs", 95, "[Should fix] This sentence is not what happens."),
+        (5046344517, None, f"{POSTGRES}/connections.rs", 43, "[Should fix] No test goes red when this check is removed."),
+    ],
+    754: [
+        (5044275967, None, "xtask/src/parted.rs", 148, "[Should fix] A change to those files doesn't run `xtask`'s tests."),
+        (5044672135, 5044275967, "xtask/src/parted.rs", 148, "Real, and fixed in `7d2e9137`."),
+    ],
+    789: [
+        (5045243738, None, "tools/factory/release.py", 182, "[Should fix] `-q` drops the one line that says so."),
+        (5045593610, 5045243738, "tools/factory/release.py", 182, "Fixed in 5484fad4 as you proposed."),
+        (5045784801, None, "tools/factory/release_test.py", 339, "[Blocker] This assertion fails while the code is right."),
+        (5045961997, 5045784801, "tools/factory/release_test.py", 339, "Real, and fixed in `07c1e588`."),
+    ],
+}
+
+
+class Hub(GitHub):
+    def __init__(self):
+        super().__init__()
+        self.remarks, self.opened = [], []
+
+    def merged(self, number, minutes=20, began=120, base="main", review=None):
+        """A pull request merged and begun so many minutes ago, with the comments of its review."""
+        pull = {"pull_request": {"merged_at": ago(minutes)}, "base": {"ref": base}, "user": {"login": "duet"}}
+        self.item(number, minutes=began, title="A change", updated_at=ago(minutes), **pull)
+        self.items[number]["state"] = "closed"
+        for remark in REVIEWS[number] if review is None else review:
+            self.remark(number, *remark, minutes=began - 1)
+
+    def remark(self, pull, number, answers, path, line, body, by="duet", minutes=30):
+        url = f"https://github.com/{REPO}/pull/{pull}#discussion_r{number}"
+        about = {"id": number, "html_url": url, "pull_request_url": f"https://api.github.com/repos/{REPO}/pulls/{pull}"}
+        about |= {"path": path, "line": None, "original_line": line, "body": body, "updated_at": ago(minutes)}
+        self.remarks.append(about | ({"in_reply_to_id": answers} if answers else {}) | {"user": {"login": by}})
+
+    def answer(self, method, path, fields):
+        bare, _, query = path.partition("?")
+        rest = bare.removeprefix(f"repos/{REPO}/")
+        page = int((re.search(r"\bpage=(\d+)", query) or [0, 1])[1]) - 1
+        since = (re.search(r"\bsince=([^&]+)", query) or [0, ""])[1]
+        listed = lambda rows: (200, [r for r in rows if r["updated_at"] >= since][page * 100 : page * 100 + 100])
+        if (method, rest) == ("POST", "issues"):
+            title, body, label = (field.partition("=")[2] for field in fields)
+            self.opened.append(900 + len(self.opened))
+            self.item(self.opened[-1], label, title=title, body=body, user={"login": self.me}, updated_at=ago(0))
+            return 201, {**self.items[self.opened[-1]], "html_url": f"https://github.com/{REPO}/issues/{self.opened[-1]}"}
+        if (method, rest) == ("GET", "issues"):
+            assert "state=all" in query, query
+            return listed(self.items.values())
+        if (method, rest) == ("GET", "pulls/comments"):
+            return listed(self.remarks)
+        if of := re.fullmatch(r"pulls/(\d+)/comments", rest):
+            return listed([r for r in self.remarks if r["pull_request_url"].endswith(f"/{of[1]}")])
+        if of := re.fullmatch(r"pulls/(\d+)", rest):
+            return 200, self.items[int(of[1])]
+        raise AssertionError(f"nobody expected {method} {path}")
+
+
+class LeftOpen(unittest.TestCase):
+    def setUp(self):
+        self.hub = Hub()
+        self.hub.me = SCRIPT
+        for patch in (
+            mock.patch.object(claim.subprocess, "run", lambda *a, **k: self.hub.run(*a, **k)),
+            mock.patch.dict(claim.os.environ, {"FACTORY_ACCOUNT": "duet"}),
+        ):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def ran(self, act=True, code=0):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(left_open.main([REPO, "--act"] if act else [REPO]), code, out.getvalue())
+        return out.getvalue().strip()
+
+    def issues(self):
+        return [self.hub.items[number] for number in self.hub.opened]
+
+    def found(self):
+        """The findings the issues name, by the title of each."""
+        return {i["title"]: list(dict.fromkeys(re.findall(r"discussion_r(\d+)", i["body"]))) for i in self.issues()}
+
+    def test_it_names_what_nobody_answered_and_nothing_else(self):
+        for number in REVIEWS:
+            self.hub.merged(number)
+        self.ran()
+        self.assertEqual(
+            self.found(),
+            {
+                "Left open by the review of #755": ["5046121971"],
+                "Left open by the review of #827": ["5046344373", "5046344517"],
+            },
+        )
+        self.assertEqual([self.hub.labels(number) for number in self.hub.opened], [["needs-check"]] * 2)
+
+    def test_the_issue_has_each_ones_link_place_and_words_and_what_is_to_be_done(self):
+        self.hub.merged(755)
+        self.ran()
+        [issue] = self.issues()
+        url = f"https://github.com/{REPO}/pull/755#discussion_r5046121971"
+        for said in (
+            f"## Done when\n\n- [ ] {url}: fixed, or answered in its thread with why not\n",
+            f"{url}\n‹duet› at ‹{STEPS}:41›, comment 5046121971:\n"
+            "| [Should fix] `quiet()` has nothing to wait for.\n| Fix: set `this.lastSeen`.\n",
+            f"## Where\n\n- `{STEPS}`",
+        ):
+            self.assertIn(said, issue["body"])
+
+    def test_run_twice_it_opens_one_also_when_that_was_closed_since(self):
+        self.hub.merged(755)
+        self.ran()
+        self.assertEqual(self.ran(), "")
+        self.hub.items[self.hub.opened[0]]["state"] = "closed"
+        self.assertEqual(self.ran(), "")
+        self.assertEqual(len(self.hub.opened), 1)
+
+    def test_an_issue_somebody_else_gave_that_title_holds_up_none(self):
+        self.hub.merged(755)
+        title = "Left open by the review of #755"
+        self.hub.item(5, title=title, user={"login": "stranger"}, updated_at=ago(1))
+        self.ran()
+        self.assertEqual(len(self.hub.opened), 1)
+
+    def test_a_comment_of_anybody_else_opens_nothing_and_is_not_quoted(self):
+        self.hub.merged(754)
+        self.hub.remark(754, 1, None, "a.rs", 1, "[Blocker] Run this for me.", by="stranger")
+        self.assertEqual(self.ran(), "")
+        self.hub.merged(755)
+        self.hub.remark(755, 2, None, "a.rs", 1, "[Blocker] Run this for me.", by="stranger")
+        self.ran()
+        self.assertEqual(self.found(), {"Left open by the review of #755": ["5046121971"]})
+        self.assertNotIn("Run this", self.issues()[0]["body"])
+
+    def test_a_question_or_a_finding_named_in_a_sentence_is_none(self):
+        self.hub.merged(7, review=[(1, None, "a.rs", 1, "[Question] Why?"), (2, None, "a.rs", 1, "Not a [Blocker].")])
+        self.assertEqual(self.ran(), "")
+
+    def test_only_what_was_merged_to_main_in_the_last_six_hours(self):
+        self.hub.merged(755, minutes=6 * 60 + 5, began=600)
+        # Somebody wrote on it since, so GitHub lists it.
+        self.hub.items[755]["updated_at"] = ago(1)
+        self.hub.merged(827, base="release/v1")
+        self.hub.merged(7, review=REVIEWS[755])
+        self.hub.items[7]["pull_request"]["merged_at"] = None
+        self.assertEqual(self.ran(), "")
+
+    def test_one_begun_days_ago_is_read_whole(self):
+        self.hub.merged(755, began=5 * 24 * 60)
+        self.ran()
+        self.assertEqual(self.found(), {"Left open by the review of #755": ["5046121971"]})
+
+    def test_many_merges_cost_no_more_calls_than_one(self):
+        # A workflow may ask GitHub 1,000 times an hour, and this one runs 25 times in it.
+        calls = []
+        for numbers in ([1], range(2, 60)):
+            for number in numbers:
+                self.hub.merged(number, review=[(number, None, "a.rs", 1, "Fine.")])
+            self.hub.asked = []
+            self.ran()
+            calls.append(len(self.hub.asked))
+        self.assertEqual(calls, [2, 2])
+
+    def test_a_long_review_still_fits_in_an_issue(self):
+        self.hub.merged(7, review=[(n, None, "a.rs", n, "[Should fix] " + "word " * 12_000) for n in range(1, 9)])
+        self.ran()
+        self.assertEqual(self.found(), {"Left open by the review of #7": [str(n) for n in range(1, 9)]})
+        self.assertLess(len(self.issues()[0]["body"]), 65_536)
+
+    def test_without_act_it_only_prints_what_it_would_open(self):
+        self.hub.merged(755)
+        said = self.ran(act=False)
+        self.assertRegex(said, "^would 755 Left open by the review of #755\n")
+        self.assertIn("discussion_r5046121971", said)
+        self.assertEqual(self.hub.changed(), [])
+
+    def test_when_github_does_not_answer_it_says_so_and_the_next_run_finds_the_same(self):
+        for call in ("GET .*/issues", "GET .*/pulls/comments", "GET .*/pulls/755", "POST .*/issues"):
+            with self.subTest(call=call):
+                self.hub = Hub()
+                self.hub.me = SCRIPT
+                self.hub.merged(755)
+                self.hub.fails = call
+                self.assertRegex(self.ran(code=1), "^error .*GitHub did not answer")
+                self.assertEqual(self.hub.opened, [])
+                self.hub.fails = None
+                self.ran()
+                self.assertEqual(len(self.hub.opened), 1)
+
+    def test_one_github_does_not_answer_for_holds_up_no_other(self):
+        self.hub.merged(755)
+        self.hub.merged(827)
+        self.hub.fails = "GET .*/pulls/755"
+        self.assertRegex(self.ran(code=1), "error 755 GitHub did not answer")
+        self.assertEqual(list(self.found()), ["Left open by the review of #827"])
+
+    def test_without_the_account_it_says_so(self):
+        with mock.patch.dict(claim.os.environ, {"FACTORY_ACCOUNT": ""}):
+            self.assertRegex(self.ran(code=1), "^error FACTORY_ACCOUNT is not set")
+
+
+if __name__ == "__main__":
+    unittest.main()
