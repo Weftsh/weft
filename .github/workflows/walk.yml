@@ -138,6 +138,7 @@ jobs:
           path: ${{ runner.temp }}/main-steps.txt
           retention-days: 1
           if-no-files-found: ignore
+      - run: exit 1
       # For the runners of this run alone, and gone in a day.
       - uses: ./.github/actions/walk
         if: steps.reached.outputs.areas != ''
