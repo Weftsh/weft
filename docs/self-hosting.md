@@ -402,8 +402,8 @@ without Read, the log says so. Write is optional. A reason to leave it out: a ke
 sent any event of the account. Without it, Weft names in its log the events to add by hand.
 
 Should Stripe's word of a payment never arrive, the control plane finds it by itself: it asks Stripe about each referred
-team that has not paid yet as it starts and about once a day after, and credits whoever referred one that has, also for
-payments missed long ago. So a missed payment is made up for within about a day. A restricted key needs Read on Invoices
+team that has not paid yet about once a day, however often it is started again, and credits whoever referred one that has,
+also for payments missed long ago. So a missed payment is made up for within about a day. A restricted key needs Read on Invoices
 for it, and Read on Customers, which covers their balance too (`invoice_read` and `customer_read` in Stripe's API
 permissions reference). Giving the credit takes Write on Customers, which includes Read. What Stripe refuses is in the
 control plane's log, with what the key needs, and is asked for again a day later.
