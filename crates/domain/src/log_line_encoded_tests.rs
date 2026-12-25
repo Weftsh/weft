@@ -2,7 +2,7 @@
 
 use proptest::prelude::*;
 
-use super::{any_text, becomes, message};
+use super::{any_text, becomes, message, still_tells};
 
 /// `text` as a URL writes it: every mark that `kept` does not name, and what is not ASCII, as `%` and two digits.
 fn encoded(text: &str, kept: &str, lower: bool) -> String {
@@ -182,8 +182,8 @@ proptest! {
     ) {
         let written = encoded(&told, &kept, lower);
         let once = message(&format!("{before} {written} {after}"));
-        prop_assert!(!once.contains(&told), "{told:?} is in {once:?}");
-        prop_assert!(!once.contains(&written), "{written:?} is in {once:?}");
+        prop_assert!(!still_tells(&once, &before, &told, &after), "{told:?} is in {once:?}");
+        prop_assert!(!still_tells(&once, &before, &written, &after), "{written:?} is in {once:?}");
     }
 
     #[test]
