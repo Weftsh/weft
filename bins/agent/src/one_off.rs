@@ -7,7 +7,7 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use weft_adapter_crypto::IdentityKey;
@@ -19,6 +19,7 @@ use weft_ports::{CommandRunner, CommandSpec};
 
 use crate::Agent;
 use crate::apps::Apps;
+use crate::apps::build_logs::BuildLogs;
 use crate::work::Worked;
 
 /// What a one-off command needs of the agent: a run's job, or a cron's command on a thread of its own
@@ -32,6 +33,20 @@ pub(crate) struct OneOff {
     pub(crate) timeout: Duration,
     /// The floor of free disk, under which no command cron starts (decision 0185).
     pub(crate) floor: Arc<crate::disk_floor::FloorWatch>,
+    /// Held as a command begins, and while a build here is deleted (`builds_here`).
+    pub(crate) deleting: Arc<Mutex<()>>,
+}
+
+/// A command that has begun on a build, with the variables it runs with: no build it runs in a copy of is deleted until
+/// its log has ended. Only `OneOff::begin` makes one.
+pub(crate) struct Begun {
+    env: BTreeMap<String, String>,
+}
+
+impl Begun {
+    pub(crate) fn env(&self) -> &BTreeMap<String, String> {
+        &self.env
+    }
 }
 
 impl Agent {
@@ -43,6 +58,7 @@ impl Agent {
             data_dir: self.config.data_dir.clone(),
             timeout: self.config.build_timeout,
             floor: Arc::clone(&self.floor),
+            deleting: Arc::clone(&self.deleting),
         }
     }
 
@@ -56,15 +72,15 @@ impl Agent {
             ));
         };
         let one_off = self.one_off();
-        let env = one_off.env(project, revision);
         let runs = self.config.data_dir.join("runs");
         let (copy, log) = (runs.join(&job.id), runs.join(format!("{}.log", job.id)));
         let process = run_process(&job.id);
-        self.apps.build_logs.start_as(&log, project, revision, &process, &env)?;
-        let ran = one_off.run_in_copy(project, revision, command, &env, &copy, &log);
+        let begun = one_off
+            .begin(project, revision, |logs, env| logs.start_as(&log, project, revision, &process, env))?;
+        let ran = one_off.run_in_copy(project, revision, command, &begun, &copy, &log);
         self.apps.build_logs.finish_as(&process);
         let _ = weft_folders::remove(&copy);
-        let ended = ran.map_err(|why| redact(&why, secrets(&env)))?;
+        let ended = ran.map_err(|why| redact(&why, secrets(begun.env())))?;
         worked.exit_code = ended.exit_code.filter(|_| !ended.timed_out);
         match worked.exit_code {
             Some(0) => Ok(()),
@@ -79,9 +95,23 @@ impl Agent {
 }
 
 impl OneOff {
+    /// Begins a command on the build of `revision`, whose log `start` starts, in a turn no build is deleted in: either
+    /// the build stays until that log has ended, or it is gone whole by now and `run_in_copy` finds none.
+    pub(crate) fn begin(
+        &self,
+        project: &str,
+        revision: &str,
+        start: impl FnOnce(&BuildLogs, &BTreeMap<String, String>) -> Result<(), String>,
+    ) -> Result<Begun, String> {
+        let _nothing_deleted = self.deleting.lock().unwrap_or_else(PoisonError::into_inner);
+        let env = self.env(project, revision);
+        start(&self.apps.build_logs, &env)?;
+        Ok(Begun { env })
+    }
+
     /// The variables the app runs with, as this server kept them when it built the deployment, and the server's
     /// public identity key; no `PORT`, since a run serves nothing.
-    pub(crate) fn env(&self, project: &str, revision: &str) -> BTreeMap<String, String> {
+    fn env(&self, project: &str, revision: &str) -> BTreeMap<String, String> {
         let mut env = self.apps.env(project, revision);
         if let Ok(key) = IdentityKey::kept_at(&self.data_dir.join(IDENTITY_KEY_FILE)) {
             env.insert(IDENTITY_KEY_VARIABLE.to_owned(), key.jwk());
@@ -89,25 +119,26 @@ impl OneOff {
         env
     }
 
-    /// Runs `command` in a throwaway copy of the build of `revision` at `copy`, with `env` over Vercel's variables,
-    /// what it prints going to `log`; the caller removes the copy.
+    /// Runs `command` in a throwaway copy of the build of `revision` at `copy`, with what it has `begun` with over
+    /// Vercel's variables, what it prints going to `log`; the caller removes the copy.
     pub(crate) fn run_in_copy(
         &self,
         project: &str,
         revision: &str,
         command: &str,
-        env: &BTreeMap<String, String>,
+        begun: &Begun,
         copy: &Path,
         log: &Path,
     ) -> Result<weft_ports::CommandOutcome, String> {
         // Vercel's variables beneath the app's own, as its processes have them (decision 0139); the caller's log
         // redaction reads the app's own alone, since none of Vercel's is a secret.
-        let mut env = env.clone();
+        let mut env = begun.env.clone();
         crate::vercel_vars::under(&self.data_dir, project, revision, &mut env);
         let env = &env;
         let builds = self.data_dir.join("builds").join(project);
         let build = builds.join(revision);
-        if !build.is_dir() {
+        // Without its spec it is only what is left of one, as where the agent stopped while it deleted it.
+        if !build.is_dir() || !crate::unbuilt::has_build(&self.data_dir, project, revision) {
             return Err(format!(
                 "this server no longer has the build of {revision}: run the command against a newer deployment"
             ));

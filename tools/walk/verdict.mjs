@@ -1,11 +1,12 @@
 // verdict.mjs: what a walk found, in a few lines anybody may read. Of a step about access they hold the name alone: what it
 // heard would tell of a hole before it is closed (docs/e2e.md, "The walk").
 //
-//   verdict.mjs part <folder of a walk> <file>      writes what may be told of it: all that needs to leave its machine
-//   verdict.mjs sum [--main <steps.txt>] <file>...  one answer from one or more of those; a step that fails in that walk of
-//                                                   main too is not held against the change. On GitHub, annotations as well.
-//                                                   Exit 0: nothing is held against it; 1: something is; 2: a part could
-//                                                   not start, or cannot be read
+//   verdict.mjs part [--stopped] <folder of a walk> <file>
+//       writes what may be told of it: all that needs to leave its machine; --stopped: it was ended on its way
+//   verdict.mjs sum [--main <steps.txt>] [--areas "<area>..."] <file>...
+//       one answer from those; a step that fails in that walk of main too is not held against the change, and each of the
+//       areas that no file covers is named. On GitHub, annotations as well. Exit 0: nothing is held against it; 1:
+//       something is; 2: a part could not start, was stopped or cannot be read, or an area was not walked
 import fs from "node:fs";
 
 const EARLY = "the area ended early";
@@ -26,9 +27,9 @@ function ofArea(out, area) {
   }
   return { area, took, steps };
 }
-function part(out, file) {
+function part(out, file, stopped) {
   const areas = (fs.existsSync(`${out}/said`) ? fs.readdirSync(`${out}/said`) : []).filter((name) => name.endsWith(".txt")).sort();
-  const held = areas.length ? { started: true, areas: areas.map((name) => ofArea(out, name.slice(0, -4))) } : { started: false, why: last(`${out}/why.txt`, 20) };
+  const held = areas.length ? { started: true, ...(stopped ? { stopped } : {}), areas: areas.map((name) => ofArea(out, name.slice(0, -4))) } : { started: false, why: last(`${out}/why.txt`, 20) };
   fs.writeFileSync(file, `${JSON.stringify(held, null, 1)}\n`);
   return 0;
 }
@@ -56,8 +57,8 @@ const property = (said) => data(said).replaceAll(":", "%3A").replaceAll(",", "%2
 const heard = ({ why }) => (why === null ? HIDDEN : why ? `it said: ${why}` : "it said nothing");
 
 function sum(args) {
-  const at = args.indexOf("--main");
-  const main = at < 0 ? undefined : args.splice(at, 2)[1];
+  const given = (name) => { const at = args.indexOf(name); return at < 0 ? undefined : args.splice(at, 2)[1]; };
+  const [main, asked = ""] = [given("--main"), given("--areas")];
   const parts = args.map((file) => ({ file, ...json(file) }));
   const whole = (one) => one.started === true && Array.isArray(one.areas) && one.areas.every((a) => Array.isArray(a.steps));
   const steps = parts.filter(whole).flatMap((one) => one.areas.flatMap(({ area, steps }) => steps.map((step) => ({ area, ...step }))));
@@ -67,6 +68,13 @@ function sum(args) {
     started === false
       ? { name: `the walk of ${file} could not start`, lines: Array.isArray(why) && why.length ? why : ["it left no word of why"] }
       : { name: `${file} is missing or cannot be read`, lines: [] });
+  for (const { file, areas } of parts.filter((one) => whole(one) && one.stopped)) {
+    const begun = areas.filter((a) => a.steps.some((s) => s.what === EARLY)).map((a) => a.area);
+    missing.push({ name: `the walk of ${file} was stopped before it ended`, lines: begun.length ? [`on its way: ${begun.join(", ")}`] : [] });
+  }
+  const covered = new Set(parts.filter(whole).flatMap((one) => one.areas.map((a) => a.area)));
+  const unwalked = asked.split(/\s+/).filter((area) => area && !covered.has(area));
+  if (unwalked.length) missing.push({ name: "areas no runner answered for", lines: ["it died, could not start or ran out of time", `not walked: ${unwalked.join(", ")}`] });
   if (!missing.length && !steps.length) missing.push({ name: "nothing was walked", lines: [] });
 
   const known = compared(steps, main);
@@ -99,9 +107,11 @@ function sum(args) {
 
 const [how, ...args] = process.argv.slice(2);
 try {
-  if (how === "part" && args.length === 2) process.exitCode = part(...args);
+  const stopped = how === "part" && args[0] === "--stopped";
+  if (stopped) args.shift();
+  if (how === "part" && args.length === 2) process.exitCode = part(...args, stopped);
   else if (how === "sum" && args.length) process.exitCode = sum(args);
-  else throw new Error("usage: verdict.mjs part <folder of a walk> <file> | verdict.mjs sum [--main <steps.txt>] <file>...");
+  else throw new Error("usage: verdict.mjs part [--stopped] <folder of a walk> <file> | verdict.mjs sum [--main <steps.txt>] [--areas <areas>] <file>...");
 } catch (error) {
   console.log(plain(error.message));
   process.exitCode = 2;

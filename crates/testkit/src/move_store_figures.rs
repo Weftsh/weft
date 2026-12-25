@@ -1,10 +1,11 @@
 //! The `MoveStore` contract's cases on how much memory an app has set aside with its new server (decision 0257): what it
 //! needs there, booked with its move and written at the switch, and what a failover is told, written with the server.
-//! Room is judged for that figure (`MovesMC.must-fail-unbooked.cfg`, `ServerFailoverMC.must-fail-roomless.cfg`).
+//! Room is judged for that figure (`MovesMC.must-fail-unbooked.cfg`, `ServerFailoverMC.must-fail-roomless.cfg`). Another
+//! figure than it had is from then on that of the deploy with the say too (`Lands` in `specs/tla/AppMemory.tla`).
 
 use weft_domain::{
-    AgentReport, EnvTarget, Move, MoveCause, MoveEvent, Placement, ProjectId, Spread, SpreadEvent,
-    SpreadPhase,
+    AgentReport, EnvTarget, MemoryFigure, MemoryFigures, Move, MoveCause, MoveEvent, Placement, ProjectId,
+    RevisionId, Say, Spread, SpreadEvent, SpreadPhase, Wants,
 };
 use weft_ports::{MoveStore, ServerStore, SpreadStore};
 
@@ -20,10 +21,14 @@ async fn calls(store: &impl ServerStore, name: &str, ms: u64, memory_mb: u64, ta
 /// shop's production, placed on srv_1 with `memory_mb` set aside. srv_1 last called at 10.
 async fn shop_with(store: &impl ServerStore, memory_mb: u64) -> Placement {
     calls(store, "srv_1", 10, 4096, true).await;
-    let project = ProjectId::parse("shop").unwrap();
+    placed(store, "shop", memory_mb).await
+}
+
+async fn placed(store: &impl ServerStore, name: &str, memory_mb: u64) -> Placement {
+    let project = ProjectId::parse(name).unwrap();
     let (environment, server, placed_at) = (EnvTarget::Production, server("srv_1"), at(2));
-    let shop = Placement { project, environment, server, memory_mb, placed_at };
-    store.place(shop.clone()).await.unwrap().unwrap()
+    let app = Placement { project, environment, server, memory_mb, placed_at };
+    store.place(app.clone()).await.unwrap().unwrap()
 }
 
 /// Where shop is, and what is set aside for it there.
@@ -121,4 +126,103 @@ pub async fn a_serving_spreads_room_is_free_for_the_figure_that_takes_its_place(
     assert!(fails_over(store, &shop, 512).await);
     assert_eq!(shop_has(store).await, on("srv_2", 512));
     assert!(store.spreads().await.unwrap().is_empty(), "the spread is its home now");
+}
+
+/// shop, which a move takes to srv_2, and blog, which fails over to it: both on srv_1 with `memory_mb` set aside. srv_2's
+/// agent takes no figures, so it holds each to 512.
+async fn shop_and_blog(store: &impl ServerStore, memory_mb: u64) {
+    calls(store, "srv_1", 10, 8192, true).await;
+    calls(store, "srv_2", 100, 8192, false).await;
+    for name in ["shop", "blog"] {
+        placed(store, name, memory_mb).await;
+    }
+}
+
+/// `on` asks for deploy rev_5 of `name`, whose project says `figure`: what it is handed out with.
+async fn hands(store: &impl ServerStore, name: &str, on: &str, figure: &str) -> u64 {
+    let production = MemoryFigure::parse(figure).unwrap();
+    let wants = Wants {
+        project: ProjectId::parse(name).unwrap(),
+        environment: EnvTarget::Production,
+        server: server(on),
+        deploy: RevisionId::parse("rev_5").unwrap(),
+        made_at: at(5),
+        figures: MemoryFigures { production, ..MemoryFigures::default() },
+    };
+    store.hand_memory(&wants).await.unwrap().unwrap()
+}
+
+/// Where `name` is, what is set aside for it there, and who has the say over it.
+async fn has(store: &impl ServerStore, name: &str) -> (Placement, Option<Say>) {
+    let app = [ProjectId::parse(name).unwrap()];
+    let placement = store.placements_of(&app).await.unwrap().remove(0);
+    (placement, store.says_of(&app).await.unwrap().pop().map(|app| app.say))
+}
+
+/// rev_5 has the say, with `memory_mb`.
+fn rev_5(memory_mb: u64) -> Option<Say> {
+    Some(Say { deploy: RevisionId::parse("rev_5").unwrap(), made_at: at(5), memory_mb })
+}
+
+/// shop's move to srv_2 is booked with 512 and staged, and ends with `event`.
+async fn shop_moves(store: &impl MoveStore, event: MoveEvent) {
+    assert!(store.book(booking("mov_1", "shop", "srv_1", "srv_2", 5)).await.unwrap());
+    for event in [MoveEvent::Stage, event] {
+        assert!(store.advance(&id("mov_1"), event, at(6), None).await.unwrap(), "{event:?}");
+    }
+}
+
+/// shop moves to srv_2 and blog fails over to it, both with 512: who has the say over each then.
+async fn both_land_with_512(store: &(impl ServerStore + MoveStore)) -> [Option<Say>; 2] {
+    shop_moves(store, MoveEvent::Switch).await;
+    let (blog, _) = has(store, "blog").await;
+    assert!(fails_over(store, &blog, 512).await);
+    let [shop, blog] = [has(store, "shop").await, has(store, "blog").await];
+    for (app, _) in [&shop, &blog] {
+        assert_eq!((app.server.as_str(), app.memory_mb), ("srv_2", 512), "{}", app.project);
+    }
+    [shop.1, blog.1]
+}
+
+/// `AppMemoryMC.must-fail-restored.cfg`: else a later look sets the 2048 aside again, with no look for room.
+pub async fn another_figure_is_kept_with_the_deploy_that_has_the_say(store: &(impl ServerStore + MoveStore)) {
+    shop_and_blog(store, 512).await;
+    for name in ["shop", "blog"] {
+        assert_eq!(hands(store, name, "srv_1", "2048").await, 2048);
+        let (app, say) = has(store, name).await;
+        assert_eq!((app.memory_mb, say), (2048, rev_5(2048)), "{name}");
+    }
+    assert_eq!(both_land_with_512(store).await, [rev_5(512), rev_5(512)]);
+}
+
+/// The deploy is not live yet, so its 128 is still to be set aside: the app has what it had.
+pub async fn the_figure_it_had_leaves_a_deploy_its_own(store: &(impl ServerStore + MoveStore)) {
+    shop_and_blog(store, 512).await;
+    for name in ["shop", "blog"] {
+        assert_eq!(hands(store, name, "srv_1", "128").await, 128);
+    }
+    assert_eq!(both_land_with_512(store).await, [rev_5(128), rev_5(128)]);
+}
+
+/// Handing a deploy out reads all that is kept of who has the say, and refuses half of it.
+pub async fn another_figure_gives_nobody_the_say(store: &(impl ServerStore + MoveStore)) {
+    shop_and_blog(store, 2048).await;
+    assert_eq!(both_land_with_512(store).await, [None, None]);
+    for name in ["shop", "blog"] {
+        assert_eq!(hands(store, name, "srv_2", "512").await, 512);
+        assert_eq!(has(store, name).await.1, None, "{name}");
+    }
+}
+
+pub async fn what_does_not_land_leaves_the_say_as_it_was(store: &(impl ServerStore + MoveStore)) {
+    shop_and_blog(store, 512).await;
+    for name in ["shop", "blog"] {
+        assert_eq!(hands(store, name, "srv_1", "2048").await, 2048);
+    }
+    let before = [has(store, "shop").await, has(store, "blog").await];
+    shop_moves(store, MoveEvent::Cancel).await;
+    assert!(!fails_over(store, &before[1].0, 8193).await, "more than all of srv_2");
+    let planned = Placement { memory_mb: 512, ..before[1].0.clone() };
+    assert!(!fails_over(store, &planned, 512).await, "it has 2048 now");
+    assert_eq!([has(store, "shop").await, has(store, "blog").await], before);
 }

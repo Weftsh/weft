@@ -1,0 +1,13 @@
+id: ready-word-printed-before-an-exec
+language: Rust
+severity: error
+message: A command prints a word and then `exec`s, so whoever waits for the word meets the process in its `exec`
+note: |
+  The process runtime knows its processes by a mark in `/proc/<pid>/environ`, which can be empty during an `exec`: a test
+  that waited for `up` of `echo up; exec sleep 60` could find the process to be nobody's. Let the shell stay:
+  `echo up; sleep 60; :`. The `:` matters: some shells `exec` their last command by themselves.
+files:
+  - crates/adapters/process/**/*.rs
+rule:
+  any: [ { kind: string_literal }, { kind: raw_string_literal } ]
+  regex: (?s)(\b|\\n)(echo|printf)\s.*([;&|\n]|\\n)\s*exec\s

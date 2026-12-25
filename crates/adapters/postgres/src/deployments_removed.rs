@@ -19,7 +19,54 @@ const MARK: &str = "WITH marked AS (UPDATE revisions SET removed_at = $4, remove
 const MOVE_ON: &str = "INSERT INTO aliases (project, previous, keep, version) VALUES ($1, '{}', $2, 1) \
      ON CONFLICT (project) DO UPDATE SET version = aliases.version + 1";
 
+/// Those of the pairs `$1` and `$2` name that were removed, and that their project's production neither serves nor can go
+/// back to. One statement sees one moment, so no removal or promote comes between the two reads.
+const GONE: &str = "SELECT r.project, r.id FROM unnest($1::text[], $2::text[]) AS named (project, id) \
+     JOIN revisions r ON r.project = named.project AND r.id = named.id \
+     LEFT JOIN aliases a ON a.project = r.project \
+     WHERE r.removed_at IS NOT NULL AND a.current IS DISTINCT FROM r.id AND r.id <> ALL (COALESCE(a.previous, '{}'))";
+
 impl PgStores {
+    /// Which of `named`, each of one of `projects`, are still building.
+    pub(crate) async fn building_among(
+        &self,
+        projects: &[ProjectId],
+        named: &BTreeSet<RevisionId>,
+    ) -> Result<BTreeSet<RevisionId>, DeploymentStoreError> {
+        let projects: Vec<&str> = projects.iter().map(ProjectId::as_str).collect();
+        let ids: Vec<&str> = named.iter().map(RevisionId::as_str).collect();
+        let building: Vec<String> = sqlx::query_scalar(
+            "SELECT id FROM revisions WHERE id = ANY($1) AND project = ANY($2) AND status = 'building'",
+        )
+        .bind(ids)
+        .bind(projects)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        Ok(named.iter().filter(|id| building.iter().any(|found| found == id.as_str())).cloned().collect())
+    }
+
+    /// Which of `named`, each with its project, are gone.
+    pub(crate) async fn gone_among(
+        &self,
+        named: &BTreeSet<(ProjectId, RevisionId)>,
+    ) -> Result<BTreeSet<(ProjectId, RevisionId)>, DeploymentStoreError> {
+        let (projects, ids): (Vec<&str>, Vec<&str>) =
+            named.iter().map(|(project, id)| (project.as_str(), id.as_str())).unzip();
+        let gone: BTreeSet<(String, String)> = sqlx::query_as(GONE)
+            .bind(projects)
+            .bind(ids)
+            .fetch_all(&self.pool)
+            .await
+            .map_err(unavailable)?
+            .into_iter()
+            .collect();
+        let is_gone = |(project, id): &&(ProjectId, RevisionId)| {
+            gone.iter().any(|(of, found)| of == project.as_str() && found == id.as_str())
+        };
+        Ok(named.iter().filter(is_gone).cloned().collect())
+    }
+
     /// Which of `named`, each of one of `projects`, were removed.
     pub(crate) async fn removed_among(
         &self,

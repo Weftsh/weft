@@ -1,13 +1,18 @@
 //! What a server's claim costs, now that a build is handed out with what is set aside for its app (decision 0257):
 //! three reads for a build handed out, and none for a claim with nothing to do, which comes every few seconds. And what
-//! asking whether the server sends Weft's own lines costs: one read, where the control plane sends its own, or none.
+//! asking whether the server sends Weft's own lines costs: one read, where the control plane sends its own, or none. And
+//! what the plan costs where the control plane bills: one read of the team's, however many of its deploys wait.
+
+use std::sync::Arc;
 
 use axum::Router;
 use axum::http::{Method, header};
 use serde_json::{Value, json};
-use weft_domain::{ServerId, TeamId};
-use weft_ports::ServerStore as _;
+use weft_adapter_fakes::{FakeStripe, PLAN_PRICE};
+use weft_domain::{PlanStanding, ServerId, TeamBilling, TeamId};
+use weft_ports::{BillingStore as _, ServerStore as _};
 
+use super::super::billing::tests::SECRET;
 use super::super::session_tests::send;
 use super::super::tests::{AGENT_TOKEN, TOKEN};
 use super::MOST_CALLS;
@@ -83,6 +88,45 @@ async fn a_claim_asks_once_whether_its_server_sends_lines_and_only_where_the_con
         }
     }
     assert_eq!(made, [0, 0, 1, 1]);
+}
+
+/// How many of `made` read a team's billing, a project by its id, and a team's projects.
+fn of_the_plan(made: &Counted) -> [usize; 3] {
+    [" FROM billing WHERE team ", " FROM projects WHERE id ", " FROM projects WHERE team "].map(|read| {
+        made.trips.iter().filter(|trip| matches!(trip, Trip::Ran(words) if words.contains(read))).count()
+    })
+}
+
+#[tokio::test]
+async fn a_claim_reads_its_teams_plan_once_however_many_deploys_wait_and_not_at_all_while_none_does() {
+    let relay = Relay::to(&new_database("claim_plan").await).await;
+    let state = plane(&relay.url).await.with_stripe(Arc::new(FakeStripe::default()), SECRET, PLAN_PRICE);
+    let billing = state.billing.clone();
+    let app = router(state);
+    // Too small for any app, so that every deploy waits on.
+    let claim = async || {
+        relay.take();
+        assert_eq!(ask(&app, "/v1/agent/claim", json!({"server": "srv_1", "memory_mb": 1})).await, json!({}));
+        of_the_plan(&relay.take())
+    };
+    ask(&app, "/v1/projects", json!({"name": "shop", "repo": "acme/shop"})).await;
+    // The claim itself reads the team's projects once.
+    assert_eq!(claim().await, [0, 0, 1], "nothing waits");
+    let mut waiting = 0;
+    for many in [1, 20] {
+        while waiting < many {
+            let branch = json!({"branch": format!("feature/{waiting}")});
+            ask(&app, "/v1/projects/shop/deployments", branch).await;
+            waiting += 1;
+        }
+        for (standing, made) in [(PlanStanding::Active, [1, 0, 1]), (PlanStanding::None, [1, 0, 2])] {
+            let team = TeamBilling { standing, ..TeamBilling::new(TeamId::first()) };
+            let lock = billing.lock_billing(&team.team).await.unwrap();
+            billing.save_billing(&lock, &team).await.unwrap();
+            billing.unlock_billing(lock).await;
+            assert_eq!(claim().await, made, "{many} wait, and the plan is {}", standing.as_str());
+        }
+    }
 }
 
 /// The switch alone cannot be read here: its column is gone from under the control plane.

@@ -22,6 +22,7 @@ use crate::deployments::DeployError;
 ///
 /// - `held` is why a deploy of `app` may not go on, if it may not: asked before its build starts, and in its turn before
 ///   it goes live.
+/// - `held_among` is that of several apps of `team` at once: those that may not go on, and why, in the order asked.
 /// - `turn` waits for the turn of `app`'s team to put a deploy live, which is held until `over`.
 ///   None where the plan holds its deploys to nothing, and `Busy` when as many wait for it as may.
 /// - `told` says in the team's activity log that a deploy of `app` was held back, for whoever waits for it.
@@ -29,6 +30,20 @@ pub trait PlanGate: Send + Sync {
     type Turn: Send;
 
     fn held(&self, app: &BranchApp) -> impl Future<Output = Result<Option<NeedsPlan>, PlanError>> + Send;
+
+    fn held_among(
+        &self,
+        _team: &TeamId,
+        apps: &[BranchApp],
+    ) -> impl Future<Output = Result<Vec<(BranchApp, NeedsPlan)>, PlanError>> + Send {
+        async move {
+            let mut held = Vec::new();
+            for app in apps {
+                held.extend(self.held(app).await?.map(|why| (app.clone(), why)));
+            }
+            Ok(held)
+        }
+    }
 
     fn turn(&self, app: &BranchApp) -> impl Future<Output = Result<Option<Self::Turn>, PlanError>> + Send;
 
@@ -67,6 +82,17 @@ impl<G: PlanGate> PlanGate for Option<G> {
         match self {
             Some(gate) => gate.held(app).await,
             None => Unbilled.held(app).await,
+        }
+    }
+
+    async fn held_among(
+        &self,
+        team: &TeamId,
+        apps: &[BranchApp],
+    ) -> Result<Vec<(BranchApp, NeedsPlan)>, PlanError> {
+        match self {
+            Some(gate) => gate.held_among(team, apps).await,
+            None => Unbilled.held_among(team, apps).await,
         }
     }
 
@@ -130,6 +156,23 @@ where
         Ok(may_go_on(standing, &self.live_apps(&team).await?, app).err())
     }
 
+    /// One read of the team's billing, and one of its live apps where no plan is on. An app of a project the team no
+    /// longer has was deleted meanwhile, and nothing holds it.
+    async fn held_among(
+        &self,
+        team: &TeamId,
+        apps: &[BranchApp],
+    ) -> Result<Vec<(BranchApp, NeedsPlan)>, PlanError> {
+        let standing = self.billing(team).await?.standing;
+        if standing.is_on() {
+            return Ok(Vec::new());
+        }
+        let projects = self.projects.list(team).await.map_err(unavailable)?;
+        let live = self.live_apps_of(&projects).await?;
+        let ours = apps.iter().filter(|app| projects.iter().any(|project| project.id == app.project));
+        Ok(ours.filter_map(|app| Some((app.clone(), may_go_on(standing, &live, app).err()?))).collect())
+    }
+
     /// The team's billing lock is its turn: a plan paid for is written under the same one, so it is on before the deploy
     /// is judged or after.
     async fn turn(&self, app: &BranchApp) -> Result<Option<B::BillingLock>, PlanError> {
@@ -179,22 +222,27 @@ impl<
     G: PlanGate,
 > Builds<'_, Q, D, S, I, C, G>
 {
-    /// Those of `waiting` that go on, all of one team. A deploy the plan holds back ends here, before its app has a place
-    /// on a server or anything of it is built, and is one of `ended`. That it is held back is read again in the team's
-    /// turn: a plan is written in one too, so no deploy ends for want of a plan its team has just paid for. While there
-    /// is no turn to be had they wait on, for the next ask.
+    /// Those of `waiting` that go on, all of `team`, whose plan is asked for once, and only while a deploy waits. A
+    /// deploy the plan holds back ends here, before its app has a place on a server or anything of it is built, and is
+    /// one of `ended`. That it is held back is read again in the team's turn: a plan is written in one too, so no deploy
+    /// ends for want of a plan its team has just paid for. While there is no turn to be had they wait on, for the next
+    /// ask.
     pub(crate) async fn let_on(
         &self,
         server: &ServerId,
+        team: &TeamId,
         waiting: Vec<Job>,
         ended: &mut crate::Ended,
     ) -> Result<Vec<Job>, BuildError> {
+        let deploys: Vec<BranchApp> = waiting.iter().filter_map(deploy_of).collect();
+        if deploys.is_empty() {
+            return Ok(waiting);
+        }
+        let may_not = self.gate.held_among(team, &deploys).await.map_err(gate_failed)?;
         let (mut on, mut held) = (Vec::with_capacity(waiting.len()), Vec::new());
         for job in waiting {
             match deploy_of(&job) {
-                Some(app) if self.gate.held(&app).await.map_err(gate_failed)?.is_some() => {
-                    held.push((job, app));
-                }
+                Some(app) if may_not.iter().any(|(held, _)| *held == app) => held.push((job, app)),
                 _ => on.push(job),
             }
         }
