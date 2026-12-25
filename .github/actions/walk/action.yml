@@ -93,13 +93,13 @@ runs:
         cargo build --locked -p weft-control-plane -p weft-agent -p weft-router -p weft-cli
         wait "$screens" || { echo "::error::the dashboard or weft.sh did not build"; cat "$RUNNER_TEMP/screens.log"; exit 1; }
         [ "$RELEASES" != true ] || tools/walk/releases.sh "$PWD" "$WALK_RELEASES"
-    # Not the keys the releases were signed with, nor the programs as they were before: no area reads them.
+    # All but the keys the releases were signed with. `bin/plain` too: `installs` starts the control plane in it.
     - name: Pack what is walked
       if: inputs.only == 'build'
       shell: bash
       run: |
         mkdir -p "$RUNNER_TEMP/walk-programs" "$WALK_RELEASES"
-        tar --exclude='*.pem' --exclude='walk-releases/bin/plain' -cf - \
+        tar --exclude='*.pem' -cf - \
           target/debug/weft-control-plane target/debug/weft-agent target/debug/weft-router target/debug/weft \
           web/dashboard/out web/site/dist -C "$RUNNER_TEMP" walk-releases |
           gzip -1 > "$RUNNER_TEMP/walk-programs/programs.tgz"

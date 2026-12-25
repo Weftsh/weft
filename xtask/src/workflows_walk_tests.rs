@@ -310,9 +310,8 @@ fn a_runner_walks_what_another_job_built_and_compiles_nothing() {
     let (builds, walks) = (at.join("builds"), at.join("walks"));
     let programs =
         ["weft-control-plane", "weft-agent", "weft-router", "weft"].map(|b| format!("target/debug/{b}"));
-    let kept =
-        ["web/dashboard/out/index.html", "web/site/dist/index.html", "walk-releases/www/v0.2.0/SHA256SUMS"];
-    let left = ["walk-releases/weft.pem", "walk-releases/bin/plain/weft", "target/debug/weft-load"];
+    let kept = ["web/dashboard/out/index.html", "web/site/dist/index.html", "walk-releases/bin/plain/weft"];
+    let left = ["walk-releases/weft.pem", "target/debug/weft-load"];
     for file in programs.iter().map(String::as_str).chain(kept).chain(left) {
         let file = builds.join(file);
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();
