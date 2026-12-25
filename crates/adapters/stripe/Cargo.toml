@@ -17,6 +17,7 @@ stripe = []
 [dependencies]
 serde_json.workspace = true
 tokio.workspace = true
+tracing.workspace = true
 ureq.workspace = true
 weft-domain.workspace = true
 weft-ports.workspace = true
