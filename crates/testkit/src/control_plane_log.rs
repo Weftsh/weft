@@ -55,7 +55,7 @@ fn crates_run_by(folder: &Path) -> Vec<(String, PathBuf)> {
     let mut crates = vec![(named(own.split('"').nth(1).unwrap()), folder.to_owned())];
     for line in own.lines() {
         if line.starts_with('[') {
-            section = line;
+            section = before(line, &["#"]);
         }
         let runs = section.ends_with("dependencies]") && !section.contains("dev-");
         let Some(name) = line.split(['.', ' ']).next().filter(|name| runs && name.starts_with("weft-"))
@@ -67,6 +67,11 @@ fn crates_run_by(folder: &Path) -> Vec<(String, PathBuf)> {
         crates.push((named(name), root.join(path)));
     }
     crates
+}
+
+/// What stands in `line` before a comment, which begins with one of `marks`.
+fn before<'a>(line: &'a str, marks: &[&str]) -> &'a str {
+    marks.iter().fold(line, |line, mark| line.split(mark).next().unwrap_or(line)).trim_end()
 }
 
 /// Every module of the crate `name`, whose code is in `src`, as `tracing` names it in a line.
@@ -95,10 +100,11 @@ fn modules_below(of: &str, file: &Path, beside: &Path, modules: &mut Vec<String>
             continue;
         }
         let path = path.take();
+        let code = before(code, &["//", "/*"]);
         let declared = if code.starts_with("pub") { code.split_once("mod ") } else { None };
         let Some(rest) = code.strip_prefix("mod ").or(declared.map(|(_, rest)| rest)) else { continue };
         let Some(name) = rest.strip_suffix(';').or(rest.strip_suffix(" {")) else { continue };
-        inside.truncate((line.len() - code.len()) / 4);
+        inside.truncate((line.len() - line.trim_start().len()) / 4);
         let module = [&[of], inside.as_slice(), &[name]].concat().join("::");
         if rest.ends_with('{') {
             inside.push(name);
@@ -177,9 +183,9 @@ mod tests {
         let paths =
             ["new", "quiet", "test"].map(|name| format!("weft-{name} = {{ path = \"crates/{name}\" }}\n"));
         write("Cargo.toml", &format!("[workspace.dependencies]\n{}", paths.concat()));
-        let manifest = "[package]\nname = \"weft-agent\"\n\n[dependencies]\ntracing.workspace = true\n\
+        let manifest = "[package]\nname = \"weft-agent\"\n\n[dependencies] # why\ntracing.workspace = true\n\
                         weft-new = { workspace = true }\nweft-quiet.workspace = true\n\n\
-                        [dev-dependencies]\nweft-test.workspace = true\n";
+                        [dev-dependencies] # why\nweft-test.workspace = true\n";
         write("bins/agent/Cargo.toml", manifest);
         write("bins/agent/src/lib.rs", "tracing::info!(\"up\");");
         write("crates/new/src/deep/er.rs", "use tracing::warn;");
@@ -202,7 +208,8 @@ mod tests {
         write("bins/router/Cargo.toml", "[package]\nname = \"weft-router\"\n");
         let long = "a_module_with_a_name_that_runs_on_and_on";
         let lib = format!(
-            "mod disk_test_x;\npub(crate) mod tls;\npub mod parsers {{\n    pub mod {long} {{\n    }}\n}}\n\
+            "mod disk_test_x; // why\npub(crate) mod tls; /* why */\npub mod parsers {{ // why\n    \
+             pub mod {long} {{\n    }}\n}}\n\
              #[cfg(test)]\n#[path = \"lib_tests.rs\"]\nmod {long}_tests;\n"
         );
         write("bins/router/src/lib.rs", &lib);
