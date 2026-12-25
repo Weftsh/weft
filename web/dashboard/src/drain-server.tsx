@@ -10,9 +10,9 @@ import { call, type Server } from "@weft/sdk";
 import { Button, Confirm, Notice } from "@weft/ui";
 import { useState } from "react";
 
+import { asApiError } from "./api-error.ts";
 import { MovingAppsImpact } from "./server-impact.tsx";
 import { drained, undrained } from "./server-words.ts";
-import { asApiError } from "./use-operation.ts";
 
 function Impact({ server, peers }: { server: Server; peers: readonly Server[] }) {
   return (

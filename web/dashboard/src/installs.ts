@@ -7,7 +7,8 @@
 import type { ServerInstalled } from "@weft/sdk";
 import { useSyncExternalStore } from "react";
 
-import { asApiError, onBeganAfresh } from "./use-operation.ts";
+import { asApiError } from "./api-error.ts";
+import { onBeganAfresh } from "./use-operation.ts";
 
 /** How Weft signs in to install: with its own key, or once with a password. */
 export type Way = "key" | "password";

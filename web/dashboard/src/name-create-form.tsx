@@ -6,7 +6,7 @@
 import { Button, Notice, TextField } from "@weft/ui";
 import { useState, type FormEvent } from "react";
 
-import { asApiError } from "./use-operation.ts";
+import { asApiError } from "./api-error.ts";
 
 export function NameCreateForm({
   ariaLabel,

@@ -9,8 +9,8 @@ import { call } from "@weft/sdk";
 import { Button, Confirm, Notice, TextField, Words } from "@weft/ui";
 import { useState, type FormEvent } from "react";
 
+import { asApiError } from "./api-error.ts";
 import { describeGrantee } from "./grantees.ts";
-import { asApiError } from "./use-operation.ts";
 
 function Allow({ name, onAllowed }: { name: string; onAllowed: () => void }) {
   const [error, setError] = useState<string>();

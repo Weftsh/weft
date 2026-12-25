@@ -10,7 +10,7 @@ import { useState, type FormEvent } from "react";
 
 import { lasting } from "./access-words.ts";
 import { Advanced } from "./advanced.tsx";
-import { asApiError } from "./use-operation.ts";
+import { asApiError } from "./api-error.ts";
 
 /** Lets share links in, or out again: `access.allow` or `access.deny` of `share-links`. */
 function useShareLinks(name: string, onChanged: () => void) {

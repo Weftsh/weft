@@ -9,8 +9,8 @@ import { call, type IpRule, type RateLimit } from "@weft/sdk";
 import { Button, Notice, TextField, Words } from "@weft/ui";
 import { useState, type FormEvent } from "react";
 
+import { asApiError } from "./api-error.ts";
 import { startsFrom } from "./current.tsx";
-import { asApiError } from "./use-operation.ts";
 
 /** Runs `change`, saying what went wrong in the API's words, and `onChanged` once it is made. */
 function useChange(onChanged: () => void) {

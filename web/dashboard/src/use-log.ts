@@ -7,7 +7,7 @@
 import type { LogLine, LogView } from "@weft/sdk";
 import { type UIEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 
-import { asApiError } from "./use-operation.ts";
+import { asApiError } from "./api-error.ts";
 
 const EVERY_MS = 2000;
 /** Lines kept on the page; older ones scroll away, as a terminal's do. */
