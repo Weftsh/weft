@@ -9,10 +9,11 @@ use weft_domain::{
     WebhookEndpointId, WebhookEventType,
 };
 use weft_ports::{
-    AbuseStore, BypassStore, DeploymentStore, HygieneStore, JobQueue, ProjectStore, ServerStore,
-    WebhookMessage, WebhookStore,
+    AbuseStore, BypassStore, DeploymentStore, HygieneStore, JobQueue, ProjectStore, ReferralStore,
+    ServerStore, WebhookMessage, WebhookStore,
 };
 use weft_testkit::project_store::project;
+use weft_testkit::referral_store::signed_up;
 
 use crate::PgStores;
 use crate::tests::{fresh, run};
@@ -275,5 +276,30 @@ fn an_event_nobody_can_read_costs_itself_and_no_other_event_endpoint_or_team() {
         sql(&stores, "UPDATE webhook_deliveries SET event = 'server.moved' WHERE team = 'team_1'").await;
         let claimed = WebhookStore::claim(&stores, now, Duration::from_secs(60), 10).await.unwrap();
         assert_eq!(claimed.iter().map(|d| d.team.as_str()).collect::<Vec<_>>(), ["team_2"]);
+    });
+}
+
+#[test]
+fn a_page_of_referrals_nobody_can_read_ends_no_walk_through_those_that_wait() {
+    run(async {
+        let (stores, ()) = fresh().await;
+        for n in 1..=5 {
+            signed_up(&stores, &format!("rfr_{n}"), &format!("hubot-{n}"), n).await;
+        }
+        sql(
+            &stores,
+            "UPDATE referrals SET referred_login = 'not a login' WHERE id IN ('rfr_2', 'rfr_3', 'rfr_4')",
+        )
+        .await;
+        let (mut pages, mut after) = (Vec::new(), None);
+        loop {
+            let page = stores.pending_referrals(after.as_ref(), 2).await.unwrap();
+            pages.push(page.referrals.into_iter().map(|r| r.id).collect::<Vec<_>>());
+            after = page.next;
+            if after.is_none() {
+                break;
+            }
+        }
+        assert_eq!(pages, [vec!["rfr_1"], vec![], vec!["rfr_5"]]);
     });
 }
