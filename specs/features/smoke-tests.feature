@@ -45,6 +45,18 @@ Feature: A smoke test and a screenshot of each preview
     And I run `weft deployments list shop`
     Then it prints "smoke test: GET / answered 500 in"
 
+  Scenario: Why there is no screenshot is told without what let Chrome in
+    Given the repository acme/shop is an app that answers "nothing Chrome can draw"
+    And a server is connected
+    And pull request #7 from "feature/login" is open on acme/shop
+    When GitHub delivers a push of "feature/login" at commit "1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d" to acme/shop
+    And the server takes its next job
+    And the server smoke-tests its new previews
+    Then pull request #7 has one comment from Weft saying "no screenshot: "
+    And pull request #7 has one comment from Weft saying "/?weft-smoke=[redacted]"
+    When I run `weft deployments list shop`
+    Then it prints "/?weft-smoke=[redacted]"
+
   Scenario: Production is not smoke-tested
     Given a server is connected
     And I ran `weft deploy shop`
