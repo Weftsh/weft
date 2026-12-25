@@ -30,6 +30,7 @@ mod build_root;
 mod build_starts;
 pub mod build_system;
 pub mod builds;
+mod builds_figures;
 mod builds_kept;
 mod builds_pushed;
 pub mod bypass;
