@@ -1,14 +1,15 @@
 # Puts a pull request's label on again when the agent it should start did not come within an hour (decision 0255). The
 # script says what it leaves alone. It goes by what GitHub says at that moment and keeps nothing, so a run that is late,
-# skipped or cut off costs only time.
+# skipped or cut off costs only time. Then it opens an issue for what a review left open on a pull request that was merged,
+# by a script of the same kind.
 #
 # It starts whenever a CI run ends, of any branch and with any result, because GitHub's schedule alone came once in its
 # first four hours (decision 0260). By hand, at any time:
 #   gh api -X POST repos/Weftsh/weft/actions/workflows/factory-restarts.yml/dispatches -f ref=main
 #
-# It may write labels, so however it was started it runs `main`'s copy of the script, checks out no pull request and reads
-# nothing of the run that started it. The script asks GitHub's API, and hands `gh` what it was told as arguments of their
-# own, never through a shell.
+# It may write labels and issues, so however it was started it runs `main`'s copy of the scripts, checks out no pull request
+# and reads nothing of the run that started it. The scripts ask GitHub's API, and hand `gh` what they were told as arguments
+# of their own, never through a shell.
 name: Factory restarts
 
 on:
@@ -53,3 +54,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 tools/factory/restart.py "$GITHUB_REPOSITORY" --act
+      # Last, so that nothing it meets keeps an agent from being started, and also when the step before it failed.
+      - name: Open an issue for what a review left open
+        if: success() || failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/factory/left_open.py "$GITHUB_REPOSITORY" --act
