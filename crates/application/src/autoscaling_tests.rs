@@ -257,6 +257,24 @@ fn adds_a_server_for_an_app_that_fits_nowhere() {
     assert!(entry.why.starts_with("apps waiting for a server need 512 MB"), "{}", entry.why);
 }
 
+/// Room for what an app gets that sets nothing is not room for one whose project says more (decision 0257).
+#[test]
+fn adds_a_server_for_an_app_whose_own_memory_figure_fits_nowhere() {
+    let world = World::new(4096, "2", ScalingMode::On);
+    let report = AgentReport { takes_memory: true, ..AgentReport::new("0.5.0", Some(1024)) };
+    block_on(world.servers.seen(&id("srv_own"), &world.team, &report, world.clock.now())).unwrap();
+    world.waiting_build(&TeamId::first(), "prj_1");
+    let asks = weft_domain::MemoryFigure::parse("2048").unwrap();
+    let mut set = |settings: &mut weft_ports::Settings| {
+        settings.memory.production = asks;
+        true
+    };
+    block_on(world.projects.change_settings(&ProjectId::parse("prj_1").unwrap(), &mut set)).unwrap();
+    let entry = world.tick().expect("it acts");
+    assert!(entry.done, "{entry:?}");
+    assert!(entry.why.starts_with("apps waiting for a server need 2048 MB"), "{}", entry.why);
+}
+
 /// Another team's app is never placed on this team's servers, so it is no reason to add one here: the server it adds
 /// is for the warm spare alone (decision 0093), which a 200 MB server lacks.
 #[test]

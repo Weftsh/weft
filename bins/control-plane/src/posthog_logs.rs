@@ -19,7 +19,7 @@ use tracing_subscriber::layer::Context;
 use tracing_subscriber::registry::LookupSpan;
 use weft_adapter_system::SystemClock;
 use weft_domain::analytics::telemetry;
-use weft_domain::log_line::{self, FieldValue, LogLine};
+use weft_domain::log_line::{self, FieldValue, LogLine, Origin};
 use weft_ports::{Clock, ControlPlaneLog, ControlPlaneLogError};
 
 /// How many lines may wait in each buffer to be sent; past that, while PostHog is slow, new ones are dropped.
@@ -161,8 +161,7 @@ impl<S: Subscriber + for<'a> LookupSpan<'a>> Layer<S> for Switch {
         let line = LogLine {
             at: SystemClock.now(),
             level: level(*metadata.level()),
-            module,
-            release: RELEASE.as_str(),
+            origin: Origin::control_plane(module, RELEASE.as_str()),
             request_id,
             message: fields.message,
             fields: fields.named,

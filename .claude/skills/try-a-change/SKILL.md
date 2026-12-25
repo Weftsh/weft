@@ -14,7 +14,7 @@ is for would, and believe only what the programs answer.
    (`git diff --stat origin/main...`) changes for a user.
 2. Read `tools/factory/stack.sh --help`, then bring the stack up with it, in the background. Its last line says whether it
    is up and what to run next. If the change has a migration, read "A migration" below first.
-3. Find the flows the change touches: `grep -n "<word>" docs/e2e.md | cut -c1-200`, then read only those sections. They
+3. Find the flows the change touches: `grep -il "<word>" docs/e2e/*.md`, then read only those files. They
    have the commands and what each should show. An old one may be out of date: use the address the CLI prints now.
 
 ## What to look at

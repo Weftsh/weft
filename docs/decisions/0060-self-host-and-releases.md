@@ -13,7 +13,8 @@ does the one command do?
 
 ## Decision
 
-- **A release is made by hand, as before** (`.github/workflows/release.yml`, `workflow_dispatch` with the version),
+- **A release is made by hand, as before** (`.github/workflows/release.yml`, `workflow_dispatch` on `main` with
+  the version and the commit, decision 0215),
   and tagged `v<version>`. It holds, for x86-64 and arm64 Linux (static musl builds):
   - `weft-<version>-<target>.tar.gz`: `weft-agent` and `weft-router`, what every server downloads (decision 0016,
     unchanged);
@@ -38,7 +39,8 @@ does the one command do?
   set, and otherwise with a key made for the run, which no agent trusts; its notes are `## Unreleased`.
 - **Signed and accounted for.** Every file of a release gets a build provenance attestation, signed through
   GitHub's Sigstore integration with the workflow's own identity, so `gh attestation verify <file> --repo
-  Weftsh/weft` says which commit and workflow run made it; the SBOM is attested the same way. The installers check
+  Weftsh/weft` says which workflow run made it, and which commit of `main` that run was of (the released one is in the
+  run's name and the tag, decision 0215); the SBOM is attested the same way. The installers check
   each download against `SHA256SUMS` and refuse a mismatch. Builds are `--locked` from the pinned toolchain with
   paths remapped and `SOURCE_DATE_EPOCH` set to the commit's time; that a second build matches byte for byte is not
   checked yet.

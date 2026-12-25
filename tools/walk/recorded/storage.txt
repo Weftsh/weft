@@ -251,7 +251,7 @@ $   (as blobs-live)
 -> ok       an agent token for previews is refused the project's blobs; one for production has them
 
 == a build is kept in the team's bucket, with nothing secret in it
-$ weft --json servers connect 127.0.0.4 --user deploy --port 2222
+$ weft --json servers connect 127.0.0.4 --user deploy --port 2222 --keep-key
 $   (as st-zoe)
   {
    "id": "srv_<id>",
@@ -390,10 +390,6 @@ $   (as st-zoe)
     "production": true,
     "url": "https://album-<scope>.weft.localhost",
     "created_at": <ms>,
-    "app": {
-     "state": "running",
-     "server": "srv_<id>"
-    },
     "timeline": {
      "kind": "deploy",
      "title": "Deploy main",
