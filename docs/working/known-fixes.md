@@ -738,3 +738,6 @@ A new one goes at the end, under 600 characters; what takes more goes to `docs/s
   runner alone (#957): Chrome is not stuck. A picture of `/docs/self-hosting` or `/docs/guide`, tens of thousands of pixels
   tall, is 3 s of one processor, which it did not get among the 27 areas of the first wave. The area is in the second since.
   What was seen, and how to see it elsewhere: [`docs/solutions/walk-tall-pictures.md`](docs/solutions/walk-tall-pictures.md).
+- `tools/lib/e2e-up_test.py` failed on CI, "OSError: [Errno 98] Address already in use" (#1091): several copies of it ran at
+  once, and each picked a port, let it go and used it later, so two picked the same. A copy now keeps the number after each
+  of its ports bound until it ends, and another copy passes such a port over (`specs/tla/TestPorts.tla`).

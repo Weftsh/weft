@@ -25,21 +25,49 @@ ALL = {"WEFT_E2E_STRIPE": "1", "WEFT_E2E_WEB_RISK": "1", "WEFT_E2E_ACME": "1", "
 
 
 # None that an app of a stack or a test's own listener is given, or a machine gives to what connects outwards: one that is
-# free when it is picked is then still free when up.sh looks. None is given twice, as the tests run side by side.
-PICKED = range(15000, 20000)
-NUMBERS = itertools.count(random.choice(PICKED[:-1000]))
+# free when it is picked is then still free when up.sh looks. None is given twice, as the tests run side by side. Only the
+# even ones: the one after each is its mark.
+PICKED = range(15000, 20000, 2)
+
+
+def numbers(first):
+    """Every port of PICKED once, from `first` on."""
+    at = PICKED.index(first)
+    return itertools.chain(PICKED[at:], PICKED[:at])
+
+
+NUMBERS = numbers(random.choice(PICKED))
+MARKS = []
 
 
 def free():
-    while True:
-        port = next(NUMBERS)
+    """A port for up.sh to look at and take, which no other copy of this test picks while this one runs: it is let go of,
+    and its mark, the port after it, stays bound until this copy ends, however it ends (specs/tla/TestPorts.tla)."""
+    for port in NUMBERS:
+        mark = socket.socket()
         try:
+            mark.bind(("127.0.0.1", port + 1))
             for kind in (socket.SOCK_STREAM, socket.SOCK_DGRAM):
                 with socket.socket(type=kind) as one:
                     one.bind(("127.0.0.1", port))
-            return port
         except OSError:
-            pass
+            mark.close()
+            continue
+        MARKS.append(mark)
+        return port
+    raise AssertionError(f"no port of {PICKED} is left")
+
+
+# A copy of this test as far as its ports go: it picks some, says which, and runs until it is told to end.
+COPY = """
+import importlib.util, sys
+spec = importlib.util.spec_from_file_location("copy", sys.argv[1])
+copy = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(copy)
+copy.NUMBERS = copy.numbers(int(sys.argv[2]))
+print(*(copy.free() for _ in range(20)), flush=True)
+sys.stdin.read()
+"""
 
 
 class Up(unittest.TestCase):
@@ -137,8 +165,18 @@ class Up(unittest.TestCase):
     def test_its_own_ports_are_none_that_an_app_or_another_test_is_given(self):
         taken = (ROOT / "crates/testkit/src/local_ports.rs").read_text()
         first = re.search(r"const RANGE: \(u16, u16\) = \(([\d_]+),", taken)
-        self.assertLess(PICKED[-1], int(first[1]))
+        self.assertLess(PICKED[-1] + 1, int(first[1]))
         self.assertLessEqual({int(port) for port in self.ports.values()}, set(PICKED))
+
+    def test_copies_that_begin_at_the_same_number_never_have_a_port_in_common(self):
+        """`cargo xtask check` and two tests of xtask each run this file, and may at the same time."""
+        command, pipe = [sys.executable, "-Bc", COPY, __file__, str(random.choice(PICKED))], subprocess.PIPE
+        copies = [subprocess.Popen(command, stdin=pipe, stdout=pipe, text=True) for _ in range(3)]
+        for copy in copies:
+            self.addCleanup(copy.communicate)
+        picked = [port for copy in copies for port in copy.stdout.readline().split()]
+        self.assertEqual(len(picked), 60)
+        self.assertEqual(len(set(picked)), 60, sorted(picked))
 
     def test_the_repositories_are_made_when_missing_and_left_when_there(self):
         (self.e2e / "git").rmdir()
