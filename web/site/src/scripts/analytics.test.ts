@@ -30,15 +30,20 @@ registerHooks({
 
 afterEach(() => mock.restoreAll());
 
-/** Opens a page in the time zone `timeZone`: its one link to sign-in, and what PostHog was started with. */
+/** Opens a page in the time zone `timeZone`: its one link to sign-in, what PostHog was started with, its headline, which
+ *  a flag that is on would re-word, and the flags that were read. */
 async function opened(timeZone: string, key: string, load: (posthog: object) => unknown) {
   const started: Record<string, unknown>[] = [];
+  const read: string[] = [];
+  const headline = { dataset: { experiment: "headline" }, querySelector: () => null, textContent: "As built" };
   const posthog = {
     init: (_: string, options: Record<string, unknown>) => started.push(options),
     get_distinct_id: () => ID,
     register: () => undefined,
     capture: () => undefined,
-    onFeatureFlags: () => undefined,
+    onFeatureFlags: (then: () => void) => then(),
+    getFeatureFlag: (flag: string) => read.push(flag),
+    getFeatureFlagPayload: () => ({ text: "From the flag" }),
   };
   Object.assign(given, { key, load: () => load(posthog) });
   mock.method(Intl, "DateTimeFormat", () => ({ resolvedOptions: () => ({ timeZone }) }));
@@ -51,13 +56,14 @@ async function opened(timeZone: string, key: string, load: (posthog: object) => 
     sessionStorage: undefined,
     document: {
       ...{ cookie: "", referrer: "https://news.example/", readyState: "complete" },
-      querySelectorAll: (selector: string) => (selector === "a[data-signup]" ? [link] : []),
+      querySelectorAll: (selector: string) =>
+        ({ "a[data-signup]": [link], "[data-experiment]": [headline] })[selector] ?? [],
       addEventListener: () => undefined,
     },
   });
   run += 1;
   await import(`./analytics.ts?${run}`);
-  return { link, started };
+  return { link, started, headline, read };
 }
 
 /** Lets the script's own import of PostHog end. */
@@ -102,4 +108,17 @@ test("has PostHog keep nothing for a visitor who may not be joined, and says not
     started.map((options) => options.persistence),
     ["memory"],
   );
+});
+
+test("re-words the page by a flag for a visitor who may be joined, and reads the flag, which counts them", async () => {
+  const { headline, read } = await opened("America/New_York", KEY, (posthog) => posthog);
+  await settled();
+  assert.deepEqual([headline.textContent, read], ["From the flag", ["headline"]]);
+});
+
+test("shows a visitor who may not be joined the words the page was built with, and reads no flag", async () => {
+  const { headline, read, started } = await opened("Europe/Berlin", KEY, (posthog) => posthog);
+  await settled();
+  assert.equal(started.length, 1, "PostHog started");
+  assert.deepEqual([headline.textContent, read], ["As built", []]);
 });

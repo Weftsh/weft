@@ -5,7 +5,8 @@
 //   sign-up knows where they came from; once PostHog has loaded, so is its id for them, which joins their visits to
 //   the sign-in. Not for visitors from the EU, the EEA, the UK or Switzerland: nothing of theirs is kept or joined
 //   (decision 0028).
-// - PostHog feature flags with a `{"text": ...}` payload re-word what is tagged `data-experiment`.
+// - PostHog feature flags with a `{"text": ...}` payload re-word what is tagged `data-experiment`, for visitors who may
+//   be joined.
 //
 // Events always land in `window.weftEvents` too, which tests read; PostHog loads only when a key was set at
 // build time, after the page has loaded, so it never slows the first paint.
@@ -152,6 +153,8 @@ async function loadPostHog(): Promise<void> {
   analytics = posthog;
   if (joined) carry({ visitor: posthog.get_distinct_id() });
   for (const { event, properties } of events) posthog.capture(event, properties);
+  // Somebody new on every page would see other words from one to the next, and count as one more person each time.
+  if (!joined) return;
   posthog.onFeatureFlags(() => {
     applyFlags({
       payload: (flag) => {
