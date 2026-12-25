@@ -26,6 +26,7 @@ mod disk_writes;
 mod domains;
 mod edges;
 mod env;
+mod figures;
 mod firewall;
 mod gathered;
 mod hygiene;
