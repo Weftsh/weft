@@ -19,6 +19,7 @@ use weft_contracts::HostRoute;
 use crate::admitted::Admitted;
 use crate::entry::{self, WebSocket, off_the_connection};
 use crate::forward::Sender;
+use crate::kept_body::Kept;
 use crate::names::{FORWARDED_FOR, FORWARDED_HOST, FORWARDED_PROTO};
 use crate::opening::Paced;
 use crate::origin_form::OriginForm;
@@ -97,15 +98,21 @@ pub(crate) async fn to_router(
     forward(Via::Router(sender), path_and_query, host, request, ()).await
 }
 
-/// Sends an app's call, `request`, to the router of the server the app it calls runs on.
+/// Sends an app's call, `request`, to the router of the server the app it calls runs on. When the call is to be `kept`,
+/// its body goes only once that router begins to read it, and the whole call comes back beside an answer given without.
 pub(crate) async fn crossing(
     sender: Sender,
     path_and_query: &str,
     host: &str,
     mut request: Request,
-) -> Response {
+    kept: bool,
+) -> (Response, Option<Request>) {
     say_forwarded(request.headers_mut(), (host, true), None);
-    forward(Via::Crossing(sender), path_and_query, host, request, ()).await
+    if !kept {
+        return (forward(Via::Crossing(sender), path_and_query, host, request, ()).await, None);
+    }
+    let (request, kept) = Kept::of(request);
+    kept.back(forward(Via::Crossing(sender), path_and_query, host, request, ()).await)
 }
 
 /// Says in `headers` what was asked and how, and by whom: only the address the router decided on, whatever the visitor
