@@ -246,6 +246,78 @@ fn reads_what_a_running_process_and_its_children_have_used() {
     assert_eq!(runtime.usage("prj_1.rev_1.used"), None);
 }
 
+/// The test stack and a developer's machine: a spread runs one deployment, so one id, on two agents side by side.
+#[test]
+fn tells_only_its_own_processes_from_those_another_runtime_runs_under_the_same_id() {
+    let ((busy, busy_dir), (quiet, quiet_dir)) = (runtime(), runtime());
+    busy.start(&spec("p.r.spread", "while :; do :; done", &busy_dir)).unwrap();
+    quiet.start(&spec("p.r.spread", "exec sleep 60", &quiet_dir)).unwrap();
+    eventually(|| busy.usage("p.r.spread").is_some_and(|used| used.cpu_ms > 1_000));
+    let used = quiet.usage("p.r.spread").expect("its own process is counted");
+    assert!(used.cpu_ms < 200, "it only sleeps: {used:?}");
+}
+
+#[test]
+fn still_counts_what_left_the_process_group() {
+    let (runtime, dir) = runtime();
+    let left = "echo $$; i=0; while [ $i -lt 100000 ]; do i=$((i+1)); done; echo done; exec sleep 60";
+    runtime.start(&spec("p.r.left-group", &format!("setsid sh -c '{left}' & wait"), &dir)).unwrap();
+    eventually(|| runtime.read_output("p.r.left-group", 0).0.ends_with("done\n"));
+    let output = runtime.read_output("p.r.left-group", 0).0;
+    let child: u32 = output.lines().next().unwrap().parse().unwrap();
+    let group = runtime.pids("p.r.left-group").unwrap();
+    let (all, in_group) = (runtime.usage("p.r.left-group"), crate::usage::of(group.iter().copied()));
+    // In a session of its own, so stopping the app does not reach it.
+    signal_group(child, Signal::KILL);
+    assert!(!group.contains(&child), "{child} is still in the group {group:?}");
+    let (all, in_group) = (all.unwrap(), in_group.unwrap());
+    assert!(all.cpu_ms > in_group.cpu_ms, "{all:?} with it, {in_group:?} without");
+}
+
+#[test]
+fn takes_over_and_counts_a_process_of_an_agent_that_did_not_name_its_folder() {
+    let dir = TempDir::new("process-runtime");
+    let run = dir.path().join("run");
+    std::fs::create_dir_all(&run).unwrap();
+    let web = spec("p.r.before", "sleep 60", &dir);
+    let mut before = Command::new("sleep");
+    before.arg("60").env_clear().envs(crate::passed_through()).env(MARK, &web.id).process_group(0);
+    let mut before = before.spawn().unwrap();
+    std::fs::write(run.join("p.r.before.pid"), format!("{}\n{}\n", before.id(), fingerprint(&web))).unwrap();
+    let next = ProcessRuntime::new(run).unwrap();
+    let (found, used) = (next.processes().unwrap(), next.usage("p.r.before"));
+    before.kill().unwrap();
+    before.wait().unwrap();
+    assert_eq!(found, [("p.r.before".to_owned(), ProcessStatus::Running)]);
+    assert!(used.is_some_and(|used| used.memory_mb > 0), "{used:?}");
+}
+
+#[test]
+fn counts_what_it_takes_over_however_its_folder_was_given() {
+    let dir = TempDir::new("process-runtime");
+    let run = dir.path().join("run");
+    std::fs::create_dir_all(&run).unwrap();
+    let link = dir.path().join("link");
+    std::os::unix::fs::symlink(&run, &link).unwrap();
+    // Up from where this test runs to the root, then down to the folder.
+    let up = std::env::current_dir().unwrap().components().skip(1).map(|_| "..").collect::<PathBuf>();
+    let relative = up.join(run.strip_prefix("/").unwrap());
+    assert!(relative.is_relative() && relative.is_dir(), "{relative:?}");
+
+    let first = ProcessRuntime::new(&link).unwrap();
+    first.start(&spec("p.r.again", "sleep 60", &dir)).unwrap();
+    eventually(|| alive("p.r.again"));
+    first.hand_over();
+    drop(first);
+    for given in [&relative, &run, &link] {
+        let next = ProcessRuntime::new(given).unwrap();
+        let used = next.usage("p.r.again");
+        assert!(used.is_some_and(|used| used.memory_mb > 0), "given as {given:?}: {used:?}");
+        next.hand_over();
+    }
+    drop(ProcessRuntime::new(&run).unwrap());
+}
+
 #[test]
 fn refuses_a_dockerfile_image_instead_of_running_its_entrypoint_on_the_host() {
     use weft_domain::ImageConfig;
