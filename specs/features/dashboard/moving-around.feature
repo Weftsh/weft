@@ -31,6 +31,36 @@ Feature: The dashboard: moving between its pages
     Then I see the project "shop" before the API has answered
     And then I see the project "blog"
 
+  Scenario: Back on a page I saw hours ago, I am told how old it is while its answer is slow to come
+    Given octocat is a member of the team
+    And a server "srv_hours" with 256 MB has called in
+    And the page's timers run as the scenario says
+    When I open the servers signed in as "octocat"
+    And I go to the projects, and 3 hours pass
+    Given the "servers list" is slow to come
+    When I go back to the servers
+    Then the page lists the server "srv_hours"
+    When the page asks for the "servers list"
+    And 2 seconds pass
+    Then I am told that the page is as it was "3 hours ago", and nothing on it has moved
+    And on a phone, that line is one line, also with "59 minutes ago" and "11 hours ago"
+    And axe finds nothing wrong at desktop and phone widths
+    When the "servers list" comes
+    Then I am not told that the page is as it was, and nothing on it has moved
+
+  Scenario: Back on a page I saw seconds ago, I am not told how old it is
+    Given octocat is a member of the team
+    And a server "srv_seconds" with 256 MB has called in
+    And the page's timers run as the scenario says
+    When I open the servers signed in as "octocat"
+    And I go to the projects, and 10 seconds pass
+    Given the "servers list" is slow to come
+    When I go back to the servers
+    Then the page lists the server "srv_seconds"
+    When the page asks for the "servers list"
+    And 2 seconds pass
+    Then I am not told that the page is as it was, and nothing on it has moved
+
   Scenario: Moved to another team, I am not shown the first one's projects
     Given octocat is a member of the team
     And the team has a project "shop" from "acme/shop"

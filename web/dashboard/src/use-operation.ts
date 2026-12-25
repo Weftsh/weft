@@ -348,8 +348,9 @@ export function useOperation<Id extends SessionOperationId>(
   });
   /** Whether this part has had an answer of its own: until then, what it draws was kept from before. */
   const [current, setCurrent] = useState(false);
+  const keptAt = current || state.error ? undefined : state.last?.at;
   // As the answer is drawn, so a form that waits for it starts from what it says (`current.tsx`).
-  useLayoutEffect(() => reads(id, current), [id, current]);
+  useLayoutEffect(() => reads(id, current, keptAt), [id, current, keptAt]);
   // A `reload()` for something else, soon after a change, is not yet the read that change is owed.
   const reload = useCallback(
     () => setRound(({ owed }) => ({ sharing: "never", owed: owed && { ...owed, answers: 2 } })),
