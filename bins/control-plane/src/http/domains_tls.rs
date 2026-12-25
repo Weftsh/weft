@@ -6,19 +6,23 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use weft_domain::{CustomDomain, HostTls, ServerApps, TeamId, Timestamp};
+use weft_adapter_postgres::ProjectList;
+use weft_domain::{CustomDomain, HostTls, Project, ServerApps, Timestamp};
 
+use super::super::agent::unavailable;
 use super::super::failure::Failure;
-use super::super::routing_table::table_for;
+use super::super::routing_project::ProjectReading;
 use crate::state::{AppState, Stores};
 
-/// Why each of `domains`, one project's, has no certificate, by its name; those with one, or of which no server says
-/// anything, are left out. `words` are what `team`'s servers said of their apps that is still fresh.
+/// Why each of `domains`, `project`'s, has no certificate, by its name; those with one, or of which no server says
+/// anything, are left out. `words` are what its team's servers said of their apps that is still fresh, and `listed` is what the
+/// team's list of projects is made of, where it was read already.
 pub(super) async fn troubles<S: Stores>(
     state: &AppState<S>,
-    team: &TeamId,
+    project: &Project,
     domains: &[CustomDomain],
     words: Vec<ServerApps>,
+    listed: Option<&ProjectList>,
 ) -> Result<BTreeMap<String, String>, Failure> {
     let now = state.clock.now();
     let names: BTreeSet<&str> = domains.iter().map(CustomDomain::as_str).collect();
@@ -29,14 +33,24 @@ pub(super) async fn troubles<S: Stores>(
             said.push((word.server, hosts));
         }
     }
-    // Most teams' domains are all well, and need no table read to say so.
+    // Most teams' domains are all well, and need nothing more read to say so.
     if said.iter().flat_map(|(_, hosts)| hosts).all(|host| host.serves(now)) {
         return Ok(BTreeMap::new());
     }
+    let asked;
+    let listed = match listed {
+        Some(listed) => listed,
+        None => {
+            asked = S::project_list(state, &project.team, now).await.map_err(unavailable)?;
+            &asked
+        }
+    };
+    // Once for all the servers: a reading for each would cost its trips to the database again.
+    let read = ProjectReading::of(state, listed, project).await?;
     let mut believed = Vec::new();
     for (server, hosts) in said {
-        let table = table_for(state, team, Some(&server)).await?;
-        let routed: BTreeSet<&str> = table.routes.iter().map(|route| route.host.as_str()).collect();
+        let routes = read.routes_on(&server);
+        let routed: BTreeSet<&str> = routes.iter().map(|route| route.host.as_str()).collect();
         believed.extend(hosts.into_iter().filter(|host| routed.contains(host.host())));
     }
     Ok(troubles_in(&believed, now))
