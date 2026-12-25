@@ -19,7 +19,7 @@ use weft_ports::{
 };
 
 use crate::edge::{Edge, EdgeError, Sorted};
-use crate::failover::{MOST_ASKED, a_turn_each, ask_router};
+use crate::routers_asked::{MOST_ASKED, a_turn_each, ask_router};
 use crate::together::together;
 
 /// What became of asking each quiet server's router.

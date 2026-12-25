@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 
 use weft_domain::moves::busy;
 use weft_domain::{
-    EnvTarget, Move, Need, ProjectId, ServerId, Spread, SpreadEvent, SpreadPhase, Standing, Timestamp,
+    EnvTarget, Move, Need, ProjectId, ServerId, Spread, SpreadEvent, SpreadPhase, Standing, TeamId, Timestamp,
 };
 use weft_ports::{ServerStoreError, SpreadStore};
 
@@ -129,5 +129,10 @@ impl SpreadStore for MemoryServers {
     async fn spreads_of(&self, projects: &[ProjectId]) -> Result<Vec<Spread>, ServerStoreError> {
         let some = oldest_first(&lock(&self.7), |spread| projects.contains(&spread.project));
         Ok(self.then_changed(some))
+    }
+
+    async fn spreads_in(&self, team: &TeamId) -> Result<Vec<Spread>, ServerStoreError> {
+        let theirs = oldest_first(&lock(&self.7), |spread| &spread.team == team);
+        Ok(self.then_changed(theirs))
     }
 }

@@ -4,7 +4,7 @@
 //! (`crate::figures`) and each change to a spread (`crate::spreads`) run in a transaction that holds one advisory lock,
 //! so none of them reads what another is half-way through changing.
 
-use weft_domain::{EnvTarget, Placement, ProjectId, ServerId, Standing};
+use weft_domain::{EnvTarget, Placement, ProjectId, ServerId, Standing, TeamId};
 use weft_ports::ServerStoreError;
 
 use crate::room::has_room;
@@ -231,6 +231,23 @@ pub(crate) async fn placements_of(
         " FROM placements WHERE project = ANY($1) ORDER BY project, environment"
     ))
     .bind(&ids)
+    .fetch_all(&stores.pool)
+    .await
+    .map_err(unavailable)?;
+    Ok(readable(rows, placed))
+}
+
+pub(crate) async fn placements_in(
+    stores: &PgStores,
+    team: &TeamId,
+) -> Result<Vec<Placement>, ServerStoreError> {
+    let rows: Vec<PlacementRow> = sqlx::query_as(concat!(
+        "SELECT ",
+        placement_columns!(),
+        " FROM placements WHERE server = ANY (SELECT id FROM servers WHERE team = $1) \
+          ORDER BY project, environment"
+    ))
+    .bind(team.as_str())
     .fetch_all(&stores.pool)
     .await
     .map_err(unavailable)?;

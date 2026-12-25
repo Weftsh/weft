@@ -163,7 +163,7 @@ where
             .filter(|s| s.kind == kind)
             .collect();
         let servers = self.servers.list(self.team).await?;
-        let placements = self.servers.placements().await?;
+        let placements = self.servers.placements_in(self.team).await?;
         let region = region_of(region, holder, &made);
         let out = sort_out(&servers, &placements, &made, kind, region, self.clock.now());
         Ok(Sorted { out, servers, made })
