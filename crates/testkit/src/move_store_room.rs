@@ -9,18 +9,20 @@ use weft_ports::{MoveStore, ServerStore, SpreadStore};
 use super::{at, booking, called_in, id, placed};
 use crate::server_store::{ours, server};
 
-/// srv_1 with `shop` on it and 4 GB, and srv_2, whose agent said `memory_mb`, with `docs`.
+/// srv_1 with `shop` on it and room for anything, and srv_2, whose agent takes figures and said `memory_mb`, with `docs`.
 async fn shop_beside_docs(store: &impl ServerStore, memory_mb: Option<u64>) {
-    called_in(store, "srv_1", &ours()).await;
-    let report = AgentReport::new("0.1.0", memory_mb);
+    store.seen(&server("srv_1"), &ours(), &AgentReport::new("0.1.0", None), at(1)).await.unwrap();
+    let report = AgentReport { takes_memory: true, ..AgentReport::new("0.1.0", memory_mb) };
     assert!(store.seen(&server("srv_2"), &ours(), &report, at(1)).await.unwrap());
     placed(store, "shop", "srv_1").await;
     placed(store, "docs", "srv_2").await;
 }
 
-/// The move of `shop` onto srv_2, holding `memory_mb` there.
-fn shop_moves(memory_mb: u64) -> Move {
-    Move { memory_mb, ..booking("mov_1", "shop", "srv_1", "srv_2", 5) }
+/// Whether the move of a new app that has `memory_mb` on srv_1 onto srv_2, holding that there, is booked.
+async fn books(store: &(impl ServerStore + MoveStore), memory_mb: u64) -> bool {
+    let app = format!("has{memory_mb}");
+    assert!(takes(store, &app, "srv_1", memory_mb).await);
+    store.book(Move { memory_mb, ..booking("mov_1", &app, "srv_1", "srv_2", 5) }).await.unwrap()
 }
 
 /// Whether a new app of `memory_mb` may be placed on `on`.
@@ -34,10 +36,13 @@ async fn takes(store: &impl ServerStore, name: &str, on: &str, memory_mb: u64) -
 /// An app placed on the target since the move was decided took its room.
 pub async fn books_no_move_that_no_longer_fits_its_target(store: &(impl ServerStore + MoveStore)) {
     shop_beside_docs(store, Some(600)).await;
-    assert!(!store.book(shop_moves(512)).await.unwrap(), "docs leaves 88 MB of 600");
-    assert!(!store.book(shop_moves(89)).await.unwrap(), "a megabyte too many");
+    assert!(
+        !store.book(booking("mov_1", "shop", "srv_1", "srv_2", 5)).await.unwrap(),
+        "docs leaves 88 MB of 600"
+    );
+    assert!(!books(store, 89).await, "a megabyte too many");
     assert!(store.moving().await.unwrap().is_empty(), "nothing is written");
-    assert!(store.book(shop_moves(88)).await.unwrap(), "what the move holds fills srv_2 exactly");
+    assert!(books(store, 88).await, "what the move holds fills srv_2 exactly");
 }
 
 /// srv_2 with 2048 MB, on which docs, a spread of blog and then the move of shop each hold 512. The spread.
@@ -55,8 +60,8 @@ async fn holds_one_of_each(store: &(impl ServerStore + MoveStore + SpreadStore))
         left_at: None,
     };
     assert!(store.spread(blog.clone(), at(0)).await.unwrap());
-    assert!(!store.book(shop_moves(1025)).await.unwrap(), "docs and blog's spread leave 1024");
-    assert!(store.book(shop_moves(512)).await.unwrap());
+    assert!(!books(store, 1025).await, "docs and blog's spread leave 1024");
+    assert!(store.book(booking("mov_1", "shop", "srv_1", "srv_2", 5)).await.unwrap());
     blog
 }
 
@@ -77,5 +82,5 @@ pub async fn counts_placements_bookings_and_spreads_as_taken_when_it_places_and_
 
 pub async fn books_onto_a_server_that_has_not_said_its_memory(store: &(impl ServerStore + MoveStore)) {
     shop_beside_docs(store, None).await;
-    assert!(store.book(shop_moves(1 << 40)).await.unwrap(), "it takes any app, as placement has it");
+    assert!(books(store, 1 << 40).await, "it takes any app, as placement has it");
 }

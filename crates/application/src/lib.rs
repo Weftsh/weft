@@ -76,6 +76,7 @@ mod install_router;
 mod install_runtime;
 pub mod invitations;
 pub mod key_ring;
+mod less_memory;
 pub mod lingering;
 mod lockdown;
 pub mod logs;

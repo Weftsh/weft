@@ -130,7 +130,8 @@ fn names_the_server_left_running_the_app_when_a_failover_lands_while_they_are_wo
     let home = block_on(world.servers.placements()).unwrap().remove(0);
     world.servers.after_the_next_read(move |servers| {
         let to = ServerId::parse("srv_b").unwrap();
-        let failing = servers.fail_over(&home, &to, failover::cutoff(NOW), NOW, "srv_a failed");
+        let failing =
+            servers.fail_over(&home, &to, home.memory_mb, failover::cutoff(NOW), NOW, "srv_a failed");
         assert!(block_on(failing).unwrap(), "shop starts again on srv_b");
     });
     let left = ["95.217.0.2"];

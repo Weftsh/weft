@@ -4,7 +4,7 @@
 //! (decision 0246), goes the same way, but is booked only while the pool is as it was when that was decided.
 
 use weft_domain::autoscale_even::EvenSeen;
-use weft_domain::{EnvTarget, Move, MoveCause, MoveId, MovePhase, ProjectId, ServerId};
+use weft_domain::{EnvTarget, Move, MoveCause, MoveId, MovePhase, Need, ProjectId, ServerId};
 use weft_ports::{
     ActivityStore, Clock, DeploymentStore, DomainStore, Ids, MoveStore, ProjectStore, ServerStore,
     SpreadStore,
@@ -23,8 +23,9 @@ where
     C: Clock + ?Sized,
 {
     /// Books the move of `project`'s `environment` from `from` to `to`, unless it is no longer placed on `from`, `to`
-    /// no longer stands active or is labelled for it, or either server or the app is moving already: the store checks each under its lock,
-    /// as the model's re-check when a decision is applied. The booked move, if it was; the autoscaler writes why.
+    /// no longer stands active, is labelled for it or gives it as much memory as it has, or either server or the app
+    /// is moving already: the store checks each under its lock, as the model's re-check when a decision is applied.
+    /// The booked move, if it was; the autoscaler writes why.
     pub async fn relieve<R: DeploymentStore + ?Sized>(
         &self,
         from: &ServerId,
@@ -67,6 +68,9 @@ where
         if builds.only_here(project, environment).await? != Some(false) {
             return Ok(None);
         }
+        let need = Need::running_with(environment, placement.memory_mb);
+        let records = self.servers.list(self.team).await?;
+        let takes_memory = records.iter().any(|r| &r.id == to && r.takes_memory);
         let now = self.clock.now();
         let id = MoveId::parse(&self.ids.next("mov")).map_err(|e| MoveError::Unavailable(e.to_string()))?;
         Ok(Some(Move {
@@ -76,7 +80,7 @@ where
             environment,
             from: from.clone(),
             to: to.clone(),
-            memory_mb: placement.memory_mb,
+            memory_mb: need.memory_by_agent(takes_memory),
             phase: MovePhase::Booked,
             cause: MoveCause::Autoscaler,
             booked_at: now,
