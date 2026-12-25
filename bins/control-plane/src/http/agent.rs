@@ -255,13 +255,12 @@ async fn rebuild_missing<S: Stores>(
     let takes_kept = bucket && hello.takes_folders;
     let Some(folder) = hello.folder.as_deref().filter(|_| !hello.missing.is_empty()) else { return Ok(()) };
     let projects = state.projects().list(team).await?;
-    for missing in hello.missing.iter().take(weft_application::rebuilds::MOST_AT_ONCE) {
-        let project = projects.iter().find(|p| p.id.as_str() == missing.project.as_str());
-        let revision = weft_domain::RevisionId::parse(&missing.revision);
-        if let (Some(project), Ok(revision)) = (project, revision) {
-            state.builds().rebuild(&projects, project, &revision, server, folder, takes_kept).await?;
-        }
-    }
+    let named = hello.missing.iter().take(weft_application::rebuilds::MOST_AT_ONCE).filter_map(|missing| {
+        let project = weft_domain::ProjectId::parse(&missing.project).ok()?;
+        Some((project, weft_domain::RevisionId::parse(&missing.revision).ok()?))
+    });
+    let named: Vec<_> = named.collect();
+    state.builds().rebuild_named(&projects, &named, server, folder, takes_kept).await?;
     Ok(())
 }
 

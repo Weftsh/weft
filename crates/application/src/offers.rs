@@ -28,17 +28,42 @@ pub(crate) struct Offer<'a> {
     pub(crate) new: Option<App>,
     /// The jobs this claim took and closed with no work.
     pub(crate) closed: BTreeSet<JobId>,
+    /// The jobs this claim leaves where they are: a deploy its server has no room for (decision 0257), or a job that was
+    /// not there to take any more. They wait still, and so do the newer deploys of the same app.
+    pub(crate) passed: BTreeSet<JobId>,
 }
 
-impl Offer<'_> {
+impl<'a> Offer<'a> {
     /// Whether the server may take `job`: once a new app was placed on it, only that app's build.
-    pub(crate) fn allows(&self, job: &Job) -> bool {
+    fn allows(&self, job: &Job) -> bool {
         let its_own = match (&self.new, job.kind.only_for()) {
             (Some(new), _) => job.kind.is_deploy() && app_of(job) == *new,
             (None, Some(asked)) => asked == self.server,
             (None, None) => job.kind.is_ahead() || self.placed.here.contains(&app_of(job)),
         };
-        its_own && (self.runs || !job.kind.is_run()) && self.ahead.allows(job) && !self.comes_later(job)
+        its_own
+            && !self.closed.contains(&job.id)
+            && !self.passed.contains(&job.id)
+            && (self.runs || !job.kind.is_run())
+            && self.ahead.allows(job)
+            && !self.comes_later(job)
+    }
+
+    /// The jobs the server could be handed now, `leased` being those under a live lease, oldest first as they were queued.
+    /// One that may not be handed out, as a deploy whose prebuild a server holds, is not among them.
+    fn could_take<'b>(&'b self, leased: &'b [Job], now: Timestamp) -> impl Iterator<Item = &'a Job> + 'b {
+        let waiting = self.waiting;
+        waiting.iter().filter(move |job| {
+            let key = job.kind.beside();
+            let is_beside = |other: &&Job| Some(other.kind.idempotency_key()) == key;
+            let beside = key.as_ref().and_then(|_| waiting.iter().chain(leased).find(is_beside));
+            self.allows(job) && job.may_be_handed_out(beside, now)
+        })
+    }
+
+    /// The job the server is to be handed first.
+    pub(crate) fn next(&self, now: Timestamp) -> Option<&'a Job> {
+        self.could_take(self.leased, now).next()
     }
 
     /// Whether `job` is a deploy of an app of which an older one waits still, or another server is at work on one: a server
@@ -59,17 +84,9 @@ impl Offer<'_> {
                 || self.leased.iter().any(is_built))
     }
 
-    /// The apps placed nowhere whose deploy is older than every job the server could be handed now. A job that may not
-    /// be handed out, as one whose prebuild a server holds, is not counted.
+    /// The apps placed nowhere whose deploy is older than every job the server could be handed now.
     fn new_apps(&self, leased: &[Job], now: Timestamp) -> Vec<App> {
-        let beside = |job: &Job| {
-            let key = job.kind.beside()?;
-            self.waiting.iter().chain(leased).find(|other| other.kind.idempotency_key() == key)
-        };
-        let own = |job: &&Job| {
-            !self.closed.contains(&job.id) && self.allows(job) && job.may_be_handed_out(beside(job), now)
-        };
-        let oldest = self.waiting.iter().filter(own).map(|job| job.created_at).min();
+        let oldest = self.could_take(leased, now).map(|job| job.created_at).min();
         let older = |app: &&App| {
             let its = |job: &&Job| job.kind.is_deploy() && app_of(job) == **app;
             let deploy = self.waiting.iter().filter(its).map(|job| job.created_at).min();

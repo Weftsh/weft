@@ -44,6 +44,7 @@ impl Loops {
             loops.start("billing", crate::billing::run(state.clone()));
             loops.start("Stripe's events", crate::stripe_events::run(state.clone()));
             loops.start("Stripe's endpoint", crate::stripe_endpoint::run(state.clone()));
+            loops.start("referrals", crate::referral_pass::run(state.clone()));
         }
         loops.start("edge", crate::edge::run(state.clone(), probe.direct()));
         loops.start("background jobs' upkeep", crate::job_upkeep::run(state.clone()));
@@ -146,6 +147,8 @@ mod tests {
     use std::sync::Arc;
     use std::time::Duration;
 
+    use weft_adapter_fakes::{FakeStripe, PLAN_PRICE};
+    use weft_adapter_fetch::HttpProbe;
     use weft_domain::TeamId;
     use weft_ports::{ChangeFeed, ChangeFeedError, Heard, Listening};
 
@@ -208,6 +211,19 @@ mod tests {
             ended.as_deref(),
             Ok("the other control planes' changes loop panicked: failed printing to stderr")
         );
+    }
+
+    #[tokio::test]
+    async fn only_a_control_plane_that_bills_asks_who_of_the_referred_has_paid() {
+        let bills = crate::http::tests::state().with_stripe(
+            Arc::new(FakeStripe::default()),
+            "whsec_a_made_up_secret_for_tests_0",
+            PLAN_PRICE,
+        );
+        for (state, asks) in [(crate::http::tests::state(), false), (bills, true)] {
+            let loops = Loops::of(&state, HttpProbe::new().unwrap());
+            assert_eq!(loops.names.values().any(|name| *name == "referrals"), asks);
+        }
     }
 
     /// A control plane that stops waits for the loop that finishes its work, and for no other.
