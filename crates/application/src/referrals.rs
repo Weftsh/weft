@@ -167,25 +167,32 @@ where
             return Ok(None);
         }
         let referrer_team = TeamId::own(&pending.referrer);
-        let customer = self.customer(&referrer_team, None).await?;
+        let current = self.customer(&referrer_team, None).await?;
         // Written before Stripe is asked: it takes one amount and one customer for the referral's key, whichever invoice
         // a try is for.
         let settled = self
             .referrals
-            .settle_award(&pending.id, &customer, credit_for(invoice.amount_paid), self.clock.now())
+            .settle_award(&pending.id, &current, credit_for(invoice.amount_paid), self.clock.now())
             .await?;
         let Some(pending) = settled.filter(|referral| referral.standing == ReferralStanding::Pending) else {
             return Ok(None);
         };
-        let tx = match self.credit(&customer, &pending).await {
+        let tx = match self.credit(&pending, &current).await {
             Err(BillingError::NoCustomer(_)) => {
-                let next = self.customer(&referrer_team, Some(&customer)).await?;
-                self.credit(&next, &pending).await?
+                let gone = pending.credit_customer().unwrap_or(&current);
+                let next = self.customer(&referrer_team, Some(gone)).await?;
+                // Written before it is credited, as the first one is. Another try may have written one already.
+                let moved = self.referrals.move_award(&pending.id, gone, &next).await?;
+                let Some(moved) = moved.filter(|referral| referral.standing == ReferralStanding::Pending)
+                else {
+                    return Ok(None);
+                };
+                self.credit(&moved, &next).await?
             }
             tx => tx?,
         };
         let Some(credited) = self.referrals.mark_credited(&pending.id, &tx, self.clock.now()).await? else {
-            // Another delivery already credited; Stripe's idempotency key made the credit a no-op.
+            // Another try marked it first, with the same credit.
             return Ok(None);
         };
         Ok(Some(Awarded {
@@ -207,16 +214,38 @@ where
         Ok(self.billing.billing_for_customer(customer).await?.map(|billing| billing.team))
     }
 
-    /// Credits `customer` for `referral`, once however often it is asked. The key is the referral's id, as every
-    /// release has sent it, so a credit one of them made and did not mark is not made again. Stripe takes a key again
-    /// only for the customer it first came with: one made in its place has a key that names it as well.
-    async fn credit(&self, customer: &str, referral: &Referral) -> Result<String, BillingError> {
-        let key = match &referral.award_customer {
-            Some(first) if first != customer => format!("{}-{customer}", referral.id),
-            _ => referral.id.clone(),
-        };
+    /// The one credit for `referral`, found or made: on the customer written for it, `NoCustomer` once Stripe has that
+    /// one no more. The key stops a second one while a first is on its way, and the look once Stripe forgot the key
+    /// (`specs/tla/ReferralReward.tla`). No lock is held: one would be let go of while the credit is on its way.
+    ///
+    /// The release before credited the referrer's `current` customer, whoever was written: it is looked at as well, and
+    /// never sent anything.
+    async fn credit(&self, referral: &Referral, current: &str) -> Result<String, BillingError> {
+        let customer = referral.credit_customer().unwrap_or(current);
+        // Every release has sent these words, and a person is referred once: they tell the credit from any other.
         let description = format!("Weft referral: {} signed up", referral.referred_login);
-        self.stripe.credit_balance(customer, referral.amount_cents, &key, &description).await
+        if let Some(made) = self.made(customer, &description).await? {
+            return Ok(made);
+        }
+        if current != customer {
+            match self.made(current, &description).await {
+                Ok(Some(made)) => return Ok(made),
+                Ok(None) | Err(BillingError::NoCustomer(_)) => {}
+                Err(error) => return Err(error),
+            }
+        }
+        self.stripe
+            .credit_balance(customer, referral.amount_cents, &referral.credit_key(), &description)
+            .await
+    }
+
+    /// The credit `customer` was given with `description`, if there is one.
+    async fn made(&self, customer: &str, description: &str) -> Result<Option<String>, BillingError> {
+        let credits = self.stripe.credits(customer).await?;
+        Ok(credits
+            .into_iter()
+            .find(|made| made.description.as_deref() == Some(description))
+            .map(|made| made.id))
     }
 
     /// The Stripe customer `team`'s credit goes to, which is not `gone`, one Stripe has no more.
@@ -250,3 +279,7 @@ where
 #[cfg(test)]
 #[path = "referrals_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "referrals_once_tests.rs"]
+mod once_tests;
