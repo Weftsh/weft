@@ -4,7 +4,8 @@
 // cx22 at €4.51 a month with tax in every location; and make, read, assign and delete a Floating IP, for edge mode),
 // and to DigitalOcean's and Vultr's (create a droplet or an instance, list Weft's by tag, delete one, and the sizes or
 // plans, which have s-2vcpu-4gb at $24 and vc2-2c-4gb at $20 a month in every region, beside a smaller and a larger size). Each provider's accounts are
-// kept apart, each account's servers and Floating IPs in memory under its token. A token that starts with `bad-` is
+// kept apart, each account's servers and Floating IPs under its token: in memory, and in the file given, if one is, which
+// the next one started on it reads. That file holds what the user data does, so only its owner may read it. A token that starts with `bad-` is
 // refused, as each provider refuses one it does not know, and a location it does not have is refused in its words.
 // The servers it "makes" never boot, so they never call in: they stay provisioning, unless an agent is started with
 // the id Weft gave one. For a flow that runs a Hetzner server's first boot by hand, it keeps the user data each was
@@ -18,9 +19,10 @@
 // of its own (tools/e2e/edge.sh). Point a control plane at it with
 //   WEFT_HETZNER_API_URL=http://127.0.0.1:4702 WEFT_DIGITALOCEAN_API_URL=http://127.0.0.1:4702 \
 //   WEFT_VULTR_API_URL=http://127.0.0.1:4702
-// Usage: node tools/e2e/cloud.mjs [port]   (4702 by default; 0 picks one and prints it)
+// Usage: node tools/e2e/cloud.mjs [port] [file]   (4702 by default; 0 picks one and prints it)
 
 import { execFileSync } from "node:child_process";
+import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import http from "node:http";
 
 const LOCATIONS = new Set(["fsn1", "nbg1", "hel1", "ash", "hil", "sin"]);
@@ -39,11 +41,35 @@ const SERVER_TYPES = [
 /** The first three numbers of the address each of Hetzner's servers gets. */
 const NET = process.env.WEFT_E2E_CLOUD_NET || "203.0.113";
 
+const FILE = process.argv[3];
+const kept = FILE && existsSync(FILE) ? JSON.parse(readFileSync(FILE, "utf8")) : {};
+const read = (accounts = []) => new Map(accounts.map(([account, things]) => [account, new Map(things)]));
+
 /** token → id → server */
-const accounts = new Map();
+const accounts = read(kept.accounts);
 /** token → id → Floating IP */
-const addresses = new Map();
-let next = 1;
+const addresses = read(kept.addresses);
+/** "provider token" → id → server, for DigitalOcean and Vultr */
+const others = read(kept.others);
+let next = kept.next ?? 1;
+
+let written;
+/** Writes what there is now to the file, whole or not at all. Every way a call can end goes through here first. */
+const keep = () => {
+  if (!FILE) return;
+  const listed = (things) => [...things].map(([account, held]) => [account, [...held]]);
+  const now = JSON.stringify({
+    next,
+    accounts: listed(accounts),
+    addresses: listed(addresses),
+    others: listed(others),
+  });
+  if (now === written) return;
+  writeFileSync(`${FILE}.new`, now, { mode: 0o600 });
+  renameSync(`${FILE}.new`, FILE);
+  written = now;
+};
+keep();
 /** token → what goes wrong with its next create or destroy, whichever provider it is for. */
 const wrong = new Map();
 /** Whether `what` is to go wrong now for `token`, as `how`; it is asked for once. */
@@ -54,8 +80,19 @@ const goesWrong = (token, what, how) => {
 };
 
 const send = (res, status, body) => {
+  keep();
   res.writeHead(status, { "content-type": "application/json" });
   res.end(JSON.stringify(body));
+};
+const sendNothing = (res) => {
+  keep();
+  res.writeHead(204);
+  res.end();
+};
+/** What was asked for is done, and its answer never comes. */
+const lose = (req) => {
+  keep();
+  req.socket.destroy();
 };
 /**
  * One page of `all`, ten at most as `per_page` asks, from the page or the cursor asked for, and what asks for the next:
@@ -141,7 +178,7 @@ const server = http.createServer(async (req, res) => {
     const made = { id, name: String(body.name), labels: body.labels ?? {}, location: body.location, ip: `${NET}.${id % 250}` };
     made.userData = String(body.user_data ?? "");
     servers.set(id, made);
-    if (goesWrong(token, "create", "lost")) return req.socket.destroy();
+    if (goesWrong(token, "create", "lost")) return lose(req);
     return send(res, 201, { server: shown(made), action: { id, command: "create_server", status: "running" } });
   }
   const booted = url.pathname.match(/^\/stand-in\/servers\/(\d+)\/user-data$/);
@@ -187,8 +224,7 @@ const server = http.createServer(async (req, res) => {
   if (req.method === "GET" && ip && !ip[2]) return send(res, 200, { floating_ip: address });
   if (req.method === "DELETE" && ip && !ip[2]) {
     floating.delete(address.id);
-    res.writeHead(204);
-    return res.end();
+    return sendNothing(res);
   }
   if (req.method === "POST" && ip?.[2]) {
     const body = JSON.parse((await readBody(req)) || "{}");
@@ -207,8 +243,6 @@ const DO_REGIONS = new Set(["nyc1", "nyc3", "sfo3", "ams3", "fra1", "lon1", "sgp
 const VULTR_REGIONS = new Set(
   ["ewr", "ord", "dfw", "sea", "lax", "atl", "ams", "lhr", "fra", "sjc", "syd", "nrt", "sgp"],
 );
-/** "provider token" → id → server */
-const others = new Map();
 
 /** As DigitalOcean shows a droplet, and Vultr an instance: what Weft reads of each. */
 const droplet = (s) => ({
@@ -280,15 +314,14 @@ async function elsewhere(req, res, url, token) {
     const name = String(vultr ? body.label : body.name);
     const made = { id, name, tags: body.tags ?? [], region: body.region, ip: `203.0.113.${n % 250}` };
     servers.set(String(id), made);
-    if (goesWrong(token, "create", "lost")) return req.socket.destroy();
+    if (goesWrong(token, "create", "lost")) return lose(req);
     return send(res, 202, { [vultr ? "instance" : "droplet"]: shown(made) });
   }
   const one = url.pathname.match(new RegExp(`^/v2/${kind}/([^/]+)$`));
   if (req.method === "DELETE" && one) {
     if (goesWrong(token, "destroy", "refused")) return no(422, vultr ? "Server is currently locked" : "Droplet already has a pending event.");
     if (!servers.delete(one[1])) return no(404, "The resource you were accessing could not be found.");
-    res.writeHead(204);
-    return res.end();
+    return sendNothing(res);
   }
   return no(404, "The resource you were accessing could not be found.");
 }

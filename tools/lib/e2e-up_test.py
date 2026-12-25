@@ -1,0 +1,190 @@
+#!/usr/bin/env python3
+"""tools/e2e/up.sh brings the stack up whole, or starts nothing and says what is in its way. Run by `cargo xtask check` and
+by hand, in a tree, a folder and on ports of its own, where every program up.sh would start only writes down that it was
+asked to: a stack that is up beside it is neither seen nor touched."""
+
+import itertools
+import os
+import random
+import re
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+UP = (ROOT / "tools/e2e/up.sh").read_text()
+PORT = r"\b(\d{4,5})/(?:tcp|udp)\b"
+# Everything up.sh can be asked to start beside what it always does.
+ALL = {"WEFT_E2E_STRIPE": "1", "WEFT_E2E_WEB_RISK": "1", "WEFT_E2E_ACME": "1", "WEFT_E2E_DATABASE_DELAY_MS": "1"}
+
+
+# Below those a machine gives to what connects outwards, and none given twice: the tests run side by side.
+NUMBERS = itertools.count(random.randrange(15000, 29000))
+
+
+def free():
+    while True:
+        port = next(NUMBERS)
+        try:
+            for kind in (socket.SOCK_STREAM, socket.SOCK_DGRAM):
+                with socket.socket(type=kind) as one:
+                    one.bind(("127.0.0.1", port))
+            return port
+        except OSError:
+            pass
+
+
+class Up(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(os.path.realpath(tempfile.mkdtemp(prefix="up-test-")))
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        self.tree, self.e2e, self.pg, self.ran = (self.tmp / name for name in ("weft", "e2e", "pg", "ran"))
+        for folder in ("tools/lib", "tools/e2e"):
+            shutil.copytree(ROOT / folder, self.tree / folder)
+        self.ports = {port: str(free()) for port in set(re.findall(PORT, UP))}
+        up, places = re.subn(r"(?m)^PG=.*$", f"PG={self.pg}", UP)
+        self.assertEqual(places, 1)
+        self.script = self.tree / "tools/e2e/up.sh"
+        self.text = re.sub(r"\b\d{4,5}\b", lambda port: self.ports.get(port[0], port[0]), up)
+        self.assertEqual(self.text.count("SECONDS + 5"), 1)
+        # Making them takes a second, and is what one test is about.
+        (self.e2e / "git").mkdir(parents=True)
+        (self.tmp / "bin").mkdir()
+        for name in ("pkill", "openssl", "nohup", "curl", "chown", "runuser"):
+            # Postgres runs when $PG has data: up.sh asks for nothing else of it that would fail.
+            asked = f'case "$*" in *" status") exec test -d "{self.pg}/data" ;; esac\n' if name == "runuser" else ""
+            self.program(self.tmp / "bin" / name, f'{asked}echo "{name} $*" >>"{self.ran}"\necho listening\n')
+
+    def program(self, path, body):
+        path.write_text(f"#!/bin/sh\n{body}")
+        path.chmod(0o755)
+
+    def up(self, code=0, **more):
+        self.ran.write_text("")
+        # A port that stays held is looked at for a second: only one that is let go of is worth the five.
+        self.script.write_text(self.text.replace("SECONDS + 5", "SECONDS + 1") if code else self.text)
+        env = {name: value for name, value in os.environ.items() if not name.startswith("WEFT_")}
+        env |= {"PATH": f"{self.tmp}/bin:{env['PATH']}", "WEFT_E2E": str(self.e2e), "WEFT_E2E_SRV_A": "0", **more}
+        up = subprocess.run(["bash", self.script], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=60)
+        self.assertEqual(up.returncode, code, up.stdout)
+        # What it starts last is in the background, and may write itself down only after up.sh has ended.
+        end = time.monotonic() + (30 if code == 0 else 0)
+        while time.monotonic() < end and "weft-control-plane" not in self.ran.read_text():
+            time.sleep(0.02)
+        return up.stdout
+
+    def nothing_began(self):
+        self.assertNotRegex(self.ran.read_text(), "nohup|initdb|start")
+
+    def test_a_port_another_checkouts_stack_holds_is_named_and_nothing_starts(self):
+        other = self.tmp / "other/tools/e2e"
+        other.mkdir(parents=True)
+        shutil.copy(ROOT / "tools/e2e/vercel.mjs", other)
+        self.program(other / "down.sh", "")
+        port, dns = self.ports["4703"], self.ports["5354"]
+        holder = subprocess.Popen(["node", other / "vercel.mjs", port], stdout=subprocess.PIPE)
+        self.addCleanup(lambda: (holder.kill(), holder.communicate()))
+        holder.stdout.readline()
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as udp:
+            udp.bind(("127.0.0.1", int(dns)))
+            said = self.up(code=1)
+        self.nothing_began()
+        self.assertFalse((self.e2e / "token").exists() or self.pg.exists())
+        self.assertIsNone(holder.poll())
+        self.assertEqual(set(re.findall(PORT, said)), {port, dns}, said)
+        if sys.platform == "linux" and shutil.which("fuser"):
+            self.assertRegex(said, rf"{port}/tcp: {other}/vercel\.mjs \(pid {holder.pid}\).*{other}/down\.sh")
+            self.assertRegex(said, rf"{dns}/udp: \S*python\S* \(pid {os.getpid()}\)")
+
+    def test_a_port_is_refused_where_nothing_can_say_who_holds_it(self):
+        self.program(self.tmp / "bin/fuser", "exit 127\n")
+        with socket.socket() as holder:
+            holder.bind(("127.0.0.1", int(self.ports["4700"])))
+            holder.listen()
+            self.assertIn(f"{self.ports['4700']}/tcp", self.up(code=1))
+        self.nothing_began()
+
+    def test_a_port_let_go_of_within_a_few_seconds_is_waited_for(self):
+        code = "import socket, sys, time; s = socket.create_server(('127.0.0.1', int(sys.argv[1]))); print(flush=True); time.sleep(1)"
+        with subprocess.Popen([sys.executable, "-c", code, self.ports["4700"]], stdout=subprocess.PIPE) as holder:
+            holder.stdout.readline()
+            self.up()
+
+    def test_every_port_it_starts_something_on_is_looked_at(self):
+        """A stand-in added to up.sh and not to its ports would find its port taken, and go without a word."""
+        started = set(re.findall(r"\.mjs (\d{4,5})\b(?: (\d{4,5})\b)?", UP))
+        looked = {port for pair in started for port in pair if port} - {"55432"}
+        looked |= set(re.findall(r"(?:WEFT_LISTEN|WEFT_DNS_LISTEN)=127\.0\.0\.1:(\d+)", UP))
+        self.assertGreater(len(looked), 9)
+        self.assertLessEqual(looked, set(self.ports))
+        self.assertNotIn("55432", self.ports)
+        asked_for = {self.ports[port] for port in ("4706", "4707", "14000", "55433")}
+        holders = [socket.create_server(("127.0.0.1", int(port))) for port in asked_for]
+        said = self.up(code=1, **ALL)
+        self.up()
+        for holder in holders:
+            holder.close()
+        self.assertEqual(set(re.findall(PORT, said)), asked_for, said)
+
+    def test_the_repositories_are_made_when_missing_and_left_when_there(self):
+        (self.e2e / "git").rmdir()
+        self.up()
+        shop = self.e2e / "git/acme/shop.git"
+        self.assertTrue(shop.is_dir())
+        (shop / "pushed").touch()
+        self.up()
+        self.assertTrue((shop / "pushed").exists())
+
+    def test_the_clouds_file_lasts_as_long_as_the_database(self):
+        self.up()
+        self.assertIn(f"tools/e2e/cloud.mjs {self.ports['4702']} {self.e2e}/cloud.json\n", self.ran.read_text())
+        (self.e2e / "cloud.json").touch()
+        (self.pg / "data").mkdir()
+        self.up()
+        self.assertTrue((self.e2e / "cloud.json").exists())
+        shutil.rmtree(self.pg)
+        self.up()
+        self.assertFalse((self.e2e / "cloud.json").exists())
+
+    def test_a_database_without_its_key_is_refused(self):
+        (self.pg / "data").mkdir(parents=True)
+        said = self.up(code=1)
+        self.nothing_began()
+        self.assertNotIn("pkill", self.ran.read_text())
+        self.assertFalse((self.e2e / "secret-key").exists())
+        self.assertIn(f"{self.tree}/tools/factory/stack.sh up", said)
+        self.assertRegex(said, rf"pg_ctl -D {self.pg}/data .*stop")
+
+    def test_it_ends_with_how_to_sign_in_get_a_second_team_and_ask_the_database(self):
+        for server in ("0", "1"):
+            with self.subTest(server=server):
+                said = self.up(WEFT_E2E_SRV_A=server)
+                self.assertRegex(said, r"(?m)^up: ")
+                self.assertIn("WEFT_OPEN_SIGN_UP=1", said)
+                last = said.splitlines()[-1]
+                self.assertIn(f"source {self.tree}/tools/e2e/env.sh", last)
+                self.assertIn("$W members add octocat", last)
+                self.assertIn("psql postgres://weft@127.0.0.1:55432/postgres", last)
+
+
+class SideBySide(unittest.TestSuite):
+    """Every test at the same time: each has a tree and ports of its own, and mostly waits."""
+
+    def run(self, result, debug=False):
+        with ThreadPoolExecutor(8) as pool:
+            list(pool.map(lambda test: test.run(result), self))
+        return result
+
+
+def load_tests(loader, _tests, _pattern):
+    return SideBySide(loader.loadTestsFromTestCase(Up))
+
+
+if __name__ == "__main__":
+    unittest.main()
