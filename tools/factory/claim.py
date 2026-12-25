@@ -75,7 +75,7 @@ WAITS = "it only waits for #"
 WAITING = re.compile(r"^(?:\*\*)?(?:Waits|This(?: pull request)? waits) for (#[0-9]+(?:(?:,| and|, and) #[0-9]+)*)", re.M)
 TEAM = ("OWNER", "MEMBER", "COLLABORATOR")
 # The check `walk` and the jobs before it in walk.yml. The same line is in merge.py and brief.py.
-WALK = re.compile(r"walk(-areas|-build|-runner( \(\d+\))?)?")
+WALK = re.compile(r"walk(-build|-runner( \(\d+\))?)?")
 NOTHING = (
     'no VERDICT or TEST VERDICT is BLOCK since the last "Fixed:", no check failed on the newest commit, and there is no '
     "conflict"

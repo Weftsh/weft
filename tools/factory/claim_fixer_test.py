@@ -150,7 +150,7 @@ class AReason(ToTheFixer):
                 self.assertEqual(self.hub.labels(7), ["needs-fix"])
 
     def test_a_red_walk_alone_is_none_and_one_that_only_resembles_it_is(self):
-        for name in ("walk", "walk-areas", "walk-build", "walk-runner (2)"):
+        for name in ("walk", "walk-build", "walk-runner (2)"):
             with self.subTest(name=name):
                 self.hub.pull(runs=[*ran("gates"), *ran(name, "failure")])
                 self.refused()

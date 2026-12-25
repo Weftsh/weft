@@ -233,7 +233,7 @@ class PullRequest(Asked):
 
     def test_the_jobs_before_it_are_the_walks_too_and_it_is_not_over_before_it_is_there(self):
         for how in ({}, {"conclusion": "failure"}, {"status": "in_progress", "conclusion": None}):
-            for name in ("walk-areas", "walk-build", "walk-runner", "walk-runner (3)"):
+            for name in ("walk-build", "walk-runner", "walk-runner (3)"):
                 with self.subTest(name=name, how=how):
                     self.runs["check_runs"] = [run("gates"), run(name) | how]
                     self.assertIn("1 passed, 0 failed, 0 still running or waiting.\n`walk` is still running", self.ask(7))

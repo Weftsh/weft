@@ -84,7 +84,7 @@ RULES = re.compile(
 )
 MIGRATION = re.compile(r"(^|/)migrations/")
 # The check `walk` and the jobs before it in walk.yml, which QA reads. The same line is in claim.py and brief.py.
-WALK = re.compile(r"walk(-areas|-build|-runner( \(\d+\))?)?")
+WALK = re.compile(r"walk(-build|-runner( \(\d+\))?)?")
 CI_RUNS = "CI is not finished"
 # Seconds. The pauses alone: with the calls it is about ten minutes, and a command may not run longer.
 PATIENCE, PAUSE, CI_PAUSE = 480, 20, 60

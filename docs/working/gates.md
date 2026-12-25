@@ -104,10 +104,10 @@ not before the push (decision 0250).
   `gates`, and a merge does not wait for a Mac that never comes: red counts only from one that ran. On `main`,
   `deploy-build.yml` builds what weft.sh runs beside CI, and `deploy.yml` ships it once CI is green (decision 0215).
 - `walk` (`walk.yml`, decision 0270) uses the app as people do, for a pull request out of draft: the areas of the walk that
-  its own change reaches (`tools/walk.sh changed`), again after each push. `walk-areas` chooses them and places them on at
-  most four runners (`tools/walk/spread.mjs`: the longest first, by the newest night's times), `walk-build` builds once for
-  all, each `walk-runner (<n>)` walks its share, and `walk` adds up and names every area no runner answered for. Until they
-  are over there is no check `walk`; the factory's scripts leave out all four names. It does not look at the other
+  its own change reaches (`tools/walk.sh changed`), again after each push. `walk-build` chooses them, places them on at
+  most four runners (`tools/walk/spread.mjs`: the longest first, by the newest night's times) and builds once for all, each
+  `walk-runner (<n>)` walks its share, and `walk` adds up and names every area no runner answered for. Until they are over
+  there is no check `walk`; the factory's scripts leave out all three names. It does not look at the other
   areas, nor at what a script cannot judge: whether a screen is good, or whether what is new does what was asked. A step
   marked `known`, or that fails in the newest night's walk of `main`, is not held against the change. It is no job of `gates`,
   no merge waits for it, and QA reads it (`docs/working/factory.md`). The whole answer, with no log and no artifact:

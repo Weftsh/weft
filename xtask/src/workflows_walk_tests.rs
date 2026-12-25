@@ -12,7 +12,7 @@ use crate::test_programs::program;
 const WALK: &str = include_str!("../../.github/workflows/walk.yml");
 
 /// The factory's scripts leave out the checks of exactly these names, a runner's with its number after it.
-const JOBS: [&str; 4] = ["walk-areas", "walk-build", "walk-runner", "walk"];
+const JOBS: [&str; 3] = ["walk-build", "walk-runner", "walk"];
 
 fn steps(text: &str) -> Vec<JobStep> {
     jobs(text).into_iter().flat_map(|job| job.steps).collect()
@@ -106,7 +106,7 @@ fn a_draft_starts_nothing_and_a_newer_push_ends_only_its_own_pull_requests_walk(
     assert!(WALK.contains("\n    if: ${{ !github.event.pull_request.draft }}\n"));
     // The one that adds up goes on after a runner that died, but not after a newer push nor for a draft.
     let adds_up = "\n    if: ${{ always() && !cancelled() && !github.event.pull_request.draft }}\n";
-    assert!(WALK.contains(&format!("\n    needs: [{}]{adds_up}", JOBS[..3].join(", "))));
+    assert!(WALK.contains(&format!("\n    needs: [{}]{adds_up}", JOBS[..2].join(", "))));
     // Started by hand there is no number, and the run's own id is no other's group.
     let group =
         "group: walk-${{ github.event.pull_request.number || github.run_id }}\n  cancel-in-progress: true\n";
@@ -206,7 +206,16 @@ fn the_check_is_red_for_what_is_held_against_the_change_and_for_no_answer() {
         ("all-died", "none", "", &[], 2, "not walked: shop"),
         ("no-build", "none", "", &[("BUILT", "failure")], 2, "Not walked: shop."),
         ("nothing", "none", "", &[("AREAS", ""), ("BUILT", "skipped")], 0, "Nothing to walk"),
-        ("no-areas", "none", "", &[("REACHED", "failure"), ("AREAS", "")], 2, "The walk could not start"),
+        // Its runner died, and nothing is known of it.
+        ("no-word", "none", "", &[("REACHED", ""), ("AREAS", ""), ("BUILT", "failure")], 2, "is not known"),
+        (
+            "no-areas",
+            "none",
+            "",
+            &[("REACHED", "failure"), ("AREAS", ""), ("BUILT", "failure")],
+            2,
+            "The walk could not start",
+        ),
     ] {
         let (ended, said, page) = answer(name, how, main, env);
         assert_eq!(ended, Some(code), "{name}: {said}");
@@ -269,6 +278,7 @@ fn the_areas_are_handed_to_runners_by_the_number() {
     let repo = Repo::new("walk-spread");
     repo.write("tools/walk/spread.mjs", include_str!("../../tools/walk/spread.mjs"));
     repo.write("tools/lib/main-runs.sh", "echo\n");
+    repo.write(".github/actions/walk/action.yml", ACTION);
     repo.commit("The spread");
     let clone = repo.shallow("main", "2");
     let sha = clone.git(&["rev-parse", "HEAD"]);
@@ -277,7 +287,7 @@ fn the_areas_are_handed_to_runners_by_the_number() {
     std::fs::write(clone.dir.join("main-steps.txt"), "ok  shop  it sells  90.0 s\nok  env  it is set  5 s\n")
         .unwrap();
     let env = [("AREAS", "env shop"), ("MOST", "4"), ("GITHUB_SHA", sha.as_str())];
-    for step in ["The scripts that spread them", "Which runner walks which"] {
+    for step in ["The scripts that spread and build them", "Which runner walks which"] {
         let (code, said, _) = run(step, &clone.dir, &env);
         assert_eq!(code, Some(0), "{said}");
     }

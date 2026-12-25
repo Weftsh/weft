@@ -268,7 +268,7 @@ class Waiting(Asked):
                     self.assertRegex(self.ask(), "^no 7: ", f"without {missing}")
                     self.assertEqual(self.reasons, [f"- {merge.CI_RUNS}"])
                 if conclusion != "success":
-                    for name in ("walk-areas", "walk-build", "walk-runner", "walk-runner (4)"):
+                    for name in ("walk-build", "walk-runner", "walk-runner (4)"):
                         self.hub.runs = [gates, signed, self.hub.check(name, conclusion, status)]
                         self.assertRegex(self.ask(), "^yes 7: ", name)
                     for name in ("walk-2", "Walk", "walk ", "walk (1/2)", "a walk", "walk-runners", "walk-build (1)"):

@@ -1,6 +1,6 @@
 # What a pull request changes of the app, used as people, their agents and their apps' visitors use it, once it is out of
-# draft (tools/walk.sh changed, decision 0270): one job says which areas it reaches and spreads them (tools/walk/spread.mjs),
-# one builds, up to four runners walk, and the job `walk` adds up what they found. QA reads what it says: it is no part of CI, no merge waits for
+# draft (tools/walk.sh changed, decision 0270): one job says which areas it reaches, spreads them (tools/walk/spread.mjs)
+# and builds, up to four runners walk, and the job `walk` adds up what they found. QA reads what it says: it is no part of CI, no merge waits for
 # it, and red it is not failed CI (docs/working/factory.md, "The check `walk`"; the factory knows it, and the jobs before it,
 # by their names).
 # docs/working/gates.md, "CI budget", has how to read it, and how to walk one area by hand.
@@ -51,11 +51,13 @@ env:
   RUST_BACKTRACE: short
 
 jobs:
-  walk-areas:
+  # Where it reaches no area it ends once that is known, and nothing after it starts but the answer.
+  walk-build:
     if: ${{ !github.event.pull_request.draft }}
     runs-on: ${{ vars.WEFT_LINUX_RUNNER || 'ubuntu-latest' }}
-    timeout-minutes: 10
+    timeout-minutes: 30
     outputs:
+      reached: ${{ steps.reached.outcome }}
       commit: ${{ steps.commit.outputs.commit }}
       areas: ${{ steps.reached.outputs.areas }}
       spread: ${{ steps.spread.outputs.spread }}
@@ -96,13 +98,13 @@ jobs:
           areas=$(tools/walk.sh changed --list)
           areas=${areas//$'\n'/ }
           echo "areas=$areas" >> "$GITHUB_OUTPUT"
-      # The areas are the tree's own to choose. How they are spread and compared is of the ref this was started from, also
-      # where an older commit is walked that has no such scripts.
-      - name: The scripts that spread them
+      # The areas are the tree's own to choose. How they are spread, compared and built is of the ref this was started from,
+      # also where an older commit is walked that has no such scripts.
+      - name: The scripts that spread and build them
         if: steps.reached.outputs.areas != ''
         run: |
           git fetch -q --no-tags --depth=1 origin "$GITHUB_SHA"
-          git checkout -q FETCH_HEAD -- tools/walk/spread.mjs tools/lib/main-runs.sh
+          git checkout -q FETCH_HEAD -- .github/actions/walk tools/walk/spread.mjs tools/lib/main-runs.sh
       # Without it only the `known` marks count, and the answer says so.
       - name: The newest night's walk of main
         if: steps.reached.outputs.areas != ''
@@ -136,29 +138,15 @@ jobs:
           path: ${{ runner.temp }}/main-steps.txt
           retention-days: 1
           if-no-files-found: ignore
-
-  # The programs, the dashboard and weft.sh, built once. For the runners of this run alone, and gone in a day.
-  walk-build:
-    needs: walk-areas
-    if: needs.walk-areas.outputs.areas != ''
-    runs-on: ${{ vars.WEFT_LINUX_RUNNER || 'ubuntu-latest' }}
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-        with:
-          ref: ${{ needs.walk-areas.outputs.commit }}
-          persist-credentials: false
-      - name: The way to walk, of the ref this was started from
-        run: |
-          git fetch -q --no-tags --depth=1 origin "$GITHUB_SHA"
-          git show FETCH_HEAD:.github/actions/walk/action.yml > "$RUNNER_TEMP/action.yml"
-          mkdir -p .github/actions/walk && cp "$RUNNER_TEMP/action.yml" .github/actions/walk/action.yml
+      # For the runners of this run alone, and gone in a day.
       - uses: ./.github/actions/walk
+        if: steps.reached.outputs.areas != ''
         with:
           only: build
           # Two builds of minutes, which that area alone installs.
-          releases: ${{ contains(needs.walk-areas.outputs.areas, 'installs') }}
+          releases: ${{ contains(steps.reached.outputs.areas, 'installs') }}
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: steps.reached.outputs.areas != ''
         with:
           name: walk-programs
           path: ${{ runner.temp }}/walk-programs/programs.tgz
@@ -167,24 +155,24 @@ jobs:
           if-no-files-found: error
 
   walk-runner:
-    needs: [walk-areas, walk-build]
+    needs: walk-build
+    if: needs.walk-build.outputs.areas != ''
     runs-on: ${{ vars.WEFT_LINUX_RUNNER || 'ubuntu-latest' }}
     strategy:
       fail-fast: false
       matrix:
-        runner: ${{ fromJSON(needs.walk-areas.outputs.runners) }}
+        runner: ${{ fromJSON(needs.walk-build.outputs.runners) }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
-          ref: ${{ needs.walk-areas.outputs.commit }}
+          ref: ${{ needs.walk-build.outputs.commit }}
           persist-credentials: false
       - name: The way to walk, of the ref this was started from
         run: |
           git fetch -q --no-tags --depth=1 origin "$GITHUB_SHA"
-          git show FETCH_HEAD:.github/actions/walk/action.yml > "$RUNNER_TEMP/action.yml"
+          git checkout -q FETCH_HEAD -- .github/actions/walk
           git show FETCH_HEAD:tools/walk/verdict.mjs > "$RUNNER_TEMP/verdict.mjs"
-          mkdir -p .github/actions/walk && cp "$RUNNER_TEMP/action.yml" .github/actions/walk/action.yml
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: walk-programs
@@ -197,7 +185,7 @@ jobs:
         uses: ./.github/actions/walk
         with:
           only: walk
-          areas: ${{ fromJSON(needs.walk-areas.outputs.spread)[strategy.job-index] }}
+          areas: ${{ fromJSON(needs.walk-build.outputs.spread)[strategy.job-index] }}
           log: "false"
       - name: What may be told of it
         if: always()
@@ -215,7 +203,7 @@ jobs:
 
   # One answer, under the one name the factory reads. A newer push ends it with the rest.
   walk:
-    needs: [walk-areas, walk-build, walk-runner]
+    needs: [walk-build, walk-runner]
     if: ${{ always() && !cancelled() && !github.event.pull_request.draft }}
     runs-on: ${{ vars.WEFT_LINUX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 5
@@ -232,13 +220,13 @@ jobs:
           path: answers
       - name: The answer
         env:
-          REACHED: ${{ needs.walk-areas.result }}
-          AREAS: ${{ needs.walk-areas.outputs.areas }}
+          REACHED: ${{ needs.walk-build.outputs.reached }}
+          AREAS: ${{ needs.walk-build.outputs.areas }}
           BUILT: ${{ needs.walk-build.result }}
         run: |
           code=0
           if [ "$REACHED" != success ]; then
-            said="The walk could not start: which areas the change reaches is not known. The log of \`walk-areas\` says why."
+            said="The walk could not start: which areas the change reaches is not known. The log of \`walk-build\` says why."
             echo "::error title=The walk could not start::$said"
             code=2
           elif [ -z "$AREAS" ]; then
