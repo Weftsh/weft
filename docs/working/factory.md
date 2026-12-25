@@ -152,7 +152,10 @@ at all, or you: `gh api -X POST repos/Weftsh/weft/actions/workflows/factory-rest
 ## What starts, and in which order
 
 - **An issue starts when nothing else is in the modules it names.** The coordinator works that out on every run, from the
-  issue's "Where" and the files of the open pull requests: one piece of work at a time in a module.
+  issue's "Where" and the files of the open pull requests: one piece of work at a time in a module. It reads full paths
+  only, so `agent-ready` is put on with `claim.py REPO LABEL NUMBER --to agent-ready`, not by hand. That answers `unplaced`
+  and changes nothing while "Where" names a file of `main` without its folder: write the paths it says in place of the short
+  names, and move a file that is only read or copied to "Read first".
 - **Order**: `urgent` first, then what the most other issues wait for, then the oldest.
 - **Stuck pull requests come before new work**: open for more than three hours, or blocked twice. They hold only their own
   modules.
