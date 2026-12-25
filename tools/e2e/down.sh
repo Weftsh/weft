@@ -11,7 +11,8 @@ ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 # shellcheck source=tools/lib/e2e-stop.sh
 . "$ROOT/tools/lib/e2e-stop.sh"
 weft_e2e_stop_programs; weft_e2e_stop_stand_ins
-weft_e2e_stop_apps "$E/data-*"
+# By its real path, which is how the kernel names the folder an app runs in.
+[ ! -d "$E" ] || weft_e2e_stop_apps "$(cd "$E" && pwd -P)/data-*"
 weft_e2e_remove_cgroups "$E"/cgroups-*
 weft_e2e_take_edge_tool
 if [ "${1:-}" = "--wipe" ]; then

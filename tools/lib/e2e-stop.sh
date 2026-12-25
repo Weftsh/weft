@@ -39,14 +39,25 @@ weft_e2e_stop_server() {
   done
 }
 
+# What `sh -c` runs a program with where the cgroups a file lists (`cgroups-b`, of server.sh) stand in place of this machine's,
+# in a view of its own: unshare --mount --propagation private sh -c "$WEFT_E2E_VIEW" <file> <program> [argument]...
+# shellcheck disable=SC2016
+WEFT_E2E_VIEW='while read -r own; do [ ! -d "$own" ] || mount --bind "$own" "${own%/*}" || exit 1; done <"$0"; exec "$@"'
+
 # weft_e2e_stop_apps <data folder> [signal]: the apps whose files are there; the folder may be a pattern. Fails when it found
 # none. Stop the agent first, which starts them again otherwise.
 weft_e2e_stop_apps() {
-  local state id pid found=1
-  # In containers (decision 0047): deleted with their cgroups.
+  local state data list id pid view found=1
+  # In containers (decision 0047): deleted with their cgroups, whose paths runc wrote down as that server saw them. In this
+  # machine's own view the same paths are those of srv_a's copy of the app.
   for state in $1/containers/state; do
     [ -d "$state" ] || continue
-    for id in $(runc --root "$state" list -q 2>/dev/null); do runc --root "$state" delete --force "$id" 2>/dev/null; done
+    data=${state%/containers/state} view=()
+    list=${data%/*}/cgroups-${data##*/data-}
+    [ ! -s "$list" ] || view=(unshare --mount --propagation private sh -c "$WEFT_E2E_VIEW" "$list")
+    for id in $(runc --root "$state" list -q 2>/dev/null); do
+      ${view[@]+"${view[@]}"} runc --root "$state" delete --force "$id"
+    done
   done
   # As plain processes.
   for pid in $(pgrep -u "$(id -u)" . 2>/dev/null); do

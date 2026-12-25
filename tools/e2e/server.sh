@@ -23,7 +23,8 @@
 # Any other variable of the agent's or the router's is handed on as it is.
 set -u
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
-E=${WEFT_E2E:-/tmp/weft-e2e}
+# By its real path, which is how the kernel names the folder an app runs in.
+E=$(realpath -m "${WEFT_E2E:-/tmp/weft-e2e}")
 BIN=$ROOT/target/${WEFT_E2E_PROFILE:-debug}
 API=http://127.0.0.1:4700 CLOUD=http://127.0.0.1:4702 CGROUPS=/sys/fs/cgroup
 WAIT=30
@@ -54,6 +55,8 @@ if [ "$1" = stop ]; then
   done
   weft_e2e_remove_cgroups "$E/cgroups-$NAME"
   rm -f "$GIVEN"
+  left=$(runc --root "$DATA/containers/state" list -q 2>/dev/null)
+  [ -z "$left" ] || { echo "Not all stopped: runc could not delete ${left//$'\n'/, }, and says why above" >&2; exit 1; }
   echo "stopped: server $NAME, its agent, router and apps; its data stays in $DATA"
   exit 0
 fi
@@ -71,7 +74,6 @@ done
 curl -fs --noproxy '*' --max-time 5 -o /dev/null $API/healthz && [ -s "$E/token" ] ||
   refuse "no control plane answers at $API with its token in $E. Next: tools/e2e/up.sh"
 cd "$E" || exit 1
-E=$PWD DATA=$PWD/data-$NAME GIVEN=$PWD/user-data-$NAME
 
 # A proxy to the internet refuses to call this machine's own addresses, as the agent does all day.
 if [ "${WEFT_E2E_PROXY:-0}" = 1 ]; then
@@ -109,12 +111,12 @@ weft() { WEFT_API_URL=$API WEFT_TOKEN=$ASKS "$BIN/weft" "$@" 2>>"$E/server-$NAME
 # ---- its programs ------------------------------------------------------------------------------------------------------
 # On cgroup v1 it has cgroups of its own, in place of this machine's in a view that is its alone: two agents that ran one
 # deployment in containers would else make one cgroup between them, which runc refuses (`cgroupsOf` in tools/walk/team.mjs).
+# In every hierarchy, systemd's and v2's too: runc cannot delete a container while another's processes are in one it had.
 VIEW=()
 own_cgroups() {
-  local at own mounts=""
+  local at own
   [ ! -e $CGROUPS/cgroup.controllers ] || return 0
   for at in $CGROUPS/*; do
-    case ${at##*/} in systemd | unified) continue ;; esac
     [ ! -L "$at" ] && [ -w "$at/cgroup.procs" ] || continue
     own=$at/weft-e2e-$NAME
     grep -qxsF "$own" "$E/cgroups-$NAME" || echo "$own" >>"$E/cgroups-$NAME"
@@ -122,10 +124,8 @@ own_cgroups() {
     if [ -e "$at/cpuset.cpus" ]; then
       cat "$at/cpuset.cpus" >"$own/cpuset.cpus" && cat "$at/cpuset.mems" >"$own/cpuset.mems" || return 1
     fi
-    mounts+="mount --bind '$own' '$at' && "
   done
-  # shellcheck disable=SC2016
-  [ -z "$mounts" ] || VIEW=(unshare --mount --propagation private sh -c "$mounts"'exec "$0"')
+  [ ! -s "$E/cgroups-$NAME" ] || VIEW=(unshare --mount --propagation private sh -c "$WEFT_E2E_VIEW" "$E/cgroups-$NAME")
 }
 run() { # <agent|router>
   (umask 077 && : >>"$E/$1-$NAME.log")
@@ -134,6 +134,12 @@ run() { # <agent|router>
   echo $! >"$E/$1-$NAME.pid"
 }
 weft_e2e_stop_server "$DATA"
+# Another program there would answer in the router's place, and pass for it.
+ports=$PORT; [ "${WEFT_E2E_HTTPS:-0}" = 1 ] || [ "${WEFT_E2E_ACME:-0}" = 1 ] && ports+=" $TLS"
+for port in $ports; do
+  ! (exec 3<>"/dev/tcp/$ADDRESS/$port") 2>/dev/null ||
+    refuse "something else listens on $ADDRESS:$port, where its router goes. Next: stop that; \`ss -ltnp\` as root names it"
+done
 mkdir -p "$DATA" && chmod 0711 "$DATA" || exit 1
 # In milliseconds, and not by `%3N`: Ubuntu 26.04's date prints 7 of them as 700.
 since=$(date +%s%N) began=$SECONDS
@@ -150,7 +156,11 @@ declare -A from=([agent]=$(said agent) [router]=$(said router))
     weft_e2e_https "$ADDRESS:$TLS"
     run router
   )
-  own_cgroups || { echo "It has no cgroups of its own: it and another server cannot run one deployment in containers"; VIEW=(); }
+  own_cgroups || {
+    echo "It has no cgroups of its own: it and another server cannot run one deployment in containers"
+    # `stop` takes that file for the sign that its containers were made in them.
+    weft_e2e_remove_cgroups "$E/cgroups-$NAME"; VIEW=()
+  }
   export WEFT_CONTROL_PLANE=$API WEFT_SERVER_ID=$ID WEFT_AGENT_TOKEN=$KEY WEFT_PUBLIC_ADDRESS=$ADDRESS \
     WEFT_ROUTER_URL=http://$ADDRESS:$PORT WEFT_RUNTIME=${WEFT_RUNTIME:-processes} WEFT_MEMORY_MB=${WEFT_MEMORY_MB:-2048} \
     WEFT_GIT_BASE=${WEFT_GIT_BASE:-http://127.0.0.1:4701}

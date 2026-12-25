@@ -99,7 +99,7 @@ class Server(unittest.TestCase):
             script.write_text(re.sub("|".join(map(re.escape, here)), lambda was: str(here[was[0]]), script.read_text()))
         for folder in (self.e2e, self.fake, self.tmp / "bin", self.tool.parents[1], self.tree / "target/debug"):
             folder.mkdir(parents=True)
-        for name in ("memory", "cpuset", "systemd"):
+        for name in ("memory", "cpuset", "systemd", "unified"):
             (self.cgroups / name).mkdir(parents=True)
             (self.cgroups / name / "cgroup.procs").touch()
         for name in ("cpus", "mems"):
@@ -117,7 +117,12 @@ class Server(unittest.TestCase):
         # Ubuntu 26.04's prints 7 milliseconds as 700: a time that is still to come, now and then. Here it always is.
         self.program(self.tmp / "bin/date", f'case "$*" in *%3N*) echo 9999999999999 ;; *) exec {shutil.which("date")} "$@" ;; esac')
         self.program(self.tmp / "bin/mount", 'echo "$*" >>"$FAKE/mounts"')
-        self.program(self.tmp / "bin/unshare", 'while [ "$1" != sh ]; do shift; done; exec "$@"')
+        self.program(self.tmp / "bin/unshare", 'while [ "$1" != sh ]; do shift; done; IN_VIEW=1 exec "$@"')
+        # As the real one: a container made in a server's own view of the cgroups is deleted there, and nowhere else.
+        self.program(self.tmp / "bin/runc", """cd "$2" || exit 1
+[ "$3" = delete ] || exec ls
+[ ! -e "$5/stuck" ] && [ "${IN_VIEW:-0}" = "$(cat "$5/made-in-view")" ] || { echo "Failed to remove paths" >&2; exit 1; }
+exec rm -r "$5" """)
         (self.e2e / "token").write_text("the-operators\n")
         (self.e2e / "agent-token").write_text("the-agents\n")
         self.scaling("off")
@@ -219,7 +224,7 @@ class Server(unittest.TestCase):
         self.assertEqual((self.runs("b"), self.runs("c")), (b, c), "router.sh is about srv_a's alone")
         own = sorted(self.cgroups.glob("*/weft-e2e-*"))
         self.assertEqual([str(one.relative_to(self.cgroups)) for one in own],
-                         [f"{at}/weft-e2e-{name}" for at in ("cpuset", "memory") for name in "bc"])
+                         [f"{at}/weft-e2e-{name}" for at in ("cpuset", "memory", "systemd", "unified") for name in "bc"])
         self.assertEqual((own[0] / "cpuset.cpus").read_text(), "0\n")
         self.assertIn(f"--bind {own[0]} {self.cgroups}/cpuset", (self.fake / "mounts").read_text())
         a = self.runs("a")
@@ -233,6 +238,46 @@ class Server(unittest.TestCase):
             time.sleep(0.05)
         self.assertEqual(left, {})
         self.assertEqual(list(self.cgroups.glob("*/weft-e2e-*")), [])
+
+    def container(self, name, in_view):
+        """One that runs on a server: its folder in runc's."""
+        at = self.e2e / f"data-{name}/containers/state/made-up"
+        at.mkdir(parents=True)
+        (at / "made-in-view").write_text(in_view)
+        return at
+
+    def test_a_container_is_deleted_where_its_server_made_it_and_one_that_stays_is_said(self):
+        self.run_it("server.sh", "start", "b")
+        mine, other = self.container("b", "1"), self.container("a", "0")
+        self.run_it("server.sh", "stop", "b")
+        self.assertEqual((mine.exists(), other.exists()), (False, True))
+        self.run_it("server.sh", "start", "b")
+        mine = self.container("b", "1")
+        self.run_it("down.sh")
+        self.assertEqual((mine.exists(), other.exists()), (False, False))
+        self.run_it("server.sh", "start", "b")
+        (self.container("b", "1") / "stuck").touch()
+        self.assertRegex(self.run_it("server.sh", "stop", "b", code=1), "(?s)Failed to remove paths.*made-up")
+
+    def test_the_folder_may_be_named_with_a_slash_at_its_end(self):
+        for script in (("server.sh", "stop", "b"), ("down.sh",)):
+            self.run_it("server.sh", "start", "b")
+            app = self.runs("b")["made-up-app"]
+            self.run_it(*script, WEFT_E2E=f"{self.e2e}/")
+            end = time.monotonic() + 10
+            while "made-up-app" in self.runs("b") and time.monotonic() < end:
+                time.sleep(0.05)
+            self.assertNotIn(app, self.runs("b").values(), script)
+
+    def test_an_address_something_else_listens_on_is_refused(self):
+        with socket.create_server(("127.0.0.2", int(self.port))):
+            said = self.run_it("server.sh", "start", "b", code=1)
+        self.assertIn(f"something else listens on 127.0.0.2:{self.port}", said)
+        self.assertEqual(self.runs("b"), {})
+        with socket.create_server(("127.0.0.2", int(self.tls))):
+            self.run_it("server.sh", "start", "b")
+            said = self.run_it("server.sh", "start", "b", code=1, WEFT_E2E_HTTPS="1")
+        self.assertIn(f"something else listens on 127.0.0.2:{self.tls}", said)
 
     def test_a_server_that_does_not_come_is_an_error_that_says_why(self):
         # The agent before it is online still, for a minute.
