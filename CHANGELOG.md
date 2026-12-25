@@ -5,6 +5,38 @@ its own section, and no other change writes here: [decision 0110](docs/decisions
 
 ## Unreleased
 
+## 0.1.21 (2026-12-25)
+
+### Apps on several servers
+
+- **An app that calls another app in its private network gets its answer while the other one moves to another server,
+  whichever server the call comes from.** Calls from a server the app was not leaving were refused for about ten
+  seconds, which was under "Known" in 0.1.20 (#1089).
+- When a server that lost its data has many apps to build again, it starts on them sooner (#1115).
+- A deploy takes the memory its project says at the moment a server starts on it. When the server has no room for more,
+  that deploy waits, the version before keeps answering, and the server goes on with other work. This is for when an
+  app's memory can be set, which it can't be yet (#1116).
+
+### Previews
+
+- **A removed preview's build is deleted from your server within a quarter of an hour**, so its disk is free again.
+  Before, it stayed until the disk was nearly full. What production serves or can be rolled back to stays. A preview
+  that was deployed from a folder by a team without storage of its own is kept nowhere else: deploy the folder again to
+  have it back (#1000).
+- A command run with `weft run`, or by a cron, never runs in part of a build that is being deleted: it runs in the whole
+  build, or says the server no longer has it (#1000).
+
+### GitHub
+
+- A private repository deploys again after Weft's GitHub App was uninstalled and installed again on its account. Weft
+  could go on asking the old installation, and say the repository was not found (#1094).
+
+### Billing
+
+- You get your credit for a friend who paid also when Stripe's word of the payment never reached Weft, within about a
+  day, and for those missed so far too. If you run your own control plane with a restricted Stripe key, the key needs
+  Read on Invoices and Write on Customers for it (#1120).
+
 ## 0.1.20 (2026-12-25)
 
 ### Apps on several servers
