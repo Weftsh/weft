@@ -48,7 +48,8 @@ impl Plane {
 
     async fn calls_in(&self, team: &TeamId, id: &str, address: &str, memory_mb: u64) {
         let address = Some(address.parse().unwrap());
-        let report = AgentReport { address, ..AgentReport::new("0.3.0", Some(memory_mb)) };
+        let report =
+            AgentReport { address, takes_memory: true, ..AgentReport::new("0.3.0", Some(memory_mb)) };
         let now = self.state.clock.now();
         assert!(self.state.servers.seen(&server(id), team, &report, now).await.unwrap());
     }

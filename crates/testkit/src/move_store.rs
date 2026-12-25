@@ -2,8 +2,8 @@
 //! and placements too.
 
 use weft_domain::{
-    AgentReport, EnvTarget, Move, MoveCause, MoveEvent, MoveId, MovePhase, Placement, ProjectId, ServerLabel,
-    Standing, TeamId, Timestamp,
+    AgentReport, EnvTarget, Move, MoveCause, MoveEvent, MoveId, MovePhase, Need, Placement, ProjectId,
+    ServerLabel, Standing, TeamId, Timestamp,
 };
 use weft_ports::{MoveStore, ServerStore};
 
@@ -13,12 +13,15 @@ use crate::server_store::{ours, server, team};
 mod even;
 #[path = "move_store_failover.rs"]
 mod failover;
+#[path = "move_store_figures.rs"]
+mod figures;
 #[path = "move_store_led.rs"]
 mod led;
 #[path = "move_store_room.rs"]
 mod room;
 pub use even::*;
 pub use failover::*;
+pub use figures::*;
 pub use led::*;
 pub use room::*;
 
@@ -176,7 +179,8 @@ pub async fn books_onto_a_server_labelled_for_the_app_alone(store: &(impl Server
         assert!(store.label(&ours(), &server("srv_2"), labelled).await.unwrap());
         for (environment, takes) in [EnvTarget::Production, EnvTarget::Preview].into_iter().zip(takes) {
             let name = format!("mov_{}_{}", labels.replace(',', "_"), environment.as_str());
-            let moving = Move { environment, ..booking(&name, "shop", "srv_1", "srv_2", 5) };
+            let memory_mb = Need::for_environment(environment).memory_mb;
+            let moving = Move { environment, memory_mb, ..booking(&name, "shop", "srv_1", "srv_2", 5) };
             assert_eq!(store.book(moving).await.unwrap(), takes, "{environment:?} onto {labels}");
             // Out of the next one's way.
             assert_eq!(store.advance(&id(&name), MoveEvent::Cancel, at(6), None).await.unwrap(), takes);
@@ -383,7 +387,12 @@ macro_rules! __move_store_cases {
                 of_two_apps_failing_over_onto_room_for_one_one_lands,
                 books_no_move_that_no_longer_fits_its_target,
                 counts_placements_bookings_and_spreads_as_taken_when_it_places_and_books,
-                books_onto_a_server_that_has_not_said_its_memory);
+                books_onto_a_server_that_has_not_said_its_memory,
+                books_only_what_the_app_needs_on_the_target,
+                a_switch_sets_aside_what_was_booked_and_a_cancel_nothing,
+                fails_an_app_over_with_the_figure_it_is_told,
+                fails_no_app_over_whose_figure_changed_since_it_was_planned,
+                a_serving_spreads_room_is_free_for_the_figure_that_takes_its_place);
         }
     };
 }

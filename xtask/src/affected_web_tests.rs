@@ -211,3 +211,11 @@ fn what_only_the_sites_tests_read_moves_no_page_and_still_runs_its_rust_tests() 
         assert_eq!(plan.rust, rust, "{file}");
     }
 }
+
+#[test]
+fn the_roots_pin_of_pnpm_runs_every_web_gate_and_no_crates_tests() {
+    let plan = plan_for(&files(&["package.json"]), &workspace());
+    assert_eq!(plan.site, Some(Pages::Every));
+    assert!(plan.dashboard && plan.app_sdk && plan.web_lint);
+    assert_eq!(plan.rust, crates(&[]));
+}

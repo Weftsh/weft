@@ -374,6 +374,8 @@ mod led;
 mod led_as_modelled;
 #[path = "lingering_tests.rs"]
 mod lingering_forwards;
+#[path = "moving_memory_tests.rs"]
+mod memory;
 #[path = "moving_reports_tests.rs"]
 mod reports;
 #[path = "moving_room_tests.rs"]

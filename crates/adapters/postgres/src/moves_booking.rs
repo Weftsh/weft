@@ -13,16 +13,21 @@ use crate::{PgStores, millis};
 
 /// Whether `booking` may be booked, read under the pool's lock.
 async fn may_book(tx: &mut Tx, booking: &Move) -> Result<bool, ServerStoreError> {
-    let placed_there = exists(
-        tx,
-        sqlx::query_scalar(
-            "SELECT EXISTS (SELECT 1 FROM placements WHERE project = $1 AND environment = $2 AND server = $3)",
-        )
-        .bind(booking.project.as_str())
-        .bind(booking.environment.as_str())
-        .bind(booking.from.as_str()),
+    // What is set aside for the app where it is placed, and whether the target's agent takes figures.
+    let aside: Option<(i64, bool)> = sqlx::query_as(
+        "SELECT p.memory_mb, t.takes_memory FROM placements p JOIN servers t ON t.id = $4 \
+         WHERE p.project = $1 AND p.environment = $2 AND p.server = $3",
     )
-    .await?;
+    .bind(booking.project.as_str())
+    .bind(booking.environment.as_str())
+    .bind(booking.from.as_str())
+    .bind(booking.to.as_str())
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(unavailable)?;
+    let as_it_needs = aside.is_some_and(|(set_aside, takes_memory)| {
+        u64::try_from(set_aside).is_ok_and(|mb| booking.holds_what_it_needs(mb, takes_memory))
+    });
     let target_takes_it = exists(
         tx,
         sqlx::query_scalar(
@@ -52,7 +57,7 @@ async fn may_book(tx: &mut Tx, booking: &Move) -> Result<bool, ServerStoreError>
     let spread_there =
         crate::spreads::spread_there(tx, &booking.project, booking.environment, &booking.to).await?.is_some();
     let fits = has_room(tx, &booking.to, booking.memory_mb).await?;
-    Ok(placed_there && target_takes_it && !in_the_way && !spread_there && fits)
+    Ok(as_it_needs && target_takes_it && !in_the_way && !spread_there && fits)
 }
 
 /// Whether the pool is still as `seen` when the move of `booking`'s app was decided, read under the pool's lock: the app
