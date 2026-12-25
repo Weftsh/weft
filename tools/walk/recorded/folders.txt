@@ -198,7 +198,7 @@ $ weft deploy laptop --upload upl_<id>
 < 400
 <   cache-control: no-store
 <   content-type: application/json
-<   server-timing: total;dur=2.4, db;dur=1.1;desc="3 statements"
+<   server-timing: total;dur=8.1, db;dur=3.5;desc="3 statements"
 <   x-content-type-options: nosniff
   {
    "code": "invalid_input",
@@ -213,7 +213,7 @@ another file of the same size: 400
 < 200
 <   cache-control: no-store
 <   content-type: application/json
-<   server-timing: total;dur=14.9, db;dur=13.2;desc="5 statements"
+<   server-timing: total;dur=15.5, db;dur=8.6;desc="5 statements"
 <   x-content-type-options: nosniff
   {"id":"upl_<id>","bytes":525}
 $ weft deploy laptop --upload upl_<id>
@@ -285,7 +285,7 @@ $ weft --json uploads create climb --bytes 200 --sha256 <hash>
 < 200
 <   cache-control: no-store
 <   content-type: application/json
-<   server-timing: total;dur=2.4, db;dur=1.9;desc="5 statements"
+<   server-timing: total;dur=30.0, db;dur=24.8;desc="5 statements"
 <   x-content-type-options: nosniff
   {"id":"upl_<id>","bytes":200}
 $ weft deploy climb --upload upl_<id>

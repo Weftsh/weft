@@ -12,6 +12,7 @@ const EMAIL: &str = "[email]";
 const KEY: &str = "[token]";
 const ADDRESS: &str = "[address]";
 const HOST: &str = "[host]";
+const TEAM: &str = "[team]";
 
 /// Enough for any text a person or a program writes: what one round leaves can read as something else in the next (a cut
 /// that ends a word early), and each round has less to replace.
@@ -48,6 +49,9 @@ const KEYS: [&str; 25] = [
     "eyJ",
 ];
 
+/// How a team's own id starts. The rest of it can be its GitHub login.
+const A_TEAM: &str = "team_";
+
 /// The shortest run of hexadecimal or base64 that is taken for a key.
 const LONG: usize = 32;
 
@@ -71,6 +75,16 @@ pub(super) fn holds_a_key(text: &str) -> bool {
     key(text, 0).is_some()
 }
 
+/// Whether a team's own id starts anywhere in `text`.
+pub(super) fn holds_a_team(text: &str) -> bool {
+    text.contains(A_TEAM)
+}
+
+/// Whether there is a key anywhere in `text` by either rule for them: how it starts, or how long it runs on.
+pub(super) fn reads_as_a_key(text: &str) -> bool {
+    holds_a_key(text) || long_run(text, 0).is_some()
+}
+
 /// `text` with what the rules know in it replaced once, and cut.
 fn round(text: &str) -> String {
     kept_chars(&without(text, read_both_ways(text, all_known)), MOST_CHARS)
@@ -87,6 +101,8 @@ fn all_known(text: &str) -> Vec<Found> {
     for ((start, end), _) in &found {
         hidden.replace_range(start..end, &"]".repeat(end - start));
     }
+    // Before the rules for keys: an id as long as one is still told as a team's.
+    found.extend(spans(text, TEAM, team));
     for text in [text, &hidden] {
         found.extend(spans(text, KEY, bearer));
         found.extend(spans(text, KEY, cookie));
@@ -236,6 +252,13 @@ fn cookie(text: &str, from: usize) -> Option<Span> {
 /// `found`, which starts at `start`, unless there is nothing left in it to replace.
 fn value_of(start: usize, found: &str) -> Option<Span> {
     (!found.is_empty() && found != KEY).then_some((start, start + found.len()))
+}
+
+/// A team's own id, wherever it starts: in a bucket's key it stands between others.
+fn team(text: &str, from: usize) -> Option<Span> {
+    let held = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '-';
+    let start = from + part(text, from, text.len()).find(A_TEAM)?;
+    Some((start, start + length_of(part(text, start, text.len()), held)))
 }
 
 /// A key of a kind known by how it starts, from there to the end of what a key can hold.

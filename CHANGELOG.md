@@ -5,6 +5,57 @@ its own section, and no other change writes here: [decision 0110](docs/decisions
 
 ## Unreleased
 
+## 0.1.19 (2026-12-25)
+
+### Servers
+
+- **Weft gives up its SSH key to a server by itself** once the install has worked and the server's agent has called in,
+  and `weft activity` says so. To let Weft keep it, connect the server with `--keep-key` or tick the box on the Servers
+  page. Servers you connected before keep their key: `weft servers revoke-key <id>` takes it off. If Weft is restarted
+  in the middle of this, the activity log still says which line may be left on the server (#914).
+- `weft-uninstall` takes Weft's last four settings files off a server too, so the server's own podman and buildah look
+  for images where they did before (#973).
+- An agent that was killed in the middle of a write or a toolchain download no longer makes a later one fail (#976).
+
+### Apps on several servers
+
+- An app that runs on several servers, or has just moved to another, can call the other apps in its private network from
+  each of them. This was under "Known" in 0.1.18 (#926).
+
+### Previews
+
+- **Remove a branch's preview from the project's Deployments tab.** The list says which deployments were removed, when
+  and by whom (#929).
+- When a branch is deleted on GitHub, `weft deployments list`, the dashboard and the MCP tool `list_deployments` say
+  which day its preview goes (#970).
+- A deployment that production leaves in a rollback keeps production's memory when it is started again. A preview that
+  production served itself goes back to a preview's memory without a restart, once it uses little enough (#946).
+
+### Dashboard
+
+- **A page you have seen before is there at once after a reload and in a new tab**, for as long as you stay signed in,
+  and then catches up. A setting you open right after a reload is changed from how it is now, never from what the
+  browser remembered. An autoscaling choice that is refused goes back to how it is (#943).
+- The Domains, Uptime and Metrics tabs of a project open faster (#984).
+
+### weft.sh
+
+- Links that stand alone, such as a guide's list of sections and the Marketplace's apps, are easier to tap on a phone
+  (#934).
+
+### Weft's own checks
+
+- Weft's look at weft.sh and the dashboard after each deploy always ends with an answer, and names a page that never
+  finishes (#963).
+- The checks of agent updates, and of a server waiting for a deploy, no longer fail on a slow machine while Weft works
+  (#945).
+
+### Known
+
+- A call to another app in the private network is refused for about ten seconds while the app it calls moves to another
+  server, as in the releases before. The app's own visitors are not affected:
+  <https://github.com/Weftsh/weft/issues/1004>.
+
 ## 0.1.18 (2026-12-24)
 
 ### Previews

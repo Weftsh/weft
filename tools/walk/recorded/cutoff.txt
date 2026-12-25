@@ -1,7 +1,7 @@
 # A control plane that stops half way, a queue that is full, a table an agent cannot read
 
 == a server is connected to a control plane of its own, and a project of it is live
-$ weft --json servers connect 127.0.0.37 --user deploy --port 2222
+$ weft --json servers connect 127.0.0.37 --user deploy --port 2222 --keep-key
 $   (WEFT_API_URL=http://127.0.0.1:<port>)
   {
    "id": "srv_<id>",
@@ -589,7 +589,7 @@ $ weft projects delete aside
 $   (WEFT_API_URL=http://127.0.0.1:<port>)
   Deleted aside. Its deployments, variables and domains are gone, its apps stop within seconds, and its servers get their memory back. Builds, caches and files it kept in a bucket of the team's own stay there.
   = 0
-$ weft --json servers connect 127.0.0.40 --user deploy --port 2222
+$ weft --json servers connect 127.0.0.40 --user deploy --port 2222 --keep-key
 $   (WEFT_API_URL=http://127.0.0.1:<port>)
   {
    "id": "srv_<id>",

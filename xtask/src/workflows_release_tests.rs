@@ -4,7 +4,7 @@ use crate::test_programs::program;
 /// The shape release.yml must keep: Linux publish never waits on macos-latest (decision 0216).
 pub(super) const GOOD: &str = r#"
 name: Release
-run-name: "${{ inputs.rehearse && 'Rehearse' || 'Release' }} ${{ inputs.version }}"
+run-name: "${{ inputs.rehearse && 'Rehearse' || 'Release' }} ${{ inputs.version }} at ${{ inputs.commit || github.sha }}"
 concurrency:
   group: ${{ inputs.rehearse && format('rehearse-{0}', github.run_id) || format('release-{0}', inputs.version) }}
   cancel-in-progress: false
@@ -12,11 +12,15 @@ jobs:
   check:
     runs-on: ubuntu-latest
     steps:
+      - run: bash tools/lib/release-commit.sh "$COMMIT" "$GITHUB_SHA"
       - run: sh tools/lib/release-before.sh CHANGELOG.md $released
   build-linux:
     needs: check
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.check.outputs.commit }}
       - run: true
   build-macos:
     needs: check
@@ -237,7 +241,7 @@ fn signs_the_mac_build_with_sums_that_name_it_alone() {
 }
 
 /// What `cargo xtask check` says of the repository's own `file` once `from` in it is `to`.
-fn changed(file: &str, from: &str, to: &str) -> Vec<(usize, String)> {
+pub(super) fn changed(file: &str, from: &str, to: &str) -> Vec<(usize, String)> {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../.github/workflows");
     let text = std::fs::read_to_string(root.join(file)).expect(file);
     assert_eq!(release_problems(file, &text), Vec::new(), "{file} as it is");
@@ -283,7 +287,7 @@ fn refuses_a_run_whose_name_does_not_say_what_it_is_for() {
     for (file, named) in [
         (
             "release.yml",
-            "run-name: \"${{ inputs.rehearse && 'Rehearse' || 'Release' }} ${{ inputs.version }}\"\n",
+            "run-name: \"${{ inputs.rehearse && 'Rehearse' || 'Release' }} ${{ inputs.version }} at ${{ inputs.commit || github.sha }}\"\n",
         ),
         ("heavy.yml", "run-name: \"Heavy suites: ${{ inputs.suites }}\"\n"),
         (

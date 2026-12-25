@@ -5,6 +5,8 @@
 # WEFT_E2E_SRV_A=0 leaves out srv_a and its router, for a flow that starts servers of its own (tools/e2e/edge.sh).
 # WEFT_E2E_DATABASE_DELAY_MS=70 puts the control plane's database 70 ms a trip away, as far as production's is.
 # Tokens are made here and kept in files only this user can read; nothing secret goes on a command line.
+# It starts nothing, ends in 1 and says why when something else holds one of its ports, or when the key of the database that
+# is there is gone.
 set -u
 DELAY=${WEFT_E2E_DATABASE_DELAY_MS:-0}
 [[ $DELAY =~ ^[0-9]{1,4}$ ]] || {
@@ -17,14 +19,56 @@ PGBIN=${WEFT_POSTGRES_BIN:-$(ls -d /usr/lib/postgresql/*/bin 2> /dev/null | sort
 cd $E
 # shellcheck source=tools/lib/e2e-stop.sh
 . "$ROOT/tools/lib/e2e-stop.sh"
+# shellcheck source=tools/lib/e2e-ports.sh
+. "$ROOT/tools/lib/e2e-ports.sh"
+postgres_runs() { runuser -u postgres -- $PGBIN/pg_ctl -D $PG/data status >/dev/null 2>&1; }
+# The database outlives $E, and what it holds is sealed under the key there: with another it would be of no use.
+if postgres_runs && [ ! -s secret-key ]; then
+  { echo "Not started: the database in $PG is up, and the key to what it holds is not in $E/secret-key."
+    echo "It was removed, or the database is of a stack with another WEFT_E2E."
+    echo "Next: $ROOT/tools/factory/stack.sh up, which begins with an empty database, or stop that Postgres and run this again:"
+    echo "  runuser -u postgres -- $PGBIN/pg_ctl -D $PG/data -m fast -w stop"; } >&2
+  exit 1
+fi
 weft_e2e_stop_programs; weft_e2e_stop_stand_ins; sleep 0.5
+# Every port something is started on below. Not Postgres's: it is meant to stay up.
+PORTS="4700/tcp 4701/tcp 4702/tcp 4703/tcp 5354/udp 5354/tcp 4708/tcp 4709/tcp"
+case ${WEFT_E2E_DNS:-answer} in
+  route53) PORTS+=" 4705/tcp" ;;
+  cloudflare) PORTS+=" 4704/tcp" ;;
+  *) PORTS+=" 5353/udp 5353/tcp" ;;
+esac
+[ "$DELAY" -gt 0 ] && PORTS+=" 55433/tcp"
+[ "${WEFT_E2E_STRIPE:-0}" = 1 ] && PORTS+=" 4706/tcp"
+[ "${WEFT_E2E_WEB_RISK:-0}" = 1 ] && PORTS+=" 4707/tcp"
+[ "${WEFT_E2E_ACME:-0}" = 1 ] && PORTS+=" 14000/tcp"
+if [ "${WEFT_E2E_SRV_A:-1}" != 0 ]; then
+  PORTS+=" 8080/tcp"
+  [ "${WEFT_E2E_HTTPS:-0}" = 1 ] || [ "${WEFT_E2E_ACME:-0}" = 1 ] && PORTS+=" 8443/tcp"
+fi
+# What was just stopped may finish what it holds first.
+until=$((SECONDS + 5))
+while held=$(weft_e2e_held $PORTS) || { echo "Not started: node could not say whether the stack's ports are free" >&2; exit 1; }
+  [ -n "$held" ]; do
+  [ $SECONDS -lt $until ] || {
+    { echo "Not started: these ports of the stack are held by something else, which was left as it is."
+      weft_e2e_say_held $held; } >&2
+    exit 1
+  }
+  sleep 0.5
+done
+# Before the umask: a build reads them as another user.
+[ -d git ] || WEFT_E2E=$E "$ROOT/tools/e2e/repos.sh" > repos.log 2>&1 || {
+  rm -rf git; cat repos.log >&2; echo "Not started: tools/e2e/repos.sh could not make the repositories, as said above" >&2; exit 1; }
 umask 077
 [ -f token ] || openssl rand -hex 32 > token
 [ -f agent-token ] || openssl rand -hex 32 > agent-token
-[ -f secret-key ] || openssl rand -hex 32 > secret-key
+[ -s secret-key ] || openssl rand -hex 32 > secret-key
 [ -f webhook-secret ] || openssl rand -hex 32 > webhook-secret
 # Postgres, as the postgres user, in a folder it can reach (CLAUDE.md, Known fixes).
-if ! runuser -u postgres -- $PGBIN/pg_ctl -D $PG/data status >/dev/null 2>&1; then
+if ! postgres_runs; then
+  # The cloud's servers are the ones the last database knew.
+  rm -f cloud.json
   rm -rf $PG && mkdir -p $PG && chown postgres $PG
   runuser -u postgres -- $PGBIN/initdb -D $PG/data -U weft --auth=trust -E UTF8 --no-sync --no-instructions >/dev/null
   runuser -u postgres -- $PGBIN/pg_ctl -D $PG/data -o "-p 55432 -k $PG -c listen_addresses=127.0.0.1" -l $PG/log -w -s start
@@ -54,8 +98,8 @@ WEFT_E2E_GIT_ROOT=$E/git WEFT_E2E_ADMINS=octocat:acme WEFT_E2E_SETUP_URL=http://
 export WEFT_GITHUB_URL=http://127.0.0.1:4701 WEFT_GITHUB_API_URL=http://127.0.0.1:4701 \
   WEFT_GITHUB_CLIENT_ID=stand-in WEFT_GITHUB_CLIENT_SECRET=stand-in
 # Servers made in Hetzner, DigitalOcean or Vultr go to one stand-in (tools/e2e/cloud.mjs): they never boot, so they stay
-# provisioning.
-nohup node $ROOT/tools/e2e/cloud.mjs 4702 > cloud.log 2>&1 &
+# provisioning. What it made is kept beside the database that knows of it.
+nohup node $ROOT/tools/e2e/cloud.mjs 4702 $E/cloud.json > cloud.log 2>&1 &
 export WEFT_HETZNER_API_URL=http://127.0.0.1:4702 WEFT_DIGITALOCEAN_API_URL=http://127.0.0.1:4702 \
   WEFT_VULTR_API_URL=http://127.0.0.1:4702
 # Imports from Vercel read its stand-in (tools/e2e/vercel.mjs), which any token but one starting `bad-` may read.
@@ -135,7 +179,18 @@ export WEFT_UPTIME_VIA=${WEFT_E2E_UPTIME_VIA:-http://127.0.0.1:8080}
 [ -d $ROOT/web/dashboard/out ] && export WEFT_DASHBOARD_DIR=$ROOT/web/dashboard/out
 SSL_CERT_FILE=$E/ca/ca.pem nohup $BIN/weft-control-plane > cp.log 2>&1 &
 for i in $(seq 1 $TRIES); do curl -s --noproxy '*' -o /dev/null http://127.0.0.1:4700/healthz && break; sleep 0.2; done
-if [ "${WEFT_E2E_SRV_A:-1}" = 0 ]; then echo "up: control plane :4700, and no server"; exit 0; fi
+next() { # The last lines: what people who use the stack by hand looked for longest.
+  local env=""
+  [ "$E" = /tmp/weft-e2e ] || env="export WEFT_E2E=$E; "
+  [ "${WEFT_E2E_PROFILE:-debug}" = debug ] || env+="export WEFT_E2E_PROFILE=$WEFT_E2E_PROFILE; "
+  if [ "${WEFT_OPEN_SIGN_UP:-0}" = 1 ]; then
+    echo "A second team: \`unset WEFT_TOKEN; \$W login\` as any other login (this stack has WEFT_OPEN_SIGN_UP=1)"
+  else
+    echo "A second team: WEFT_OPEN_SIGN_UP=1 before tools/e2e/up.sh or tools/factory/stack.sh up --keep-data, then \`unset WEFT_TOKEN; \$W login\` as any other login"
+  fi
+  echo "Next: \`${env}source $ROOT/tools/e2e/env.sh\`. To sign in to the dashboard: \`\$W members add octocat\`, then sign in as octocat, or reload the page. The database: \`psql postgres://weft@127.0.0.1:55432/postgres\`"
+}
+if [ "${WEFT_E2E_SRV_A:-1}" = 0 ]; then echo "up: control plane :4700, and no server"; next; exit 0; fi
 # An app built from a Dockerfile starts as another user from its image's files in here, so it must pass through the
 # folder (search only, no listing); the agent, as root, checks that it can (decision 0077).
 mkdir -p data-a && chmod 0711 data-a
@@ -153,3 +208,4 @@ DNS="DNS :5353"; [ "${WEFT_E2E_DNS:-answer}" = cloudflare ] && DNS="Cloudflare :
 [ "${WEFT_E2E_DNS:-answer}" = route53 ] && DNS="Route 53 :4705"
 FAR=""; [ "$DELAY" -gt 0 ] && FAR=", $DELAY ms a trip away through :55433"
 echo "up: control plane :4700 (Postgres :55432$FAR), agent srv_a, router :8080${WEFT_E2E_HTTPS:+ and :8443}, DNS for custom domains :5354, GitHub :4701, Hetzner :4702, Vercel :4703, $DNS${WEFT_E2E_STRIPE:+, Stripe :4706}${WEFT_E2E_WEB_RISK:+, Web Risk :4707}, mail :4709${WEFT_E2E_ACME:+, ACME :14000}"
+next

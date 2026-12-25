@@ -140,8 +140,10 @@ fn heavy_suites_passed(answers: &str) -> (String, bool) {
     let out = program("bash")
         .args(["-eo", "pipefail", "-c", &format!("{gh}\n{step}")])
         .env("GITHUB_REPOSITORY", "Weftsh/weft")
-        .env("GITHUB_SHA", "aaaaaaaa")
+        .env("COMMIT", "aaaaaaaa")
+        .env("GITHUB_SHA", "bbbbbbbb")
         .env("GITHUB_REF_NAME", "main")
+        .env("VERSION", "1.2.3")
         .env("WAITS_ON", "conformance-judge upgrade load")
         .output()
         .unwrap();
@@ -152,7 +154,8 @@ fn heavy_suites_passed(answers: &str) -> (String, bool) {
 /// "Not yet passed" sends a person to run the heavy suites again, an hour's work, for a question GitHub did not answer.
 #[test]
 fn a_release_stops_at_the_question_github_did_not_answer() {
-    let runs = "*/heavy.yml/runs*) printf '1\\n2\\n3\\n';;";
+    // The commit that is released, not main's newest, which is the run's own.
+    let runs = "*/heavy.yml/runs?head_sha=aaaaaaaa*) printf '1\\n2\\n3\\n';;";
     let (one, two) = ("*/runs/1/jobs*) echo load;;", "*/runs/2/jobs*) printf 'upgrade\\nlint\\n';;");
     let three = "*/runs/3/jobs*) echo conformance-judge;;";
     let (said, ok) = heavy_suites_passed(&[runs, one, two, three].concat());
@@ -167,6 +170,7 @@ fn a_release_stops_at_the_question_github_did_not_answer() {
             !ok && said.contains("::error::not yet passed on aaaaaaaa:") && said.contains(" conformance"),
             "{said}"
         );
+        assert!(said.contains(" -f ref=release/v1.2.3 "), "a branch that holds the commit: {said}");
     }
 }
 

@@ -154,6 +154,13 @@ router whose key the other's table does not list is refused in the handshake; TL
 was refused only once it sends, so that call is answered 502, "The server this app runs on did not take the call". For
 now each call opens a connection of its own.
 
+A call to an app the sending router's table lists on more than one server (`server` and `also_on`), as while it spreads or
+moves, is kept until the other router takes it (`kept_body`): its head goes with `Expect: 100-continue`, and its body once
+that router begins to read it, which costs one trip between the servers. Answered before that, the sending router has the
+whole call still; it drops it until #1006 sends it again. The receiving router takes the `Expect` off. While the body waits,
+the router watches the calling app's connection for its end, which hyper does not see with a body unread; an app that sent
+more than the server's socket holds is seen to go only once the other router answers or reads.
+
 How a call crosses while the app it calls moves (decision 0071), from A, the server it leaves, to B, is settled here and
 **holds once #1006 is in**. Until then A refuses a call from another server's router (503) from when it lets go of the app
 on, and that router sends it nowhere else. The way (`specs/tla/CallsAcross.tla`):

@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use weft_domain::Timestamp;
-use weft_domain::log_line::{FieldValue, Level, LogLine};
+use weft_domain::log_line::{FieldValue, Level, LogLine, Origin, Program};
 use weft_testkit::control_plane_log::line;
 
 use super::*;
@@ -74,12 +74,27 @@ fn written(level: Level, request_id: Option<&str>, fields: Vec<(&str, FieldValue
     LogLine {
         at: Timestamp::from_millis(1_500),
         level,
-        module: "weft_control_plane::errors",
-        release: "1.2.3",
+        origin: Origin::control_plane("weft_control_plane::errors", "1.2.3"),
         request_id: request_id.map(str::to_owned),
         message: "the store did not answer".to_owned(),
         fields: fields.into_iter().map(|(name, value)| (name.to_owned(), value)).collect(),
     }
+}
+
+fn of_server(program: Program, module: &str, release: &str) -> Origin {
+    Origin::of_server(program, module, release).unwrap()
+}
+
+/// What a line of each origin is sent under, in order: the program, its release, and how many lines are with it.
+fn batches<const N: usize>(origins: [Origin; N]) -> Vec<String> {
+    let line = |origin| LogLine { origin, ..written(Level::Info, None, Vec::new()) }.leaving();
+    let body = body(&origins.map(line));
+    let of_each = body["resourceLogs"].as_array().unwrap().iter().map(|batch| {
+        let from = |at: usize| batch["resource"]["attributes"][at]["value"]["stringValue"].as_str().unwrap();
+        let lines = batch["scopeLogs"][0]["logRecords"].as_array().unwrap().len();
+        format!("{} {}: {lines}", from(0), from(1))
+    });
+    of_each.collect()
 }
 
 #[test]
@@ -118,7 +133,8 @@ fn a_line_arrives_with_its_time_level_message_module_request_and_fields() {
             ("left_out", FieldValue::Flag(true)),
             ("error", FieldValue::Text("connection refused".to_owned())),
         ];
-        posthog.send(vec![written(Level::Error, Some("req_4x7k"), fields).leaving()]).await.unwrap();
+        let line = written(Level::Error, Some("req_4x7k"), fields).leaving();
+        posthog.send(vec![line.clone()]).await.unwrap();
         let expected = json!({ "resourceLogs": [{
             "resource": { "attributes": [
                 { "key": "service.name", "value": { "stringValue": "weft-control-plane" } },
@@ -141,6 +157,7 @@ fn a_line_arrives_with_its_time_level_message_module_request_and_fields() {
             }] }],
         }] });
         assert_eq!(arrived(&received).body, expected);
+        assert_eq!(body(&[line]).to_string(), expected.to_string());
     });
 }
 
@@ -181,15 +198,56 @@ fn a_fraction_that_is_no_number_goes_as_its_word() {
 
 #[test]
 fn lines_of_two_releases_each_arrive_under_their_own() {
-    let newer = LogLine { release: "1.2.4", ..written(Level::Info, None, Vec::new()) };
-    let older = written(Level::Info, None, Vec::new());
-    let body = body(&[older.clone().leaving(), older.leaving(), newer.leaving()]);
-    let batches = body["resourceLogs"].as_array().unwrap();
-    let of_each = batches.iter().map(|batch| {
-        let version = batch["resource"]["attributes"][1]["value"]["stringValue"].as_str().unwrap();
-        (version, batch["scopeLogs"][0]["logRecords"].as_array().unwrap().len())
-    });
-    assert_eq!(of_each.collect::<Vec<_>>(), [("1.2.3", 2), ("1.2.4", 1)]);
+    let own = |release| Origin::control_plane("weft_control_plane::errors", release);
+    let of_each = batches([own("1.2.3"), own("1.2.3"), own("1.2.4")]);
+    assert_eq!(of_each, ["weft-control-plane 1.2.3: 2", "weft-control-plane 1.2.4: 1"]);
+}
+
+#[test]
+fn lines_of_two_programs_never_arrive_together_though_their_release_is_one() {
+    let of_each = batches([
+        Origin::control_plane("weft_control_plane::errors", "1.2.3"),
+        of_server(Program::Agent, "weft_agent::jobs", "1.2.3"),
+        of_server(Program::Agent, "weft_adapter_runc", "1.2.3"),
+        of_server(Program::Router, "weft_router", "1.2.3"),
+        of_server(Program::Router, "weft_router", "1.2.4-rc.1"),
+    ]);
+    let expected = [
+        "weft-control-plane 1.2.3: 1",
+        "weft-agent 1.2.3: 2",
+        "weft-router 1.2.3: 1",
+        "weft-router 1.2.4-rc.1: 1",
+    ];
+    assert_eq!(of_each, expected);
+}
+
+#[test]
+fn nothing_private_in_a_servers_line_is_in_what_is_sent() {
+    let private = [
+        "ada@example.com",
+        "203.0.113.7",
+        "https://ada.example/x",
+        "db.ada.example",
+        "ghp_madeup0123",
+        "zebrafinch",
+    ];
+    for private in private {
+        assert_eq!(Origin::of_server(Program::Agent, private, "1.2.3"), None, "no line is made of {private}");
+        // A plain word passes in an error's text (decision 0252, "What is left of the risk").
+        let error = if private == "zebrafinch" { "refused".to_owned() } else { format!("no {private} here") };
+        let text = |text: &str| FieldValue::Text(text.to_owned());
+        let fields = vec![("why", text(private)), ("zebrafinch", text("x")), ("error", text(&error))];
+        let line = LogLine {
+            origin: of_server(Program::Agent, "weft_agent::jobs", private),
+            message: format!("no app \"{private}\""),
+            ..written(Level::Warn, None, fields)
+        };
+        let sent = body(&[line.leaving()]).to_string();
+        assert!(!sent.contains(private), "{private} is in {sent}");
+        for kept in ["unknown", "weft_agent::jobs", "no app [quoted]", "\"error\""] {
+            assert!(sent.contains(kept), "{kept} is not in {sent}");
+        }
+    }
 }
 
 #[test]

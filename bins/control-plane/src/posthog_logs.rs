@@ -18,9 +18,12 @@ use tracing_subscriber::Layer;
 use tracing_subscriber::layer::Context;
 use tracing_subscriber::registry::LookupSpan;
 use weft_adapter_system::SystemClock;
+use weft_domain::TeamId;
 use weft_domain::analytics::telemetry;
-use weft_domain::log_line::{self, FieldValue, LogLine};
+use weft_domain::log_line::{self, FieldValue, LeavingLine, LogLine, Origin};
 use weft_ports::{Clock, ControlPlaneLog, ControlPlaneLogError};
+
+use crate::analytics_id::AnalyticsKey;
 
 /// How many lines may wait in each buffer to be sent; past that, while PostHog is slow, new ones are dropped.
 pub(crate) const WAITING: usize = 1_024;
@@ -64,6 +67,8 @@ pub struct Kept {
     pub(crate) lines: mpsc::Receiver<LogLine>,
     dropped: Arc<Dropped>,
     whose: Whose,
+    /// What a team's id in PostHog is made with. Without it a line says that it is about a team, and not which.
+    teams: Option<AnalyticsKey>,
 }
 
 /// Whose lines a buffer holds, in the words standard error is told of those dropped.
@@ -84,7 +89,7 @@ struct Dropped(Mutex<BTreeMap<&'static str, u64>>);
 pub(crate) fn buffer(whose: Whose) -> (WayIn, Kept) {
     let (sender, lines) = mpsc::channel(WAITING);
     let dropped = Arc::new(Dropped::default());
-    (WayIn { lines: sender, dropped: Arc::clone(&dropped) }, Kept { lines, dropped, whose })
+    (WayIn { lines: sender, dropped: Arc::clone(&dropped) }, Kept { lines, dropped, whose, teams: None })
 }
 
 impl WayIn {
@@ -161,8 +166,7 @@ impl<S: Subscriber + for<'a> LookupSpan<'a>> Layer<S> for Switch {
         let line = LogLine {
             at: SystemClock.now(),
             level: level(*metadata.level()),
-            module,
-            release: RELEASE.as_str(),
+            origin: Origin::control_plane(module, RELEASE.as_str()),
             request_id,
             message: fields.message,
             fields: fields.named,
@@ -235,7 +239,7 @@ pub async fn send_on(mut kept: Kept, log: impl ControlPlaneLog) {
         let lines = batch.len();
         if lines > 0
             && let Err(ControlPlaneLogError::NotTaken(why)) =
-                log.send(batch.into_iter().map(LogLine::leaving).collect()).await
+                log.send(batch.into_iter().map(|line| kept.leaving(line)).collect()).await
         {
             lost.refused = lost.refused.saturating_add(u64::try_from(lines).unwrap_or(u64::MAX));
             lost.why = why;
@@ -245,6 +249,24 @@ pub async fn send_on(mut kept: Kept, log: impl ControlPlaneLog) {
 }
 
 impl Kept {
+    /// Has each line name its team by the id that `key` makes, the one the team's events go under.
+    pub(crate) fn naming_teams_by(self, key: AnalyticsKey) -> Self {
+        Self { teams: Some(key), ..self }
+    }
+
+    /// What may leave of `line`, with its team under the id PostHog knows it by.
+    fn leaving(&self, mut line: LogLine) -> LeavingLine {
+        for (name, value) in &mut line.fields {
+            if name == "team"
+                && let (Some(key), FieldValue::Text(team)) = (&self.teams, value)
+                && let Ok(own) = TeamId::parse(team)
+            {
+                *team = key.id_of(&own);
+            }
+        }
+        line.leaving()
+    }
+
     /// Fills `batch` until it is full or its time is up, empty or not, and answers whether more can come. That it ends
     /// with nothing in it is what has the last dropped lines told of once all is quiet.
     async fn gather(&mut self, batch: &mut Vec<LogLine>) -> bool {

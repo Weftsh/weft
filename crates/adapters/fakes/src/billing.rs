@@ -11,6 +11,7 @@ use weft_ports::{
     NewCheckout, Subscription,
 };
 
+use crate::billing_credits::Credited;
 use crate::lock;
 
 /// The id of the plan's price in a `FakeStripe`.
@@ -44,13 +45,15 @@ pub(crate) struct Held {
     subscriptions: BTreeMap<String, Subscription>,
     customers: BTreeSet<String>,
     /// The customer made for each team, first and in the place of each that is gone.
-    made_for: BTreeMap<(TeamId, Option<String>), String>,
-    /// Whether making a customer waits once before it answers.
+    pub(crate) made_for: BTreeMap<(TeamId, Option<String>), String>,
+    /// Whether a call about a customer or their credit waits once before it answers.
     slow: bool,
+    /// What reading a customer's credits is answered with, when it fails.
+    pub(crate) unread: Option<BillingError>,
     /// Idempotency key → what was credited under it, and the balance transaction's id (decision 0198).
-    balance_credits: BTreeMap<String, (Credited, String)>,
+    pub(crate) balance_credits: BTreeMap<String, (Credited, String)>,
     /// Every credit made, oldest first, whether or not its key is still known.
-    credits: Vec<(Credited, BalanceCredit)>,
+    pub(crate) credits: Vec<(Credited, BalanceCredit)>,
     /// Every paid invoice and whose it is, in the order they were made.
     pub(crate) invoices: Vec<(String, CollectedInvoice)>,
     pub(crate) endpoints: crate::billing_events::Endpoints,
@@ -63,19 +66,12 @@ impl Held {
         format!("{kind}_test_{}", self.next)
     }
 
-    fn has_customer(&self, customer: &str) -> Result<(), BillingError> {
+    pub(crate) fn has_customer(&self, customer: &str) -> Result<(), BillingError> {
         if self.customers.contains(customer) {
             return Ok(());
         }
         Err(BillingError::NoCustomer(format!("No such customer: '{customer}'")))
     }
-}
-
-/// Whose balance a call credited, and by how many cents.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Credited {
-    pub customer: String,
-    pub cents: u64,
 }
 
 /// Stripe as a test sets it up: the plan's price under `PLAN_PRICE`, checkout sessions paid with `pay`,
@@ -167,9 +163,22 @@ impl FakeStripe {
         }
     }
 
-    /// Making a customer waits once before it answers from now on, as a call to Stripe does.
+    /// Making a customer, reading their credits and crediting them wait once before they answer from now on, as a call
+    /// to Stripe does. A credit is made by then, and what was read may be so no more.
     pub fn takes_its_time(&self) {
         lock(&self.0).slow = true;
+    }
+
+    async fn waits(&self) {
+        let mut waits = lock(&self.0).slow;
+        poll_fn(|cx| {
+            if std::mem::take(&mut waits) {
+                cx.waker().wake_by_ref();
+                return Poll::Pending;
+            }
+            Poll::Ready(())
+        })
+        .await;
     }
 
     /// A session's link runs out unpaid.
@@ -302,15 +311,7 @@ impl BillingProvider for FakeStripe {
     }
 
     async fn make_customer(&self, team: &TeamId, gone: Option<&str>) -> Result<String, BillingError> {
-        let mut waits = lock(&self.0).slow;
-        poll_fn(|cx| {
-            if std::mem::take(&mut waits) {
-                cx.waker().wake_by_ref();
-                return Poll::Pending;
-            }
-            Poll::Ready(())
-        })
-        .await;
+        self.waits().await;
         let mut held = lock(&self.0);
         let asked = (team.clone(), gone.map(str::to_owned));
         if let Some(made) = held.made_for.get(&asked) {
@@ -329,55 +330,21 @@ impl BillingProvider for FakeStripe {
         idempotency_key: &str,
         description: &str,
     ) -> Result<String, BillingError> {
-        let mut held = lock(&self.0);
-        held.has_customer(customer)?;
-        let asked = Credited { customer: customer.to_owned(), cents };
-        if let Some((credited, id)) = held.balance_credits.get(idempotency_key) {
-            if *credited != asked {
-                return Err(BillingError::Refused(
-                    "Keys for idempotent requests can only be used with the same parameters they were first used with."
-                        .to_owned(),
-                ));
-            }
-            return Ok(id.clone());
-        }
-        let id = held.id("cbt");
-        let made = BalanceCredit { id: id.clone(), cents, description: Some(description.to_owned()) };
-        held.credits.push((asked.clone(), made));
-        held.balance_credits.insert(idempotency_key.to_owned(), (asked, id.clone()));
-        Ok(id)
+        let made = lock(&self.0).credit(customer, cents, idempotency_key, description);
+        self.waits().await;
+        made
     }
 
     async fn credits(&self, customer: &str) -> Result<Vec<BalanceCredit>, BillingError> {
-        let held = lock(&self.0);
-        held.has_customer(customer)?;
-        let theirs = held.credits.iter().rev().filter(|(credited, _)| credited.customer == customer);
-        Ok(theirs.map(|(_, made)| made.clone()).collect())
+        let read = lock(&self.0).credits_of(customer);
+        self.waits().await;
+        read
     }
 
     async fn paid_invoices(&self, customer: &str) -> Result<Vec<CollectedInvoice>, BillingError> {
         let held = lock(&self.0);
         held.has_customer(customer)?;
         Ok(held.paid_by(customer))
-    }
-}
-
-impl FakeStripe {
-    /// Every idempotency key is forgotten, as Stripe may after 24 hours: the same call then makes another.
-    pub fn forget_keys(&self) {
-        let mut held = lock(&self.0);
-        held.balance_credits.clear();
-        held.made_for.clear();
-    }
-
-    /// Balance transaction ids credited under each idempotency key, for tests.
-    pub fn balance_credits(&self) -> BTreeMap<String, String> {
-        lock(&self.0).balance_credits.iter().map(|(key, (_, id))| (key.clone(), id.clone())).collect()
-    }
-
-    /// Every credit made, whose and how much.
-    pub fn credited(&self) -> Vec<Credited> {
-        lock(&self.0).credits.iter().map(|(credited, _)| credited.clone()).collect()
     }
 }
 

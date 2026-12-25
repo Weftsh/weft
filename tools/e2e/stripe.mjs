@@ -18,7 +18,8 @@
 // endpoint, enabled, at the webhook url, that sends every event; a test has others in its place, or a key that may do
 // less with them:
 //   POST /_stand-in/webhook_endpoints  [{"url": "https://...", "status": "disabled", "enabled_events": ["invoice.paid"]}]
-//   POST /_stand-in/webhook_endpoints/key  {"may": "read"}   (or "write", as it starts, which reads too, or "none")
+//   POST /_stand-in/webhook_endpoints/key  {"may": "read"}   (or "write", as it starts, which reads too, or "none"; with
+//   "nothing" it may make no call at all, of any kind)
 // What it sends does not follow them: every event goes to the webhook url, but those of a kind it was told not to send.
 // They are lost; once told to send that kind again, it sends those that come after:
 //   POST /_stand-in/events  {"type": "invoice.paid", "sent": false}   (or true)
@@ -45,10 +46,11 @@ const transactions = [];
 /** The customer made under each Idempotency-Key. */
 const customersMade = new Map();
 let next = 1;
-/** What the key may do with webhook endpoints: `write`, which reads too, `read` or `none`. */
+/** What the key may do with webhook endpoints: `write`, which reads too, `read` or `none`; `nothing` is no call at all. */
 let endpointsKey = "write";
 /** The kinds of event it sends none of. */
 const unsent = new Set();
+const NOT_ALLOWED = "The provided key 'sk_test_********' does not have the required permissions for this endpoint.";
 let base = "";
 const id = (kind) => `${kind}_test_${next++}`;
 const endpoint = ({ url, status = "enabled", enabled_events = ["*"] }) =>
@@ -157,9 +159,7 @@ function list(res, asked, path, all, what) {
 /** The account's webhook endpoints: a page of them, newest last, or the events of one set to the whole list given. */
 function webhookEndpoints(req, res, asked, one) {
   const reads = req.method === "GET";
-  if (endpointsKey === "none" || (!reads && endpointsKey !== "write")) {
-    return refuse(res, 403, "The provided key 'sk_test_********' does not have the required permissions for this endpoint.");
-  }
+  if (endpointsKey === "none" || (!reads && endpointsKey !== "write")) return refuse(res, 403, NOT_ALLOWED);
   if (reads) return list(res, asked, "/v1/webhook_endpoints", endpoints, "webhook endpoint");
   const found = endpoints.find((e) => e.id === one);
   if (!found) return missing(res, `webhook endpoint: '${one}'`);
@@ -173,6 +173,7 @@ const shownSession = ({ x_quantity, x_team, x_promo, ...session }) => session;
 async function api(req, res, url) {
   const key = (req.headers.authorization ?? "").replace(/^Bearer /, "");
   if (!key.startsWith("sk_test_") || key.startsWith("sk_test_bad")) return refuse(res, 401, "Invalid API Key provided");
+  if (endpointsKey === "nothing") return refuse(res, 403, NOT_ALLOWED);
   if (req.headers["stripe-version"] !== VERSION) return refuse(res, 400, `This stand-in answers ${VERSION} only`);
   const asked = req.method === "POST" ? await readBody(req) : url.searchParams;
   const path = url.pathname;
@@ -365,7 +366,7 @@ async function controls(req, res, url) {
   }
   if (req.method === "POST" && url.pathname === "/_stand-in/webhook_endpoints/key") {
     const { may } = JSON.parse(await readText(req));
-    if (!["write", "read", "none"].includes(may)) return refuse(res, 400, "may is write, read or none");
+    if (!["write", "read", "none", "nothing"].includes(may)) return refuse(res, 400, "may is write, read, none or nothing");
     endpointsKey = may;
     return send(res, 200, { may });
   }

@@ -38,6 +38,10 @@ release wait on all three?
   When GitHub does not answer, that is never a walk: the job goes by the record and the reason alone, and says so. Its
   page links the suite's run and names each step that was `known` to be broken or `not-here`, from the run's artifact
   `walk-steps`; none of them stops a release, and neither does that artifact when it is gone.
+- **On the commit it releases, not the run's own** (amended 2026-12-25, #452). A release is started on `main` and given
+  its commit (decision 0215), so the suites and the walk are read for that commit and never for `GITHUB_SHA`, which is
+  `main`'s newest. They still run on the branch that holds it, `release/v<version>`, and the command a refusal prints says
+  that branch. Which suites a release waits on is what `main`'s workflow says, whatever the commit's own copy has.
 - **What stays outside it.** The PRD's other heavy suites run on a schedule of their own (chaos weekly, fuzz nightly)
   or on merge (the VM matrix), not by a release. The pentest before general availability is a person's work.
 
@@ -48,4 +52,4 @@ release wait on all three?
   on: it never publishes for want of a job. One beside it holds `walk` to be a job there, and the whole walk.
 - `tools/lib/release-walk_test.sh`, against a stand-in for GitHub: walked by the suite, by the record, by both and by
   neither; a suite's walk that failed, was cancelled, was skipped, is running or is on another commit; GitHub not
-  answering; no `walk-steps`. `xtask/src/workflows_first_job_tests.rs` holds what the notes then say.
+  answering; no `walk-steps`; a walk of the run's own commit, which is none of the released one. `xtask/src/workflows_first_job_tests.rs` holds what the notes then say.

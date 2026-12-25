@@ -27,8 +27,9 @@ for people and coding agents alike, and [docs/working](docs/working) the whole o
 - **Run the checks of what you changed** before you push: `cargo xtask check` and `cargo nextest run -p <crate>`.
   CI runs every gate your change reaches, and nothing merges unless each one is green. `cargo xtask affected` repeats
   them on your machine; `cargo xtask gates` runs everything.
-- **Try it for real.** Run the programs the way a user would (the core flows are in [docs/e2e.md](docs/e2e.md))
-  and say in the commit message what you ran and what it showed.
+- **Try it for real.** Run the programs the way a user would ([docs/e2e.md](docs/e2e.md) lists the core
+  flows, each a file that says how to run it), write the run down in the flow's file, and say in the commit message what
+  you ran and what it showed.
 - **Keep the docs true** in the same commit: the README, the guide, CLAUDE.md, the decisions.
 
 ## The changelog
@@ -57,8 +58,14 @@ Not walked: <why a machine cannot>
 ## Decisions
 
 When a choice is not obvious (another technology than the PRD names, a trade-off, a question the PRD leaves open),
-record it in [docs/decisions/](docs/decisions/) as the next numbered file: the question, what was decided, what was
-checked, and what follows from it.
+record it in a file of its own in [docs/decisions/](docs/decisions/): the question, what was decided, what was checked,
+and what follows from it.
+
+A new decision takes the number of the issue it is for, in four digits: `0456-weft-gives-up-its-ssh-key.md` for issue
+456, with `# 0456` opening its first line. It takes the number of its pull request when there is no issue, when the
+issue's number is under 0400, or when that number has a decision already. GitHub gives each number once, to issues and
+pull requests together, so two open pull requests never take the same one. Never count on from the last file there:
+0270 was the last numbered that way, and those up to it keep their numbers.
 
 ## Security
 

@@ -2,8 +2,10 @@
 // will not reach, and the hosted plan. Each on a control plane of its own (:4790, data in memory), beside the stack's.
 // Covers: bins/control-plane/src/{config,api_limits,quotas,egress,stripe_settings,cookie_reach,database_settings}
 // Covers: bins/control-plane/src/http/{api_limits,allowance} crates/application/src/allowances
+// Covers: bins/control-plane/src/{posthog_logs,posthog_log_settings,server_lines,analytics_id} crates/adapters/posthog
 // Covers: crates/domain/src/{allowance,sign_up,host_checks,limits} crates/ports/src/allowances crates/adapters/fakes
 import crypto from "node:crypto";
+import fs from "node:fs";
 import { api, area, ask, check, done, E, equal, includes, quietly, run, step, TREE, until, write } from "../lib.mjs";
 import { beside, ownControl, PROGRAM } from "../own-control.mjs";
 import { Person } from "../team.mjs";
@@ -11,6 +13,7 @@ import { Person } from "../team.mjs";
 area("limits", "A control plane's limits, sign-up rules and the hosted plan");
 const { at: AT, token, settings, start: control, op } = ownControl(4790);
 const STRIPE = "http://127.0.0.1:4706";
+const POSTHOG = { at: "http://127.0.0.1:4712", got: `${E}/walk/posthog.jsonl`, agent: crypto.randomBytes(32).toString("hex") };
 const refuses = async (env, words) => {
   const ran = await run(PROGRAM, [], { cwd: E, env: { ...Object.fromEntries(Object.keys(process.env).filter((k) => /^WEFT_(?!E2E)/.test(k)).map((k) => [k, ""])), ...settings, ...env }, shown: `weft-control-plane (${Object.entries(env).map(([k, v]) => `${k}=${v}`).join(" ")})`, timeout: 8000 });
   equal(ran.code, 1, `starting with ${JSON.stringify(env)}`);
@@ -27,7 +30,13 @@ await step("a control plane given a setting it cannot use says which and does no
 
 let stop = () => {};
 await step("closed to sign-up, someone nobody added is told so, and one the operator adds is let in", async () => {
-  stop = await control("strict", { WEFT_API_LIMIT: "5/60", WEFT_TEAM_API_LIMIT: "8/60", WEFT_SERVER_API_LIMIT: "30/60" });
+  fs.writeFileSync(POSTHOG.got, "");
+  beside("posthog", "node", [`${TREE}/tools/e2e/posthog.mjs`, "4712", POSTHOG.got]);
+  await until("PostHog's stand-in", async () => (await ask(`${POSTHOG.at}/`)).status > 0, { timeout: 10_000, every: 100 });
+  stop = await control("strict", {
+    WEFT_API_LIMIT: "5/60", WEFT_TEAM_API_LIMIT: "8/60", WEFT_SERVER_API_LIMIT: "30/60", WEFT_AGENT_TOKEN: POSTHOG.agent,
+    WEFT_POSTHOG_HOST: POSTHOG.at, WEFT_POSTHOG_KEY: "phc_e2e", WEFT_POSTHOG_LOGS: "1",
+  });
   const stranger = new Person("li-ann");
   await quietly(() => stranger.through(`${AT}/v1/auth/github?next=%2F`));
   const me = () => stranger.open(`${AT}/v1/me`, { follow: false });
@@ -68,6 +77,19 @@ await step("a control plane on the internet does not reach into its own network 
     check(tried.code !== 0, "it installed over SSH on this machine");
     includes(tried.all, /public address/i);
   }
+});
+await step("the log lines an operator has sent to PostHog name a team by the id of its events, never by its own", async () => {
+  const claim = { server: "srv_limits", version: "0.1.0", routes_unread: "no file db/team_gh_li-ann/bak_1" };
+  const headers = { authorization: `Bearer ${POSTHOG.agent}`, "content-type": "application/json" };
+  equal((await ask(`${AT}/v1/agent/claim`, { method: "POST", who: "an agent", headers, body: JSON.stringify(claim) })).status, 200, "the claim");
+  const got = () => fs.readFileSync(POSTHOG.got, "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line));
+  const said = () => got().find(({ log }) => log?.body.stringValue === "an agent did not take its routing table")?.log;
+  await until("the line to reach PostHog", async () => said() !== undefined, { timeout: 20_000 });
+  const team = said().attributes.find(({ key }) => key === "team")?.value.stringValue;
+  check(/^anon_[0-9a-f]{24}$/.test(team), `the line names its team ${team}`);
+  equal(got().find(({ event }) => event === "projects.create")?.distinct_id, team, "the id the team's events go under");
+  check(!/team_|li-ann/.test(fs.readFileSync(POSTHOG.got, "utf8")), "a team's own id or a login was sent");
+  includes(fs.readFileSync(`${E}/walk/cp-strict.log`, "utf8"), "team=team_default");
 });
 await stop();
 
