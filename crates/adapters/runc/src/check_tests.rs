@@ -102,6 +102,7 @@ fn a_start_removes_the_checks_that_earlier_ones_left_and_takes_none_for_an_app()
 fn a_start_leaves_nothing_of_a_check_that_was_still_being_made() {
     let mut fixture = fixture();
     let folder = build(&fixture, "rev_1");
+    // ast-grep-ignore: test-wait-counted-in-looks -- rounds: the sleep is how late the next agent starts in each.
     for round in 0..8 {
         let runtime = fixture.runtime();
         let check = spec(&format!("weft-check-{round}"), CHECK, &folder);

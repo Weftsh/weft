@@ -38,6 +38,11 @@ had been run on what a release ships. What makes a release wait for it, without 
 - **The suite's walk of the commit counts as well** (added 2026-12-24, #365): the first job goes on for a commit this
   record does not fit when the job `walk` of the heavy suites succeeded on exactly that commit (decision 0174,
   `tools/lib/release-walk.sh`). A reason in `unwalked` is then not needed, and the notes leave it out.
+- **What is new comes with its step** (added 2026-12-25, #366). The walk is of what it has steps for, and nothing said which
+  new things it has none for. A change with a `Changelog:` note (decision 0110) names the step that tries it, `Walk:
+  <area>: <step>`, or says `Not walked: <why a machine cannot>`, and the gate refuses it otherwise. Whether the line fits
+  the note is for the reviewer. It stands in a commit and not in a file: two pull requests never conflict over it, any
+  later commit can add it or put it right, and git alone can answer at a release (`tools/walk.sh new <from> <to>`).
 - **A rehearsal is not asked**, as it is not for the heavy suites: it publishes nothing.
 
 ## What it does not hold
@@ -58,6 +63,8 @@ had been run on what a release ships. What makes a release wait for it, without 
   checkout, is not written down; what is built is built as who called sudo, over what an earlier walk left to root, and a path without `cargo` or `pnpm` is
   answered with the command that has them. Its made-up tree starts without the folder of recordings, as a fresh clone
   does: with it, a walk that passed and was not written down went unseen.
+- `xtask/src/changelog_walk_tests.rs` and `changelog_new_tests.rs`: the gate on what is new, and the list, on made-up
+  histories.
 - `xtask/src/security/shipped_and_walked.rs`: nothing that is said never to ship is compiled into a program.
 - `xtask/src/workflows_first_job_tests.rs`: the first job's own steps, run on a clone one commit deep: refused unwalked,
   released with a reason that its notes hold, or by the suite's walk with notes that say nothing of it, and a rehearsal

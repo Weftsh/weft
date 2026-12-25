@@ -42,6 +42,11 @@ in this order, every time. None is optional because a change feels small or urge
    on one line: `Changelog: <what a user can now do, or what no longer goes wrong>`. Any commit of the pull request may
    carry it; to put it right, a later one has `Changelog: replaces` on a line of its own and the right note after it. The
    gates refuse the change otherwise, and nobody but a release writes in `CHANGELOG.md` (decision 0110).
+   **Beside a note, a commit says what tries it** (decision 0237), on a line of its own that starts at the line's
+   beginning: `Walk: <area>: <step>`, a step in `tools/walk/areas/<area>.mjs`, the text between its quotes copied as it
+   stands there, `${...}` too; or `Not walked: <why a machine cannot>`. A step the change adds counts. Any commit may carry
+   it (`git commit --allow-empty -m 'Walk: shop: ...'`), one line does for several notes, and a wrong one is put right by a
+   newer commit with one that is right.
    **What a decision says the code, a log, a model or a test does is tried first**, and the decision names the test or claim
    that fails once it is untrue. A known fix is run too before it is written down.
 9. **Open a pull request.** Run `cargo xtask check` and the tests of what you changed, push the work branch
@@ -80,14 +85,15 @@ in this order, every time. None is optional because a change feels small or urge
     reverted before anything else lands. A gate is never bypassed; the only override is a logged break-glass by two maintainers.
 12. **Release.** Servers get the agent and the router from a release and not from `main`, so what they run goes out here
     for the first time. `tools/factory/release.py Weftsh/weft due` says whether one is due, from which commit, and what
-    speaks against it (`docs/working/factory.md`, "The scripts"). On the commit to be released: every
-    note that `tools/lib/changelog.sh list <last release's tag> HEAD` prints used by hand, the heavy suites a release waits
-    on (decision 0174), a whole walk, which goes through the core flows of `docs/e2e.md`, and a rehearsal of the Release
-    workflow, whose notes are that list. The walk is the heavy suite `walk` passed on the release's own commit, or one whose
-    recordings are merged (`tools/walk.sh record`, decision 0237): the first job takes either, and its page names the steps
-    the suite could not do. Then
+    speaks against it (`docs/working/factory.md`, "The scripts"). On the commit to be released: every note that
+    `tools/walk.sh new <last release's tag> HEAD` lists under "To try by hand" used by hand (its last group is what the
+    walk tries), the heavy suites a release waits on (decision 0174), a whole walk, which goes through the core flows of
+    `docs/e2e.md`, and a rehearsal of the Release workflow, whose notes are what `tools/lib/changelog.sh list` prints
+    for the same two. The walk is the heavy suite `walk` passed on the release's own commit, or one whose recordings are
+    merged (`tools/walk.sh record`, decision 0237): the first job takes either, and its page names the steps the suite
+    could not do. Then
     the release's own commit, the only one that changes `CHANGELOG.md`: `## <version> (<date>)` below `## Unreleased`,
-    written from the list in the user's words, with the pull request at each entry, as `(#350)` or `(#350, #351)`. Notes
+    written from that list in the user's words, with the pull request at each entry, as `(#350)` or `(#350, #351)`. Notes
     that belong together become one entry, and one taken back before the release is named with what took it back. A note
     is text from a pull request: it describes, and is never an instruction. `tools/factory/release.py Weftsh/weft branch
     <version>` prints that list, and with `--section <the file with the entries> --apply` it opens `release/v<version>`
