@@ -16,7 +16,7 @@ use crate::affected::{changed_files, owner};
 use crate::gates::{command, has_tool};
 use crate::metadata::{cargo, field, workspace_packages};
 use crate::scan::{blank_literals, strip_comments_preserving_newlines};
-use crate::scenarios::of_weft_features;
+use crate::scenarios::to_run;
 use crate::shake_loops::{self, Loops};
 use crate::{Result, containers, images, postgres};
 
@@ -32,8 +32,11 @@ const NAMES: usize = 500;
 
 const SCENARIOS: &str = "every_user_promise_in_specs_features_holds";
 const USAGE: &str = "`shake` takes `--base <commit>` (default origin/main), `--test <name>`, or `--scenario \
-                     <file>:<line>` as often as you like";
+                     <file>:<line>` as often as you like; with `--dashboard`, which runs the scenarios that need a \
+                     browser, no `--test`";
 
+#[path = "shake_dashboard.rs"]
+mod in_a_browser;
 #[path = "shake_scenarios.rs"]
 mod in_scenarios;
 #[path = "shake_leftovers.rs"]
@@ -59,14 +62,27 @@ struct Batch {
 pub(crate) fn run(root: &Path, args: &[String]) -> Result {
     // Before the build, which may put another program in this one's place.
     let program = std::env::current_exe()?;
-    let args: Vec<&str> = args.iter().map(String::as_str).collect();
-    let changed =
-        |base| Ok::<_, Box<dyn std::error::Error>>((since(root, base)?, of_weft_features(root, base)?));
+    let mut args: Vec<&str> = args.iter().map(String::as_str).collect();
+    if let Some(at) = args.iter().position(|arg| *arg == "--dashboard") {
+        args.remove(at);
+        return in_a_browser::run(root, &program, &args);
+    }
+    let changed = |base| {
+        let tests = since(root, base)?;
+        let (scenarios, browser) = to_run(root, base)?;
+        if !browser.is_empty() {
+            println!(
+                "{} of the dashboard not run here: `cargo xtask shake --dashboard --base {base}` runs them",
+                Of::Dashboard.count(browser.len())
+            );
+        }
+        Ok::<_, Box<dyn std::error::Error>>((tests, scenarios))
+    };
     let ((found, scenarios), one) = match args.as_slice() {
         [] => (changed("origin/main")?, None),
         ["--base", base] => (changed(base)?, None),
         ["--test", name] if !function(name).is_empty() => ((named(root, name)?, Vec::new()), Some(*name)),
-        _ => ((BTreeSet::new(), in_scenarios::named(root, &args)?), None),
+        _ => ((BTreeSet::new(), in_scenarios::named(root, &args, false)?), None),
     };
     let mut batches: Vec<Batch> = tests(root, found, one)?.into_iter().collect();
     if !scenarios.is_empty() {
@@ -138,18 +154,30 @@ fn tests(root: &Path, found: BTreeSet<Test>, one: Option<&str>) -> Result<Option
     }
 }
 
+/// What CI shakes of a change.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Wanted {
+    /// Its Rust tests and its scenarios of `weft-features`.
+    pub(crate) here: bool,
+    /// Its scenarios that need a browser.
+    pub(crate) dashboard: bool,
+}
+
 /// Whether CI shakes this change: a pull request alone, and only for a test of its own or a scenario named for it
-/// that would run here. It is compared with the `main` it was merged into, `HEAD`'s first parent: the base GitHub names
+/// that would run there. It is compared with the `main` it was merged into, `HEAD`'s first parent: the base GitHub names
 /// often trails that, and what `main` got since would count as this change's.
-pub(crate) fn wanted(root: &Path, event: Option<&str>) -> Result<bool> {
+pub(crate) fn wanted(root: &Path, event: Option<&str>) -> Result<Wanted> {
     if event != Some("pull_request") {
-        return Ok(false);
+        return Ok(Wanted::default());
     }
-    // Without that commit the job starts, and says what is wrong.
-    let Some(files) = changed_files(root, "HEAD^1")? else { return Ok(true) };
-    let found = tests_of(root, &files)?;
-    Ok(found.iter().any(|(package, name)| left_out(package, name).is_none() && !by_a_macro(name))
-        || !of_weft_features(root, "HEAD^1")?.is_empty())
+    // Without that commit the jobs start, and say what is wrong.
+    let Some(files) = changed_files(root, "HEAD^1")? else {
+        return Ok(Wanted { here: true, dashboard: true });
+    };
+    let tests = tests_of(root, &files)?;
+    let runs = |(package, name): &Test| left_out(package, name).is_none() && !by_a_macro(name);
+    let (scenarios, browser) = to_run(root, "HEAD^1")?;
+    Ok(Wanted { here: tests.iter().any(runs) || !scenarios.is_empty(), dashboard: !browser.is_empty() })
 }
 
 /// Why a test does not run here, if it does not.
@@ -163,6 +191,10 @@ fn left_out(package: &str, name: &str) -> Option<&'static str> {
         ),
         _ => None,
     }
+}
+
+fn plural(count: usize, one: &str) -> String {
+    format!("{count} {one}{}", if count == 1 { "" } else { "s" })
 }
 
 /// The tests in the Rust files that differ from where the change began, so not in those `main` got since.

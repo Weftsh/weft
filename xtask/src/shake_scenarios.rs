@@ -17,13 +17,13 @@ const FAILED: &str = "scenario-failed: ";
 /// What fails when a run does and no scenario of it.
 pub(super) const THE_RUN: &str = "the run itself";
 
-/// The scenarios asked for by `--scenario <file>:<line>`, given once or more.
-pub(super) fn named(root: &Path, args: &[&str]) -> Result<Vec<Named>> {
+/// The scenarios asked for by `--scenario <file>:<line>`, given once or more: those that need a `browser`, or none.
+pub(super) fn named(root: &Path, args: &[&str], browser: bool) -> Result<Vec<Named>> {
     let (pairs, rest) = args.as_chunks::<2>();
     if pairs.is_empty() || !rest.is_empty() || pairs.iter().any(|[flag, _]| *flag != "--scenario") {
         return Err(USAGE.into());
     }
-    pairs.iter().map(|[_, place]| at(root, place)).collect()
+    pairs.iter().map(|[_, place]| at(root, place, browser)).collect()
 }
 
 /// Builds the program that runs them.

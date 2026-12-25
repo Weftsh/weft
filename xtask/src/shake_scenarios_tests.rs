@@ -93,9 +93,9 @@ fn takes_scenarios_by_their_place_and_refuses_one_that_is_not_there_or_that_othe
     let line = 1 + feature.lines().position(|line| line.trim().starts_with("Scenario:")).unwrap();
     let place = format!("replicas.feature:{line}");
     let whole = format!("specs/features/{place}");
-    let found = named(root(), &["--scenario", &place, "--scenario", &whole]).unwrap();
+    let found = named(root(), &["--scenario", &place, "--scenario", &whole], false).unwrap();
     assert_eq!(found.iter().map(|(place, _)| place.as_str()).collect::<Vec<_>>(), [&whole, &whole]);
-    let refused = |place: &str| named(root(), &["--scenario", place]).unwrap_err().to_string();
+    let refused = |place: &str| named(root(), &["--scenario", place], false).unwrap_err().to_string();
     assert!(refused("replicas.feature:1").contains("no scenario stands there"));
     assert!(refused("gone.feature:1").starts_with("specs/features/gone.feature: "));
     assert!(refused("replicas").contains("is no `<file>:<line>`"));

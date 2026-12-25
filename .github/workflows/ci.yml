@@ -95,6 +95,7 @@ jobs:
     outputs:
       rust: ${{ steps.want.outputs.rust }}
       shake: ${{ steps.want.outputs.shake }}
+      shake_dashboard: ${{ steps.want.outputs.shake_dashboard }}
       containers: ${{ steps.want.outputs.containers }}
       coverage: ${{ steps.want.outputs.coverage }}
       site: ${{ steps.want.outputs.site }}
@@ -640,13 +641,61 @@ jobs:
           retention-days: 14
           if-no-files-found: ignore
 
+  # The dashboard's scenarios a pull request adds or edits, or that use a step it changes, ten runs each beside a loop for
+  # each processor. It leaves no file of a run that failed: its log says why, and anyone may read an artifact.
+  shake_dashboard:
+    needs: plan
+    if: needs.plan.outputs.shake_dashboard == 'true'
+    runs-on: ${{ vars.WEFT_LINUX_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      # As in `shake`: the base GitHub names often trails main, whose newer scenarios would be shaken too.
+      - name: Fetch main as this is merged into it
+        run: |
+          main=$(git cat-file -p HEAD | sed -n 's/^parent //p' | sed -n 1p)
+          git fetch --no-tags --depth=1 origin "$main"
+          echo "MAIN=$main" >> "$GITHUB_ENV"
+      - name: Read the pinned toolchain
+        run: |
+          toolchain=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
+          echo "TOOLCHAIN=$toolchain-x86_64-unknown-linux-gnu" >> "$GITHUB_ENV"
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            ~/.rustup/toolchains/${{ env.TOOLCHAIN }}
+            ~/.rustup/update-hashes/${{ env.TOOLCHAIN }}
+          key: rustup-${{ env.TOOLCHAIN }}-llvm-tools
+      - run: cargo --version
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: ci-dashboard
+          save-if: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: web/.node-version
+      - name: pnpm, at the pinned version
+        run: |
+          corepack enable
+          pnpm_store=$(cd web && pnpm store path)
+          echo "PNPM_STORE=$pnpm_store" >> "$GITHUB_ENV"
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ env.PNPM_STORE }}
+          key: pnpm-${{ hashFiles('web/pnpm-lock.yaml') }}
+      - name: The change's own dashboard scenarios, on a busy machine
+        run: cargo xtask shake --dashboard --base "$MAIN"
+
   # Required check name for ruleset 30008776 (`gates` + `signed`). Always runs, and passes only when every leg did what
   # the plan said: one the plan asked for passed, and one it did not was skipped. An answer that is neither `true` nor
   # `false` (a plan that failed, an output nothing sets) fails the run: read as `false`, it once left out the browser
   # legs of a change that reached them and passed (decision 0215).
   gates:
     if: always() && !cancelled()
-    needs: [plan, lint, rust, shake, containers, coverage, site, dashboard]
+    needs: [plan, lint, rust, shake, shake_dashboard, containers, coverage, site, dashboard]
     runs-on: ${{ vars.WEFT_LINUX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 2
     steps:
@@ -658,6 +707,8 @@ jobs:
           WANT_RUST: ${{ needs.plan.outputs.rust }}
           SHAKE: ${{ needs.shake.result }}
           WANT_SHAKE: ${{ needs.plan.outputs.shake }}
+          SHAKE_DASHBOARD: ${{ needs.shake_dashboard.result }}
+          WANT_SHAKE_DASHBOARD: ${{ needs.plan.outputs.shake_dashboard }}
           CONTAINERS: ${{ needs.containers.result }}
           WANT_CONTAINERS: ${{ needs.plan.outputs.containers }}
           COVERAGE: ${{ needs.coverage.result }}
@@ -678,6 +729,7 @@ jobs:
           leg lint true "$LINT"
           leg rust "$WANT_RUST" "$RUST"
           leg shake "$WANT_SHAKE" "$SHAKE"
+          leg shake_dashboard "$WANT_SHAKE_DASHBOARD" "$SHAKE_DASHBOARD"
           leg containers "$WANT_CONTAINERS" "$CONTAINERS"
           leg coverage "$WANT_COVERAGE" "$COVERAGE"
           leg site "$WANT_SITE" "$SITE"
