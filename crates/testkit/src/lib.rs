@@ -27,6 +27,7 @@ pub mod control_plane_log;
 mod deep;
 pub mod deleted_branches;
 pub mod deployment_store;
+pub mod deployment_store_named;
 pub mod deployment_store_removed;
 pub mod disk_write_store;
 pub mod dns;
