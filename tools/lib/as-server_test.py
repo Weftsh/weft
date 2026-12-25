@@ -130,6 +130,29 @@ class AsServer(unittest.TestCase):
                 self.assertEqual((said.returncode, self.came), (2, []))
                 self.assertRegex(said.stderr, re.escape("<folder> <METHOD> </path?query> [<body file>]"))
 
+    def test_a_call_that_cannot_be_built_ends_as_one_not_asked_rightly(self):
+        # 1 is "no answer came", and it is also what node ends with after a throw that nobody catches.
+        key, pair = self.folder / "key", self.folder / "call-key.pem"
+        two_lines, no_pair = f"{KEY}\n{KEY}-again\n", "made-up, and no key pair\n"
+        for name, args, files, about in [
+            ("a space in the path", ["GET", "/v1/x?a=b c"], {}, "path"),
+            ("a space in the method", ["GE T", PATH], {}, "GE T"),
+            ("a key of two lines", ["GET", PATH], {key: two_lines}, str(key)),
+            ("a key no header can hold", ["GET", PATH], {key: f"{KEY}\u2026"}, "authorization"),
+            ("a pair that is none", ["GET", PATH], {pair: no_pair}, str(pair)),
+            ("an empty pair", ["GET", PATH], {pair: ""}, str(pair)),
+        ]:
+            with self.subTest(name):
+                pair.unlink(missing_ok=True)
+                for file, text in ({key: f"{KEY}\n"} | files).items():
+                    file.write_text(text)
+                said = self.call(*args)
+                self.assertEqual((said.returncode, said.stdout, self.came), (2, "", []), said.stderr)
+                self.assertIn(about, said.stderr)
+                self.assertNotRegex(said.stderr, r"(?m)^\s+at |^Node[.]js v")
+                for secret in filter(None, [KEY, *(pair.read_text() if pair.exists() else "").split("\n")]):
+                    self.assertNotIn(secret, said.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()
