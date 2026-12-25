@@ -57,11 +57,6 @@ export function iso(millis: number): string | undefined {
   return Number.isNaN(date.getTime()) ? undefined : date.toISOString();
 }
 
-/** The time of day, to the second, for a log line: "14:03:07". `timeZone` is the browser's unless given. */
-export function clock(millis: number, timeZone?: string): string {
-  return new Date(millis).toLocaleTimeString("en-GB", { hour12: false, timeZone });
-}
-
 /** The time of day to the minute, "14:05", in the browser's time zone unless given. */
 export function minuteOf(millis: number, timeZone?: string): string {
   return new Date(millis).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone });
