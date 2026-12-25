@@ -13,9 +13,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use weft_domain::moves::with_bookings;
 use weft_domain::spreads::with_spreads;
 use weft_domain::{
-    EnvTarget, Job, JobId, MemoryFigures, Move, Need, NoPlacement, Placement, Project, ProjectId, Revision,
-    RevisionId, ServerCapacity, ServerId, ServerRecord, Spread, TeamId, Timestamp, Work, capacities,
-    place_new,
+    AppSay, EnvTarget, Job, JobId, MemoryFigures, Move, Need, NoPlacement, Placement, Project, ProjectId,
+    ProjectSlug, Revision, RevisionId, ServerCapacity, ServerId, ServerRecord, Spread, TeamId, Timestamp,
+    Work, capacities, place_new,
 };
 use weft_ports::{Clock, MoveStore, ServerStore, ServerStoreError, SpreadStore};
 
@@ -44,7 +44,7 @@ pub(crate) fn ids_of(ours: &[Project]) -> Vec<ProjectId> {
 
 /// What each of a team's projects says its apps get.
 #[derive(Debug)]
-struct Figures(BTreeMap<ProjectId, MemoryFigures>);
+pub(crate) struct Figures(BTreeMap<ProjectId, MemoryFigures>);
 
 impl Figures {
     fn of(ours: &[Project]) -> Self {
@@ -52,7 +52,7 @@ impl Figures {
     }
 
     /// What `app` needs from a server. One of a project that is not among them says nothing of its own.
-    fn need(&self, app: &App) -> Need {
+    pub(crate) fn need(&self, app: &App) -> Need {
         Need::by_figures(app.1, &self.0.get(&app.0).copied().unwrap_or_default())
     }
 }
@@ -141,8 +141,12 @@ pub struct WhereTo {
     pub(crate) records: Vec<ServerRecord>,
     pub(crate) placements: Vec<Placement>,
     pub(crate) moving: Vec<Move>,
-    room: Vec<ServerCapacity>,
-    figures: Figures,
+    pub(crate) room: Vec<ServerCapacity>,
+    pub(crate) figures: Figures,
+    /// What the team's projects are called.
+    pub(crate) names: BTreeMap<ProjectId, ProjectSlug>,
+    /// Who has the say over the apps' memory, as far as it was read (`WhereTo::deciding`).
+    pub(crate) says: Vec<AppSay>,
 }
 
 impl WhereTo {
@@ -156,7 +160,8 @@ impl WhereTo {
         now: Timestamp,
     ) -> Self {
         let room = room_of(&records, &placements, &moving, spreads, now);
-        Self { records, placements, moving, room, figures: Figures::of(ours) }
+        let names = ours.iter().map(|project| (project.id.clone(), project.name.clone())).collect();
+        Self { records, placements, moving, room, figures: Figures::of(ours), names, says: Vec::new() }
     }
 
     /// The server `app`'s next build goes to, or why it waits: the server it is placed on, or the one placement would
@@ -169,7 +174,8 @@ impl WhereTo {
         place_new(&self.figures.need(app), &self.room, doing)
     }
 
-    /// Why no server can take `deploy` now, as a dry run of it would say; none when one can.
+    /// Why no server can take `deploy` now, as a dry run of it would say; none when one can, or its app has one, which
+    /// may still have too little memory for it (`no_room_for`).
     pub fn nowhere_for(&self, deploy: &Revision) -> Option<NoPlacement> {
         self.server_for(&(deploy.project.clone(), deploy.environment), &AtWork::default()).err()
     }

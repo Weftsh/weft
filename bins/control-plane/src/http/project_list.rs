@@ -30,7 +30,7 @@ pub(super) async fn list<S: Stores>(
     if let Caller::Reader { reads, .. } = &caller {
         projects.retain(|project| reads.reaches(&project.id));
     }
-    Ok(Json(views(&state, &read, &projects, &caller, now).await))
+    Ok(Json(views(&state, &read, &projects, &caller, now).await?))
 }
 
 /// `team`'s project called `name`, by itself.
@@ -43,7 +43,7 @@ pub(super) async fn one<S: Stores>(
     let now = state.clock.now();
     let read = S::project_list(state, team, now).await.map_err(unavailable)?;
     let project = named(state, team, &read, name).await?;
-    let view = views(state, &read, from_ref(project), caller, now).await.pop();
+    let view = views(state, &read, from_ref(project), caller, now).await?.pop();
     view.ok_or_else(|| ProjectError::NotFound(name.to_owned()).into())
 }
 
@@ -79,18 +79,18 @@ async fn views<S: Stores>(
     projects: &[Project],
     caller: &Caller,
     now: Timestamp,
-) -> Vec<ProjectView> {
+) -> Result<Vec<ProjectView>, Failure> {
     let verified = last_known(state, read, projects, now).await;
     let stands = |id: &ProjectId| read.stands.iter().find(|stands| &stands.project == id);
     let down = |id: &ProjectId| read.takedowns.iter().find(|takedown| &takedown.project == id);
     let newest = projects.iter().filter_map(|project| stands(&project.id)?.newest.as_ref());
-    let mut waits = waits(read, caller, newest, now);
+    let mut waits = waits(state, read, caller, newest, now).await?;
     let view = |project: &Project| {
         let domain = verified.get(&project.id).map(String::as_str);
         let (stands, down) = (stands(&project.id).cloned(), down(&project.id));
         super::projects::view(state, project, stands, &mut waits, down, domain)
     };
-    projects.iter().map(view).collect()
+    Ok(projects.iter().map(view).collect())
 }
 
 /// Where the team's productions are reached.
@@ -106,13 +106,15 @@ pub(super) fn reached(read: &ProjectList) -> Reached {
 }
 
 /// Why each of `revisions`, the team's, waits, if it does: by the room and the jobs of every project of the team, told
-/// in the names of those `caller` may see.
-pub(super) fn waits<'r>(
+/// in the names of those `caller` may see. Who has the say over an app's memory is read only where a deploy would else
+/// be said to wait for more.
+pub(super) async fn waits<'r, S: Stores>(
+    state: &AppState<S>,
     read: &ProjectList,
     caller: &Caller,
     revisions: impl Iterator<Item = &'r Revision>,
     now: Timestamp,
-) -> BTreeMap<RevisionId, String> {
+) -> Result<BTreeMap<RevisionId, String>, Failure> {
     let ProjectList { servers, placements, spreads, moving, stands, .. } = read;
     let to =
         WhereTo::among(&read.projects, servers.clone(), placements.clone(), moving.clone(), spreads, now);
@@ -124,5 +126,6 @@ pub(super) fn waits<'r>(
         unrouted: unrouted(moving, stands, &read.routed),
         now,
     };
-    super::waits::among(&to, &queue, read.bucket, &read.projects, caller, revisions)
+    let to = to.deciding(&queue, &*state.servers).await.map_err(unavailable)?;
+    Ok(super::waits::among(&to, &queue, read.bucket, &read.projects, caller, revisions))
 }

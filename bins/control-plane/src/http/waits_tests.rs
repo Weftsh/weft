@@ -96,3 +96,41 @@ async fn a_promoted_preview_waits_for_productions_server() {
     let words = "srv_1 is building blog, and 1 more build comes before this one";
     assert_eq!(shops(&app, TOKEN).await["waits"], words);
 }
+
+/// `shop` is live on `srv_1`, which has 688 MB left beside the 512 it set aside for it, and its project says 2048.
+async fn shop_wants_more_than_its_server_has() -> (Router, crate::http::tests::State) {
+    let state = state();
+    let app = router(state.clone());
+    let project = json!({"name": "shop", "repo": "acme/shop"});
+    authed(&app, Method::POST, "/v1/projects", Some(project)).await;
+    authed(&app, Method::POST, "/v1/projects/shop/deployments", None).await;
+    let hello = json!({"server": "srv_1", "memory_mb": 1200, "takes_memory": true});
+    let (_, claimed) = agent(&app, "/v1/agent/claim", hello).await;
+    let job = claimed["job"]["id"].as_str().unwrap();
+    let ready = json!({"server": "srv_1", "succeeded": true});
+    let (status, _) = agent(&app, &format!("/v1/agent/jobs/{job}/report"), ready).await;
+    assert_eq!(status, StatusCode::OK);
+    let shop = state.projects().get(&TeamId::first(), "shop").await.unwrap();
+    let mut more = |settings: &mut weft_ports::Settings| {
+        settings.memory.production = weft_domain::MemoryFigure::parse("2048").unwrap();
+        true
+    };
+    weft_ports::ProjectStore::change_settings(&*state.projects, &shop.id, &mut more).await.unwrap();
+    (app, state)
+}
+
+#[tokio::test]
+async fn a_deploy_its_apps_server_has_no_memory_for_says_so_wherever_waits_is_shown() {
+    const SHORT: &str = "shop needs 2048 MB, and srv_1, where it runs, has room for 1200 MB: lower its memory, or make \
+                         room there";
+    let (app, _) = shop_wants_more_than_its_server_has().await;
+    let deploys = "/v1/projects/shop/deployments";
+    let (_, plan) = authed(&app, Method::POST, deploys, Some(json!({"dry_run": true}))).await;
+    assert_eq!((&plan["waits"], plan.get("server")), (&json!(SHORT), None), "{plan}");
+    authed(&app, Method::POST, deploys, None).await;
+    let shop = shops(&app, TOKEN).await;
+    assert_eq!(shop["waits"], SHORT);
+    assert_eq!(shop["timeline"]["steps"][0]["sub_status"], SHORT, "{shop}");
+    let (_, projects) = authed(&app, Method::GET, "/v1/projects", None).await;
+    assert_eq!(projects[0]["newest"]["waits"], SHORT, "{projects}");
+}
