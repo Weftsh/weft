@@ -7,7 +7,6 @@
 //! authority's challenge this router cannot answer is tried on the app's other servers in turn, marked so that none of
 //! them sends it on again.
 
-use std::net::IpAddr;
 use std::sync::Arc;
 
 use axum::extract::Request;
@@ -16,20 +15,21 @@ use axum::response::Response;
 use weft_contracts::{HostRoute, RouteServer};
 
 use crate::load::Matched;
+use crate::peers::Peer;
 use crate::state::RouterState;
 
-/// The answer for a request whose host is `route`'s, matched to its app here: from another of the app's servers when
+/// The answer for a request whose host is `route`'s, matched to its app here, by a table that has the `others` it names: from another of the app's servers when
 /// this router's own replicas cannot serve it now and one of those servers takes it, else from this one; and whether
 /// it was answered here, so counted as this server's.
 pub(crate) async fn answer(
     state: &Arc<RouterState>,
     host: &str,
-    route: HostRoute,
+    (route, others): (HostRoute, Vec<Peer>),
     matched: Matched,
     request: Request,
 ) -> (Response, bool) {
-    for to in to(state, &route, &request) {
-        match crate::hopped::connect(state, to, host, false).await {
+    for to in to(state, &route, others, &request) {
+        match crate::hopped::connect(state, &to, host, false).await {
             Ok(connected) => {
                 // Served there: it is not this server's to count among the app's requests here.
                 drop(matched);
@@ -41,7 +41,7 @@ pub(crate) async fn answer(
                     host,
                     project,
                     revision,
-                    %to,
+                    to = %to.address,
                     error = why,
                     "cannot send a request on to an app's server"
                 );
@@ -51,17 +51,19 @@ pub(crate) async fn answer(
     (crate::serve::for_route(state, host, route, matched, request).await, true)
 }
 
-/// The servers to send `request` for `route` on to, in turn: those whose agent says they run the routed revision and
-/// whose router's key this router's table lists, the home first; none while this router serves it itself, for a
+/// Those of the `others` that `route` names to send `request` on to, in turn: each whose agent says it runs the routed
+/// revision and whose router's key this router's table lists, the home first; none while this router serves it itself, for a
 /// request that may not be sent on, or while this router has no channel to send it over.
-fn to(state: &RouterState, route: &HostRoute, request: &Request) -> Vec<IpAddr> {
-    let running = route.servers.iter().filter(|server| server.runs(&route.revision));
-    let running: Vec<IpAddr> = running.map(|server| server.address).collect();
+fn to(state: &RouterState, route: &HostRoute, others: Vec<Peer>, request: &Request) -> Vec<Peer> {
+    let runs = |peer: &Peer| {
+        route.servers.iter().any(|server| server.address == peer.address && server.runs(&route.revision))
+    };
+    let running: Vec<Peer> = others.into_iter().filter(runs).collect();
     let channel = state.forwarder.hop().is_some() && state.forwarder.tls_port().is_some();
     if running.is_empty() || !channel || stays(request) || serves(state, route) {
         return Vec::new();
     }
-    running.into_iter().filter(|address| crate::peers::key_at(state, *address).is_some()).collect()
+    running.into_iter().filter(|peer| peer.key(state).is_some()).collect()
 }
 
 /// Whether `request` is served where it is, whatever: another router sent it here, an edge server passed it here,

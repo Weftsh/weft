@@ -132,7 +132,7 @@ async fn picks_up_a_new_routing_table_without_a_restart() {
     let routes = json!({"routes": [{"host": "blog.weft.test", "project": "prj_2", "revision": "rev_9", "environment": "production"}]});
     std::fs::write(dir.path().join("routes.json"), routes.to_string()).unwrap();
     assert_eq!(
-        state.match_route("blog.weft.test", false).ok().map(|(r, _, _)| r.revision),
+        state.match_route("blog.weft.test", false).ok().map(|(r, ..)| r.revision),
         Some("rev_9".to_owned())
     );
 }
