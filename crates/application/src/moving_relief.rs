@@ -68,7 +68,7 @@ where
         if builds.only_here(project, environment).await? != Some(false) {
             return Ok(None);
         }
-        let need = Need::of_running(environment, placement.memory_mb);
+        let need = Need::running_with(environment, placement.memory_mb);
         let records = self.servers.list(self.team).await?;
         let takes_memory = records.iter().any(|r| &r.id == to && r.takes_memory);
         let now = self.clock.now();
@@ -80,7 +80,7 @@ where
             environment,
             from: from.clone(),
             to: to.clone(),
-            memory_mb: need.memory_by(takes_memory),
+            memory_mb: need.memory_by_agent(takes_memory),
             phase: MovePhase::Booked,
             cause: MoveCause::Autoscaler,
             booked_at: now,

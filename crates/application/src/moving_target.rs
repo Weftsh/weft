@@ -64,7 +64,7 @@ where
             .into_iter()
             .filter(|c| &c.id != from && !busy(&c.id, &moving) && !spread_on(&c.id))
             .collect();
-        let need = Need::of_running(next.environment, next.memory_mb);
+        let need = Need::running_with(next.environment, next.memory_mb);
         let kind = |id: &ServerId| records.iter().find(|r| &r.id == id).and_then(|r| r.arch);
         let runs_its_build =
             |id: &ServerId| cause != MoveCause::Autoscaler || !known_to_differ(kind(from), kind(id));

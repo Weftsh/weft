@@ -104,7 +104,7 @@ pub fn lands(
     memory_mb: u64,
     servers: &[ServerCapacity],
 ) -> Result<(ServerId, u64), NoPlacement> {
-    let (need, least) = (Need::of_running(environment, memory_mb), Need::for_environment(environment));
+    let (need, least) = (Need::running_with(environment, memory_mb), Need::for_environment(environment));
     let whole: Vec<ServerCapacity> =
         servers.iter().filter(|c| need.memory_on(c) >= memory_mb).cloned().collect();
     let kept = place(&need, &whole).map(|to| {
