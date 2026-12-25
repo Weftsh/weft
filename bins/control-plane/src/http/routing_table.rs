@@ -15,9 +15,8 @@ use weft_domain::{
     CustomDomain, EnvTarget, OurDomains, Project, ProjectId, RevisionId, ServerId, TeamId, Timestamp,
     app_names,
 };
-use weft_ports::{AbuseStore, Clock, Routed};
+use weft_ports::{Clock, Routed};
 
-use super::agent::unavailable;
 use super::agent_caller::AgentCaller;
 use super::failure::Failure;
 use super::routing_calls::{Places, calls};
@@ -265,21 +264,6 @@ fn on_domains(
             });
         }
     }
-}
-
-/// The team's projects that have routes, with their ids: a project taken down has none, so no server serves or runs
-/// it, or delivers its jobs (decision 0089).
-pub(super) async fn routed_projects<S: Stores>(
-    state: &AppState<S>,
-    team: &TeamId,
-) -> Result<(Vec<weft_domain::Project>, Vec<weft_domain::ProjectId>), Failure> {
-    let mut projects = state.projects().list(team).await?;
-    let mut ids: Vec<ProjectId> = projects.iter().map(|project| project.id.clone()).collect();
-    let down = state.reports.taken_down_of(&ids).await.map_err(unavailable)?;
-    let up = |id: &ProjectId| !down.iter().any(|takedown| &takedown.project == id);
-    projects.retain(|project| up(&project.id));
-    ids.retain(up);
-    Ok((projects, ids))
 }
 
 /// Each project's access policy, with the share links it revoked (decision 0186), and its firewall, for those that set

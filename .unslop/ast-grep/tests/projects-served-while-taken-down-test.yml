@@ -1,7 +1,8 @@
 id: projects-served-while-taken-down
 valid:
-  - 'async fn routed_projects(state: &State) { let mut projects = state.projects().list(team).await?; }'
-  - 'async fn production_here(state: &State) { let (projects, ids) = routed_projects(state, team).await?; }'
+  - 'async fn read(state: &State) { let places = S::routing_places(state, team).await?; }'
+  - 'async fn production_here(state: &State) { let look = S::delivery_look(state, team, server).await?; }'
 invalid:
+  - 'async fn routed_projects(state: &State) { let mut projects = state.projects().list(team).await?; }'
   - 'async fn production_here(state: &State) { let projects = state.projects().list(team).await?; }'
   - 'async fn calls(state: &State) { let projects = state.projects.list(team).await.map_err(unavailable)?; }'
