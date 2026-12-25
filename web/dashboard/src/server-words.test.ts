@@ -30,6 +30,13 @@ const server = (memory_mb: number | undefined, reserved_mb: number): Server => (
   reserved_mb,
 });
 
+test("groups the digits of a server's memory by three, however large it is", () => {
+  const text = (memory_mb: number) => roomOn({ reserved_mb: 0, memory_mb } as Server)?.text;
+  const as = new Intl.NumberFormat("en");
+  for (const mb of [512, 1024, 65_536, 999_999, 1_048_576, 12_582_912])
+    assert.equal(text(mb), `0 MB of ${as.format(mb)} MB set aside`);
+});
+
 test("a server's room says how much its apps set aside of all it has, and how full that is", () => {
   assert.deepEqual(roomOn(server(2048, 1024)), {
     text: "1,024 MB of 2,048 MB set aside",

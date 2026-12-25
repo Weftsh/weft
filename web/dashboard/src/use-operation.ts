@@ -26,6 +26,7 @@ import { reads } from "./answered.ts";
 import { drawnFromBefore, keep, sweep } from "./kept.ts";
 import { markNow } from "./mark.ts";
 import { pageOpenedAt } from "./page-opened.ts";
+import { oncePainted, paints } from "./painted.ts";
 import { type Round, roundAfter, type Sharing, sharingOf, type Wait } from "./rounds.ts";
 import { arrived, drew, looked, type Tab, teamOf } from "./whose.ts";
 import { GIVE_UP_MS } from "./within.ts";
@@ -193,7 +194,7 @@ export function drawWhoBefore(draw: (me: WhoAmI) => void): void {
   const me = drawnFromBefore("auth.whoami", {})?.data as WhoAmI | undefined;
   if (!me?.team) return;
   tab = drew(tab, me.team);
-  draw(me);
+  paints(() => draw(me));
 }
 
 /** The answer kept for a read, if one came and this browser is still signed in as it was then. */
@@ -265,7 +266,7 @@ function readOf<Id extends SessionOperationId>(
       throw error;
     });
   };
-  const answer = send();
+  const answer = oncePainted(send);
   const latest: Latest = { answer, at: now, changes, since: waitedSince(id, inputs) ?? now, stop, settled: false };
   if (withinMs !== undefined) giveUpAfter(latest, withinMs, now);
   kept.set(key, { answered: was?.answered, latest });

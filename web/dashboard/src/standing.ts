@@ -4,6 +4,7 @@
 import type { Deployment, Project } from "@weft/sdk";
 import type { Tone } from "@weft/ui";
 
+import { source } from "./source.ts";
 import { ago } from "./when.ts";
 
 export interface Standing {
@@ -16,11 +17,6 @@ export interface Standing {
   readonly detail: string;
   /** Something after production worth a look: a build under way or one that failed, on another branch. */
   readonly since?: { readonly tone: "busy" | "bad"; readonly text: string };
-}
-
-/** `branch@commit`, or the branch alone when the deploy named no commit. */
-export function source(deployment: Pick<Deployment, "branch" | "commit">): string {
-  return deployment.commit ? `${deployment.branch}@${deployment.commit.slice(0, 7)}` : deployment.branch;
 }
 
 function since(newest: Deployment | undefined): Standing["since"] {

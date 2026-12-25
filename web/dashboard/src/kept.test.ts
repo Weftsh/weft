@@ -25,6 +25,7 @@ const says =
 const settled = () => new Promise((done) => setTimeout(done, 20));
 
 Object.assign(globalThis, {
+  requestAnimationFrame: (frame: () => void) => setTimeout(frame),
   window: {
     localStorage: {
       getItem: (key: string) => entries.get(key) ?? null,
