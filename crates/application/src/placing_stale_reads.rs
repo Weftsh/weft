@@ -2,10 +2,11 @@
 
 use weft_adapter_fakes::MemoryServers;
 use weft_domain::{
-    AgentReport, ConnectionKey, Move, MoveEvent, MoveId, NeedsPlan, Placement, ProjectId, ServerCap,
-    ServerConnection, ServerId, ServerRecord, Spread, SpreadEvent, Standing, TeamId, Timestamp,
+    AgentReport, AppSay, ConnectionKey, Move, MoveEvent, MoveId, NeedsPlan, NotHanded, Placement, ProjectId,
+    ServerCap, ServerConnection, ServerId, ServerRecord, Spread, SpreadEvent, Standing, TeamId, Timestamp,
+    Wants,
 };
-use weft_ports::{KeySeen, MoveStore, ServerStore, ServerStoreError, SpreadStore};
+use weft_ports::{FigureStore, KeySeen, MoveStore, ServerStore, ServerStoreError, SpreadStore};
 
 /// A server whose read of the placements is stale: another server placed the app after it read them
 /// (`Placement.tla`'s race). Everything else is the memory store's.
@@ -97,6 +98,15 @@ impl ServerStore for ReadBeforeAnotherPlaced {
     }
     async fn placements(&self) -> Result<Vec<Placement>, ServerStoreError> {
         Ok(Vec::new())
+    }
+}
+
+impl FigureStore for ReadBeforeAnotherPlaced {
+    async fn hand_memory(&self, wants: &Wants) -> Result<Result<u64, NotHanded>, ServerStoreError> {
+        self.0.hand_memory(wants).await
+    }
+    async fn says_of(&self, projects: &[ProjectId]) -> Result<Vec<AppSay>, ServerStoreError> {
+        self.0.says_of(projects).await
     }
 }
 
