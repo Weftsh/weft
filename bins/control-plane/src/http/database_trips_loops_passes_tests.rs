@@ -124,8 +124,7 @@ impl World {
             self.pass(name).await;
             let mut made = self.relay.take();
             if name == "uptime" {
-                // The minute is claimed by now: what is left of a check is that it asks for it.
-                made.trips.retain(|trip| !matches!(trip, Trip::Ran(words) if words.contains("uptime_")));
+                made.trips.retain(|trip| !claims_a_minute(trip));
             }
             if !made.prepares() {
                 assert!(!made.trips.is_empty(), "a pass of the {name} loop had nothing to look at");
@@ -215,6 +214,26 @@ impl World {
             }
             other => panic!("say here what a pass of the {other} loop is"),
         }
+    }
+}
+
+/// Whether `trip` is a check's claim of its minute (`UptimeStore::claim`), which is all that a check does once the minute
+/// is claimed. The loop makes one for each production that is due, and what else it asks is the pass's own.
+fn claims_a_minute(trip: &Trip) -> bool {
+    matches!(trip, Trip::Ran(words) if words.starts_with("INSERT INTO uptime_checks (project, minute) "))
+}
+
+#[test]
+fn of_an_uptime_pass_only_the_claims_of_a_minute_are_not_counted() {
+    let ran = |sql: &str| claims_a_minute(&Trip::Ran(sql.to_owned()));
+    assert!(ran("INSERT INTO uptime_checks (project, minute) VALUES ($1, $2) ON CONFLICT"));
+    for read in [
+        "SELECT down, since FROM uptime_standing WHERE project = $1",
+        "SELECT minute, at FROM uptime_checks WHERE project = $1",
+        "INSERT INTO uptime_checks (project, minute, at, status) VALUES ($1, $2, $3, $4)",
+        "DELETE FROM uptime_checks WHERE project = $1 AND minute < $2",
+    ] {
+        assert!(!ran(read), "{read}");
     }
 }
 
