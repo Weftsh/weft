@@ -252,7 +252,11 @@ fn tells_only_its_own_processes_from_those_another_runtime_runs_under_the_same_i
     let ((busy, busy_dir), (quiet, quiet_dir)) = (runtime(), runtime());
     busy.start(&spec("p.r.spread", "while :; do :; done", &busy_dir)).unwrap();
     quiet.start(&spec("p.r.spread", "exec sleep 60", &quiet_dir)).unwrap();
-    eventually(|| busy.usage("p.r.spread").is_some_and(|used| used.cpu_ms > 1_000));
+    // CPU time only grows while the loop runs, however slowly on a busy machine: a wait with no limit of its own.
+    while busy.usage("p.r.spread").expect("its own process is counted").cpu_ms <= 1_000 {
+        assert_eq!(exited(&busy, "p.r.spread"), None);
+        std::thread::sleep(Duration::from_millis(20));
+    }
     let used = quiet.usage("p.r.spread").expect("its own process is counted");
     assert!(used.cpu_ms < 200, "it only sleeps: {used:?}");
 }
