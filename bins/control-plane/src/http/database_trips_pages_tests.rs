@@ -19,7 +19,9 @@ async fn a_projects_page_is_read_in_as_many_trips_for_a_hundred_deployments_on_t
     let mut wrong = String::new();
     for what in ["one deployment", "a hundred, ten of them waiting", "a hundred, on three servers"] {
         match what {
-            "a hundred, ten of them waiting" => teams::deployed(&state, PROJECT, 100).await,
+            "a hundred, ten of them waiting" => {
+                assert_eq!(teams::deployed(&state, PROJECT, 100).await.len(), 10);
+            }
             "a hundred, on three servers" => teams::spread(&state, PROJECT).await,
             _ => {}
         }

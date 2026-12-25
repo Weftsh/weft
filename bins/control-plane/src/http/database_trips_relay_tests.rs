@@ -1,5 +1,6 @@
 //! A relay between a control plane and its Postgres that reads Postgres's own message framing and counts each time the
-//! control plane sends something and waits for the answer. It passes every byte on as it came, and adds no delay.
+//! control plane sends something and waits for the answer. It passes every byte on as it came, and at once, but for the
+//! pings of `Relay::late`.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -149,6 +150,11 @@ pub(super) struct Relay {
 impl Relay {
     /// One in front of the database at `url`. Nothing is encrypted on the way, or it could not be read.
     pub(super) async fn to(url: &str) -> Self {
+        Self::late(url, Duration::ZERO).await
+    }
+
+    /// The same, for a database that answers each ping `late`.
+    pub(super) async fn late(url: &str, late: Duration) -> Self {
         let place = Place::of(url);
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let here = listener.local_addr().unwrap();
@@ -163,7 +169,8 @@ impl Relay {
                     end.set_nodelay(true).unwrap();
                 }
                 let ((from, mut back), (mut answers, to)) = (theirs.into_split(), postgres.into_split());
-                tokio::spawn(pass_on(from, to, Arc::clone(&counted), Connection::new(lends.clone())));
+                let connection = Connection::new(lends.clone());
+                tokio::spawn(pass_on(from, to, Arc::clone(&counted), connection, late));
                 tokio::spawn(async move { tokio::io::copy(&mut answers, &mut back).await });
             }
         });
@@ -192,6 +199,7 @@ async fn pass_on(
     mut to: OwnedWriteHalf,
     counted: Arc<Mutex<Counted>>,
     mut connection: Connection,
+    late: Duration,
 ) -> std::io::Result<()> {
     let mut from = BufReader::new(from);
     loop {
@@ -204,7 +212,11 @@ async fn pass_on(
     loop {
         let kind = from.read_u8().await?;
         let message = read_message(&mut from, Some(kind)).await?;
+        let ping = kind == b'S' && connection.said.is_none();
         connection.hear(kind, &message[5..], &mut counted.lock().unwrap());
+        if ping && !late.is_zero() {
+            tokio::time::sleep(late).await;
+        }
         to.write_all(&message).await?;
     }
 }
