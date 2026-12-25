@@ -50,7 +50,7 @@ $   (WEFT_API_URL=http://127.0.0.1:4790)
 < 200
 <   cache-control: no-store
 <   content-type: application/json
-<   server-timing: total;dur=0.2, db;dur=0.0;desc="0 statements"
+<   server-timing: total;dur=1.1, db;dur=0.0;desc="0 statements"
 <   x-content-type-options: nosniff
 <   x-weft-team: team_default
   {"login":"li-ann","operator":false,"team":"team_default","apps_domain":"weft.localhost"}
@@ -170,7 +170,7 @@ $   (WEFT_API_URL=http://127.0.0.1:4790)
 < 200
 <   cache-control: no-store
 <   content-type: application/json
-<   server-timing: total;dur=0.3, db;dur=0.0;desc="0 statements"
+<   server-timing: total;dur=0.4, db;dur=0.0;desc="0 statements"
 <   x-content-type-options: nosniff
 <   x-weft-team: team_gh_li-pay
   {
@@ -193,7 +193,7 @@ $   (WEFT_API_URL=http://127.0.0.1:4790)
 < 201
 <   cache-control: no-store
 <   content-type: application/json
-<   server-timing: total;dur=2.6, db;dur=0.0;desc="0 statements"
+<   server-timing: total;dur=8.0, db;dur=0.0;desc="0 statements"
 <   x-content-type-options: nosniff
 <   x-weft-team: team_gh_li-pay
   {
@@ -222,7 +222,7 @@ $   (WEFT_API_URL=http://127.0.0.1:4790)
 < 409
 <   cache-control: no-store
 <   content-type: application/json
-<   server-timing: total;dur=0.6, db;dur=0.0;desc="0 statements"
+<   server-timing: total;dur=0.7, db;dur=0.0;desc="0 statements"
 <   x-content-type-options: nosniff
 <   x-weft-team: team_gh_li-pay
   {"code":"conflict","message":"one is taken in this team: pick another name"}
@@ -236,7 +236,7 @@ $   (WEFT_API_URL=http://127.0.0.1:4790)
 < 201
 <   cache-control: no-store
 <   content-type: application/json
-<   server-timing: total;dur=0.6, db;dur=0.0;desc="0 statements"
+<   server-timing: total;dur=0.7, db;dur=0.0;desc="0 statements"
 <   x-content-type-options: nosniff
 <   x-weft-team: team_gh_li-pay
   {
@@ -265,7 +265,7 @@ $   (WEFT_API_URL=http://127.0.0.1:4790)
 < 429
 <   cache-control: no-store
 <   content-type: application/json
-<   server-timing: total;dur=0.6, db;dur=0.0;desc="0 statements"
+<   server-timing: total;dur=0.5, db;dur=0.0;desc="0 statements"
 <   x-content-type-options: nosniff
 <   x-weft-team: team_gh_li-pay
   {
@@ -282,7 +282,7 @@ $   (WEFT_API_URL=http://127.0.0.1:4790)
 < 201
 <   cache-control: no-store
 <   content-type: application/json
-<   server-timing: total;dur=0.7, db;dur=0.0;desc="0 statements"
+<   server-timing: total;dur=3.7, db;dur=0.0;desc="0 statements"
 <   x-content-type-options: nosniff
 <   x-weft-team: team_gh_li-pay
   {
@@ -302,7 +302,7 @@ $   (WEFT_API_URL=http://127.0.0.1:4790)
 < 429
 <   cache-control: no-store
 <   content-type: application/json
-<   server-timing: total;dur=0.3, db;dur=0.0;desc="0 statements"
+<   server-timing: total;dur=0.8, db;dur=0.0;desc="0 statements"
 <   x-content-type-options: nosniff
 <   x-weft-team: team_gh_li-pay
   {
@@ -340,7 +340,7 @@ $   (WEFT_API_URL=http://127.0.0.1:4790)
 < 200
 <   cache-control: no-store
 <   content-type: application/json
-<   server-timing: total;dur=14.2, db;dur=0.0;desc="0 statements"
+<   server-timing: total;dur=30.0, db;dur=0.0;desc="0 statements"
 <   x-content-type-options: nosniff
 <   x-weft-team: team_gh_li-pay
   {"url":"http://127.0.0.1:<port>/c/pay/cs_test_<n>"}
@@ -355,7 +355,7 @@ $   (WEFT_API_URL=http://127.0.0.1:4790)
 < 200
 <   cache-control: no-store
 <   content-type: application/json
-<   server-timing: total;dur=12.9, db;dur=0.0;desc="0 statements"
+<   server-timing: total;dur=9.4, db;dur=0.0;desc="0 statements"
 <   x-content-type-options: nosniff
 <   x-weft-team: team_gh_li-pay
   {
@@ -378,7 +378,7 @@ $   (WEFT_API_URL=http://127.0.0.1:4790)
 < 200
 <   cache-control: no-store
 <   content-type: application/json
-<   server-timing: total;dur=28.2, db;dur=0.0;desc="0 statements"
+<   server-timing: total;dur=5.6, db;dur=0.0;desc="0 statements"
 <   x-content-type-options: nosniff
 <   x-weft-team: team_gh_li-pay
   {"url":"http://127.0.0.1:<port>/p/session/bps_test_<n>"}
@@ -398,7 +398,7 @@ $   (WEFT_API_URL=http://127.0.0.1:4790)
 < 200
 <   cache-control: no-store
 <   content-type: application/json
-<   server-timing: total;dur=3.8, db;dur=0.0;desc="0 statements"
+<   server-timing: total;dur=38.7, db;dur=0.0;desc="0 statements"
 <   x-content-type-options: nosniff
 <   x-weft-team: team_gh_li-pay
   {
@@ -422,7 +422,7 @@ $   (WEFT_API_URL=http://127.0.0.1:4790)
 < 200
 <   cache-control: no-store
 <   content-type: application/json
-<   server-timing: total;dur=0.3, db;dur=0.0;desc="0 statements"
+<   server-timing: total;dur=0.4, db;dur=0.0;desc="0 statements"
 <   x-content-type-options: nosniff
 <   x-weft-team: team_gh_li-pay
   {
@@ -445,7 +445,7 @@ $   (WEFT_API_URL=http://127.0.0.1:4790)
 < 402
 <   cache-control: no-store
 <   content-type: application/json
-<   server-timing: total;dur=0.4, db;dur=0.0;desc="0 statements"
+<   server-timing: total;dur=0.5, db;dur=0.0;desc="0 statements"
 <   x-content-type-options: nosniff
 <   x-weft-team: team_gh_li-pay
   {
@@ -458,7 +458,7 @@ $   (WEFT_API_URL=http://127.0.0.1:4790)
 < 200
 <   cache-control: no-store
 <   content-type: application/json
-<   server-timing: total;dur=0.2, db;dur=0.0;desc="0 statements"
+<   server-timing: total;dur=0.5, db;dur=0.0;desc="0 statements"
 <   x-content-type-options: nosniff
 <   x-weft-team: team_gh_li-pay
   {

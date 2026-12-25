@@ -1,7 +1,7 @@
 # A server drained, with production on a promoted preview
 
 == production runs what a preview was, both on a team's one server, and another server joins
-$ weft --json servers connect 127.0.0.23 --user deploy --port 2222
+$ weft --json servers connect 127.0.0.23 --user deploy --port 2222 --keep-key
 $   (as dr-gus)
   {
    "id": "srv_<id>",
@@ -124,7 +124,7 @@ $   (as dr-gus)
     url   https://dr-app-<scope>.weft.localhost
     dr-app serves what it served until that is ready: `weft deployments list dr-app` says when
   = 0
-$ weft --json servers connect 127.0.0.24 --user deploy --port 2222
+$ weft --json servers connect 127.0.0.24 --user deploy --port 2222 --keep-key
 $   (as dr-gus)
   {
    "id": "srv_<id>",
@@ -157,7 +157,7 @@ production and previews are handed over; both of its servers answer
 -> ok       the first is drained, its previews first: each app is handed over, and every visitor of production's is answered
 
 == production leaves by itself, as the autoscaler moves an app off a busy server, and its previews stay
-$ weft --json servers connect 127.0.0.25 --user deploy --port 2222
+$ weft --json servers connect 127.0.0.25 --user deploy --port 2222 --keep-key
 $   (as dr-hal)
   {
    "id": "srv_<id>",
@@ -280,7 +280,7 @@ $   (as dr-hal)
     url   https://dr-bap-<scope>.weft.localhost
     dr-bap serves what it served until that is ready: `weft deployments list dr-bap` says when
   = 0
-$ weft --json servers connect 127.0.0.26 --user deploy --port 2222
+$ weft --json servers connect 127.0.0.26 --user deploy --port 2222 --keep-key
 $   (as dr-hal)
   {
    "id": "srv_<id>",
@@ -306,7 +306,7 @@ production is handed over, and its previews run on where they were
 -> ok       production leaves by itself, as the autoscaler moves an app off a busy server, and its previews stay
 
 == a server whose previews no other takes is not drained in part: it says why, and production answers all along
-$ weft --json servers connect 127.0.0.44 --user deploy --port 2222
+$ weft --json servers connect 127.0.0.44 --user deploy --port 2222 --keep-key
 $   (as dr-ivy)
   {
    "id": "srv_<id>",
@@ -429,7 +429,7 @@ $   (as dr-ivy)
     url   https://dr-cap-<scope>.weft.localhost
     dr-cap serves what it served until that is ready: `weft deployments list dr-cap` says when
   = 0
-$ weft --json servers connect 127.0.0.45 --user deploy --port 2222
+$ weft --json servers connect 127.0.0.45 --user deploy --port 2222 --keep-key
 $   (as dr-ivy)
   {
    "id": "srv_<id>",
