@@ -97,9 +97,10 @@ down gets paid for again.
 - Every feature is tested by hand, end to end, before it is called done: the real binaries (control plane,
   agent, router, CLI, MCP) wired together as a user or agent meets them, through the whole flow the feature is
   part of, not only the piece that changed. Say in the commit message what was run and what it showed. The
-  core flows and how to run them are `docs/e2e.md`; a change to one of them runs that flow again and updates
-  its "Last run" line. A change to what exists walks the same flows on `main` and on the change and compares the
-  two, so that nobody loses something the app did for them: `tools/walk.sh changed` walks those a machine can.
+  core flows are listed in `docs/e2e.md`, each a file in `docs/e2e/` that says how to run it; a change to one of them
+  runs that flow again and replaces the "Last run" in its file. A change to what exists walks the same flows on `main`
+  and on the change and compares the two, so that nobody loses something the app did for them: `tools/walk.sh changed`
+  walks those a machine can.
   A new feature is walked in full before it goes out, and a merge to `main` is already out on the hosted version: it
   deploys. (Said 2, 21 and 22 December 2026.)
 - A change to the pipeline (CI, deploy, release, the gates) leaves it as fast as it was, or far faster; never slower

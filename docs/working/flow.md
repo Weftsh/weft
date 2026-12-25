@@ -34,8 +34,8 @@ in this order, every time. None is optional because a change feels small or urge
 7. **Test it end to end by hand**, the way a user or an agent would meet it: the real binaries wired together
    (control plane, agent, router, CLI), through the whole flow, reading every answer. Screens get looked at, at
    desktop and phone widths, before they are called done. For what a program uses (an agent on the MCP server,
-   a script on the API), drive the real program once. The core flows are scripted in `docs/e2e.md`: run the
-   ones a change touches, and record the run there.
+   a script on the API), drive the real program once. Each core flow is scripted in a file of
+   its own, listed in `docs/e2e.md`: run the ones a change touches, and record each run in its flow's file.
 8. **Commit one change**, with a message that says why. In the same commit, fix any doc the change makes untrue:
    `CLAUDE.md` (its map is generated), `docs/working/`, `README.md`, `specs/README.md`, `docs/`. A change to what a user can do (a
    scenario in `specs/features`, an operation in the contract's catalog) says it in a commit message, in the user's words,

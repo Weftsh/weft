@@ -53,14 +53,15 @@ fn refuses_every_way_to_write_it() {
     ] {
         assert_eq!(refused("tools/a.sh", line), 1, "{line}");
     }
-    assert_eq!(refused("docs/e2e.md", "## 74. Stop the agent (`pkill -f weft-agent`), set"), 1);
+    assert_eq!(refused("docs/e2e/74-edge-mode.md", "# 74. Stop the agent (`pkill -f weft-agent`), set"), 1);
     let step = "jobs:\n  a:\n    steps:\n      - run: pkill -f weft-agent\n      - run: |\n          pkill -f server.py\n";
     assert_eq!(refused(".github/workflows/heavy.yml", step), 2);
 }
 
 #[test]
 fn reads_scripts_workflows_and_the_flows() {
-    for file in ["tools/e2e/down.sh", "install/install.sh", ".github/workflows/ci.yml", "docs/e2e.md"] {
+    let flows = ["docs/e2e.md", "docs/e2e/74-edge-mode.md"];
+    for file in ["tools/e2e/down.sh", "install/install.sh", ".github/workflows/ci.yml"].iter().chain(&flows) {
         assert!(scanned(file), "{file}");
     }
     assert!(!scanned("docs/working/known-fixes.md"));
