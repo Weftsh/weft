@@ -17,6 +17,7 @@ use weft_domain::{
 };
 use weft_testkit::TempDir;
 
+use crate::comes_to::{DONE_WITHIN, comes_to};
 use crate::{RouterState, router};
 
 pub(super) const TOKEN: &str = "a-bypass-token-of-at-least-32-characters";
@@ -160,13 +161,9 @@ impl Sent {
 
 /// Waits until the host has rendered `n` times.
 async fn rendered(host: &Host, n: usize) {
-    for _ in 0..500 {
-        if host.renders.load(Ordering::SeqCst) >= n && host.asked.lock().unwrap().len() >= n {
-            return;
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
-    panic!("the host rendered {} times, not {n}", host.renders.load(Ordering::SeqCst));
+    let counts = async || (host.renders.load(Ordering::SeqCst), host.asked.lock().unwrap().len());
+    let place = format!("the count of renders begun and done, for {n} of each,");
+    comes_to(DONE_WITHIN, &place, counts, |(begun, done)| *begun >= n && *done >= n).await;
 }
 
 pub(super) fn expiring(seconds: u64) -> Prerender {
@@ -189,13 +186,9 @@ async fn keeps_an_answer_and_renders_it_again_behind_it_once_it_expires() {
     clock.advance(Duration::from_secs(31));
     assert_eq!(send(&state, "GET", "/blog", &[]).await.said(), ("STALE", "render 1 of blog"));
     rendered(&host, 2).await;
-    for _ in 0..50 {
-        if send(&state, "GET", "/blog", &[]).await.said() == ("HIT", "render 2 of blog") {
-            return;
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
-    panic!("the render behind the stale answer was not kept");
+    let look = async || send(&state, "GET", "/blog", &[]).await;
+    let kept = |sent: &Sent| sent.said() == ("HIT", "render 2 of blog");
+    comes_to(DONE_WITHIN, "the page rendered behind the stale answer", look, kept).await;
 }
 
 #[tokio::test]
@@ -297,16 +290,10 @@ async fn a_member_that_expired_marks_its_group_stale_and_the_group_settles() {
     clock.advance(Duration::from_secs(61));
     assert_eq!(send(&state, "GET", "/blog", &[]).await.cache.as_deref(), Some("STALE"));
     rendered(&host, 3).await;
-    let mut marked = None;
-    for _ in 0..50 {
-        let sent = send(&state, "GET", "/data", &[]).await;
-        if sent.cache.as_deref() == Some("STALE") {
-            marked = Some(sent);
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
-    assert_eq!(marked.expect("data marked stale").body, "render 2 of data");
+    let look = async || send(&state, "GET", "/data", &[]).await;
+    let stale = |sent: &Sent| sent.cache.as_deref() == Some("STALE");
+    let marked = comes_to(DONE_WITHIN, "data, which the render of blog marks stale,", look, stale).await;
+    assert_eq!(marked.body, "render 2 of data");
     rendered(&host, 4).await;
     tokio::time::sleep(Duration::from_millis(50)).await;
     assert_eq!(

@@ -104,6 +104,7 @@ async fn lets_go_of_a_body_that_stops_or_drips() {
 async fn takes_the_whole_of_a_slow_body_that_keeps_coming() {
     let (mut caller, _stop, _serving) = connected();
     ask(&mut caller, "POST /read HTTP/1.1\r\nHost: weft.test\r\nContent-Length: 300000\r\n\r\n").await;
+    // ast-grep-ignore: test-wait-counted-in-looks -- the body's pieces, on a paused clock: it waits for nothing.
     for _ in 0..30 {
         tokio::time::sleep(Duration::from_secs(1)).await;
         caller.write_all(&[b'a'; 10_000]).await.unwrap();

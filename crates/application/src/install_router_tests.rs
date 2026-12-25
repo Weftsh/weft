@@ -1,10 +1,7 @@
-use std::io::ErrorKind;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::thread;
-use std::time::Duration;
 
 use weft_domain::ServerId;
 use weft_testkit::TempDir;
@@ -44,29 +41,16 @@ impl Router {
         // the running process keeps its inode; rename installs the new program beside it.
         let n = ROUTER_STAGING.fetch_add(1, Ordering::Relaxed);
         let staging = folder.join(format!("weft-router.staging.{n}"));
-        std::fs::copy("/bin/bash", &staging).unwrap();
+        // By `cp`, never by this process: a child another test starts holds what is open here from its fork to its exec,
+        // and no program that is open for writing can be started.
+        let copied = Command::new("cp").arg("/bin/bash").arg(&staging).status().unwrap();
+        assert!(copied.success(), "cp /bin/bash {}: {copied}", staging.display());
         let _ = std::fs::remove_file(&program);
         std::fs::rename(&staging, &program).unwrap();
-        // Waits on its input, which stays open until the router is dropped. Under parallel load this
-        // filesystem sometimes returns ETXTBSY on the first exec of a freshly written program; retry.
-        let child = spawn_router(&program);
-        Self(child)
+        // Waits on its input, which stays open until the router is dropped.
+        let started = Command::new(&program).args(["-c", "read -r _"]).stdin(Stdio::piped()).spawn();
+        Self(started.unwrap_or_else(|err| panic!("spawn {}: {err}", program.display())))
     }
-}
-
-fn spawn_router(program: &Path) -> Child {
-    let mut last = None;
-    for _ in 0..50 {
-        match Command::new(program).args(["-c", "read -r _"]).stdin(Stdio::piped()).spawn() {
-            Ok(child) => return child,
-            Err(err) if err.kind() == ErrorKind::ExecutableFileBusy => {
-                last = Some(err);
-                thread::sleep(Duration::from_millis(10));
-            }
-            Err(err) => panic!("spawn {}: {err}", program.display()),
-        }
-    }
-    panic!("spawn {}: still busy after retries: {}", program.display(), last.unwrap());
 }
 
 impl Drop for Router {

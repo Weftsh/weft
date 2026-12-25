@@ -125,6 +125,7 @@ fn kill(dir: &Path) {
 
 /// Removes the cgroup `dir` and those inside it, waiting a second at most for what was stopped in them to go.
 fn remove(dir: &Path) {
+    // ast-grep-ignore: test-wait-counted-in-looks -- no test: a second at most, then it is left behind.
     for _ in 0..100 {
         for inside in std::fs::read_dir(dir).into_iter().flatten().flatten() {
             if inside.file_type().is_ok_and(|kind| kind.is_dir()) {

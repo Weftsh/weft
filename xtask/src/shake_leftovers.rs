@@ -15,6 +15,7 @@ pub(super) const MARK: &str = "TMPDIR";
 pub(super) fn end(dir: &Path) -> Result {
     let mut left = running(dir);
     // More than once: one may have started another meanwhile.
+    // ast-grep-ignore: test-wait-counted-in-looks -- no test: how often it kills what is left.
     for _ in 0..100 {
         if left.is_empty() {
             return Ok(());
