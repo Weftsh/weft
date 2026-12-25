@@ -53,6 +53,11 @@ impl FakeStripe {
         lock(&self.0).unlisted = error;
     }
 
+    /// Reading `customer`'s invoices never answers from now on.
+    pub fn never_answers_about(&self, customer: &str) {
+        lock(&self.0).silent.insert(customer.to_owned());
+    }
+
     /// `customer` paid an invoice of `cents` at `paid_at`, for `subscription` or for none: its id. No event is sent.
     pub fn paid_invoice(
         &self,

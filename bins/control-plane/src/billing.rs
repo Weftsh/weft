@@ -19,8 +19,9 @@ use crate::autoscaler::EVERY;
 use crate::state::{AppState, Stores};
 use crate::stripe_endpoint::ListEndpoints;
 
-/// The events the webhook acts on, so what the operator's endpoint at Stripe must send. One that is not sent is never
-/// missed by anything else: `cargo xtask check` holds docs/self-hosting.md and tools/stripe-test.sh to this list.
+/// The events the webhook acts on, so what the operator's endpoint at Stripe must send. What one that is not sent would
+/// have told is found later, by the passes that read plans again (`run`) and ask who of the referred has paid
+/// (`crate::referral_pass`). `cargo xtask check` holds docs/self-hosting.md and tools/stripe-test.sh to this list.
 pub const STRIPE_EVENTS: [&str; 5] = [
     "checkout.session.completed",
     "customer.subscription.created",
