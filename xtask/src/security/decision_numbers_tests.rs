@@ -5,7 +5,15 @@ const MACS: (&str, &str) = ("docs/decisions/0216-linux-release-before-macos-cli.
 
 fn said(files: &[(&str, &str)]) -> Vec<String> {
     let texts: Vec<_> = files.iter().map(|(file, text)| ((*file).to_owned(), (*text).to_owned())).collect();
-    problems(&texts)
+    problems(&texts, COUNTED)
+}
+
+/// What is said of decisions with these names, each headed by its own number, when `counted` was the last in a row.
+fn said_of(names: &[&str], counted: u32) -> Vec<String> {
+    let text = |name: &&str| {
+        (format!("{FOLDER}{name}"), format!("# {}: A title\n", name.get(..4).unwrap_or_default()))
+    };
+    problems(&names.iter().map(text).collect::<Vec<_>>(), counted)
 }
 
 #[test]
@@ -15,7 +23,35 @@ fn refuses_a_number_two_decisions_took() {
     let found = said(&[WALL, MACS, told]);
     let [problem] = found.as_slice() else { panic!("{found:?}") };
     assert!(problem.contains("0216 is 0216-linux-release-before-macos-cli.md's already"), "{problem}");
+    assert!(problem.contains(RULE), "{problem}");
     assert!(said(&[WALL, MACS]).is_empty());
+}
+
+#[test]
+fn refuses_the_next_number_in_the_row_before_two_have_it() {
+    // As #579 and #581 had them on 23 December 2026, open at once, when main's last was 0249.
+    for name in [
+        "0250-weft-gives-up-its-ssh-key-once-the-agent-has-called.md",
+        "0250-what-a-log-line-may-carry-out.md",
+    ] {
+        let found = said_of(&["0249-what-a-factory-run-used.md", name], 249);
+        let [problem] = found.as_slice() else { panic!("{name}: {found:?}") };
+        assert!(problem.contains(name) && problem.contains(RULE), "{problem}");
+    }
+    assert_eq!(said_of(&["0399-the-last-refused.md"], 249).len(), 1);
+}
+
+#[test]
+fn takes_the_numbers_of_issues_and_pull_requests_and_those_counted_before() {
+    let by_issue = [
+        "0249-what-a-factory-run-used.md",
+        "0400-the-first-taken.md",
+        "0456-weft-gives-up-its-ssh-key.md",
+        "0576-a-pull-request-without-an-issue.md",
+        "0581-what-a-log-line-may-carry-out.md",
+        "1028-a-number-of-four-digits.md",
+    ];
+    assert_eq!(said_of(&by_issue, 249), Vec::<String>::new());
 }
 
 #[test]

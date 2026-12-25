@@ -8,7 +8,6 @@ E=${WEFT_E2E:-/tmp/weft-e2e}
 PG=/tmp/weft-e2e-pg
 PGBIN=${WEFT_POSTGRES_BIN:-$(ls -d /usr/lib/postgresql/*/bin 2> /dev/null | sort -V | tail -1)}
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
-BIN=$ROOT/target/${WEFT_E2E_PROFILE:-debug}
 # shellcheck source=tools/lib/e2e-stop.sh
 . "$ROOT/tools/lib/e2e-stop.sh"
 weft_e2e_stop_programs; weft_e2e_stop_stand_ins
