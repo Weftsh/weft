@@ -1,6 +1,10 @@
-//! Which teams the moves loop takes a turn for.
+//! Which teams the moves loop takes a turn for, and the figures it settles for every team.
 
-use weft_domain::{EnvTarget, MoveCause, MoveId, MovePhase, ProjectId, ServerId, ServerLabel, SpreadPhase};
+use weft_domain::{
+    AgentReport, BuildEnd, EnvTarget, MemoryFigure, MemoryFigures, MoveCause, MoveId, MovePhase, Placement,
+    ProjectId, ServerId, ServerLabel, SpreadPhase, Wants,
+};
+use weft_ports::{FigureStore, ProjectStore};
 
 use super::*;
 
@@ -89,4 +93,40 @@ fn a_control_planes_first_minute_leads_no_move_for_a_silence() {
     assert_eq!(after(Duration::ZERO), LedBy::Certificates);
     assert_eq!(after(failover::FAILOVER_GRACE - Duration::from_millis(1)), LedBy::Certificates);
     assert_eq!(after(failover::FAILOVER_GRACE), LedBy::Anything);
+}
+
+/// `AppMemoryMC.must-fail-once.cfg`: nothing looks at a deploy again after its report, so the loop does, for every team.
+#[tokio::test]
+async fn sets_less_aside_in_a_team_with_no_move_no_drain_and_no_spread_and_its_held_claims_look_again() {
+    let state = crate::http::tests::state();
+    let shop = crate::fixtures::project("shop");
+    let (id, server, now) = (shop.id.clone(), ServerId::parse("srv_1").unwrap(), state.clock.now());
+    state.projects.create(shop.clone()).await.unwrap();
+    let report = AgentReport { takes_memory: true, ..AgentReport::new("0.1.0", Some(4096)) };
+    state.servers.seen(&server, &shop.team, &report, now).await.unwrap();
+    let environment = EnvTarget::Production;
+    let app = Placement {
+        project: id.clone(),
+        environment,
+        server: server.clone(),
+        memory_mb: 512,
+        placed_at: now,
+    };
+    state.servers.place(app).await.unwrap().unwrap();
+    let deploy = state.deployments().start(&shop, "main", None).await.unwrap();
+    let figures = MemoryFigures { production: MemoryFigure::parse("128").unwrap(), ..Default::default() };
+    let (project, made_at) = (id.clone(), deploy.created_at);
+    let wants = Wants { project, environment, server, deploy: deploy.id.clone(), made_at, figures };
+    let aside = async || state.servers.placements().await.unwrap().remove(0).memory_mb;
+
+    let changes = state.changes.subscribe_all();
+    assert_eq!(step_every_team(&state).await, [], "nobody has the say");
+    state.servers.hand_memory(&wants).await.unwrap().unwrap();
+    assert_eq!((step_every_team(&state).await, aside().await), (vec![], 512), "it is not live yet");
+    assert!(!changes.has_changed().unwrap());
+    // Without the step a report takes, as when a move held room or the store failed just then.
+    state.deployments().finish(&id, &deploy.id, BuildEnd::Ready, vec![], None, None).await.unwrap();
+    assert_eq!((step_every_team(&state).await, aside().await), (vec![(shop.team, Ok(true))], 128));
+    assert!(changes.has_changed().unwrap(), "its servers hear the new figure");
+    assert_eq!(step_every_team(&state).await, [], "once");
 }

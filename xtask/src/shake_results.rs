@@ -6,7 +6,7 @@ use std::time::Duration;
 use serde_json::Value;
 
 use super::in_scenarios::{self, THE_RUN};
-use super::{RUNS, Test, function};
+use super::{RUNS, Test, function, plural};
 use crate::metadata::field;
 
 /// Fewer runs than this say little: #473's test failed in every second one.
@@ -19,12 +19,13 @@ const WORDS: usize = 40;
 pub(super) enum Of {
     Tests,
     Scenarios,
+    /// Scenarios that need a browser, `--dashboard`.
+    Dashboard,
 }
 
 impl Of {
     pub(super) fn count(self, of: usize) -> String {
-        let one = if self == Self::Tests { "test" } else { "scenario" };
-        format!("{of} {one}{}", if of == 1 { "" } else { "s" })
+        plural(of, if self == Self::Tests { "test" } else { "scenario" })
     }
 
     /// The arguments that run `failed` again: a run that failed by itself, with all it was of.
@@ -35,6 +36,18 @@ impl Of {
                 listed.iter().map(|(place, _)| format!(" --scenario {place}")).collect()
             }
             Self::Scenarios => format!(" --scenario {}", failed.0),
+            Self::Dashboard => format!(" --dashboard --scenario {}", failed.0),
+        }
+    }
+
+    const fn advice(self) -> &'static str {
+        match self {
+            Self::Dashboard => {
+                "Wait for what the page itself says, not for a time, and look for what is there once alone."
+            }
+            _ => {
+                "Wait for what the code itself says, not for a time, or hold the clock in the test (`ManualClock`)."
+            }
         }
     }
 }
@@ -55,65 +68,28 @@ pub(super) struct Ran {
     pub(super) runs: usize,
     pub(super) failed: usize,
     /// What the first failure said.
-    words: String,
+    pub(super) words: String,
+}
+
+/// How often each came to its end, and how all of them did together.
+pub(super) struct Runs<'a> {
+    pub(super) of: Of,
+    pub(super) ran: BTreeMap<Test, Ran>,
+    /// What ran them.
+    pub(super) runner: &'static str,
+    /// What that said last, for when there is no answer.
+    pub(super) log: &'a str,
+    /// After how long it was stopped here, if it was.
+    pub(super) stopped: Option<Duration>,
+    pub(super) success: bool,
 }
 
 impl Ended {
     /// What to tell of the tests that were to run, and whether that is a pass.
     pub(super) fn judge(&self, listed: &BTreeSet<Test>) -> (String, bool) {
-        let ran = self.ran(listed);
-        let runs = |test: &Test| ran.get(test).map_or(0, |ran| ran.runs);
-        let (fewest, most) =
-            (listed.iter().map(runs).min().unwrap_or(0), listed.iter().map(runs).max().unwrap_or(0));
-        let failed: Vec<(&Test, &Ran)> = ran.iter().filter(|(_, ran)| ran.failed > 0).collect();
-        // Never a pass for want of results: only the limit may leave a test with fewer runs than it was to have.
-        if failed.is_empty() && self.stopped.is_none() && (!self.success || fewest < RUNS) {
-            let end = end(&self.log);
-            return (
-                format!("{end}\nnextest ended with no answer for every test: its last lines are above"),
-                false,
-            );
-        }
-        let often = if fewest == most { format!("{most}") } else { format!("{fewest} to {most}") };
-        let mut said = format!(
-            "{} ran, {often} times each",
-            self.of.count(listed.iter().filter(|t| runs(t) > 0).count())
-        );
-        if let Some(spent) = self.stopped {
-            said += &format!("; stopped at {} seconds", tenths(spent));
-        }
-        if most > 0 && fewest < ENOUGH {
-            let alone = if self.of == Of::Tests { "--test" } else { "--scenario" };
-            said += &format!(
-                "\nfewer than {ENOUGH} runs say little: run the ones that matter alone, with {alone}"
-            );
-        }
-        for (package, name) in listed.iter().filter(|test| runs(test) == 0) {
-            said += &format!("\nnever got to its end: {package} {name}");
-        }
-        if most == 0 && failed.is_empty() {
-            said += "\nno run came to its end, so none of them was tried: take a part of them by itself, in a change of \
-                     its own, or make the slowest quicker";
-            return (said, false);
-        }
-        if failed.is_empty() {
-            return (said + "\nnone failed", true);
-        }
-        for ((package, name), ran) in &failed {
-            let what = if name == THE_RUN {
-                "no scenario failed, but at its end the run itself".to_owned()
-            } else {
-                format!("{package} {name}")
-            };
-            said += &format!("\n\n{what} failed in {} of its {} runs", ran.failed, ran.runs);
-            said += &format!(". The first time it said:\n{}", ran.words);
-        }
-        said += "\n\nWait for what the code itself says, not for a time, or hold the clock in the test (`ManualClock`).";
-        said += " A wider limit is not a fix. To run one again:";
-        for (test, _) in &failed {
-            said += &format!("\n  cargo xtask shake{}", self.of.again(test, listed));
-        }
-        (said, false)
+        let (of, ran, log) = (self.of, self.ran(listed), &self.log);
+        let (stopped, success) = (self.stopped, self.success);
+        Runs { of, ran, runner: "nextest", log, stopped, success }.judge(listed)
     }
 
     pub(super) fn ran(&self, listed: &BTreeSet<Test>) -> BTreeMap<Test, Ran> {
@@ -132,7 +108,7 @@ impl Ended {
             }
             let outcomes = match self.of {
                 Of::Tests => vec![(test, failed.then(|| end(&words(&event))))],
-                Of::Scenarios => in_scenarios::outcomes(&event, failed, listed),
+                _ => in_scenarios::outcomes(&event, failed, listed),
             };
             for (test, why) in outcomes {
                 let ran = ran.entry(test).or_default();
@@ -164,6 +140,69 @@ impl Ended {
                 Some((run, (package_of(words.next()?), name)))
             })
             .collect()
+    }
+}
+
+impl Runs<'_> {
+    /// What to tell of those that were to run, and whether that is a pass.
+    pub(super) fn judge(&self, listed: &BTreeSet<Test>) -> (String, bool) {
+        let ran = &self.ran;
+        let runs = |test: &Test| ran.get(test).map_or(0, |ran| ran.runs);
+        let (fewest, most) =
+            (listed.iter().map(runs).min().unwrap_or(0), listed.iter().map(runs).max().unwrap_or(0));
+        let failed: Vec<(&Test, &Ran)> = ran.iter().filter(|(_, ran)| ran.failed > 0).collect();
+        // Never a pass for want of results: only the limit may leave a test with fewer runs than it was to have.
+        if failed.is_empty() && self.stopped.is_none() && (!self.success || fewest < RUNS) {
+            let (end, runner) = (end(self.log), self.runner);
+            return (
+                format!("{end}\n{runner} ended with no answer for every test: its last lines are above"),
+                false,
+            );
+        }
+        let often = if fewest == most { format!("{most}") } else { format!("{fewest} to {most}") };
+        let mut said = format!(
+            "{} ran, {often} times each",
+            self.of.count(listed.iter().filter(|t| runs(t) > 0).count())
+        );
+        if let Some(spent) = self.stopped {
+            said += &format!("; stopped at {} seconds", tenths(spent));
+        }
+        if most > 0 && fewest < ENOUGH {
+            let alone = match self.of {
+                Of::Tests => "--test",
+                Of::Scenarios => "--scenario",
+                Of::Dashboard => "--dashboard --scenario",
+            };
+            said += &format!(
+                "\nfewer than {ENOUGH} runs say little: run the ones that matter alone, with {alone}"
+            );
+        }
+        for (package, name) in listed.iter().filter(|test| runs(test) == 0) {
+            said += &format!("\nnever got to its end: {package} {name}");
+        }
+        if most == 0 && failed.is_empty() {
+            said += "\nno run came to its end, so none of them was tried: take a part of them by itself, in a change of \
+                     its own, or make the slowest quicker";
+            return (said, false);
+        }
+        if failed.is_empty() {
+            return (said + "\nnone failed", true);
+        }
+        for ((package, name), ran) in &failed {
+            let what = if name == THE_RUN {
+                "no scenario failed, but at its end the run itself".to_owned()
+            } else {
+                format!("{package} {name}")
+            };
+            said += &format!("\n\n{what} failed in {} of its {} runs", ran.failed, ran.runs);
+            said += &format!(". The first time it said:\n{}", ran.words);
+        }
+        said += &format!("\n\n{}", self.of.advice());
+        said += " A wider limit is not a fix. To run one again:";
+        for (test, _) in &failed {
+            said += &format!("\n  cargo xtask shake{}", self.of.again(test, listed));
+        }
+        (said, false)
     }
 }
 

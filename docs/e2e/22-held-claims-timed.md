@@ -27,14 +27,8 @@ tag is a `304` of no body (decision 0044): 5,057 bytes went as 122, and the gzip
 the dashboard's first visit and two after it: 157 KB, 336 ms to the load event (1.2 s on the slow link), then about
 1 KB each, a `304`; with the build's compressed copies removed it was 573 KB and 714 ms (3.3 s).
 `node web/dashboard/scripts/flow-timing.mjs` (same `slow`) signs in through the GitHub stand-in and times what a
-member waits for, each step to its data on screen: the projects page 200–210 ms, a project opened from the list
-120–140 ms (320–520 ms before pages were opened without loading the page again), its variables tab 95–100 ms (580–630),
-back to the projects 48 ms (240); on the slow link 390, 230, 180–210 and 48 ms. Last run 3 December 2026.
-With `WEFT_E2E_DATABASE_DELAY_MS=70 tools/e2e/up.sh` the control plane's database is 70 ms a trip away, as
-production's is, and the same script shows what its visitors wait for: the projects page 1.1–1.2 s, a project 2.3–2.4 s,
-the servers page 2.4–2.5 s, opened, reloaded or in a new tab (180–250 ms with the database beside it).
-`node web/dashboard/scripts/api-timing.mjs` times each call those pages make: `/v1/servers` 2.4–2.6 s, `/v1/me` 290 ms,
-`/healthz` 1–3 ms. Last run 24 December 2026, on release builds.
+member waits for, each step to its data on screen, and `api-timing.mjs` beside it each call those pages make: flow 210
+runs both with the database as far away as production's.
 
 ## Last run
 

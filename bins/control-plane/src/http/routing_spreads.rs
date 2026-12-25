@@ -13,14 +13,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use weft_contracts::{HostRoute, RouteEnvironment, RouteMove, RouteServer};
 use weft_domain::{
     Awake, EnvTarget, Move, Placement, ProjectId, ServerApps, ServerId, ServerRecord, Spread, SpreadPhase,
-    Standing, TeamId, Timestamp, failover,
+    Standing, Timestamp, failover,
 };
-use weft_ports::{AppStateStore, Clock, SpreadStore};
 
-use super::agent::unavailable;
-use super::app_states::FRESH_MS;
-use super::failure::Failure;
-use crate::state::{AppState, Stores};
+use super::routing_read::TeamReading;
 
 /// The asking server's part in each of its team's productions that spread.
 #[derive(Debug, Default)]
@@ -32,37 +28,13 @@ pub(super) struct SpreadParts {
     servers: BTreeMap<ProjectId, Vec<RouteServer>>,
 }
 
-/// The spreads of `team`'s projects that `open` names. A private project never spreads (decision 0167): were a spread
-/// of one left over, it would run nowhere but its home.
-pub(super) async fn team_spreads<S: Stores>(
-    state: &AppState<S>,
-    team: &TeamId,
-    open: &[ProjectId],
-) -> Result<Vec<Spread>, Failure> {
-    let mut spreads = state.servers.spreads_of(open).await.map_err(unavailable)?;
-    spreads.retain(|spread| &spread.team == team);
-    Ok(spreads)
-}
-
 impl SpreadParts {
-    /// What `asking` does in each of `team`'s `spreads` (`team_spreads`) that it runs, with `placements` their homes,
-    /// `moving` the team's moves, read after both, and `records` its servers. Nothing for a table no server asks for.
-    pub(super) async fn of<S: Stores>(
-        state: &AppState<S>,
-        team: &TeamId,
-        asking: Option<&ServerId>,
-        records: &[ServerRecord],
-        (placements, spreads, moving): (&[Placement], &[Spread], &[Move]),
-    ) -> Result<Self, Failure> {
-        let Some(asking) = asking else { return Ok(Self::default()) };
-        let homes = touched(asking, placements, spreads, moving);
-        if homes.is_empty() {
-            return Ok(Self::default());
-        }
-        let now = state.clock.now();
-        let since = Timestamp::from_millis(now.as_millis().saturating_sub(FRESH_MS));
-        let words = state.app_states.read(team, since).await?;
-        Ok(parted(asking, &homes, (spreads, moving), records, &words, now))
+    /// What `asking` does at `now` in each spread of the team that was `read` that it runs. Nothing for a table no server
+    /// asks for.
+    pub(super) fn of(read: &TeamReading, asking: Option<&ServerId>, now: Timestamp) -> Self {
+        let Some(asking) = asking else { return Self::default() };
+        let homes = touched(asking, &read.placements, &read.spreads, &read.moving);
+        parted(asking, &homes, (&read.spreads, &read.moving), &read.servers, &read.words, now)
     }
 
     /// Whether the asking server runs `project`'s `environment` as a spread.

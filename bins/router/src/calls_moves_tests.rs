@@ -1,6 +1,7 @@
 //! Calls to an app that moves between the team's servers (decisions 0071 and 0167; `specs/tla/CallMoves.tla`): two real
 //! routers, each with its own routing table and its own key, the tables changed as the agents change them.
 
+use std::net::IpAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -15,12 +16,12 @@ use crate::crossing::tests::{API, HERE, THERE, WEB, called, calls, key, serve_th
 use crate::hop::HopKey;
 use crate::{Forwarder, RouterState};
 
-const MOVING: &str = "api is moving between the team's servers. Try again in a moment.";
-const CROSSED: &str = "api does not run on this server, and a call crosses between servers once.";
+pub(super) const MOVING: &str = "api is moving between the team's servers. Try again in a moment.";
+pub(super) const CROSSED: &str = "api does not run on this server, and a call crosses between servers once.";
 /// No call in these tests is to wait this long.
-const LONG: Duration = Duration::from_secs(60);
+pub(super) const LONG: Duration = Duration::from_secs(60);
 
-type Answer = (StatusCode, String);
+pub(super) type Answer = (StatusCode, String);
 
 /// web on srv_a, whose router is `here`, calling api, which moves between srv_a and srv_b, whose router is `there`.
 struct Two {
@@ -62,10 +63,7 @@ impl Two {
 
     /// The agent at `dir` writes a table: api is placed on `home`, and is routed here with `part` in its move.
     fn says(&self, dir: &TempDir, home: &str, part: Option<Value>) {
-        let route = part.map(|part| {
-            json!({"host": API, "project": "prj_api", "revision": "rev_api_1", "environment": "production",
-                   "moving": part})
-        });
+        let route = part.map(|part| route(&part));
         edit(dir, "routes.json", |table| {
             table["calls"]["apps"][1]["server"] = home.into();
             table["private"] = json!([]);
@@ -91,7 +89,7 @@ impl Two {
     }
 }
 
-fn edit(dir: &TempDir, file: &str, change: impl FnOnce(&mut Value)) {
+pub(super) fn edit(dir: &TempDir, file: &str, change: impl FnOnce(&mut Value)) {
     let path = dir.path().join(file);
     let mut held = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
     change(&mut held);
@@ -99,24 +97,33 @@ fn edit(dir: &TempDir, file: &str, change: impl FnOnce(&mut Value)) {
 }
 
 /// The agent at `dir` has stopped api, or never started it.
-fn stopped(dir: &TempDir) {
+pub(super) fn stopped(dir: &TempDir) {
     edit(dir, "upstreams.json", |known| known["upstreams"] = json!({}));
 }
 
-fn part(name: &str) -> Option<Value> {
+/// api's route on a server, with `part` in its move.
+pub(super) fn route(part: &Value) -> Value {
+    json!({"host": API, "project": "prj_api", "revision": "rev_api_1", "environment": "production", "moving": part})
+}
+
+pub(super) fn part(name: &str) -> Option<Value> {
     Some(json!({"part": name, "id": "mov_1"}))
 }
 
-fn forwarding() -> Option<Value> {
-    Some(json!({"part": "forwarding", "id": "mov_1", "to": THERE}))
+pub(super) fn forwarding() -> Option<Value> {
+    forwarding_to(THERE)
 }
 
-async fn still_held(call: &JoinHandle<Answer>, why: &str) {
+pub(super) fn forwarding_to(server: IpAddr) -> Option<Value> {
+    Some(json!({"part": "forwarding", "id": "mov_1", "to": server}))
+}
+
+pub(super) async fn still_held(call: &JoinHandle<Answer>, why: &str) {
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert!(!call.is_finished(), "{why}");
 }
 
-async fn soon<T>(answer: impl Future<Output = T>) -> T {
+pub(super) async fn soon<T>(answer: impl Future<Output = T>) -> T {
     tokio::time::timeout(LONG / 2, answer).await.expect("no call waits for the longer wait")
 }
 
@@ -209,16 +216,20 @@ async fn a_held_call_waits_as_long_as_a_visitor_would_and_is_then_told_the_app_m
     }
 }
 
-/// What a call that crossed to a server gets there once the app has begun to leave it: never sent on, and never held,
-/// as this server could only refuse it later.
+/// A call that crossed is held while the app leaves, and never sent on by the router it crossed to
+/// (`calls_across_tests.rs` has the server it moves to).
 #[tokio::test]
-async fn a_call_that_crossed_to_a_server_the_app_leaves_goes_no_further() {
+async fn a_call_that_crossed_to_a_server_the_app_leaves_is_held_and_goes_no_further_from_there() {
     let two = Two::servers(false, (LONG, LONG), LONG).await;
     two.here("srv_b", None);
-    for (says, why) in [(part("leaving"), MOVING), (forwarding(), CROSSED)] {
-        two.there("srv_b", says);
-        let (status, told) = soon(called(&two.here, &[])).await;
-        assert_eq!((status, told.as_str()), (StatusCode::SERVICE_UNAVAILABLE, why));
+    two.there("srv_b", part("leaving"));
+    let held = two.calls();
+    still_held(&held, "held while the app leaves").await;
+    // It names itself: the router that sent the call is told of the move a second time.
+    two.there("srv_b", forwarding());
+    for call in [held, two.calls()] {
+        let (status, told) = soon(call).await.unwrap();
+        assert_eq!((status, told.as_str()), (StatusCode::SERVICE_UNAVAILABLE, CROSSED));
     }
 }
 

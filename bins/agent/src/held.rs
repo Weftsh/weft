@@ -1,8 +1,9 @@
 //! The agent as it runs on a server (decision 0043): claims held by the control plane until there is work or the
 //! routing table moves, crons checked every second, the apps reconciled and their log lines sent every second,
 //! background jobs claimed and delivered as they come due, new previews smoke-tested once routed here, their pictures
-//! taken after, and the disk looked at every second against its floor (decision 0185), each on a thread of its own, so
-//! neither a held claim nor a Chrome that never draws delays the rest. A loop that panics stops the others, so the
+//! taken after, the disk looked at every second against its floor (decision 0185), and the builds of removed previews
+//! deleted (decision 1000), each on a thread of its own, so neither a held claim nor a Chrome that never draws delays the
+//! rest. A loop that panics stops the others, so the
 //! agent leaves and systemd starts it again, rather than running on with no loop left to call the control plane.
 
 use std::panic::AssertUnwindSafe;
@@ -15,7 +16,7 @@ use weft_contracts::MAX_HOLD_SECONDS;
 use crate::{Agent, Turn};
 
 /// How often crons are checked, the apps reconciled and log lines sent.
-const EVERY: Duration = Duration::from_secs(1);
+pub(crate) const EVERY: Duration = Duration::from_secs(1);
 
 /// Claims go at once in bursts of up to four, then one every quarter second, so a control plane that keeps
 /// answering at once is not asked in a loop, and a few changes in a row each reach the router at once.
@@ -63,8 +64,12 @@ impl Agent {
         };
         let deliveries = || self.deliver_jobs_until(stop);
         let floor = || every_second(stop, || self.look_at_disk());
+        let gone = || every_second(stop, || self.delete_gone_builds());
         let listener = || every_second(stop, || self.leave_if_deaf(stop));
-        together(stop, &[&jobs, &crons, &house, &previews, &pictures, &deliveries, &floor, &listener])?;
+        together(
+            stop,
+            &[&jobs, &crons, &house, &previews, &pictures, &deliveries, &floor, &gone, &listener],
+        )?;
         if self.deaf.load(Ordering::SeqCst) { Err(LoopDied) } else { Ok(()) }
     }
 
@@ -76,24 +81,29 @@ impl Agent {
         }
     }
 
-    fn run_jobs_until(&self, stop: &AtomicBool) {
+    pub(crate) fn run_jobs_until(&self, stop: &AtomicBool) {
         let (mut pace, mut claimed) = (Pace::default(), None::<Instant>);
         let started = Instant::now();
+        // Whether the last claim says that the table is still the one this server has.
+        let mut current = false;
         while !stop.load(Ordering::SeqCst) {
             // The table is read at once, whatever woke the agent; only the claim after it is spaced out, and
-            // the table's ETag goes with it, so a change in between is still answered at once.
+            // the table's ETag goes with it, so a change in between is still answered at once. After a hold that ran
+            // out nothing is read: that claim's ETag goes with the next one (`HeldClaim.tla`, `ClaimAgain`).
             let mut space_out = || {
                 pause(pace.wait(Instant::now()), stop);
                 claimed = Some(Instant::now());
             };
-            let turn = self.turn(Some(MAX_HOLD_SECONDS), &mut space_out);
+            let synced = if current { self.sync_as_it_stands() } else { self.sync() };
+            let turn = self.turn_after(synced, Some(MAX_HOLD_SECONDS), &mut space_out);
+            current = matches!(turn, Ok(Turn::RanOut));
             let at_once = claimed.is_some_and(|at| at.elapsed() < EVERY);
             match turn {
                 // Answered at once with nothing changed: a control plane that holds no claims (decision 0003).
                 Ok(Turn::Nothing) if at_once => pause(self.config.poll, stop),
-                // A job, whose end was said in its span (decision 0172); or the routing table moved after it was
-                // read, or the hold ran out: the next turn reads the table again and claims again.
-                Ok(Turn::Worked(_) | Turn::Changed | Turn::Nothing) => {}
+                // A job, whose end was said in its span (decision 0172), or the routing table moved after it was read:
+                // the next turn reads the table again and claims again. Or the hold ran out: it claims again.
+                Ok(Turn::Worked(_) | Turn::Changed | Turn::Nothing | Turn::RanOut) => {}
                 // A release to take or go back to (decision 0069): once it has moved, the agent stops, every loop
                 // here with it, and systemd starts the release `current` names.
                 Ok(Turn::Update(update)) => {

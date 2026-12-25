@@ -233,3 +233,6 @@ First, for any of them:
 - [206. A branch's preview removed by hand](e2e/206-a-branchs-preview-removed-by-hand.md)
 - [207. A new project's first deploy, on a server whose resolver does not know the name yet](e2e/207-a-new-projects-first-deploy.md)
 - [208. Servers installed, installed again and removed after Weft gave up its key](e2e/208-servers-installed-installed-again-and-removed.md)
+- [209. A removed preview's build leaves its server](e2e/209-a-removed-previews-build-leaves-its-server.md)
+- [210. The dashboard at production's distance](e2e/210-the-dashboard-at-productions-distance.md)
+- [211. A referral whose payment no event told of](e2e/211-a-referral-whose-payment-no-event-told-of.md)

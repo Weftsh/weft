@@ -11,6 +11,7 @@ use weft_domain::{ConfigKind, DeploySpec, ImageConfig};
 use weft_testkit::TempDir;
 
 use crate::Agent;
+use crate::claimed::beside_a_job::stays;
 use crate::config::{Config, RuntimeChoice};
 use crate::work::Worked;
 
@@ -226,4 +227,59 @@ fn an_agent_that_starts_removes_a_runs_copy_however_deep_the_app_made_it() {
     let small = std::thread::Builder::new().stack_size(128 << 10);
     small.spawn(move || super::clear_runs(&folder)).unwrap().join().unwrap();
     assert_eq!(std::fs::read_dir(data.path().join("runs")).unwrap().count(), 0);
+}
+
+/// Whether this server says it no longer has the build, and ran nothing.
+fn refused(said: &str) -> bool {
+    said.contains("this server no longer has the build of rev_1")
+}
+
+/// Deletes shop's build while `begins` begins a command on it, which waits until all of it is gone.
+fn deleted_as(agent: &Agent, begins: impl FnOnce() + Send) {
+    let deletes = agent.deletion_turn();
+    std::thread::scope(|scope| {
+        scope.spawn(begins);
+        assert!(stays(|| !agent.apps.build_logs.unsent("prj_1", "rev_1")), "it did not wait for its turn");
+        crate::builds_here::remove_build(&agent.config.data_dir, "prj_1", "rev_1").unwrap();
+        drop(deletes);
+    });
+}
+
+/// "beside-a-command" in `specs/tla/PreviewRemovalServer.tla`: it would run in a copy of what is left, and succeed.
+#[test]
+fn a_command_begins_once_the_build_under_deletion_is_gone_and_is_refused() {
+    let data = TempDir::new("agent-run-deleted");
+    let agent = built(&data, &procfile());
+    let mut worked = Worked::default();
+    let mut outcome = Ok(());
+    deleted_as(&agent, || outcome = agent.work(&job("touch ../../ran"), &mut worked));
+    assert!(refused(&outcome.unwrap_err()));
+    assert_eq!(worked.exit_code, None);
+}
+
+#[test]
+fn a_cron_begins_once_the_build_under_deletion_is_gone_and_is_refused() {
+    let data = TempDir::new("agent-cron-deleted");
+    let agent = built(&data, &procfile());
+    let due = weft_application::DueCron {
+        project: "prj_1".to_owned(),
+        revision: "rev_1".to_owned(),
+        host: "shop.weft.localhost".to_owned(),
+        task: weft_domain::CronTask::Command("ls".to_owned()),
+    };
+    deleted_as(&agent, || agent.one_off().run_cron(&due, "ls", "cron-1"));
+    let lines = agent.apps.build_logs.collect(&BTreeMap::new(), 0).lines;
+    let [said] = lines.as_slice() else { panic!("one line: {lines:?}") };
+    assert!(refused(&said.text), "{said:?}");
+}
+
+/// "half": the agent stopped as it deleted the build. Its spec went first, and some of its folder is left.
+#[test]
+fn a_command_is_refused_on_what_is_left_of_a_build_whose_deletion_was_cut_short() {
+    let data = TempDir::new("agent-run-half");
+    let agent = built(&data, &procfile());
+    crate::builds_here::remove_spec(data.path(), "prj_1", "rev_1").unwrap();
+    let (outcome, code, lines) = ran(&agent, "ls");
+    assert!(refused(&outcome.unwrap_err()));
+    assert_eq!((code, lines), (None, Vec::new()));
 }

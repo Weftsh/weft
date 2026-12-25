@@ -738,3 +738,9 @@ A new one goes at the end, under 600 characters; what takes more goes to `docs/s
   runner alone (#957): Chrome is not stuck. A picture of `/docs/self-hosting` or `/docs/guide`, tens of thousands of pixels
   tall, is 3 s of one processor, which it did not get among the 27 areas of the first wave. The area is in the second since.
   What was seen, and how to see it elsewhere: [`docs/solutions/walk-tall-pictures.md`](docs/solutions/walk-tall-pictures.md).
+- `Production going down is mailed` failed on CI with `was mailed []`, though the scenario had killed the app and checked
+  production three times (#1093): a killed app's port is anyone's, another scenario's app started on it within the second
+  before the checks, and the router, which sends there until the agent's next turn, had that one answer 200. Seen in 7 of
+  228 runs with 15 ports to choose from and a second before the checks. A step that kills an app keeps its port dead
+  (`weft_testkit::port_of_the_killed`, by `kill_all_of` in `crates/features/src/steps/uptime.rs`). An app that ends as its
+  port was taken by one that does not answer now goes on another port too, where its deploy had failed.

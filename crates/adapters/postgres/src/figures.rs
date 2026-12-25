@@ -34,9 +34,26 @@ fn say((deploy, made_at, memory_mb): SayColumns) -> Result<Option<Say>, ServerSt
     }
 }
 
-/// The app `wants` is for and the server that asks, as they are under the pool's lock: one statement, since an agent's
-/// call takes no such lock.
-async fn read(tx: &mut Tx, wants: &Wants) -> Result<Option<AppMemory>, ServerStoreError> {
+type SayRow = (String, String, Option<String>, Option<i64>, Option<i64>);
+
+fn says(rows: Vec<SayRow>) -> Vec<AppSay> {
+    let all = readable(rows, |(project, environment, deploy, made_at, figure)| {
+        let project = ProjectId::parse(&project).map_err(|e| bad(&e))?;
+        let environment = EnvTarget::parse(&environment).map_err(|e| bad(&e))?;
+        let say = say((deploy, made_at, figure))?;
+        Ok::<_, ServerStoreError>(say.map(|say| AppSay { project, environment, say }))
+    });
+    all.into_iter().flatten().collect()
+}
+
+/// An app and the server that asks for a deploy of it, if one does, as they are under the pool's lock: one statement,
+/// since an agent's call takes no such lock.
+async fn read(
+    tx: &mut Tx,
+    project: &ProjectId,
+    environment: EnvTarget,
+    asks: Option<&ServerId>,
+) -> Result<Option<AppMemory>, ServerStoreError> {
     type Row = (String, i64, Option<String>, Option<String>, Option<i64>, Option<i64>, bool, Option<i64>);
     let row: Option<Row> = sqlx::query_as(concat!(
         "SELECT p.server, p.memory_mb, \
@@ -48,9 +65,9 @@ async fn read(tx: &mut Tx, wants: &Wants) -> Result<Option<AppMemory>, ServerSto
         ")::bigint FROM placements p LEFT JOIN servers t ON t.id = $3 \
          WHERE p.project = $1 AND p.environment = $2"
     ))
-    .bind(wants.project.as_str())
-    .bind(wants.environment.as_str())
-    .bind(wants.server.as_str())
+    .bind(project.as_str())
+    .bind(environment.as_str())
+    .bind(asks.map(ServerId::as_str))
     .fetch_optional(&mut **tx)
     .await
     .map_err(unavailable)?;
@@ -74,7 +91,7 @@ impl FigureStore for PgStores {
         let Some(mut tx) = locked_for(self, &wants.project).await? else {
             return Ok(Err(NotHanded::NotThere));
         };
-        let app = read(&mut tx, wants).await?;
+        let app = read(&mut tx, &wants.project, wants.environment, Some(&wants.server)).await?;
         let handed = hand(wants, app.as_ref());
         if let Ok(Handed { write: Some((aside_mb, say)), .. }) = &handed {
             sqlx::query(
@@ -95,10 +112,44 @@ impl FigureStore for PgStores {
         Ok(handed.map(|handed| handed.memory_mb))
     }
 
+    async fn settle_memory(
+        &self,
+        project: &ProjectId,
+        environment: EnvTarget,
+        live: &RevisionId,
+    ) -> Result<bool, ServerStoreError> {
+        let Some(mut tx) = locked_for(self, project).await? else { return Ok(false) };
+        let less_mb = read(&mut tx, project, environment, None).await?.and_then(|app| app.settled(live));
+        if let Some(less_mb) = less_mb {
+            sqlx::query("UPDATE placements SET memory_mb = $3 WHERE project = $1 AND environment = $2")
+                .bind(project.as_str())
+                .bind(environment.as_str())
+                .bind(megabytes(less_mb))
+                .execute(&mut *tx)
+                .await
+                .map_err(unavailable)?;
+        }
+        tx.commit().await.map_err(unavailable)?;
+        Ok(less_mb.is_some())
+    }
+
+    async fn figures_owed(&self) -> Result<Vec<AppSay>, ServerStoreError> {
+        let rows: Vec<SayRow> = sqlx::query_as(concat!(
+            "SELECT project, environment, say_deploy, say_made_at, say_memory_mb::bigint FROM placements p \
+             WHERE say_memory_mb < memory_mb AND NOT EXISTS (SELECT 1 FROM moves m \
+             WHERE m.project = p.project AND m.environment = p.environment AND m.",
+            holds_room!(),
+            ") ORDER BY project, environment"
+        ))
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        Ok(says(rows))
+    }
+
     async fn says_of(&self, projects: &[ProjectId]) -> Result<Vec<AppSay>, ServerStoreError> {
-        type Row = (String, String, Option<String>, Option<i64>, Option<i64>);
         let ids: Vec<&str> = projects.iter().map(ProjectId::as_str).collect();
-        let rows: Vec<Row> = sqlx::query_as(
+        let rows: Vec<SayRow> = sqlx::query_as(
             "SELECT project, environment, say_deploy, say_made_at, say_memory_mb::bigint FROM placements \
              WHERE project = ANY($1) AND say_deploy IS NOT NULL ORDER BY project, environment",
         )
@@ -106,12 +157,6 @@ impl FigureStore for PgStores {
         .fetch_all(&self.pool)
         .await
         .map_err(unavailable)?;
-        let all = readable(rows, |(project, environment, deploy, made_at, figure)| {
-            let project = ProjectId::parse(&project).map_err(|e| bad(&e))?;
-            let environment = EnvTarget::parse(&environment).map_err(|e| bad(&e))?;
-            let say = say((deploy, made_at, figure))?;
-            Ok::<_, ServerStoreError>(say.map(|say| AppSay { project, environment, say }))
-        });
-        Ok(all.into_iter().flatten().collect())
+        Ok(says(rows))
     }
 }

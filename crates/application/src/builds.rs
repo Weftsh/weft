@@ -123,8 +123,9 @@ impl<
     /// (decision 0083). With `bucket`, the team's own, a server without `build` hands its builds over to an online
     /// build server (decision 0094): its deploy's job waits while a prebuild is queued or running, and a build
     /// server is handed the prebuild while the deploy's job waits. With nothing else for it, `server` builds ahead for one
-    /// that is at work (`help`). A deploy the team's plan holds back ends here, and so does the build of a preview that
-    /// was removed.
+    /// that is at work (`help`). A deploy is handed out with the memory its project says now, and passed over while
+    /// `server` has no room for that (`take`). A deploy the team's plan holds back ends here, and so does the build of a
+    /// preview that was removed.
     pub async fn claim_for(
         &self,
         server: &ServerId,
@@ -139,7 +140,7 @@ impl<
         let mut waiting = self.jobs.waiting(projects, now).await?;
         waiting.retain(|job| runs || !job.kind.is_run());
         let waiting = self.without_removed(server, waiting, &mut ended).await?;
-        let waiting = self.let_on(server, waiting, &mut ended).await?;
+        let waiting = self.let_on(server, team, waiting, &mut ended).await?;
         if waiting.is_empty() {
             return Ok(Claim { ended, ..Claim::default() });
         }
@@ -157,20 +158,25 @@ impl<
         let here: Vec<&Job> =
             deploys.iter().copied().filter(|job| placed.here.contains(&app_of(job))).collect();
         let ahead = self.ahead(server, &records, bucket, &waiting, &here).await?;
-        let closed = BTreeSet::new();
-        let mut offer =
-            Offer { server, runs, waiting: &waiting, leased: &leased, placed, ahead, new: None, closed };
+        let (closed, passed) = Default::default();
+        let mut offer = Offer {
+            server,
+            runs,
+            waiting: &waiting,
+            leased: &leased,
+            placed,
+            ahead,
+            new: None,
+            closed,
+            passed,
+        };
         let mut given = None;
-        // A job closed with no work as it is claimed makes way for the next: at most every job that waited.
+        // A job closed with no work as it is claimed makes way for the next, and so does a deploy its server has no room
+        // for: at most every job that waited.
         for _ in 0..=waiting.len() {
             self.place_new_app(&mut offer, team, ours, &records, bucket).await?;
-            let Some(claimed) = crate::traced_jobs::Traced(self.jobs)
-                .claim(server, projects, now, self.policy.lease, &|job| offer.allows(job))
-                .await?
-            else {
-                break;
-            };
-            offer.closed.insert(claimed.id.clone());
+            let Some(next) = offer.next(now) else { break };
+            let Some(claimed) = self.take(&mut offer, next, ours).await? else { continue };
             given = self.settle(server, claimed, &offer.ahead, &mut ended).await?;
             if given.is_some() {
                 break;

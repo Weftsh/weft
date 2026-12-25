@@ -11,6 +11,8 @@ use crate::builds::{BuildPolicy, Builds, Claim};
 use crate::ended::Ended;
 use crate::free_gate::{PlanGate, Unbilled};
 
+#[path = "free_gate_waiting_tests.rs"]
+mod several_waiting;
 #[path = "free_gate_turns_tests.rs"]
 mod turns;
 

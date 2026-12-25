@@ -56,6 +56,10 @@ pub(crate) struct Held {
     pub(crate) credits: Vec<(Credited, BalanceCredit)>,
     /// Every paid invoice and whose it is, in the order they were made.
     pub(crate) invoices: Vec<(String, CollectedInvoice)>,
+    /// What reading a customer's invoices is answered with, when it fails.
+    pub(crate) unlisted: Option<BillingError>,
+    /// The customers whose invoices are asked for in vain: no answer comes.
+    pub(crate) silent: BTreeSet<String>,
     pub(crate) endpoints: crate::billing_events::Endpoints,
     next: u64,
 }
@@ -342,9 +346,10 @@ impl BillingProvider for FakeStripe {
     }
 
     async fn paid_invoices(&self, customer: &str) -> Result<Vec<CollectedInvoice>, BillingError> {
-        let held = lock(&self.0);
-        held.has_customer(customer)?;
-        Ok(held.paid_by(customer))
+        if lock(&self.0).silent.contains(customer) {
+            std::future::pending::<()>().await;
+        }
+        lock(&self.0).paid_by(customer)
     }
 }
 

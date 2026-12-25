@@ -314,10 +314,14 @@ fn tells_the_scenarios_of_weft_features_from_those_a_browser_runs() {
     repo.write("specs/features/b.feature", &feature(""));
     repo.write("specs/features/c.feature", &feature("@load"));
     let here = ("specs/features/b.feature:3".to_owned(), "New".to_owned());
-    assert_eq!(of_weft_features(&repo.0, "main").unwrap(), std::slice::from_ref(&here));
-    assert_eq!(at(&repo.0, "b.feature:3").unwrap(), here);
+    let browser = ("specs/features/dashboard/a.feature:3".to_owned(), "New".to_owned());
+    assert_eq!(to_run(&repo.0, "main").unwrap(), (vec![here.clone()], vec![browser.clone()]));
+    assert_eq!(at(&repo.0, "b.feature:3", false).unwrap(), here);
+    for place in ["a.feature:3", "specs/features/dashboard/a.feature:3"] {
+        assert_eq!(at(&repo.0, place, true).unwrap(), browser);
+    }
     for (place, how) in [("dashboard/a.feature:3", "Playwright"), ("c.feature:3", "tools/load-test.sh")] {
-        let refused = at(&repo.0, place).unwrap_err().to_string();
+        let refused = at(&repo.0, place, false).unwrap_err().to_string();
         assert!(refused.contains("is not run by weft-features") && refused.contains(how), "{refused}");
     }
 }
@@ -340,7 +344,7 @@ fn names_after_them_some_that_use_a_step_whose_code_changed_and_says_what_is_lef
     repo.write(steps, &text("lit"));
     let three = "specs/features/shop.feature:39 Three";
     assert_eq!(since(&repo.0, "main").unwrap().run, [three], "no feature file changed");
-    let shaken = of_weft_features(&repo.0, "main").unwrap();
+    let (shaken, _) = to_run(&repo.0, "main").unwrap();
     assert_eq!(shaken, [("specs/features/shop.feature:39".to_owned(), "Three".to_owned())]);
     repo.write("specs/features/new.feature", "Feature: New\n  Scenario: New\n    Given a shop\n");
     repo.write("crates/features/src/world.rs", "struct World;\n");

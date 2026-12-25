@@ -50,6 +50,8 @@ pub struct MemoryServers(
     pub(crate) Mutex<BTreeSet<TeamId>>,
     /// The deploy that has the say over each placed app's memory (`crate::figures`), taken after the spreads.
     pub(crate) crate::figures::Says,
+    /// Whether no figure can be settled (`MemoryServers::fail_settling`).
+    pub(crate) std::sync::atomic::AtomicBool,
 );
 
 impl MemoryServers {

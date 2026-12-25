@@ -63,13 +63,17 @@ impl ServerLines {
 
 /// What goes to PostHog, each in a loop of the name beside it: the control plane's own lines, where they are kept from
 /// some level on, and with them those of servers, which the state takes from here on. Otherwise nothing, and no way in.
+/// Both name a team as the state's events do.
 pub fn beside<S: Stores>(
     state: AppState<S>,
     own: Option<(Level, Kept)>,
 ) -> (AppState<S>, Vec<(&'static str, Kept)>) {
     let Some((level, own)) = own else { return (state, Vec::new()) };
     let (lines, servers) = ServerLines::taken_from(level);
-    (state.with_server_lines(lines), vec![("PostHog logs", own), ("PostHog logs of servers", servers)])
+    let kept = [("PostHog logs", own), ("PostHog logs of servers", servers)];
+    let key = &state.database.analytics_key;
+    let kept = kept.map(|(name, kept)| (name, kept.naming_teams_by(key.clone()))).into();
+    (state.with_server_lines(lines), kept)
 }
 
 #[cfg(test)]

@@ -68,6 +68,8 @@ pub(crate) struct Weft {
     pub(crate) delivery: Option<(u16, String)>,
     /// The connected server's data directory, removed with the scenario, its router's loops stopped first.
     pub(crate) agent_data: Option<crate::steps::server_data::ServerData>,
+    /// The ports of the apps the scenario killed, held so that no other scenario's app answers there.
+    pub(crate) died: Vec<weft_testkit::ClosedPort>,
     /// The connected server's clock, which the scenario moves.
     pub(crate) server_clock: Option<Arc<weft_adapter_fakes::ManualClock>>,
     /// The GitHub people sign in with, when the control plane offers sign-in.

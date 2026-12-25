@@ -6,6 +6,7 @@ use std::future::pending;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use sqlx::{Connection, PgConnection};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::tcp::{ReadHalf, WriteHalf};
 use tokio::net::{TcpListener, TcpStream};
@@ -22,9 +23,10 @@ use crate::{PgStores, Times};
 /// What a connection is asked with whether it is still there: a `Sync` by itself.
 const PING: &[u8] = b"S\0\0\0\x04";
 
-/// A way to a database on which the first so many connections can be made to go silent. Those made after them pass.
+/// A way to a database on which the first so many open connections can be made to go silent. Those made after them pass.
 pub(crate) struct Silencer {
     pub(crate) url: String,
+    /// How many of the connections ever made are silent, from the first on.
     first: watch::Sender<usize>,
     /// How many of the first go silent at their next ping, which is not passed on.
     at_ping: watch::Sender<usize>,
@@ -89,16 +91,22 @@ impl Silencer {
     }
 
     /// Silences each that is open now at its next ping, and returns how many were made until now, those that are gone too.
-    fn silence_at_ping(&self) -> u32 {
+    fn silence_at_ping(&self) -> usize {
         let made = self.pass.borrow().last().map_or(0, |last| last + 1);
         self.at_ping.send(made).unwrap();
-        u32::try_from(made).unwrap()
+        made
     }
 
-    /// Silences the first so many, and returns once nothing passes on them any more: a ping sent after it is never
-    /// answered.
-    pub(crate) async fn silence(&self, first: u32) {
-        let first = first as usize;
+    /// Silences the first so many of those that are open, and returns once nothing passes on them any more: a ping sent
+    /// after it is never answered.
+    pub(crate) async fn silence(&self, many: u32) {
+        let open: Vec<_> = self.pass.borrow().iter().copied().take(many as usize).collect();
+        assert_eq!(open.len(), many as usize, "fewer are open than are to go silent");
+        self.silence_first_made(open.last().map_or(0, |last| last + 1)).await;
+    }
+
+    /// As `silence`, for the first so many ever made, whether they are still open or not.
+    async fn silence_first_made(&self, first: usize) {
         self.first.send(first).unwrap();
         let silent =
             async { self.pass.clone().wait_for(|pass| pass.range(..first).next().is_none()).await.map(drop) };
@@ -144,6 +152,24 @@ async fn one_way(
             sleep(takes).await;
         }
     }
+}
+
+/// A pool may give a connection up while it starts and open another: the one that is gone counts for none.
+#[test]
+fn so_many_of_the_open_connections_go_silent_whatever_was_closed_before() {
+    run(async {
+        let way = Silencer::before(&empty().await).await;
+        let gone = PgConnection::connect(&way.url).await.unwrap();
+        gone.close().await.unwrap();
+        let ended = async { way.pass.clone().wait_for(BTreeSet::is_empty).await.map(drop) };
+        timeout(SOON, ended).await.expect("a closed connection stays open").unwrap();
+        let mut first = PgConnection::connect(&way.url).await.unwrap();
+        let mut second = PgConnection::connect(&way.url).await.unwrap();
+        way.silence(1).await;
+        let asked = timeout(Duration::from_millis(500), first.ping()).await;
+        assert!(asked.is_err(), "the first of the open ones answered: {asked:?}");
+        timeout(SOON, second.ping()).await.expect("the second went silent too").unwrap();
+    });
 }
 
 #[test]
@@ -242,7 +268,7 @@ fn a_connection_that_goes_silent_between_an_answer_and_its_ping_is_replaced() {
         // Nobody asks for one from here on.
         quiet(&stores, kept).await;
         assert!(asked.elapsed() < times.gives_up, "replaced after {:?}", asked.elapsed());
-        way.silence(made).await;
+        way.silence_first_made(made).await;
         for _ in 0..stores.shares.all() {
             assert_eq!(read(&stores).await.unwrap(), 1);
         }

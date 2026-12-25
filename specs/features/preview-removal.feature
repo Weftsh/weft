@@ -3,7 +3,8 @@ Feature: A removed preview stays away until its branch is deployed again
   preview at once. It is stopped on its server, and nothing brings it back but a deploy of its branch: a push, of
   the commit it was built from too, or a deploy someone asks for (decision 0258). Then it is there in full, at the address
   it had. What waited to be built for it is not built, and nobody is told that a deploy failed. What production serves, or
-  can be rolled back to, is never touched, and its deployments and their build logs stay listed.
+  can be rolled back to, is never touched, and its deployments and their build logs stay listed. Its server deletes its
+  build within a quarter of an hour, and gives the disk back.
 
   Background:
     Given the control plane is running
@@ -29,6 +30,17 @@ Feature: A removed preview stays away until its branch is deployed again
     When I run `weft previews remove shop feature/login`
     Then the command succeeds
     And it prints "The preview of feature/login was removed already."
+
+  Scenario: The server deletes the build of a removed preview, and keeps production's
+    Given I ran `weft deploy shop`
+    And the server took its next job
+    And I ran `weft deploy shop --branch feature/login`
+    And the server took its next job
+    When I run `weft previews remove shop feature/login`
+    And the server has stopped deployment 2 and looks for builds that are gone
+    Then the server holds nothing of deployment 2
+    And the server holds the build of deployment 1
+    And the router on that server answers "shop.weft.test/hello" with "Hello from the app at /hello"
 
   Scenario: A frozen preview is removed, and its server keeps nothing of it to wake
     Given I ran `weft deploy shop --branch feature/login`

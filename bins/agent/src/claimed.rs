@@ -28,6 +28,14 @@ impl Drop for Finishes<'_> {
     }
 }
 
+/// When the routing table is first read beside what is done.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum FirstRead {
+    AtOnce,
+    /// After as long as between any two.
+    Later,
+}
+
 impl Agent {
     /// Does `job` and reports it, in its span, and says how it ended.
     pub(crate) fn do_claimed(&self, job: &AssignedJob) -> Result<Turn, ApiError> {
@@ -40,6 +48,8 @@ impl Agent {
     fn work_and_report(&self, job: &AssignedJob) -> Result<Done, ApiError> {
         let _working = self.working.lock().unwrap_or_else(PoisonError::into_inner);
         if let Work::Build { project, revision, .. } = &job.work {
+            // The rest of a build that was deleted goes before anything of it is made again.
+            let _nothing_deleted = self.deletion_turn();
             self.apps.building(weft_contracts::Upstreams::key(project, revision));
         }
         let lost = AtomicBool::new(false);
@@ -55,7 +65,25 @@ impl Agent {
 
     /// `doing`, with the job's lease renewed and the routing table read beside it, each on a thread of its own, until
     /// it is done. `lost` is set once the lease is not this server's any more, which is said unless it was set before.
+    ///
+    /// The table is read at once, and `doing` is not over before it was: the claim that gave the job said nothing of
+    /// the table, and the one before may have ended without a read (`HeldClaim.tla`, `Work`).
     pub(crate) fn beside<T>(&self, job: &AssignedJob, lost: &AtomicBool, doing: impl FnOnce() -> T) -> T {
+        self.beside_from(FirstRead::AtOnce, job, lost, doing)
+    }
+
+    /// `beside`, for the report of a job that was done, whose table is read right after it.
+    pub(crate) fn beside_a_report<T>(&self, job: &AssignedJob, doing: impl FnOnce() -> T) -> T {
+        self.beside_from(FirstRead::Later, job, &AtomicBool::new(true), doing)
+    }
+
+    fn beside_from<T>(
+        &self,
+        first: FirstRead,
+        job: &AssignedJob,
+        lost: &AtomicBool,
+        doing: impl FnOnce() -> T,
+    ) -> T {
         let span = tracing::Span::current();
         let finished = AtomicBool::new(false);
         std::thread::scope(|scope| {
@@ -66,7 +94,7 @@ impl Agent {
             });
             let following = scope.spawn(|| {
                 let _in = span.enter();
-                self.follow_routes(job, &finished);
+                self.follow_routes(first, job, &finished);
             });
             let done = doing();
             drop(finishes);
@@ -97,9 +125,9 @@ impl Agent {
     /// Reads the routing table for the router every few seconds until the work is done, and says how far this server
     /// has got with each move the table shows it: the router holds a leaving app's visitors until then. What the apps
     /// are doing goes on being said too, and with it what is served until the work is done.
-    fn follow_routes(&self, job: &AssignedJob, finished: &AtomicBool) {
+    fn follow_routes(&self, first: FirstRead, job: &AssignedJob, finished: &AtomicBool) {
         let mut failing = false;
-        until(finished, self.config.poll.clamp(FOLLOWED_AT_MOST_EVERY, FOLLOWED_EVERY), || {
+        let mut follow = || {
             let followed = self.refresh_routes(true).and_then(|table| {
                 self.ship_states();
                 let reached = moves::reports(&table, &*self.apps);
@@ -113,7 +141,11 @@ impl Agent {
                 tracing::warn!(error = %error.message, "the routing table was not read while a job runs, trying again");
             }
             failing = failed.is_some();
-        });
+        };
+        if first == FirstRead::AtOnce {
+            follow();
+        }
+        until(finished, self.config.poll.clamp(FOLLOWED_AT_MOST_EVERY, FOLLOWED_EVERY), follow);
     }
 }
 

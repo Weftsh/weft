@@ -1,6 +1,6 @@
 //! Where revisions and each project's production alias are kept.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::future::Future;
 
 use weft_domain::{
@@ -33,6 +33,9 @@ pub struct Routed {
     pub production: Option<RevisionId>,
     pub ready: Vec<Revision>,
 }
+
+/// Deployments, each by the project and the id it was named with, beside its project's alias as it stood then.
+pub type Named = BTreeMap<(ProjectId, RevisionId), (Revision, ProductionAlias)>;
 
 /// Revisions and production aliases.
 ///
@@ -118,6 +121,47 @@ pub trait DeploymentStore: Send + Sync {
         projects: &[ProjectId],
         named: &BTreeSet<RevisionId>,
     ) -> impl Future<Output = Result<BTreeSet<RevisionId>, DeploymentStoreError>> + Send;
+
+    /// Which of the revisions `named`, each with its project, are gone (`Revision::gone`; `Gone` in
+    /// `specs/tla/PreviewRemoval.tla`): what a server may delete. One that is not of the project it is named with is
+    /// not. This reads what was removed, and after it what each project's production keeps: the other way around, one
+    /// promoted and then removed in between would be taken for gone. A store that can answer in one read does so instead.
+    fn gone(
+        &self,
+        named: &BTreeSet<(ProjectId, RevisionId)>,
+    ) -> impl Future<Output = Result<BTreeSet<(ProjectId, RevisionId)>, DeploymentStoreError>> + Send {
+        async move {
+            let mut gone = BTreeSet::new();
+            let projects: BTreeSet<&ProjectId> = named.iter().map(|(project, _)| project).collect();
+            for project in projects {
+                let its = named.iter().filter(|(of, _)| of == project).map(|(_, id)| id.clone()).collect();
+                let removed = self.removed(std::slice::from_ref(project), &its).await?;
+                let alias = self.alias(project).await?;
+                let left = removed.into_iter().filter(|id| !alias.retains(id));
+                gone.extend(left.map(|id| (project.clone(), id)));
+            }
+            Ok(gone)
+        }
+    }
+
+    /// Those of the revisions `named`, each with its project, that are that project's, for what a server says of many at
+    /// once. This reads each one and then its project's alias, the way around `gone` says why; a store that can answer
+    /// in one read does so instead, and leaves out, and logs, one it cannot read.
+    fn named(
+        &self,
+        named: &BTreeSet<(ProjectId, RevisionId)>,
+    ) -> impl Future<Output = Result<Named, DeploymentStoreError>> + Send {
+        async move {
+            let mut all = Named::new();
+            for (project, id) in named {
+                if let Some(revision) = self.revision(project, id).await? {
+                    let alias = self.alias(project).await?;
+                    all.insert((project.clone(), id.clone()), (revision, alias));
+                }
+            }
+            Ok(all)
+        }
+    }
 
     fn alias(
         &self,

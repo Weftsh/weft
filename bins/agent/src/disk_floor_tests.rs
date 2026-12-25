@@ -137,6 +137,24 @@ fn keeps_a_routed_build_a_running_one_a_new_one_and_one_waiting_for_the_bucket()
     assert!(kept(data, "prj_4", "rev_runs"), "running");
 }
 
+/// A command copies the build it runs in, which itself may take the disk under its floor.
+#[test]
+fn keeps_a_build_while_a_command_runs_in_a_copy_of_it() {
+    let data = TempDir::new("floor-command");
+    let agent = stranded(&data, Arc::new(MemoryRuntime::default())).with_disk(|_| free(5));
+    build(data.path(), "prj_2", "rev_a", 3 * HOUR);
+    let (logs, log) = (&agent.apps.build_logs, data.path().join("runs/run_1.log"));
+    logs.start_as(&log, "prj_2", "rev_a", "run:run_1", &std::collections::BTreeMap::new()).unwrap();
+    agent.look_at_disk();
+    assert!(kept(data.path(), "prj_2", "rev_a"), "a command runs");
+    logs.finish_as("run:run_1");
+    agent.look_at_disk();
+    assert!(
+        !kept(data.path(), "prj_2", "rev_a"),
+        "its lines may not all be sent, but the disk is nearly full"
+    );
+}
+
 fn running_process(id: &str) -> weft_ports::ProcessSpec {
     weft_ports::ProcessSpec {
         id: id.to_owned(),

@@ -9,16 +9,17 @@ nothing has made it private yet.
 In a browser (or `curl` with a cookie jar, following each redirect), open
 `http://127.0.0.1:4701/apps/weft-e2e/installations/create?account=acme&repositories=shop` and sign in at the
 stand-in as `octocat`, an admin of acme there: the install page sends the browser to the Setup URL, which sends it
-through sign-in with `installation=1`, and it lands on the dashboard. `$W github repos` lists `acme/shop  private`;
-an anonymous clone now answers "repository not found", and `select * from github_installations` has `1|acme|
-organization|team_default`. `monalisa`, a member but no admin of acme, doing the same lands on "The App was not
-connected": "Only an admin of acme can connect its installation of the App", with a link on to Weft.
+through sign-in with `installation=<id>`, a number the stand-in gives once, and it lands on the dashboard.
+`$W github repos` lists `acme/shop  private`; an anonymous clone now answers "repository not found", and
+`select * from github_installations` has `<id>|acme|organization|team_default`. `monalisa`, a member but no admin of
+acme, doing the same lands on "The App was not connected": "Only an admin of acme can connect its installation of the
+App", with a link on to Weft.
 
 `$W projects create shop --repo acme/shop`, `site` from `acme/site`, deploy both: both go "Ready" and `r
 shop.weft.localhost /` answers "shop v1". The stand-in serves a private repository only with a token the App was
 given for it, so shop's clone carried one; `grep -r ghs_` over `$WEFT_E2E` (the agent's builds, every log)
 finds nothing. Commit v2 to shop and deliver a signed push naming `installation: 99`, which no team linked:
-`{"deployments":[]}`; the same push from installation 1 deploys, and shop answers "shop v2". An `installation`
+`{"deployments":[]}`; the same push from acme's installation deploys, and shop answers "shop v2". An `installation`
 event `deleted` answers `{"unlinked":true}`, `$W github repos` says it reads none again, and a deploy of shop
 fails with "acme/shop at main was not found: check the branch, and that Weft's GitHub App reads it if it is
 private (`weft github repos`)". With the dashboard built, install it again on acme for `shop site billing`, sign in
@@ -27,6 +28,11 @@ and `acme/site` (each "private") as you type, and the line under it reads "The r
 are offered as you type. Install it on more", linking to the stand-in's install page; nothing scrolls sideways at
 390 px. The first run's refusal page led nowhere and the failure only said "this server may
 not read it"; both now say what to do. Last run 3 December 2026.
+
+Uninstalled without Weft being told: `curl -X POST 'http://127.0.0.1:4701/_uninstall?account=acme'` has the stand-in
+forget acme's installation and deliver nothing. Install it on acme again: `github_installations` has two rows for acme,
+the older one dead, and shop still deploys, a project made from it has the repository's own default branch, and its pull
+request gets its comment, each with the newer installation. Last run 25 December 2026.
 
 As it starts, the control plane asks which events the App is subscribed to, and `grep "GitHub App is" $WEFT_E2E/cp.log`
 has "the GitHub App is sent every event Weft acts on: push, pull_request". After `WEFT_E2E_APP_EVENTS=push up.sh` it has

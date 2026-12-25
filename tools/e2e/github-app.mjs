@@ -29,7 +29,8 @@ for (const pair of (process.env.WEFT_E2E_ADMINS ?? "").split(",").filter(Boolean
 const installations = new Map();
 /** Installation token → { installation, names: lowercased full names it covers, permissions: as asked }. */
 const tokens = new Map();
-let next = 1;
+/** Counted from when it started: a database that outlives it holds the installations it numbered before. */
+let next = Date.now();
 
 const escape = (text) => String(text).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
@@ -125,6 +126,11 @@ export async function app(req, res, url) {
     return send(res, 200, installPage(decodeURIComponent(m[1])), "text/html; charset=utf-8"), true;
   }
   if (req.method === "GET" && /^\/apps\/[^/]+\/installations\/create$/.test(path)) return install(res, q), true;
+  // Uninstalled by its owner, and the delivery that says so is lost: `POST /_uninstall?account=acme`.
+  if (path === "/_uninstall" && req.method === "POST") {
+    for (const [id, i] of installations) if (i.account === (q.get("account") ?? "").toLowerCase()) installations.delete(id);
+    return send(res, 200, {}), true;
+  }
   if (path === "/app" && req.method === "GET") {
     if (!signedByTheApp(req)) return send(res, 401, { message: "A JSON web token could not be decoded" }), true;
     return send(res, 200, { id: Number(APP_ID), events: EVENTS }), true;

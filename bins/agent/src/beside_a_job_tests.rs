@@ -80,6 +80,15 @@ pub(crate) fn soon(what: &str, seen: impl Fn() -> bool) {
     }
 }
 
+/// Whether `so` holds for a tenth of a second: what waits for a turn that is not given never makes it untrue.
+pub(crate) fn stays(so: impl Fn() -> bool) -> bool {
+    let since = Instant::now();
+    while so() && since.elapsed() < Duration::from_millis(100) {
+        std::thread::yield_now();
+    }
+    so()
+}
+
 /// The workers that run, by revision.
 pub(crate) fn running(runtime: &impl Runtime) -> Vec<String> {
     let processes =

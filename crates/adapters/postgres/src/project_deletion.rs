@@ -33,8 +33,9 @@ pub(crate) const BY_ID: &[&str] = &[
     "DELETE FROM bypass_tokens WHERE project = ANY($1)",
     "DELETE FROM placements WHERE project = ANY($1)",
     "DELETE FROM metric_minutes WHERE project = ANY($1)",
-    "DELETE FROM uptime_checks WHERE project = ANY($1)",
+    // The standing before the checks, as keeping a check locks the two (`uptime_unchanged.rs`).
     "DELETE FROM uptime_standing WHERE project = ANY($1)",
+    "DELETE FROM uptime_checks WHERE project = ANY($1)",
     "DELETE FROM uptime_outages WHERE project = ANY($1)",
     "DELETE FROM background_jobs WHERE project = ANY($1)",
     "DELETE FROM moves WHERE project = ANY($1)",

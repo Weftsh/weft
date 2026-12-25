@@ -8,7 +8,6 @@
 //! queue alone is carried on from there (decision 0040).
 
 use std::sync::PoisonError;
-use std::sync::atomic::AtomicBool;
 use std::time::Instant;
 
 use weft_contracts::{ApiError, AssignedJob, ErrorCode, Work};
@@ -59,7 +58,7 @@ impl Agent {
             owed.renewed = Instant::now();
         }
         // A renewal refused says nothing here: the report may just have been taken, and its own answer says.
-        let answer = self.beside(&owed.job, &AtomicBool::new(true), || {
+        let answer = self.beside_a_report(&owed.job, || {
             if calls_in {
                 let _ = self.client.renew(&owed.job.id, reached);
             }

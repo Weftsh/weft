@@ -24,7 +24,7 @@ fn process_name(id: &str) -> &str {
 /// Why a web process is not serving.
 #[derive(Debug)]
 pub(super) enum NotServing {
-    /// Another program listens on its port, which it therefore cannot: it goes on another.
+    /// Another program has its port, so it cannot listen there: it goes on another.
     Taken(u16),
     /// It exited, or did not listen in time: the reason, with its output.
     Failed(String),
@@ -325,6 +325,11 @@ impl Apps {
             if let Some((code, output)) = exited {
                 if let Some(mb) = self.over_memory(id) {
                     return Err(over(mb, &output));
+                }
+                // It ended as it could not listen: whoever has its port need not answer there, or not any more. In a
+                // network of its own nobody can take it, and what joins that to the server's may still be there.
+                if self.runtime.listening(id).is_none() && !crate::app_ports::free(port) {
+                    return Err(NotServing::Taken(port));
                 }
                 let code = code.map_or_else(String::new, |code| format!(" with code {code}"));
                 return Err(NotServing::Failed(format!(

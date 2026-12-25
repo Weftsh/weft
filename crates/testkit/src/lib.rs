@@ -27,6 +27,7 @@ pub mod control_plane_log;
 mod deep;
 pub mod deleted_branches;
 pub mod deployment_store;
+pub mod deployment_store_named;
 pub mod deployment_store_removed;
 pub mod disk_write_store;
 pub mod dns;
@@ -105,7 +106,9 @@ pub mod webhook_store;
 pub use account_store::github_account;
 pub use deep::deep_tree;
 pub use hostile::{HOSTILE, HOSTILE_KEPT};
-pub use local_ports::{ClosedPort, closed_port, free_port, free_ports, kept_listener, listener, listeners};
+pub use local_ports::{
+    ClosedPort, closed_port, free_port, free_ports, kept_listener, listener, listeners, port_of_the_killed,
+};
 pub use project_settings::with_access;
 pub use run::{all_at_once, block_on};
 pub use temp_dir::TempDir;

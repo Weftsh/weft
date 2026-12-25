@@ -8,8 +8,10 @@ use std::task::{Context, Poll, Waker};
 use axum::Router;
 use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
-use weft_domain::{MoveCause, MoveEvent, MoveId, MovePhase, SpreadPhase, TeamId, Timestamp, failover};
-use weft_ports::Clock;
+use weft_domain::{
+    MemoryFigure, MoveCause, MoveEvent, MoveId, MovePhase, SpreadPhase, TeamId, Timestamp, failover,
+};
+use weft_ports::{Clock, ProjectStore, Settings};
 
 use super::super::routing_table::table_for;
 use super::super::standing_in_tests::points_at;
@@ -92,7 +94,17 @@ impl Shop {
         (shop, built)
     }
 
+    /// The app is on `server` with `memory_mb`, which shop says too: a deploy keeps to what its project says.
     async fn sets_aside(&self, environment: EnvTarget, (server, memory_mb): (&str, u64)) {
+        let figure = MemoryFigure::parse(&memory_mb.to_string()).unwrap();
+        let mut says = |settings: &mut Settings| {
+            match environment {
+                Production => settings.memory.production = figure,
+                Preview => settings.memory.previews = figure,
+            }
+            true
+        };
+        assert!(self.state.projects.change_settings(&self.project, &mut says).await.unwrap().is_some());
         let (project, server, placed_at) = (self.project.clone(), id(server), self.state.clock.now());
         let placement = Placement { project, environment, server, memory_mb, placed_at };
         assert_eq!(self.state.servers.place(placement.clone()).await.unwrap(), Some(placement));

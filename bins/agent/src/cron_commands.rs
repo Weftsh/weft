@@ -52,26 +52,30 @@ impl OneOff {
     /// Runs a cron's command once, known by `key` (unique to it on this server) while its log is sent.
     pub(crate) fn run_cron(&self, due: &DueCron, command: &str, key: &str) {
         let (project, revision) = (due.project.as_str(), due.revision.as_str());
-        let env = self.env(project, revision);
         let runs = self.data_dir.join("runs");
         let (copy, log) = (runs.join(key), runs.join(format!("{key}.log")));
-        let logs = &self.apps.build_logs;
-        if let Err(error) = logs.start_keyed(&log, key, (project, revision, CRON_PROCESS), &env) {
-            tracing::error!(project, revision, command, %error, "cannot run a cron");
-            return;
-        }
+        let begun = self.begin(project, revision, |logs, env| {
+            logs.start_keyed(&log, key, (project, revision, CRON_PROCESS), env)
+        });
+        let begun = match begun {
+            Ok(begun) => begun,
+            Err(error) => {
+                tracing::error!(project, revision, command, %error, "cannot run a cron");
+                return;
+            }
+        };
         let started = Instant::now();
         // Under the disk floor nothing new starts (decision 0185).
         let ran = match self.floor.refusal() {
             Some(refusal) => Err(refusal),
-            None => self.run_in_copy(project, revision, command, &env, &copy, &log),
+            None => self.run_in_copy(project, revision, command, &begun, &copy, &log),
         };
         let _ = weft_folders::remove(&copy);
         let said = ended(command, ran, started.elapsed(), self.timeout);
-        if let Err(error) = append(&log, &redact(&said, secrets(&env))) {
+        if let Err(error) = append(&log, &redact(&said, secrets(begun.env()))) {
             tracing::warn!(project, revision, command, %error, "cannot say how a cron ended");
         }
-        logs.finish_as(key);
+        self.apps.build_logs.finish_as(key);
     }
 }
 

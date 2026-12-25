@@ -1,5 +1,5 @@
 //! The moves of apps between servers, kept beside the placements in `MemoryServers` and changed under the same
-//! locks, servers first, then placements, then moves, then spreads, as one transaction would.
+//! locks, servers first, then placements, then moves, then spreads, then who has the say, as one transaction would.
 
 use std::collections::BTreeMap;
 use std::sync::atomic::Ordering;
@@ -86,6 +86,18 @@ impl MemoryServers {
 }
 
 impl MemoryServers {
+    /// Places the app of `placement` on `to` with `memory_mb` set aside. Another figure than it had is also that of the
+    /// deploy with the say, if one has it (`Lands` in `specs/tla/AppMemory.tla`).
+    fn land(&self, placement: &mut Placement, to: &ServerId, memory_mb: u64, now: Timestamp) {
+        let key = (placement.project.clone(), placement.environment.as_str());
+        if let Some(app) = lock(&self.18).get_mut(&key).filter(|_| placement.memory_mb != memory_mb) {
+            app.say.memory_mb = memory_mb;
+        }
+        placement.server = to.clone();
+        placement.memory_mb = memory_mb;
+        placement.placed_at = now;
+    }
+
     /// Makes every later `lead` fail (`true`), or work again (`false`).
     pub fn fail_leads(&self, failing: bool) {
         self.14.store(failing, Ordering::SeqCst);
@@ -133,9 +145,7 @@ impl MoveStore for MemoryServers {
             else {
                 return Ok(false);
             };
-            placement.server = moving.to.clone();
-            placement.memory_mb = moving.memory_mb;
-            placement.placed_at = now;
+            self.land(placement, &moving.to, moving.memory_mb, now);
         }
         moving.phase = next;
         moving.changed_at = now;
@@ -216,9 +226,7 @@ impl MoveStore for MemoryServers {
         if target.team != failed.team || moving || !fits(target, held, memory_mb) {
             return Ok(false);
         }
-        placement.server = to.clone();
-        placement.memory_mb = memory_mb;
-        placement.placed_at = now;
+        self.land(placement, to, memory_mb, now);
         if let Some(own) = own {
             spreads.remove(&own);
         }

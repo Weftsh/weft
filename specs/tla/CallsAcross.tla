@@ -14,7 +14,7 @@
 (* new server holds a call until the app has arrived.                      *)
 (*                                                                         *)
 (* "today": a call that crossed is refused by a server that lets go of the *)
-(* app, or forwards it, as it is until #1006. "passes": the old server     *)
+(* app, or forwards it, as it was before #1006. "passes": the old server   *)
 (* passes it on to the new one. "again": a call whose answer was cut off   *)
 (* is sent again, though the app has had it. "unnamed": the call goes      *)
 (* where the answer says, whatever the sender's own table names. "early":  *)

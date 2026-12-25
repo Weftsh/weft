@@ -1,0 +1,8 @@
+id: ready-word-printed-before-an-exec
+valid:
+  - 'fn t() { first.start(&spec(id, "echo up; sleep 60; :", &dir)).unwrap(); }'
+  - 'fn start() { command.arg(format!("exec 2>&1\n{}", spec.command)); }'
+invalid:
+  - 'fn t() { first.start(&spec(id, "echo up; exec sleep 60", &dir)).unwrap(); }'
+  - 'fn t() { first.start(&spec(id, "echo up\nexec sleep 60", &dir)).unwrap(); }'
+  - 'fn t() { first.start(&spec(id, r#"printf "up" && exec sleep 60"#, &dir)).unwrap(); }'
