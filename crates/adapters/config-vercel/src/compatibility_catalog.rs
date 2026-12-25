@@ -85,7 +85,25 @@ pub(super) fn catalog() -> Catalog {
     }
 }
 
-pub(super) fn walk_functions(
+/// Notes each setting inside `key`, for the keys that hold some.
+pub(super) fn walk_inside(
+    catalog: &Catalog,
+    key: &str,
+    value: &Value,
+    supported: &mut Notes,
+    mapped: &mut Notes,
+    unsupported: &mut Notes,
+) {
+    match key {
+        "functions" => walk_functions(catalog, value, supported, mapped, unsupported),
+        "images" => walk_images(catalog, value, supported, unsupported),
+        "git" => walk_git(catalog, value, supported, unsupported),
+        "build" => walk_build(catalog, value, supported, unsupported),
+        _ => {}
+    }
+}
+
+fn walk_functions(
     catalog: &Catalog,
     value: &Value,
     supported: &mut Notes,
@@ -113,7 +131,7 @@ pub(super) fn walk_functions(
     }
 }
 
-pub(super) fn walk_images(catalog: &Catalog, value: &Value, supported: &mut Notes, unsupported: &mut Notes) {
+fn walk_images(catalog: &Catalog, value: &Value, supported: &mut Notes, unsupported: &mut Notes) {
     let Some(object) = value.as_object() else { return };
     for (name, setting) in object {
         let at = ["images.", name];
@@ -138,7 +156,7 @@ pub(super) fn walk_images(catalog: &Catalog, value: &Value, supported: &mut Note
     }
 }
 
-pub(super) fn walk_git(catalog: &Catalog, value: &Value, supported: &mut Notes, unsupported: &mut Notes) {
+fn walk_git(catalog: &Catalog, value: &Value, supported: &mut Notes, unsupported: &mut Notes) {
     let Some(object) = value.as_object() else { return };
     for name in object.keys() {
         let at = ["git.", name];
@@ -150,7 +168,7 @@ pub(super) fn walk_git(catalog: &Catalog, value: &Value, supported: &mut Notes, 
     }
 }
 
-pub(super) fn walk_build(catalog: &Catalog, value: &Value, supported: &mut Notes, unsupported: &mut Notes) {
+fn walk_build(catalog: &Catalog, value: &Value, supported: &mut Notes, unsupported: &mut Notes) {
     let Some(object) = value.as_object() else { return };
     for name in object.keys() {
         let at = ["build.", name];

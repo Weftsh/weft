@@ -4,15 +4,19 @@
 //! (decision 0056).
 
 use std::net::{IpAddr, SocketAddr};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use axum::extract::ConnectInfo;
 use axum::http::{Extensions, HeaderMap};
+use tokio::sync::Semaphore;
 use weft_domain::{IpNet, RateCounts, RateLimit, Timestamp, client_address, rate_key};
 
 /// How many visitors are counted at once: each a few dozen bytes, whatever a flood of them sends.
 const MOST_COUNTED: usize = 10_000;
+
+/// How many files weft.sh's vercel.json checker reads at once, for all visitors together (decision 0211).
+const CHECKED_AT_ONCE: usize = 2;
 
 /// Whose request one made in process is: decided where the visitor's own request came in ([`Visitors::address`]), and
 /// carried on it as this, which no header can write.
@@ -24,6 +28,8 @@ pub(crate) struct Visitor(pub(crate) IpAddr);
 pub(crate) struct Visitors {
     trusted: Vec<IpNet>,
     counts: Mutex<RateCounts<String>>,
+    /// The turns of the files the vercel.json checker reads.
+    pub(crate) checks: Arc<Semaphore>,
 }
 
 impl Default for Visitors {
@@ -35,7 +41,8 @@ impl Default for Visitors {
 impl Visitors {
     /// Visitors named by the `X-Forwarded-For` of a proxy in `trusted`, and otherwise by their own connection.
     pub(crate) fn behind(trusted: Vec<IpNet>) -> Self {
-        Self { trusted, counts: Mutex::new(RateCounts::counting_at_most(MOST_COUNTED)) }
+        let checks = Arc::new(Semaphore::new(CHECKED_AT_ONCE));
+        Self { trusted, counts: Mutex::new(RateCounts::counting_at_most(MOST_COUNTED)), checks }
     }
 
     /// Whose request it is: who the request that made it in process said, or whoever is at the other end of the

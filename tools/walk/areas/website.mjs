@@ -65,6 +65,11 @@ await step("the tools work in the browser: savings, a vercel.json, a server's si
   if (!(await page.locator("#vj-card").isVisible())) await page.locator("form button, button.btn-primary").first().click();
   await see("#vj-grade", /\S/);
   await shot(page, "site-checked-vercel-json");
+  await page.locator("textarea").first().fill('{ "cleanUrls": true, "crons": [{ "path": "/a", "schedule": "daily" }] }');
+  await page.locator("#vj-run").click();
+  await see("#vj-fatal", "is not a cron schedule");
+  await see("#vj-grade", "F");
+  await shot(page, "site-refused-vercel-json");
   await page.goto(`${AT}/tools/vps-size?framework=next&productions=2&previews=1&monthly_bandwidth_gb=50&database=none`);
   await see("#stack-total", "$");
   await page.goto(`${AT}/tools/domain-check?domain=www.acme.io`);
