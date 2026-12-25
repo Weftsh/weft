@@ -11,7 +11,7 @@ use crate::Result;
 /// `weft-adapter-process` passes it on to what it starts, as it does hardly any other.
 pub(super) const MARK: &str = "TMPDIR";
 
-/// Ends every process that was started with `dir` as its temporary folder.
+/// Ends every process that was started with `dir`, or a folder in it, as its temporary folder.
 pub(super) fn end(dir: &Path) -> Result {
     let mut left = running(dir);
     // More than once: one may have started another meanwhile.
@@ -29,14 +29,18 @@ pub(super) fn end(dir: &Path) -> Result {
 }
 
 /// The ids of those processes, as Linux tells them. One that has ended and waits for its parent has no environment.
+/// `tools/lib/linked-tmp.sh` gives some crates' tests a folder in the run's own.
 fn running(dir: &Path) -> Vec<String> {
     let mark = format!("{MARK}={}", dir.display());
+    let is_ours = |entry: &[u8]| {
+        entry.strip_prefix(mark.as_bytes()).is_some_and(|below| below.is_empty() || below.starts_with(b"/"))
+    };
     let Ok(processes) = std::fs::read_dir("/proc") else { return Vec::new() };
     let ids = processes.flatten().filter_map(|entry| entry.file_name().into_string().ok());
     ids.filter(|id| id.bytes().all(|byte| byte.is_ascii_digit()))
         .filter(|id| {
             std::fs::read(format!("/proc/{id}/environ"))
-                .is_ok_and(|all| all.split(|byte| *byte == 0).any(|entry| entry == mark.as_bytes()))
+                .is_ok_and(|all| all.split(|byte| *byte == 0).any(is_ours))
         })
         .collect()
 }
@@ -46,6 +50,17 @@ mod tests {
     use std::os::unix::process::CommandExt;
 
     use super::*;
+
+    #[test]
+    fn finds_what_was_given_a_folder_inside_the_runs_own() {
+        let dir = std::env::temp_dir().join(format!("weft-xtask-left-in-{}", std::process::id()));
+        let inside = dir.join("weft-a1b2c3/link");
+        let mut left = Command::new("sleep").arg("600").env_clear().env(MARK, inside).spawn().unwrap();
+        let found = running(&dir);
+        left.kill().unwrap();
+        left.wait().unwrap();
+        assert_eq!(found, [left.id().to_string()]);
+    }
 
     #[test]
     fn ends_what_a_run_left_in_a_group_of_its_own_and_nothing_else() {
