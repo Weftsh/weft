@@ -37,8 +37,8 @@ its own section, and no other change writes here: [decision 0110](docs/decisions
 
 - **[weft.sh/privacy](https://weft.sh/privacy) says what Weft keeps about you**, for how long and who else handles it
   (#1014).
-- What Weft's control plane sends to PostHog, its events and its log lines, names your team by an id that says nothing
-  of who you are. It no longer holds your team's name, your GitHub login or your project's name (#988, #1070).
+- The events Weft's control plane sends to PostHog no longer name your team, your GitHub login or your project. They and
+  its own log lines there name your team by an id that says nothing of who you are (#988, #1070).
 
 ### Known
 
