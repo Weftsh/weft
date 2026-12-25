@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::future::poll_fn;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::task::{Poll, Waker};
 
 use weft_domain::{EdgeAsked, EdgeRecord, ServerId, ServerRecord, Standing, TeamId, Timestamp};
@@ -21,6 +21,8 @@ pub(crate) struct Edges {
     asked: Mutex<BTreeMap<(TeamId, String), EdgeAsked>>,
     held: Mutex<(BTreeSet<TeamId>, Vec<Waker>)>,
     unread: Unread,
+    /// How often where an address may be routed was written.
+    routes_written: AtomicUsize,
 }
 
 /// Whether every team's edges, and what every team asked for, cannot be read, or which address was made not kept.
@@ -70,6 +72,11 @@ impl MemoryServers {
     pub fn fail_made_addresses(&self, failing: bool) {
         self.4.unread.made.store(failing, Ordering::SeqCst);
     }
+
+    /// How often `edge_routes` has written.
+    pub fn edge_routes_written(&self) -> usize {
+        self.4.routes_written.load(Ordering::SeqCst)
+    }
 }
 
 impl EdgeStore for MemoryServers {
@@ -96,9 +103,10 @@ impl EdgeStore for MemoryServers {
         {
             return Ok(EdgeWritten::NotActive(id));
         }
-        let started = EdgeRecord { revision: 1, ending: None, names_left: None, ..record.clone() };
+        let started =
+            EdgeRecord { revision: 1, ending: None, names_left: None, read_at: None, ..record.clone() };
         records.insert(record.team.clone(), started.clone());
-        Ok(EdgeWritten::Done(started))
+        Ok(EdgeWritten::Done(started.into()))
     }
 
     async fn choose_edge(
@@ -120,7 +128,7 @@ impl EdgeStore for MemoryServers {
         record.standby = standby.filter(|s| Some(*s) != holder).cloned();
         record.names_left = None;
         record.revision += 1;
-        Ok(EdgeWritten::Done(record.clone()))
+        Ok(EdgeWritten::Done(record.clone().into()))
     }
 
     async fn end_edge(
@@ -136,7 +144,7 @@ impl EdgeStore for MemoryServers {
         record.ending = Some(at);
         record.names_left = None;
         record.revision += 1;
-        Ok(EdgeWritten::Done(record.clone()))
+        Ok(EdgeWritten::Done(record.clone().into()))
     }
 
     async fn edge_names_left(&self, edge: &EdgeRecord, at: Timestamp) -> Result<bool, ServerStoreError> {
@@ -158,13 +166,18 @@ impl EdgeStore for MemoryServers {
         &self,
         edge: &EdgeRecord,
         routes: &BTreeSet<ServerId>,
+        read_at: Option<&ServerId>,
     ) -> Result<bool, ServerStoreError> {
         let mut records = lock(&self.4.records);
         let read = |r: &&mut EdgeRecord| {
-            (&r.address_id, r.revision, &r.routes) == (&edge.address_id, edge.revision, &edge.routes)
+            (&r.address_id, r.revision, &r.routes, &r.read_at)
+                == (&edge.address_id, edge.revision, &edge.routes, &edge.read_at)
         };
-        let record = records.get_mut(&edge.team).filter(read);
-        Ok(record.map(|record| record.routes = routes.clone()).is_some())
+        let Some(record) = records.get_mut(&edge.team).filter(read) else { return Ok(false) };
+        record.routes = routes.clone();
+        record.read_at = read_at.cloned();
+        self.4.routes_written.fetch_add(1, Ordering::SeqCst);
+        Ok(true)
     }
 
     async fn forget_edge(&self, team: &TeamId, revision: u64) -> Result<bool, ServerStoreError> {

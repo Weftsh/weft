@@ -7,5 +7,5 @@ EXTENDS EdgeAddress
 MCPlanes == {"p1", "p2"}
 MCServers == {"s1", "s2", "s3"}
 MCNear == MCServers
-MCStarts == {<<h, b>> \in MCServers \X MCServers : h # b}
+MCStarts == {<<h, b, at>> \in MCServers \X MCServers \X MCServers : h # b /\ at = h}
 =============================================================================
