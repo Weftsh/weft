@@ -76,6 +76,36 @@ fn lets_a_contract_migration_narrow_once_it_says_which_release_stopped_needing_i
     assert_eq!(problems("0061_drop_repo.sql", unsaid).len(), 1);
 }
 
+/// The first is the review's of #1222: where 0400 makes `x` and is merged first, an empty database keeps it and a live
+/// one drops it.
+#[test]
+fn refuses_a_statement_that_does_nothing_when_something_is_missing_or_there() {
+    const SAID: &str = "a live database runs migrations in the order they were merged";
+    for (sql, words) in [
+        ("DROP INDEX IF EXISTS x;", "IF EXISTS"),
+        ("-- contract: 0.4.0 reads no old_things\nDROP TABLE IF EXISTS old_things;", "IF EXISTS"),
+        ("ALTER TABLE jobs ADD COLUMN IF NOT EXISTS command text;", "IF NOT EXISTS"),
+        ("create or\n  replace view busy AS SELECT 1;", "CREATE OR REPLACE"),
+    ] {
+        let text = format!("{WHY}{sql}");
+        let found = problems("0317_next.sql", &text);
+        assert!(
+            found.len() == 1 && found[0].contains(SAID) && found[0].contains(&format!("says `{words}`")),
+            "{sql}: {found:?}"
+        );
+        for old in ["0061_next.sql", "0135_next.sql"] {
+            assert_eq!(problems(old, &text), Vec::<String>::new(), "{old}: {sql}");
+        }
+    }
+    for sql in [
+        "INSERT INTO kinds (name) SELECT 'run' WHERE NOT EXISTS (SELECT 1 FROM kinds WHERE name = 'run');",
+        "UPDATE jobs SET state = 'done' WHERE ended OR replace(state, ' ', '') = 'done';",
+        "-- DROP INDEX IF EXISTS x;\nDROP INDEX x; /* CREATE OR REPLACE */",
+    ] {
+        assert_eq!(problems("0317_next.sql", &format!("{WHY}{sql}")), Vec::<String>::new(), "{sql}");
+    }
+}
+
 #[test]
 fn asks_each_migration_to_say_first_what_it_is_for() {
     let found = problems("0061_next.sql", "\nALTER TABLE jobs ADD COLUMN x text;\n");

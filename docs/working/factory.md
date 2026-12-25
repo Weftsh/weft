@@ -243,6 +243,9 @@ sides changed what is compiled (a `.rs` file, a `Cargo.toml`, `Cargo.lock`, `rus
 `main` since that CI and the pull request since it left `main`, `cargo check --locked --workspace --tests` runs there next:
 two that are each green need not compile together (#600 and #601). It takes some minutes the first time.
 
+When both sides added a file in `crates/adapters/postgres/migrations`, in those same two stretches, neither check runs and
+the answer is `repair`: `main` is merged in first, so that CI runs the two migrations on one database (decision 0112).
+
 A check that fails is the merger's to repair, and one that cannot run is an error. So is one that hangs: the first has three
 minutes, and the compile what is left of the script's ten. A compile cut off before it had seven is no error: the answer is
 `wait`, and the next run goes on from what is built. Checks that passed are followed by a new look at everything. What is
