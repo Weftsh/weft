@@ -24,8 +24,10 @@ PORT = r"\b(\d{4,5})/(?:tcp|udp)\b"
 ALL = {"WEFT_E2E_STRIPE": "1", "WEFT_E2E_WEB_RISK": "1", "WEFT_E2E_ACME": "1", "WEFT_E2E_DATABASE_DELAY_MS": "1"}
 
 
-# Below those a machine gives to what connects outwards, and none given twice: the tests run side by side.
-NUMBERS = itertools.count(random.randrange(15000, 29000))
+# None that an app of a stack or a test's own listener is given, or a machine gives to what connects outwards: one that is
+# free when it is picked is then still free when up.sh looks. None is given twice, as the tests run side by side.
+PICKED = range(15000, 20000)
+NUMBERS = itertools.count(random.choice(PICKED[:-1000]))
 
 
 def free():
@@ -131,6 +133,12 @@ class Up(unittest.TestCase):
         for holder in holders:
             holder.close()
         self.assertEqual(set(re.findall(PORT, said)), asked_for, said)
+
+    def test_its_own_ports_are_none_that_an_app_or_another_test_is_given(self):
+        taken = (ROOT / "crates/testkit/src/local_ports.rs").read_text()
+        first = re.search(r"const RANGE: \(u16, u16\) = \(([\d_]+),", taken)
+        self.assertLess(PICKED[-1], int(first[1]))
+        self.assertLessEqual({int(port) for port in self.ports.values()}, set(PICKED))
 
     def test_the_repositories_are_made_when_missing_and_left_when_there(self):
         (self.e2e / "git").rmdir()
