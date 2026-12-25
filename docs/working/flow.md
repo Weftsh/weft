@@ -93,8 +93,8 @@ in this order, every time. None is optional because a change feels small or urge
     <version>` prints that list, and with `--section <the file with the entries> --apply` it opens `release/v<version>`
     with this commit on top, unless a note is left out. Nothing else may be on that branch: the Release workflow runs on
     `main`, is given the commit, and refuses one that differs from `main`'s by more than `CHANGELOG.md` (decision 0215). A
-    fix or a walk's recordings go to `main` first, and the branch then merges `main` in. `contents <version>` then lists what the branch holds, and first
-    what came in without a PASS from both QA and the reviewer: that is read before the release goes out.
+    fix or a walk's recordings go to `main` first, and the branch then merges `main` in. `contents <version>` then
+    lists what the branch holds, and first what came in without a PASS from both QA and the reviewer: that is read before the release goes out.
     `suites <version> --apply` starts the heavy suites, the walk with them unless a committed one fits, and the rehearsal, all of
     the branch's newest commit, and says how they stand each time it is called. Once all passed, `publish <version> --read
     <what was read> --apply` starts the release, or names what speaks against it, a commit nobody walked too. Called again,
