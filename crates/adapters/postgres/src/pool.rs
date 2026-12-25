@@ -1,8 +1,8 @@
 //! The pool's compare-and-sets on Postgres (`specs/tla/Placement.tla`, `specs/tla/Autoscaler.tla`,
 //! `specs/tla/Moves.tla`, `specs/tla/Spreads.tla`): placing an app, a server's standing changing (a drain ending its
-//! spreads) or its labels, a server retiring, booking or advancing a move (`crate::moves`) and each change to a spread
-//! (`crate::spreads`) run in a transaction that holds one advisory lock, so none of them reads what another is
-//! half-way through changing.
+//! spreads) or its labels, a server retiring, booking or advancing a move (`crate::moves`), handing a deploy its memory
+//! (`crate::figures`) and each change to a spread (`crate::spreads`) run in a transaction that holds one advisory lock,
+//! so none of them reads what another is half-way through changing.
 
 use weft_domain::{EnvTarget, Placement, ProjectId, ServerId, Standing};
 use weft_ports::ServerStoreError;

@@ -1,11 +1,12 @@
 //! Real concurrency for the last room on a server (`RoomOn` in `specs/tla/Moves.tla`): control planes placing new apps
-//! on it and booking moves onto it at once never give it more than it has, as `MovesMC.must-fail-unbooked.cfg` does.
+//! on it, handing deploys more of it and booking moves onto it at once never give it more than it has, as
+//! `MovesMC.must-fail-unbooked.cfg` does.
 
 use weft_domain::{
-    AgentReport, EnvTarget, Move, MoveCause, MoveId, MovePhase, Placement, ProjectId, ServerId, TeamId,
-    Timestamp,
+    AgentReport, EnvTarget, MemoryFigure, MemoryFigures, Move, MoveCause, MoveId, MovePhase, NotHanded,
+    Placement, ProjectId, RevisionId, ServerId, TeamId, Timestamp, Wants,
 };
-use weft_ports::{MoveStore, ServerStore};
+use weft_ports::{FigureStore, MoveStore, ServerStore};
 
 use super::failover::waiting_on_a_lock;
 use super::{PgStores, fresh, run};
@@ -88,6 +89,43 @@ fn of_a_placement_and_a_move_that_want_the_last_room_at_once_one_gets_it() {
             assert!(!second.await.unwrap(), "88 MB are left (the placement first: {places_first})");
         });
     }
+}
+
+/// `AppMemoryMC.must-fail-unlocked.cfg`: a deploy that is handed more memory waits for the one before it to commit, and
+/// then counts what that took.
+#[test]
+fn a_deploy_that_wants_the_last_room_waits_for_the_one_that_takes_it() {
+    run(async {
+        let (stores, ()) = fresh().await;
+        let report = AgentReport { takes_memory: true, ..AgentReport::new("0.1.0", Some(2560)) };
+        let called = Timestamp::from_millis(1);
+        assert!(stores.seen(&server("srv_room"), &TeamId::first(), &report, called).await.unwrap());
+        for name in ["shop", "blog"] {
+            stores.place(app(name, "srv_room")).await.unwrap().unwrap();
+        }
+        // blog's, as `hand_memory` does it: it holds the pool's lock with its figure written, not committed.
+        let mut first = crate::pool::locked(&stores).await.unwrap();
+        let more = "UPDATE placements SET memory_mb = 2048 WHERE project = 'blog'";
+        assert_eq!(sqlx::query(more).execute(&mut *first).await.unwrap().rows_affected(), 1);
+        let production = MemoryFigure::parse("2048").unwrap();
+        let wants = Wants {
+            project: ProjectId::parse("shop").unwrap(),
+            environment: EnvTarget::Production,
+            server: server("srv_room"),
+            deploy: RevisionId::parse("rev_1").unwrap(),
+            made_at: Timestamp::from_millis(5),
+            figures: MemoryFigures { production, ..MemoryFigures::default() },
+        };
+        let second = tokio::spawn({
+            let stores = stores.clone();
+            async move { stores.hand_memory(&wants).await.unwrap() }
+        });
+        while !second.is_finished() && !waiting_on_a_lock(&stores).await {
+            tokio::task::yield_now().await;
+        }
+        first.commit().await.unwrap();
+        assert_eq!(second.await.unwrap(), Err(NotHanded::NoRoom { room_mb: 512 }));
+    });
 }
 
 #[test]
