@@ -7,14 +7,19 @@ use std::path::Path;
 mod gate;
 #[path = "changelog_merges.rs"]
 mod merges;
+#[path = "changelog_new.rs"]
+mod new;
 #[cfg(test)]
 #[path = "changelog_notes_tests.rs"]
 mod notes_tests;
 #[cfg(test)]
 #[path = "changelog_repo.rs"]
 pub(crate) mod repo;
+#[path = "changelog_walk.rs"]
+mod walk;
 
 pub(crate) use gate::{Change, hold};
+pub(crate) use new::list;
 
 /// Where the changelog is.
 pub(crate) const FILE: &str = "CHANGELOG.md";

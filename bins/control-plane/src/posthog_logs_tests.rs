@@ -173,6 +173,7 @@ async fn sends_within_five_seconds_and_tells_of_what_was_not_taken_once_a_minute
     let work = async {
         let writes = async {
             // A line a second for half a minute, then nothing.
+            // ast-grep-ignore: test-wait-counted-in-looks -- what is written, on a paused clock: it waits for nothing.
             for _ in 0..30 {
                 tracing::dispatcher::with_default(&layer, || tracing::warn!("again"));
                 tokio::time::sleep(Duration::from_secs(1)).await;

@@ -7,6 +7,7 @@ use core::net::IpAddr;
 use weft_domain::{CustomDomain, EnvTarget, Move, ServerId, points_by_address};
 use weft_ports::{ActivityStore, Clock, DomainStore, Ids, MoveStore, ProjectStore, ServerStore, SpreadStore};
 
+use crate::less_memory::less_memory;
 use crate::moving::{MoveError, Moving};
 
 impl<S, P, A, D, I, C> Moving<'_, S, P, A, D, I, C>
@@ -19,8 +20,8 @@ where
     C: Clock + ?Sized,
 {
     /// Why `booked` was booked, for the activity log: the server it leaves drains, then, for a production, each
-    /// custom domain to point at the server it moves to.
-    pub(crate) async fn why_booked(&self, booked: &Move) -> Result<String, MoveError> {
+    /// custom domain to point at the server it moves to, then that it has less memory there than the `had` it had.
+    pub(crate) async fn why_booked(&self, booked: &Move, had: u64) -> Result<String, MoveError> {
         let mut why = vec![format!("{} is draining", booked.from)];
         if booked.environment == EnvTarget::Production {
             let domains = self.domains.list(&booked.project).await?;
@@ -31,6 +32,11 @@ where
                 let address = records.iter().find(|record| record.id == booked.to).and_then(|r| r.address);
                 why.extend(by_address.iter().map(|domain| repoint(domain, &booked.to, address)));
             }
+        }
+        if booked.memory_mb < had {
+            let records = self.servers.list(self.team).await?;
+            let there = records.iter().find(|record| record.id == booked.to);
+            why.extend(there.and_then(|there| less_memory(had, booked.memory_mb, there)));
         }
         Ok(why.join("; "))
     }

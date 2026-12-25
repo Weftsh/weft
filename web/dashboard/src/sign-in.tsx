@@ -8,9 +8,11 @@ import { buttonClass } from "@weft/ui";
 import { useEffect, useState, type ComponentType } from "react";
 
 import { pathHere } from "./asked.ts";
+import { privacyPageHere } from "./privacy-link.ts";
 
 export function SignIn() {
   const href = signInUrl(pathHere());
+  const privacy = privacyPageHere();
   // The picture's code comes after the page, as only somebody signed out sees it (decision 0042). Not with `later`,
   // which puts an error in place of the page when code does not load: the page is whole without its picture.
   const [Preview, setPreview] = useState<ComponentType>();
@@ -44,6 +46,14 @@ export function SignIn() {
             Sign in
           </a>
         </p>
+        {privacy ? (
+          <p className="mt-2 text-sm text-muted-foreground">
+            What we keep about you:{" "}
+            <a href={privacy} className="font-medium text-accent underline-offset-4 hover:underline">
+              Privacy
+            </a>
+          </p>
+        ) : null}
       </div>
       {Preview ? <Preview /> : null}
     </div>

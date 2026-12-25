@@ -58,7 +58,9 @@ fn now() -> Timestamp {
 fn targets(plan: &[Failover]) -> Vec<(String, EnvTarget, Option<String>)> {
     plan.iter()
         .map(|step| match step {
-            Failover::Move { app, to } => (app.project.to_string(), app.environment, Some(to.to_string())),
+            Failover::Move { app, to, .. } => {
+                (app.project.to_string(), app.environment, Some(to.to_string()))
+            }
             Failover::Stay { app, .. } => (app.project.to_string(), app.environment, None),
         })
         .collect()
@@ -249,15 +251,95 @@ fn counts_the_room_other_apps_spreads_hold() {
     assert_eq!(targets(&steps), [("shop".to_owned(), EnvTarget::Production, to("srv_c"))]);
 }
 
+/// A server calling now, whose agent takes memory figures.
+fn takes(name: &str, memory_mb: u64) -> ServerRecord {
+    ServerRecord { takes_memory: true, ..record(name, 0, memory_mb) }
+}
+
+/// Where each of `apps`, in the order the plan has them, goes among `others` and the figure it gets there, or why it
+/// stays. srv_a, where they are, has failed.
+fn lands_on(
+    others: &[ServerRecord],
+    apps: &[Placement],
+    spreads: &[Spread],
+) -> Vec<Result<(String, u64), String>> {
+    let failed = record("srv_a", 40_000, 65_536);
+    let servers: Vec<ServerRecord> = [&failed].into_iter().chain(others).cloned().collect();
+    let said = |step| match step {
+        Failover::Move { to, memory_mb, .. } => Ok((to.to_string(), memory_mb)),
+        Failover::Stay { why, .. } => Err(why.to_string()),
+    };
+    plan(&failed, &servers, apps, &[], spreads, now()).into_iter().map(said).collect()
+}
+
+/// The same of shop's production alone, with `memory_mb` set aside.
+fn shop_lands(memory_mb: u64, others: &[ServerRecord]) -> Result<(String, u64), String> {
+    lands_on(others, &[app("shop", EnvTarget::Production, "srv_a", memory_mb)], &[]).remove(0)
+}
+
+fn on(server: &str, memory_mb: u64) -> Result<(String, u64), String> {
+    Ok((server.to_owned(), memory_mb))
+}
+
+#[test]
+fn an_app_keeps_its_figure_where_a_server_has_room_for_it_and_else_gets_the_default() {
+    assert_eq!(shop_lands(2048, &[takes("srv_b", 700)]), on("srv_b", 512));
+    assert_eq!(shop_lands(2048, &[takes("srv_b", 700), takes("srv_c", 2100)]), on("srv_c", 2048));
+    assert_eq!(shop_lands(2048, &[record("srv_b", 0, 9000), takes("srv_c", 2100)]), on("srv_c", 2048));
+    assert_eq!(shop_lands(2048, &[takes("srv_b", 600), record("srv_c", 0, 900)]), on("srv_b", 512));
+    assert_eq!(shop_lands(2048, &[takes("srv_b", 500), record("srv_c", 0, 900)]), on("srv_c", 512));
+}
+
+#[test]
+fn an_app_with_less_than_the_default_needs_the_default_on_an_older_agent() {
+    assert!(shop_lands(128, &[record("srv_b", 0, 200)]).is_err());
+    assert_eq!(shop_lands(128, &[record("srv_b", 0, 600)]), on("srv_b", 512));
+    assert_eq!(shop_lands(128, &[record("srv_b", 0, 600), takes("srv_c", 200)]), on("srv_c", 128));
+}
+
+#[test]
+fn an_app_that_stays_says_what_it_would_have_needed_at_least() {
+    let says = "no server labelled `prod` has 512 MB free (the most free is 88 MB)";
+    assert_eq!(shop_lands(2048, &[takes("srv_b", 88)]), Err(says.to_owned()));
+    assert_eq!(shop_lands(2048, &[takes("srv_b", 88), record("srv_c", 0, 60)]), Err(says.to_owned()));
+}
+
+/// `must-fail-roomless` in `specs/tla/ServerFailover.tla`: room is counted with what each app before it got.
+#[test]
+fn each_app_takes_the_room_of_the_figure_it_got_production_first() {
+    let apps = [
+        app("blog", EnvTarget::Preview, "srv_a", 1000),
+        app("docs", EnvTarget::Production, "srv_a", 2048),
+        app("shop", EnvTarget::Production, "srv_a", 2048),
+    ];
+    let room = |memory_mb| lands_on(&[takes("srv_b", memory_mb)], &apps, &[]);
+    assert_eq!(room(1280), [on("srv_b", 512), on("srv_b", 512), on("srv_b", 256)]);
+    let full = "no server labelled `preview` has 256 MB free (the most free is 0 MB)";
+    assert_eq!(room(2560), [on("srv_b", 2048), on("srv_b", 512), Err(full.to_owned())]);
+}
+
+#[test]
+fn a_serving_spread_comes_first_with_what_its_server_holds_the_app_to() {
+    let shop = [app("shop", EnvTarget::Production, "srv_a", 2048)];
+    let lands = |home: ServerRecord, spread_mb| {
+        let serving = [spread("shop", "srv_b", SpreadPhase::Serving, spread_mb)];
+        lands_on(&[home, takes("srv_c", 9000)], &shop, &serving).remove(0)
+    };
+    assert_eq!(lands(takes("srv_b", 2048), 2048), on("srv_b", 2048), "its own room counts as free");
+    assert_eq!(lands(record("srv_b", 0, 600), 512), on("srv_b", 512), "srv_c has room for all of it");
+}
+
 proptest! {
     #[test]
     fn a_plan_never_gives_a_server_more_than_it_has_room_for(
-        sizes in proptest::collection::vec(0u64..4096, 1..5),
-        apps in proptest::collection::vec((any::<bool>(), 1u64..1024), 0..8),
+        sizes in proptest::collection::vec((0u64..4096, any::<bool>()), 1..5),
+        apps in proptest::collection::vec((any::<bool>(), 1u64..3000), 0..8),
     ) {
         let failed = record("srv_a", 40_000, 8192);
         let mut servers = vec![failed.clone()];
-        servers.extend(sizes.iter().enumerate().map(|(i, mb)| record(&format!("srv_{i}"), 0, *mb)));
+        servers.extend(sizes.iter().enumerate().map(|(i, (mb, takes_memory))| {
+            ServerRecord { takes_memory: *takes_memory, ..record(&format!("srv_{i}"), 0, *mb) }
+        }));
         let placements: Vec<Placement> = apps
             .iter()
             .enumerate()
@@ -272,7 +354,7 @@ proptest! {
             let given: u64 = plan
                 .iter()
                 .filter_map(|step| match step {
-                    Failover::Move { app, to } if *to == server.id => Some(app.memory_mb),
+                    Failover::Move { to, memory_mb, .. } if *to == server.id => Some(*memory_mb),
                     _ => None,
                 })
                 .sum();

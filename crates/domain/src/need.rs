@@ -32,13 +32,6 @@ impl Need {
         Self { memory_mb: figures.megabytes(environment), ..Self::for_environment(environment) }
     }
 
-    /// What an app that runs already asks for as it moves: the amount it has set aside, on every server alike, whatever
-    /// its agent takes.
-    #[must_use]
-    pub fn set_aside(environment: EnvTarget, memory_mb: u64) -> Self {
-        Self { memory_mb, older_agent_mb: memory_mb, ..Self::for_environment(environment) }
-    }
-
     /// What an app that runs with `memory_mb` set aside needs on another server: that where the agent takes figures,
     /// and what an agent from before them holds it to elsewhere.
     #[must_use]
@@ -53,7 +46,8 @@ impl Need {
     }
 
     /// The megabytes it needs on a server whose agent takes figures, or does not.
-    const fn memory_by_agent(&self, takes_memory: bool) -> u64 {
+    #[must_use]
+    pub const fn memory_by_agent(&self, takes_memory: bool) -> u64 {
         if takes_memory { self.memory_mb } else { self.older_agent_mb }
     }
 

@@ -164,12 +164,18 @@ fn production_waits_for_its_own_names_and_previews_for_theirs() {
         project,
         environment,
         server: server("srv_1"),
-        memory_mb: 512,
+        memory_mb: 256,
         placed_at: world.clock.now(),
     };
     block_on(world.servers.place(placed)).unwrap();
     assert!(
-        block_on(world.servers.book(Move { id: previews.clone(), environment, ..of_production })).unwrap()
+        block_on(world.servers.book(Move {
+            id: previews.clone(),
+            environment,
+            memory_mb: 256,
+            ..of_production
+        }))
+        .unwrap()
     );
     assert!(world.report("srv_2", &previews, MoveStep::Staged));
     assert!(world.report("srv_1", &previews, MoveStep::Stopped));

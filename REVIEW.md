@@ -34,6 +34,7 @@ December 2026).
   it did not check.
 - The author checks each finding against the code, fixes what is real starting with a test that fails for it, and answers
   what is not. What changed after the verdict is read again, by the same rules.
+- Its `Walk:` lines name steps that try what its `Changelog:` lines say, and a `Not walked:` is a reason (decision 0237).
 - It changes nothing itself: not the branch, not GitHub.
 
 ## Security review: what no gate can tell

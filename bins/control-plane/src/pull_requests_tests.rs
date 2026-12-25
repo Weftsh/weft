@@ -2,6 +2,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use tokio::sync::Semaphore;
+use tokio::time::Instant;
 use weft_adapter_fakes::FakePullRequests;
 use weft_application::NewProject;
 use weft_domain::{BuildEnd, ScreenshotToken, SmokeTest};
@@ -79,15 +80,22 @@ impl PullRequests for SlowOnce {
     }
 }
 
-/// Waits until `so`, for five seconds at most: whether it came to be.
-async fn comes(so: impl Fn() -> bool) -> bool {
-    for _ in 0..500 {
-        if so() {
-            return true;
+/// How long a comment may take to be asked for and written: far longer than on any busy machine.
+const WRITTEN_WITHIN: Duration = Duration::from_secs(60);
+
+/// Waits until `holds` says that what `look` sees is what `awaited` tells of; the test fails when it never comes.
+async fn comes<T: std::fmt::Debug>(awaited: &str, look: impl Fn() -> T, holds: impl Fn(&T) -> bool) {
+    let deadline = Instant::now() + WRITTEN_WITHIN;
+    loop {
+        // Judged before the look, so that one is taken after the limit however long this thread was held up.
+        let last = Instant::now() >= deadline;
+        let seen = look();
+        if holds(&seen) {
+            return;
         }
+        assert!(!last, "not in {WRITTEN_WITHIN:?}: {awaited}; seen last: {seen:?}");
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
-    false
 }
 
 /// `specs/tla/PreviewComment.tla`: what `GET /` answered and the picture are told in two reports, and GitHub is slower
@@ -121,22 +129,20 @@ async fn ends_with_the_picture(unanswered: bool) {
     let answered = SmokeTest { status: Some(200), millis: 312, note: None, screenshot: None };
     let picture = "0123456789abcdef0123456789abcdef";
     let drawn = SmokeTest { screenshot: Some(ScreenshotToken::parse(picture).unwrap()), ..answered.clone() };
-    let says_picture = || pulls.comments(7).iter().any(|comment| comment.contains(picture));
+    let says_picture = |comments: &Vec<String>| comments.iter().any(|comment| comment.contains(picture));
+    let (asked, written) = (|| asked.load(Ordering::SeqCst), || written.load(Ordering::SeqCst));
 
     state.deployments().record_smoke(&shop.id, &preview.id, answered).await.unwrap();
     state.tell_pull_requests(&shop.id, "feature/login");
-    assert!(comes(|| asked.load(Ordering::SeqCst) == 1).await, "the first is asked for");
+    comes("the first is asked for", asked, |asked| *asked == 1).await;
 
     state.deployments().record_smoke(&shop.id, &preview.id, drawn).await.unwrap();
     state.tell_pull_requests(&shop.id, "feature/login");
-    assert!(
-        comes(|| written.load(Ordering::SeqCst) == 1).await,
-        "the second is written while the first waits"
-    );
-    assert!(says_picture());
+    comes("the second is written while the first waits", written, |written| *written == 1).await;
+    assert!(says_picture(&pulls.comments(7)));
 
     first.add_permits(1);
-    assert!(comes(|| written.load(Ordering::SeqCst) > 1).await, "the first is written last");
-    assert!(comes(says_picture).await, "{:?}", pulls.comments(7));
+    comes("the first is written last", written, |written| *written > 1).await;
+    comes("the comment ends with the picture", || pulls.comments(7), says_picture).await;
     assert_eq!(pulls.comments(7).len(), 1);
 }

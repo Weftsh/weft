@@ -67,6 +67,8 @@ down gets paid for again.
   whether the change is at fault is for QA to say: its verdict stops the merge, not the check. So `merge.py`, `brief.py`
   and `claim.py` leave out the checks of exactly that name and of the jobs before it (`walk-build`, `walk-runner (<n>)`),
   red or unfinished. The walk of the night (`heavy.yml` on `main`) is no exception: red, it is fixed like every other run.
+  A run of `mac.yml` that no Mac took is a failure of GitHub's own, and there is nothing in the code to fix: its job `mac`
+  is `cancelled` and has no steps. One that a Mac took counts like any other, on `main` too.
 - Asked whether CI is red, answer from the Actions list itself, every workflow, since the maintainer last looked:
   each red run with its cause and the green run after it, and what is still running; a red run a person meets
   unexplained reads as one nobody watched. Tell them of a red run as soon as it is found, not only once it is

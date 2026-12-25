@@ -16,6 +16,7 @@ use weft_ports::{
     ProjectStore, ProjectStoreError, ServerStore, ServerStoreError, SpreadStore,
 };
 
+use crate::moving_target::Next;
 use crate::only_builds::{BuildsKept, only_builds_here};
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -180,8 +181,8 @@ where
         by: &str,
         builds: &BuildsKept<'_, R>,
     ) -> Result<Option<Move>, MoveError> {
-        let target = match self.next_that_can_go(from, cause, builds).await {
-            Ok(Some(target)) => target,
+        let Next { app: placement, to, memory_mb } = match self.next_that_can_go(from, cause, builds).await {
+            Ok(Some(next)) => next,
             Ok(None) => return Ok(None),
             Err(refused) if refused.stops_a_drain() => {
                 self.servers.stand(from, Standing::Draining, Standing::Active, false).await?;
@@ -191,7 +192,6 @@ where
             }
             Err(other) => return Err(other),
         };
-        let (placement, to) = target;
         let now = self.clock.now();
         let id = MoveId::parse(&self.ids.next("mov")).map_err(|e| MoveError::Unavailable(e.to_string()))?;
         let booking = Move {
@@ -201,7 +201,7 @@ where
             environment: placement.environment,
             from: from.clone(),
             to,
-            memory_mb: placement.memory_mb,
+            memory_mb,
             phase: MovePhase::Booked,
             cause,
             booked_at: now,
@@ -215,7 +215,7 @@ where
         }
         let app = self.app(&booking.project, booking.environment).await?;
         let what = format!("moving {app} from {} to {}", booking.from, booking.to);
-        let why = self.why_booked(&booking).await?;
+        let why = self.why_booked(&booking, placement.memory_mb).await?;
         self.log(by, what, why).await?;
         Ok(Some(booking))
     }

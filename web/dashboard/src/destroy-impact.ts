@@ -4,7 +4,7 @@
 
 import type { Cloud, Edge, Server, States } from "@weft/sdk";
 
-import { inStates } from "./app-words.ts";
+import { inStates } from "./server-apps-words.ts";
 
 /** One app placed on the server about to go, and whether another of the team's servers also hosts it. */
 export interface HostedApp {

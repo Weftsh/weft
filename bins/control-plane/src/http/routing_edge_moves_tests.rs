@@ -96,7 +96,7 @@ impl Moving {
             project,
             environment: EnvTarget::Preview,
             server: from.0.clone(),
-            memory_mb: 512,
+            memory_mb: 256,
             placed_at: Timestamp::from_millis(0),
         };
         plane.state.servers.place(app.clone()).await.unwrap();
@@ -105,7 +105,8 @@ impl Moving {
         let names: Vec<String> = table.routes.into_iter().map(|r| r.host).filter(|h| of_it(h)).collect();
         // Production's own, its custom domain and its branch's preview; or the preview's.
         assert_eq!(names.len(), if environment == EnvTarget::Preview { 1 } else { 3 }, "{names:?}");
-        Self { plane, team, holder, from, to, app: Placement { environment, ..app }, names }
+        let memory_mb = weft_domain::Need::for_environment(environment).memory_mb;
+        Self { plane, team, holder, from, to, app: Placement { environment, memory_mb, ..app }, names }
     }
 
     async fn book(&self) {
@@ -125,7 +126,7 @@ impl Moving {
             environment,
             from: self.from.0.clone(),
             to: self.to.0.clone(),
-            memory_mb: 512,
+            memory_mb: weft_domain::Need::for_environment(environment).memory_mb,
             phase: weft_domain::MovePhase::Booked,
             cause: MoveCause::Drain,
             booked_at: now,
@@ -336,7 +337,9 @@ async fn a_move_that_is_cancelled_leaves_the_edge_leading_to_where_the_app_is() 
     let now = moving.plane.clock.now();
     let placed = Placement { server: moving.to.0.clone(), ..moving.app.clone() };
     let servers = &moving.plane.state.servers;
-    let failed = servers.fail_over(&placed, &id("srv_x5"), failover::cutoff(now), now, "it is quiet").await;
+    let failed = servers
+        .fail_over(&placed, &id("srv_x5"), placed.memory_mb, failover::cutoff(now), now, "it is quiet")
+        .await;
     assert!(failed.unwrap());
     assert_eq!(moving.led_to().await, [at(5)]);
 }

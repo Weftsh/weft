@@ -47,12 +47,14 @@ E=a=b
   });
 
   it("reads on after a quote that never closes, in the time the file takes", () => {
-    const from = performance.now();
+    const from = process.cpuUsage();
     for (const line of ['A="x\n', "A='x\n", "A=`\n", 'A="\\"\n', 'A="b" c\n', "= \n", "export \n", "A=\\\\\\\n"]) {
       const text = line.repeat(Math.floor(250_000 / line.length));
       assert.ok(readEnv(text).variables.length + readEnv(text).unread.length > 0, line);
     }
-    assert.ok(performance.now() - from < 3_000, `${performance.now() - from} ms`);
+    const { user, system } = process.cpuUsage(from);
+    const worked = (user + system) / 1_000;
+    assert.ok(worked < 3_000, `${worked} ms of work`);
   });
 });
 

@@ -14,8 +14,9 @@ use axum::response::Response;
 use rustls::pki_types::CertificateDer;
 use weft_adapter_crypto::ed25519_spki;
 use weft_contracts::{CallServer, Calls, InternalApp};
+use weft_domain::canonical;
 
-use crate::calls::{Caller, Decided};
+use crate::calls::Caller;
 use crate::hop::peer_key;
 use crate::names::{HOP_CALLER, HOP_PROTO, HOP_VISITOR};
 use crate::proxy::{self, plain as text};
@@ -28,16 +29,15 @@ pub(crate) struct Hopped {
     pub(crate) address: IpAddr,
 }
 
-/// Sends a call `caller` made to `target`, whose app runs on another of the team's servers, to that server's router,
-/// which decides it again.
+/// Sends a call `caller` made to `target`, whose app runs on another of the team's servers, to that `server`'s router
+/// (`running`), which decides it again.
 pub(crate) async fn send(
     state: &RouterState,
     caller: &Caller,
     target: &str,
-    decided: &Decided,
+    server: Option<(CallServer, Vec<u8>)>,
     mut request: Request,
 ) -> Response {
-    let server = state.table(|table| table.calls.as_ref().and_then(|calls| running(calls, &decided.host)));
     let Some((server, pinned)) = server else {
         let why = format!(
             "{target} runs on another of the team's servers, whose router has said no key to reach it by."
@@ -71,12 +71,18 @@ pub(crate) async fn send(
     proxy::crossing(sender, &path, &asked, request).await
 }
 
-/// The server running the app served at `host`, and the key its router must prove itself with.
-fn running(calls: &Calls, host: &str) -> Option<(CallServer, Vec<u8>)> {
-    let app =
-        calls.apps.iter().find(|app| app.host.as_deref().is_some_and(|h| h.eq_ignore_ascii_case(host)))?;
-    let id = app.server.as_deref()?;
-    let server = calls.servers.iter().find(|server| server.id == id)?;
+/// The server running the app served at `host`, the one at `moved_to` when it moved off this one, and the key its router
+/// must prove itself with.
+pub(crate) fn running(calls: &Calls, host: &str, moved_to: Option<IpAddr>) -> Option<(CallServer, Vec<u8>)> {
+    let placed = || {
+        let at_host = |app: &&InternalApp| app.host.as_deref().is_some_and(|h| h.eq_ignore_ascii_case(host));
+        let id = calls.apps.iter().find(at_host)?.server.as_deref()?;
+        calls.servers.iter().find(|server| server.id == id)
+    };
+    let server = match moved_to.map(canonical) {
+        Some(to) => calls.servers.iter().find(|server| canonical(server.address) == to)?,
+        None => placed()?,
+    };
     Some((server.clone(), ed25519_spki(&server.router_key)?))
 }
 
