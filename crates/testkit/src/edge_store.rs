@@ -31,12 +31,13 @@ fn edge(of: &TeamId, holder: &str, standby: &str) -> EdgeRecord {
         since: at(10),
         ending: None,
         names_left: None,
+        read_at: None,
     }
 }
 
 fn written(outcome: EdgeWritten) -> EdgeRecord {
     match outcome {
-        EdgeWritten::Done(record) => record,
+        EdgeWritten::Done(record) => *record,
         other => panic!("not written: {other:?}"),
     }
 }
@@ -199,12 +200,12 @@ pub async fn keeps_where_an_address_may_be_routed_only_as_it_was_read(
     two_called_in(store).await;
     let (first, both) = (servers(&["srv_1"]), servers(&["srv_1", "srv_2"]));
     let unknown = edge(&ours(), "srv_1", "srv_2");
-    assert!(!store.edge_routes(&unknown, &first).await.unwrap(), "no edge");
+    assert!(!store.edge_routes(&unknown, &first, None).await.unwrap(), "no edge");
     let started = written(store.start_edge(&unknown).await.unwrap());
     let another = EdgeRecord { address_id: "4712".into(), ..started.clone() };
-    assert!(!store.edge_routes(&another, &first).await.unwrap(), "another address");
-    assert!(store.edge_routes(&started, &both).await.unwrap(), "nothing was known");
-    assert!(!store.edge_routes(&started, &first).await.unwrap(), "late: it says more since");
+    assert!(!store.edge_routes(&another, &first, None).await.unwrap(), "another address");
+    assert!(store.edge_routes(&started, &both, None).await.unwrap(), "nothing was known");
+    assert!(!store.edge_routes(&started, &first, None).await.unwrap(), "late: it says more since");
     let kept = EdgeRecord { routes: both, ..started };
     assert_eq!(store.edge(&ours()).await.unwrap(), Some(kept.clone()), "at the revision it was");
     assert_eq!(store.edges().await.unwrap(), [kept]);
@@ -220,10 +221,47 @@ pub async fn keeps_where_an_address_may_be_routed_as_its_edge_changes(
     assert_eq!(started.routes, first, "as it is turned on");
     let chosen = written(store.choose_edge(&ours(), 1, Some(&server("srv_2")), None).await.unwrap());
     assert_eq!(chosen.routes, first, "a holder is chosen before the address moves");
-    assert!(!store.edge_routes(&started, &second).await.unwrap(), "late: another server holds it since");
-    assert!(store.edge_routes(&chosen, &second).await.unwrap());
+    assert!(
+        !store.edge_routes(&started, &second, None).await.unwrap(),
+        "late: another server holds it since"
+    );
+    assert!(store.edge_routes(&chosen, &second, None).await.unwrap());
     let ended = written(store.end_edge(&ours(), 2, at(50)).await.unwrap());
     assert_eq!(ended.routes, second, "visitors arrive there until it is given back");
+}
+
+/// An edge just turned on, and as a pass has read its address at its holder, which is written.
+async fn read_at_its_holder(store: &(impl ServerStore + EdgeStore)) -> (EdgeRecord, EdgeRecord) {
+    two_called_in(store).await;
+    let (one, first) = (server("srv_1"), servers(&["srv_1"]));
+    let known = EdgeRecord { routes: first.clone(), ..edge(&ours(), "srv_1", "srv_2") };
+    let started =
+        written(store.start_edge(&EdgeRecord { read_at: Some(one.clone()), ..known.clone() }).await.unwrap());
+    assert_eq!(started, EdgeRecord { revision: 1, ..known }, "no pass has read an address just made");
+    assert!(store.edge_routes(&started, &first, Some(&one)).await.unwrap(), "the routes are as they were");
+    let read = EdgeRecord { read_at: Some(one), ..started.clone() };
+    (started, read)
+}
+
+pub async fn keeps_where_an_address_was_read_only_as_it_was_read(store: &(impl ServerStore + EdgeStore)) {
+    let (started, read) = read_at_its_holder(store).await;
+    assert_eq!(store.edge(&ours()).await.unwrap(), Some(read.clone()), "at the revision it was");
+    let both = servers(&["srv_1", "srv_2"]);
+    assert!(!store.edge_routes(&started, &both, None).await.unwrap(), "late: it was read since");
+    assert_eq!(store.edges().await.unwrap(), std::slice::from_ref(&read));
+    assert!(store.edge_routes(&read, &both, None).await.unwrap(), "a move is about to be asked for");
+    let asked = EdgeRecord { routes: both.clone(), read_at: None, ..read };
+    let late = EdgeRecord { read_at: Some(server("srv_1")), ..asked.clone() };
+    assert!(!store.edge_routes(&late, &both, None).await.unwrap(), "it differs in that alone");
+    assert_eq!(store.edge(&ours()).await.unwrap(), Some(asked));
+}
+
+pub async fn keeps_where_an_address_was_read_as_its_edge_changes(store: &(impl ServerStore + EdgeStore)) {
+    let (_, read) = read_at_its_holder(store).await;
+    let chosen = written(store.choose_edge(&ours(), 1, Some(&server("srv_2")), None).await.unwrap());
+    assert_eq!(chosen.read_at, read.read_at, "a holder is chosen without a read");
+    let ended = written(store.end_edge(&ours(), 2, at(50)).await.unwrap());
+    assert_eq!(ended.read_at, read.read_at, "and an edge turned off");
 }
 
 pub async fn lists_every_teams_edge(store: &(impl ServerStore + EdgeStore)) {
@@ -294,6 +332,8 @@ macro_rules! edge_store_contract {
                 keeps_the_region_of_an_address_made_before_it_was_kept,
                 keeps_where_an_address_may_be_routed_only_as_it_was_read,
                 keeps_where_an_address_may_be_routed_as_its_edge_changes,
+                keeps_where_an_address_was_read_only_as_it_was_read,
+                keeps_where_an_address_was_read_as_its_edge_changes,
                 lists_every_teams_edge,
                 keeps_what_a_provider_is_asked_until_it_is_settled,
                 gives_a_teams_lock_back_for_its_next_holder);

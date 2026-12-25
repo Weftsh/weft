@@ -1,5 +1,5 @@
 """What pictures.py makes of a folder of pictures, and what it refuses. No network, and no real pictures: it only
-compares their bytes."""
+compares their bytes and adds up their sizes."""
 
 import contextlib
 import html
@@ -15,6 +15,7 @@ sys.dont_write_bytecode = True
 import pictures
 
 COMMIT = "0123456789abcdef0123456789abcdef01234567"
+MIB = 1024 * 1024
 
 
 class Asked(unittest.TestCase):
@@ -27,6 +28,13 @@ class Asked(unittest.TestCase):
         """One picture for each name, with what is in it."""
         for name, inside in named.items():
             (self.dir / f"{name}.png").write_text(inside)
+
+    def sized(self, **named):
+        """One picture for each name, made that many bytes long. All but its name is a hole, which takes no disk."""
+        for name, size in named.items():
+            with (self.dir / f"{name}.png").open("wb") as file:
+                file.write(name.encode())
+                file.truncate(size)
 
     def ask(self, title="Say it plainly", number="7", commit=COMMIT, folder=None):
         out = io.StringIO()
@@ -158,12 +166,53 @@ class Refused(Asked):
         self.refused("index.html")
 
 
+class TooLarge(Asked):
+    """One publish takes 32 MiB a file and 64 MiB in all."""
+
+    def test_one_picture_may_be_32_mib_and_no_byte_more(self):
+        self.sized(guide__top__1280__after=32 * MIB + 1, guide__top__375__after=99)
+        said = self.refused("too large to publish")
+        self.assertIn("at most 32 MiB a file and 64 MiB in all", said)
+        # Rounded up: one byte too many does not read as the limit itself.
+        self.assertIn("guide__top__1280__after.png (32.1 MiB)", said)
+        self.assertRegex(said, "the part that changed.*`clip`.*both the before and the after")
+        self.sized(guide__top__1280__after=32 * MIB)
+        self.assertRegex(self.ask()[-1], "^made .*publish the 4 files")
+
+    def test_all_the_files_with_the_page_may_be_64_mib_and_no_byte_more(self):
+        self.sized(guide__top__375__before=99, guide__top__375__after=99, guide__top__1280__after=99)
+        self.ask()
+        ours = [self.dir / name for name in pictures.OURS]
+        left = 64 * MIB - sum(file.stat().st_size for file in ours)
+        for file in ours:
+            file.unlink()
+        sizes = {"guide__top__375__before": 30 * MIB, "guide__top__375__after": 30 * MIB}
+        self.sized(**sizes, guide__top__1280__after=left - 60 * MIB + 1)
+        self.refused("too large to publish: 64.1 MiB")
+        self.sized(guide__top__1280__after=left - 60 * MIB)
+        self.assertRegex(self.ask()[-1], "^made .*publish the 5 files")
+
+    def test_the_largest_are_named_first_and_the_small_ones_not_at_all(self):
+        states = {f"guide__s{size}__1280__after": size * MIB for size in (3, 20, 5, 31, 4, 30)}
+        self.sized(**states)
+        named = re.findall(r"(s\d+)__1280__after\.png \((\S+) MiB\)", self.refused("too large to publish"))
+        self.assertEqual(named, [("s31", "31.0"), ("s30", "30.0"), ("s20", "20.0")])
+
+    def test_a_pair_that_is_left_out_does_not_count(self):
+        self.sized(home__empty__375__after=99)
+        for side in ("before", "after"):
+            with (self.dir / f"guide__top__1280__{side}.png").open("wb") as file:
+                file.truncate(40 * MIB)
+        self.assertIn("with 1 picture; 1 pair left out", self.ask()[-1])
+
+
 class Help(unittest.TestCase):
     def test_it_says_what_it_is_for_and_names_every_answer(self):
         out = io.StringIO()
         with contextlib.redirect_stdout(out), self.assertRaises(SystemExit):
             pictures.main(["--help"])
-        for word in ("made", "error", "screen__state__width__side.png", "1280", "compare", "outside"):
+        form = "screen__state__width__side.png"
+        for word in ("made", "error", form, "1280", "compare", "outside", "32 MiB", "64 MiB"):
             self.assertIn(word, out.getvalue())
 
 
