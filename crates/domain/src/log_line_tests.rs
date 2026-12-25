@@ -17,8 +17,7 @@ fn line(message: &str, fields: Vec<(&str, FieldValue)>) -> LogLine {
     LogLine {
         at: Timestamp::from_millis(1_766_000_000_000),
         level: Level::Error,
-        module: "weft_control_plane::http",
-        release: "0.1.14",
+        origin: Origin::control_plane("weft_control_plane::http", "0.1.14"),
         request_id: None,
         message: message.to_owned(),
         fields: fields.into_iter().map(|(name, value)| (name.to_owned(), value)).collect(),
@@ -54,7 +53,8 @@ fn a_line_leaves_with_what_the_program_itself_says_of_it() {
     said.request_id = Some("req_0123456789abcdef".to_owned());
     let left = said.leaving();
     assert_eq!(left.at(), Timestamp::from_millis(1_766_000_000_000));
-    assert_eq!((left.level(), left.module()), (Level::Error, "weft_control_plane::http"));
+    assert_eq!((left.level(), left.program()), (Level::Error, Program::ControlPlane));
+    assert_eq!(left.module(), "weft_control_plane::http");
     assert_eq!((left.release(), left.request_id()), ("0.1.14", Some("req_0123456789abcdef")));
     assert_eq!(left.message(), "could not store the report");
     assert_eq!(left.fields(), [("attempt", FieldValue::Whole(3))]);
