@@ -192,6 +192,28 @@ async fn a_held_claim_is_answered_at_once_when_a_spread_starts_serving() {
     );
 }
 
+/// Nobody announces that a server went quiet. The agent of another, whose hold ran out, claims again with the table it
+/// has, unread (`HeldClaim.tla`, `ClaimAgain`): the first look of that claim finds it.
+#[tokio::test]
+async fn a_server_gone_quiet_since_the_last_claim_is_found_by_the_next_ones_first_look() {
+    let mut plane = plane().await;
+    plane.spread().await;
+    plane.says("srv_2", "running").await;
+    assert_eq!(plane.others("srv_1").await, ["srv_2"]);
+    let (_, etag) = plane.table("srv_1").await;
+    let hello = |hold: u64| json!({"server": "srv_1", "address": "203.0.113.1", "wait_seconds": hold, "routes": etag});
+    let (_, ran_out) = agent(&plane.app, "/v1/agent/claim", hello(1)).await;
+    assert_eq!(ran_out, json!({}));
+    plane.state.clock = Arc::new(ManualClock::at(NOW + failover::FAIL_AFTER.as_millis() as u64 + 1));
+    plane.app = router(plane.state.clone());
+    let asked = Instant::now();
+    let (_, answer) = agent(&plane.app, "/v1/agent/claim", hello(20)).await;
+    assert_eq!(answer, json!({"changed": true}));
+    assert!(asked.elapsed() < Duration::from_secs(10), "found as the hold ran out: {:?}", asked.elapsed());
+    let home = plane.route("srv_1", "shop-1757ems0.weft.test").await.unwrap();
+    assert!(home.get("servers").is_none(), "{home}");
+}
+
 #[tokio::test]
 async fn a_spread_of_a_production_made_private_since_runs_nowhere_but_its_home() {
     let plane = plane().await;
