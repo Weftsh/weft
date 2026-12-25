@@ -18,7 +18,7 @@ use crate::firewall::Visitor;
 use crate::forward::Sender;
 use crate::https::Secure;
 use crate::names::{HOP_CALLER, HOP_PROTO, HOP_VISITOR};
-use crate::peers;
+use crate::peers::{self, Peer};
 use crate::state::RouterState;
 
 /// A connection to another of the team's routers, for visitors' requests.
@@ -29,10 +29,10 @@ pub(crate) struct Connected {
 }
 
 /// The key the router at `to` must prove itself with, when requests go to it over the channel: this router has a key
-/// and serves HTTPS, and its table lists that server's.
-pub(crate) fn over_channel(state: &RouterState, to: IpAddr) -> Option<Vec<u8>> {
+/// and serves HTTPS, and a table lists that server's.
+pub(crate) fn over_channel(state: &RouterState, to: &Peer) -> Option<Vec<u8>> {
     let channel = state.forwarder.hop().is_some() && state.forwarder.tls_port().is_some();
-    peers::key_at(state, to).filter(|_| channel).and_then(|key| ed25519_spki(&key))
+    to.key(state).filter(|_| channel).and_then(|key| ed25519_spki(&key))
 }
 
 /// A connection to the router at `to` for a visitor's request to `host`: over the channel when this router has a key
@@ -40,15 +40,15 @@ pub(crate) fn over_channel(state: &RouterState, to: IpAddr) -> Option<Vec<u8>> {
 /// serve no TLS or when `plain` (an authority's challenge).
 pub(crate) async fn connect(
     state: &RouterState,
-    to: IpAddr,
+    to: &Peer,
     host: &str,
     plain: bool,
 ) -> Result<Connected, String> {
     if let Some(pinned) = over_channel(state, to) {
-        let sender = state.forwarder.connect_hop(to, pinned).await?;
+        let sender = state.forwarder.connect_hop(to.address, pinned).await?;
         return Ok(Connected { sender, channel: true });
     }
-    let sender = state.forwarder.connect(to, host, plain).await?;
+    let sender = state.forwarder.connect(to.address, host, plain).await?;
     Ok(Connected { sender, channel: false })
 }
 

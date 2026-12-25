@@ -13,12 +13,35 @@ use weft_domain::canonical;
 use crate::firewall::Loaded;
 use crate::state::RouterState;
 
-/// The key the router of the server at `address` proves itself with, by this router's table.
-pub(crate) fn key_at(state: &RouterState, address: IpAddr) -> Option<String> {
-    let address = canonical(address);
-    let find = |table: &Loaded| listed(table).find(|server| canonical(server.address) == address).map(key);
-    // A server the table lacks is looked for again in a change another caller is reading, which may add it.
-    state.table(find).or_else(|| state.fresh_table(find))
+/// Another of the team's servers as one table has it: where it is, with the key its router proves itself with where that
+/// table lists one. Whoever sends something on to a server a table names takes both from that table: the next may name
+/// another server and list this one's key no more, and what comes unsigned is closed there (`specs/tla/EdgeLooks.tla`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Peer {
+    pub(crate) address: IpAddr,
+    key: Option<String>,
+}
+
+impl Peer {
+    /// The server at `address`, as `table`, which names it, has it.
+    pub(crate) fn of(table: &RoutingTable, address: IpAddr) -> Self {
+        Self { address, key: listed_at(table, address) }
+    }
+
+    /// The server at `address` as the newest table has it: for one that sent something here, which no table named.
+    pub(crate) fn now(state: &RouterState, address: IpAddr) -> Self {
+        state.table(|table| Self::of(table, address))
+    }
+
+    /// The key its router proves itself with: one its table lacks is looked for in a change another caller is reading.
+    pub(crate) fn key(&self, state: &RouterState) -> Option<String> {
+        self.key.clone().or_else(|| state.fresh_table(|table| listed_at(table, self.address)))
+    }
+}
+
+/// The key `table` lists for the server at `address`.
+fn listed_at(table: &RoutingTable, address: IpAddr) -> Option<String> {
+    listed(table).find(|server| canonical(server.address) == canonical(address)).map(key)
 }
 
 /// Whether the server `id` forwards visitors to this one, by this router's table: a move's old server, or an edge server.
