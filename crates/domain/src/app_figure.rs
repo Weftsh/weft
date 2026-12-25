@@ -7,6 +7,9 @@ use crate::{EnvTarget, MemoryFigures, Need, ProjectId, RevisionId, ServerId, Tim
 /// The deploy that has the say over how much memory its app has set aside (`by` in the model): the newest one handed
 /// out, by when it was made, since revision ids have no order. Of two made in the same millisecond it is the one handed
 /// out later, because the queue hands an app's deploys out oldest first.
+///
+/// While no deploy has the say, one handed what is set aside already does not take it, so an older deploy handed out
+/// again after it does: that can raise what is set aside, or be refused with [`NotHanded::NoRoom`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Say {
     pub deploy: RevisionId,
