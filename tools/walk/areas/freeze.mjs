@@ -48,16 +48,6 @@ await step("a visitor who leaves while it wakes does not keep it up: it is froze
   await until("nap to freeze again", frozen, { timeout: 140_000, every: 3000 });
   write("woken for a visitor who had gone, it froze again");
 }, { timeout: 240_000 });
-await step("an uptime check of a frozen app whose front page is prerendered is answered with the page, and wakes nothing", async () => {
-  const asleep = async () => /frozen|asleep|sleep/i.test((await weft("deployments list dozer")).out);
-  await until("dozer to freeze", asleep, { timeout: 140_000, every: 3000 });
-  const got = await visit(dozer, "/", { headers: { "user-agent": "Weft-Uptime/1" } });
-  equal([got.status, got.text.trim(), got.headers["x-vercel-cache"]], [200, "rendered", "STALE"], "what the check is answered");
-  await sleep(3000);
-  check(await asleep(), "the check woke it");
-  equal((await visit(dozer, "/")).text.trim(), "rendered", "what a visitor is answered");
-  await until("the visitor to have woken it", async () => !(await asleep()), { timeout: 30_000, every: 1000 });
-}, { timeout: 200_000 });
 await step("its next visitor wakes it and is answered, not turned away; so are twenty who come at once", async () => {
   const from = Date.now();
   const answers = await together(Array.from({ length: 20 }, (_, i) => () => visit(nap, `/wake/${i}`)));
@@ -68,6 +58,17 @@ await step("its next visitor wakes it and is answered, not turned away; so are t
   equal(list[0].id, live.id, "the deployment that woke");
   await until("nap to be said awake", async () => !/frozen|asleep/i.test((await weft("deployments list nap")).out), { timeout: 60_000 });
 }, { guarded: true });
+await step("an uptime check of a frozen app whose front page is prerendered is answered with the page, and wakes nothing", async () => {
+  const asleep = async () => /frozen|asleep|sleep/i.test((await weft("deployments list dozer")).out);
+  await until("dozer to freeze", asleep, { timeout: 140_000, every: 3000 });
+  const got = await visit(dozer, "/", { headers: { "user-agent": "Weft-Uptime/1" } });
+  equal([got.status, got.text.trim(), got.headers["x-vercel-cache"]], [200, "rendered", "STALE"], "what the check is answered");
+  // What an app does is said with the server's next claim, held up to 20 seconds.
+  await sleep(25_000);
+  check(await asleep(), "the check woke it");
+  equal((await visit(dozer, "/")).text.trim(), "rendered", "what a visitor is answered");
+  await until("the visitor to have woken it", async () => !(await asleep()), { timeout: 60_000, every: 1000 });
+}, { timeout: 200_000 });
 await step("an app told never to freeze stays up", async () => {
   await weft("projects update nap --freeze-production never", { code: 0 });
   await sleep(75_000);

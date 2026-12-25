@@ -25,3 +25,6 @@ app answers 502 once its router has taken over; ten minutes after the first look
 
 ## Last run
 
+- Date: 2026-12-25
+- Flow: a release that breaks a server's apps (decision 0069), as above: 0.2.2 taken from 0.2.0 at 07:39:04, "asked the apps here before a release version="0.2.2" asked=4 answer=2", its first call answered at 07:39:45; both apps said at 07:49:48, the server back on 0.2.0 by 07:50:06 and shop answering 200 again by 07:50:09, the note gone, nap asleep throughout and broken not counted. `weft agents rollout`: "0.2.2 is halted (srv_gxweqyap63vvnkc9 runs 0.2.2, but 2 app(s) that answered before it no longer do)", naming no app; `weft activity`: "srv_gxweqyap63vvnkc9 goes back to the Weft release it ran before 0.2.2", "blog and shop answered before it took 0.2.2, and have not for ten minutes since". Then 0.2.1 from 0.2.0: eleven minutes on, nothing said, the server healthy, nap still asleep. Beside them a build output with a prerendered front page and `allowHeader` empty froze after its minute, a check with the user agent `Weft-Uptime/1` was answered `STALE` and left it frozen, and a visitor woke it
+- Result: Pass
