@@ -4,9 +4,11 @@
 (* for work, and the control plane, finding none, holds the call open      *)
 (* until something of the agent's team changes (a build queued, a deploy   *)
 (* gone live, a domain added) or the hold runs out. The agent then reads   *)
-(* the routing table and claims again. Control planes share one store;     *)
-(* each holds the claims that reached it, and hears of a change made on    *)
-(* another through the store (Postgres NOTIFY), later.                     *)
+(* the routing table and claims again; after a hold that ran out it may    *)
+(* claim again without reading, as its claim says which table it has, and  *)
+(* every look compares the two. Control planes share one store; each holds *)
+(* the claims that reached it, and hears of a change made on another       *)
+(* through the store (Postgres NOTIFY), later.                             *)
 (*                                                                         *)
 (* A write is a change in the store (`news`) and an announcement owed by   *)
 (* the control plane that made it. Announcing bumps that control plane's   *)
@@ -17,15 +19,19 @@
 (* leaves news waiting on the timeout breaks `EveryChangeSeen`.            *)
 (*                                                                         *)
 (* An answer may hold a job, a build say, which the agent works on for as  *)
-(* long as it takes, with no claim held. It reads the routing table        *)
-(* meanwhile (a member removed or a firewall rule waits for no build), and *)
-(* again once the job has ended; nothing is owed by the job's end either.  *)
+(* long as it takes, with no claim held. The job is handed out before the  *)
+(* table is compared, so that answer says nothing of the table: the agent  *)
+(* reads it as the job starts and all the while it runs (a member removed  *)
+(* or a firewall rule waits for no build), and again once it has ended;    *)
+(* nothing is owed by the job's end either. Nor does an answer at once     *)
+(* with nothing say anything of the table: that control plane is stopping, *)
+(* or holds no claims, and has compared nothing.                           *)
 (*                                                                         *)
 (* Mode "held": subscribe, then read; announce after the write; read the   *)
 (* table while a job runs. The naive versions: "unordered" reads before it *)
 (* subscribes, "local" never tells the other control planes, "early"       *)
-(* announces before it writes, "busy" reads nothing while a job runs (the  *)
-(* previous version).                                                      *)
+(* announces before it writes, "busy" reads nothing while a job runs (as   *)
+(* it was), "trusts-any" claims again without reading after any answer.    *)
 (***************************************************************************)
 EXTENDS Naturals
 
@@ -42,11 +48,12 @@ VARIABLES
     version,    \* each control plane: its counter of announcements heard
     notify,     \* each control plane: notifications on their way to it
     pc,         \* the agent: "idle", "subscribed", "checked" (mode "unordered"), "waiting", "answered", "working"
+    said,       \* the last answer: "changed", "job", "ran out" (held, then nothing) or "at once" (nothing, not held)
     at,         \* the control plane holding the agent's claim
     sub,        \* the counter the claim recorded
     read        \* what the claim's read of the store found
 
-vars == <<news, seen, owed, early, version, notify, pc, at, sub, read>>
+vars == <<news, seen, owed, early, version, notify, pc, said, at, sub, read>>
 
 TypeOK ==
     /\ news \in 0..MaxNews /\ seen \in 0..MaxNews /\ read \in 0..MaxNews
@@ -55,6 +62,7 @@ TypeOK ==
     /\ version \in [Instances -> Nat]
     /\ notify \in [Instances -> Nat]
     /\ pc \in {"idle", "subscribed", "checked", "waiting", "answered", "working"}
+    /\ said \in {"changed", "job", "ran out", "at once"}
     /\ at \in Instances
     /\ sub \in Nat
 
@@ -72,9 +80,9 @@ Init ==
     /\ version = [i \in Instances |-> 0]
     /\ notify = [i \in Instances |-> 0]
     /\ pc = "idle"
+    /\ said = "changed"
     /\ at \in Instances
     /\ sub = 0
-
 
 (* A control plane's counter moves, and the others are told (unless mode "local"). *)
 Bump(i) ==
@@ -88,13 +96,13 @@ Write(i) ==
     /\ news < MaxNews
     /\ news' = news + 1
     /\ owed' = [owed EXCEPT ![i] = @ + 1]
-    /\ UNCHANGED <<seen, early, version, notify, pc, at, sub, read>>
+    /\ UNCHANGED <<seen, early, version, notify, pc, said, at, sub, read>>
 
 Announce(i) ==
     /\ owed[i] > 0
     /\ owed' = [owed EXCEPT ![i] = @ - 1]
     /\ Bump(i)
-    /\ UNCHANGED <<news, seen, early, pc, at, sub, read>>
+    /\ UNCHANGED <<news, seen, early, pc, said, at, sub, read>>
 
 (* Mode "early": announced first, written after. *)
 AnnounceEarly(i) ==
@@ -102,20 +110,20 @@ AnnounceEarly(i) ==
     /\ Writes < MaxNews
     /\ early' = [early EXCEPT ![i] = @ + 1]
     /\ Bump(i)
-    /\ UNCHANGED <<news, seen, owed, pc, at, sub, read>>
+    /\ UNCHANGED <<news, seen, owed, pc, said, at, sub, read>>
 
 WriteLate(i) ==
     /\ early[i] > 0
     /\ early' = [early EXCEPT ![i] = @ - 1]
     /\ news' = news + 1
-    /\ UNCHANGED <<seen, owed, version, notify, pc, at, sub, read>>
+    /\ UNCHANGED <<seen, owed, version, notify, pc, said, at, sub, read>>
 
 (* A notification from another control plane arrives (Postgres delivers it in its own time). *)
 Deliver(i) ==
     /\ notify[i] > 0
     /\ notify' = [notify EXCEPT ![i] = @ - 1]
     /\ version' = [version EXCEPT ![i] = @ + 1]
-    /\ UNCHANGED <<news, seen, owed, early, pc, at, sub, read>>
+    /\ UNCHANGED <<news, seen, owed, early, pc, said, at, sub, read>>
 
 (* The agent's claim reaches a control plane, which records its counter... *)
 Subscribe(i) ==
@@ -123,60 +131,81 @@ Subscribe(i) ==
        \/ pc = "checked" /\ at' = at
     /\ sub' = version[at']
     /\ pc' = IF pc = "idle" THEN "subscribed" ELSE "waiting"
-    /\ UNCHANGED <<news, seen, owed, early, version, notify, read>>
+    /\ UNCHANGED <<news, seen, owed, early, version, notify, said, read>>
 
-(* ... and reads the store: a job to claim, or a table that moved, answers at once. *)
+(* ... and reads the store: a table that is not the agent's is answered at once... *)
 Check(i) ==
     /\ \/ pc = "subscribed" /\ at' = at
        \/ pc = "idle" /\ Mode = "unordered" /\ at' = i
     /\ read' = news
     /\ pc' = IF news > seen THEN "answered" ELSE IF pc = "idle" THEN "checked" ELSE "waiting"
+    /\ said' = IF news > seen THEN "changed" ELSE said
     /\ UNCHANGED <<news, seen, owed, early, version, notify, sub>>
 
-(* The counter moved: the hold ends, and the agent is told to look again. *)
+(* ... but a job there is to claim goes first, whatever the table is by now. *)
+GiveJob ==
+    /\ pc = "subscribed"
+    /\ pc' = "answered" /\ said' = "job"
+    /\ UNCHANGED <<news, seen, owed, early, version, notify, at, sub, read>>
+
+(* A control plane that is stopping, or that holds no claims, has nothing to give and compares no table. *)
+AtOnce ==
+    /\ pc = "subscribed"
+    /\ pc' = "answered" /\ said' = "at once"
+    /\ UNCHANGED <<news, seen, owed, early, version, notify, at, sub, read>>
+
+(* The counter moved: the control plane looks again, watching from there. *)
 Wake ==
     /\ pc = "waiting"
     /\ version[at] > sub
-    /\ pc' = "answered"
-    /\ UNCHANGED <<news, seen, owed, early, version, notify, at, sub, read>>
+    /\ pc' = "subscribed"
+    /\ sub' = version[at]
+    /\ UNCHANGED <<news, seen, owed, early, version, notify, said, at, read>>
 
 (* The hold runs out. It may happen at any moment, and nothing relies on it. *)
 Timeout ==
     /\ pc = "waiting"
-    /\ pc' = "answered"
+    /\ pc' = "answered" /\ said' = "ran out"
     /\ UNCHANGED <<news, seen, owed, early, version, notify, at, sub, read>>
 
 (* Answered, the agent reads the routing table (and the next claim reads the queue): it has seen every write so far. *)
 Sync ==
-    /\ pc = "answered"
+    /\ pc = "answered" /\ said # "job"
     /\ seen' = news
     /\ pc' = "idle"
-    /\ UNCHANGED <<news, owed, early, version, notify, at, sub, read>>
+    /\ UNCHANGED <<news, owed, early, version, notify, said, at, sub, read>>
+
+(* After a hold that ran out it may as well claim again with the table it has: the next claim's look compares it. *)
+ClaimAgain ==
+    /\ pc = "answered"
+    /\ said = "ran out" \/ (Mode = "trusts-any" /\ said # "job")
+    /\ pc' = "idle"
+    /\ UNCHANGED <<news, seen, owed, early, version, notify, said, at, sub, read>>
 
 (* The answer holds a job, and the agent works on it... *)
 Work ==
-    /\ pc = "answered"
+    /\ pc = "answered" /\ said = "job"
     /\ pc' = "working"
-    /\ UNCHANGED <<news, seen, owed, early, version, notify, at, sub, read>>
+    /\ UNCHANGED <<news, seen, owed, early, version, notify, said, at, sub, read>>
 
-(* ... reading the routing table every few seconds meanwhile... *)
+(* ... reading the routing table as it starts and every few seconds meanwhile... *)
 SyncWhileWorking ==
     /\ pc = "working"
     /\ Mode # "busy"
     /\ seen' = news
-    /\ UNCHANGED <<news, owed, early, version, notify, pc, at, sub, read>>
+    /\ UNCHANGED <<news, owed, early, version, notify, pc, said, at, sub, read>>
 
 (* ... until it ends, however long that takes, and the agent reads the table before it claims again. *)
 Finish ==
     /\ pc = "working"
-    /\ seen' = news
+    /\ seen' = IF Mode = "trusts-any" THEN seen ELSE news
     /\ pc' = "idle"
-    /\ UNCHANGED <<news, owed, early, version, notify, at, sub, read>>
+    /\ UNCHANGED <<news, owed, early, version, notify, said, at, sub, read>>
 
 Next ==
     \/ \E i \in Instances :
         Write(i) \/ Announce(i) \/ AnnounceEarly(i) \/ WriteLate(i) \/ Deliver(i) \/ Subscribe(i) \/ Check(i)
-    \/ Wake \/ Timeout \/ Sync \/ Work \/ SyncWhileWorking \/ Finish
+    \/ GiveJob \/ AtOnce \/ Wake \/ Timeout \/ Sync \/ ClaimAgain \/ Work \/ SyncWhileWorking \/ Finish
 
 (* Fair to everything but the timeout and a job's end: news must reach the agent without either. *)
 Fairness ==
@@ -184,7 +213,7 @@ Fairness ==
         /\ WF_vars(Write(i)) /\ WF_vars(Announce(i)) /\ WF_vars(AnnounceEarly(i))
         /\ WF_vars(WriteLate(i)) /\ WF_vars(Deliver(i))
     /\ WF_vars(\E i \in Instances : Subscribe(i) \/ Check(i))
-    /\ WF_vars(Wake) /\ WF_vars(Sync) /\ WF_vars(SyncWhileWorking)
+    /\ WF_vars(Wake) /\ WF_vars(Sync) /\ WF_vars(Work) /\ WF_vars(SyncWhileWorking)
 
 Spec == Init /\ [][Next]_vars /\ Fairness
 
