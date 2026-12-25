@@ -2,8 +2,9 @@
 // construction"): the projects page opened, a project opened from it, another tab, and back to the projects; then the
 // servers page opened by its address, reloaded, and opened in a new tab. All of it twice, the second time on pages
 // seen before. Each is timed from the click (or the address typed) to what the person came for being on screen, and
-// the dashboard is given a second to be idle between steps, as a person reading would. For the reload and the new tab it
-// also says how much of that came after the last byte of the page's HTML: what the page itself takes, whatever the link.
+// the dashboard is given a second to be idle between steps, as a person reading would. For the servers page it also says
+// what the page itself takes, whatever the link: how much of that came after the last byte of its HTML, and of the scripts
+// that HTML names, and when after its HTML its title was drawn. The first time it is a page never seen, and then one seen.
 // `node web/dashboard/scripts/flow-timing.mjs [base] [login] [slow]` against a control plane signed in through
 // the e2e stack's GitHub stand-in, with `login` a member and at least one project and one server.
 
@@ -45,19 +46,41 @@ function onScreen(tab, { list, heading }) {
   );
 }
 
-async function timed(what, act, shown, tab = page, fromHtml = false) {
+async function timed(what, act, shown, tab = page) {
   await tab.waitForTimeout(1000);
   const started = performance.now();
   await act();
   const at = await (await onScreen(tab, shown)).jsonValue();
-  const all = Math.round(performance.now() - started);
-  const html = fromHtml && (await tab.evaluate(() => performance.getEntriesByType("navigation")[0].responseEnd));
-  console.log(`${what}: ${all} ms${fromHtml ? `, ${Math.round(at - html)} ms of it after the page's HTML` : ""}`);
+  console.log(`${what}: ${Math.round(performance.now() - started)} ms${shown.title ? await ofThePage(tab, at) : ""}`);
 }
+
+/** What of a page opened by its address, whose data was on screen `at`, was the page's own doing. */
+async function ofThePage(tab, at) {
+  const { html, scripts, title } = await tab.evaluate(() => {
+    const [page] = performance.getEntriesByType("navigation");
+    // Those the browser met in the HTML: what the page fetches for later comes after it is drawn.
+    const named = performance.getEntriesByType("resource").filter((one) => one.name.endsWith(".js"));
+    const met = named.filter((one) => one.startTime < page.domInteractive).map((one) => one.responseEnd);
+    return { html: page.responseEnd, scripts: Math.max(page.responseEnd, ...met), title: window.titleDrawn };
+  });
+  const after = (since, then) => `${Math.max(0, Math.round(then - since))} ms`;
+  return `, ${after(html, at)} of it after the page's HTML and ${after(scripts, at)} after its scripts; its title ${after(html, title)} after the HTML`;
+}
+
+/** Has every page opened in `tab` note when its title is first drawn. */
+const notesTitle = (tab) =>
+  tab.addInitScript(() => {
+    const look = () => {
+      if (document.querySelector("h1")?.checkVisibility()) window.titleDrawn = performance.now();
+      else requestAnimationFrame(look);
+    };
+    requestAnimationFrame(look);
+  });
+await notesTitle(page);
 
 console.log(`signed in as ${login}, over ${link.mbps} Mbps with ${link.latency} ms round trips`);
 const projects = { list: "Projects" };
-const servers = { list: "Servers" };
+const servers = { list: "Servers", title: true };
 for (let round = 1; round <= 2; round += 1) {
   await timed("projects page, opened", () => page.goto(`${base}/`, { waitUntil: "commit" }), projects);
   const first = page.getByRole("list", { name: "Projects" }).getByRole("link").first();
@@ -68,10 +91,11 @@ for (let round = 1; round <= 2; round += 1) {
   await timed("back to the projects", () => back.click({ noWaitAfter: true }), projects);
   const byAddress = (tab) => () => tab.goto(`${base}/servers/`, { waitUntil: "commit" });
   await timed("servers page, opened", byAddress(page), servers);
-  await timed("servers page, reloaded", () => page.reload({ waitUntil: "commit" }), servers, page, true);
+  await timed("servers page, reloaded", () => page.reload({ waitUntil: "commit" }), servers);
   const beside = await page.context().newPage();
   await throttle(beside);
-  await timed("servers page, in a new tab", byAddress(beside), servers, beside, true);
+  await notesTitle(beside);
+  await timed("servers page, in a new tab", byAddress(beside), servers, beside);
   await beside.close();
 }
 await browser.close();
