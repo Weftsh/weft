@@ -1,0 +1,7 @@
+# 202. An account at its limit says why its apps stay
+
+## Last run
+
+- Date: 2026-12-24
+- Flow: An account at its limit says why its apps stay (decision 0254): the e2e stack on Postgres (`WEFT_RUNTIME=processes WEFT_E2E_MEMORY_MB=2048 tools/e2e/up.sh`), shop and site on srv_a, srv_b (4096 MB), a second real agent, empty; Hetzner's stand-in connected with `--max-servers 1` and one server made. With srv_b labelled `build`, `weft clouds list` said "srv_b has 100% of its memory free, and nothing can move there." and that it only builds; labelled `preview`, with a domain on srv_a's address and site's preview deployed from a folder, the domain, the label and the folder. `--json` had the same list. Labelled `prod,preview` it said nothing; with autoscaling off, that alone. An agent started as the server Weft made (300 MB) and one production more than fits: `weft activity` had "held at the limit of 1 server in hetzner" with the same sentences. The Servers page in Chrome at 1280 and 375 px, with one reason and with three, a domain of 59 characters among them: nothing scrolled sideways. The drain is named only where it empties the server: walked again on 2026-12-24 with srv_b labelled `preview` and a domain on shop, the line ended "and no other server takes productions.", with no drain in it, and `weft servers drain srv_a` was refused (exit 6: "site's production fits on no other server"); labelled `prod,preview`, with a domain on site too, it named that drain, which then moved both, named the record to change and left srv_a at 0/2048 MB
+- Result: Pass
