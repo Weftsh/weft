@@ -90,10 +90,11 @@ async fn thirty_domains_are_listed_in_as_many_trips_as_one_with_an_edge_address_
 }
 
 #[tokio::test]
-async fn a_certificate_in_trouble_costs_as_many_trips_for_thirty_domains_as_for_one() {
+async fn a_certificate_in_trouble_costs_as_many_trips_for_thirty_domains_and_two_servers_as_for_one() {
     let (url, state, jar, project) = a_team("tabs_trouble").await;
+    teams::spread(&state, PROJECT).await;
     let mut wrong = String::new();
-    for many in [1, 30] {
+    for (many, servers) in [(1, 1), (30, 1), (30, 2)] {
         let domains = with_domains(&state.custom_domains, &project, many).await;
         let refused = |domain: &CustomDomain| SaidTls {
             host: domain.to_string(),
@@ -101,11 +102,14 @@ async fn a_certificate_in_trouble_costs_as_many_trips_for_thirty_domains_as_for_
             detail: Some("the authority found no answer".to_owned()),
             ..SaidTls::default()
         };
-        let (server, tls) = (ServerId::parse("srv_octocat_0").unwrap(), domains.iter().map(refused));
-        let said = ServerApps { server, at: NOW, apps: Vec::new(), tls: ServerTls::held(tls) };
-        state.app_states.record(&team(), said).await.unwrap();
+        for server in &["srv_octocat_0", "srv_octocat_100"][..servers] {
+            let (server, tls) = (ServerId::parse(server).unwrap(), domains.iter().map(refused));
+            let said = ServerApps { server, at: NOW, apps: Vec::new(), tls: ServerTls::held(tls) };
+            state.app_states.record(&team(), said).await.unwrap();
+        }
         let (_, made) = count(&url, &jar, "domains.list").await;
-        wrong.extend(verdict(&format!("domains.list with {many} in trouble"), IN_TROUBLE, &made));
+        let what = format!("domains.list with {many} in trouble, said by {servers}");
+        wrong.extend(verdict(&what, IN_TROUBLE, &made));
     }
     assert!(wrong.is_empty(), "{wrong}");
 }
