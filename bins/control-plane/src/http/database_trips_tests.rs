@@ -5,6 +5,8 @@
 
 #[path = "database_trips_claims_tests.rs"]
 mod claims;
+#[path = "database_trips_links_tests.rs"]
+mod links;
 #[path = "database_trips_pages_tests.rs"]
 mod pages;
 #[path = "database_trips_projects_tests.rs"]
@@ -40,7 +42,7 @@ use super::session_tests::send;
 
 /// Each call with the trips it makes for a team of 1 server and 1 project, and of 50 and 50. The one exception is
 /// `domains.list` where a server says that a certificate is in trouble (`IN_TROUBLE`).
-const CALLS: [(&str, usize, usize); 13] = [
+const CALLS: [(&str, usize, usize); 15] = [
     ("auth.whoami", 1, 1),
     ("servers.list", 3, 3),
     ("projects.list", 2, 2),
@@ -54,6 +56,8 @@ const CALLS: [(&str, usize, usize); 13] = [
     ("env.list", 3, 3),
     ("jobs.list", 3, 3),
     ("metrics.get", 2, 2),
+    ("metrics.full", 3, 3),
+    ("logs.whole", 3, 3),
 ];
 
 /// The calls that make their number on a connection just opened too: the pool prepares what they run as it opens one
@@ -95,10 +99,10 @@ async fn an_account_at_its_limit_says_why_apps_stay_in_as_many_trips_for_fifty_p
 /// what is routed.
 const MEASURED: usize = 2;
 
-/// What `domains.list` makes where a server says that the certificate of one of the project's domains is in trouble: that
-/// server's routing table is read too, to believe it only of what it serves (decision 0210). As many for 30 domains as
-/// for one.
-const IN_TROUBLE: usize = 18;
+/// What `domains.list` makes where servers say that the certificate of one of the project's domains is in trouble: what
+/// the project's routes on them are made of is read too, to believe each only of what it serves (decision 0210). As many
+/// for 30 domains as for one, and for two servers as for one.
+const IN_TROUBLE: usize = 4;
 
 #[tokio::test]
 async fn the_fullest_instance_is_read_in_as_many_trips_for_fifty_projects_as_for_one() {

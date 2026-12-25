@@ -38,6 +38,7 @@ overlap or scroll sideways: check `document.documentElement.scrollWidth` too, si
 
 1. Look at every picture yourself first. One of a spinner, a sign-in page or the wrong account is taken again.
 2. Make the page with `tools/factory/pictures.py`. Its last line says whether it is made, and the line above which files
-   to publish. It is for a pull request: without one, show the pictures themselves.
+   to publish. One publish takes 32 MiB a file and 64 MiB in all: of a very tall screen, picture the part that changed
+   (`clip`), the same on both sides. The page is for a pull request: without one, show the pictures themselves.
 3. Publish it where the person can open it, if you have a tool for that. If not, say where the folder is.
 4. Say in a few lines what changed, what looks wrong at which width and state, and which states are missing and why.

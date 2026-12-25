@@ -17,6 +17,9 @@ pub use leased::*;
 #[path = "job_queue_pairs.rs"]
 mod pairs;
 pub use pairs::*;
+#[path = "job_queue_standing.rs"]
+mod standing;
+pub use standing::*;
 
 const LEASE: Duration = Duration::from_secs(30);
 
@@ -387,7 +390,8 @@ macro_rules! job_queue_contract {
                 hands_out_rebuilds_and_runs_whatever_becomes_of_the_prebuild,
                 lists_every_kind_of_job_under_a_live_lease_with_its_server,
                 lists_no_job_whose_lease_ran_out_or_that_ended_or_waits,
-                lists_no_other_projects_leases);
+                lists_no_other_projects_leases,
+                says_which_work_is_there_already_as_enqueue_would);
         }
     };
 }

@@ -116,7 +116,7 @@ and what makes it safe and easy for an agent in a browser to drive?
   | `projects.list` | 3.8 s | 330–370 ms | 400 ms |
   | `servers.list` | 2.4–2.6 s | 240–400 ms | 400 ms |
   | a project, its deployments | 2.3–2.8 s | 150–170 ms | 500 ms |
-  | `metrics.full` | 11.9 s | 10.7 s, a routing table for each server (#1047) | 500 ms |
+  | `metrics.full` | 11.9 s | 10.7 s; 150–210 ms since #1047 | 500 ms |
   | `app_key.get`, `marketplace.list` | 0.9–1.3 s | 430–720 ms (#1048) | 500 ms |
   | `clouds.list`, `bypass.list` | 580–720 ms | 430–720 ms, half of it waiting for a connection (#1069) | 500 ms |
   | every other call a page makes as it opens | up to 7.6 s | 70–500 ms | 500 ms |
