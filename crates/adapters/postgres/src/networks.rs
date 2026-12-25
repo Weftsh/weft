@@ -16,8 +16,27 @@ fn unavailable(error: impl std::fmt::Display) -> NetworkStoreError {
     NetworkStoreError::Unavailable(error.to_string())
 }
 
+macro_rules! network_columns {
+    () => {
+        "name, previews_reach_production"
+    };
+}
+pub(crate) use network_columns;
+
+/// The columns of `network_projects` that `assemble` takes.
+macro_rules! network_project_columns {
+    () => {
+        "network, project"
+    };
+}
+pub(crate) use network_project_columns;
+
 /// A team's networks from their rows and their projects' rows.
-fn assemble(team: &TeamId, networks: Vec<(String, bool)>, members: Vec<(String, String)>) -> Vec<Network> {
+pub(crate) fn assemble(
+    team: &TeamId,
+    networks: Vec<(String, bool)>,
+    members: Vec<(String, String)>,
+) -> Vec<Network> {
     let mut held: BTreeMap<String, BTreeSet<ProjectId>> = BTreeMap::new();
     let members = readable(members, |(network, project)| {
         ProjectId::parse(&project)
@@ -39,9 +58,11 @@ async fn members(
     team: &TeamId,
     name: &NetworkName,
 ) -> Result<Vec<(String, String)>, NetworkStoreError> {
-    sqlx::query_as(
-        "SELECT network, project FROM network_projects WHERE team = $1 AND network = $2 ORDER BY project",
-    )
+    sqlx::query_as(concat!(
+        "SELECT ",
+        network_project_columns!(),
+        " FROM network_projects WHERE team = $1 AND network = $2 ORDER BY project"
+    ))
     .bind(team.as_str())
     .bind(name.as_str())
     .fetch_all(&mut **tx)
@@ -82,16 +103,20 @@ async fn write(tx: &mut Transaction<'_, Postgres>, network: &Network) -> Result<
 
 impl NetworkStore for PgStores {
     async fn of_team(&self, team: &TeamId) -> Result<Vec<Network>, NetworkStoreError> {
-        let networks: Vec<(String, bool)> = sqlx::query_as(
-            "SELECT name, previews_reach_production FROM networks WHERE team = $1 ORDER BY name",
-        )
+        let networks: Vec<(String, bool)> = sqlx::query_as(concat!(
+            "SELECT ",
+            network_columns!(),
+            " FROM networks WHERE team = $1 ORDER BY name"
+        ))
         .bind(team.as_str())
         .fetch_all(&self.pool)
         .await
         .map_err(unavailable)?;
-        let members: Vec<(String, String)> = sqlx::query_as(
-            "SELECT network, project FROM network_projects WHERE team = $1 ORDER BY network, project",
-        )
+        let members: Vec<(String, String)> = sqlx::query_as(concat!(
+            "SELECT ",
+            network_project_columns!(),
+            " FROM network_projects WHERE team = $1 ORDER BY network, project"
+        ))
         .bind(team.as_str())
         .fetch_all(&self.pool)
         .await
@@ -101,9 +126,11 @@ impl NetworkStore for PgStores {
 
     async fn find(&self, team: &TeamId, name: &NetworkName) -> Result<Option<Network>, NetworkStoreError> {
         let mut tx = self.pool.begin().await.map_err(unavailable)?;
-        let row: Option<(String, bool)> = sqlx::query_as(
-            "SELECT name, previews_reach_production FROM networks WHERE team = $1 AND name = $2",
-        )
+        let row: Option<(String, bool)> = sqlx::query_as(concat!(
+            "SELECT ",
+            network_columns!(),
+            " FROM networks WHERE team = $1 AND name = $2"
+        ))
         .bind(team.as_str())
         .bind(name.as_str())
         .fetch_optional(&mut *tx)
@@ -157,9 +184,11 @@ impl NetworkStore for PgStores {
         change: NetworkChange,
     ) -> Result<Option<Network>, NetworkStoreError> {
         let mut tx = self.pool.begin().await.map_err(unavailable)?;
-        let row: Option<(String, bool)> = sqlx::query_as(
-            "SELECT name, previews_reach_production FROM networks WHERE team = $1 AND name = $2 FOR UPDATE",
-        )
+        let row: Option<(String, bool)> = sqlx::query_as(concat!(
+            "SELECT ",
+            network_columns!(),
+            " FROM networks WHERE team = $1 AND name = $2 FOR UPDATE"
+        ))
         .bind(team.as_str())
         .bind(name.as_str())
         .fetch_optional(&mut *tx)
