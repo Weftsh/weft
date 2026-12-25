@@ -67,6 +67,19 @@ fn a_wrong_line_the_gate_forgave_is_not_listed() {
 }
 
 #[test]
+fn a_pull_request_that_merged_an_older_main_is_listed() {
+    let repo = start("older-main");
+    repo.branch("a", "main", &["Changelog: A.\nNot walked: a real card"]);
+    repo.git(&["checkout", "-q", "main"]);
+    repo.commit("On main");
+    repo.git(&["tag", "v0.2.0"]);
+    repo.git(&["checkout", "-q", "a"]);
+    repo.git(&["merge", "-q", "--no-ff", "-m", "Merge main", "main"]);
+    repo.merge("main", 1, "a");
+    assert_eq!(groups(&repo, "v0.2.0")[0], "- #1 Title of a\n  - A.\n  not walked: a real card\n");
+}
+
+#[test]
 fn a_commit_without_a_pull_request_is_a_group_of_its_own() {
     let repo = start("direct");
     repo.commit("Straight to main\n\nChangelog: Loose.\nNot walked: a real card");

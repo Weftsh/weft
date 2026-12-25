@@ -104,7 +104,9 @@ fn merged<'c>(commits: &'c [Commit], to: &str) -> Vec<Merged<'c>> {
     for head in line {
         let mut own = HashSet::new();
         let mut open: Vec<&str> = head.parents.iter().skip(1).map(String::as_str).collect();
-        while let Some(commit) = open.pop().and_then(|id| by_id.get(id)) {
+        while let Some(id) = open.pop() {
+            // One that `from` has already, as the `main` a pull request merged, ends its own way back and no other.
+            let Some(commit) = by_id.get(id) else { continue };
             if taken.insert(&commit.id) {
                 own.insert(commit.id.as_str());
                 open.extend(commit.parents.iter().map(String::as_str));
