@@ -9,13 +9,7 @@ note: |
   as what it looks for is there, and says what it saw last when that never comes. A counted loop that sleeps and is no
   such wait takes `// ast-grep-ignore: test-wait-counted-in-looks` on the line before, with why.
 
-  It reads every Rust file, as tests stand in files of any name. The files below are no tests of Weft's: each has a loop
-  that bounds how often it does its own work again.
-ignores:
-  - crates/adapters/buildah/src/capped_cgroup.rs
-  - crates/adapters/cloud/src/leftovers.rs
-  - crates/adapters/runc/src/cli.rs
-  - xtask/src/shake_leftovers.rs
+  It reads every Rust file and passes over none, as tests stand in files of any name, also beside a program's own code.
 rule:
   kind: for_expression
   all:

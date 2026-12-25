@@ -43,14 +43,19 @@ async fn hears_of_the_name(world: &mut Weft, host: String) {
     let host = super::hosts::scoped_host(world, &host).await;
     let routes = world.agent_data.as_ref().expect("no server is connected").path().join("routes.json");
     let agent = world.agent.as_ref().expect("no server is connected");
+    let published = vec![world.server_address.unwrap()];
     let hears = async || {
         let agent = Arc::clone(agent);
         tokio::task::spawn_blocking(move || agent.run_once()).await.unwrap().unwrap();
         let table: weft_contracts::RoutingTable =
             serde_json::from_slice(&std::fs::read(&routes).unwrap()).unwrap();
-        table.routes.into_iter().find(|route| route.host == host).map(|route| route.published)
+        let heard = table.routes.into_iter().find(|route| route.host == host).map(|route| route.published);
+        // Only nothing yet is waited out: an address that is not the server's is wrong, whatever it hears later.
+        if let Some(at) = heard.as_ref().filter(|at| !at.is_empty()) {
+            assert_eq!(*at, published, "{host}");
+        }
+        heard
     };
-    let published = Some(vec![world.server_address.unwrap()]);
     let place = format!("where the server hears {host} is published");
-    comes_to(ANSWERED_WITHIN, &place, hears, |heard| *heard == published).await;
+    comes_to(ANSWERED_WITHIN, &place, hears, |heard| heard.as_ref() == Some(&published)).await;
 }

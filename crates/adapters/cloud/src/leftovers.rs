@@ -75,6 +75,7 @@ async fn sweep<P: ComputeProvider>(provider: &P, token: &str, tag: &str, made: M
 /// A removal asked until it is done or there is nothing to remove, for up to five minutes: a provider may refuse to
 /// remove a server, or an address routed to one, while it is still making that server.
 async fn patiently<F: Future<Output = Result<(), ProviderError>>>(remove: impl Fn() -> F) -> bool {
+    // ast-grep-ignore: test-wait-counted-in-looks -- no test: how often a provider is asked again.
     for _ in 0..30 {
         match remove().await {
             Ok(()) | Err(ProviderError::NotFound(_)) => return true,
