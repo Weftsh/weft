@@ -128,7 +128,9 @@ fn share_a_number(files: &[String]) -> Vec<String> {
     for file in files {
         let Some(number) = decision(file) else { continue };
         if let Some(other) = first.insert(number, file) {
-            problems.push(format!("{file}: {other} has this number too, so take the next free one"));
+            problems.push(format!(
+                "{file}: {other} has this number too: \"Decisions\" in CONTRIBUTING.md says which it takes"
+            ));
         }
     }
     problems
