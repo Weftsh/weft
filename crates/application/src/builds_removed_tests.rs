@@ -12,7 +12,7 @@ use crate::deployments::DeployError;
 /// s1 builds what waits, the oldest first.
 fn builds(world: &World) -> RevisionId {
     let claim = world.builds();
-    let job = block_on(claim.claim(&server("s1"), &TeamId::first(), &[project().id])).unwrap().unwrap();
+    let job = block_on(claim.claim(&server("s1"), &TeamId::first(), &[project()])).unwrap().unwrap();
     block_on(world.builds().report(&job.id, &server("s1"), BuildEnd::Ready, Vec::new(), None, None)).unwrap();
     job.kind.revision().clone()
 }

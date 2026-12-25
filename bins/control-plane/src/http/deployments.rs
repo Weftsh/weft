@@ -72,8 +72,7 @@ async fn plan<S: Stores>(
     branch: String,
     commit: Option<String>,
 ) -> Result<DeployPlan, Failure> {
-    let ours: Vec<ProjectId> =
-        state.projects().list(&project.team).await?.into_iter().map(|p| p.id).collect();
+    let ours = state.projects().list(&project.team).await?;
     let plan = state.builds().plan(project, &branch, commit.as_deref(), &ours).await?;
     let variables = state.env_vars().list(&project.id).await?;
     let production = plan.environment == EnvTarget::Production;

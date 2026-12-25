@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use weft_domain::placement::{Behind, WorksOn};
 use weft_domain::{
-    EnvTarget, Job, JobState, Move, NoPlacement, Prebuild, ProjectId, Revision, RevisionId, ServerId,
+    EnvTarget, Job, JobState, Move, NoPlacement, Prebuild, Project, Revision, RevisionId, ServerId,
     ServerRecord, TeamId, Timestamp, may_build_for_busy, routed_as,
 };
 use weft_ports::{Clock, DeploymentStore, Ids, JobQueue, MoveStore, ServerStore, SpreadStore, Standing};
@@ -107,7 +107,7 @@ impl<
 > Builds<'_, Q, D, S, I, C, G>
 {
     /// Where `team`'s deploys go now, `ours` being all of its projects.
-    pub(crate) async fn where_to(&self, team: &TeamId, ours: &[ProjectId]) -> Result<WhereTo, BuildError> {
+    pub(crate) async fn where_to(&self, team: &TeamId, ours: &[Project]) -> Result<WhereTo, BuildError> {
         Ok(Placing { servers: self.servers, clock: self.clock }.where_to(team, ours).await?)
     }
 

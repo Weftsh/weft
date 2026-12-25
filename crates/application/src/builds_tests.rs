@@ -80,8 +80,8 @@ fn project() -> Project {
 }
 
 /// The projects of the team whose server claims.
-fn shop() -> [ProjectId; 1] {
-    [project().id]
+fn shop() -> [Project; 1] {
+    [project()]
 }
 
 fn server(id: &str) -> ServerId {

@@ -91,7 +91,7 @@ impl World {
     }
 
     fn asks(&self, id: &str) -> Claim {
-        block_on(self.builds().claim_for(&server(id), &TeamId::first(), self.bucket, &[project().id], true))
+        block_on(self.builds().claim_for(&server(id), &TeamId::first(), self.bucket, &[project()], true))
             .unwrap()
     }
 
