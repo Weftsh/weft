@@ -118,17 +118,17 @@ and what makes it safe and easy for an agent in a browser to drive?
   | a project, its deployments | 2.3–2.8 s | 150–170 ms | 500 ms |
   | `metrics.full` | 11.9 s | 10.7 s, a routing table for each server (#1047) | 500 ms |
   | `app_key.get`, `marketplace.list` | 0.9–1.3 s | 430–720 ms (#1048) | 500 ms |
-  | `clouds.list`, `bypass.list` | 580–720 ms | 430–720 ms, half of it waiting for a connection (#1046) | 500 ms |
+  | `clouds.list`, `bypass.list` | 580–720 ms | 430–720 ms, half of it waiting for a connection (#1069) | 500 ms |
   | every other call a page makes as it opens | up to 7.6 s | 70–500 ms | 500 ms |
   | the projects opened, seen before | 3.9 s | 120 ms | |
   | a project from the list, never seen, then seen | 3.4, 3.2 s | 490, 70 ms | 500 ms, never seen |
-  | its variables tab, never seen, then seen | 870, 770 ms | 630, 65 ms (#1046) | 500 ms, never seen |
+  | its variables tab, never seen, then seen | 870, 770 ms | 630, 65 ms (#1069) | 500 ms, never seen |
   | the servers after a reload, from the end of the HTML | 2.6 s | 64–73 ms (#1049) | 50 ms |
   | the servers in a new tab, from the end of the HTML | 2.5–2.8 s | 104–117 ms (#1049) | 50 ms |
 
   The pages are timed over 9 Mbps with 60 ms round trips, each step to its data on screen. With 50 projects and 50 servers
   a team the two lists ask the database for as long as with 15 and 5 (150–220 ms), but wait for a connection while the
-  agents hold them all: 5.0–5.2 s with the ten connections of decision 0244, 1.1 s with 40 (#1046). To measure it again:
+  agents hold them all: 5.0–5.2 s with the ten connections of decision 0244, 1.1 s with 40 (#1069). To measure it again:
   `docs/e2e/210-*`.
 - **Moving around never loads the page again.** A click on a link to one of the dashboard's pages goes to Next's
   router (`src/navigation.tsx`), and a link that changes only the query (another tab) to the browser's own

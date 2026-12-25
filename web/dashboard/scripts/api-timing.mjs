@@ -8,6 +8,7 @@
 import * as links from "../src/links.ts";
 import { durations } from "./server-timing.mjs";
 import { signedIn } from "./signed-in.mjs";
+import { givenUp, timedCall } from "./timed-call.mjs";
 
 const TIMES = 4;
 // A call that takes longer is made once, and given up after three times that.
@@ -37,7 +38,7 @@ page.on("request", (request) => {
 for (const path of pages) {
   await page.goto(base + path);
   // A page with a call that takes longer has asked for all the same, and that call is timed below as every other is.
-  await page.waitForLoadState("networkidle", { timeout: SLOW_MS }).catch(() => undefined);
+  await page.waitForLoadState("networkidle", { timeout: SLOW_MS }).catch(givenUp);
 }
 const cookie = (await page.context().cookies(base)).map((kept) => `${kept.name}=${kept.value}`).join("; ");
 await browser.close();
@@ -52,19 +53,16 @@ for (const [path, asked] of calls) {
   const said = {};
   let refused = "";
   for (let time = 0; time < TIMES; time += 1) {
-    const started = performance.now();
-    const asking = { headers: { cookie }, signal: AbortSignal.timeout(3 * SLOW_MS) };
-    const answer = await fetch(base + asked, asking).catch(() => undefined);
-    await answer?.arrayBuffer().catch(() => undefined);
-    took.push(performance.now() - started);
+    const { answer, ms } = await timedCall(base + asked, { cookie }, 3 * SLOW_MS);
+    took.push(ms);
     if (!answer) {
       refused = " (given up)";
       break;
     }
     if (!answer.ok) refused = ` (answered ${answer.status})`;
-    for (const [what, ms] of Object.entries(durations(answer.headers.get("server-timing"))))
-      (said[what] ??= []).push(ms);
-    if (took.at(-1) > SLOW_MS) break;
+    for (const [what, dur] of Object.entries(durations(answer.headers.get("server-timing"))))
+      (said[what] ??= []).push(dur);
+    if (ms > SLOW_MS) break;
   }
   const parts = Object.entries(said).map(([what, all]) => `${what} ${range(all)}`);
   rows.push([path + refused, Math.min(...took).toFixed(1), Math.max(...took).toFixed(1), parts.join(", ") || "none"]);
