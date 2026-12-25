@@ -4,7 +4,7 @@
 
 use std::future::Future;
 
-use weft_domain::{ProjectId, ServerId, Spread, SpreadEvent, Timestamp};
+use weft_domain::{ProjectId, ServerId, Spread, SpreadEvent, TeamId, Timestamp};
 
 use crate::ServerStoreError;
 
@@ -27,7 +27,7 @@ use crate::ServerStoreError;
 ///   spread's server, and says whether it did.
 /// - `drop_on` ends every spread on `server` at once, only while its agent last called at `cutoff` or before (it has
 ///   failed: it answers nothing, so it leaves nothing), and says how many it ended.
-/// - `spreads` lists every spread, oldest first.
+/// - `spreads` lists every spread, oldest first, `spreads_of` those of `projects`, and `spreads_in` those of `team`.
 ///
 /// Elsewhere in the same store: a drain (`ServerStore::stand` from active to draining) ends the server's spreads in
 /// the same step, a starting one at once and a serving one by leaving; `MoveStore::book` books no move of an app
@@ -72,6 +72,19 @@ pub trait SpreadStore: Send + Sync {
         async move {
             let mut all = self.spreads().await?;
             all.retain(|spread| projects.contains(&spread.project));
+            Ok(all)
+        }
+    }
+
+    /// The spreads of `team`, as `MoveStore::moving_in` answers its moves: for what is done about one server, whose
+    /// team is at hand and whose apps are not. This reads `spreads`; a store that can read only those does so instead.
+    fn spreads_in(
+        &self,
+        team: &TeamId,
+    ) -> impl Future<Output = Result<Vec<Spread>, ServerStoreError>> + Send {
+        async move {
+            let mut all = self.spreads().await?;
+            all.retain(|spread| &spread.team == team);
             Ok(all)
         }
     }

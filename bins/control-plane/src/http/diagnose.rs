@@ -95,7 +95,7 @@ async fn health<S: Stores>(
 /// The team's apps placed on the server `id`.
 async fn placed<S: Stores>(state: &AppState<S>, team: &TeamId, id: &str) -> Result<Vec<PlacedApp>, Failure> {
     let projects = state.projects.list(team).await.map_err(unavailable)?;
-    let placements = state.servers.placements().await.map_err(unavailable)?;
+    let placements = state.servers.placements_in(team).await.map_err(unavailable)?;
     Ok(placements
         .into_iter()
         .filter(|p| p.server.as_str() == id)

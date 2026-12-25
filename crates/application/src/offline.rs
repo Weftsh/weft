@@ -24,7 +24,7 @@ use weft_ports::{
 };
 
 use crate::connection_alerts::{self, ConnectionAlertError};
-use crate::failover::{MOST_ASKED, a_turn_each, ask_router};
+use crate::routers_asked::{MOST_ASKED, a_turn_each, ask_router};
 use crate::together::together;
 
 /// Who an offline server's entry in the activity log is from.
@@ -146,7 +146,9 @@ where
         // Read before its team is told, so that what the entry says of its apps is never what failed to be read.
         let apps = match answered {
             Ok(()) => OfflineApps::Serving,
-            Err(unanswered) => not_reached(&self.servers.placements().await?, &server.id, unanswered),
+            Err(unanswered) => {
+                not_reached(&self.servers.placements_in(&server.team).await?, &server.id, unanswered)
+            }
         };
         let (servers, activity, rollouts) = (self.servers, self.activity, self.rollouts);
         let last = server.last_seen;

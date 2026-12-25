@@ -325,6 +325,10 @@ impl ServerStore for MemoryServers {
         let some = lock(&self.2).values().filter(|p| projects.contains(&p.project)).cloned().collect();
         Ok(self.then_changed(some))
     }
+
+    async fn placements_in(&self, team: &TeamId) -> Result<Vec<Placement>, ServerStoreError> {
+        Ok(self.placed_in(team))
+    }
 }
 
 impl MemoryServers {
