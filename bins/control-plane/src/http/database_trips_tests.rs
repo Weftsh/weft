@@ -3,6 +3,8 @@
 //! projects is a page that gets slower with every project. Nobody sees that beside a local database, so it is counted
 //! here, over the real router and a real Postgres, by a relay between them (`relay`).
 
+#[path = "database_trips_agents_tests.rs"]
+mod agents;
 #[path = "database_trips_claims_tests.rs"]
 mod claims;
 #[path = "database_trips_keys_tests.rs"]
@@ -207,17 +209,33 @@ async fn count_at(database: &str, jar: &str, path: &str, status: StatusCode) -> 
 
 /// What is wrong with `call` making the trips `made` where its number is `number`, if anything.
 fn verdict(call: &str, number: usize, made: &Counted) -> Option<String> {
-    let trips = made.trips.len();
-    if trips == number {
+    verdict_in("CALLS", call, ("trips to the database", made.trips.len(), number), made)
+}
+
+/// What is wrong with `call` making `count` of `what` where its number in the table named `table` is `number`, if
+/// anything, with every trip it `made`.
+fn verdict_in(
+    table: &str,
+    call: &str,
+    (what, count, number): (&str, usize, usize),
+    made: &Counted,
+) -> Option<String> {
+    if count == number {
         return None;
     }
-    let mut said = format!("\n{call} makes {trips} trips to the database, and its number is {number}.\n");
-    said.push_str(if trips < number {
-        "It got faster: lower its number in CALLS to what it makes, so that the gain stays.\n"
+    let mut said = format!("\n{call} makes {count} {what}, and its number is {number}.\n");
+    if count < number {
+        let _ = writeln!(
+            said,
+            "It got faster: lower its number in {table} to what it makes, so that the gain stays."
+        );
     } else {
-        "Ask for what it needs in fewer statements (one for all the projects, never one for each), or raise its \
-         number in CALLS and say in the pull request why it has to wait longer.\n"
-    });
+        let _ = writeln!(
+            said,
+            "Ask for what it needs in fewer statements (one for all the projects, never one for each), or raise its \
+             number in {table} and say in the pull request why it has to wait longer."
+        );
+    }
     let mut times: BTreeMap<&Trip, usize> = BTreeMap::new();
     for trip in &made.trips {
         *times.entry(trip).or_default() += 1;
@@ -256,4 +274,11 @@ fn a_call_below_its_number_is_told_to_lower_it_and_one_at_its_number_nothing() {
     let said = verdict("env.list of a team of 1", 2, &made).unwrap();
     assert!(said.contains("makes 1 trips") && said.contains("lower its number in CALLS"), "{said}");
     assert_eq!(verdict("env.list of a team of 1", 1, &made), None, "pings are in no call's number");
+}
+
+#[test]
+fn pings_past_their_number_are_told_with_the_table_it_is_in() {
+    let said = verdict_in("AGENT_CALLS", "metrics", ("pings", 3, 2), &made(&["SELECT 1"])).unwrap();
+    assert!(said.contains("metrics makes 3 pings, and its number is 2."), "{said}");
+    assert!(said.contains("number in AGENT_CALLS") && said.contains("   1 x SELECT 1\n"), "{said}");
 }

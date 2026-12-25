@@ -9,6 +9,7 @@ pub struct Shares {
     all: u32,
     locks: u32,
     deploy_locks: u32,
+    kept: u32,
 }
 
 impl Shares {
@@ -32,7 +33,8 @@ impl Shares {
         }
         let deploy_locks = (all / 7).clamp(1, Self::MOST_DEPLOY_LOCKS);
         let locks = (all.saturating_sub(deploy_locks) / 2).clamp(2, Self::MOST_LOCKS);
-        Some(Self { all, locks, deploy_locks })
+        let kept = all.saturating_sub(locks).saturating_sub(deploy_locks).min(Self::MOST_KEPT);
+        Some(Self { all, locks, deploy_locks, kept })
     }
 
     /// Every connection there may be.
@@ -56,14 +58,21 @@ impl Shares {
     /// How many stay open while nobody asks: of those no lock may take, so keeping them takes none from the locks.
     #[must_use]
     pub fn kept(self) -> u32 {
-        self.all.saturating_sub(self.locks).saturating_sub(self.deploy_locks).min(Self::MOST_KEPT)
+        self.kept
+    }
+
+    /// The same, with every connection opened at the start and kept: for a test that counts what a call costs, which one
+    /// opened meanwhile would add to.
+    #[must_use]
+    pub fn all_kept(self) -> Self {
+        Self { kept: self.all, ..self }
     }
 }
 
 /// Ten connections, which is what a control plane opens unless told otherwise.
 impl Default for Shares {
     fn default() -> Self {
-        Self { all: 10, locks: 4, deploy_locks: 1 }
+        Self { all: 10, locks: 4, deploy_locks: 1, kept: Self::MOST_KEPT }
     }
 }
 
