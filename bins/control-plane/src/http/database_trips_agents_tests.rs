@@ -44,7 +44,7 @@ const AGENT_CALLS: [Call; 11] = [
     ("the routing table", (Method::Get, "/v1/agent/routes"), (17, 17), (17, 17)),
     ("a held claim", CLAIM, (32, 29), (32, 29)),
     (WHILE_ONE_WAITS, CLAIM, (44, 41), (44, 41)),
-    ("a held deliveries claim", DELIVERIES, (9, 7), (9, 7)),
+    ("a held deliveries claim", DELIVERIES, (2, 2), (2, 2)),
     ("the apps' states", weft_contracts::APPS_ROUTE, (10, 7), (10, 7)),
     ("metrics", (Method::Post, "/v1/agent/metrics"), (7, 5), (7, 5)),
     ("disk", (Method::Post, "/v1/agent/disk"), (7, 5), (7, 5)),
@@ -56,7 +56,7 @@ const AGENT_CALLS: [Call; 11] = [
 
 /// What an idle server's turn costs, statements and pings together: it reads its table, and has a claim and a deliveries
 /// claim held until they run out.
-const IDLE_TURN: usize = 111;
+const IDLE_TURN: usize = 99;
 
 /// The routes that need no number, and why.
 const NOT_REPEATED: [(Route, &str); 8] = [

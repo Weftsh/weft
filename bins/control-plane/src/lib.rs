@@ -18,6 +18,7 @@ pub mod config;
 pub mod cookie_reach;
 pub mod database_settings;
 pub mod deleted_branches;
+mod delivery_reads;
 pub mod domain_check_settings;
 pub mod domain_checks;
 mod domain_verdicts;
