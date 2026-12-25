@@ -10,6 +10,8 @@ import { durations } from "./server-timing.mjs";
 import { signedIn } from "./signed-in.mjs";
 
 const TIMES = 4;
+// A call that takes longer is made once, and given up after three times that.
+const SLOW_MS = 10_000;
 const base = (process.argv[2] ?? "http://127.0.0.1:4700").replace(/\/$/, "");
 const login = process.argv[3] ?? "octocat";
 
@@ -32,7 +34,11 @@ page.on("request", (request) => {
   if (request.method() !== "GET" || url.origin !== new URL(base).origin || !url.pathname.startsWith("/v1/")) return;
   if (!calls.has(url.pathname)) calls.set(url.pathname, url.pathname + url.search);
 });
-for (const path of pages) await page.goto(base + path, { waitUntil: "networkidle" });
+for (const path of pages) {
+  await page.goto(base + path);
+  // A page with a call that takes longer has asked for all the same, and that call is timed below as every other is.
+  await page.waitForLoadState("networkidle", { timeout: SLOW_MS }).catch(() => undefined);
+}
 const cookie = (await page.context().cookies(base)).map((kept) => `${kept.name}=${kept.value}`).join("; ");
 await browser.close();
 
@@ -47,12 +53,18 @@ for (const [path, asked] of calls) {
   let refused = "";
   for (let time = 0; time < TIMES; time += 1) {
     const started = performance.now();
-    const answer = await fetch(base + asked, { headers: { cookie } });
-    await answer.arrayBuffer();
+    const asking = { headers: { cookie }, signal: AbortSignal.timeout(3 * SLOW_MS) };
+    const answer = await fetch(base + asked, asking).catch(() => undefined);
+    await answer?.arrayBuffer().catch(() => undefined);
     took.push(performance.now() - started);
+    if (!answer) {
+      refused = " (given up)";
+      break;
+    }
     if (!answer.ok) refused = ` (answered ${answer.status})`;
     for (const [what, ms] of Object.entries(durations(answer.headers.get("server-timing"))))
       (said[what] ??= []).push(ms);
+    if (took.at(-1) > SLOW_MS) break;
   }
   const parts = Object.entries(said).map(([what, all]) => `${what} ${range(all)}`);
   rows.push([path + refused, Math.min(...took).toFixed(1), Math.max(...took).toFixed(1), parts.join(", ") || "none"]);
