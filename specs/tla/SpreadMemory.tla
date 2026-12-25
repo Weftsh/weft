@@ -1,7 +1,7 @@
 ---------------------------- MODULE SpreadMemory ----------------------------
 (***************************************************************************)
 (* How much memory a production has set aside on each server it is spread  *)
-(* over, and how that changes as it is deployed (decisions 0272 and 0257;  *)
+(* over, and how that changes as it is deployed (decisions 1028 and 0257;  *)
 (* crates/application/src/{builds,builds_end,moving}.rs, the pool's lock   *)
 (* and the steps of a spread in crates/adapters/postgres/src/{pool,        *)
 (* spreads}.rs, `fail_over` in moves.rs beside them, and what a server is  *)
@@ -38,6 +38,10 @@
 (*   keeps     the mark stays when the home's new server gives less        *)
 (*   forgets   a deploy with a figure of its own does not set the mark     *)
 (*             again                                                       *)
+(*   hears     a server is told the figure that came with the home's new   *)
+(*             server, which is not the deploy's own                       *)
+(*   ends      a deploy that needs more ends a spread that has room for it *)
+(*   serves    once the deploy is live, a spread that starts is passed by  *)
 (*                                                                         *)
 (* Left out: what AppMemory.tla has of the home, so a move for memory,     *)
 (* what a process is held to and uses, and reports that come late or twice *)
@@ -130,7 +134,8 @@ Decides == live = by /\ own
 \* set aside there: a spread may be leaving with less than its home was given since.
 Told(s) ==
     IF s \in older THEN Default
-    ELSE IF Decides /\ given[by] < aside[s] /\ (Mode = "told" => aside[home] > given[by]) THEN given[by]
+    ELSE IF /\ Decides \/ (Mode = "hears" /\ live = by)
+            /\ given[by] < aside[s] /\ (Mode = "told" => aside[home] > given[by]) THEN given[by]
     ELSE aside[s]
 
 \* The figures `g` without those that say nothing any more: of deploys that neither build nor serve.
@@ -141,7 +146,7 @@ Kept(g) == [d \in Deploys |-> IF state'[d] = "builds" \/ d = live' THEN g[d] ELS
 \* Every spread that starts or serves has no less than `f` after this, or ends.
 Raised(f) ==
     LET enough(s) == On(s, f) >= f /\ Fits(s, f)
-        ends(s) == Counts(s) /\ aside[s] < f /\ ~enough(s) /\ Mode # "stays"
+        ends(s) == Counts(s) /\ aside[s] < f /\ (~enough(s) \/ Mode = "ends") /\ Mode # "stays"
     IN /\ phase' = [s \in Servers |-> IF ends(s) THEN IF phase[s] = "serving" THEN "leaving" ELSE "none" ELSE phase[s]]
        /\ aside' = [s \in Servers |->
               CASE s = home -> Max(aside[s], f)
@@ -203,7 +208,8 @@ Rollback(d) ==
 Settle ==
     /\ ~Moving /\ (Decides \/ (Mode = "landed" /\ live = by))
     /\ aside' = [s \in Servers |->
-           IF s = home \/ (Counts(s) /\ aside[s] > On(s, given[by]) /\ Mode # "leftover")
+           IF s = home \/ (Counts(s) /\ aside[s] > On(s, given[by]) /\ Mode # "leftover"
+                              /\ ~(Mode = "serves" /\ phase[s] = "starting"))
               THEN On(s, given[by]) ELSE aside[s]]
     /\ aside' # aside
     /\ UNCHANGED <<deploys, by, own, word, home, phase, move, older, other, budgets>>
@@ -304,14 +310,33 @@ NeverLess ==
     /\ aside[home] >= given[live]
     /\ word # 0 => \A s \in Servers : phase[s] = "serving" => aside[s] >= given[live]
 
-\* Once a deploy is live with its own figure, no server starts it with more, but an older agent.
-ToldTheLive == live = word => \A s \in Servers \ older : s = home \/ Counts(s) => Told(s) <= given[live]
+\* What each server is told, exactly: the live deploy's figure where that is its own and less than is set aside there,
+\* and else what is set aside there. Less without a deploy is as wrong as more with one.
+ToldRight ==
+    \A s \in Servers \ older : s = home \/ phase[s] # "none" =>
+        Told(s) = IF live = word /\ given[live] < aside[s] THEN given[live] ELSE aside[s]
 
-\* A spread loses memory only to the live deploy's own figure, and while a move holds room it neither gains nor loses.
+\* A spread starts with what its home has, or an older agent holds it to. It gets more only to have what its home has,
+\* and less only to have the live deploy's own figure. One that leaves, and any while a move holds room, keeps its own.
 SpreadsKeep ==
-    [][\A s \in Servers : (Counts(s) /\ phase'[s] = phase[s] /\ aside'[s] # aside[s]) =>
-          /\ ~Moving
-          /\ aside'[s] < aside[s] => live = word /\ aside'[s] = On(s, given[live])]_vars
+    [][\A s \in Servers \ {home, home'} : phase'[s] # "none" /\ aside'[s] # aside[s] =>
+          /\ ~Moving /\ phase'[s] # "leaving"
+          /\ aside'[s] = IF phase[s] = "none" THEN On(s, aside[home])
+                         ELSE IF aside'[s] > aside[s] THEN aside'[home] ELSE On(s, given[live])
+          /\ aside'[s] < aside[s] => live = word]_vars
+
+\* A deploy, a move or a failover ends a spread only where the home has more than the spread can get there.
+EndsForRoom ==
+    [][<<deploys, home, move, aside[home]>>' # <<deploys, home, move, aside[home]>> =>
+          \A s \in Servers \ {home'} : phase'[s] # phase[s] =>
+              /\ aside[s] < aside'[home] /\ (s \in older \/ ~Fits(s, aside'[home]))
+              /\ phase'[s] = IF phase[s] = "serving" THEN "leaving" ELSE "none"]_vars
+
+\* Less is set aside in one step: once anything of the app has less on its server, no spread that starts or serves
+\* has more than the live deploy's figure.
+Together ==
+    [][home' = home /\ (\E s \in Servers : phase'[s] = phase[s] /\ aside'[s] < aside[s]) =>
+          \A s \in Servers : Counts(s) => aside'[s] <= On(s, given[live])]_vars
 
 \* In the end the home and every spread that serves have the live deploy's own figure, or what an older agent holds
 \* it to. The setting needs no word here: it is read only as a deploy is handed out, and those come to an end.

@@ -1,4 +1,4 @@
-# 0272: A deploy changes a production's memory on every server it is spread over
+# 1028: A deploy changes a production's memory on every server it is spread over
 
 Date: 2026-12-25. Status: accepted, built with epic #371. It adds to 0257 and 0178, whose words it uses.
 
@@ -13,10 +13,10 @@ more or less change there, and when?
 
 1. **More is set aside at the home and on every spread that starts or serves in one step**, or a version goes live where it has
    less than it was given (`must-fail-apart`). A spread whose server has no room for it, or whose older agent holds it to
-   less, ends: at once while it starts, by leaving while it serves (`must-fail-stays`). With no room at the home, nothing
-   changes anywhere.
+   less, ends: at once while it starts, by leaving while it serves (`must-fail-stays`). One that has room never
+   ends for a deploy (`must-fail-ends`). With no room at the home, nothing changes anywhere.
 2. **Less is set aside once the deploy is live** (`must-fail-shrinks`), in one step at the home and on every spread that
-   starts or serves with more (`must-fail-leftover`).
+   starts or serves with more (`must-fail-leftover`, `must-fail-serves`).
 3. **Both steps look at each spread, also when the home's figure stays.** As a deploy is handed out, a spread with less than
    the home gets the home's figure, or ends as in 1.
 4. **An older agent's spread keeps 512** while the home has no more than that. Once that agent is updated, step 2 gives the
@@ -41,4 +41,5 @@ TLC broke three lines of the rule as planned:
   deploy's figure only while the home had more set aside. Where the home has just that and a spread has more, the new version
   would start there with more, and by 0257's choice 4 might never be lowered. So while the deploy with the say is live and has
   the mark, every server is told its figure, and else what is set aside there. Never more than that: a spread may be leaving
-  with less.
+  with less. And never less without the mark: a figure that came with the home's new server is not for a spread
+  (`must-fail-hears`).
