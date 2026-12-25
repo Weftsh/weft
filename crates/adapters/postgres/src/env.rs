@@ -1,5 +1,5 @@
 use weft_domain::{EnvName, EnvTarget, ProjectId, ServiceId};
-use weft_ports::{EnvStore, EnvStoreError, StoredEnv};
+use weft_ports::{EnvStore, EnvStoreError, NamedEnv, StoredEnv};
 
 use crate::{PgStores, corrupt, millis, timestamp};
 
@@ -79,6 +79,30 @@ impl EnvStore for PgStores {
                     sealed,
                     write_only,
                     service: service.map(|id| ServiceId::parse(&id)).transpose().map_err(|e| bad(&e))?,
+                    updated_at: timestamp(updated_at),
+                })
+            })
+            .collect()
+    }
+
+    async fn names(&self, project: &ProjectId) -> Result<Vec<NamedEnv>, EnvStoreError> {
+        let rows: Vec<(String, String, bool, i64)> = sqlx::query_as(
+            "SELECT name, target, write_only, updated_at FROM env_vars WHERE project = $1 \
+             ORDER BY name, CASE target WHEN 'production' THEN 0 ELSE 1 END",
+        )
+        .bind(project.as_str())
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        // All or none, as `list`: a list without the one that does not read would say that the app goes without it.
+        // ast-grep-ignore: list-read-fails-whole
+        rows.into_iter()
+            .map(|(name, target, write_only, updated_at)| {
+                let bad = |e: &dyn std::fmt::Display| unavailable(corrupt("env_vars", e));
+                Ok(NamedEnv {
+                    name: EnvName::parse(&name).map_err(|e| bad(&e))?,
+                    target: EnvTarget::parse(&target).map_err(|e| bad(&e))?,
+                    write_only,
                     updated_at: timestamp(updated_at),
                 })
             })

@@ -39,6 +39,14 @@ pub async fn keeps_a_value_per_name_and_environment(store: &impl EnvStore) {
             ("api_url".to_owned(), EnvTarget::Preview, b"lower".to_vec()),
         ]
     );
+    let write_only = StoredEnv { write_only: true, ..stored("A_FIRST", EnvTarget::Preview, b"b", 5) };
+    store.set(&shop, write_only).await.unwrap();
+    let named = store.names(&shop).await.unwrap().into_iter();
+    let named = named.map(|v| (v.name.to_string(), v.target, v.write_only, v.updated_at.as_millis()));
+    let listed = store.list(&shop).await.unwrap().into_iter();
+    let listed = listed.map(|v| (v.name.to_string(), v.target, v.write_only, v.updated_at.as_millis()));
+    assert_eq!(named.collect::<Vec<_>>(), listed.collect::<Vec<_>>());
+    assert!(store.names(&project("prj_other")).await.unwrap().is_empty());
 }
 
 pub async fn replaces_the_value_an_environment_had(store: &impl EnvStore) {

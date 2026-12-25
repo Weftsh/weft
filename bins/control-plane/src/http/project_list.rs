@@ -94,7 +94,7 @@ async fn views<S: Stores>(
 }
 
 /// Where the team's productions are reached.
-fn reached(read: &ProjectList) -> Reached {
+pub(super) fn reached(read: &ProjectList) -> Reached {
     let live = read.stands.iter().filter(|stands| stands.production.is_some());
     Reached::among(
         read.edge.as_ref(),
@@ -114,7 +114,8 @@ pub(super) fn waits<'r>(
     now: Timestamp,
 ) -> BTreeMap<RevisionId, String> {
     let ProjectList { servers, placements, spreads, moving, stands, .. } = read;
-    let to = WhereTo::among(servers.clone(), placements.clone(), moving.clone(), spreads, now);
+    let to =
+        WhereTo::among(&read.projects, servers.clone(), placements.clone(), moving.clone(), spreads, now);
     let queue = Queue {
         waiting: read.waiting.clone(),
         leased: read.leased.clone(),

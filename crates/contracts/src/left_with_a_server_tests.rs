@@ -75,7 +75,12 @@ fn every_secret_a_server_is_handed_says_what_ends_it_once_the_server_leaves() {
     };
     let answers = [
         serde_json::to_value(crate::AgentStorage { bucket: Some(bucket), keys: vec![String::new()] }),
-        serde_json::to_value(crate::Claimed { job: Some(job), changed: false, update: None }),
+        serde_json::to_value(crate::Claimed {
+            job: Some(job),
+            changed: false,
+            update: None,
+            lines_from: None,
+        }),
         serde_json::to_value(crate::Deliveries { deliveries: vec![delivery] }),
     ];
     let mut handed = BTreeSet::new();

@@ -8,13 +8,14 @@
 //! team's servers are weighed (decision 0041): a server of another team never asks about this team's builds,
 //! so choosing it would leave the app unbuilt for ever.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use weft_domain::moves::with_bookings;
 use weft_domain::spreads::with_spreads;
 use weft_domain::{
-    EnvTarget, Job, JobId, Move, Need, NoPlacement, Placement, ProjectId, Revision, RevisionId,
-    ServerCapacity, ServerId, ServerRecord, Spread, TeamId, Timestamp, Work, capacities, place_new,
+    EnvTarget, Job, JobId, MemoryFigures, Move, Need, NoPlacement, Placement, Project, ProjectId, Revision,
+    RevisionId, ServerCapacity, ServerId, ServerRecord, Spread, TeamId, Timestamp, Work, capacities,
+    place_new,
 };
 use weft_ports::{Clock, MoveStore, ServerStore, ServerStoreError, SpreadStore};
 
@@ -34,6 +35,31 @@ pub(crate) fn is_of(placement: &Placement, app: &App) -> bool {
 /// The one of `moving` that is booked to take the app from where it is `placed`.
 pub(crate) fn booked_away<'a>(placed: &Placement, moving: &'a [Move]) -> Option<&'a Move> {
     moving.iter().find(|m| m.phase.holds_room() && m.of(placed) && m.from == placed.server)
+}
+
+/// The ids of a team's projects, for a store that needs no more of them.
+pub(crate) fn ids_of(ours: &[Project]) -> Vec<ProjectId> {
+    ours.iter().map(|project| project.id.clone()).collect()
+}
+
+/// What each of a team's projects says its apps get.
+#[derive(Debug)]
+struct Figures(BTreeMap<ProjectId, MemoryFigures>);
+
+impl Figures {
+    fn of(ours: &[Project]) -> Self {
+        Self(ours.iter().map(|project| (project.id.clone(), project.memory)).collect())
+    }
+
+    /// What `app` needs from a server. One of a project that is not among them says nothing of its own.
+    fn need(&self, app: &App) -> Need {
+        Need::by_figures(app.1, &self.0.get(&app.0).copied().unwrap_or_default())
+    }
+}
+
+/// The megabytes an app of `need` takes on the server `id`, one of `among`; `None` when it is not.
+pub(crate) fn memory_there(need: &Need, id: &ServerId, among: &[ServerCapacity]) -> Option<u64> {
+    among.iter().find(|server| &server.id == id).map(|server| need.memory_on(server))
 }
 
 /// Where the apps whose deploys wait are, as one server asks for work.
@@ -116,11 +142,13 @@ pub struct WhereTo {
     pub(crate) placements: Vec<Placement>,
     pub(crate) moving: Vec<Move>,
     room: Vec<ServerCapacity>,
+    figures: Figures,
 }
 
 impl WhereTo {
-    /// By all of a team's servers, placements, booked moves and spreads, as they were read at `now`.
+    /// By all of a team's projects, `ours`, servers, placements, booked moves and spreads, as they were read at `now`.
     pub fn among(
+        ours: &[Project],
         records: Vec<ServerRecord>,
         placements: Vec<Placement>,
         moving: Vec<Move>,
@@ -128,7 +156,7 @@ impl WhereTo {
         now: Timestamp,
     ) -> Self {
         let room = room_of(&records, &placements, &moving, spreads, now);
-        Self { records, placements, moving, room }
+        Self { records, placements, moving, room, figures: Figures::of(ours) }
     }
 
     /// The server `app`'s next build goes to, or why it waits: the server it is placed on, or the one placement would
@@ -138,7 +166,7 @@ impl WhereTo {
             return Ok(placed.server.clone());
         }
         let doing = |id: &ServerId| at_work.of_server(id, &self.placements);
-        place_new(&Need::for_environment(app.1), &self.room, doing)
+        place_new(&self.figures.need(app), &self.room, doing)
     }
 
     /// Why no server can take `deploy` now, as a dry run of it would say; none when one can.
@@ -160,12 +188,13 @@ pub struct Placing<'a, S: ?Sized, C: ?Sized> {
 impl<S: ServerStore + MoveStore + SpreadStore + ?Sized, C: Clock + ?Sized> Placing<'_, S, C> {
     /// Where `team`'s deploys go now, read once for all of them. `ours` are the team's projects, every one of them: no
     /// other's app is on its servers (decision 0041), so none is read. Reads only, so a dry run places nothing.
-    pub async fn where_to(&self, team: &TeamId, ours: &[ProjectId]) -> Result<WhereTo, ServerStoreError> {
-        let spreads = self.servers.spreads_of(ours).await?;
-        let placements = self.servers.placements_of(ours).await?;
+    pub async fn where_to(&self, team: &TeamId, ours: &[Project]) -> Result<WhereTo, ServerStoreError> {
+        let ids = ids_of(ours);
+        let spreads = self.servers.spreads_of(&ids).await?;
+        let placements = self.servers.placements_of(&ids).await?;
         let records = self.servers.list(team).await?;
         let moving = self.servers.moving_in(team).await?;
-        Ok(WhereTo::among(records, placements, moving, &spreads, self.clock.now()))
+        Ok(WhereTo::among(ours, records, placements, moving, &spreads, self.clock.now()))
     }
 
     /// The room each of `team`'s servers has beside `placements`, what booked moves hold on it and `spreads`.
@@ -199,15 +228,16 @@ impl<S: ServerStore + MoveStore + SpreadStore + ?Sized, C: Clock + ?Sized> Placi
 
     /// Places on `server`, one of `team`'s, the first of `apps` that goes to it before the team's other servers, and
     /// says which: one app at most, since it builds one at a time (`Placement.tla`'s `must-fail-all`). None when each
-    /// goes elsewhere, or another server placed it first.
+    /// goes elsewhere, or another server placed it first. `ours` are the team's projects, whose figures the apps take.
     pub async fn place_one(
         &self,
         server: &ServerId,
         team: &TeamId,
+        ours: &[Project],
         apps: &[App],
         at_work: &AtWork,
     ) -> Result<Option<App>, ServerStoreError> {
-        let now = self.clock.now();
+        let (now, figures) = (self.clock.now(), Figures::of(ours));
         let spreads = self.servers.spreads().await?;
         let mut placements = self.servers.placements().await?;
         let records = self.servers.list(team).await?;
@@ -217,18 +247,19 @@ impl<S: ServerStore + MoveStore + SpreadStore + ?Sized, C: Clock + ?Sized> Placi
             if placements.iter().any(|p| is_of(p, app)) {
                 continue;
             }
-            let need = Need::for_environment(app.1);
+            let need = figures.need(app);
             let room = capacities(&records, &placements, Some(server), now);
             let room = with_spreads(with_bookings(room, &moving), &spreads);
             let first = place_new(&need, &room, |id| at_work.of_server(id, &placements));
-            if first.ok().as_ref() != Some(server) {
+            let goes_here = first.ok().filter(|first| first == server);
+            let Some(memory_mb) = goes_here.and_then(|here| memory_there(&need, &here, &room)) else {
                 continue;
-            }
+            };
             let mine = Placement {
                 project: app.0.clone(),
                 environment: app.1,
                 server: server.clone(),
-                memory_mb: need.memory_mb,
+                memory_mb,
                 placed_at: now,
             };
             // The compare-and-set: whichever placement is there afterwards is the one that counts.

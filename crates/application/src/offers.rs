@@ -5,12 +5,12 @@
 
 use std::collections::BTreeSet;
 
-use weft_domain::{Job, JobId, JobState, ProjectId, ServerId, ServerRecord, TeamId, Timestamp};
+use weft_domain::{Job, JobId, JobState, Project, ProjectId, ServerId, ServerRecord, TeamId, Timestamp};
 use weft_ports::{Clock, DeploymentStore, Ids, JobQueue, MoveStore, ServerStore, SpreadStore};
 
 use crate::builds::{BuildError, Builds};
 use crate::free_gate::PlanGate;
-use crate::placing::{App, AtWork, Placed, Placing, app_of};
+use crate::placing::{App, AtWork, Placed, Placing, app_of, ids_of};
 use crate::prebuilds::Ahead;
 
 /// What `server` may be handed as it asks.
@@ -89,12 +89,13 @@ impl<
 > Builds<'_, Q, D, S, I, C, G>
 {
     /// Places the one new app this claim may place on the server that asks, one of `team`'s, if one goes to it before
-    /// the team's other servers; its build is then all `offer` allows, or its prebuild is queued (decision 0094).
+    /// the team's other servers, `ours` being the team's projects; its build is then all `offer` allows, or its prebuild
+    /// is queued (decision 0094).
     pub(crate) async fn place_new_app(
         &self,
         offer: &mut Offer<'_>,
         team: &TeamId,
-        projects: &[ProjectId],
+        ours: &[Project],
         records: &[ServerRecord],
         bucket: bool,
     ) -> Result<(), BuildError> {
@@ -102,14 +103,16 @@ impl<
             return Ok(());
         }
         let now = self.clock.now();
-        let leased = self.jobs.leased(projects, now).await?;
+        let leased = self.jobs.leased(&ids_of(ours), now).await?;
         let apps = offer.new_apps(&leased, now);
         if apps.is_empty() {
             return Ok(());
         }
         let at_work = AtWork::of(offer.waiting, &leased, &offer.ahead.held, now).asked_by(offer.server);
         let placing = Placing { servers: self.servers, clock: self.clock };
-        let Some(app) = placing.place_one(offer.server, team, &apps, &at_work).await? else { return Ok(()) };
+        let Some(app) = placing.place_one(offer.server, team, ours, &apps, &at_work).await? else {
+            return Ok(());
+        };
         let deploys: Vec<&Job> =
             offer.waiting.iter().filter(|job| job.kind.is_deploy() && app_of(job) == app).collect();
         self.hand_over(offer.server, records, bucket, &deploys, &mut offer.ahead).await?;

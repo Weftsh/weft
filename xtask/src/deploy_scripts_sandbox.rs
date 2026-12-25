@@ -95,6 +95,9 @@ pub(super) struct Sandbox {
     pub(super) caddy_log: PathBuf,
     pub(super) systemctl_log: PathBuf,
     pub(super) heal_log: PathBuf,
+    /// The folder of the front door's files, which is not there yet, and what nginx says, for root alone.
+    pub(super) front_door: PathBuf,
+    pub(super) nginx_log: PathBuf,
     with_caddy: bool,
 }
 
@@ -146,7 +149,6 @@ impl Sandbox {
         pack_deploy_tgz(&root, &stage, with_caddy, with_settings);
 
         Self {
-            root,
             stage,
             bin,
             dash,
@@ -160,17 +162,33 @@ impl Sandbox {
             caddy_log,
             systemctl_log,
             heal_log,
+            front_door: live.join("etc/nginx/weft"),
+            nginx_log: root.join("state/nginx.log"),
             with_caddy,
+            root,
         }
+    }
+
+    /// Adds a file to what is deployed.
+    pub(super) fn pack(&self, rel: &str, contents: &str) {
+        let file = self.root.join("pkg").join(rel);
+        std::fs::create_dir_all(file.parent().expect("a folder")).expect("mkdir");
+        std::fs::write(file, contents).expect("write");
+        pack_tgz(&self.root.join("pkg"), &self.stage);
     }
 
     pub(super) fn run_install(&self, health_url: &str, commit: &str) -> Output {
         let script = repo_root().join(".github/deploy/install.sh");
+        let mut cmd = self.bash(&script);
+        cmd.arg(&self.stage).arg(commit).env("WEFT_DEPLOY_HEALTH_URL", health_url);
+        cmd.output().expect("run install.sh")
+    }
+
+    /// A deploy script on this server and no other: every path and program it may touch is the sandbox's.
+    pub(super) fn bash(&self, script: &Path) -> Command {
         let path_env = format!("{}:{}", self.shim_bin.display(), std::env::var("PATH").unwrap_or_default());
         let mut cmd = program("bash");
-        cmd.arg(&script)
-            .arg(&self.stage)
-            .arg(commit)
+        cmd.arg(script)
             .env("PATH", path_env)
             .env("WEFT_DEPLOY_BIN", &self.bin)
             .env("WEFT_DEPLOY_DASH", &self.dash)
@@ -181,16 +199,18 @@ impl Sandbox {
             .env("WEFT_DEPLOY_SETTINGS", &self.settings)
             // Unit tests shim chown; skip the fail-loud owner check (covered in etc_weft_tests).
             .env("WEFT_DEPLOY_SKIP_ETC_WEFT_VERIFY", "1")
-            .env("WEFT_DEPLOY_HEALTH_URL", health_url)
             .env("WEFT_DEPLOY_HEALTH_TRIES", "2")
             .env("WEFT_DEPLOY_HEALTH_SLEEP", "0")
             .env("WEFT_DEPLOY_OWNER", "")
+            .env("WEFT_DEPLOY_NGINX", self.shim_bin.join("nginx"))
+            .env("WEFT_DEPLOY_NGINX_DIR", &self.front_door)
+            .env("WEFT_DEPLOY_NGINX_LOG", &self.nginx_log)
             .env("WEFT_DEPLOY_SYSTEMCTL", self.shim_bin.join("systemctl"));
         if self.with_caddy {
             cmd.env("WEFT_DEPLOY_CADDYFILE", &self.caddyfile)
                 .env("WEFT_DEPLOY_CADDY_BIN", self.shim_bin.join("caddy"));
         }
-        cmd.output().expect("run install.sh")
+        cmd
     }
 }
 
@@ -245,6 +265,10 @@ fn pack_deploy_tgz(root: &Path, stage: &Path, with_caddy: bool, with_settings: b
     if with_settings {
         std::fs::write(pkg.join("control-plane.public.env"), "new-settings\n").expect("new settings");
     }
+    pack_tgz(&pkg, stage);
+}
+
+fn pack_tgz(pkg: &Path, stage: &Path) {
     let tar_status = Command::new("tar")
         .args([
             "-C",
