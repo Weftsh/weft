@@ -1,0 +1,199 @@
+//! Holds the report to what a deploy refuses of a `vercel.json`, in its words, and to what it must never repeat.
+
+use serde_json::{Value, json};
+use weft_adapter_fakes::MemoryFiles;
+use weft_domain::RouteTable;
+use weft_ports::{ConfigError, ConfigSource};
+
+use super::super::{CompatibilityGrade, CompatibilityReport, analyze};
+
+/// What a deploy that reads `document` stops with: its keys read, then its routes compiled, as `resolve_config` does.
+fn deploy_refuses(document: &Value) -> Option<String> {
+    let files = MemoryFiles::new(&[("vercel.json", &document.to_string())]);
+    match crate::VercelJson.load(&files) {
+        Err(ConfigError::Invalid { message, .. }) => Some(message),
+        Ok(spec) => RouteTable::compile(&spec.unwrap()).err().map(|refused| refused.to_string()),
+    }
+}
+
+fn paths(notes: &[crate::FeatureNote]) -> Vec<&str> {
+    notes.iter().map(|note| note.path.as_str()).collect()
+}
+
+fn fatal(report: &CompatibilityReport) -> (&str, &str) {
+    let fatal = report.fatal.as_ref().unwrap_or_else(|| panic!("graded {:?}", report.grade));
+    (&fatal.path, &fatal.message)
+}
+
+/// A value of each supported key that a deploy refuses.
+fn refused_for(key: &str) -> Value {
+    match key {
+        "buildCommand" | "installCommand" | "devCommand" | "ignoreCommand" | "framework" => json!(1),
+        "outputDirectory" => json!("../dist"),
+        "bunVersion" => json!("2.x"),
+        "rewrites" | "redirects" | "headers" => json!([{ "source": "/a" }]),
+        "cleanUrls" | "trailingSlash" => json!("yes"),
+        "crons" => json!([{ "path": "/a", "schedule": "daily" }]),
+        "functions" => json!({ "api/*.js": { "maxDuration": "long" } }),
+        "images" => json!({ "sizes": ["wide"] }),
+        "git" => json!({ "deploymentEnabled": "no" }),
+        "build" => json!({ "env": { "A": 1 } }),
+        "env" => json!({ "A": 1 }),
+        "relatedProjects" => json!("a"),
+        other => panic!("catalog lists supported key `{other}` with no refused sample"),
+    }
+}
+
+#[test]
+fn grades_every_supported_key_f_when_a_deploy_refuses_its_value() {
+    for key in &super::super::compatibility_catalog::catalog().supported {
+        let document = json!({ key: refused_for(key), "kv": {}, "regions": ["iad1"] });
+        let refused =
+            deploy_refuses(&document).unwrap_or_else(|| panic!("a deploy takes the sample of {key}"));
+        let report = analyze(&document);
+        assert_eq!(fatal(&report), (key.as_str(), refused.as_str()));
+        assert_eq!(report.grade, CompatibilityGrade::F, "{key}");
+        assert!(report.summary.contains(&refused), "{}", report.summary);
+        assert!(report.supported.is_empty(), "{key} is refused and listed: {:?}", report.supported);
+        assert_eq!((paths(&report.unsupported), paths(&report.mapped)), (vec!["kv"], vec!["regions"]));
+    }
+}
+
+#[test]
+fn names_the_key_of_a_route_pattern_a_deploy_refuses() {
+    for (key, rule) in [
+        ("headers", json!({ "source": "/(", "headers": [] })),
+        ("redirects", json!({ "source": "/(", "destination": "/b" })),
+        ("rewrites", json!({ "source": "/{a}", "destination": "/b" })),
+    ] {
+        let document = json!({ key: [rule], "cleanUrls": true });
+        let report = analyze(&document);
+        assert_eq!(fatal(&report), (key, deploy_refuses(&document).unwrap().as_str()));
+        assert_eq!(paths(&report.supported), ["cleanUrls"]);
+    }
+}
+
+/// `services`, then each key as it is read, then the routes in the order the router compiles them.
+#[test]
+fn names_the_refusal_a_deploy_stops_at_first() {
+    let mut document = json!({
+        "services": { "api": {} },
+        "crons": [{ "path": "/a", "schedule": "daily" }],
+        "relatedProjects": "a",
+        "headers": [{ "source": "/(", "headers": [] }],
+        "redirects": [{ "source": "/((", "destination": "/b" }],
+        "rewrites": [{ "source": "/(((", "destination": "/b" }],
+    });
+    for key in ["services", "crons", "relatedProjects", "headers", "redirects", "rewrites"] {
+        let report = analyze(&document);
+        assert_eq!(fatal(&report).0, key);
+        if key != "services" {
+            assert_eq!(fatal(&report).1, deploy_refuses(&document).unwrap());
+        }
+        let others = document.as_object().unwrap().keys().filter(|other| *other != key).count();
+        assert_eq!(report.counts.supported + report.counts.unsupported, others, "{key}: the rest is graded");
+        document.as_object_mut().unwrap().remove(key);
+    }
+}
+
+#[test]
+fn never_repeats_a_value_that_may_be_private() {
+    let marker = "MARKER-do-not-repeat";
+    let held = json!({
+        "env": { "A": marker },
+        "build": { "env": { "A": marker } },
+        "images": { "domains": [marker], "remotePatterns": [{ "hostname": marker }] },
+    });
+    let rule =
+        |has: Value| json!([{ "source": "/a", "destination": format!("https://{marker}/"), "has": [has] }]);
+    let refused = [
+        ("env", json!({ "A": marker, "B": 1 })),
+        ("build", json!({ "env": { "A": marker, "B": [marker] } })),
+        ("images", json!({ "domains": [marker, 1] })),
+        ("images", json!({ "remotePatterns": [{ "hostname": marker, "protocol": marker }] })),
+        ("images", json!({ "remotePatterns": [{ "hostname": marker.repeat(20) }] })),
+        ("redirects", rule(json!({ "type": "host", "value": format!("\\k<{marker}>") }))),
+        ("rewrites", rule(json!({ "type": "header", "key": "a", "value": format!("\\p{{{marker}}}") }))),
+        (
+            "redirects",
+            rule(json!({ "type": "cookie", "key": "a", "value": { "re": format!("[[:{marker}:]](") } })),
+        ),
+        ("rewrites", rule(json!({ "type": "host", "value": { marker: "a" } }))),
+        ("rewrites", rule(json!({ "type": "host", "value": { "gt": marker } }))),
+        ("redirects", rule(json!({ "type": marker, "value": marker }))),
+        (
+            "headers",
+            json!([{ "source": "/a", "headers": [], "missing": [{ "type": "host", "value": format!("{marker}(") }] }]),
+        ),
+    ];
+    for (key, value) in refused {
+        let mut document = held.clone();
+        document[key] = value;
+        assert!(deploy_refuses(&document).is_some(), "a deploy takes {document}");
+        let report = analyze(&document);
+        assert_eq!(fatal(&report).0, key, "{document}");
+        let said = serde_json::to_string(&report).unwrap();
+        assert!(!said.contains(marker), "{said}");
+    }
+}
+
+#[test]
+fn says_a_refused_condition_without_its_value() {
+    let has = |value: Value| json!([{ "source": "/a", "destination": "/b", "has": [{ "type": "host", "value": value }] }]);
+    let pattern = analyze(&json!({ "rewrites": has(json!("acme.example(")) }));
+    assert_eq!(fatal(&pattern).1, "`/a`: condition value: not a pattern Weft can read");
+    let test = analyze(&json!({ "rewrites": has(json!({ "acme.example": "a" })) }));
+    let said = "`rewrites[0].has[0]` cannot be read: its value has a test Vercel does not name";
+    assert_eq!(fatal(&test).1, said);
+}
+
+#[test]
+fn keeps_a_refusal_short_however_long_the_names_and_values_are() {
+    let long = "p".repeat(20_000);
+    for document in [
+        json!({ "crons": [{ "path": "/a", "schedule": long }] }),
+        json!({ "outputDirectory": format!("../{long}") }),
+        json!({ "bunVersion": long }),
+        json!({ "env": { long.as_str(): 1 } }),
+        json!({ "functions": { long.as_str(): { "maxDuration": "a" } } }),
+        json!({ "git": { "deploymentEnabled": { long.as_str(): 1 } } }),
+        json!({ "redirects": [{ "source": format!("/{long}("), "destination": "/" }] }),
+        json!({ "headers": [{ "source": format!("/({long}[)"), "headers": [] }] }),
+    ] {
+        let report = analyze(&document);
+        let said = fatal(&report).1.chars().count();
+        assert!(said <= 501, "{said} characters of {}", fatal(&report).0);
+    }
+    let report = analyze(&json!({ "redirects": [{ "source": format!("/{long}("), "destination": "/" }] }));
+    assert!(fatal(&report).1.ends_with("a `(` is never closed"), "the reason is kept: {}", fatal(&report).1);
+}
+
+/// 64 KB of `(\w{100})` took a minute to compile (25 December 2026), and anyone may post it.
+#[test]
+fn leaves_patterns_that_take_long_to_compile_and_says_so() {
+    let rule = json!({ "source": "/(\\w{100})", "destination": "/" });
+    let report = analyze(&json!({ "rewrites": vec![rule; 1_500], "cleanUrls": true }));
+    assert_eq!((report.grade, paths(&report.warnings)), (CompatibilityGrade::B, vec!["rewrites"]));
+    assert!(
+        report.warnings[0].message.contains("may still refuse a route"),
+        "{}",
+        report.warnings[0].message
+    );
+    let rules: Vec<Value> = (0..1_000)
+        .map(|i| json!({ "source": format!("/{i}/:year(\\d{{4}})/:slug*"), "destination": "/:slug*" }))
+        .collect();
+    assert_eq!(analyze(&json!({ "redirects": rules })).grade, CompatibilityGrade::A, "a large honest file");
+}
+
+#[test]
+fn counts_the_work_of_a_pattern_by_what_it_repeats() {
+    use super::{pattern_work, source_work};
+    assert_eq!(source_work("/blog/:slug/about"), 2);
+    assert_eq!(source_work("/(\\w)"), pattern_work("(\\w"));
+    assert!(pattern_work("\\w{100}") >= 100 * pattern_work("\\w"));
+    assert!(pattern_work("(?:\\w{99}){99}") >= 99 * 99 * pattern_work("\\w"));
+    assert_eq!(pattern_work(&format!("a{{{}}}", "9".repeat(40))), usize::MAX);
+    assert_eq!(source_work("/(a)/(b)"), 2 * source_work("/(a)"), "each group is counted alone");
+    assert_eq!(source_work("/(\\w)*"), 2 * source_work("/(\\w)") + 2, "one that repeats is compiled twice");
+    assert!(source_work("/(\\(\\w{9}") >= 9 * pattern_work("\\w"), "a group never closed is counted whole");
+}

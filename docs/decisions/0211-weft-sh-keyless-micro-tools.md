@@ -100,3 +100,16 @@ none of its apps answer. The CNAME now ends in `WEFT_PLATFORM_DOMAIN`, names at 
 are refused (as `weft.sh` and `weft.page` are everywhere), and a control plane that publishes no names in DNS advises an
 A record to the server that runs production, as `weft domains list` gives (decision 0064). It is advice only, as before:
 it reads settings, and looks nothing up.
+
+## Changed 25 December 2026: the checker refuses what a deploy refuses
+
+It graded a file by its keys' names, so a cron schedule `daily` was "Fully compatible" and stopped the deploy. It now
+reads a file as a deploy does: `services`, each key by the deploy's own reader, then the routes compiled as the router
+compiles them. What a deploy stops at is `fatal`, in its words, and the grade is F.
+
+- **Never a private value.** A condition's value that cannot be read is said without why, and a test Vercel does not
+  name without its name: either may quote a host or a secret.
+- **A limit on the work.** Compiling is slow for what anyone may post: 64 KB of `(\w{100})` took a minute. So the work is
+  counted from the text before a pattern is compiled, to half a second or so for a file. The count is the same on every
+  machine. Past it the report warns that a deploy may still refuse a route, so such a file is never "Fully compatible".
+- **Held to a deploy** by a refused value for every supported key, and by the deploy files' fuzz target for any file.

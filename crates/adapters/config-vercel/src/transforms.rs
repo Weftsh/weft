@@ -96,6 +96,9 @@ fn key(value: Option<&Value>, header: bool) -> Result<TransformKey, String> {
     }
 }
 
+/// What is said of a test of a key or a value that is none of Vercel's, before its name.
+pub(crate) const UNKNOWN_TEST: &str = "has a test Vercel does not name";
+
 fn header_name(name: &str) -> bool {
     !name.is_empty() && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
@@ -134,7 +137,7 @@ pub(crate) fn key_tests(
                 "gte" => number(value).map(KeyTest::AtLeast),
                 "lt" => number(value).map(KeyTest::Below),
                 "lte" => number(value).map(KeyTest::AtMost),
-                other => return Err(format!("its {what} has a test Vercel does not name, `{other}`")),
+                other => return Err(format!("its {what} {UNKNOWN_TEST}, `{other}`")),
             };
             test.ok_or_else(|| format!("its {what}'s `{name}` is not of the kind that test takes"))
         })

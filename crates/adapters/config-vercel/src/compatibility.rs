@@ -1,10 +1,12 @@
 //! Classifies a `vercel.json` the same way a deploy would, by the catalog the tests hold equal to `apply()`: reports
-//! supported / mapped / warned / unsupported paths (never values) for the weft.sh tool.
+//! supported / mapped / warned / unsupported paths (never values) for the weft.sh tool, and what stops the deploy.
 
 #[path = "compatibility_catalog.rs"]
 mod compatibility_catalog;
 #[path = "notes.rs"]
 mod notes;
+#[path = "compatibility_refusal.rs"]
+mod refusal;
 
 use serde::Serialize;
 use serde_json::Value;
@@ -101,18 +103,23 @@ pub fn analyze(document: &Value) -> CompatibilityReport {
     let mut mapped = Notes::default();
     let mut warnings = Notes::default();
     let mut unsupported = Notes::default();
-    let mut fatal = None;
-
     let Some(keys) = document.as_object() else {
-        return finish(supported, mapped, warnings, unsupported, fatal);
+        return finish(supported, mapped, warnings, unsupported, None);
     };
+    // A deploy looks for these before it reads a key.
+    let stops = keys.keys().find_map(|key| Some(note(&[key], catalog.fatal.get(key)?, None)));
+    let read = stops.map_or_else(|| refusal::read(keys), Err);
+    if let Ok(Some(key)) = read {
+        warnings.add(
+            &[key],
+            "too much to check here from this key on: a deploy may still refuse a route",
+            None,
+        );
+    }
+    let fatal = read.err();
 
     for (key, value) in keys {
-        if catalog.silent.contains(key) {
-            continue;
-        }
-        if let Some(message) = catalog.fatal.get(key) {
-            fatal = Some(note(&[key], message, None));
+        if catalog.silent.contains(key) || fatal.as_ref().is_some_and(|fatal| fatal.path == *key) {
             continue;
         }
         if let Some(m) = catalog.mapped.get(key) {
@@ -146,7 +153,7 @@ pub fn analyze(document: &Value) -> CompatibilityReport {
             "relatedProjects" => {
                 supported.add(&[key], "applied as Vercel documents it", None);
                 // Read as a deploy reads it, but alone: a deploy says only its first warnings, and this key's may come
-                // after them. One that is malformed is still graded, with the rest of the document.
+                // after them. One it refuses is `fatal`, unless the deploy stops at another key before it.
                 let mut alone = DeploySpec::empty(ConfigKind::Vercel);
                 let _ = apply(&mut alone, key, value);
                 for warning in &alone.warnings {
