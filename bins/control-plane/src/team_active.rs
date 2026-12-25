@@ -52,7 +52,7 @@ pub async fn run<S: Stores>(state: AppState<S>) {
 }
 
 /// One look at every team. One that cannot be read is left for the next look, and keeps no other from being heard of.
-async fn pass<S: Stores>(state: &AppState<S>) {
+pub(crate) async fn pass<S: Stores>(state: &AppState<S>) {
     if state.analytics.is_none() {
         return;
     }

@@ -1,0 +1,231 @@
+//! How many times one pass of each of the control plane's own loops goes to the database, held to a number each, as the
+//! dashboard's calls are. A loop looks after every team at once, every half minute or so: a read for each project, or for
+//! each team, is a pass that gets slower with every customer, and nobody waits for it on a page to see that.
+
+#[path = "database_trips_loops_passes_tests.rs"]
+mod passes;
+
+use std::collections::BTreeSet;
+use std::sync::Arc;
+
+use weft_adapter_fakes::{
+    FakeGitHubApp, FakeReputation, FakeStripe, MemoryChangeFeed, MemoryInstallations, MemoryMailer,
+    PLAN_PRICE, RecordingAnalytics,
+};
+use weft_adapter_fetch::HttpProbe;
+
+use self::passes::{Now, World};
+use super::verdict_in;
+use crate::changes::Changes;
+use crate::config::Config;
+use crate::loops::Loops;
+use crate::secret_keys::{BEFORE, SecretKeys};
+use crate::state::{AppState, Stores};
+
+/// A loop by the name it is started with, the trips of one pass for each of `SIZES`, and the issue that mends one whose
+/// trips are not the same for all three.
+type Row = (&'static str, [usize; 3], Option<u32>);
+
+/// What the three numbers of a row are for: two teams of 1 server and 1 project each, two of 50 and 50, and ten of 1 and 1.
+const SIZES: [(usize, usize); 3] = [(2, 1), (2, 50), (10, 1)];
+
+/// Each loop that goes to the database by itself. A pass is one with something to look at and nothing to change. What a
+/// loop then does for an item that is due is no part of it: a webhook sent, an upload swept, a check of a production.
+const LOOPS: [Row; 21] = [
+    ("autoscaler", [33, 33, 153], Some(1239)),
+    ("billing", [3, 3, 11], Some(1229)),
+    ("Stripe's events", [1, 1, 1], None),
+    ("referrals", [1, 1, 1], None),
+    ("edge", [31, 31, 127], Some(1252)),
+    ("background jobs' upkeep", [3, 3, 3], None),
+    ("uploads' sweep", [1, 1, 1], None),
+    ("gone previews' builds", [5, 5, 21], Some(1231)),
+    ("deleted projects' sweep", [30, 30, 30], None),
+    ("SSH keys given up", [1, 1, 1], None),
+    ("deleted branches' previews", [1, 1, 1], None),
+    ("moves", [28, 322, 124], Some(1232)),
+    ("servers' standing", [8, 204, 32], Some(1233)),
+    ("alerts", [1, 1, 1], None),
+    ("active teams", [20, 118, 92], Some(1234)),
+    ("webhooks", [5, 5, 5], None),
+    ("failover", [4, 4, 4], None),
+    ("uptime", [4, 102, 12], Some(1078)),
+    ("reputation", [4, 102, 12], Some(1235)),
+    ("secret key's pass", [8, 8, 8], None),
+    ("names", [18, 214, 50], Some(1236)),
+];
+
+/// Each loop that needs no number, and why.
+const UNCOUNTED: [(&str, &str); 6] = [
+    ("other control planes' changes", "it waits for a message, and reads nothing"),
+    ("Stripe's endpoint", "it asks Stripe alone, once a day"),
+    ("GitHub App's events", "it asks GitHub alone, once a day"),
+    ("telemetry", "it waits for an event, and reads the one project that is about"),
+    ("name server over UDP", "it answers from memory"),
+    ("name server over TCP", "it answers from memory"),
+];
+
+#[tokio::test]
+async fn each_loop_makes_its_number_of_trips_for_two_teams_of_one() {
+    hold(0).await;
+}
+
+#[tokio::test]
+async fn each_loop_makes_its_number_of_trips_for_two_teams_of_fifty() {
+    hold(1).await;
+}
+
+#[tokio::test]
+async fn each_loop_makes_its_number_of_trips_for_ten_teams_of_one() {
+    hold(2).await;
+}
+
+/// Counts a pass of every loop for the teams of `SIZES[size]`, and says all that is wrong at once.
+async fn hold(size: usize) {
+    let (teams, each) = SIZES[size];
+    let mut world = World::of(teams, each).await;
+    let mut rows = LOOPS;
+    rows.sort_by_key(|(name, ..)| Now::of(name));
+    let mut wrong = String::new();
+    println!("a pass over {teams} teams of {each}");
+    for (name, numbers, _) in rows {
+        world.becomes(Now::of(name)).await;
+        let made = world.count(name).await;
+        println!("{name:>27} {:>4}", made.trips.len());
+        let pass = format!("A pass of the {name} loop over {teams} teams of {each}");
+        let trips = ("trips to the database", made.trips.len(), numbers[size]);
+        wrong.extend(verdict_in("LOOPS", &pass, trips, &made));
+    }
+    assert!(wrong.is_empty(), "{wrong}");
+}
+
+/// The keys of a control plane that has just switched to a new secret key.
+fn switched() -> SecretKeys {
+    let before = |name: &str| (name == BEFORE).then(|| "1".repeat(64));
+    SecretKeys::from_env(Some(&"2".repeat(64)), before).unwrap().unwrap()
+}
+
+/// `state` with every setting on that starts a loop, but for the secret key's, which what is sealed is under.
+fn everything_on<S: Stores>(state: AppState<S>) -> AppState<S> {
+    let stripe = Arc::new(FakeStripe::default());
+    state
+        .with_stripe(stripe, "whsec_a_made_up_secret_for_tests_0", PLAN_PRICE)
+        .with_mailer(MemoryMailer::default())
+        .with_github_app(FakeGitHubApp::default(), MemoryInstallations::default())
+        .with_analytics(RecordingAnalytics::default())
+        .with_reputation(Arc::new(FakeReputation::default()))
+}
+
+/// What is wrong with `rows` as a table, if anything: a pass that looks at nothing, and trips that grow with the projects
+/// or the teams while no issue is named.
+fn ill_kept(rows: &[Row]) -> Vec<String> {
+    let mut wrong = Vec::new();
+    for (name, trips, mended_by) in rows {
+        let same = trips.iter().all(|one| one == &trips[0]);
+        if trips.contains(&0) {
+            wrong.push(format!("{name}: a pass of 0 trips looked at nothing, and is no measure"));
+        }
+        if !same && mended_by.is_none() {
+            wrong.push(format!(
+                "{name}: {trips:?} trips. Read it for all projects and teams in one statement, never one for each, or \
+                 name the issue that mends it"
+            ));
+        }
+        if same && mended_by.is_some() {
+            wrong.push(format!("{name}: its trips are the same for all, so no issue is left to name"));
+        }
+    }
+    wrong
+}
+
+/// What is wrong with the loops `started`, if anything: one with no number and no reason, and a row nothing starts.
+fn unknown(started: &BTreeSet<&str>) -> Vec<String> {
+    let listed = || LOOPS.iter().map(|(name, ..)| *name).chain(UNCOUNTED.iter().map(|(name, _)| *name));
+    let mut wrong: Vec<String> = started
+        .iter()
+        .filter(|name| listed().filter(|one| one == *name).count() != 1)
+        .map(|name| {
+            format!(
+                "the {name} loop is to be in LOOPS, with the trips of one pass, or in UNCOUNTED, with the reason it \
+                 needs no number, and not in both"
+            )
+        })
+        .collect();
+    wrong.extend(
+        listed().filter(|name| !started.contains(name)).map(|name| format!("nothing starts a {name} loop")),
+    );
+    wrong
+}
+
+/// Every loop a control plane starts with every setting on, asked of the loops themselves.
+async fn started() -> BTreeSet<&'static str> {
+    let config = Config::from_env(|key| match key {
+        "WEFT_TOKEN" => Some("made-up-".repeat(8)),
+        "WEFT_PUBLIC_URL" => Some("https://cp.weft.test".to_owned()),
+        _ => None,
+    })
+    .unwrap();
+    let changes = Changes::shared(MemoryChangeFeed::default()).await.unwrap();
+    let state = crate::http::tests::state().with_secret_keys(switched()).with_changes(changes);
+    let state = everything_on(state);
+    let mut loops = Loops::of(&state, HttpProbe::new().unwrap());
+    crate::telemetry::start(&state, crate::telemetry::subscriber().1, &mut loops);
+    let mut names = BTreeSet::new();
+    // Nobody listens there: a provider asked by a loop that gets its turn refuses the connection.
+    let nowhere = "http://127.0.0.1:1";
+    for publisher in [
+        vec![("WEFT_DNS_LISTEN", "127.0.0.1:0")],
+        vec![("WEFT_CLOUDFLARE_TOKEN", "made-up"), ("WEFT_CLOUDFLARE_API_URL", nowhere)],
+        vec![
+            ("WEFT_ROUTE53_ACCESS_KEY_ID", "made-up"),
+            ("WEFT_ROUTE53_SECRET_ACCESS_KEY", "made-up"),
+            ("WEFT_ROUTE53_API_URL", nowhere),
+        ],
+        vec![("WEFT_DIGITALOCEAN_DNS_TOKEN", "made-up"), ("WEFT_DIGITALOCEAN_DNS_API_URL", nowhere)],
+    ] {
+        let env = |key: &str| publisher.iter().find(|(set, _)| *set == key).map(|(_, to)| (*to).to_owned());
+        let mut publishing = Loops::default();
+        let answering =
+            crate::names_publish::publish_names(&state, &config, env, &mut publishing).await.unwrap();
+        assert!(!publishing.names().is_empty(), "{publisher:?} publishes nothing");
+        names.extend(publishing.names().into_iter().chain(answering.names()));
+    }
+    names.extend(loops.names());
+    names
+}
+
+#[tokio::test]
+async fn every_loop_that_is_started_has_a_number_or_a_reason_for_none() {
+    let wrong = unknown(&started().await);
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+#[tokio::test]
+async fn a_loop_nobody_counted_is_named() {
+    let mut loops = Loops::default();
+    loops.start("previews' gardener", std::future::pending());
+    let mut started = started().await;
+    started.extend(loops.names());
+    let wrong = unknown(&started);
+    assert_eq!(wrong.len(), 1, "{wrong:?}");
+    assert!(wrong[0].starts_with("the previews' gardener loop is to be in LOOPS"), "{wrong:?}");
+}
+
+#[test]
+fn a_loop_that_grows_with_projects_or_teams_names_the_issue_that_mends_it() {
+    assert_eq!(ill_kept(&LOOPS), [""; 0]);
+}
+
+#[test]
+fn a_row_that_differs_with_no_issue_or_looks_at_nothing_is_refused() {
+    for (trips, issue, said) in [
+        ([3, 101, 3], None, "never one for each"),
+        ([31, 31, 151], None, "never one for each"),
+        ([0, 0, 0], None, "looked at nothing"),
+        ([3, 3, 3], Some(1), "no issue is left to name"),
+    ] {
+        let wrong = ill_kept(&[("gardener", trips, issue)]);
+        assert!(wrong.len() == 1 && wrong[0].contains(said), "{trips:?}: {wrong:?}");
+    }
+    assert_eq!(ill_kept(&[("one", [3, 3, 3], None), ("two", [3, 101, 11], Some(1))]), [""; 0]);
+}

@@ -1,0 +1,255 @@
+//! What one pass of each of the control plane's loops is, over teams that give it something to look at and nothing to
+//! change, and what it sends to the database (`database_trips_loops_tests`).
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use tokio::sync::watch;
+use weft_adapter_fakes::{ManualClock, MemoryDns};
+use weft_application::{LookedAfter, NewProject, Rereads};
+use weft_domain::billing::quantity;
+use weft_domain::{AgentReport, CloudKind, Found, PlanStanding, ProjectSlug, TeamBilling, TeamId, Timestamp};
+use weft_ports::{Clock as _, ServerStore as _, UptimeProbe};
+use weft_testkit::billing_store::save;
+
+use super::super::relay::{Counted, Relay, Trip, new_database};
+use super::super::{MOST_CALLS, teams};
+use super::{everything_on, switched};
+use crate::project_deletion::DeleteProject as _;
+use crate::state::{AppState, Postgres};
+
+/// How the teams are as a loop is counted, one after another: nothing changes back.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) enum Now {
+    /// Every server calls in, and nothing is under way.
+    Steady,
+    /// Every production is booked to move, and every team's names are at an edge address.
+    Moving,
+    /// No agent has called in for two minutes, and every router answers.
+    Quiet,
+}
+
+impl Now {
+    /// When the loop called `name` has something to look at.
+    pub(super) fn of(name: &str) -> Self {
+        match name {
+            "edge" | "moves" => Self::Moving,
+            "servers' standing" | "failover" => Self::Quiet,
+            _ => Self::Steady,
+        }
+    }
+}
+
+/// Every production and every router answers.
+#[derive(Debug)]
+struct Answers;
+
+impl UptimeProbe for Answers {
+    async fn check(&self, _: &str) -> Found {
+        Found::Answered { status: 200, took_ms: 7 }
+    }
+}
+
+/// A control plane with everything on, behind a relay, and its teams.
+pub(super) struct World {
+    relay: Relay,
+    state: AppState<Postgres>,
+    clock: Arc<ManualClock>,
+    dns: MemoryDns,
+    logins: &'static [&'static str],
+    each: usize,
+    now: Now,
+}
+
+impl World {
+    /// With `teams` teams of `each` servers and as many projects, whose plans are on, and who each deleted a project just
+    /// now.
+    pub(super) async fn of(teams: usize, each: usize) -> Self {
+        let relay = Relay::to(&new_database(&format!("loops_{teams}_{each}")).await).await;
+        let clock = Arc::new(ManualClock::at(teams::NOW));
+        let mut state = teams::plane(&relay.url).await.with_secret_keys(switched());
+        state.clock = clock.clone();
+        match teams {
+            2 => drop(teams::two_teams(&state, each).await),
+            _ => teams::ten_teams(&state).await,
+        }
+        let logins = &teams::TEN[..teams];
+        for team in logins.iter().map(|login| team(login)) {
+            deletes_a_project(&state, &team).await;
+            let servers = state.servers.list(&team).await.unwrap().len();
+            let on = TeamBilling {
+                customer: Some(format!("cus_{team}")),
+                subscription: Some(format!("sub_{team}")),
+                item: Some(format!("si_{team}")),
+                standing: PlanStanding::Active,
+                quantity: quantity(servers as u64),
+                period_end: Some(clock.now().plus(Duration::from_secs(30 * 24 * 60 * 60))),
+                ..TeamBilling::new(team)
+            };
+            save(&*state.billing, &on).await;
+        }
+        let state = everything_on(state);
+        Self { relay, state, clock, dns: MemoryDns::default(), logins, each, now: Now::Steady }
+    }
+
+    /// Goes on to `now`, through all that is between.
+    pub(super) async fn becomes(&mut self, now: Now) {
+        if self.now < Now::Moving && now >= Now::Moving {
+            for login in self.logins {
+                teams::booked(&self.state, login, self.each).await;
+                self.has_an_edge(&team(login)).await;
+            }
+        }
+        if self.now < Now::Quiet && now >= Now::Quiet {
+            self.clock.advance(Duration::from_secs(120));
+        }
+        self.now = now;
+    }
+
+    /// Turns edge mode on for `team`, at a server Weft makes for it.
+    async fn has_an_edge(&self, team: &TeamId) {
+        let (state, kind) = (&self.state, CloudKind::Hetzner);
+        let (cloud, release) =
+            (state.provider(kind).unwrap(), super::super::super::servers::release(state, team));
+        let (made, _) = state.clouds(team).create_server(cloud, kind, &release, None).await.unwrap();
+        let report = AgentReport { edge_ready: true, ..AgentReport::new("0.3.0", Some(4_096)) };
+        assert!(state.servers.seen(&made.id, team, &report, self.clock.now()).await.unwrap());
+        state.edge(team).enable(cloud, kind).await.unwrap();
+    }
+
+    /// What one pass of the loop called `name` makes, once every connection it gets has prepared its statements.
+    pub(super) async fn count(&self, name: &str) -> Counted {
+        for _ in 0..MOST_CALLS {
+            self.relay.take();
+            self.pass(name).await;
+            let mut made = self.relay.take();
+            if name == "uptime" {
+                made.trips.retain(|trip| !claims_a_minute(trip));
+            }
+            if !made.prepares() {
+                assert!(!made.trips.is_empty(), "a pass of the {name} loop had nothing to look at");
+                return made;
+            }
+        }
+        panic!("the {name} loop still prepares a statement after {MOST_CALLS} passes");
+    }
+
+    /// One pass of the loop called `name`. One that failed on the way is no measure: those here say so in the log alone,
+    /// and the others are asked.
+    async fn pass(&self, name: &str) {
+        let state = &self.state;
+        match name {
+            "Stripe's events" => crate::stripe_events::handle_due(state).await,
+            "referrals" => crate::referral_pass::pass(state).await,
+            "background jobs' upkeep" => crate::job_upkeep::pass(state).await,
+            "uploads' sweep" => drop(crate::upload_sweep::sweep(state).await),
+            "gone previews' builds" => crate::gone_builds::look(state).await,
+            "deleted projects' sweep" => Postgres::clear_left_behind(state).await.unwrap(),
+            "SSH keys given up" => {
+                crate::ssh_keys_given_up::turn(state, &watch::channel(false).1).await;
+            }
+            "deleted branches' previews" => crate::deleted_branches::look(state).await,
+            "alerts" => drop(crate::alerts::send(state).await.unwrap()),
+            "active teams" => crate::team_active::pass(state).await,
+            "webhooks" => {
+                crate::hooks::fail_quiet_deploys(state).await;
+                crate::hooks::send(state).await.unwrap();
+            }
+            "uptime" | "reputation" | "secret key's pass" | "names" => self.pass_over_projects(name).await,
+            _ => self.pass_over_servers(name).await,
+        }
+    }
+
+    async fn pass_over_projects(&self, name: &str) {
+        let state = &self.state;
+        match name {
+            "uptime" => {
+                let checked = crate::uptime::check_every_production(state, &Arc::new(Answers)).await;
+                assert!(checked.iter().all(|(_, checked)| checked.is_ok()), "{checked:?}");
+            }
+            "reputation" => {
+                // None asked about yet, as a control plane starts: every address is due.
+                let pass = crate::reputation::pass(state, &mut Default::default()).await.unwrap();
+                assert_eq!(pass.asked.len(), self.logins.len() * self.each);
+            }
+            "secret key's pass" => {
+                let passed = crate::rekeying::pass(state, &state.secret_keys.as_ref().unwrap().sealer).await;
+                assert!(passed.iter().all(|(_, pass)| *pass == Default::default()), "{passed:?}");
+            }
+            _ => {
+                let pass = crate::names::publish_once(state, &self.dns, false).await.unwrap();
+                assert!(!pass.wanted.is_empty() && pass.refused.is_empty(), "{pass:?}");
+            }
+        }
+    }
+
+    async fn pass_over_servers(&self, name: &str) {
+        let (state, long_ago) = (&self.state, Timestamp::from_millis(0));
+        match name {
+            "autoscaler" => {
+                let looked = crate::autoscaler::autoscale_every_team(state).await;
+                let well =
+                    |one: &Result<LookedAfter, String>| one.as_ref().is_ok_and(|l| l.failed.is_empty());
+                assert!(looked.iter().all(|(_, one)| well(one)), "{looked:?}");
+            }
+            "billing" => {
+                let passed = state.plan().unwrap().pass(&mut Rereads::default()).await.unwrap();
+                assert!(passed.is_empty(), "{passed:?}");
+            }
+            "edge" => {
+                let looked = crate::edge::edge_every_team(state, &Answers, long_ago).await;
+                assert!(looked.iter().all(|(_, told)| told == &Ok(Vec::new())), "{looked:?}");
+            }
+            "moves" => {
+                let stepped = crate::moving::step_every_team(state).await;
+                assert!(stepped.iter().all(|(_, one)| one == &Ok(false)), "{stepped:?}");
+            }
+            "servers' standing" => {
+                let looked = crate::offline::look_at_every_server(state, &Answers).await.unwrap();
+                assert!(looked.unfinished.is_empty(), "{looked:?}");
+            }
+            "failover" => {
+                let passed = crate::failover::fail_over_every_failed_server(state, &Answers, long_ago).await;
+                assert!(passed.as_ref().is_ok_and(Vec::is_empty), "{passed:?}");
+            }
+            other => panic!("say here what a pass of the {other} loop is"),
+        }
+    }
+}
+
+/// Whether `trip` is a check's claim of its minute (`UptimeStore::claim`), which is all that a check does once the minute
+/// is claimed. The loop makes one for each production that is due, and what else it asks is the pass's own.
+fn claims_a_minute(trip: &Trip) -> bool {
+    matches!(trip, Trip::Ran(words) if words.starts_with("INSERT INTO uptime_checks (project, minute) "))
+}
+
+#[test]
+fn of_an_uptime_pass_only_the_claims_of_a_minute_are_not_counted() {
+    let ran = |sql: &str| claims_a_minute(&Trip::Ran(sql.to_owned()));
+    assert!(ran("INSERT INTO uptime_checks (project, minute) VALUES ($1, $2) ON CONFLICT"));
+    for read in [
+        "SELECT down, since FROM uptime_standing WHERE project = $1",
+        "SELECT minute, at FROM uptime_checks WHERE project = $1",
+        "INSERT INTO uptime_checks (project, minute, at, status) VALUES ($1, $2, $3, $4)",
+        "DELETE FROM uptime_checks WHERE project = $1 AND minute < $2",
+    ] {
+        assert!(!ran(read), "{read}");
+    }
+}
+
+fn team(login: &str) -> TeamId {
+    TeamId::parse(&format!("team_{login}")).unwrap()
+}
+
+async fn deletes_a_project(state: &AppState<Postgres>, team: &TeamId) {
+    let gone = NewProject {
+        name: "gone".to_owned(),
+        repo: "acme/gone".to_owned(),
+        root_directory: None,
+        production_branch: None,
+        dockerfile_path: None,
+        node_version: None,
+    };
+    state.projects().create(team, &gone).await.unwrap();
+    Postgres::delete_project(state, team, &ProjectSlug::parse("gone").unwrap()).await.unwrap();
+}
