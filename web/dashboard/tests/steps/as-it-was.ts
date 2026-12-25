@@ -47,9 +47,21 @@ When("I go to the marketplace, and {int} seconds pass", ({ page }, seconds: numb
 
 When("I go to the servers, and {int} hours pass", ({ page }, hours: number) => goTo(page, "Servers", hours * HOUR_MS));
 
+When("I go to the projects, and {int} hours pass", ({ page }, hours: number) =>
+  goTo(page, "Projects", hours * HOUR_MS),
+);
+
 When("I go to the projects, and {int} seconds pass", async ({ page }, seconds: number) => {
   const read = page.waitForResponse((answer) => new URL(answer.url()).pathname === "/v1/servers");
   await goTo(page, "Projects", 0);
+  await (await read).finished();
+  await page.clock.fastForward(seconds * 1000);
+});
+
+When("I open its variables, and {int} seconds pass once they have come", async ({ page }, seconds: number) => {
+  const read = page.waitForResponse((answer) => new URL(answer.url()).pathname.endsWith("/env"));
+  await page.getByRole("link", { name: "Variables", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Variables", exact: true })).toBeVisible();
   await (await read).finished();
   await page.clock.fastForward(seconds * 1000);
 });
@@ -67,6 +79,10 @@ When("I go back to the servers", async ({ page }) => {
 Then("the page lists the server {string}", async ({ page }, server: string) => {
   await expect(row(page, server)).toBeVisible();
   stood.set(page, await whereAll(page));
+});
+
+Then("I am told that the page is as it was {string}", async ({ page }, ago: string) => {
+  await expect(line(page)).toHaveText(`${SAYS} ${ago}. Catching up…`);
 });
 
 Then("I am told that the page is as it was {string}, and nothing on it has moved", async ({ page }, ago: string) => {

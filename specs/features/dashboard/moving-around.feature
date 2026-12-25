@@ -83,6 +83,26 @@ Feature: The dashboard: moving between its pages
     When the "cloud accounts" come
     Then I am not told that the page is as it was, and nothing on it has moved
 
+  Scenario: On to a tab I saw seconds ago, I am no longer told of the one from hours ago
+    Given octocat is a member of the team
+    And the team has a project "shop" from "acme/shop"
+    And the page's timers run as the scenario says
+    When I open the project "shop" signed in as "octocat"
+    And I open its "Domains" tab
+    And I go to the projects, and 3 hours pass
+    And I open the project "shop" from the list
+    And I open its variables, and 5 seconds pass once they have come
+    Given the "domains list" is slow to come
+    And the "variables list" is slow to come
+    When I open its "Domains" tab
+    And the page asks for the "domains list"
+    And 2 seconds pass
+    Then I am told that the page is as it was "3 hours ago"
+    When I open its "Variables" tab
+    And the page asks for the "variables list"
+    And 2 seconds pass
+    Then I am not told that the page is as it was
+
   Scenario: On a page I open for the first time, I am not told how old another page's answer is
     Given octocat is a member of the team
     And the page's timers run as the scenario says
