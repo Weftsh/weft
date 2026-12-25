@@ -7,12 +7,11 @@ import { expect, type Page } from "@playwright/test";
 import { createBdd } from "playwright-bdd";
 
 import { asAgent, asOperator, buildEverything, claim, type Claimed, report, reveal, SERVER, test } from "./fixtures.ts";
-import { detailsOf } from "./deployment-details.ts";
+import { detailsOf, rows } from "./deployment-details.ts";
 import { getRunningBuild, setRunningBuild } from "./live-run-timeline-job.ts";
 
 const { Given, When, Then } = createBdd(test);
 
-const rows = (page: Page) => page.getByRole("list", { name: "Deployments" }).getByRole("listitem");
 const newest = (page: Page) => rows(page).first();
 const beforeNewest = (page: Page) => rows(page).nth(1);
 const production = (row: ReturnType<typeof newest>) => row.getByText("Production", { exact: true });
