@@ -45,6 +45,22 @@ NOT_YET = {
     "```\na\n```\nMeasurements\x1b[2J will\u202e follow.": "Measurements [2J will follow.",
     # A quotation mark that nothing closes ends with its paragraph.
     'A 5" screen.\n\nThe results follow.\n\nAnother 5" one.': "The results follow.",
+    # Nor does one after a number begin what is said of others.
+    'A 5" screen. The results follow. And a 6" one.': "The results follow.",
+    # The line above it, with no empty line between, is not a part of it. Of #1172, where QA and the reviewer found it.
+    "Closes #1076\n\n## Status\nThis is a draft.": "This is a draft.",
+    "Closes #1076\r\n\r\n## Status\r\nThis is a draft.\r\n": "This is a draft.",
+    "## Status\nThis is a draft while CI runs.": "This is a draft while CI runs.",
+    "Closes #1\nThis is a draft.": "This is a draft.",
+    "Closes #1076\nDraft while CI runs.": "Draft while CI runs.",
+    "**Fixes #1, fixes #2**\nThe numbers follow.": "The numbers follow.",
+    "## Measured\nThe numbers follow.": "The numbers follow.",
+    "> ## Status\n> This is a draft.": "This is a draft.",
+    "Part of #3\n_This is still a draft_": "_This is still a draft_",
+    "Status:\n**Draft while CI runs.**": "Draft while CI runs.",
+    "| Status | This is a draft |": "Status | This is a draft |",
+    "This PR is a draft while I measure.": "This PR is a draft while I measure.",
+    "The results follow…": "The results follow…",
 }
 FINISHED = [
     None,
@@ -56,6 +72,11 @@ FINISHED = [
     "preview made: its scenario follows once both are in.",
     "The numbers follow:\n\n| Before | After |",
     "The numbers are below. More pull requests follow.",
+    # A word for proof in the line above is not in the sentence.
+    "## Results\nTwo more changes follow.",
+    "Closes #1, which had no numbers\nTwo more changes follow.",
+    "The numbers follow `docs/a.md`.",
+    "The reviewer read it while\nthis is a draft of nothing.",
     "It said that this is a draft, and the reviewer read it while this was a draft.",
     # What it says of others, as the text of the pull request that built this does.
     "It finds `This is a draft`, ``Draft while `x` ``, \"the numbers follow.\" and “The runs\nfollow.”",
@@ -78,7 +99,7 @@ class TheSentence(unittest.TestCase):
                     self.assertIsNone(script.unfinished(text))
 
     def test_the_longest_text_github_takes_is_read_at_once(self):
-        for part in ("runs follow x ", "runs ", "`", "` ", "`a``", '"', "<!--", "```\n", "\n ", "_"):
+        for part in ("runs follow x ", "runs ", "`", "` ", "`a``", '"', "<!--", "```\n", "\n ", "_", "> ", "\n_", "# x\n", "Closes #1\n"):
             with self.subTest(part=part):
                 began = time.monotonic()
                 claim.unfinished((part * 65536)[:65536])

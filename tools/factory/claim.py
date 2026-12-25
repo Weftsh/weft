@@ -86,14 +86,18 @@ WAITING = re.compile(r"^(?:\*\*)?(?:Waits|This(?: pull request)? waits) for (#[0
 ASIDE = re.compile(
     r"^ {0,3}(?P<fence>```+|~~~+).*?(?:^ {0,3}(?P=fence)|\Z)|<!--.*?(?:-->|\Z)"
     r"|(?P<said>(?P<ticks>(?<!`)`+(?!`))(?:(?!\n\s*\n).)+?(?<!`)(?P=ticks)(?!`)"
-    r'|"(?:(?!\n\s*\n)[^"])*"|“(?:(?!\n\s*\n)[^”])*”)',
+    r'|(?<!\d)"(?:(?!\n\s*\n)[^"])*"|“(?:(?!\n\s*\n)[^”])*”)',
     re.M | re.S,
 )
-# Between two sentences: a full stop, an empty line, or the start of an item, a row, a heading or a quoted line.
-ENDS = re.compile(r"(?<=[.!?])[\s)_]+|\n\s*(?=\n|[-+*|>#]|\d+[.)]\s)")
-DRAFT = re.compile(r"(?:[^\w…]|_)*(?:This(?: pull request)? is (?:still )?a draft|Draft while)\b", re.I)
+# A heading, or what the pull request closes: no part of the sentence on the next line.
+ALONE = re.compile(r"^(?:[ >]*#{1,6}[ \t]|[ \t_]*(?:Close[sd]?|Fix(?:e[sd])?|Resolve[sd]?):? #\d).*", re.M)
+SAYS = r"(?:This(?: pull request| PR)? is (?:still )?a draft|Draft while)(?![^\W_])"
+# Between two sentences: a full stop, an empty line, or the start of an item, a row, a heading, a quoted line or a line
+# that says it is a draft.
+ENDS = re.compile(rf"(?<=[.!?])[\s)_]+|\n\s*(?=\n|[-+*|>#]|\d+[.)]\s)|\n(?=[ \t_]*{SAYS})")
+DRAFT = re.compile(rf"(?:[^\w…]|_)*{SAYS}", re.I)
 PROOF = re.compile(r"(?<![^\W_])(?:numbers|results|runs|links|times|medians|pictures|measurements)\b", re.I)
-FOLLOWS = re.compile(r"\bfollow[\s)_.!]*\Z", re.I)
+FOLLOWS = re.compile(r"(?<![^\W_])follow…?[\s)_.!]*\Z", re.I)
 TEAM = ("OWNER", "MEMBER", "COLLABORATOR")
 # The check `walk` and the jobs before it in walk.yml. The same line is in merge.py and brief.py.
 WALK = re.compile(r"walk(-build|-runner( \(\d+\))?)?")
@@ -227,9 +231,9 @@ def unfinished(text):
     numbers follow." does, and "The numbers follow:" with a table under it does not."""
     text = (text or "").replace("\r\n", "\n")
     text = ASIDE.sub(lambda aside: "\n\n" if aside["fence"] else "…" if aside["said"] else "", text)
-    for sentence in ENDS.split(text.replace("**", "")):
+    for sentence in ENDS.split(ALONE.sub(r"\g<0>\n", text.replace("**", ""))):
         parts = re.split("[;|]", sentence)
-        if DRAFT.match(sentence) or any(PROOF.search(part) and FOLLOWS.search(part) for part in parts):
+        if any(DRAFT.match(part) or PROOF.search(part) and FOLLOWS.search(part) for part in parts):
             return plain(sentence).lstrip(">#|*+- ")
     return None
 
