@@ -3,14 +3,17 @@
 
 use std::collections::BTreeMap;
 
-use weft_domain::{DiskWrites, ProductionAlias, ProjectSlug, Revision, ServerApps, TeamId, Timestamp};
+use weft_domain::{
+    DiskWrites, ProductionAlias, ProjectSlug, Revision, ServerApps, TeamId, Timestamp, WaitingRemoval,
+};
 use weft_ports::DeploymentStoreError;
 
 use crate::app_states::{self, WordRow, word_columns, word_order, word_rows};
+use crate::deleted_branches::{WaitingRow, waiting, waiting_columns};
 use crate::deployments::{AliasRow, alias, alias_columns, revision_columns};
 use crate::deployments_row::{Row, revision, unavailable};
 use crate::disk_writes;
-use crate::gathered::{gathered, rows};
+use crate::gathered::{gathered, of_the_project, rows};
 use crate::{PgStores, millis, readable};
 
 /// The deployments of a project of a team, and what the team's servers say. Where the team has no project of the name,
@@ -22,15 +25,10 @@ pub struct ProjectDeployments {
     pub alias: ProductionAlias,
     /// What each deployment wrote to its servers' disks, by its id.
     pub writes: BTreeMap<String, DiskWrites>,
+    /// The removals that wait for its deleted branches, by branch (decision 0258).
+    pub waiting: BTreeMap<String, WaitingRemoval>,
     /// What the team's servers said of all their apps.
     pub words: Vec<ServerApps>,
-}
-
-/// The one project the statement is about: the team's (`$1`), by its name (`$3`).
-macro_rules! of_the_project {
-    () => {
-        "project = (SELECT id FROM projects WHERE team = $1 AND name = $3)"
-    };
 }
 
 /// What servers said counts since `$2`, and what was measured of their disks since `$4`.
@@ -46,11 +44,17 @@ pub(crate) const PAGE: &str = concat!(
         "revision COLLATE \"C\", server COLLATE \"C\""
     ),
     ", ",
+    gathered!(
+        waiting_columns!(),
+        concat!("preview_removals WHERE ", of_the_project!()),
+        "branch COLLATE \"C\""
+    ),
+    ", ",
     gathered!(word_columns!(), concat!("(", word_rows!(), ") words"), word_order!()),
 );
 
 /// One text a table, in the order `PAGE` selects them.
-type Gathered = (Option<String>, Option<String>, Option<String>, Option<String>);
+type Gathered = (Option<String>, Option<String>, Option<String>, Option<String>, Option<String>);
 
 impl PgStores {
     /// The deployments of `team`'s project called `name`, as it all stood at one moment, with what servers said of their
@@ -62,7 +66,7 @@ impl PgStores {
         words_since: Timestamp,
         writes_since: Timestamp,
     ) -> Result<ProjectDeployments, DeploymentStoreError> {
-        let (revisions, aliases, writes, words): Gathered = sqlx::query_as(PAGE)
+        let (revisions, aliases, writes, removals, words): Gathered = sqlx::query_as(PAGE)
             .bind(team.as_str())
             .bind(millis(words_since))
             .bind(name.as_str())
@@ -76,6 +80,7 @@ impl PgStores {
             // Whole, or not at all, as by itself: without it no deployment would be shown as production's.
             alias: aliases.into_iter().next().map(alias).transpose()?.unwrap_or_default(),
             writes: disk_writes::by_revision(rows(writes.as_deref()).map_err(unavailable)?),
+            waiting: waiting(rows::<WaitingRow>(removals.as_deref()).map_err(unavailable)?),
             words: app_states::words(rows::<WordRow>(words.as_deref()).map_err(unavailable)?),
         })
     }

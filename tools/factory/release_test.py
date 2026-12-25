@@ -3,6 +3,7 @@
 It runs from a copy of tools/ in a folder of its own, as an agent runs it. The runs are as GitHub answered on
 24 December 2026 (51559082993 and 51559212613), with the commits of the repository made here."""
 
+import atexit
 import contextlib
 import io
 import json
@@ -20,12 +21,16 @@ from unittest import mock
 sys.dont_write_bytecode = True
 TOOLS = pathlib.Path(__file__).resolve().parent.parent
 COPY = tempfile.TemporaryDirectory(prefix="a copy of tools ")
-unittest.addModuleCleanup(COPY.cleanup)
+# Not when this file's tests are over: other files' tests use it too, and may come after them in the same process.
+atexit.register(COPY.cleanup)
 for part in ("factory", "lib", "release-notes.sh"):
     (shutil.copytree if (TOOLS / part).is_dir() else shutil.copy)(TOOLS / part, pathlib.Path(COPY.name, part))
 sys.path.insert(0, f"{COPY.name}/factory")
 import claim
 import release
+
+# Else a test file loaded after this one would come from the copy.
+sys.path.remove(f"{COPY.name}/factory")
 from claim_test import REPO, ago
 
 RUN = subprocess.run

@@ -104,7 +104,7 @@ export function ConnectCloud({ onConnected }: { onConnected: (said: string) => v
           name="provider"
           label="Provider"
           options={PROVIDERS}
-          defaultValue={provider}
+          defaultValue="hetzner"
           onChange={(next) => {
             setProvider(next);
             setSize(undefined);

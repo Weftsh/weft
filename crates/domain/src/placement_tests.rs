@@ -17,11 +17,14 @@ fn server(id: &str, labels: &[&str], online: bool, total: u64, reserved: u64) ->
         online,
         memory_total_mb: total,
         memory_reserved_mb: reserved,
+        takes_memory: false,
     }
 }
 
 fn need(name: &str, memory_mb: u64) -> Need {
-    Need { label: label(name), memory_mb }
+    let mut need = Need::set_aside(EnvTarget::Production, memory_mb);
+    need.label = label(name);
+    need
 }
 
 #[test]
@@ -193,6 +196,17 @@ fn counts_a_server_asking_for_the_first_time_and_one_that_cannot_tell_its_memory
     let need = Need::for_environment(EnvTarget::Preview);
     assert_eq!(place(&need, &known), Ok(s9), "taken to have room for anything");
     assert!(ServerLabel::every().contains(&need.label));
+}
+
+#[test]
+fn a_server_takes_figures_as_its_agent_said_and_not_before_it_is_on_record() {
+    let mut says_so = record("s1", 0, Some(1024));
+    says_so.takes_memory = true;
+    let s9 = ServerId::parse("s9").unwrap();
+    let known =
+        capacities(&[says_so, record("s2", 0, Some(1024))], &[], Some(&s9), Timestamp::from_millis(0));
+    let takes: Vec<_> = known.iter().map(|c| (c.id.as_str(), c.takes_memory)).collect();
+    assert_eq!(takes, [("s1", true), ("s2", false), ("s9", false)]);
 }
 
 #[test]

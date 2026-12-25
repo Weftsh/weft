@@ -9,6 +9,7 @@ import { call, type IpRule, type RateLimit } from "@weft/sdk";
 import { Button, Notice, TextField, Words } from "@weft/ui";
 import { useState, type FormEvent } from "react";
 
+import { startsFrom } from "./current.tsx";
 import { asApiError } from "./use-operation.ts";
 
 /** Runs `change`, saying what went wrong in the API's words, and `onChanged` once it is made. */
@@ -127,7 +128,7 @@ export function FirewallRules({
   );
 }
 
-export function FirewallLimit({ name, limit, onChanged }: { name: string; limit?: RateLimit; onChanged: () => void }) {
+function LimitForm({ name, limit, onChanged }: { name: string; limit?: RateLimit; onChanged: () => void }) {
   const { error, pending, run } = useChange(onChanged);
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -185,3 +186,5 @@ export function FirewallLimit({ name, limit, onChanged }: { name: string; limit?
     </form>
   );
 }
+
+export const FirewallLimit = startsFrom("firewall.show", LimitForm);

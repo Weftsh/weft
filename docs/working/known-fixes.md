@@ -581,7 +581,8 @@ A new one goes at the end, under 600 characters; what takes more goes to `docs/s
   reads them in three tabs, and a scenario's limit grows with the pages (`web/site/playwright.config.ts`).
 - `main` went red on a merge of two pull requests that were both green and conflicted in no line (#105 on top of #115, 22
   December 2026): #105 brought the check that lists what reads a request's body, and #115 had set four such limits
-  since #105's CI ran. Seconds of `cargo xtask check` on the two together find it: see "From a feature to main", step 10.
+  since #105's CI ran. Seconds of `cargo xtask check` on the two together find it, and `tools/factory/merge.py`
+  runs them before it merges when `main` has moved since CI (`docs/working/factory.md`, "What holds it").
 - `openat2` with `RESOLVE_IN_ROOT` or `RESOLVE_BENEATH` failed once in a coverage run with "Resource temporarily
   unavailable" on a link that climbs with `..`: the kernel answers `EAGAIN` when anything on the whole machine is renamed or
   mounted while it follows one, and means it: ask again (`crates/folders/src/rooted.rs`, whose test renames beside it).
@@ -737,3 +738,5 @@ A new one goes at the end, under 600 characters; what takes more goes to `docs/s
 - A spread that was put in the database by hand is gone, and `weft activity` says `stopped spreading <app>'s production to
   <server>`: the autoscaler ends one whose servers all used 30% of their processors or less for three minutes, also for a team
   with no cloud. Start the agents with `WEFT_CPUS=1`, and have the app keep one thread busy on its home.
+- `the endpoint is not at a public address` when a bucket at moto or `tools/e2e/s3.mjs` is connected on the test stack: `up.sh`
+  refuses private addresses for buckets, as production does. Start it with `WEFT_STORAGE_PRIVATE_ENDPOINTS=1 tools/e2e/up.sh`.

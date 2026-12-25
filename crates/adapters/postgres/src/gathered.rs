@@ -44,6 +44,14 @@ macro_rules! of_the_team {
 }
 pub(crate) use of_the_team;
 
+/// The one project a statement is about: the team's (`$1`), by its name (`$3`).
+macro_rules! of_the_project {
+    () => {
+        "project = (SELECT id FROM projects WHERE team = $1 AND name = $3)"
+    };
+}
+pub(crate) use of_the_project;
+
 pub(crate) fn rows<R: DeserializeOwned>(gathered: Option<&str>) -> Result<Vec<R>, serde_json::Error> {
     gathered.map_or_else(|| Ok(Vec::new()), serde_json::from_str)
 }

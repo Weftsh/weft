@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 
 use weft_domain::{
     ProductionAlias, ProjectId, Removed, Revision, RevisionId, RevisionStatus, Running, SmokeTest, Timestamp,
-    without_nul,
+    WaitingRemoval, without_nul,
 };
 use weft_ports::{DeploymentStore, DeploymentStoreError};
 
@@ -20,7 +20,7 @@ pub(crate) struct Data {
     /// The key each revision's app was given (`crate::keyed`).
     pub(crate) keys: BTreeMap<RevisionId, weft_ports::KeyId>,
     /// The removal that waits for each deleted branch: the newest deployment it takes, and when (`crate::deleted_branches`).
-    pub(crate) waiting: BTreeMap<(ProjectId, String), (RevisionId, Timestamp)>,
+    pub(crate) waiting: BTreeMap<(ProjectId, String), WaitingRemoval>,
 }
 
 impl Data {

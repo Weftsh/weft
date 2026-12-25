@@ -44,6 +44,8 @@ pub struct MemoryServers(
     pub(crate) std::sync::atomic::AtomicBool,
     /// Where each of Weft's names is published (`crate::published_names`).
     pub(crate) crate::published_names::Published,
+    /// The servers Weft's own lines may be taken from (`crate::server_lines`).
+    pub(crate) crate::server_lines::Switched,
 );
 
 /// A placement's key, in the order `placements` lists them: by project, then environment by name.
@@ -226,6 +228,14 @@ impl ServerStore for MemoryServers {
         let Some(record) = servers.get_mut(server).filter(|s| &s.team == team) else { return Ok(false) };
         record.labels = labels;
         Ok(true)
+    }
+
+    async fn send_lines(&self, team: &TeamId, server: &ServerId, on: bool) -> Result<bool, ServerStoreError> {
+        Ok(crate::server_lines::switch(self, team, server, on))
+    }
+
+    async fn sending_lines(&self, team: &TeamId) -> Result<BTreeSet<ServerId>, ServerStoreError> {
+        Ok(crate::server_lines::on(self, team))
     }
 
     async fn retire(&self, server: &ServerId) -> Result<bool, ServerStoreError> {

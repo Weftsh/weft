@@ -29,8 +29,13 @@ fn never_shows_the_agents_token_in_debug_output() {
 }
 
 pub(super) fn script() -> String {
+    script_for(false)
+}
+
+/// The script of a server Weft made, which it locks down, or of one a person connected.
+pub(super) fn script_for(locked_down: bool) -> String {
     let server = ServerId::parse("srv_abc").unwrap();
-    install_script(&settings(&server, TOKEN)).unwrap()
+    install_script(&InstallSettings { locked_down, ..settings(&server, TOKEN) }).unwrap()
 }
 
 /// Where `needle` first appears in the script, failing if it does not.

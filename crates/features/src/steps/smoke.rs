@@ -15,6 +15,7 @@ use weft_ports::{
 };
 
 use super::builds::{answer, answer_as};
+use super::https::ANSWERED_WITHIN;
 use crate::world::Weft;
 
 /// The image every scenario's server takes screenshots with: `ChromeImages` builds it.
@@ -65,7 +66,7 @@ fn draw(command: &str, root: &std::path::Path) -> CommandOutcome {
     let http: ureq::Agent = ureq::Agent::config_builder()
         .http_status_as_error(false)
         .max_redirects(0)
-        .timeout_global(Some(Duration::from_secs(10)))
+        .timeout_global(Some(ANSWERED_WITHIN))
         .build()
         .into();
     let get = |path: &str, cookie: Option<&str>| {

@@ -125,6 +125,7 @@ fn deployment(id: &str, branch: &str, status: DeploymentStatus, production: bool
         created_at: 1,
         removed_at: None,
         removed_by: None,
+        goes_at: None,
         waits: None,
         disk_writes: None,
         app: None,

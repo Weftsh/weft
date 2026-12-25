@@ -1,6 +1,7 @@
 //! `uptime.get` (decision 0055): whether a project's production is up and since when, how much of the last day's
 //! checks it answered, its outages and the last hour's checks.
 
+use std::slice::from_ref;
 use std::time::Duration;
 
 use axum::Json;
@@ -10,8 +11,9 @@ use weft_contracts::{CheckView, OutageView, UptimeView};
 use weft_domain::{Check, Found, Outage, Timestamp};
 use weft_ports::Clock;
 
-use super::Team;
+use super::agent::unavailable;
 use super::failure::Failure;
+use super::{Team, project_list};
 use crate::state::{AppState, Stores};
 
 /// How far back the checks shown go: the share answered covers the whole day kept.
@@ -22,7 +24,9 @@ pub(super) async fn get<S: Stores>(
     Team(team): Team,
     Path(name): Path<String>,
 ) -> Result<Json<UptimeView>, Failure> {
-    let project = state.projects().get(&team, &name).await?;
+    let now = state.clock.now();
+    let read = S::project_list(&state, &team, now).await.map_err(unavailable)?;
+    let project = project_list::named(&state, &team, &read, &name).await?;
     if project.access.private {
         // Nothing checks it from outside, where it has no address (decision 0167): no checks to show.
         return Ok(Json(UptimeView {
@@ -36,14 +40,20 @@ pub(super) async fn get<S: Stores>(
             outages: Vec::new(),
         }));
     }
-    let shown = super::canonical::LastKnown(&state);
-    let report = state.uptime_at(&shown).read(&project).await.map_err(|UptimeError::Unavailable(why)| {
-        Failure::new(
-            weft_contracts::ErrorCode::Unavailable,
-            format!("uptime cannot be read right now: {why}"),
-        )
-    })?;
-    Ok(Json(view(report, state.clock.now())))
+    let live = read.stands.iter().any(|stands| stands.project == project.id && stands.production.is_some());
+    let domain = match live {
+        true => project_list::last_known(&state, &read, from_ref(project), now).await.remove(&project.id),
+        false => None,
+    };
+    let shown = super::canonical::Known(domain);
+    let report =
+        state.uptime_at(&shown).read(project, live).await.map_err(|UptimeError::Unavailable(why)| {
+            Failure::new(
+                weft_contracts::ErrorCode::Unavailable,
+                format!("uptime cannot be read right now: {why}"),
+            )
+        })?;
+    Ok(Json(view(report, now)))
 }
 
 fn view(report: UptimeReport, now: Timestamp) -> UptimeView {

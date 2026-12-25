@@ -19,6 +19,7 @@ use weft_contracts::ROUTER_KEY_FILE;
 use weft_domain::{EnvTarget, ServerId, SpreadEvent, SpreadPhase, TeamId};
 use weft_ports::{Clock as _, MoveStore as _, SpreadStore as _};
 
+use super::https::ANSWERED_WITHIN;
 use super::networks::{call_from, revision};
 use super::places::channel_at;
 use super::pool::{WITHIN, join_at, server};
@@ -266,12 +267,12 @@ async fn through_the_channel(
         return format!("refused as it wrote: {error}");
     }
     let mut answer = Vec::new();
-    match tokio::time::timeout(Duration::from_secs(5), tls.read_to_end(&mut answer)).await {
+    match tokio::time::timeout(ANSWERED_WITHIN, tls.read_to_end(&mut answer)).await {
         Ok(Ok(_)) => {
             String::from_utf8_lossy(&answer).lines().next().unwrap_or("closed with no answer").to_owned()
         }
         Ok(Err(error)) => format!("refused as it read: {error}"),
-        Err(_) => "answered nothing in 5 seconds".to_owned(),
+        Err(_) => format!("answered nothing in {ANSWERED_WITHIN:?}"),
     }
 }
 

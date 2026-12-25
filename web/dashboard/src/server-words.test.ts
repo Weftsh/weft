@@ -3,6 +3,7 @@ import { test } from "node:test";
 
 import type { Move, Server } from "@weft/sdk";
 
+import { keyAfterInstall, revokedKey, rotatedKey } from "./key-words.ts";
 import {
   destroyed,
   diagnosed,
@@ -10,13 +11,10 @@ import {
   drained,
   forwards,
   inTeam,
-  keyAfterInstall,
   moving,
   offlineWords,
   removed,
-  revokedKey,
   roomOn,
-  rotatedKey,
   seen,
   takes,
   undrained,

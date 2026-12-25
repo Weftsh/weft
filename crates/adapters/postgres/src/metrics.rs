@@ -3,11 +3,11 @@ use weft_ports::{MetricRow, MetricStore, MetricStoreError, kept_metric_minutes};
 
 use crate::{PgStores, corrupt, readable};
 
-fn unavailable(error: impl std::fmt::Display) -> MetricStoreError {
+pub(crate) fn unavailable(error: impl std::fmt::Display) -> MetricStoreError {
     MetricStoreError::Unavailable(error.to_string())
 }
 
-fn signed(value: u64) -> i64 {
+pub(crate) fn signed(value: u64) -> i64 {
     i64::try_from(value).unwrap_or(i64::MAX)
 }
 
@@ -18,13 +18,22 @@ fn unsigned(value: i64) -> u64 {
 /// A number the server's runtime may not have told.
 type Told = Option<i64>;
 
-type Row = (String, String, i64, i64, i64, i64, i64, i64, i64, i64, i64, Told, Told, Told, Told);
+/// The columns a minute is read from, in `Row`'s order.
+macro_rules! minute_columns {
+    () => {
+        "revision, server, minute, requests, ok, redirects, client_errors, server_errors, p50_us, \
+         p95_us, bytes_out, cpu_ms, memory_mb, fullest_used_mb, fullest_limit_mb"
+    };
+}
+pub(crate) use minute_columns;
+
+pub(crate) type Row = (String, String, i64, i64, i64, i64, i64, i64, i64, i64, i64, Told, Told, Told, Told);
 
 /// A `Row` with the project it is of, last.
 type ProjectRow =
     (String, String, i64, i64, i64, i64, i64, i64, i64, i64, i64, Told, Told, Told, Told, String);
 
-fn row(
+pub(crate) fn row(
     (
         revision,
         server,
@@ -171,12 +180,13 @@ impl MetricStore for PgStores {
         revision: Option<&str>,
         since: u64,
     ) -> Result<Vec<MetricRow>, MetricStoreError> {
-        let rows: Vec<Row> = sqlx::query_as(
-            "SELECT revision, server, minute, requests, ok, redirects, client_errors, server_errors, p50_us, \
-             p95_us, bytes_out, cpu_ms, memory_mb, fullest_used_mb, fullest_limit_mb FROM metric_minutes \
+        let rows: Vec<Row> = sqlx::query_as(concat!(
+            "SELECT ",
+            minute_columns!(),
+            " FROM metric_minutes \
              WHERE project = $1 AND minute >= $2 AND ($3::text IS NULL OR revision = $3) \
-             ORDER BY minute, revision COLLATE \"C\", server COLLATE \"C\"",
-        )
+             ORDER BY minute, revision COLLATE \"C\", server COLLATE \"C\""
+        ))
         .bind(project.as_str())
         .bind(signed(since))
         .bind(revision)
@@ -192,12 +202,13 @@ impl MetricStore for PgStores {
         since: u64,
     ) -> Result<Vec<(ProjectId, MetricRow)>, MetricStoreError> {
         let ids: Vec<&str> = projects.iter().map(ProjectId::as_str).collect();
-        let rows: Vec<ProjectRow> = sqlx::query_as(
-            "SELECT revision, server, minute, requests, ok, redirects, client_errors, server_errors, p50_us, \
-             p95_us, bytes_out, cpu_ms, memory_mb, fullest_used_mb, fullest_limit_mb, project FROM metric_minutes \
+        let rows: Vec<ProjectRow> = sqlx::query_as(concat!(
+            "SELECT ",
+            minute_columns!(),
+            ", project FROM metric_minutes \
              WHERE project = ANY($1) AND minute >= $2 \
-             ORDER BY project COLLATE \"C\", minute, revision COLLATE \"C\", server COLLATE \"C\"",
-        )
+             ORDER BY project COLLATE \"C\", minute, revision COLLATE \"C\", server COLLATE \"C\""
+        ))
         .bind(ids)
         .bind(signed(since))
         .fetch_all(&self.pool)

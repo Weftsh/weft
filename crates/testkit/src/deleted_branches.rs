@@ -2,7 +2,7 @@
 //! `PassRemoves` of `specs/tla/PreviewRemoval.tla`: `weft_testkit::deleted_branches_contract!((store, guard))`. The model's
 //! names for what goes wrong are in quotes.
 
-use weft_domain::{EnvTarget, Removed, Revision, RevisionStatus, Timestamp};
+use weft_domain::{EnvTarget, Removed, Revision, RevisionStatus, Timestamp, WaitingRemoval};
 use weft_ports::{DeletedBranches, DeploymentStore};
 
 use crate::deployment_store::{project, rev, revision};
@@ -36,7 +36,7 @@ async fn due(store: &impl DeletedBranches, now: u64) -> Vec<(String, String)> {
 }
 
 async fn waiting(store: &impl DeletedBranches, of: &str) -> Vec<String> {
-    store.waiting_removals(&project(of)).await.unwrap().into_iter().collect()
+    store.waiting_removals(&project(of)).await.unwrap().into_keys().collect()
 }
 
 /// "by-name": what a person deployed since stays, also when GitHub says it again.
@@ -49,7 +49,9 @@ pub async fn waits_from_the_first_deletion_and_takes_what_there_was_by_then(
     deleted(store, 10).await;
     store.add_revision(preview("rev_3", "prj_a")).await.unwrap();
     deleted(store, 20).await;
-    assert_eq!(waiting(store, "prj_a").await, [BRANCH]);
+    let first = WaitingRemoval { newest: rev("rev_2"), due: at(10) };
+    let waits = store.waiting_removals(&project("prj_a")).await.unwrap();
+    assert_eq!(waits.into_iter().collect::<Vec<_>>(), [(BRANCH.to_owned(), first)]);
     assert_eq!(goes(store, 10).await, ["rev_2", "rev_1"]);
     let all = store.revisions(&project("prj_a")).await.unwrap();
     let by = |id: &str| all.iter().find(|r| r.id == rev(id)).unwrap().removed.clone();

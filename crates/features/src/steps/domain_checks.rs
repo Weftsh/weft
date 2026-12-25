@@ -9,6 +9,8 @@ use cucumber::{given, then, when};
 use weft_adapter_fakes::{MemoryCertificates, MemoryResolver};
 use weft_domain::Resolved;
 
+use super::comes_to::comes_to;
+use super::https::ANSWERED_WITHIN;
 use super::projects::weft;
 use crate::world::{TOKEN, Weft};
 
@@ -63,12 +65,8 @@ async fn listed_once_later(world: &mut Weft) {
     let asked = resolver(world).asked().len();
     let outcome = weft(world, "weft projects list", TOKEN).await;
     assert_eq!(outcome.code, 0, "{outcome:?}");
-    let looked = async {
-        while resolver(world).asked().len() == asked {
-            tokio::time::sleep(Duration::from_millis(5)).await;
-        }
-    };
-    tokio::time::timeout(Duration::from_secs(10), looked).await.expect("the domain was not looked at again");
+    let place = format!("what the resolver was asked, more than the {asked} before the listing,");
+    comes_to(ANSWERED_WITHIN, &place, async || resolver(world).asked(), |now| now.len() > asked).await;
 }
 
 #[when(regex = r#"^HTTPS at ([0-9a-f.:]+) answers with a certificate for "([^"]+)"$"#)]

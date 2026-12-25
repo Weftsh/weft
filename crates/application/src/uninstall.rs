@@ -5,8 +5,9 @@
 //! their agent by design, decision 0034), and removes what they kept, the settings with the server's key, the
 //! services, the rules that closed the apps' ports (decision 0076), the runtime service's containers and the builds it
 //! mounted for them (decision 0132), the team's edge address it held (decision 0086), the AppArmor profile it gave
-//! pasta while it is still Weft's own (decision 0166), CRIU's PPA where it added it (decision 0168), the binaries, the
-//! user and itself. Nothing else: one-command self-host keeps the control plane's own settings in `/etc/weft`
+//! pasta while it is still Weft's own (decision 0166), CRIU's PPA where it added it (decision 0168), where buildah looks
+//! for images, the open-file limits the runtime service added to the units (decision 0204), the binaries, the user and
+//! itself. Nothing else: one-command self-host keeps the control plane's own settings in `/etc/weft`
 //! (decision 0060), so that folder goes only when nothing else is left in it.
 //!
 //! When a control plane is co-located (`/etc/weft/control-plane.env` or `weft-control-plane.service`), the `weft`
@@ -47,13 +48,21 @@ if command -v nft >/dev/null 2>&1; then
   nft delete table inet weft_lockdown 2>/dev/null || true
 fi
 # The profile the install gave pasta where AppArmor wanted one (decision 0166), while it is still Weft's own.
-if grep -qs "^# Weft's (decision 0166)" /etc/apparmor.d/usr.bin.pasta; then
-  apparmor_parser -R /etc/apparmor.d/usr.bin.pasta >/dev/null 2>&1 || true
-  rm -f /etc/apparmor.d/usr.bin.pasta
+if grep -qs "^# Weft's (decision 0166)" "$root/etc/apparmor.d/usr.bin.pasta"; then
+  apparmor_parser -R "$root/etc/apparmor.d/usr.bin.pasta" >/dev/null 2>&1 || true
+  rm -f "$root/etc/apparmor.d/usr.bin.pasta"
 fi
 # CRIU's PPA, where the install added it on Ubuntu 24.04 (decision 0168); CRIU itself stays, as every package does.
-rm -f /etc/apt/keyrings/weft-criu.asc /etc/apt/sources.list.d/weft-criu.sources \
-  /etc/apt/preferences.d/weft-criu
+rm -f "$root/etc/apt/keyrings/weft-criu.asc" "$root/etc/apt/sources.list.d/weft-criu.sources" \
+  "$root/etc/apt/preferences.d/weft-criu"
+# Where buildah looks for an image named without a registry: the server's own podman reads it too.
+rm -f "$root/etc/containers/registries.conf.d/99-weft-dockerhub.conf"
+# What the runtime service, stopped above, added to the units (decision 0204); a folder that holds a setting of the
+# operator's own stays, with it.
+for unit in weft-agent weft-runtime weft-router; do
+  rm -f "$root/etc/systemd/system/$unit.service.d/99-weft-nofile.conf"
+  rmdir "$root/etc/systemd/system/$unit.service.d" 2>/dev/null || true
+done
 # Only what the install made: a self-hosted or hosted control plane keeps its own settings in /etc/weft
 # (decisions 0060 and 0205). Never remove control-plane.env, token, github-app.pem or the control-plane unit.
 rm -rf "$root/var/lib/weft" "$root/var/lib/weft-runtime" "$root/etc/weft/agent.env" "$root/etc/weft/router.env" \

@@ -4,6 +4,7 @@ use weft_contracts::{
     AppView, DeploymentStatus, DeploymentView, DomainView, MoveView, MovingOverView, ProjectView, RunsOnView,
     ServerView,
 };
+use weft_domain::Timestamp;
 
 pub(crate) fn table(projects: &[ProjectView]) -> String {
     let name_width = projects.iter().map(|p| p.name.len()).max().unwrap_or(0).max(4);
@@ -175,6 +176,10 @@ pub(crate) fn deployments(list: &[DeploymentView]) -> String {
         if removed {
             row = format!("{live} {:<id_width$}  {:<branch_width$}  {status}", d.id, d.branch);
             row.push_str(&format!("\n    removed by {}", d.removed_by.as_deref().unwrap_or("someone")));
+        }
+        if let Some(at) = d.goes_at {
+            let day = Timestamp::from_millis(at).date();
+            row.push_str(&format!("\n    goes on {day}: its branch was deleted on GitHub"));
         }
         if let Some(preview) = &d.promoted_from {
             row.push_str(&format!("\n    production's build of {preview}, promoted"));

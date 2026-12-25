@@ -1,8 +1,8 @@
 //! The removals that wait for deleted branches, in memory (decision 0258): each step is under the deployments' one lock.
 
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 
-use weft_domain::{ProjectId, Removed, Revision, RevisionId, Timestamp};
+use weft_domain::{ProjectId, Removed, Revision, RevisionId, Timestamp, WaitingRemoval};
 use weft_ports::{DeletedBranches, DeploymentStoreError};
 
 use crate::{MemoryDeployments, lock};
@@ -18,7 +18,9 @@ impl DeletedBranches for MemoryDeployments {
         let its = |r: &&Revision| r.branch == branch && r.promoted_from.is_none() && r.removed.is_none();
         let newest = data.revisions.get(project).and_then(|all| all.iter().rfind(its)).map(|r| r.id.clone());
         if let Some(newest) = newest {
-            data.waiting.entry((project.clone(), branch.to_owned())).or_insert((newest, due));
+            data.waiting
+                .entry((project.clone(), branch.to_owned()))
+                .or_insert(WaitingRemoval { newest, due });
         }
         Ok(())
     }
@@ -28,9 +30,13 @@ impl DeletedBranches for MemoryDeployments {
         Ok(())
     }
 
-    async fn waiting_removals(&self, project: &ProjectId) -> Result<BTreeSet<String>, DeploymentStoreError> {
+    async fn waiting_removals(
+        &self,
+        project: &ProjectId,
+    ) -> Result<BTreeMap<String, WaitingRemoval>, DeploymentStoreError> {
         let data = lock(&self.0);
-        Ok(data.waiting.keys().filter(|(of, _)| of == project).map(|(_, branch)| branch.clone()).collect())
+        let its = data.waiting.iter().filter(|((of, _), _)| of == project);
+        Ok(its.map(|((_, branch), removal)| (branch.clone(), removal.clone())).collect())
     }
 
     async fn add_pushed(&self, revision: Revision) -> Result<(), DeploymentStoreError> {
@@ -51,8 +57,8 @@ impl DeletedBranches for MemoryDeployments {
 
     async fn due_removals(&self, now: Timestamp) -> Result<Vec<(ProjectId, String)>, DeploymentStoreError> {
         let data = lock(&self.0);
-        let mut due: Vec<_> = data.waiting.iter().filter(|(_, (_, due))| *due <= now).collect();
-        due.sort_by_key(|(_, (_, due))| *due);
+        let mut due: Vec<_> = data.waiting.iter().filter(|(_, removal)| removal.due <= now).collect();
+        due.sort_by_key(|(_, removal)| removal.due);
         Ok(due.into_iter().map(|(of, _)| of.clone()).collect())
     }
 
@@ -64,10 +70,10 @@ impl DeletedBranches for MemoryDeployments {
     ) -> Result<Vec<RevisionId>, DeploymentStoreError> {
         let mut data = lock(&self.0);
         let of = (project.clone(), branch.to_owned());
-        let Some((newest, _)) = data.waiting.get(&of).filter(|(_, due)| *due <= removed.at).cloned() else {
+        let Some(removal) = data.waiting.get(&of).filter(|r| r.due <= removed.at).cloned() else {
             return Ok(Vec::new());
         };
-        let marked = data.remove(project, branch, Some(&newest), &removed)?;
+        let marked = data.remove(project, branch, Some(&removal.newest), &removed)?;
         data.waiting.remove(&of);
         Ok(marked)
     }

@@ -29,6 +29,8 @@ export interface Fixtures {
   readonly anew: void;
   /** Every page runs under its policy: a scenario fails on anything it refused, unless the scenario slipped it in. */
   readonly policy: Refused;
+  /** What a page draws first is what its file holds: a scenario fails once React had to throw that away, in any tab. */
+  readonly hydrated: void;
   /** Narrows what the test server takes ("preview,build") for this scenario alone. */
   readonly narrowServer: (labels: string) => Promise<void>;
   /** Leaves the team without a cloud account, the test server just called in: call it before connecting one. */
@@ -69,6 +71,20 @@ export const test = base.extend<Fixtures>({
       });
       await use(refused);
       if (!refused.slipped) expect(refused.said, "what the dashboard's policy refused").toEqual([]);
+    },
+    { auto: true },
+  ],
+  hydrated: [
+    async ({ context }, use) => {
+      const thrown: string[] = [];
+      const hear = (said: string) => {
+        // As the built React says it: by number.
+        if (/hydrat|React error #4(18|19|2[0-5])\b/i.test(said)) thrown.push(said);
+      };
+      context.on("weberror", (error) => hear(error.error().message));
+      context.on("console", (message) => message.type() === "error" && hear(message.text()));
+      await use();
+      expect(thrown, "what React threw away of a page's file").toEqual([]);
     },
     { auto: true },
   ],

@@ -232,6 +232,7 @@ fn orders_fit_servers_by_free_memory_then_id() {
         online: true,
         memory_total_mb: total,
         memory_reserved_mb: reserved,
+        takes_memory: false,
     };
     let order = by_headroom(vec![
         capacity("srv_1", 2048, 0),
