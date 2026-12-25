@@ -56,9 +56,11 @@ fn read_routes(spec: DeploySpec) -> Result<Option<&'static str>, FeatureNote> {
     Ok(None)
 }
 
-/// The note of a refusal, its message as long as a deploy's warnings may be.
+/// The note of a refusal, its message as long as a deploy's warnings may be. It is never counted: what is counted are
+/// the settings Weft does not support, and Weft supports this one.
 fn refused(key: &str, message: &str) -> FeatureNote {
-    note(&[key], &ConfigWarning::new(FILE, key, message).message, None)
+    let message = ConfigWarning::new(FILE, key, message).message;
+    FeatureNote { counted: None, ..note(&[key], &message, None) }
 }
 
 #[cfg(test)]

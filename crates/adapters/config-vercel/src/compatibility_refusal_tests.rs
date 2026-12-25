@@ -59,6 +59,35 @@ fn grades_every_supported_key_f_when_a_deploy_refuses_its_value() {
     }
 }
 
+/// weft.sh/privacy says that the names of settings Weft does not support are sent, and no other.
+#[test]
+fn counts_a_refused_key_only_when_weft_does_not_support_it() {
+    let counted = |document: Value| analyze(&document).fatal.unwrap().counted;
+    assert_eq!(counted(json!({ "functions": { "api/b.js": "edge" } })), None);
+    assert_eq!(counted(json!({ "rewrites": [{ "source": "/(", "destination": "/b" }] })), None);
+    assert_eq!(counted(json!({ "services": { "api": {} } })).as_deref(), Some("services"));
+}
+
+/// Whoever mends the refused key meets these next.
+#[test]
+fn names_what_is_ignored_inside_a_key_a_deploy_refuses() {
+    let functions = json!({
+        "api/a.js": { "maxDuration": "long", "runtime": "edge", "memory": 1024 },
+        "api/b.js": "edge",
+    });
+    for (key, value, ignored) in [
+        ("functions", functions, vec!["functions.api/a.js.runtime", "functions.api/b.js"]),
+        ("images", json!({ "sizes": ["wide"], "loader": "a" }), vec!["images.loader"]),
+        ("git", json!({ "deploymentEnabled": "no", "autoAlias": true }), vec!["git.autoAlias"]),
+        ("build", json!({ "env": { "A": 1 }, "image": "a" }), vec!["build.image"]),
+    ] {
+        let report = analyze(&json!({ key: value }));
+        assert_eq!(fatal(&report).0, key);
+        assert_eq!(paths(&report.unsupported), ignored);
+        assert!(report.supported.is_empty() && report.mapped.is_empty(), "{key} is refused: {report:?}");
+    }
+}
+
 #[test]
 fn names_the_key_of_a_route_pattern_a_deploy_refuses() {
     for (key, rule) in [

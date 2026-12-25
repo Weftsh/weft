@@ -12,7 +12,7 @@ use serde::Serialize;
 use serde_json::Value;
 use weft_domain::{ConfigKind, DeploySpec};
 
-use self::compatibility_catalog::{catalog, walk_build, walk_functions, walk_git, walk_images};
+use self::compatibility_catalog::{catalog, walk_inside};
 pub use self::notes::{FeatureNote, MOST_NOTES};
 use self::notes::{Notes, note};
 use super::apply;
@@ -119,7 +119,13 @@ pub fn analyze(document: &Value) -> CompatibilityReport {
     let fatal = read.err();
 
     for (key, value) in keys {
-        if catalog.silent.contains(key) || fatal.as_ref().is_some_and(|fatal| fatal.path == *key) {
+        if catalog.silent.contains(key) {
+            continue;
+        }
+        if fatal.as_ref().is_some_and(|fatal| fatal.path == *key) {
+            // Nothing in it is applied, but what would be ignored is met next.
+            let (mut refused, mut also_refused) = (Notes::default(), Notes::default());
+            walk_inside(&catalog, key, value, &mut refused, &mut also_refused, &mut unsupported);
             continue;
         }
         if let Some(m) = catalog.mapped.get(key) {
@@ -131,22 +137,6 @@ pub fn analyze(document: &Value) -> CompatibilityReport {
             continue;
         }
         match key.as_str() {
-            "functions" => {
-                supported.add(&[key], "applied as Vercel documents it", None);
-                walk_functions(&catalog, value, &mut supported, &mut mapped, &mut unsupported);
-            }
-            "images" => {
-                supported.add(&[key], "applied as Vercel documents it", None);
-                walk_images(&catalog, value, &mut supported, &mut unsupported);
-            }
-            "git" => {
-                supported.add(&[key], "applied as Vercel documents it", None);
-                walk_git(&catalog, value, &mut supported, &mut unsupported);
-            }
-            "build" => {
-                supported.add(&[key], "applied as Vercel documents it", None);
-                walk_build(&catalog, value, &mut supported, &mut unsupported);
-            }
             "env" => {
                 supported.add(&[key], "applied as runtime variables (values are never reported)", None);
             }
@@ -162,6 +152,7 @@ pub fn analyze(document: &Value) -> CompatibilityReport {
             }
             _ => {
                 supported.add(&[key], "applied as Vercel documents it", None);
+                walk_inside(&catalog, key, value, &mut supported, &mut mapped, &mut unsupported);
             }
         }
     }
