@@ -28,10 +28,22 @@ refuses to start against one whose file has changed since. What does the lint ho
   The lint cannot tell whether that release is out everywhere; the comment makes whoever writes it say so, and a
   reviewer reads it.
 - **A migration says first what it is for**: its first line is a `--` comment.
-- **Migrations are numbered `NNNN_words.sql` from 0001**, with none missing and none twice.
-- **Each is listed in `migrate.rs` under its file's own number** (changed 22 December 2026,
-  `xtask/src/migrations_registry.rs`). A migration runs when its number is past the highest applied, so one renamed to
-  0090 and still listed as 114 would have kept migrations 90 to 113 from ever running.
+- **A new migration takes the number of its issue**, or of its pull request when there is no issue (changed 25 December
+  2026): `0317_processor_kinds.sql`. GitHub gives each number once, so two open pull requests never want the same one.
+  Each used to take the next number after `main`'s last, and #432, #436 and #438, open at once, all took 0115.
+  - One change has one migration file.
+  - 0001 to 0135 were numbered in a row and keep their names. The lint refuses one of them missing, a number that is
+    there twice, and one from 0136 to 0199, so that nobody goes on counting.
+  - **A start runs every migration the database does not have**, lowest number first, under one lock and in one
+    transaction. It used to run those above the highest applied, and would have skipped 0299 for good where 0317 ran
+    first.
+  - So a live database runs them in the order they were merged, and an empty one in the order of their numbers. A
+    migration that needs another with a higher number fails every Postgres test on its branch, as those begin with an
+    empty database. It then takes its pull request's number, which is higher.
+  - Two that each replace the same constraint would leave the one that ran last, and nothing checks that: whoever
+    writes the second one keeps what the first allows.
+- **Nobody lists them** (changed 25 December 2026): `crates/adapters/postgres/build.rs` makes the list from the files,
+  so a file that is there runs, under its own number.
 - **A migration the base has is never edited or removed.** `cargo xtask affected` and CI (which run the gates on
   what changed since a base) refuse a migration that is changed or gone since that base, before any gate runs.
 - **Migrations from before the lint are not edited to suit it**: they are in databases already. The one it would

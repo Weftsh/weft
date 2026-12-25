@@ -1,17 +1,8 @@
 use std::path::Path;
 
-use super::registry::{Entry, MIGRATE_RS, check_entries, parse_migrations};
 use super::{edit, numbering, problems, shape};
 
 const WHY: &str = "-- What this is for.\n";
-
-fn migrations_src(body: &str) -> String {
-    format!("const MIGRATIONS: &[(i32, &str, &str)] = &[\n{body}\n];\n")
-}
-
-fn entry(line: usize, version: u32, file: &str) -> Entry {
-    Entry { line, version, file: file.to_owned() }
-}
 
 fn refused(sql: &str) -> Vec<String> {
     problems("0061_next.sql", &format!("{WHY}{sql}"))
@@ -92,12 +83,14 @@ fn asks_each_migration_to_say_first_what_it_is_for() {
 }
 
 #[test]
-fn holds_names_to_four_digits_and_numbers_to_one_each_from_one() {
-    assert_eq!(numbering(&["0001_initial.sql", "0002_env.sql"]), Vec::<String>::new());
-    let missing = numbering(&["0001_initial.sql", "0003_env.sql"]);
+fn holds_names_to_four_digits_and_the_first_numbers_to_one_each_from_one() {
+    assert_eq!(numbering(&["0001_initial.sql", "0002_env.sql"], 2), Vec::<String>::new());
+    let missing = numbering(&["0001_initial.sql", "0003_env.sql"], 3);
     assert!(missing.len() == 1 && missing[0].contains("0002 is missing"), "{missing:?}");
-    let twice = numbering(&["0001_initial.sql", "0002_env.sql", "0002_teams.sql"]);
-    assert!(twice.len() == 1 && twice[0].contains("0003 is there twice"), "{twice:?}");
+    let last = numbering(&["0001_initial.sql", "0317_processor_kinds.sql"], 2);
+    assert!(last.len() == 1 && last[0].contains("0002 is missing"), "{last:?}");
+    let twice = numbering(&["0001_initial.sql", "0002_env.sql", "0002_teams.sql"], 2);
+    assert!(twice.len() == 1 && twice[0].contains("0002 is there twice"), "{twice:?}");
     for bad in [
         "001_initial.sql",
         "0001-initial.sql",
@@ -106,7 +99,30 @@ fn holds_names_to_four_digits_and_numbers_to_one_each_from_one() {
         "README.md",
         "0001_.sql",
     ] {
-        assert!(numbering(&[bad]).iter().any(|p| p.contains("NNNN_words.sql")), "{bad}");
+        assert!(numbering(&[bad], 1).iter().any(|p| p.contains("NNNN_words.sql")), "{bad}");
+    }
+}
+
+/// #432, #436 and #438 were open at once and each took 0115, the next number there was.
+#[test]
+fn takes_a_new_migrations_number_from_its_issue_and_never_the_next_in_the_row() {
+    const TAKES: &str = "a new migration takes the number of its issue, or of its pull request (decision 0112), so that \
+                         two open pull requests never take the same one";
+    let row: Vec<String> = (1..=114).map(|number| format!("{number:04}_words.sql")).collect();
+    let with = |new: &[&'static str], last| {
+        numbering(&row.iter().map(String::as_str).chain(new.iter().copied()).collect::<Vec<_>>(), last)
+    };
+    let of_issues = ["0297_edge_routes.sql", "0299_edge_address_said.sql", "0317_processor_kinds.sql"];
+    assert_eq!(with(&of_issues, 114), Vec::<String>::new());
+    for (new, last) in [
+        (&["0115_edge_routes.sql", "0115_processor_kinds.sql"][..], 115),
+        (&["0317_edge_routes.sql", "0317_processor_kinds.sql"], 114),
+        (&["0115_edge_routes.sql"], 114),
+        (&["0199_edge_routes.sql"], 114),
+        (&["0000_edge_routes.sql"], 114),
+    ] {
+        let found = with(new, last);
+        assert!(found.len() == 1 && found[0].contains(TAKES), "{new:?}: {found:?}");
     }
 }
 
@@ -118,111 +134,4 @@ fn refuses_a_migration_the_base_has_that_was_edited_or_removed() {
         edit("D\tcrates/adapters/postgres/migrations/0003_x.sql", "main").unwrap().contains("is removed")
     );
     assert_eq!(edit("A\tcrates/adapters/postgres/migrations/0061_next.sql", "main"), None);
-}
-
-#[test]
-fn registry_passes_sequential_versions_that_match_include_str_filenames() {
-    let text = migrations_src(
-        r#"    (1, "initial", include_str!("../migrations/0001_initial.sql")),
-    (2, "env", include_str!("../migrations/0002_env.sql")),"#,
-    );
-    let entries = parse_migrations(&text).unwrap();
-    assert_eq!(entries, vec![entry(2, 1, "0001_initial.sql"), entry(3, 2, "0002_env.sql")]);
-    assert_eq!(
-        check_entries(&entries, &["0001_initial.sql".into(), "0002_env.sql".into()]),
-        Vec::<String>::new()
-    );
-}
-
-#[test]
-fn registry_refuses_a_version_that_does_not_match_the_include_str_filename() {
-    // PR #106: SQL renumbered to 0090, MIGRATIONS left at 114.
-    let entries = [entry(8, 114, "0090_words_of_removed_servers.sql")];
-    let found = check_entries(&entries, &["0090_words_of_removed_servers.sql".into()]);
-    assert!(
-        found.iter().any(|p| {
-            p.contains(MIGRATE_RS)
-                && p.contains(":8:")
-                && p.contains("version 114")
-                && p.contains("0090_words_of_removed_servers.sql")
-                && p.contains("prefix 90")
-        }),
-        "{found:?}"
-    );
-}
-
-#[test]
-fn registry_refuses_skipped_and_duplicate_versions() {
-    let skipped = check_entries(
-        &[entry(2, 1, "0001_a.sql"), entry(3, 2, "0002_b.sql"), entry(4, 4, "0004_c.sql")],
-        &["0001_a.sql".into(), "0002_b.sql".into(), "0004_c.sql".into()],
-    );
-    assert!(
-        skipped.iter().any(|p| p.contains(":4:") && p.contains("version is 4, expected 3")),
-        "{skipped:?}"
-    );
-    let dup = check_entries(&[entry(2, 1, "0001_a.sql"), entry(3, 1, "0001_a.sql")], &["0001_a.sql".into()]);
-    assert!(
-        dup.iter().any(|p| p.contains("version is 1, expected 2"))
-            && dup.iter().any(|p| p.contains("listed in MIGRATIONS more than once")),
-        "{dup:?}"
-    );
-}
-
-#[test]
-fn registry_ignores_commented_out_migration_lines() {
-    let text = migrations_src(
-        r#"    (1, "initial", include_str!("../migrations/0001_initial.sql")),
-    // (99, "gone", include_str!("../migrations/0099_gone.sql")),
-    /* (98, "also", include_str!("../migrations/0098_also.sql")), */
-    (2, "env", include_str!("../migrations/0002_env.sql")),"#,
-    );
-    let entries = parse_migrations(&text).unwrap();
-    assert_eq!(entries, vec![entry(2, 1, "0001_initial.sql"), entry(5, 2, "0002_env.sql")]);
-    assert_eq!(
-        check_entries(&entries, &["0001_initial.sql".into(), "0002_env.sql".into()]),
-        Vec::<String>::new()
-    );
-}
-
-#[test]
-fn registry_skips_unmatched_quotes_inside_comments() {
-    let text = migrations_src(
-        r#"    // " unmatched quote must not break parsing
-    /* also " here */
-    (1, "initial", include_str!("../migrations/0001_initial.sql")),"#,
-    );
-    let entries = parse_migrations(&text).unwrap();
-    assert_eq!(entries, vec![entry(4, 1, "0001_initial.sql")]);
-}
-
-#[test]
-fn registry_refuses_a_disk_file_missing_from_migrations() {
-    let found = check_entries(
-        &[entry(2, 1, "0001_initial.sql")],
-        &["0001_initial.sql".into(), "0002_env.sql".into()],
-    );
-    assert!(found.iter().any(|p| p.contains("0002_env.sql") && p.contains("not registered")), "{found:?}");
-}
-
-#[test]
-fn registry_parses_rustfmt_wrapped_tuples_with_trailing_commas() {
-    // rustfmt.toml max_width = 110 wraps long MIGRATIONS lines and inserts trailing commas.
-    let text = migrations_src(
-        r#"    (
-        1,
-        "routers_and_edge_addresses",
-        include_str!("../migrations/0001_routers_and_edge_addresses.sql",),
-    ),
-    (2, "env", include_str!("../migrations/0002_env.sql")),"#,
-    );
-    let entries = parse_migrations(&text).unwrap();
-    assert_eq!(
-        entries,
-        vec![entry(2, 1, "0001_routers_and_edge_addresses.sql"), entry(7, 2, "0002_env.sql")]
-    );
-    assert_eq!(
-        check_entries(&entries, &["0001_routers_and_edge_addresses.sql".into(), "0002_env.sql".into()]),
-        Vec::<String>::new()
-    );
 }
