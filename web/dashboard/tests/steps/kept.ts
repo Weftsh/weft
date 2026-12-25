@@ -170,20 +170,40 @@ Then("nothing of the team is left in the browser's storage", async ({ page }) =>
   for (const word of ["shop", "srv_seen"]) expect(left).not.toContain(word);
 });
 
+/** The lock of kept-write.ts. Exported there, the build no longer writes its name where it is asked for, by which "the
+ * code that keeps the answers cannot be loaded" finds that code. */
+const LOCK = "weft_kept";
+
+/** Keeps `text` from `tab` as the dashboard does, alone under its lock, and waits until `other` sees it: a tab may see
+ * what another wrote a moment later. */
+async function keepFrom(tab: Page, text: string, other: Page): Promise<void> {
+  await tab.evaluate(([lock, entry, kept]) => navigator.locks.request(lock, () => localStorage.setItem(entry, kept)), [
+    LOCK,
+    ENTRY,
+    text,
+  ] as const);
+  await expect.poll(() => keptText(other), { message: "the other tab sees what was kept" }).toBe(text);
+}
+
 When("a second tab waits for its answers as I sign out, and keeps one just after that", async ({ page, context }) => {
   const second = await context.newPage();
   const answers = await holdBack(second);
   await second.goto("/");
   await expect.poll(() => answers.waiting.length).toBeGreaterThan(0);
-  const before = await keptText(second);
+  const before = (await keptText(second)) ?? "";
+  expect(before).toContain("shop");
   await page.getByRole("button", { name: "Sign out" }).click();
   await expect(page.getByRole("link", { name: "Continue with GitHub" })).toBeVisible();
   await expect.poll(() => keptText(page)).toBeNull();
+  // The second tab removes what is kept as it learns of the sign-out, a moment after it says so. It is given something
+  // to remove, so that this can be waited for: a write before that would be removed at once (#1107).
+  await keepFrom(second, before, page);
   await letGo(answers);
   await expect(second.getByRole("link", { name: "Continue with GitHub" })).toBeVisible();
+  await expect.poll(() => keptText(second)).toBeNull();
+  await expect.poll(() => keptText(page)).toBeNull();
   // Its answer came too late to be kept. One that looked at the mark just before the sign-out writes just after it.
-  await second.evaluate(([entry, text]) => localStorage.setItem(entry!, text!), [ENTRY, before]);
-  expect(await keptText(page)).toContain("shop");
+  await keepFrom(second, before, page);
 });
 
 /** The words of every frame a page of this browser drew since, as its body held them. */

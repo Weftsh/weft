@@ -112,7 +112,7 @@ pub use compute::{ComputeProvider, FloatingAddress, Machine, NewMachine, Offered
 pub use config::{ConfigError, ConfigSource, FrameworkDetector, LARGEST_REPO_FILE, RepoFiles};
 pub use control_plane_log::{ControlPlaneLog, ControlPlaneLogError};
 pub use deleted_branches::DeletedBranches;
-pub use deployments::{DeploymentStore, DeploymentStoreError, Routed, Standing};
+pub use deployments::{DeploymentStore, DeploymentStoreError, Named, Routed, Standing};
 pub use disk_writes::{DiskWriteStore, DiskWriteStoreError};
 pub use dns::{Allowance, Dns, DnsError, DnsListing};
 pub use domain_check::{CertificateProbe, DomainResolver};
