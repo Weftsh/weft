@@ -85,6 +85,18 @@ mod tests {
         assert!(ran.success(), "an agent that starts on a full disk ended with {ran}");
     }
 
+    /// Lines of a crate that is not on the list never reach the control plane's operator (decision 0252).
+    #[test]
+    fn every_crate_of_wefts_that_writes_lines_here_is_on_the_agents_list() {
+        let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let program = weft_domain::log_line::Program::Agent;
+        let not_listed = weft_testkit::control_plane_log::crates_not_listed(program, folder);
+        assert!(
+            not_listed.is_empty(),
+            "{not_listed:?} write lines: add them to `Program::crates_of_servers`"
+        );
+    }
+
     #[test]
     fn says_weft_lines_from_info_and_other_libraries_lines_from_warn() {
         let said = said();

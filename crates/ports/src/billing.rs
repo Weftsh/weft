@@ -19,7 +19,8 @@ pub enum BillingError {
     /// team it was kept for can go on with another.
     #[error("Stripe refused: {0}")]
     NoCustomer(String),
-    /// Stripe answered with a refusal, in its own words.
+    /// Stripe answered with a refusal, in its own words; or, for a 401 or a 403, in Weft's, which say to turn to whoever
+    /// runs the control plane: no text of Stripe's is in those.
     #[error("Stripe refused: {0}")]
     Refused(String),
     #[error("Stripe could not be reached: {0}")]

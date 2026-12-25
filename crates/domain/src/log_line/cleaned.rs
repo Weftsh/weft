@@ -71,6 +71,11 @@ pub(super) fn holds_a_key(text: &str) -> bool {
     key(text, 0).is_some()
 }
 
+/// Whether there is a key anywhere in `text` by either rule for them: how it starts, or how long it runs on.
+pub(super) fn reads_as_a_key(text: &str) -> bool {
+    holds_a_key(text) || long_run(text, 0).is_some()
+}
+
 /// `text` with what the rules know in it replaced once, and cut.
 fn round(text: &str) -> String {
     kept_chars(&without(text, read_both_ways(text, all_known)), MOST_CHARS)

@@ -132,7 +132,9 @@ async fn tcp(address: SocketAddr) -> Result<TcpStream, String> {
 }
 
 /// HTTP/1.1 over `io`, its connection kept by a task of its own, which lets it switch protocol (a WebSocket).
-async fn handshake<T: AsyncRead + AsyncWrite + Send + Unpin + 'static>(io: T) -> Result<Sender, String> {
+pub(crate) async fn handshake<T: AsyncRead + AsyncWrite + Send + Unpin + 'static>(
+    io: T,
+) -> Result<Sender, String> {
     let (sender, connection) =
         hyper::client::conn::http1::handshake(TokioIo::new(io)).await.map_err(|e| e.to_string())?;
     // A connection ends when either side closes it: there is nobody to tell.

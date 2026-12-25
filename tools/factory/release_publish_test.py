@@ -21,6 +21,7 @@ WORKFLOW = "jobs:\n  check:\n    steps:\n      - env:\n          WAITS_ON: confo
 SUITES = {"conformance (1)": "success", "conformance-judge": "success", "upgrade": "success", "load": "success"}
 REHEARSAL = {"sign": "success", "rehearsal": "success", "publish": "skipped"}
 RELEASED = {"publish": "success", "publish-macos": "success", "npm": "success"}
+MAINS = "3" * 40
 MAC = "weft-cli-0.1.16-aarch64-apple-darwin.tar.gz"
 
 
@@ -55,9 +56,10 @@ class Starts(WithPulls):
         self.started.append((workflow, fields))
         if self.lists_new:
             given = lambda name: fields.get(f"inputs[{name}]")
-            what = f"{'Rehearse' if given('rehearse') else 'Release'} {given('version')}"
+            what = f"{'Rehearse' if given('rehearse') else 'Release'} {given('version')} at {given('commit')}"
             name = what if workflow == "release.yml" else f"Heavy suites: {given('suites')}"
-            self.ran(workflow[:-4], run_of(name, conclusion=None, status="queued", head_sha=self.tip), {})
+            head = MAINS if fields["ref"] == "main" else self.tip
+            self.ran(workflow[:-4], run_of(name, conclusion=None, status="queued", head_sha=head), {})
         return self.answer(argv, 204)
 
 
@@ -99,8 +101,9 @@ class Commands(Contents):
         return self.hub.ran("heavy", run_of(f"Heavy suites: {suites}", **about), jobs)
 
     def release(self, name="Rehearse 0.1.16", jobs=REHEARSAL, conclusion="success", **more):
-        about = {"head_sha": self.tip, "conclusion": conclusion, **more}
-        return self.hub.ran("release", run_of(name, **about), jobs)
+        """A run of the Release workflow for the release's commit: to GitHub it is one of main's newest."""
+        about = {"head_sha": MAINS, "conclusion": conclusion, **more}
+        return self.hub.ran("release", run_of(f"{name} at {self.tip}", **about), jobs)
 
     def all_passed(self):
         self.heavy()
@@ -113,8 +116,10 @@ class Commands(Contents):
 
     def starts(self, *wanted):
         """This was started since the last time it was asked, and nothing else."""
-        ref = {"ref": "release/v0.1.16"}
-        named = [(file, {**ref, **{f"inputs[{key}]": value for key, value in given.items()}}) for file, given in wanted]
+        ours = lambda file: {"commit": self.tip} if file == "release.yml" else {}
+        ref = lambda file: {"ref": "main" if file == "release.yml" else "release/v0.1.16"}
+        inputs = lambda given: {f"inputs[{key}]": value for key, value in given.items()}
+        named = [(file, {**ref(file), **inputs({**ours(file), **given})}) for file, given in wanted]
         self.assertEqual(self.hub.started, named)
         self.hub.started = []
 
@@ -128,9 +133,9 @@ class Suites(Commands):
     def test_nothing_ran_yet_both_are_started_once_and_only_with_apply(self):
         said = self.command(2, "suites")
         self.assertIn("would    start Heavy suites: conformance upgrade load on release/v0.1.16\n", said)
-        self.assertIn("would    start Rehearse 0.1.16 on release/v0.1.16\n", said)
+        self.assertIn(f"would    start Rehearse 0.1.16 at {self.tip} on main\n", said)
         self.starts()
-        self.assertRegex(self.command(2, "suites", "--apply"), r"(?m)^started  Rehearse 0\.1\.16: https://runs/\d+$")
+        self.assertRegex(self.command(2, "suites", "--apply"), r"(?m)^started  Rehearse 0\.1\.16 at \w{40}: https://runs/\d+$")
         self.starts(HEAVY("conformance upgrade load"), REHEARSE)
         self.assertRegex(self.command(2, "suites", "--apply"), r"(?m)^waiting  load: https://runs/\d+$")
         self.starts()
@@ -176,8 +181,11 @@ class Suites(Commands):
         self.command(2, "suites", "--again", "--apply")
         self.starts(HEAVY("conformance upgrade load"), REHEARSE)
 
-    def test_the_list_is_the_commits_own_and_without_it_nothing_is_started(self):
-        self.branch(WORKFLOW.replace("upgrade load", "chaos"))
+    def test_the_list_is_the_one_on_main_where_the_workflow_runs_and_without_it_nothing_is_started(self):
+        at, text = self.there / ".github/workflows/release.yml", WORKFLOW.replace("upgrade load", "chaos")
+        self.git("checkout", "-q", "main")
+        at.write_text(text)
+        self.git("commit", "-qam", "Main moves on")
         self.command(2, "suites", "--apply")
         self.starts(HEAVY("conformance chaos"), REHEARSE)
         for lacks in ("jobs:\n", WORKFLOW + WORKFLOW, WORKFLOW.replace("conformance-judge upgrade load", "${{ x }}")):
@@ -208,9 +216,9 @@ class Publish(Commands):
 
     def test_it_starts_one_run_and_only_with_apply(self):
         self.all_passed()
-        self.assertIn("would    start Release 0.1.16 on release/v0.1.16\n", self.command(2, "publish"))
+        self.assertIn(f"would    start Release 0.1.16 at {self.tip} on main\n", self.command(2, "publish"))
         self.starts()
-        self.assertRegex(self.command(2, "publish", "--apply"), r"started  Release 0\.1\.16: https://runs/\d+\n")
+        self.assertRegex(self.command(2, "publish", "--apply"), r"started  Release 0\.1\.16 at \w{40}: https://runs/\d+\n")
         self.starts(PUBLISH)
         self.assertRegex(self.command(2, "publish", "--apply", "--again"), r"(?m)^run      https://runs/\d+ is not over \(queued\)")
         self.starts()
@@ -254,7 +262,7 @@ class Publish(Commands):
         self.all_passed()
         self.hub.refuses = 'Unexpected inputs provided: ["unwalked"]'
         said = self.command(1, "publish", "--apply", "--unwalked", "@why = urgent")
-        self.assertIn("release.yml on release/v0.1.16 does not take --unwalked", said)
+        self.assertIn("release.yml on main does not take what it was given", said)
         self.hub.refuses = None
         self.command(2, "publish", "--apply", "--unwalked", "@why = urgent")
         self.starts((PUBLISH[0], {**PUBLISH[1], "unwalked": "@why = urgent"}))
@@ -294,6 +302,12 @@ class Publish(Commands):
         self.out(MAC)
         self.assertIn("v0.1.16 is out, ", self.command(1, "publish", "--apply", "--again"))
         self.starts()
+
+    def test_a_run_from_before_its_name_said_the_commit_and_one_of_a_longer_version(self):
+        self.out(MAC)
+        self.hub.ran("release", run_of("Release 0.1.16-rc.1", conclusion=None, status="queued"), {})
+        self.hub.ran("release", run_of("Release 0.1.16", conclusion="success"), RELEASED)
+        self.command(0, "publish")
 
     def test_out_with_no_run_of_its_name_is_not_called_done(self):
         self.out(MAC)

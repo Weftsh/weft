@@ -163,7 +163,8 @@ where
     ) -> Result<Option<Activity>, AutoscaleError> {
         let now = self.clock.now();
         let projects = self.projects.list(self.team).await?;
-        let waiting = Waiting { jobs: &self.waiting(&projects, now).await?, stranded: self.stranded };
+        let jobs = self.waiting(&projects, now).await?;
+        let waiting = Waiting { jobs: &jobs, projects: &projects, stranded: self.stranded };
         let whereabouts = self.whereabouts(&projects).await?;
         let edge = self.servers.edge(self.team).await?;
         let mut pool = pool_of(account.max_servers, made, records, &whereabouts, edge.as_ref(), waiting, now);

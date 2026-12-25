@@ -25,7 +25,7 @@ that fewer changes need, which moves to `docs/working/rules.md`.
 | Why a rule below is there | `docs/working/rules.md` |
 | Why the code is as it is | `ls docs/decisions \| grep <word>`, then that one |
 | Reviewing, security questions, design review | `REVIEW.md`; `docs/threat-model.md` by section |
-| A user flow by hand | `grep -n "^## " docs/e2e.md`, then that section |
+| A user flow by hand | `ls docs/e2e/47-*` or `grep -il <word> docs/e2e/*.md`, then that one |
 
 ## Commands
 
@@ -50,7 +50,7 @@ What a session costs is its context times its calls. Measured over a day here: n
 with 120,000 tokens, and half of what was written to the cache was written again after a wait.
 
 - **Look, then read.** `grep -n` first, then the function (`sed -n`), never a whole file over 200 lines. Never read whole:
-  `CHANGELOG.md`, `docs/e2e.md`, `docs/threat-model.md`, `docs/openapi.json`, `docs/working/known-fixes.md`, a lockfile.
+  `CHANGELOG.md`, `docs/threat-model.md`, `docs/openapi.json`, `docs/working/known-fixes.md`, a lockfile.
 - **Say little out loud.** Pipe a build or a test through `tail` or `grep`; `git diff --stat` before `git diff`.
 - **One change, one session, one small pull request**, merged as soon as it may be. A long branch is paid for at every
   merge.

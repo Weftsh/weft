@@ -1,7 +1,7 @@
 # What a Dockerfile's build reaches, keeps and leaves
 
 == an ask to a cloud's metadata service, or to the server itself, reaches nothing from a Dockerfile's build, however it is asked, and the internet answers
-$ weft --json servers connect 127.0.0.19 --user deploy --port 2222
+$ weft --json servers connect 127.0.0.19 --user deploy --port 2222 --keep-key
 $   (as wl-ian)
   {
    "id": "srv_<id>",

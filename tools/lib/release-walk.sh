@@ -7,11 +7,12 @@
 #
 # It hands on `by=suite`, `by=hand` or `by=nobody` in $GITHUB_OUTPUT, and writes what is left to try, the steps the suite
 # found broken or could not do, in $GITHUB_STEP_SUMMARY. None of those stops a release.
-# GITHUB_REPOSITORY, GITHUB_SHA and GITHUB_REF_NAME say what is released. Needs `gh` and `unzip`.
+# What is released is the HEAD this is run on, as walked.sh takes it, and never GITHUB_SHA: a Release run is of main,
+# whichever commit it releases. RELEASE_BRANCH names the branch that has it as its newest. Needs `gh` and `unzip`.
 set -euo pipefail
 here=$(cd "$(dirname "$0")/../.." && pwd)
 repo=${GITHUB_REPOSITORY:-Weftsh/weft}
-commit=${GITHUB_SHA:-$(git -C "$here" rev-parse HEAD)}
+commit=$(git -C "$here" rev-parse HEAD)
 runs="${GITHUB_SERVER_URL:-https://github.com}/$repo/actions/runs"
 reason=$(printf '%s' "${1:-}" | tr '[:space:]' ' ')
 
@@ -69,7 +70,7 @@ fi
 at=$(sh "$here/tools/walk/walked.sh" at)
 if ! sh "$here/tools/walk/walked.sh" check "$reason"; then
   echo "Or have the suite walk it, and start the release again once that passed:"
-  echo "gh api -X POST repos/$repo/actions/workflows/heavy.yml/dispatches -f ref=${GITHUB_REF_NAME:-main} -f 'inputs[suites]=walk'"
+  echo "gh api -X POST repos/$repo/actions/workflows/heavy.yml/dispatches -f ref=${RELEASE_BRANCH:-release/v<version>} -f 'inputs[suites]=walk'"
   exit 1
 fi
 if [ -n "$at" ]; then

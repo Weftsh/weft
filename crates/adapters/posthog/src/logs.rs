@@ -5,13 +5,11 @@
 //! ([Next.js logs](https://posthog.com/docs/logs/installation/nextjs)). In it a whole number of 64 bits is text.
 
 use serde_json::{Value, json};
-use weft_domain::log_line::{FieldValue, LeavingLine, Level};
+use weft_domain::log_line::{FieldValue, LeavingLine, Level, Program};
 use weft_ports::{ControlPlaneLog, ControlPlaneLogError};
 
 use crate::{APP, PostHog, agent};
 
-/// The program the lines are from, in `service.name`.
-const SERVICE: &str = "weft-control-plane";
 /// The attribute that says which request a line was written for, named as on the `$exception` of that request.
 const REQUEST_ID: &str = "request_id";
 const NANOS_PER_MILLI: u128 = 1_000_000;
@@ -39,21 +37,31 @@ impl ControlPlaneLog for PostHog {
     }
 }
 
-/// The request's body: the lines in order, those of one release together under what they come from.
+/// The request's body: the lines in order, those of one release of one program together under what they come from.
 fn body(lines: &[LeavingLine]) -> Value {
     let of_one_release = |lines: &[LeavingLine]| {
-        let release = lines.first().map(LeavingLine::release).unwrap_or_default();
-        json!({
+        let first = lines.first()?;
+        Some(json!({
             "resource": { "attributes": [
-                attribute("service.name", &text(SERVICE)),
-                attribute("service.version", &text(release)),
+                attribute("service.name", &text(service(first.program()))),
+                attribute("service.version", &text(first.release())),
                 attribute("product", &text(APP)),
             ] },
             "scopeLogs": [{ "logRecords": lines.iter().map(record).collect::<Vec<_>>() }],
-        })
+        }))
     };
-    let batches = lines.chunk_by(|line, next| line.release() == next.release());
-    json!({ "resourceLogs": batches.map(of_one_release).collect::<Vec<_>>() })
+    let batches =
+        lines.chunk_by(|line, next| line.program() == next.program() && line.release() == next.release());
+    json!({ "resourceLogs": batches.filter_map(of_one_release).collect::<Vec<_>>() })
+}
+
+/// The program a line is from, in `service.name`.
+fn service(program: Program) -> &'static str {
+    match program {
+        Program::ControlPlane => "weft-control-plane",
+        Program::Agent => "weft-agent",
+        Program::Router => "weft-router",
+    }
 }
 
 /// One line as OTLP's log record.

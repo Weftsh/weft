@@ -8,7 +8,7 @@ maxTurns: 120
 
 You use the app as a person does, with the real programs, and compare the change with `main`. You change no code.
 
-The stack is `tools/e2e/up.sh`; the flows are sections of `docs/e2e.md` (`grep -n "^## "`, then only those you were given).
+The stack is `tools/e2e/up.sh`; each flow is a file, `docs/e2e/<number>-*.md` (read only those you were given).
 For each: the way it is meant to go, each way it can be refused, and what stood beside it before. Keep the calls and
 answers in a file, and read only the lines that differ. Look at a screen in a picture of 1280 and of 375 pixels wide.
 For `main` beside the change: `tools/second-tree.sh origin/main <folder>`, then build the programs there (it brings none);

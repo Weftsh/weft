@@ -178,7 +178,7 @@ $   (as cl-uma)
      "steps": [
       {
        "id": "create",
-       "name": "Create droplet",
+       "name": "Create server",
        "state": "complete"
       },
       {
@@ -217,7 +217,7 @@ $   (as cl-uma)
      "steps": [
       {
        "id": "create",
-       "name": "Create droplet",
+       "name": "Create server",
        "state": "complete"
       },
       {
