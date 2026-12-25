@@ -1,9 +1,13 @@
 //! Background jobs' deliveries over the agent API (decision 0057): a due job goes to the one server production
 //! runs on, once at a time, with the app's own key, and its report settles it.
 
+use std::sync::Arc;
+
 use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
+use weft_adapter_fakes::ManualClock;
 use weft_application::ServerKeys;
+use weft_domain::background_job::BACKOFF;
 use weft_domain::{ServerId, TeamId};
 
 use super::app_key_tests::{claimed_env_in, key_in};
@@ -197,6 +201,32 @@ async fn a_held_claim_is_answered_when_a_job_is_queued() {
         tokio::time::timeout(std::time::Duration::from_secs(5), held).await.unwrap().unwrap();
     assert_eq!(status, StatusCode::OK);
     assert_eq!(claimed["deliveries"][0]["path"], "/api/email", "{claimed}");
+}
+
+/// `EveryJobSettles` of `specs/tla/BackgroundJobs.tla` for a claim that is held: nothing tells it that a backoff passed.
+#[tokio::test(start_paused = true)]
+async fn a_held_claim_is_answered_as_the_next_job_comes_due_and_not_before() {
+    let mut state = state();
+    let clock = Arc::new(ManualClock::at(1_000));
+    state.clock = clock.clone();
+    let (app, _) = claimed_env_in(state.clone(), "main").await;
+    let key = server_key(&state, "srv_1");
+    call(&app, Method::POST, JOBS, Some(json!({"path": "/api/email"})), Some(TOKEN)).await;
+    let job = claim(&app, "srv_1", &key).await[0]["job"].as_str().unwrap().to_owned();
+    report(&app, &key, &job, json!({"server": "srv_1", "attempt": 1, "status": 500})).await;
+    let began = tokio::time::Instant::now();
+    let body = json!({"server": "srv_1", "most": 8, "wait_seconds": 20});
+    let held = call(&app, Method::POST, CLAIM, Some(body), Some(&key));
+    // Its first look is over once it waits.
+    let passes = async {
+        while state.changes.held(&TeamId::first()) == 0 {
+            tokio::task::yield_now().await;
+        }
+        clock.advance(BACKOFF[0]);
+    };
+    let ((status, claimed), ()) = tokio::join!(held, passes);
+    assert_eq!((status, &claimed["deliveries"][0]["attempt"]), (StatusCode::OK, &json!(2)), "{claimed}");
+    assert_eq!(began.elapsed().as_secs(), BACKOFF[0].as_secs());
 }
 
 #[tokio::test]

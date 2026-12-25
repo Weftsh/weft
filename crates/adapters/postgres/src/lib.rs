@@ -20,6 +20,7 @@ mod changes;
 mod clouds;
 mod connections;
 mod deleted_branches;
+mod delivery_look;
 mod deployments;
 mod deployments_named;
 mod deployments_removed;
@@ -91,6 +92,7 @@ use std::time::Duration;
 
 pub use changes::PgChangeFeed;
 use connections::{Connections, answered, asks_first, gives_back_in_time, ping_within};
+pub use delivery_look::DeliveryLook;
 pub use locks::PgLock;
 pub use marketplace_list::MarketplaceList;
 pub use project_deletion::Deletion;
