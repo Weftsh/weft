@@ -65,12 +65,26 @@ Feature: The dashboard: moving between its pages
     And the team has a project "shop" with a variable, a token, a bucket and a server that is not installed yet
     When I open the dashboard
     And I sign in with GitHub as "octocat"
-    And I visit every page and tab of "shop"
+    And I visit every page
     Then none of them left a secret in the browser's storage
     When the API is slow to answer
     Then the servers, reloaded, show that server without its key and its install, and the bucket without its key's id
     When the API answers
     Then the servers show how to install that server, and the id of the bucket's key
+
+  # With the pages above in one scenario they took half of its time, and longer with each tab added (#1127).
+  Scenario Outline: No secret is in the browser's storage once I have seen <pages>
+    Given octocat is a member of the team
+    And the team has a project "shop" with a variable, a token, a bucket and a server that is not installed yet
+    When I open the dashboard
+    And I sign in with GitHub as "octocat"
+    And I visit <pages>
+    Then none of them left a secret in the browser's storage
+
+    Examples:
+      | pages                |
+      | every tab of "shop"  |
+      | every tab of my team |
 
   Rule: What I have seen is there at once after a reload and in a new tab
 
