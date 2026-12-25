@@ -44,15 +44,15 @@ pub(crate) fn ids_of(ours: &[Project]) -> Vec<ProjectId> {
 
 /// What each of a team's projects says its apps get.
 #[derive(Debug)]
-struct Figures(BTreeMap<ProjectId, MemoryFigures>);
+pub(crate) struct Figures(BTreeMap<ProjectId, MemoryFigures>);
 
 impl Figures {
-    fn of(ours: &[Project]) -> Self {
+    pub(crate) fn of(ours: &[Project]) -> Self {
         Self(ours.iter().map(|project| (project.id.clone(), project.memory)).collect())
     }
 
     /// What `app` needs from a server. One of a project that is not among them says nothing of its own.
-    fn need(&self, app: &App) -> Need {
+    pub(crate) fn need(&self, app: &App) -> Need {
         Need::by_figures(app.1, &self.0.get(&app.0).copied().unwrap_or_default())
     }
 }

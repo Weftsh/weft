@@ -8,19 +8,20 @@ use weft_domain::moves::with_bookings;
 use weft_domain::spreads::with_spreads;
 use weft_domain::{
     BOOT_DEADLINE, CloudServer, Connection, EdgeRecord, EnvTarget, Job, Need, Placement, Pool, PoolServer,
-    PoolState, ProjectId, ServerCapacity, ServerId, ServerLabel, ServerLoad, ServerRecord, Standing,
+    PoolState, Project, ProjectId, ServerCapacity, ServerId, ServerLabel, ServerLoad, ServerRecord, Standing,
     Timestamp, capacities, place,
 };
 
-use crate::placing::app_of;
+use crate::placing::{Figures, app_of, memory_there};
 use crate::whereabouts::Whereabouts;
 
 /// What waits for a server: the builds of apps placed nowhere yet, and the apps failed servers hold for want of a
 /// server fit for them (decision 0177). They count together: only those the pool has no room for beside the others.
-/// `jobs` are oldest first, as the queue lists them.
+/// `jobs` are oldest first, as the queue lists them, and `projects` the team's, whose memory figures their apps go by.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Waiting<'a> {
     pub jobs: &'a [Job],
+    pub projects: &'a [Project],
     pub stranded: &'a [Placement],
 }
 
@@ -115,7 +116,9 @@ pub fn pool_of(
 /// The memory of the waiting apps that find no room in `room`, each that fits taking its memory where placement would put
 /// it. The apps of failed servers come first, since visitors wait for them, then new apps, the oldest deploy first. One of
 /// a failed server takes less where that is all there is room for, as the failover gives it (`lands`), and counts with
-/// all it had where there is none. An app counts once, and not at all where it has a server that is not the failed one.
+/// all it had where there is none. A new one takes what it needs on its server (`Need`), and counts with its own figure
+/// where there is none, since a server Weft makes has an agent that takes figures (decision 0257). An app counts once,
+/// and not at all where it has a server that is not the failed one.
 fn left_over_mb(waiting: Waiting<'_>, placements: &[Placement], mut room: Vec<ServerCapacity>) -> u64 {
     let server_of = |(project, environment): &(ProjectId, EnvTarget)| {
         placements.iter().find(|p| &p.project == project && &p.environment == environment).map(|p| &p.server)
@@ -124,23 +127,25 @@ fn left_over_mb(waiting: Waiting<'_>, placements: &[Placement], mut room: Vec<Se
         let app = (placed.project.clone(), placed.environment);
         // What a failover pass left may have a server by now, where its memory is set aside already.
         let stays = server_of(&app).is_none_or(|server| server == &placed.server);
-        stays.then_some((app, placed.memory_mb, true))
+        stays.then_some((app, placed.memory_mb, None))
     });
+    let figures = Figures::of(waiting.projects);
     let new = waiting.jobs.iter().map(app_of).filter(|app| server_of(app).is_none());
     let new = new.map(|app| {
-        let memory_mb = Need::for_environment(app.1).memory_mb;
-        (app, memory_mb, false)
+        let need = figures.need(&app);
+        (app, need.memory_mb, Some(need))
     });
     let mut counted = BTreeSet::new();
     let mut left_over = 0_u64;
-    for (app, memory_mb, failed) in stranded.chain(new) {
+    for (app, memory_mb, new) in stranded.chain(new) {
         if !counted.insert(app.clone()) {
             continue;
         }
-        let lands = if failed {
-            lands(app.1, memory_mb, &room).ok()
-        } else {
-            place(&Need::for_environment(app.1), &room).ok().map(|id| (id, memory_mb))
+        let lands = match &new {
+            None => lands(app.1, memory_mb, &room).ok(),
+            Some(need) => {
+                place(need, &room).ok().and_then(|id| memory_there(need, &id, &room).map(|mb| (id, mb)))
+            }
         };
         match lands.and_then(|(id, mb)| room.iter_mut().find(|c| c.id == id).map(|c| (c, mb))) {
             Some((server, mb)) => server.memory_reserved_mb = server.memory_reserved_mb.saturating_add(mb),
