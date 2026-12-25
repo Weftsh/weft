@@ -2,7 +2,7 @@
 //! names them, while the loop that keeps house goes on, starting what crashed and stopping what no table routes. That
 //! loop leaves this revision as it is, until a table read after the job's report says whether it is routed.
 
-use std::sync::{PoisonError, TryLockError};
+use std::sync::{MutexGuard, PoisonError};
 
 use weft_contracts::Upstreams;
 use weft_ports::ProcessStatus;
@@ -15,7 +15,7 @@ impl Apps {
         *self.building.lock().unwrap_or_else(PoisonError::into_inner) = Some(key);
     }
 
-    pub(super) fn being_built(&self) -> Option<String> {
+    pub(crate) fn being_built(&self) -> Option<String> {
         self.building.lock().unwrap_or_else(PoisonError::into_inner).clone()
     }
 
@@ -39,12 +39,13 @@ impl Apps {
     /// A deploy's launch keeps its own for as long as its app takes to listen, and a wake or a freeze for as long as it
     /// takes; the apps are looked at again a second later.
     pub(crate) fn keep_routed_unless_busy(&self) -> Vec<String> {
-        let _turn = match self.changes.try_lock() {
-            Ok(turn) => turn,
-            Err(TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
-            Err(TryLockError::WouldBlock) => return Vec::new(),
-        };
+        let Some(_turn) = self.turn_if_free() else { return Vec::new() };
         self.run_the_routed()
+    }
+
+    /// The turn processes are started and stopped in, if nobody has it now: held, none is.
+    pub(crate) fn turn_if_free(&self) -> Option<MutexGuard<'_, ()>> {
+        crate::builds_here::if_free(&self.changes)
     }
 
     /// Its caller holds `changes`.

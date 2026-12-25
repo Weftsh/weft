@@ -26,6 +26,11 @@ pub(crate) const HOP_VISITOR: &str = "x-weft-hop-visitor";
 /// Beside `HOP_VISITOR`: `https` when the visitor came over TLS, else `http`.
 pub(crate) const HOP_PROTO: &str = "x-weft-hop-proto";
 
+/// On an answer over the channel, to a call that crossed to the server its app moved off (`crossing`): the id of the
+/// server it moved to. The router that sent the call takes it off, and any an app says itself is taken off where that
+/// app runs.
+pub(crate) const HOP_MOVED: &str = "x-weft-hop-moved";
+
 /// Marks an authority's challenge another of the app's routers sent on here, which goes no further: forged, it only
 /// keeps a challenge where it landed.
 pub(crate) const CHALLENGE_SENT_ON: &str = "x-weft-challenge-sent-on";
@@ -73,7 +78,7 @@ pub(crate) enum Whose {
 }
 
 /// The names, whole.
-const NAMED: [(&str, Whose); 34] = [
+const NAMED: [(&str, Whose); 35] = [
     (IDENTITY_HEADER, Whose::Weft),
     (CALLER_HEADER, Whose::Weft),
     (BYPASS_HEADER, Whose::Weft),
@@ -83,6 +88,7 @@ const NAMED: [(&str, Whose); 34] = [
     (HOP_CALLER, Whose::Weft),
     (HOP_VISITOR, Whose::Weft),
     (HOP_PROTO, Whose::Weft),
+    (HOP_MOVED, Whose::Weft),
     (CHALLENGE_SENT_ON, Whose::Weft),
     (JOB_ID, Whose::Job),
     (JOB_ATTEMPT, Whose::Job),

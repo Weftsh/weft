@@ -18,6 +18,7 @@ cargo xtask specs          # TLC on every TLA+ model in specs/tla (needs Java 11
 cargo xtask coverage       # each gated crate's own tests measured against its layer's floor; name crates to measure only them
 cargo xtask mutants        # the domain's mutation score, held to 70% (hours: `--shard k/n` runs a part; decision 0114)
 cargo xtask shake          # the Rust tests the change since origin/main (`--base <commit>`) adds or edits and the `weft-features` scenarios `cargo xtask scenarios` names for it, or one test (`--test <name>`), or some scenarios (`--scenario <file>:<line>`, as often as you like), ten runs each beside ten endless loops a processor: which of them fail on a busy machine (45 seconds, half for each when there are both, or until the first of it came to its end, three minutes at most; after the build; Linux)
+cargo xtask shake --dashboard   # the same for the dashboard's scenarios, chosen by `--base` or `--scenario`: it builds what they need, then ten runs, or as many as fit in three minutes, each on a new control plane (again.mjs, below), beside one endless loop a processor; needs pnpm and a Chrome
 cargo xtask fuzz           # every fuzz target under cargo-fuzz, 5 minutes each (`--time s`, or name targets; decision 0117)
 cargo xtask semgrep        # Weft's Semgrep rules against their fixtures, then every file (decision 0119; the gates read only what changed)
 tools/upgrade-test.sh <ref>...   # older releases, oldest first, upgraded to this tree with every app serving (decision 0116)
@@ -54,8 +55,9 @@ pnpm --dir web install && pnpm --dir web/site dev    # weft.sh, the marketing si
 pnpm --dir web/site run live   # every page of https://weft.sh and app.weft.sh's first, as deployed: a picture of each at 1280 and 375 in web/site/live, and what is broken named (or name a local site and dashboard after it)
 pnpm --dir web/dashboard build && WEFT_DASHBOARD_DIR=web/dashboard/out WEFT_TOKEN=... cargo run -p weft-control-plane   # the dashboard at 127.0.0.1:4700
 pnpm --dir web/dashboard test   # its features in Chrome against the real control plane (after the build and `cargo build -p weft-control-plane`)
-node web/dashboard/tests/again.mjs deployments.feature:49   # one scenario or more (the line of `Scenario:` or of a row of `Examples`) ten times, each on a new control plane, and in how many runs each failed: does it hold? `--runs`, `--seconds` (180), `--json <file>`; needs what the line above does
+node web/dashboard/tests/again.mjs deployments.feature:49   # one scenario or more (the line of `Scenario:` or of a row of `Examples`) ten times, each on a new control plane, and in how many runs each failed: does it hold? `--runs`, `--seconds` (180), `--json <file>` instead of the report; needs what the line above does
 WEFT_E2E_DATABASE_DELAY_MS=70 tools/e2e/up.sh   # the stack with its database 70 ms a trip away, as production's is: what a visitor waits for there (tools/factory/stack.sh up takes it too)
+node web/dashboard/scripts/two-teams.mjs [projects] [servers]   # fills that stack, empty and open to sign-up, with two teams (15 and 5 each) whose servers call in until it is stopped: what the two timings below are run on (docs/e2e/210-*)
 node web/dashboard/scripts/api-timing.mjs [base] [login]   # against that stack: each call a dashboard page makes when it opens, four times, lowest and highest in ms (flow-timing.mjs beside it times the pages)
 pnpm --dir web/app-sdk test && pnpm --dir web/app-sdk typecheck   # @weftsh/app, the SDK an app imports (decision 0105)
 pnpm --dir web run lint    # ESLint, Prettier and Unslop's TS packs on every web package; `run format` writes Prettier's layout (decisions 0128, 0129)

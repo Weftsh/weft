@@ -11,16 +11,12 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::net::IpAddr;
 
-use weft_application::CloudError;
 use weft_contracts::{EdgePass, EdgeRole, HostRoute, RouteEnvironment};
 use weft_domain::edge::with_a_part;
-use weft_domain::{EnvTarget, Placement, ProjectId, ServerId, ServerRecord, Spread, TeamId};
-use weft_ports::{Clock, CloudStore, EdgeStore};
+use weft_domain::{EnvTarget, Placement, ProjectId, ServerId, ServerRecord, Timestamp};
 
-use super::agent::unavailable;
-use super::failure::Failure;
 use super::routing_edge_spreads::Serving;
-use crate::state::{AppState, Stores};
+use super::routing_read::TeamReading;
 
 /// The asking server's part in its team's edge.
 #[derive(Debug, Default)]
@@ -39,30 +35,24 @@ pub(super) struct EdgeParts {
 }
 
 impl EdgeParts {
-    /// What `asking` does in `team`'s edge, until its address is given back, with the team's productions placed by
-    /// `placements`, as visitors are led to them, and spread by `spreads`; nothing for a table no server asks for.
-    /// `records` are the team's servers, read before this reads its edge (`with_a_part` says why).
-    pub(super) async fn of<S: Stores>(
-        state: &AppState<S>,
-        team: &TeamId,
+    /// What `asking` does at `now` in the edge of the team that was `read`, until its address is given back, with the
+    /// team's productions placed by `led`, as visitors are led to them; nothing for a table no server asks for.
+    pub(super) fn of(
+        read: &TeamReading,
         asking: Option<&ServerId>,
-        records: &[ServerRecord],
-        (placements, spreads): (&[Placement], &[Spread]),
-    ) -> Result<Self, Failure> {
-        let Some(asking) = asking else { return Ok(Self::default()) };
-        let Some(edge) = state.servers.edge(team).await.map_err(unavailable)? else {
-            return Ok(Self::default());
-        };
-        let made = state.clouds.servers(team).await.map_err(CloudError::from)?;
-        let mut forwarders = with_a_part(&edge, records, &made);
+        led: &[Placement],
+        now: Timestamp,
+    ) -> Self {
+        let (Some(asking), Some((edge, made))) = (asking, &read.edge) else { return Self::default() };
+        let mut forwarders = with_a_part(edge, &read.servers, made);
         let team_address = Some(edge.address);
         let asking = forwarders.take(asking);
         let address = asking.as_ref().map(|_| edge.address);
         let serving = match &asking {
-            Some(asking) => Serving::of(asking, records, placements, spreads, state.clock.now()),
+            Some(asking) => Serving::of(asking, &read.servers, led, &read.spreads, now),
             None => Serving::default(),
         };
-        Ok(Self { address, team_address, forwarders, asking, serving })
+        Self { address, team_address, forwarders, asking, serving }
     }
 
     /// Whether the asking server has a part in its team's edge.

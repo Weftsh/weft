@@ -65,9 +65,7 @@ impl<A: GitHubApp, I: InstallationStore> GitHubApps<'_, A, I> {
     /// repository's account, for that repository alone. `Ok(None)` when the team has no such installation, and
     /// `Err` with why when GitHub would not give one: either way the build clones as anyone would.
     pub async fn token_for(&self, team: &TeamId, repo: &RepoRef) -> Result<Option<RepoToken>, AppError> {
-        let installations = self.installations.of_team(team).await?;
-        let Some(installation) = installations.iter().find(|i| i.owns(repo)) else { return Ok(None) };
-        Ok(Some(self.app.repo_token(installation.id, repo).await?))
+        self.first_of(team, repo, |id| async move { self.app.repo_token(id, repo).await.map(Some) }).await
     }
 
     /// The token `team`'s pull requests on `repo` are commented with (decision 0092): from the team's own
@@ -78,20 +76,43 @@ impl<A: GitHubApp, I: InstallationStore> GitHubApps<'_, A, I> {
         team: &TeamId,
         repo: &RepoRef,
     ) -> Result<Option<RepoToken>, AppError> {
-        let installations = self.installations.of_team(team).await?;
-        let Some(installation) = installations.iter().find(|i| i.owns(repo)) else { return Ok(None) };
-        Ok(Some(self.app.comment_token(installation.id, repo).await?))
+        self.first_of(team, repo, |id| async move { self.app.comment_token(id, repo).await.map(Some) }).await
     }
 
     /// `repo`'s default branch, as GitHub names it, when one of `team`'s own installations covers the repository
     /// (decision 0065): what a project made from it deploys to production unless it names another. `Ok(None)`
     /// when no installation of the team covers it, or GitHub names a branch git would not take.
     pub async fn default_branch(&self, team: &TeamId, repo: &RepoRef) -> Result<Option<String>, AppError> {
-        let installations = self.installations.of_team(team).await?;
-        let Some(installation) = installations.iter().find(|i| i.owns(repo)) else { return Ok(None) };
-        let covered = self.app.repositories(installation.id).await?;
-        let named = covered.into_iter().find(|r| r.repo == *repo).and_then(|r| r.default_branch);
+        let named = self
+            .first_of(team, repo, |id| async move {
+                let covered = self.app.repositories(id).await?;
+                Ok(covered.into_iter().find(|r| r.repo == *repo).and_then(|r| r.default_branch))
+            })
+            .await?;
         Ok(named.filter(|branch| weft_domain::check_branch(branch).is_ok()))
+    }
+
+    /// The first thing `ask` finds at `team`'s own installations on `repo`'s account, newest first: an account has
+    /// one installation at a time on GitHub, and an older one is still linked here when the webhook that said it was
+    /// uninstalled was missed. When none has it, the newest one's answer stands. GitHub not answering ends it at once.
+    async fn first_of<T, F: Future<Output = Result<Option<T>, GitHubError>>>(
+        &self,
+        team: &TeamId,
+        repo: &RepoRef,
+        ask: impl Fn(u64) -> F,
+    ) -> Result<Option<T>, AppError> {
+        let mut own = self.installations.of_team(team).await?;
+        own.retain(|i| i.owns(repo));
+        own.sort_by_key(|i| std::cmp::Reverse(i.id));
+        let mut newest = None;
+        for installation in own {
+            match ask(installation.id).await {
+                Ok(None) | Err(GitHubError::Refused(_)) if newest.is_some() => {}
+                found @ (Ok(Some(_)) | Err(GitHubError::Unavailable(_))) => return Ok(found?),
+                nothing => newest = Some(nothing),
+            }
+        }
+        Ok(newest.unwrap_or(Ok(None))?)
     }
 
     /// The team whose installation `id` is, if one linked it.

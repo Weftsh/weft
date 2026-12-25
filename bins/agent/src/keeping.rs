@@ -61,6 +61,12 @@ fn wait(data_dir: &Path, project: &str, revision: &str, made: &Made) -> std::io:
     std::fs::write(&note, waiting)
 }
 
+/// Forgets that the build of `project`'s `revision` waits to be kept, if it does.
+pub(crate) fn forget(data_dir: &Path, project: &str, revision: &str) {
+    // One left goes within a minute, as every note whose build is no longer here does (`again`).
+    let _ = std::fs::remove_file(note(data_dir, project, revision));
+}
+
 /// Where the key the bucket's copy of a build is sealed under is kept.
 fn mark(data_dir: &Path, project: &str, revision: &str) -> PathBuf {
     data_dir.join("builds").join(project).join(format!("{revision}.kept"))

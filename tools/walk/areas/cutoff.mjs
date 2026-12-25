@@ -18,11 +18,25 @@ const env = { WEFT_DATABASE_URL: url, WEFT_DNS_PRIVATE_ADDRESSES: "1", WEFT_SSH_
 const there = { token, base: AT };
 
 /** What passes between the server and its control plane, and what is done to it on the way. */
-const wire = { asked: () => {}, answers: () => undefined };
+const wire = { asked: () => {}, answers: () => undefined, sends: (q, body) => body };
+/**
+ * From here on the control plane is of a later release to what comes in at one of `ports`: its table is one no agent of
+ * today reads, and never the one an agent says it has, as the ETag is a digest of the bytes it sends (decision 0043).
+ * With no ports it is itself again.
+ */
+const later = (...ports) => {
+  const to = (q, path) => ports.includes(q.socket.localPort) && q.url.startsWith(path);
+  wire.answers = (q) => (to(q, "/v1/agent/routes") ? '{"routes":"as a later release says them"}' : undefined);
+  wire.sends = (q, body) => {
+    const has = to(q, "/v1/agent/claim") && JSON.parse(body).routes;
+    // As long as it was, so what the call says of its length holds.
+    return has ? Buffer.from(body.toString("utf8").replace(JSON.stringify(has), JSON.stringify(has.replace(/\w/g, "0")))) : body;
+  };
+};
 const passes = () => http.createServer((q, r) => {
   const chunks = [];
   q.on("data", (d) => chunks.push(d)).on("end", () => {
-    const body = Buffer.concat(chunks);
+    const body = wire.sends(q, Buffer.concat(chunks));
     const other = wire.answers(q);
     if (other !== undefined) return void r.writeHead(200, { "content-type": "application/json" }).end(other);
     const on = http.request(`${AT}${q.url}`, { method: q.method, headers: q.headers, agent: false }, (back) => {
@@ -108,7 +122,7 @@ await step("a routing table its agent cannot read: its apps answer on, it asks f
   const claims = [];
   const live = await shown();
   wire.asked = (q, body) => q.url === "/v1/agent/claim" && claims.push(JSON.parse(body).routes_unread);
-  wire.answers = (q) => (q.url.startsWith("/v1/agent/routes") ? '{"routes":"as a later release says them"}' : undefined);
+  later(WIRE);
   let one;
   try {
     // A call for work it had already made is answered first: what is deployed only then waits.
@@ -122,7 +136,7 @@ await step("a routing table its agent cannot read: its apps answer on, it asks f
     equal((await deployments("cut", there)).find((d) => d.id === one).status, "building", "the deploy that waits for it");
     write(`it says: ${claims.find(Boolean).split(":").slice(0, 1)}`);
   } finally {
-    wire.answers = () => undefined;
+    later();
     wire.asked = () => {};
   }
   await ends(one, "ready");
@@ -166,23 +180,22 @@ await step("an app moves off a server though its next server, and then its own, 
   }
   await op("projects delete aside", { code: 0 });
   const other = await server({ weft: op }, { name: "cuu", address: "127.0.0.40", cgroups: true, env: { WEFT_CONTROL_PLANE: `http://127.0.0.1:${OTHER}` } });
-  const blind = (port) => (wire.answers = port ? (q) => (q.socket.localPort === port && q.url.startsWith("/v1/agent/routes") ? '{"routes":"as a later release says them"}' : undefined) : () => undefined);
   const holds = async (one) => { const list = (await quietly(() => op("--json servers list", { code: 0 }))).json(); return ((list.servers ?? list).find((s) => s.id === one.id).apps ?? []).length; };
   let [end, missed] = [false, []];
   const visitor = (async () => { while (!end) { for (const h of hosts) { const a = await quietly(() => box.visit(h, "/", { timeout: 40_000 })).catch((e) => ({ status: String(e.message) })); if (a.status !== 200) missed.push(`${h.split("-")[0]} ${a.status} ${String(a.text ?? "").slice(0, 80).trim()}`); } await sleep(80); } })();
   try {
-    blind(OTHER);
+    later(OTHER);
     // Which of the two goes first is as their projects' ids fell, made up for the run.
     await op(["servers", "drain", box.id], { code: 0, short: (out) => out.replace(/^Moving \S+ from/, "Moving one of its apps from") });
     await sleep(20_000);
     equal(await holds(other), 0, "apps on the server that cannot read its table");
-    blind(WIRE);
+    later(WIRE);
     await sleep(20_000);
-    blind();
+    later();
     await until("both apps to be on the other server", async () => (await holds(other)) === 2, { timeout: 150_000, every: 1000 });
     await until("the other server to answer for both", async () => (await Promise.all(hosts.map((h) => quietly(() => other.visit(h))))).every((a) => a.status === 200), { timeout: 60_000 });
   } finally {
-    blind();
+    later();
     end = true;
     await visitor;
   }

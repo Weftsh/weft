@@ -56,6 +56,13 @@ fn the_app_is_installed(world: &mut Weft, account: String, public: String, priva
     app.installed.insert(account, id);
 }
 
+/// GitHub gives an account another installation the next time, and the one it had stays linked.
+#[given(regex = r#"^the App is uninstalled from "([^"]+)" on GitHub and Weft is not told$"#)]
+fn uninstalled_unheard(world: &mut Weft, account: String) {
+    let app = app(world);
+    app.github.uninstall(app.installed[&account]);
+}
+
 #[given(regex = r#"^(\S+) is an admin of the GitHub organisation "([^"]+)"$"#)]
 fn is_an_admin(world: &mut Weft, login: String, org: String) {
     world.github.as_ref().expect("the control plane has no sign-in").make_admin(&login, &org);

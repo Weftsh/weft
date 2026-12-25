@@ -18,6 +18,7 @@ mod archive_pack;
 mod bucket_watch;
 mod build_cache;
 mod build_hooks;
+mod builds_here;
 mod caches;
 mod caches_files;
 mod caches_keep;
@@ -33,6 +34,7 @@ mod disk_floor;
 mod edge;
 mod equip;
 mod folder;
+mod gone_builds;
 mod held;
 mod host_files;
 mod hosts;
@@ -65,6 +67,7 @@ mod smoke;
 mod socket;
 mod split_runtime;
 mod systems;
+mod table;
 mod this_server;
 mod toolchains;
 mod unbuilt;
@@ -74,9 +77,10 @@ mod work;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Instant;
 
 use weft_adapter_system::SystemClock;
-use weft_contracts::{ApiError, ErrorCode, RoutingTable};
+use weft_contracts::{ApiError, RoutingTable};
 use weft_ports::{CommandRunner, ImageBuilder, Runtime, Source};
 
 use crate::apps::Apps;
@@ -109,6 +113,8 @@ enum Turn {
     /// A held claim answered early: the routing table moved since it was read.
     Changed,
     Nothing,
+    /// A claim that said which routing table it has was held, and then answered with nothing: the table is current.
+    RanOut,
     /// The control plane said to take a release or go back, with no job (decision 0069).
     Update(weft_contracts::Update),
 }
@@ -152,6 +158,10 @@ pub struct Agent {
     caches: caches::Caches,
     /// The floor of free disk kept on this server (decision 0185).
     floor: Arc<disk_floor::FloorWatch>,
+    /// Held while a build here is deleted, and as a job begins to make one or a command to copy one (`builds_here`).
+    deleting: Arc<Mutex<()>>,
+    /// The builds of removed previews it asks about, and those it is to delete (decision 1000).
+    gone: Mutex<gone_builds::Asking>,
     /// When it last asked for word of a release alone, its routing table being one it could not take (`unread`).
     asked_unread: Mutex<Option<std::time::Instant>>,
     /// The apps routed to a revision this server has no build of yet.
@@ -224,6 +234,8 @@ impl Agent {
             hygiene: hygiene::HygieneSent::default(),
             caches: caches::Caches::default(),
             floor,
+            deleting: Arc::default(),
+            gone: Mutex::default(),
             asked_unread: Mutex::default(),
             unbuilt: unbuilt::Unbuilt::default(),
             deaf: Arc::default(),
@@ -248,14 +260,24 @@ impl Agent {
         Ok(match self.turn(None, &mut || {})? {
             Turn::Worked(done) => Some(done),
             // An update is acted on by `run_until`, which can stop the agent for systemd to start the release.
-            Turn::Changed | Turn::Nothing | Turn::Update(_) => None,
+            Turn::Changed | Turn::Nothing | Turn::RanOut | Turn::Update(_) => None,
         })
     }
 
-    /// One turn: refresh the routes and the apps, send again a report that got no answer, and only with none left to
-    /// send call `before_claim`, claim (held for `hold` seconds when given), and run the job.
+    /// One turn: refresh the routes and the apps, and go on from there (`turn_after`).
     fn turn(&self, hold: Option<u64>, before_claim: &mut dyn FnMut()) -> Result<Turn, ApiError> {
-        if let Err(error) = self.sync() {
+        self.turn_after(self.sync(), hold, before_claim)
+    }
+
+    /// The rest of a turn whose routes and apps were `synced`: send again a report that got no answer, and only with
+    /// none left to send call `before_claim`, claim (held for `hold` seconds when given), and run the job.
+    fn turn_after(
+        &self,
+        synced: Result<(), ApiError>,
+        hold: Option<u64>,
+        before_claim: &mut dyn FnMut(),
+    ) -> Result<Turn, ApiError> {
+        if let Err(error) = synced {
             return self.ask_for_a_release(error);
         }
         if let Some(done) = self.tell_again()? {
@@ -269,15 +291,22 @@ impl Agent {
         let moves = table.as_ref().map(|t| moves::reports(t, &*self.apps)).unwrap_or_default();
         let hold = hold.filter(|_| !table.as_ref().is_some_and(moves::acting));
         let etag = self.etag.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        let holds = hold.zip(etag);
+        let compared = holds.is_some();
         before_claim();
-        let claimed = self.client.claim(missing, hold.zip(etag), self.releases.went_back(), moves)?;
+        let asked = Instant::now();
+        let claimed = self.client.claim(missing, holds, self.releases.went_back(), moves)?;
         // Answered: the release running is healthy, and what it went back from has been said.
         self.releases.called_in();
         if let Some(update) = claimed.update {
             return Ok(Turn::Update(update));
         }
         let Some(job) = claimed.job else {
-            return Ok(if claimed.changed { Turn::Changed } else { Turn::Nothing });
+            return Ok(match claimed.changed {
+                true => Turn::Changed,
+                false if compared && asked.elapsed() >= held::EVERY => Turn::RanOut,
+                false => Turn::Nothing,
+            });
         };
         self.do_claimed(&job)
     }
@@ -292,7 +321,11 @@ impl Agent {
     /// If the control plane is out of reach, the apps of the last table keep running (and crashed ones are
     /// restarted) all the same, as the router keeps serving it.
     fn sync(&self) -> Result<(), ApiError> {
-        let fetched = self.refresh_routes(false);
+        self.keep_to(self.refresh_routes(false))
+    }
+
+    /// Runs the apps the routing table points at, `fetched` just now, and sends what there is to report.
+    fn keep_to(&self, fetched: Result<RoutingTable, ApiError>) -> Result<(), ApiError> {
         for problem in self.apps.keep_routed(fetched.is_ok() && !self.owes_what_no_table_routes()) {
             tracing::error!(reason = %problem, "an app here is not run as its route says");
         }
@@ -327,28 +360,6 @@ impl Agent {
     /// The routing table last written, if there is one.
     fn last_routes(&self) -> Option<RoutingTable> {
         last_routes(&self.config.data_dir)
-    }
-
-    /// Writes the control plane's routing table to `<data>/routes.json` for the router, as far as this server can
-    /// serve it (`unbuilt`), atomically, so the router never reads half a file. If the control plane cannot be
-    /// reached, the last table stays, and the router keeps serving it. `working` says a job runs meanwhile.
-    fn refresh_routes(&self, working: bool) -> Result<RoutingTable, ApiError> {
-        let mut held = self.etag.lock().unwrap_or_else(PoisonError::into_inner);
-        let (asked, etag) = self.client.routes().map_err(unread::said)?;
-        let asked = unread::known(asked, || self.asked_routes());
-        let table = self.take_routes(&asked, working);
-        let written = std::fs::create_dir_all(&self.config.data_dir).and_then(|()| {
-            let json = serde_json::to_vec_pretty(&table).map_err(std::io::Error::other)?;
-            let temp = self.config.data_dir.join(".routes.json.tmp");
-            std::fs::write(&temp, json)?;
-            std::fs::rename(&temp, self.config.data_dir.join("routes.json"))
-        });
-        // Not Internal: a full disk is no reason to ask for a release, which it could not hold either (`unread`).
-        written
-            .map_err(|e| ApiError::new(ErrorCode::Unavailable, format!("cannot write routes.json: {e}")))?;
-        *held = etag;
-        edge::write_addresses(&self.config.data_dir, asked.edge.as_ref());
-        Ok(asked)
     }
 }
 

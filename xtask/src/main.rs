@@ -109,7 +109,8 @@ cargo xtask <command>
   semgrep      Weft's Semgrep rules against their fixtures, then every file (needs .semgrep/requirements.txt's release)
   shake        the Rust tests the change since --base (default origin/main) adds or edits, and the scenarios of
                weft-features that `scenarios` names for it, or the one `--test <name>`, or each `--scenario
-               <file>:<line>`, ten runs each beside loops that want every processor: which of them fail on a busy machine
+               <file>:<line>`, ten runs each beside loops that want every processor: which of them fail on a busy
+               machine; `--dashboard` for the scenarios that need a browser (pnpm and a Chrome)
   fuzz         every fuzz target under cargo-fuzz, five minutes each (`--time s`, or name targets; needs the pinned nightly)
   leave-behind takes every file with what looks like a credential out of the folder a failed CI job leaves as an
                artifact, and says which
@@ -189,8 +190,8 @@ fn plan(root: &Path, base: Option<&str>, event: Option<&str>) -> Result {
     if let Some(change) = changelog::Change::of_event(event) {
         changelog::hold(root, change)?;
     }
-    let shake = shake::wanted(root, event)?;
-    for (name, value) in legs::outputs(root, &affected::plan_since(root, base)?, shake)? {
+    let shaken = shake::wanted(root, event)?;
+    for (name, value) in legs::outputs(root, &affected::plan_since(root, base)?, shaken)? {
         println!("{name}={value}");
     }
     Ok(())

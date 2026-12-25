@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use weft_domain::billing::monthly;
 use weft_domain::{Discount, Timestamp};
-use weft_ports::{CollectedInvoice, Subscription};
+use weft_ports::{BillingError, CollectedInvoice, Subscription};
 
 use crate::billing::Held;
 use crate::{FakeStripe, lock};
@@ -37,15 +37,27 @@ impl Held {
         id
     }
 
-    pub(crate) fn paid_by(&self, customer: &str) -> Vec<CollectedInvoice> {
+    pub(crate) fn paid_by(&self, customer: &str) -> Result<Vec<CollectedInvoice>, BillingError> {
+        self.unlisted.clone().map_or(Ok(()), Err)?;
+        self.has_customer(customer)?;
         let theirs = self.invoices.iter().filter(|(whose, _)| whose == customer);
         let mut paid: Vec<_> = theirs.map(|(_, invoice)| invoice.clone()).collect();
         paid.sort_by_key(|invoice| invoice.paid_at);
-        paid
+        Ok(paid)
     }
 }
 
 impl FakeStripe {
+    /// Reading a customer's invoices fails with `error` from now on, or no more.
+    pub fn invoices_fail(&self, error: Option<BillingError>) {
+        lock(&self.0).unlisted = error;
+    }
+
+    /// Reading `customer`'s invoices never answers from now on.
+    pub fn never_answers_about(&self, customer: &str) {
+        lock(&self.0).silent.insert(customer.to_owned());
+    }
+
     /// `customer` paid an invoice of `cents` at `paid_at`, for `subscription` or for none: its id. No event is sent.
     pub fn paid_invoice(
         &self,

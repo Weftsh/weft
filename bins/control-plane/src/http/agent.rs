@@ -255,18 +255,17 @@ async fn rebuild_missing<S: Stores>(
     let takes_kept = bucket && hello.takes_folders;
     let Some(folder) = hello.folder.as_deref().filter(|_| !hello.missing.is_empty()) else { return Ok(()) };
     let projects = state.projects().list(team).await?;
-    for missing in hello.missing.iter().take(weft_application::rebuilds::MOST_AT_ONCE) {
-        let project = projects.iter().find(|p| p.id.as_str() == missing.project.as_str());
-        let revision = weft_domain::RevisionId::parse(&missing.revision);
-        if let (Some(project), Ok(revision)) = (project, revision) {
-            state.builds().rebuild(&projects, project, &revision, server, folder, takes_kept).await?;
-        }
-    }
+    let named = hello.missing.iter().take(weft_application::rebuilds::MOST_AT_ONCE).filter_map(|missing| {
+        let project = weft_domain::ProjectId::parse(&missing.project).ok()?;
+        Some((project, weft_domain::RevisionId::parse(&missing.revision).ok()?))
+    });
+    let named: Vec<_> = named.collect();
+    state.builds().rebuild_named(&projects, &named, server, folder, takes_kept).await?;
     Ok(())
 }
 
 /// What the agent says of the moves its routing table shows it (decision 0071), said again with every claim until
-/// the table moves on: a step already taken is refused quietly, and one taken moves routing tables, so the team's
+/// the table moves on: a step already taken is passed over, and one taken moves routing tables, so the team's
 /// held claims look again.
 async fn take_moves<S: Stores>(
     state: &AppState<S>,
@@ -274,18 +273,17 @@ async fn take_moves<S: Stores>(
     server: &ServerId,
     hello: &AgentHello,
 ) -> Result<(), Failure> {
-    let mut moved = false;
-    for report in hello.moves.iter().take(MOST_MOVES) {
-        let Ok(id) = weft_domain::MoveId::parse(&report.id) else { continue };
+    let said = hello.moves.iter().take(MOST_MOVES).filter_map(|report| {
         let step = match report.reached {
             MoveReached::Staged => MoveStep::Staged,
             MoveReached::Stopped => MoveStep::Stopped,
             MoveReached::Running => MoveStep::Running,
-            MoveReached::Unknown => continue,
+            MoveReached::Unknown => return None,
         };
-        moved |= state.moving(team).report(server, &id, step).await?;
-    }
-    if moved {
+        Some((weft_domain::MoveId::parse(&report.id).ok()?, step))
+    });
+    let said: Vec<_> = said.collect();
+    if state.moving(team).reported(server, &said).await? {
         state.changes.announce(Some(team)).await;
     }
     Ok(())

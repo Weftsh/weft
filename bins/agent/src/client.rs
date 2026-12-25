@@ -382,6 +382,9 @@ mod seals;
 #[path = "client_dated.rs"]
 mod dated;
 
+#[path = "client_gone_builds.rs"]
+mod gone_builds;
+
 #[cfg(test)]
 #[path = "client_tests.rs"]
 mod tests;

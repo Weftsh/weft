@@ -1,6 +1,6 @@
 //! What memory a deploy gets as it is handed to its app's server, and which deploy decides that for the app (decision
 //! 0257): `Hand` in `specs/tla/AppMemory.tla`. More is set aside in the step that finds the room, less only once the
-//! deploy is live, which is a later step's.
+//! deploy is live, which is a later step's (`Settle`, `AppMemory::settled`).
 
 use crate::{EnvTarget, MemoryFigures, Need, ProjectId, RevisionId, ServerId, Timestamp};
 
@@ -51,6 +51,36 @@ pub struct AppMemory {
     pub free_mb: Option<u64>,
 }
 
+impl AppMemory {
+    /// The figure a deploy of it made at `made_at`, which needs `need`, is handed on the server that asks, or that there
+    /// is no room for it. It only reads, so what says why a deploy waits asks it too.
+    pub fn figure_for(&self, need: &Need, made_at: Timestamp) -> Result<u64, NotHanded> {
+        // The move holds the figure the app has on its target: another one waits for the next deploy.
+        if self.is_decided_after(made_at) || self.moving_to.is_some() {
+            return Ok(self.aside_mb);
+        }
+        let memory_mb = need.memory_by_agent(self.takes_memory);
+        // An agent from before the figures holds the app to its own whatever is set aside, so that is never refused.
+        let free = self.free_mb.filter(|_| self.takes_memory);
+        match free.map(|free| self.aside_mb.saturating_add(free)) {
+            Some(room_mb) if memory_mb > room_mb => Err(NotHanded::NoRoom { room_mb }),
+            _ => Ok(memory_mb),
+        }
+    }
+
+    /// What is set aside for the app from now on, `live` being its deploy that is live: less than was, or `None` to
+    /// change nothing. Only the deploy with the say decides it, and not while a move holds the old figure on its target.
+    pub fn settled(&self, live: &RevisionId) -> Option<u64> {
+        let say = self.say.as_ref().filter(|say| say.deploy == *live && self.moving_to.is_none())?;
+        (say.memory_mb < self.aside_mb).then_some(say.memory_mb)
+    }
+
+    /// Whether a deploy made after `made_at` has the say.
+    fn is_decided_after(&self, made_at: Timestamp) -> bool {
+        self.say.as_ref().is_some_and(|say| say.made_at > made_at)
+    }
+}
+
 /// What a deploy is handed out with.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Handed {
@@ -79,23 +109,8 @@ pub fn hand(wants: &Wants, app: Option<&AppMemory>) -> Result<Handed, NotHanded>
         |app: &&AppMemory| app.placed_on == wants.server || app.moving_to.as_ref() == Some(&wants.server);
     let app = app.filter(there).ok_or(NotHanded::NotThere)?;
     let aside = app.aside_mb;
-    if app.say.as_ref().is_some_and(|say| say.made_at > wants.made_at) {
-        return Ok(Handed { memory_mb: aside, write: None });
-    }
-    // The move holds the figure the app has on its target: another one waits for the next deploy.
-    let memory_mb = if app.moving_to.is_some() {
-        aside
-    } else {
-        Need::by_figures(wants.environment, &wants.figures).memory_by_agent(app.takes_memory)
-    };
-    // An agent from before the figures holds the app to its own whatever is set aside, so that is never refused.
-    if let Some(free) = app.free_mb.filter(|_| app.takes_memory) {
-        let room_mb = aside.saturating_add(free);
-        if memory_mb > room_mb {
-            return Err(NotHanded::NoRoom { room_mb });
-        }
-    }
-    if app.say.is_none() && memory_mb == aside {
+    let memory_mb = app.figure_for(&Need::by_figures(wants.environment, &wants.figures), wants.made_at)?;
+    if app.is_decided_after(wants.made_at) || (app.say.is_none() && memory_mb == aside) {
         return Ok(Handed { memory_mb, write: None });
     }
     let say = Say { deploy: wants.deploy.clone(), made_at: wants.made_at, memory_mb };

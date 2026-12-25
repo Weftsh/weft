@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use cucumber::when;
+use cucumber::{then, when};
 use weft_domain::{Removed, RevisionStatus, TeamId};
 use weft_ports::{Clock, DeploymentStore};
 
@@ -60,4 +60,59 @@ async fn is_removed_while_it_is_built(world: &mut Weft, branch: String) {
     std::fs::write(removed, "").unwrap();
     let done = building.await.unwrap().unwrap().expect("the server had a build");
     assert_eq!((done.outcome, done.reported), (Ok(()), true));
+}
+
+/// What the server's disk holds of deployment `n` of shop, by the names of the files and folders.
+async fn held_of(world: &mut Weft, n: usize) -> (String, Vec<String>) {
+    let id = super::deployments::nth(world, n).await.to_string();
+    let data = world.agent_data.as_ref().expect("no server is connected").path();
+    let mut held = Vec::new();
+    for kept in ["builds", "keeping", "snapshots", "run"] {
+        let mut folders = vec![data.join(kept)];
+        while let Some(folder) = folders.pop() {
+            for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+                let name = entry.file_name().to_string_lossy().into_owned();
+                if name.split('.').any(|part| part == id) {
+                    held.push(format!("{kept}: {name}"));
+                } else if entry.path().is_dir() && kept != "run" {
+                    folders.push(entry.path());
+                }
+            }
+        }
+    }
+    held.sort();
+    (id, held)
+}
+
+/// Turns until nothing of it runs, which its router lets go of first; then the look the server takes by itself every ten
+/// minutes.
+#[when(regex = r"^the server has stopped deployment (\d+) and looks for builds that are gone$")]
+async fn looks_for_gone_builds(world: &mut Weft, n: usize) {
+    let deadline = Instant::now() + ANSWERED_WITHIN;
+    loop {
+        super::replicas::take_a_turn(world).await;
+        let (id, held) = held_of(world, n).await;
+        if !held.iter().any(|name| name.starts_with("run: ") && name.ends_with(".pid")) {
+            break;
+        }
+        assert!(Instant::now() < deadline, "the server still runs {id}: {held:?}");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let agent = Arc::clone(world.agent.as_ref().expect("no server is connected"));
+    tokio::task::spawn_blocking(move || agent.delete_gone_builds()).await.unwrap();
+}
+
+#[then(regex = r"^the server holds nothing of deployment (\d+)$")]
+async fn holds_nothing_of(world: &mut Weft, n: usize) {
+    let (id, held) = held_of(world, n).await;
+    let builds: Vec<_> = held.iter().filter(|name| !name.starts_with("run: ")).collect();
+    assert!(builds.is_empty(), "{id}: {builds:?}");
+}
+
+#[then(regex = r"^the server holds the build of deployment (\d+)$")]
+async fn holds_the_build_of(world: &mut Weft, n: usize) {
+    let (id, held) = held_of(world, n).await;
+    for name in [id.clone(), format!("{id}.deploy.json"), format!("{id}.env.json")] {
+        assert!(held.contains(&format!("builds: {name}")), "{name} is not there: {held:?}");
+    }
 }

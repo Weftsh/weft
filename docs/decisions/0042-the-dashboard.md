@@ -108,6 +108,28 @@ and what makes it safe and easy for an agent in a browser to drive?
   when it was written, per copy), so a page revalidated on a visit is a `304` of no body. Measured on the e2e
   stack, a first visit went from 573 KB on the wire to 157 KB: 714 ms to 336 ms to its load event on a 9 Mbps
   link with 60 ms round trips, 3.3 s to 1.2 s on 1.6 Mbps with 150 ms; a visit after that is about 1 KB.
+  **At production's distance**, before epic #398 (b5f901f0) and after it (8b758403), on 25 December 2026: two teams of 15
+  projects on 5 servers each, whose agents call in, and a database 70 ms a trip away.
+
+  | | Before | After | Aim |
+  | --- | --- | --- | --- |
+  | `projects.list` | 3.8 s | 330–370 ms | 400 ms |
+  | `servers.list` | 2.4–2.6 s | 240–400 ms | 400 ms |
+  | a project, its deployments | 2.3–2.8 s | 150–170 ms | 500 ms |
+  | `metrics.full` | 11.9 s | 10.7 s; 150–210 ms since #1047 | 500 ms |
+  | `app_key.get`, `marketplace.list` | 0.9–1.3 s | 430–720 ms (#1048) | 500 ms |
+  | `clouds.list`, `bypass.list` | 580–720 ms | 430–720 ms, half of it waiting for a connection (#1069) | 500 ms |
+  | every other call a page makes as it opens | up to 7.6 s | 70–500 ms | 500 ms |
+  | the projects opened, seen before | 3.9 s | 120 ms | |
+  | a project from the list, never seen, then seen | 3.4, 3.2 s | 490, 70 ms | 500 ms, never seen |
+  | its variables tab, never seen, then seen | 870, 770 ms | 630, 65 ms (#1069) | 500 ms, never seen |
+  | the servers after a reload, from the end of the HTML | 2.6 s | 64–73 ms (#1049) | 50 ms |
+  | the servers in a new tab, from the end of the HTML | 2.5–2.8 s | 104–117 ms (#1049) | 50 ms |
+
+  The pages are timed over 9 Mbps with 60 ms round trips, each step to its data on screen. With 50 projects and 50 servers
+  a team the two lists ask the database for as long as with 15 and 5 (150–220 ms), but wait for a connection while the
+  agents hold them all: 5.0–5.2 s with the ten connections of decision 0244, 1.1 s with 40 (#1069). To measure it again:
+  `docs/e2e/210-*`.
 - **Moving around never loads the page again.** A click on a link to one of the dashboard's pages goes to Next's
   router (`src/navigation.tsx`), and a link that changes only the query (another tab) to the browser's own
   `history.pushState`, which the router follows with nothing to fetch. Links stay plain `<a href>`, so a link
@@ -131,10 +153,7 @@ and what makes it safe and easy for an agent in a browser to drive?
   replaces a newer one's answer. The first lines of a project's logs, which only that tab reads, are cut short as the
   tab is left and given up after a minute, so a read that never ends keeps nobody who comes back from the lines. What
   a page reads is started by `src/preload.ts`; the reads that can only start later are listed, each with what it waits
-  for, in `tests/steps/page-reads.ts`, whose scenarios fail on any other. Measured on the e2e stack (`scripts/flow-timing.mjs`, each step to
-  its data on screen, 9 Mbps with 60 ms round trips): a project opened from the list 320–520 ms to 120–140 ms,
-  its variables tab 580–630 ms to 95–100 ms, back to the projects 240 ms to 48 ms; on 1.6 Mbps with 150 ms,
-  230, 180–210 and 48 ms.
+  for, in `tests/steps/page-reads.ts`, whose scenarios fail on any other. What it comes to is below, at production's distance.
 - **A page that repeats a read asks once at a time, and never shows an old answer as live.** The wait before the next
   read starts when one ends (`useOperation`'s `everyMs`), so an answer slower than the wait is shown and a slow control
   plane is not asked for more. After ten seconds without an answer the page says what is slow, and when a repeated read

@@ -30,6 +30,8 @@ struct Since {
     run: Vec<String>,
     /// Those of them that need no browser, so `weft-features` runs them.
     here: Vec<Named>,
+    /// Those of them that need one, so the dashboard's tests run them.
+    browser: Vec<Named>,
     /// The others, each with what does run it.
     elsewhere: Vec<String>,
     /// What is not run for the steps it changes.
@@ -56,17 +58,23 @@ pub(crate) fn run(root: &Path, base: &str) -> Result {
     Ok(())
 }
 
-/// The scenarios of `weft-features` that the change since `base` has to run.
-pub(crate) fn of_weft_features(root: &Path, base: &str) -> Result<Vec<Named>> {
-    Ok(since(root, base)?.here)
+/// The scenarios that the change since `base` has to run: those of `weft-features`, and those of the dashboard's tests.
+pub(crate) fn to_run(root: &Path, base: &str) -> Result<(Vec<Named>, Vec<Named>)> {
+    let since = since(root, base)?;
+    Ok((since.here, since.browser))
 }
 
-/// The scenario of `weft-features` that stands at `place`, `<file>:<line>` with or without the path to the file.
-pub(crate) fn at(root: &Path, place: &str) -> Result<Named> {
+/// The scenario that stands at `place`, `<file>:<line>` with or without the path to the file: one of the dashboard's
+/// tests where a `browser` is to run it, and else one of `weft-features`.
+pub(crate) fn at(root: &Path, place: &str, browser: bool) -> Result<Named> {
     let parsed = place.rsplit_once(':').and_then(|(file, line)| Some((file, line.parse::<usize>().ok()?)));
     let (file, line) =
         parsed.ok_or_else(|| format!("{place:?} is no `<file>:<line>` like replicas.feature:46"))?;
-    let file = format!("{FEATURES}{}", file.strip_prefix(FEATURES).unwrap_or(file));
+    let folder = if browser { "dashboard/" } else { "" };
+    let file = match file.strip_prefix(FEATURES) {
+        Some(_) => file.to_owned(),
+        None => format!("{FEATURES}{folder}{file}"),
+    };
     let text = std::fs::read_to_string(root.join(&file)).map_err(|why| format!("{file}: {why}"))?;
     let place = format!("{file}:{line}");
     let scenario = read(&text).into_iter().find(|scenario| scenario.line == line).ok_or_else(|| {
@@ -74,9 +82,14 @@ pub(crate) fn at(root: &Path, place: &str) -> Result<Named> {
             "{place}: no scenario stands there: give the line of a `Scenario:`, or of a row of `Examples`"
         )
     })?;
-    let browser = || in_a_browser(&scenario.tags).then(|| "Playwright runs it, in a browser".to_owned());
-    if let Some(how) = elsewhere(&file, &scenario.tags, &scripts(root)?).or_else(browser) {
-        return Err(format!("{place} is not run by weft-features: {how}").into());
+    let other = || match (in_a_browser(&scenario.tags), browser) {
+        (true, false) => Some("Playwright runs it, in a browser, with `--dashboard`".to_owned()),
+        (false, true) => Some("weft-features runs it, without `--dashboard`".to_owned()),
+        _ => None,
+    };
+    if let Some(how) = elsewhere(&file, &scenario.tags, &scripts(root)?).or_else(other) {
+        let runner = if browser { "the dashboard's tests" } else { "weft-features" };
+        return Err(format!("{place} is not run by {runner}: {how}").into());
     }
     Ok((place, scenario.name))
 }
@@ -120,9 +133,8 @@ impl Since {
     /// what is named here runs both.
     fn runs(&mut self, file: &str, scenario: &Scenario) {
         self.run.push(scenario.named(file));
-        if !in_a_browser(&scenario.tags) {
-            self.here.push((format!("{file}:{}", scenario.line), scenario.name.clone()));
-        }
+        let of = if in_a_browser(&scenario.tags) { &mut self.browser } else { &mut self.here };
+        of.push((format!("{file}:{}", scenario.line), scenario.name.clone()));
     }
 }
 

@@ -41,6 +41,16 @@ requests alone, so a team's pull requests get the comment with no token of the o
     When the server claims the build of "secret"
     Then the build carries a token GitHub gave for "acme/secret" alone, to read its contents
 
+  Scenario: A build gets its token from the App installed again when Weft was not told that it was uninstalled
+    Given octocat is an admin of the GitHub organisation "acme"
+    And octocat linked the App on "acme" to their team
+    And the App is uninstalled from "acme" on GitHub and Weft is not told
+    And the App is installed on the GitHub account "acme" with the repositories "acme/shop" and "acme/secret"
+    And octocat linked the App on "acme" to their team
+    And octocat's team has a project "secret" from "acme/secret" and a connected server
+    When the server claims the build of "secret"
+    Then the build carries a token GitHub gave for "acme/secret" alone, to read its contents
+
   Scenario: Another team's project from the same repository gets no token
     Given octocat is an admin of the GitHub organisation "acme"
     And octocat linked the App on "acme" to their team

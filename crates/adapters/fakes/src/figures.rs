@@ -3,8 +3,12 @@
 
 use std::collections::BTreeMap;
 use std::sync::Mutex;
+use std::sync::atomic::Ordering;
 
-use weft_domain::{AppMemory, AppSay, Handed, NotHanded, ProjectId, Wants, hand};
+use weft_domain::{
+    AppMemory, AppSay, EnvTarget, Handed, Move, MoveId, NotHanded, Placement, ProjectId, RevisionId,
+    ServerId, Wants, hand,
+};
 use weft_ports::{FigureStore, ServerStoreError};
 
 use crate::lock;
@@ -13,6 +17,38 @@ use crate::servers::MemoryServers;
 
 /// By project and environment, as the placements are.
 pub(crate) type Says = Mutex<BTreeMap<(ProjectId, &'static str), AppSay>>;
+
+/// Where a move of `app` holds room.
+fn moving_to(moves: &BTreeMap<MoveId, Move>, app: &Placement) -> Option<ServerId> {
+    moves.values().find(|m| m.phase.holds_room() && m.of(app)).map(|m| m.to.clone())
+}
+
+impl MemoryServers {
+    /// Makes every later `settle_memory` fail (`true`), or work again (`false`).
+    pub fn fail_settling(&self, failing: bool) {
+        self.19.store(failing, Ordering::SeqCst);
+    }
+
+    /// What the deploy `live` changes of what is set aside for the app of `key`, and does so if told to.
+    fn settled(&self, key: &(ProjectId, &'static str), live: &RevisionId, change: bool) -> bool {
+        let mut placements = lock(&self.2);
+        let (moves, says) = (lock(&self.3), lock(&self.18));
+        let Some(placed) = placements.get_mut(key) else { return false };
+        let app = AppMemory {
+            placed_on: placed.server.clone(),
+            aside_mb: placed.memory_mb,
+            moving_to: moving_to(&moves, placed),
+            say: says.get(key).map(|app| app.say.clone()),
+            takes_memory: false,
+            free_mb: None,
+        };
+        let settled = app.settled(live);
+        if let Some(less_mb) = settled.filter(|_| change) {
+            placed.memory_mb = less_mb;
+        }
+        settled.is_some()
+    }
+}
 
 impl FigureStore for MemoryServers {
     async fn hand_memory(&self, wants: &Wants) -> Result<Result<u64, NotHanded>, ServerStoreError> {
@@ -25,7 +61,7 @@ impl FigureStore for MemoryServers {
         let app = placements.get(&key).map(|placed| AppMemory {
             placed_on: placed.server.clone(),
             aside_mb: placed.memory_mb,
-            moving_to: moves.values().find(|m| m.phase.holds_room() && m.of(placed)).map(|m| m.to.clone()),
+            moving_to: moving_to(&moves, placed),
             say: says.get(&key).map(|app| app.say.clone()),
             takes_memory: asks.is_some_and(|server| server.takes_memory),
             free_mb: asks.and_then(|server| server.memory_mb).map(|all| all.saturating_sub(promised)),
@@ -40,6 +76,24 @@ impl FigureStore for MemoryServers {
             says.insert(key, AppSay { project, environment, say });
         }
         Ok(Ok(memory_mb))
+    }
+
+    async fn settle_memory(
+        &self,
+        project: &ProjectId,
+        environment: EnvTarget,
+        live: &RevisionId,
+    ) -> Result<bool, ServerStoreError> {
+        if self.19.load(Ordering::SeqCst) {
+            return Err(ServerStoreError::Unavailable("no figure can be settled".to_owned()));
+        }
+        Ok(self.settled(&(project.clone(), environment.as_str()), live, true))
+    }
+
+    async fn figures_owed(&self) -> Result<Vec<AppSay>, ServerStoreError> {
+        let says: Vec<_> = lock(&self.18).iter().map(|(key, app)| (key.clone(), app.clone())).collect();
+        let owed = says.into_iter().filter(|(key, app)| self.settled(key, &app.say.deploy, false));
+        Ok(owed.map(|(_, app)| app).collect())
     }
 
     async fn says_of(&self, projects: &[ProjectId]) -> Result<Vec<AppSay>, ServerStoreError> {

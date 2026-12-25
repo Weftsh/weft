@@ -19,11 +19,12 @@ pub(super) fn edge_on(servers: &MemoryServers) -> weft_domain::EdgeRecord {
         since: NOW,
         ending: None,
         names_left: None,
+        read_at: None,
     };
     let EdgeWritten::Done(started) = block_on(servers.start_edge(&record)).unwrap() else {
         panic!("not started")
     };
-    started
+    *started
 }
 
 #[test]

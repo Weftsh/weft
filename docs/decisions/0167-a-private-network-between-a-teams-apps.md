@@ -145,7 +145,7 @@ the server its route names, and the new server's router holds it until the app h
 server the app moves to goes to where the app still runs until the switch. A held call waits as long as a visitor's
 request with the same headers (30 seconds; 2 for one that takes `text/html`), then gets a 503 in words, never a page; and
 one that no network lets in is refused at once, or as soon as its network ends. It still crosses once: a router that lets
-go of an app, or has, refuses a call another router brought (`specs/tla/CallMoves.tla`,
+go of an app, or has, sends no call on that another router brought (below; `specs/tla/CallMoves.tla`,
 `bins/router/src/calls_moves_tests.rs`). (Changed 25 December 2026: each of those was a 503, for the ten seconds a move's
 switch takes and, on the server the app moved to, for as long as its build took to get there.)
 
@@ -157,20 +157,22 @@ now each call opens a connection of its own.
 A call to an app the sending router's table lists on more than one server (`server` and `also_on`), as while it spreads or
 moves, is kept until the other router takes it (`kept_body`): its head goes with `Expect: 100-continue`, and its body once
 that router begins to read it, which costs one trip between the servers. Answered before that, the sending router has the
-whole call still; it drops it until #1006 sends it again. The receiving router takes the `Expect` off. While the body waits,
+whole call still, to send again (below). The receiving router takes the `Expect` off. While the body waits,
 the router watches the calling app's connection for its end, which hyper does not see with a body unread; an app that sent
 more than the server's socket holds is seen to go only once the other router answers or reads.
 
-How a call crosses while the app it calls moves (decision 0071), from A, the server it leaves, to B, is settled here and
-**holds once #1006 is in**. Until then A refuses a call from another server's router (503) from when it lets go of the app
-on, and that router sends it nowhere else. The way (`specs/tla/CallsAcross.tla`):
+How a call crosses while the app it calls moves (decision 0071), from A, the server it leaves, to B
+(`specs/tla/CallsAcross.tla`, `bins/router/src/calls_across_tests.rs`; until 25 December 2026 A refused it, 503, from when
+it let go of the app on, and still does where A or the router that sent it is of a release before):
 
 1. While A lets go of the app, it holds a call that crossed to it, as it holds a visitor's request.
-2. Once A forwards the app, it does not pass the call on. It answers that the app moved, and names B, having neither read
-   the call's body nor sent the call to the app.
+2. Once A forwards the app, it does not pass the call on. It answers 503 with B's id in `x-weft-hop-moved`, having neither
+   read the call's body nor sent the call to the app. Only a router says so: the header is taken off an app's own answer
+   by the router of its server, and off every answer before the app that called gets it.
 3. The router that sent the call sends it again itself, to B, once, and only when its own table names B for that app
    (`server` or `also_on`, which name both ends of a move from its booking on). Told a second time that the app moved, or
-   of a server its table does not name, it refuses the call.
+   of a server its table does not name, it refuses the call. One with a body, sent when its table named one server alone,
+   is refused too: its body went with it, unasked for.
 4. B takes the call from the router of the server the caller runs on, as ever, and holds it until the app has arrived.
 5. When the caller runs on B itself, the answer names the router's own server, which holds the call until the app is there.
 

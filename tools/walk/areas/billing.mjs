@@ -5,14 +5,14 @@
 // Covers: crates/application/src/{stripe_endpoint,free_gate} crates/contracts/src/{catalog_billing,catalog_referrals}
 // Covers: crates/domain/src/{discount,referral,allowance}
 // Covers: crates/adapters/*/src/{billing,referrals,stripe_events,allowances} crates/adapters/stripe
-// Covers: bins/control-plane/src/{billing,stripe_endpoint,stripe_events,stripe_settings,plan_moved}
+// Covers: bins/control-plane/src/{billing,referral_pass,stripe_endpoint,stripe_events,stripe_settings,plan_moved}
 // Covers: bins/control-plane/src/http/{billing,referrals} bins/cli/src/{billing,referrals}
 // Covers: web/dashboard/src/{plan,referrals,account-size} web/sdk/src/{billing-types,referral-types}
 // Covers: tools/e2e/{stripe,stripe-invoices.mjs}
 import crypto from "node:crypto";
 import { PROMOS } from "../../e2e/stripe-invoices.mjs";
 import { api, area, ask, check, done, equal, includes, quietly, repo, step, TREE, until, write } from "../lib.mjs";
-import { beside, ownControl } from "../own-control.mjs";
+import { beside, database, ownControl } from "../own-control.mjs";
 import { installKey, Person, Server } from "../team.mjs";
 
 area("billing", "The hosted plan, however much is asked at once");
@@ -20,9 +20,10 @@ const [STRIPE, secret] = ["http://127.0.0.1:4792", `whsec_${crypto.randomBytes(1
 const { at: AT, token, start, op } = ownControl(4791);
 beside("stripe-billing", "node", [`${TREE}/tools/e2e/stripe.mjs`, "4792", `${AT}/v1/webhooks/stripe`], { STRIPE_WEBHOOK_SECRET: secret });
 await until("Stripe's stand-in", async () => (await ask(`${STRIPE}/`)).status > 0, { timeout: 10_000, every: 100 });
-const stop = await start("billing", {
+const BILLS = {
   WEFT_OPEN_SIGN_UP: "1", WEFT_STRIPE_SECRET_KEY: "sk_test_stand_in", WEFT_STRIPE_WEBHOOK_SECRET: secret, WEFT_STRIPE_PRICE: "price_weft_plan", WEFT_STRIPE_API: STRIPE,
-});
+};
+let stop = await start("billing", BILLS);
 const APPS = ["bl-one", "bl-two", "bl-three"];
 const CARD = "Add a card to keep deploying";
 const deployments = async (app) => { const got = (await quietly(() => op(["--json", "deployments", "list", app], { code: 0 }))).json(); return got.deployments ?? got; };
@@ -138,6 +139,7 @@ const friendPays = async (login, code, promo, wanted) => {
   const at = (await quietly(() => call(friend, "POST", "/v1/billing/checkout", promo ? { promo_code: promo } : {}))).json().url;
   equal(await pay(at), 303, `${login} paying`);
   await until(`what ${login} is worth`, async () => { const { signed_up, converted, earned_cents } = await earned(); return JSON.stringify([signed_up, converted, earned_cents]) === JSON.stringify(wanted); }, { timeout: 20_000 });
+  return friend;
 };
 await step("a referral earns what the friend paid: nothing for a plan that is free, and five dollars for one of five", async () => {
   ref = await signs("bl-ref");
@@ -160,4 +162,26 @@ await step("a credit Stripe has under a key it forgot, and Weft did not mark, is
 });
 for (const agent of agents) await agent.stop();
 await stop();
+await step("a friend pays and Stripe's word of the invoice never comes: started again, the control plane asks, and the credit is there", async () => {
+  // It begins at the oldest as it starts, and then rests a day: what it is to find has to outlive it.
+  const kept = await database("weft_walk_billing");
+  const invoices = async (sent) => equal((await quietly(() => ask(`${STRIPE}/_stand-in/events`, { method: "POST", body: JSON.stringify({ type: "invoice.paid", sent }) }))).status, 200, "Stripe told what to send");
+  try {
+    stop = await start("billing-kept", { ...BILLS, WEFT_DATABASE_URL: kept.url });
+    ref = await signs("bl-asker");
+    await invoices(false);
+    const friend = await friendPays("bl-unheard", (await earned()).code, undefined, [1, 0, 0]);
+    // Stopped before it has seen to the payment's other events, it knows no customer to ask about, and asks a day later.
+    await until("the friend's plan to be on", async () => (await call(friend, "GET", "/v1/billing")).json().standing === "active", { timeout: 20_000 });
+    await stop();
+    stop = await start("billing-again", { ...BILLS, WEFT_DATABASE_URL: kept.url });
+    const credited = async () => { const { converted, earned_cents } = await earned(); return converted === 1 && earned_cents === 500; };
+    await until("the credit nobody told of", credited, { timeout: 60_000 });
+    write("one friend paid $5.00, no word of it came, and the credit was there within a minute");
+  } finally {
+    await stop();
+    await invoices(true);
+    await kept.gone();
+  }
+}, { timeout: 150_000 });
 done();

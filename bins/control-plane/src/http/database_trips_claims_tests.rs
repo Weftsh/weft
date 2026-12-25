@@ -1,13 +1,24 @@
 //! What a server's claim costs, now that a build is handed out with what is set aside for its app (decision 0257):
 //! three reads for a build handed out, and none for a claim with nothing to do, which comes every few seconds. And what
-//! asking whether the server sends Weft's own lines costs: one read, where the control plane sends its own, or none.
+//! asking whether the server sends Weft's own lines costs: one read, where the control plane sends its own, or none. And
+//! what the plan costs where the control plane bills: one read of the team's, however many of its deploys wait. And what
+//! the builds a server lacks cost: as much for fifty as for one, and a transaction only for each not queued yet.
+
+use std::sync::Arc;
 
 use axum::Router;
-use axum::http::{Method, header};
+use axum::http::{Method, StatusCode, header};
 use serde_json::{Value, json};
-use weft_domain::{ServerId, TeamId};
-use weft_ports::ServerStore as _;
+use weft_adapter_fakes::{FakeStripe, PLAN_PRICE};
+use weft_domain::{
+    AgentReport, EnvTarget, Placement, PlanStanding, RevisionStatus, ServerId, TeamBilling, TeamId, Timestamp,
+};
+use weft_ports::{
+    BillingStore as _, DeploymentStore as _, JobQueue as _, ProjectStore as _, ServerStore as _,
+};
+use weft_testkit::{deployment_store::revision, project_store::project};
 
+use super::super::billing::tests::SECRET;
 use super::super::session_tests::send;
 use super::super::tests::{AGENT_TOKEN, TOKEN};
 use super::MOST_CALLS;
@@ -15,6 +26,10 @@ use super::relay::{Counted, Relay, Trip, new_database, run};
 use super::teams::plane;
 use crate::http::router;
 use crate::server_lines::ServerLines;
+use crate::state::{AppState, Postgres};
+
+#[path = "database_trips_moves_tests.rs"]
+mod moves;
 
 async fn ask(app: &Router, path: &str, body: Value) -> Value {
     let token = if path.starts_with("/v1/agent/") { AGENT_TOKEN } else { TOKEN };
@@ -85,6 +100,45 @@ async fn a_claim_asks_once_whether_its_server_sends_lines_and_only_where_the_con
     assert_eq!(made, [0, 0, 1, 1]);
 }
 
+/// How many of `made` read a team's billing, a project by its id, and a team's projects.
+fn of_the_plan(made: &Counted) -> [usize; 3] {
+    [" FROM billing WHERE team ", " FROM projects WHERE id ", " FROM projects WHERE team "].map(|read| {
+        made.trips.iter().filter(|trip| matches!(trip, Trip::Ran(words) if words.contains(read))).count()
+    })
+}
+
+#[tokio::test]
+async fn a_claim_reads_its_teams_plan_once_however_many_deploys_wait_and_not_at_all_while_none_does() {
+    let relay = Relay::to(&new_database("claim_plan").await).await;
+    let state = plane(&relay.url).await.with_stripe(Arc::new(FakeStripe::default()), SECRET, PLAN_PRICE);
+    let billing = state.billing.clone();
+    let app = router(state);
+    // Too small for any app, so that every deploy waits on.
+    let claim = async || {
+        relay.take();
+        assert_eq!(ask(&app, "/v1/agent/claim", json!({"server": "srv_1", "memory_mb": 1})).await, json!({}));
+        of_the_plan(&relay.take())
+    };
+    ask(&app, "/v1/projects", json!({"name": "shop", "repo": "acme/shop"})).await;
+    // The claim itself reads the team's projects once.
+    assert_eq!(claim().await, [0, 0, 1], "nothing waits");
+    let mut waiting = 0;
+    for many in [1, 20] {
+        while waiting < many {
+            let branch = json!({"branch": format!("feature/{waiting}")});
+            ask(&app, "/v1/projects/shop/deployments", branch).await;
+            waiting += 1;
+        }
+        for (standing, made) in [(PlanStanding::Active, [1, 0, 1]), (PlanStanding::None, [1, 0, 2])] {
+            let team = TeamBilling { standing, ..TeamBilling::new(TeamId::first()) };
+            let lock = billing.lock_billing(&team.team).await.unwrap();
+            billing.save_billing(&lock, &team).await.unwrap();
+            billing.unlock_billing(lock).await;
+            assert_eq!(claim().await, made, "{many} wait, and the plan is {}", standing.as_str());
+        }
+    }
+}
+
 /// The switch alone cannot be read here: its column is gone from under the control plane.
 #[tokio::test]
 async fn a_job_is_handed_out_though_the_switch_cannot_be_read() {
@@ -105,4 +159,158 @@ async fn a_job_is_handed_out_though_the_switch_cannot_be_read() {
     ask(&app, "/v1/projects/shop/deployments", json!({})).await;
     let given = ask(&app, "/v1/agent/claim", hello).await;
     assert_eq!((given["job"].is_object(), given.get("lines_from")), (true, None), "{given}");
+}
+
+/// Fifty apps of the first team, each live on the server `on`: the names by which a server says it lacks their builds.
+async fn fifty_apps_on(state: &AppState<Postgres>, on: &str) -> Vec<Value> {
+    let (team, server, now) = (TeamId::first(), ServerId::parse(on).unwrap(), Timestamp::from_millis(1));
+    let report = AgentReport::new("0.3.0", Some(65_536));
+    assert!(state.servers.seen(&server, &team, &report, now).await.unwrap());
+    let mut names = Vec::new();
+    for i in 0..50 {
+        let (its, id) =
+            (project(&format!("prj_{i}"), team.as_str(), &format!("app-{i}")), format!("rev_{i}"));
+        let placement = Placement {
+            project: its.id.clone(),
+            environment: EnvTarget::Production,
+            server: server.clone(),
+            memory_mb: 512,
+            placed_at: now,
+        };
+        names.push(json!({"project": its.id.as_str(), "revision": id}));
+        let live = revision(&id, its.id.as_str(), RevisionStatus::Ready, 1);
+        state.projects.create(its).await.unwrap();
+        state.deployments.add_revision(live).await.unwrap();
+        assert!(state.servers.place(placement).await.unwrap().is_some());
+    }
+    names
+}
+
+#[tokio::test]
+async fn a_claim_finds_which_builds_a_server_may_build_again_in_as_many_statements_for_fifty_as_for_one() {
+    let database = new_database("claim_missing").await;
+    let relay = Relay::to(&database).await;
+    let state = plane(&relay.url).await;
+    let names = fifty_apps_on(&state, "srv_2").await;
+    let app = router(state);
+    let claim = async |missing: &[Value]| {
+        for _ in 0..MOST_CALLS {
+            relay.take();
+            let hello = json!({"server": "srv_1", "folder": "folder_1", "missing": missing});
+            assert_eq!(ask(&app, "/v1/agent/claim", hello).await, json!({}), "they run on srv_2");
+            let made = relay.take();
+            if !made.prepares() {
+                return made;
+            }
+        }
+        panic!("still prepares a statement after {MOST_CALLS} times");
+    };
+    let (none, one, fifty) = (claim(&[]).await, claim(&names[..1]).await, claim(&names).await);
+    assert_eq!(placing(&none, ""), [""; 0], "{none:?}");
+    assert_eq!(placing(&one, ""), ["spreads", "placements", "moves"], "{one:?}");
+    assert_eq!(fifty.trips, one.trips);
+    // A production placed nowhere is placed first, on srv_2, as srv_1 has no room: that one alone reads more.
+    let mut placed_first = Vec::new();
+    for missing in [&names[..1], &names] {
+        run(&database, "DELETE FROM placements WHERE project = 'prj_0'").await;
+        relay.take();
+        let hello = json!({"server": "srv_1", "memory_mb": 1, "folder": "folder_1", "missing": missing});
+        assert_eq!(ask(&app, "/v1/agent/claim", hello).await, json!({}));
+        placed_first.push(placing(&relay.take(), ""));
+    }
+    assert!(placed_first[0].len() > 3, "{placed_first:?}");
+    assert_eq!(placed_first[1], placed_first[0]);
+}
+
+/// How many of `made` begin a transaction.
+fn transactions(made: &Counted) -> usize {
+    made.trips.iter().filter(|trip| matches!(trip, Trip::Ran(words) if words.starts_with("BEGIN"))).count()
+}
+
+/// Each claim here hands one build out, which takes a transaction of its own whatever the server lacks.
+#[tokio::test]
+async fn a_claim_that_names_builds_queued_already_makes_as_many_statements_for_fifty_as_for_one() {
+    let relay = Relay::to(&new_database("claim_queued").await).await;
+    let state = plane(&relay.url).await;
+    let names = fifty_apps_on(&state, "srv_1").await;
+    let app = router(state.clone());
+    let once = async |missing: &[Value]| {
+        relay.take();
+        let hello = json!({"server": "srv_1", "folder": "folder_1", "missing": missing});
+        let given = ask(&app, "/v1/agent/claim", hello).await;
+        assert!(given["job"].is_object(), "{given}");
+        relay.take()
+    };
+    let claim = async |missing: &[Value]| {
+        for _ in 0..MOST_CALLS {
+            let made = once(missing).await;
+            if !made.prepares() {
+                return made;
+            }
+        }
+        panic!("still prepares a statement after {MOST_CALLS} times");
+    };
+    let queued = async || {
+        let ours = state.projects().list(&TeamId::first()).await.unwrap();
+        let ours: Vec<_> = ours.into_iter().map(|project| project.id).collect();
+        let now = state.clock.now();
+        state.jobs.waiting(&ours, now).await.unwrap().len()
+            + state.jobs.leased(&ours, now).await.unwrap().len()
+    };
+    let all_but_the_last = claim(&names[..49]).await;
+    assert_eq!(queued().await, 49);
+    let last = once(&names).await;
+    assert_eq!(queued().await, 50);
+    let (none, one, fifty) = (claim(&[]).await, claim(&names[..1]).await, claim(&names).await);
+    assert_eq!(queued().await, 50);
+    assert_eq!(fifty.trips, one.trips);
+    let own = transactions(&none);
+    assert_eq!([&all_but_the_last, &one, &fifty].map(transactions), [own; 3], "{one:?}");
+    assert_eq!(transactions(&last), own + 1, "the last alone is put in the queue: {last:?}");
+}
+
+/// The queue can be read here, and what holds a build to one at a time cannot: its column is gone from under the
+/// control plane.
+#[tokio::test]
+async fn a_claim_that_cannot_ask_which_builds_are_queued_is_refused_as_when_the_queue_is_away() {
+    let database = new_database("claim_unread_queue").await;
+    let state = plane(&database).await;
+    let names = fifty_apps_on(&state, "srv_1").await;
+    let app = router(state);
+    let bearer = format!("Bearer {AGENT_TOKEN}");
+    let headers = [(header::AUTHORIZATION, bearer.as_str())];
+    run(&database, "ALTER TABLE jobs RENAME COLUMN pending_key TO gone").await;
+    let hello = json!({"server": "srv_1", "folder": "folder_1"});
+    assert_eq!(ask(&app, "/v1/agent/claim", hello.clone()).await, json!({}));
+    let mut lacking = hello;
+    lacking["missing"] = json!(names);
+    let sent = send(&app, Method::POST, "/v1/agent/claim", &headers, Some(lacking)).await;
+    assert_eq!(sent.status, StatusCode::SERVICE_UNAVAILABLE, "{}", String::from_utf8_lossy(&sent.body));
+}
+
+/// `specs/tla/Rebuild.tla`: a build is queued once for a folder, however many ask at once (`RebuildMC.must-fail-twice.cfg`
+/// is a queue that does not hold that), and `specs/tla/Placement.tla`: for the server its app is placed on alone.
+#[tokio::test]
+async fn two_claims_at_once_that_name_the_same_fifty_builds_queue_each_once() {
+    let state = plane(&new_database("claim_twice").await).await;
+    let names = fifty_apps_on(&state, "srv_1").await;
+    let app = router(state.clone());
+    let claim = |server: &str| {
+        let hello = json!({"server": server, "memory_mb": 65536, "folder": "folder_1", "missing": names});
+        ask(&app, "/v1/agent/claim", hello)
+    };
+    assert_eq!(claim("srv_2").await, json!({}), "none is placed on it");
+    tokio::join!(claim("srv_1"), claim("srv_1"));
+
+    let ours = state.projects().list(&TeamId::first()).await.unwrap();
+    let ours: Vec<_> = ours.into_iter().map(|project| project.id).collect();
+    let (now, on) = (state.clock.now(), ServerId::parse("srv_1").unwrap());
+    let mut queued = state.jobs.waiting(&ours, now).await.unwrap();
+    queued.extend(state.jobs.leased(&ours, now).await.unwrap());
+    assert!(queued.iter().all(|job| job.kind.only_for() == Some(&on)), "{queued:?}");
+    let mut builds: Vec<&str> = queued.iter().map(|job| job.kind.revision().as_str()).collect();
+    builds.sort_unstable();
+    let mut each_once: Vec<&str> = names.iter().map(|name| name["revision"].as_str().unwrap()).collect();
+    each_once.sort_unstable();
+    assert_eq!(builds, each_once);
 }
