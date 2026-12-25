@@ -80,6 +80,20 @@ const CLOCK_TOO_LATE = {
     'Timers the page began before this do not follow the clock, and what they do is never seen. Install it before the page is opened, with the step "the page\'s timers run as the scenario says".',
 };
 
+// The Edit form of a variable ticked its boxes from an answer kept from an earlier visit, and Save, which writes the whole
+// variable, took production's value away again after somebody had set it (decision 0263). Two forms were found so after
+// the others had each been put inside a wrapper that knew: a form now names the read it starts from in its own file.
+// State counts as a form's where the file calls the API with something.
+const STARTS_FROM = [
+  " JSXAttribute[name.name=/^default(Value|Checked)$/] > JSXExpressionContainer > :not(Literal):not(Identifier[name=/^[A-Z_]+$/])",
+  ":has(CallExpression[callee.name='call']) CallExpression[callee.name='useState'] > MemberExpression",
+  ":has(CallExpression[callee.name='call']) CallExpression[callee.name='useState'] CallExpression[arguments.length>0]",
+].map((filled) => ({
+  selector: `Program:not(:has(ImportSpecifier[imported.name='startsFrom']))${filled}`,
+  message:
+    'A form filled from an answer kept from an earlier visit writes back, as it is saved, what somebody changed since. Name the read it starts from: `export const Limit = startsFrom("firewall.show", LimitForm)`, from ./current.tsx.',
+}));
+
 export default defineConfig(
   {
     ignores: [
@@ -140,6 +154,7 @@ export default defineConfig(
         ...LEAVES_ROOM,
         ...NAMED_BY_ITS_WORDS,
         ...READS_ON_ITS_OWN,
+        ...STARTS_FROM,
       ],
     },
   },

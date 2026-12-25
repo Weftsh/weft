@@ -19,7 +19,7 @@ use super::places::Places;
 use crate::world::Weft;
 
 /// How long a scenario waits for servers to do their part, as they take turns on their own.
-pub(super) const WITHIN: Duration = Duration::from_secs(30);
+pub(super) const WITHIN: Duration = super::https::ANSWERED_WITHIN;
 
 /// The real servers of a scenario, and the servers shop's processes were seen on, sampled until it ends.
 #[derive(Debug, Default)]

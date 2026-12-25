@@ -28,6 +28,8 @@ mod browser;
 #[cfg(test)]
 mod failed;
 #[cfg(test)]
+mod left;
+#[cfg(test)]
 mod only;
 #[cfg(test)]
 mod part;
@@ -73,6 +75,7 @@ mod run {
         let share = Share::new(only.clone(), part);
         let asked = share.clone();
         let failed = Failed::default();
+        let folders = crate::left::AgentFolders::cleared(&std::env::temp_dir());
         // Scenarios run side by side, and one of them reads what the control plane logs.
         weft_testkit::heard_on_every_thread();
         let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build().unwrap();
@@ -115,13 +118,7 @@ mod run {
             late.is_empty(),
             "the agents of these servers had not stopped 120 s after their scenarios ended: {late:?}"
         );
-        let mark = format!("weft-features-agent-{}-", std::process::id());
-        let left: Vec<String> = std::fs::read_dir(std::env::temp_dir())
-            .unwrap()
-            .filter_map(Result::ok)
-            .map(|entry| entry.file_name().to_string_lossy().into_owned())
-            .filter(|name| name.starts_with(&mark))
-            .collect();
+        let left = folders.left();
         assert!(
             left.is_empty(),
             "the folders of servers whose scenarios had ended were still there: {left:?}"

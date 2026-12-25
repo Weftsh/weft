@@ -120,7 +120,7 @@ fn left_over_mb(waiting: Waiting<'_>, placements: &[Placement], mut room: Vec<Se
         let app = (placed.project.clone(), placed.environment);
         // What a failover pass left may have a server by now, where its memory is set aside already.
         let stays = server_of(&app).is_none_or(|server| server == &placed.server);
-        let need = Need { memory_mb: placed.memory_mb, ..Need::for_environment(app.1) };
+        let need = Need::set_aside(app.1, placed.memory_mb);
         stays.then_some((app, need))
     });
     let new = waiting.jobs.iter().map(app_of).filter(|app| server_of(app).is_none());

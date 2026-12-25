@@ -188,6 +188,16 @@ test("rule 10: the word of an operation that is not kept counts, and its answer 
   assert.ok(!one.entries.get(ENTRY)!.includes("hidden"));
 });
 
+test("rule 10: the word of a refusal counts, and the refusal is not kept as the answer", async () => {
+  const one = browser();
+  await keepAnswer(projects("acme", 5), one.tab());
+  await keepAnswer(projects("acme", 6, { data: undefined }), one.tab());
+  assert.deepEqual(drawn(one.tab()), found("acme", 5), "the same team's: the last answer stays");
+  await keepAnswer(projects("other", 7, { data: undefined }), one.tab());
+  assert.ok(!one.entries.get(ENTRY)!.includes("acme"));
+  assert.equal(drawn(one.tab()), undefined);
+});
+
 test("rule 10: of two teams named in one moment neither is kept", async () => {
   const one = browser();
   await keepAnswer(projects("acme", 5), one.tab());

@@ -23,8 +23,9 @@ Every production sets 512 MB aside and every preview 256. How may a person say a
 6. **An app whose larger figure does not fit moves** to a server with room whose agent takes figures, as a drain moves it, and
    is deployed there. A server that cancelled the move is not tried again for that deploy, or it would go on without end.
    With none left the deploy waits and says why.
-7. **An agent from before this holds apps to 512 or 256 MB**, so that is set aside there, and the app says so. Others are chosen
-   first, and the autoscaler never gives an app less than it has.
+7. **An agent from before this holds apps to 512 or 256 MB**, so that is set aside there, and the app says so. For a
+   new app with another figure, a server that holds a job comes last (decision 0247), and among the others those that take
+   figures come first. The autoscaler never gives an app less than it has.
 8. **"Room for N more apps" counts apps of 512 and 256 MB**, and says so: an app that sets nothing gets that.
 9. **A failed server's app runs with less rather than not at all**, with 512 or 256 MB, and the activity log says so.
 

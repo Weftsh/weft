@@ -9,6 +9,7 @@ use cucumber::when;
 use weft_domain::{Removed, RevisionStatus, TeamId};
 use weft_ports::{Clock, DeploymentStore};
 
+use super::https::ANSWERED_WITHIN;
 use crate::world::Weft;
 
 #[when(regex = r"^the preview of (\S+) is removed$")]
@@ -46,7 +47,7 @@ async fn is_removed_while_it_is_built(world: &mut Weft, branch: String) {
     let project = state.projects().get(&TeamId::first(), "shop").await.unwrap().id;
     let (began, removed) = build_that_waits(world);
     let building = tokio::task::spawn_blocking(move || agent.run_once());
-    let deadline = Instant::now() + Duration::from_secs(30);
+    let deadline = Instant::now() + ANSWERED_WITHIN;
     while !began.exists() {
         assert!(!building.is_finished(), "the server's turn ended, and no build waited for this step");
         assert!(Instant::now() < deadline, "the server began no build");

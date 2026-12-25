@@ -8,6 +8,8 @@ use weft_adapter_nameserver::{Answered, Authority, NameServer, ask};
 use weft_control_plane::loops::Loops;
 
 use super::builds::a_server_is_connected;
+use super::comes_to::comes_to;
+use super::https::ANSWERED_WITHIN;
 use crate::world::Weft;
 
 /// The control plane's name server and its names loop, both stopped with the scenario.
@@ -55,28 +57,21 @@ async fn a_server_at_is_connected(world: &mut Weft, address: String) {
     a_server_is_connected(world).await;
 }
 
-/// What the control plane's name server says of `name`, once it says `expected` or two seconds have passed:
-/// names are published by a loop that hears of each change, not by the request that made it.
-async fn answer(world: &Weft, name: &str, expected: &Answered) -> Answered {
+/// Waits until the control plane's name server says `expected` of `name`: names are published by a loop that hears of
+/// each change, not by the request that made it.
+async fn comes_to_say(world: &Weft, name: &str, expected: &Answered) {
     let name = super::hosts::scoped_host(world, name).await;
     let at = world.dns.as_ref().expect("the control plane answers no DNS").address;
-    let mut answered = ask(at, &name).await.unwrap();
-    // ast-grep-ignore: test-wait-counted-in-looks -- limited by looks, not by a time: #924.
-    for _ in 0..100 {
-        if &answered == expected {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(20)).await;
-        answered = ask(at, &name).await.unwrap();
-    }
-    answered
+    let said = async || ask(at, &name).await.unwrap();
+    let place = format!("Weft's DNS, which should say {expected:?} of {name},");
+    comes_to(ANSWERED_WITHIN, &place, said, |said| said == expected).await;
 }
 
 #[given(expr = "{string} resolves to {word}")]
 #[then(expr = "{string} resolves to {word}")]
 async fn resolves_to(world: &mut Weft, name: String, address: String) {
     let expected = Answered::Addresses(vec![address.parse::<IpAddr>().unwrap()]);
-    assert_eq!(answer(world, &name, &expected).await, expected, "{name}");
+    comes_to_say(world, &name, &expected).await;
 }
 
 /// A name that is not there could merely not be there yet: one pass of the names loop is run first, so what
@@ -93,5 +88,5 @@ async fn does_not_exist(world: &mut Weft, name: String) {
 
 #[then(expr = "a question about {string} is refused")]
 async fn is_refused(world: &mut Weft, name: String) {
-    assert_eq!(answer(world, &name, &Answered::Refused).await, Answered::Refused, "{name}");
+    comes_to_say(world, &name, &Answered::Refused).await;
 }

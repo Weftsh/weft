@@ -6,11 +6,9 @@ use std::time::{Duration, Instant};
 use cucumber::{given, then, when};
 use weft_domain::RepoRef;
 
+use super::https::ANSWERED_WITHIN;
 use super::push::deliver_event;
 use crate::world::{WEBHOOK_SECRET, Weft};
-
-/// How long a comment, made on the side, may take to appear.
-const PATIENCE: Duration = Duration::from_secs(10);
 
 #[given(regex = r#"^pull request #(\d+) from "([^"]+)" is open on (\S+)$"#)]
 fn a_pull_request_is_open(world: &mut Weft, number: u64, branch: String, repo: String) {
@@ -44,7 +42,7 @@ pub(super) async fn comments_once(
     loop {
         let comments: Vec<String> =
             pulls.comments(number).into_iter().filter(|c| c.contains("<!-- weft:preview")).collect();
-        if done(&comments) || since.elapsed() > PATIENCE {
+        if done(&comments) || since.elapsed() > ANSWERED_WITHIN {
             return comments;
         }
         tokio::time::sleep(Duration::from_millis(20)).await;

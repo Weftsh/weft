@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { arrived, looked, type Question, type Tab } from "./whose.ts";
+import { arrived, drew, looked, type Question, type Tab } from "./whose.ts";
 
 /** A tab told of team `a` by its fifth question. */
 const TAB: Tab = { mark: "m1", began: 0, told: { team: "a", at: 5 } };
@@ -81,4 +81,13 @@ test("an answer that names no team is shown, unless the tab began afresh since i
   const { tab } = arrived(TAB, who(6), from("b"), "m1");
   assert.deepEqual(arrived(tab, question(7), from(), "m1"), { tab, takes: false }, "asked before the word came");
   assert.ok(arrived(tab, question(8, { began: 1 }), from(), "m1").takes);
+});
+
+test("rule 8: the first answer takes down what was drawn of another team before it, and a 401 all of it", () => {
+  const drawn = drew(UNTOLD, "a");
+  assert.equal(arrived(drawn, question(1), from("a"), "m1").tab.began, 0, "the same team is no news");
+  assert.equal(arrived(drawn, question(1), from("b"), "m1").tab.began, 1);
+  assert.equal(arrived(drawn, who(1), from(undefined, 403), "m1").tab.began, 1);
+  assert.equal(arrived(drawn, who(1), from(undefined, 401), "m1").tab.began, 1);
+  assert.equal(drew(TAB, "b"), TAB, "a tab that was told its team draws no other's");
 });

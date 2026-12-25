@@ -4,16 +4,8 @@ import { test } from "node:test";
 import { call } from "@weft/sdk";
 
 import { pageOpened } from "./page-opened.ts";
-import {
-  keptAnswer,
-  preload,
-  read,
-  readWithTime,
-  type Round,
-  roundAfter,
-  sharingOf,
-  waitedSince,
-} from "./use-operation.ts";
+import { type Round, roundAfter, sharingOf } from "./rounds.ts";
+import { keptAnswer, preload, read, readWithTime, waitedSince } from "./use-operation.ts";
 
 // A browser with the mark of its sign-in: without one, nothing kept is drawn (use-operation-teams.test.ts).
 Object.assign(globalThis, { document: { cookie: "weft_mark=m1" }, location: { protocol: "http:" } });

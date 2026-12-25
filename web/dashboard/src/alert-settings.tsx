@@ -7,6 +7,7 @@ import { call, type AlertSettingsView } from "@weft/sdk";
 import { Button, CheckboxField, Notice, RadioField, TextField } from "@weft/ui";
 import { useState, type FormEvent } from "react";
 
+import { startsFrom } from "./current.tsx";
 import { asApiError, useOperation } from "./use-operation.ts";
 
 const PRESETS = [
@@ -44,7 +45,13 @@ function savedWords(settings: AlertSettingsView): string {
   return `Saved: ${now.charAt(0).toLowerCase()}${now.slice(1)}`;
 }
 
-function Form({ settings, onSaved }: { settings: AlertSettingsView; onSaved: (next: AlertSettingsView) => void }) {
+function DefaultsForm({
+  settings,
+  onSaved,
+}: {
+  settings: AlertSettingsView;
+  onSaved: (next: AlertSettingsView) => void;
+}) {
   const [delay, setDelay] = useState(chosen(settings.downtime_alert_delay_seconds));
   const [error, setError] = useState<string>();
   const [pending, setPending] = useState(false);
@@ -115,6 +122,8 @@ function Form({ settings, onSaved }: { settings: AlertSettingsView; onSaved: (ne
     </form>
   );
 }
+
+const Form = startsFrom("alerts.settings.get", DefaultsForm);
 
 /** Team uptime mail defaults for the Alerts tab (wire below the address list). */
 export function AlertSettings() {

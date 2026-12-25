@@ -8,37 +8,32 @@ import { call } from "@weft/sdk";
 import { Button, CheckboxField, Notice, TextField } from "@weft/ui";
 import { useState, type FormEvent } from "react";
 
+import { startsFrom } from "./current.tsx";
 import { asApiError } from "./use-operation.ts";
 import { afterSet } from "./variable-words.ts";
 
-export type VariableDraft = {
-  readonly key: string;
-  readonly environments: readonly string[];
-  /** When editing, an empty value keeps the one each environment has. */
-  readonly editing?: boolean;
-};
+interface Setting {
+  readonly name: string;
+  readonly onSet: () => void;
+}
 
-export function SetVariable({
-  name,
-  onSet,
-  draft,
-  onCancel,
-}: {
-  name: string;
-  onSet: () => void;
-  draft?: VariableDraft;
-  onCancel?: () => void;
-}) {
+interface Edit extends Setting {
+  /** The variable as it is: an empty value keeps the one each environment has. */
+  readonly draft: { readonly key: string; readonly environments: readonly string[] };
+  readonly onCancel: () => void;
+}
+
+function VariableForm({ name, onSet, draft, onCancel }: Setting & Partial<Edit>) {
   const [error, setError] = useState<string>();
   const [done, setDone] = useState<string>();
   const [pending, setPending] = useState(false);
-  const editing = draft?.editing === true;
+  const editing = draft !== undefined;
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
     const values = new FormData(form);
-    const nextKey = editing ? (draft?.key ?? "") : String(values.get("key") ?? "").trim();
+    const nextKey = editing ? draft.key : String(values.get("key") ?? "").trim();
     const environments = values.getAll("environments").map(String);
     setError(undefined);
     setDone(undefined);
@@ -74,13 +69,13 @@ export function SetVariable({
   return (
     <form
       onSubmit={submit}
-      aria-label={editing ? `Edit ${draft?.key ?? "variable"}` : "Set a variable"}
+      aria-label={editing ? `Edit ${draft.key}` : "Set a variable"}
       className="grid gap-4 sm:grid-cols-2"
     >
       {editing ? (
         <div className="grid gap-1">
           <p className="text-sm font-medium">Name</p>
-          <p className="font-mono text-sm">{draft?.key}</p>
+          <p className="font-mono text-sm">{draft.key}</p>
           <p className="text-xs text-muted-foreground">Name stays the same when you edit.</p>
         </div>
       ) : (
@@ -140,3 +135,11 @@ export function SetVariable({
     </form>
   );
 }
+
+/** A new variable. */
+export function SetVariable(props: Setting) {
+  return <VariableForm {...props} />;
+}
+
+/** One there is. */
+export const EditVariable = startsFrom<Edit>("env.list", VariableForm);

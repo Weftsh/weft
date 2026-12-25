@@ -8,14 +8,8 @@ import type { WhoAmI } from "@weft/sdk";
 import { Button, Card } from "@weft/ui";
 import { useState } from "react";
 
-import {
-  browserStorage,
-  dismissWorthNext,
-  showWorthNext,
-  skipFirstRun,
-  type FirstRunState,
-  type FirstRunStep,
-} from "./first-run.ts";
+import { browserStorage } from "./browser-storage.ts";
+import { dismissWorthNext, showWorthNext, skipFirstRun, type FirstRunState, type FirstRunStep } from "./first-run.ts";
 import { SERVERS_HREF, teamHref } from "./links.ts";
 
 const STEPS: readonly {

@@ -86,6 +86,15 @@ impl ServerStore for ReadBeforeAnotherPlaced {
     ) -> Result<bool, ServerStoreError> {
         self.0.label(team, s, l).await
     }
+    async fn send_lines(&self, team: &TeamId, s: &ServerId, on: bool) -> Result<bool, ServerStoreError> {
+        self.0.send_lines(team, s, on).await
+    }
+    async fn sending_lines(
+        &self,
+        team: &TeamId,
+    ) -> Result<std::collections::BTreeSet<ServerId>, ServerStoreError> {
+        self.0.sending_lines(team).await
+    }
     async fn placements(&self) -> Result<Vec<Placement>, ServerStoreError> {
         Ok(Vec::new())
     }
