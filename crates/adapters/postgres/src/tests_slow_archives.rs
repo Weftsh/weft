@@ -3,14 +3,14 @@
 
 use std::time::Duration;
 
-use tokio::time::{Instant, timeout};
+use tokio::time::{Instant, sleep, timeout};
 use weft_domain::upload::MOST_PACKED;
 use weft_domain::{ProjectId, TeamId, Timestamp, Upload, UploadId, UploadPlace};
 use weft_ports::UploadStore;
 
 use crate::shares::Shares;
 use crate::tests::{empty, run, smallest};
-use crate::tests_idle_connections::{SOON, open_all};
+use crate::tests_idle_connections::{SOON, hold_all, open_all};
 use crate::tests_silent_connections::Silencer;
 use crate::{PgStores, Times, Trouble};
 
@@ -88,16 +88,22 @@ async fn silent_half_way(reads: bool) {
         }
     });
     way.carries(MB / 4).await;
-    way.silence(stores.shares.all()).await;
+    let all = stores.shares.all();
+    way.silence(all).await;
     let refused = timeout(SOON, call).await.expect("the call hangs").unwrap();
     let error = refused.expect_err("a silent connection answered").to_string();
     assert_eq!(stores.trouble(&error), Trouble::ConnectionRefused, "{error}");
 
-    // Every place there is can be had at once, its own too.
-    let mut held = Vec::new();
-    for _ in 0..stores.shares.all() {
-        held.push(stores.pool.pool().acquire().await.unwrap());
-    }
+    // Its place is free once the ping had its time, before anybody asks for a place.
+    let freed = async {
+        while stores.pool.size() == all {
+            sleep(Duration::from_millis(5)).await;
+        }
+    };
+    timeout(times.gives_up, freed).await.expect("its place is not free");
+    // Every place there is can be had at once, its own too, however late a new connection opens (#1210).
+    way.stall_next();
+    hold_all(&stores).await;
 }
 
 #[test]

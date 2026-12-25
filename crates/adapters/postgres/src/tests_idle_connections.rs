@@ -6,7 +6,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use sqlx::PgPool;
+use sqlx::pool::PoolConnection;
+use sqlx::{Error, PgPool, Postgres};
 use tokio::time::{sleep, timeout};
 
 use crate::shares::Shares;
@@ -69,13 +70,27 @@ pub(crate) async fn quiet_beside(stores: &PgStores, used: u32, many: u32) {
     settled.unwrap_or_else(|_| panic!("{} open, {} idle", stores.pool.size(), stores.pool.pool().num_idle()));
 }
 
+/// Holds every connection there may be at the same time. One that was not opened in the time a call has is asked for
+/// again: how long that takes is the machine's to say, and a place that is kept from others is never had.
+pub(crate) async fn hold_all(stores: &PgStores) -> Vec<PoolConnection<Postgres>> {
+    let mut held = Vec::new();
+    let holds = async {
+        while held.len() < stores.shares.all() as usize {
+            match stores.pool.pool().acquire().await {
+                Ok(connection) => held.push(connection),
+                Err(Error::PoolTimedOut) => {}
+                Err(error) => panic!("{error}"),
+            }
+        }
+    };
+    let holds = timeout(SOON, holds).await;
+    assert!(holds.is_ok(), "{} of {} can be had", held.len(), stores.shares.all());
+    held
+}
+
 /// Opens every connection there may be, and gives them all back.
 pub(crate) async fn open_all(stores: &PgStores) {
-    let mut held = Vec::new();
-    for _ in 0..stores.shares.all() {
-        held.push(stores.pool.pool().acquire().await.unwrap());
-    }
-    drop(held);
+    drop(hold_all(stores).await);
     quiet(stores, stores.shares.all()).await;
 }
 

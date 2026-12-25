@@ -3,6 +3,7 @@
 
 use std::collections::BTreeSet;
 use std::future::pending;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -34,6 +35,8 @@ pub(crate) struct Silencer {
     pass: watch::Receiver<BTreeSet<usize>>,
     /// How many bytes it has carried, both ways together.
     carried: watch::Receiver<u64>,
+    /// Whether the next connection made is never answered.
+    stalls: Arc<AtomicBool>,
 }
 
 impl Silencer {
@@ -52,9 +55,15 @@ impl Silencer {
         let (at_ping, pinged) = watch::channel(0);
         let (passes, pass) = watch::channel(BTreeSet::new());
         let (carries, carried) = watch::channel(0);
+        let stalls = Arc::<AtomicBool>::default();
+        let stalled = Arc::clone(&stalls);
         tokio::spawn(async move {
-            let mut made = 0;
+            let (mut made, mut never_answered) = (0, Vec::new());
             while let Ok((mut theirs, _)) = listener.accept().await {
+                if stalled.swap(false, Ordering::Relaxed) {
+                    never_answered.push(theirs);
+                    continue;
+                }
                 let mut postgres = TcpStream::connect(&server).await.unwrap();
                 let (number, mut silent, passes) = (made, silent.clone(), passes.clone());
                 let (carries, pinged) = (carries.clone(), pinged.clone());
@@ -79,7 +88,12 @@ impl Silencer {
                 });
             }
         });
-        Self { url: through, first, at_ping, pass, carried }
+        Self { url: through, first, at_ping, pass, carried, stalls }
+    }
+
+    /// Whoever makes the next connection gives up on it, as on one that a busy machine opens too late for them.
+    pub(crate) fn stall_next(&self) {
+        self.stalls.store(true, Ordering::Relaxed);
     }
 
     /// Returns once it has carried `bytes` more than it had.
@@ -220,6 +234,8 @@ fn a_call_on_a_connection_that_just_went_silent_is_refused_in_time_and_the_next_
                 assert_eq!(stores.trouble(&error), crate::Trouble::ConnectionRefused, "{error}");
             }
             assert!(asked.elapsed() < times.gives_up * 2, "refused after {:?}", asked.elapsed());
+            // The time a new connection takes to open is no part of what a call here has.
+            quiet(&stores, stores.shares.kept()).await;
             for _ in 0..all * 2 {
                 assert_eq!(read(&stores).await.unwrap(), 1);
             }
@@ -242,6 +258,7 @@ fn a_caller_who_leaves_a_silent_connection_leaves_its_place_free() {
             held.push(stores.pool.pool().acquire().await.unwrap());
         }
         drop(held);
+        quiet(&stores, stores.shares.kept()).await;
         assert_eq!(read(&stores).await.unwrap(), 1);
     });
 }
