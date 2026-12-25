@@ -87,6 +87,35 @@ fn only_stack_sh_waits_for_whichever_job_ends_next() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// The first line is `server.sh`'s own (#1267): it gave up on an agent that ran, and CI on `main` was red.
+#[test]
+fn refuses_an_empty_command_line_as_the_sign_that_a_process_has_ended() {
+    let root = temp_dir("no-command-line");
+    let taken_for_ended = [
+        r#"ended() { [ -z "$(tr -d '\0' 2>/dev/null <"/proc/$(cat "$E/agent-$NAME.pid")/cmdline")" ]; }"#,
+        r#"while [[ -n $(cat "/proc/$pid/environ") ]]; do sleep 1; done"#,
+        r#"test ! -n "$(cat /proc/$pid/cmdline)" && exit"#,
+    ];
+    let told_apart = [
+        r#"ended() { [ ! -e "/proc/$1" ] || [ "$(cut -d' ' -f3 "/proc/$1/stat" 2>/dev/null)" = Z ]; }"#,
+        r#"until grep -qa ^app "/proc/$!/cmdline"; do sleep 0.02; done"#,
+        r#"[ -z "$pid" ] || tr '\0' ' ' <"/proc/$pid/cmdline""#,
+        r#"# [ -z "$(cat "/proc/$pid/cmdline")" ]"#,
+    ];
+    std::fs::create_dir_all(root.join("tools/e2e")).unwrap();
+    std::fs::write(root.join("tools/e2e/told.sh"), told_apart.join("\n")).unwrap();
+    assert_eq!(shape(&root), Vec::<String>::new());
+
+    std::fs::write(root.join("tools/e2e/taken.sh"), taken_for_ended.join("\n")).unwrap();
+    let found = shape(&root);
+    assert_eq!(found.len(), taken_for_ended.len(), "{found:?}");
+    for (number, problem) in found.iter().enumerate() {
+        let start = format!("tools/e2e/taken.sh:{}: a process that runs", number + 1);
+        assert!(problem.starts_with(&start), "{problem}");
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// The first line is `main-runs_test.sh`'s own (#981): green on Linux, and red on the Mac after `gates` was green.
 #[test]
 fn refuses_braces_an_old_bash_takes_apart() {

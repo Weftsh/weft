@@ -173,8 +173,13 @@ online() {
   weft servers list --json | python3 -I -c 'import json, sys
 sys.exit(not any(s["id"] == sys.argv[1] and s["status"] == "online" and s["last_seen"] >= int(sys.argv[2]) for s in json.load(sys.stdin)))' "$ID" "$since"
 } 2>/dev/null
-# Whether it has ended, one nobody has waited for yet too: that has no command line. A slow machine is no end.
-ended() { [ -z "$(tr -d '\0' 2>/dev/null <"/proc/$(cat "$E/agent-$NAME.pid")/cmdline")" ]; }
+# Whether it has ended, one nobody has waited for yet too (Z). A slow machine is no end, and neither is a command line that
+# reads empty, as it does for a moment in every `exec`.
+ended() {
+  local pid
+  pid=$(cat "$E/agent-$NAME.pid")
+  [ ! -e "/proc/$pid" ] || [ "$(cut -d' ' -f3 "/proc/$pid/stat" 2>/dev/null)" = Z ]
+}
 serves() { curl -s --noproxy '*' --max-time 5 -o /dev/null "http://$ADDRESS:$PORT/"; }
 gave_up() { # <agent|router> <what happened>
   tail -c "+$((from[$1] + 1))" "$E/$1-$NAME.log" | tail -n 25 >&2

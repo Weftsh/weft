@@ -1,7 +1,8 @@
 //! Static checks for the shared helpers under `tools/lib/` and the factory's scripts under `tools/factory/`: `bash -n` on
 //! every `*.sh`, and every `*_test.sh` and `*_test.py` must pass (decision 0208). Nothing else ran those smoke tests, so a
 //! regression in `prebuilt-bins.sh` could sit green in CI while the helper itself was broken. None may hold what a Mac's
-//! bash takes apart. And no script under `tools/` but one may ask bash for whichever job ends next.
+//! bash takes apart. No script under `tools/` but one may ask bash for whichever job ends next, and none may take a process
+//! for ended because its command line reads empty.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -51,16 +52,22 @@ pub(crate) fn left_out_on_a_mac(test: &str, why: &str) -> bool {
     cfg!(target_os = "macos")
 }
 
-/// What is wrong with the scripts in `DIRS`: syntax errors, or a failing test. And each `wait -n` under `tools/`.
+/// What is wrong with the scripts in `DIRS`: syntax errors, or a failing test. And what `refused_lines` finds under `tools/`.
 pub(crate) fn shape(root: &Path) -> Vec<String> {
     let mut problems = bash_syntax(root);
-    problems.extend(waits_for_any(root, &root.join("tools")));
+    problems.extend(refused_lines(root, &root.join("tools")));
     problems.extend(run_tests(root, &PACE, &|line| println!("  {line}")));
     problems
 }
 
-/// Each `wait -n` in a `*.sh` in `dir` or below it, but for the script that may.
-fn waits_for_any(root: &Path, dir: &Path) -> Vec<String> {
+/// A test of whether a process's command line or environment is empty, which both are for a moment in every `exec`.
+const EMPTY_IN_AN_EXEC: &str = r#"(?:\[|\btest)\s+(?:!\s+)?-[nz]\s+"?\$\(.*/proc/.*/(?:cmdline|environ)\b"#;
+
+/// Each `wait -n` in a `*.sh` in `dir` or below it, but for the script that may, and each `EMPTY_IN_AN_EXEC`.
+fn refused_lines(root: &Path, dir: &Path) -> Vec<String> {
+    let Ok(empty) = Regex::new(EMPTY_IN_AN_EXEC) else {
+        return vec!["EMPTY_IN_AN_EXEC is no pattern".to_owned()];
+    };
     let mut entries: Vec<_> = match std::fs::read_dir(dir) {
         Ok(entries) => entries.flatten().collect(),
         Err(error) => return vec![format!("{} cannot be read: {error}", dir.display())],
@@ -71,16 +78,23 @@ fn waits_for_any(root: &Path, dir: &Path) -> Vec<String> {
         let path = entry.path();
         // Not `is_dir`, which follows a link, and so could go round for ever.
         if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
-            problems.extend(waits_for_any(root, &path));
+            problems.extend(refused_lines(root, &path));
             continue;
         }
         let rel = path.strip_prefix(root).unwrap_or(&path).display().to_string();
-        if !rel.ends_with(".sh") || rel == WAITS_FOR_ANY {
+        if !rel.ends_with(".sh") {
             continue;
         }
         let Ok(text) = std::fs::read_to_string(&path) else { continue };
         for (number, line) in strip_hash_comments(&text).lines().enumerate() {
-            if is_wait_n(line) {
+            if empty.is_match(line) {
+                problems.push(format!(
+                    "{rel}:{}: a process that runs has an empty command line and environment for a moment in every \
+                     `exec`: it has ended when `/proc/<pid>` is gone, or its state in `/proc/<pid>/stat` is `Z`",
+                    number + 1
+                ));
+            }
+            if rel != WAITS_FOR_ANY && is_wait_n(line) {
                 problems.push(format!(
                     "{rel}:{}: `wait -n` can come back without a job though one has ended (bash 5.2): wait for each by \
                      its pid, `wait \"$pid\"`",
