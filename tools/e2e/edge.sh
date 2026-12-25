@@ -16,7 +16,11 @@ set -u
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 export WEFT_E2E=${WEFT_E2E:-/tmp/weft-e2e}
 E=$WEFT_E2E; BIN=$ROOT/target/${WEFT_E2E_PROFILE:-debug}
-NET=95.217.0; HERE=$NET.250; VISITOR=$NET.251; DOMAIN=apps.example; TOOL=/usr/local/lib/weft/edge-addresses
+NET=95.217.0; HERE=$NET.250; VISITOR=$NET.251; DOMAIN=apps.example
+# shellcheck source=tools/lib/e2e-stop.sh
+. "$ROOT/tools/lib/e2e-stop.sh"
+# shellcheck source=tools/lib/e2e-server.sh
+. "$ROOT/tools/lib/e2e-server.sh"
 APPS="site shop front"
 WRONG=0
 now() { date +%s; }
@@ -59,16 +63,15 @@ boot() { # <server>: as its first boot does, by the user data the cloud made it 
   local n=$1 data=$E/data-$1
   mkdir -p "$data" && chmod 0711 "$data"
   (umask 077; cloud "/stand-in/servers/$n/user-data" > "$E/user-data-$n")
-  sed -n 's/^WEFT_SERVER_ID=//p' "$E/user-data-$n" | head -1 > "$E/id-$n"
-  [ -x $TOOL ] || { mkdir -p "${TOOL%/*}" && touch "$E/tool-made" &&
-    sed -n "/^cat > ${TOOL//\//\\/} <<'WEFT_EDGE'/,/^WEFT_EDGE/p" "$E/user-data-$n" | sed '1d;$d' > $TOOL && chmod 0755 $TOOL; }
+  weft_e2e_given "$E/user-data-$n" WEFT_SERVER_ID > "$E/id-$n"
+  weft_e2e_put_edge_tool "$E/user-data-$n"
   mend "$n"
   background "$n" orders node "$ROOT/tools/e2e/relay.mjs" 14000 "$E/14000.sock"
   # What weft-edge.path does on a server: the unit's own program, whenever the agent has changed the list.
   # shellcheck disable=SC2016
-  background "$n" addresses bash -c 'while sleep 0.5; do "$1" "$2" || true; done' addresses $TOOL "$data/edge/addresses"
+  background "$n" addresses bash -c 'while sleep 0.5; do "$1" "$2" || true; done' addresses $WEFT_E2E_EDGE_TOOL "$data/edge/addresses"
   (
-    WEFT_AGENT_TOKEN=$(sed -n 's/^WEFT_AGENT_TOKEN=//p' "$E/user-data-$n" | head -1); export WEFT_AGENT_TOKEN
+    WEFT_AGENT_TOKEN=$(weft_e2e_given "$E/user-data-$n" WEFT_AGENT_TOKEN); export WEFT_AGENT_TOKEN
     export WEFT_CONTROL_PLANE=http://127.0.0.1:4700 WEFT_DATA_DIR=$data WEFT_GIT_BASE=file://$E/git WEFT_NODE_DIST='' \
       WEFT_MEMORY_MB=2048 WEFT_RUNTIME=processes WEFT_ROUTER_URL=http://127.0.0.1:80 WEFT_PUBLIC_ADDRESS=$NET.$n \
       WEFT_DISK_FLOOR=${WEFT_DISK_FLOOR:-10} WEFT_ROUTER_LISTEN=0.0.0.0:80 WEFT_ROUTER_TLS_LISTEN=0.0.0.0:443 \
@@ -89,7 +92,6 @@ halt() { # <server>...: all of each at once, its apps too, as when a machine goe
 down() {
   local pid n
   for pid in "$E"/pids/*; do [ -f "$pid" ] && kill "$(cat "$pid")" 2>/dev/null; done
-  [ -e "$E/tool-made" ] && rm -f $TOOL && rmdir "${TOOL%/*}" 2>/dev/null
   for n in 1 2 3; do ip link del "wv$n" 2>/dev/null; ip netns del "weft-$n" 2>/dev/null; done
   ip link del weft-br 2>/dev/null
   "$ROOT/tools/e2e/down.sh" --wipe

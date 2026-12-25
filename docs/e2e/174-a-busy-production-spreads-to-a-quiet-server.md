@@ -6,8 +6,7 @@ a second server on the next loopback address:
 
 ```sh
 WEFT_E2E_HTTPS=1 WEFT_CPUS=1 tools/e2e/up.sh       # srv_a at 127.0.0.1
-# srv_b: a second agent (WEFT_SERVER_ID=srv_b, WEFT_PUBLIC_ADDRESS=127.0.0.2, WEFT_RUNTIME=processes, its own
-# WEFT_DATA_DIR) and its router on 127.0.0.2:8080 and :8443
+WEFT_E2E_HTTPS=1 WEFT_CPUS=1 tools/e2e/server.sh start b        # srv_b at 127.0.0.2
 $W projects create busy --repo acme/busy && $W deploy busy      # placed on srv_a
 curl -H 'Host: busy.weft.localhost' http://127.0.0.1:8080/burn   # a worker thread spins until /calm
 $W activity          # within about four minutes: spreading busy's production from srv_a to srv_b

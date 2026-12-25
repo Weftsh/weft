@@ -22,6 +22,9 @@ A new one goes at the end, under 600 characters; what takes more goes to `docs/s
   cut the step before that call (keepalive and AppArmor are held by their own tests).
 - A live process named `pasta` made by copying `/bin/sleep` exited at once on Ubuntu 26.04 CI: sleep is rust
   coreutils' multicall binary, which leaves when argv[0] is not an applet. Copy bash/sh and `while :; do sleep`.
+- A time from `date +%s%3N` lay up to 0.9 s ahead on Ubuntu 26.04 CI, now and then: rust coreutils 0.10.0 prints 7 ms as
+  `700`, 63 as `630`. Take `now=$(date +%s%N)` and `${now%??????}`. To try such a fault here: `cargo install coreutils
+  --version 0.10.0`, links by the tools' names, first on `PATH`. `stack.sh`, `edge.sh` and `spread.sh` still have `%3N`.
 - Astro scoped `<style>` selectors never matched JS-built nodes on weft.sh tools (empty `<ul>` + `.side li`, then
   `.vj-note` / `li.empty`): Astro stamps `data-astro-cid-*` only on the file's static template. Wrap dynamic parts in
   `:global(...)`. `cargo xtask check` refuses scoped tag/class/id selectors absent from that template.
@@ -748,6 +751,10 @@ A new one goes at the end, under 600 characters; what takes more goes to `docs/s
   228 runs with 15 ports to choose from and a second before the checks. A step that kills an app keeps its port dead
   (`weft_testkit::port_of_the_killed`, by `kill_all_of` in `crates/features/src/steps/uptime.rs`). An app that ends as its
   port was taken by one that does not answer now goes on another port too, where its deploy had failed.
+- An app in a container never came back on a second server of one machine (cgroup v1): "unable to destroy container: Failed
+  to remove paths: .../unified/weft/..., .../systemd/weft/...". runc cannot delete a container while another's processes are
+  in a cgroup it had, in any hierarchy. Give each server its own in all of them, `systemd` and `unified` too, and delete in
+  the mount view it was made in (`WEFT_E2E_VIEW`). `ownHierarchies` in `tools/walk/team.mjs` still leaves those two out.
 - `an install key works only on a call signed with the key pair the agent makes`, a 401 when the agent API is called by hand
   with a server's key: each call is signed (decision 0181), which curl cannot. `node tools/e2e/as-server.mjs <folder> GET
   /v1/agent/routes` signs and sends one, with the server's key in `<folder>/key` (`docs/e2e/stack.md` says how to get it).

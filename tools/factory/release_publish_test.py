@@ -14,7 +14,7 @@ from unittest import mock
 
 sys.dont_write_bytecode = True
 from release_contents_test import Contents, WithPulls
-from release_test import release, run_of
+from release_test import SECTION, TOOLS, release, run_of
 from claim_test import REPO
 
 WORKFLOW = "jobs:\n  check:\n    steps:\n      - env:\n          WAITS_ON: conformance-judge upgrade load\n"
@@ -22,6 +22,12 @@ SUITES = {"conformance (1)": "success", "conformance-judge": "success", "upgrade
 REHEARSAL = {"sign": "success", "rehearsal": "success", "publish": "skipped"}
 RELEASED = {"publish": "success", "publish-macos": "success", "npm": "success"}
 MAINS = "3" * 40
+# What the first job of the Release workflow names under tools/ and `publish` does not ask, and why not.
+NOT_ASKED = {
+    "tools/release-notes.sh": "`changelog.sh check` runs it for the version's section, and refuses when there is none",
+    "tools/walk/walked.sh": "`release-walk.sh` asks it whether somebody walked the commit; the note it writes refuses nothing",
+    "tools/walk/recorded/walked": "no script: the walk somebody committed, which walked.sh reads",
+}
 MAC = "weft-cli-0.1.16-aarch64-apple-darwin.tar.gz"
 
 
@@ -90,11 +96,33 @@ class Commands(Contents):
     def command(self, code, command, *more):
         self.clone()
         os.chdir(self.here)
-        before, out = self.checkout(), io.StringIO()
+        config = self.here / ".git/config"
+        before, out = (self.checkout(), config.read_bytes()), io.StringIO()
         with contextlib.redirect_stdout(out):
             self.assertEqual(release.main([REPO, command, "0.1.16", *more]), code, out.getvalue())
-        self.assertEqual(self.checkout(), before)
+        self.assertEqual((self.checkout(), config.read_bytes()), before)
         return out.getvalue()
+
+    def on_the_branch(self, path, text):
+        """Somebody commits this file on the release's branch, and all it waits on passed on that commit."""
+        self.git("checkout", "-q", "release/v0.1.16")
+        at = self.there / path
+        at.parent.mkdir(parents=True, exist_ok=True)
+        at.write_text(text)
+        self.git("add", "-A")
+        self.tip = self.hub.tip = self.commit(f"Change {path}")
+        self.all_passed()
+
+    @contextlib.contextmanager
+    def cannot_tell(self, shell, name):
+        """This script of the copy of tools/ ends in 2, whatever it is asked."""
+        at = release.LIB / name
+        real = at.read_bytes()
+        at.write_text("echo '::error::cannot tell'; exit 2")
+        try:
+            yield f"It could not go on: {shell} {name} ended with 2: ::error::cannot tell"
+        finally:
+            at.write_bytes(real)
 
     def heavy(self, suites="conformance upgrade load", jobs=SUITES, conclusion="success", **more):
         about = {"head_sha": self.tip, "conclusion": conclusion, **more}
@@ -205,6 +233,22 @@ class Suites(Commands):
         self.assertIn(f"https://github.com/{REPO}/actions/workflows/heavy.yml", said)
 
 
+    def test_a_commit_the_release_workflow_refuses_is_given_nothing_to_run(self):
+        for path in ("fix.rs", "tools/walk/recorded/walked"):
+            self.on_the_branch(path, "x")
+            self.hub.runs("heavy").clear()
+            self.hub.runs("release").clear()
+            for more in ([], ["--again"]):
+                said = self.command(1, "suites", "--apply", *more)
+                self.assertRegex(said, f"(?m)^against  {self.tip} is not on main, and differs from .* by more than CHANGELOG.md: .*{path}$")
+            self.starts()
+
+    def test_when_nobody_can_tell_whether_the_commit_is_refused_nothing_is_started(self):
+        with self.cannot_tell("bash", "release-commit.sh") as why:
+            self.assertIn(why, self.command(1, "suites", "--apply"))
+        self.starts()
+
+
 class Publish(Commands):
     def refused(self, *reasons, more=()):
         said = self.command(1, "publish", "--apply", *more)
@@ -257,6 +301,58 @@ class Publish(Commands):
         said = self.command(2, "publish", "--apply", "--read", "10", alone)
         self.assertIn(f"\nread     10 {alone}\n", said)
         self.starts(PUBLISH)
+
+    def test_a_commit_that_differs_by_more_than_the_changelog_is_refused_also_when_it_was_read(self):
+        section = self.tip
+        for path in ("fix.rs", "tools/walk/recorded/walked"):
+            self.git("checkout", "-q", "-B", "release/v0.1.16", section)
+            self.on_the_branch(path, "x")
+            why = f"{self.tip} is not on main, and differs from .*, the newest commit of main it holds, by more than CHANGELOG.md: {path}\\. "
+            self.refused(why, f"{self.tip[:10]} .*changes more than CHANGELOG.md")
+            self.refused(why, more=("--read", self.tip))
+        self.release("Release 0.1.16", {"check": "failure"}, "failure")
+        self.refused(why, more=("--again", "--read", self.tip))
+
+    def test_when_a_script_cannot_tell_nothing_is_started_and_the_answer_says_so(self):
+        self.all_passed()
+        for script in (("bash", "release-commit.sh"), ("sh", "changelog.sh")):
+            with self.subTest(script=script), self.cannot_tell(*script) as why:
+                self.assertIn(why, self.command(1, "publish", "--apply"))
+        self.starts()
+
+    def test_a_changelog_the_workflow_refuses_is_refused_here(self):
+        before = "v0.1.15 is released and CHANGELOG.md has no section for it"
+        ours = "## 0.1.16 (2026-12-24)\n\n- An app wakes sooner (#10).\n"
+        both = lambda section: SECTION.replace("## 0.1.15 (", f"{section}\n## 0.1.15 (")
+        for text, why in (
+            (f"# Changelog\n\n## Unreleased\n\n{ours}", f"at \\w{{10}}, {before}"),
+            (both(ours.replace(" (#10)", "")), r"the section of 0\.1\.16 in CHANGELOG\.md leaves out #10 "),
+            (both(ours.replace("#10", "#10, #99")), r"the section of 0\.1\.16 in CHANGELOG\.md names #99, "),
+            (SECTION, r"CHANGELOG\.md has no section for 0\.1\.16"),
+        ):
+            with self.subTest(why=why):
+                self.on_the_branch("CHANGELOG.md", text)
+                self.refused(why)
+
+    def test_it_asks_every_script_that_the_workflows_first_job_runs(self):
+        workflow = (TOOLS.parent / ".github/workflows/release.yml").read_text()
+        job = re.search(r"(?ms)^  check:\n(.*?)^  [\w-]+:$", workflow)[1]
+        lines = [line for line in job.splitlines() if not line.lstrip().startswith("#")]
+        named = set(re.findall(r"\btools/[\w./-]+", "\n".join(lines)))
+        self.assertIn("tools/lib/release-commit.sh", named)
+        self.branch(workflow)
+        self.all_passed()
+        asked, ask = [], release.ask
+
+        def noted(*args, **how):
+            # What git is asked names files too.
+            asked.extend(str(arg) for arg in args if args[0] != "git")
+            return ask(*args, **how)
+
+        with mock.patch.object(release, "ask", noted):
+            self.command(2, "publish", "--unwalked", "Nobody could")
+        missed = {path for path in named if not any(one.endswith(path.removeprefix("tools")) for one in asked)}
+        self.assertEqual(missed, set(NOT_ASKED), "ask it in `against_it`, or say in NOT_ASKED why not")
 
     def test_why_nobody_walked_it_is_handed_on_and_a_workflow_that_does_not_take_it_is_said(self):
         self.all_passed()
