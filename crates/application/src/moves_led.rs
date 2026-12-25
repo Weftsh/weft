@@ -8,11 +8,12 @@
 //!
 //! `MoveStore::lead` writes it once, so of two control planes one leads the move, and that one says so.
 
+use std::collections::BTreeSet;
 use std::time::Duration;
 
 use weft_domain::{
-    Activity, EnvTarget, Move, OurDomains, Project, RevisionId, ServerApps, ServerId, ServerTls, TeamId,
-    Timestamp, app_names, moves::LEAD_DEADLINE, moves::led::lacking,
+    Activity, CustomDomain, EnvTarget, Move, OurDomains, Project, ProjectId, Revision, RevisionId,
+    ServerApps, ServerId, ServerTls, TeamId, Timestamp, app_names, moves::LEAD_DEADLINE, moves::led::lacking,
 };
 use weft_ports::{
     ActivityStore, Clock, DeploymentStore, DomainStore, MoveStore, ProjectStore, ServerStoreError,
@@ -68,13 +69,9 @@ where
     /// said a word for three minutes.
     pub async fn lead(&self, waiting: &[Move], words: &[ServerApps], by: LedBy) -> Result<bool, MoveError> {
         let projects = self.projects.list(self.team).await?;
+        let named = self.named(waiting, &projects).await?;
         let mut led = false;
-        for moving in waiting {
-            let project = projects.iter().find(|p| p.id == moving.project);
-            let names = match project {
-                Some(project) => self.names(project, moving.environment).await?,
-                None => Vec::new(),
-            };
+        for (moving, project, names) in named {
             let now = self.clock.now();
             let Some(without) = leads(moving, &names, words, by, now) else { continue };
             if !self.servers.lead(&moving.id, now).await? {
@@ -88,16 +85,39 @@ where
         Ok(led)
     }
 
-    async fn names(&self, project: &Project, app: EnvTarget) -> Result<Vec<String>, MoveError> {
-        let alias = self.deployments.alias(&project.id).await?;
-        let stores = (self.deployments, self.domains);
-        let names = names_of(stores, self.ours, project, app, alias.current()).await?;
-        Ok(names.into_iter().map(|(name, _)| name).collect())
+    /// Each of `waiting` with its project, one of the team's `projects`, and the names it answers on: read for all of
+    /// them at once. One whose project is gone answers on none.
+    async fn named<'m>(
+        &self,
+        waiting: &'m [Move],
+        projects: &'m [Project],
+    ) -> Result<Vec<(&'m Move, Option<&'m Project>, Vec<String>)>, MoveError> {
+        let moving: Vec<_> =
+            waiting.iter().map(|m| (m, projects.iter().find(|p| p.id == m.project))).collect();
+        // Each once: a project's production and its previews may both wait.
+        let ids = |wanted: fn(&Move) -> bool| -> Vec<ProjectId> {
+            let theirs = moving.iter().filter(|(m, _)| wanted(m)).filter_map(|(_, project)| *project);
+            theirs.map(|project| project.id.clone()).collect::<BTreeSet<_>>().into_iter().collect()
+        };
+        let (all, productions) = (ids(|_| true), ids(|m| m.environment == EnvTarget::Production));
+        let routed = if all.is_empty() { Vec::new() } else { self.deployments.routed(&all).await? };
+        let custom =
+            if productions.is_empty() { Vec::new() } else { self.domains.of_projects(&productions).await? };
+        let names = |app: EnvTarget, project: &Project| -> Vec<String> {
+            let Some(of) = routed.iter().find(|of| of.project == project.id) else { return Vec::new() };
+            let its = custom.iter().filter(|(_, owner)| *owner == project.id).map(|(domain, _)| domain);
+            let names = names_given(self.ours, project, app, of.production.as_ref(), &of.ready, its);
+            names.into_iter().map(|(name, _)| name).collect()
+        };
+        Ok(moving
+            .iter()
+            .map(|&(m, project)| (m, project, project.map_or_else(Vec::new, |p| names(m.environment, p))))
+            .collect())
     }
 }
 
-/// The names `project`'s `app` answers on, its production at `current`, each with the build it shows: those Weft gives
-/// it, and a production's custom domains.
+/// The names `project`'s `app` answers on, its production at `current`, each with the build it shows: `names_given`, for
+/// one app, with what it takes read here.
 pub(crate) async fn names_of<R, D>(
     (deployments, domains): (&R, &D),
     ours: OurDomains<'_>,
@@ -110,14 +130,31 @@ where
     D: DomainStore + ?Sized,
 {
     let revisions = deployments.revisions(&project.id).await?;
-    let given = app_names(&project.name, &project.id, current, &revisions, ours);
+    let custom = match app {
+        EnvTarget::Production => domains.list(&project.id).await?,
+        EnvTarget::Preview => Vec::new(),
+    };
+    Ok(names_given(ours, project, app, current, &revisions, &custom))
+}
+
+/// The names `project`'s `app` answers on, its production at `current`, each with the build it shows: those Weft gives
+/// it by `revisions`, newest first, of which the newest ready one of each branch is enough, and a production's `custom`
+/// domains.
+fn names_given<'d>(
+    ours: OurDomains<'_>,
+    project: &Project,
+    app: EnvTarget,
+    current: Option<&RevisionId>,
+    revisions: &[Revision],
+    custom: impl IntoIterator<Item = &'d CustomDomain>,
+) -> Vec<(String, Option<RevisionId>)> {
+    let given = app_names(&project.name, &project.id, current, revisions, ours);
     let its = given.into_iter().filter(|name| name.runs_as == app);
     let mut names: Vec<_> = its.map(|name| (name.host, Some(name.revision))).collect();
     if app == EnvTarget::Production {
-        let custom = domains.list(&project.id).await?;
-        names.extend(custom.iter().map(|domain| (domain.to_string(), current.cloned())));
+        names.extend(custom.into_iter().map(|domain| (domain.to_string(), current.cloned())));
     }
-    Ok(names)
+    names
 }
 
 /// Whether `moving`, of an app that answers on `names`, is led now: `None` while it waits, or the names its new server
