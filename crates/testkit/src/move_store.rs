@@ -389,8 +389,9 @@ macro_rules! __move_store_cases {
                 counts_placements_bookings_and_spreads_as_taken_when_it_places_and_books,
                 books_onto_a_server_that_has_not_said_its_memory,
                 books_only_what_the_app_needs_on_the_target,
-                a_switch_sets_aside_what_was_booked_and_a_cancel_nothing,
-                fails_an_app_over_with_the_figure_it_is_told,
+                a_switch_sets_aside_what_was_booked_and_a_cancel_nothing, the_figure_it_had_leaves_a_deploy_its_own,
+                fails_an_app_over_with_the_figure_it_is_told, what_does_not_land_leaves_the_say_as_it_was,
+                another_figure_is_kept_with_the_deploy_that_has_the_say, another_figure_gives_nobody_the_say,
                 fails_no_app_over_whose_figure_changed_since_it_was_planned,
                 a_serving_spreads_room_is_free_for_the_figure_that_takes_its_place);
         }
