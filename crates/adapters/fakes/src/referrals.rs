@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Mutex;
 
 use weft_domain::{GitHubLogin, Referral, ReferralCode, ReferralStanding, TeamId, Timestamp};
-use weft_ports::{ReferralStore, ReferralStoreError};
+use weft_ports::{ReferralPage, ReferralPlace, ReferralStore, ReferralStoreError};
 
 use crate::lock;
 
@@ -72,6 +72,27 @@ impl ReferralStore for MemoryReferrals {
         Ok(listed)
     }
 
+    async fn pending_referrals(
+        &self,
+        after: Option<&ReferralPlace>,
+        limit: usize,
+    ) -> Result<ReferralPage, ReferralStoreError> {
+        let place = |r: &Referral| ReferralPlace { created_at: r.created_at, id: r.id.clone() };
+        let mut referrals: Vec<_> = lock(&self.0)
+            .referrals
+            .values()
+            .filter(|r| {
+                r.standing == ReferralStanding::Pending && after.is_none_or(|after| place(r) > *after)
+            })
+            .cloned()
+            .collect();
+        referrals.sort_by_key(place);
+        let more = referrals.len() > limit;
+        referrals.truncate(limit);
+        let next = referrals.last().filter(|_| more).map(place);
+        Ok(ReferralPage { referrals, next })
+    }
+
     async fn settle_award(
         &self,
         id: &str,
@@ -85,6 +106,20 @@ impl ReferralStore for MemoryReferrals {
         if referral.standing == ReferralStanding::Pending && settled.insert(id.to_owned()) {
             referral.amount_cents = cents;
             referral.award_customer = Some(customer.to_owned());
+        }
+        Ok(Some(referral.clone()))
+    }
+
+    async fn move_award(
+        &self,
+        id: &str,
+        from: &str,
+        to: &str,
+    ) -> Result<Option<Referral>, ReferralStoreError> {
+        let mut held = lock(&self.0);
+        let Some(referral) = held.referrals.get_mut(id) else { return Ok(None) };
+        if referral.standing == ReferralStanding::Pending && referral.credit_customer() == Some(from) {
+            referral.award_moved_to = Some(to.to_owned());
         }
         Ok(Some(referral.clone()))
     }
