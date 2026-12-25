@@ -16,9 +16,9 @@ Lighthouse, LCP, axe and analytics gates. How does it fit a repository whose gat
 - **Fast by construction:** no client framework; the stylesheet inlined; fonts self-hosted (Fontsource),
   preloaded and `font-display: optional`, so a late font never moves the page; PostHog loaded after the
   page has, and only when a key is set.
-- **The funnel:** every element marked `data-cta` sends `cta_click`; first-touch UTM parameters and the
-  referrer ride on every sign-in link; PostHog flag payloads (`{"text": ...}`) re-word the hero headline
-  and every call to action, so an experiment needs no deploy.
+- **The funnel:** every element marked `data-cta` sends `cta_click`; UTM parameters ride on every
+  sign-in link, and the referrer only for visitors who may be joined (decision 0028); for those, PostHog flag
+  payloads (`{"text": ...}`) re-word the hero headline and every call to action, so an experiment needs no deploy.
 - **Gates:** `cargo xtask` runs the site's gate when `web/`, `.github/` or `xtask/` change: build,
   Playwright tests (events, copy rules, attribution, axe at two widths, phone fit, no third-party
   requests), then Lighthouse on every page as a phone (performance and accessibility at least 95, LCP under

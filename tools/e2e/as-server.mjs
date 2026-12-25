@@ -21,6 +21,10 @@ const stop = (code, said) => {
   process.exit(code);
 };
 
+// Whatever throws before the call is sent, as node does over a path with a space: ending with 1 would say it was sent.
+const unasked = (error) => stop(2, `the call cannot be made: ${error.message}`);
+process.on("uncaughtException", unasked);
+
 /** What `file` holds, or `undefined` when there is none. */
 const held = (file) => {
   try {
@@ -45,7 +49,11 @@ const pairIn = (file) => {
       unlinkSync(mine);
     }
   }
-  return createPrivateKey(held(file));
+  try {
+    return createPrivateKey(held(file));
+  } catch (error) {
+    return stop(2, `${file} holds no key pair: ${error.message}`);
+  }
 };
 
 if (!folder || !method || !path?.startsWith("/")) {
@@ -55,8 +63,8 @@ if (!URL.canParse(base) || new URL(base).protocol !== "http:") {
   stop(2, `WEFT_API_URL is the test stack's address, http://<host>:<port>, not ${base}`);
 }
 const key = held(join(folder, "key"))?.toString().trim();
-if (!key) {
-  stop(2, `${join(folder, "key")} holds no key. Put a server's there, with umask 077: what follows WEFT_AGENT_TOKEN= in
+if (!key || key.includes("\n")) {
+  stop(2, `${join(folder, "key")} does not hold one key on one line. Put a server's there, with umask 077: what follows WEFT_AGENT_TOKEN= in
   weft servers install-script <server>, or in the user data of a server in the cloud stand-in:
   curl -H "Authorization: Bearer <the account's token>" http://127.0.0.1:4702/stand-in/servers/<n>/user-data`);
 }
@@ -94,3 +102,4 @@ const request = http.request(options, async (answer) => {
 const late = setTimeout(() => request.destroy(new Error(`none in ${WITHIN_MS / 1000} s`)), WITHIN_MS);
 request.on("error", silent);
 request.end(body);
+process.off("uncaughtException", unasked);

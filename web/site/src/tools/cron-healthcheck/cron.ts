@@ -1,6 +1,6 @@
 // A cron schedule read as Weft reads one (`crates/domain/src/cron.rs`): five fields in UTC, with `*`, lists, ranges and
 // steps, and nothing else. What the control plane would refuse is refused here in its words, so a schedule this page
-// takes is one a deploy takes.
+// takes is one a deploy takes: `cron.test.ts` holds it to what the domain answers for some hundreds of them.
 
 /** One field: the values that match, and whether it is `*`, which says nothing of the day. */
 interface Field {
@@ -28,6 +28,9 @@ export const FIELDS = [
 /** Longer than any schedule: a list of every minute is 169 characters. */
 export const LONGEST = 200;
 
+/** The largest number the control plane reads, which holds one in 32 bits. */
+const LARGEST = 2 ** 32 - 1;
+
 /** Says why it is no schedule, for the visitor. */
 export class CronError extends Error {}
 
@@ -35,6 +38,7 @@ function number(text: string): number {
   if (!/^\d+$/.test(text)) {
     throw new CronError(`\`${text}\` is not a number (names such as MON or JAN are not supported)`);
   }
+  if (Number(text) > LARGEST) throw new CronError(`\`${text}\` is too large`);
   return Number(text);
 }
 
@@ -70,7 +74,8 @@ function field(text: string, low: number, high: number): Field {
 export function readCron(text: string): Schedule {
   const parts = text
     .slice(0, LONGEST + 1)
-    .split(/\s+/)
+    // Not `\s`, which counts a byte order mark as white space, and U+0085 as none.
+    .split(/\p{White_Space}+/u)
     .filter(Boolean);
   if (text.length > LONGEST) throw new CronError(`it is longer than ${LONGEST} characters`);
   if (parts.length !== FIELDS.length) {

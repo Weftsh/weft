@@ -6,10 +6,12 @@
 // Covers: bins/control-plane/src/buckets crates/adapters/postgres/src/storage bins/cli/src/{blobs,storage,args_blobs}
 // Covers: web/dashboard/src/{storage,storage-words,team-storage,connect-storage,bucket-degraded}
 // Covers: web/sdk/src/storage-types crates/adapters/s3 bins/agent/src/{bucket_watch,build_cache,shipping}
-// Covers: crates/ports/src/build_cache tools/e2e/s3.mjs
+// Covers: crates/ports/src/{build_cache,bucket_passes} tools/e2e/s3.mjs
+// Covers: crates/application/src/bucket_clearing bins/control-plane/src/gone_builds crates/adapters/postgres/src/bucket_passes
 import crypto from "node:crypto";
 import fs from "node:fs";
 import { address, area, ask, built, check, deploy, done, E, equal, includes, lacks, put, quietly, repo, run, SCRATCH, sha256, step, until, weft, write } from "../lib.mjs";
+import { database, ownControl } from "../own-control.mjs";
 import { installKey, newcomer, server } from "../team.mjs";
 
 area("storage", "The team's own bucket");
@@ -182,6 +184,34 @@ await step("a project deleted takes the folders sent for it out of the bucket, a
   await zoe.weft("projects delete liner", { code: 0 });
   await until("the folder to be gone from the bucket", async () => (await keys("weft/uploads/")).length === 0, { timeout: 60_000 });
   equal((await keys()).length, others, "what else is in the bucket");
+});
+await step("a removed preview's build and caches leave the bucket at the control plane's next look, and nothing else does", async () => {
+  const { start, op } = ownControl(4784);
+  const { url, gone } = await database("weft_walk_gone");
+  // It looks as it starts and every ten minutes: started again, it looks at once.
+  const starts = () => start("gone", { WEFT_DATABASE_URL: url, WEFT_STORAGE_PRIVATE_ENDPOINTS: "1" });
+  let stop = await starts();
+  try {
+    await op(["storage", "connect", "--endpoint", S3, "--region", "us-east-1", "--bucket", bucket, "--prefix", "gone", "--access-key-id", "walk-key"], { stdin: "walk-secret\n", code: 0 });
+    await op("projects create reissue --repo acme/album", { code: 0 });
+    const project = (await op("--json projects get reissue", { code: 0 })).json().id;
+    // No server builds them: what one would have sent is put there with the team's own key.
+    const made = async (...args) => { const one = (await op(["--json", "deploy", "reissue", ...args], { code: 0 })).json(); return (one.deployment ?? one).id; };
+    const [live, preview] = [await made(), await made("--branch", "liner-notes")];
+    const own = (id) => [`gone/image-cache/${project}/${id}/a.webp`, `gone/images/${project}/${id}.tar.gz`, `gone/isr/${project}/${id}/b.html`];
+    const others = [...own(live), `gone/blobs/${project}/${preview}.txt`, `gone/cache/${project}/previews.tar.gz`, `not-wefts/images/${project}/${preview}.tar.gz`];
+    for (const key of [...own(preview), ...others]) equal((await ask(signed(`${S3}/${bucket}/${key}`, "PUT"), { method: "PUT", body: "x", what: "a file" })).status, 200, key);
+    const there = async () => (await keys()).filter((key) => key.includes(project));
+    equal((await there()).length, 9, "what the bucket holds of the project");
+    await op("previews remove reissue liner-notes", { code: 0 });
+    await stop();
+    stop = await starts();
+    await until("the preview's to be gone", async () => (await there()).length === others.length, { timeout: 30_000 });
+    equal(await there(), [...others].sort(), "what stays");
+  } finally {
+    await stop();
+    await gone();
+  }
 });
 await step("disconnecting leaves what is in the bucket where it is, and the app serving", async () => {
   const before = (await keys()).length;

@@ -296,7 +296,7 @@ fn stops_with_the_key_path_when_a_supported_key_is_malformed() {
     );
     assert_eq!(
         message(r#"{"crons": [{"path": "/a", "schedule": "daily"}]}"#),
-        "`crons[0].schedule` `daily` is not a cron schedule: it has 1 fields, and a schedule has five"
+        "`crons[0].schedule` `daily` is not a cron schedule: it has 1 field, and a schedule has five"
     );
     assert_eq!(
         message(r#"{"crons": [{"path": "/a", "schedule": "0 9 * * MON"}]}"#),

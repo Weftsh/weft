@@ -41,7 +41,8 @@ impl CronSchedule {
         let error = |problem: String| CronError { expression: expression.trim().to_owned(), problem };
         let parts: Vec<&str> = expression.split_whitespace().collect();
         let [minute, hour, day, month, weekday] = parts.as_slice() else {
-            return Err(error(format!("it has {} fields, and a schedule has five", parts.len())));
+            let fields = if parts.len() == 1 { "field" } else { "fields" };
+            return Err(error(format!("it has {} {fields}, and a schedule has five", parts.len())));
         };
         let parsed: Vec<Field> = [*minute, *hour, *day, *month, *weekday]
             .into_iter()
@@ -166,3 +167,7 @@ impl Civil {
 #[cfg(test)]
 #[path = "cron_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "cron_answers_tests.rs"]
+mod answers_tests;

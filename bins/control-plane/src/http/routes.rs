@@ -14,7 +14,7 @@ use super::{
     mcp_http, members, metrics, networks, oauth, openapi, page_policy, preview_sign_in, previews,
     production_key, project_list, projects, referrals, report, router_links, routing_table, runs, seals,
     secret_key, server_list, servers, share_links, sign_in, smoke, ssh_keys, storage, tokens, tools, uploads,
-    uptime,
+    uptime, weft_lines,
 };
 use crate::state::{AppState, Stores};
 
@@ -44,6 +44,7 @@ fn agent_routes<S: Stores>(state: &AppState<S>) -> Router<AppState<S>> {
         .route("/v1/agent/metrics", post(metrics::record::<S>))
         .route("/v1/agent/disk", post(disk::record::<S>))
         .route(weft_contracts::HYGIENE_ROUTE.1, post(hygiene::record::<S>))
+        .merge(weft_lines::routes::<S>())
         .route(weft_contracts::gone_builds::GONE_BUILDS_ROUTE.1, post(gone_builds::gone::<S>))
         .route(weft_contracts::APPS_ROUTE.1, post(app_states::record::<S>))
         .route("/v1/agent/smoke-tests", post(smoke::record::<S>))

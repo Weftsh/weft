@@ -7,7 +7,7 @@ use weft_domain::{
     BuildEnd, EnvTarget, Job, Move, MoveCause, MoveEvent, MoveId, MovePhase, RevisionId, Spread, SpreadPhase,
     TeamId, Timestamp,
 };
-use weft_ports::{MoveStore, SpreadStore};
+use weft_ports::{DeploymentStore, MoveStore, SpreadStore};
 use weft_testkit::block_on;
 
 use super::{World, project, server};
@@ -172,4 +172,24 @@ fn a_server_an_app_moves_or_spreads_to_keeps_the_apps_while_it_does() {
     assert!(block_on(world.servers.spread(spread, Timestamp::from_millis(0))).unwrap());
     assert!(world.may_keep(&caches(&revision), "srv_next", None), "spread there");
     assert!(!world.may_keep(&cache(CacheKind::Previews), "srv_next", None), "production alone is spread");
+}
+
+/// `ServerSends` in `specs/tla/PreviewRemoval.tla`: neither the server it ran on nor the one that built it.
+#[test]
+fn nothing_is_kept_of_a_deployment_that_is_gone_and_all_of_one_production_keeps() {
+    let world = World::new();
+    let (preview, ahead) = world.live("feature");
+    let (production, _) = world.live("main");
+    let own = [build(&preview), caches(&preview)];
+    assert!(own.iter().all(|own| world.may_keep(own, "srv_app", None)));
+    for branch in ["feature", "main"] {
+        let removed = weft_domain::Removed { at: Timestamp::from_millis(9), by: "ada".to_owned() };
+        block_on(world.deployments.remove_branch(&project().id, branch, None, removed)).unwrap();
+    }
+    for own in &own {
+        assert!(!world.may_keep(own, "srv_app", None), "{own:?}");
+        assert!(!world.may_keep(own, "srv_build", Some(&ahead)), "its own build of it: {own:?}");
+    }
+    assert!(world.may_keep(&build(&production), "srv_app", None), "removed too, and production serves it");
+    assert!(world.may_keep(&cache(CacheKind::Previews), "srv_app", None), "the next preview starts from it");
 }
