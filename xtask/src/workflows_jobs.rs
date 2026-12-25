@@ -351,3 +351,7 @@ mod unit;
 #[cfg(test)]
 #[path = "workflows_nightly_tests.rs"]
 mod nightly;
+
+#[cfg(test)]
+#[path = "workflows_main_mac_tests.rs"]
+mod main_mac;
