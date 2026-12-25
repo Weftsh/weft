@@ -35,6 +35,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           SCHEDULE: ${{ github.event.schedule }}
         run: |
-          suites="fuzz upgrade load cost chaos timed vms zap advisories conformance pins walk"
+          suites="fuzz upgrade load cost chaos timed vms zap advisories conformance pins branch-rules walk"
           case "$SCHEDULE" in *" 0") suites=all ;; esac
           gh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/heavy.yml/dispatches" -f ref=main -f "inputs[suites]=$suites"
