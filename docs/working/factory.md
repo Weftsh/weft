@@ -87,7 +87,7 @@ use it. `cargo xtask check` holds this table to what is there.
 
 | Script | Who uses it | When |
 | --- | --- | --- |
-| `brief.py` | Every agent that works on one issue or pull request, and anybody who wants to know how one stands | First, in place of asking GitHub for its labels, "Done when", verdicts, findings, checks, conflicts, a sentence of its own text that says it is not finished, and who else changes the same files |
+| `brief.py` | Every agent that works on one issue or pull request, and anybody who wants to know how one stands | First, in place of asking GitHub for its labels, "Done when", verdicts, findings, checks, what failed in CI and the open `urgent` issue that has it, conflicts, a sentence of its own text that says it is not finished, and who else changes the same files |
 | `claim.py` | Every agent that a label starts, except the reviewer when `needs-qa` starts it beside QA: an item has one claim, and there it is QA's. That reviewer neither claims nor moves | Before it begins, to claim the issue or pull request (`mine`, or stop), and as the last thing it does, to move it to its next label. To `needs-fix` only with something to fix: a BLOCK with no "Fixed:" after it, a failed check, a conflict, or `--why "<reason>"`, which it writes as a comment. Else it answers `no-reason` and changes nothing. A fixer whose pull request only waits for something open is told `waits` and its number, and gets no claim: it stops, changes nothing and leaves `needs-fix` on. A pull request whose own text says that it is a draft, or that its proof is still to come ("The numbers follow."), is not given to QA: the answer is `unfinished` with that sentence, and no claim, and QA gives it to the fixer with `--why`. Nor is it moved to `needs-qa` from another label: finish the text first |
 | `gates.sh` | Builder, fixer | When CI's answer has to be repeated here, in the background, and not before each push (decision 0250): it installs the tools the gates need, runs every gate the change reaches (`cargo xtask affected`), and says only what failed, why, and what repeats it |
 | `merge.py` | The merger | On each pull request it claimed: `--act` to merge the commit it looked at or hand it on, `--to-fixer "why"` when it cannot repair it. Its last line says what to do next |
@@ -137,8 +137,8 @@ at all, or you: `gh api -X POST repos/Weftsh/weft/actions/workflows/factory-rest
 - **It leaves alone**: a draft, a pull request from a fork or with `hold`, one that says it waits for #N while #N is open, a
   label somebody else took off, and everything during `stop-all`.
 - **To say that a pull request waits**, begin a line of its text, or of a comment by one of us, with `Waits for #N`,
-  `This waits for #N` or `This pull request waits for #N`, in bold or not, with more numbers if need be
-  (`Waits for #1 and #2`). In the middle of a sentence it does not count. A fixer that comes while one of them is open is
+  `This waits for #N`, `This pull request waits for #N` or, as on an issue, `Blocked by #N`, in bold or not, with more
+  numbers if need be (`Waits for #1 and #2`). In the middle of a sentence it does not count. A fixer that comes while one of them is open is
   told `waits` by `claim.py`, unless there is a BLOCK, a reason in words or a conflict to work on, and stops. That leaves no
   claim, so `restart.py` starts a fixer again once all of them are closed.
 - **After three tries in a row** that started nobody, the open issue "Pull requests whose next agent does not start" names
