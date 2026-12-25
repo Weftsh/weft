@@ -35,15 +35,17 @@ WEFT_EDGE
 PROGRAMS = """case $0 in
   */weft-agent)
     env -0 >"$WEFT_DATA_DIR/given"
-    echo "the agent's last words"
+    echo "the agent's last words"; [ ! -e "$FAKE/ends" ] || exit 1; touch "$FAKE/spoke"
     mkdir -p "$WEFT_DATA_DIR/app"; (cd "$WEFT_DATA_DIR/app" && exec -a made-up-app sleep 300) &
     until grep -qa ^made-up-app "/proc/$!/cmdline"; do sleep 0.02; done
-    [ -e "$FAKE/cut-off" ] || date +%s%3N >"$FAKE/seen-$WEFT_SERVER_ID"
+    [ -e "$FAKE/cut-off" ] || { now=$(date +%s%N); echo "${now%??????}" >"$FAKE/seen-$WEFT_SERVER_ID"; }
     read -r _ <>"$FAKE/never" ;;
   */weft-router) exec -a "$0" python3 -m http.server --bind "${WEFT_ROUTER_LISTEN%:*}" "${WEFT_ROUTER_LISTEN#*:}" ;;
 esac
 """
+# One cut off is asked for once it has spoken, so that no slow machine has it give up before.
 CLI = r"""[ "$1" = servers ] || exec cat "$FAKE/$1"
+[ ! -e "$FAKE/cut-off" ] || until [ -e "$FAKE/spoke" ]; do sleep 0.02; done
 cd "$FAKE" && for one in seen-*; do printf '{"id": "%s", "status": "online", "last_seen": %s}\n' "${one#seen-}" "$(cat "$one")"; done |
   paste -sd, | sed 's/.*/[&]/'"""
 
@@ -90,7 +92,7 @@ class Server(unittest.TestCase):
         self.addCleanup(self.stack.shutdown)
         asked, self.port, self.tls = str(self.stack.server_port), claimed(self), claimed(self)
         here = {"4700": asked, "4702": asked, "8080": self.port, "8443": self.tls, TOOL: self.tool,
-                "=/sys/fs/cgroup": f"={self.cgroups}", "=/tmp/weft-e2e-pg": f"={self.tmp}/pg", "WAIT=30": "WAIT=3"}
+                "=/sys/fs/cgroup": f"={self.cgroups}", "=/tmp/weft-e2e-pg": f"={self.tmp}/pg"}
         for folder in ("tools/lib", "tools/e2e"):
             shutil.copytree(ROOT / folder, self.tree / folder)
         for script in self.tree.glob("tools/*/*.sh"):
@@ -112,6 +114,8 @@ class Server(unittest.TestCase):
         self.program(self.tmp / "bin/pkill", f'case "$*" in *{self.tree}*) exec {shutil.which("pkill")} "$@" ;; esac; exit 1')
         # As the kernel has it: what it keeps in a cgroup goes with it.
         self.program(self.tmp / "bin/rmdir", f'rm -f "$1"/cpuset.*; exec {shutil.which("rmdir")} "$1"')
+        # Ubuntu 26.04's prints 7 milliseconds as 700: a time that is still to come, now and then. Here it always is.
+        self.program(self.tmp / "bin/date", f'case "$*" in *%3N*) echo 9999999999999 ;; *) exec {shutil.which("date")} "$@" ;; esac')
         self.program(self.tmp / "bin/mount", 'echo "$*" >>"$FAKE/mounts"')
         self.program(self.tmp / "bin/unshare", 'while [ "$1" != sh ]; do shift; done; exec "$@"')
         (self.e2e / "token").write_text("the-operators\n")
@@ -131,7 +135,7 @@ class Server(unittest.TestCase):
         env |= {"PATH": f"{self.tmp}/bin:{env['PATH']}", "WEFT_E2E": str(self.e2e), "FAKE": str(self.fake),
                 "BASH_ENV": str(self.fake / "programs"), **more}
         with open(self.tmp / "said", "w+") as said:
-            ended = subprocess.run(["bash", self.tree / "tools/e2e" / script, *args], env=env, stdout=said, stderr=said, timeout=60)
+            ended = subprocess.run(["bash", self.tree / "tools/e2e" / script, *args], env=env, stdout=said, stderr=said, timeout=120)
             said.seek(0)
             text = said.read()
         self.assertEqual(ended.returncode, code, text)
@@ -224,7 +228,7 @@ class Server(unittest.TestCase):
         self.assertEqual((self.runs("b"), self.runs("c"), self.runs("a")), ({}, c, a))
         self.assertEqual(sorted(self.cgroups.glob("*/weft-e2e-*")), own[1::2])
         self.run_it("down.sh")
-        end = time.monotonic() + 10
+        end = time.monotonic() + 30
         while (left := self.runs("c") | self.runs("a")) and time.monotonic() < end:
             time.sleep(0.05)
         self.assertEqual(left, {})
@@ -234,8 +238,19 @@ class Server(unittest.TestCase):
         # The agent before it is online still, for a minute.
         (self.fake / "seen-srv_b").write_text("1")
         (self.fake / "cut-off").touch()
+        script = self.tree / "tools/e2e/server.sh"
+        whole = script.read_text()
+        self.assertEqual(whole.count("\nWAIT=30\n"), 1)
+        script.write_text(whole.replace("WAIT=30", "WAIT=1"))
         said = self.run_it("server.sh", "start", "b", code=1)
-        self.assertRegex(said, "(?s)the agent's last words.*srv_b did not come online within 3 seconds")
+        self.assertRegex(said, "(?s)the agent's last words.*srv_b did not come online within 1 seconds")
+        script.write_text(whole)
+        (self.fake / "ends").touch()
+        said = self.run_it("server.sh", "start", "b", code=1)
+        self.assertRegex(said, "(?s)the agent's last words.*the agent of srv_b ended")
+        (self.fake / "ends").unlink()
+        (self.fake / "cut-off").unlink()
+        self.run_it("server.sh", "start", "b")
         os.kill(self.runs("b")["weft-agent"], signal.SIGKILL)
         self.run_it("server.sh", "stop", "b")
         self.stack.shutdown()

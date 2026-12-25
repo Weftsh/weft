@@ -130,10 +130,14 @@ own_cgroups() {
 run() { # <agent|router>
   (umask 077 && : >>"$E/$1-$NAME.log")
   (umask 022 && exec nohup ${VIEW[@]+"${VIEW[@]}"} "$BIN/weft-$1") >>"$E/$1-$NAME.log" 2>&1 </dev/null &
+  # Each of these becomes the next, so this is the program's own.
+  echo $! >"$E/$1-$NAME.pid"
 }
 weft_e2e_stop_server "$DATA"
 mkdir -p "$DATA" && chmod 0711 "$DATA" || exit 1
-since=$(date +%s%3N) began=$SECONDS
+# In milliseconds, and not by `%3N`: Ubuntu 26.04's date prints 7 of them as 700.
+since=$(date +%s%N) began=$SECONDS
+since=${since%??????}
 # Where in each log this start begins.
 said() { stat -c %s "$E/$1-$NAME.log" 2>/dev/null || echo 0; }
 declare -A from=([agent]=$(said agent) [router]=$(said router))
@@ -159,6 +163,8 @@ online() {
   weft servers list --json | python3 -I -c 'import json, sys
 sys.exit(not any(s["id"] == sys.argv[1] and s["status"] == "online" and s["last_seen"] >= int(sys.argv[2]) for s in json.load(sys.stdin)))' "$ID" "$since"
 } 2>/dev/null
+# Whether it has ended, one nobody has waited for yet too: that has no command line. A slow machine is no end.
+ended() { [ -z "$(tr -d '\0' 2>/dev/null <"/proc/$(cat "$E/agent-$NAME.pid")/cmdline")" ]; }
 serves() { curl -s --noproxy '*' --max-time 5 -o /dev/null "http://$ADDRESS:$PORT/"; }
 gave_up() { # <agent|router> <what happened>
   tail -c "+$((from[$1] + 1))" "$E/$1-$NAME.log" | tail -n 25 >&2
@@ -167,7 +173,7 @@ gave_up() { # <agent|router> <what happened>
 }
 until online; do
   [ $((SECONDS - began)) -lt $WAIT ] || gave_up agent "$ID did not come online within $WAIT seconds"
-  [ $((SECONDS - began)) -lt 3 ] || [ -n "$(weft_e2e_programs_of "$DATA" agent)" ] || gave_up agent "the agent of $ID ended"
+  ! ended || gave_up agent "the agent of $ID ended"
   sleep 0.3
 done
 until serves; do
