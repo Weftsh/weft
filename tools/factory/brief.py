@@ -6,8 +6,10 @@
 
 Run it first, in place of asking GitHub for each of these. Its parts:
   facts     state, labels, newest commit, whether it conflicts; for an issue its parent
-  done      "Done when" of the issue, or of each issue the pull request closes: its text, and the newest comment of the
-            factory's account under that heading, which settles or adds to it
+  done      "Done when" of the issue, or of each issue the pull request closes: every list in its text, and each
+            comment of the factory's account that has one as a heading or in bold, oldest first, with the time it was
+            written, because a later one adds to those before it or replaces them. A comment that begins with it is
+            shown whole, and of any other its lists
   review    the newest verdict of the reviewer, the commit it is about, and what it says when it is BLOCK. Of a PASS
             only the lines "Architecture:" and "Migration tested:", where it has them
   qa        the same of QA
@@ -46,7 +48,8 @@ PARTS = ["facts", "done", "review", "qa", "findings", "others", "checks", "overl
 SDK = "clouds hands-out marketplace-operations operations operator-routes webhook-events webhook-operations"
 GENERATED = {"CHANGELOG.md", "docs/openapi.json", "skills/weft/reference.md", "Cargo.lock", "web/pnpm-lock.yaml"}
 GENERATED |= {f"web/sdk/src/{name}.ts" for name in SDK.split()}
-HEADED = re.compile(r"(#{1,6}\s+|\*\*)\W*Done when\b", re.IGNORECASE)
+# Also `**For "Done when"**`, as an answer to a question names the list it adds to.
+HEADED = re.compile(r"(#{1,6}\s+|\*\*)\W*(for\b[^*.\n]*\W)?Done when\b", re.IGNORECASE)
 PLAIN = re.compile(r"\W*Done when\b", re.IGNORECASE)
 CLOSES = re.compile(r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):? #(\d+)\b", re.IGNORECASE)
 FOLDED = re.compile(r"<details\b.*?</details>", re.IGNORECASE | re.DOTALL)
@@ -132,42 +135,53 @@ def outside(item):
     return item.get("author_association") not in TEAM
 
 
-def done_when(text):
-    """What stands under "Done when", to the next heading of the same level. Those in a code block are none.
+def done_when(text, or_plain=True):
+    """What stands under each "Done when" that is a heading or in bold, to the next heading of the same level. Those in
+    a code block are none.
 
-    With no such heading, a plain line that begins so counts. It may lean on what is above it ("each of these"), so it
-    comes with the whole section it is in."""
+    With none of them, and `or_plain`, the first plain line that begins so counts. It may lean on what is above it
+    ("each of these"), so it comes with the whole section it is in."""
     lines, levels, fenced = FOLDED.sub("(a folded part is left out)", text or "").splitlines(), [], False
     for line in lines:
         fenced ^= line.lstrip().startswith("```")
         heading = re.match(r"#{1,6}(?=\s)", line)
         levels.append(None if fenced else len(heading[0]) if heading else 0)
 
-    def first(how):
-        return next((n for n, line in enumerate(lines) if levels[n] is not None and how.match(line)), None)
+    def those(how):
+        return [n for n, line in enumerate(lines) if levels[n] is not None and how.match(line)]
 
-    start = first(HEADED)
-    if start is None:
-        start = first(PLAIN)
-        while start and not levels[start]:
-            start -= 1
-    if start is None:
-        return None
-    most = levels[start] or 6
-    after = range(start + 1, len(lines))
-    return "\n".join(lines[start : next((n for n in after if levels[n] and levels[n] <= most), len(lines))])
+    starts = those(HEADED)
+    if not starts and or_plain:
+        starts = those(PLAIN)[:1]
+        while starts and starts[0] and not levels[starts[0]]:
+            starts[0] -= 1
+    kept, end = [], 0
+    for start in starts:
+        # One inside the list before it came with that.
+        if start >= end:
+            most = levels[start] or 6
+            after = range(start + 1, len(lines))
+            end = next((n for n in after if levels[n] and levels[n] <= most), len(lines))
+            kept += lines[start:end]
+    return "\n".join(kept)
 
 
 def wanted(say, item, comments, account):
-    """What the issue wants done: its text's list, and what settles it since."""
+    """What the issue wants done: its text's list, and what was added to it since."""
     about = f"#{item['number']} ({item['state']}) {quoted(item['title'])}"
     listed = block(done_when(item["body"]))
     listed = listed or 'No line of its text begins with "Done when", outside code and folded parts.'
     say("done", '"Done when" in the text of an issue', about, listed)
-    settled = [c for c in comments if ours(c, account) and HEADED.match((c["body"] or "").lstrip())]
-    if settled:
-        heading = f'The newest comment on #{item["number"]} headed "Done when"'
-        say("done", heading, block(settled[-1]["body"]))
+    added = []
+    for comment in comments:
+        body = (comment["body"] or "").lstrip()
+        shown = block(body if HEADED.match(body) else done_when(body, or_plain=False))
+        if shown and ours(comment, account):
+            added.append(f"Written {comment['created_at']}:\n{shown}")
+    if added:
+        # One part, however many there are: each part has a heading, and those are never cut.
+        count = f"{len(added)} comment{'s' if len(added) > 1 else ''}"
+        say("done", f'"Done when" in {count} on #{item["number"]}, oldest first', *added)
 
 
 def verdict(comments, words, account):

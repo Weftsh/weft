@@ -49,7 +49,7 @@ meet() { # Fails unless the other one begins while this one runs.
   for _ in $(seq 100); do [ ! -e "$FAKE/$2-began" ] || return 0; sleep 0.05; done; echo "$2 never began"; exit 1; }
 """
 # As the real one does it: a Postgres that does not run loses its data, and (with `hangs`) no agent is started before the
-# control plane was waited for, on the real one's own line.
+# control plane was waited for, on the real one's own line. The agent's memory is what the real one's own words make it.
 UP = """#!/bin/bash
 E=$WEFT_E2E; ROOT=$(cd "$(dirname "$0")/../.." && pwd); mkdir -p "$E"; cd "$E"
 PG=@PG@
@@ -64,7 +64,7 @@ for n in control-plane agent router; do
   log=$n-a.log; [ $n != control-plane ] || log=cp.log
   { echo "$n began"; cat "$FAKE/$n-says" 2>/dev/null; } >$log
   [ ! -e "$FAKE/$n-ends" ] || continue
-  nohup "$ROOT/target/debug/weft-$n" -c 'read -r _ <>"$0"' "$FAKE/never" >>$log 2>&1 &
+  WEFT_MEMORY_MB=@MEMORY@ nohup "$ROOT/target/debug/weft-$n" -c 'read -r _ <>"$0"' "$FAKE/never" >>$log 2>&1 &
   echo "$!" >"$FAKE/$n-pid"
   # Until then it is a copy of this shell, about to become the program.
   until grep -qa "^$ROOT/target" "/proc/$!/cmdline"; do sleep 0.02; done
@@ -136,7 +136,10 @@ class Stack(unittest.TestCase):
         self.program(tree / "tools/e2e/down.sh", down)
         waits = re.findall(r"(?m)^for i in .*:4700/healthz .*$", (ROOT / "tools/e2e/up.sh").read_text())
         self.assertEqual(len(waits), 1)
-        self.program(tree / "tools/e2e/up.sh", UP.replace("@PG@", str(self.pg)).replace("@WAIT@", waits[0]))
+        memory = re.findall(r"\bWEFT_MEMORY_MB=(\S+)", (ROOT / "tools/e2e/up.sh").read_text())
+        self.assertEqual(len(memory), 1)
+        up = UP.replace("@PG@", str(self.pg)).replace("@WAIT@", waits[0]).replace("@MEMORY@", memory[0])
+        self.program(tree / "tools/e2e/up.sh", up)
         self.program(tree / "tools/e2e/repos.sh", '#!/bin/bash\necho repos.sh >>"$FAKE/asked"; mkdir -p "$WEFT_E2E/git"\n')
         (tree / "tools/e2e/github.mjs").write_text('read -r _ <>"$1"\n')
         subprocess.run(["git", "init", "-q", str(tree)], check=True)
@@ -160,6 +163,11 @@ class Stack(unittest.TestCase):
 
     def pid(self, name):
         return int((self.fake / f"{name}-pid").read_text())
+
+    def memory(self):
+        """What the agent that runs was told its server has."""
+        told = Path(f"/proc/{self.pid('agent')}/environ").read_text().split("\0")
+        return next(one for one in told if one.startswith("WEFT_MEMORY_MB="))
 
     def alive(self, pid):
         try:
@@ -351,6 +359,26 @@ class Stack(unittest.TestCase):
         self.assertRegex(last, r"up with an agent, .* Next: `WEFT_E2E_SRV_A=0 bash \S+/stack\.sh up --keep-data`")
         self.assertTrue(self.alive(self.pid("agent")))
 
+    def test_the_agent_has_room_for_a_long_walk_unless_the_caller_says_how_much(self):
+        self.run_it("up")
+        self.assertEqual(self.memory(), "WEFT_MEMORY_MB=65536")
+        self.env["WEFT_E2E_MEMORY_MB"] = "2048"
+        self.run_it("up", "--keep-data")
+        self.assertEqual(self.memory(), "WEFT_MEMORY_MB=2048")
+        self.run_it("down")
+        self.run_it("up")
+        self.assertEqual(self.memory(), "WEFT_MEMORY_MB=2048")
+        del self.env["WEFT_E2E_MEMORY_MB"]
+        self.run_it("up", "--keep-data")
+        self.assertEqual(self.memory(), "WEFT_MEMORY_MB=65536")
+
+    def test_up_sh_by_itself_keeps_a_server_that_four_productions_fill(self):
+        self.run_it("up")
+        self.run_it("down")
+        subprocess.run([self.tree / "tools/e2e/up.sh"], env=self.env, check=True, timeout=60,
+                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.assertEqual(self.memory(), "WEFT_MEMORY_MB=2048")
+
     def test_a_control_plane_nothing_reaches_ends_it_within_the_limit(self):
         self.env["WEFT_STACK_WAIT"] = "3"
         self.given("silent")
@@ -416,7 +444,8 @@ class Stack(unittest.TestCase):
 
     def test_help_says_what_it_does(self):
         said, _ = self.run_it("--help")
-        for word in ("stack.sh up ", "--keep-data", "stack.sh down", "180 seconds", "WEFT_E2E_SRV_A=0", "Exit code 0"):
+        for word in ("stack.sh up ", "--keep-data", "stack.sh down", "180 seconds", "WEFT_E2E_SRV_A=0",
+                     "WEFT_E2E_MEMORY_MB=2048", "Exit code 0"):
             self.assertIn(word, said)
 
     def test_it_starts_postgres_as_up_sh_does(self):
