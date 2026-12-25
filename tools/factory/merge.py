@@ -83,6 +83,8 @@ RULES = re.compile(
     r"|tools/[^/]+\.sh$|tools/factory-check|tools/walk/[^/]+$)"
 )
 MIGRATION = re.compile(r"(^|/)migrations/")
+# The check `walk` and the jobs before it in walk.yml, which QA reads. The same line is in claim.py and brief.py.
+WALK = re.compile(r"walk(-areas|-build|-runner( \(\d+\))?)?")
 CI_RUNS = "CI is not finished"
 # Seconds. The pauses alone: with the calls it is about ten minutes, and a command may not run longer.
 PATIENCE, PAUSE, CI_PAUSE = 480, 20, 60
@@ -254,7 +256,7 @@ def ci(sha):
     # `mac` (mac.yml) counts once a Mac runs it: GitHub can be out of them, and ends a job no Mac took as cancelled.
     no_mac = lambda r: r["name"] == "mac" and (r["status"] == "queued" or r["conclusion"] == "cancelled")
     runs = every(f"{REPO}/commits/{sha}/check-runs", "check_runs")
-    runs = [r for r in runs if r["name"] not in ("factory", "walk") and not no_mac(r)]
+    runs = [r for r in runs if r["name"] != "factory" and not WALK.fullmatch(r["name"]) and not no_mac(r)]
     # A cancelled run that a newer one of its name replaced says nothing (specs/tla/BuildTime.tla). One that failed does.
     newest = {r["name"]: r["id"] for r in sorted(runs, key=lambda r: r["id"])}
     runs = [r for r in runs if r["conclusion"] != "cancelled" or r["id"] == newest[r["name"]]]

@@ -231,6 +231,15 @@ class PullRequest(Asked):
         self.assertRegex(got, r"None has begun on the newest commit\.\n`walk` ended: success")
         self.assertIn("so far, but CI", got)
 
+    def test_the_jobs_before_it_are_the_walks_too_and_it_is_not_over_before_it_is_there(self):
+        for how in ({}, {"conclusion": "failure"}, {"status": "in_progress", "conclusion": None}):
+            for name in ("walk-areas", "walk-build", "walk-runner", "walk-runner (3)"):
+                with self.subTest(name=name, how=how):
+                    self.runs["check_runs"] = [run("gates"), run(name) | how]
+                    self.assertIn("1 passed, 0 failed, 0 still running or waiting.\n`walk` is still running", self.ask(7))
+        self.runs["check_runs"] = [run("gates"), run("walk-runner (1)", "cancelled"), run("walk")]
+        self.assertIn("1 passed, 0 failed, 0 still running or waiting.\n`walk` ended: success", self.ask(7))
+
     def test_only_the_whole_name_is_the_walks(self):
         for name in ("walk-2", "Walk", "walk (1/2)"):
             with self.subTest(name=name):

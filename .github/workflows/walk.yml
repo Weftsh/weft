@@ -1,13 +1,16 @@
-# What a pull request changes of the app, used on one machine as people, their agents and their apps' visitors use it, once
-# it is out of draft (tools/walk.sh changed, decision 0270). QA reads what it says: it is no part of CI, no merge waits for
-# it, and red it is not failed CI (docs/working/factory.md, "The check `walk`"; the factory knows it by that name).
+# What a pull request changes of the app, used as people, their agents and their apps' visitors use it, once it is out of
+# draft (tools/walk.sh changed, decision 0270): one job says which areas it reaches and spreads them (tools/walk/spread.mjs),
+# one builds, up to four runners walk, and the job `walk` adds up what they found. QA reads what it says: it is no part of CI, no merge waits for
+# it, and red it is not failed CI (docs/working/factory.md, "The check `walk`"; the factory knows it, and the jobs before it,
+# by their names).
 # docs/working/gates.md, "CI budget", has how to read it, and how to walk one area by hand.
 #
 # A stranger's pull request runs its own code here, as root on GitHub's runner: so no secret is named, the token only
 # reads, and nothing is saved that another run starts from. `cargo xtask check`'s tests hold that, and that what a step
 # about access heard stays on the runner (xtask/src/workflows_walk_tests.rs).
 #
-# By hand, for any commit there is this workflow in, beside whatever else runs:
+# By hand, for any commit that has `xtask walk-areas` and tools/walk/verdict.mjs, beside whatever else runs. Its tree is
+# what is built and walked; how it is spread, built, handed on and added up is `ref`'s:
 #   gh api -X POST repos/Weftsh/weft/actions/workflows/walk.yml/dispatches -f ref=main \
 #     -f 'inputs[commit]=<commit>' -f 'inputs[base]=<commit>'
 name: Walk
@@ -44,12 +47,19 @@ env:
   CARGO_INCREMENTAL: "0"
   CARGO_PROFILE_DEV_DEBUG: "0"
   CARGO_PROFILE_TEST_DEBUG: "0"
+  # As in ci.yml: the cache the build starts from has it in its name.
+  RUST_BACKTRACE: short
 
 jobs:
-  walk:
+  walk-areas:
     if: ${{ !github.event.pull_request.draft }}
     runs-on: ${{ vars.WEFT_LINUX_RUNNER || 'ubuntu-latest' }}
-    timeout-minutes: 60
+    timeout-minutes: 10
+    outputs:
+      commit: ${{ steps.commit.outputs.commit }}
+      areas: ${{ steps.reached.outputs.areas }}
+      spread: ${{ steps.spread.outputs.spread }}
+      runners: ${{ steps.spread.outputs.runners }}
     steps:
       # Of a pull request, GitHub's merge of it into its base, with the two commits it was made of.
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
@@ -59,9 +69,12 @@ jobs:
           fetch-depth: 2
       # The merge's first parent is its base as it was merged: held against that, only the pull request's change is left.
       - name: What it is compared with, as origin/main
+        id: commit
         env:
           BASE: ${{ inputs.base }}
         run: |
+          commit=$(git rev-parse HEAD)
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
           if [ -n "$BASE" ]; then
             git fetch --no-tags --depth=1 origin "$BASE"
             base=$(git rev-parse FETCH_HEAD)
@@ -97,51 +110,143 @@ jobs:
             echo "no walk of main to compare with"
             rm -f "$RUNNER_TEMP/main-steps.txt"
           fi
+      # At most four: GitHub runs twenty of our jobs at once, and `gates` needs its own (decision 0243).
+      - name: Which runner walks which
+        id: spread
+        if: steps.reached.outputs.areas != ''
+        env:
+          AREAS: ${{ steps.reached.outputs.areas }}
+          MOST: "4"
+        run: |
+          git fetch -q --no-tags --depth=1 origin "$GITHUB_SHA"
+          git show FETCH_HEAD:tools/walk/spread.mjs > "$RUNNER_TEMP/spread.mjs"
+          # shellcheck disable=SC2086 # each area is a word
+          spread=$(node "$RUNNER_TEMP/spread.mjs" "$RUNNER_TEMP/main-steps.txt" "$MOST" $AREAS)
+          runners=$(jq -c '[range(length) + 1]' <<< "$spread")
+          { echo "spread=$spread"; echo "runners=$runners"; } >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: steps.reached.outputs.areas != ''
+        with:
+          name: walk-answer-main
+          path: ${{ runner.temp }}/main-steps.txt
+          retention-days: 1
+          if-no-files-found: ignore
+
+  # The programs, the dashboard and weft.sh, built once. For the runners of this run alone, and gone in a day.
+  walk-build:
+    needs: walk-areas
+    if: needs.walk-areas.outputs.areas != ''
+    runs-on: ${{ vars.WEFT_LINUX_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ needs.walk-areas.outputs.commit }}
+          persist-credentials: false
+      - name: The way to walk, of the ref this was started from
+        run: |
+          git fetch -q --no-tags --depth=1 origin "$GITHUB_SHA"
+          git show FETCH_HEAD:.github/actions/walk/action.yml > "$RUNNER_TEMP/action.yml"
+          mkdir -p .github/actions/walk && cp "$RUNNER_TEMP/action.yml" .github/actions/walk/action.yml
+      - uses: ./.github/actions/walk
+        with:
+          only: build
+          # Two builds of minutes, which that area alone installs.
+          releases: ${{ contains(needs.walk-areas.outputs.areas, 'installs') }}
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: walk-programs
+          path: ${{ runner.temp }}/walk-programs/programs.tgz
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error
+
+  walk-runner:
+    needs: [walk-areas, walk-build]
+    runs-on: ${{ vars.WEFT_LINUX_RUNNER || 'ubuntu-latest' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: ${{ fromJSON(needs.walk-areas.outputs.runners) }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ needs.walk-areas.outputs.commit }}
+          persist-credentials: false
+      - name: The way to walk, of the ref this was started from
+        run: |
+          git fetch -q --no-tags --depth=1 origin "$GITHUB_SHA"
+          git show FETCH_HEAD:.github/actions/walk/action.yml > "$RUNNER_TEMP/action.yml"
+          git show FETCH_HEAD:tools/walk/verdict.mjs > "$RUNNER_TEMP/verdict.mjs"
+          mkdir -p .github/actions/walk && cp "$RUNNER_TEMP/action.yml" .github/actions/walk/action.yml
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: walk-programs
+          path: ${{ runner.temp }}/walk-programs
       # What it prints stays on the runner, in walk.log: of a step about access it holds what that heard. How it ended is the
-      # last step's to judge, since a step that fails on main too is not held against the change.
+      # job `walk`'s to judge, since a step that fails on main too is not held against the change.
       - name: The walk
         id: walked
-        if: steps.reached.outputs.areas != ''
         continue-on-error: true
         uses: ./.github/actions/walk
         with:
-          mode: changed
-          # Two builds of minutes, which that area alone installs.
-          releases: ${{ contains(steps.reached.outputs.areas, 'installs') }}
+          only: walk
+          areas: ${{ fromJSON(needs.walk-areas.outputs.spread)[strategy.job-index] }}
           log: "false"
       - name: What may be told of it
-        if: always() && steps.reached.outputs.areas != ''
-        run: node tools/walk/verdict.mjs part target/walk walk.json
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        if: always() && steps.reached.outputs.areas != ''
-        with:
-          name: walk-answer
-          path: walk.json
-          retention-days: 14
-      - name: The answer
         if: always()
         env:
-          REACHED: ${{ steps.reached.outcome }}
-          AREAS: ${{ steps.reached.outputs.areas }}
-          ENDED: ${{ steps.walked.outputs.ended || 'not-started' }}
+          ENDED: ${{ steps.walked.outputs.ended }}
+        run: |
+          stopped=(); [ "$ENDED" != stopped ] || stopped=(--stopped)
+          node "$RUNNER_TEMP/verdict.mjs" part "${stopped[@]}" target/walk walk.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: walk-answer-${{ matrix.runner }}
+          path: walk.json
+          retention-days: 14
+
+  # One answer, under the one name the factory reads. A newer push ends it with the rest.
+  walk:
+    needs: [walk-areas, walk-build, walk-runner]
+    if: ${{ always() && !cancelled() && !github.event.pull_request.draft }}
+    runs-on: ${{ vars.WEFT_LINUX_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      # A runner that died left none, and its areas are named below.
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        if: needs.walk-build.result == 'success'
+        with:
+          pattern: walk-answer-*
+          path: answers
+      - name: The answer
+        env:
+          REACHED: ${{ needs.walk-areas.result }}
+          AREAS: ${{ needs.walk-areas.outputs.areas }}
+          BUILT: ${{ needs.walk-build.result }}
         run: |
           code=0
           if [ "$REACHED" != success ]; then
-            said="The walk could not start: which areas the change reaches is not known. This run's log says why."
+            said="The walk could not start: which areas the change reaches is not known. The log of \`walk-areas\` says why."
             echo "::error title=The walk could not start::$said"
             code=2
           elif [ -z "$AREAS" ]; then
             said="Nothing to walk: the change reaches no area of the walk."
             echo "::notice title=The walk::$said"
+          elif [ "$BUILT" != success ]; then
+            said="The walk could not start: what it walks was not built. The log of \`walk-build\` says why. Not walked: $AREAS."
+            echo "::error title=The walk could not start::$said"
+            code=2
           else
-            said=$(node tools/walk/verdict.mjs sum --main "$RUNNER_TEMP/main-steps.txt" walk.json) || code=$?
-            # An area it did not come to is not in the answer, whatever the others said. A warning: GitHub keeps ten errors a
-            # step, and those of the steps may be ten.
-            if [ "$code" -ne 2 ] && [ "$ENDED" != passed ] && [ "$ENDED" != failed ]; then
-              said+=$'\n\n'"The walk was stopped before it ended: not every area is in this answer."
-              said+=$'\n'"::warning title=The walk was stopped::It ended before every area was walked."
-              code=2
-            fi
+            shopt -s nullglob
+            said=$(node tools/walk/verdict.mjs sum --areas "$AREAS" --main answers/walk-answer-main/main-steps.txt \
+              answers/*/walk.json) || code=$?
           fi
           printf '%s\n' "$said"
           { echo '```text'; sed '/^::/d' <<< "$said"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"

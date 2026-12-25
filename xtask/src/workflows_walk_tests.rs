@@ -3,13 +3,16 @@
 
 use std::path::Path;
 
-use super::jobs::{JobStep, jobs};
+use super::jobs::{JobStep, jobs, steps_of};
 use super::triggers::events;
 use crate::changelog::repo::Repo;
 use crate::scan::strip_hash_comments;
 use crate::test_programs::program;
 
 const WALK: &str = include_str!("../../.github/workflows/walk.yml");
+
+/// The factory's scripts leave out the checks of exactly these names, a runner's with its number after it.
+const JOBS: [&str; 4] = ["walk-areas", "walk-build", "walk-runner", "walk"];
 
 fn steps(text: &str) -> Vec<JobStep> {
     jobs(text).into_iter().flat_map(|job| job.steps).collect()
@@ -32,7 +35,14 @@ fn broken(text: &str) -> Vec<&'static str> {
     let uses = |name: &str| -> Vec<&JobStep> {
         steps.iter().filter(|step| step.uses.as_deref().is_some_and(|uses| uses.starts_with(name))).collect()
     };
-    let (walks, kept) = (uses("./.github/actions/walk"), uses("actions/upload-artifact@"));
+    // The one that builds walks nothing, and prints what a compiler says.
+    let mut walks = uses("./.github/actions/walk");
+    walks.retain(|step| with(step, "only") != Some("build"));
+    // Each artifact there is, with its file and the days it is kept.
+    let kept: Vec<_> = uses("actions/upload-artifact@")
+        .iter()
+        .map(|step| ["name", "path", "retention-days"].map(|key| with(step, key).unwrap_or_default()))
+        .collect();
     let tokens = steps.iter().filter(|step| step.env.iter().any(|(_, value)| value.contains("github.token")));
     [
         ("events", started_by == ["pull_request", "workflow_dispatch"]),
@@ -40,10 +50,7 @@ fn broken(text: &str) -> Vec<&'static str> {
         ("permissions", said.contains(may) && text.matches("permissions:").count() == 1),
         ("cache", !text.contains("actions/cache@") && !text.contains("actions/cache/save@")),
         ("token", tokens.count() == 1 && text.matches("github.token").count() == 1),
-        (
-            "name",
-            jobs(text).iter().map(|job| job.name.as_str()).eq(["walk"]) && !text.contains("\n    name:"),
-        ),
+        ("name", jobs(text).iter().map(|job| job.name.as_str()).eq(JOBS) && !text.contains("\n    name:")),
         ("log", walks.len() == 1 && walks.iter().all(|step| with(step, "log") == Some("false"))),
         (
             "shown",
@@ -53,10 +60,11 @@ fn broken(text: &str) -> Vec<&'static str> {
         ),
         (
             "kept",
-            kept.len() == 1
-                && kept.iter().all(|step| {
-                    with(step, "path") == Some("walk.json") && with(step, "retention-days") == Some("14")
-                }),
+            kept == [
+                ["walk-answer-main", "${{ runner.temp }}/main-steps.txt", "1"],
+                ["walk-programs", "${{ runner.temp }}/walk-programs/programs.tgz", "1"],
+                ["walk-answer-${{ matrix.runner }}", "walk.json", "14"],
+            ],
         ),
     ]
     .into_iter()
@@ -72,22 +80,20 @@ fn a_strangers_walk_reads_and_shows_no_more_than_it_may() {
         ("secrets", "BASE: ${{ inputs.base }}", "BASE: ${{ secrets.BASE }}"),
         ("permissions", "  actions: read\n", "  actions: write\n"),
         ("permissions", "  actions: read\n", "  actions: read\n  issues: write\n"),
+        ("name", "\n  walk-build:\n", "\n  build:\n"),
         ("permissions", "    timeout-minutes: 60\n", "    timeout-minutes: 60\n    permissions: write-all\n"),
         ("cache", "actions/cache/restore@", "actions/cache@"),
         ("token", "BASE: ${{ inputs.base }}", "BASE: ${{ github.token }}"),
-        // The factory's scripts leave out the check of exactly that name.
         ("name", "\n  walk:\n", "\n  walks:\n"),
         ("name", "    timeout-minutes: 60\n", "    timeout-minutes: 60\n    name: The walk\n"),
         ("log", "          log: \"false\"\n", ""),
         ("log", "log: \"false\"", "log: \"true\""),
-        ("shown", "part target/walk walk.json", "part target/walk walk.json; cat target/walk/said/*"),
-        (
-            "shown",
-            "part target/walk walk.json",
-            "part x walk.json; cat ${{ steps.walked.outputs.kept }}/said/*",
-        ),
+        ("shown", "target/walk walk.json", "target/walk walk.json; cat target/walk/said/*"),
+        ("shown", "target/walk walk.json", "x walk.json; cat ${{ steps.walked.outputs.kept }}/said/*"),
         ("kept", "path: walk.json", "path: target/walk"),
         ("kept", "retention-days: 14", "retention-days: 90"),
+        ("kept", "name: walk-programs\n          path: ${{", "name: programs\n          path: ${{"),
+        ("kept", "programs.tgz\n          retention-days: 1\n", "programs.tgz\n"),
     ] {
         let text = WALK.replacen(from, to, 1);
         assert!(text != WALK && broken(&text).contains(&rule), "{rule}: {from:?} as {to:?}");
@@ -98,6 +104,9 @@ fn a_strangers_walk_reads_and_shows_no_more_than_it_may() {
 fn a_draft_starts_nothing_and_a_newer_push_ends_only_its_own_pull_requests_walk() {
     assert!(WALK.contains("\n    types: [opened, reopened, ready_for_review, synchronize]\n"));
     assert!(WALK.contains("\n    if: ${{ !github.event.pull_request.draft }}\n"));
+    // The one that adds up goes on after a runner that died, but not after a newer push nor for a draft.
+    let adds_up = "\n    if: ${{ always() && !cancelled() && !github.event.pull_request.draft }}\n";
+    assert!(WALK.contains(&format!("\n    needs: [{}]{adds_up}", JOBS[..3].join(", "))));
     // Started by hand there is no number, and the run's own id is no other's group.
     let group =
         "group: walk-${{ github.event.pull_request.number || github.run_id }}\n  cancel-in-progress: true\n";
@@ -106,14 +115,24 @@ fn a_draft_starts_nothing_and_a_newer_push_ends_only_its_own_pull_requests_walk(
 
 /// Runs the script of the step called `name` in `dir`: its code, what it printed and what it put on the run's page.
 fn run(name: &str, dir: &Path, env: &[(&str, &str)]) -> (Option<i32>, String, String) {
-    let named = WALK.split_once(&format!("- name: {name}\n")).expect(name).0.lines().count();
-    let step = steps(WALK).into_iter().find(|step| step.line == named).expect(name);
+    run_of(WALK, &steps(WALK), name, dir, env)
+}
+
+fn run_of(
+    text: &str,
+    steps: &[JobStep],
+    name: &str,
+    dir: &Path,
+    env: &[(&str, &str)],
+) -> (Option<i32>, String, String) {
+    let named = text.split_once(&format!("- name: {name}\n")).expect(name).0.lines().count();
+    let step = steps.iter().find(|step| step.line == named).expect(name);
     let page = dir.join("page");
     let out = program("bash")
-        .args(["--noprofile", "--norc", "-eo", "pipefail", "-c", &step.run.expect(name)])
+        .args(["--noprofile", "--norc", "-eo", "pipefail", "-c", step.run.as_deref().expect(name)])
         .current_dir(dir)
         .envs([("GITHUB_STEP_SUMMARY", &page), ("GITHUB_ENV", &dir.join("env"))])
-        .envs([("RUNNER_TEMP", dir)])
+        .envs([("RUNNER_TEMP", dir), ("GITHUB_OUTPUT", &dir.join("out"))])
         .env("GITHUB_ACTIONS", "true")
         .envs(env.iter().copied())
         .output()
@@ -157,14 +176,18 @@ fn answer(name: &str, how: &str, main: &str, env: &[(&str, &str)]) -> (Option<i3
     std::fs::create_dir_all(&dir).unwrap();
     let tools = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tools");
     std::os::unix::fs::symlink(tools, dir.join("tools")).unwrap();
-    std::fs::write(dir.join("main-steps.txt"), main).unwrap();
+    std::fs::create_dir_all(dir.join("answers/walk-answer-main")).unwrap();
+    std::fs::create_dir_all(dir.join("answers/walk-answer-1")).unwrap();
+    std::fs::write(dir.join("answers/walk-answer-main/main-steps.txt"), main).unwrap();
     if how != "none" {
         let step = format!(r#"{{"how": "{how}", "what": "a shop sells", "took": 1, "why": "it did not"}}"#);
-        let walked =
-            format!(r#"{{"started": true, "areas": [{{"area": "shop", "took": 1, "steps": [{step}]}}]}}"#);
-        std::fs::write(dir.join("walk.json"), walked).unwrap();
+        let walked = format!(
+            r#"{{"started": true, "stopped": {}, "areas": [{{"area": "shop", "took": 1, "steps": [{step}]}}]}}"#,
+            name.starts_with("killed")
+        );
+        std::fs::write(dir.join("answers/walk-answer-1/walk.json"), walked).unwrap();
     }
-    let reached = [("REACHED", "success"), ("AREAS", "shop"), ("ENDED", "failed")];
+    let reached = [("REACHED", "success"), ("AREAS", "shop"), ("BUILT", "success")];
     let ran = run("The answer", &dir, &[&reached[..], env].concat());
     std::fs::remove_dir_all(&dir).unwrap();
     ran
@@ -174,26 +197,22 @@ fn answer(name: &str, how: &str, main: &str, env: &[(&str, &str)]) -> (Option<i3
 fn the_check_is_red_for_what_is_held_against_the_change_and_for_no_answer() {
     const MAIN: &str = "FAIL     shop       a shop sells: it did not  1 s\n";
     for (name, how, main, env, code, says) in [
-        ("ok", "ok", "", &[("ENDED", "passed")][..], 0, "1 steps in 1 area: 1 ok, 0 FAIL"),
+        ("ok", "ok", "", &[][..], 0, "1 steps in 1 area: 1 ok, 0 FAIL"),
         ("fails", "FAIL", "", &[], 1, "No walk of main to compare with"),
         ("on-main", "FAIL", MAIN, &[], 0, "Also fails on main, and is not held against the change"),
-        ("killed", "ok", "", &[("ENDED", "stopped")], 2, "The walk was stopped before it ended"),
-        // Another area, that it did not come to, would else read as one that passed.
-        ("killed-red", "FAIL", "", &[("ENDED", "stopped")], 2, "The walk was stopped before it ended"),
-        ("no-build", "none", "", &[("ENDED", "not-started")], 2, "is missing or cannot be read"),
-        ("nothing", "none", "", &[("AREAS", "")], 0, "Nothing to walk"),
+        ("killed", "ok", "", &[], 2, "was stopped before it ended"),
+        // A runner that died left no file, and what it had to walk would else read as one that passed.
+        ("died", "ok", "", &[("AREAS", "shop env")], 2, "not walked: env"),
+        ("all-died", "none", "", &[], 2, "not walked: shop"),
+        ("no-build", "none", "", &[("BUILT", "failure")], 2, "Not walked: shop."),
+        ("nothing", "none", "", &[("AREAS", ""), ("BUILT", "skipped")], 0, "Nothing to walk"),
         ("no-areas", "none", "", &[("REACHED", "failure"), ("AREAS", "")], 2, "The walk could not start"),
     ] {
         let (ended, said, page) = answer(name, how, main, env);
         assert_eq!(ended, Some(code), "{name}: {said}");
         assert!(page.contains(says), "{name}: {page}");
         // GitHub makes the annotations of these lines, and an agent reads those alone.
-        // It keeps ten errors a step, which failed steps may use up, so that a walk was stopped is a warning.
-        let told = match code {
-            0 => "::notice title=",
-            _ if name.starts_with("killed") => "::warning title=The walk was stopped::",
-            _ => "::error title=",
-        };
+        let told = if code == 0 { "::notice title=" } else { "::error title=" };
         assert!(said.lines().any(|line| line.starts_with(told)), "{name}: {said}");
         assert!(
             !page.contains("\n::") && page.starts_with("```text\n") && page.ends_with("\n```\n"),
@@ -232,4 +251,76 @@ fn a_walk_of_main_that_cannot_be_had_stops_nothing() {
         );
     }
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A stranger's programs are for the walk of their own pull request, and for no other workflow to start.
+#[test]
+fn no_other_workflow_reads_what_was_built_to_be_walked() {
+    let own = Path::new(env!("CARGO_MANIFEST_DIR")).join("../.github/workflows");
+    for file in std::fs::read_dir(own).unwrap().map(|file| file.unwrap().path()) {
+        let reads = std::fs::read_to_string(&file).unwrap().contains("walk-programs");
+        assert_eq!(reads, file.ends_with("walk.yml"), "{}", file.display());
+    }
+}
+
+#[test]
+fn the_areas_are_handed_to_runners_by_the_number() {
+    let repo = Repo::new("walk-spread");
+    repo.write("tools/walk/spread.mjs", include_str!("../../tools/walk/spread.mjs"));
+    repo.commit("The spread");
+    let clone = repo.shallow("main", "1");
+    std::fs::write(clone.dir.join("main-steps.txt"), "ok  shop  it sells  90.0 s\nok  env  it is set  5 s\n")
+        .unwrap();
+    let sha = clone.git(&["rev-parse", "HEAD"]);
+    let env = [("AREAS", "env shop"), ("MOST", "4"), ("GITHUB_SHA", sha.as_str())];
+    let (code, said, _) = run("Which runner walks which", &clone.dir, &env);
+    assert_eq!(code, Some(0), "{said}");
+    assert_eq!(
+        std::fs::read_to_string(clone.dir.join("out")).unwrap(),
+        "spread=[\"shop\",\"env\"]\nrunners=[1,2]\n"
+    );
+}
+
+const ACTION: &str = include_str!("../../.github/actions/walk/action.yml");
+
+/// What one job packs another takes: all a walk starts from, and none of the keys the made-up releases were signed with.
+#[test]
+fn a_runner_walks_what_another_job_built_and_compiles_nothing() {
+    let steps = steps_of(ACTION);
+    for step in steps.iter().filter(|step| step.run.as_ref().is_some_and(|run| run.contains(" build "))) {
+        let text: Vec<&str> = ACTION.lines().skip(step.line - 1).take(3).collect();
+        assert!(text.contains(&"      if: inputs.only != 'walk'"), "{text:?}");
+    }
+
+    let at = std::env::temp_dir().join(format!("xtask-walk-pack-{}", std::process::id()));
+    let (builds, walks) = (at.join("builds"), at.join("walks"));
+    let programs =
+        ["weft-control-plane", "weft-agent", "weft-router", "weft"].map(|b| format!("target/debug/{b}"));
+    let kept =
+        ["web/dashboard/out/index.html", "web/site/dist/index.html", "walk-releases/www/v0.2.0/SHA256SUMS"];
+    let left = ["walk-releases/weft.pem", "walk-releases/bin/plain/weft", "target/debug/weft-load"];
+    for file in programs.iter().map(String::as_str).chain(kept).chain(left) {
+        let file = builds.join(file);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, "built").unwrap();
+    }
+    std::fs::create_dir_all(walks.join("walk-programs")).unwrap();
+    let step = |name: &str, dir: &Path, releases: &str| {
+        let releases = dir.join(releases);
+        let env = [("WALK_RELEASES", releases.to_str().unwrap())];
+        let (code, said, _) = run_of(ACTION, &steps, name, dir, &env);
+        assert_eq!(code, Some(0), "{name}: {said}");
+    };
+    step("Pack what is walked", &builds, "walk-releases");
+    let packed = "walk-programs/programs.tgz";
+    std::fs::copy(builds.join(packed), walks.join(packed)).unwrap();
+    step("Take what was built", &walks, "releases");
+    std::fs::rename(walks.join("releases"), walks.join("walk-releases")).unwrap();
+    for file in programs.iter().map(String::as_str).chain(kept) {
+        assert!(walks.join(file).is_file(), "{file}");
+    }
+    for file in left {
+        assert!(!walks.join(file).exists(), "{file}");
+    }
+    std::fs::remove_dir_all(&at).unwrap();
 }

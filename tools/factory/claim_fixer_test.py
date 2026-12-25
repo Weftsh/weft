@@ -150,9 +150,11 @@ class AReason(ToTheFixer):
                 self.assertEqual(self.hub.labels(7), ["needs-fix"])
 
     def test_a_red_walk_alone_is_none_and_one_that_only_resembles_it_is(self):
-        self.hub.pull(runs=[*ran("gates"), *ran("walk", "failure")])
-        self.refused()
-        for name in ("walk-2", "Walk"):
+        for name in ("walk", "walk-areas", "walk-build", "walk-runner (2)"):
+            with self.subTest(name=name):
+                self.hub.pull(runs=[*ran("gates"), *ran(name, "failure")])
+                self.refused()
+        for name in ("walk-2", "Walk", "walk-runner (2) "):
             with self.subTest(name=name):
                 self.hub.pull(runs=[*ran("gates"), *ran(name, "failure")])
                 self.assertEqual(self.move(), "moved 7")
@@ -424,14 +426,14 @@ class WhichCheckFailed(unittest.TestCase):
         return claim.failed(runs), brief.checked(lambda *_: None, runs)[0], merges
 
     def test_the_three_agree_but_for_one_that_failed_and_ran_again(self):
-        for name in ("rust", "mac", "factory", "walk"):
+        for name in ("rust", "mac", "factory", "walk", "walk-build", "walk-runner (1)"):
             for hows in (*itertools.product(self.HOWS, repeat=1), *itertools.product(self.HOWS, repeat=2)):
                 runs = in_order(ran("gates, signed"), *(ran(name, *how) for how in hows))
                 claims, briefs, merges = self.three(runs)
                 with self.subTest(name=name, hows=hows):
                     self.assertEqual(claims, briefs)
                     # To merge.py a failure stands, whatever ran after it (#758, specs/tla/BuildTime.tla).
-                    stood = name not in ("factory", "walk") and hows[0][0] in ("failure", "timed_out")
+                    stood = name in ("rust", "mac") and hows[0][0] in ("failure", "timed_out")
                     self.assertEqual(merges, claims or stood)
                     self.assertEqual(self.three(runs[::-1]), (claims, briefs, merges))
 
