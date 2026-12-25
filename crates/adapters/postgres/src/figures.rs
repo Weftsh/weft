@@ -34,9 +34,17 @@ fn say((deploy, made_at, memory_mb): SayColumns) -> Result<Option<Say>, ServerSt
     }
 }
 
-type SayRow = (String, String, Option<String>, Option<i64>, Option<i64>);
+/// The columns who has the say over an app is read from, in `SayRow`'s order.
+macro_rules! say_columns {
+    () => {
+        "project, environment, say_deploy, say_made_at, say_memory_mb::bigint"
+    };
+}
+pub(crate) use say_columns;
 
-fn says(rows: Vec<SayRow>) -> Vec<AppSay> {
+pub(crate) type SayRow = (String, String, Option<String>, Option<i64>, Option<i64>);
+
+pub(crate) fn says(rows: Vec<SayRow>) -> Vec<AppSay> {
     let all = readable(rows, |(project, environment, deploy, made_at, figure)| {
         let project = ProjectId::parse(&project).map_err(|e| bad(&e))?;
         let environment = EnvTarget::parse(&environment).map_err(|e| bad(&e))?;
@@ -135,7 +143,9 @@ impl FigureStore for PgStores {
 
     async fn figures_owed(&self) -> Result<Vec<AppSay>, ServerStoreError> {
         let rows: Vec<SayRow> = sqlx::query_as(concat!(
-            "SELECT project, environment, say_deploy, say_made_at, say_memory_mb::bigint FROM placements p \
+            "SELECT ",
+            say_columns!(),
+            " FROM placements p \
              WHERE say_memory_mb < memory_mb AND NOT EXISTS (SELECT 1 FROM moves m \
              WHERE m.project = p.project AND m.environment = p.environment AND m.",
             holds_room!(),
@@ -149,10 +159,11 @@ impl FigureStore for PgStores {
 
     async fn says_of(&self, projects: &[ProjectId]) -> Result<Vec<AppSay>, ServerStoreError> {
         let ids: Vec<&str> = projects.iter().map(ProjectId::as_str).collect();
-        let rows: Vec<SayRow> = sqlx::query_as(
-            "SELECT project, environment, say_deploy, say_made_at, say_memory_mb::bigint FROM placements \
-             WHERE project = ANY($1) AND say_deploy IS NOT NULL ORDER BY project, environment",
-        )
+        let rows: Vec<SayRow> = sqlx::query_as(concat!(
+            "SELECT ",
+            say_columns!(),
+            " FROM placements WHERE project = ANY($1) AND say_deploy IS NOT NULL ORDER BY project, environment"
+        ))
         .bind(&ids)
         .fetch_all(&self.pool)
         .await
