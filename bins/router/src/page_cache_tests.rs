@@ -1,6 +1,7 @@
 use weft_testkit::TempDir;
 
 use super::*;
+use crate::comes_to::{DONE_WITHIN, comes_to};
 
 /// The key of `asked`, a function and its query key, at the path `/blog`.
 fn key(asked: &str) -> Key {
@@ -186,12 +187,6 @@ fn gives_back_the_room_of_an_answer_not_written_though_its_visitor_has_left() {
             taken.await;
         }
         drop(write);
-        for _ in 0..1_000 {
-            if room() == before {
-                return;
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(1)).await;
-        }
-        panic!("{:?} is still taken, where {before:?} was before", room());
+        comes_to(DONE_WITHIN, "the room taken", async || room(), |room| *room == before).await;
     });
 }

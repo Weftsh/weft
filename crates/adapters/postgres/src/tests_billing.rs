@@ -55,15 +55,19 @@ fn a_dropped_billing_lock_is_given_back() {
         // sqlx sends a dropped transaction's ROLLBACK when the connection is next used or returned; asking again on
         // the pool takes that connection back, which lets the lock go.
         drop(stores.lock_billing(&team).await.unwrap());
-        let mut freed = false;
-        for _ in 0..50 {
+        let within = Duration::from_secs(60);
+        let deadline = tokio::time::Instant::now() + within;
+        loop {
+            let last = tokio::time::Instant::now() >= deadline;
             if free(&url, "team_a") {
-                freed = true;
                 break;
             }
-            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            assert!(
+                !last,
+                "a dropped lock keeps the team's billing locked: it is still held after {within:?}"
+            );
+            tokio::time::sleep(Duration::from_millis(20)).await;
         }
-        assert!(freed, "a dropped lock does not keep the team's billing locked");
     });
 }
 

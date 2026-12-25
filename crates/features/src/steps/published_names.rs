@@ -5,10 +5,11 @@ use std::future::Future;
 use std::net::IpAddr;
 use std::pin::Pin;
 use std::sync::Arc;
-use std::time::Duration;
 
 use cucumber::{given, when};
 
+use super::comes_to::comes_to;
+use super::https::ANSWERED_WITHIN;
 use crate::world::Weft;
 
 /// A server's own resolver that finds no name there is, as one that asked before the name was made and remembers.
@@ -41,18 +42,15 @@ async fn a_server_whose_resolver_finds_nothing(world: &mut Weft, address: String
 async fn hears_of_the_name(world: &mut Weft, host: String) {
     let host = super::hosts::scoped_host(world, &host).await;
     let routes = world.agent_data.as_ref().expect("no server is connected").path().join("routes.json");
-    let mut heard = None;
-    // ast-grep-ignore: test-wait-counted-in-looks -- limited by looks, not by a time: #924.
-    for _ in 0..100 {
-        let agent = Arc::clone(world.agent.as_ref().expect("no server is connected"));
+    let agent = world.agent.as_ref().expect("no server is connected");
+    let hears = async || {
+        let agent = Arc::clone(agent);
         tokio::task::spawn_blocking(move || agent.run_once()).await.unwrap().unwrap();
         let table: weft_contracts::RoutingTable =
             serde_json::from_slice(&std::fs::read(&routes).unwrap()).unwrap();
-        heard = table.routes.into_iter().find(|route| route.host == host).map(|route| route.published);
-        if heard.as_ref().is_some_and(|at| !at.is_empty()) {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
-    assert_eq!(heard, Some(vec![world.server_address.unwrap()]), "{host}");
+        table.routes.into_iter().find(|route| route.host == host).map(|route| route.published)
+    };
+    let published = Some(vec![world.server_address.unwrap()]);
+    let place = format!("where the server hears {host} is published");
+    comes_to(ANSWERED_WITHIN, &place, hears, |heard| *heard == published).await;
 }

@@ -31,6 +31,9 @@ mod build_root;
 pub mod callers;
 mod calls;
 mod challenges;
+#[cfg(test)]
+#[path = "comes_to_tests.rs"]
+mod comes_to;
 mod compiled;
 pub mod config;
 mod connections;

@@ -1,14 +1,21 @@
 id: test-wait-counted-in-looks
 language: Rust
 severity: error
-message: A step waits for a number of looks, which nobody can read as a time, so a busy machine may run out of them
+message: A test waits for a number of looks, which nobody can read as a time, so a busy machine may run out of them
 note: |
-  500 looks 20 ms apart read as ten seconds and were sized for a quiet machine: on a busy one a step fails while the code
-  is right (#913, #922). Wait with `comes_to` (`crates/features/src/steps/comes_to.rs`), up to `ANSWERED_WITHIN`: it ends
-  as soon as what it looks for is there, and says what it saw last when that never comes. A counted loop that sleeps and
-  is no such wait takes `// ast-grep-ignore: test-wait-counted-in-looks` on the line before, with why.
-files:
-  - crates/features/src/**/*.rs
+  500 looks 20 ms apart read as ten seconds and were sized for a quiet machine: on a busy one a test fails while the code
+  is right (#913, #922, #924). Wait up to a deadline a minute away, as `comes_to` does for the steps
+  (`crates/features/src/steps/comes_to.rs`) and the router's tests (`bins/router/src/comes_to_tests.rs`): it ends as soon
+  as what it looks for is there, and says what it saw last when that never comes. A counted loop that sleeps and is no
+  such wait takes `// ast-grep-ignore: test-wait-counted-in-looks` on the line before, with why.
+
+  It reads every Rust file, as tests stand in files of any name. The files below are no tests of Weft's: each has a loop
+  that bounds how often it does its own work again.
+ignores:
+  - crates/adapters/buildah/src/capped_cgroup.rs
+  - crates/adapters/cloud/src/leftovers.rs
+  - crates/adapters/runc/src/cli.rs
+  - xtask/src/shake_leftovers.rs
 rule:
   kind: for_expression
   all:

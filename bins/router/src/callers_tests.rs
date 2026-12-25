@@ -6,12 +6,14 @@ use std::time::Duration;
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
+use tokio::time::Instant;
 use weft_adapter_fakes::ManualClock;
 use weft_contracts::{CALLERS_FILE, CALLERS_HELD_FILE, CallerPort, CallerPorts};
 use weft_testkit::{TempDir, free_ports};
 
 use crate::RouterState;
 use crate::calls::tests::{NOW, data};
+use crate::comes_to::{DONE_WITHIN, comes_to};
 use crate::stopping::{Stop, Stopper};
 
 fn ask_for(dir: &TempDir, ports: &[(u16, &str)]) {
@@ -23,48 +25,37 @@ fn ask_for(dir: &TempDir, ports: &[(u16, &str)]) {
     std::fs::rename(temp, dir.path().join(CALLERS_FILE)).unwrap();
 }
 
-/// Waits, a second at most, for the router to say it listens on exactly `ports`, which it lists by port: what it said
-/// last, when it did not.
-async fn says(dir: &TempDir, ports: &[(u16, &str)]) -> Result<(), Option<CallerPorts>> {
+/// How long something must listen on a port the router says nothing of before it is another program: the router looks
+/// eight times meanwhile, and says what it listens on right after it has bound it.
+const ANOTHERS_AFTER: Duration = Duration::from_secs(2);
+
+/// Waits for the router to say it listens on exactly `ports`. False, without waiting out the limit, where another program
+/// listens on one of them: each was let go of for the router to take.
+async fn held_unless_taken(dir: &TempDir, ports: &[(u16, &str)]) -> bool {
     let mut wanted: Vec<(u16, String)> =
         ports.iter().map(|(port, revision)| (*port, (*revision).to_owned())).collect();
     wanted.sort();
-    let mut said = None;
-    for _ in 0..100 {
+    let (started, mut refused_since) = (Instant::now(), None);
+    loop {
+        // Judged before the look, so that one is taken after the limit however long this thread was held up.
+        let last = started.elapsed() >= DONE_WITHIN;
         let read = std::fs::read(dir.path().join(CALLERS_HELD_FILE)).ok();
-        said = read.and_then(|bytes| serde_json::from_slice::<CallerPorts>(&bytes).ok());
+        let said = read.and_then(|bytes| serde_json::from_slice::<CallerPorts>(&bytes).ok());
         let now: Option<Vec<(u16, String)>> =
             said.as_ref().map(|said| said.ports.iter().map(|p| (p.port, p.revision.clone())).collect());
         if now.as_ref() == Some(&wanted) {
-            return Ok(());
+            return true;
         }
+        let has = |port: u16| said.iter().flat_map(|said| &said.ports).any(|held| held.port == port);
+        let refused = |port| !has(port) && std::net::TcpListener::bind(("127.0.0.1", port)).is_err();
+        if !ports.iter().any(|(port, _)| refused(*port)) {
+            refused_since = None;
+        } else if refused_since.get_or_insert_with(Instant::now).elapsed() >= ANOTHERS_AFTER {
+            return false;
+        }
+        assert!(!last, "the router never said it listens on {ports:?}, in {DONE_WITHIN:?}; it said {said:?}");
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
-    Err(said)
-}
-
-/// Waits, five seconds at most, for the router to say it listens on exactly `ports`.
-async fn held(dir: &TempDir, ports: &[(u16, &str)]) {
-    let mut said = None;
-    for _ in 0..5 {
-        match says(dir, ports).await {
-            Ok(()) => return,
-            Err(last) => said = last,
-        }
-    }
-    panic!("the router never said it listens on {ports:?}; it said {said:?}");
-}
-
-/// `held`, or false where another program listens on one of `ports`: each was let go of for the router to take.
-async fn held_unless_taken(dir: &TempDir, ports: &[(u16, &str)]) -> bool {
-    let Err(said) = says(dir, ports).await else { return true };
-    let has = |port: u16| said.iter().flat_map(|said| &said.ports).any(|held| held.port == port);
-    let another_has = |port| !has(port) && std::net::TcpListener::bind(("127.0.0.1", port)).is_err();
-    if ports.iter().any(|(port, _)| another_has(*port)) {
-        return false;
-    }
-    held(dir, ports).await;
-    true
 }
 
 /// Has a router listen for `revisions`, each on a port of those `picked`: the ports, and what stops it. They were let
@@ -85,7 +76,7 @@ async fn listening_for<const N: usize>(
             return (ports, keeps.unwrap());
         }
     }
-    panic!("every port the router was asked to listen on was taken, or it never said it listens there");
+    panic!("every port the router was asked to listen on was taken");
 }
 
 /// What a call on `port` to `host` answered, its status line and body, or why it could not be made.
@@ -165,29 +156,31 @@ async fn binds_a_port_another_process_holds_once_it_lets_go_and_lets_every_port_
             return;
         }
     }
-    panic!("every port was taken before the router bound it, or still held 5 s after the router stopped");
+    panic!("every port was taken before the router bound it");
 }
 
-/// The test above on one port. False where another test may have taken it, before the router bound it or after it
-/// stopped: then all of it is done again on another. A router that keeps its port does so on each.
+/// The test above on one port. False where another test took it before the router bound it: then all of it is done again
+/// on another. One that takes it after the router stopped is waited for, as no test holds a port for long.
 async fn binds_a_port_let_go_and_lets_it_go() -> bool {
     let dir = data(false).await;
     let before = weft_testkit::listener();
     let port = before.local_addr().unwrap().port();
     ask_for(&dir, &[(port, "rev_web_1")]);
     let stopper = keeping(&dir).await;
-    held(&dir, &[]).await;
+    assert!(held_unless_taken(&dir, &[]).await, "it listens on none while another process has the port");
     drop(before);
     if !held_unless_taken(&dir, &[(port, "rev_web_1")]).await {
         return false;
     }
     assert!(call(port, "api.internal").await.unwrap().starts_with("HTTP/1.1 200"));
     stopper.stop();
-    for _ in 0..500 {
-        if std::net::TcpListener::bind(("127.0.0.1", port)).is_ok() {
-            return true;
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
-    false
+    let refused = async || std::net::TcpListener::bind(("127.0.0.1", port)).err();
+    comes_to(
+        DONE_WITHIN,
+        "what a bind of the stopped router's port is refused with",
+        refused,
+        Option::is_none,
+    )
+    .await;
+    true
 }

@@ -4,7 +4,7 @@ use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use weft_domain::ServerId;
 use weft_testkit::TempDir;
@@ -54,19 +54,23 @@ impl Router {
     }
 }
 
+/// How long a program may stay busy: another thread's child holds its file open for writing from its fork to its exec,
+/// which a busy machine may put off.
+const BUSY_FOR_AT_MOST: Duration = Duration::from_secs(60);
+
 fn spawn_router(program: &Path) -> Child {
-    let mut last = None;
-    for _ in 0..50 {
+    let deadline = Instant::now() + BUSY_FOR_AT_MOST;
+    loop {
+        let last = Instant::now() >= deadline;
         match Command::new(program).args(["-c", "read -r _"]).stdin(Stdio::piped()).spawn() {
             Ok(child) => return child,
             Err(err) if err.kind() == ErrorKind::ExecutableFileBusy => {
-                last = Some(err);
+                assert!(!last, "spawn {}: after {BUSY_FOR_AT_MOST:?} still {err}", program.display());
                 thread::sleep(Duration::from_millis(10));
             }
             Err(err) => panic!("spawn {}: {err}", program.display()),
         }
     }
-    panic!("spawn {}: still busy after retries: {}", program.display(), last.unwrap());
 }
 
 impl Drop for Router {
