@@ -22,7 +22,8 @@ impl<S: Stores> AppState<S> {
     /// Keeps to the share `stores` has of the database's connections, and names what failed in it (decision 0244).
     #[must_use]
     pub fn with_database(mut self, stores: &weft_adapter_postgres::PgStores) -> Self {
-        self.database = crate::database_settings::Database::of(stores);
+        let analytics_key = self.database.analytics_key.clone();
+        self.database = crate::database_settings::Database::of(stores, analytics_key);
         self
     }
 
@@ -136,6 +137,13 @@ impl<S: Stores> AppState<S> {
     #[must_use]
     pub fn with_analytics(mut self, analytics: impl weft_ports::Analytics + 'static) -> Self {
         self.analytics = Some(Arc::new(analytics));
+        self
+    }
+
+    /// Makes teams' ids there with `key`, in place of one that lives as long as this process.
+    #[must_use]
+    pub fn with_analytics_key(mut self, key: crate::analytics_id::AnalyticsKey) -> Self {
+        self.database.analytics_key = key;
         self
     }
 
