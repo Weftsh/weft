@@ -17,7 +17,8 @@ in this order, every time. None is optional because a change feels small or urge
    between two writes that belong together, and a second one of whatever can be left behind (an answer, a server): where
    the only one is overwritten in the same step, a claim that the old one never shows holds whatever the design does.
    Read each step beside the function it stands for: one step for what the code does over time (a promote that waits for
-   a build) hides all that can happen meanwhile. What it takes for given about a service outside, such as GitHub, is
+   a build) hides all that can happen meanwhile. A claim reads a history of its own, never a mark the rule itself writes:
+   a rule that writes the mark wrongly moves such a claim with it, and passes. What it takes for given about a service outside, such as GitHub, is
    tried there first.
 3. **Find its home in `architecture.json`, first.** The crate that owns the domain. A new crate is declared
    (layer, `description` in its `Cargo.toml`) before its code exists. A new vendor gets a port, an adapter

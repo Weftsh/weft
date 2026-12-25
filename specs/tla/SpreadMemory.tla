@@ -35,6 +35,9 @@
 (*             aside for the spreads too, with no deploy                   *)
 (*   told      a server is told the live deploy's figure only while more   *)
 (*             than that is set aside at the home                          *)
+(*   keeps     the mark stays when the home's new server gives less        *)
+(*   forgets   a deploy with a figure of its own does not set the mark     *)
+(*             again                                                       *)
 (*                                                                         *)
 (* Left out: what AppMemory.tla has of the home, so a move for memory,     *)
 (* what a process is held to and uses, and reports that come late or twice *)
@@ -77,16 +80,19 @@ VARIABLES
     move,       \* the home's move that holds room: its target, and the figure booked there
     older,      \* the servers whose agent takes no figures
     other,      \* another app: where it is, and what is set aside for it
+    word,       \* what happened, for the claims alone, so that `own` or `by` written wrongly breaks them: the newest
+                \* deploy handed out, or 0 where another figure came with a server since the last one with its own
     moves, failures, lapses
 
 deploys == <<state, given, live, back>>
 budgets == <<moves, failures, lapses>>
-vars == <<deploys, by, own, home, phase, aside, move, older, other, budgets>>
+vars == <<deploys, by, own, word, home, phase, aside, move, older, other, budgets>>
 
 TypeOK ==
     /\ state \in [Deploys -> {"waits", "builds", "ready", "failed"}]
     /\ given \in [Deploys -> 0..MaxFigure]
     /\ live \in Deploys /\ by \in Deploys /\ back \in BOOLEAN /\ own \in BOOLEAN
+    /\ word \in 0..MaxDeploys
     /\ home \in Servers /\ phase[home] = "none"
     /\ phase \in [Servers -> {"none", "starting", "serving", "leaving"}]
     /\ aside \in [Servers -> 0..MaxFigure]
@@ -98,7 +104,7 @@ TypeOK ==
 
 Init ==
     /\ state = [d \in Deploys |-> IF d = 1 THEN "ready" ELSE "waits"]
-    /\ live = 1 /\ by = 1 /\ back = FALSE /\ own = TRUE
+    /\ live = 1 /\ by = 1 /\ back = FALSE /\ own = TRUE /\ word = 1
     /\ home = First /\ phase = [s \in Servers |-> "none"]
     /\ \E f \in Start :
           /\ aside = [s \in Servers |-> IF s = First THEN f ELSE 0]
@@ -151,11 +157,12 @@ Hand(d, f) ==
     /\ by' = Max(d, by)
     /\ IF Moving \/ d < by
           THEN /\ given' = [given EXCEPT ![d] = aside[home]]
+               /\ word' = (IF word = 0 THEN 0 ELSE Max(d, word))
                /\ UNCHANGED <<own, phase, aside>>
           ELSE LET mine == On(home, f)
                    all == Max(aside[home], mine)
                IN /\ Fits(home, all)
-                  /\ given' = [given EXCEPT ![d] = mine] /\ own' = TRUE
+                  /\ given' = [given EXCEPT ![d] = mine] /\ own' = (own \/ Mode # "forgets") /\ word' = d
                   /\ CASE Mode = "apart" -> aside' = [aside EXCEPT ![home] = all] /\ UNCHANGED phase
                        [] Mode = "shrinks" /\ mine < aside[home] ->
                               /\ aside' = [s \in Servers |-> IF Counts(s) THEN On(s, mine) ELSE aside[s]]
@@ -168,28 +175,28 @@ Follow ==
     /\ Mode = "apart" /\ own /\ ~Moving
     /\ \E s \in Servers : Counts(s) /\ aside[s] < aside[home]
     /\ Raised(aside[home])
-    /\ UNCHANGED <<deploys, by, own, home, move, older, other, budgets>>
+    /\ UNCHANGED <<deploys, by, own, word, home, move, older, other, budgets>>
 
 \* The build is ready, and serves unless a newer one does or production is rolled back.
 Ready(d) ==
     /\ state[d] = "builds" /\ state' = [state EXCEPT ![d] = "ready"]
     /\ live' = IF d > live /\ ~back THEN d ELSE live
     /\ given' = Kept(given)
-    /\ UNCHANGED <<back, by, own, home, phase, aside, move, older, other, budgets>>
+    /\ UNCHANGED <<back, by, own, word, home, phase, aside, move, older, other, budgets>>
 
 \* It failed, or its server went quiet and it waits again.
 Stops(d) ==
     /\ state[d] = "builds"
     /\ \/ state' = [state EXCEPT ![d] = "failed"] /\ UNCHANGED lapses
        \/ state' = [state EXCEPT ![d] = "waits"] /\ lapses < MaxLapses /\ lapses' = lapses + 1
-    /\ UNCHANGED <<live, back, by, own, home, phase, aside, move, older, other, moves, failures>>
+    /\ UNCHANGED <<live, back, by, own, word, home, phase, aside, move, older, other, moves, failures>>
     /\ given' = Kept(given)
 
 \* Production serves a version from before, with what is set aside now.
 Rollback(d) ==
     /\ ~back /\ d < live /\ state[d] = "ready"
     /\ live' = d /\ back' = TRUE
-    /\ UNCHANGED <<state, by, own, home, phase, aside, move, older, other, budgets>>
+    /\ UNCHANGED <<state, by, own, word, home, phase, aside, move, older, other, budgets>>
     /\ given' = Kept([given EXCEPT ![d] = aside[home]])
 
 \* The live deploy's own figure is set aside at the home, and on every spread that has more.
@@ -199,7 +206,7 @@ Settle ==
            IF s = home \/ (Counts(s) /\ aside[s] > On(s, given[by]) /\ Mode # "leftover")
               THEN On(s, given[by]) ELSE aside[s]]
     /\ aside' # aside
-    /\ UNCHANGED <<deploys, by, own, home, phase, move, older, other, budgets>>
+    /\ UNCHANGED <<deploys, by, own, word, home, phase, move, older, other, budgets>>
 
 (* ---- the home gets another server ---- *)
 
@@ -214,7 +221,9 @@ Lands(s, f) ==
     /\ phase' = [phase EXCEPT ![s] = "none"]
     /\ aside' = [aside EXCEPT ![home] = 0, ![s] = f]
     /\ given' = IF another THEN [d \in Deploys |-> IF given[d] = 0 THEN 0 ELSE f] ELSE given
-    /\ own' = (own /\ ~another)
+    /\ own' = (own /\ ~(another /\ (Mode = "keeps" => f > aside[home])))
+    \* Not `another`, which is the rule's: written wrongly there, it must not be wrong here too.
+    /\ word' = (IF f # aside[home] \/ (s \in older /\ \E d \in Deploys : given[d] \notin {0, f}) THEN 0 ELSE word)
     /\ UNCHANGED <<state, live, back, by, older, other, lapses>>
 
 \* A drain moves the home, never onto a server that has a spread of it.
@@ -222,11 +231,11 @@ Book(s, f) ==
     /\ ~Moving /\ moves < MaxMoves /\ moves' = moves + 1
     /\ s # home /\ phase[s] = "none" /\ f \in There(s) /\ Fits(s, f)
     /\ move' = [to |-> s, figure |-> f]
-    /\ UNCHANGED <<deploys, by, own, home, phase, aside, older, other, failures, lapses>>
+    /\ UNCHANGED <<deploys, by, own, word, home, phase, aside, older, other, failures, lapses>>
 
 Cancel ==
     /\ Moving /\ move' = NoMove
-    /\ UNCHANGED <<deploys, by, own, home, phase, aside, older, other, budgets>>
+    /\ UNCHANGED <<deploys, by, own, word, home, phase, aside, older, other, budgets>>
 
 Switch == Moving /\ move' = NoMove /\ Lands(move.to, move.figure) /\ UNCHANGED <<moves, failures>>
 
@@ -245,7 +254,7 @@ Spread(s) ==
     /\ On(s, aside[home]) >= aside[home] /\ Fits(s, On(s, aside[home]))
     /\ phase' = [phase EXCEPT ![s] = "starting"]
     /\ aside' = [aside EXCEPT ![s] = On(s, aside[home])]
-    /\ UNCHANGED <<deploys, by, own, home, move, older, other, budgets>>
+    /\ UNCHANGED <<deploys, by, own, word, home, move, older, other, budgets>>
 
 \* It serves; or it ends, by the autoscaler, a drain or a person; or it has left.
 Steps(s) ==
@@ -254,12 +263,12 @@ Steps(s) ==
                                  <<"leaving", "none">>}
         /\ phase' = [phase EXCEPT ![s] = to]
         /\ aside' = [aside EXCEPT ![s] = IF to = "none" THEN 0 ELSE aside[s]]
-    /\ UNCHANGED <<deploys, by, own, home, move, older, other, budgets>>
+    /\ UNCHANGED <<deploys, by, own, word, home, move, older, other, budgets>>
 
 \* An older agent is updated: what is set aside stays.
 Update(s) ==
     /\ s \in older /\ older' = older \ {s}
-    /\ UNCHANGED <<deploys, by, own, home, phase, aside, move, other, budgets>>
+    /\ UNCHANGED <<deploys, by, own, word, home, phase, aside, move, other, budgets>>
 
 \* The other app comes, takes more, or goes.
 Other ==
@@ -267,7 +276,7 @@ Other ==
             /\ other.on \in {Nowhere, s} /\ f > other.figure /\ Promised(s) + f - other.figure <= Cap[s]
             /\ other' = [on |-> s, figure |-> f]
        \/ other.on \in Servers /\ other' = [on |-> Gone, figure |-> 0]
-    /\ UNCHANGED <<deploys, by, own, home, phase, aside, move, older, budgets>>
+    /\ UNCHANGED <<deploys, by, own, word, home, phase, aside, move, older, budgets>>
 
 Next ==
     \/ \E d \in Deploys : (\E f \in Figures : Hand(d, f)) \/ Ready(d) \/ Stops(d) \/ Rollback(d)
@@ -281,7 +290,7 @@ Fairness ==
 
 Spec == Init /\ [][Next]_vars /\ Fairness
 
-(* ---- what must hold ---- *)
+(* ---- what must hold: read from `word`, never from the rule's own `own` and `by` ---- *)
 
 \* No server has promised more than it has.
 RoomKept == \A s \in Servers : Promised(s) <= Cap[s]
@@ -293,20 +302,20 @@ ToldWithin == \A s \in Servers : s = home \/ phase[s] # "none" => Told(s) <= asi
 \* another figure with a server since, and no deploy was handed out with its own after that.
 NeverLess ==
     /\ aside[home] >= given[live]
-    /\ own => \A s \in Servers : phase[s] = "serving" => aside[s] >= given[live]
+    /\ word # 0 => \A s \in Servers : phase[s] = "serving" => aside[s] >= given[live]
 
 \* Once a deploy is live with its own figure, no server starts it with more, but an older agent.
-ToldTheLive == Decides => \A s \in Servers \ older : s = home \/ Counts(s) => Told(s) <= given[by]
+ToldTheLive == live = word => \A s \in Servers \ older : s = home \/ Counts(s) => Told(s) <= given[live]
 
 \* A spread loses memory only to the live deploy's own figure, and while a move holds room it neither gains nor loses.
 SpreadsKeep ==
     [][\A s \in Servers : (Counts(s) /\ phase'[s] = phase[s] /\ aside'[s] # aside[s]) =>
           /\ ~Moving
-          /\ aside'[s] < aside[s] => Decides /\ aside'[s] = On(s, given[by])]_vars
+          /\ aside'[s] < aside[s] => live = word /\ aside'[s] = On(s, given[live])]_vars
 
 \* In the end the home and every spread that serves have the live deploy's own figure, or what an older agent holds
 \* it to. The setting needs no word here: it is read only as a deploy is handed out, and those come to an end.
 Level ==
-    <>[](Decides => /\ aside[home] = given[by]
-                    /\ \A s \in Servers : phase[s] = "serving" => aside[s] = On(s, aside[home]))
+    <>[](live = word => /\ aside[home] = given[live]
+                        /\ \A s \in Servers : phase[s] = "serving" => aside[s] = On(s, aside[home]))
 =============================================================================

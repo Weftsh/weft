@@ -32,7 +32,9 @@ TLC broke three lines of the rule as planned:
   to 512 that deploy is kept with 512 (0257). Step 2 would then take memory from the spreads with no deploy
   (`must-fail-landed`). So a mark is kept with the say. The step that puts the home on another server takes it away, if the
   app has another figure there or an older agent holds it to one. A deploy with the say sets it as it is handed out, but not
-  while a move holds room: that one goes on with the figure the app has. Step 2 runs only with the mark.
+  while a move holds room: that one goes on with the figure the app has. Step 2 runs only with the mark. A mark that stays
+  when the new server gives less takes memory with no deploy too (`must-fail-keeps`), and one that is not set again leaves
+  a spread with more for good (`must-fail-forgets`).
 - **A drain's move does what a failover does.** It may give the home another figure too. After either, a spread may have less
   than the home until a deploy sets the mark again.
 - **What a server is told does not hang on what the home has** (`must-fail-told`). As planned, a server heard the live
