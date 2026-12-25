@@ -1,12 +1,17 @@
 //! What saying where Weft's names are published costs a server's routing table (decision 0210): one trip more, for a
 //! team of one project as for one of twenty.
 
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
+
 use axum::Router;
 use axum::http::{Method, StatusCode, header};
 use weft_adapter_fakes::MemoryDns;
 use weft_application::ServerKeys;
 use weft_domain::{ServerId, TeamId};
 
+use super::super::routing_places_teams_tests::{Placed, plane};
+use super::super::tests;
 use super::relay::{Counted, Relay, Trip, new_database, run};
 use super::{MOST_CALLS, teams, verdict};
 use crate::http::router;
@@ -53,9 +58,9 @@ async fn trips(size: usize) -> (usize, usize) {
     (made.trips.len(), made.trips.iter().filter(reads).count())
 }
 
-/// What a server's table costs its team: with nothing that needs a read of its own, once a domain pins a production
-/// (the newest moves off its servers), and once a production spreads too (what the servers said of their apps).
-const TABLES: [(&str, usize); 3] = [("plain", 17), ("pinned", 18), ("spread", 19)];
+/// What a server's table costs its team: with nothing that needs a read of its own, once a domain pins a production,
+/// which needs none either, and once a production spreads too (what the servers said of their apps).
+const TABLES: [(&str, usize); 3] = [("plain", 9), ("pinned", 9), ("spread", 10)];
 
 #[tokio::test]
 async fn a_table_makes_its_number_of_trips_for_one_project_and_for_twenty() {
@@ -80,6 +85,67 @@ async fn a_table_makes_its_number_of_trips_for_one_project_and_for_twenty() {
     assert!(wrong.is_empty(), "{wrong}");
 }
 
+/// The code against `specs/tla/SpreadTable.tla`: with two reads, and a failover between them, a server's table could leave
+/// out an app that the store has it run all along (`SpreadTableMC.must-fail-placements.cfg`), and its agent would stop it.
+/// Where apps spread, are placed and move to is in the one statement a table is made of (its text is held to that in
+/// `routing_places_tests.rs` of the adapter), which is asked once, and no other reads any of the three.
+#[tokio::test]
+async fn a_table_reads_spreads_placements_and_moves_at_one_moment() {
+    let database = new_database("one_moment").await;
+    let state = teams::plane(&database).await;
+    teams::two_teams(&state, 1).await;
+    teams::moved(&state, 1).await;
+    teams::spread(&state, teams::PROJECT).await;
+    let made = asked(&database, "srv_octocat_1").await;
+    // A statement is told by its first words and the last table it reads.
+    let reads =
+        |of: &str| made.trips.iter().filter(|t| matches!(t, Trip::Ran(sql) if sql.contains(of))).count();
+    assert_eq!(
+        (reads("SELECT (SELECT json_agg("), reads(" FROM cloud_servers ")),
+        (1, 1),
+        "{:?}",
+        made.trips
+    );
+    for table in ["spreads", "placements", "moves"] {
+        assert_eq!(reads(&format!(" FROM {table} ")), 0, "{table} by itself: {:?}", made.trips);
+    }
+}
+
+#[tokio::test]
+async fn postgres_makes_every_server_the_table_the_stores_in_memory_do_for_each_of_two_teams() {
+    let alike = tests::state();
+    let mut state = teams::plane(&new_database("places_two").await).await;
+    state.domains = alike.domains.clone();
+    state.freeze_previews_after = alike.freeze_previews_after;
+    state.signer = Arc::clone(&alike.signer);
+    state.names_published.store(false, Ordering::Relaxed);
+    let (kept, memory) = (plane(state), plane(alike));
+    let (ours, expected) = (Placed::of(&kept, "octocat").await, Placed::of(&memory, "octocat").await);
+    let alone = expected.tables().await;
+    assert!(alone.len() > 3 && ["home", "more", "quiet"].iter().all(|server| alone.contains_key(*server)));
+    assert_eq!(ours.tables().await, alone, "alone");
+    let (theirs, others) = (Placed::of(&kept, "hubot").await, Placed::of(&memory, "hubot").await);
+    assert_eq!(ours.tables().await, alone, "beside another team");
+    assert_eq!(theirs.tables().await, others.tables().await);
+}
+
+/// Told of no edge, a server drops its address: one that does not read back is no table.
+#[tokio::test]
+async fn no_table_is_sent_while_the_team_s_edge_does_not_read_back() {
+    let database = new_database("bad_edge").await;
+    let state = teams::plane(&database).await;
+    teams::two_teams(&state, 1).await;
+    let app = router(state.clone());
+    let edge = "INSERT INTO edges (team, cloud, address_id, address, holder, revision, since) VALUES \
+                ('team_octocat', 'hetzner', '1', 'nowhere', 'srv_octocat_0', 1, 1)";
+    run(&database, edge).await;
+    let (status, said) = table(&app, &state, "srv_octocat_0").await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{said}");
+    run(&database, "UPDATE edges SET address = '198.51.100.9'").await;
+    let (status, said) = table(&app, &state, "srv_octocat_0").await;
+    assert_eq!(status, StatusCode::OK, "{said}");
+}
+
 #[tokio::test]
 async fn a_routing_table_reads_where_names_are_published_once_however_many_projects_there_are() {
     let (one, many) = tokio::join!(trips(1), trips(20));
@@ -88,7 +154,7 @@ async fn a_routing_table_reads_where_names_are_published_once_however_many_proje
 }
 
 /// All that a team's tables are made of, in the tables of the database that hold it.
-const READ: [&str; 16] = [
+const READ: [&str; 17] = [
     "projects",
     "takedowns",
     "spreads",
@@ -97,6 +163,7 @@ const READ: [&str; 16] = [
     "moves",
     "servers",
     "edges",
+    "cloud_servers",
     "app_state_words",
     "share_links",
     "revisions",

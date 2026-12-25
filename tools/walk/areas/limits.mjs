@@ -1,7 +1,7 @@
 // A control plane's own settings: who may sign up, how fast anyone may ask, what a team may add in a day, addresses it
 // will not reach, and the hosted plan. Each on a control plane of its own (:4790, data in memory), beside the stack's.
 // Covers: bins/control-plane/src/{config,api_limits,quotas,egress,stripe_settings,cookie_reach,database_settings}
-// Covers: bins/control-plane/src/http/{api_limits,allowance} crates/application/src/allowances
+// Covers: bins/control-plane/src/http/{api_limits,allowance,tools/vercel_json} crates/application/src/allowances
 // Covers: bins/control-plane/src/{posthog_logs,posthog_log_settings,server_lines,analytics_id} crates/adapters/posthog
 // Covers: crates/domain/src/{allowance,sign_up,host_checks,limits} crates/ports/src/allowances crates/adapters/fakes
 import crypto from "node:crypto";
@@ -90,6 +90,17 @@ await step("the log lines an operator has sent to PostHog name a team by the id 
   equal(got().find(({ event }) => event === "projects.create")?.distinct_id, team, "the id the team's events go under");
   check(!/team_|li-ann/.test(fs.readFileSync(POSTHOG.got, "utf8")), "a team's own id or a login was sent");
   includes(fs.readFileSync(`${E}/walk/cp-strict.log`, "utf8"), "team=team_default");
+});
+await step("the vercel.json check tells PostHog which settings Weft does not support, and no file or domain", async () => {
+  const theirs = { functions: { "api/li-billing.ts": { runtime: "edge" } }, "shop.li-corp.com": 1 };
+  const answer = await ask(`${AT}/api/tools/vercel-json-check`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ vercel_json: theirs }) });
+  equal(answer.status, 200, "the check");
+  includes(answer.text, "functions.api/li-billing.ts.runtime");
+  const got = () => fs.readFileSync(POSTHOG.got, "utf8");
+  const sent = () => got().split("\n").filter(Boolean).map((line) => JSON.parse(line)).find(({ event }) => event === "weft_tool_vercel_json_unsupported");
+  await until("the event to reach PostHog", async () => sent() !== undefined, { timeout: 20_000 });
+  equal(sent().properties.unsupported_paths, '["functions.*.runtime"]', "the settings that are counted");
+  check(!/li-billing|li-corp/.test(got()), "a file's name or a domain was sent");
 });
 await stop();
 

@@ -30,24 +30,25 @@ another's page?
 
 ## Why
 
-- **Joins** give a row for each pair of things that have nothing to do with each other.
+- **Joins** give a row for each pair of unrelated things.
 - **A view, or a function in the database**, is a second place for what a row means, changed by migrations that only
   widen, while two releases run beside each other.
-- **All statements sent at once, each on a connection of its own**, takes eleven of the ten connections there are (0244).
-- **Several statements in one message** cannot carry parameters.
+- **All at once, each on its own connection**, takes eleven of the ten there are (0244).
+- **Several in one message** carry no parameters.
 - JSON keeps text, whole numbers, yes and no, lists and nothing as they are, which is all these columns hold. `bytea` does
   not go through it as it is. None is asked for here, and a page that needs one selects it as a column of its own.
 
 ## Consequences
 
-- The list is of one moment. Before, an app that moved between two reads could be shown on both servers or on neither.
+- The list is of one moment. Before, an app that moved between two reads could be on both servers or neither.
 - A column added to a reader's macro is in the list too, with nothing to change here. If it is a secret, it is not to go
   into a macro a page's statement uses.
-- Measured with 200 teams of 50 servers and 50 projects each: every table by an index, about 3 ms.
-- The next page's reads are joined the same way, their number lowered in `CALLS` (`database_trips_tests.rs`).
-- `projects.list` is the second (#407): one statement, as nothing it reads may fail alone. Both use `gathered.rs`.
-  The newest row of each project is looked up project by project (`CROSS JOIN LATERAL`
+- With 200 teams of 50 servers and 50 projects each: every table by an index, about 3 ms.
+- The next page's reads are joined the same way, their number lowered in `CALLS`.
+- `projects.list` (#407) is one statement: nothing it reads may fail alone. The newest row of each project is looked up project by project (`CROSS JOIN LATERAL`
   with `LIMIT 1`): with `DISTINCT ON`, Postgres reads every deployment a project ever had to show one.
 - A project's page (#409): `projects.get` is the statement of `projects.list`, as a build waits for others'.
   `deployments.list` asks it and one more, as its tabs `domains.list` and `uptime.get` do (#410). `metrics.get`,
   `app_key.get` and `marketplace.list` have their own.
+- A routing table reads where apps are so (#1060): `SpreadTable.tla` needs one moment. An edge that does not read back
+  fails it: told of none, a server drops it.

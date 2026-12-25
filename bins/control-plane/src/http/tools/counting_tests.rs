@@ -11,7 +11,7 @@ use crate::http::tests::state;
 
 /// Every tool, with a body it answers 200. The `vercel.json` has a key Weft does not take, which is an event of its own.
 const TOOLS: [(&str, &str); 5] = [
-    (super::VERCEL_JSON_CHECK, r#"{"vercel_json":{"regions":["iad1"],"no_such_key":1}}"#),
+    (super::VERCEL_JSON_CHECK, r#"{"vercel_json":{"regions":["iad1"],"kv":1}}"#),
     (super::VERCEL_SAVINGS, r#"{"team_seats":2,"monthly_bandwidth_gb":100}"#),
     (super::VPS_SIZE, r#"{"framework":"next","productions":1}"#),
     (super::DOMAIN_CHECK, r#"{"domain":"example.com"}"#),

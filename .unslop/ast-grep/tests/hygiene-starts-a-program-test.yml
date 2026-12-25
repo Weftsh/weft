@@ -1,0 +1,16 @@
+id: hygiene-starts-a-program
+valid:
+  - 'fn f(root: &Path) { let main = host_files::file(&root.join("etc/ssh/sshd_config")); }'
+  - 'fn link(path: &Path) -> Option<std::path::PathBuf> { std::fs::read_link(path).ok() }'
+  - 'use weft_domain::{HostFile, Timestamp};'
+invalid:
+  - |
+    fn collect_from(root: &Path) -> HygienePayload {
+        let _ = std::process::Command::new("sleep").arg("5").status();
+    }
+  - 'use std::process::Command;'
+  - 'use std::{path::Path, process};'
+  - 'fn f() { let ran = Command::new("systemctl").output(); }'
+  - 'fn f(asks: &mut Command) { asks.spawn(); }'
+  - 'fn f() { let ran = weft_os::status_within(&mut asks, LIMIT); }'
+  - 'fn f(runner: &dyn CommandRunner) { runner.run(&spec); }'

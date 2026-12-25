@@ -14,6 +14,7 @@ use crate::gates::{Mode, has_tool, missing};
 use crate::legs::Part;
 use crate::metadata::cargo;
 use crate::site::{chrome, pnpm};
+use crate::web_tests::Suite;
 
 /// Where the browser features find the control plane (`web/dashboard/playwright.config.ts`).
 const CONTROL_PLANE: &str = "target/debug/weft-control-plane";
@@ -90,8 +91,8 @@ pub(crate) fn gate(root: &Path, mode: Mode, tests_started: SystemTime, part: Par
         Background::start(&sdk, "web/sdk's types", "pnpm", &typecheck, &env)?,
         Background::start(&ui, "web/ui's types", "pnpm", &typecheck, &env)?,
     ];
-    pnpm(&sdk, &["run", "test"], &env)?;
-    pnpm(&ui, &["run", "test"], &env)?;
+    Suite::Sdk.run(root, &env)?;
+    Suite::Ui.run(root, &env)?;
     pages(root, &env)?;
     // The dashboard's own types are checked once its build has ended, beside the control plane's build: its tsconfig
     // reads the types `next build` writes into .next, which the build removes and writes again as it runs, so a check
@@ -101,7 +102,7 @@ pub(crate) fn gate(root: &Path, mode: Mode, tests_started: SystemTime, part: Par
         checked.finish(false)?;
     }
     end(control_plane)?;
-    pnpm(&dashboard, &["run", "test"], &env)
+    Suite::Dashboard.run(root, &env)
 }
 
 /// Whether `file` was written at or after `since`.

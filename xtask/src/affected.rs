@@ -26,7 +26,7 @@ const GLOBAL_DIRS: [&str; 4] = [".cargo/", ".unslop/", CI_WORKFLOW, "xtask/"];
 /// What only the static checks and the rule pack read, both of which every run starts with on every file: a change to
 /// a rule runs xtask's own tests, which hold each rule to what broke it, and no crate's, which it cannot move. Before,
 /// a new rule cost a full run, which is a reason not to write one (decision 0215).
-const RULES_ALONE: [&str; 28] = [
+const RULES_ALONE: [&str; 29] = [
     ".unslop/ast-grep/",
     ".unslop/sgconfig.yml",
     ".unslop/requirements.txt",
@@ -49,6 +49,7 @@ const RULES_ALONE: [&str; 28] = [
     "xtask/src/site_copy",
     "xtask/src/site_prose",
     "xtask/src/team_sql",
+    "xtask/src/test_files",
     "xtask/src/tool_hosts",
     "xtask/src/tools_",
     "xtask/src/upgrade_wiring",
@@ -60,12 +61,13 @@ const RULES_ALONE: [&str; 28] = [
 /// The parts of xtask that run the web gates and nothing else (the dashboard's static rules among them): a change to
 /// one changes how those gates run and nothing a Rust test sees, so it is not a global input, and runs xtask's own
 /// tests and the web gates it reaches.
-const RUNS_WEB_GATES_ONLY: [&str; 5] = [
+const RUNS_WEB_GATES_ONLY: [&str; 6] = [
     "xtask/src/site.rs",
     "xtask/src/dashboard.rs",
     "xtask/src/app_sdk.rs",
     "xtask/src/web_rules.rs",
     "xtask/src/web_lint.rs",
+    "xtask/src/web_tests.rs",
 ];
 /// What decides how every gate runs, the TLA+ one included; the other global inputs are Rust's alone.
 const HOW_GATES_RUN: [&str; 2] = [CI_WORKFLOW, "xtask/"];
@@ -315,6 +317,9 @@ pub(crate) fn plan_for(changed: &[String], packages: &[Package]) -> Plan {
     for file in changed {
         let readers = READ_BY_TESTS.iter().filter(|(read, _)| file.starts_with(read));
         rust.extend(readers.map(|(_, package)| (*package).to_owned()));
+        if crate::test_files::is_of_the_tools(file) {
+            rust.insert("xtask".to_owned());
+        }
     }
     Plan {
         rust: Scope::Packages(rust),

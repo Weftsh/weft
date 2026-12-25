@@ -73,6 +73,15 @@ fn tests_xtask_for_every_script_of_the_walk() {
     }
 }
 
+/// `cargo xtask check` takes one of node's tests anywhere under `tools/`, so adding or changing it has to run it.
+#[test]
+fn tests_xtask_for_a_test_in_node_anywhere_under_tools() {
+    for test in ["tools/conformance/a.test.mjs", "tools/e2e/pay.test.mjs", "tools/new.test.mjs"] {
+        let plan = plan_for(&files(&[test]), &workspace());
+        assert_eq!(plan.rust, crates(&["xtask"]), "{test}");
+    }
+}
+
 /// Codes that moved out of `stripe.mjs` broke the walk that read them there, and nothing said so before it ran.
 #[test]
 fn tests_xtask_for_the_stand_in_the_walk_takes_its_promotion_codes_from() {
