@@ -1,5 +1,5 @@
-//! What starts each web gate. These lists are written by hand; `affected_web_tests.rs` holds the dashboard's and the
-//! site's to the files that say what those gates start and read.
+//! What starts each web gate. These lists are written by hand; `affected_web_tests.rs` holds the dashboard's to the files
+//! that say what its gate starts, and `affected_web_reads.rs`, in every run of the static checks, the site's.
 
 use super::CI_WORKFLOW;
 
@@ -86,3 +86,8 @@ pub(super) const DASHBOARD_INPUTS: [&str; 13] = [
     // stripe.mjs and the module it imports (stripe-invoices.mjs).
     "tools/e2e/stripe",
 ];
+
+/// Whether a change to `file` alone runs the web gate with these `inputs`.
+pub(super) fn reached(file: &str, inputs: &[&str]) -> bool {
+    inputs.iter().chain(&WEB_SHARED).any(|input| file.starts_with(input))
+}
