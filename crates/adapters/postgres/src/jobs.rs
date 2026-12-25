@@ -30,6 +30,8 @@ pub(crate) use columns as job_columns;
 mod beside;
 #[path = "jobs_leased.rs"]
 mod leased;
+#[path = "jobs_standing.rs"]
+mod standing;
 #[path = "jobs_told.rs"]
 mod told;
 #[path = "jobs_unended.rs"]
@@ -233,6 +235,10 @@ impl JobQueue for PgStores {
             }
         }
         Err(JobQueueError::Unavailable(format!("{key} kept changing while it was queued")))
+    }
+
+    async fn there_already(&self, work: &[&JobKind]) -> Result<BTreeMap<String, Job>, JobQueueError> {
+        self.standing_jobs(work).await
     }
 
     /// Reads what waits without locking it, then locks one job the caller accepts, and the one beside it, and judges
