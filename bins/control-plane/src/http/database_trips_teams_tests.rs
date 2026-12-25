@@ -2,19 +2,22 @@
 //! not cost the other.
 
 use std::collections::BTreeSet;
+use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
 use axum::Router;
 use axum::http::{Method, header};
 use serde_json::{Value, json};
 use weft_adapter_fakes::{
-    FakeCloud, ManualClock, MemoryCertificates, MemoryResolver, SequentialIds, TestSealer,
+    FakeBuckets, FakeCloud, FakeGitHub, ManualClock, MemoryCertificates, MemoryResolver, RecordingAnalytics,
+    SequentialIds, TestSealer,
 };
 use weft_adapter_postgres::PgStores;
+use weft_application::ServerKeys;
 use weft_domain::{
     AgentReport, BucketPlace, BuildEnd, CloudKind, CustomDomain, EnvTarget, Fullness, MinuteTotals,
-    MoveEvent, Placement, RevisionId, ServerId, ServerLabel, Spread, SpreadEvent, SpreadPhase,
-    StorageConnection, TeamId, Timestamp, failover,
+    MoveEvent, Placement, RevisionId, ServerId, ServerLabel, Spread, SpreadEvent, SpreadPhase, TeamId,
+    Timestamp, failover,
 };
 use weft_ports::{
     DomainStore, MINUTE_MS, MetricRow, MetricStore as _, ServerStore, SpreadStore as _, StorageStore,
@@ -28,10 +31,11 @@ use super::super::{
 };
 use crate::config::Config;
 use crate::domain_checks::DomainChecking;
+use crate::server_lines::ServerLines;
 use crate::state::{AppState, Postgres};
 
 const HERE: &str = "http://cp.weft.test";
-const NOW: u64 = 1_000_000;
+pub(super) const NOW: u64 = 1_000_000;
 
 /// The project a call about one project asks for: it has a domain of its own, a production and a build that waits.
 pub(super) const PROJECT: &str = "app-0";
@@ -59,6 +63,22 @@ pub(super) async fn plane(url: &str) -> AppState<Postgres> {
             ));
     state.names_published.store(true, Ordering::Relaxed);
     state
+}
+
+/// `plane`, with what else the hosted one is set up with that adds a read to a server's calls: analytics, signing in
+/// with GitHub, and its own log lines sent on.
+pub(super) async fn hosted(url: &str) -> AppState<Postgres> {
+    plane(url)
+        .await
+        .with_analytics(RecordingAnalytics::default())
+        .with_github(Arc::new(FakeGitHub::default()))
+        .with_server_lines(ServerLines::taken_from(tracing::Level::WARN).0)
+}
+
+/// What the agent of `octocat`'s `server` calls `state` with: that server's own key.
+pub(super) fn key_of(state: &AppState<Postgres>, server: &str) -> String {
+    let (team, server) = (TeamId::parse("team_octocat").unwrap(), ServerId::parse(server).unwrap());
+    format!("Bearer {}", ServerKeys { auth: state.server_keys.as_ref() }.issue(&team, &server))
 }
 
 /// Fills the database with `octocat`'s team and another as large, each of `size` servers and `size` projects: the cookie
@@ -180,7 +200,10 @@ impl<'a> Team<'a> {
         let cloud =
             json!({"provider": "hetzner", "region": "fra1", "max_servers": "2", "token": "provider-token"});
         team.ask(Method::POST, "clouds", Some(cloud)).await;
-        StorageStore::connect(&*state.storage, bucket(&team.id)).await.unwrap();
+        let buckets = FakeBuckets::default();
+        buckets.make("builds", "key", "secret");
+        let place = BucketPlace::parse("https://s3.example.com", "eu", "builds", None).unwrap();
+        state.storage(&team.id).connect(&buckets, place, "key", "secret").await.unwrap();
         for i in 0..size {
             team.add_app(i).await;
         }
@@ -244,14 +267,4 @@ impl<'a> Team<'a> {
 fn report() -> AgentReport {
     let address = Some("95.217.0.1".parse().unwrap());
     AgentReport { address, takes_spreads: true, ..AgentReport::new("0.3.0", Some(4_096)) }
-}
-
-fn bucket(team: &TeamId) -> StorageConnection {
-    StorageConnection {
-        team: team.clone(),
-        place: BucketPlace::parse("https://s3.example.com", "eu", "builds", None).unwrap(),
-        access_key: "key".to_owned(),
-        sealed_secret: b"sealed".to_vec(),
-        connected_at: Timestamp::from_millis(NOW),
-    }
 }
