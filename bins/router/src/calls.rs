@@ -4,8 +4,9 @@
 //! call reaches by `weft_domain::network::reach` (production to production, a preview to its branch's preview), or
 //! answers why not; and the call goes to that app as a visitor's request would, past the project's firewall, rate
 //! limit and sign-in, which are for visitors, with a header the server signs naming the deployment that called. A call
-//! to an app that moves between servers is held, as a visitor's request is, until one of them serves it. A call refused
-//! is counted in the access log of the project it called, as a call let in is.
+//! to an app that moves between servers is held, as a visitor's request is, until one of them serves it; the server it
+//! left tells the router that brought a call where it moved. A call refused is counted in the access log of the project
+//! it called, as a call let in is.
 
 use std::collections::BTreeSet;
 use std::net::{IpAddr, Ipv4Addr};
@@ -21,11 +22,12 @@ use weft_domain::network::{Network, NetworkName, Side, Target, internal_target, 
 use weft_domain::{ProjectId, ProjectSlug, TeamId};
 
 use crate::access::{At, Seen};
-use crate::crossing::{Hopped, RunsOn};
+use crate::crossing::{Hopped, RunsOn, Sent};
 use crate::entry;
 use crate::firewall::Visitor;
 use crate::load::Matched;
 use crate::meter::ForApp;
+use crate::names::HOP_MOVED;
 use crate::proxy::plain as text;
 use crate::state::RouterState;
 
@@ -84,28 +86,37 @@ pub(crate) async fn answer(state: &Arc<RouterState>, caller: &Caller, mut reques
     }
     // Where the call came from: the server's own loopback, or the server whose router sent it on.
     let came_from = caller.from.as_ref().map_or(LOOPBACK, |from| from.address);
-    let deadline = crate::moving::held_until(state, &request);
+    let mut deadline = crate::moving::held_until(state, &request);
+    let mut came = if caller.from.is_some() { Came::Crossed } else { Came::Called };
     // Decided again at each look: a call held for a move is refused once no network lets it in any more.
     let (decided, team, route, matched) = loop {
-        let looked = match look(state, caller, &target, came_from) {
+        let looked = match look(state, caller, &target, (came_from, &came)) {
             Ok(looked) => looked,
             Err((status, why)) => return text(status, &why),
         };
         match looked.found {
             Found::Here(route, matched) => break (looked.decided, looked.team, route, matched),
-            // Each server sends on only a call made on it, so a call crosses once.
-            Found::Elsewhere(_) if caller.from.is_some() => {
-                let why =
-                    format!("{target} does not run on this server, and a call crosses between servers once.");
-                return text(StatusCode::SERVICE_UNAVAILABLE, &why);
-            }
+            // Each server sends on only a call made on it, so a call crosses once each time it is sent.
+            Found::Gone(moved_to) => return crate::crossing::no_further(&target, moved_to.as_deref()),
             Found::Elsewhere(server) => {
-                return crate::crossing::send(state, caller, target.as_str(), server, request).await;
+                match crate::crossing::send(state, caller, target.as_str(), server, request).await {
+                    Sent::Answered(answer) => return answer,
+                    // Sent again once: told of a move twice, it is refused.
+                    Sent::Moved(..) if matches!(came, Came::Told(_)) => {
+                        return crate::crossing::no_further(&target, None);
+                    }
+                    Sent::Moved(server, call) => {
+                        request = call;
+                        came = Came::Told(server);
+                        // Held anew where the app moved to this server, as any other would hold it.
+                        deadline = crate::moving::held_until(state, &request);
+                    }
+                }
             }
             Found::Held if tokio::time::Instant::now() < deadline => {
                 tokio::time::sleep(crate::moving::LOOK_AGAIN).await;
             }
-            Found::Held | Found::Leaving => {
+            Found::Held => {
                 let why = format!("{target} is moving between the team's servers. Try again in a moment.");
                 return text(StatusCode::SERVICE_UNAVAILABLE, &why);
             }
@@ -124,6 +135,8 @@ pub(crate) async fn answer(state: &Arc<RouterState>, caller: &Caller, mut reques
     let app = Upstreams::key(&route.project, &route.revision);
     let mut response = crate::serve::for_route(state, &decided.host, route, matched, request).await;
     response.extensions_mut().insert(ForApp(app));
+    // The app, or its build's headers: only a router says that an app moved.
+    response.headers_mut().remove(HOP_MOVED);
     response
 }
 
@@ -221,6 +234,16 @@ struct Looked {
     found: Found,
 }
 
+/// How a call came to be looked for on this server (`specs/tla/CallsAcross.tla`).
+enum Came {
+    /// An app here made it.
+    Called,
+    /// Another server's router brought it.
+    Crossed,
+    /// An app here made it, and the router it was sent to said that the app it calls moved, to the server with this id.
+    Told(String),
+}
+
 /// Where the app a call is for is, by one table: a call held for a move looks again (`specs/tla/CallMoves.tla`).
 enum Found {
     /// Served here, and the call counted as matched to it (`RouterState::match_route`).
@@ -229,8 +252,8 @@ enum Found {
     Elsewhere(Option<RunsOn>),
     /// Moving through this server, which is about to serve it or to know where it went.
     Held,
-    /// Leaving this server, for a call another server's router brought: it could not be sent on afterwards.
-    Leaving,
+    /// Nowhere this router sends the call; with the server the app moved to from here, for the router that brought it.
+    Gone(Option<String>),
 }
 
 /// Decides a call, and finds its app in the same table; one that is refused is counted in the access log.
@@ -238,7 +261,7 @@ fn look(
     state: &RouterState,
     caller: &Caller,
     target: &ProjectSlug,
-    came_from: IpAddr,
+    (came_from, came): (IpAddr, &Came),
 ) -> Result<Looked, Refusal> {
     state.table(|table| {
         let calls = table.calls.as_ref().ok_or_else(no_network)?;
@@ -250,24 +273,31 @@ fn look(
                     state.access.saw(state.clock.now().as_millis(), at, &seen, Some(came_from));
                 }
             })?;
-        let found = find(state, table, calls, &decided.host, caller.from.is_some());
+        let found = find(state, table, calls, &decided.host, came);
         Ok(Looked { decided, team: calls.team.clone(), found })
     })
 }
 
-/// Where the app served at `host` is, a private project's too, for a call made on this server or one that `crossed` to
-/// it. One forwarded from here is where its route says, whatever server the same table places it on: the two are read
-/// one after the other, and a move may switch in between. One on its way here still runs where it is placed; a call
-/// that crossed for it was sent by the server it has left, and waits for it to arrive.
-fn find(state: &RouterState, table: &RoutingTable, calls: &Calls, host: &str, crossed: bool) -> Found {
-    let elsewhere = |moved_to| Found::Elsewhere(crate::crossing::running(calls, host, moved_to));
+/// Where the app served at `host` is, a private project's too, for a call that `came` so. One forwarded from here is
+/// where its route says, whatever server the same table places it on: the two are read one after the other, and a move
+/// may switch in between. One on its way here still runs where it is placed; a call that crossed for it, or was told
+/// that it moved here, was sent by the server it has left, and waits for it to arrive. A call told of a move goes only
+/// where this table too says the app may be.
+fn find(state: &RouterState, table: &RoutingTable, calls: &Calls, host: &str, came: &Came) -> Found {
+    let told = if let Came::Told(server) = came { crate::crossing::named(calls, host, server) } else { None };
+    let told_here = told.as_ref().is_some_and(|on| on.is_this(state));
+    let elsewhere = |moved_to: Option<IpAddr>| match came {
+        Came::Called => Found::Elsewhere(crate::crossing::running(calls, host, moved_to)),
+        Came::Crossed => Found::Gone(moved_to.and_then(|to| crate::crossing::server_at(calls, to))),
+        Came::Told(_) if told.is_some() && !told_here => Found::Elsewhere(told.clone()),
+        Came::Told(_) => Found::Gone(None),
+    };
     let Some(route) = table.every_route().find(|route| route.host.eq_ignore_ascii_case(host)) else {
         return elsewhere(None);
     };
     match &route.moving {
         Some(RouteMove::Forwarding { to, .. }) => elsewhere(Some(*to)),
-        Some(RouteMove::Arriving { .. }) if !crossed => elsewhere(None),
-        Some(RouteMove::Leaving { .. }) if crossed => Found::Leaving,
+        Some(RouteMove::Arriving { .. }) if !told_here && !matches!(came, Came::Crossed) => elsewhere(None),
         _ if crate::moving::served_here(route) => {
             let app = Upstreams::key(&route.project, &route.revision);
             Found::Here(route.clone(), state.load.matching(&app))
@@ -325,3 +355,7 @@ pub(crate) mod tests;
 #[cfg(test)]
 #[path = "calls_moves_tests.rs"]
 mod moves_tests;
+
+#[cfg(test)]
+#[path = "calls_across_tests.rs"]
+mod across_tests;

@@ -28,8 +28,8 @@
 (* call held past it is told to try again.                                 *)
 (*                                                                         *)
 (* Left out: a call that crosses to A once A has begun to let go of the    *)
-(* app, which is refused (`late`), and with it a caller on a third server; *)
-(* and a server that fails.                                                *)
+(* app, which CallsAcross.tla has and is refused here (`late`), and with   *)
+(* it a caller on a third server; and a server that fails.                 *)
 (***************************************************************************)
 EXTENDS Naturals
 

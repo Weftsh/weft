@@ -4,19 +4,13 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use weft_application::pinned_among;
+use weft_application::Lingering;
 use weft_contracts::{HostRoute, RouteEnvironment, RouteMove};
 use weft_domain::moves::led::as_led;
-use weft_domain::{
-    CustomDomain, EnvTarget, Move, MovePart, Placement, ProjectId, RevisionId, ServerId, ServerRecord,
-    Spread, TeamId,
-};
-use weft_ports::{MoveStore, ServerStore};
+use weft_domain::{EnvTarget, Move, MovePart, Placement, ProjectId, RevisionId, ServerId, Spread};
 
-use super::agent::unavailable;
-use super::failure::Failure;
 use super::routing_memory::Memory;
-use crate::state::{AppState, Stores};
+use super::routing_read::TeamReading;
 
 /// The asking server's part in each of its team's apps that moves through it now, and the servers forwarding to it.
 #[derive(Debug, Default)]
@@ -27,12 +21,8 @@ pub(super) struct Parts {
     /// The servers that forward to the asking one, or may before its next table: each through a move's forwarding
     /// window, or for a custom domain on its address.
     forwarders: BTreeSet<ServerId>,
-    /// The team's servers, as read for the moves; none while no move touches the asking server.
-    pub(super) records: Vec<ServerRecord>,
     /// Where the team's apps are placed, as visitors are led to them (`as_led`); none for a table no server asks for.
     pub(super) led: Vec<Placement>,
-    /// The team's moves that are not over; none for a table no server asks for.
-    pub(super) moving: Vec<Move>,
     /// Each app that moves to the asking server and is led to the one it leaves still, with that one.
     coming: BTreeMap<(ProjectId, EnvTarget), ServerId>,
     /// What the asking server sets aside for each app; nothing for a table no server asks for.
@@ -40,47 +30,33 @@ pub(super) struct Parts {
 }
 
 impl Parts {
-    /// What `asking` does in each move of `team`'s that touches it, given its projects' `domains` and where they are
-    /// placed and spread (`spreads`); nothing for a table no server asks for. A server forwards to the target's
-    /// address, so a target that never said where it is is forwarded to by none.
-    pub(super) async fn of<S: Stores>(
-        state: &AppState<S>,
-        team: &TeamId,
-        asking: Option<&ServerId>,
-        domains: &[(CustomDomain, ProjectId)],
-        (placements, spreads): (&[Placement], &[Spread]),
-    ) -> Result<Self, Failure> {
-        let Some(asking) = asking else { return Ok(Self::default()) };
-        let all = state.servers.moving_in(team).await.map_err(unavailable)?;
-        let memory = Memory::on(asking, placements, spreads, &all);
-        let led = as_led(placements.to_vec(), &all);
-        let mine: Vec<_> = all.iter().filter(|m| m.touches(asking)).cloned().collect();
-        let moving = state.moving(team);
-        let pinned = pinned_among(domains, moving.published);
-        let mut lingering = moving.lingering_among(&pinned, placements).await.map_err(unavailable)?;
+    /// What `asking` does in each move that touches it of the team that was `read`; nothing for a table no server asks
+    /// for. A server forwards to the target's address, so a target that never said where it is is forwarded to by none.
+    pub(super) fn of(read: &TeamReading, asking: Option<&ServerId>) -> Self {
+        let Some(asking) = asking else { return Self::default() };
+        let TeamReading { placements, spreads, servers: records, moving: all, .. } = read;
+        let memory = Memory::on(asking, placements, spreads, all);
+        let led = as_led(placements.clone(), all);
+        let mine: Vec<_> = all.iter().filter(|m| m.touches(asking)).collect();
         // Whoever forwards a production's domains follows it wherever it goes, by a table that says so before the one
         // there does, or after: so both ends of a move list them all through it, and a spread, which a failover makes
         // the home at any time, always (`specs/tla/SpreadMoves.tla`).
-        lingering.retain(|l| {
-            let production = |m: &Move| m.project == l.project && m.environment == EnvTarget::Production;
+        let follows = |l: &&Lingering| {
+            let production = |m: &&Move| m.project == l.project && m.environment == EnvTarget::Production;
             let spread = |s: &Spread| s.project == l.project && &s.server == asking && s.phase.runs();
             [&l.from, &l.to].contains(&asking) || mine.iter().any(production) || spreads.iter().any(spread)
-        });
-        if mine.is_empty() && lingering.is_empty() {
-            return Ok(Self { led, moving: all, memory, ..Self::default() });
-        }
-        let records = state.servers.list(team).await.map_err(unavailable)?;
+        };
         let address = |server: &ServerId| records.iter().find(|r| &r.id == server).and_then(|r| r.address);
         let mut parts = BTreeMap::new();
         let mut forwarders = BTreeSet::new();
         let mut forwarded = BTreeMap::new();
-        for lingers in lingering {
+        for lingers in read.lingering.iter().filter(follows) {
             if &lingers.from != asking {
-                forwarders.insert(lingers.from);
+                forwarders.insert(lingers.from.clone());
             } else if let Some(to) = address(&lingers.to) {
                 let domains = lingers.domains.iter().map(ToString::to_string).collect();
                 let part = RouteMove::Forwarding { id: lingers.id.to_string(), to };
-                forwarded.insert(lingers.project, (part, domains));
+                forwarded.insert(lingers.project.clone(), (part, domains));
             }
         }
         // A router with no key takes what the old server sends on here for a visitor's, and one of a release from
@@ -105,9 +81,9 @@ impl Parts {
                     RouteMove::Forwarding { id, to }
                 }
             };
-            parts.insert((moving.project, moving.environment), part);
+            parts.insert((moving.project.clone(), moving.environment), part);
         }
-        Ok(Self { parts, lingering: forwarded, forwarders, records, led, moving: all, coming, memory })
+        Self { parts, lingering: forwarded, forwarders, led, coming, memory }
     }
 
     /// The routes the asking server forwards on for `project`'s production, `live`, once it has moved off it: one per

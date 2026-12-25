@@ -29,6 +29,8 @@ pub struct FakeGitHubApp {
     events_withheld: Mutex<Option<GitHubError>>,
     /// How often it was asked for them.
     events_asked: Mutex<usize>,
+    /// The installations GitHub does not answer about.
+    silent: Mutex<BTreeSet<u64>>,
 }
 
 impl FakeGitHubApp {
@@ -68,6 +70,11 @@ impl FakeGitHubApp {
         *lock(&self.events_asked)
     }
 
+    /// Has GitHub not answer from now on when asked about installation `id`.
+    pub fn silence(&self, id: u64) {
+        lock(&self.silent).insert(id);
+    }
+
     pub fn uninstall(&self, id: u64) {
         lock(&self.installations).remove(&id);
     }
@@ -92,8 +99,17 @@ impl FakeGitHubApp {
         format!("ghs_fake_comments_{}_{}", repo.owner(), repo.name())
     }
 
+    /// `Unavailable` for an installation GitHub does not answer about.
+    fn answers(&self, installation: u64) -> Result<(), GitHubError> {
+        if lock(&self.silent).contains(&installation) {
+            return Err(GitHubError::Unavailable(format!("no answer about installation {installation}")));
+        }
+        Ok(())
+    }
+
     /// Whether installation `installation` covers `repo`; `Refused` when GitHub has no such installation.
     fn covers(&self, installation: u64, repo: &RepoRef) -> Result<(), GitHubError> {
+        self.answers(installation)?;
         let covered = lock(&self.installations)
             .get(&installation)
             .ok_or_else(|| unknown(installation))?
@@ -125,6 +141,7 @@ impl GitHubApp for FakeGitHubApp {
     }
 
     async fn repositories(&self, installation: u64) -> Result<Vec<InstalledRepo>, GitHubError> {
+        self.answers(installation)?;
         let mut repos = lock(&self.installations)
             .get(&installation)
             .map(|(_, repos)| repos.clone())

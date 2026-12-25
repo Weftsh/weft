@@ -108,6 +108,7 @@ pub mod projects;
 mod promoting;
 pub mod rebuilds;
 pub mod redeploys;
+pub mod referral_pass;
 pub mod referrals;
 pub mod rekey;
 pub mod release_command;
@@ -140,6 +141,7 @@ pub mod uploads;
 pub mod uptime;
 mod uptime_mail;
 mod waiting;
+mod waiting_memory;
 pub mod webhooks;
 pub mod whereabouts;
 
@@ -206,6 +208,7 @@ pub use processes::{
 };
 pub use production_keys::{KeyStanding, KeyedProject, ProductionKeys};
 pub use projects::{NewProject, ProjectError, Projects};
+pub use referral_pass::ReferralRound;
 pub use referrals::{Awarded, PaidInvoice, ReferralError, ReferralRewards, ReferralShown, Referrals};
 pub use release_command::ReleaseCommand;
 pub use runs::{Run, RunError, Runs};
