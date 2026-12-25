@@ -9,9 +9,10 @@ use axum::http::{Method as Verb, header};
 use serde_json::{Value, json};
 use weft_adapter_fakes::MemoryDns;
 use weft_adapter_postgres::Shares;
+use weft_contracts::weft_lines::WEFT_LINES_ROUTE;
 use weft_contracts::{AGENT_ROUTES, Method, VERSION};
-use weft_domain::{MinuteTotals, RevisionId, RevisionStatus, TeamId};
-use weft_ports::MINUTE_MS;
+use weft_domain::{MinuteTotals, RevisionId, RevisionStatus, ServerId, TeamId};
+use weft_ports::{MINUTE_MS, ServerStore};
 
 use super::super::session_tests::send;
 use super::relay::{Counted, Relay, Trip, new_database, run};
@@ -40,11 +41,11 @@ const WHILE_ONE_WAITS: &str = "a claim held while a build waits";
 /// Each call a server repeats, with what it costs for a team of 1 server and 1 project, and of 50 and 50,
 /// which is the same today. A report is of the one app the server serves: each app more adds to what those of apps,
 /// metrics, disk and log lines cost, whatever the size of the team.
-const AGENT_CALLS: [Call; 11] = [
+const AGENT_CALLS: [Call; 12] = [
     ("the routing table", (Method::Get, "/v1/agent/routes"), (18, 18), (18, 18)),
     ("a held claim", CLAIM, (33, 30), (33, 30)),
     (WHILE_ONE_WAITS, CLAIM, (45, 42), (45, 42)),
-    ("a held deliveries claim", DELIVERIES, (9, 7), (9, 7)),
+    ("a held deliveries claim", DELIVERIES, (2, 2), (2, 2)),
     ("the apps' states", weft_contracts::APPS_ROUTE, (10, 7), (10, 7)),
     ("metrics", (Method::Post, "/v1/agent/metrics"), (7, 5), (7, 5)),
     ("disk", (Method::Post, "/v1/agent/disk"), (7, 5), (7, 5)),
@@ -52,11 +53,12 @@ const AGENT_CALLS: [Call; 11] = [
     ("hygiene", weft_contracts::HYGIENE_ROUTE, (6, 3), (6, 3)),
     ("which builds are gone", weft_contracts::gone_builds::GONE_BUILDS_ROUTE, (3, 3), (3, 3)),
     ("the team's bucket", (Method::Get, "/v1/agent/storage"), (2, 2), (2, 2)),
+    ("Weft's own lines", WEFT_LINES_ROUTE, (2, 2), (2, 2)),
 ];
 
 /// What an idle server's turn costs, statements and pings together: it reads its table, and has a claim and a deliveries
 /// claim held until they run out.
-const IDLE_TURN: usize = 115;
+const IDLE_TURN: usize = 103;
 
 /// The routes that need no number, and why.
 const NOT_REPEATED: [(Route, &str); 8] = [
@@ -165,6 +167,9 @@ async fn count(database: &str, late: Duration, call: &str, (method, path): Route
     let shares = Shares::default().all_kept();
     let state = teams::hosted(&relay.url, shares).await;
     let (key, kept) = (teams::key_of(&state, SERVER), shares.kept());
+    // Only a batch of Weft's own lines is from a server that is switched on: a claim of such a one is answered with more.
+    let (team, server) = (TeamId::parse("team_octocat").unwrap(), ServerId::parse(SERVER).unwrap());
+    assert!(state.servers.send_lines(&team, &server, path == WEFT_LINES_ROUTE.1).await.unwrap());
     let app = router(state.clone());
     let ask = async |body: &Option<Value>| {
         relay.all_given_back(kept).await;
@@ -189,14 +194,21 @@ async fn count(database: &str, late: Duration, call: &str, (method, path): Route
     ask(&at_once).await;
     let began = Instant::now();
     let (answer, mut made) = ask(&body).await;
+    assert!(!held || began.elapsed() >= Duration::from_secs(1), "{call} was not held");
+    did_its_work(call, path, held, &answer);
+    made.trips.retain(|trip| !matches!(trip, Trip::Prepared(_)));
+    made
+}
+
+/// Holds `answer` to what a call that did all its work is told: one that was refused its work costs less.
+fn did_its_work(call: &str, path: &str, held: bool, answer: &Value) {
     if held {
-        assert!(answer == json!({}) || answer == json!({"deliveries": []}), "{call}: {answer}");
-        assert!(began.elapsed() >= Duration::from_secs(1), "{call} was not held");
+        assert!(*answer == json!({}) || *answer == json!({"deliveries": []}), "{call}: {answer}");
+    } else if path == WEFT_LINES_ROUTE.1 {
+        assert_eq!(*answer, json!({"lines_from": "warn"}), "{call}: its server is not switched on");
     } else if let Some(kept) = answer.get("kept") {
         assert!(*kept == json!(1) || *kept == json!(true), "{call}: {answer}");
     }
-    made.trips.retain(|trip| !matches!(trip, Trip::Prepared(_)));
-    made
 }
 
 /// What srv_octocat_0's agent sends to `path`, where it sends anything: a claim held for a second with the routing table
@@ -229,6 +241,11 @@ async fn body(state: &AppState<Postgres>, path: &str, etag: &str) -> Option<Valu
             let hygiene =
                 json!({"reboot_required": false, "unattended_upgrades": "enabled", "agent_version": VERSION});
             Some(json!({"server": SERVER, "hygiene": hygiene}))
+        }
+        "/v1/agent/weft-lines" => {
+            let line =
+                json!({"at": teams::NOW, "level": "warn", "module": "weft_agent", "message": "a warning"});
+            Some(json!({"server": SERVER, "program": "agent", "release": VERSION, "lines": [line]}))
         }
         _ => None,
     }

@@ -133,8 +133,9 @@ async function loadPostHog(): Promise<void> {
   const { default: posthog } = await import("posthog-js");
   posthog.init(POSTHOG_KEY, {
     api_host: POSTHOG_HOST,
-    // Whoever may not be joined is somebody new on every page: PostHog keeps no id in their browser.
-    ...(joined ? {} : { persistence: "memory" }),
+    // Whoever may not be joined is somebody new on every page: PostHog keeps no id in their browser. It asks for no flags
+    // either, which it would put on their every event as if they had seen the variant.
+    ...(joined ? {} : { persistence: "memory", advanced_disable_feature_flags: true }),
     capture_pageview: true,
     person_profiles: "identified_only",
     // Uncaught errors and unhandled rejections go to error tracking (PostHog's `$exception`).

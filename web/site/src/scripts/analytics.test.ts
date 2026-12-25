@@ -32,7 +32,7 @@ afterEach(() => mock.restoreAll());
 
 /** Opens a page in the time zone `timeZone`: its one link to sign-in, what PostHog was started with, its headline, which
  *  a flag that is on would re-word, and the flags that were read. */
-async function opened(timeZone: string, key: string, load: (posthog: object) => unknown) {
+async function opened(timeZone: string, key: string, load: (posthog: object) => unknown, flags?: object) {
   const started: Record<string, unknown>[] = [];
   const read: string[] = [];
   const headline = { dataset: { experiment: "headline" }, querySelector: () => null, textContent: "As built" };
@@ -50,7 +50,7 @@ async function opened(timeZone: string, key: string, load: (posthog: object) => 
   const link = { href: SIGN_IN };
   const page = new URL("https://weft.sh/?utm_source=x");
   Object.assign(globalThis, {
-    window: { requestIdleCallback: (then: () => void) => then() },
+    window: { requestIdleCallback: (then: () => void) => then(), __WEFT_FLAGS__: flags },
     location: page,
     localStorage: undefined,
     sessionStorage: undefined,
@@ -82,6 +82,7 @@ test("carries PostHog's id for the visitor on the links to sign-in once it has l
   assert.equal(link.href, `${NOW}&visitor=${ID}`);
   assert.equal(started.length, 1);
   assert.ok(!("persistence" in (started[0] ?? {})), "PostHog keeps its id as it does by default");
+  assert.ok(!("advanced_disable_feature_flags" in (started[0] ?? {})), "PostHog asks for the flags");
 });
 
 test("leaves the links as they are where there is no key, or PostHog is blocked", async () => {
@@ -105,8 +106,9 @@ test("has PostHog keep nothing for a visitor who may not be joined, and says not
   await settled();
   assert.equal(link.href, `${SIGN_IN}?utm_source=x`);
   assert.deepEqual(
-    started.map((options) => options.persistence),
-    ["memory"],
+    started.map((options) => [options.persistence, options.advanced_disable_feature_flags]),
+    [["memory", true]],
+    "PostHog keeps no id, and asks for no flag, which it would put on every event",
   );
 });
 
@@ -121,4 +123,11 @@ test("shows a visitor who may not be joined the words the page was built with, a
   await settled();
   assert.equal(started.length, 1, "PostHog started");
   assert.deepEqual([headline.textContent, read], ["As built", []]);
+});
+
+test("re-words the page by the flags it is given itself, whoever the visitor is", async () => {
+  for (const timeZone of ["America/New_York", "Europe/Berlin"]) {
+    const { headline } = await opened(timeZone, "", () => undefined, { headline: { text: "Given" } });
+    assert.equal(headline.textContent, "Given", timeZone);
+  }
 });

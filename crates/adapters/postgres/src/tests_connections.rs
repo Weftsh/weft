@@ -168,12 +168,18 @@ fn a_failure_is_known_for_the_kind_it_is() {
         let error = ten.billing(&team(0)).await.unwrap_err();
         assert_eq!(refused(&ten, &error), Trouble::NoConnectionGiven, "{error}");
 
-        // One with connections to spare. Not that one: it would sooner ask its database for a seventh than wait for one
-        // of the six to come back.
-        let spare = PgStores::connect_timed(&empty().await, Shares::default(), times).await.unwrap();
+        // Asked on a connection whose caller waits as long as it takes, so that only Postgres can end the wait. The
+        // stores' own calls end by themselves soon after Postgres gives up, and would read as a lost connection where
+        // its answer is later than that.
+        let url = empty().await;
+        let spare = PgStores::connect(&url).await.unwrap();
         let mut holds = spare.pool.begin().await.unwrap();
         sqlx::query("LOCK TABLE billing").execute(&mut *holds).await.unwrap();
-        let error = spare.billing(&team(0)).await.unwrap_err();
+        let mut waits = <sqlx::PgConnection as sqlx::Connection>::connect(&url).await.unwrap();
+        sqlx::query("SET lock_timeout = '250ms'").execute(&mut waits).await.unwrap();
+        let error = sqlx::query("SELECT team FROM billing").execute(&mut waits).await.unwrap_err();
+        // In the words the stores keep of it.
+        let error = crate::billing::unavailable(error);
         assert_eq!(refused(&spare, &error), Trouble::LockNotHad, "{error}");
         holds.rollback().await.unwrap();
 

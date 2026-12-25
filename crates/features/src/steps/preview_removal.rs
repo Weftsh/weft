@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use cucumber::{then, when};
+use cucumber::{given, then, when};
 use weft_domain::{Removed, RevisionStatus, TeamId};
 use weft_ports::{Clock, DeploymentStore};
 
@@ -115,4 +115,42 @@ async fn holds_the_build_of(world: &mut Weft, n: usize) {
     for name in [id.clone(), format!("{id}.deploy.json"), format!("{id}.env.json")] {
         assert!(held.contains(&format!("builds: {name}")), "{name} is not there: {held:?}");
     }
+}
+
+/// What the bucket holds whose key names deployment `n` of shop.
+async fn in_the_bucket_of(world: &mut Weft, n: usize) -> Vec<String> {
+    let id = super::deployments::nth(world, n).await;
+    let bucket = world.bucket.as_ref().expect("no bucket in this scenario");
+    let keys = weft_ports::ObjectStore::list(bucket, "").await.unwrap();
+    let its = |key: &String| key.split(['/', '.']).any(|part| part == id.as_str());
+    keys.iter().map(ToString::to_string).filter(its).collect()
+}
+
+/// Its server sends each on a thread of its own once it is live.
+#[given(regex = r"^the bucket comes to hold the builds of deployments (\d+) and (\d+)$")]
+async fn comes_to_hold_builds(world: &mut Weft, first: usize, second: usize) {
+    for n in [first, second] {
+        let deadline = Instant::now() + ANSWERED_WITHIN;
+        while in_the_bucket_of(world, n).await.is_empty() {
+            assert!(Instant::now() < deadline, "the bucket never held the build of deployment {n}");
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    }
+}
+
+#[when("the control plane looks for what the buckets hold of removed previews")]
+async fn the_control_plane_looks(world: &mut Weft) {
+    let state = world.control_plane.as_ref().expect("the control plane is not running");
+    weft_control_plane::gone_builds::look(state).await;
+}
+
+#[then(regex = r"^the bucket holds nothing of deployment (\d+)$")]
+async fn the_bucket_holds_nothing_of(world: &mut Weft, n: usize) {
+    assert_eq!(in_the_bucket_of(world, n).await, Vec::<String>::new());
+}
+
+#[then(regex = r"^the bucket holds the build of deployment (\d+)$")]
+async fn the_bucket_holds_the_build_of(world: &mut Weft, n: usize) {
+    let held = in_the_bucket_of(world, n).await;
+    assert!(held.iter().any(|key| key.starts_with("images/")), "{held:?}");
 }
