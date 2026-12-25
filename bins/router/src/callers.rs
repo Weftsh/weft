@@ -22,6 +22,7 @@ use tower::ServiceExt;
 use weft_contracts::{CALLERS_FILE, CALLERS_HELD_FILE, CallerPort, CallerPorts};
 
 use crate::calls::Caller;
+use crate::kept_body::CalledOn;
 use crate::serving::{connection, taken};
 use crate::state::RouterState;
 use crate::stopping::Stop;
@@ -93,15 +94,19 @@ async fn apply(
 
 /// Takes the calls of the app running `caller`'s revision, each marked as its own, until the task is let go (when
 /// the connections it took carry on to their end) or the router stops (when they close once answered).
-async fn accept(listener: TcpListener, state: Arc<RouterState>, caller: Caller, stop: Stop) {
+pub(crate) async fn accept(listener: TcpListener, state: Arc<RouterState>, caller: Caller, stop: Stop) {
     let app = crate::router(state);
     loop {
         let Some((stream, from)) = taken(listener.accept().await).await else { continue };
         let (app, caller, stop) = (app.clone(), caller.clone(), stop.clone());
+        let called_on = CalledOn::new(&stream);
         tokio::spawn(async move {
             let service = hyper::service::service_fn(move |mut request: hyper::Request<Incoming>| {
                 request.extensions_mut().insert(ConnectInfo::<SocketAddr>(from));
                 request.extensions_mut().insert(caller.clone());
+                if let Some(called_on) = &called_on {
+                    request.extensions_mut().insert(called_on.clone());
+                }
                 app.clone().oneshot(request.map(Body::new))
             });
             connection(stream, service, stop).await;
