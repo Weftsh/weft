@@ -1,14 +1,17 @@
 #!/bin/bash
-# Every app stays reachable while the edge address moves (decision 0086; docs/e2e.md, flow 200): tools/e2e/up.sh's stack
-# without srv_a, and three servers made in the Hetzner stand-in, each this build's agent and router in a network of its
-# own, with one app on each and its certificate from the ACME stand-in. A visitor asks each app every second at the edge
-# address, which this machine routes to the server the stand-in says holds it.
+# Every app stays reachable while the edge address moves (decision 0086; docs/e2e.md, flow 200), and while an app moves
+# (decision 0071; flow 213): tools/e2e/up.sh's stack without srv_a, and three servers made in the Hetzner stand-in, each
+# this build's agent and router in a network of its own, with its apps' certificates from the ACME stand-in. A visitor
+# asks each app at the edge address, which this machine routes to the server the stand-in says holds it.
 #
 #   tools/e2e/edge.sh cut    # the agents of the holder and the standby are cut off, then the third's as it takes over
 #   tools/e2e/edge.sh stop   # the holder and the standby stop altogether
+#   tools/e2e/edge.sh moves  # apps move: onto the holder, off it, between the other two, and while no certificate is had
+#   tools/e2e/edge.sh moves 1   # the first of those moves alone
 #
 # Each starts from nothing, prints each command and what came back, says how long each app was not answered, and exits 1
-# if something that must hold did not. `cut` takes about fourteen minutes, `stop` about four: the waits are Weft's own.
+# if something that must hold did not. `cut` takes about fourteen minutes, `stop` about four, `moves` about an hour and
+# `moves 1` a quarter of one: the waits are Weft's own. WEFT_E2E_PROFILE=<folder> takes the programs in target/<folder>.
 # As root, with iproute2 and Postgres; it wipes $WEFT_E2E first and stops what it started. KEEP=1 leaves it all up, and
 # `tools/e2e/edge.sh down` then stops it. 95.217.0.0/24 is this machine's own meanwhile: Weft asks no router at an
 # address that is not public (decision 0177), so the servers have addresses that look it.
@@ -22,6 +25,8 @@ NET=95.217.0; HERE=$NET.250; VISITOR=$NET.251; DOMAIN=apps.example
 # shellcheck source=tools/lib/e2e-server.sh
 . "$ROOT/tools/lib/e2e-server.sh"
 APPS="site shop front"
+OWN=www.shop.example.com # shop's custom domain, in `moves`
+EVERY=1                  # how many seconds from one request for an app to the next
 WRONG=0
 now() { date +%s; }
 say() { printf '%s  %s\n' "$(date +%T)" "$*"; }
@@ -101,7 +106,8 @@ down() {
 address() { cloud /v1/floating_ips | python3 -I -c 'import json, sys; print(json.load(sys.stdin)["floating_ips"][0]["ip"])'; }
 routed() { cloud /v1/floating_ips | python3 -I -c 'import json, sys; print(json.load(sys.stdin)["floating_ips"][0]["server"])'; }
 routed_to() { [ "$(routed)" = "$1" ]; }
-host() { cat "$E/host-$1"; } # <app>: production's, as `weft projects create` said it
+host() { cat "$E/host-$1"; } # <app, or a name of its own>: production's, as `weft projects create` said it
+page() { case "$1" in back) echo front ;; "$OWN") echo shop ;; *) echo "$1" ;; esac; } # <the same>: whose page it shows
 preview() { echo "main--$(sed 's/[.].*//' "$E/host-$1").preview.$DOMAIN"; } # <app>: main's own, which asks for sign-in
 visit() { # <host> <address> <curl's options>...
   local host=$1 at=$2; shift 2
@@ -112,7 +118,7 @@ all_answer() { # at the edge address, each with its own certificate
   for app in $APPS; do
     said=$(visit "$(host "$app")" "$EDGE" -w ' %{http_code}, %{ssl_verify_result}' | tr -d '\n')
     echo "  $app at $EDGE, on server $(routed): $said"
-    case "$said" in *"$app v1"*" 200, 0") ;; *) bad=1 ;; esac
+    case "$said" in *"$(page "$app") v1"*" 200, 0") ;; *) bad=1 ;; esac
   done
   return $bad
 }
@@ -125,14 +131,14 @@ online() { # <how many>
   "$BIN/weft" servers list --json | python3 -I -c 'import json, sys
 rows = json.load(sys.stdin); sys.exit(sum(r["status"] == "online" for r in rows) != int(sys.argv[1]))' "$1"
 }
-served_at() { visit "$(host "$1")" "$2" | grep -q "$1 v1"; } # <app> <address>
+served_at() { visit "$(host "$1")" "$2" | grep -q "$(page "$1") v1"; } # <app> <address>
 started() { # <app> <server>: whether its router has the app, which it serves over HTTP until it has a certificate for it
   case "$(curl -s --noproxy '*' -o /dev/null -w '%{http_code}' -H "Host: $(host "$1")" "http://$NET.$2/")" in 200 | 308) ;; *) return 1 ;; esac
 }
 all_served() { local app; for app; do served_at "$app" "$EDGE" || return 1; done; } # <app>...
 runs_on() { # <app>: the server that has it
   "$BIN/weft" servers list --json | python3 -I -c 'import json, sys
-print(next((r["address"].rsplit(".", 1)[1] for r in json.load(sys.stdin) if any(a.split()[0].split("@")[0] == sys.argv[1] for a in r["apps"])), "none"))' "$1"
+print(next((r["address"].rsplit(".", 1)[1] for r in json.load(sys.stdin) if any(a.split()[0].split("@")[0] == sys.argv[1] for a in r.get("apps", []))), "none"))' "$1"
 }
 number() { grep -lx "$1" "$E"/id-* | sed 's/.*-//'; } # <a server's id>
 step() { echo; say "== $1"; echo "$(date +%s%3N) $1" >> "$E/steps"; }
@@ -140,7 +146,9 @@ told() { # <server>: whether the control plane knows that its router passes for 
   [ "$(psql -qAt "postgres://weft@127.0.0.1:55432/postgres" -c "SELECT count(*) FROM servers WHERE id = '$(cat "$E/id-$1")' AND edge_address = '$EDGE'")" = 1 ]
 }
 
-start() {
+relay() { node "$ROOT/tools/e2e/relay.mjs" "$E/$1.sock" "$1" >> "$E/relay.log" 2>&1 < /dev/null & echo $! > "$E/pids/$1"; } # <port>
+authority() { relay 14000; } # the servers' way to it: it runs on while that is cut, as it keeps their accounts in memory
+start() { # cut | stop | moves
   down > /dev/null 2>&1
   mkdir -p "$E/pids"
   ip link add weft-br type bridge && ip address add $HERE/24 dev weft-br && ip address add $VISITOR/32 dev weft-br && ip link set weft-br up
@@ -149,29 +157,41 @@ start() {
   WEFT_E2E_SRV_A=0 WEFT_E2E_ACME=1 WEFT_E2E_ACME_ROUTER=dns:80 \
     WEFT_E2E_UPTIME_VIA=http://$NET.54:80 WEFT_E2E_CLOUD_NET=$NET WEFT_E2E_CLOUD_ROUTES=1 "$ROOT/tools/e2e/up.sh"
   WEFT_TOKEN=$(cat "$E/token"); export WEFT_TOKEN WEFT_API_URL=http://127.0.0.1:4700
-  local port n app
-  for port in 4700 14000; do
-    node "$ROOT/tools/e2e/relay.mjs" "$E/$port.sock" "$port" >> "$E/relay.log" 2>&1 < /dev/null & echo $! > "$E/pids/$port"
-  done
+  local n app
+  relay 4700; authority
   HCLOUD_TOKEN=e2e-hetzner weft clouds connect hetzner --region fsn1 --max-servers 3
   weft clouds scaling hetzner off
-  for n in 1 2 3; do weft servers create hetzner; network $n; boot $n; done
-  within 60 online 3 || { say "the servers did not call in"; exit 1; }
-  for app in $APPS; do
-    weft projects create "$app" --repo "acme/$app" | tee "$E/created" | head -2; weft deploy "$app"
-    sed -n 's|.*url  *https://||p' "$E/created" > "$E/host-$app"
-    within 120 deployed "$app" || { say "$app was not deployed"; exit 1; }
-  done
+  if [ "$1" = moves ]; then # three apps on the first server, one on the second, none on the third
+    add 1; for app in $APPS; do create "$app"; done
+    add 2; create back; APPS="$APPS back"
+    add 3
+  else
+    for n in 1 2 3; do add $n; done
+    for app in $APPS; do create "$app"; done
+  fi
   weft servers list
   for app in $APPS; do
     n=$(runs_on "$app"); echo "$app runs on server $n"
     hold "$app answers over HTTPS at its own server" within 90 served_at "$app" "$NET.$n"
   done
 }
+add() { # <server>: the next one
+  weft servers create hetzner; network "$1"; boot "$1"
+  within 60 online "$1" || { say "server $1 did not call in"; exit 1; }
+}
+create() { # <app>
+  weft projects create "$1" --repo "acme/$(page "$1")" | tee "$E/created" | head -2; weft deploy "$1"
+  sed -n 's|.*url  *https://||p' "$E/created" > "$E/host-$1"
+  within 120 deployed "$1" || { say "$1 was not deployed"; exit 1; }
+}
 deployed() { "$BIN/weft" deployments list "$1" --json | grep -q '"status": "ready"'; }
 
-one() { # everything as it should be, and a visitor who asks every second from here on
-  step "1. edge mode on, all three agents calling"
+visitor() { # <app, or a name of its own>: asks for it at the edge address from now on
+  python3 -I "$ROOT/tools/e2e/ask.py" "https://$EDGE/" "$(host "$1")" $EVERY "$E/asked-$1" "$E/ca/ca.pem" $VISITOR > "$E/said-$1" &
+  echo $! > "$E/pids/visitor-$1"
+}
+one() { # [<the step's number>]: everything as it should be, and a visitor for each app from here on
+  step "${1:-1}. edge mode on, all three agents calling"
   weft edge enable --cloud hetzner
   EDGE=$(address); local n app
   A=$(number "$("$BIN/weft" edge --json | sed -n 's/.*"holder": "\(.*\)".*/\1/p')")
@@ -180,21 +200,18 @@ one() { # everything as it should be, and a visitor who asks every second from h
   for n in 1 2 3; do hold "server $n has its part in the edge" within 60 told $n; done
   for n in 1 2 3; do hold "server $n has $EDGE on its interface" within 5 sh -c "ip netns exec weft-$n ip -o address | grep -q '$EDGE/32'"; done
   hold "the names point at it" within 60 names_at "$EDGE"
-  for app in $APPS; do
-    python3 -I "$ROOT/tools/e2e/ask.py" "https://$EDGE/" "$(host "$app")" 1 "$E/asked-$app" "$E/ca/ca.pem" $VISITOR > "$E/said-$app" &
-    echo $! > "$E/pids/visitor-$app"
-  done
-  hold "all three answer" all_answer
-  for n in 1 2 3; do echo "  server $n has the certificates of: $(cd "$E/data-$n/certs" && echo *.json | sed 's/\.json//g')"; done
+  for app in $APPS; do visitor "$app"; done
+  hold "every app answers" all_answer
+  for n in 1 2 3; do echo "  server $n has the certificates of: $(cd "$E/data-$n/certs" 2>/dev/null && echo *.json | sed 's/\.json//g')"; done
   sleep 20
 }
 summary() { # how each app was answered, step by step: a request missed outside step 5 is WRONG
-  local app
-  for app in $APPS; do kill "$(cat "$E/pids/visitor-$app")"; done
+  local app asked=""
+  for app in $APPS; do kill "$(cat "$E/pids/visitor-$app")"; asked="$asked $app=$(page "$app")"; done
   wait_for_visitors
-  echo; say "== a request for each app every second, by step"
+  echo; say "== a request for each app every $EVERY s, by step"
   # shellcheck disable=SC2086
-  python3 -I "$ROOT/tools/lib/edge_requests.py" "$E" $APPS || WRONG=1
+  python3 -I "$ROOT/tools/lib/edge_requests.py" "$E" $asked || WRONG=1
 }
 wait_for_visitors() { local app; for app in $APPS; do tail --pid="$(cat "$E/pids/visitor-$app")" -f /dev/null; done; }
 moved() { # as soon as the third has it: the first request for each app
@@ -245,16 +262,91 @@ halted() {
   weft servers list; weft edge; weft activity
 }
 
+# ---- apps that move (flow 213) ----------------------------------------------------------------------------------------
+moving() { # each move that is not over: its app, from where to where, and how far it is
+  "$BIN/weft" servers list --json | python3 -I -c 'import json, sys
+rows = json.load(sys.stdin); number = {r["id"]: r["address"].rsplit(".", 1)[1] for r in rows}
+print("; ".join(sorted({"%s from %s to %s: %s" % (m["app"], number[m["from"]], number[m["to"]], m["phase"]) for r in rows for m in r.get("moving", [])})))'
+}
+places() { local app said=""; for app in $APPS; do [ "$app" = $OWN ] || said="$said$app $(runs_on "$app"), "; done; echo "${said%, }"; }
+on() { local app; for app in $APPS; do [ "$app" = $OWN ] || [ "$(runs_on "$app")" != "$1" ] || echo "$app"; done; } # <server>: its apps
+over() { # whether no app is moving, and says each thing that has changed since it was last asked
+  local at; at=$(moving); [ "$at" = "$SAID" ] || say "moving: ${at:-nothing more}"; SAID=$at; [ -z "$at" ]
+}
+began() { ! over; }
+has_none() { [ ! -e "$E/data-$1/certs/$(host "$2").json" ]; } # <server> <app>: whether it has no certificate for the app
+lacks() { local on=$1 app; shift; for app; do hold "server $on has no certificate for $app" has_none "$on" "$app"; done; } # <server> <app>...
+drained() { weft servers drain "$(cat "$E/id-$1")"; } # <server>
+all_on() { local to=$1 app; shift; for app; do [ "$(runs_on "$app")" = "$to" ] || return 1; done; } # <server> <app>...
+arrive() { # <server> <seconds> <app>...: the apps move there, each until the server it left forwards no more
+  local to=$1 by=$2; shift 2
+  hold "a move has begun" within 120 began
+  hold "$* moved to server $to, and every move is over" within "$by" eval "over && all_on $to $*"
+  say "$(places); the address is at server $(routed)"
+  hold "every name answers" all_answer
+}
+custom_domain() { # shop's, by a CNAME to its name, as its owner makes it
+  echo $OWN > "$E/host-$OWN"
+  curl -s --noproxy '*' -o /dev/null -d "{\"name\": \"$OWN\", \"cname\": \"$(host shop)\"}" http://127.0.0.1:4708/_stand-in/records
+  weft domains add shop $OWN
+  hold "$OWN answers over HTTPS" within 120 served_at $OWN "$EDGE"
+  visitor $OWN; APPS="$APPS $OWN"
+}
+moves() { # [1]: the first move alone
+  local of
+  EVERY=0.5 SAID=""
+  one 0
+  custom_domain; sleep 20
+  say "$(places)"
+  hold "the empty server, 3, holds the address" [ "$A" = 3 ]
+  step "1. the autoscaler moves an app onto the holder, to even the servers out"
+  weft clouds scaling hetzner on
+  hold "a move has begun" within 120 began
+  of=$(moving); of=${of%% *}; weft clouds scaling hetzner off
+  lacks "$A" "$of"
+  arrive "$A" 1500 "$of"
+  [ "${1:-}" != 1 ] || return
+  step "2. a person drains the holder, server $A, and the app moves to a third server"
+  lacks "$B" "$of"; drained "$A"
+  arrive "$B" 1500 "$of"
+  hold "server $B has the address now" routed_to "$B"
+  step "3. server $C is drained, and its apps move to server $A, neither of which has the address"
+  weft servers undrain "$(cat "$E/id-$A")"
+  of=$(on "$C" | xargs)
+  # shellcheck disable=SC2086
+  lacks "$A" $of
+  drained "$C"
+  # shellcheck disable=SC2086
+  arrive "$A" 2400 $of
+  hold "server $B has the address still" routed_to "$B"
+  step "4. the authority cannot be reached for ten minutes, and server $A's apps move to the holder, server $B"
+  kill "$(cat "$E/pids/14000")"; local back=$(($(now) + 600))
+  # shellcheck disable=SC2086
+  lacks "$B" $of
+  drained "$A"
+  while [ "$(now)" -lt $back ]; do over; sleep 1; done
+  say "$(places)"
+  # shellcheck disable=SC2086
+  hold "$of moved to server $B" all_on "$B" $of
+  # shellcheck disable=SC2086
+  lacks "$B" $of
+  hold "every name answers" all_answer
+  authority; say "the authority can be reached again"
+  # shellcheck disable=SC2086
+  arrive "$B" 3000 $of
+  weft servers list; weft edge; weft activity
+}
+
 case "${1:-}" in
-  cut | stop) ;;
+  cut | stop | moves) ;;
   down) down; exit ;;
-  *) sed -n '2,17s/^# \{0,1\}//p' "$0"; exit 2 ;;
+  *) sed -n '2,20s/^# \{0,1\}//p' "$0"; exit 2 ;;
 esac
 [ "$(id -u)" = 0 ] || { echo "tools/e2e/edge.sh needs root: it makes networks for the servers"; exit 2; }
 [ "${KEEP:-0}" = 1 ] || trap down EXIT
 trap 'exit 143' INT TERM
-start
-if [ "$1" = cut ]; then cut; else halted; fi
+start "$1"
+case "$1" in cut) cut ;; stop) halted ;; moves) moves "${2:-}" ;; esac
 summary
 [ $WRONG = 0 ] && echo "everything held" || echo "something did not hold: see WRONG above"
 exit $WRONG
