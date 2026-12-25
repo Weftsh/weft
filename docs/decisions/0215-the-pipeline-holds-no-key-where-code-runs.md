@@ -38,7 +38,8 @@ with `main`. Now it is started on `main` alone, with the commit to release as an
 - That job runs its own commit's scripts and none of the other's. Every job after it checks out, builds, signs and tags the
   commit it took, whatever is pushed meanwhile.
 - A rehearsal on `main` signs with Weft's key, so it is held to the same. On another branch only a rehearsal starts: it
-  gets no key and takes any commit, which is how a change to the workflow is tried.
+  is handed no key, whatever the settings would give it, and takes any commit, which is how a change to the workflow is
+  tried.
 - GitHub's own word for a run's commit is `main`'s newest. So the provenance of a release's files and of the npm package
   names the commit of `main` the run was started on, whose workflow made them, and not the released one. That one is in the
   run's name, in the tag, and in every program built from it (`WEFT_COMMIT`).

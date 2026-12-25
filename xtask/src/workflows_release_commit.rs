@@ -8,6 +8,9 @@ use super::Job;
 
 const SCRIPT: &str = "tools/lib/release-commit.sh";
 const TAKEN: &str = "${{ needs.check.outputs.commit }}";
+const SECRET: &str = "secrets.WEFT_RELEASE_SIGNING_KEY";
+/// The one way to hand the key to a step: whatever GitHub's settings give a run on another branch, it is not handed on.
+const KEY: &str = "${{ github.ref == 'refs/heads/main' && secrets.WEFT_RELEASE_SIGNING_KEY || '' }}";
 /// The one way to ask for the environment that holds the key.
 const ON_MAIN: &str = "${{ github.ref == 'refs/heads/main' && 'release' || 'rehearsal' }}";
 
@@ -24,6 +27,7 @@ pub(super) fn problems(jobs: &[Job]) -> Vec<(usize, String)> {
     // The two that try what is out are the run's own script on the release, and `workflows_try.rs` allows them nothing.
     for job in jobs.iter().filter(|job| !super::tried::JOBS.contains(&job.name.as_str())) {
         found.extend(environments(job));
+        found.extend(keys(job));
         if job.name != "check" {
             found.extend(goes_by_another_commit(job));
         }
@@ -53,6 +57,18 @@ fn environments(job: &Job) -> impl Iterator<Item = (usize, String)> {
                      branch's own copy of this file, and gets no key (decision 0215)",
                     job.name
                 ),
+            )
+        })
+    })
+}
+
+fn keys(job: &Job) -> impl Iterator<Item = (usize, String)> {
+    lines(job).filter(|(_, line)| line.contains(SECRET)).filter_map(|(at, line)| {
+        let handed = key_value(line).is_some_and(|(_, value)| value == KEY);
+        (!handed).then(|| {
+            (
+                at,
+                format!("`{}` must take the key as `{KEY}`: no run on another branch is handed it", job.name),
             )
         })
     })

@@ -33,6 +33,24 @@ fn refuses_the_environment_with_the_key_for_any_branch_but_main() {
     }
 }
 
+/// The step says so itself, beside the environment, whose settings no check here can read.
+#[test]
+fn refuses_to_hand_the_key_to_a_run_on_any_branch_but_main() {
+    let with = |key: &str| {
+        let job = "  sign:\n    needs: pack\n    runs-on: ubuntu-latest\n    steps:\n      - run: true\n";
+        assert!(GOOD.contains(job));
+        GOOD.replace(job, &format!("{job}        env:\n          WEFT_RELEASE_SIGNING_KEY: {key}\n"))
+    };
+    let main = "${{ github.ref == 'refs/heads/main' && secrets.WEFT_RELEASE_SIGNING_KEY || '' }}";
+    assert_eq!(release_problems("release.yml", &with(main)), Vec::new());
+    for other in [
+        "${{ secrets.WEFT_RELEASE_SIGNING_KEY }}",
+        "${{ startsWith(github.ref, 'refs/heads/') && secrets.WEFT_RELEASE_SIGNING_KEY || '' }}",
+    ] {
+        refused(&with(other), "`sign` must take the key as ");
+    }
+}
+
 #[test]
 fn refuses_a_release_of_a_commit_nobody_compared_with_main() {
     let asks = "      - run: bash tools/lib/release-commit.sh \"$COMMIT\" \"$GITHUB_SHA\"\n";

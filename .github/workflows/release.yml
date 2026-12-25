@@ -495,7 +495,7 @@ jobs:
     runs-on: ${{ vars.WEFT_LINUX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 5
     # Its settings say who may start this and from which branches (Settings, Environments, release). On any branch but
-    # main there is only a rehearsal, which gets an environment that holds no key.
+    # main there is only a rehearsal: it gets another environment, and the step below hands it no key either way.
     environment: ${{ github.ref == 'refs/heads/main' && 'release' || 'rehearsal' }}
     outputs:
       run-key: ${{ steps.sign.outputs.run-key }}
@@ -508,7 +508,7 @@ jobs:
         id: sign
         working-directory: dist
         env:
-          WEFT_RELEASE_SIGNING_KEY: ${{ secrets.WEFT_RELEASE_SIGNING_KEY }}
+          WEFT_RELEASE_SIGNING_KEY: ${{ github.ref == 'refs/heads/main' && secrets.WEFT_RELEASE_SIGNING_KEY || '' }}
           WEFT_RELEASE_PUBLIC_KEY: ${{ vars.WEFT_RELEASE_PUBLIC_KEY }}
         run: |
           sha256sum -c SHA256SUMS
@@ -730,7 +730,7 @@ jobs:
       - name: Sign sums of its own for it, with the key the release is signed with
         working-directory: dist
         env:
-          WEFT_RELEASE_SIGNING_KEY: ${{ secrets.WEFT_RELEASE_SIGNING_KEY }}
+          WEFT_RELEASE_SIGNING_KEY: ${{ github.ref == 'refs/heads/main' && secrets.WEFT_RELEASE_SIGNING_KEY || '' }}
           WEFT_RELEASE_PUBLIC_KEY: ${{ vars.WEFT_RELEASE_PUBLIC_KEY }}
         run: |
           keys="$(mktemp -d)"
