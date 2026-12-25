@@ -7,15 +7,20 @@
 }
 *, *::before, *::after { box-sizing: border-box; }
 [hidden] { display: none !important; }
+/* The reader's own font may draw the x between two digits of an id as a multiplication sign; each `font` lets it again. */
 body {
   margin: 0; padding: 16px; background: var(--paper); color: var(--ink-soft);
   font: 400 15px/1.55 var(--sans); -webkit-font-smoothing: antialiased;
+  font-variant-ligatures: no-contextual;
 }
 main {
   max-width: 480px; margin: 0 auto; padding: 18px; background: var(--card);
   border: 1px solid var(--rule); border-radius: 8px;
 }
-h1 { margin: 0 0 8px; color: var(--ink); font: 400 1.45rem/1.2 var(--serif); letter-spacing: -0.015em; }
+h1 {
+  margin: 0 0 8px; color: var(--ink); font: 400 1.45rem/1.2 var(--serif); letter-spacing: -0.015em;
+  font-variant-ligatures: no-contextual;
+}
 p { margin: 0 0 16px; color: var(--muted); }
 label { display: block; margin: 12px 0 6px; color: var(--ink); font-weight: 600; font-size: 13px; }
 select, input {
@@ -26,6 +31,7 @@ button {
   appearance: none; display: inline-flex; align-items: center; margin-top: 16px; padding: 10px 18px;
   border: 1px solid var(--ink); border-radius: 8px; background: var(--ink); color: var(--paper);
   font: 500 15px/1.2 var(--sans); cursor: pointer;
+  font-variant-ligatures: no-contextual;
 }
 button:hover:not(:disabled) { background: #33312c; border-color: #33312c; }
 button:disabled { opacity: 0.55; cursor: not-allowed; }

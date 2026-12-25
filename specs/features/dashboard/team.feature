@@ -117,6 +117,7 @@ Feature: The dashboard: a team's members, tokens and activity
     And I go back to my team
     And I open the team's activity
     Then the newest change in the activity log reads "octocat added a member"
+    And no letter of it is drawn as another sign, so an id in it can be read off and typed
 
   Scenario: A request the API refused is in the activity log, marked refused, with why
     Given the team has a token "eager-bot" for the project "agentic-eager"
