@@ -175,7 +175,8 @@ For local stdio instead: `weft mcp` (operations only; no keyless tools). Cursor/
 
 ## Operator checklist (hosted)
 
-1. DNS: `mcp.weft.sh` → same edge as `app.weft.sh` (Caddy block in `.github/deploy/Caddyfile`, which passes on MCP, discovery and
-   health alone; any other path answers 404).
+1. DNS: `mcp.weft.sh` → same edge as `app.weft.sh` (the front door's names in `.github/deploy/nginx/https-names.map` and
+   `http-names.conf`, without which nginx does not pass it on, and the Caddy block in `.github/deploy/Caddyfile`, which passes
+   on MCP, discovery and health alone; any other path answers 404).
 2. Control plane env: `WEFT_MCP_URL=https://mcp.weft.sh` and `WEFT_PUBLIC_URL=https://app.weft.sh`.
 3. Verify: `curl -fsS https://mcp.weft.sh/healthz`, `curl -fsS https://mcp.weft.sh/.well-known/mcp.json` (health Host-aware), POST `/v1/mcp` `initialize` without `Authorization` → 401 + `WWW-Authenticate`, POST `/v1/mcp/keyless` `tools/call` `vercel_savings` without token → 200.
