@@ -10,9 +10,9 @@ import { call, type StoragePolicy } from "@weft/sdk";
 import { Button, Command, Notice, TextField } from "@weft/ui";
 import { useEffect, useState, type FormEvent } from "react";
 
+import { asApiError } from "./api-error.ts";
 import { connected } from "./storage-words.ts";
 import { Advanced } from "./advanced.tsx";
-import { asApiError } from "./use-operation.ts";
 
 /** How long the typing settles before the policy is asked for again. */
 const SETTLE_MS = 250;

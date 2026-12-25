@@ -8,8 +8,8 @@ import { call } from "@weft/sdk";
 import { Button, Notice } from "@weft/ui";
 import { useState } from "react";
 
+import { asApiError } from "./api-error.ts";
 import { diagnosed, diagnosisFile } from "./server-words.ts";
-import { asApiError } from "./use-operation.ts";
 
 type Said = { readonly tone: "note" | "error"; readonly text: string };
 
