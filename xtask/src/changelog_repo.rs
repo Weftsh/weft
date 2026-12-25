@@ -30,6 +30,7 @@ impl Repo {
         let scripts = [
             "tools/lib/changelog.sh",
             "tools/lib/release-before.sh",
+            "tools/lib/release-commit.sh",
             "tools/lib/release-walk.sh",
             "tools/release-notes.sh",
             "tools/walk/walked.sh",

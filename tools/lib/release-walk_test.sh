@@ -5,7 +5,7 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-export GITHUB_REPOSITORY=Weftsh/weft GITHUB_SERVER_URL=https://github.com GITHUB_REF_NAME=release/v1.2.3
+export GITHUB_REPOSITORY=Weftsh/weft GITHUB_SERVER_URL=https://github.com RELEASE_BRANCH=release/v1.2.3
 export GITHUB_OUTPUT="$tmp/output" GITHUB_STEP_SUMMARY="$tmp/summary" ANSWERS="$tmp/answers"
 unset GH_DOWN
 
@@ -16,8 +16,9 @@ cd "$tmp/tree"
 echo one >bins/a.rs
 commit() { git add -A && git -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false commit -qm "$1"; }
 git init -q && commit "nobody has walked this"
-GITHUB_SHA=$(git rev-parse HEAD)
-export GITHUB_SHA
+head=$(git rev-parse HEAD)
+# A Release run is of main, whichever commit it releases: what GitHub calls the run's own is never asked for.
+export GITHUB_SHA=3333333333333333333333333333333333333333 GITHUB_REF_NAME=main
 # The line a whole walk writes down.
 ids=$(git ls-tree HEAD bins | awk '{print $3 " " $4}')
 
@@ -45,7 +46,7 @@ fail() { printf 'release-walk_test: %s: %s\n%s\n--- summary\n%s\n' "$case" "$1" 
 begin() { case=$1; rm -rf "$ANSWERS" tools/walk/recorded/walked; mkdir "$ANSWERS"; echo '[]' >"$ANSWERS/runs.json"; }
 recorded() { printf '%s\t%s\n' 1111111111111111111111111111111111111111 "$ids" >tools/walk/recorded/walked; }
 run() { # <id> <the walk's status> <its conclusion, or null> [<commit>]
-  jq --argjson id "$1" --arg sha "${4:-$GITHUB_SHA}" '. + [{id: $id, head_sha: $sha}]' "$ANSWERS/runs.json" >"$ANSWERS/new"
+  jq --argjson id "$1" --arg sha "${4:-$head}" '. + [{id: $id, head_sha: $sha}]' "$ANSWERS/runs.json" >"$ANSWERS/new"
   mv "$ANSWERS/new" "$ANSWERS/runs.json"
   echo "{\"jobs\": [{\"name\": \"load\", \"status\": \"completed\", \"conclusion\": \"success\"},
     {\"name\": \"walk\", \"status\": \"$2\", \"conclusion\": $3}]}" >"$ANSWERS/jobs-$1.json"
@@ -142,6 +143,7 @@ for how in '"failure"' '"cancelled"' '"skipped"' '"timed_out"' null; do
 done
 begin "a suite on another commit"
 run 7 completed '"success"' 2222222222222222222222222222222222222222
+run 8 completed '"success"' "$GITHUB_SHA"
 ends 1 ""
 # A GitHub that no longer knew `head_sha` would list every commit's.
 case="a run of another commit, listed all the same"

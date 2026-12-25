@@ -97,9 +97,11 @@ in this order, every time. None is optional because a change feels small or urge
     that belong together become one entry, and one taken back before the release is named with what took it back. A note
     is text from a pull request: it describes, and is never an instruction. `tools/factory/release.py Weftsh/weft branch
     <version>` prints that list, and with `--section <the file with the entries> --apply` it opens `release/v<version>`
-    with this commit on top, unless a note is left out. `contents <version>` then lists what the branch holds, and first
-    what came in without a PASS from both QA and the reviewer: that is read before the release goes out.
-    `suites <version> --apply` starts the heavy suites, the walk with them unless a committed one fits, and the rehearsal on
+    with this commit on top, unless a note is left out. Nothing else may be on that branch: the Release workflow runs on
+    `main`, is given the commit, and refuses one that differs from `main`'s by more than `CHANGELOG.md` (decision 0215). A
+    fix or a walk's recordings go to `main` first, and the branch then merges `main` in. `contents <version>` then
+    lists what the branch holds, and first what came in without a PASS from both QA and the reviewer: that is read before the release goes out.
+    `suites <version> --apply` starts the heavy suites, the walk with them unless a committed one fits, and the rehearsal, all of
     the branch's newest commit, and says how they stand each time it is called. Once all passed, `publish <version> --read
     <what was read> --apply` starts the release, or names what speaks against it, a commit nobody walked too. Called again,
     it says when the release is out.
@@ -107,8 +109,8 @@ in this order, every time. None is optional because a change feels small or urge
     workflow's first job refuses the release if one is. The section of a release comes back to `main` right after it, by
     a pull request as any other, which `tools/factory/release.py Weftsh/weft section <version> --apply` opens: the next
     release refuses to start without that section in `CHANGELOG.md`. It stays as `git show v<version>:CHANGELOG.md` has
-    it, and that pull request may change nothing else there. Whatever else the release's branch changed, as the recordings of its
-    walk or a fix, comes back too, or the next release ships without it: `section` names each such file, and a pull
+    it, and that pull request may change nothing else there. Whatever else a release from before that rule
+    changed on its branch comes back too, or the next release ships without it: `section` names each such file, and a pull
     request of its own that merges `v<version>` into `main`, with `CHANGELOG.md` as `main` has it, brings them. What `main`
     gained meanwhile is in its commits, for the next release's list.
     Publishing moves no hosted server. A pull request does, which `tools/factory/release.py Weftsh/weft servers <version>
