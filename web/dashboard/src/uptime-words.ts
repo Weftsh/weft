@@ -28,17 +28,16 @@ export function duration(since: number, now: number): string {
 
 /** The time of day and the reader's time zone, with the date when it was not `now`'s day: "16:55 EST". */
 export function localTime(at: number, now: number, timeZone?: string): string {
-  const zone = timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
-  const day = (millis: number) => new Date(millis).toLocaleDateString("en-CA", { timeZone: zone });
+  const day = (millis: number) => new Date(millis).toLocaleDateString("en-CA", { timeZone });
   const time = new Date(at).toLocaleTimeString("en-GB", {
     hour: "2-digit",
     minute: "2-digit",
     hour12: false,
-    timeZone: zone,
+    timeZone,
     timeZoneName: "short",
   });
   if (day(at) === day(now)) return time;
-  const date = new Date(at).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: zone });
+  const date = new Date(at).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone });
   return `${date}, ${time}`;
 }
 

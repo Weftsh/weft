@@ -6,14 +6,15 @@ start (decisions 0039, 0177 and 0178). The stack as for 174, with no cloud:
 
 ```sh
 WEFT_E2E_HTTPS=1 WEFT_CPUS=1 tools/e2e/up.sh       # srv_a at 127.0.0.1
-# srv_b as for 174, at 127.0.0.2
+WEFT_E2E_HTTPS=1 WEFT_CPUS=1 tools/e2e/server.sh start b        # srv_b at 127.0.0.2
 $W projects create busy --repo acme/busy && $W deploy busy      # placed on srv_a
 curl -H 'Host: busy.weft.localhost' http://127.0.0.1:8080/burn   # until busy spreads to srv_b (174)
-# srv_b's agent started again with WEFT_GIT_BASE=http://127.0.0.1:9, so the repository is out of its reach
+# srv_b started again with the repository out of its reach:
+WEFT_GIT_BASE=http://127.0.0.1:9 WEFT_E2E_HTTPS=1 WEFT_CPUS=1 tools/e2e/server.sh start b
 git push && $W deploy busy           # live on srv_a; srv_b's rebuild fails
 curl -H 'Host: busy.weft.localhost' http://127.0.0.2:8080/       # answered by srv_a's process, sent on
 $W deployments list busy             # running on srv_a; srv_b sending on (and the dashboard's project page)
-# srv_b's agent started again with the stack's git base
+WEFT_E2E_HTTPS=1 WEFT_CPUS=1 tools/e2e/server.sh start b        # and again, with the stack's git base
 $W deployments list busy             # after the next ten-minute round: running on srv_a and srv_b
 # srv_a failed whole: its agent and router killed, its containers killed and removed
 $W activity                          # within a minute: kept busy's production serving on srv_b, its home now

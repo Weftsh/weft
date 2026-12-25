@@ -55,7 +55,8 @@ impl Origin {
     }
 
     /// Of a line of `program` that a server sent. None, and so no line, when `module` is not one of that program's. A
-    /// release that is not written as Weft's are is `unknown`.
+    /// release that is not written as Weft's are is `unknown`: a program sends `weft_contracts::VERSION`, never
+    /// `weft_contracts::release()`, which has a commit in it.
     #[must_use]
     pub fn of_server(program: Program, module: &str, release: &str) -> Option<Self> {
         let release = if is_release(release) { Cow::Owned(release.to_owned()) } else { UNKNOWN.into() };
@@ -77,7 +78,11 @@ impl Origin {
 
 /// Whether `module` is a crate on `program`'s list, whole, and then names as Rust has them, none of which reads as a key.
 fn is_module_of(program: Program, module: &str) -> bool {
-    let named = |part: &str| !part.is_empty() && part.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
+    let named = |part: &str| {
+        // No name in Rust begins with a digit, and a part of an IPv6 address can: `fe80::1`.
+        part.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
+            && part.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+    };
     let mut parts = module.split("::");
     module.len() <= MOST_OF_A_MODULE
         && parts.next().is_some_and(|first| program.crates_of_servers().contains(&first))

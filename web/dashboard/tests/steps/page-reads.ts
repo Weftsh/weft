@@ -42,14 +42,23 @@ export interface Opened {
   readonly tab?: boolean;
 }
 
-export const pagesOf = (project: string): readonly Opened[] => [
-  { name: "Projects", href: "/" },
-  { name: "Servers", href: SERVERS_HREF },
-  { name: "Networks", href: NETWORKS_HREF },
-  { name: "Marketplace", href: MARKETPLACE_HREF },
-  ...TABS.map(({ id, label }) => ({ name: label, href: projectHref(project, id), tab: true })),
-  ...TEAM_TABS.map(({ id, label }) => ({ name: label, href: teamHref(id), tab: true })),
-];
+/** The pages a scenario names: "every page", "every tab of my team", or every tab of the project it names. */
+export function pagesNamed(words: string): readonly Opened[] {
+  if (words === "every page") {
+    return [
+      { name: "Projects", href: "/" },
+      { name: "Servers", href: SERVERS_HREF },
+      { name: "Networks", href: NETWORKS_HREF },
+      { name: "Marketplace", href: MARKETPLACE_HREF },
+    ];
+  }
+  if (words === "every tab of my team") {
+    return TEAM_TABS.map(({ id, label }) => ({ name: label, href: teamHref(id), tab: true }));
+  }
+  const project = /^every tab of "([^"]+)"$/.exec(words)?.[1];
+  if (!project) throw new Error(`no pages are known as: ${words}`);
+  return TABS.map(({ id, label }) => ({ name: label, href: projectHref(project, id), tab: true }));
+}
 
 /** The routes a page reads by, as patterns of a path. */
 const READS = (Object.entries(ROUTES) as [SessionOperationId, readonly string[]][])
@@ -192,12 +201,13 @@ async function answer(route: Route, read: SessionOperationId): Promise<void> {
 
 const isWho = (read: SessionOperationId) => read === "auth.whoami";
 
-/** Opens each page, a few at a time, and lets its answers come as `order` has it. Each is in a browser of its own that is
- * signed in as `context` is, as the tabs of one browser share its clock. It has seen no page before, unless `before`: one
- * that has draws what it kept, whose parts then ask at once for what the page itself should have asked for. */
+/** Opens each of `pages`, a few at a time, and lets its answers come as `order` has it. Each is in a browser of its own
+ * that is signed in as `context` is, as the tabs of one browser share its clock. It has seen no page before, unless
+ * `before`: one that has draws what it kept, whose parts then ask at once for what the page itself should have asked
+ * for. */
 async function openEach(
   context: BrowserContext,
-  project: string,
+  pages: string,
   order: (held: Held) => Promise<void>,
   before = false,
 ): Promise<ReadonlyMap<Opened, readonly Asked[]>> {
@@ -207,7 +217,7 @@ async function openEach(
   const { cookies, origins } = await context.storageState();
   const storageState = { cookies, origins: before ? origins : [] };
   const made = new Map<Opened, readonly Asked[]>();
-  const left = [...pagesOf(project)];
+  const left = [...pagesNamed(pages)];
   const one = async () => {
     for (let opened = left.shift(); opened; opened = left.shift()) {
       const own = await context.browser()?.newContext({ storageState, baseURL: URL });
@@ -239,28 +249,35 @@ const seen = new WeakMap<BrowserContext, ReadonlyMap<Opened, readonly Asked[]>>(
 
 const askedOn = (context: BrowserContext) => [...(seen.get(context) ?? [])];
 
-const BY_ITS_ADDRESS = "I open every page and every tab of {string} by its address, and";
+When(
+  /^I open (every .+) by its address, and no answer comes until each has asked$/,
+  async ({ context }, pages: string) => {
+    seen.set(context, await openEach(context, pages, async () => undefined));
+  },
+);
 
-When(`${BY_ITS_ADDRESS} no answer comes until each has asked`, async ({ context }, project: string) => {
-  seen.set(context, await openEach(context, project, async () => undefined));
-});
+When(
+  /^I open (every .+) by its address, and who I am is the last answer to come$/,
+  async ({ context }, pages: string) => {
+    seen.set(context, await openEach(context, pages, (held) => held.release((read) => !isWho(read))));
+  },
+);
 
-When(`${BY_ITS_ADDRESS} who I am is the last answer to come`, async ({ context }, project: string) => {
-  seen.set(context, await openEach(context, project, (held) => held.release((read) => !isWho(read))));
-});
-
-When(`${BY_ITS_ADDRESS} each draws what I saw before`, async ({ context }, project: string) => {
+When(/^I open (every .+) by its address, and each draws what I saw before$/, async ({ context }, pages: string) => {
   const order = (held: Held) => held.signedIn();
-  seen.set(context, await openEach(context, project, order, true));
+  seen.set(context, await openEach(context, pages, order, true));
 });
 
-When(`${BY_ITS_ADDRESS} who I am is the first answer to come`, async ({ context }, project: string) => {
-  const order = async (held: Held) => {
-    await held.release(isWho);
-    await held.signedIn();
-  };
-  seen.set(context, await openEach(context, project, order));
-});
+When(
+  /^I open (every .+) by its address, and who I am is the first answer to come$/,
+  async ({ context }, pages: string) => {
+    const order = async (held: Held) => {
+      await held.release(isWho);
+      await held.signedIn();
+    };
+    seen.set(context, await openEach(context, pages, order));
+  },
+);
 
 Then("each had asked by then for all it reads", ({ context }) => {
   const late = askedOn(context).flatMap(([{ name }, asked]) =>

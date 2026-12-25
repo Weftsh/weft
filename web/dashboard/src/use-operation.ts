@@ -26,6 +26,7 @@ import { reads } from "./answered.ts";
 import { drawnFromBefore, keep, sweep } from "./kept.ts";
 import { markNow } from "./mark.ts";
 import { pageOpenedAt } from "./page-opened.ts";
+import { oncePainted, paints } from "./painted.ts";
 import { type Round, roundAfter, type Sharing, sharingOf, type Wait } from "./rounds.ts";
 import { arrived, drew, looked, type Tab, teamOf } from "./whose.ts";
 import { GIVE_UP_MS } from "./within.ts";
@@ -193,7 +194,7 @@ export function drawWhoBefore(draw: (me: WhoAmI) => void): void {
   const me = drawnFromBefore("auth.whoami", {})?.data as WhoAmI | undefined;
   if (!me?.team) return;
   tab = drew(tab, me.team);
-  draw(me);
+  paints(() => draw(me));
 }
 
 /** The answer kept for a read, if one came and this browser is still signed in as it was then. */
@@ -265,7 +266,7 @@ function readOf<Id extends SessionOperationId>(
       throw error;
     });
   };
-  const answer = send();
+  const answer = oncePainted(send);
   const latest: Latest = { answer, at: now, changes, since: waitedSince(id, inputs) ?? now, stop, settled: false };
   if (withinMs !== undefined) giveUpAfter(latest, withinMs, now);
   kept.set(key, { answered: was?.answered, latest });
@@ -328,16 +329,17 @@ export function preload<Id extends SessionOperationId>(id: Id, inputs: Inputs[Id
 }
 
 /**
- * What `id` answers, read again after each answer or refusal when `wait` is given, that long after it. After a refusal
- * a function is asked with the last answer there was, so one refused read never stops the reads after it; handing in
- * another function changes the next wait, never one under way. The wait starts when a read ends, never when it starts:
- * a read slower than the wait would be dropped for the next one, and never be shown. One that has not ended after
- * `GIVE_UP_MS` is a refusal, so a connection gone dead never stops the reads after it.
+ * What `id` answers, read again after each answer or refusal when `wait` is given, that long after it ended, so a slow
+ * read is never dropped for the next one. After a refusal a function is asked with the last answer there was, so one
+ * refused read never stops the reads after it; another function changes the next wait, never one under way. One that has
+ * not ended after `GIVE_UP_MS` is a refusal, so a dead connection stops none either. `drawn` is false while the page
+ * shows nothing of the answer, as one that fills a choice: the page is then never said to be as old as that.
  */
 export function useOperation<Id extends SessionOperationId>(
   id: Id,
   inputs: Inputs[Id],
   wait?: Wait<Outputs[Id]>,
+  { drawn = true }: { drawn?: boolean } = {},
 ): Read<Outputs[Id]> {
   const key = JSON.stringify(inputs);
   // Each reading is a new object: the first, the timer's next, or one `reload()` asked for.
@@ -348,8 +350,9 @@ export function useOperation<Id extends SessionOperationId>(
   });
   /** Whether this part has had an answer of its own: until then, what it draws was kept from before. */
   const [current, setCurrent] = useState(false);
+  const keptAt = !drawn || current || state.error ? undefined : state.last?.at;
   // As the answer is drawn, so a form that waits for it starts from what it says (`current.tsx`).
-  useLayoutEffect(() => reads(id, current), [id, current]);
+  useLayoutEffect(() => reads(id, current, keptAt), [id, current, keptAt]);
   // A `reload()` for something else, soon after a change, is not yet the read that change is owed.
   const reload = useCallback(
     () => setRound(({ owed }) => ({ sharing: "never", owed: owed && { ...owed, answers: 2 } })),

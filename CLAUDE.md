@@ -4,7 +4,7 @@ Weft Deploy (weft.sh) is a Vercel-simple app platform on servers people bring: a
 S3. Sign in with GitHub, connect a server, pick a repo, get a URL; every branch gets a protected preview; idle apps freeze.
 The hosted version runs only the control plane. Rust, with the dashboard and weft.sh in TypeScript under `web/`. The product
 spec is the PRD ("App Platform PRD"): where it and the code disagree, say so and ask. A question it leaves open is answered
-in a decision (`docs/decisions/`), never silently in code.
+in a decision (`docs/decisions/<issue>-*.md`), never silently in code.
 
 This file is read on every call of every agent, so it holds what every change needs and nothing else (`cargo xtask check`
 refuses it over 10,000 bytes, decision 0240). Everything else is one `grep` away. A new line here takes the place of one

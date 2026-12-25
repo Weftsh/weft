@@ -76,10 +76,12 @@ function ServerList({ servers, clouds, edge, oldSince, onChanged, onRemoved }: L
 }
 
 function Servers() {
-  const servers = useOperation("servers.list", {}, EVERY_MS);
-  const clouds = useOperation("clouds.list", {}, EVERY_MS);
-  const edge = useOperation("edge.show", {}, EVERY_MS);
-  const storage = useOperation("storage.show", {});
+  // A part once drawn is never taken back.
+  const [drawn, setDrawn] = useState({ list: false, rest: false });
+  const servers = useOperation("servers.list", {}, EVERY_MS, { drawn: drawn.list });
+  const clouds = useOperation("clouds.list", {}, EVERY_MS, { drawn: drawn.list });
+  const edge = useOperation("edge.show", {}, EVERY_MS, { drawn: drawn.list });
+  const storage = useOperation("storage.show", {}, undefined, { drawn: drawn.rest });
   const { reload: reloadServers } = servers;
   const { reload: reloadClouds } = clouds;
   const { reload: reloadEdge } = edge;
@@ -105,8 +107,6 @@ function Servers() {
   const listNow = isIn(servers, going) && !(none && (!cloudsIn || (empty && !formHere)));
   // The edge address stands under the cloud accounts, and only when there is one.
   const restNow = listNow && cloudsIn && cloudsHere && (!accounts || edgeIn);
-  // A part once drawn is never taken back.
-  const [drawn, setDrawn] = useState({ list: listNow, rest: restNow });
   const list = drawn.list || listNow;
   const rest = drawn.rest || restNow;
   if (list !== drawn.list || rest !== drawn.rest) setDrawn({ list, rest });

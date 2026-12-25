@@ -50,7 +50,7 @@ async fn referred(
 ) -> String {
     let referrer = GitHubLogin::parse(referrer).unwrap();
     let code = state.referrals().ensure_code(&referrer).await.unwrap().code;
-    let link = format!("/v1/auth/github?ref={code}&visitor=visit-1");
+    let link = format!("/v1/auth/github?ref={code}&visitor=019b5400-7c1a-7d3e-9f42-5b8e0c6a1d27");
     signs_in_from(state, github, new, &link).await.0
 }
 

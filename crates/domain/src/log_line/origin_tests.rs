@@ -70,6 +70,7 @@ fn no_line_is_made_of_any_other_module() {
         "weft_agent::a b",
         "weft_agent::é",
         "weft_agent::y\n",
+        "weft_agent::fe80::1",
         "weft_control_plane::errors",
     ];
     for name in none {
@@ -143,15 +144,21 @@ fn nothing_private_leaves_in_the_text_of_a_servers_line() {
 }
 
 proptest! {
-    /// Whatever a server sends as the two, only characters of a module and of a release leave.
+    /// Whatever a server sends as the two, only names as Rust has them and the characters of a release leave.
     #[test]
-    fn only_a_modules_and_a_releases_characters_ever_leave(
-        module in prop_oneof![".*", "weft_agent(::[a-z0-9_:.@]{0,40}){0,3}"],
+    fn only_a_modules_names_and_a_releases_characters_ever_leave(
+        module in prop_oneof![
+            ".*",
+            "weft_agent(::[a-z0-9_:.@]{0,40}){0,3}",
+            "weft_agent(::[a-z0-9_]{1,4}){1,3}",
+        ],
         release in prop_oneof![".*", "[0-9]{1,6}(\\.[0-9]{1,6}){1,3}(-rc\\.[0-9]{0,6})?"],
     ) {
         if let Some(origin) = Origin::of_server(Program::Agent, &module, &release) {
             prop_assert!(origin.module().chars().all(|c| c.is_ascii_alphanumeric() || "_:".contains(c)));
             prop_assert!(origin.module().split("::").next() == Some("weft_agent"));
+            let begins = |part: &str| part.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_');
+            prop_assert!(origin.module().split("::").all(begins), "{}", origin.module());
             let numbers = origin.release().replacen("-rc.", ".", 1);
             prop_assert!(origin.release() == UNKNOWN || numbers.chars().all(|c| c.is_ascii_digit() || c == '.'));
         }

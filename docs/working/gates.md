@@ -106,6 +106,7 @@ not before the push (decision 0250).
   `gates`, and a merge does not wait for a Mac that never comes: red counts only from one that ran. So a push to `main` that changes the
   same folders runs it again, one run at a time, and no merge or deploy waits for that either: a run there that a Mac took
   and that failed opens the issue "The Mac run of main failed", or adds to the open one, and one no Mac took says nothing.
+  One that passed with a step over four fifths of its limit does the same with "The Mac run of main is near its limit".
   A step that hangs fails by its own limit, as the job's would end it as `cancelled`, like one no Mac took. On `main`,
   `deploy-build.yml` builds what weft.sh runs beside CI, and `deploy.yml` ships it once CI is green (decision 0215).
 - `walk` (`walk.yml`, decisions 0270 and 0526) uses the app as people do, for a pull request out of draft: the areas of the walk that

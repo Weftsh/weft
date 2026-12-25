@@ -16,7 +16,7 @@ export function MakeToken() {
   const [project, setProject] = useState("");
   const [days, setDays] = useState(DEFAULT_DAYS);
   const [production, setProduction] = useState(false);
-  const projects = useOperation("projects.list", {}).data ?? [];
+  const projects = useOperation("projects.list", {}, undefined, { drawn: false }).data ?? [];
   const daysError = wrongDays(days);
   const command = makeCommand({ name, project, days, production });
 

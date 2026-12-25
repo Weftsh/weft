@@ -2,9 +2,10 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Mutex;
+use std::time::Duration;
 
 use weft_domain::{GitHubLogin, Referral, ReferralCode, ReferralStanding, TeamId, Timestamp};
-use weft_ports::{ReferralPage, ReferralPlace, ReferralStore, ReferralStoreError};
+use weft_ports::{ReferralStore, ReferralStoreError};
 
 use crate::lock;
 
@@ -16,11 +17,21 @@ struct Held {
     by_team: BTreeMap<TeamId, String>,
     /// The referrals whose credit is settled.
     settled: BTreeSet<String>,
+    /// When each was last taken to be asked about.
+    taken: BTreeMap<String, Timestamp>,
+    takes_fail: bool,
 }
 
 /// Referral codes and attributed signups kept in memory.
 #[derive(Debug, Default)]
 pub struct MemoryReferrals(Mutex<Held>);
+
+impl MemoryReferrals {
+    /// Whether taking the waiting referrals fails from now on, as with the database away.
+    pub fn takes_fail(&self, failing: bool) {
+        lock(&self.0).takes_fail = failing;
+    }
+}
 
 impl ReferralStore for MemoryReferrals {
     async fn code_for(&self, login: &GitHubLogin) -> Result<Option<ReferralCode>, ReferralStoreError> {
@@ -72,25 +83,28 @@ impl ReferralStore for MemoryReferrals {
         Ok(listed)
     }
 
-    async fn pending_referrals(
+    async fn take_waiting(
         &self,
-        after: Option<&ReferralPlace>,
+        now: Timestamp,
+        again_after: Duration,
         limit: usize,
-    ) -> Result<ReferralPage, ReferralStoreError> {
-        let place = |r: &Referral| ReferralPlace { created_at: r.created_at, id: r.id.clone() };
-        let mut referrals: Vec<_> = lock(&self.0)
+    ) -> Result<Vec<Referral>, ReferralStoreError> {
+        let mut held = lock(&self.0);
+        if held.takes_fail {
+            return Err(ReferralStoreError::Unavailable("a test has it fail".to_owned()));
+        }
+        let mut due: Vec<_> = held
             .referrals
             .values()
-            .filter(|r| {
-                r.standing == ReferralStanding::Pending && after.is_none_or(|after| place(r) > *after)
-            })
-            .cloned()
+            .filter(|r| r.standing == ReferralStanding::Pending)
+            .map(|r| (held.taken.get(&r.id).copied(), r.clone()))
+            .filter(|(taken, _)| taken.is_none_or(|at| at.plus(again_after) <= now))
             .collect();
-        referrals.sort_by_key(place);
-        let more = referrals.len() > limit;
-        referrals.truncate(limit);
-        let next = referrals.last().filter(|_| more).map(place);
-        Ok(ReferralPage { referrals, next })
+        // `None`, never taken, is the least.
+        due.sort_by(|(a, x), (b, y)| (a, x.created_at, &x.id).cmp(&(b, y.created_at, &y.id)));
+        due.truncate(limit);
+        held.taken.extend(due.iter().map(|(_, r)| (r.id.clone(), now)));
+        Ok(due.into_iter().map(|(_, referral)| referral).collect())
     }
 
     async fn settle_award(

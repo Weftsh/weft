@@ -42,6 +42,9 @@ impl Held {
 
     pub(crate) fn credits_of(&self, customer: &str) -> Result<Vec<BalanceCredit>, BillingError> {
         self.unread.clone().map_or(Ok(()), Err)?;
+        if let Some((_, error)) = self.unread_of.as_ref().filter(|(unread, _)| unread == customer) {
+            return Err(error.clone());
+        }
         self.has_customer(customer)?;
         let theirs = self.credits.iter().rev().filter(|(credited, _)| credited.customer == customer);
         Ok(theirs.map(|(_, made)| made.clone()).collect())
@@ -52,6 +55,11 @@ impl FakeStripe {
     /// Reading a customer's credits fails with `error` from now on, or no more.
     pub fn credits_fail(&self, error: Option<BillingError>) {
         lock(&self.0).unread = error;
+    }
+
+    /// Reading the credits of `customer` alone fails with `error` from now on, or no more.
+    pub fn credits_fail_of(&self, customer: &str, error: Option<BillingError>) {
+        lock(&self.0).unread_of = error.map(|error| (customer.to_owned(), error));
     }
 
     /// Every idempotency key is forgotten, as Stripe may after 24 hours: the same call then makes another.

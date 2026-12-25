@@ -171,8 +171,11 @@ function JustDeleted() {
 }
 
 function Projects({ me }: { me: WhoAmI | undefined }) {
-  const projects = useOperation("projects.list", {}, untilNext);
-  const servers = useOperation("servers.list", {});
+  // A list once drawn is never taken back, as by "Skip for now" pressed before the servers have answered.
+  // A card that is due only after that stands under all else, or it would push the list down.
+  const [drawn, setDrawn] = useState<"with its card" | "before it">();
+  const projects = useOperation("projects.list", {}, untilNext, { drawn: Boolean(drawn) });
+  const servers = useOperation("servers.list", {}, undefined, { drawn: false });
   // The last list there was: a read refused since takes nothing off the page.
   const data = projects.last?.data;
   const [skipped, setSkipped] = useState(false);
@@ -191,9 +194,6 @@ function Projects({ me }: { me: WhoAmI | undefined }) {
   const serversLate = useUnanswered(servers).slow !== undefined;
   const serversComing = !servers.last && !servers.error && !serversLate;
   const held = me ? mayOpen && (serversComing || (opens && !formThere)) : !state.hasProject;
-  // A list once drawn is never taken back, as by "Skip for now" pressed before the servers have answered.
-  // A card that is due only after that stands under all else, or it would push the list down.
-  const [drawn, setDrawn] = useState<"with its card" | "before it">();
   const draws = Boolean(data) && (Boolean(drawn) || !held);
   if (draws && !drawn) setDrawn(me ? "with its card" : "before it");
   const listWaits = Boolean(data) && !draws;

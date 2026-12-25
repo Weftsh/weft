@@ -110,6 +110,19 @@ await step("a link someone was sent opens a tool with what it names, however the
   }
   await page.context().close();
 });
+await step("somebody who comes back in a new tab signs in with where they first came from, and a visitor from the EU is not remembered", async () => {
+  for (const [timezoneId, first, later] of [["America/New_York", "x launch", "x launch"], ["Europe/Berlin", "x launch", "null null"]]) {
+    const page = await person({ timezoneId });
+    const carried = (tab) => tab.locator("a[data-signup]").evaluateAll((all) => [...new Set(all.map((a) => new URL(a.href).searchParams).map((said) => `${said.get("utm_source")} ${said.get("utm_campaign")}`))]);
+    await page.goto(`${AT}/?utm_source=x&utm_campaign=launch`);
+    equal(await carried(page), [first], `${timezoneId}: the links to sign-in on the page they came to`);
+    const tab = await page.context().newPage();
+    await tab.goto(`${AT}/pricing`);
+    equal(await carried(tab), [later], `${timezoneId}: the same in a new tab`);
+    equal(own(page), [], "errors in the browser");
+    await page.context().close();
+  }
+});
 await step("every link between the site's own pages leads somewhere", async () => {
   const found = new Set();
   for (const at of PAGES) {

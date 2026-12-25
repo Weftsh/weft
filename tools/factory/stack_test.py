@@ -447,6 +447,9 @@ class Stack(unittest.TestCase):
         for word in ("stack.sh up ", "--keep-data", "stack.sh down", "180 seconds", "WEFT_E2E_SRV_A=0",
                      "WEFT_E2E_MEMORY_MB=2048", "Exit code 0"):
             self.assertIn(word, said)
+        # A new project goes to the server with the most free memory: beside 65536 MB that is not the second one.
+        self.assertIn("To try a full server, or a second one that new projects should land on and that says more "
+                      "(8192, for example), WEFT_E2E_MEMORY_MB=2048.", " ".join(said.split()))
 
     def test_it_starts_postgres_as_up_sh_does(self):
         up, script = (ROOT / "tools/e2e/up.sh").read_text(), (HERE / "stack.sh").read_text()
