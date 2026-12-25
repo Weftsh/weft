@@ -200,6 +200,35 @@ pub async fn keeps_each_teams_accounts_apart(store: &impl CloudStore) {
     assert_eq!(store.teams().await.unwrap(), [ours()]);
 }
 
+/// The accounts of many teams at once are what each asked team's own read answers, and no other team's.
+pub async fn lists_the_accounts_of_the_teams_asked_for(store: &impl CloudStore) {
+    let of = |team: &str, kind, region| CloudAccount {
+        team: TeamId::parse(team).unwrap(),
+        sealed_token: format!("sealed for {team}").into_bytes(),
+        ..account(kind, region)
+    };
+    for kept in [
+        of("team_c", CloudKind::Vultr, "ams"),
+        of("team_c", CloudKind::DigitalOcean, "nyc3"),
+        of("team_b", CloudKind::Hetzner, "nbg1"),
+        of("team_a", CloudKind::Hetzner, "fsn1"),
+    ] {
+        store.connect(kept).await.unwrap();
+    }
+    let teams = |asked: &[&str]| asked.iter().map(|t| TeamId::parse(t).unwrap()).collect::<Vec<_>>();
+    let mut one_by_one = store.accounts(&ours()).await.unwrap();
+    one_by_one.extend(store.accounts(&teams(&["team_c"])[0]).await.unwrap());
+    assert_eq!(one_by_one.len(), 3, "one of team_a's and two of team_c's");
+    let asked = teams(&["team_c", "team_a", "team_none", "team_c"]);
+    assert_eq!(
+        store.accounts_of(&asked).await.unwrap(),
+        one_by_one,
+        "by team, each once, and none of team_b's"
+    );
+    assert_eq!(store.accounts_of(&teams(&["team_none"])).await.unwrap(), [], "a team without one has none");
+    assert_eq!(store.accounts_of(&[]).await.unwrap(), [], "no team asked for is no account");
+}
+
 /// A team's servers are its own: another team never counts them under its limit, lists, changes nor forgets
 /// them (`specs/tla/ServerLifecycle.tla`, `must-fail-crossteam`).
 pub async fn keeps_each_teams_servers_apart(store: &impl CloudStore) {
@@ -308,6 +337,7 @@ macro_rules! cloud_store_contract {
                 keeps_the_size_picked_for_an_account,
                 keeps_a_price_to_the_size_and_region_it_was_asked_for,
                 keeps_each_teams_accounts_apart,
+                lists_the_accounts_of_the_teams_asked_for,
                 keeps_each_teams_servers_apart);
         }
     };
@@ -327,6 +357,7 @@ macro_rules! cloud_store_contract {
                 keeps_the_size_picked_for_an_account,
                 keeps_a_price_to_the_size_and_region_it_was_asked_for,
                 keeps_each_teams_accounts_apart,
+                lists_the_accounts_of_the_teams_asked_for,
                 keeps_each_teams_servers_apart);
         }
     };

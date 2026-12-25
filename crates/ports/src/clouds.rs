@@ -1,6 +1,7 @@
 //! Where the control plane keeps the cloud accounts a team connected and the servers it created in them
 //! (decision 0021).
 
+use std::collections::BTreeSet;
 use std::future::Future;
 
 use weft_domain::{
@@ -49,6 +50,9 @@ pub enum Disconnected {
 /// - `connect` keeps an account, replacing its team's earlier one for that provider, unless its limit is below
 ///   the servers the team keeps there (`BelowServers`, and nothing changes); `accounts` lists a team's by
 ///   provider; `teams` lists the teams with any account, in order.
+/// - `accounts_of` lists what `accounts` answers for each of many teams, by team, then by provider: a team named twice
+///   once, and no other team's. It answers the sealed tokens of all of them, so it is for a pass over every team alone:
+///   whoever works for one team asks for that team's `accounts`.
 /// - `disconnect` forgets an account, only while its team keeps no server in it: one step under the lock `reserve`
 ///   takes, so a server reserved at the same moment is refused, or refuses it.
 /// - `reserve` is a compare-and-set against the account's limit as the store holds it (`specs/tla/CloudLimit.tla`):
@@ -76,6 +80,20 @@ pub trait CloudStore: Send + Sync {
         &self,
         team: &TeamId,
     ) -> impl Future<Output = Result<Vec<CloudAccount>, CloudStoreError>> + Send;
+
+    /// This reads each team's `accounts`; a store that can answer in one read does so instead.
+    fn accounts_of(
+        &self,
+        teams: &[TeamId],
+    ) -> impl Future<Output = Result<Vec<CloudAccount>, CloudStoreError>> + Send {
+        async move {
+            let mut all = Vec::new();
+            for team in teams.iter().collect::<BTreeSet<_>>() {
+                all.extend(self.accounts(team).await?);
+            }
+            Ok(all)
+        }
+    }
 
     fn teams(&self) -> impl Future<Output = Result<Vec<TeamId>, CloudStoreError>> + Send;
 
