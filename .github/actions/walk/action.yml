@@ -61,38 +61,37 @@ runs:
     - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
       with:
         node-version-file: web/.node-version
-    # A pasta as new as the one Weft puts on a server, by the install's own lines (decision 0202).
-    - name: What a server has, and Postgres
+    # moto stands in for a team's bucket. A pasta as new as the one Weft puts on a server, by the install's own lines
+    # (decision 0202).
+    - name: What a server has, Postgres, and moto beside them
       if: inputs.only != 'build'
       shell: bash
       run: |
+        { python3 -m venv "$WALK_MOTO" && "$WALK_MOTO/bin/pip" install --quiet 'moto[server]==5.2.6'; } > "$RUNNER_TEMP/moto.log" 2>&1 &
+        moto=$!
         sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends buildah nftables passt postgresql
         sed -n '/pasta-keepalive: begin/,/pasta-keepalive: end/{/pasta-keepalive:/d;p}' \
           crates/application/src/install_pasta_keepalive.rs > "$RUNNER_TEMP/pasta.sh"
         sudo bash -euo pipefail -c '. /etc/os-release; . "$1"; pasta_keeps_tcp_alive "$ID:$VERSION_CODENAME" "$(uname -m)"' _ "$RUNNER_TEMP/pasta.sh"
         pasta --version; runc --version; buildah --version
-    - name: moto, standing in for a team's bucket
-      if: inputs.only != 'build'
-      shell: bash
-      run: python3 -m venv "$WALK_MOTO" && "$WALK_MOTO/bin/pip" install --quiet 'moto[server]==5.2.6'
+        wait "$moto" || { echo "::error::moto could not be installed"; cat "$RUNNER_TEMP/moto.log"; exit 1; }
     - name: What the screens are built with, and the browser is started with
       shell: bash
       run: corepack enable && cd web && pnpm install --frozen-lockfile
-    - name: The dashboard and weft.sh
-      if: inputs.only != 'walk'
-      shell: bash
-      run: cd web && pnpm --dir dashboard run build && pnpm --dir site run build
     - name: Chromium
       if: inputs.only != 'build'
       shell: bash
       run: cd web && pnpm --dir dashboard exec playwright install --with-deps --only-shell chromium
-    - name: The programs, and two releases of them to install
+    - name: The programs with the dashboard and weft.sh beside them, and two releases to install
       if: inputs.only != 'walk'
       shell: bash
       env:
         RELEASES: ${{ inputs.releases }}
       run: |
+        (cd web && pnpm --dir dashboard run build && pnpm --dir site run build) > "$RUNNER_TEMP/screens.log" 2>&1 &
+        screens=$!
         cargo build --locked -p weft-control-plane -p weft-agent -p weft-router -p weft-cli
+        wait "$screens" || { echo "::error::the dashboard or weft.sh did not build"; cat "$RUNNER_TEMP/screens.log"; exit 1; }
         [ "$RELEASES" != true ] || tools/walk/releases.sh "$PWD" "$WALK_RELEASES"
     # Not the keys the releases were signed with, nor the programs as they were before: no area reads them.
     - name: Pack what is walked
