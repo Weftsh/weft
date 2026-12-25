@@ -52,6 +52,8 @@ pub struct MemoryServers(
     pub(crate) crate::figures::Says,
     /// Whether no figure can be settled (`MemoryServers::fail_settling`).
     pub(crate) std::sync::atomic::AtomicBool,
+    /// How often who has the say was read (`MemoryServers::says_reads`).
+    pub(crate) crate::reads::Reads,
 );
 
 impl MemoryServers {

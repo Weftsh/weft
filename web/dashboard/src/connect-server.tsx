@@ -9,8 +9,8 @@ import { Button, CheckboxField, TextField } from "@weft/ui";
 import { useState, type FormEvent } from "react";
 
 import { Advanced } from "./advanced.tsx";
+import { asApiError } from "./api-error.ts";
 import { Refused } from "./refused.tsx";
-import { asApiError } from "./use-operation.ts";
 
 export function ConnectServer({ onConnected }: { onConnected: (said: string) => void }) {
   const [error, setError] = useState<string>();

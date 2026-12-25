@@ -237,3 +237,5 @@ First, for any of them:
 - [209. A removed preview's build leaves its server](e2e/209-a-removed-previews-build-leaves-its-server.md)
 - [210. The dashboard at production's distance](e2e/210-the-dashboard-at-productions-distance.md)
 - [211. A referral whose payment no event told of](e2e/211-a-referral-whose-payment-no-event-told-of.md)
+- [212. A release that breaks a server's apps goes back by itself](e2e/212-a-release-that-breaks-apps-goes-back.md)
+- [213. A removed preview's build leaves the team's bucket](e2e/213-a-removed-previews-build-leaves-the-teams-bucket.md)

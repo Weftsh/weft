@@ -13,6 +13,7 @@ mod app_keys;
 mod app_states;
 mod background_jobs;
 mod billing;
+mod bucket_passes;
 mod bypass;
 mod challenges;
 mod changes;

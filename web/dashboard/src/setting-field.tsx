@@ -7,8 +7,8 @@
 import { Button, Notice, TextField, Words } from "@weft/ui";
 import { useState, type FormEvent } from "react";
 
+import { asApiError } from "./api-error.ts";
 import { startsFrom } from "./current.tsx";
-import { asApiError } from "./use-operation.ts";
 
 export type Saved = { value: string; words: string };
 

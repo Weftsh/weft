@@ -30,7 +30,11 @@ Who checks, how often, from where, what counts as down, how is a person told, an
   of an open app goes through to it but is not a visit: it never puts off the app's freeze, or a check a minute
   would keep production awake for good. A router that has just started, before its agent has said what is
   frozen, answers a check `503` rather than guess. Checks are requests like any other in the app's metrics
-  (decision 0054): one a minute.
+  (decision 0054): one a minute. (Changed 25 December 2026: a request stays a check whatever the build's routes and
+  middleware make of its headers, and a check starts no render of a prerendered page (decision 0148): it is answered with
+  the page kept, stale or not, and with none kept it asks the function as itself. The render had only the headers
+  `allowHeader` passes, so it woke the app as a visitor does. An agent looks at its apps the same way after it takes a
+  release: decision 0069.)
 - **Down after two checks in a row fail, up again after one succeeds** (`DOWN_AFTER`), so a blip of one minute is
   not an outage. Each change is written once to the team's activity log ("shop's production is down: 502 from
   https://shop.weft.sh/", "shop's production is back up after 4 minutes"), credited to Weft, and sent as an

@@ -41,9 +41,9 @@ const WHILE_ONE_WAITS: &str = "a claim held while a build waits";
 /// which is the same today. A report is of the one app the server serves: each app more adds to what those of apps,
 /// metrics, disk and log lines cost, whatever the size of the team.
 const AGENT_CALLS: [Call; 11] = [
-    ("the routing table", (Method::Get, "/v1/agent/routes"), (17, 17), (17, 17)),
-    ("a held claim", CLAIM, (32, 29), (32, 29)),
-    (WHILE_ONE_WAITS, CLAIM, (44, 41), (44, 41)),
+    ("the routing table", (Method::Get, "/v1/agent/routes"), (18, 18), (18, 18)),
+    ("a held claim", CLAIM, (33, 30), (33, 30)),
+    (WHILE_ONE_WAITS, CLAIM, (45, 42), (45, 42)),
     ("a held deliveries claim", DELIVERIES, (9, 7), (9, 7)),
     ("the apps' states", weft_contracts::APPS_ROUTE, (10, 7), (10, 7)),
     ("metrics", (Method::Post, "/v1/agent/metrics"), (7, 5), (7, 5)),
@@ -56,7 +56,7 @@ const AGENT_CALLS: [Call; 11] = [
 
 /// What an idle server's turn costs, statements and pings together: it reads its table, and has a claim and a deliveries
 /// claim held until they run out.
-const IDLE_TURN: usize = 111;
+const IDLE_TURN: usize = 115;
 
 /// The routes that need no number, and why.
 const NOT_REPEATED: [(Route, &str); 8] = [
