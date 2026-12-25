@@ -63,9 +63,10 @@ async fn on_an_edge(stores: &PgStores) -> EdgeRecord {
         since: NOW,
         ending: None,
         names_left: None,
+        read_at: None,
     };
     let EdgeWritten::Done(edge) = stores.start_edge(&edge).await.unwrap() else { panic!("no edge") };
-    edge
+    *edge
 }
 
 #[tokio::test]

@@ -41,10 +41,10 @@ where
         routed
     }
 
-    /// The record says where the address may be routed before the provider is asked to move it, and what the provider
-    /// answers changes nothing in it: only a pass that reads the address at the holder does. A holder that changes in
-    /// between is read again, as holders are chosen without the lock. While no server holds the address it is asked only
-    /// where it is, and only until the record says so.
+    /// The record says where the address may be routed, and that it was last read at no server, before the provider is
+    /// asked to move it, and what the provider answers changes nothing in it: only a pass that reads the address at the
+    /// holder does. A holder that changes in between is read again, as holders are chosen without the lock. While no
+    /// server holds the address it is asked only where it is, and only until the record says so.
     async fn route(
         &self,
         provider: &impl ComputeProvider,
@@ -66,10 +66,11 @@ where
             let at = made.iter().find(there).filter(|_| routed_to.is_some()).map(|m| &m.id);
             let routes = edge.routes_read(at);
             let to = to.filter(|to| routed_to.as_deref() != Some(to.as_str()));
-            if to.is_none() && routes == edge.routes {
+            let read_at = at.filter(|at| to.is_none() && edge.holder.as_ref() == Some(*at));
+            if to.is_none() && routes == edge.routes && read_at == edge.read_at.as_ref() {
                 return Ok(());
             }
-            if self.servers.edge_routes(&edge, &routes).await.map_err(|error| unkept(&error))? {
+            if self.servers.edge_routes(&edge, &routes, read_at).await.map_err(|error| unkept(&error))? {
                 let Some(machine) = to else { return Ok(()) };
                 return provider.route_address(token, &edge.address_id, machine.as_str()).await;
             }

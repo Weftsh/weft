@@ -102,6 +102,7 @@ fn an_edge_from_before_the_region_was_kept_moves_only_within_its_holders() {
         since: world.clock.now(),
         ending: None,
         names_left: None,
+        read_at: None,
     };
     assert!(matches!(block_on(world.servers.start_edge(&record)), Ok(EdgeWritten::Done(_))));
     world.pass();
@@ -131,6 +132,7 @@ fn an_edge_from_before_the_region_was_kept_keeps_it_once_its_holder_is_gone() {
         since: world.clock.now(),
         ending: None,
         names_left: None,
+        read_at: None,
     };
     assert!(matches!(block_on(world.servers.start_edge(&record)), Ok(EdgeWritten::Done(_))));
     // The first look at it since finds that its holder went offline, and no other server.

@@ -94,6 +94,7 @@ where
             holder: Some(holder.clone()),
             standby: standby.clone(),
             routes: [holder.clone()].into(),
+            read_at: None,
             revision: 0,
             since: self.clock.now(),
             ending: None,
@@ -104,7 +105,7 @@ where
             let machine = row.and_then(|m| m.machine.as_ref()).ok_or(EdgeError::Busy)?;
             provider.route_address(&token, &address.id, machine.as_str()).await.map_err(refused)?;
             match self.servers.start_edge(&record).await? {
-                EdgeWritten::Done(started) => Ok(started),
+                EdgeWritten::Done(started) => Ok(*started),
                 EdgeWritten::NotActive(server) => Err(EdgeError::Changed { server }),
                 EdgeWritten::Stale => {
                     Err(self.servers.edge(self.team).await?.map_or(EdgeError::Busy, |edge| on_already(&edge)))
