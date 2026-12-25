@@ -9,6 +9,8 @@ use weft_domain::network::{Network, NetworkName};
 use weft_domain::{Awake, ServerApp, ServerApps, ServerTls};
 use weft_ports::{AppStateStore, NetworkStore};
 
+use super::super::super::super::routing_read::TeamReading;
+use super::super::super::super::routing_table::table_of;
 use super::*;
 
 const SPEC: &str = include_str!("../../../../specs/tla/SpreadMoves.tla");
@@ -253,4 +255,27 @@ async fn a_table_no_server_asks_for_lists_both_ends_of_a_move_for_calls() {
     shop.book().await;
     let table = table_for(&shop.plane.state, &shop.team, None).await.ok().unwrap();
     assert!(lists(&table, OLD) && lists(&table, NEW));
+}
+
+/// A reading is of the team and not of who asks: whoever needs the tables of several servers reads once.
+#[tokio::test]
+async fn one_reading_of_a_team_gives_each_of_three_servers_the_table_it_asks_for_by_itself() {
+    let shop = shop().await;
+    shop.book().await;
+    for (step, _) in &LED_ONCE_IT_RUNS[..2] {
+        shop.takes(*step).await;
+    }
+    let servers = [shop.edge_server(1).await, id(&named(OLD)), id(&named(SPREAD))];
+    let (state, now) = (&shop.plane.state, shop.plane.clock.now());
+    let read = TeamReading::read(state, &shop.team).await.ok().unwrap();
+    let tables = servers.each_ref().map(|server| table_of(&read, Some(server), now));
+
+    let [holder, old, spread] = &tables;
+    assert!(holder.edge.as_ref().is_some_and(|edge| !edge.passes.is_empty()), "the edge");
+    assert!(old.routes.iter().any(|route| route.moving.is_some()), "the move");
+    assert!(spread.routes.iter().any(|route| route.spread_from.is_some()), "the spread");
+    for (server, table) in servers.iter().zip(&tables) {
+        let alone = shop.plane.table(&shop.team, server).await;
+        assert_eq!(tagged(state, table), tagged(state, &alone), "{server}'s");
+    }
 }
