@@ -1,0 +1,118 @@
+use std::path::{Path, PathBuf};
+
+use super::{Taken, by_the_web, is_of_the_tools, is_of_the_web, of_the_tools, refusal, shape, unrun};
+use crate::test_programs::program;
+use crate::tools_lib;
+
+fn root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("..")
+}
+
+fn web() -> Taken {
+    by_the_web(&root()).unwrap()
+}
+
+fn repo_files() -> Vec<String> {
+    crate::scan::repo_files(&root()).unwrap()
+}
+
+/// Node's tests that only run where the walk does, and why a Mac cannot run them.
+const LINUX_ONLY: [(&str, &str); 1] = [(
+    "tools/walk/walked.test.mjs",
+    "the walk runs the real programs, which takes root, /proc and GNU's stat and touch",
+)];
+
+/// Runs `tests` in one `node --test`; what it said of those that failed, when one did.
+fn run(root: &Path, node: &str, tests: &[String]) -> Result<(), String> {
+    if tests.is_empty() {
+        return Err("no test of node's was found under tools/".to_owned());
+    }
+    let mut command = program(node);
+    let ran = command.args(["--test", "--test-reporter=spec"]).args(tests).current_dir(root).output();
+    let ran = ran.map_err(|error| format!("{node} does not start: {error}"))?;
+    if ran.status.success() {
+        return Ok(());
+    }
+    let said = String::from_utf8_lossy(&ran.stdout);
+    let failed = said.split_once("failing tests:").map_or(said.as_ref(), |(_, failed)| failed);
+    Err(format!("{}{failed}", String::from_utf8_lossy(&ran.stderr)))
+}
+
+#[test]
+fn the_tools_own_tests_in_node_pass() {
+    let mut tests = of_the_tools(&root(), &repo_files()).unwrap();
+    tests.retain(|test| {
+        !LINUX_ONLY.iter().any(|(name, why)| test == name && tools_lib::left_out_on_a_mac(test, why))
+    });
+    if let Err(failed) = run(&root(), "node", &tests) {
+        panic!("{failed}");
+    }
+}
+
+#[test]
+fn says_what_node_said_of_the_test_that_failed_and_of_no_other() {
+    let dir = std::env::temp_dir().join(format!("weft-xtask-node-tests-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let test = |name: &str, holds: &str| {
+        let text = format!("import test from \"node:test\";\ntest(\"{name}\", () => {{ {holds} }});\n");
+        std::fs::write(dir.join(format!("{name}.test.mjs")), text).unwrap();
+        format!("{name}.test.mjs")
+    };
+    let (good, bad) = (test("holds", ""), test("breaks", "throw new Error(\"a deliberate failure\");"));
+    assert_eq!(run(&dir, "node", std::slice::from_ref(&good)), Ok(()));
+    let said = run(&dir, "node", &[good.clone(), bad]).unwrap_err();
+    assert!(said.contains("breaks") && said.contains("a deliberate failure"), "{said}");
+    assert!(!said.contains("holds"), "{said}");
+    assert!(run(&dir, "no-such-node", &[good]).unwrap_err().contains("does not start"));
+    assert!(run(&dir, "node", &[]).unwrap_err().contains("no test"));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn passes_the_repositorys_own_and_finds_the_walks_among_them() {
+    let files = repo_files();
+    assert_eq!(shape(&root(), &files), Vec::<String>::new());
+    let of_the_tools = of_the_tools(&root(), &files).unwrap();
+    assert!(of_the_tools.iter().any(|file| file == "tools/walk/walked.test.mjs"), "{of_the_tools:?}");
+    // It opens a browser, which the Rust tests' runner has no Playwright for: `test:walk` in web/package.json has it.
+    assert!(!of_the_tools.iter().any(|file| file == "tools/walk/browser.test.mjs"), "{of_the_tools:?}");
+}
+
+/// As both stood on `main`: `prebuilt-bins_test.sh` until #85, the walk's until #471.
+#[test]
+fn refuses_a_test_whose_runner_is_gone() {
+    let web = web();
+    let by_the_web = |file: &str| is_of_the_web(file, &web);
+    let script = ["tools/lib/prebuilt-bins_test.sh".to_owned()];
+    assert_eq!(unrun(&script, &[&is_of_the_tools, &by_the_web]), script);
+    assert!(unrun(&script, &[&tools_lib::takes]).is_empty());
+    let walked = ["tools/walk/walked.test.mjs".to_owned()];
+    assert_eq!(unrun(&walked, &[&tools_lib::takes, &by_the_web]), walked);
+    assert!(unrun(&walked, &[&is_of_the_tools]).is_empty());
+}
+
+#[test]
+fn refuses_a_test_where_nothing_looks_and_says_where_to_put_it() {
+    for (file, to_do) in [
+        ("web/site/src/tools/a/b/c.test.ts", "src/tools/**/*.test.ts), or widen a pattern"),
+        ("web/dashboard/src/app/page.test.tsx", "web/dashboard/tests/browser/*.test.ts), or widen"),
+        ("web/new/src/a.test.ts", "`Suite`"),
+        ("tools/walk/areas_test.sh", "tools/lib/ or tools/factory/"),
+        ("tools/lib/deeper/a_test.py", "tools/lib/ or tools/factory/"),
+        ("tools/lib/test_a.py", "tools/lib/ or tools/factory/"),
+        ("tools/e2e/pay.test.js", "`.test.mjs`"),
+        ("install/a.test.cjs", "anywhere under tools/"),
+    ] {
+        let found = shape(&root(), &[file.to_owned()]);
+        assert_eq!(found, [refusal(file, &web())], "{file}");
+        assert!(found[0].starts_with(&format!("{file}: nothing in CI runs this test")), "{found:?}");
+        assert!(found[0].contains(to_do), "{found:?}");
+    }
+}
+
+#[test]
+fn leaves_what_is_no_test_alone() {
+    let files =
+        ["web/site/src/tools/a/b/c.ts", "docs/contest.md", "tools/walk/latest_test.md", "a/test_a.sh"];
+    assert_eq!(shape(&root(), &files.map(str::to_owned)), Vec::<String>::new());
+}

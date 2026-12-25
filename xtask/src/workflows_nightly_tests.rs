@@ -185,20 +185,3 @@ fn a_walk_says_what_it_does_and_how_it_ended() {
 fn the_walks_action_publishes_nothing_itself() {
     assert!(!WALK.contains("GITHUB_STEP_SUMMARY") && !WALK.contains("upload-artifact"));
 }
-
-/// The page itself: what it says of each result, and of a walk that never started.
-#[test]
-fn the_walks_page_passes_its_own_tests() {
-    let tests = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tools/walk/page.test.mjs");
-    let ran = program("node").arg("--test").arg(tests).output().unwrap();
-    assert!(ran.status.success(), "{}", String::from_utf8_lossy(&ran.stdout));
-}
-
-/// What the walk's areas import is there, and Stripe's stand-in collects what Stripe would: a walk was the first to
-/// miss a name that had moved to another file.
-#[test]
-fn the_walks_areas_find_what_they_import_and_stripes_stand_in_takes_a_discount_off() {
-    let tests = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tools/walk/stand-ins.test.mjs");
-    let ran = program("node").arg("--test").arg(tests).output().unwrap();
-    assert!(ran.status.success(), "{}", String::from_utf8_lossy(&ran.stdout));
-}
