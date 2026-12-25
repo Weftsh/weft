@@ -16,6 +16,7 @@ import {
   productionChoice,
   savedFreeze,
 } from "./freeze-words.ts";
+import { startsFrom } from "./current.tsx";
 import { asApiError } from "./use-operation.ts";
 
 /** The minutes for one environment, shown once "Freeze after…" is chosen for it. */
@@ -35,15 +36,7 @@ function Minutes({ name, label, value }: { name: string; label: string; value: n
   );
 }
 
-export function FreezeSettings({
-  project,
-  freeze,
-  onSaved,
-}: {
-  project: Project;
-  freeze: Freeze;
-  onSaved: () => void;
-}) {
+function Form({ project, freeze, onSaved }: { project: Project; freeze: Freeze; onSaved: () => void }) {
   const [previews, setPreviews] = useState<string>(chosen(freeze.previews));
   const [production, setProduction] = useState<string>(productionChoice(freeze.production));
   const [error, setError] = useState<string>();
@@ -124,3 +117,5 @@ export function FreezeSettings({
     </form>
   );
 }
+
+export const FreezeSettings = startsFrom("projects.get", Form);

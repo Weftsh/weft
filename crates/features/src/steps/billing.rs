@@ -11,6 +11,7 @@ use weft_application::Rereads;
 use weft_domain::TeamId;
 use weft_ports::{BillingStore, CheckoutState, Clock, MessageAuth};
 
+use super::https::ANSWERED_WITHIN;
 use super::projects::{start_control_plane, weft};
 use crate::world::{TOKEN, Weft};
 
@@ -27,9 +28,9 @@ pub(super) fn stripe(world: &Weft) -> Arc<FakeStripe> {
     Arc::clone(world.stripe.as_ref().expect("the control plane does not bill"))
 }
 
-/// Delivers `body` to the webhook, signed with `secret` at the control plane's own second: what the control plane answered,
-/// within the few seconds Stripe can be sure to wait. What the event was sent for is done after, as the control plane's
-/// loop does it, unless another change to the plan is under way.
+/// Delivers `body` to the webhook, signed with `secret` at the control plane's own second: what the control plane
+/// answered. What the event was sent for is done after, as the control plane's loop does it, unless another change to
+/// the plan is under way.
 pub(super) async fn deliver(world: &mut Weft, body: String, secret: &str) -> u16 {
     let now = world.clock.as_ref().expect("the control plane is not running").now().as_millis() / 1000;
     let tag: String = HmacSha256::new(secret)
@@ -41,11 +42,11 @@ pub(super) async fn deliver(world: &mut Weft, body: String, secret: &str) -> u16
     let answer = tokio::task::spawn_blocking(move || {
         let agent: ureq::Agent = ureq::Agent::config_builder()
             .http_status_as_error(false)
-            .timeout_global(Some(Duration::from_secs(5)))
+            .timeout_global(Some(ANSWERED_WITHIN))
             .build()
             .into();
         let sent = agent.post(&url).header("stripe-signature", &format!("t={now},v1={tag}")).send(&body);
-        sent.expect("Stripe was not answered in time").status().as_u16()
+        sent.expect("Stripe was not answered").status().as_u16()
     })
     .await
     .unwrap();

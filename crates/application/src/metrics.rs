@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use weft_domain::{Fullness, MinuteTotals, ProjectId, RevisionId, Timestamp};
+use weft_domain::{Fullness, MinuteTotals, ProjectId, Timestamp};
 use weft_ports::{
     KEPT_METRIC_MINUTES, MINUTE_MS, MetricRow, MetricStore, MetricStoreError, kept_metric_minutes,
 };
@@ -47,6 +47,17 @@ pub struct Read {
 }
 
 impl Read {
+    /// `rows` as they are shown at `now`: each minute summed across deployments and servers, oldest first, with each
+    /// deployment's fullest instance. A minute nothing was sent for is left out.
+    #[must_use]
+    pub fn of(mut rows: Vec<MetricRow>, now: Timestamp) -> Self {
+        // One dated ahead, which an older release kept, goes as the project's next minute comes: until then it is no
+        // minute anyone asked for.
+        let window = kept_metric_minutes(now);
+        rows.retain(|row| window.contains(&row.minute));
+        Self { fullest: by_deployment(&rows), minutes: by_minute(rows) }
+    }
+
     /// Whether any deployment's fullest instance was measured.
     #[must_use]
     pub fn measured(&self) -> bool {
@@ -59,6 +70,15 @@ impl Read {
         let theirs = self.fullest.iter().filter(|(revision, _)| among(revision)).map(|(_, fullest)| *fullest);
         theirs.max_by(|a, b| a.held.by_share(&b.held).then(a.at.cmp(&b.at)))
     }
+}
+
+/// When the first of the last `minutes` minutes (`DEFAULT_MINUTES` unless said, at most a day) up to and including the one
+/// `now` is in began.
+#[must_use]
+pub fn since(minutes: Option<u64>, now: Timestamp) -> u64 {
+    let minutes = minutes.unwrap_or(DEFAULT_MINUTES).clamp(1, KEPT_METRIC_MINUTES);
+    let current = now.as_millis() - now.as_millis() % MINUTE_MS;
+    current.saturating_sub((minutes - 1) * MINUTE_MS)
 }
 
 /// The ports the metric use cases need.
@@ -88,27 +108,6 @@ impl<S: MetricStore> Metrics<'_, S> {
         let kept = rows.len();
         self.store.record(project, rows, now).await?;
         Ok(kept)
-    }
-
-    /// The project's last `minutes` minutes (`DEFAULT_MINUTES` unless said, at most a day) up to and including
-    /// the one `now` is in, of one deployment or all, each summed across deployments and servers, oldest first,
-    /// with each deployment's fullest instance. A minute nothing was sent for is left out.
-    pub async fn read(
-        &self,
-        project: &ProjectId,
-        revision: Option<&RevisionId>,
-        minutes: Option<u64>,
-        now: Timestamp,
-    ) -> Result<Read, MetricsError> {
-        let minutes = minutes.unwrap_or(DEFAULT_MINUTES).clamp(1, KEPT_METRIC_MINUTES);
-        let current = now.as_millis() - now.as_millis() % MINUTE_MS;
-        let since = current.saturating_sub((minutes - 1) * MINUTE_MS);
-        let mut rows = self.store.read(project, revision.map(RevisionId::as_str), since).await?;
-        // One dated ahead, which an older release kept, goes as the project's next minute comes: until then it is no
-        // minute anyone asked for.
-        let window = kept_metric_minutes(now);
-        rows.retain(|row| window.contains(&row.minute));
-        Ok(Read { fullest: by_deployment(&rows), minutes: by_minute(rows) })
     }
 }
 

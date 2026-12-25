@@ -63,14 +63,22 @@ impl Kept {
             .collect()
     }
 
-    /// An empty folder beside where `tool` at `version` goes, to unpack into.
+    /// An empty folder beside where `tool` at `version` goes, to unpack into: made afresh, past any that an agent killed
+    /// while it unpacked left under the same process id.
     pub(crate) fn staging(&self, tool: &str, version: Version) -> Result<PathBuf, ToolchainError> {
         let parent = self.root.join(tool);
         std::fs::create_dir_all(&parent).map_err(|e| io("could not make the toolchains folder", &e))?;
         std::fs::set_permissions(&parent, std::fs::Permissions::from_mode(0o755))
             .map_err(|e| io("could not open the toolchains folder", &e))?;
-        let n = STAGED.fetch_add(1, Ordering::Relaxed);
-        Ok(parent.join(format!(".staging-{version}-{}-{n}", std::process::id())))
+        loop {
+            let n = STAGED.fetch_add(1, Ordering::Relaxed);
+            let staged = parent.join(format!(".staging-{version}-{}-{n}", std::process::id()));
+            match std::fs::create_dir(&staged) {
+                Ok(()) => return Ok(staged),
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+                Err(e) => return Err(io("could not make a folder to unpack into", &e)),
+            }
+        }
     }
 
     /// Puts `staged` in place, marked as used, with its LTS codename beside it; when another build put the same part
@@ -139,9 +147,23 @@ fn older_than(path: &Path, age: Duration) -> bool {
 
 /// Removes `path`, renamed out of the way first so that nothing finds it half removed.
 pub(crate) fn discard(path: &Path) {
-    let n = STAGED.fetch_add(1, Ordering::Relaxed);
-    let gone = path.with_file_name(format!(".staging-gone-{}-{n}", std::process::id()));
-    let target = if std::fs::rename(path, &gone).is_ok() { gone } else { path.to_path_buf() };
     // What cannot be removed now is a stale folder the next prune removes.
-    let _ = std::fs::remove_dir_all(target);
+    let _ = std::fs::remove_dir_all(out_of_the_way(path));
 }
+
+/// Where `path` is once it is renamed to a name nothing is at; `path` when it cannot be.
+fn out_of_the_way(path: &Path) -> PathBuf {
+    loop {
+        let n = STAGED.fetch_add(1, Ordering::Relaxed);
+        let gone = path.with_file_name(format!(".staging-gone-{}-{n}", std::process::id()));
+        // An agent killed while it removed one had the same process id.
+        if std::fs::symlink_metadata(&gone).is_ok() {
+            continue;
+        }
+        return if std::fs::rename(path, &gone).is_ok() { gone } else { path.to_path_buf() };
+    }
+}
+
+#[cfg(test)]
+#[path = "kept_tests.rs"]
+mod tests;

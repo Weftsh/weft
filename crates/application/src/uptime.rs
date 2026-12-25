@@ -182,9 +182,9 @@ where
         Ok(Word { entry, mail })
     }
 
-    /// `project`'s uptime: where it is checked, its standing, the last day's checks and the outages kept.
-    pub async fn read(&self, project: &Project) -> Result<UptimeReport, UptimeError> {
-        let live = self.deployments.alias(&project.id).await?.current().is_some();
+    /// `project`'s uptime: where it is checked, if it is `live`, having something in production, its standing, the last
+    /// day's checks and the outages kept.
+    pub async fn read(&self, project: &Project, live: bool) -> Result<UptimeReport, UptimeError> {
         let since = check_minute(self.clock.now().minus(KEPT_UPTIME_CHECKS));
         let record = self.store.read(&project.id, since).await?;
         let answered = answered(&record.checks);

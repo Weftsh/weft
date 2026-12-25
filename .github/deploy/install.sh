@@ -3,7 +3,8 @@
 # site, each swapped into place atomically, restarts the control plane, and puts the previous ones back if it does
 # not come up healthy. When deploy.tgz holds a Caddyfile, validates it, then installs it to /etc/caddy/Caddyfile and
 # reloads Caddy before anything else is swapped: a Caddy that does not take it keeps what it runs, and the deploy
-# stops there. A rollback restores the previous Caddyfile and the deployed marker. When it holds a
+# stops there. When it holds the front door's names (nginx/), front-door.sh puts them in before Caddy, or stops the deploy
+# in the same way. A rollback restores the previous front door, Caddyfile and deployed marker. When it holds a
 # control-plane.public.env, the control plane's unit reads it last, and a rollback puts back what was there. Usage:
 # install.sh <dir with deploy.tgz and deploy.tgz.sha256> <commit>
 set -euo pipefail
@@ -95,11 +96,27 @@ run_systemctl() {
   "$systemctl_bin" "$@"
 }
 
+# deploy.yml uploads the scripts this one runs beside it; local tests run it from .github/deploy/.
+script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+
+# The front door before Caddy, which gets a new name's certificate through it. One that is not taken is as it was when this
+# fails, and the deploy stops here.
+if [ -d "$new/nginx" ]; then
+  bash "$script_dir/front-door.sh" in "$new/nginx"
+fi
+
+# deploy.yml's roll back runs the same: the copy that is kept with the files, when the deploy brought any.
+front_door_back() {
+  if [ -e "$keep/front-door.sh" ]; then
+    bash "$keep/front-door.sh" back || echo "the front door is not as it was before this deploy" >&2
+  fi
+}
+
 reload_caddy() {
   run_systemctl reload caddy
 }
 
-# Caddy first, while nothing else has been swapped: one it does not take (the Caddy that runs may be older than the one
+# Then Caddy, while nothing else has been swapped: one it does not take (the Caddy that runs may be older than the one
 # that validated it) leaves the site as it was, and the file on disk is put back for Caddy's next start.
 if [ "$have_caddy" -eq 1 ]; then
   install_file "$new/Caddyfile" "$caddyfile" 0644
@@ -111,6 +128,7 @@ if [ "$have_caddy" -eq 1 ]; then
     else
       rm -f "$caddyfile"
     fi
+    front_door_back
     exit 1
   fi
 fi
@@ -156,8 +174,6 @@ healthy() {
 }
 
 # Heal and verify the whole /etc/weft tree (decision 0205). WEFT_DEPLOY_ETC_WEFT is for tests only.
-# deploy.yml uploads etc-weft.sh beside this script; local tests run it from .github/deploy/.
-script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 if [ ! -f "$script_dir/etc-weft.sh" ]; then
   echo "etc-weft.sh not found beside install.sh at $script_dir" >&2
   exit 1
@@ -183,6 +199,7 @@ fi
 install_bin "$keep/weft-control-plane" "$bin"
 swap_dir "$keep/dashboard" "$dash"
 swap_dir "$keep/site" "$site"
+front_door_back
 if [ "$have_caddy" -eq 1 ] && [ -e "$keep/Caddyfile" ]; then
   install_file "$keep/Caddyfile" "$caddyfile" 0644
   reload_caddy

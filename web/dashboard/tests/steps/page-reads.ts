@@ -15,6 +15,7 @@ import {
   TEAM_TABS,
   teamHref,
 } from "../../src/links.ts";
+import { ENTRY } from "../../src/kept-draw.ts";
 import { test, URL } from "./fixtures.ts";
 import { NOTHING_KEPT, routersKeep } from "./routers.ts";
 
@@ -192,13 +193,19 @@ async function answer(route: Route, read: SessionOperationId): Promise<void> {
 const isWho = (read: SessionOperationId) => read === "auth.whoami";
 
 /** Opens each page, a few at a time, and lets its answers come as `order` has it. Each is in a browser of its own that is
- * signed in as `context` is, as the tabs of one browser share its clock. */
+ * signed in as `context` is, as the tabs of one browser share its clock. It has seen no page before, unless `before`: one
+ * that has draws what it kept, whose parts then ask at once for what the page itself should have asked for. */
 async function openEach(
   context: BrowserContext,
   project: string,
   order: (held: Held) => Promise<void>,
+  before = false,
 ): Promise<ReadonlyMap<Opened, readonly Asked[]>> {
-  const storageState = await context.storageState();
+  const stored = async () => JSON.stringify((await context.storageState()).origins);
+  // Who I am is written a moment after the page has drawn it.
+  if (before) await expect.poll(stored, "what the browser kept").toMatch(new RegExp(`${ENTRY}.*auth\\.whoami`));
+  const { cookies, origins } = await context.storageState();
+  const storageState = { cookies, origins: before ? origins : [] };
   const made = new Map<Opened, readonly Asked[]>();
   const left = [...pagesOf(project)];
   const one = async () => {
@@ -240,6 +247,11 @@ When(`${BY_ITS_ADDRESS} no answer comes until each has asked`, async ({ context 
 
 When(`${BY_ITS_ADDRESS} who I am is the last answer to come`, async ({ context }, project: string) => {
   seen.set(context, await openEach(context, project, (held) => held.release((read) => !isWho(read))));
+});
+
+When(`${BY_ITS_ADDRESS} each draws what I saw before`, async ({ context }, project: string) => {
+  const order = (held: Held) => held.signedIn();
+  seen.set(context, await openEach(context, project, order, true));
 });
 
 When(`${BY_ITS_ADDRESS} who I am is the first answer to come`, async ({ context }, project: string) => {

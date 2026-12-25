@@ -1,6 +1,7 @@
 // The lints that keep the page's frame from hiding what is too wide for it, a long word from being told not to wrap,
 // a refusal from squeezing the text beside it, a button from keeping one name while its words change, a page from reading itself again on a timer of its own, a scenario from
-// firing every timer of minutes in turn, and a step from a clock the page's timers do not follow (eslint.config.mjs): on the text that made each necessary, and on what they must leave alone.
+// firing every timer of minutes in turn, a step from a clock the page's timers do not follow, and a form from starting
+// from an answer that may be old (eslint.config.mjs): on the text that made each necessary, and on what they must leave alone.
 
 import assert from "node:assert/strict";
 import { join } from "node:path";
@@ -212,4 +213,77 @@ When("I open every page", async ({ page }) => openEach(page, "/"));
   ]) {
     assert.deepEqual(await saidOf(text, file), [], text);
   }
+});
+
+test("a form names the read it is filled from", async () => {
+  for (const [filled, file] of [
+    [
+      `export const Box = ({ draft }: { draft?: Draft }) => (
+  <CheckboxField name="environments" defaultChecked={draft ? draft.environments.includes("production") : true} />
+);
+`,
+      "dashboard/src/set-variable.tsx",
+    ],
+    [
+      `export function AccountSize({ cloud }: { cloud: Cloud }) {
+  const [choice, setChoice] = useState(accountSize(cloud));
+  const save = () => call("clouds.size", { provider: cloud.provider, size: choice });
+  return <SizePicker value={choice} onChange={setChoice} onSave={save} />;
+}
+`,
+      "dashboard/src/account-size.tsx",
+    ],
+    [
+      `export function Mode({ project }: { project: Project }) {
+  const [mode, setMode] = useState<DockerfileMode>(() => dockerfileModeOf(project.build));
+  const save = () => call("projects.update", { name: project.name, dockerfile_path: mode });
+  return <Picker value={mode} onChange={setMode} onSave={save} />;
+}
+`,
+      "dashboard/src/build-settings.tsx",
+    ],
+    [
+      `export function Scaling({ cloud }: { cloud: Cloud }) {
+  const [mode, setMode] = useState(cloud.scaling);
+  const save = () => call("clouds.scaling", { provider: cloud.provider, mode });
+  return <Picker value={mode} onChange={setMode} onSave={save} />;
+}
+`,
+      "dashboard/src/clouds.tsx",
+    ],
+  ]) {
+    const [message, ...more] = await saidOf(filled, file);
+    assert.match(message ?? "", /writes back.*Name the read it starts from.*startsFrom/i, filled);
+    assert.deepEqual(more, [], filled);
+    const named = `import { startsFrom } from "./current.tsx";\n${filled}`;
+    assert.deepEqual(await saidOf(named, file), [], named);
+    // Another thing taken from there names no read.
+    const other = `import { useAnswered } from "./current.tsx";\n${filled}`;
+    assert.equal((await saidOf(other, file)).length, 1, other);
+  }
+});
+
+test("a form filled with what the page itself knows is left alone", async () => {
+  for (const known of [
+    '<RadioField name="provider" defaultValue="hetzner" />',
+    '<TextField name="max_servers" defaultValue={MOST} />',
+    '<CheckboxField name="environments" defaultChecked />',
+    '<CheckboxField name="environments" defaultChecked={true} />',
+  ]) {
+    assert.deepEqual(await said(known), [], known);
+  }
+  for (const state of ["false", '""', "() => Date.now()", "openAtFirst", 'known?.way === "password"']) {
+    const text = `export function Part() {\n  const [now] = useState(${state});\n  const save = () => call("team.update", { now });\n  return <Button onClick={save}>{now}</Button>;\n}\n`;
+    assert.deepEqual(await saidOf(text, "dashboard/src/part.tsx"), [], text);
+  }
+  // It writes nothing back: who is signed in, as last seen, until the control plane says.
+  const session = `export function useSession(): Session {
+  const [session, setSession] = useState<Session>(() => {
+    const me = keptAnswer("auth.whoami", {});
+    return me ? { state: "member", me } : { state: "loading" };
+  });
+  return session;
+}
+`;
+  assert.deepEqual(await saidOf(session, "dashboard/src/session.tsx"), [], session);
 });

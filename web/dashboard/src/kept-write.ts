@@ -14,6 +14,7 @@ const LOCK = "weft_kept";
 export interface Came {
   readonly id: string;
   readonly inputs: unknown;
+  /** What it holds; nothing for a refusal, which only says the team. */
   readonly data?: unknown;
   /** The team it names, or `null` where it says that the sign-in is on none. */
   readonly team: string | null;
@@ -69,7 +70,7 @@ function withAnswer(was: Kept | undefined, came: Came, mark: string, shape: stri
   const answers = { ...(team === was?.team ? was.answers : {}) };
   const key = keyOf(came.id, came.inputs);
   const late = (answers[key]?.at ?? 0) > came.at;
-  if (team !== null && came.team === team && Object.hasOwn(KEPT, came.id) && !late) {
+  if (team !== null && came.team === team && Object.hasOwn(KEPT, came.id) && came.data && !late) {
     const left = KEPT[came.id as keyof typeof KEPT] as (answer: unknown) => unknown;
     answers[key] = { at: came.at, data: left(came.data) };
   }

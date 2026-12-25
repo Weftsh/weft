@@ -229,6 +229,8 @@ mod build_log_tests;
 #[cfg(test)]
 mod callers_tests;
 #[cfg(test)]
+mod claim_lines_tests;
+#[cfg(test)]
 mod clouds_tests;
 #[cfg(test)]
 mod database_trips_tests;
@@ -268,6 +270,8 @@ mod project_limits_tests;
 mod project_list_teams_tests;
 #[cfg(test)]
 mod project_pages_teams_tests;
+#[cfg(test)]
+mod project_tabs_teams_tests;
 #[cfg(test)]
 mod router_links_tests;
 #[cfg(test)]
