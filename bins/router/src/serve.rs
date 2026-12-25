@@ -10,7 +10,7 @@ use axum::http::{HeaderName, HeaderValue, Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use weft_contracts::{HostRoute, Upstreams};
 
-use crate::admitted::{Admitted, Who};
+use crate::admitted::{Admitted, Check, Who};
 use crate::calls::Internal;
 use crate::challenges::First;
 use crate::files::{self, Site};
@@ -293,7 +293,9 @@ impl<'a> Target<'a> {
 
 /// An uptime check, which never wakes an app (decision 0055).
 pub(crate) fn is_uptime_check(request: &Request) -> bool {
-    request.headers().get(header::USER_AGENT).is_some_and(|agent| agent == weft_domain::UPTIME_USER_AGENT)
+    let agent = request.headers().get(header::USER_AGENT);
+    request.extensions().get::<Check>().is_some()
+        || agent.is_some_and(|agent| agent == weft_domain::UPTIME_USER_AGENT)
 }
 
 /// A browser asking for a page, which can be shown one while it waits.
