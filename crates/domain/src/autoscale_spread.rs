@@ -4,7 +4,8 @@
 //! CPU. A production anyone may reach spreads from a server whose agent takes spreads: its web processes start on a
 //! quiet server that takes spreads too, has room for them and runs no part of the app. Any other app moves, as decision 0093 had it, where it may and where its
 //! server runs another app, since moving a server's only app relieves nothing; so does a production no server can take
-//! a spread of. An app moves only to a server labelled for it, as a new app is placed (decision 0024).
+//! a spread of. An app moves only to a server labelled for it, as a new app is placed (decision 0024), and moves and
+//! spreads only where it gets no less memory than it has (decision 0257).
 //! The newest spread of a production ends once every server running it has been quiet for the policy's sustained window
 //! and its requests are not forecast to rise.
 
@@ -12,8 +13,21 @@ use crate::autoscale::{HoldReason, Pool, PoolServer, PoolState, Scaling, Scaling
 use crate::autoscale_load::{AppLoad, Busy, busy, growth, quiet};
 use crate::env::EnvTarget;
 use crate::ids::{ProjectId, ServerId};
+use crate::placement::Need;
 use crate::spreads::{Spread, SpreadPhase};
 use crate::time::Timestamp;
+
+impl PoolServer {
+    /// What `app` would set aside here, moved or spread by the autoscaler: `None` where there is no room for it, or
+    /// where the agent would give it less than it has.
+    pub(crate) fn room_for(&self, app: &AppLoad) -> Option<u64> {
+        need(app).never_less(self.takes_memory).filter(|needed| free(self) >= *needed)
+    }
+}
+
+fn need(app: &AppLoad) -> Need {
+    Need::running_with(app.environment, app.memory_mb)
+}
 
 /// The busy servers, in the pool's order.
 pub(crate) fn busy_ones<'a>(policy: &ScalingPolicy, pool: &'a Pool) -> Vec<&'a PoolServer> {
@@ -47,12 +61,14 @@ pub(crate) fn relief(policy: &ScalingPolicy, pool: &Pool, from: &PoolServer, mov
         .filter(|s| s.id != from.id && quiet(s, policy) && s.runs_builds_of(from))
         .collect();
     quiet_ones.sort_by(|a, b| free(b).cmp(&free(a)).then_with(|| a.id.cmp(&b.id)));
+    // Of those that may take `app`, one whose agent takes its figure first, then the one with the most free memory.
+    let first = |app: &AppLoad, may_take: &dyn Fn(&PoolServer) -> bool| {
+        let fit = quiet_ones.iter().filter(|s| s.room_for(app).is_some() && may_take(s));
+        fit.min_by_key(|s| need(app).comes_last_on(s.takes_memory))
+    };
     apps.iter().find_map(|(_, app)| {
-        let spread_to = (from.takes_spreads && app.spreads()).then(|| {
-            quiet_ones
-                .iter()
-                .find(|s| s.takes_spreads && free(s) >= app.memory_mb && may_join(pool, &app.project, s))
-        });
+        let spread_to = (from.takes_spreads && app.spreads())
+            .then(|| first(at_home(pool, app), &|s| s.takes_spreads && may_join(pool, &app.project, s)));
         if let Some(to) = spread_to.flatten() {
             return Some(Scaling::Spread {
                 from: from.id.clone(),
@@ -60,10 +76,7 @@ pub(crate) fn relief(policy: &ScalingPolicy, pool: &Pool, from: &PoolServer, mov
                 project: app.project.clone(),
             });
         }
-        let to = quiet_ones
-            .iter()
-            .find(|s| s.takes(app.environment) && free(s) >= app.memory_mb)
-            .filter(|_| moves && others && app.movable)?;
+        let to = first(app, &|s| s.takes(app.environment)).filter(|_| moves && others && app.movable)?;
         Some(Scaling::Relieve {
             from: from.id.clone(),
             to: to.id.clone(),
@@ -118,6 +131,13 @@ pub(crate) fn production_on<'a>(server: &'a PoolServer, project: &ProjectId) -> 
     server.load.apps.iter().find(|a| &a.project == project && a.environment == EnvTarget::Production)
 }
 
+/// `app` as its home runs it, for what a spread of it needs: the store asks the home, and a spread on an older agent may
+/// have more set aside. `app` itself where its home is not in the pool.
+fn at_home<'a>(pool: &'a Pool, app: &'a AppLoad) -> &'a AppLoad {
+    let mut homes = pool.servers.iter().filter_map(|s| production_on(s, &app.project)).filter(|a| !a.spread);
+    homes.next().unwrap_or(app)
+}
+
 /// Whether `server` runs any part of `project`'s production: its home, or a spread in any phase that still runs.
 pub(crate) fn runs(pool: &Pool, project: &ProjectId, server: &ServerId) -> bool {
     pool.spreads.iter().any(|s| &s.project == project && &s.server == server && s.phase.runs())
@@ -152,8 +172,9 @@ pub(crate) fn may_spread(pool: &Pool, from: &ServerId, to: &ServerId, project: &
     let app = home.and_then(|s| s.load.apps.iter().find(|a| &a.project == project && a.spreads()));
     from != to
         && app.is_some_and(|app| {
-            active(to)
-                .is_some_and(|s| s.takes_spreads && free(s) >= app.memory_mb && may_join(pool, project, s))
+            active(to).is_some_and(|s| {
+                s.takes_spreads && s.room_for(at_home(pool, app)).is_some() && may_join(pool, project, s)
+            })
         })
 }
 
@@ -169,3 +190,7 @@ pub(crate) fn may_end(spreads: &[Spread], project: &ProjectId, server: &ServerId
 #[cfg(test)]
 #[path = "autoscale_spread_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "autoscale_figures_tests.rs"]
+mod figures_tests;

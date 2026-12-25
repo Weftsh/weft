@@ -5,6 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 pub(super) use super::asking::answer_from;
+use super::https::ANSWERED_WITHIN;
 use super::projects::weft;
 use super::server_data::ServerData;
 use crate::world::{AGENT_TOKEN, TOKEN, Weft};
@@ -116,8 +117,9 @@ pub(super) async fn start(world: &Weft, kit: Kit) -> Started {
         server: ServerId::parse(&kit.id).unwrap(),
         data_dir: data.path().to_path_buf(),
         poll: world.server_poll.unwrap_or(Duration::from_millis(10)),
-        build_timeout: Duration::from_secs(30),
-        start_timeout: Duration::from_secs(10),
+        // No scenario is about these two, so no busy machine may reach them: `npm install` took over 30 s on one (#986).
+        build_timeout: 2 * ANSWERED_WITHIN,
+        start_timeout: ANSWERED_WITHIN,
         git_base: "unused".to_owned(),
         router: format!("http://{router_address}"),
         memory_mb: kit.memory_mb,

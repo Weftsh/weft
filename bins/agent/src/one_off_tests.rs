@@ -14,8 +14,16 @@ use crate::Agent;
 use crate::config::{Config, RuntimeChoice};
 use crate::work::Worked;
 
+/// The limit of a run that is not about the limit: far past what it takes on a busy machine.
+const ENOUGH: Duration = Duration::from_secs(60);
+
 /// An agent with shop's revision built, running build commands with the shell.
 fn built(data: &TempDir, spec: &DeploySpec) -> Agent {
+    built_with_limit(data, spec, ENOUGH)
+}
+
+/// The same, each command it runs stopped after `limit`.
+fn built_with_limit(data: &TempDir, spec: &DeploySpec, limit: Duration) -> Agent {
     let builds = data.path().join("builds/prj_1");
     std::fs::create_dir_all(builds.join("rev_1")).unwrap();
     std::fs::write(builds.join("rev_1/server.py"), "print('hello')\n").unwrap();
@@ -31,7 +39,7 @@ fn built(data: &TempDir, spec: &DeploySpec) -> Agent {
         server: weft_domain::ServerId::parse("srv_1").unwrap(),
         data_dir: data.path().to_path_buf(),
         poll: Duration::from_millis(10),
-        build_timeout: Duration::from_secs(2),
+        build_timeout: limit,
         start_timeout: Duration::from_secs(5),
         git_base: "unused".to_owned(),
         router: "http://127.0.0.1:1".to_owned(),
@@ -122,7 +130,7 @@ fn redacts_its_variables_from_why_it_failed() {
 #[test]
 fn stops_a_command_at_its_time_limit_with_no_exit_code() {
     let data = TempDir::new("agent-run-timeout");
-    let agent = built(&data, &procfile());
+    let agent = built_with_limit(&data, &procfile(), Duration::from_secs(2));
     let (outcome, code, _) = ran(&agent, "sleep 30");
     assert_eq!(code, None);
     assert_eq!(outcome, Err("the command ran out of time after 2 seconds and was stopped".to_owned()));

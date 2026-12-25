@@ -115,6 +115,26 @@ fn a_drain_that_would_not_empty_the_server_is_not_named_and_what_it_lacks_is() {
 
 /// What the Servers page is shown with in `dashboard/clouds.feature`: a third server that takes the apps, not far enough
 /// from the first for the rule to move one there.
+/// A person's drain takes an app to an agent from before memory settings with what that holds it to (decision 0257).
+#[test]
+fn a_drain_counts_each_app_with_what_it_needs_on_the_server_it_goes_to() {
+    let of = |memory_mb, app: AppLoad| AppLoad { memory_mb, ..app };
+    let left = |app: AppLoad, to: Vec<PoolServer>| {
+        let pool = pool([vec![holding("srv_1", 4096, vec![app, called("wiki", Production)])], to].concat());
+        in_the_way(&pool, &pool.servers[0]).is_some()
+    };
+    let newer = |total| holding("srv_3", total, vec![]);
+    let older = |total| PoolServer { takes_memory: false, ..newer(total) };
+    let (large, small) = (of(2048, called("shop", Production)), of(128, called("shop", Production)));
+    let alone = pool(vec![holding("srv_1", 4096, vec![large.clone()]), older(600)]);
+    assert_eq!(in_the_way(&alone, &alone.servers[0]), None, "it goes there with 512");
+    assert!(!left(large.clone(), vec![older(1024)]), "512 each");
+    assert!(left(large.clone(), vec![older(1023)]), "shop took 512 there, and wiki needs as much");
+    assert!(left(large, vec![newer(2048)]), "shop took all of it");
+    assert!(!left(small.clone(), vec![newer(640)]), "128 and 512");
+    assert!(left(small, vec![older(640)]), "512 each");
+}
+
 #[test]
 fn names_the_drain_beside_a_label_where_a_third_server_takes_the_apps() {
     let docs = AppLoad { memory_mb: 1024, ..called("docs", Production) };

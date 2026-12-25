@@ -4,6 +4,10 @@ use weft_testkit::TempDir;
 
 use super::*;
 
+/// The limit of what a test runs that is not about the limit: far past what it takes on a busy machine, and waited out
+/// only by what is stuck.
+const ENOUGH: Duration = Duration::from_secs(60);
+
 fn run(command: &str, timeout: Duration) -> CommandOutcome {
     let dir = TempDir::new("shell");
     let env = [("GREETING".to_owned(), "hello".to_owned())];
@@ -33,7 +37,7 @@ fn gives_a_build_the_home_it_is_handed() {
         dir: dir.path(),
         checkout: dir.path(),
         env: &[],
-        timeout: Duration::from_secs(5),
+        timeout: ENOUGH,
         output: None,
         wrapper: None,
         home: Some(home.path()),
@@ -65,7 +69,7 @@ fn finds_the_toolchains_programs_before_the_servers_own() {
         dir: dir.path(),
         checkout: dir.path(),
         env: &[],
-        timeout: Duration::from_secs(5),
+        timeout: ENOUGH,
         output: None,
         wrapper: None,
         home: None,
@@ -101,7 +105,7 @@ fn finds_the_dependencies_programs_before_the_toolchains() {
         dir: dir.path(),
         checkout: dir.path(),
         env: &[],
-        timeout: Duration::from_secs(5),
+        timeout: ENOUGH,
         output: None,
         wrapper: None,
         home: None,
@@ -117,7 +121,7 @@ fn finds_the_dependencies_programs_before_the_toolchains() {
 
 #[test]
 fn runs_a_command_in_its_directory_with_its_environment() {
-    let outcome = run("echo $GREETING > out.txt && cat out.txt", Duration::from_secs(5));
+    let outcome = run("echo $GREETING > out.txt && cat out.txt", ENOUGH);
     assert!(outcome.succeeded);
     assert_eq!((outcome.exit_code, outcome.output_tail.as_str()), (Some(0), "hello"));
 }
@@ -127,7 +131,7 @@ fn runs_a_command_in_its_directory_with_its_environment() {
 /// passed through on purpose, or one `sh` sets itself.
 #[test]
 fn gives_a_build_none_of_the_agents_own_environment() {
-    let outcome = run("env", Duration::from_secs(5));
+    let outcome = run("env", ENOUGH);
     let names: Vec<&str> = outcome.output_tail.lines().filter_map(|line| line.split('=').next()).collect();
     let allowed = |name: &str| {
         PASSED_THROUGH.contains(&name) || ["GREETING", "PWD", "SHLVL", "_", "OLDPWD"].contains(&name)
@@ -139,8 +143,7 @@ fn gives_a_build_none_of_the_agents_own_environment() {
 
 #[test]
 fn reports_a_failing_command_with_the_end_of_its_output() {
-    let outcome =
-        run("echo building; echo 'error: missing script build' >&2; exit 3", Duration::from_secs(5));
+    let outcome = run("echo building; echo 'error: missing script build' >&2; exit 3", ENOUGH);
     assert!(!outcome.succeeded && !outcome.timed_out);
     assert_eq!(outcome.exit_code, Some(3));
     assert!(outcome.output_tail.ends_with("error: missing script build"), "{}", outcome.output_tail);
@@ -149,7 +152,7 @@ fn reports_a_failing_command_with_the_end_of_its_output() {
 #[test]
 fn keeps_output_and_errors_in_the_order_they_were_written() {
     for _ in 0..20 {
-        let outcome = run("echo one; echo two >&2; echo three", Duration::from_secs(5));
+        let outcome = run("echo one; echo two >&2; echo three", ENOUGH);
         assert_eq!(outcome.output_tail, "one\ntwo\nthree");
     }
 }
@@ -164,7 +167,7 @@ fn stops_a_command_and_everything_it_started_at_its_time_limit() {
 
 #[test]
 fn keeps_only_the_end_of_a_long_output() {
-    let outcome = run("seq 1 20000", Duration::from_secs(5));
+    let outcome = run("seq 1 20000", ENOUGH);
     assert!(outcome.output_tail.len() <= output::TAIL);
     assert!(outcome.output_tail.ends_with("20000"));
 }
@@ -180,7 +183,7 @@ fn adds_what_a_command_prints_to_its_log_as_it_prints_it() {
         dir: dir.path(),
         checkout: dir.path(),
         env: &[],
-        timeout: Duration::from_secs(10),
+        timeout: 2 * ENOUGH,
         output: Some(&log),
         wrapper: None,
         home: None,
@@ -192,7 +195,7 @@ fn adds_what_a_command_prints_to_its_log_as_it_prints_it() {
     };
     std::thread::scope(|scope| {
         let running = scope.spawn(|| ShellRunner.run(&spec).unwrap());
-        let deadline = Instant::now() + Duration::from_secs(5);
+        let deadline = Instant::now() + ENOUGH;
         while !std::fs::read_to_string(&log).unwrap().contains("warned") {
             assert!(Instant::now() < deadline, "nothing reached the log while the command ran");
             std::thread::sleep(Duration::from_millis(20));
@@ -217,7 +220,7 @@ fn runs_a_wrapper_in_its_place_but_names_the_command() {
         dir: dir.path(),
         checkout: dir.path(),
         env: &[],
-        timeout: Duration::from_secs(5),
+        timeout: ENOUGH,
         output: Some(&log),
         wrapper: Some("echo from the wrapper"),
         home: None,

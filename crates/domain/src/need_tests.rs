@@ -80,7 +80,7 @@ fn a_server_that_only_waits_for_a_prebuild_and_takes_figures_comes_before_a_free
 
 #[test]
 fn an_app_that_needs_the_same_everywhere_goes_to_the_most_free_memory_whatever_the_agent() {
-    let moved = Need::set_aside(EnvTarget::Production, 2048);
+    let moved = Need::running_with(EnvTarget::Production, 512);
     for need in [app("default"), app("512"), Need::for_environment(EnvTarget::Production), moved] {
         assert_eq!(
             goes_to(&need, &[takes("s1", 3000), older("s2", 4000)]).as_deref(),
@@ -108,16 +108,12 @@ fn a_refusal_names_the_apps_figure_where_no_agent_is_older() {
 
 #[test]
 fn a_refusal_of_an_app_that_needs_the_same_everywhere_counts_every_server() {
-    for need in [app("default"), app("512")] {
+    for need in [app("default"), app("512"), Need::running_with(EnvTarget::Production, 512)] {
         assert_eq!(
             refusal(&need, &[takes("s1", 100), older("s2", 200)]),
             "no server labelled `prod` has 512 MB free (the most free is 200 MB)"
         );
     }
-    assert_eq!(
-        refusal(&Need::set_aside(EnvTarget::Production, 2048), &[takes("s1", 100), older("s2", 700)]),
-        "no server labelled `prod` has 2048 MB free (the most free is 700 MB)"
-    );
 }
 
 #[test]
@@ -139,4 +135,28 @@ fn a_refusal_names_both_amounts_where_some_agents_are_older() {
          memory settings has the 512 MB it needs there (the most free is 300 MB)"
     );
     assert!(!matches!(place(&app("2048"), &servers), Err(NoPlacement::NotEnoughMemory { .. })));
+}
+
+#[test]
+fn an_app_that_runs_needs_what_it_has_where_the_agent_takes_figures() {
+    let needs = |environment, memory_mb| {
+        let need = Need::running_with(environment, memory_mb);
+        (need.memory_on(&takes("s1", 0)), need.memory_on(&older("s2", 0)))
+    };
+    assert_eq!(needs(EnvTarget::Production, 128), (128, 512));
+    assert_eq!(needs(EnvTarget::Production, 2048), (2048, 512));
+    assert_eq!(needs(EnvTarget::Preview, 2048), (2048, 256));
+}
+
+#[test]
+fn an_app_moved_to_even_out_the_load_never_gets_less_than_it_has() {
+    let never_less = |environment, memory_mb| {
+        let need = Need::running_with(environment, memory_mb);
+        (need.never_less(true), need.never_less(false))
+    };
+    assert_eq!(never_less(EnvTarget::Production, 128), (Some(128), Some(512)));
+    assert_eq!(never_less(EnvTarget::Production, 512), (Some(512), Some(512)));
+    assert_eq!(never_less(EnvTarget::Production, 513), (Some(513), None));
+    assert_eq!(never_less(EnvTarget::Preview, 256), (Some(256), Some(256)));
+    assert_eq!(never_less(EnvTarget::Preview, 512), (Some(512), None));
 }

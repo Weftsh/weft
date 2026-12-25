@@ -7,6 +7,7 @@ use super::*;
 use crate::autoscale_load::Busy;
 use crate::autoscale_load::tests::{app, cpu, loaded, steady};
 use crate::autoscale_words::{busy_words, explain};
+use crate::placement::PREVIEW_MEMORY_MB;
 
 fn id(s: &str) -> ServerId {
     ServerId::parse(s).unwrap()
@@ -206,7 +207,7 @@ fn moves_a_production_only_to_a_server_labelled_for_productions() {
 fn moves_previews_only_to_a_server_labelled_for_previews() {
     let mut busy = busy_one();
     for app in &mut busy.load.apps {
-        app.environment = EnvTarget::Preview;
+        (app.environment, app.memory_mb) = (EnvTarget::Preview, PREVIEW_MEMORY_MB);
     }
     let productions = labelled(loaded("s2", 2, &[], vec![]), "prod,build");
     assert_eq!(decide_now(vec![busy.clone(), productions.clone()], 3), Scaling::ScaleOut);
@@ -225,6 +226,7 @@ fn a_relief_stays_valid_only_while_its_target_takes_the_app_as_the_model_has_it(
         let mut busy = busy_one();
         for app in &mut busy.load.apps {
             app.environment = environment;
+            app.memory_mb = Need::for_environment(environment).memory_mb;
         }
         let (from, to) = (id("s1"), id("s2"));
         let decided = Scaling::Relieve { from, to, project: project("prj_a"), environment };

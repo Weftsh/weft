@@ -207,8 +207,12 @@ impl Move {
     /// Whether it holds on its target what the app needs there, by what it has `set_aside` where it is and whether the
     /// target's agent takes figures (decision 0257). The autoscaler's never gives an app less than it has.
     pub fn holds_what_it_needs(&self, set_aside: u64, takes_memory: bool) -> bool {
-        self.memory_mb == Need::running_with(self.environment, set_aside).memory_by_agent(takes_memory)
-            && (self.cause != MoveCause::Autoscaler || self.memory_mb >= set_aside)
+        let need = Need::running_with(self.environment, set_aside);
+        let there = match self.cause {
+            MoveCause::Autoscaler => need.never_less(takes_memory),
+            MoveCause::Drain => Some(need.memory_by_agent(takes_memory)),
+        };
+        there == Some(self.memory_mb)
     }
 
     /// Whether the move touches `server`, leaving it or arriving.

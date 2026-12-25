@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use weft_adapter_postgres::{PgStores, Shares};
 
+use crate::analytics_id::AnalyticsKey;
 use crate::edge::EdgePlaces;
 use crate::errors::TroubleOf;
 
@@ -40,14 +41,17 @@ pub(crate) struct Database {
     pub(crate) edge_places: EdgePlaces,
     /// Which kind of failure a store's error is, by its words; `None` with everything in memory.
     pub(crate) trouble: Option<TroubleOf>,
+    /// The key kept in it that teams' ids in product analytics are made with (decision 0028); without a database, or with
+    /// nothing sent, one that lives as long as this process.
+    pub(crate) analytics_key: AnalyticsKey,
 }
 
 impl Database {
     /// By the share of the connections `stores` was given, and by what it knows of its failures.
-    pub(crate) fn of(stores: &PgStores) -> Self {
+    pub(crate) fn of(stores: &PgStores, analytics_key: AnalyticsKey) -> Self {
         let edge_places = EdgePlaces::among(stores.shares().locks());
         let stores = stores.clone();
-        Self { edge_places, trouble: Some(Arc::new(move |said| stores.trouble(said))) }
+        Self { edge_places, trouble: Some(Arc::new(move |said| stores.trouble(said))), analytics_key }
     }
 }
 
