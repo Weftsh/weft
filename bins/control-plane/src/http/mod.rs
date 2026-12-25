@@ -267,6 +267,8 @@ mod project_list_teams_tests;
 #[cfg(test)]
 mod project_pages_teams_tests;
 #[cfg(test)]
+mod project_tabs_teams_tests;
+#[cfg(test)]
 mod router_links_tests;
 #[cfg(test)]
 mod runs_tests;

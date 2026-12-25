@@ -94,7 +94,7 @@ async fn views<S: Stores>(
 }
 
 /// Where the team's productions are reached.
-fn reached(read: &ProjectList) -> Reached {
+pub(super) fn reached(read: &ProjectList) -> Reached {
     let live = read.stands.iter().filter(|stands| stands.production.is_some());
     Reached::among(
         read.edge.as_ref(),

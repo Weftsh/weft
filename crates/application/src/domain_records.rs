@@ -34,15 +34,26 @@ impl<D: DeploymentStore, S: ServerStore + MoveStore + EdgeStore> DomainRecords<'
         domains: Vec<CustomDomain>,
         now: Timestamp,
     ) -> Result<Vec<(CustomDomain, Vec<DnsRecord>)>, DomainsError> {
-        let (host, reached) = self.production(project, now).await?;
-        let production = Production { host: &host, published: self.published, addresses: &reached };
-        Ok(domains
+        let (_, reached) = self.production(project, now).await?;
+        Ok(self.given(project, domains, &reached))
+    }
+
+    /// Each of `domains` with the records it needs to reach `project`'s production at `reached`.
+    pub fn given(
+        &self,
+        project: &Project,
+        domains: Vec<CustomDomain>,
+        reached: &BTreeSet<IpAddr>,
+    ) -> Vec<(CustomDomain, Vec<DnsRecord>)> {
+        let host = self.host(project);
+        let production = Production { host: &host, published: self.published, addresses: reached };
+        domains
             .into_iter()
             .map(|domain| {
                 let records = records_for(&domain, production);
                 (domain, records)
             })
-            .collect())
+            .collect()
     }
 
     /// Production's own name and the addresses it is reached at now: what a custom domain points at, by name or by
@@ -61,17 +72,6 @@ impl<D: DeploymentStore, S: ServerStore + MoveStore + EdgeStore> DomainRecords<'
         production_host(&project.name, &weft_domain::project_scope(&project.id), self.platform_domain)
     }
 
-    /// Production's own name, whether Weft publishes it, and the addresses production is reached at: where a custom
-    /// domain points, known before any domain is added, so its DNS can be made up front.
-    pub async fn target(
-        &self,
-        project: &Project,
-        now: Timestamp,
-    ) -> Result<(String, bool, BTreeSet<IpAddr>), DomainsError> {
-        let (host, reached) = self.production(project, now).await?;
-        Ok((host, self.published, reached))
-    }
-
     /// Those of `domains` that reach `project`'s production by a server's address, each with the records it needs
     /// once production runs at `to`: what a person changes by hand at the domain's DNS provider as production moves
     /// there (decision 0071). Each has none while `to` has no address.
@@ -81,17 +81,8 @@ impl<D: DeploymentStore, S: ServerStore + MoveStore + EdgeStore> DomainRecords<'
         domains: Vec<CustomDomain>,
         to: Option<IpAddr>,
     ) -> Vec<(CustomDomain, Vec<DnsRecord>)> {
-        let host = self.host(project);
-        let reached: BTreeSet<IpAddr> = to.into_iter().collect();
-        let production = Production { host: &host, published: self.published, addresses: &reached };
-        domains
-            .into_iter()
-            .filter(|domain| points_by_address(domain, self.published))
-            .map(|domain| {
-                let records = records_for(&domain, production);
-                (domain, records)
-            })
-            .collect()
+        let by_address = domains.into_iter().filter(|domain| points_by_address(domain, self.published));
+        self.given(project, by_address.collect(), &to.into_iter().collect())
     }
 
     /// Where the productions of `projects`, each one of `team`'s, are reached now, read once for all of them.

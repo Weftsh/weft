@@ -10,6 +10,7 @@ use weft_domain::{
 use weft_ports::{Recorded, TellsOfUptime, UptimeRecord, UptimeStore, UptimeStoreError, Word};
 
 use crate::PgStores;
+use crate::gathered::{gathered, rows};
 
 fn unavailable(error: impl std::fmt::Display) -> UptimeStoreError {
     UptimeStoreError::Unavailable(error.to_string())
@@ -36,6 +37,13 @@ fn check((minute, at, status, why, took_ms): CheckRow) -> Check {
         None => Found::Failed { why: why.unwrap_or_default(), took_ms },
     };
     Check { minute: unsigned(minute), at: time(at), found }
+}
+
+/// The columns a standing is read from, in `StandingRow`'s order.
+macro_rules! standing_columns {
+    () => {
+        "down, since, fails, failing_since, last_minute, ever_healthy"
+    };
 }
 
 type StandingRow = (bool, i64, i32, Option<i64>, i64, bool);
@@ -148,15 +156,32 @@ async fn standing_of<'e>(
     executor: impl sqlx::PgExecutor<'e>,
     project: &ProjectId,
 ) -> Result<Option<UptimeStanding>, UptimeStoreError> {
-    let row: Option<StandingRow> = sqlx::query_as(
-        "SELECT down, since, fails, failing_since, last_minute, ever_healthy FROM uptime_standing WHERE project = $1",
-    )
-    .bind(project.as_str())
-    .fetch_optional(executor)
-    .await
-    .map_err(unavailable)?;
+    let row: Option<StandingRow> =
+        sqlx::query_as(concat!("SELECT ", standing_columns!(), " FROM uptime_standing WHERE project = $1"))
+            .bind(project.as_str())
+            .fetch_optional(executor)
+            .await
+            .map_err(unavailable)?;
     Ok(row.map(standing))
 }
+
+/// What is kept of the uptime of the project `$1`, its checks from minute `$2` on, in one statement (decision 0265,
+/// `crate::gathered`).
+const RECORD: &str = concat!(
+    "SELECT ",
+    gathered!(standing_columns!(), "uptime_standing WHERE project = $1", "project"),
+    ", ",
+    gathered!(
+        "minute, at, status, why, took_ms",
+        "uptime_checks WHERE project = $1 AND minute >= $2 AND at IS NOT NULL",
+        "minute"
+    ),
+    ", ",
+    gathered!("started, ended, reason", "uptime_outages WHERE project = $1", "started"),
+);
+
+/// One text a table, in the order `RECORD` selects them.
+type Gathered = (Option<String>, Option<String>, Option<String>);
 
 impl UptimeStore for PgStores {
     async fn claim(&self, project: &ProjectId, minute: u64) -> Result<bool, UptimeStoreError> {
@@ -172,24 +197,17 @@ impl UptimeStore for PgStores {
     }
 
     async fn read(&self, project: &ProjectId, since: u64) -> Result<UptimeRecord, UptimeStoreError> {
-        let checks: Vec<CheckRow> = sqlx::query_as(
-            "SELECT minute, at, status, why, took_ms FROM uptime_checks \
-             WHERE project = $1 AND minute >= $2 AND at IS NOT NULL ORDER BY minute",
-        )
-        .bind(project.as_str())
-        .bind(signed(since))
-        .fetch_all(&self.pool)
-        .await
-        .map_err(unavailable)?;
-        let outages: Vec<(i64, Option<i64>, String)> = sqlx::query_as(
-            "SELECT started, ended, reason FROM uptime_outages WHERE project = $1 ORDER BY started",
-        )
-        .bind(project.as_str())
-        .fetch_all(&self.pool)
-        .await
-        .map_err(unavailable)?;
+        let (standings, checks, outages): Gathered = sqlx::query_as(RECORD)
+            .bind(project.as_str())
+            .bind(signed(since))
+            .fetch_one(&self.pool)
+            .await
+            .map_err(unavailable)?;
+        let standings: Vec<StandingRow> = rows(standings.as_deref()).map_err(unavailable)?;
+        let checks: Vec<CheckRow> = rows(checks.as_deref()).map_err(unavailable)?;
+        let outages: Vec<(i64, Option<i64>, String)> = rows(outages.as_deref()).map_err(unavailable)?;
         Ok(UptimeRecord {
-            standing: standing_of(&self.pool, project).await?,
+            standing: standings.into_iter().next().map(standing),
             checks: checks.into_iter().map(check).collect(),
             outages: outages
                 .into_iter()
