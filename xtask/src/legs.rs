@@ -222,8 +222,8 @@ pub(crate) const OUTPUTS: [&str; 13] = [
 ];
 
 /// What `cargo xtask plan` prints, `name=value` a line, for ci.yml to take as the outputs of its `plan` job: which legs
-/// run, in how many parts, and what each installs. `shaken` is what `shake::wanted` said. One command, so a plan that fails leaves no output behind for a
-/// leg to read as `false`.
+/// run, in how many parts, and what each installs. `shaken` is what `shake::wanted` said. One command, so a plan that
+/// fails leaves no output behind for a leg to read as `false`.
 pub(crate) fn outputs(root: &Path, plan: &Plan, shaken: Wanted) -> Result<Vec<(&'static str, String)>> {
     let floors = coverage::names(root, &plan.measure)?;
     let rust = split_off(&plan.rust, &floors);

@@ -71,7 +71,7 @@ fn pages(root: &Path, env: &[(&str, &str)]) -> Result {
 fn end(control_plane: Option<Background>) -> Result {
     let Some(control_plane) = control_plane else { return Ok(()) };
     let built = control_plane.finish(false)?;
-    println!("  the control plane built beside them ({:.1}s)", built.as_secs_f64());
+    println!("  the control plane built beside the Node steps ({:.1}s)", built.as_secs_f64());
     Ok(())
 }
 
