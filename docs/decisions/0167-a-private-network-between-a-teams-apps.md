@@ -144,6 +144,24 @@ router whose key the other's table does not list is refused in the handshake; TL
 was refused only once it sends, so that call is answered 502, "The server this app runs on did not take the call". For
 now each call opens a connection of its own.
 
+How a call crosses while the app it calls moves (decision 0071), from A, the server it leaves, to B, is settled here and
+**holds once #1006 is in**. Until then A refuses a call from another server's router (503) from when it lets go of the app
+on, and that router sends it nowhere else. The way (`specs/tla/CallsAcross.tla`):
+
+1. While A lets go of the app, it holds a call that crossed to it, as it holds a visitor's request.
+2. Once A forwards the app, it does not pass the call on. It answers that the app moved, and names B, having neither read
+   the call's body nor sent the call to the app.
+3. The router that sent the call sends it again itself, to B, once, and only when its own table names B for that app
+   (`server` or `also_on`, which name both ends of a move from its booking on). Told a second time that the app moved, or
+   of a server its table does not name, it refuses the call.
+4. B takes the call from the router of the server the caller runs on, as ever, and holds it until the app has arrived.
+5. When the caller runs on B itself, the answer names the router's own server, which holds the call until the app is there.
+
+A does not pass the call on because B would have to believe A about an app A does not run. A router is believed only about
+the apps of its own server, and that stays: nobody is believed about more than before, and the routing table needs nothing
+new. "A call crosses once" stays true of each sending, as no router passes on a call that crossed to it. Nor is a call sent
+again after any other failure: the app may have had it.
+
 Every revision the agent runs gets a caller port, in a network or not, so a project added to one can call at once
 (the router answers 403 until it is in one); the agent names the team's projects in `calls-hosts` as the routing table
 lists them, rewritten in place so containers that mount it see the change. A revision keeps its port while it runs or
