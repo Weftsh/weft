@@ -446,6 +446,9 @@ A new one goes at the end, under 600 characters; what takes more goes to `docs/s
   Your current pnpm is v12.28.0"): corepack takes the pnpm the nearest `package.json` with a `packageManager` names, and
   `pnpm --dir web ...` run from the repo's root, which has no `package.json`, got corepack's own default. Run pnpm from
   `web/` or below (`working-directory: web`), as CI and `heavy.yml` do. `corepack pnpm --version` from each folder shows it.
+  It ended with #363: the root has a `package.json` that names the same version and nothing else, so `pnpm --dir web ...`
+  runs from the root too, and `cargo xtask check` holds the two to each other. Workflows still run pnpm from `web/`:
+  `--dir site` finds nothing from the root.
 - A dashboard scenario failed once with "Deploy a branch" still `aria-expanded="false"` 5 s after `reveal` clicked it: the
   form opens by itself once its list loads empty (`openAtFirst`), and the list landed between the step reading the button
   and clicking it, so the click closed it. `reveal` clicks again until the form stays open. Found by holding the list's
