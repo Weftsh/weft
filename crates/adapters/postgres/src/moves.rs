@@ -127,7 +127,8 @@ async fn exists(
     query.fetch_one(&mut **tx).await.map_err(unavailable)
 }
 
-/// Places `app` on `to` with `memory_mb` set aside, only while it is still placed on the server it names.
+/// Places `app` on `to` with `memory_mb` set aside, only while it is still placed on the server it names. Another figure
+/// than it had is also that of the deploy with the say, if one has it (`Lands` in `specs/tla/AppMemory.tla`).
 async fn place_on(
     tx: &mut Tx,
     app: &Placement,
@@ -136,7 +137,8 @@ async fn place_on(
     now: Timestamp,
 ) -> Result<bool, ServerStoreError> {
     let done = sqlx::query(
-        "UPDATE placements SET server = $4, placed_at = $5, memory_mb = $6 \
+        "UPDATE placements SET server = $4, placed_at = $5, memory_mb = $6, say_memory_mb = \
+         CASE WHEN say_deploy IS NOT NULL AND memory_mb <> $6 THEN $6 ELSE say_memory_mb END \
          WHERE project = $1 AND environment = $2 AND server = $3",
     )
     .bind(app.project.as_str())

@@ -158,6 +158,12 @@ impl Apps {
         self.runtime.forget_snapshot(id).map_err(|e| e.to_string())
     }
 
+    /// Forgets every snapshot of `<project>/<revision>`'s processes. What could not be, for the log.
+    pub(crate) fn forget_snapshots_of(&self, project: &str, revision: &str) -> Vec<String> {
+        let ids = self.snapshots.of(&format!("{project}.{revision}."));
+        ids.iter().filter_map(|id| self.forget_snapshot(id).err()).collect()
+    }
+
     /// Writes a line of the agent's own into `<project>/<revision>`'s logs.
     pub(crate) fn note(&self, project: &str, revision: &str, process: &str, text: String) {
         let line = AgentLogLine {

@@ -339,21 +339,22 @@ What the control plane writes to standard error is the same either way.
 | `module` | The part of Weft's code that wrote it |
 | `request_id` | The request it was written for, if it was for one |
 | `service.version`, `service.name`, `product` | The control plane's release, `weft-control-plane` and `weft` |
-| `project`, `revision`, `deployment`, `server`, `team`, `webhook`, `delivery`, `id` | Weft's ids of what it is about |
+| `project`, `revision`, `deployment`, `server`, `webhook`, `delivery`, `id` | Weft's ids of what it is about |
+| `team` | The id the team's events go under, such as `anon_8259e12ba6d5fdb502b15dd7`: [a query](#a-hosted-control-plane) finds whose it is |
 | `method`, `route`, `status`, `code`, `kind`, `event`, `outcome`, `loop` | Which call or step it was. The route is its pattern, never the path as asked |
 | `attempt`, `attempts`, `seconds`, `bytes`, `rows`, `left_out` | Counts |
 | `error` | Why it failed, cleaned |
 
-Cleaned means that what stands in quotes, URLs, email and IP addresses, hosts' names and anything that looks like a key
-are replaced by a word such as `[quoted]` or `[host]`.
+Cleaned means that what stands in quotes, URLs, email and IP addresses, hosts' names, teams' own ids and anything that
+looks like a key are replaced by a word such as `[quoted]` or `[team]`.
 
 **What is never sent:** what customers' apps, builds and one-off commands print; why a build failed and what else an
 agent reports, its version too; the names of projects, repositories, branches, domains and people in fields of their
 own; lines of the libraries Weft is made with; and lines of the agent and the router.
 
 **What is left of the risk.** The control plane holds every team's credentials, and an error's text can quote what it
-failed on. A short value that is not in quotes and looks like a plain word passes: `password is hunter2`. A team's id can
-hold its GitHub login. That is why it is off unless you turn it on.
+failed on. A short value that is not in quotes and looks like a plain word passes: `password is hunter2`. That is why it
+is off unless you turn it on.
 
 **When PostHog is slow or down**, nothing waits for it. Up to 1,024 lines are held; a line past those, and a batch that
 PostHog does not take, are dropped and not sent again. Standard error then says how many and why, at most once a minute.

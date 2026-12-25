@@ -119,6 +119,8 @@ in this order, every time. None is optional because a change feels small or urge
     `servers --back <the version before> --apply` opens the one that takes it back, in stages too, and leaves the section
     where it is. For a bad release, `weft agents halt` comes first: every server that took it goes back at once. The root
     runtime service stays on the newer release either way (decision 0245).
+    The last thing of a release is `tools/factory/release.py Weftsh/weft finish <version> --apply`: it tells each issue the
+    release closed that it is out, and says whether `main` has the section.
 
 ## A name under weft.sh
 

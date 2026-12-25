@@ -11,7 +11,7 @@ mod spans;
 
 use crate::Timestamp;
 use crate::ids::is_id;
-use cleaned::{cleaned, holds_a_key};
+use cleaned::{cleaned, holds_a_key, holds_a_team};
 pub use level::Level;
 pub use origin::{Origin, Program};
 
@@ -47,7 +47,8 @@ const FIELDS: [&str; 24] = [
     "error",
 ];
 
-/// Those that hold one of Weft's own ids, which leaves as it is however long it is.
+/// Those that hold one of Weft's own ids, which leaves as it is however long it is. A team's own never does: in `team`
+/// what sends the line puts the id PostHog knows the team by, and one that nobody replaced is cleaned like any text.
 const HOLD_IDS: [&str; 9] =
     ["request_id", "id", "project", "revision", "deployment", "server", "team", "webhook", "delivery"];
 
@@ -148,13 +149,13 @@ fn leaving_text(name: &str, text: String) -> String {
     if HOLD_IDS.contains(&name) && is_own_id(&text) { text } else { cleaned(&text) }
 }
 
-/// Whether `text` is an id as Weft makes them: its kind, `_`, and the rest (`prj_4x7k`, `team_gh_mona-lisa`). A bare run
-/// of hexadecimal is an id by its letters alone and could be a key, so it is not one here.
+/// Whether `text` is an id as Weft makes them: its kind, `_`, and the rest (`prj_4x7k`, `srv_mona-lisa`). A bare run
+/// of hexadecimal is an id by its letters alone and could be a key, so it is not one here, nor is what has a team's in it.
 fn is_own_id(text: &str) -> bool {
     let kind_of_id = |(kind, rest): (&str, &str)| {
         (2..=8).contains(&kind.len()) && kind.chars().all(|c| c.is_ascii_lowercase()) && !rest.is_empty()
     };
-    is_id(text) && text.split_once('_').is_some_and(kind_of_id) && !holds_a_key(text)
+    is_id(text) && text.split_once('_').is_some_and(kind_of_id) && !holds_a_key(text) && !holds_a_team(text)
 }
 
 #[cfg(test)]

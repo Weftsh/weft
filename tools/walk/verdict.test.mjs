@@ -133,6 +133,35 @@ test("two parts are added up", (t) => {
   assert.match(said, /^3 steps in 2 areas: 3 ok, 0 FAIL/);
 });
 
+test("an area handed out that no file covers is named, in the answer and to GitHub, and never counted as passed", (t) => {
+  const one = part(walk(t, { shop: `${TOLD}\nawait step("it answers", () => {}); done();` }));
+  const all = sum(["--areas", "shop", one.file], github);
+  assert.equal(all.code, 0, all.said);
+  assert.doesNotMatch(all.said, /[Nn]ot walked/);
+  const never = part(folder(t));
+  for (const [what, files] of [["a runner that left no file", [one.file]], ["one that could not start", [one.file, never.file]], ["none that left one", []]]) {
+    const { code, said } = sum(["--areas", "shop env walls", ...files], github);
+    assert.equal(code, 2, `${what}: ${said}`);
+    const names = files.length ? /not walked: env, walls\n/ : /not walked: shop, env, walls\n/;
+    assert.match(said, names, what);
+    assert.equal(annotations(said).filter((line) => line.startsWith("::error") && line.includes("walls")).length, 1, said);
+  }
+  // Ten failures use up what GitHub keeps, and the areas are named all the same.
+  const many = madeUp(t, Array.from({ length: 12 }, (_, i) => ({ how: "FAIL", what: `step ${i}`, took: 1, why: "no" })));
+  assert.match(annotations(sum(["--areas", "shop env", many], github).said)[1], /not walked[^]*env/);
+});
+
+test("a runner stopped on its way makes no answer, also when what it had begun ends early on main too", (t) => {
+  const early = { shop: `${TOLD}\nprocess.exit(3);` };
+  const out = walk(t, early);
+  const file = path.join(out, "part.json");
+  assert.equal(start("node", [path.join(here, "verdict.mjs"), "part", "--stopped", out, file]).code, 0);
+  const { code, said } = sum(["--areas", "shop", "--main", path.join(walk(t, early), "steps.txt"), file], github);
+  assert.equal(code, 2, said);
+  assert.match(said, /stopped before it ended[^]*shop/);
+  assert.match(said, /::error title=[^:]*stopped before it ended/);
+});
+
 test("a failure that is on main too is told apart and not held against the change, and one that only resembles it is held", (t) => {
   const area = (...names) => `${TOLD}\n${names.map((name) => `await step(${JSON.stringify(name)}, fails("no: not at all"));`).join("\n")} done();`;
   const main = path.join(walk(t, { shop: area("a step", "edge mode: refused with too few servers") }), "steps.txt");

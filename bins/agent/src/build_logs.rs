@@ -150,6 +150,17 @@ impl BuildLogs {
         }
     }
 
+    /// Whether a build, a run or a cron of `project`'s `revision` still prints, or some of what it printed has yet to be
+    /// sent.
+    pub(crate) fn unsent(&self, project: &str, revision: &str) -> bool {
+        self.lock().values().any(|of| of.project == project && of.revision == revision)
+    }
+
+    /// Whether a build, a run or a cron of `project`'s `revision` still prints: a command may be copying the build.
+    pub(crate) fn printing(&self, project: &str, revision: &str) -> bool {
+        self.lock().values().any(|of| !of.finished && of.project == project && of.revision == revision)
+    }
+
     /// Every build log's lines from where `sent` says it was sent to, whole lines only, redacted.
     pub(crate) fn collect(&self, sent: &BTreeMap<String, u64>, now_ms: u64) -> BuildLines {
         let mut collected = BuildLines::default();

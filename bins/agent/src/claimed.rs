@@ -48,6 +48,8 @@ impl Agent {
     fn work_and_report(&self, job: &AssignedJob) -> Result<Done, ApiError> {
         let _working = self.working.lock().unwrap_or_else(PoisonError::into_inner);
         if let Work::Build { project, revision, .. } = &job.work {
+            // The rest of a build that was deleted goes before anything of it is made again.
+            let _nothing_deleted = self.deletion_turn();
             self.apps.building(weft_contracts::Upstreams::key(project, revision));
         }
         let lost = AtomicBool::new(false);

@@ -48,6 +48,8 @@ pub struct MemoryServers(
     pub(crate) crate::server_lines::Switched,
     /// The teams whose servers cannot be read (`MemoryServers::fail_list`).
     pub(crate) Mutex<BTreeSet<TeamId>>,
+    /// The deploy that has the say over each placed app's memory (`crate::figures`), taken after the spreads.
+    pub(crate) crate::figures::Says,
 );
 
 impl MemoryServers {
@@ -359,6 +361,7 @@ impl MemoryServers {
         lock(&self.2).retain(|(of, _), _| of != project);
         lock(&self.3).retain(|_, moved| &moved.project != project);
         lock(&self.7).retain(|(of, _), _| of != project);
+        lock(&self.18).retain(|(of, _), _| of != project);
     }
 }
 
@@ -374,6 +377,7 @@ mod tests {
     weft_testkit::install_key_store_contract!((MemoryServers::default(), ()));
     weft_testkit::ssh_install_store_contract!((MemoryServers::default(), ()));
     weft_testkit::spread_store_contract!((MemoryServers::default(), ()));
+    weft_testkit::figure_store_contract!((MemoryServers::default(), ()));
 
     #[test]
     fn writes_nothing_for_a_deleted_project() {

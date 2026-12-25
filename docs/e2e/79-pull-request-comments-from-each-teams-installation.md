@@ -12,7 +12,8 @@ $W members add octocat        # then install the App on acme for "shop site" as 
 $W projects create shop --repo acme/shop && $W deploy shop && ready shop
 # push a feature/login branch to acme/shop, then:
 curl -X POST 'http://127.0.0.1:4701/_pulls?repo=acme/shop&branch=feature/login&number=7'
-deliver push '{"ref":"refs/heads/feature/login","after":"<commit>",...,"installation":{"id":1}}' && ready shop
+id=$(psql -qAt postgres://weft@127.0.0.1:55432/postgres -c "select id from github_installations where account = 'acme'")
+deliver push '{"ref":"refs/heads/feature/login","after":"<commit>",...,"installation":{"id":'$id'}}' && ready shop
 curl http://127.0.0.1:4701/_comments
 ```
 
@@ -33,5 +34,5 @@ December 2026.
 ## Last run
 
 - Date: 2026-12-06
-- Flow: Pull request comments from each team's installation of the GitHub App: no WEFT_GITHUB_TOKEN, the App installed on acme for shop and site; shop's `feature/login` pushed through installation 1 and pull request #7 commented once, as `weft-e2e[bot]`, with a token for acme/shop that writes pull requests (and reads no code), edited as the build finished; counter, from acme/counter, which the installation did not cover, commented nothing, the log saying why; started again with WEFT_GITHUB_TOKEN, counter's comment written by the operator's token and shop's still by the App; the installation widened to counter, the App writing its own comment and editing it from then on, the operator's left as it was; no token in any log
+- Flow: Pull request comments from each team's installation of the GitHub App: no WEFT_GITHUB_TOKEN, the App installed on acme for shop and site; shop's `feature/login` pushed through that installation and pull request #7 commented once, as `weft-e2e[bot]`, with a token for acme/shop that writes pull requests (and reads no code), edited as the build finished; counter, from acme/counter, which the installation did not cover, commented nothing, the log saying why; started again with WEFT_GITHUB_TOKEN, counter's comment written by the operator's token and shop's still by the App; the installation widened to counter, the App writing its own comment and editing it from then on, the operator's left as it was; no token in any log
 - Result: Pass (decision 0092)

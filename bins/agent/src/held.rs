@@ -1,8 +1,9 @@
 //! The agent as it runs on a server (decision 0043): claims held by the control plane until there is work or the
 //! routing table moves, crons checked every second, the apps reconciled and their log lines sent every second,
 //! background jobs claimed and delivered as they come due, new previews smoke-tested once routed here, their pictures
-//! taken after, and the disk looked at every second against its floor (decision 0185), each on a thread of its own, so
-//! neither a held claim nor a Chrome that never draws delays the rest. A loop that panics stops the others, so the
+//! taken after, the disk looked at every second against its floor (decision 0185), and the builds of removed previews
+//! deleted (decision 1000), each on a thread of its own, so neither a held claim nor a Chrome that never draws delays the
+//! rest. A loop that panics stops the others, so the
 //! agent leaves and systemd starts it again, rather than running on with no loop left to call the control plane.
 
 use std::panic::AssertUnwindSafe;
@@ -63,8 +64,12 @@ impl Agent {
         };
         let deliveries = || self.deliver_jobs_until(stop);
         let floor = || every_second(stop, || self.look_at_disk());
+        let gone = || every_second(stop, || self.delete_gone_builds());
         let listener = || every_second(stop, || self.leave_if_deaf(stop));
-        together(stop, &[&jobs, &crons, &house, &previews, &pictures, &deliveries, &floor, &listener])?;
+        together(
+            stop,
+            &[&jobs, &crons, &house, &previews, &pictures, &deliveries, &floor, &gone, &listener],
+        )?;
         if self.deaf.load(Ordering::SeqCst) { Err(LoopDied) } else { Ok(()) }
     }
 

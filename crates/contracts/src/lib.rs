@@ -64,6 +64,7 @@ pub mod errors;
 pub mod firewall;
 pub mod full_metrics;
 pub mod github;
+pub mod gone_builds;
 pub mod hygiene;
 pub mod idempotency;
 pub mod identity;
