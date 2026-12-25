@@ -98,13 +98,14 @@ impl Shop {
         assert_eq!(self.state.servers.place(placement.clone()).await.unwrap(), Some(placement));
     }
 
-    /// The work `server` is handed, as its agent claims with the build of `missing` gone from its folder.
+    /// The work `server` is handed, as its agent, which takes figures, claims with the build of `missing` gone from its
+    /// folder.
     async fn claims(&self, server: &str, missing: Option<&str>) -> Value {
         let at = format!("203.0.113.{}", server.as_bytes().last().unwrap());
         let missing: Vec<_> =
             missing.iter().map(|gone| json!({"project": self.project.as_str(), "revision": gone})).collect();
         let hello = json!({"server": server, "memory_mb": 8192, "address": at, "spreads": true,
-                           "folder": "fld_1", "missing": missing});
+                           "takes_memory": true, "folder": "fld_1", "missing": missing});
         let (status, claimed) = agent(&self.app, "/v1/agent/claim", hello).await;
         assert_eq!(status, StatusCode::OK, "{claimed}");
         claimed["job"].clone()

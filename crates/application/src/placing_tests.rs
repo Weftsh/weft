@@ -4,6 +4,7 @@ use weft_domain::{
     Standing,
 };
 use weft_testkit::block_on;
+use weft_testkit::project_store::project as project_of;
 
 use super::*;
 
@@ -59,7 +60,13 @@ impl<S: ServerStore + MoveStore + SpreadStore, C: Clock> Placing<'_, S, C> {
         environment: EnvTarget,
         at_work: &AtWork,
     ) -> Result<Result<ServerId, NoPlacement>, ServerStoreError> {
-        let placed: Vec<_> = self.servers.placements().await?.into_iter().map(|p| p.project).collect();
+        let placed: Vec<_> = self
+            .servers
+            .placements()
+            .await?
+            .into_iter()
+            .map(|p| project_of(p.project.as_str(), "team_a", "shop"))
+            .collect();
         Ok(self.where_to(team, &placed).await?.server_for(&(project.clone(), environment), at_work))
     }
 
@@ -81,7 +88,7 @@ impl<S: ServerStore + MoveStore + SpreadStore, C: Clock> Placing<'_, S, C> {
         waiting: &[Job],
     ) -> Result<BTreeSet<App>, ServerStoreError> {
         let Placed { mut here, nowhere } = self.placed(server, &waiting.iter().collect::<Vec<_>>()).await?;
-        here.extend(self.place_one(server, team, &nowhere, at_work).await?);
+        here.extend(self.place_one(server, team, &[], &nowhere, at_work).await?);
         Ok(here)
     }
 }

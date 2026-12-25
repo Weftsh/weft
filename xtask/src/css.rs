@@ -1,6 +1,6 @@
 //! A style sheet read once, into characters that each know what CSS takes them for (`read`), for every gate that judges
-//! one: `astro_css` and `css_layers`. Everything after works on those, so nothing in either has a rule of its own for a
-//! quote, a comment or a backslash.
+//! one: `astro_css`, `css_layers` and `font_letters`. Everything after works on those, so nothing in any of them has a
+//! rule of its own for a quote, a comment or a backslash.
 
 use std::iter::Peekable;
 use std::str::Chars;

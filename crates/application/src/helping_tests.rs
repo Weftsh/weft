@@ -11,6 +11,7 @@ use super::*;
 use crate::Claim;
 use crate::builds::BuildPolicy;
 use crate::free_gate::Unbilled;
+use crate::placing::ids_of;
 
 const POLICY: BuildPolicy = BuildPolicy { lease: Duration::from_secs(30), max_attempts: 2, max_renewals: 99 };
 const EVERY: &str = "prod,preview,build";
@@ -132,8 +133,8 @@ impl World {
         block_on(self.builds().deploy(&project(name), "main", None)).unwrap().0.id
     }
 
-    fn ours() -> [ProjectId; 3] {
-        ["shop", "blog", "new"].map(|name| project(name).id)
+    fn ours() -> [Project; 3] {
+        ["shop", "blog", "new"].map(project)
     }
 
     fn asks(&self, id: &str) -> Claim {
@@ -180,7 +181,7 @@ impl World {
 
     /// The jobs under a live lease, each with who holds it.
     fn held(&self) -> Vec<(Job, ServerId)> {
-        let leased = block_on(self.jobs.leased(&Self::ours(), self.clock.now())).unwrap();
+        let leased = block_on(self.jobs.leased(&ids_of(&Self::ours()), self.clock.now())).unwrap();
         leased
             .into_iter()
             .map(|job| (job.clone(), job.lease.holder(self.clock.now()).unwrap().clone()))
@@ -283,7 +284,8 @@ fn a_deploy_tried_again_does_not_fail_for_a_prebuild_nobody_needed() {
         let world = World::labelled([labels, "build", "build"]);
         world.comes_back();
         let shop = world.deploy("shop");
-        let deploy = block_on(world.jobs.waiting(&World::ours(), world.clock.now())).unwrap().remove(0);
+        let deploy =
+            block_on(world.jobs.waiting(&ids_of(&World::ours()), world.clock.now())).unwrap().remove(0);
         block_on(world.builds().queue_ahead(&deploy)).unwrap();
         world.clock.advance(Duration::from_secs(61));
         world.says("srv_1", labels, X86);
@@ -345,7 +347,7 @@ fn another_teams_server_is_never_given_it() {
     let other = TeamId::parse("team_other").unwrap();
     world.says_as(&other, "srv_theirs", EVERY, X86);
     world.deploy("shop");
-    let theirs = [ProjectId::parse("prj_theirs").unwrap()];
+    let theirs = [project("theirs")];
     let claim = block_on(world.builds().claim_for(&server("srv_theirs"), &other, true, &theirs, true));
     assert_eq!(claim.unwrap(), Claim::default());
     // Nor if its projects were ever read as this team's: the app's server is none of its own.

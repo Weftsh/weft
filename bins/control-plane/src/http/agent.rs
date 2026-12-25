@@ -126,10 +126,8 @@ async fn claim_one<S: Stores>(
     hello: &AgentHello,
     bucket: bool,
 ) -> Result<Option<AssignedJob>, Failure> {
-    let projects: std::collections::BTreeMap<_, _> =
-        state.projects().list(team).await?.into_iter().map(|p| (p.id.clone(), p)).collect();
-    let ids: Vec<_> = projects.keys().cloned().collect();
-    let claim = state.builds().claim_for(server, team, bucket, &ids, hello.runs).await?;
+    let ours = state.projects().list(team).await?;
+    let claim = state.builds().claim_for(server, team, bucket, &ours, hello.runs).await?;
     crate::hooks::found_ended(state, claim.ended).await;
     if claim.queued_ahead || claim.new_app_waits || claim.deploy_waits {
         state.changes.announce(Some(team)).await;
@@ -137,6 +135,7 @@ async fn claim_one<S: Stores>(
     let Some(job) = claim.job else {
         return Ok(None);
     };
+    let projects: std::collections::BTreeMap<_, _> = ours.into_iter().map(|p| (p.id.clone(), p)).collect();
     let lease_seconds = state.build_policy.lease.as_secs();
     // Production's or a preview's variables, as the deploy was made (decision 0065).
     let JobKind::Build { project, revision, repo, branch, environment, again, .. } = &job.kind else {

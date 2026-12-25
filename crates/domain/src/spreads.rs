@@ -108,7 +108,7 @@ pub struct Spread {
     pub team: TeamId,
     pub project: ProjectId,
     pub server: ServerId,
-    /// What it sets aside on its server, as its home's placement does.
+    /// What it sets aside on its server: what its home's placement does, or what an older agent holds it to there.
     pub memory_mb: u64,
     pub phase: SpreadPhase,
     pub made_at: Timestamp,
@@ -138,13 +138,18 @@ pub enum NoSpread {
     NotTaking(ServerId),
     #[error("{server} has {free_mb} MB free, and the app needs {need_mb} MB")]
     NoRoom { server: ServerId, free_mb: u64, need_mb: u64 },
+    #[error(
+        "{server}'s agent is from before memory settings, and would give the app less than the {has_mb} MB it has"
+    )]
+    LessMemory { server: ServerId, has_mb: u64 },
 }
 
 /// Whether the store may spread the app placed at `home` to `target` now, judged as it holds things then (the
 /// model's `Spreadable`): not its home, not a server that runs it already, and a server that takes production apps
-/// with room for it beside its placements, spreads and booked moves. `spreads` are the app's own.
+/// with room for it beside its placements, spreads and booked moves, whose agent gives it no less memory than its home
+/// has set aside (decision 0257). `spreads` are the app's own.
 pub fn spreadable(home: &Placement, spreads: &[Spread], target: &ServerCapacity) -> Result<(), NoSpread> {
-    let need = Need::for_environment(home.environment);
+    let need = Need::running_with(home.environment, home.memory_mb);
     if target.id == home.server {
         return Err(NoSpread::Home(target.id.clone()));
     }
@@ -154,18 +159,18 @@ pub fn spreadable(home: &Placement, spreads: &[Spread], target: &ServerCapacity)
     if !target.online || !target.labels.contains(&need.label) {
         return Err(NoSpread::NotTaking(target.id.clone()));
     }
-    if target.free_mb() < home.memory_mb {
-        return Err(NoSpread::NoRoom {
-            server: target.id.clone(),
-            free_mb: target.free_mb(),
-            need_mb: home.memory_mb,
-        });
+    let Some(need_mb) = need.never_less(target.takes_memory) else {
+        return Err(NoSpread::LessMemory { server: target.id.clone(), has_mb: home.memory_mb });
+    };
+    if target.free_mb() < need_mb {
+        return Err(NoSpread::NoRoom { server: target.id.clone(), free_mb: target.free_mb(), need_mb });
     }
     Ok(())
 }
 
 /// Where the autoscaler would spread the app placed at `home`: among the servers `may_take` allows (quiet, with an
-/// agent that takes spreads, no move under way), the one placement would choose, with the most free memory.
+/// agent that takes spreads, no move under way), the one placement would choose: whose agent takes its
+/// figure first, then with the most free memory.
 pub fn choose_target(
     home: &Placement,
     spreads: &[Spread],
@@ -177,7 +182,7 @@ pub fn choose_target(
         .filter(|c| may_take(&c.id) && spreadable(home, spreads, c).is_ok())
         .cloned()
         .collect();
-    let need = Need::set_aside(home.environment, home.memory_mb);
+    let need = Need::running_with(home.environment, home.memory_mb);
     place(&need, &fit).ok()
 }
 

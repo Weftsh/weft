@@ -7,8 +7,8 @@
 use std::slice::from_ref;
 
 use weft_domain::{
-    AliasError, EnvTarget, Need, Placement, ProductionAlias, Project, ProjectId, Revision, RevisionId,
-    RevisionStatus, ServerCapacity, ServerId, place,
+    AliasError, EnvTarget, MemoryFigures, Need, Placement, ProductionAlias, Project, ProjectId, Revision,
+    RevisionId, RevisionStatus, ServerCapacity, ServerId, capacities, place,
 };
 use weft_ports::{
     Clock, DeploymentStore, Ids, JobQueue, MoveStore, ServerStore, ServerStoreError, SpreadStore,
@@ -17,7 +17,7 @@ use weft_ports::{
 use crate::builds::{BuildError, Builds};
 use crate::deployments::{DeployError, Deployments};
 use crate::free_gate::PlanGate;
-use crate::placing::Placing;
+use crate::placing::{Placing, ids_of, memory_there};
 
 impl<
     Q: JobQueue,
@@ -144,7 +144,8 @@ impl<S: ServerStore + MoveStore + SpreadStore + ?Sized, C: Clock + ?Sized> Placi
     /// same, whose server runs it already. One with no commit, deployed from a folder, another server only takes from
     /// the team's bucket, where there is one and it holds the build (`Builds::rebuild`), so its production goes with
     /// the previews whatever their server takes. The store checks the room again as it records the placement; it is told
-    /// to pass that by only where production goes with the previews whatever room is left.
+    /// to pass that by only where production goes with the previews whatever room is left. What is set aside is what it
+    /// needs on the server it goes to.
     async fn place_production(
         &self,
         ours: &[Project],
@@ -157,29 +158,41 @@ impl<S: ServerStore + MoveStore + SpreadStore + ?Sized, C: Clock + ?Sized> Placi
             return Ok(());
         }
         let previews = its.into_iter().next().map(|p| p.server);
-        let need = Need::for_environment(environment);
-        let on = |server: ServerId| Placement {
+        let need = Need::by_figures(environment, &project.memory);
+        let on = |server: ServerId, memory_mb: u64| Placement {
             project: project.id.clone(),
             environment,
             server,
-            memory_mb: need.memory_mb,
+            memory_mb,
             placed_at: self.clock.now(),
         };
-        if previews.is_none() || serves.commit.is_some() {
-            let mut room = self.room_beside(ours, project).await?;
+        let by_room = previews.is_none() || serves.commit.is_some();
+        let mut room = if by_room {
+            self.room_beside(ours, project).await?
+        } else {
+            capacities(&self.servers.list(&project.team).await?, &[], None, self.clock.now())
+        };
+        // A server that is not the team's any more is not known to take figures.
+        let default = || MemoryFigures::default().megabytes(environment);
+        let with_previews = previews.clone().map(|server| {
+            let memory_mb = memory_there(&need, &server, &room).unwrap_or_else(default);
+            on(server, memory_mb)
+        });
+        if by_room {
             loop {
                 let there: Vec<_> =
                     room.iter().filter(|c| Some(&c.id) == previews.as_ref()).cloned().collect();
                 let Ok(server) = place(&need, &there).or_else(|_| place(&need, &room)) else { break };
-                if self.servers.place(on(server.clone())).await?.is_some() {
+                let Some(memory_mb) = memory_there(&need, &server, &room) else { break };
+                if self.servers.place(on(server.clone(), memory_mb)).await?.is_some() {
                     return Ok(());
                 }
                 // Its room was taken, or it stopped standing active, since that look: the next best, without it.
                 room.retain(|c| c.id != server);
             }
         }
-        if let Some(server) = previews {
-            self.servers.place_regardless(on(server)).await?;
+        if let Some(with_previews) = with_previews {
+            self.servers.place_regardless(with_previews).await?;
         }
         Ok(())
     }
@@ -191,7 +204,7 @@ impl<S: ServerStore + MoveStore + SpreadStore + ?Sized, C: Clock + ?Sized> Placi
         ours: &[Project],
         project: &Project,
     ) -> Result<Vec<ServerCapacity>, ServerStoreError> {
-        let ids: Vec<_> = ours.iter().map(|project| project.id.clone()).collect();
+        let ids = ids_of(ours);
         let spreads = self.servers.spreads_of(&ids).await?;
         let placements = self.servers.placements_of(&ids).await?;
         self.room(&project.team, &placements, &spreads).await

@@ -2,14 +2,15 @@ use std::time::Duration;
 
 use weft_adapter_fakes::{ManualClock, MemoryDeployments, MemoryJobs, MemoryServers, SequentialIds};
 use weft_domain::{
-    AgentReport, Arch, BuildEnd, EnvTarget, JobId, Lease, Placement, Project, ProjectSlug, RepoRef,
-    RunCommand, ServerLabel,
+    AgentReport, Arch, BuildEnd, EnvTarget, JobId, Lease, Placement, Project, ProjectId, ProjectSlug,
+    RepoRef, RunCommand, ServerLabel,
 };
 use weft_testkit::block_on;
 
 use super::*;
 use crate::builds::BuildPolicy;
 use crate::free_gate::Unbilled;
+use crate::placing::ids_of;
 
 const POLICY: BuildPolicy = BuildPolicy { lease: Duration::from_secs(30), max_attempts: 2, max_renewals: 99 };
 const EVERY: &str = "prod,preview,build";
@@ -99,8 +100,8 @@ impl World {
         block_on(self.builds().deploy(&project(name), "main", None)).unwrap().0
     }
 
-    fn ours() -> [ProjectId; 4] {
-        ["shop", "blog", "docs", "new"].map(|name| project(name).id)
+    fn ours() -> [Project; 4] {
+        ["shop", "blog", "docs", "new"].map(project)
     }
 
     fn asks(&self, id: &str) -> Option<Job> {
@@ -140,7 +141,7 @@ impl World {
 
     /// The team's jobs, no app of which is on the move.
     async fn queue(&self) -> Queue {
-        let (ours, now) = (Self::ours(), self.clock.now());
+        let (ours, now) = (ids_of(&Self::ours()), self.clock.now());
         let waiting = self.jobs.waiting(&ours, now).await.unwrap();
         let leased = self.jobs.leased(&ours, now).await.unwrap();
         let deploys = waiting.iter().filter(|job| job.kind.is_deploy());

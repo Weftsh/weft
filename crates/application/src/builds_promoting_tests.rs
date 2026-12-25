@@ -13,7 +13,7 @@ use crate::deployments::DeployError;
 /// s1 builds what waits, the oldest first, which ends as `end`: the revision it built, and what as.
 fn builds(world: &World, end: BuildEnd) -> (RevisionId, EnvTarget) {
     let claim = world.builds();
-    let job = block_on(claim.claim(&server("s1"), &TeamId::first(), &[project().id])).unwrap().unwrap();
+    let job = block_on(claim.claim(&server("s1"), &TeamId::first(), &[project()])).unwrap().unwrap();
     block_on(world.builds().report(&job.id, &server("s1"), end, Vec::new(), None, None)).unwrap();
     let JobKind::Build { revision, environment, .. } = job.kind else { panic!("a build") };
     (revision, environment)
