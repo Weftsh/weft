@@ -12,6 +12,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
@@ -25,31 +26,72 @@ ALL = {"WEFT_E2E_STRIPE": "1", "WEFT_E2E_WEB_RISK": "1", "WEFT_E2E_ACME": "1", "
 
 
 # None that an app of a stack or a test's own listener is given, or a machine gives to what connects outwards: one that is
-# free when it is picked is then still free when up.sh looks. None is given twice, as the tests run side by side.
-PICKED = range(15000, 20000)
-NUMBERS = itertools.count(random.choice(PICKED[:-1000]))
+# free when it is picked is then still free when up.sh looks. Each block of a hundred begins with its mark, and the others
+# are ports.
+BLOCKS = range(15000, 20000, 100)
+MARKS = []
+
+
+def numbers(first):
+    """Every port of BLOCKS once, from the block `first` on. A block's mark is bound before its ports are given, and stays so
+    until this copy of the test ends, however it ends; a block whose mark another copy has is passed over."""
+    at = BLOCKS.index(first)
+    for block in itertools.chain(BLOCKS[at:], BLOCKS[:at]):
+        mark = socket.socket()
+        try:
+            mark.bind(("127.0.0.1", block))
+        except OSError:
+            mark.close()
+            continue
+        MARKS.append(mark)
+        yield from range(block + 1, block + BLOCKS.step)
+
+
+NUMBERS = numbers(random.choice(BLOCKS))
 
 
 def free():
-    while True:
-        port = next(NUMBERS)
+    """A port for up.sh to look at and take, given once, and to no other copy of this test while this one runs
+    (specs/tla/TestPorts.tla). A program that another thread starts would keep the port bound for a moment more."""
+    if threading.active_count() > 1:
+        raise AssertionError("a port is picked before the tests run side by side, as they start programs")
+    for port in NUMBERS:
         try:
             for kind in (socket.SOCK_STREAM, socket.SOCK_DGRAM):
                 with socket.socket(type=kind) as one:
                     one.bind(("127.0.0.1", port))
-            return port
         except OSError:
-            pass
+            continue
+        return port
+    raise AssertionError(f"no port of {BLOCKS} is left")
+
+
+# A copy of this test as far as its ports go: it picks some, says which, and runs until it is told to end. It may have fewer
+# files open than it picks ports: a Mac allows 256, and one socket kept for each port came near that.
+COPY = """
+import importlib.util, resource, sys
+spec = importlib.util.spec_from_file_location("copy", sys.argv[1])
+copy = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(copy)
+copy.NUMBERS = copy.numbers(int(sys.argv[2]))
+resource.setrlimit(resource.RLIMIT_NOFILE, (24, resource.getrlimit(resource.RLIMIT_NOFILE)[1]))
+print(*(copy.free() for _ in range(30)), flush=True)
+sys.stdin.read()
+"""
 
 
 class Up(unittest.TestCase):
+    def __init__(self, *args):
+        """Every test is made before the first one runs."""
+        super().__init__(*args)
+        self.ports = {port: str(free()) for port in set(re.findall(PORT, UP))}
+
     def setUp(self):
         self.tmp = Path(os.path.realpath(tempfile.mkdtemp(prefix="up-test-")))
         self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
         self.tree, self.e2e, self.pg, self.ran = (self.tmp / name for name in ("weft", "e2e", "pg", "ran"))
         for folder in ("tools/lib", "tools/e2e"):
             shutil.copytree(ROOT / folder, self.tree / folder)
-        self.ports = {port: str(free()) for port in set(re.findall(PORT, UP))}
         up, places = re.subn(r"(?m)^PG=.*$", f"PG={self.pg}", UP)
         self.assertEqual(places, 1)
         self.script = self.tree / "tools/e2e/up.sh"
@@ -137,8 +179,23 @@ class Up(unittest.TestCase):
     def test_its_own_ports_are_none_that_an_app_or_another_test_is_given(self):
         taken = (ROOT / "crates/testkit/src/local_ports.rs").read_text()
         first = re.search(r"const RANGE: \(u16, u16\) = \(([\d_]+),", taken)
-        self.assertLess(PICKED[-1], int(first[1]))
-        self.assertLessEqual({int(port) for port in self.ports.values()}, set(PICKED))
+        self.assertLessEqual(BLOCKS.stop, int(first[1]))
+        self.assertLessEqual({int(port) for port in self.ports.values()}, set(range(BLOCKS.start, BLOCKS.stop)) - set(BLOCKS))
+
+    def test_no_port_is_picked_while_another_test_may_be_starting_a_program(self):
+        """That program has the socket the port is looked at with until it runs: up.sh, or a test, then found it taken."""
+        with ThreadPoolExecutor(1) as other, self.assertRaisesRegex(AssertionError, "before the tests run side by side"):
+            other.submit(free).result()
+
+    def test_copies_that_begin_at_the_same_number_never_have_a_port_in_common(self):
+        """`cargo xtask check` and two tests of xtask each run this file, and may at the same time."""
+        command, pipe = [sys.executable, "-Bc", COPY, __file__, str(random.choice(BLOCKS))], subprocess.PIPE
+        copies = [subprocess.Popen(command, stdin=pipe, stdout=pipe, text=True) for _ in range(3)]
+        for copy in copies:
+            self.addCleanup(copy.communicate)
+        picked = [port for copy in copies for port in copy.stdout.readline().split()]
+        self.assertEqual(len(picked), 90)
+        self.assertEqual(len(set(picked)), 90, sorted(picked))
 
     def test_the_repositories_are_made_when_missing_and_left_when_there(self):
         (self.e2e / "git").rmdir()
@@ -190,8 +247,8 @@ class SideBySide(unittest.TestSuite):
         return result
 
 
-def load_tests(loader, _tests, _pattern):
-    return SideBySide(loader.loadTestsFromTestCase(Up))
+def load_tests(_loader, tests, _pattern):
+    return SideBySide(itertools.chain.from_iterable(tests))
 
 
 if __name__ == "__main__":

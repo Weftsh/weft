@@ -53,7 +53,8 @@ not run there (`tools/walk/page.mjs`); its artifact `walk` has what every step s
 
 A step that wants something of the app waits for the app's own word of it (`until`): that something was sent, or that a
 second has passed, says nothing of a busy machine. A fixed `sleep` stands only where a step looks that something does not
-happen, or where the app's own clock is what is walked. An area there is none of in `WALK_ONLY` is refused (exit 2).
+happen, or where the app's own clock is what is walked. An area there is none of in `WALK_ONLY`, or that no wave of `run.sh`
+has, is refused (exit 2).
 
 `node tools/walk/verdict.mjs part target/walk part.json` writes what anybody may read of a walk, and `verdict.mjs sum
 part.json` tells it in a few lines (`--main <steps.txt>`: what fails on `main` too is not held against the change). Two marks
