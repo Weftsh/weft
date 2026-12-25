@@ -38,7 +38,11 @@ export function AsItWas() {
         {line?.first}
       </div>
       {line ? (
-        <div aria-hidden="true" className="absolute inset-x-4 top-2 text-xs whitespace-nowrap text-muted-foreground">
+        // Closer set on a phone: in a wide font "59 minutes ago" would run into the page's margin.
+        <div
+          aria-hidden="true"
+          className="absolute inset-x-4 top-2 text-xs tracking-tight whitespace-nowrap text-muted-foreground sm:tracking-normal"
+        >
           {line.now}
         </div>
       ) : null}
