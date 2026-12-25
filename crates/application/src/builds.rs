@@ -139,7 +139,7 @@ impl<
         let mut waiting = self.jobs.waiting(projects, now).await?;
         waiting.retain(|job| runs || !job.kind.is_run());
         let waiting = self.without_removed(server, waiting, &mut ended).await?;
-        let waiting = self.let_on(server, waiting, &mut ended).await?;
+        let waiting = self.let_on(server, team, waiting, &mut ended).await?;
         if waiting.is_empty() {
             return Ok(Claim { ended, ..Claim::default() });
         }
