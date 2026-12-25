@@ -3,7 +3,7 @@ use std::sync::Mutex;
 use std::time::Duration;
 
 use weft_domain::{
-    Job, JobId, JobState, MOST_WAITING_JOBS, Prebuild, ProjectId, RevisionId, ServerId, Timestamp,
+    Job, JobId, JobKind, JobState, MOST_WAITING_JOBS, Prebuild, ProjectId, RevisionId, ServerId, Timestamp,
 };
 use weft_ports::{JobQueue, JobQueueError, UNTOLD_AFTER};
 
@@ -35,19 +35,18 @@ fn asked_for(jobs: &[Job], project: &ProjectId) -> usize {
     jobs.iter().filter(pending).filter(|j| j.kind.is_asked_for() && j.kind.app().0 == project).count()
 }
 
+/// The job that stands for `work`: the one with its key, or else one not ended that it may not be queued beside.
+fn standing_for<'a>(jobs: &'a [Job], work: &JobKind) -> Option<&'a Job> {
+    let (key, one_at_a_time) = (work.idempotency_key(), work.pending_key());
+    let busy = |j: &&Job| one_at_a_time.is_some() && j.kind.pending_key() == one_at_a_time;
+    let same = jobs.iter().find(|j| j.kind.idempotency_key() == key);
+    same.or_else(|| jobs.iter().filter(pending).find(busy))
+}
+
 impl JobQueue for MemoryJobs {
     async fn enqueue(&self, job: Job) -> Result<Job, JobQueueError> {
         let mut jobs = lock(&self.0);
-        let key = job.kind.idempotency_key();
-        if let Some(existing) = jobs.iter().find(|j| j.kind.idempotency_key() == key) {
-            return Ok(existing.clone());
-        }
-        let one_at_a_time = job.kind.pending_key();
-        let busy = jobs
-            .iter()
-            .filter(pending)
-            .find(|j| one_at_a_time.is_some() && j.kind.pending_key() == one_at_a_time);
-        if let Some(existing) = busy {
+        if let Some(existing) = standing_for(&jobs, &job.kind) {
             return Ok(existing.clone());
         }
         if job.kind.is_asked_for() && asked_for(&jobs, job.kind.app().0) >= MOST_WAITING_JOBS {
@@ -55,6 +54,12 @@ impl JobQueue for MemoryJobs {
         }
         jobs.push(job.clone());
         Ok(job)
+    }
+
+    async fn there_already(&self, work: &[&JobKind]) -> Result<BTreeMap<String, Job>, JobQueueError> {
+        let jobs = lock(&self.0);
+        let there = |kind: &&JobKind| Some((kind.idempotency_key(), standing_for(&jobs, kind)?.clone()));
+        Ok(work.iter().filter_map(there).collect())
     }
 
     async fn claim(
