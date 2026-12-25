@@ -18,7 +18,7 @@ use weft_ports::{ChangeFeed, Heard};
 
 use crate::shares::Shares;
 use crate::tests::{empty, run};
-use crate::tests_idle_connections::{SOON, beside, open_all, quiet, quiet_beside, read};
+use crate::tests_idle_connections::{SOON, beside, freed, open_all, quiet, quiet_beside, read};
 use crate::{PgStores, Times};
 
 /// What a connection is asked with whether it is still there: a `Sync` by itself.
@@ -234,7 +234,8 @@ fn a_call_on_a_connection_that_just_went_silent_is_refused_in_time_and_the_next_
                 assert_eq!(stores.trouble(&error), crate::Trouble::ConnectionRefused, "{error}");
             }
             assert!(asked.elapsed() < times.gives_up * 2, "refused after {:?}", asked.elapsed());
-            // The time a new connection takes to open is no part of what a call here has.
+            // Their places are free in time. How long another connection takes to open is the machine's to say.
+            freed(&stores, stores.shares.kept(), times.gives_up).await;
             quiet(&stores, stores.shares.kept()).await;
             for _ in 0..all * 2 {
                 assert_eq!(read(&stores).await.unwrap(), 1);
@@ -258,6 +259,7 @@ fn a_caller_who_leaves_a_silent_connection_leaves_its_place_free() {
             held.push(stores.pool.pool().acquire().await.unwrap());
         }
         drop(held);
+        freed(&stores, stores.shares.kept(), times.gives_up).await;
         quiet(&stores, stores.shares.kept()).await;
         assert_eq!(read(&stores).await.unwrap(), 1);
     });

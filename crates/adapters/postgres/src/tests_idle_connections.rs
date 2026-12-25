@@ -70,6 +70,18 @@ pub(crate) async fn quiet_beside(stores: &PgStores, used: u32, many: u32) {
     settled.unwrap_or_else(|_| panic!("{} open, {} idle", stores.pool.size(), stores.pool.pool().num_idle()));
 }
 
+/// Waits, no longer than a call does for a place, until no more than `many` have one: the places of silent connections
+/// are free again. One that is still opening has a place too, so how long that takes is no part of this wait.
+pub(crate) async fn freed(stores: &PgStores, many: u32, gives_up: Duration) {
+    let freed = async {
+        while stores.pool.size() > many {
+            sleep(Duration::from_millis(5)).await;
+        }
+    };
+    let freed = timeout(gives_up, freed).await;
+    freed.unwrap_or_else(|_| panic!("a place is not free: {} are taken, not {many}", stores.pool.size()));
+}
+
 /// Holds every connection there may be at the same time. One that was not opened in the time a call has is asked for
 /// again: how long that takes is the machine's to say, and a place that is kept from others is never had.
 pub(crate) async fn hold_all(stores: &PgStores) -> Vec<PoolConnection<Postgres>> {

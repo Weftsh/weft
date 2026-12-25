@@ -3,14 +3,14 @@
 
 use std::time::Duration;
 
-use tokio::time::{Instant, sleep, timeout};
+use tokio::time::{Instant, timeout};
 use weft_domain::upload::MOST_PACKED;
 use weft_domain::{ProjectId, TeamId, Timestamp, Upload, UploadId, UploadPlace};
 use weft_ports::UploadStore;
 
 use crate::shares::Shares;
 use crate::tests::{empty, run, smallest};
-use crate::tests_idle_connections::{SOON, hold_all, open_all};
+use crate::tests_idle_connections::{SOON, freed, hold_all, open_all};
 use crate::tests_silent_connections::Silencer;
 use crate::{PgStores, Times, Trouble};
 
@@ -95,12 +95,7 @@ async fn silent_half_way(reads: bool) {
     assert_eq!(stores.trouble(&error), Trouble::ConnectionRefused, "{error}");
 
     // Its place is free once the ping had its time, before anybody asks for a place.
-    let freed = async {
-        while stores.pool.size() == all {
-            sleep(Duration::from_millis(5)).await;
-        }
-    };
-    timeout(times.gives_up, freed).await.expect("its place is not free");
+    freed(&stores, all - 1, times.gives_up).await;
     // Every place there is can be had at once, its own too, however late a new connection opens (#1210).
     way.stall_next();
     hold_all(&stores).await;
