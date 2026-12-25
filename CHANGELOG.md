@@ -5,6 +5,54 @@ its own section, and no other change writes here: [decision 0110](docs/decisions
 
 ## Unreleased
 
+## 0.1.22 (2026-12-25)
+
+### Servers
+
+- **A Weft release that breaks the apps on a server is taken back there by itself.** A server whose apps answered before
+  it took a release, and have not for ten minutes since, goes back to the release before, and the release goes to no
+  more servers. This works from the release after this one on, as a server has to run 0.1.22 to look (#1126).
+- When a server that lost its data has many apps to build again, it starts on each of them sooner, however many still
+  wait (#1130).
+
+### Apps
+
+- Weft's uptime check no longer wakes an app whose front page is prerendered, nor keeps it from falling asleep (#1126).
+- An app deployed with less memory is held to the new figure from its first second, also while its server still sets the
+  old one aside. This is for when an app's memory can be set, which it can't be yet (#1162).
+
+### Your own bucket
+
+- **A removed preview's build leaves your bucket within ten minutes, and the images and pages its app cached go with
+  it.** Before, they stayed for good. What production serves or can be rolled back to stays. Previews you removed
+  earlier are cleared away too (#1192).
+
+### Dashboard
+
+- A page you have seen before is on screen sooner when you reload it or open it in a new tab (#1154). When its new
+  answer takes more than a second, the page says how old what it shows is (#1053).
+- A project's Settings tab and the Marketplace page have their data sooner (#1165). A project's full metrics and its
+  whole log open as fast with fifty servers as with one (#1114).
+- Pages and servers wait less for Weft's database when many of them ask it at once (#1083).
+
+### Referrals
+
+- Whoever referred you gets their credit also when Stripe's word of your payment was lost and the control plane was
+  restarted many times since, however many referrals wait (#1164).
+
+### weft.sh
+
+- weft.sh remembers for 90 days where you first came from, so that signing in later still counts for the post or page
+  that brought you. The privacy page says so. Visitors from the EU, the EEA, the UK and Switzerland are left out of it
+  (#1121), and see the same words on every page while weft.sh tries out two versions of a text (#1196).
+- The cron page no longer gives a `platform.json` for a schedule that a deploy refuses, such as one with a number too
+  large to read, and says why in the deploy's own words (#1195).
+
+### Weft's own checks
+
+- The accessibility of a project's settings page, what each dashboard page asks for as it opens, and that no secret stays
+  in the browser's storage are checked as before, now each part by itself (#1128, #1136).
+
 ## 0.1.21 (2026-12-25)
 
 ### Apps on several servers
