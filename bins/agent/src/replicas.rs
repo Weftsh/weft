@@ -99,6 +99,7 @@ impl Apps {
             state.learnt = state.learnt.learn(load.answers.get(key).copied(), state.count);
             let target = state.learnt.target();
             let need = needed_mb(table, key);
+            // From what is free now, at every turn anew: replicas that use less than their figure leave room for more.
             let fits = free_mb.map_or(u32::MAX, |mb| {
                 state.count.saturating_add(u32::try_from(mb / need).unwrap_or(u32::MAX))
             });
