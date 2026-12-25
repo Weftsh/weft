@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use weft_adapter_crypto::HmacSha256;
+use weft_application::redact_cut;
 use weft_contracts::{
     SMOKE_GRANT_PARAM, SMOKE_GRANT_PURPOSE, SMOKE_GRANT_SECONDS, screenshot_file, smoke_grant,
 };
@@ -94,11 +95,12 @@ impl Camera<'_> {
         let resolved = format!("--host-resolver-rules=MAP {host} {router}");
         let words = program.into_iter().chain(flags.map(str::to_owned)).chain(asked).chain([resolved, url]);
         let line = format!("exec {}", words.map(|word| quote(&word)).collect::<Vec<_>>().join(" "));
-        self.shoot(&rootfs, &line, revision, port)
+        self.shoot(&rootfs, &line, revision, port).map_err(|why| without(&why, &grant))
     }
 
     /// Runs `line` in a throwaway copy of Chrome's filesystem, reaching the router's `port` on the server's loopback
-    /// and nothing else there, and keeps the picture it leaves.
+    /// and nothing else there, and keeps the picture it leaves. Why there is none may quote the grant in `line`: `take`,
+    /// the one that asks, takes it out.
     fn shoot(
         &self,
         rootfs: &Path,
@@ -209,6 +211,13 @@ fn address(router: &str) -> Result<(String, u16), String> {
         .ok_or_else(|| format!("no screenshot: the router is not at a plain HTTP address ({router})"))
 }
 
+/// `why` there is no picture without the `grant` Chrome was handed, which it may have printed whole, cut short, or as
+/// its tag alone: that Chrome and the router are all that know it (decision 0084).
+fn without(why: &str, grant: &str) -> String {
+    let tag = grant.split_once('.').map_or(grant, |(_, tag)| tag);
+    redact_cut(&redact_cut(why, grant), tag)
+}
+
 /// `word` as one word to `sh`.
 fn quote(word: &str) -> String {
     format!("'{}'", word.replace('\'', r"'\''"))
@@ -217,3 +226,7 @@ fn quote(word: &str) -> String {
 #[cfg(test)]
 #[path = "screenshot_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "screenshot_grant_tests.rs"]
+mod grant_tests;
