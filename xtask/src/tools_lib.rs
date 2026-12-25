@@ -18,6 +18,10 @@ const WAITS_FOR_ANY: &str = "tools/factory/stack.sh";
 
 /// Tests of scripts that only ever run on Linux, by the script's name, and why a Mac cannot run them.
 const LINUX_ONLY: &[(&str, &str)] = &[
+    (
+        "e2e-server_test.py",
+        "server.sh finds a server's programs in /proc, and gives it addresses in 127.0.0.0/8",
+    ),
     ("stack_test.py", "stack.sh starts the real programs, which take /proc, apt and root's containers"),
     ("warm_test.sh", "warm.sh sets up a Linux cloud session, with GNU's stat, sha256sum and timeout"),
 ];
