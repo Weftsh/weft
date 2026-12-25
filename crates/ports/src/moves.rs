@@ -14,7 +14,8 @@ use crate::ServerStoreError;
 /// - `book` records a booked move only if its app is placed on the server it leaves, no move of that app is in
 ///   flight, neither server takes part in a move in flight, its target stands active, is the move's team's and is
 ///   labelled for the app (`Need::for_environment`) as its labels stand then, has room for the `memory_mb` the move
-///   holds beside what is taken there (as `ServerStore::place` counts it), and no spread of the app runs on its target
+///   holds beside what is taken there (as `ServerStore::place` counts it), that is what the app needs there by what
+///   is set aside for it then (`Move::holds_what_it_needs`), and no spread of the app runs on its target
 ///   (`SpreadStore`). It says whether it did. A booking holds the target's room from then on
 ///   (`weft_domain::moves::with_bookings`).
 /// - `book_even` books a move that evens two servers out (decision 0246, `specs/tla/Autoscaler.tla`): as `book`, and only
@@ -25,8 +26,9 @@ use crate::ServerStoreError;
 /// - `last_move` is an app's newest move, in flight or over: the newest booking. `last_moves` is that of many at once.
 /// - `advance` takes one step of the move's table (`weft_domain::moves::TRANSITIONS`) from the phase it is in now,
 ///   and says whether it could: a compare-and-set, so of a switch and a cancellation one wins. A switch also moves
-///   the app's placement to the target in the same step, only while it is still placed on the server it leaves. A
-///   cancellation records `why`. Booking is `book`'s alone, and ending a move by a failure `fail_over`'s.
+///   the app's placement to the target in the same step, with the `memory_mb` the move held there set aside, only
+///   while it is still placed on the server it leaves. A cancellation records `why`. Booking is `book`'s alone, and
+///   ending a move by a failure `fail_over`'s.
 /// - `names_moved` records when the app's names were first seen pointing at the target, once, and says whether it
 ///   did.
 /// - `lead` records since when visitors are led to the target, once, and says whether it did: only of a move that is
@@ -35,18 +37,19 @@ use crate::ServerStoreError;
 ///   `moves_off` every move booked off a server, over or not, newest booking first: the newest says who drains it
 ///   between two moves, and those that are over which productions it still forwards for. `moving_in` and `last_off`
 ///   are those of them a server's routing table needs.
-/// - `fail_over` places `app` on `to` at once, with no move, for a server that has failed (decision 0177,
-///   `specs/tla/ServerFailover.tla`): only while the app is still placed on the server `app` names, that server is
-///   not retired and its agent last called at `cutoff` or before, `to` stands active on the same team and its agent
-///   called after `cutoff`, `to` has room for the app beside what is placed on it and the moves booked onto it hold
-///   (room for anything while its agent has not said its memory, as placement takes it), and no move of the app
-///   holds room (booked or staged). It says whether it did, so of control planes failing over at once each app lands
-///   once and no server takes more than it holds. In the same step it ends any move that had switched the app onto
-///   the server that failed, as `MoveEvent::Fail` does, recording `why`: ending a move that way is `fail_over`'s
-///   alone, so `advance` refuses `Fail` as it refuses `Book`. Spreads (decision 0178): `to`'s room counts what is
-///   spread on it as well; a serving spread of the app on `to` becomes its home, ended in the same step, its memory
-///   already counted; and a spread of the app on `to` that starts or leaves refuses it, as it runs no revision that
-///   serves, or its names are going.
+/// - `fail_over` places `app` on `to` at once, with no move and with `memory_mb` set aside there, for a server that
+///   has failed (decision 0177, `specs/tla/ServerFailover.tla`): only while the app is still placed on the server
+///   `app` names with the memory `app` says (else the next pass plans it again), that server is not retired and its
+///   agent last called at `cutoff` or before, `to` stands active on the same team and its agent called after
+///   `cutoff`, `to` has room for `memory_mb` beside what is placed on it and the moves booked onto it hold (room for
+///   anything while its agent has not said its memory, as placement takes it), and no move of the app holds room
+///   (booked or staged). It says whether it did, so of control planes failing over at once each app lands once and no
+///   server takes more than it holds. In the same step it ends any move that had switched the app onto the server
+///   that failed, as `MoveEvent::Fail` does, recording `why`: ending a move that way is `fail_over`'s alone, so
+///   `advance` refuses `Fail` as it refuses `Book`. Spreads (decision 0178): `to`'s room counts what is spread on it
+///   as well; a serving spread of the app on `to` becomes its home, ended in the same step, its memory counted as
+///   free; and a spread of the app on `to` that starts or leaves refuses it, as it runs no revision that serves, or
+///   its names are going.
 /// - A server that a move in flight leaves or takes is never retired (`ServerStore::retire`).
 pub trait MoveStore: Send + Sync {
     fn book(&self, booking: Move) -> impl Future<Output = Result<bool, ServerStoreError>> + Send;
@@ -144,6 +147,7 @@ pub trait MoveStore: Send + Sync {
         &self,
         app: &Placement,
         to: &ServerId,
+        memory_mb: u64,
         cutoff: Timestamp,
         now: Timestamp,
         why: &str,

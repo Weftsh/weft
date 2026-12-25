@@ -14,7 +14,7 @@ pub mod led;
 
 use crate::env::EnvTarget;
 use crate::ids::{MoveId, ProjectId, ServerId, TeamId};
-use crate::placement::{Placement, ServerCapacity};
+use crate::placement::{Need, Placement, ServerCapacity};
 use crate::time::Timestamp;
 
 /// How long the leaving router forwards after the app's names point at the target: well past the minute a resolver
@@ -183,7 +183,7 @@ pub struct Move {
     pub environment: EnvTarget,
     pub from: ServerId,
     pub to: ServerId,
-    /// What the app sets aside, held on the target from the booking.
+    /// What the app needs on the target, held there from the booking and set aside for it there from the switch.
     pub memory_mb: u64,
     pub phase: MovePhase,
     pub cause: MoveCause,
@@ -202,6 +202,13 @@ impl Move {
     /// Whether this move is of the app `placement` places.
     pub fn of(&self, placement: &Placement) -> bool {
         self.project == placement.project && self.environment == placement.environment
+    }
+
+    /// Whether it holds on its target what the app needs there, by what it has `set_aside` where it is and whether the
+    /// target's agent takes figures (decision 0257). The autoscaler's never gives an app less than it has.
+    pub fn holds_what_it_needs(&self, set_aside: u64, takes_memory: bool) -> bool {
+        self.memory_mb == Need::of_running(self.environment, set_aside).memory_by(takes_memory)
+            && (self.cause != MoveCause::Autoscaler || self.memory_mb >= set_aside)
     }
 
     /// Whether the move touches `server`, leaving it or arriving.

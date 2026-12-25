@@ -3,6 +3,7 @@
 
 use std::collections::BTreeSet;
 
+use weft_domain::failover::lands;
 use weft_domain::moves::with_bookings;
 use weft_domain::spreads::with_spreads;
 use weft_domain::{
@@ -110,8 +111,9 @@ pub fn pool_of(
 }
 
 /// The memory of the waiting apps that find no room in `room`, each that fits taking its memory where placement would put
-/// it. The apps of failed servers come first, since visitors wait for them, then new apps, the oldest deploy first. An
-/// app counts once, and not at all where it has a server that is not the failed one.
+/// it. The apps of failed servers come first, since visitors wait for them, then new apps, the oldest deploy first. One of
+/// a failed server takes less where that is all there is room for, as the failover gives it (`lands`), and counts with
+/// all it had where there is none. An app counts once, and not at all where it has a server that is not the failed one.
 fn left_over_mb(waiting: Waiting<'_>, placements: &[Placement], mut room: Vec<ServerCapacity>) -> u64 {
     let server_of = |(project, environment): &(ProjectId, EnvTarget)| {
         placements.iter().find(|p| &p.project == project && &p.environment == environment).map(|p| &p.server)
@@ -120,26 +122,27 @@ fn left_over_mb(waiting: Waiting<'_>, placements: &[Placement], mut room: Vec<Se
         let app = (placed.project.clone(), placed.environment);
         // What a failover pass left may have a server by now, where its memory is set aside already.
         let stays = server_of(&app).is_none_or(|server| server == &placed.server);
-        let need = Need::set_aside(app.1, placed.memory_mb);
-        stays.then_some((app, need))
+        stays.then_some((app, placed.memory_mb, true))
     });
     let new = waiting.jobs.iter().map(app_of).filter(|app| server_of(app).is_none());
     let new = new.map(|app| {
-        let need = Need::for_environment(app.1);
-        (app, need)
+        let memory_mb = Need::for_environment(app.1).memory_mb;
+        (app, memory_mb, false)
     });
     let mut counted = BTreeSet::new();
     let mut left_over = 0_u64;
-    for (app, need) in stranded.chain(new) {
-        if !counted.insert(app) {
+    for (app, memory_mb, failed) in stranded.chain(new) {
+        if !counted.insert(app.clone()) {
             continue;
         }
-        let server = place(&need, &room).ok();
-        match server.and_then(|id| room.iter_mut().find(|c| c.id == id)) {
-            Some(server) => {
-                server.memory_reserved_mb = server.memory_reserved_mb.saturating_add(need.memory_mb);
-            }
-            None => left_over = left_over.saturating_add(need.memory_mb),
+        let lands = if failed {
+            lands(app.1, memory_mb, &room).ok()
+        } else {
+            place(&Need::for_environment(app.1), &room).ok().map(|id| (id, memory_mb))
+        };
+        match lands.and_then(|(id, mb)| room.iter_mut().find(|c| c.id == id).map(|c| (c, mb))) {
+            Some((server, mb)) => server.memory_reserved_mb = server.memory_reserved_mb.saturating_add(mb),
+            None => left_over = left_over.saturating_add(memory_mb),
         }
     }
     left_over

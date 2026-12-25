@@ -85,8 +85,22 @@ fn counts_a_failed_servers_app_that_no_server_takes_as_waiting_for_a_server() {
 
 #[test]
 fn counts_a_stranded_app_by_the_memory_it_sets_aside() {
-    let small = record("srv_small", 1024, &["prod", "preview"], 0);
+    let small = record("srv_small", 500, &["prod", "preview"], 0);
     assert_eq!(waiting_mb(&[small], 2048), (2048, 0));
+}
+
+/// The next failover pass starts it there with less (decision 0257), so it waits for no server. The room it takes is what
+/// it gets.
+#[test]
+fn counts_no_stranded_app_a_server_has_room_for_with_the_default() {
+    for takes_memory in [true, false] {
+        let small = ServerRecord { takes_memory, ..record("srv_small", 700, &["prod"], 0) };
+        assert_eq!(waiting_mb(std::slice::from_ref(&small), 2048), (0, 0), "{takes_memory}");
+        let records = [record("srv_dead", 4096, &["prod"], 60_000), small];
+        let stranded = [shop_on("srv_dead", 2048)];
+        let beside_a_new_one = pool_with(&records, &stranded, &new_productions(1), &stranded);
+        assert_eq!(beside_a_new_one.waiting_mb, 512, "188 MB are left for the new app");
+    }
 }
 
 #[test]

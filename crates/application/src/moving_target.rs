@@ -8,6 +8,14 @@ use weft_ports::{ActivityStore, Clock, DomainStore, Ids, MoveStore, ProjectStore
 use crate::moving::{MoveError, Moving};
 use crate::pinned::pinned_productions;
 
+/// The next app a draining server gives up, the server it moves to, and what it needs there.
+#[derive(Debug)]
+pub(crate) struct Next {
+    pub(crate) app: Placement,
+    pub(crate) to: ServerId,
+    pub(crate) memory_mb: u64,
+}
+
 impl<S, P, A, D, I, C> Moving<'_, S, P, A, D, I, C>
 where
     S: ServerStore + MoveStore + SpreadStore + ?Sized,
@@ -19,12 +27,13 @@ where
 {
     /// The next app placed on `from` that is not moving, and the server it would move to; `None` while `from` leaves
     /// or takes another app, or runs none. The autoscaler's drain passes by a server known to have another kind of
-    /// processor than `from`, where the app's build may not run (decision 0094); a person's chooses among them all.
+    /// processor than `from`, where the app's build may not run (decision 0094), and one that would give the app less
+    /// memory than it has (decision 0257); a person's chooses among them all.
     pub(crate) async fn target_for_next(
         &self,
         from: &ServerId,
         cause: MoveCause,
-    ) -> Result<Option<(Placement, ServerId)>, MoveError> {
+    ) -> Result<Option<Next>, MoveError> {
         let moving = self.servers.moving().await?;
         if busy(from, &moving) {
             return Ok(None);
@@ -55,16 +64,26 @@ where
             .into_iter()
             .filter(|c| &c.id != from && !busy(&c.id, &moving) && !spread_on(&c.id))
             .collect();
-        let need = Need::set_aside(next.environment, next.memory_mb);
+        let need = Need::of_running(next.environment, next.memory_mb);
         let kind = |id: &ServerId| records.iter().find(|r| &r.id == id).and_then(|r| r.arch);
         let runs_its_build =
             |id: &ServerId| cause != MoveCause::Autoscaler || !known_to_differ(kind(from), kind(id));
-        let fitting: Vec<_> = room.iter().filter(|c| runs_its_build(&c.id)).cloned().collect();
+        let there = |id: &ServerId| room.iter().find(|c| &c.id == id).map_or(0, |c| need.memory_on(c));
+        let keeps_its_memory = |id: &ServerId| cause != MoveCause::Autoscaler || there(id) >= next.memory_mb;
+        let may = |id: &ServerId| runs_its_build(id) && keeps_its_memory(id);
+        let fitting: Vec<_> = room.iter().filter(|c| may(&c.id)).cloned().collect();
         if let Ok(to) = place(&need, &fitting) {
-            return Ok(Some((next, to)));
+            return Ok(Some(Next { memory_mb: there(&to), app: next, to }));
         }
         let why = match place(&need, &room) {
-            Ok(other) => format!("{other} has room, but another kind of processor than {from}"),
+            Ok(other) if !runs_its_build(&other) => {
+                format!("{other} has room, but another kind of processor than {from}")
+            }
+            Ok(other) => format!(
+                "{other} has room, but only for {} MB and not {} MB: its agent is from before memory settings",
+                there(&other),
+                next.memory_mb
+            ),
             Err(why) => why.to_string(),
         };
         let app = self.app(&next.project, next.environment).await?;

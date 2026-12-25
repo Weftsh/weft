@@ -35,7 +35,8 @@ impl MemoryServers {
         let placements = lock(&self.2);
         let mut moves = lock(&self.3);
         let spreads = lock(&self.7);
-        let placed_there = placements.values().any(|p| booking.of(p) && p.server == booking.from);
+        let placed = placements.values().find(|p| booking.of(p) && p.server == booking.from);
+        let Some(set_aside) = placed.map(|p| p.memory_mb) else { return false };
         let spread_there = booking.environment == EnvTarget::Production
             && spreads.contains_key(&(booking.project.clone(), booking.to.clone()));
         let label = Need::for_environment(booking.environment).label;
@@ -45,13 +46,13 @@ impl MemoryServers {
                 && s.team == booking.team
                 && s.labels.contains(&label)
                 && fits(s, taken, booking.memory_mb)
+                && booking.holds_what_it_needs(set_aside, s.takes_memory)
         });
         let moving: Vec<Move> = moves.values().cloned().collect();
         let app_moving = moving.iter().any(|m| {
             m.phase.in_flight() && m.project == booking.project && m.environment == booking.environment
         });
-        if !placed_there
-            || spread_there
+        if spread_there
             || !target_takes_it
             || app_moving
             || busy(&booking.from, &moving)
@@ -133,6 +134,7 @@ impl MoveStore for MemoryServers {
                 return Ok(false);
             };
             placement.server = moving.to.clone();
+            placement.memory_mb = moving.memory_mb;
             placement.placed_at = now;
         }
         moving.phase = next;
@@ -183,6 +185,7 @@ impl MoveStore for MemoryServers {
         &self,
         app: &Placement,
         to: &ServerId,
+        memory_mb: u64,
         cutoff: Timestamp,
         now: Timestamp,
         why: &str,
@@ -204,16 +207,17 @@ impl MoveStore for MemoryServers {
         let its = own.as_ref().and_then(|own| spreads.get(own)).map_or(0, |s| s.memory_mb);
         let held = taken(to, &placements, &moves, &spreads).saturating_sub(its);
         let moving = moves.values().any(|m| m.phase.holds_room() && m.of(app));
-        let Some(placement) = placements
-            .values_mut()
-            .find(|p| p.project == app.project && p.environment == app.environment && p.server == app.server)
-        else {
+        let Some(placement) = placements.values_mut().find(|p| {
+            let same = p.project == app.project && p.environment == app.environment;
+            same && p.server == app.server && p.memory_mb == app.memory_mb
+        }) else {
             return Ok(false);
         };
-        if target.team != failed.team || moving || !fits(target, held, placement.memory_mb) {
+        if target.team != failed.team || moving || !fits(target, held, memory_mb) {
             return Ok(false);
         }
         placement.server = to.clone();
+        placement.memory_mb = memory_mb;
         placement.placed_at = now;
         if let Some(own) = own {
             spreads.remove(&own);

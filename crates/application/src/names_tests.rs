@@ -281,7 +281,7 @@ fn a_pass_records_that_a_moved_apps_names_point_at_its_new_server() {
         environment: EnvTarget::Production,
         from: ServerId::parse("srv_a").unwrap(),
         to: ServerId::parse("srv_b").unwrap(),
-        memory_mb: 256,
+        memory_mb: 512,
         phase: MovePhase::Booked,
         cause: weft_domain::MoveCause::Drain,
         booked_at: NOW,

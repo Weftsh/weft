@@ -6,12 +6,12 @@ use std::collections::BTreeSet;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::time::Duration;
 
-use cucumber::when;
+use cucumber::{given, when};
 use weft_adapter_fetch::HttpProbe;
-use weft_domain::{CHECK_TIMEOUT, Found, Timestamp};
-use weft_ports::UptimeProbe;
+use weft_domain::{CHECK_TIMEOUT, EnvTarget, Found, Placement, ServerId, TeamId, Timestamp};
+use weft_ports::{Clock, ServerStore, UptimeProbe};
 
-use super::pool::{everyone_calls_in, pool};
+use super::pool::{everyone_calls_in, join, pool};
 use crate::world::Weft;
 
 /// When the scenario's control plane started, by its clock (`ManualClock::at(1_000)`): a pass a minute after it
@@ -64,6 +64,19 @@ impl ScenarioRouters {
         // a load of 67 had one answer later than half of it.
         Self { probe: HttpProbe::trusting(routers, CHECK_TIMEOUT).unwrap(), port, played: BTreeSet::new() }
     }
+}
+
+/// Placed there through the store before its deploy, which then keeps to that server and figure: nobody can set an app's
+/// memory yet.
+#[given(regex = r"^(srv_\d+) with (\d+) MB runs shop's production, with (\d+) MB set aside for it$")]
+async fn runs_shop_with(world: &mut Weft, id: String, has_mb: u64, memory_mb: u64) {
+    join(world, &id, has_mb).await;
+    let state = world.control_plane.as_ref().expect("the control plane is not running");
+    let project = state.projects().get(&TeamId::first(), "shop").await.unwrap().id;
+    let (environment, server) = (EnvTarget::Production, ServerId::parse(&id).unwrap());
+    let shop = Placement { project, environment, server, memory_mb, placed_at: state.clock.now() };
+    assert_eq!(state.servers.place(shop.clone()).await.unwrap(), Some(shop));
+    super::moves::deploy_shop(world, &id).await;
 }
 
 /// Every server of the pool fails at once: its agent's loop stops, and with the agent its apps, and its router stops
