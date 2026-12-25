@@ -23,9 +23,11 @@
 (* first that the address may be routed to the new server too, and goes on *)
 (* saying so of each until a pass has read the address at the holder. It   *)
 (* also says at which server a pass last read the address, and at none     *)
-(* from when a move is about to be asked for. A server is retired and      *)
-(* destroyed only once the record neither names it nor, while another is   *)
-(* to take the address, says so of it.                                     *)
+(* from when a move is about to be asked for. After a yes a plane reads    *)
+(* the address again without the lock, asking for nothing, and writes what *)
+(* it found by compare-and-set. A server is retired and destroyed only     *)
+(* once the record neither names it nor, while another is to take the      *)
+(* address, says so of it.                                                 *)
 (*                                                                         *)
 (* Mode "correct": the write is judged against the servers as they stand   *)
 (* (a server that started draining is never written in), and the provider  *)
@@ -49,14 +51,16 @@
 (* server is retired without a look at the edge. "arriving": with a look   *)
 (* only at where the address is. "yes": the provider's yes to a move is    *)
 (* written as a read. "started": turning on writes the holder as read.     *)
-(* "older": asking for a move leaves the older read.                       *)
+(* "older": asking for a move leaves the older read. "late": what a read   *)
+(* after a yes found is written whatever the record says by then.          *)
 (*                                                                         *)
 (* The rules are decision 0086's of 22 December 2026. The tests of         *)
 (* weft_domain::edge and routing_edge_tests.rs hold the code to be neither *)
 (* "pair" nor "edgefirst", edge_moves_tests.rs none of "dropped", "heard", *)
-(* "accepted", "two", "yes", "started" and "older", and those of           *)
-(* weft_domain::edge_chosen, edge_quiet_tests.rs and edge_told_tests.rs    *)
-(* none of "unasked", "forever", "named" and "untold".                     *)
+(* "accepted", "two", "yes", "started" and "older", nor                    *)
+(* edge_read_again_tests.rs "late", those of weft_domain::edge_chosen,     *)
+(* edge_quiet_tests.rs and edge_told_tests.rs none of "unasked",           *)
+(* "forever", "named" and "untold".                                        *)
 (***************************************************************************)
 EXTENDS EdgeAddressServers
 
@@ -74,7 +78,7 @@ Init ==
                                       ELSE "without"]
     /\ pc = [p \in Planes |-> "idle"]
     /\ seen = [p \in Planes |-> Nobody] /\ want = [p \in Planes |-> Nobody]
-    /\ faults = [p \in Planes |-> {}] /\ target = [p \in Planes |-> None]
+    /\ faults = [p \in Planes |-> {}] /\ target = [p \in Planes |-> None] /\ again = Unasked
     /\ going = {} /\ building = {} /\ wrong = {}
 
 -----------------------------------------------------------------------------
@@ -140,13 +144,13 @@ Read(p) ==
              /\ want' = [want EXCEPT ![p] = c]
              /\ faults' = [faults EXCEPT ![p] = Faults(c[1])]
              /\ UNCHANGED target
-    /\ UNCHANGED <<serverVars, table, budget, recordVars, placeVars, providerVars, going, building, wrong>>
+    /\ UNCHANGED <<serverVars, table, budget, recordVars, placeVars, providerVars, again, going, building, wrong>>
 
 \* Each server a write names must be active as the servers stand; as the plane read them, each was.
 Writable(s) == s = None \/ Mode = "unchecked" \/ phase[s] = "active"
 
 \* The compare-and-set: written only when the record is as the plane read it. A holder that has left the pool meanwhile
-\* is not taken from early.
+\* is not taken from early. A record that changed is not the one that a read after a yes began with (`again`).
 Decide(p) ==
     /\ pc[p] = "read"
     /\ LET c == want[p] IN
@@ -159,6 +163,7 @@ Decide(p) ==
     /\ want' = [want EXCEPT ![p] = Nobody]
     /\ faults' = [faults EXCEPT ![p] = {}]
     /\ target' = [target EXCEPT ![p] = IF Mode = "unlocked" THEN holder' ELSE None]
+    /\ again' = IF Mode = "late" \/ recordVars' = recordVars THEN again ELSE Unasked
     /\ UNCHANGED <<serverVars, table, budget, placeVars, providerVars, going, building>>
 
 Called(p) == IF Mode = "unlocked" THEN target[p] ELSE holder
@@ -176,6 +181,7 @@ Unread == IF Mode = "older" THEN read ELSE None
 CallOver(p) ==
     /\ pc[p] = "call"
     /\ pc' = [pc EXCEPT ![p] = "idle"] /\ target' = [target EXCEPT ![p] = None]
+    /\ again' = IF Mode = "late" \/ placeVars' = placeVars THEN again ELSE Unasked
     /\ UNCHANGED <<serverVars, table, recordVars, provider, seen, want, faults, going, building, wrong>>
 
 \* Under the edge lock: read the holder and where the address is, and ask for a move where the two differ. The provider's
@@ -199,6 +205,27 @@ Unheard(p) ==
     /\ read' = IF Mode = "heard" THEN read ELSE Unread
     /\ CallOver(p)
 
+\* A plane that heard a yes asks again soon after, before the next pass, where the address is, and for no move. It holds
+\* no lock, as the provider may take long to answer: one step reads the record and the address. That no move runs which
+\* would take the address from the holder is taken for granted as above.
+Found == IF provider = holder THEN <<{holder}, holder>> ELSE <<Before(holder), Unread>>
+
+ReadAgain ==
+    /\ holder # None /\ again = Unasked
+    /\ provider = holder => moving = None
+    /\ Found # placeVars   \* Else it writes nothing, now or later.
+    /\ again' = Found
+    /\ UNCHANGED <<serverVars, table, budget, recordVars, placeVars, providerVars, pc, seen, want, faults, target>>
+    /\ UNCHANGED <<going, building, wrong>>
+
+\* The other step writes what it found, by compare-and-set: after any other write of the record there is nothing to write,
+\* as the record is never again what it was (`NoWayBack`).
+KeepAgain ==
+    /\ again # Unasked /\ again' = Unasked
+    /\ routes' = {s \in again[1] : phase[s] # "gone"} /\ read' = again[2]
+    /\ UNCHANGED <<serverVars, table, budget, recordVars, providerVars, pc, seen, want, faults, target>>
+    /\ UNCHANGED <<going, building, wrong>>
+
 \* The provider has moved the address, or gives the move up.
 MoveOver ==
     /\ moving # None /\ moving' = None
@@ -217,7 +244,7 @@ Next ==
         \/ Agent(s) \/ Router(s) \/ Drain(s)
         \/ ReadsRecord(s) \/ ReadsServers(s) \/ DestroyChecks(s) \/ DestroyActs(s)
     \/ \E p \in Planes : Pass(p) \/ Unheard(p)
-    \/ MoveEnds \/ MoveFails
+    \/ ReadAgain \/ KeepAgain \/ MoveEnds \/ MoveFails
 
 \* Only that some server and some plane go on: a plane may stop for good halfway through a pass.
 Fairness ==
@@ -273,6 +300,14 @@ ForgetsOthers == <>[](holder # None => routes = {holder})
 
 \* The record never says that the address was read at its holder while the provider has it elsewhere.
 RestsWhereRead == holder # None /\ read = holder => provider = holder
+
+\* While holder and standby stay, and with them the revision, the record only ever says more servers, but for those gone,
+\* until it says that the address was read at the holder, and then stays: it never matches an older one by chance.
+NoWayBack ==
+    [][holder # None /\ recordVars' = recordVars /\ placeVars' # placeVars =>
+        /\ read # holder
+        /\ \/ read' = holder
+           \/ read' \in {read, None} /\ \A s \in routes : s \in routes' \/ phase'[s] = "gone"]_vars
 
 \* Once things settle, the record says that it was.
 Rests == <>[](holder # None => read = holder)
