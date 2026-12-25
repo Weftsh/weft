@@ -144,6 +144,26 @@ async fn a_held_claim_runs_out_when_nothing_changes() {
     assert!(took >= Duration::from_secs(1), "{took:?}");
 }
 
+/// An agent whose hold ran out claims again with the table it has, unread (`HeldClaim.tla`, `ClaimAgain`): what changed
+/// while it held no claim was announced to nobody, and the next claim's first look finds it.
+#[tokio::test]
+async fn a_member_removed_between_two_claims_is_found_by_the_next_ones_first_look() {
+    let state = state().with_github(weft_adapter_fakes::FakeGitHub::default());
+    state.accounts().add_member(&team("team_default"), "octocat").await.unwrap();
+    let (app, key) = (router(state.clone()), key_for(&state, "team_default"));
+    live_shop(&app, &key).await;
+    let (etag, table) = routes(&app, &key).await;
+    assert!(table["sign_in"]["members"].to_string().contains("octocat"), "{table}");
+    assert_eq!(claim(&app, &key, 1, &etag).await.unwrap().0, json!({}), "its hold ran out");
+    let (status, answer) = call(&app, Method::DELETE, "/v1/members/octocat", None, Some(TOKEN)).await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    let (answer, took) = claim(&app, &key, 20, &etag).await.unwrap();
+    assert_eq!(answer, json!({"changed": true}));
+    assert!(took < Duration::from_secs(5), "{took:?}");
+    let (_, table) = routes(&app, &key).await;
+    assert!(!table["sign_in"]["members"].to_string().contains("octocat"), "{table}");
+}
+
 #[tokio::test]
 async fn keeps_waiting_through_changes_that_give_it_no_work_and_leave_its_table_alone() {
     let state = state();

@@ -23,9 +23,17 @@ fn control_plane(status: u16, body: &'static str) -> String {
 /// A control plane on a port of its own that answers each request what `answer` says of its first line and its body,
 /// one a thread, so an answer may wait for the test.
 pub(crate) fn answering(answer: impl Fn(&str, &str) -> (u16, String) + Send + Sync + 'static) -> String {
+    answering_tagged(answer, |_| None)
+}
+
+/// The same, each answer with what `tag` makes of its body as its `ETag`, if anything.
+pub(crate) fn answering_tagged(
+    answer: impl Fn(&str, &str) -> (u16, String) + Send + Sync + 'static,
+    tag: impl Fn(&str) -> Option<String> + Send + Sync + 'static,
+) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
-    let answer = Arc::new(answer);
+    let answer = Arc::new((answer, tag));
     std::thread::spawn(move || {
         for stream in listener.incoming().filter_map(Result::ok) {
             let answer = Arc::clone(&answer);
@@ -47,9 +55,10 @@ pub(crate) fn answering(answer: impl Fn(&str, &str) -> (u16, String) + Send + Sy
                 }
                 let mut sent = vec![0; length];
                 reader.read_exact(&mut sent).unwrap();
-                let (status, body) = answer(&first, &String::from_utf8_lossy(&sent));
+                let (status, body) = (answer.0)(&first, &String::from_utf8_lossy(&sent));
+                let tag = (answer.1)(&body).map(|tag| format!("etag: {tag}\r\n")).unwrap_or_default();
                 let reply = format!(
-                    "HTTP/1.1 {status} X\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                    "HTTP/1.1 {status} X\r\n{tag}content-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
                     body.len()
                 );
                 let _ = (&stream).write_all(reply.as_bytes());
