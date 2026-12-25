@@ -46,6 +46,14 @@ fn alive(id: &str) -> bool {
     })
 }
 
+/// Starts `sh` on `command` and waits until its environment can be read: for a moment around an `exec`, the first one
+/// too, it is empty and the process counts as nobody's. A `command` whose shell stays (no `exec`, and not `sleep` as its
+/// last word, which some shells `exec` by themselves) is counted from then on.
+fn start_counted(runtime: &ProcessRuntime, spec: &ProcessSpec) {
+    runtime.start(spec).unwrap();
+    eventually(|| runtime.usage(&spec.id).is_some());
+}
+
 weft_testkit::runtime_contract!(runtime());
 
 #[test]
@@ -250,8 +258,8 @@ fn reads_what_a_running_process_and_its_children_have_used() {
 #[test]
 fn tells_only_its_own_processes_from_those_another_runtime_runs_under_the_same_id() {
     let ((busy, busy_dir), (quiet, quiet_dir)) = (runtime(), runtime());
-    busy.start(&spec("p.r.spread", "while :; do :; done", &busy_dir)).unwrap();
-    quiet.start(&spec("p.r.spread", "exec sleep 60", &quiet_dir)).unwrap();
+    start_counted(&busy, &spec("p.r.spread", "while :; do :; done", &busy_dir));
+    start_counted(&quiet, &spec("p.r.spread", "sleep 60; :", &quiet_dir));
     // CPU time only grows while the loop runs, however slowly on a busy machine: a wait with no limit of its own.
     while busy.usage("p.r.spread").expect("its own process is counted").cpu_ms <= 1_000 {
         assert_eq!(exited(&busy, "p.r.spread"), None);
@@ -264,7 +272,8 @@ fn tells_only_its_own_processes_from_those_another_runtime_runs_under_the_same_i
 #[test]
 fn still_counts_what_left_the_process_group() {
     let (runtime, dir) = runtime();
-    let left = "echo $$; i=0; while [ $i -lt 100000 ]; do i=$((i+1)); done; echo done; exec sleep 60";
+    // The shell that did the work stays: during an `exec` its environment cannot be read, and it would not be counted.
+    let left = "echo $$; i=0; while [ $i -lt 100000 ]; do i=$((i+1)); done; echo done; sleep 60; :";
     runtime.start(&spec("p.r.left-group", &format!("setsid sh -c '{left}' & wait"), &dir)).unwrap();
     eventually(|| runtime.read_output("p.r.left-group", 0).0.ends_with("done\n"));
     let output = runtime.read_output("p.r.left-group", 0).0;
@@ -287,6 +296,7 @@ fn takes_over_and_counts_a_process_of_an_agent_that_did_not_name_its_folder() {
     let mut before = Command::new("sleep");
     before.arg("60").env_clear().envs(crate::passed_through()).env(MARK, &web.id).process_group(0);
     let mut before = before.spawn().unwrap();
+    eventually(|| ours(before.id(), &web.id));
     std::fs::write(run.join("p.r.before.pid"), format!("{}\n{}\n", before.id(), fingerprint(&web))).unwrap();
     let next = ProcessRuntime::new(run).unwrap();
     let (found, used) = (next.processes().unwrap(), next.usage("p.r.before"));
@@ -309,8 +319,7 @@ fn counts_what_it_takes_over_however_its_folder_was_given() {
     assert!(relative.is_relative() && relative.is_dir(), "{relative:?}");
 
     let first = ProcessRuntime::new(&link).unwrap();
-    first.start(&spec("p.r.again", "sleep 60", &dir)).unwrap();
-    eventually(|| alive("p.r.again"));
+    start_counted(&first, &spec("p.r.again", "sleep 60; :", &dir));
     first.hand_over();
     drop(first);
     for given in [&relative, &run, &link] {
