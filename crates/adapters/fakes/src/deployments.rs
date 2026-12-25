@@ -291,5 +291,6 @@ mod tests {
 
     weft_testkit::deployment_store_contract!((MemoryDeployments::default(), ()));
     weft_testkit::removed_deployments_contract!((MemoryDeployments::default(), ()));
+    weft_testkit::named_deployments_contract!((MemoryDeployments::default(), ()));
     weft_testkit::keyed_revisions_contract!((MemoryDeployments::default(), ()));
 }

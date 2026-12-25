@@ -12,7 +12,7 @@ use crate::ServerStoreError;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum EdgeWritten {
     /// Written: the record as it now stands.
-    Done(EdgeRecord),
+    Done(Box<EdgeRecord>),
     /// Not written: the record is not as the writer read it (another control plane wrote first), or, for a start,
     /// the team has an edge already.
     Stale,
@@ -25,7 +25,7 @@ pub enum EdgeWritten {
 ///
 /// - `edge` reads a team's; `edges` every team's, by team.
 /// - `start_edge` records `record` at revision 1, only if its team has none and each server it names stands active
-///   as the team's.
+///   as the team's. No pass has read its address yet, whatever `record` says (`EdgeRecord::read_at`).
 /// - `choose_edge` writes a new holder and standby, only if the team's edge is at `revision`, is not ending, and
 ///   each server named stands active as the team's at that moment (the model's `Decide`, judged against the
 ///   servers as they stand): a compare-and-set, moving the revision on. The holder and the standby are two
@@ -37,9 +37,9 @@ pub enum EdgeWritten {
 ///   took names again meanwhile has them (`specs/tla/EdgeGivenBack.tla`). It leaves the revision, and each write that
 ///   moves that on forgets it. `edge_made_in` records, once, the region that `edge`'s address was made in, where the
 ///   record keeps none. `edge_routes` records the servers the provider may route the address to
-///   (`EdgeRecord::routes`), only while the edge stands as `edge` was read: its address, its revision and what it said of
-///   them, so that a write that comes late never replaces a newer one. It leaves the revision, which leaves them. Each says
-///   whether it did.
+///   (`EdgeRecord::routes`), and with them the one a pass read it at (`EdgeRecord::read_at`), or none, only while the edge
+///   stands as `edge` was read: its address, its revision and what it said of both, so that a write that comes late never
+///   replaces a newer one. It leaves the revision, which leaves them. Each says whether it did.
 /// - `lock_edge` takes the team's edge lock, waiting while another holds it, until `unlock_edge` gives it back: a
 ///   provider call for the edge, and the destroy of a server, each read and act under it (the model's `Reconcile`
 ///   and `Destroy`). A lock that is dropped is given back too, soon after; one whose holder is gone is not kept.
@@ -92,6 +92,7 @@ pub trait EdgeStore: Send + Sync {
         &self,
         edge: &EdgeRecord,
         routes: &BTreeSet<ServerId>,
+        read_at: Option<&ServerId>,
     ) -> impl Future<Output = Result<bool, ServerStoreError>> + Send;
 
     fn forget_edge(

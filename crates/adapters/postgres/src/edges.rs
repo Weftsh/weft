@@ -19,7 +19,7 @@ use crate::{PgStores, corrupt, millis, readable, timestamp};
 macro_rules! edge_columns {
     () => {
         "team, cloud, address_id, address, region, holder, standby, revision, since, ending, \
-         names_left, routes"
+         names_left, routes, read_at"
     };
 }
 pub(crate) use edge_columns;
@@ -37,12 +37,27 @@ pub(crate) type EdgeRow = (
     Option<i64>,
     Option<i64>,
     Option<Vec<String>>,
+    Option<String>,
 );
 
 type Tx = sqlx::Transaction<'static, sqlx::Postgres>;
 
 pub(crate) fn edge(
-    (team, cloud, address_id, address, region, holder, standby, revision, since, ending, names_left, routes): EdgeRow,
+    (
+        team,
+        cloud,
+        address_id,
+        address,
+        region,
+        holder,
+        standby,
+        revision,
+        since,
+        ending,
+        names_left,
+        routes,
+        read_at,
+    ): EdgeRow,
 ) -> Result<EdgeRecord, ServerStoreError> {
     let bad = |e: &dyn std::fmt::Display| unavailable(corrupt("edges", e));
     let named = |id: String| ServerId::parse(&id).map_err(|e| bad(&e));
@@ -58,6 +73,7 @@ pub(crate) fn edge(
         // One edge's own servers, not rows: with one left out, visitors would arrive at a server that lost its part.
         // ast-grep-ignore: list-read-fails-whole
         routes: routes.into_iter().flatten().map(named).collect::<Result<_, _>>()?,
+        read_at: server(read_at)?,
         revision: u64::try_from(revision).map_err(|e| bad(&e))?,
         since: timestamp(since),
         ending: ending.map(timestamp),
@@ -172,7 +188,7 @@ impl EdgeStore for PgStores {
         .await
         .map_err(unavailable)?;
         tx.commit().await.map_err(unavailable)?;
-        Ok(EdgeWritten::Done(edge(row)?))
+        Ok(EdgeWritten::Done(edge(row)?.into()))
     }
 
     async fn choose_edge(
@@ -208,7 +224,7 @@ impl EdgeStore for PgStores {
         .await
         .map_err(unavailable)?;
         tx.commit().await.map_err(unavailable)?;
-        Ok(EdgeWritten::Done(edge(row)?))
+        Ok(EdgeWritten::Done(edge(row)?.into()))
     }
 
     async fn end_edge(
@@ -228,7 +244,7 @@ impl EdgeStore for PgStores {
         .fetch_optional(&self.pool)
         .await
         .map_err(unavailable)?;
-        row.map_or(Ok(EdgeWritten::Stale), |row| edge(row).map(EdgeWritten::Done))
+        row.map_or(Ok(EdgeWritten::Stale), |row| edge(row).map(|edge| EdgeWritten::Done(edge.into())))
     }
 
     async fn edge_names_left(&self, edge: &EdgeRecord, when: Timestamp) -> Result<bool, ServerStoreError> {
@@ -263,16 +279,19 @@ impl EdgeStore for PgStores {
         &self,
         edge: &EdgeRecord,
         routes: &BTreeSet<ServerId>,
+        read_at: Option<&ServerId>,
     ) -> Result<bool, ServerStoreError> {
         let written = sqlx::query(
-            "UPDATE edges SET routes = $5 WHERE team = $1 AND address_id = $2 AND revision = $3 AND \
-             routes IS NOT DISTINCT FROM $4",
+            "UPDATE edges SET routes = $5, read_at = $7 WHERE team = $1 AND address_id = $2 AND revision = $3 AND \
+             routes IS NOT DISTINCT FROM $4 AND read_at IS NOT DISTINCT FROM $6",
         )
         .bind(edge.team.as_str())
         .bind(&edge.address_id)
         .bind(revision(edge.revision))
         .bind(kept(&edge.routes))
         .bind(kept(routes))
+        .bind(edge.read_at.as_ref().map(ServerId::as_str))
+        .bind(read_at.map(ServerId::as_str))
         .execute(&self.pool)
         .await
         .map_err(unavailable)?;

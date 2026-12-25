@@ -47,13 +47,18 @@ pub(crate) fn ids_of(ours: &[Project]) -> Vec<ProjectId> {
 pub(crate) struct Figures(BTreeMap<ProjectId, MemoryFigures>);
 
 impl Figures {
-    fn of(ours: &[Project]) -> Self {
+    pub(crate) fn of(ours: &[Project]) -> Self {
         Self(ours.iter().map(|project| (project.id.clone(), project.memory)).collect())
     }
 
-    /// What `app` needs from a server. One of a project that is not among them says nothing of its own.
+    /// What `project` says. One that is not among them says nothing of its own.
+    pub(crate) fn said_by(&self, project: &ProjectId) -> MemoryFigures {
+        self.0.get(project).copied().unwrap_or_default()
+    }
+
+    /// What `app` needs from a server.
     pub(crate) fn need(&self, app: &App) -> Need {
-        Need::by_figures(app.1, &self.0.get(&app.0).copied().unwrap_or_default())
+        Need::by_figures(app.1, &self.said_by(&app.0))
     }
 }
 

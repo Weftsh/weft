@@ -20,6 +20,7 @@ mod clouds;
 mod connections;
 mod deleted_branches;
 mod deployments;
+mod deployments_named;
 mod deployments_removed;
 mod deployments_row;
 mod disk_writes;
@@ -78,6 +79,7 @@ mod tells;
 mod trouble;
 mod uploads;
 mod uptime;
+mod uptime_unchanged;
 mod webhook_outbox;
 mod webhooks;
 
@@ -264,3 +266,6 @@ mod tests_silent_connections;
 #[cfg(test)]
 #[path = "tests_slow_archives.rs"]
 mod tests_slow_archives;
+#[cfg(test)]
+#[path = "tests_uptime.rs"]
+mod tests_uptime;

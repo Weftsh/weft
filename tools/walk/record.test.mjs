@@ -163,10 +163,19 @@ test("a machine without runc, buildah or Postgres hears of each, and of all it l
   refused({ programs: { runc: null, buildah: null, pasta: null }, env: none }, /no runc/, /no buildah/, /no Postgres/, /no pasta/);
 });
 
-/** The real run.sh, asked for `only` of a tree with nothing built in it: it says what it lacks before it starts anything. */
-function asked(only) {
+/**
+ * The real run.sh, asked for `only` of a tree with nothing built in it: it says what it lacks before it starts anything.
+ * With `added`, a copy of it beside the same areas and one more of that name, which no wave has.
+ */
+function asked(only, added) {
   const at = fs.mkdtempSync(path.join(os.tmpdir(), "weft-asked-"));
-  const ran = spawnSync("bash", [path.join(here, "run.sh"), at, path.join(at, "out")], { encoding: "utf8", env: { ...process.env, WALK_VIEW: "1", WALK_ONLY: only } });
+  const walk = added ? path.join(at, "walk") : here;
+  if (added) {
+    fs.cpSync(path.join(here, "areas"), path.join(walk, "areas"), { recursive: true });
+    fs.copyFileSync(path.join(here, "run.sh"), path.join(walk, "run.sh"));
+    fs.writeFileSync(path.join(walk, `areas/${added}.mjs`), "");
+  }
+  const ran = spawnSync("bash", [path.join(walk, "run.sh"), at, path.join(at, "out")], { encoding: "utf8", env: { ...process.env, WALK_VIEW: "1", WALK_ONLY: only } });
   fs.rmSync(at, { recursive: true, force: true });
   return { code: ran.status, said: ran.stdout + ran.stderr };
 }
@@ -181,10 +190,23 @@ test("an area there is none of is refused by its name, not passed over as if it 
   assert.doesNotMatch(asked("shop signin").said, /no area/);
 });
 
+test("an area that is in no wave is refused with where to name it, beside one that is in a wave too", () => {
+  for (const only of ["zz", "shop zz"]) {
+    const { code, said } = asked(only, "zz");
+    assert.equal(code, 2, said);
+    assert.match(said, /^WALK_ONLY: no wave has zz, .*FIRST= in tools\/walk\/run\.sh$/m);
+    assert.doesNotMatch(said, /cargo build/, "before it looks at what is built");
+  }
+  assert.match(asked("shop", "zz").said, /cargo build/, "one that is in a wave goes on");
+});
+
 test("every area is walked in a wave", () => {
   const run = fs.readFileSync(path.join(here, "run.sh"), "utf8");
   const waves = [...run.matchAll(/^(?:FIRST|SECOND|LONG|LAST)="(.*)"$/gm)].flatMap((m) => m[1].split(" "));
-  assert.deepEqual(waves.sort(), fs.readdirSync(path.join(here, "areas")).map((f) => f.replace(/\.mjs$/, "")).sort());
+  const areas = fs.readdirSync(path.join(here, "areas")).map((f) => f.replace(/\.mjs$/, ""));
+  const missing = areas.filter((area) => !waves.includes(area));
+  assert.equal(missing.length, 0, `no wave has ${missing.join(" ")}, so nothing would walk it: add it to FIRST= in tools/walk/run.sh`);
+  assert.deepEqual(waves.sort(), areas.sort());
 });
 
 test("a walk of no step at all is no walk that went well", () => {

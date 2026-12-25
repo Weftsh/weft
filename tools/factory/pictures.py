@@ -11,6 +11,7 @@ A picture is named screen__state__width__side.png, in small letters, digits and 
   width          1280 or 375
   side           before, after, or compare for something else to hold it against
 Where before and after are the same file, the pair is left out and the page says so.
+One publish takes 32 MiB a file and 64 MiB in all: of a very tall screen, picture only the part that changed.
 
 It writes index.html and pictures.json into FOLDER. Its last line is the answer:
   made   the page is there. The line above lists the files to publish, as JSON: `as` is the name on the page, `path` the
@@ -33,6 +34,9 @@ FORM = "screen__state__width__side.png"
 WIDTHS = ("1280", "375")
 SIDES = {"before": "Before", "after": "After", "compare": "To compare with"}
 OURS = ("index.html", "pictures.json")
+# What one publish takes, as the tool `publish_files` says.
+MIB = 1024 * 1024
+MOST_A_FILE, MOST_IN_ALL = 32 * MIB, 64 * MIB
 
 PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Pictures #PR</title>
 <meta name="claude:search" content="Before and after screenshots of one pull request, by screen, state and width. Click a picture to enlarge it and switch between before and after in place. A visual review page.">
@@ -160,6 +164,25 @@ def many(count, what):
     return f"{count} {what}{'' if count == 1 else 's'}"
 
 
+def mib(size):
+    """The size in MiB, rounded up: a byte over a limit does not read as the limit."""
+    return f"{-(-size * 10 // MIB) / 10} MiB"
+
+
+def fits(sizes, page):
+    """Refuses pictures that one publish does not take, by the size of each and of the page's own files."""
+    total = page + sum(sizes.values())
+    if total <= MOST_IN_ALL and max(sizes.values(), default=0) <= MOST_A_FILE:
+        return
+    largest = sorted(sizes, key=sizes.get, reverse=True)[:3]
+    raise Failed(
+        f"the pictures are too large to publish: {mib(total)} with the page, and one publish takes at most"
+        f" {MOST_A_FILE // MIB} MiB a file and {MOST_IN_ALL // MIB} MiB in all. The largest:"
+        f" {', '.join(f'{name} ({mib(sizes[name])})' for name in largest)}. Picture only the part that changed, with"
+        " `clip` in Playwright's `screenshot`, the same part in both the before and the after, and run this again"
+    )
+
+
 def make(folder, number, commit, title):
     """Writes the page, and gives the lines to print."""
     if not re.fullmatch(r"[1-9][0-9]*", number):
@@ -170,11 +193,15 @@ def make(folder, number, commit, title):
     nav, body, kept, same = sections(folder, pictures_in(folder))
     count = f"{len(kept)} pictures." + (" Click one to switch between before and after." if kept else "")
     parts = {"PR": number, "SHA": commit[:7], "COUNT": count, "NAV": nav, "TITLE": html.escape(title), "BODY": body}
-    (folder / "index.html").write_text(fill(parts), encoding="utf-8")
     listed = {"pr": int(number), "commit": commit, "pictures": kept, "same": same}
-    (folder / "pictures.json").write_text(json.dumps(listed, indent=1), encoding="utf-8")
-    files = [folder / name for name in (*OURS, *(one["file"] for one in kept))]
-    size = sum(file.stat().st_size for file in files) // 1024
+    ours = {"index.html": fill(parts).encode(), "pictures.json": json.dumps(listed, indent=1).encode()}
+    sizes = {one["file"]: (folder / one["file"]).stat().st_size for one in kept}
+    page = sum(map(len, ours.values()))
+    fits(sizes, page)
+    for name, inside in ours.items():
+        (folder / name).write_bytes(inside)
+    files = [folder / name for name in (*ours, *sizes)]
+    size = (page + sum(sizes.values())) // 1024
     done = (
         f"made {folder / 'index.html'} with {many(len(kept), 'picture')}; {many(len(same), 'pair')} left out, the same"
         f" before and after. Next: publish the {len(files)} files listed above ({size} KB), each under its `as`"

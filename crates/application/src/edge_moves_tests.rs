@@ -159,7 +159,7 @@ fn an_edge_from_before_this_was_kept_works_as_before_until_a_pass_has_asked_the_
         let (world, servers) = World::on(memory);
         let edge = block_on(world.edge().get()).unwrap().unwrap();
         assert_eq!(edge.routes, [servers[0].clone()].into(), "as it is turned on");
-        assert!(block_on(world.servers.edge_routes(&edge, &BTreeSet::new())).unwrap());
+        assert!(block_on(world.servers.edge_routes(&edge, &BTreeSet::new(), None)).unwrap());
         world.drains(&servers[0]);
         world.choose();
         assert_eq!(world.having(), servers[1..], "nothing says that the address is at {}", servers[0]);
@@ -185,4 +185,110 @@ fn a_move_is_asked_for_only_once_the_record_says_so() {
     assert_eq!(world.routed_to().as_ref(), Some(&servers[2]), "not to the one it read first");
     let edge = block_on(world.edge().get()).unwrap().unwrap();
     assert_eq!(edge.routes, [servers[0].clone(), servers[2].clone()].into());
+}
+
+impl World {
+    fn record(&self) -> EdgeRecord {
+        block_on(self.edge().get()).unwrap().unwrap()
+    }
+
+    /// Where the record says that the address rests, having been read there.
+    fn rests_at(&self) -> Option<ServerId> {
+        self.record().rests_at().cloned()
+    }
+
+    fn stands_active_again(&self, server: &ServerId) {
+        assert!(block_on(self.servers.stand(server, Standing::Draining, Standing::Active, false)).unwrap());
+    }
+}
+
+/// `EdgeAddressToldMC.must-fail-started`: the provider said yes to the first move, and nothing was read.
+#[test]
+fn an_address_rests_nowhere_after_turning_on_until_a_pass_has_read_it_at_the_holder() {
+    let world = World::new(&[8192, 4096]);
+    world.cloud.take_time_to_move();
+    let on = world.enable().unwrap();
+    let holder = world.id(0);
+    assert_eq!((on.routes.clone(), on.rests_at()), ([holder.clone()].into(), None), "it is on its way");
+    world.cloud.end_move(true);
+    assert_eq!((world.routed_to().as_ref(), world.rests_at()), (Some(&holder), None), "nothing has read it");
+    world.pass();
+    assert_eq!(world.rests_at().as_ref(), Some(&holder));
+    assert_eq!(world.record(), EdgeRecord { read_at: Some(holder), ..on }, "and nothing else changed");
+}
+
+#[test]
+fn an_address_whose_first_move_failed_rests_nowhere_until_a_pass_has_read_it_at_the_holder() {
+    let world = World::new(&[8192, 4096]);
+    world.cloud.take_time_to_move();
+    world.enable().unwrap();
+    world.cloud.end_move(false);
+    assert_eq!((world.routed_to(), world.rests_at()), (None, None));
+    world.pass();
+    assert_eq!(
+        (world.routed_to(), world.rests_at()),
+        (None, None),
+        "it was at no server, and asked for again"
+    );
+    world.cloud.end_move(true);
+    assert_eq!(world.rests_at(), None);
+    world.pass();
+    assert_eq!(world.rests_at(), Some(world.id(0)));
+}
+
+/// `EdgeAddressToldMC.must-fail-yes`: a provider's yes is not a read.
+#[test]
+fn an_address_rests_nowhere_from_when_another_holder_is_chosen_until_a_pass_has_read_it_there() {
+    let (world, servers) = World::on(&[8192, 4096]);
+    world.pass();
+    assert_eq!(world.rests_at().as_ref(), Some(&servers[0]));
+    world.cloud.take_time_to_move();
+    world.drains(&servers[0]);
+    world.choose();
+    assert_eq!((world.pair().0.as_ref(), world.rests_at()), (Some(&servers[1]), None));
+    assert_eq!(world.record().read_at.as_ref(), Some(&servers[0]), "a new holder leaves what was read");
+    world.pass();
+    assert_eq!((world.record().read_at, world.rests_at()), (None, None), "the provider said yes");
+    world.cloud.end_move(true);
+    assert_eq!((world.routed_to().as_ref(), world.rests_at()), (Some(&servers[1]), None));
+    world.pass();
+    assert_eq!(world.rests_at().as_ref(), Some(&servers[1]));
+}
+
+/// `EdgeAddressToldMC.must-fail-older`: the first server is named again while the address may be on its way to the second.
+#[test]
+fn an_address_does_not_rest_at_a_holder_named_again_after_a_move_away_was_asked_for() {
+    let (world, servers) = World::on(&[8192, 4096]);
+    let (first, second) = (&servers[0], &servers[1]);
+    world.pass();
+    world.cloud.take_time_to_move();
+    world.drains(first);
+    world.pass();
+    world.stands_active_again(first);
+    world.drains(second);
+    world.choose();
+    assert_eq!((world.pair().0.as_ref(), world.routed_to().as_ref()), (Some(first), Some(first)));
+    assert_eq!((world.record().read_at, world.rests_at()), (None, None), "the move to {second} runs");
+    world.cloud.end_move(true);
+    assert_eq!((world.routed_to().as_ref(), world.rests_at()), (Some(second), None));
+    world.pass();
+    assert_eq!(world.rests_at(), None, "it is asked back");
+    world.cloud.end_move(true);
+    world.pass();
+    assert_eq!(world.rests_at().as_ref(), Some(first));
+}
+
+/// An edge from before Weft kept it, and one whose record stands as the pass finds it.
+#[test]
+fn a_pass_writes_where_it_read_the_address_once() {
+    let (world, servers) = World::on(&[8192, 4096]);
+    let before = world.record();
+    assert_eq!((before.routes.len(), before.read_at.as_ref()), (1, None));
+    world.pass();
+    let read = world.record();
+    assert_eq!(read, EdgeRecord { read_at: Some(servers[0].clone()), ..before });
+    let writes = world.servers.edge_routes_written();
+    world.pass();
+    world.pass();
+    assert_eq!((world.record(), world.servers.edge_routes_written()), (read, writes), "nothing to write");
 }

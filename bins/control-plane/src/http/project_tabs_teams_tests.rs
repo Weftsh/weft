@@ -194,6 +194,7 @@ impl<'a, S: Stores> Tabbed<'a, S> {
             since: NOW,
             ending: None,
             names_left: None,
+            read_at: None,
         };
         self.state.servers.start_edge(&edge).await.unwrap();
     }

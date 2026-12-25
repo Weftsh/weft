@@ -11,6 +11,7 @@ use axum::extract::rejection::JsonRejection;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::response::Response;
+use weft_adapter_postgres::ProjectList;
 use weft_contracts::{
     AddDomain, DomainList, DomainRecord, DomainRemoved, DomainTarget, DomainView, ErrorCode,
 };
@@ -43,10 +44,11 @@ pub(super) fn view((domain, records): (CustomDomain, Vec<DnsRecord>)) -> DomainV
 }
 
 /// What a team's servers said of their apps, and the addresses a project's production is reached at: what its domains are
-/// shown by.
-struct By {
+/// shown by, and the team's list of projects where it was read.
+struct By<'r> {
     reached: BTreeSet<IpAddr>,
     words: Vec<ServerApps>,
+    listed: Option<&'r ProjectList>,
 }
 
 /// `domains`, `project`'s own, as `shown` once what they are shown by is read.
@@ -61,7 +63,7 @@ pub(super) async fn with_records<S: Stores>(
     }
     let (_, reached) = state.domain_records().production(project, state.clock.now()).await?;
     let words = app_states::fresh(state, &project.team).await?;
-    shown(state, project, domains, By { reached, words }, fresh).await
+    shown(state, project, domains, By { reached, words, listed: None }, fresh).await
 }
 
 /// Each domain with the record it needs to reach `project`'s production, as things stand now (decision 0064), and
@@ -72,7 +74,7 @@ async fn shown<S: Stores>(
     state: &AppState<S>,
     project: &Project,
     domains: Vec<CustomDomain>,
-    By { reached, words }: By,
+    By { reached, words, listed }: By<'_>,
     fresh: bool,
 ) -> Result<Vec<DomainView>, Failure> {
     let now = state.clock.now();
@@ -89,7 +91,7 @@ async fn shown<S: Stores>(
         }
         _ => vec![None; domains.len()],
     };
-    let troubles = domains_tls::troubles(state, &project.team, &domains, words).await?;
+    let troubles = domains_tls::troubles(state, project, &domains, words, listed).await?;
     let found = records.given(project, domains, &reached);
     let shown = |(found, status): ((CustomDomain, Vec<DnsRecord>), Option<DomainStatus>)| {
         let trouble = troubles.get(found.0.as_str()).map(String::as_str);
@@ -147,7 +149,8 @@ pub(super) async fn list<S: Stores>(
     let (host, published) = (records.host(project), records.published);
     let addresses: Vec<String> = reached.iter().map(ToString::to_string).collect();
     let own = S::domains_of(&state, &read, &project.id).await.map_err(unavailable)?;
-    let domains = shown(&state, project, own, By { reached, words }, false).await?;
+    let by = By { reached, words, listed: Some(&read) };
+    let domains = shown(&state, project, own, by, false).await?;
     // Nothing to point at: no name Weft publishes, and no address.
     let target = (published || !addresses.is_empty()).then_some(DomainTarget { host, published, addresses });
     Ok(Json(DomainList { domains, target }))
