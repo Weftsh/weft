@@ -275,7 +275,7 @@ fn no_other_workflow_reads_what_was_built_to_be_walked() {
 /// Decision 0270 went on saying "the one artifact" when there were three: whoever adds a job or an artifact goes by it.
 #[test]
 fn the_decision_names_every_job_and_all_that_is_handed_on() {
-    let decision = include_str!("../../docs/decisions/0273-the-walk-of-a-pull-request-is-spread.md");
+    let decision = include_str!("../../docs/decisions/0526-the-walk-of-a-pull-request-is-spread.md");
     let kept = WALK
         .lines()
         .filter_map(|line| line.trim().strip_prefix("name: walk-"))

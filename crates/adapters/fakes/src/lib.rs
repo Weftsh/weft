@@ -38,6 +38,7 @@ mod domain_check;
 mod domains;
 mod edges;
 mod env;
+mod figures;
 mod github;
 mod github_app;
 mod hygiene;

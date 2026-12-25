@@ -18,6 +18,7 @@ pub mod allowance;
 pub mod analytics;
 pub mod api_functions;
 pub mod api_routes;
+pub mod app_figure;
 pub mod app_key;
 pub mod app_ports;
 pub mod app_states;
@@ -201,6 +202,7 @@ pub use api_functions::{
     FUNCTION_HOST, OUTPUT_HOST_BUN_COMMAND, OUTPUT_HOST_COMMAND, platform_file,
 };
 pub use api_routes::{ApiHit, ApiRoutes, merge_query};
+pub use app_figure::{AppMemory, AppSay, Handed, NotHanded, Say, Wants, hand};
 pub use app_key::{
     API_VARIABLE, AppAsks, AppKey, AppRefused, KEY_VARIABLE, PLAIN_VARIABLES, PROJECT_VARIABLE,
     ProductionKey, Rotation,
@@ -343,10 +345,7 @@ pub use referral::{
 };
 pub use related_projects::{MOST_RELATED, Related, RelatedProject, related_projects};
 pub use remote_images::{RemotePattern, RemoteUrl};
-pub use replicas::{
-    Answers, Learnt, MIN_ANSWERED, MOST_REPLICAS, ReplicaDecision, SCALE_IN_AFTER, SLOWER_FLOOR,
-    TARGET_IN_FLIGHT, fewer_would_do, replicas_for,
-};
+pub use replicas::*;
 pub use request_host::RequestHost;
 pub use revision::{BuildEnd, Removed, Revision, StatusChangeRefused, WaitingRemoval, going};
 pub use rollout::{

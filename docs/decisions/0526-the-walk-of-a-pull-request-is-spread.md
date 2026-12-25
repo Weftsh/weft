@@ -1,4 +1,4 @@
-# 0273: The walk of a pull request is spread over runners that share one build
+# 0526: The walk of a pull request is spread over runners that share one build
 
 Date: 2026-12-25. Status: accepted. Adds to 0270.
 
