@@ -1,5 +1,5 @@
 //! `main` on a Mac after a merge (issue 1009): when `mac.yml` runs there, and what its job `mac-report` says of a run that
-//! failed. The step is the workflow's own, run with a `gh` that answers from files, through jq as GitHub's does.
+//! failed, or that passed near a limit (issue 1112). The step is the workflow's own, run with a `gh` that answers from files, through jq as GitHub's does.
 
 use crate::test_programs::program;
 use std::os::unix::fs::PermissionsExt;
@@ -42,6 +42,48 @@ fn job<'a>(jobs: &'a [Job], name: &str) -> &'a Job {
     jobs.iter().find(|job| job.name == name).unwrap()
 }
 
+/// Of a run that passed: how long GitHub says its two steps with a limit took, one after the other.
+fn passed(check: u64, tests: u64) -> String {
+    let at = |seconds: u64| format!("2026-12-25T06:{:02}:{:02}Z", seconds / 60, seconds % 60);
+    let step = |name: &str, from: u64, to: u64| {
+        let (from, to) = (at(from), at(to));
+        format!(
+            r#"{{"name": "{name}", "conclusion": "success", "started_at": "{from}", "completed_at": "{to}"}}"#
+        )
+    };
+    let steps = [
+        // Longer than either limit, and with none of its own.
+        step("Caddy's archive", 0, 1500),
+        step("cargo xtask check", 1500, 1500 + check),
+        step("The tests of xtask", 1500 + check, 1500 + check + tests),
+        r#"{"name": "Post Run actions/cache", "conclusion": "skipped", "started_at": null, "completed_at": null}"#
+            .to_owned(),
+    ];
+    format!(r#"{{"jobs": [{{"name": "mac", "conclusion": "success", "steps": [{}]}}]}}"#, steps.join(", "))
+}
+
+/// What the step `name` of the job on the Mac has under `key`.
+fn of_the_step(name: &str, key: &str) -> String {
+    let jobs = jobs(MAC);
+    let (_, step) = job(&jobs, "mac").body.split_once(&format!("- name: {name}\n")).unwrap();
+    let step = step.split("\n      - ").next().unwrap();
+    let value = step.lines().find_map(|line| line.strip_prefix(&format!("        {key}: ")));
+    value.unwrap_or_else(|| panic!("{name} has no {key} of its own")).to_owned()
+}
+
+/// The limits of the check and of the tests, in minutes, as their steps have them.
+fn limits() -> [u64; 2] {
+    ["cargo xtask check", "The tests of xtask"]
+        .map(|name| of_the_step(name, "timeout-minutes").parse().unwrap())
+}
+
+/// The report checks nothing out, so its step has the limits written down again.
+fn limits_the_report_knows() -> String {
+    let jobs = jobs(MAC);
+    let limits = job(&jobs, "mac-report").body.lines().find_map(|line| line.trim().strip_prefix("LIMITS: '"));
+    limits.and_then(|limits| limits.strip_suffix('\'')).unwrap_or_default().to_owned()
+}
+
 /// Whether the report's step went well, and what it asked GitHub, which answers `run` and `issues`, or nothing at all.
 fn report(name: &str, run: Option<&str>, issues: Option<&str>) -> (bool, String) {
     let jobs = jobs(MAC);
@@ -61,6 +103,7 @@ fn report(name: &str, run: Option<&str>, issues: Option<&str>) -> (bool, String)
         .args(["-eo", "pipefail", "-c", step])
         .current_dir(&dir)
         .env("PATH", format!("{}:{}", dir.display(), std::env::var("PATH").unwrap()))
+        .env("LIMITS", limits_the_report_knows())
         .env("GITHUB_REPOSITORY", "Weftsh/weft")
         .env("GITHUB_SERVER_URL", "https://github.com")
         .env("GITHUB_RUN_ID", "77")
@@ -103,22 +146,63 @@ fn a_push_to_main_ends_no_run_that_is_going() {
     assert_eq!(queue(MAC).replace("mac-", "ci-"), queue(CI));
 }
 
+/// The limits and the report know the steps by name alone: with `run: "true"` in both, the Mac would be green having checked nothing.
+#[test]
+fn the_two_steps_run_the_check_and_the_tests_of_xtask() {
+    assert_eq!(of_the_step("cargo xtask check", "run"), "cargo xtask check");
+    let tests = of_the_step("The tests of xtask", "run");
+    assert!(tests.starts_with("cargo nextest run -p xtask --"), "all of them, by no name: {tests}");
+}
+
 /// A job that its own limit ends is `cancelled`, as is one no Mac took. A step that its limit ends has failed.
 #[test]
 fn tests_that_hang_fail_before_the_job_is_ended() {
     let jobs = jobs(MAC);
     let body = &job(&jobs, "mac").body;
-    let minutes = |text: &str, indent: &str| -> Option<u32> {
-        let key = format!("{indent}timeout-minutes: ");
-        text.lines().find_map(|line| line.strip_prefix(&key)).map(|minutes| minutes.parse().unwrap())
-    };
-    let step = |run: &str| {
-        let step = body.split("\n      - ").find(|step| step.contains(run)).unwrap();
-        minutes(step, "        ").expect("a limit of its own")
-    };
+    let whole = body.lines().find_map(|line| line.strip_prefix("    timeout-minutes: ")).unwrap();
     // The second runs after the first failed too.
-    let both = step("run: cargo xtask check") + step("run: cargo nextest run -p xtask");
-    assert!(both < minutes(body, "    ").unwrap(), "{both} minutes, and the setup before them");
+    let both: u64 = limits().iter().sum();
+    assert!(both < whole.parse().unwrap(), "{both} minutes, and the setup before them");
+}
+
+#[test]
+fn the_report_knows_the_limits_the_steps_have() {
+    let [check, tests] = limits();
+    assert_eq!(
+        limits_the_report_knows(),
+        format!(r#"{{"cargo xtask check": {check}, "The tests of xtask": {tests}}}"#)
+    );
+}
+
+/// 279 of 300 seconds and 787 of 840 (run 51739766939) were said nowhere, and the run before had failed.
+#[test]
+fn a_run_that_passed_near_a_limit_opens_one_issue_and_the_next_one_adds_to_it() {
+    // Four fifths of each, in seconds.
+    let [check, tests] = limits().map(|minutes| minutes * 48);
+    let (ok, first) = report("near", Some(&passed(check + 1, tests)), Some(NO_ISSUE));
+    assert!(ok, "{first}");
+    let took = format!("\n- cargo xtask check: {} of {} seconds\n", check + 1, limits()[0] * 60);
+    for says in [
+        "-X POST repos/Weftsh/weft/issues -f title=The Mac run of main is near its limit -f body=",
+        "labels[]=needs-check",
+        "https://github.com/Weftsh/weft/actions/runs/77",
+        "`1111111111111111111111111111111111111111`",
+        &took,
+    ] {
+        assert!(first.contains(says), "{says}: {first}");
+    }
+    assert!(!first.contains("The tests of xtask:"), "only what is near: {first}");
+    assert!(!first.contains("Caddy") && !first.contains("Post Run"), "only what has a limit: {first}");
+
+    let open = r#"[{"number": 6, "title": "The Mac run of main failed"},
+        {"number": 8, "title": "The Mac run of main is near its limit"}]"#;
+    let (ok, second) = report("near-again", Some(&passed(check + 1, tests + 1)), Some(open));
+    assert!(ok && second.contains("-X POST repos/Weftsh/weft/issues/8/comments"), "{second}");
+    assert!(second.contains(&took) && second.contains("\n- The tests of xtask: "), "{second}");
+    assert!(!second.contains("title="), "never a second issue while the first is open: {second}");
+
+    let (ok, under) = report("under", Some(&passed(check, tests)), Some(NO_ISSUE));
+    assert!(ok && !under.contains("-X "), "{under}");
 }
 
 #[test]
@@ -187,7 +271,9 @@ fn the_report_runs_on_main_alone_and_nothing_waits_for_it() {
     assert_eq!(report.needs, ["mac"]);
     assert_eq!(
         report.if_condition.as_deref(),
-        Some("${{ !cancelled() && github.ref == 'refs/heads/main' && needs.mac.result == 'failure' }}")
+        Some(
+            "${{ !cancelled() && github.ref == 'refs/heads/main' && (needs.mac.result == 'failure' || needs.mac.result == 'success') }}"
+        )
     );
     assert!(report.steps.iter().all(|step| step.uses.is_none()), "it checks nothing out");
     assert!(jobs.iter().all(|job| !job.needs.iter().any(|needed| needed == "mac-report")));
