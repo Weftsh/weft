@@ -62,15 +62,19 @@ fn passed(check: u64, tests: u64) -> String {
     format!(r#"{{"jobs": [{{"name": "mac", "conclusion": "success", "steps": [{}]}}]}}"#, steps.join(", "))
 }
 
+/// What the step `name` of the job on the Mac has under `key`.
+fn of_the_step(name: &str, key: &str) -> String {
+    let jobs = jobs(MAC);
+    let (_, step) = job(&jobs, "mac").body.split_once(&format!("- name: {name}\n")).unwrap();
+    let step = step.split("\n      - ").next().unwrap();
+    let value = step.lines().find_map(|line| line.strip_prefix(&format!("        {key}: ")));
+    value.unwrap_or_else(|| panic!("{name} has no {key} of its own")).to_owned()
+}
+
 /// The limits of the check and of the tests, in minutes, as their steps have them.
 fn limits() -> [u64; 2] {
-    let jobs = jobs(MAC);
-    ["cargo xtask check", "The tests of xtask"].map(|name| {
-        let (_, step) = job(&jobs, "mac").body.split_once(&format!("- name: {name}\n")).unwrap();
-        let step = step.split("\n      - ").next().unwrap();
-        let limit = step.lines().find_map(|line| line.strip_prefix("        timeout-minutes: "));
-        limit.expect("a limit of its own").parse().unwrap()
-    })
+    ["cargo xtask check", "The tests of xtask"]
+        .map(|name| of_the_step(name, "timeout-minutes").parse().unwrap())
 }
 
 /// The report checks nothing out, so its step has the limits written down again.
@@ -140,6 +144,14 @@ fn a_push_to_main_ends_no_run_that_is_going() {
         "  group: mac-${{ github.ref }}\n  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}"
     );
     assert_eq!(queue(MAC).replace("mac-", "ci-"), queue(CI));
+}
+
+/// The limits and the report know the steps by name alone: with `run: "true"` in both, the Mac would be green having checked nothing.
+#[test]
+fn the_two_steps_run_the_check_and_the_tests_of_xtask() {
+    assert_eq!(of_the_step("cargo xtask check", "run"), "cargo xtask check");
+    let tests = of_the_step("The tests of xtask", "run");
+    assert!(tests.starts_with("cargo nextest run -p xtask --"), "all of them, by no name: {tests}");
 }
 
 /// A job that its own limit ends is `cancelled`, as is one no Mac took. A step that its limit ends has failed.
