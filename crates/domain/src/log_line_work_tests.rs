@@ -38,6 +38,8 @@ fn a_long_line_is_cleaned_in_time_that_grows_with_its_length() {
         "bearer/",
         "aaaaaa:",
         "weft_a=",
+        "team_a ",
+        "team_",
         "a@",
         "a%40",
         "1.",
