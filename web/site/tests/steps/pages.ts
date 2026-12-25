@@ -40,7 +40,7 @@ async function look(page: Page, path: string) {
   await page.goto(path);
   const meta = (selector: string) => page.locator(selector).getAttribute("content");
   const footer: Record<string, string | null> = {};
-  for (const name of ["Report abuse", "Changelog", "Roadmap", "Marketplace", "Starter", "FSL licensed"]) {
+  for (const name of ["Report abuse", "Changelog", "Roadmap", "Marketplace", "Starter", "FSL licensed", "Privacy"]) {
     footer[name] = await page.locator("footer").getByRole("link", { name, exact: true }).getAttribute("href");
   }
   const columns: Record<string, string[]> = {};
@@ -48,7 +48,8 @@ async function look(page: Page, path: string) {
     const heading = await list.evaluate(
       (each) => document.getElementById(each.getAttribute("aria-labelledby") ?? "")?.textContent,
     );
-    if (heading) columns[heading] = (await list.getByRole("link").allTextContents()).map((text) => text.trim());
+    // The last list, with no heading over it, is the small print's.
+    columns[heading ?? ""] = (await list.getByRole("link").allTextContents()).map((text) => text.trim());
   }
   state.seen.push({
     path,
@@ -174,7 +175,14 @@ Then("each page's footer links {string} to {string}", ({}, name: string, href: s
 
 Then('each page\'s footer has a navigation called "Footer" with these columns', ({}, table: { raw(): string[][] }) => {
   const wanted = Object.fromEntries(table.raw().map(([heading, links]) => [heading, links?.split(", ")]));
-  for (const { path, value: columns } of gathered("columns")) expect(columns, path).toEqual(wanted);
+  for (const { path, value } of gathered("columns")) {
+    const { "": _small, ...columns } = value;
+    expect(columns, path).toEqual(wanted);
+  }
+});
+
+Then("each page's footer ends its links with {string}", ({}, links: string) => {
+  for (const { path, value: columns } of gathered("columns")) expect(columns[""], path).toEqual(links.split(", "));
 });
 
 // PRD: "a public changelog and roadmap" (decision 0110), files in the repository the footer leads to.
@@ -199,7 +207,8 @@ Then("every link on it to sign-in is a call to action that counts a sign-up", ()
 
 Then("every call to action to deploy says the same words, with the no-card line beside it but in the header", () => {
   for (const { path, value: deploys } of gathered("deploys")) {
-    expect(deploys.length, `${path}: calls to action to deploy`).toBeGreaterThanOrEqual(2);
+    const least = path === PAGES.privacy.path ? 1 : 2;
+    expect(deploys.length, `${path}: calls to action to deploy`).toBeGreaterThanOrEqual(least);
     for (const { text, header, around } of deploys) {
       expect(text, path).toBe(CTA_LABEL);
       if (!header) expect(around, `${path}: no-card line missing beside a call to action`).toContain(NO_CARD);
