@@ -5,6 +5,10 @@ use crate::custom_domain::is_hostname;
 
 #[path = "log_line_encoded_tests.rs"]
 mod encoded;
+// Linux alone says what processor time a thread has had.
+#[cfg(target_os = "linux")]
+#[path = "log_line_work_tests.rs"]
+mod work;
 
 /// Hexadecimal as long as a session's or a signature's, made up.
 const HEX: &str = "00112233445566778899aabbccddeeff";
@@ -251,62 +255,6 @@ fn a_text_with_a_quote_on_each_of_its_lines_is_cleaned_in_one_go() {
     // Looked for from each quote on, the mark that ends it would take minutes here.
     let lines = " 'a\n".repeat(200_000);
     assert_eq!(message(&lines).chars().count(), MOST_CHARS);
-}
-
-/// The processor time this thread has had, in hundredths of a second. Unlike a clock it stands still while others run.
-#[cfg(target_os = "linux")]
-fn worked() -> u64 {
-    let stat = std::fs::read_to_string("/proc/thread-self/stat").expect("Linux says what a thread has had");
-    // The thread's name comes first, in brackets, and may hold a space. `utime` and `stime` are the 12th and 13th after it.
-    let (_, after) = stat.rsplit_once(") ").expect("a name in brackets");
-    after.split(' ').skip(11).take(2).map(|ticks| ticks.parse::<u64>().expect("a number")).sum()
-}
-
-#[cfg(target_os = "linux")]
-#[test]
-fn a_long_line_is_cleaned_in_time_that_grows_with_its_length() {
-    // Each mark a rule looks for and each word it reads, over and over. A rule that reads on to the end of the line, or to
-    // the next space, before it knows that it has to does many times the work over some of them.
-    let pieces = [
-        "\"a\" ",
-        "a=a&",
-        "'",
-        "`",
-        "\"",
-        "\\\"",
-        "bearer ",
-        "bearer/",
-        "aaaaaa:",
-        "weft_a=",
-        "a@",
-        "a%40",
-        "1.",
-        "a:",
-        "://",
-        "%22",
-        "%22a%22 ",
-        "a%27 ",
-        "%20",
-        "bearer%20",
-        "%3D",
-        "weft_a%3D",
-        "aaaaaa%3A",
-        "00112233445566778899aabbccddeeff'",
-    ];
-    // The same text as one line and as eight. Side by side, so that a rule that is slow on many of them fails soon.
-    let work = |piece: &str, lines: usize| {
-        let line = piece.repeat(64_000 / lines / piece.len());
-        let before = worked();
-        (0..lines).for_each(|_| drop(message(&line)));
-        worked() - before
-    };
-    let slow: Vec<_> = std::thread::scope(|scope| {
-        let each = pieces.map(|piece| scope.spawn(move || (piece, work(piece, 8), work(piece, 1))));
-        let worked = each.into_iter().map(|cleaned| cleaned.join().expect("cleaned"));
-        // As much work when it grows with the length, and eight times as much when with its square.
-        worked.filter(|(_, eight, one)| *one > 3 * eight).collect()
-    });
-    assert!(slow.is_empty(), "the work for eight lines, and for one as long as all of them: {slow:?}");
 }
 
 /// Text made of what the rules look at, so that they meet: any text rarely has two of them side by side.
