@@ -35,6 +35,10 @@ await step("every page answers, and what programs read is there", async () => {
   const referral = await ask(`${AT}/r/abc123`);
   equal([referral.status, referral.headers.location], [302, "/?ref=abc123"], "a referral link");
 });
+await step("the privacy page says what PostHog is told of a team, and what was sent before", async () => {
+  const said = (await ask(`${AT}/privacy`, { short })).text;
+  for (const line of ["under an ID that does not say who the team is", "They name your team by that same ID", "What we sent up to 25 December 2026"]) includes(said, line);
+});
 await step("every page looks right at 1280 and 375: no console error, no failed request, nothing scrolling sideways", async () => {
   const looks = [[1280, 900], [375, 800]].map(async ([width, height]) =>
     lookAtEach(await person({ width, height }), PAGES.map((at) => [at, `${AT}${at}`]), {
