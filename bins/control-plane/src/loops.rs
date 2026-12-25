@@ -49,6 +49,7 @@ impl Loops {
         loops.start("edge", crate::edge::run(state.clone(), probe.direct()));
         loops.start("background jobs' upkeep", crate::job_upkeep::run(state.clone()));
         loops.start("uploads' sweep", crate::upload_sweep::run(state.clone()));
+        loops.start("gone previews' builds", crate::gone_builds::run(state.clone()));
         loops.start("deleted projects' sweep", crate::left_behind::run(state.clone()));
         loops.start_finishing("SSH keys given up", |stopping| {
             crate::ssh_keys_given_up::run(state.clone(), stopping)

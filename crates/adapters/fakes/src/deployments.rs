@@ -16,11 +16,13 @@ pub(crate) struct Data {
     happens: Option<fn(&MemoryDeployments)>,
     /// Per project, oldest first.
     pub(crate) revisions: BTreeMap<ProjectId, Vec<Revision>>,
-    aliases: BTreeMap<ProjectId, ProductionAlias>,
+    pub(crate) aliases: BTreeMap<ProjectId, ProductionAlias>,
     /// The key each revision's app was given (`crate::keyed`).
     pub(crate) keys: BTreeMap<RevisionId, weft_ports::KeyId>,
     /// The removal that waits for each deleted branch: the newest deployment it takes, and when (`crate::deleted_branches`).
     pub(crate) waiting: BTreeMap<(ProjectId, String), WaitingRemoval>,
+    /// The first pass over the bucket for each deployment that is gone, and whether the last was (`crate::bucket_passes`).
+    pub(crate) passes: BTreeMap<RevisionId, (Timestamp, bool)>,
 }
 
 impl Data {
