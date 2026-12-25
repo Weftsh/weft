@@ -39,7 +39,8 @@ operation get an event without anyone remembering, and what does a self-hosted c
   named after their login (`team_gh_<login>`), so events go under an id that says nothing of who the team is, and that
   nobody outside can work out (added 2026-12-24, issue 964): `anon_` and the first 24 hexadecimal characters of SHA-256
   over a key and the team's id (`bins/control-plane/src/analytics_id.rs`). A property that names a team holds that id too,
-  and one that names a project the project's id.
+  and one that names a project the project's id. No property holds an error's own words, which may name the address
+  asked: `production_down` says the status that came, or `no_answer`, and the team's activity log says why.
   - The key is made once, by the migration, and kept in the database (`analytics_key`, one row), so every control plane on
     it makes the same ids and `WEFT_SECRET_KEY` may change (decision 0176) without changing one. A plain hash would not do:
     logins are public, so anybody could try them all. A random id kept for each team would need a table of teams, which

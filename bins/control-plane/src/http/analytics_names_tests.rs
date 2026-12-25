@@ -20,12 +20,24 @@ use super::router;
 use super::tests::{State, call};
 use crate::uptime::check_every_production;
 
-/// Answers every check with the one status it holds.
+/// Answers every check with the one status it holds; holding `NO_ANSWER`, it fails as a check does that meets another
+/// name's certificate, whose words name the address asked.
 struct Answering(AtomicU16);
 
+const NO_ANSWER: u16 = 0;
+
 impl UptimeProbe for Answering {
-    async fn check(&self, _: &str) -> Found {
-        Found::Answered { status: self.0.load(Ordering::Relaxed), took_ms: 7 }
+    async fn check(&self, url: &str) -> Found {
+        match self.0.load(Ordering::Relaxed) {
+            NO_ANSWER => Found::Failed {
+                why: format!(
+                    "could not connect: invalid peer certificate: certificate not valid for name \"{url}\"; \
+                     certificate is only valid for DnsName(\"other.example\")"
+                ),
+                took_ms: 7,
+            },
+            status => Found::Answered { status, took_ms: 7 },
+        }
     }
 }
 
@@ -55,7 +67,7 @@ async fn pays(state: &State, team: &TeamId) {
     told(state, &router(state.clone()), &event.to_string()).await;
 }
 
-/// Her production goes live, down for three minutes, and up again: its project's id.
+/// Her production goes live, down for three minutes, up again, and down once more with no answer: its project's id.
 async fn goes_down_and_up(state: &State, clock: &ManualClock, team: &TeamId, token: &str) -> String {
     let app = router(state.clone());
     let site = json!({"name": "alice-site", "repo": "alice/site"});
@@ -68,7 +80,7 @@ async fn goes_down_and_up(state: &State, clock: &ManualClock, team: &TeamId, tok
     let revision = RevisionId::parse(started["id"].as_str().unwrap()).unwrap();
     state.deployments().finish(&project, &revision, BuildEnd::Ready, Vec::new(), None, None).await.unwrap();
     let probe = Arc::new(Answering(AtomicU16::new(200)));
-    for status in [200, 502, 502, 502, 200] {
+    for status in [200, 502, 502, 502, 200, NO_ANSWER, NO_ANSWER] {
         probe.0.store(status, Ordering::Relaxed);
         check_every_production(state, &probe).await;
         clock.advance(Duration::from_secs(60));
@@ -139,6 +151,9 @@ async fn nothing_it_is_told_of_a_persons_own_team_holds_their_login() {
     assert_eq!(property("referral_link_copied", "by"), (alices.clone(), Some("member".to_owned())));
     assert_eq!(property("production_down", "project"), (alices.clone(), Some(project.clone())));
     assert_eq!(property("production_up", "project"), (alices, Some(project)));
+    let downs = events.iter().filter(|sent| sent.event == "production_down");
+    let reasons: Vec<_> = downs.map(|down| down.properties["reason"].as_str()).collect();
+    assert_eq!(reasons, ["502", "no_answer"]);
     let telling: Vec<_> = events.iter().filter(|event| format!("{event:?}").contains("alice")).collect();
     assert!(telling.is_empty(), "{telling:#?}");
 }
