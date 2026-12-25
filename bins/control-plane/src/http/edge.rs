@@ -110,3 +110,7 @@ mod tests;
 #[cfg(test)]
 #[path = "edge_loop_tests.rs"]
 pub(super) mod loop_tests;
+
+#[cfg(test)]
+#[path = "edge_again_tests.rs"]
+mod again_tests;

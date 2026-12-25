@@ -111,7 +111,8 @@ apex needs an A record that follows it (decision 0064). How does a team get one 
     they have moved the address, and the move may fail. Each server it was asked for stays, until a pass has read the
     address at the holder or the server's machine is destroyed. An edge from before the record said this says nothing of
     it until the next pass has asked the provider.
-    `RoutingTable.edge_at` says where that read found it: decision 0210, its last section, has what a router does by it.
+    `RoutingTable.edge_at` says where that read found it: decision 0210, its last section, has what a router does by it,
+    and how soon after a move the address is read again.
   - *Quiet is not failed.* A holder whose agent has not called for a minute has its router asked, as failover asks it
     (decision 0177). While that answers, it keeps the address, as an app stays on such a server: its visitors are
     served, and a move would break their connections to mend nothing. Its table grows old meanwhile, so once its agent

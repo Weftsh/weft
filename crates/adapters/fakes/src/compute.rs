@@ -22,11 +22,13 @@ struct Kept {
     user_data: String,
 }
 
-/// The floating addresses, by id, each with the region it was made in, and how many were ever made.
+/// The floating addresses, by id, each with the region it was made in, how many were ever made, and how often each was
+/// asked for and asked to be moved.
 #[derive(Debug, Default)]
 struct Addresses {
     kept: BTreeMap<String, (FloatingAddress, String)>,
     made: u8,
+    asked: BTreeMap<String, (u32, u32)>,
 }
 
 #[derive(Debug)]
@@ -99,6 +101,11 @@ impl FakeCloud {
     /// The floating addresses in the account, by id.
     pub fn addresses(&self) -> Vec<FloatingAddress> {
         lock(&self.addresses).kept.values().map(|(address, _)| address.clone()).collect()
+    }
+
+    /// How often it was asked where the address `id` is, and how often to move it.
+    pub fn asked_of_address(&self, id: &str) -> (u32, u32) {
+        lock(&self.addresses).asked.get(id).copied().unwrap_or_default()
     }
 
     /// The next server is made, but the answer saying so is lost, as when the call times out after the provider
@@ -255,16 +262,15 @@ impl ComputeProvider for FakeCloud {
 
     async fn address(&self, token: &str, id: &str) -> Result<FloatingAddress, ProviderError> {
         self.check(token)?;
-        if self.hangs_on(id) {
-            return std::future::pending().await;
-        }
-        let addresses = lock(&self.addresses);
-        let kept = addresses.kept.get(id).ok_or_else(|| ProviderError::NotFound(id.to_owned()))?;
-        Ok(kept.0.clone())
+        lock(&self.addresses).asked.entry(id.to_owned()).or_default().0 += 1;
+        let found = lock(&self.addresses).kept.get(id).map(|(address, _)| address.clone());
+        self.answers_for(id).await;
+        found.ok_or_else(|| ProviderError::NotFound(id.to_owned()))
     }
 
     async fn route_address(&self, token: &str, id: &str, machine: &str) -> Result<(), ProviderError> {
         self.check(token)?;
+        lock(&self.addresses).asked.entry(id.to_owned()).or_default().1 += 1;
         self.routes()?;
         let made = lock(&self.machines);
         let server =
