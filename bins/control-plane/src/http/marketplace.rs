@@ -8,7 +8,8 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post, put};
 use axum::{Extension, Json, Router};
 use serde::Serialize;
-use weft_application::marketplace::{CatalogItem, Rewired, ShownService};
+use weft_adapter_postgres::MarketplaceList;
+use weft_application::marketplace::{CatalogItem, MarketplaceError, Rewired, ShownService};
 use weft_contracts::{
     DeleteMarketplaceService, LinkMarketplaceService, MarketplaceBackupConfigBody, MarketplaceBackupView,
     MarketplaceCatalogItem, MarketplaceLetGo, MarketplaceRewired, MarketplaceServiceDeleted,
@@ -16,6 +17,7 @@ use weft_contracts::{
 };
 use weft_domain::TeamId;
 use weft_domain::marketplace::{BackupRecord, BackupState};
+use weft_ports::Clock;
 
 use super::Team;
 use super::env::{Again, redeploy};
@@ -93,7 +95,13 @@ async fn list<S: Stores>(
     State(state): State<AppState<S>>,
     Team(team): Team,
 ) -> Result<Json<Vec<MarketplaceServiceView>>, Failure> {
-    Ok(Json(state.marketplace().list(&team).await?.iter().map(view).collect()))
+    let read = S::marketplace_list(&state, &team, state.clock.now()).await;
+    let MarketplaceList { services, projects, backed } = read.map_err(MarketplaceError::Unavailable)?;
+    let shown = services.into_iter().map(|service| {
+        let has_backup_config = backed.contains(&service.id);
+        view(&ShownService::of(service, &projects, has_backup_config))
+    });
+    Ok(Json(shown.collect()))
 }
 
 async fn show<S: Stores>(

@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use super::{PAGE, REFERRAL, problems, value};
+use super::{PAGE, REFERRAL, SOURCE, problems, value};
 use crate::scan::{Strings, at_the_edges};
 
 const PAGE_ROWS: &str = r#"
@@ -11,6 +11,7 @@ const PAGE_ROWS: &str = r#"
     { name: "Outage history", period: "30 days" },
     { name: "PostHog data", period: "12 months" },
   "If you follow somebody's referral link, a cookie remembers their code for 90 days.",
+  "We remember where you first came from for 90 days.",
 "#;
 const COOKIE: &str = "document.cookie = `${name}=${value};path=/;max-age=${60 * 60 * 24 * 90};samesite=lax`;";
 
@@ -23,6 +24,7 @@ fn read(changed: (&str, Option<&str>)) -> impl Fn(&str) -> Option<String> {
         let text = match file {
             PAGE => PAGE_ROWS,
             REFERRAL => COOKIE,
+            SOURCE => "const KEPT_DAYS: number = 90;",
             "crates/domain/src/session.rs" => {
                 "pub const SESSION_LENGTH: Duration = Duration::from_secs(12 * 60 * 60);"
             }
@@ -89,6 +91,7 @@ fn refuses_a_constant_that_changed_while_the_page_did_not() {
             "90 days",
         ),
         (REFERRAL, "`max-age=${60 * 60 * 24 * 30};samesite=lax`", "weft_ref", "30 days"),
+        (SOURCE, "const KEPT_DAYS: number = 365;", "KEPT_DAYS", "365 days"),
     ] {
         let found = with(file, text);
         assert_eq!(found.len(), 1, "{name}: {found:?}");
@@ -100,7 +103,9 @@ fn refuses_a_constant_that_changed_while_the_page_did_not() {
 fn refuses_a_page_that_changed_while_the_code_did_not() {
     let found = with(PAGE, &PAGE_ROWS.replace("12 hours", "12 days"));
     assert_eq!(found.len(), 1, "{found:?}");
-    let found = with(PAGE, &PAGE_ROWS.replace("for 90 days", "for 9 days"));
+    let found = with(PAGE, &PAGE_ROWS.replace("code for 90 days", "code for 9 days"));
+    assert_eq!(found.len(), 1, "{found:?}");
+    let found = with(PAGE, &PAGE_ROWS.replace("from for 90 days", "from for 9 days"));
     assert_eq!(found.len(), 1, "{found:?}");
     // A row that is only a comment is one nobody reads.
     let found = with(PAGE, &PAGE_ROWS.replace("    { name: \"App", "    // { name: \"App"));
@@ -116,13 +121,18 @@ fn refuses_what_it_cannot_read() {
         ("crates/domain/src/session.rs", "pub const SESSION_LENGTHS: Duration = Duration::from_secs(43200);"),
         ("crates/ports/src/metrics.rs", "pub const KEPT_METRIC_MINUTES: u64 = 0;"),
         (REFERRAL, "`${name};path=/`"),
+        (SOURCE, "const KEPT_DAYS: number = lasting();"),
         (REFERRAL, "`max-age=${60 * 60 * 24 * 90};` + `max-age=${60};`"),
     ] {
         assert_eq!(with(file, text).len(), 1, "{text}");
     }
-    for (file, facts) in
-        [("crates/ports/src/logs.rs", 2), ("crates/ports/src/metrics.rs", 1), (REFERRAL, 1), (PAGE, 1)]
-    {
+    for (file, facts) in [
+        ("crates/ports/src/logs.rs", 2),
+        ("crates/ports/src/metrics.rs", 1),
+        (REFERRAL, 1),
+        (SOURCE, 1),
+        (PAGE, 1),
+    ] {
         assert_eq!(problems(read((file, None))).len(), facts, "{file}");
     }
 }

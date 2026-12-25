@@ -43,7 +43,7 @@ function NetworkList({ read, team }: { read: Read<readonly Network[]>; team: rea
 
 function Networks() {
   const networks = useOperation("networks.list", {});
-  const projects = useOperation("projects.list", {});
+  const projects = useOperation("projects.list", {}, undefined, { drawn: false });
   const team = (projects.data ?? []).map((project) => project.name);
   return (
     <div className="grid gap-6">

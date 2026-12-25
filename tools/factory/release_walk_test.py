@@ -144,6 +144,8 @@ class Publish(Walks):
             self.assertIn("nobody has walked what this commit ships: changed since the last walk (none): app.rs", said)
             self.assertIn("the suite: missing", said)
             self.assertIn("`suites 0.1.16 --apply`", said)
+            # On the release's branch itself a recording is what the workflow refuses.
+            self.assertIn("merge the recordings of a walk by hand into main and then main into the release's branch", said)
             self.assertIn('--unwalked "<reason>"', said)
 
     def test_walked_by_nobody_goes_out_with_a_reason(self):

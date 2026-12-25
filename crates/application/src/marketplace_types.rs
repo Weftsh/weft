@@ -2,8 +2,8 @@
 
 use std::fmt;
 
-use weft_domain::ProjectSlug;
-use weft_domain::marketplace::{BackupCapability, MarketplaceService, ServiceTemplate};
+use weft_domain::marketplace::{BackupCapability, ListedService, ServiceTemplate};
+use weft_domain::{Project, ProjectSlug};
 
 /// BYO-S3 backup credentials and options for [`super::marketplace::Marketplace::configure_backup`].
 /// Debug omits `access_key` and `secret` so a log or failed assertion never prints them.
@@ -63,7 +63,21 @@ impl From<&ServiceTemplate> for CatalogItem {
 /// A service as shown, with linked project names.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ShownService {
-    pub service: MarketplaceService,
+    pub service: ListedService,
     pub projects: Vec<ProjectSlug>,
     pub has_backup_config: bool,
+}
+
+impl ShownService {
+    /// `service` with the names of those of its team's `projects` it is linked to.
+    pub fn of(service: ListedService, projects: &[Project], has_backup_config: bool) -> Self {
+        let mut names: Vec<ProjectSlug> = service
+            .links
+            .iter()
+            .filter_map(|link| projects.iter().find(|p| p.id == link.project).map(|p| p.name.clone()))
+            .collect();
+        names.sort();
+        names.dedup();
+        Self { service, projects: names, has_backup_config }
+    }
 }

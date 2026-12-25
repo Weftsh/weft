@@ -25,12 +25,6 @@ export function projectHref(name: string, tab?: Tab): string {
   return `/project/?${query.toString()}`;
 }
 
-/** A project's metrics, looking back over `hours` (the last hour, when left out). */
-export function metricsHref(name: string, hours?: number): string {
-  const href = projectHref(name, "metrics");
-  return hours === undefined || hours === 1 ? href : `${href}&hours=${hours}`;
-}
-
 /** The team's servers. */
 export const SERVERS_HREF = "/servers/";
 

@@ -10,7 +10,7 @@ import unittest
 from unittest import mock
 
 sys.dont_write_bytecode = True
-from release_test import RUN, Due, Hub, release
+from release_test import RUN, SECTION, Due, Hub, release
 from claim_test import REPO
 
 BOTH = ("TEST VERDICT", "VERDICT")
@@ -70,9 +70,10 @@ class Contents(Due):
         return self.commit(message)
 
     def section(self):
-        """The release's branch, and its one commit."""
+        """The release's branch, and its one commit: the section names the one note there is, and the release before has its."""
         self.git("checkout", "-q", "-B", "release/v0.1.16", "main")
-        return self.commit("Give 0.1.16 its section", "# Changelog\n\n## Unreleased\n\n## 0.1.16 (2026-12-24)\n\n- This.\n")
+        ours = "## 0.1.16 (2026-12-24)\n\n- An app wakes sooner (#10).\n\n## 0.1.15 ("
+        return self.commit("Give 0.1.16 its section", SECTION.replace("## 0.1.15 (", ours))
 
     def clone(self, *how):
         shutil.rmtree(self.here, ignore_errors=True)

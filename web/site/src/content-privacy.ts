@@ -25,7 +25,7 @@ export type Piece =
 
 export const PRIVACY = {
   headline: "Privacy",
-  updated: "24 December 2026",
+  updated: "25 December 2026",
   lead: [
     "Weft is run by AdminRemix LLC. Questions, or a request about your data: support@weft.sh.",
     "This page covers weft.sh and the hosted Weft at app.weft.sh. If you run Weft yourself, it sends us nothing.",
@@ -45,7 +45,10 @@ export const PRIVACY = {
       title: "When you visit weft.sh",
       pieces: [
         {
-          text: "PostHog records the pages you open, the buttons you press, errors, the site or campaign you came from, your browser and device, and your IP address with the rough location it gives. It keeps an ID in your browser so it can tell visits apart.",
+          text: "PostHog records the pages you open, the buttons you press, errors, the site or campaign you came from, your browser and device, and your IP address with the rough location it gives. Except for visitors from the EU, the EEA, the UK and Switzerland, it keeps an ID in your browser so it can tell visits apart.",
+        },
+        {
+          text: "If you sign in, we join your earlier visits to weft.sh with your team, so we know which posts and pages bring people to Weft. We remember where you first came from for 90 days. We do not do this for visitors from the EU, the EEA, the UK or Switzerland.",
         },
         {
           text: "What you type into our free tools is never sent to PostHog. If you follow somebody's referral link, a cookie remembers their code for 90 days.",
@@ -77,7 +80,7 @@ export const PRIVACY = {
           ],
         },
         {
-          text: "We also send PostHog the actions a team takes in Weft, under a team ID. That ID can include a GitHub username. Feedback you send from the dashboard goes to PostHog too.",
+          text: "We also send PostHog the actions a team takes in Weft, under a team ID. Feedback you send from the dashboard goes to PostHog too.",
         },
         {
           text: "We also send PostHog the log lines of our own service, to find faults. They can name your team and project. We clean keys, addresses and quoted text out of them first.",

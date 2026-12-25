@@ -1,5 +1,6 @@
 //! A relay between a control plane and its Postgres that reads Postgres's own message framing and counts each time the
-//! control plane sends something and waits for the answer. It passes every byte on as it came, and adds no delay.
+//! control plane sends something and waits for the answer. It passes every byte on as it came, and at once, but for the
+//! pings of `Relay::late`.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -18,9 +19,12 @@ const STARTUP: i32 = 3 << 16;
 /// the pool opens some by itself, and hands none out before.
 const OPENING: &str = "SELECT set_config('lock_timeout', $1, false)";
 
-/// How often a connection is asked as it is given back: by the adapter, which waits only so long for the answer, and
-/// by sqlx itself, which has no limit (decision 0244).
+/// How often a connection is asked as it is given back after a transaction, or by the pool that opened it: by the
+/// adapter, which waits only so long for the answer, and by sqlx itself, which has no limit (decision 0244).
 pub(super) const GIVEN_BACK_WITH: u8 = 2;
+
+/// The same after a statement by itself: by sqlx alone, and the adapter limits how long that takes.
+pub(super) const AFTER_A_STATEMENT: u8 = 1;
 
 /// What the control plane sent and waited for.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -37,7 +41,8 @@ pub(super) enum Trip {
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub(super) struct Counted {
     pub(super) trips: Vec<Trip>,
-    /// A connection asked whether it is still there: a `Sync` with nothing before it.
+    /// A connection that a call has had asked whether it is still there: a `Sync` with nothing before it. The pool may
+    /// open one beside a call that then needs it no more, whose pings are no call's.
     pub(super) pings: usize,
 }
 
@@ -64,12 +69,16 @@ struct Connection {
     opening: u8,
     /// The pings it is given back with that are still to come, none while no caller has it.
     owed: u8,
+    /// Whether a call has run anything on it.
+    used: bool,
+    /// Whether its caller has a transaction.
+    begun: bool,
     lent: watch::Sender<Lent>,
 }
 
 impl Connection {
     fn new(lent: watch::Sender<Lent>) -> Self {
-        Self { statements: HashMap::new(), said: None, opening: 2, owed: 0, lent }
+        Self { statements: HashMap::new(), said: None, opening: 2, owed: 0, used: false, begun: false, lent }
     }
 
     fn trip(&mut self, trip: Trip, counted: &mut Counted) {
@@ -79,20 +88,24 @@ impl Connection {
             }
             return;
         }
+        self.used = true;
+        self.begun |= matches!(&trip, Trip::Ran(words) if words == "BEGIN");
         counted.trips.push(trip);
-        if std::mem::replace(&mut self.owed, GIVEN_BACK_WITH) == 0 {
+        let owed = if self.begun { GIVEN_BACK_WITH } else { AFTER_A_STATEMENT };
+        if std::mem::replace(&mut self.owed, owed) == 0 {
             self.lent.send_modify(|lent| lent.out += 1);
         }
     }
 
     fn ping(&mut self, counted: &mut Counted) {
-        counted.pings += 1;
+        counted.pings += usize::from(self.used);
         self.lent.send_modify(|lent| match self.owed {
             0 => lent.unused += 1,
             1 => lent.out -= 1,
             _ => {}
         });
         self.owed = self.owed.saturating_sub(1);
+        self.begun = false;
     }
 
     /// One message of the control plane's, counted once it is the one that has Postgres answer. A `Flush` would too, and
@@ -149,6 +162,11 @@ pub(super) struct Relay {
 impl Relay {
     /// One in front of the database at `url`. Nothing is encrypted on the way, or it could not be read.
     pub(super) async fn to(url: &str) -> Self {
+        Self::late(url, Duration::ZERO).await
+    }
+
+    /// The same, for a database that answers each ping `late`.
+    pub(super) async fn late(url: &str, late: Duration) -> Self {
         let place = Place::of(url);
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let here = listener.local_addr().unwrap();
@@ -163,7 +181,8 @@ impl Relay {
                     end.set_nodelay(true).unwrap();
                 }
                 let ((from, mut back), (mut answers, to)) = (theirs.into_split(), postgres.into_split());
-                tokio::spawn(pass_on(from, to, Arc::clone(&counted), Connection::new(lends.clone())));
+                let connection = Connection::new(lends.clone());
+                tokio::spawn(pass_on(from, to, Arc::clone(&counted), connection, late));
                 tokio::spawn(async move { tokio::io::copy(&mut answers, &mut back).await });
             }
         });
@@ -192,6 +211,7 @@ async fn pass_on(
     mut to: OwnedWriteHalf,
     counted: Arc<Mutex<Counted>>,
     mut connection: Connection,
+    late: Duration,
 ) -> std::io::Result<()> {
     let mut from = BufReader::new(from);
     loop {
@@ -204,7 +224,11 @@ async fn pass_on(
     loop {
         let kind = from.read_u8().await?;
         let message = read_message(&mut from, Some(kind)).await?;
+        let ping = kind == b'S' && connection.said.is_none();
         connection.hear(kind, &message[5..], &mut counted.lock().unwrap());
+        if ping && !late.is_zero() {
+            tokio::time::sleep(late).await;
+        }
         to.write_all(&message).await?;
     }
 }
@@ -320,9 +344,7 @@ async fn a_connection_the_pool_is_still_opening_is_waited_for() {
         first.send(&ping).await;
     }
     first.send(&[(b'Q', "SELECT 1\0")]).await;
-    for _ in 0..GIVEN_BACK_WITH {
-        first.send(&ping).await;
-    }
+    first.send(&ping).await;
     for _ in 0..GIVEN_BACK_WITH {
         assert!(!all_given_back().await, "the second is not back yet");
         second.send(&ping).await;

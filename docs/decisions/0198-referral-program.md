@@ -94,3 +94,15 @@ at that one as well before it sends, marks a credit it finds there, and never se
 
 What this costs, and is accepted: if a first try fails and the referrer gets another customer before the next one, the
 credit sits on the earlier customer, where no invoice may use it. The other way round could credit twice.
+
+## Changed 25 December 2026: when each was last asked about is on the referral
+
+The pass kept its place among the waiting referrals in the memory of the control plane, so each start began at the oldest
+again. With more of them than a control plane gets through between two starts, the newest was never asked about, and a
+payment of theirs whose event was lost was never made up for. Now `referrals.taken_at` holds when each was last taken to
+be asked about, written in the statement that takes it (`specs/tla/ReferralPass.tla`). Those never taken go first, the
+oldest made first, then the one taken longest ago, and none within a day of the last time, whichever control plane asks
+and however often one starts again (`must-fail-memory`, `must-fail-split`, `must-fail-oldest`).
+
+It is written before Stripe is asked, whatever comes of it: a referral Stripe refuses, and one a control plane took and
+did not get to before it stopped, is asked about a day later.

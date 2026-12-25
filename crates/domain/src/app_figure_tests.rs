@@ -105,6 +105,14 @@ fn line_5_what_is_set_aside_already_is_written_only_once_a_deploy_has_the_say() 
     assert_eq!(hand(&wants(6, 512), Some(&decided)), writes(512, 512, 6));
 }
 
+/// The edge that the doc of `Say` and decision 0257 name.
+#[test]
+fn while_no_deploy_has_the_say_an_older_one_handed_out_again_takes_it() {
+    assert_eq!(hand(&wants(6, 512), Some(&shop(4096))), keeps(512), "the newer one does not take it");
+    assert_eq!(hand(&wants(5, 2048), Some(&shop(4096))), writes(2048, 2048, 5));
+    assert_eq!(hand(&wants(5, 2048), Some(&shop(1000))), Err(NotHanded::NoRoom { room_mb: 1512 }));
+}
+
 /// `AppMemoryMC.must-fail-lower-first.cfg`.
 #[test]
 fn line_6_the_deploy_has_the_say_with_its_figure_and_never_less_is_set_aside() {

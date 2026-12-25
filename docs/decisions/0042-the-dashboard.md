@@ -117,19 +117,32 @@ and what makes it safe and easy for an agent in a browser to drive?
   | `servers.list` | 2.4–2.6 s | 240–400 ms | 400 ms |
   | a project, its deployments | 2.3–2.8 s | 150–170 ms | 500 ms |
   | `metrics.full` | 11.9 s | 10.7 s; 150–210 ms since #1047 | 500 ms |
-  | `app_key.get`, `marketplace.list` | 0.9–1.3 s | 430–720 ms (#1048) | 500 ms |
+  | `app_key.get`, `marketplace.list` | 0.9–1.3 s | 430–720 ms; 150–300 ms since #1048 | 500 ms |
   | `clouds.list`, `bypass.list` | 580–720 ms | 430–720 ms, half of it waiting for a connection (#1069) | 500 ms |
   | every other call a page makes as it opens | up to 7.6 s | 70–500 ms | 500 ms |
   | the projects opened, seen before | 3.9 s | 120 ms | |
   | a project from the list, never seen, then seen | 3.4, 3.2 s | 490, 70 ms | 500 ms, never seen |
   | its variables tab, never seen, then seen | 870, 770 ms | 630, 65 ms (#1069) | 500 ms, never seen |
-  | the servers after a reload, from the end of the HTML | 2.6 s | 64–73 ms (#1049) | 50 ms |
-  | the servers in a new tab, from the end of the HTML | 2.5–2.8 s | 104–117 ms (#1049) | 50 ms |
+  | the servers after a reload, from the end of the HTML | 2.6 s | 64–73 ms, less since (below) | 80 ms |
+  | the servers in a new tab, from the end of the HTML | 2.5–2.8 s | 104–117 ms, less since (below) | 120 ms |
 
   The pages are timed over 9 Mbps with 60 ms round trips, each step to its data on screen. With 50 projects and 50 servers
   a team the two lists ask the database for as long as with 15 and 5 (150–220 ms), but wait for a connection while the
   agents hold them all: 5.0–5.2 s with the ten connections of decision 0244, 1.1 s with 40 (#1069). To measure it again:
   `docs/e2e/210-*`.
+  **A page seen before** was meant to have its data on screen 50 ms after its HTML, and does not always. Profiled on 25
+  December 2026 (#1049), on a slower machine than the table's, of four processors, and timed 24 times in turn with the
+  build before it: a reload went from 68–75 ms to 54–56 in the middle, a new tab from 154–162 to 92–94. `flow-timing.mjs`,
+  three times over, gave 53–79 ms and 80–116. What went was ours: scripts compiled a function at a time as the page was
+  drawn (`scripts/hint.mjs` has Chrome compile them whole beside the page: 30 ms of a new tab, and a first visit ever went
+  from 365 to 325 ms; a script it changes gets a name of its own, as a browser keeps one for a year under its name and
+  would never see the hint), the first use of `Intl` in a new tab (10 ms: `src/when.ts` writes by hand what a page draws
+  first), and reads and later code sent for between drawing and painting (10 ms: `src/painted.ts`). What is left of a new tab after
+  its scripts came is the browser starting a process and React in it: the first layout, held up by the compiling beside it
+  (10–14 ms; hinting fewer scripts shortens it, and costs 20 ms more than it saves), taking in the three largest scripts
+  (10 ms), starting Next and React (7 ms), taking up the page's file (5 ms), and drawing the page (18–25 ms, 3–5 of them our
+  components). A reload has the last three: 4–7, 5 and 13–18 ms. So what is held is 80 ms after a reload and 120 ms in a new
+  tab, on such a machine; less takes less JavaScript, or another way to start it than Next's.
 - **Moving around never loads the page again.** A click on a link to one of the dashboard's pages goes to Next's
   router (`src/navigation.tsx`), and a link that changes only the query (another tab) to the browser's own
   `history.pushState`, which the router follows with nothing to fetch. Links stay plain `<a href>`, so a link

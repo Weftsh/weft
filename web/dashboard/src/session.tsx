@@ -64,6 +64,15 @@ export function useSession(): Session {
 
 // Few are ever on no team: every page would carry what it says to them (decision 0042).
 const OnNoTeam = later(() => import("./on-no-team.tsx").then((m) => m.OnNoTeam));
+// No page needs it to be drawn, and one that cannot fetch it does without.
+const AsItWas = later(
+  () =>
+    import("./as-it-was-line.tsx").then(
+      (m) => m.AsItWas,
+      () => () => null,
+    ),
+  true,
+);
 const FeedbackModal = later(() => import("./feedback-modal.tsx").then((m) => m.FeedbackModal), true);
 
 function SignOut() {
@@ -148,7 +157,8 @@ function Frame({ children, page = "Projects" }: FrameProps) {
       <AgentBridge />
       <Navigation />
       <Header session={session} page={page} />
-      <main className="mx-auto max-w-5xl px-4 py-8">
+      <main className="relative mx-auto max-w-5xl px-4 py-8">
+        {session.state === "member" ? <AsItWas /> : null}
         {/* Seen only until the page's scripts are there: then a page, or the sign-in page, stands under it. */}
         <div role="status" className={session.state === "loading" ? "text-sm text-muted-foreground" : "sr-only"}>
           {session.known ? null : "Loading…"}

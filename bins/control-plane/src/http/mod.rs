@@ -286,6 +286,8 @@ mod server_list_teams_tests;
 #[cfg(test)]
 mod server_list_tests;
 #[cfg(test)]
+mod settings_and_market_teams_tests;
+#[cfg(test)]
 mod smoke_tests;
 #[cfg(test)]
 mod spreads_tests;

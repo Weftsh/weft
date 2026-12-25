@@ -29,17 +29,29 @@ async function throttle(tab) {
 }
 await throttle(page);
 
+/** Has every page opened in `tab` note the first frame that has its title, and the first that has the servers. The page's
+ * own marks: what asks from outside begins to look once the page is there, and found those of a reload 10 ms late. */
+const notesFrames = (tab) =>
+  tab.addInitScript(() => {
+    const look = () => {
+      if (document.querySelector("h1")?.checkVisibility()) window.titleDrawn ??= performance.now();
+      if (document.querySelector('ul[aria-label="Servers"]')) window.serversDrawn = performance.now();
+      else requestAnimationFrame(look);
+    };
+    requestAnimationFrame(look);
+  });
+
 /**
  * Waits, checking every frame, until `tab` has on screen what was asked for: a list by its label, or a heading by
- * its text with its section's answer drawn (nothing in it still `aria-busy`). Gives when that was, on the page's own clock.
+ * its text with its section's answer drawn (nothing in it still `aria-busy`).
  */
 function onScreen(tab, { list, heading }) {
   return tab.waitForFunction(
     ({ list, heading }) => {
-      if (list) return document.querySelector(`ul[aria-label="${list}"]`) !== null && performance.now();
+      if (list) return document.querySelector(`ul[aria-label="${list}"]`) !== null;
       const found = [...document.querySelectorAll("h1, h2, h3")].find((h) => h.textContent?.trim() === heading);
       const section = found?.closest("section") ?? found?.parentElement;
-      return section && section.querySelector('[aria-busy="true"]') === null && performance.now();
+      return section && section.querySelector('[aria-busy="true"]') === null;
     },
     { list, heading },
     { polling: "raf" },
@@ -50,33 +62,25 @@ async function timed(what, act, shown, tab = page) {
   await tab.waitForTimeout(1000);
   const started = performance.now();
   await act();
-  const at = await (await onScreen(tab, shown)).jsonValue();
-  console.log(`${what}: ${Math.round(performance.now() - started)} ms${shown.title ? await ofThePage(tab, at) : ""}`);
+  await onScreen(tab, shown);
+  console.log(`${what}: ${Math.round(performance.now() - started)} ms${shown.title ? await ofThePage(tab) : ""}`);
 }
 
-/** What of a page opened by its address, whose data was on screen `at`, was the page's own doing. */
-async function ofThePage(tab, at) {
-  const { html, scripts, title } = await tab.evaluate(() => {
+/** What of the servers page, opened by its address, was the page's own doing. */
+async function ofThePage(tab) {
+  const { html, scripts, title, at } = await tab.evaluate(() => {
     const [page] = performance.getEntriesByType("navigation");
     // Those the browser met in the HTML: what the page fetches for later comes after it is drawn.
     const named = performance.getEntriesByType("resource").filter((one) => one.name.endsWith(".js"));
     const met = named.filter((one) => one.startTime < page.domInteractive).map((one) => one.responseEnd);
-    return { html: page.responseEnd, scripts: Math.max(page.responseEnd, ...met), title: window.titleDrawn };
+    const { titleDrawn: title, serversDrawn: at } = window;
+    return { html: page.responseEnd, scripts: Math.max(page.responseEnd, ...met), title, at };
   });
   const after = (since, then) => `${Math.max(0, Math.round(then - since))} ms`;
   return `, ${after(html, at)} of it after the page's HTML and ${after(scripts, at)} after its scripts; its title ${after(html, title)} after the HTML`;
 }
 
-/** Has every page opened in `tab` note when its title is first drawn. */
-const notesTitle = (tab) =>
-  tab.addInitScript(() => {
-    const look = () => {
-      if (document.querySelector("h1")?.checkVisibility()) window.titleDrawn = performance.now();
-      else requestAnimationFrame(look);
-    };
-    requestAnimationFrame(look);
-  });
-await notesTitle(page);
+await notesFrames(page);
 
 console.log(`signed in as ${login}, over ${link.mbps} Mbps with ${link.latency} ms round trips`);
 const projects = { list: "Projects" };
@@ -94,7 +98,7 @@ for (let round = 1; round <= 2; round += 1) {
   await timed("servers page, reloaded", () => page.reload({ waitUntil: "commit" }), servers);
   const beside = await page.context().newPage();
   await throttle(beside);
-  await notesTitle(beside);
+  await notesFrames(beside);
   await timed("servers page, in a new tab", byAddress(beside), servers, beside);
   await beside.close();
 }

@@ -19,7 +19,8 @@ operation get an event without anyone remembering, and what does a self-hosted c
 - **The funnel's steps the control plane sees**: `signed_in` when someone signs in with GitHub, carrying the
   first-touch UTM parameters and referrer the site put on the link (kept in the sign-in cookie through
   GitHub's round trip; only those keys, each cut to 200 characters); `$identify` with the site's anonymous
-  `visitor` id when the link carries one, so the visits before sign-in join the team's events;
+  `visitor` id when the link carries one that is a UUID, as PostHog makes them, so the visits before sign-in join the
+  team's events (anything else in its place is dropped, and the sign-in goes on);
   `server_connected` on a server's first call; and `live_url` whenever production goes live, `first` on a
   project's first.
 - **Which teams still run an app** (added 2026-12-24, issue 558): `team_active`, once a UTC day for each team with at least
@@ -57,6 +58,19 @@ operation get an event without anyone remembering, and what does a self-hosted c
     team as new. Without a database the key lives as long as the process.
   - Events sent before stay under the old ids, with no alias to the new ones: an alias would send the login once more.
   - Whoever runs the control plane finds a team's id with the query in `docs/self-hosting.md`.
+- **A visit is joined to the sign-in after it, except from the EU, the EEA, the UK and Switzerland** (added 2026-12-25,
+  issue 557), so that each channel can be judged by who went live and who paid. Nobody is asked for consent: whoever may
+  need to be is left unjoined, and `/privacy` says so.
+  - Once PostHog has loaded, the site puts its id for the visitor on every link to sign-in as `visitor`.
+  - The first UTM parameters and outside referrer are kept in the browser for 90 days from when they were written. A visit
+    with UTM parameters of its own takes the place of all that was kept, so that two campaigns are never mixed; no other
+    visit changes them or their time (`web/site/src/scripts/first-touch.ts`).
+  - Where a visitor is, their browser's time zone says; nobody's address is asked. In doubt, as with `UTC`, they are not
+    joined, and all of `Europe/` counts, also its few zones that are in none of the four
+    (`web/site/src/scripts/joined-zones.ts`).
+  - For them PostHog keeps its id in memory alone, what an earlier visit left is removed before it starts, and a link to
+    sign-in carries only the UTM parameters of the page's own address and the referral code, whose cookie works for
+    everyone as before (decision 0198).
 - **Behind a port** (`Analytics`), with a recording fake and a PostHog adapter (`weft-adapter-posthog`, one
   `POST /batch/` per batch with the project's key, which is public by design). Sending is on the side: a
   failure is logged and changes nothing a request does.
@@ -65,8 +79,4 @@ operation get an event without anyone remembering, and what does a self-hosted c
 
 ## What this leaves for later
 
-- The site putting PostHog's anonymous id on sign-in links as `visitor`, which the control plane already
-  takes.
-- Consent: what the hosted product asks of visitors and members before product analytics, decided with the
-  hosted terms.
 - Group analytics (a team as a PostHog group) once there are teams of several people.

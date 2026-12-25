@@ -10,11 +10,12 @@ import { call, type LogLine, type Project } from "@weft/sdk";
 import { Button, Notice, Words } from "@weft/ui";
 import { useMemo, useState } from "react";
 
+import { clock } from "./log-clock.ts";
 import { firstLines } from "./log-read.ts";
 import { withoutProgress } from "./run-timeline.ts";
 import { useLog, useNewestInView } from "./use-log.ts";
 import { readWithTime } from "./use-operation.ts";
-import { at, clock, iso } from "./when.ts";
+import { at, iso } from "./when.ts";
 import { WholeLog } from "./whole-log.tsx";
 import { GIVE_UP_MS } from "./within.ts";
 

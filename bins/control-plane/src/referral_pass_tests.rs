@@ -40,12 +40,18 @@ impl World {
         Self { state, stripe, clock, heard, code }
     }
 
-    /// `friend` signed up with octocat's code and paid $5, of which no event arrived: their customer at Stripe.
-    async fn paid(&self, friend: &str) -> String {
+    /// `friend` signed up with octocat's code: their team.
+    async fn signed_up(&self, friend: &str) -> TeamId {
         self.clock.advance(Duration::from_secs(1));
         let friend = login(friend);
         let team = TeamId::own(&friend);
         self.state.referrals().attribute(Some(&self.code), &friend, &team).await.unwrap().unwrap();
+        team
+    }
+
+    /// `friend` signed up with octocat's code and paid $5, of which no event arrived: their customer at Stripe.
+    async fn paid(&self, friend: &str) -> String {
+        let team = self.signed_up(friend).await;
         let customer = self.stripe.make_customer(&team, None).await.unwrap();
         self.stripe.paid_invoice(&customer, None, 500, self.clock.now());
         save(
@@ -61,7 +67,7 @@ impl World {
         let (subscriber, _events, switch) = subscriber();
         let kept = switch.on(Level::WARN).unwrap();
         let here = tracing::subscriber::set_default(subscriber);
-        pass(&self.state, &mut ReferralRound::default()).await;
+        pass(&self.state).await;
         // The last holds on the lines: `send_on` ends once they are sent.
         drop((here, switch));
         let log = RecordingControlPlaneLog::default();
@@ -81,7 +87,7 @@ async fn a_referral_stripe_never_answers_about_has_its_time_and_the_next_is_cred
     world.paid("monalisa").await;
     world.stripe.never_answers_about(&silent);
     let began = Instant::now();
-    pass(&world.state, &mut ReferralRound::default()).await;
+    pass(&world.state).await;
     assert_eq!(world.stripe.credited().len(), 1, "monalisa's");
     let took = began.elapsed();
     assert!(took >= STRIPE_EVENT_WITHIN && took < STRIPE_EVENT_WITHIN * 2, "{took:?}");
@@ -93,7 +99,7 @@ async fn a_referral_stripe_never_answers_about_has_its_time_and_the_next_is_cred
 async fn a_credit_is_told_as_the_events_is() {
     let world = World::new().await;
     world.paid("hubot").await;
-    pass(&world.state, &mut ReferralRound::default()).await;
+    pass(&world.state).await;
     // Sent on the side.
     for _ in 0..50 {
         tokio::task::yield_now().await;
@@ -158,4 +164,34 @@ async fn the_loop_goes_on_whatever_is_answered_and_asks_again_in_a_day() {
     assert_eq!(world.stripe.credited().len(), 2, "monalisa's and defunkt's");
     assert!(!running.is_finished());
     running.abort();
+}
+
+/// `must-fail-memory` in `specs/tla/ReferralPass.tla`: each start began at the oldest again.
+#[tokio::test(start_paused = true)]
+async fn one_that_starts_again_goes_on_with_those_not_yet_asked_about() {
+    let world = World::new().await;
+    for n in 0..10 {
+        world.signed_up(&format!("friend{n}")).await;
+    }
+    world.paid("hubot").await;
+    for credits in [0, 1] {
+        let running = tokio::spawn(run(world.state.clone()));
+        tokio::time::sleep(EVERY + Duration::from_secs(1)).await;
+        assert_eq!(world.stripe.credited().len(), credits, "the newest is hubot's");
+        running.abort();
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn when_none_can_be_taken_nobody_is_asked_about_and_the_next_pass_tries_again() {
+    let world = World::new().await;
+    world.paid("hubot").await;
+    world.state.referrals.takes_fail(true);
+    let lines = world.said().await;
+    let [line] = lines.as_slice() else { panic!("not one: {lines:#?}") };
+    assert!(line.contains("were not taken, and nobody was asked about"), "{line}");
+    assert_eq!(world.stripe.credited(), []);
+    world.state.referrals.takes_fail(false);
+    pass(&world.state).await;
+    assert_eq!(world.stripe.credited().len(), 1, "hubot's");
 }

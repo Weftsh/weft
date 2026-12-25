@@ -2,12 +2,12 @@
 //! three reads for a build handed out, and none for a claim with nothing to do, which comes every few seconds. And what
 //! asking whether the server sends Weft's own lines costs: one read, where the control plane sends its own, or none. And
 //! what the plan costs where the control plane bills: one read of the team's, however many of its deploys wait. And what
-//! the builds a server lacks cost: as much for fifty as for one, until one is queued.
+//! the builds a server lacks cost: as much for fifty as for one, and a transaction only for each not queued yet.
 
 use std::sync::Arc;
 
 use axum::Router;
-use axum::http::{Method, header};
+use axum::http::{Method, StatusCode, header};
 use serde_json::{Value, json};
 use weft_adapter_fakes::{FakeStripe, PLAN_PRICE};
 use weft_domain::{
@@ -225,6 +225,72 @@ async fn a_claim_finds_which_builds_a_server_may_build_again_in_as_many_statemen
     }
     assert!(placed_first[0].len() > 3, "{placed_first:?}");
     assert_eq!(placed_first[1], placed_first[0]);
+}
+
+/// How many of `made` begin a transaction.
+fn transactions(made: &Counted) -> usize {
+    made.trips.iter().filter(|trip| matches!(trip, Trip::Ran(words) if words.starts_with("BEGIN"))).count()
+}
+
+/// Each claim here hands one build out, which takes a transaction of its own whatever the server lacks.
+#[tokio::test]
+async fn a_claim_that_names_builds_queued_already_makes_as_many_statements_for_fifty_as_for_one() {
+    let relay = Relay::to(&new_database("claim_queued").await).await;
+    let state = plane(&relay.url).await;
+    let names = fifty_apps_on(&state, "srv_1").await;
+    let app = router(state.clone());
+    let once = async |missing: &[Value]| {
+        relay.take();
+        let hello = json!({"server": "srv_1", "folder": "folder_1", "missing": missing});
+        let given = ask(&app, "/v1/agent/claim", hello).await;
+        assert!(given["job"].is_object(), "{given}");
+        relay.take()
+    };
+    let claim = async |missing: &[Value]| {
+        for _ in 0..MOST_CALLS {
+            let made = once(missing).await;
+            if !made.prepares() {
+                return made;
+            }
+        }
+        panic!("still prepares a statement after {MOST_CALLS} times");
+    };
+    let queued = async || {
+        let ours = state.projects().list(&TeamId::first()).await.unwrap();
+        let ours: Vec<_> = ours.into_iter().map(|project| project.id).collect();
+        let now = state.clock.now();
+        state.jobs.waiting(&ours, now).await.unwrap().len()
+            + state.jobs.leased(&ours, now).await.unwrap().len()
+    };
+    let all_but_the_last = claim(&names[..49]).await;
+    assert_eq!(queued().await, 49);
+    let last = once(&names).await;
+    assert_eq!(queued().await, 50);
+    let (none, one, fifty) = (claim(&[]).await, claim(&names[..1]).await, claim(&names).await);
+    assert_eq!(queued().await, 50);
+    assert_eq!(fifty.trips, one.trips);
+    let own = transactions(&none);
+    assert_eq!([&all_but_the_last, &one, &fifty].map(transactions), [own; 3], "{one:?}");
+    assert_eq!(transactions(&last), own + 1, "the last alone is put in the queue: {last:?}");
+}
+
+/// The queue can be read here, and what holds a build to one at a time cannot: its column is gone from under the
+/// control plane.
+#[tokio::test]
+async fn a_claim_that_cannot_ask_which_builds_are_queued_is_refused_as_when_the_queue_is_away() {
+    let database = new_database("claim_unread_queue").await;
+    let state = plane(&database).await;
+    let names = fifty_apps_on(&state, "srv_1").await;
+    let app = router(state);
+    let bearer = format!("Bearer {AGENT_TOKEN}");
+    let headers = [(header::AUTHORIZATION, bearer.as_str())];
+    run(&database, "ALTER TABLE jobs RENAME COLUMN pending_key TO gone").await;
+    let hello = json!({"server": "srv_1", "folder": "folder_1"});
+    assert_eq!(ask(&app, "/v1/agent/claim", hello.clone()).await, json!({}));
+    let mut lacking = hello;
+    lacking["missing"] = json!(names);
+    let sent = send(&app, Method::POST, "/v1/agent/claim", &headers, Some(lacking)).await;
+    assert_eq!(sent.status, StatusCode::SERVICE_UNAVAILABLE, "{}", String::from_utf8_lossy(&sent.body));
 }
 
 /// `specs/tla/Rebuild.tla`: a build is queued once for a folder, however many ask at once (`RebuildMC.must-fail-twice.cfg`

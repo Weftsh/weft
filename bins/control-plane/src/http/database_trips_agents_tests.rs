@@ -1,0 +1,235 @@
+//! What each call a server repeats costs the database, held to its numbers as the dashboard's calls are. Every server
+//! makes these every few seconds or minutes, asked for or not, so what they cost is what a control plane's few
+//! connections are busy with while nobody does anything. A connection is busy for each statement (a `BEGIN` and a
+//! `COMMIT` too) and for each ping it is given back with (decision 0244), so both are counted.
+
+use std::time::{Duration, Instant};
+
+use axum::http::{Method as Verb, header};
+use serde_json::{Value, json};
+use weft_adapter_fakes::MemoryDns;
+use weft_adapter_postgres::Shares;
+use weft_contracts::{AGENT_ROUTES, Method, VERSION};
+use weft_domain::{MinuteTotals, RevisionId, RevisionStatus, TeamId};
+use weft_ports::MINUTE_MS;
+
+use super::super::session_tests::send;
+use super::relay::{Counted, Relay, Trip, new_database, run};
+use super::{teams, verdict_in};
+use crate::http::router;
+use crate::names::publish_once;
+use crate::state::{AppState, Postgres};
+
+type Route = (Method, &'static str);
+
+/// The statements a call makes, and the pings.
+type Cost = (usize, usize);
+
+/// A call by what it is, its route, and what it costs a small team and a large one.
+type Call = (&'static str, Route, Cost, Cost);
+
+/// The server that calls: `teams::PROJECT`'s production is on it.
+const SERVER: &str = "srv_octocat_0";
+
+const CLAIM: Route = (Method::Post, "/v1/agent/claim");
+const DELIVERIES: Route = (Method::Post, "/v1/agent/deliveries/claim");
+
+/// The claim that is held while a build of the team waits that its server cannot take.
+const WHILE_ONE_WAITS: &str = "a claim held while a build waits";
+
+/// Each call a server repeats, with what it costs for a team of 1 server and 1 project, and of 50 and 50,
+/// which is the same today. A report is of the one app the server serves: each app more adds to what those of apps,
+/// metrics, disk and log lines cost, whatever the size of the team.
+const AGENT_CALLS: [Call; 11] = [
+    ("the routing table", (Method::Get, "/v1/agent/routes"), (18, 18), (18, 18)),
+    ("a held claim", CLAIM, (33, 30), (33, 30)),
+    (WHILE_ONE_WAITS, CLAIM, (45, 42), (45, 42)),
+    ("a held deliveries claim", DELIVERIES, (9, 7), (9, 7)),
+    ("the apps' states", weft_contracts::APPS_ROUTE, (10, 7), (10, 7)),
+    ("metrics", (Method::Post, "/v1/agent/metrics"), (7, 5), (7, 5)),
+    ("disk", (Method::Post, "/v1/agent/disk"), (7, 5), (7, 5)),
+    ("log lines", (Method::Post, "/v1/agent/logs"), (6, 4), (6, 4)),
+    ("hygiene", weft_contracts::HYGIENE_ROUTE, (6, 3), (6, 3)),
+    ("which builds are gone", weft_contracts::gone_builds::GONE_BUILDS_ROUTE, (3, 3), (3, 3)),
+    ("the team's bucket", (Method::Get, "/v1/agent/storage"), (2, 2), (2, 2)),
+];
+
+/// What an idle server's turn costs, statements and pings together: it reads its table, and has a claim and a deliveries
+/// claim held until they run out.
+const IDLE_TURN: usize = 115;
+
+/// The routes that need no number, and why.
+const NOT_REPEATED: [(Route, &str); 8] = [
+    ((Method::Post, "/v1/agent/jobs/{id}/renew"), "made only while a job of the server's runs"),
+    ((Method::Post, "/v1/agent/jobs/{id}/report"), "made once a job, as it ends"),
+    ((Method::Post, "/v1/agent/deliveries/{id}/report"), "made once each time a background job is delivered"),
+    ((Method::Post, "/v1/agent/smoke-tests"), "made once a preview, as it goes live"),
+    (weft_contracts::seals::SEAL_ROUTE, "made once an object kept in the team's bucket"),
+    (weft_contracts::uploads::FETCH_ROUTE, "made once a build of a folder"),
+    (weft_contracts::challenges::KEEP_ROUTE, "made once a challenge of a certificate's order"),
+    (weft_contracts::challenges::TAKE_BACK_ROUTE, "made once a challenge of a certificate's order"),
+];
+
+#[tokio::test]
+async fn each_call_a_server_repeats_makes_its_numbers_for_a_team_of_one() {
+    hold(1, Duration::ZERO, |(_, _, one, _)| one).await;
+}
+
+/// What a call costs is its own, however late its connections are back: the pool opens another where none is.
+#[tokio::test]
+async fn a_database_that_answers_pings_late_changes_no_number() {
+    hold(1, Duration::from_millis(10), |(_, _, one, _)| one).await;
+}
+
+#[tokio::test]
+async fn each_call_a_server_repeats_makes_its_numbers_for_a_team_of_fifty() {
+    hold(50, Duration::ZERO, |(_, _, _, fifty)| fifty).await;
+}
+
+#[test]
+fn an_idle_turn_is_the_table_a_held_claim_and_a_held_deliveries_claim() {
+    let [table, claim, _, deliveries, ..] = AGENT_CALLS;
+    let turn = [table, claim, deliveries];
+    let sum = |of: fn(Call) -> Cost| turn.map(of).iter().map(|(statements, pings)| statements + pings).sum();
+    let (one, fifty): (usize, usize) = (sum(|call| call.2), sum(|call| call.3));
+    assert_eq!((one, fifty), (IDLE_TURN, IDLE_TURN));
+}
+
+/// Those of `routes` with neither a number nor a reason to need none.
+fn unnumbered(routes: &[Route]) -> Vec<String> {
+    let numbered = |route: &Route| AGENT_CALLS.iter().any(|(_, of, ..)| of == route);
+    let excused = |route: &Route| NOT_REPEATED.iter().any(|(of, _)| of == route);
+    let without = routes.iter().filter(|route| !numbered(route) && !excused(route));
+    without.map(|(method, path)| format!("{} {path}", method.as_str())).collect()
+}
+
+#[test]
+fn every_route_of_an_agent_has_its_numbers_or_a_reason_to_need_none() {
+    let without = unnumbered(AGENT_ROUTES);
+    assert!(without.is_empty(), "give each a row in AGENT_CALLS, or a reason in NOT_REPEATED: {without:?}");
+    let gone: Vec<_> = NOT_REPEATED.iter().filter(|(route, _)| !AGENT_ROUTES.contains(route)).collect();
+    assert!(gone.is_empty(), "no agent calls these: take them out of NOT_REPEATED: {gone:?}");
+}
+
+#[test]
+fn a_route_with_neither_is_named() {
+    let made_up = (Method::Post, "/v1/agent/weather");
+    assert_eq!(unnumbered(&[AGENT_ROUTES, &[made_up]].concat()), ["POST /v1/agent/weather"]);
+}
+
+/// Counts every call for a team of `size`, whose database answers each ping `late`, and says all that is wrong at once.
+async fn hold(size: usize, late: Duration, numbers: fn(Call) -> Cost) {
+    let database = new_database(&format!("agents_{size}")).await;
+    let state = teams::plane(&database).await;
+    teams::two_teams(&state, size).await;
+    publish_once(&state, &MemoryDns::default(), false).await.unwrap();
+    let nothing_waits = "DELETE FROM jobs; DELETE FROM background_jobs";
+    run(&database, nothing_waits).await;
+    let mut wrong = String::new();
+    println!("a server of a team of {size}: statements and pings");
+    let mut waiting = Vec::new();
+    for row in AGENT_CALLS {
+        let ((call, route, ..), (statements, pings)) = (row, numbers(row));
+        if call == WHILE_ONE_WAITS {
+            waiting = teams::deployed(&state, teams::PROJECT, 3).await;
+        }
+        let made = count(&database, late, call, route).await;
+        if call == WHILE_ONE_WAITS {
+            still_waits(&state, &waiting).await;
+            run(&database, nothing_waits).await;
+        }
+        println!("{call:>32} {:>3} {:>3}", made.trips.len(), made.pings);
+        let name = format!("{call} ({}) of a team of {size}", route.1);
+        let counted = [("trips to the database", made.trips.len(), statements), ("pings", made.pings, pings)];
+        wrong.extend(counted.into_iter().filter_map(|of| verdict_in("AGENT_CALLS", &name, of, &made)));
+    }
+    assert!(wrong.is_empty(), "{wrong}");
+}
+
+/// Without a build that waits to the end, `WHILE_ONE_WAITS` would be `a held claim` once more. One a server took is not
+/// told here but by its answer, which is then not empty.
+async fn still_waits(state: &AppState<Postgres>, builds: &[RevisionId]) {
+    let team = TeamId::parse("team_octocat").unwrap();
+    let project = state.projects().get(&team, teams::PROJECT).await.unwrap().id;
+    let revisions = state.deployments().list(&project).await.unwrap().revisions;
+    let waits = revisions.iter().filter(|r| builds.contains(&r.id) && r.status == RevisionStatus::Building);
+    assert_eq!(waits.count(), 1, "{WHILE_ONE_WAITS}: no build waited to the end: {revisions:?}");
+}
+
+/// What `call` costs srv_octocat_0, but for the statements a connection prepares as it first runs them: which one gets
+/// which is chance, so no number of calls before is sure to have prepared them all. Counted until each connection is back
+/// in the pool.
+async fn count(database: &str, late: Duration, call: &str, (method, path): Route) -> Counted {
+    let relay = Relay::late(database, late).await;
+    // One opened while a call waits is given back unused where another was back first, and its pings would be the call's.
+    let shares = Shares::default().all_kept();
+    let state = teams::hosted(&relay.url, shares).await;
+    let (key, kept) = (teams::key_of(&state, SERVER), shares.kept());
+    let app = router(state.clone());
+    let ask = async |body: &Option<Value>| {
+        relay.all_given_back(kept).await;
+        relay.take();
+        let method = method.as_str().parse().unwrap();
+        let sent = send(&app, method, path, &[(header::AUTHORIZATION, &key)], body.clone()).await;
+        relay.all_given_back(kept).await;
+        assert!(sent.status.is_success(), "{call}: {}", String::from_utf8_lossy(&sent.body));
+        (serde_json::from_slice::<Value>(&sent.body).unwrap(), relay.take())
+    };
+    let table = send(&app, Verb::GET, "/v1/agent/routes", &[(header::AUTHORIZATION, &key)], None).await;
+    let etag = table.headers[header::ETAG].to_str().unwrap();
+    let body = body(&state, path, etag).await;
+    // What only a control plane's first call reads is read by one before, which is not held for a second.
+    let mut at_once = body.clone();
+    let held = at_once.as_mut().is_some_and(|body| body.get("wait_seconds").is_some());
+    if let Some(claim) = at_once.as_mut().filter(|_| held) {
+        // One for work reads the table only while it may wait, and answers at once where that is not the one it names.
+        let changed = if path == CLAIM.1 { ("routes", json!("another")) } else { ("wait_seconds", json!(0)) };
+        claim[changed.0] = changed.1;
+    }
+    ask(&at_once).await;
+    let began = Instant::now();
+    let (answer, mut made) = ask(&body).await;
+    if held {
+        assert!(answer == json!({}) || answer == json!({"deliveries": []}), "{call}: {answer}");
+        assert!(began.elapsed() >= Duration::from_secs(1), "{call} was not held");
+    } else if let Some(kept) = answer.get("kept") {
+        assert!(*kept == json!(1) || *kept == json!(true), "{call}: {answer}");
+    }
+    made.trips.retain(|trip| !matches!(trip, Trip::Prepared(_)));
+    made
+}
+
+/// What srv_octocat_0's agent sends to `path`, where it sends anything: a claim held for a second with the routing table
+/// `etag` names, or a report of the one app it serves.
+async fn body(state: &AppState<Postgres>, path: &str, etag: &str) -> Option<Value> {
+    let team = TeamId::parse("team_octocat").unwrap();
+    let project = state.projects().get(&team, teams::PROJECT).await.unwrap().id;
+    let revision = state.deployments().list(&project).await.unwrap().production.unwrap();
+    let of_app = |list: &str, mut said: Value| {
+        said["project"] = json!(project.as_str());
+        said["revision"] = json!(revision.as_str());
+        Some(json!({"server": SERVER, list: [said]}))
+    };
+    match path {
+        "/v1/agent/claim" => Some(json!({
+            "server": SERVER, "version": VERSION, "memory_mb": 4096, "cpus": 2, "arch": "x86_64",
+            "address": "95.217.0.1", "folder": "folder", "updates_itself": true, "runs": true, "builds_ahead": true,
+            "takes_folders": true, "takes_memory": true, "spreads": true, "wait_seconds": 1, "routes": etag,
+        })),
+        "/v1/agent/deliveries/claim" => Some(json!({"server": SERVER, "most": 4, "wait_seconds": 1})),
+        "/v1/agent/apps" => of_app("apps", json!({"state": "running"})),
+        "/v1/agent/metrics" => {
+            let totals = MinuteTotals { requests: 1, ok: 1, ..MinuteTotals::default() };
+            of_app("minutes", json!({"minute": teams::NOW - teams::NOW % MINUTE_MS, "totals": totals}))
+        }
+        "/v1/agent/builds/gone" => of_app("builds", json!({})),
+        "/v1/agent/disk" => of_app("apps", json!({"writes": {"files": 1, "bytes": 1}})),
+        "/v1/agent/logs" => of_app("lines", json!({"process": "web", "at": teams::NOW, "text": "ready"})),
+        "/v1/agent/hygiene" => {
+            let hygiene =
+                json!({"reboot_required": false, "unattended_upgrades": "enabled", "agent_version": VERSION});
+            Some(json!({"server": SERVER, "hygiene": hygiene}))
+        }
+        _ => None,
+    }
+}

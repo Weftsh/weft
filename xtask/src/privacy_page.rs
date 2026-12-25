@@ -10,6 +10,8 @@ use crate::security::without_tests;
 const PAGE: &str = "web/site/src/content-privacy.ts";
 /// Where the cookie `weft_ref` is written.
 const REFERRAL: &str = "web/site/src/scripts/analytics.ts";
+/// Where the source a visitor first came from is written, and for how many days.
+const SOURCE: &str = "web/site/src/scripts/first-touch.ts";
 
 const HOUR: u64 = 60 * 60;
 const DAY: u64 = 24 * HOUR;
@@ -84,6 +86,16 @@ fn problems(read: impl Fn(&str) -> Option<String>) -> Vec<String> {
             problems.push(format!(
                 "{PAGE}: the cookie `weft_ref` ({REFERRAL}) is kept {days}, and the page does not say \"a cookie \
                  remembers their code for {days}.\""
+            ));
+        }
+        Some(_) => {}
+    }
+    match read(SOURCE).and_then(|text| value(&text, "KEPT_DAYS")) {
+        None => problems.push(unread(SOURCE, "KEPT_DAYS")),
+        Some(days) if !page.contains(&format!("We remember where you first came from for {days} days.")) => {
+            problems.push(format!(
+                "{PAGE}: a visitor's source ({SOURCE}) is kept `KEPT_DAYS`, and the page does not say \"We remember \
+                 where you first came from for {days} days.\""
             ));
         }
         Some(_) => {}

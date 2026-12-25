@@ -76,6 +76,7 @@ Two kinds of specification live here, and both are executable.
 | `SharedMoves.tla` | Two apps of one revision leaving a server (decision 0071; `bins/agent/src/moves.rs`, `moved.rs`): production and the preview it was promoted from, which a server runs once for both, each moved by a move of its own, one or both leaving, in either order; the agent running the revision while any route of it runs there, started again after a crash, and saying the leaving one stopped once the router says it holds that move's requests, or, for the last to leave, once nothing of it runs and the router sends it nothing. A cancelled move, a dead server and the resolvers are `Moves.tla`'s | **Yes**, every CI run that touches a spec: every state of `SharedMovesMC` (1,965: a visitor of each, two crashes at any point), with liveness. Two versions must break, on four claims: the one before 22 December 2026, which took a route's part for the whole revision's, on three (the move never ends, production that crashed is not started again, and its visitors are held for good where it leaves first); and one that says the leaving app stopped without the router's word, on the fourth (a visitor is answered in two places) |
 | `PlanStanding.tla` | A team's plan as Stripe's webhooks report it (decision 0087): Stripe changing the subscription and sending an event for each change, again until it is answered and now and then after, so events arrive twice, late or out of order, or never; control planes keeping each event before they answer and handling it after, two at once and perhaps both the same one, or looking with none, each stopping or failing part way; and a referral's reward storing the same row | **Yes**, every CI run that touches a spec: every state of `PlanStandingMC` (49,248 of them: two control planes, two changes, one event lost, one stop, one reward), with liveness. Six naive versions must break: storing the event's own copy, reading Stripe without the lock, answering before the event is kept, taking a kept event out before it is handled, never looking without an event, and a reward without the lock |
 | `ReferralReward.tla` | The credit a referrer gets once the team they referred has paid (decision 0198; `ReferralRewards` follows it, and `referral_pass.rs` of the control plane runs the pass): a control plane handling Stripe's event, which may never arrive, and a pass that looks without one, each writing on the referral which customer the credit is for, looking whether that customer has it, sending it and marking the referral, and stopping at any step, so that what it sent lands after it is gone; Stripe forgetting an idempotency key, the referrer getting another customer, and a customer deleted at Stripe | **Yes**, every CI run that touches a spec: every state of `ReferralRewardMC` (18,948 of them: one control plane with the event, one pass, three customers, and one each of stops, changes of customer and deletions), with liveness. Five naive versions must break: trusting the key and never looking, crediting whoever the referrer's customer is now, not writing the customer that takes a deleted one's place, a try that may take longer than Stripe keeps a key, and nobody looking without an event |
+| `ReferralPass.tla` | Whom that pass asks Stripe about next (decision 0198; `take_waiting` of `ReferralStore`, which `bins/control-plane/src/referral_pass.rs` calls every half minute): control planes that stop and start again at any time, each taking a few of the referrals that wait and asking about them one after another; people signing up, paying at any time and perhaps with no event; Stripe refusing or not answering | **Yes**, every CI run that touches a spec: every state of `ReferralPassMC` (709 of them: two control planes, one referral at a time, of two) and of `ReferralPassManyMC` (7,168: one control plane, two at a time, of three), with liveness. Three naive versions must break: the place in the round kept in memory, reading whom to take and marking them in a second step, and the oldest made going first whenever they were taken |
 | `Checkout.tla` | A team asking for a Stripe Checkout link (decision 0087): two requests at once through two control planes, each reading the session it kept from Stripe and giving it again, or making a new one, a promotion code ending the one still open first; people paying at links they were given, links expiring, plans lapsing unpaid, paid again or ending, and the webhook storing the standing late | **Yes**, every CI run that touches a spec: every state of `CheckoutMC` (413,596 of them: two requests, three sessions, one stop). Three naive versions must break: asking without the lock, deciding by the store's standing instead of Stripe's, and leaving the first link open when a promotion code makes a second |
 | `StripeEndpoint.tla` | The list of events that Weft's webhook endpoint at Stripe sends (decision 0261; `crates/application/src/stripe_endpoint.rs`), which Stripe only takes whole: an older and a newer control plane that need different events, each reading the list, writing it back with what is missing, stopping or being refused between the two, and checking again; and a person adding and removing events meanwhile, from any list to begin with | **Yes**, every CI run that touches a spec: every state of `StripeEndpointMC` (3,387 of them: two control planes, three events, two changes by a person), with liveness. Three versions must break: writing only the events needed, checking only at the start, and the claim that no event is ever taken away |
 | `FreeGate.tla` | A team with no card has one app live at a time (decision 0087; `crates/application/src/free_gate.rs`): deploys asked for together before any is live, taken, built and ended by its servers at once, their project deleted, the plan started and lapsed and the control plane stopped between any two steps | **Yes**, every CI run that touches a spec: every state of `FreeGateMC` (33,019 of them: three apps, one of them deployed twice), with liveness. Three naive versions must break: judging a deploy only as it is asked for, not judging it as it ends, and judging it then with no turn |
@@ -112,6 +113,7 @@ Two kinds of specification live here, and both are executable.
 | `ScenarioClouds.tla` | The cloud account a dashboard scenario connects, beside the autoscaler (`noClouds` in `web/dashboard/tests/steps/fixtures.ts`): scenarios one after another in one team, each connecting an account whose autoscaler is on and turned off a call later or left on, the test server going quiet, and passes that read the account at any time and add a server any time after, to whichever account is there by then; a server the scenario makes, removed in two steps by it or its clean-up, and passes that finish it between the two | **Yes**, every CI run that touches a spec: every state of `ScenarioCloudsMC` (122 of them), with liveness. Four naive versions must break: turning the account off and nothing else, an account that stays on after its scenario, a scenario that fails for a server a pass finished, and one that knows only the servers it removed itself |
 | `PreviewComment.tla` | The comment on a pull request that says how its preview stands (decisions 0032 and 0084; `update_comment` in `bins/control-plane/src/pull_requests.rs`): a build and both smoke reports each telling of a change at once, in any control plane, reading the newest deployment, writing the comment for as long as GitHub takes, and looking again | **Yes**, every CI run that touches a spec: every state of `PreviewCommentMC` (3,125 of them), with liveness. Two naive versions must break: each writes once, and each writes twice at most |
 | `TeamActive.tla` | The event that says a team still runs an app, once a UTC day (decision 0028; `crates/application/src/team_active.rs`, `bins/control-plane/src/team_active.rs`): control planes looking at one team with no lock between them, each reading whether it is active and which day it is, taking the day in the store in one step and sending; midnight, the store dropping what was taken a day ago, a stop or a send that fails between any two steps; the team turning active and not | **Yes**, every CI run that touches a spec: every state of `TeamActiveMC` (39,076 of them: two control planes, three days, two stops), with liveness. Three naive versions must break: what was sent kept in the process alone, looking for the day and writing it in two steps, and sending after midnight what was taken before it |
+| `TestPorts.tla` | The ports that copies of one test pick when they run at the same time on one machine (`tools/lib/e2e-up_test.py`, held to it by its `test_copies_that_begin_at_the_same_number_never_have_a_port_in_common` and `test_no_port_is_picked_while_another_test_may_be_starting_a_program`): each copy going through the blocks of numbers once from any of them, binding a block's mark, binding each port of it and letting it go; then its tests side by side, using a port and letting go of it again, and starting programs that have the copy's sockets for a moment; or ending at any moment | **Yes**, every CI run that touches a spec: every state of `TestPortsMC` (19,256 of them: two copies, three ports each, and just the blocks for them), with every copy getting its ports. Four naive versions must break: picking a port with no mark, letting go of the mark once a port was looked at, blocks that begin at any number, and picking ports while the tests start programs |
 
 ## What `Idempotency` claims
 
@@ -1624,6 +1626,25 @@ No lock is in the model, as none would help: a try that stops lets go of it whil
 `crates/application/src/referrals_once_tests.rs` holds the code to `key`, `now` and `unwritten`, and runs two tries at
 once in every order of their steps.
 
+## What `ReferralPass` claims
+
+- `OnceADay`: no referral is taken twice within a day, whichever control planes run and however often they start again.
+- `OnlyWaiting`: one that is credited is never taken.
+- `PaidIsCredited`: whoever has paid is credited in the end, with no event of Stripe's.
+
+When a referral was last taken is on its row, and taking and marking are one statement. Those never taken go first, the
+oldest made first, then the one taken longest ago. `ReferralPassMC.must-fail-memory.cfg` keeps the place in memory, as the
+code did: each start begins at the oldest, and where starts come sooner than the end of the round the newest is never
+asked about. `ReferralPassMC.must-fail-split.cfg` marks in a second step: two control planes take the same referral.
+`ReferralPassMC.must-fail-oldest.cfg` has the oldest made go first always: with more of them than a day has room for, they
+are taken again before the newest was once.
+
+What a control plane took and did not ask about before it stopped waits a day. Taken for given: a referral taken time and
+again is some time asked about, as not every pass is cut short just before it.
+
+`ReferralStore`'s contract (`crates/testkit/src/referral_store.rs`) holds Postgres and the fake to the order, the day and
+two takes at once, and `one_that_starts_again_goes_on_with_those_not_yet_asked_about` holds the loop to `memory`.
+
 ## What `Checkout` claims
 
 - `OneLivePlan`: a team never pays for two plans at once, however many people, tabs and control planes ask for a
@@ -2353,3 +2374,24 @@ is sent, so one taken just before midnight falls on the new day, which then has 
 
 Taken as given: one clock for all control planes, and that no midnight falls between the last look at the clock and the
 stamp on the event, which nothing is waited for between.
+
+## What `TestPorts` claims
+
+- `NeverShared`: no port is picked by two copies that run at the same time, also when both begin at the same block.
+- `NeverRefused`: what a copy tests finds each port it was given free: of the other copy, its marks and its looks, and of the
+  programs its own tests start.
+- `NobodyRunsOut`: with just enough blocks for both, neither runs out of them.
+- `PicksAll`: a copy that is not ended first has all its ports in the end.
+
+A port is let go of before the program it is for binds it, so the pick alone keeps nobody away. The first number of a block
+is its mark, which stays bound until the copy ends; the system lets go of it however that happens. One mark for a block, as a
+socket kept for each port came near the 256 files a Mac allows a program.
+`TestPortsMC.must-fail-unmarked.cfg` is the test until #1091, whose copies took each other's ports.
+`TestPortsMC.must-fail-early.cfg` lets go of the mark with the first port, and is no better.
+`TestPortsMC.must-fail-anywhere.cfg` lets a block begin at any number: two copies then have a mark each, and a port in common.
+`TestPortsMC.must-fail-together.cfg` picks ports while other tests start programs: one that does not run yet still has the
+port that was looked at, and it is refused.
+
+Not modelled: other programs, which take none of these numbers unless a person has them do so; what a killed copy started and
+left running, which may hold a port of its for a moment more; and a port that a test itself listens on, which a program
+started meanwhile has too, as no test binds a port again after letting go of it.

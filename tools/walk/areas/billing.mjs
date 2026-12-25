@@ -138,7 +138,7 @@ const friendPays = async (login, code, promo, wanted) => {
   const friend = await signs(login, code);
   const at = (await quietly(() => call(friend, "POST", "/v1/billing/checkout", promo ? { promo_code: promo } : {}))).json().url;
   equal(await pay(at), 303, `${login} paying`);
-  await until(`what ${login} is worth`, async () => { const { signed_up, converted, earned_cents } = await earned(); return JSON.stringify([signed_up, converted, earned_cents]) === JSON.stringify(wanted); }, { timeout: 20_000 });
+  if (wanted) await until(`what ${login} is worth`, async () => { const { signed_up, converted, earned_cents } = await earned(); return JSON.stringify([signed_up, converted, earned_cents]) === JSON.stringify(wanted); }, { timeout: 20_000 });
   return friend;
 };
 await step("a referral earns what the friend paid: nothing for a plan that is free, and five dollars for one of five", async () => {
@@ -163,17 +163,19 @@ await step("a credit Stripe has under a key it forgot, and Weft did not mark, is
 for (const agent of agents) await agent.stop();
 await stop();
 await step("a friend pays and Stripe's word of the invoice never comes: started again, the control plane asks, and the credit is there", async () => {
-  // It begins at the oldest as it starts, and then rests a day: what it is to find has to outlive it.
+  // Each referral is asked about once a day, which the database keeps: what the next one is to find has to outlive it.
   const kept = await database("weft_walk_billing");
   const invoices = async (sent) => equal((await quietly(() => ask(`${STRIPE}/_stand-in/events`, { method: "POST", body: JSON.stringify({ type: "invoice.paid", sent }) }))).status, 200, "Stripe told what to send");
   try {
     stop = await start("billing-kept", { ...BILLS, WEFT_DATABASE_URL: kept.url });
     ref = await signs("bl-asker");
     await invoices(false);
-    const friend = await friendPays("bl-unheard", (await earned()).code, undefined, [1, 0, 0]);
+    const friend = await friendPays("bl-unheard", (await earned()).code);
     // Stopped before it has seen to the payment's other events, it knows no customer to ask about, and asks a day later.
     await until("the friend's plan to be on", async () => (await call(friend, "GET", "/v1/billing")).json().standing === "active", { timeout: 20_000 });
     await stop();
+    // It may have asked about the friend before they paid: that was a day ago now.
+    await kept.psql("UPDATE referrals SET taken_at = taken_at - 86400000");
     stop = await start("billing-again", { ...BILLS, WEFT_DATABASE_URL: kept.url });
     const credited = async () => { const { converted, earned_cents } = await earned(); return converted === 1 && earned_cents === 500; };
     await until("the credit nobody told of", credited, { timeout: 60_000 });

@@ -12,7 +12,7 @@ import { useState, type FormEvent, type ReactNode } from "react";
 
 import { Advanced } from "./advanced.tsx";
 import { projectHref } from "./links.ts";
-import { futureHost, slugifyRepo } from "./project-name.ts";
+import { futureHost, slugifyRepo } from "./new-project-name.ts";
 import { Refused } from "./refused.tsx";
 import { RepositoryField, type RepoChoice } from "./repository-field.tsx";
 import { asApiError } from "./use-operation.ts";

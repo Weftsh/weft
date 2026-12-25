@@ -45,7 +45,7 @@ nowhere else, so what sends lines gets none that was not cleaned. How they are s
 - **The control plane's own module and release are `&'static str`**: words of the program.
 - **A server's line is cleaned the same, and its module and release are checked**: somebody sent them. Only
   `Origin::of_server` (`log_line/origin.rs`) makes one.
-  - The module starts with a crate on its program's list, whole. After it come letters, digits, `_` and `::`, 200
+  - The module starts with a crate on its program's list, whole. After it come `::` and names as Rust has them, 200
     characters at most, and no key: by how it starts, or a name of 32 characters or more. Else no line is made.
   - The release is three numbers of at most five digits, with `-rc.` and such a number or not. Else it is `unknown`.
 
