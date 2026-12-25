@@ -44,6 +44,7 @@ mod other_tree;
 mod parted;
 mod postgres;
 mod posthog;
+mod privacy_page;
 mod public_leaks;
 mod readme_status;
 mod rule_pack;
