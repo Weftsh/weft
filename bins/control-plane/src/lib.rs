@@ -22,6 +22,7 @@ pub mod domain_check_settings;
 pub mod domain_checks;
 mod domain_verdicts;
 pub mod edge;
+mod edge_again;
 pub mod egress;
 pub mod errors;
 pub mod failover;

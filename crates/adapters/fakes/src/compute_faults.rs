@@ -25,8 +25,8 @@ pub(super) struct Faults {
     lose_move: bool,
     /// It takes its time over every move it is asked for.
     slow_moves: bool,
-    /// The address on its way to a server, by the provider's ids.
-    moving: Option<(String, String)>,
+    /// Each address on its way, and to which server, by the provider's ids.
+    moving: BTreeMap<String, String>,
     /// The next address is made, and the answer saying so lost.
     lose_address: bool,
     /// What it says when it is asked to take an address back.
@@ -88,7 +88,7 @@ impl FakeCloud {
     }
 
     /// It says yes to every move from now on, as DigitalOcean and Hetzner do, before it has made it, and refuses another
-    /// until that one is over (`end_move`).
+    /// of the same address until that one is over (`end_move`).
     pub fn take_time_to_move(&self) {
         lock(&self.faults).slow_moves = true;
     }
@@ -96,22 +96,22 @@ impl FakeCloud {
     /// Whether it only begins to route the address `id` to `machine`.
     pub(super) fn begins_to_move(&self, id: &str, machine: &str) -> Result<bool, ProviderError> {
         let mut faults = lock(&self.faults);
-        if faults.moving.is_some() {
+        if faults.moving.contains_key(id) {
             return Err(ProviderError::Rejected("the address is locked".to_owned()));
         }
         if faults.slow_moves {
-            faults.moving = Some((id.to_owned(), machine.to_owned()));
+            faults.moving.insert(id.to_owned(), machine.to_owned());
         }
         Ok(faults.slow_moves)
     }
 
-    /// The move it said yes to is over: the address is routed to the new server if it `succeeded`.
+    /// Every move it said yes to is over: each address is routed to its new server if they `succeeded`.
     pub fn end_move(&self, succeeded: bool) {
-        let moving = lock(&self.faults).moving.take();
-        if let Some((id, machine)) = moving.filter(|_| succeeded)
-            && let Some((address, _)) = lock(&self.addresses).kept.get_mut(&id)
-        {
-            address.routed_to = Some(machine);
+        let moving = std::mem::take(&mut lock(&self.faults).moving);
+        for (id, machine) in moving.into_iter().filter(|_| succeeded) {
+            if let Some((address, _)) = lock(&self.addresses).kept.get_mut(&id) {
+                address.routed_to = Some(machine);
+            }
         }
     }
 

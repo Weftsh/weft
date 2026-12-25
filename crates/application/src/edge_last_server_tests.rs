@@ -23,7 +23,7 @@ impl World {
     fn look(&self, published: bool) {
         let edge = Edge { published, ..self.edge() };
         self.choose();
-        block_on(edge.bring_provider(&self.cloud)).unwrap();
+        block_on(edge.bring_provider(&self.cloud)).told.unwrap();
     }
 
     fn after(&self, seconds: u64) -> &Self {

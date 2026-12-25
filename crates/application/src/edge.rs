@@ -19,6 +19,7 @@ use weft_ports::{
 };
 
 use crate::clouds::{CloudError, Clouds};
+use crate::edge_moves::{Routed, Went};
 
 /// Who an edge's entries in the activity log are from.
 pub const EDGE: &str = "edge";
@@ -90,6 +91,24 @@ pub struct Edge<'a, S, Cl, A, X: ?Sized, I: ?Sized, C: ?Sized> {
     pub clock: &'a C,
     /// Whether this control plane publishes Weft's names, which an address turned off then waits for.
     pub published: bool,
+}
+
+/// What bringing a provider to a team's edge came to (`Edge::bring_provider`).
+#[derive(Debug)]
+pub struct Brought {
+    /// Whether the team's routing tables now say another server of the address than before, so that the team is to be
+    /// told: also where the provider then refused the move, or did not answer.
+    pub changed: bool,
+    /// Whether the provider said yes to a move, which it has yet to make.
+    pub moving: bool,
+    /// What it wrote in the activity log, or why it could not.
+    pub told: Result<Option<Activity>, EdgeError>,
+}
+
+impl Brought {
+    const fn nothing() -> Self {
+        Self { changed: false, moving: false, told: Ok(None) }
+    }
 }
 
 /// The team's servers as edge mode sees them for one account, and those Weft made there.
@@ -207,30 +226,38 @@ where
     }
 
     /// The second half of a look at the team's edge, after its servers are chosen (`crate::edge_choosing`): the provider is brought to the record, and the address of an edge turned off is given back once
-    /// its time comes. What it wrote in the activity log. It holds the team's edge lock for as long as the provider
-    /// takes to answer.
-    pub async fn bring_provider(
-        &self,
-        provider: &impl ComputeProvider,
-    ) -> Result<Option<Activity>, EdgeError> {
-        let Some(edge) = self.servers.edge(self.team).await? else { return Ok(None) };
+    /// its time comes. It holds the team's edge lock for as long as the provider takes to answer.
+    pub async fn bring_provider(&self, provider: &impl ComputeProvider) -> Brought {
+        let brought = self.bring(provider).await;
+        brought.unwrap_or_else(|error| Brought { told: Err(error), ..Brought::nothing() })
+    }
+
+    /// `bring_provider`; an error here is one from before anything of the address was written.
+    async fn bring(&self, provider: &impl ComputeProvider) -> Result<Brought, EdgeError> {
+        let Some(edge) = self.servers.edge(self.team).await? else { return Ok(Brought::nothing()) };
         let (_, token) = self.cloud().account(edge.cloud).await?;
         let edge = self.left_if_unpublished(edge).await?;
         if !edge.on() {
             if edge.given_back_at().is_some_and(|at| self.clock.now() >= at) {
                 self.give_back(provider, &token, &edge).await?;
             }
-            return Ok(None);
+            return Ok(Brought::nothing());
         }
         self.made_in(provider, &token, &edge).await?;
         let made = self.clouds.servers(self.team).await.map_err(CloudError::from)?;
-        match self.reconcile(provider, &token, &made).await {
-            Ok(()) => Ok(None),
-            Err(error @ ProviderError::Unavailable(_)) => {
-                Err(EdgeError::Provider { kind: edge.cloud.as_str(), error })
+        let unanswered = |error| Err(EdgeError::Provider { kind: edge.cloud.as_str(), error });
+        let (changed, refused) = match self.reconcile(provider, &token, &made, true).await {
+            Ok(Routed { changed, went: Went::Asked(Err(error)) }) => (changed, error),
+            Ok(Routed { changed, went }) => {
+                return Ok(Brought { changed, moving: went == Went::Asked(Ok(())), told: Ok(None) });
             }
-            Err(answered) => self.say_not_routed(&answered).await,
-        }
+            Err(error) => (false, error),
+        };
+        let told = match refused {
+            error @ ProviderError::Unavailable(_) => unanswered(error),
+            answered => self.say_not_routed(&answered).await,
+        };
+        Ok(Brought { changed, moving: false, told })
     }
 
     /// The provider answered that it does not route the address to its holder, so every name of the team leads nowhere:

@@ -105,7 +105,7 @@ pub(super) fn table_of(read: &TeamReading, asking: Option<&ServerId>, now: Times
     mark_published(&read.published, &mut routes);
     let places = Places { placements, moving: &read.moving, spreads: &read.spreads };
     let calls = calls(projects, &read.routed, places, &read.networks, (servers, now), ours);
-    let team_edge = edge.team_address;
+    let (team_edge, edge_at) = (edge.team_address, edge.at.clone());
     let forwarders = parts.forwarding();
     let (edge, forwarders) = edge.role(&routes, &elsewhere, (&parts.led, servers), forwarders);
     let forwarding = forwarding(&forwarders, servers, now);
@@ -124,8 +124,7 @@ pub(super) fn table_of(read: &TeamReading, asking: Option<&ServerId>, now: Times
         forwarders: forwarders.into_iter().collect(),
         forwarding,
         edge,
-        // Not said yet: what fills it reads the provider again after a move (decision 0210).
-        edge_at: None,
+        edge_at,
         wildcard: read.wildcard.clone(),
         addresses: reachable(asking, servers, team_edge),
         private,

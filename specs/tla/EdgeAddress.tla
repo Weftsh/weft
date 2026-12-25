@@ -23,7 +23,8 @@
 (* first that the address may be routed to the new server too, and goes on *)
 (* saying so of each until a pass has read the address at the holder. It   *)
 (* also says at which server a pass last read the address, and at none     *)
-(* from when a move is about to be asked for. A server is retired and      *)
+(* from when a move is about to be asked for. After a yes a plane reads    *)
+(* the address again, asking for nothing. A server is retired and          *)
 (* destroyed only once the record neither names it nor, while another is   *)
 (* to take the address, says so of it.                                     *)
 (*                                                                         *)
@@ -199,6 +200,14 @@ Unheard(p) ==
     /\ read' = IF Mode = "heard" THEN read ELSE Unread
     /\ CallOver(p)
 
+\* A plane that heard a yes reads the address again soon after, before the next pass: under the edge lock too, by the
+\* holder as it is then, and it asks for no move.
+ReadAgain ==
+    /\ holder # None
+    /\ IF provider = holder THEN moving = None /\ routes' = {holder} /\ read' = holder
+       ELSE routes' = Before(holder) /\ read' = Unread
+    /\ UNCHANGED <<serverVars, table, budget, recordVars, providerVars, planeVars, going, building, wrong>>
+
 \* The provider has moved the address, or gives the move up.
 MoveOver ==
     /\ moving # None /\ moving' = None
@@ -217,7 +226,7 @@ Next ==
         \/ Agent(s) \/ Router(s) \/ Drain(s)
         \/ ReadsRecord(s) \/ ReadsServers(s) \/ DestroyChecks(s) \/ DestroyActs(s)
     \/ \E p \in Planes : Pass(p) \/ Unheard(p)
-    \/ MoveEnds \/ MoveFails
+    \/ ReadAgain \/ MoveEnds \/ MoveFails
 
 \* Only that some server and some plane go on: a plane may stop for good halfway through a pass.
 Fairness ==

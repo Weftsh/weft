@@ -231,6 +231,20 @@ Feature: Edge mode: one address for every app of a team, which survives a server
     And the 8192 MB server's routing table believes the visitor's address from the 4096 and 2048 MB servers
     And the 8192 MB server's routing table knows the 4096 and 2048 MB servers' routers by their keys
 
+  Scenario: Every server is told where the edge address is once it was read there, also after it moved
+    Given the servers Weft made in hetzner have called in with 4096 and 2048 MB
+    And a server at 95.217.0.10 with 8192 MB is connected
+    And I ran `weft edge enable --cloud hetzner`
+    Then the 8192 MB server's routing table says the edge address is at no server
+    When Weft looks at its servers
+    Then the 8192 MB server's routing table says the edge address is at the 4096 MB server
+    When I drain the 4096 MB server
+    And Weft looks at its servers
+    Then the cloud routes 95.217.0.50 to the 2048 MB server
+    And the 8192 MB server's routing table says the edge address is at no server
+    When Weft looks at its servers
+    Then the 8192 MB server's routing table says the edge address is at the 2048 MB server
+
   Scenario: A server that may come to hold the address can pass on every app before anything fails
     Given the servers Weft made in hetzner have called in with 4096, 2048 and 1024 MB
     And a server at 95.217.0.10 with 8192 MB is connected
