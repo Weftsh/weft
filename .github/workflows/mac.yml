@@ -3,6 +3,9 @@
 # list of refused words would hold, so the scripts are run by the Mac's own.
 #
 # Not a job of ci.yml, whose every job `gates` waits for: a Mac runner once came after 16 minutes (run 50930661479).
+#
+# On main too, since a merge does not wait for a Mac that never comes: a fault only a Mac shows is found right after the
+# merge that brings it, and said in an issue, not by the next pull requests (issue 1009).
 name: Mac
 
 on:
@@ -14,12 +17,24 @@ on:
       - ".github/deploy/**"
       - ".githooks/**"
       - ".github/workflows/mac.yml"
+  push:
+    branches: [main]
+    # The same folders (`xtask/src/workflows_main_mac_tests.rs` holds the two lists to each other).
+    paths:
+      - "tools/**"
+      - "xtask/**"
+      - "install/**"
+      - ".github/deploy/**"
+      - ".githooks/**"
+      - ".github/workflows/mac.yml"
   # By hand: gh api -X POST repos/Weftsh/weft/actions/workflows/mac.yml/dispatches -f ref=<branch>
   workflow_dispatch:
 
+# On a pull request a new push ends the run of the one before. On main it waits, in the place of an older one that waited,
+# as in ci.yml: else none would come to its end while pushes go on. So main never has more than one Mac.
 concurrency:
   group: mac-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 permissions:
   contents: read
@@ -90,9 +105,51 @@ jobs:
         uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
         with:
           tool: cargo-nextest@0.9.154
+      # What hangs fails here, by a limit of its own. The job's would end it as `cancelled`, which is also what GitHub
+      # calls a job no Mac took. The longest of 81 runs: 192 seconds here and 562 for the tests (2026-12-25).
       - name: cargo xtask check
+        timeout-minutes: 5
         run: cargo xtask check
       # With what a test says that passed: one that is not run on a Mac says so there.
       - name: The tests of xtask
         if: ${{ !cancelled() }}
+        timeout-minutes: 14
         run: cargo nextest run -p xtask --locked --no-fail-fast --success-output immediate
+
+  # A failure on main becomes an issue. A job no Mac took, or that somebody stopped, is `cancelled` and says nothing.
+  # main's runs go one at a time (`concurrency` above), so no two of them each open an issue.
+  mac-report:
+    needs: [mac]
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.mac.result == 'failure' }}
+    runs-on: ${{ vars.WEFT_LINUX_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      issues: write
+    steps:
+      - name: Say which steps failed, in the open issue or a new one
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # A job that got no Mac has no steps, whatever GitHub calls its end.
+          failed=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100" \
+            --jq '.jobs[] | select(.name == "mac" and .conclusion == "failure" and (.steps | length) > 0)
+              | [.steps[] | select(.conclusion == "failure") | .name]
+              | if length > 0 then .[] else "none of its steps: the run says why the job ended" end')
+          if [ -z "$failed" ]; then
+            echo "No Mac took this run, or it did not fail: nothing to say."
+            exit 0
+          fi
+          run="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          body=$(printf 'Failed on a Mac in [this run](%s), on `%s`:\n\n%s\n\n' "$run" "$GITHUB_SHA" "$(sed 's/^/- /' <<< "$failed")"
+            printf 'Done when the cause is fixed and a run that a Mac took is green on `main` again:\n'
+            printf "\`gh api -X POST repos/%s/actions/workflows/mac.yml/dispatches -f ref=main\`" "$GITHUB_REPOSITORY")
+          title="The Mac run of main failed"
+          open=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues?state=open&creator=github-actions%5Bbot%5D&per_page=100" \
+            --jq ".[] | select(.pull_request == null and .title == \"$title\") | .number")
+          open=${open%%$'\n'*}
+          if [ -n "$open" ]; then
+            gh api -X POST "repos/$GITHUB_REPOSITORY/issues/$open/comments" -f body="$body" --jq .html_url
+          else
+            gh api -X POST "repos/$GITHUB_REPOSITORY/issues" -f title="$title" -f body="$body" -f 'labels[]=needs-check' --jq .html_url
+          fi
