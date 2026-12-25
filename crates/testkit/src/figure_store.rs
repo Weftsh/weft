@@ -1,10 +1,10 @@
 //! The `FigureStore` contract: `weft_testkit::figure_store_contract!((store, guard))`, for a store that keeps servers,
-//! placements and moves too (decision 0257). It holds the store to `Hand` in `specs/tla/AppMemory.tla`; the rule's own
-//! lines are tested beside it (`weft_domain::app_figure`).
+//! placements and moves too (decision 0257). It holds the store to `Hand` and `Settle` in `specs/tla/AppMemory.tla`;
+//! the rules' own lines are tested beside them (`weft_domain::app_figure`).
 
 use weft_domain::{
-    AgentReport, AppSay, EnvTarget, MemoryFigure, MemoryFigures, Move, MoveCause, MoveId, MovePhase,
-    NotHanded, Placement, ProjectId, RevisionId, Say, Timestamp, Wants,
+    AgentReport, AppSay, EnvTarget, MemoryFigure, MemoryFigures, Move, MoveCause, MoveEvent, MoveId,
+    MovePhase, NotHanded, Placement, ProjectId, RevisionId, Say, Timestamp, Wants,
 };
 use weft_ports::{MoveStore, ServerStore};
 
@@ -50,6 +50,38 @@ fn wants(name: &str, n: u64, figure: &str) -> Wants {
     }
 }
 
+/// A drain's move of shop's production from srv_1 to srv_2.
+fn drain() -> Move {
+    Move {
+        id: MoveId::parse("mov_1").unwrap(),
+        team: ours(),
+        project: project("shop"),
+        environment: EnvTarget::Production,
+        from: server("srv_1"),
+        to: server("srv_2"),
+        memory_mb: 512,
+        phase: MovePhase::Booked,
+        cause: MoveCause::Drain,
+        booked_at: at(5),
+        changed_at: at(5),
+        names_at: None,
+        led_at: None,
+        why: None,
+    }
+}
+
+/// Whether deploy `n` of shop, which is live, changes what is set aside.
+async fn settles(store: &impl ServerStore, n: u64) -> bool {
+    let Wants { project, environment, deploy, .. } = wants("shop", n, "default");
+    store.settle_memory(&project, environment, &deploy).await.unwrap()
+}
+
+/// The apps whose figure is still to be set aside.
+async fn owed(store: &impl ServerStore) -> Vec<String> {
+    let owed = store.figures_owed().await.unwrap();
+    owed.iter().map(|app| format!("{} {}: {}", app.project, app.say.deploy, app.say.memory_mb)).collect()
+}
+
 /// What deploy `n` of shop is handed out with.
 async fn hands(store: &impl ServerStore, n: u64, figure: &str) -> Result<u64, NotHanded> {
     store.hand_memory(&wants("shop", n, figure)).await.unwrap()
@@ -89,23 +121,7 @@ pub async fn sets_nothing_less_aside_as_a_deploy_is_handed_out(store: &(impl Ser
 pub async fn gives_an_app_that_a_drain_moves_what_it_has(store: &(impl ServerStore + MoveStore)) {
     shop_beside(store, 4096).await;
     calls(store, "srv_2", Some(4096), true).await;
-    let drain = Move {
-        id: MoveId::parse("mov_1").unwrap(),
-        team: ours(),
-        project: project("shop"),
-        environment: EnvTarget::Production,
-        from: server("srv_1"),
-        to: server("srv_2"),
-        memory_mb: 512,
-        phase: MovePhase::Booked,
-        cause: MoveCause::Drain,
-        booked_at: at(5),
-        changed_at: at(5),
-        names_at: None,
-        led_at: None,
-        why: None,
-    };
-    assert!(store.book(drain).await.unwrap());
+    assert!(store.book(drain()).await.unwrap());
     assert_eq!(hands(store, 5, "2048").await, Ok(512));
     let on_its_way = Wants { server: server("srv_2"), ..wants("shop", 5, "2048") };
     assert_eq!(store.hand_memory(&on_its_way).await.unwrap(), Ok(512), "it is built there too");
@@ -215,6 +231,63 @@ pub async fn lists_who_has_the_say_for_the_projects_asked_for(store: &(impl Serv
     assert_eq!(store.says_of(&[]).await.unwrap(), []);
 }
 
+pub async fn sets_less_aside_once_the_deploy_with_the_say_is_live(store: &(impl ServerStore + MoveStore)) {
+    shop_beside(store, 0).await;
+    assert_eq!(hands(store, 5, "128").await, Ok(128));
+    assert_eq!((has(store, "shop").await.0, owed(store).await), (512, vec!["shop rev_5: 128".to_owned()]));
+    assert!(settles(store, 5).await);
+    assert_eq!(has(store, "shop").await, (128, by("rev_5", 128)));
+    assert_eq!((settles(store, 5).await, owed(store).await), (false, vec![]), "once");
+}
+
+/// `AppMemoryMC.must-fail-late.cfg`.
+pub async fn a_live_deploy_without_the_say_changes_nothing(store: &(impl ServerStore + MoveStore)) {
+    shop_beside(store, 0).await;
+    assert_eq!(hands(store, 5, "128").await, Ok(128));
+    assert_eq!(hands(store, 6, "256").await, Ok(256));
+    assert!(!settles(store, 5).await);
+    assert_eq!(has(store, "shop").await, (512, by("rev_6", 256)));
+}
+
+/// `AppMemoryMC.must-fail-booked.cfg`, its half about a deploy that goes live, and `AppMemoryMC.must-fail-once.cfg`:
+/// the app is owed it once the move holds no room.
+pub async fn sets_nothing_less_aside_while_a_move_holds_room(store: &(impl ServerStore + MoveStore)) {
+    shop_beside(store, 0).await;
+    calls(store, "srv_2", Some(4096), true).await;
+    assert_eq!(hands(store, 5, "128").await, Ok(128));
+    assert!(store.book(drain()).await.unwrap());
+    assert!(!settles(store, 5).await);
+    assert_eq!((has(store, "shop").await, owed(store).await), ((512, by("rev_5", 128)), vec![]));
+    assert!(store.advance(&drain().id, MoveEvent::Cancel, at(6), Some("stopped")).await.unwrap());
+    assert_eq!(owed(store).await, ["shop rev_5: 128"]);
+    assert!(settles(store, 5).await);
+    assert_eq!(has(store, "shop").await.0, 128);
+}
+
+pub async fn a_figure_that_is_set_aside_already_is_owed_to_nobody(store: &(impl ServerStore + MoveStore)) {
+    shop_beside(store, 512).await;
+    assert_eq!(hands(store, 5, "1024").await, Ok(1024));
+    assert_eq!((settles(store, 5).await, owed(store).await), (false, vec![]));
+    assert_eq!(has(store, "shop").await, (1024, by("rev_5", 1024)));
+}
+
+pub async fn a_live_deploy_changes_nothing_while_nobody_has_the_say(store: &(impl ServerStore + MoveStore)) {
+    assert!(!settles(store, 5).await, "shop is placed nowhere");
+    shop_beside(store, 0).await;
+    assert_eq!((settles(store, 5).await, owed(store).await), (false, vec![]));
+    assert_eq!(has(store, "shop").await, (512, None));
+}
+
+pub async fn of_control_planes_that_settle_a_figure_at_once_one_changes_it(
+    store: &(impl ServerStore + MoveStore),
+) {
+    shop_beside(store, 0).await;
+    assert_eq!(hands(store, 5, "128").await, Ok(128));
+    let changed = crate::all_at_once((0..4).map(|_| settles(store, 5)).collect()).await;
+    assert_eq!(changed.into_iter().filter(|changed| *changed).count(), 1);
+    assert_eq!(has(store, "shop").await.0, 128);
+}
+
 #[macro_export]
 macro_rules! figure_store_contract {
     (async $make:expr, $run:path) => {
@@ -233,7 +306,13 @@ macro_rules! figure_store_contract {
                 an_agent_that_takes_no_figures_is_never_refused_for_room,
                 a_server_that_never_said_its_memory_has_room_for_anything,
                 hands_nothing_to_a_server_the_app_is_not_on,
-                lists_who_has_the_say_for_the_projects_asked_for);
+                lists_who_has_the_say_for_the_projects_asked_for,
+                sets_less_aside_once_the_deploy_with_the_say_is_live,
+                a_live_deploy_without_the_say_changes_nothing,
+                sets_nothing_less_aside_while_a_move_holds_room,
+                a_figure_that_is_set_aside_already_is_owed_to_nobody,
+                a_live_deploy_changes_nothing_while_nobody_has_the_say,
+                of_control_planes_that_settle_a_figure_at_once_one_changes_it);
         }
     };
     ($make:expr) => {
@@ -252,7 +331,13 @@ macro_rules! figure_store_contract {
                 an_agent_that_takes_no_figures_is_never_refused_for_room,
                 a_server_that_never_said_its_memory_has_room_for_anything,
                 hands_nothing_to_a_server_the_app_is_not_on,
-                lists_who_has_the_say_for_the_projects_asked_for);
+                lists_who_has_the_say_for_the_projects_asked_for,
+                sets_less_aside_once_the_deploy_with_the_say_is_live,
+                a_live_deploy_without_the_say_changes_nothing,
+                sets_nothing_less_aside_while_a_move_holds_room,
+                a_figure_that_is_set_aside_already_is_owed_to_nobody,
+                a_live_deploy_changes_nothing_while_nobody_has_the_say,
+                of_control_planes_that_settle_a_figure_at_once_one_changes_it);
         }
     };
 }

@@ -4,7 +4,7 @@ use weft_domain::{
     ProductionAlias, ProjectId, Removed, Revision, RevisionId, RevisionStatus, Running, SmokeTest,
     without_nul,
 };
-use weft_ports::{DeploymentStore, DeploymentStoreError, Routed, Standing};
+use weft_ports::{DeploymentStore, DeploymentStoreError, Named, Routed, Standing};
 
 use crate::deployments_row::{Row, github_json, json, revision, smoke_json, status_text, stood, unavailable};
 use crate::{PgStores, corrupt, millis, readable};
@@ -245,6 +245,10 @@ impl DeploymentStore for PgStores {
         named: &BTreeSet<(ProjectId, RevisionId)>,
     ) -> Result<BTreeSet<(ProjectId, RevisionId)>, DeploymentStoreError> {
         self.gone_among(named).await
+    }
+
+    async fn named(&self, named: &BTreeSet<(ProjectId, RevisionId)>) -> Result<Named, DeploymentStoreError> {
+        crate::deployments_named::named(self, named).await
     }
 
     async fn alias(&self, project: &ProjectId) -> Result<ProductionAlias, DeploymentStoreError> {
