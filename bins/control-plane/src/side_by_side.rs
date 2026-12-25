@@ -3,11 +3,12 @@
 //! as its time limit; all at once, one team's thousand domains take every socket there is. ast-grep's
 //! `fan-out-without-a-most` keeps this the only way through (decision 0111).
 
+use std::collections::HashMap;
 use std::future::Future;
 use std::sync::Arc;
 
 use tokio::sync::Semaphore;
-use tokio::task::JoinSet;
+use tokio::task::{Id, JoinSet};
 use weft_domain::TeamId;
 
 /// Runs each of `work`, each holding one of every one of `turns` for as long as it takes (a team's own first, then
@@ -94,9 +95,53 @@ where
 {
     let looks: Vec<F> = teams.iter().cloned().map(look).collect();
     let came_to = side_by_side(&[Arc::new(Semaphore::new(most))], looks).await;
-    let said =
-        came_to.into_iter().map(|came_to| came_to.unwrap_or_else(|| Err("its look panicked".to_owned())));
+    let said = came_to.into_iter().map(|came_to| came_to.unwrap_or_else(|| Err(PANICKED.to_owned())));
     teams.into_iter().zip(said).collect()
+}
+
+const PANICKED: &str = "its look panicked";
+
+/// Looks at teams that each begin and end at a time of their own, for a loop that waits for none of them: a few at once,
+/// and of one team never two. Those still under way stop when this is dropped.
+#[derive(Debug)]
+pub struct LooksUnderWay<T> {
+    turns: Arc<Semaphore>,
+    looks: JoinSet<Result<T, String>>,
+    teams: HashMap<Id, TeamId>,
+}
+
+impl<T: Send + 'static> LooksUnderWay<T> {
+    /// None yet, and no more than `most` of them at once.
+    pub fn at_most(most: usize) -> Self {
+        Self { turns: Arc::new(Semaphore::new(most)), looks: JoinSet::new(), teams: HashMap::new() }
+    }
+
+    /// Whether a look at `team` was begun and `next` has not said yet what it came to.
+    pub fn has(&self, team: &TeamId) -> bool {
+        self.teams.values().any(|under_way| under_way == team)
+    }
+
+    /// Begins `look` at `team` once it has a turn, unless one at that team is under way.
+    pub fn begin(&mut self, team: TeamId, look: impl Future<Output = Result<T, String>> + Send + 'static) {
+        if self.has(&team) {
+            return;
+        }
+        let turns = Arc::clone(&self.turns);
+        let begun = self.looks.spawn(async move {
+            let _turn = turns.acquire_owned().await.map_err(|closed| closed.to_string())?;
+            look.await
+        });
+        self.teams.insert(begun.id(), team);
+    }
+
+    /// The next look to end, and what it came to; `None` while none is under way. A caller that stops waiting loses none.
+    pub async fn next(&mut self) -> Option<(TeamId, Result<T, String>)> {
+        let (look, came_to) = match self.looks.join_next_with_id().await? {
+            Ok(ended) => ended,
+            Err(error) => (error.id(), Err(PANICKED.to_owned())),
+        };
+        self.teams.remove(&look).map(|team| (team, came_to))
+    }
 }
 
 #[cfg(test)]

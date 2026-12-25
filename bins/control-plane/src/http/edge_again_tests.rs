@@ -5,6 +5,7 @@
 use std::time::Duration;
 
 use serde_json::{Value, json};
+use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 use tokio::task::JoinHandle;
 use tokio::time::Instant;
 use weft_adapter_fakes::{CannedProbe, MemoryChangeFeed};
@@ -56,6 +57,12 @@ impl Plane {
     fn looks_every(&self, pause: Duration) -> JoinHandle<()> {
         let (state, now) = (self.state.clone(), self.clock.now());
         tokio::spawn(crate::edge::run_every(pause, state, CannedProbe::default(), now))
+    }
+
+    /// The reads after a move alone, of the teams that are named to them.
+    fn reads_again(&self) -> (UnboundedSender<TeamId>, JoinHandle<()>) {
+        let ((moving, named), state) = (unbounded_channel(), self.state.clone());
+        (moving, tokio::spawn(async move { crate::edge_again::read_again(&state, KIND, named).await }))
     }
 
     /// Two minutes in which none of `teams`' holders calls in: the next look gives the address to the other server.
@@ -290,4 +297,68 @@ async fn a_holder_that_changes_while_the_address_is_read_again_is_followed() {
     at(start, 128.5).await;
     assert_eq!(said(&plane.state, &team, &next).await.as_deref(), Some(third.id.as_str()));
     looking.abort();
+}
+
+/// A call to a provider may take longer than an address is read again for at all.
+#[tokio::test(start_paused = true)]
+async fn a_read_that_is_never_answered_holds_up_its_own_team_alone() {
+    let plane = Plane::new();
+    let (hangs, [_, spare]) = plane.team("team_a", KIND).await;
+    let (moves, [_, next]) = plane.team("team_b", KIND).await;
+    let start = Instant::now();
+    let looking = plane.looks_every(MINUTE);
+    at(start, 61.0).await;
+    plane.cloud(KIND).take_time_to_move();
+    plane.holders_fail(&[(&hangs, &spare), (&moves, &next)]).await;
+    at(start, 121.0).await;
+    let (reads, _) = plane.asked(&hangs, KIND).await;
+    plane.cloud(KIND).never_answer_for(&plane.address(&hangs).await);
+    at(start, 122.5).await;
+    assert!(plane.cloud(KIND).keeps_someone_waiting());
+    assert_eq!(said(&plane.state, &moves, &next).await, None, "it was read before it arrived");
+    plane.cloud(KIND).end_move(true);
+    at(start, 124.5).await;
+    assert_eq!(said(&plane.state, &moves, &next).await.as_deref(), Some(next.as_str()));
+    at(start, 179.0).await;
+    assert_eq!(said(&plane.state, &hangs, &spare).await, None);
+    assert_eq!(plane.asked(&hangs, KIND).await.0, reads + 1, "no second read of a team beside its first");
+    looking.abort();
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_team_named_while_anothers_read_is_not_answered_is_read_on_time() {
+    let plane = Plane::new();
+    let (hangs, _) = plane.team("team_a", KIND).await;
+    let (moves, [holder, _]) = plane.team("team_b", KIND).await;
+    plane.cloud(KIND).never_answer_for(&plane.address(&hangs).await);
+    let start = Instant::now();
+    let (moving, reading) = plane.reads_again();
+    moving.send(hangs).unwrap();
+    at(start, 3.0).await;
+    assert!(plane.cloud(KIND).keeps_someone_waiting());
+    moving.send(moves.clone()).unwrap();
+    at(start, 5.5).await;
+    assert_eq!(said(&plane.state, &moves, &holder).await.as_deref(), Some(holder.as_str()));
+    reading.abort();
+}
+
+/// Its read may have been answered before the new move was asked for, and be over only after.
+#[tokio::test(start_paused = true)]
+async fn a_team_named_again_during_its_read_is_read_once_more_whatever_that_one_finds() {
+    let plane = Plane::new();
+    let (team, _) = plane.team("team_a", KIND).await;
+    let (reads, _) = plane.asked(&team, KIND).await;
+    let start = Instant::now();
+    let (moving, reading) = plane.reads_again();
+    let lock = plane.state.servers.lock_edge(&team).await.unwrap();
+    moving.send(team.clone()).unwrap();
+    at(start, 3.0).await;
+    moving.send(team.clone()).unwrap();
+    at(start, 3.5).await;
+    plane.state.servers.unlock_edge(lock).await;
+    at(start, 3.9).await;
+    assert_eq!(plane.asked(&team, KIND).await.0, reads + 1, "it waited for the lock, and found all settled");
+    at(start, 30.0).await;
+    assert_eq!(plane.asked(&team, KIND).await.0, reads + 2);
+    reading.abort();
 }
