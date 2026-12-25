@@ -5,6 +5,7 @@ them. The link of a pull request asked for as an issue ends in /pull/<number>, a
 
 import contextlib
 import io
+import itertools
 import json
 import os
 import re
@@ -31,9 +32,16 @@ class Comments(WithPulls):
     def __init__(self):
         super().__init__()
         self.issues, self.me, self.takes, self.written = {}, "Factory", 1000, []
+        # What another call does right before a comment of this one is there, and right after: by the issue's number.
+        self.before, self.after, self.ids = {}, {}, itertools.count(1)
 
     def pull(self, number, head, merged=None, body=None, **more):
         super().pull(number, head, merged, body=body, **more)
+
+    def says(self, number, *words, **more):
+        super().says(number, *words, **more)
+        for comment in self.lists[f"{AT}/{number}/comments"]:
+            comment.setdefault("id", next(self.ids))
 
     def closed(self, *numbers, state="closed", link=LINK, kind="issues"):
         for number in numbers:
@@ -48,13 +56,22 @@ class Comments(WithPulls):
         if argv[0] == "git":
             return super().run(argv, **how)
         path = argv[5].partition("?")[0]
+        if argv[4] == "DELETE":
+            if self.fails and re.search(self.fails, path):
+                return self.answer(argv, 502, {}, "gh: Bad Gateway (HTTP 502)")
+            for number in self.issues:
+                there = self.lists[f"{AT}/{number}/comments"]
+                there[:] = [comment for comment in there if path != f"{AT}/comments/{comment['id']}"]
+            return subprocess.CompletedProcess(argv, 0, "HTTP/2.0 204 No Content\r\n\r\n", "")
         if argv[4] == "POST":
             number = int(re.fullmatch(rf"{AT}/(\d+)/comments", path)[1])
             if len(self.written) >= self.takes:
                 return self.answer(argv, 403, {}, "gh: You have exceeded a secondary rate limit (HTTP 403)")
+            self.before.pop(number, lambda: None)()
             self.written.append(number)
-            body = {"user": {"login": self.me}, "body": argv[7].removeprefix("body="), "html_url": f"{LINK}/issues/{number}#1"}
+            body = {"id": next(self.ids), "user": {"login": self.me}, "body": argv[7].removeprefix("body="), "html_url": f"{LINK}/issues/{number}#1"}
             self.lists[path].append(body)
+            self.after.pop(number, lambda: None)()
             return self.answer(argv, 201, body)
         asked = re.fullmatch(rf"{AT}/(\d+)", path)
         if asked and not (self.fails and re.search(self.fails, path)):
@@ -171,6 +188,77 @@ class AnIssue(Finish):
         self.out()
         self.finish(0, "--apply")
         self.wrote(2, 3)
+
+
+    def test_has_the_comment_too_when_the_releaser_wrote_it_by_hand(self):
+        # As it stands on what 0.1.14 to 0.1.18 closed.
+        self.closes("Closes #1, closes #2")
+        self.hub.says(1, f"Released in [0.1.16]({OUT}).\n\n— Duet, Releaser")
+        self.hub.says(2, f"Released in [0.1.15]({OUT}).\n\n— Duet, Releaser", "Released in [0.1.16-rc.1](x)")
+        self.out()
+        self.finish(0, "--apply")
+        self.wrote(2)
+
+    def test_is_named_after_code_in_a_line_that_is_no_block(self):
+        self.closes("```release.py``` does it\n\nCloses #1\n\n``x `Closes #2` y``\n\n```md\nCloses #3\n```")
+        self.out()
+        self.finish(0, "--apply")
+        self.wrote(1)
+
+
+class AtTheSameMoment(Finish):
+    """Another call writes the comments too (specs/tla/ReleaseFinish.tla)."""
+
+    def setUp(self):
+        super().setUp()
+        self.closes("Closes #1, closes #2, closes #3")
+        self.out()
+
+    def another(self, *numbers):
+        return lambda: [self.hub.says(number, TOLD) for number in numbers]
+
+    def counts(self):
+        return [len(self.hub.lists[f"{AT}/{number}/comments"]) for number in (1, 2, 3)]
+
+    def test_what_it_wrote_meanwhile_is_not_written_again(self):
+        self.hub.before[1] = self.another(2, 3)
+        self.assertRegex(self.finish(0, "--apply").splitlines()[-1], "^All 3 issues ")
+        self.wrote(1)
+        self.assertEqual(self.counts(), [1, 1, 1])
+
+    def test_the_one_that_was_second_on_an_issue_deletes_its_own_and_stops(self):
+        self.hub.before[2] = self.another(2)
+        said = self.finish(1, "--apply")
+        self.assertNotIn("told     #2", said)
+        self.assertRegex(said.splitlines()[-1], "^Another call .*: 2 of 3 comments are there, and 1 are missing")
+        self.wrote(1, 2)
+        self.assertEqual(self.counts(), [1, 1, 0])
+        self.finish(0, "--apply")
+        self.wrote(3)
+
+    def test_the_one_that_was_first_goes_on(self):
+        self.hub.after[1] = self.another(1)
+        self.finish(0, "--apply")
+        self.wrote(1, 2, 3)
+        self.assertEqual(self.hub.lists[f"{AT}/1/comments"][0]["html_url"], f"{LINK}/issues/1#1")
+
+    def test_second_on_the_last_one_leaves_nothing_to_do(self):
+        self.hub.before[3] = self.another(3)
+        self.assertRegex(self.finish(0, "--apply").splitlines()[-1], "^All 3 issues ")
+        self.assertEqual(self.counts(), [1, 1, 1])
+
+    def test_it_names_its_own_when_github_does_not_delete_it(self):
+        self.hub.before[1] = self.another(1)
+        self.hub.fails = "/issues/comments/"
+        self.assertRegex(self.finish(1, "--apply").splitlines()[-1], f"Delete {LINK}/issues/1#1 by hand")
+
+    def test_what_it_wrote_is_counted_when_it_breaks_off_right_after(self):
+        def fails():
+            self.hub.fails = "/issues/1/comments$"
+
+        self.hub.after[1] = fails
+        self.assertRegex(self.finish(1, "--apply").splitlines()[-1], "^It broke off: 1 of 3 comments .* 2 are missing")
+        self.wrote(1)
 
 
 class ThePullRequests(Finish):

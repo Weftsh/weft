@@ -70,7 +70,8 @@ newest way back stays, and without one the first that goes forward. For a bad re
 `finish` writes "Released in v<VERSION>", with the link to the release, on each closed issue of REPO that the description of
 a pull request in the release says it closes (`Closes #N` and GitHub's other forms). Which pull requests those are, it finds
 as `contents` does, for what the release's tag has. An issue where FACTORY_ACCOUNT said so already gets no second comment,
-so a call that broke off is simply made again. It opens no pull request: when main lacks the section, it says so.
+so a call that broke off is simply made again. Of two calls at once, the one that wrote second on an issue deletes its own
+comment there and stops. It opens no pull request: when main lacks the section, it says so.
 
 Only verdicts of FACTORY_ACCOUNT count, the GitHub account the factory acts as. A PASS on an older commit counts where a
 merge counts it: only merges of main came after it, and there is no data migration (tools/factory/merge.py).
@@ -87,8 +88,8 @@ The last line of every command says what it found and what to do next, and the e
      --commit's. `contents`: something is to be read, and the last line ends with its numbers and hashes. `suites` and
      `publish`: a run failed, or something speaks against it. `section`: the release is not out or has no section, or
      main has it in other words. `servers`: the version is refused, or another pull request of `servers` is open that
-     stays, and the last line says when this one is to be closed. `finish`: the release is not out, or it broke off, and
-     the last line says how many comments are there and how many are missing
+     stays, and the last line says when this one is to be closed. `finish`: the release is not out, it broke off, or
+     another call is at work, and the last line says how many comments are there and how many are missing
   2  not finished, or nothing to do yet: look again later. That is so too when a run was started, or would be, when
      `branch` waits for the entries or for --apply, and while the pull request of `section` or `servers`, which the last
      line links, is not merged. `section` links that of `servers` when it brings the section. `finish`: comments are
@@ -1262,10 +1263,13 @@ def servers(repo, asked):
     return 1 if yields else code, f"{said} {closing}".rstrip()
 
 
-# finish
+# finish. The order of the calls that write is specs/tla/ReleaseFinish.tla: change that first.
 
 # What GitHub shows as code, or not at all, closes nothing: a comment of the template, a block, `Closes #1` in a sentence.
-NOT_SAID = re.compile(r"<!--.*?(?:-->|\Z)|^ *(```+|~~~+).*?(?:^ *\1|\Z)|`[^`\n]+`", re.M | re.S)
+# A line that has backticks again after its first ones begins no block.
+NOT_SAID = re.compile(
+    r"<!--.*?(?:-->|\Z)|^ *(```+(?![^\n]*`)|~~~+).*?(?:^ *\1|\Z)|(?<!`)(`+)(?!`)[^\n]+?(?<!`)\2(?!`)", re.M | re.S
+)
 
 
 def closed_by(repo, text):
@@ -1301,31 +1305,47 @@ def finish(repo, asked):
     brought_by, inside = pulls_in(repo, last, main, came)
     pulls = [*brought_by.values(), *(pull for some in inside.values() for pull in some)]
     numbers = sorted({number for pull in pulls for number in closed_by(repo, pull["body"])})
-    # Not the comment of 0.1.10, nor that of 0.1.1-rc.1, for 0.1.1.
-    words = re.compile(rf"Released in {re.escape(tag)}(?![-.]?\w)")
+    # Not the comment of 0.1.10, nor that of 0.1.1-rc.1, for 0.1.1. By hand it was "Released in [0.1.1](<link>)".
+    words = re.compile(rf"Released in (?:v|\[v?){re.escape(version)}(?![-.]?\w)")
     has = lambda comment: by(comment).lower() == account.lower() and words.match(comment["body"] or "")
-    is_told = lambda issue: any(map(has, every(f"repos/{repo}/issues/{issue['number']}/comments")))
+    told = lambda issue: list(filter(has, every(f"repos/{repo}/issues/{issue['number']}/comments")))
     with ThreadPoolExecutor(8) as side:
         issues = [issue for issue in side.map(lambda number: closed_issue(repo, number), numbers) if issue]
-        missing = [issue for issue, told in zip(issues, side.map(is_told, issues)) if not told]
+        missing = [issue for issue, there in zip(issues, side.map(told, issues)) if not there]
     stand = lambda left: f"{len(issues) - left} of {len(issues)} comments are there, and {left} are missing"
     if missing and not asked.apply:
         for issue in missing:
             print(f"would    comment on #{issue['number']} {quoted(issue['title'])}")
         return 2, f"Nothing was written: {stand(len(missing))}. --apply writes them."
-    for done, issue in enumerate(missing):
-        if done:
+    text, left, wrote = f"Released in {tag}: {release['html_url']}\n\n— Duet", len(missing), False
+    for issue in missing:
+        if wrote:
             # GitHub stops whoever writes faster than about once a second.
             time.sleep(1)
-        text = f"Released in {tag}: {release['html_url']}\n\n— Duet"
         try:
+            # Another call may have written it since the first look.
+            wrote = not told(issue)
+            if not wrote:
+                left -= 1
+                continue
             _, made = github("POST", f"repos/{repo}/issues/{issue['number']}/comments", f"body={text}")
+            if by(made).lower() != account.lower():
+                who = f"FACTORY_ACCOUNT is {account}, and gh acts as {by(made)}"
+                return 1, f"{who}: it stopped after {made['html_url']}, which the next call will not count. Delete that one."
+            left -= 1
+            # Two calls that keep step both saw none. The later comment always sees the earlier one, and only it goes.
+            second = any(comment["id"] < made["id"] for comment in told(issue))
         except Failed as why:
-            return 1, f"It broke off: {stand(len(missing) - done)}. Run this again: it writes only those. {why}"
-        if by(made).lower() != account.lower():
-            who = f"FACTORY_ACCOUNT is {account}, and gh acts as {by(made)}"
-            return 1, f"{who}: it stopped after {made['html_url']}, which the next call will not count. Delete that one."
-        print(f"told     #{issue['number']}: {made['html_url']}", flush=True)
+            return 1, f"It broke off: {stand(left)}. Run this again: it writes only those. {why}"
+        if not second:
+            print(f"told     #{issue['number']}: {made['html_url']}", flush=True)
+            continue
+        try:
+            github("DELETE", f"repos/{repo}/issues/comments/{made['id']}")
+        except Failed as why:
+            return 1, f"Another call wrote on #{issue['number']} first. Delete {made['html_url']} by hand. {why}"
+        if left:
+            return 1, f"Another call is writing them, so this one stopped: {stand(left)}. Run this again once that ended."
     said = f"All {len(issues)} issues {tag} closed say that it is out." if issues else f"{tag} closed no issue."
     if section_in(changelog_at("refs/remotes/origin/main"), version):
         return 0, f"{said} main has its section too."
