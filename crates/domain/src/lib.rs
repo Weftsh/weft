@@ -352,7 +352,7 @@ pub use rollout::{
     Health, Instruction, LISTENING_GAP_SECONDS, Listening, Moved, QUIET_SECONDS, Rollout, RolloutError,
     SOAK_SECONDS, Stage, TAKE_WITHIN_SECONDS, Taken, cohort,
 };
-pub use route_pattern::{Captures, PathPattern, PatternError, fill};
+pub use route_pattern::{Captures, PathPattern, PatternError, fill, route_work};
 pub use route_table::{Resolution, RouteOutcome, RouteRequest, RouteTable};
 pub use routing::{RouterAction, route};
 pub use run::{InvalidCommand, LONGEST_COMMAND, RUN_ATTEMPTS, RunCommand, RunEnd, RunState};

@@ -10,12 +10,16 @@
 //! It reads the canonical path, and what it says of a path is read in the canonical spelling too (`CanonicalPath`):
 //! `/caf%c3%a9` in a source is `/caf%C3%A9`.
 
+mod work;
+
 use std::collections::BTreeMap;
 
 use fancy_regex::Regex;
 
 use crate::canonical_path::{self, CanonicalPath};
 use crate::filled::Filled;
+
+pub use work::route_work;
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum PatternError {
@@ -48,6 +52,21 @@ const DEFAULT_SEGMENT: &str = "[^/#?]+?";
 
 impl PathPattern {
     pub fn parse(source: &str) -> Result<Self, PatternError> {
+        let fail =
+            |problem: &str| PatternError::Invalid { pattern: source.to_owned(), problem: problem.to_owned() };
+        let (body, keys) = Self::expression(source)?;
+        let regex = crate::deploy_regex::compile(&body).map_err(|error| match error {
+            crate::deploy_regex::Refused::Unreadable(error) => fail(&format!("not a valid pattern: {error}")),
+            refused => fail(&refused.to_string()),
+        })?;
+        if regex.captures_len() != keys.len() + 1 {
+            return Err(fail("capturing groups are not allowed inside a parameter's pattern; use (?:...)"));
+        }
+        Ok(Self { source: source.to_owned(), regex, keys })
+    }
+
+    /// The regular expression of `source`, anchored at both ends, and the parameter each of its groups is.
+    fn expression(source: &str) -> Result<(String, Vec<Key>), PatternError> {
         let fail =
             |problem: &str| PatternError::Invalid { pattern: source.to_owned(), problem: problem.to_owned() };
         let mut body = String::from("^");
@@ -89,14 +108,7 @@ impl PathPattern {
             }
         }
         body.push('$');
-        let regex = crate::deploy_regex::compile(&body).map_err(|error| match error {
-            crate::deploy_regex::Refused::Unreadable(error) => fail(&format!("not a valid pattern: {error}")),
-            refused => fail(&refused.to_string()),
-        })?;
-        if regex.captures_len() != keys.len() + 1 {
-            return Err(fail("capturing groups are not allowed inside a parameter's pattern; use (?:...)"));
-        }
-        Ok(Self { source: source.to_owned(), regex, keys })
+        Ok((body, keys))
     }
 
     pub fn source(&self) -> &str {

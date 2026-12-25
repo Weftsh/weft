@@ -185,15 +185,44 @@ fn leaves_patterns_that_take_long_to_compile_and_says_so() {
     assert_eq!(analyze(&json!({ "redirects": rules })).grade, CompatibilityGrade::A, "a large honest file");
 }
 
+/// Each was counted as next to nothing and took seconds, or all the memory there is (25 December 2026).
 #[test]
-fn counts_the_work_of_a_pattern_by_what_it_repeats() {
-    use super::{pattern_work, source_work};
-    assert_eq!(source_work("/blog/:slug/about"), 2);
-    assert_eq!(source_work("/(\\w)"), pattern_work("(\\w"));
-    assert!(pattern_work("\\w{100}") >= 100 * pattern_work("\\w"));
-    assert!(pattern_work("(?:\\w{99}){99}") >= 99 * 99 * pattern_work("\\w"));
-    assert_eq!(pattern_work(&format!("a{{{}}}", "9".repeat(40))), usize::MAX);
-    assert_eq!(source_work("/(a)/(b)"), 2 * source_work("/(a)"), "each group is counted alone");
-    assert_eq!(source_work("/(\\w)*"), 2 * source_work("/(\\w)") + 2, "one that repeats is compiled twice");
-    assert!(source_work("/(\\(\\w{9}") >= 9 * pattern_work("\\w"), "a group never closed is counted whole");
+fn leaves_patterns_whose_text_does_not_say_how_long_they_take() {
+    let host = |value: String| json!({ "type": "host", "value": value });
+    let given = |has: Vec<Value>| json!({ "source": "/a", "destination": "/b", "has": has });
+    let any_case = "(?i)[\\^A-\u{10ffff}]";
+    let behind = format!("{}a{}", "(?<=".repeat(12), "+)b".repeat(12));
+    let files = [
+        ("conditions in any case", vec![given(vec![host(any_case.to_owned()); 1_400])]),
+        (
+            "sources in any case",
+            vec![json!({ "source": format!("/({any_case})"), "destination": "/b" }); 1_000],
+        ),
+        ("one look-behind in another", vec![given(vec![host(behind)])]),
+    ];
+    for (name, redirects) in files {
+        let report = analyze(&json!({ "redirects": redirects }));
+        assert_eq!(
+            (report.grade, paths(&report.warnings)),
+            (CompatibilityGrade::B, vec!["redirects"]),
+            "{name}"
+        );
+    }
+}
+
+/// A number in a class counts nothing, and counts side by side add up: one such rule was "too much to check".
+#[test]
+fn reads_the_patterns_people_write_with_counts_in_them() {
+    let sources = [
+        "/blog/:date([0-9]{4}-[0-9]{2}-[0-9]{2})",
+        "/u/:id([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})",
+        "/p/:slug([a-zA-Z0-9_-]{1,64})",
+    ];
+    for source in sources {
+        let rules: Vec<Value> = (0..200)
+            .map(|i| json!({ "source": format!("/{i}{source}"), "destination": "/", "permanent": true }))
+            .collect();
+        let report = analyze(&json!({ "redirects": rules }));
+        assert_eq!((report.grade, paths(&report.warnings)), (CompatibilityGrade::A, vec![]), "{source}");
+    }
 }

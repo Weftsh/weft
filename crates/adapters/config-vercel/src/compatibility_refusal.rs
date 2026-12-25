@@ -4,7 +4,7 @@
 
 use serde_json::{Map, Value};
 use weft_domain::{
-    Conditions, ConfigKind, ConfigWarning, DeploySpec, HeaderRule, PathPattern, PatternError, RouteTable,
+    ConfigKind, ConfigWarning, DeploySpec, HeaderRule, PathPattern, PatternError, RouteTable, route_work,
     shown_name,
 };
 use weft_ports::ConfigError;
@@ -16,7 +16,7 @@ use crate::transforms::UNKNOWN_TEST;
 
 /// The most work a report does on a file's route patterns, about half a second. Anyone may ask for a report, and
 /// 64 KB of `(\w{100})` takes a minute to compile.
-const MOST_WORK: usize = 50_000;
+const MOST_WORK: usize = 500_000;
 
 /// The refusal a deploy of these keys stops at, or else the key whose route patterns were too much to read, if any.
 pub(super) fn read(keys: &Map<String, Value>) -> Result<Option<&'static str>, FeatureNote> {
@@ -38,7 +38,7 @@ fn read_routes(spec: DeploySpec) -> Result<Option<&'static str>, FeatureNote> {
     let rewrites = spec.rewrites.into_iter().map(|rule| ("rewrites", rule.source, rule.when));
     let mut left = MOST_WORK;
     for (key, source, when) in headers.chain(redirects).chain(rewrites) {
-        match left.checked_sub(work(&source, &when)) {
+        match left.checked_sub(route_work(&source, &when)) {
             Some(rest) => left = rest,
             None => return Ok(Some(key)),
         }
@@ -59,58 +59,6 @@ fn read_routes(spec: DeploySpec) -> Result<Option<&'static str>, FeatureNote> {
 /// The note of a refusal, its message as long as a deploy's warnings may be.
 fn refused(key: &str, message: &str) -> FeatureNote {
     note(&[key], &ConfigWarning::new(FILE, key, message).message, None)
-}
-
-/// How much work it is to compile a route, one for about 10 microseconds of it, and never too little.
-fn work(source: &str, when: &Conditions) -> usize {
-    let values = when.has.iter().chain(&when.missing).filter_map(|condition| condition.value.as_deref());
-    values.map(pattern_work).fold(source_work(source), usize::saturating_add)
-}
-
-/// A source's parameters, and each of its groups as a pattern, a group ending where `PathPattern` ends it. One that
-/// repeats (`*`, `+`) is compiled twice.
-fn source_work(source: &str) -> usize {
-    let (mut total, mut depth, mut group) = (0_usize, 0_usize, String::new());
-    let mut chars = source.chars().peekable();
-    while let Some(c) = chars.next() {
-        match c {
-            '(' => depth += 1,
-            ')' if depth == 1 => {
-                let times = if matches!(chars.peek(), Some('*' | '+')) { 2 } else { 1 };
-                let work = pattern_work(&std::mem::take(&mut group)).saturating_mul(times);
-                total = total.saturating_add(work);
-                depth = 0;
-            }
-            ')' => depth = depth.saturating_sub(1),
-            ':' | '*' | '+' if depth == 0 => total = total.saturating_add(2),
-            _ => {}
-        }
-        let escaped = if c == '\\' { chars.next() } else { None };
-        if depth > 0 {
-            group.push(c);
-            group.extend(escaped);
-        }
-    }
-    total.saturating_add(pattern_work(&group))
-}
-
-/// Each character of a regular expression, a class of letters (`\w`, `\p{L}`) as 50, times every number in it when it
-/// counts anything (`{100}`): a count repeats what it follows, and one inside another multiplies.
-fn pattern_work(pattern: &str) -> usize {
-    let (mut once, mut chars) = (0_usize, pattern.chars());
-    while let Some(c) = chars.next() {
-        once += match (c, if c == '\\' { chars.next() } else { None }) {
-            (_, Some(class)) if class.is_alphanumeric() && !"dDsSbB".contains(class) => 50,
-            (_, Some(_)) => 5,
-            _ => 1,
-        };
-    }
-    if !pattern.contains('{') {
-        return once;
-    }
-    let numbers = pattern.split(|c: char| !c.is_ascii_digit()).filter(|digits| !digits.is_empty());
-    let counts = numbers.map(|digits| digits.parse().unwrap_or(usize::MAX).max(1));
-    counts.fold(once, usize::saturating_mul)
 }
 
 #[cfg(test)]

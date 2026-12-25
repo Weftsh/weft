@@ -1,6 +1,8 @@
 //! `POST /api/tools/vercel-json-check`: classify a vercel.json with Weft's real parser.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
+use std::time::Duration;
 
 use axum::body::Bytes;
 use axum::extract::State;
@@ -8,14 +10,20 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
 use serde::Serialize;
 use serde_json::{Value, json};
+use tokio::sync::Semaphore;
+use tokio::task::JoinError;
 use weft_adapter_config_vercel::{CompatibilityReport, analyze};
 use weft_adapter_posthog::APP;
 use weft_domain::Captured;
 
 use super::{counted_in, json_response, source_label, tool_source};
+use crate::errors::because;
 use crate::state::{AppState, Stores};
 
 pub(super) const LARGEST_BODY: usize = 65_536;
+
+/// How long a file waits for its turn.
+const LONGEST_WAIT: Duration = Duration::from_secs(5);
 
 const USAGE_EVENT: &str = "weft_tool_vercel_json_check";
 const UNSUPPORTED_EVENT: &str = "weft_tool_vercel_json_unsupported";
@@ -59,12 +67,35 @@ pub(super) async fn check<S: Stores>(
         Err(failure) => return json_response(StatusCode::BAD_REQUEST, failure, &[]),
     };
 
-    let report = analyze(&document);
+    let report = match report(&state.visitors.checks, document).await {
+        Ok(Some(report)) => report,
+        Ok(None) => {
+            let busy = json!({ "error": "Too many files are being checked. Try again in a few seconds." });
+            return json_response(StatusCode::SERVICE_UNAVAILABLE, busy, &[("retry-after", "5")]);
+        }
+        Err(error) => {
+            let failed = json!({ "error": "The file could not be checked." });
+            return because(&error, json_response(StatusCode::INTERNAL_SERVER_ERROR, failed, &[]));
+        }
+    };
     let source = tool_source(&headers);
     let user_agent = headers.get(axum::http::header::USER_AGENT).and_then(|v| v.to_str().ok()).unwrap_or("");
     track(&state, &report, source, user_agent);
 
     json_response(StatusCode::OK, CheckAnswer { report: &report, source }, &[])
+}
+
+/// The report on `document`, made on a thread of its own and in its turn, or `None` when none came. A file's route
+/// patterns take up to about a second to compile, and the threads that answer everyone else must not wait for them.
+async fn report(checks: &Arc<Semaphore>, document: Value) -> Result<Option<CompatibilityReport>, JoinError> {
+    let turn = tokio::time::timeout(LONGEST_WAIT, Arc::clone(checks).acquire_owned()).await;
+    let Ok(Ok(turn)) = turn else { return Ok(None) };
+    let made = tokio::task::spawn_blocking(move || {
+        // Held until the work is done, also when whoever asked has gone.
+        let _turn = turn;
+        analyze(&document)
+    });
+    made.await.map(Some)
 }
 
 fn schema_value() -> Value {
