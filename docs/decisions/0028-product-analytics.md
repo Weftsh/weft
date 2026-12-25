@@ -22,6 +22,14 @@ operation get an event without anyone remembering, and what does a self-hosted c
   `visitor` id when the link carries one, so the visits before sign-in join the team's events;
   `server_connected` on a server's first call; and `live_url` whenever production goes live, `first` on a
   project's first.
+- **Which teams still run an app** (added 2026-12-24, issue 558): `team_active`, once a UTC day for each team with at least
+  one live production app or a plan that is on, so that a team whose app is stable and rarely deployed is not taken for
+  one that left. It carries, as text, `live_apps`, the projects with something in production that is not taken down, on a
+  server that called within 24 hours and is not retired; `servers`, the team's connected servers as billing counts them;
+  and `paying`, whether the plan is on, `false` where nothing is billed. Every control plane looks a minute after it
+  starts and then every half hour. The team's day is taken in the store of idempotency keys before the event is sent
+  (`specs/tla/TeamActive.tla`), so one that is not sent is logged and not tried again that day. A team with neither, or
+  one that cannot be read, takes no day and is looked at again (`crates/application/src/team_active.rs`).
 - **How long each operation took** (added 2026-12-24, issue 402): its event also carries three numbers, sent as JSON
   numbers so that PostHog can take the slowest twentieth of them: `took_ms`, all of the request from before its token
   is checked; `database_ms`, how long it waited for its statements; and `database_statements`, how many it ran, as sqlx

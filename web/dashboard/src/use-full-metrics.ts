@@ -12,7 +12,7 @@ import { useEffect, useState } from "react";
 
 import { forMinutes, routersSlow, together, whyMissing } from "./full-metrics.ts";
 import { CONTROL_PLANE_SLOW, SLOW_MS, type Unanswered } from "./old-answer.tsx";
-import { asApiError } from "./use-operation.ts";
+import { asApiError, named } from "./use-operation.ts";
 import { GIVE_UP_MS, within } from "./within.ts";
 
 /** How long after a round the servers are read again, in milliseconds. */
@@ -77,6 +77,7 @@ export function useFullMetrics(name: string, minutes: number): ServersRead {
         if (stop.signal.aborted) return;
         setState((was) => after(was, answers, names));
       } catch (thrown) {
+        await named();
         // A read cut short because the tab closed, or asked for other minutes, is no error.
         if (stop.signal.aborted) return;
         const error = asApiError(thrown).message;

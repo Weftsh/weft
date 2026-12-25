@@ -26,7 +26,7 @@ use crate::state::RouterState;
 use crate::waking;
 
 /// How often a held request looks again at the routing table, or at the router it is to go to.
-const LOOK_AGAIN: Duration = Duration::from_millis(100);
+pub(crate) const LOOK_AGAIN: Duration = Duration::from_millis(100);
 
 /// Whether this server serves `route` itself: any app but one moving through it that is not here yet, is
 /// leaving, or has left.
@@ -45,6 +45,12 @@ pub(crate) fn holding(table: &RoutingTable) -> BTreeSet<String> {
         .collect()
 }
 
+/// Until when `request`, a visitor's or an app's call, is held for an app that moves: as long as during a wake.
+pub(crate) fn held_until(state: &RouterState, request: &Request) -> tokio::time::Instant {
+    let (page_after, hard_limit) = state.wake_waits;
+    tokio::time::Instant::now() + if serve::wants_a_page(request) { page_after } else { hard_limit }
+}
+
 /// What a request for `route`, which this server does not serve, gets; and whether it was in the end served here
 /// (a move cancelled while it was held), so counted as this server's.
 pub(crate) async fn answer(
@@ -56,8 +62,7 @@ pub(crate) async fn answer(
     let browser = serve::wants_a_page(&request);
     // This server's own request (a cron or a job) may be for a private project, which it alone matches.
     let ours = request.extensions().get::<crate::firewall::ThisServer>().is_some();
-    let (page_after, hard_limit) = state.wake_waits;
-    let deadline = tokio::time::Instant::now() + if browser { page_after } else { hard_limit };
+    let deadline = held_until(state, &request);
     let mut moving = route.moving;
     loop {
         match moving {

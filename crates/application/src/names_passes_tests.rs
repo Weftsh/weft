@@ -109,7 +109,7 @@ fn a_pass_is_due_while_a_moves_names_are_not_recorded_as_pointing_at_its_new_ser
         environment: EnvTarget::Production,
         from: ServerId::parse("srv_a").unwrap(),
         to: ServerId::parse("srv_b").unwrap(),
-        memory_mb: 256,
+        memory_mb: 512,
         phase: MovePhase::Booked,
         cause: weft_domain::MoveCause::Drain,
         booked_at: NOW,

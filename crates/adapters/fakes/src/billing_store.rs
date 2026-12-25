@@ -17,6 +17,8 @@ pub struct MemoryBilling {
     billings: Mutex<BTreeMap<TeamId, TeamBilling>>,
     locks: Arc<Mutex<Locks>>,
     pub(crate) events: Mutex<Events>,
+    /// The teams whose billing cannot be read (`MemoryBilling::fail`).
+    unread: Mutex<BTreeSet<TeamId>>,
 }
 
 /// The teams whose billing lock is held, how many wait for each team's, and the tasks to wake as one is given back.
@@ -61,6 +63,16 @@ impl Drop for HeldBilling {
 }
 
 impl MemoryBilling {
+    /// Makes every later read of `team`'s billing fail (`true`), or work again (`false`).
+    pub fn fail(&self, team: &TeamId, failing: bool) {
+        let mut unread = lock(&self.unread);
+        if failing {
+            unread.insert(team.clone())
+        } else {
+            unread.remove(team)
+        };
+    }
+
     fn held(&self, team: &TeamId) -> HeldBilling {
         HeldBilling { team: team.clone(), locks: Arc::clone(&self.locks) }
     }
@@ -70,6 +82,9 @@ impl BillingStore for MemoryBilling {
     type BillingLock = HeldBilling;
 
     async fn billing(&self, team: &TeamId) -> Result<Option<TeamBilling>, BillingStoreError> {
+        if lock(&self.unread).contains(team) {
+            return Err(BillingStoreError::Unavailable("the fake billing was told to fail".to_owned()));
+        }
         Ok(lock(&self.billings).get(team).cloned())
     }
 

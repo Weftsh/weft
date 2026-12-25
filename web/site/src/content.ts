@@ -4,6 +4,7 @@ import { STARTER_PAGE } from "./content-starter";
 // (Marketing site page). One call to action, the same words everywhere: change it here, nowhere else.
 
 import { MARKETPLACE_PAGE } from "./content-marketplace";
+import { PRIVACY_PAGE } from "./content-privacy";
 import { TOOL_PAGES } from "./content-tools";
 
 /** The one primary call to action. */
@@ -24,7 +25,7 @@ export const SHARE_IMAGE = { path: "/og.png", width: 1200, height: 630 } as cons
 /** Where links point; each can be set at build time (see `config.ts`). */
 export const LINKS = {
   repo: "https://github.com/weftsh/weft",
-  /** Where a question for us is asked in the open: the repository publishes no address to write to. */
+  /** Where a question for us is asked in the open. */
   discussions: "https://github.com/weftsh/weft/discussions",
   /** PRD: "docs stay at /docs". */
   docs: "/docs",
@@ -86,6 +87,7 @@ export const PAGES = {
   },
   starter: STARTER_PAGE,
   marketplace: MARKETPLACE_PAGE,
+  privacy: PRIVACY_PAGE,
 } satisfies Record<string, Page>;
 
 /** The header's links: as many as fit on one row beside the button at 1280px. The footer and /docs link the rest. */

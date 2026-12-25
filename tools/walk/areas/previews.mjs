@@ -14,8 +14,9 @@
 // Covers: web/dashboard/src/{sign-in-preview,protect-production} web/sdk/src/{access-types,github-types}
 // Covers: crates/adapters/github tools/e2e/{github-app.mjs,github-prs.mjs,chrome-image.sh}
 import fs from "node:fs";
-import { area, ask, built, check, commit, deliver, deploy, deployments, done, equal, git, heard, hostOf, includes, lacks, push, put, quietly, repo, serves, sleep, step, until, visit, weft, write } from "../lib.mjs";
+import { area, ask, built, check, commit, deliver, deploy, deployments, done, equal, git, heard, hostOf, includes, lacks, push, put, quietly, repo, run, serves, sleep, step, until, visit, weft, write } from "../lib.mjs";
 import { close, github, letIn, person, shot, words } from "../browser.mjs";
+import { newcomer, server } from "../team.mjs";
 
 area("previews", "Previews, and which deployment production serves");
 const app = (words) => `
@@ -229,6 +230,26 @@ await step("a deploy of one commit serves that commit, and a branch that is not 
   const none = await deploy(P, ["--branch", "nowhere"], { status: "failed" });
   write(`failed: ${none.error}`);
 });
+await step("why a preview has no screenshot quotes its Chrome, without what let that Chrome past the sign-in", async () => {
+  // On a server of its own, whose Chrome draws nothing and prints the address it was to open: made among its own images.
+  const [image, made] = ["localhost/weft-walk-undrawn", `${process.env.WALK_OUT}/undrawn`];
+  const pia = await newcomer("pv-pia");
+  const box = await server(pia, { name: "undrawn", address: "127.0.0.46", env: { WEFT_SCREENSHOT_IMAGE: image } });
+  const own = `${box.data}/image-builds/weft`;
+  for (const at of [made, own]) fs.mkdirSync(at, { recursive: true, mode: 0o700 });
+  fs.writeFileSync(`${made}/Dockerfile`, `FROM docker.io/library/node:22-alpine\nENTRYPOINT ["/bin/sh", "-c", "for last; do :; done; echo cannot open $last; exit 1", "chrome"]\n`);
+  const chrome = await quietly(() => run("buildah", ["--root", `${own}/store`, "--runroot", `${own}/run`, "build", "-q", "-t", image, made]));
+  equal(chrome.code, 0, `buildah, which said ${chrome.err.slice(-300)}`);
+  const drawn = await repo("undrawn", { "package.json": { name: "undrawn", private: true, scripts: { start: "node server.js" } }, "server.js": app("undrawn") });
+  await git(drawn, "checkout", "-q", "-b", "idea");
+  await push(drawn, "undrawn", "idea");
+  await pia.weft("projects create undrawn --repo acme/undrawn", { code: 0 });
+  await deploy("undrawn", ["--branch", "idea"], { token: pia.token, as: "pv-pia" });
+  const why = await until("the reason there is no screenshot", async () => /no screenshot: .*/.exec((await pia.weft("deployments list undrawn", { code: 0 })).out)?.[0], { timeout: 90_000, every: 1000 });
+  check(/^no screenshot: Chrome said `cannot open http:\/\/[^/]+\/\?weft-smoke=\[redacted\]`/.test(why), why);
+  check(!/weft-smoke=(?!\[redacted\])/.test(box.said()), "its agent's log holds what let its Chrome in");
+  await box.stop();
+}, { timeout: 240_000 });
 await step("the access log says who was let in and who was not, and never a path", async () => {
   const line = await until("the access lines", async () => {
     const out = (await weft(["logs", P, "--lines", "1000"], { code: 0, max: 1e7 })).out.split("\n").filter((l) => / access /.test(l));

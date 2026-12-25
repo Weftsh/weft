@@ -173,7 +173,8 @@ async fn finds_those_of_many_at_once(store: &(impl ServerStore + MoveStore)) {
     };
     store.place(previews).await.unwrap();
     assert!(store.advance(&id("mov_2"), MoveEvent::Cancel, at(9), None).await.unwrap());
-    let previews = Move { environment: Preview, ..booking("mov_3", "shop", "srv_1", "srv_2", 10) };
+    let previews =
+        Move { environment: Preview, memory_mb: 256, ..booking("mov_3", "shop", "srv_1", "srv_2", 10) };
     assert!(store.book(previews).await.unwrap());
     let asked = ["shop", "never", "blog"].map(|p| ProjectId::parse(p).unwrap());
     let ids = |moves: Vec<Move>| moves.into_iter().map(|m| m.id.to_string()).collect::<Vec<_>>();

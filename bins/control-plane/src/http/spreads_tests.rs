@@ -308,7 +308,7 @@ async fn a_table_read_as_a_failover_lands_names_the_app_on_the_server_left_runni
     servers.seen(&srv_2, &TeamId::first(), &calls, later).await.unwrap();
     let home = servers.placements().await.unwrap().remove(0);
     servers.after_the_next_read(move |servers| {
-        let failing = pin!(servers.fail_over(&home, &srv_2, quiet, later, "srv_1 failed"));
+        let failing = pin!(servers.fail_over(&home, &srv_2, home.memory_mb, quiet, later, "srv_1 failed"));
         // The fake answers at once.
         let done = failing.poll(&mut Context::from_waker(Waker::noop()));
         assert!(matches!(done, Poll::Ready(Ok(true))), "shop starts again on srv_2");

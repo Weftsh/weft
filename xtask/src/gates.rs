@@ -128,6 +128,7 @@ pub(crate) fn static_checks(root: &Path) -> Result {
     problems.extend(crate::tools_schema::shape(root));
     problems.extend(crate::tool_hosts::shape(root));
     problems.extend(crate::posthog::shape(root));
+    problems.extend(crate::privacy_page::shape(root));
     problems.extend(crate::site_cli::shape(root));
     problems.extend(crate::site_prose::shape(root));
     problems.extend(crate::site_copy::shape(root, &files));

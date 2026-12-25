@@ -46,6 +46,14 @@ refuse a change to a scenario in `specs/features` or to an operation in the cont
 (`crates/contracts/src/catalog*.rs`) without a note. Leave [CHANGELOG.md](CHANGELOG.md) alone: a release writes its
 section there from these notes, and that section becomes the release's notes.
 
+Beside such a note, a commit says what tries it, on a line of its own: the step of the walk that does, as
+`tools/walk/areas/<area>.mjs` names it, or why no machine can. The gates refuse a note with neither:
+
+```
+Walk: <area>: <step>
+Not walked: <why a machine cannot>
+```
+
 ## Decisions
 
 When a choice is not obvious (another technology than the PRD names, a trade-off, a question the PRD leaves open),

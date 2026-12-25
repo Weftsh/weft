@@ -157,12 +157,12 @@ export function ProjectPage() {
   const { name, tab, period } = useAsked();
   return (
     <Shell>
-      {() =>
+      {(me) =>
         name ? (
           <Opened key={name} name={name} tab={tab} period={period} />
-        ) : (
+        ) : me ? (
           <Notice tone="error">Say which project: /project/?name=…</Notice>
-        )
+        ) : null
       }
     </Shell>
   );

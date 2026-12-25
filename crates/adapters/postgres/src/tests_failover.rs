@@ -58,7 +58,10 @@ fn control_planes_failing_over_at_once_never_give_a_server_more_than_its_room() 
                 let (stores, app) = (stores.clone(), app.clone());
                 tokio::spawn(async move {
                     let (cutoff, now) = (Timestamp::from_millis(50), Timestamp::from_millis(101));
-                    stores.fail_over(&app, &server("srv_room"), cutoff, now, "failed").await.unwrap()
+                    stores
+                        .fail_over(&app, &server("srv_room"), app.memory_mb, cutoff, now, "failed")
+                        .await
+                        .unwrap()
                 })
             })
             .collect();
@@ -88,7 +91,10 @@ fn an_agents_call_lands_wholly_before_or_after_a_failover_off_its_server() {
             let (stores, shop) = (stores.clone(), shop.clone());
             async move {
                 let (cutoff, now) = (Timestamp::from_millis(50), Timestamp::from_millis(101));
-                stores.fail_over(&shop, &server("srv_2"), cutoff, now, "failed").await.unwrap()
+                stores
+                    .fail_over(&shop, &server("srv_2"), shop.memory_mb, cutoff, now, "failed")
+                    .await
+                    .unwrap()
             }
         });
         while !failing.is_finished() && !waiting_on_a_lock(&stores).await {
@@ -153,7 +159,10 @@ fn a_step_of_a_move_lands_wholly_before_or_after_the_failover_that_ends_it() {
             let (stores, shop) = (stores.clone(), shop.clone());
             async move {
                 let (cutoff, now) = (Timestamp::from_millis(50), Timestamp::from_millis(101));
-                stores.fail_over(&shop, &server("srv_2"), cutoff, now, "srv_3 failed").await.unwrap()
+                stores
+                    .fail_over(&shop, &server("srv_2"), shop.memory_mb, cutoff, now, "srv_3 failed")
+                    .await
+                    .unwrap()
             }
         });
         while !failing.is_finished() && !waiting_on_a_lock(&stores).await {
