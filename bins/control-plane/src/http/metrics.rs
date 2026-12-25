@@ -6,12 +6,14 @@ use axum::Json;
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{Extension, Path, Query, State};
 use serde::Deserialize;
-use weft_application::{DeployError, Metrics, metrics};
+use weft_adapter_postgres::ProjectMetrics;
+use weft_application::{DeployError, Metrics, ProjectError, metrics};
 use weft_contracts::{ErrorCode, FullestView, MetricBatch, MetricsView, MinuteView};
-use weft_domain::{EnvTarget, ProjectId, RevisionId, routed_as};
+use weft_domain::{EnvTarget, ProjectId, ProjectSlug, Revision, RevisionId, routed_as};
 use weft_ports::{Clock, DeploymentStore, MetricRow};
 
 use super::Team;
+use super::agent::unavailable;
 use super::agent_caller::AgentCaller;
 use super::failure::Failure;
 use crate::state::{AppState, Stores};
@@ -31,39 +33,33 @@ pub(super) async fn get<S: Stores>(
     Path(name): Path<String>,
     Query(query): Query<MetricsQuery>,
 ) -> Result<Json<MetricsView>, Failure> {
-    let project = state.projects().get(&team, &name).await?;
-    let revision = match &query.deployment {
-        None => None,
-        Some(id) => {
-            let unknown = || Failure::new(ErrorCode::NotFound, format!("no deployment {id} in this project"));
-            let revision = RevisionId::parse(id).map_err(|_| unknown())?;
-            state.deployments().get(&project.id, &revision).await?.ok_or_else(unknown)?;
-            Some(revision)
-        }
-    };
-    let metrics = Metrics { store: &*state.metrics };
-    let read = metrics.read(&project.id, revision.as_ref(), query.minutes, state.clock.now()).await?;
-    let (fullest_production, fullest_previews) = fullest(&state, &project.id, &read).await?;
+    let slug = ProjectSlug::parse(&name).map_err(|_| ProjectError::NotFound(name.clone()))?;
+    let now = state.clock.now();
+    let since = metrics::since(query.minutes, now);
+    let asked = query.deployment.as_deref();
+    let revision = asked.and_then(|id| RevisionId::parse(id).ok());
+    let read = S::project_metrics(&state, &team, &slug, revision.as_ref(), since).await;
+    let Some(read) = read.map_err(unavailable)? else { return Err(ProjectError::NotFound(name).into()) };
+    if let Some(id) = asked.filter(|_| !read.known) {
+        return Err(Failure::new(ErrorCode::NotFound, format!("no deployment {id} in this project")));
+    }
+    let ProjectMetrics { rows, production, ready, .. } = read;
+    let read = metrics::Read::of(rows, now);
+    let (fullest_production, fullest_previews) = fullest(&read, production.as_ref(), &ready);
     let minutes = read.minutes.into_iter().map(|m| MinuteView { at: m.at, totals: m.totals }).collect();
     Ok(Json(MetricsView { minutes, fullest_production, fullest_previews }))
 }
 
-/// The fullest instance of what production serves now, and that of the other deployments routed now. What is routed is
-/// asked only where a server measured one.
-async fn fullest<S: Stores>(
-    state: &AppState<S>,
-    project: &ProjectId,
+/// The fullest instance of what production serves now, the deployment `live`, and that of the other deployments routed
+/// now, by the newest `ready` one of each branch.
+fn fullest(
     read: &metrics::Read,
-) -> Result<(Option<FullestView>, Option<FullestView>), Failure> {
-    if !read.measured() {
-        return Ok((None, None));
-    }
-    let routed = state.deployments.routed(std::slice::from_ref(project)).await.map_err(DeployError::from)?;
-    let Some(routed) = routed.first() else { return Ok((None, None)) };
-    let live = routed.production.as_ref();
+    live: Option<&RevisionId>,
+    ready: &[Revision],
+) -> (Option<FullestView>, Option<FullestView>) {
     let named: BTreeSet<&str> = [EnvTarget::Production, EnvTarget::Preview]
         .into_iter()
-        .flat_map(|app| routed_as(app, live, &routed.ready))
+        .flat_map(|app| routed_as(app, live, ready))
         .map(|revision| revision.id.as_str())
         .collect();
     let live = live.map(RevisionId::as_str);
@@ -74,7 +70,7 @@ async fn fullest<S: Stores>(
     };
     let production = read.fullest(|id| live == Some(id)).map(view);
     let previews = read.fullest(|id| live != Some(id) && named.contains(id)).map(view);
-    Ok((production, previews))
+    (production, previews)
 }
 
 /// Keeps an agent's minutes, grouped by project, each as from the server the agent runs on. Minutes of a

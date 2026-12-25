@@ -3,6 +3,9 @@
 #[path = "domains_tls.rs"]
 mod domains_tls;
 
+use std::collections::BTreeSet;
+use std::net::IpAddr;
+
 use axum::Json;
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{Path, State};
@@ -11,10 +14,12 @@ use axum::response::Response;
 use weft_contracts::{
     AddDomain, DomainList, DomainRecord, DomainRemoved, DomainTarget, DomainView, ErrorCode,
 };
-use weft_domain::{CustomDomain, DnsRecord, DomainStatus, Project};
+use weft_domain::{CustomDomain, DnsRecord, DomainStatus, Project, ServerApps};
+use weft_ports::AppStateStore as _;
 
-use super::Team;
+use super::agent::unavailable;
 use super::failure::Failure;
+use super::{Team, app_states, project_list};
 use crate::analytics::removal;
 use crate::state::{AppState, Stores};
 
@@ -37,21 +42,44 @@ pub(super) fn view((domain, records): (CustomDomain, Vec<DnsRecord>)) -> DomainV
     }
 }
 
-/// Each domain with the record it needs to reach `project`'s production, as things stand now (decision 0064), and
-/// where it stands as a visitor finds it (decision 0098), with its own servers' word on why its certificate is
-/// missing (decision 0210): checked afresh when `fresh`, or else as checked within
-/// the last few seconds.
+/// What a team's servers said of their apps, and the addresses a project's production is reached at: what its domains are
+/// shown by.
+struct By {
+    reached: BTreeSet<IpAddr>,
+    words: Vec<ServerApps>,
+}
+
+/// `domains`, `project`'s own, as `shown` once what they are shown by is read.
 pub(super) async fn with_records<S: Stores>(
     state: &AppState<S>,
     project: &Project,
     domains: Vec<CustomDomain>,
     fresh: bool,
 ) -> Result<Vec<DomainView>, Failure> {
+    if domains.is_empty() {
+        return Ok(Vec::new());
+    }
+    let (_, reached) = state.domain_records().production(project, state.clock.now()).await?;
+    let words = app_states::fresh(state, &project.team).await?;
+    shown(state, project, domains, By { reached, words }, fresh).await
+}
+
+/// Each domain with the record it needs to reach `project`'s production, as things stand now (decision 0064), and
+/// where it stands as a visitor finds it (decision 0098), with its own servers' word on why its certificate is
+/// missing (decision 0210): checked afresh when `fresh`, or else as checked within
+/// the last few seconds.
+async fn shown<S: Stores>(
+    state: &AppState<S>,
+    project: &Project,
+    domains: Vec<CustomDomain>,
+    By { reached, words }: By,
+    fresh: bool,
+) -> Result<Vec<DomainView>, Failure> {
     let now = state.clock.now();
     let records = state.domain_records();
     let statuses = match &state.domain_checks {
         Some(checks) if !domains.is_empty() => {
-            let (host, reached) = records.production(project, now).await?;
+            let host = records.host(project);
             checks
                 .statuses(&project.team, &domains, &host, &reached, now, fresh)
                 .await
@@ -61,8 +89,8 @@ pub(super) async fn with_records<S: Stores>(
         }
         _ => vec![None; domains.len()],
     };
-    let troubles = domains_tls::troubles(state, project, &domains).await?;
-    let found = records.of(project, domains, now).await?;
+    let troubles = domains_tls::troubles(state, &project.team, &domains, words).await?;
+    let found = records.given(project, domains, &reached);
     let shown = |(found, status): ((CustomDomain, Vec<DnsRecord>), Option<DomainStatus>)| {
         let trouble = troubles.get(found.0.as_str()).map(String::as_str);
         with_status(view(found), status, trouble)
@@ -105,11 +133,21 @@ pub(super) async fn list<S: Stores>(
     Team(team): Team,
     Path(name): Path<String>,
 ) -> Result<Json<DomainList>, Failure> {
-    let project = state.projects().get(&team, &name).await?;
-    let domains = state.custom_domains().list(&project).await?;
-    let domains = with_records(&state, &project, domains, false).await?;
-    let (host, published, reached) = state.domain_records().target(&project, state.clock.now()).await?;
+    let now = state.clock.now();
+    // Asked at once: neither waits for the other.
+    let (read, words) = tokio::join!(
+        S::project_list(&state, &team, now),
+        state.app_states.read(&team, app_states::since(now))
+    );
+    let read = read.map_err(unavailable)?;
+    let project = project_list::named(&state, &team, &read, &name).await?;
+    let words = app_states::fresh_among(words?, &read.servers, now);
+    let reached = project_list::reached(&read).production(&project.id, now);
+    let records = state.domain_records();
+    let (host, published) = (records.host(project), records.published);
     let addresses: Vec<String> = reached.iter().map(ToString::to_string).collect();
+    let own = S::domains_of(&state, &read, &project.id).await.map_err(unavailable)?;
+    let domains = shown(&state, project, own, By { reached, words }, false).await?;
     // Nothing to point at: no name Weft publishes, and no address.
     let target = (published || !addresses.is_empty()).then_some(DomainTarget { host, published, addresses });
     Ok(Json(DomainList { domains, target }))

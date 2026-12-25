@@ -4,7 +4,7 @@
   release.py REPO due                 whether a release is due, from which commit, and what speaks against it
   release.py REPO branch VERSION      opens the release's branch, with the section somebody wrote in its changelog
   release.py REPO contents VERSION    what the release holds, and first what nobody tested or reviewed
-  release.py REPO suites VERSION      starts the heavy suites and the rehearsal the release waits on, and says how they stand
+  release.py REPO suites VERSION      starts the heavy suites, the walk and the rehearsal, and says how they stand
   release.py REPO publish VERSION     starts the Release workflow once all of that is done, and says when the release is out
   release.py REPO section VERSION     brings the section of a release that is out back to main's changelog, by a pull request
 
@@ -36,11 +36,13 @@ or one named that is not in the release. A branch of that name that is there is 
 `suites` and `publish` look at the newest commit of the release's branch. A run counts only on that commit, and by its name.
 `suites` prints a line for each suite and for the rehearsal: passed, running, waiting, failed or missing, and the run. It
 starts what is missing, and with --again what failed too. Which suites those are stands in that commit's release.yml.
+The suite `walk` is one of them: it starts the walk with the others, unless one that somebody committed fits the commit.
+Then it says "walked by hand at <commit>".
 
 `publish` first prints a `run` line for each run of this version there was. With none it looks at the commit, and prints:
   read     what --read named: what is on the list to read of `contents`, and was read
-  against  what speaks against the release: a suite or the rehearsal that has not passed, something nobody read, an open
-           stop-all, or a tag the version has already
+  against  what speaks against the release: a suite or the rehearsal that has not passed, no walk by the suite or by hand,
+           something nobody read, an open stop-all, or a tag the version has already
 With nothing against it, it starts one run. After a run that failed it does so only with --again, and never once the
 release is out. --unwalked goes on with what nobody walked (decision 0237), and says why.
 
@@ -84,6 +86,7 @@ import json
 import os
 import re
 import shlex
+import shutil
 import signal
 import subprocess
 import sys
@@ -683,16 +686,66 @@ def went_wrong(jobs, suite=""):
 
 # suites
 
+# The heavy suite that walks the app as people do, and the walk somebody committed instead (decision 0237).
+WALK = "walk"
+RECORD = "tools/walk/recorded/walked"
 # What counts first, when several runs were for the same.
 STATES = ("passed", "running", "waiting", "failed")
 
 
 def waits_on(commit):
-    """The jobs of heavy.yml a release waits on, as the workflow itself has them at the commit."""
-    said = re.findall(r"^ +WAITS_ON:(.*)$", git("show", f"{commit}:.github/workflows/release.yml"), re.M)
+    """The jobs of heavy.yml a release waits on, as the workflow itself has them at the commit. The walk is one of them
+    where the workflow takes the suite's, which is not in its list because a committed walk can stand in for it."""
+    workflow = git("show", f"{commit}:.github/workflows/release.yml")
+    said = re.findall(r"^ +WAITS_ON:(.*)$", workflow, re.M)
     if len(said) != 1 or not re.fullmatch(r"( [a-z0-9-]+)+", said[0]):
         raise Failed(f"release.yml at {commit[:10]} has no one line WAITS_ON that names the suites a release waits on")
-    return said[0].split()
+    takes_walk = re.search(r"^[^#\n]*\btools/lib/release-walk\.sh\b", workflow, re.M)
+    return said[0].split() + ([WALK] if takes_walk else [])
+
+
+@contextlib.contextmanager
+def walk_scripts(commit):
+    """The scripts that know whether a commit was walked, in a repository of their own whose HEAD is the commit. They look
+    at the HEAD and the record of the checkout they are in, and the one we are in may have any other."""
+    with tempfile.TemporaryDirectory() as folder:
+        there = Path(folder)
+        git("init", "-q", "--template=", folder)
+        objects = git("rev-parse", "--path-format=absolute", "--git-path", "objects")
+        (there / ".git/objects/info").mkdir(exist_ok=True)
+        (there / ".git/objects/info/alternates").write_text(objects)
+        git("update-ref", "--no-deref", "HEAD", commit, cwd=folder)
+        for script in ("lib/release-walk.sh", "walk/walked.sh"):
+            (there / "tools" / script).parent.mkdir(parents=True)
+            shutil.copy(LIB.parent / script, there / "tools" / script)
+        if git("ls-tree", "--full-tree", commit, "--", RECORD):
+            (there / RECORD).parent.mkdir()
+            (there / RECORD).write_bytes(git("show", f"{commit}:{RECORD}", raw=True))
+        yield there / "tools"
+
+
+def walked_by_hand(commit):
+    """The commit whose committed walk was of all this one ships, or ""."""
+    with walk_scripts(commit) as tools:
+        return ask("sh", tools / "walk/walked.sh", "at").strip()
+
+
+def unwalked(repo, asked, commit):
+    """Why the workflow's first job would refuse the commit for want of a walk, in the words of the script it asks, or ""."""
+    with walk_scripts(commit) as tools:
+        by = tools / "by"
+        about = {"GITHUB_REPOSITORY": repo, "GITHUB_SHA": commit, "GITHUB_REF_NAME": f"release/v{asked.version}"}
+        about |= {"GITHUB_OUTPUT": str(by), "GITHUB_STEP_SUMMARY": os.devnull}
+        # It ends in 1 when nobody walked it, which is an answer too. Only what it hands on says that somebody did.
+        run = 'bash "$0" "$1" 2>&1 || true'
+        said = ask("bash", "-c", run, tools / "lib/release-walk.sh", asked.unwalked or "", name="release-walk.sh", **about)
+        if by.exists() and by.read_text().startswith("by="):
+            return ""
+    if silent := re.search("^::warning::(.*)$", said, re.M):
+        raise Failed(silent[1])
+    if nobody := re.search("^::error::(.*)$", said, re.M):
+        return nobody[1]
+    raise Failed(f"release-walk.sh did not say whether {commit[:10]} was walked: {' '.join(said.split())}")
 
 
 def state(run, ended):
@@ -734,6 +787,9 @@ def suites(repo, asked):
     commit = git("rev-parse", f"refs/remotes/origin/release/v{version}^{{commit}}").strip()
     stand = standing(repo, version, commit)
     print("commit  ", commit)
+    if stand.get(WALK, ("passed",))[0] != "passed" and (at := walked_by_hand(commit)):
+        del stand[WALK]
+        print(f"passed   {WALK}: walked by hand at {at}")
     for what, (how, run, jobs) in stand.items():
         link = f": {run['html_url']}" if run else ""
         why = f" ({went_wrong(jobs, what)})" if how == "failed" else ""
@@ -773,8 +829,13 @@ def against_it(repo, asked):
     # `contents` names a commit by its first ten characters.
     known = {one.lstrip("#")[:10] for one in named}
     for what, (how, run, _) in standing(repo, version, tip).items():
-        if how != "passed":
-            yield f"{what} has not passed on {tip[:10]}: {how}" + (f", {run['html_url']}" if run else "")
+        stands = how + (f", {run['html_url']}" if run else "")
+        if what != WALK:
+            if how != "passed":
+                yield f"{what} has not passed on {tip[:10]}: {stands}"
+        elif why := unwalked(repo, asked, tip):
+            ways = f"Have the suite walk it with `suites {version} --apply`, or commit a walk by hand (docs/e2e.md)"
+            yield f'{why} (the suite: {stands}). {ways}. Or say why it goes out without: --unwalked "<reason>"'
     for name, line in zip(names, to_read):
         if name not in known:
             yield f"{line}. Read it, then name it: --read {name}"

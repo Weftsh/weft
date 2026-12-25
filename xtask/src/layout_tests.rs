@@ -32,6 +32,25 @@ fn names_a_file_that_no_module_names_and_how_to_repair_it() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// The lines of `factory_check_paths_tests.rs` in #927 as they were pushed (`dba9c6ea`), and as `lint` asked for them.
+#[test]
+fn names_the_file_that_lint_refused_after_a_green_check() {
+    let pushed = r#"fn the_same_table(table: [(&str, bool); 2]) {
+    for (line, sound) in table {
+        let (printed, ok) = check(&Said { name: "line", comments, files: vec![file("CLAUDE.md")], ..Said::default() });
+    }
+}
+"#;
+    let repaired = pushed.replace(" = check(&Said", " =\n            check(&Said");
+    let file = "xtask/src/factory_check_paths_tests.rs";
+    let (dir, files) = folder("pushed", &[(file, pushed)]);
+    let said = problem(&dir, &files).unwrap();
+    assert!(said.contains(&format!("`rustfmt {file}`")), "{said}");
+    std::fs::write(dir.join(file), repaired).unwrap();
+    assert_eq!(problem(&dir, &files), None);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 #[test]
 fn names_a_file_once_though_another_names_it_as_its_module() {
     let (dir, files) = folder("named", &[("src/lib.rs", "mod named;\n"), ("src/named.rs", OTHERWISE)]);

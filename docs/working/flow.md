@@ -93,9 +93,10 @@ in this order, every time. None is optional because a change feels small or urge
     <version>` prints that list, and with `--section <the file with the entries> --apply` it opens `release/v<version>`
     with this commit on top, unless a note is left out. `contents <version>` then lists what the branch holds, and first
     what came in without a PASS from both QA and the reviewer: that is read before the release goes out.
-    `suites <version> --apply` starts the heavy suites and the rehearsal on the branch's newest commit, and says how they
-    stand each time it is called. Once all passed, `publish <version> --read <what was read> --apply` starts the release,
-    or names what speaks against it. Called again, it says when the release is out.
+    `suites <version> --apply` starts the heavy suites, the walk with them unless a committed one fits, and the rehearsal on
+    the branch's newest commit, and says how they stand each time it is called. Once all passed, `publish <version> --read
+    <what was read> --apply` starts the release, or names what speaks against it, a commit nobody walked too. Called again,
+    it says when the release is out.
     `tools/lib/changelog.sh check <version> <last release's tag> HEAD` says whether a note is left out, and the
     workflow's first job refuses the release if one is. The section of a release comes back to `main` right after it, by
     a pull request as any other, which `tools/factory/release.py Weftsh/weft section <version> --apply` opens: the next
@@ -109,3 +110,25 @@ in this order, every time. None is optional because a change feels small or urge
     the release in stages, the hosted server watched first. Reverting that pull request takes it back, in stages too. For
     a bad release, `weft agents halt` comes first: every server that took it goes back at once. The root runtime service
     stays on the newer release either way (decision 0245).
+
+## A name under weft.sh
+
+A new name of the hosted Weft's own, such as `docs.weft.sh`, goes live by one pull request (decision 0269). In this order:
+
+1. **The DNS record**, by the maintainer, before the merge: the same address as `app.weft.sh`. Nothing here creates it.
+2. **The site** in `.github/deploy/Caddyfile`: `https://<name>`, with the headers its neighbours send; the name in the list of
+   `http://` sites that `redir` to https; and, where it reaches the control plane, the paths it passes on, listed in
+   `xtask/src/security/public_hosts.rs` too.
+3. **The front door's two files** in `.github/deploy/nginx/`: a line in `https-names.map`, and the name in the `server_name` of
+   `http-names.conf`. `cargo xtask check` holds both to the Caddyfile.
+
+After the merge the deploy tests the two files with nginx and reloads it, then Caddy, which gets the certificate as it takes
+the site, and then asks for every name in `https-names.map`. One that fails puts the whole deploy back.
+
+| Missing | What is seen |
+| --- | --- |
+| The DNS record | `FAIL: GET https://<name>/ got no answer` in the deploy, which is put back |
+| The site, its `http://` address, or a line in the two files | `cargo xtask check` is red, and says which |
+| Its paths in `public_hosts.rs` | `cargo xtask check` is red, for a site that passes anything on to the control plane |
+| nginx's own `include` of the two files, on the server | A warning in the deploy, `the front door does not use`, and a new name then gets no answer, as with no DNS record |
+| A file nginx takes | `nginx refused the front door's new files`; nothing was changed, and why is in `/var/lib/weft-deploy/nginx.log` on the server |

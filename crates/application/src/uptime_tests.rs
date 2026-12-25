@@ -201,7 +201,7 @@ fn checks_production_at_its_verified_custom_domain_when_it_has_one() {
     world.probe.will(status(200));
     block_on(uptime(&custom).check(&shop, &world.probe, &world.activity)).unwrap();
     assert_eq!(world.probe.asked.lock().unwrap().as_slice(), ["https://shop.example.com/"]);
-    let report = block_on(uptime(&custom).read(&shop)).unwrap();
+    let report = block_on(uptime(&custom).read(&shop, true)).unwrap();
     assert_eq!(report.url.as_deref(), Some("https://shop.example.com/"));
 }
 
@@ -252,7 +252,7 @@ fn reads_the_last_days_checks_and_how_many_production_answered() {
     world.clock.advance(Duration::from_secs(24 * 3600));
     world.check(&shop, status(503));
     world.check(&shop, status(200));
-    let report = block_on(world.uptime().read(&shop)).unwrap();
+    let report = block_on(world.uptime().read(&shop, true)).unwrap();
     let shop_url = format!("https://shop-{}.weft.sh/", weft_domain::project_scope(&shop.id));
     assert_eq!(report.url.as_deref(), Some(shop_url.as_str()));
     assert_eq!(report.answered, (1, 2), "the check a day ago is left out");
@@ -263,7 +263,7 @@ fn reads_the_last_days_checks_and_how_many_production_answered() {
 fn reads_no_address_for_a_project_with_no_production() {
     let world = World::new();
     let blog = world.project("prj_blog", "blog", false);
-    let report = block_on(world.uptime().read(&blog)).unwrap();
+    let report = block_on(world.uptime().read(&blog, false)).unwrap();
     assert_eq!(report.url, None);
     assert_eq!(report.answered, (0, 0));
 }

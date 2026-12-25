@@ -117,7 +117,7 @@ pub use dns::{Allowance, Dns, DnsError, DnsListing};
 pub use domain_check::{CertificateProbe, DomainResolver};
 pub use domains::{DomainStore, DomainStoreError};
 pub use edges::{EdgeStore, EdgeWritten};
-pub use env::{EnvStore, EnvStoreError, StoredEnv};
+pub use env::{EnvStore, EnvStoreError, NamedEnv, StoredEnv};
 pub use github::{GitHubError, GitHubSignIn, SentFor};
 pub use github_app::{GitHubApp, InstallationStore, InstallationStoreError, InstalledRepo, Linked};
 pub use hygiene::{HygieneStore, HygieneStoreError};
