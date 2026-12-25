@@ -18,7 +18,7 @@ use crate::builds_kept::kept_message;
 use crate::deployments::{DeployError, Deployments, check};
 use crate::free_gate::PlanGate;
 use crate::offers::Offer;
-use crate::placing::{Placed, Placing, app_of, booked_away};
+use crate::placing::{Placed, Placing, app_of, booked_away, ids_of};
 
 pub use crate::build_policy::{BuildPolicy, Claim};
 
@@ -93,7 +93,7 @@ impl<
         project: &Project,
         branch: &str,
         commit: Option<&str>,
-        ours: &[ProjectId],
+        ours: &[Project],
     ) -> Result<DeployPlan, BuildError> {
         check(branch, commit).map_err(DeployError::from)?;
         let environment = project.environment_for(branch);
@@ -101,24 +101,24 @@ impl<
             EnvTarget::Production => self.deployments().list(&project.id).await?.production,
             EnvTarget::Preview => None,
         };
-        let at_work = self.at_work(ours).await?;
+        let at_work = self.at_work(&ids_of(ours)).await?;
         let to = self.where_to(&project.team, ours).await?;
         let server = self.server_now(&to, &(project.id.clone(), environment), &at_work).await?;
         Ok(DeployPlan { environment, replaces, server })
     }
 
-    /// The next job for `server`, one of `team`'s, among those of `projects`, for a team with no bucket of its own.
+    /// The next job for `server`, one of `team`'s, among those of `ours`, its projects, for a team with no bucket of its own.
     pub async fn claim(
         &self,
         server: &ServerId,
         team: &TeamId,
-        projects: &[ProjectId],
+        ours: &[Project],
     ) -> Result<Option<Job>, BuildError> {
-        Ok(self.claim_for(server, team, false, projects, true).await?.job)
+        Ok(self.claim_for(server, team, false, ours, true).await?.job)
     }
 
     /// The next job for `server`, if there is one: the oldest build of an app placed on it, or of one new app it is the
-    /// first server for (decision 0247), among the jobs of `projects`, its team's (decision 0041): another team's builds
+    /// first server for (decision 0247), among the jobs of `ours`, its team's projects (decision 0041): another team's builds
     /// are never read, placed on it or handed to it, and an agent from before `runs` is never handed one
     /// (decision 0083). With `bucket`, the team's own, a server without `build` hands its builds over to an online
     /// build server (decision 0094): its deploy's job waits while a prebuild is queued or running, and a build
@@ -130,9 +130,10 @@ impl<
         server: &ServerId,
         team: &TeamId,
         bucket: bool,
-        projects: &[ProjectId],
+        ours: &[Project],
         runs: bool,
     ) -> Result<Claim, BuildError> {
+        let projects = &ids_of(ours);
         let mut ended = self.expire().await?;
         let now = self.clock.now();
         let mut waiting = self.jobs.waiting(projects, now).await?;
@@ -162,7 +163,7 @@ impl<
         let mut given = None;
         // A job closed with no work as it is claimed makes way for the next: at most every job that waited.
         for _ in 0..=waiting.len() {
-            self.place_new_app(&mut offer, team, projects, &records, bucket).await?;
+            self.place_new_app(&mut offer, team, ours, &records, bucket).await?;
             let Some(claimed) = crate::traced_jobs::Traced(self.jobs)
                 .claim(server, projects, now, self.policy.lease, &|job| offer.allows(job))
                 .await?

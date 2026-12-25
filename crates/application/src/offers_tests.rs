@@ -85,8 +85,8 @@ impl World {
         block_on(self.builds().deploy(&project(name), "main", None)).unwrap();
     }
 
-    fn ours() -> [ProjectId; 3] {
-        ["a", "b", "c"].map(|name| project(name).id)
+    fn ours() -> [Project; 3] {
+        ["a", "b", "c"].map(project)
     }
 
     fn asks(&self, id: &str) -> Claim {

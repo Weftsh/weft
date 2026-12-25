@@ -57,7 +57,7 @@ fn a_push_of_a_removed_previews_commit_deploys_it_once_however_often_it_is_deliv
     assert_ne!(back.id, before.id);
     assert_eq!(pushes(&world, PUSHED), None, "delivered twice");
     builds(&world, BuildEnd::Ready);
-    let routed = block_on(world.deployments.routed(&shop())).unwrap().remove(0).ready;
+    let routed = block_on(world.deployments.routed(&ids_of(&shop()))).unwrap().remove(0).ready;
     assert_eq!(routed.iter().map(|r| &r.id).collect::<Vec<_>>(), [&back.id]);
 }
 
@@ -68,7 +68,7 @@ fn a_deploy_asked_for_by_hand_brings_a_removed_preview_back() {
     removes(&world, BRANCH);
     let (asked, _) = block_on(world.builds().deploy(&project(), BRANCH, None)).unwrap();
     assert_eq!(builds(&world, BuildEnd::Ready).id, asked.id);
-    let routed = block_on(world.deployments.routed(&shop())).unwrap().remove(0).ready;
+    let routed = block_on(world.deployments.routed(&ids_of(&shop()))).unwrap().remove(0).ready;
     assert_eq!(routed.iter().map(|r| &r.id).collect::<Vec<_>>(), [&asked.id]);
 }
 
@@ -106,7 +106,7 @@ fn a_preview_removed_as_a_server_takes_its_build_is_not_built() {
     let world = World::new();
     let waiting = pushes(&world, PUSHED).unwrap();
     let now = world.clock.now();
-    let claimed = block_on(world.jobs.claim(&server("s1"), &shop(), now, POLICY.lease, &|_| true));
+    let claimed = block_on(world.jobs.claim(&server("s1"), &ids_of(&shop()), now, POLICY.lease, &|_| true));
     let job = claimed.unwrap().unwrap();
     removes(&world, BRANCH);
     let mut told = crate::Ended::default();
@@ -143,7 +143,7 @@ fn a_build_under_way_runs_to_its_end_and_no_routing_table_names_it() {
     let done = block_on(report.report(&job.id, &server("s1"), BuildEnd::Ready, Vec::new(), None, None));
     let done = done.unwrap();
     assert_eq!(ended(&world, &done.id), (RevisionStatus::Ready, None, 0));
-    assert!(block_on(world.deployments.routed(&shop())).unwrap().iter().all(|r| r.ready.is_empty()));
+    assert!(block_on(world.deployments.routed(&ids_of(&shop()))).unwrap().iter().all(|r| r.ready.is_empty()));
 }
 
 fn rebuilds(world: &World, id: &RevisionId) -> Job {
@@ -168,7 +168,11 @@ fn a_removed_deployment_production_does_not_keep_is_not_built_again_and_stays_re
     removes(&world, BRANCH);
     assert_eq!(asks(&world, "s2"), Claim::default(), "nobody is told anything");
     assert_eq!(ended(&world, &preview.id), (RevisionStatus::Ready, None, 0));
-    assert_eq!(block_on(world.jobs.waiting(&shop(), world.clock.now())).unwrap(), [], "nor waits any longer");
+    assert_eq!(
+        block_on(world.jobs.waiting(&ids_of(&shop()), world.clock.now())).unwrap(),
+        [],
+        "nor waits any longer"
+    );
 }
 
 /// `ReadsOn`: "alias-first" read that production does not keep it, and then that it was removed.

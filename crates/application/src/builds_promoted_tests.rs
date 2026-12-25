@@ -13,6 +13,9 @@ use crate::deployments::DeployError;
 
 use super::{World, live_on_s1, project, server};
 
+#[path = "placing_memory_tests.rs"]
+mod memory;
+
 #[test]
 fn rebuilds_only_a_ready_revision_of_an_app_placed_on_the_server_that_asks() {
     let world = World::new();
@@ -51,8 +54,7 @@ fn folder_on(world: &World, on: &str) -> RevisionId {
 
 fn preview_of(world: &World, on: &str, commit: Option<String>) -> RevisionId {
     let (preview, _) = block_on(world.builds().deploy(&project(), "feature", None)).unwrap();
-    let job =
-        block_on(world.builds().claim(&server(on), &TeamId::first(), &[project().id])).unwrap().unwrap();
+    let job = block_on(world.builds().claim(&server(on), &TeamId::first(), &[project()])).unwrap().unwrap();
     block_on(world.builds().report(&job.id, &server(on), BuildEnd::Ready, Vec::new(), commit, None)).unwrap();
     preview.id
 }
@@ -276,7 +278,7 @@ fn a_claim_reads_where_apps_are_placed_only_while_a_deploy_waits() {
     assert_eq!(rebuilt(&world, &preview, "s1"), Some(EnvTarget::Preview));
     let read = world.servers.whole_reads();
     let claim =
-        |on: &str| block_on(world.builds().claim(&server(on), &TeamId::first(), &[project().id])).unwrap();
+        |on: &str| block_on(world.builds().claim(&server(on), &TeamId::first(), &[project()])).unwrap();
     assert_eq!(claim("s2"), None, "s1 alone builds it again");
     assert!(claim("s1").is_some_and(|job| job.kind.revision() == &preview));
     assert_eq!(world.servers.whole_reads(), read, "every team's placements, moves and spreads");

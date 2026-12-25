@@ -53,15 +53,11 @@ impl Team {
 
     fn asks(&self, server: &str) -> Claim {
         let server = ServerId::parse(server).unwrap();
-        block_on(self.builds().claim_for(&server, &self.world.team, true, &self.ids(), true)).unwrap()
+        block_on(self.builds().claim_for(&server, &self.world.team, true, &self.projects(), true)).unwrap()
     }
 
     fn projects(&self) -> Vec<Project> {
         block_on(self.world.projects.list(&self.world.team)).unwrap()
-    }
-
-    fn ids(&self) -> Vec<ProjectId> {
-        self.projects().into_iter().map(|project| project.id).collect()
     }
 
     /// The next job, handed to whichever of the servers it is for.
@@ -254,7 +250,7 @@ fn a_team_past_the_allowance_already_loses_nothing() {
             .into_iter()
             .find_map(|server| {
                 let on = ServerId::parse(server).unwrap();
-                Some((server, block_on(before.claim(&on, &team.world.team, &team.ids())).unwrap()?))
+                Some((server, block_on(before.claim(&on, &team.world.team, &team.projects())).unwrap()?))
             })
             .unwrap();
         let on = ServerId::parse(server).unwrap();
