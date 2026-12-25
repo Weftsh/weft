@@ -1,0 +1,21 @@
+id: test-reads-the-clock-in-a-pure-layer
+valid:
+  - 'fn worked() -> u64 { ticks_of(&std::fs::read_to_string("/proc/thread-self/stat").expect("Linux says")) }'
+  - 'fn a_time_that_is_given() { let clock = ManualClock::at(Timestamp(5)); assert_eq!(clock.now(), Timestamp(5)); }'
+  - 'fn a_limit() -> std::time::Duration { std::time::Duration::from_secs(20) }'
+invalid:
+  # `a_long_line_is_cleaned_in_time_that_grows_with_its_length` as it was.
+  - |
+    fn a_long_line_is_cleaned_in_time_that_grows_with_its_length() {
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        while !left.is_empty() {
+            let rest = end.saturating_duration_since(std::time::Instant::now());
+            let Ok(piece) = cleaned.recv_timeout(rest) else {
+                panic!("400 KB on one line, not cleaned: {left:?}")
+            };
+            left.retain(|other| *other != piece);
+        }
+    }
+  - 'fn soon() { let started = Instant::now(); clean(); }'
+  - 'fn soon() { let started = SystemTime::now(); clean(); }'
+  - 'fn soon() { assert!(std::time::Instant::now() < deadline, "too late"); }'

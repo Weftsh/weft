@@ -1,0 +1,148 @@
+# What a pull request changes of the app, used on one machine as people, their agents and their apps' visitors use it, once
+# it is out of draft (tools/walk.sh changed, decision 0270). QA reads what it says: it is no part of CI, no merge waits for
+# it, and red it is not failed CI (docs/working/factory.md, "The check `walk`"; the factory knows it by that name).
+# docs/working/gates.md, "CI budget", has how to read it, and how to walk one area by hand.
+#
+# A stranger's pull request runs its own code here, as root on GitHub's runner: so no secret is named, the token only
+# reads, and nothing is saved that another run starts from. `cargo xtask check`'s tests hold that, and that what a step
+# about access heard stays on the runner (xtask/src/workflows_walk_tests.rs).
+#
+# By hand, for any commit there is this workflow in, beside whatever else runs:
+#   gh api -X POST repos/Weftsh/weft/actions/workflows/walk.yml/dispatches -f ref=main \
+#     -f 'inputs[commit]=<commit>' -f 'inputs[base]=<commit>'
+name: Walk
+
+on:
+  pull_request:
+    types: [opened, reopened, ready_for_review, synchronize]
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: The commit to walk, in full, or a branch
+        required: true
+      base:
+        description: What it is compared with, in full, or a branch; the areas that what differs reaches are walked
+        required: true
+
+permissions:
+  contents: read
+  # To read what the newest night's walk of main kept.
+  actions: read
+
+# A newer push stops the walk of the older one. One started by hand stops none.
+concurrency:
+  group: walk-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+# `bash -eo pipefail`: a step fails when any part of a pipe does, not only its last (decision 0215).
+defaults:
+  run:
+    shell: bash
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+
+jobs:
+  walk:
+    if: ${{ !github.event.pull_request.draft }}
+    runs-on: ${{ vars.WEFT_LINUX_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 60
+    steps:
+      # Of a pull request, GitHub's merge of it into its base, with the two commits it was made of.
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ inputs.commit || github.sha }}
+          persist-credentials: false
+          fetch-depth: 2
+      # The merge's first parent is its base as it was merged: held against that, only the pull request's change is left.
+      - name: What it is compared with, as origin/main
+        env:
+          BASE: ${{ inputs.base }}
+        run: |
+          if [ -n "$BASE" ]; then
+            git fetch --no-tags --depth=1 origin "$BASE"
+            base=$(git rev-parse FETCH_HEAD)
+          else
+            base=$(git rev-parse 'HEAD^1')
+          fi
+          git update-ref refs/remotes/origin/main "$base"
+          toolchain=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
+          echo "TOOLCHAIN=$toolchain-x86_64-unknown-linux-gnu" >> "$GITHUB_ENV"
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            ~/.rustup/toolchains/${{ env.TOOLCHAIN }}
+            ~/.rustup/update-hashes/${{ env.TOOLCHAIN }}
+          key: rustup-${{ env.TOOLCHAIN }}-llvm-tools
+      - name: Which areas the change reaches
+        id: reached
+        run: |
+          areas=$(tools/walk.sh changed --list)
+          areas=${areas//$'\n'/ }
+          echo "areas=$areas" >> "$GITHUB_OUTPUT"
+      # Without it only the `known` marks count, and the answer says so.
+      - name: The newest night's walk of main
+        if: steps.reached.outputs.areas != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if kept=$(tools/lib/main-runs.sh walked) && [ -n "$kept" ] &&
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$kept/zip" > "$RUNNER_TEMP/main.zip" &&
+            unzip -p "$RUNNER_TEMP/main.zip" steps.txt > "$RUNNER_TEMP/main-steps.txt"; then
+            echo "artifact $kept: $(wc -l < "$RUNNER_TEMP/main-steps.txt") steps"
+          else
+            echo "no walk of main to compare with"
+            rm -f "$RUNNER_TEMP/main-steps.txt"
+          fi
+      # What it prints stays on the runner, in walk.log: of a step about access it holds what that heard. How it ended is the
+      # last step's to judge, since a step that fails on main too is not held against the change.
+      - name: The walk
+        id: walked
+        if: steps.reached.outputs.areas != ''
+        continue-on-error: true
+        uses: ./.github/actions/walk
+        with:
+          mode: changed
+          # Two builds of minutes, which that area alone installs.
+          releases: ${{ contains(steps.reached.outputs.areas, 'installs') }}
+          log: "false"
+      - name: What may be told of it
+        if: always() && steps.reached.outputs.areas != ''
+        run: node tools/walk/verdict.mjs part target/walk walk.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always() && steps.reached.outputs.areas != ''
+        with:
+          name: walk-answer
+          path: walk.json
+          retention-days: 14
+      - name: The answer
+        if: always()
+        env:
+          REACHED: ${{ steps.reached.outcome }}
+          AREAS: ${{ steps.reached.outputs.areas }}
+          ENDED: ${{ steps.walked.outputs.ended || 'not-started' }}
+        run: |
+          code=0
+          if [ "$REACHED" != success ]; then
+            said="The walk could not start: which areas the change reaches is not known. This run's log says why."
+            echo "::error title=The walk could not start::$said"
+            code=2
+          elif [ -z "$AREAS" ]; then
+            said="Nothing to walk: the change reaches no area of the walk."
+            echo "::notice title=The walk::$said"
+          else
+            said=$(node tools/walk/verdict.mjs sum --main "$RUNNER_TEMP/main-steps.txt" walk.json) || code=$?
+            # An area it did not come to is not in the answer, whatever the others said. A warning: GitHub keeps ten errors a
+            # step, and those of the steps may be ten.
+            if [ "$code" -ne 2 ] && [ "$ENDED" != passed ] && [ "$ENDED" != failed ]; then
+              said+=$'\n\n'"The walk was stopped before it ended: not every area is in this answer."
+              said+=$'\n'"::warning title=The walk was stopped::It ended before every area was walked."
+              code=2
+            fi
+          fi
+          printf '%s\n' "$said"
+          { echo '```text'; sed '/^::/d' <<< "$said"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          exit "$code"

@@ -14,8 +14,11 @@ use crate::ServerStoreError;
 ///   the project's production is placed (its home) and not on the spread's server; that server stands active, is the
 ///   spread's team's, and its agent called after `cutoff`; no spread of the app runs there; its room holds the app
 ///   beside what is placed and spread on it and what booked moves hold there (room for anything while its agent has
-///   not said its memory, as placement takes it); and no move of the app is in flight. It says whether it did, so of
-///   control planes spreading at once each app lands once on a server and no server takes more than it holds.
+///   not said its memory, as placement takes it); and no move of the app is in flight. The store sets aside what the
+///   app needs there, whatever `spread` says (`weft_domain::Need::never_less`, decision 0257): what its home has set
+///   aside then where the server's agent takes figures, and the default elsewhere, refused where that is less. It says
+///   whether it did, so of control planes spreading at once each app lands once on a server and no server takes more
+///   than it holds.
 /// - `advance` takes one step of the spread's table (`weft_domain::spreads::TRANSITIONS`) from the phase it is in now
 ///   and says whether it could: a compare-and-set. `Serve` makes a starting spread serving; `End` ends a starting
 ///   one at once and makes a serving one leave; `Gone` ends a leaving one. Making a spread is `spread`'s alone, and

@@ -11,18 +11,21 @@ conflicts, CI, both verdicts and what came after them, migrations, and changes t
 a minute, and looks at everything again when CI has ended.
 
 When main has moved since that CI, --act runs `cargo xtask check` on the pull request joined with main as it is now,
-once nothing else stands in the way, and then looks at everything again. That takes up to 3 minutes, and needs Rust.
+once nothing else stands in the way. When both sides changed Rust or what cargo builds it by, main since that CI and the
+pull request since it left main, it runs `cargo check --locked --workspace --tests` there too, in what is left of the ten
+minutes: some 3 minutes the first time, and the next run goes on from what is built. Then it looks at everything again.
+Both need Rust.
 
 It prints a line for each thing that stands in the way. The last line is the answer, the number and what to do next:
   yes      it may merge. Nothing was changed
   no       it may not. Nothing was changed
   merged   it is on main: stop
-  repair   its CI or the check failed, or it conflicts. It is still yours: repair it, then run this again
+  repair   its CI or a check failed, or it conflicts. It is still yours: repair it, then run this again
   handed   the next agent has it, and a comment there says why: stop
   wait     something is not finished yet. It is still yours: run this again
   stopped  an open issue has the label stop-all: stop
   gone     it is closed, a draft, or another agent has it: stop
-  error    GitHub or git did not answer, the check could not run or did not end, or FACTORY_ACCOUNT is not set. The exit
+  error    GitHub or git did not answer, a check could not run or did not end, or FACTORY_ACCOUNT is not set. The exit
            code is 1, and nothing was merged unless the line says so
 
 FACTORY_ACCOUNT is the GitHub account the factory acts as: only its verdicts count. Run it from main
@@ -32,8 +35,8 @@ FACTORY_ACCOUNT is the GitHub account the factory acts as: only its verdicts cou
 # It merges by the commit's name, and GitHub refuses when that is no longer the newest one. The order of the calls is
 # specs/tla/FactoryMerge.tla: change that first.
 #
-# The check is the pull request's own code (its xtask, build scripts and macros), run where somebody may merge. It is only
-# ever code of our own branches that both verdicts passed, or a clean revert, and it gets no token in its environment.
+# The checks are the pull request's own code (its xtask, every build script and macro), run where somebody may merge. It is
+# only ever code of our own branches that both verdicts passed, or a clean revert, and it gets no token in its environment.
 # That is no wall: what else the machine lets a program do, it can do.
 
 from __future__ import annotations  # `str | None` in a class, on a Mac's own Python 3.9
@@ -86,6 +89,10 @@ PATIENCE, PAUSE, CI_PAUSE = 480, 20, 60
 # What runs on the pull request joined with main, its seconds, and those of the whole script with what comes after it.
 JOINED, JOINED_TIME, WHOLE, AFTER = ["cargo", "xtask", "check"], 180, 600, 45
 CHECK = " ".join(JOINED)
+# What runs there next when both sides changed what is COMPILED. It gets the seconds that are left: with fewer than the
+# LEAST it does not start, and one that had ENOUGH and did not end hangs.
+COMPILE, LEAST, ENOUGH = ["cargo", "check", "--locked", "--workspace", "--tests"], 60, 420
+COMPILED = re.compile(r"\.rs$|(^|/)(Cargo\.(toml|lock)|rust-toolchain\.toml)$|(^|/)\.cargo/")
 # All it gets of the environment, in capitals or not, and `LC_*`: never a token.
 GIVEN = {
     "PATH", "HOME", "LANG", "LANGUAGE", "TMPDIR", "TMP", "TEMP", "CARGO_HOME", "RUSTUP_HOME",
@@ -277,18 +284,38 @@ def pull(number):
     return found
 
 
-def main_moved(sha, main):
-    """Whether `main`, the newest commit there, is another than the one that the CI of `sha` joined it with.
+def ci_saw(sha):
+    """Up to when the CI of `sha` saw main, or None when that cannot be told.
 
-    That is the newest one, along --first-parent, from a minute before CI's newest run was made, however often its jobs
-    were run again. No other commit of main is newer than `main`, so its own date is all there is to ask."""
+    What it joined the commit with is the newest commit of main, along --first-parent, from a minute before CI's newest run
+    was made, however often its jobs were run again."""
     runs = every(f"{REPO}/actions/workflows/ci.yml/runs?event=pull_request&head_sha={sha}", "workflow_runs")
-    when = lambda said: datetime.fromisoformat(said.replace("Z", "+00:00"))  # A Mac's own Python 3.9 knows no Z.
     newest = max(runs, key=lambda run: when(run["created_at"]), default=None)
     # One that has not passed yet is not the one whose green checks were read.
     if not newest or newest["conclusion"] != "success":
+        return None
+    return when(newest["created_at"]) - timedelta(seconds=60)
+
+
+def when(said):
+    return datetime.fromisoformat(said.replace("Z", "+00:00"))  # A Mac's own Python 3.9 knows no Z.
+
+
+def both_compiled(seen):
+    """Whether main since the CI of the commit, and the commit since it left main, both changed what is compiled."""
+
+    def changed(since, to):
+        # Without renames: a file that got another name is one that went and one that came.
+        names = must("diff-tree", "-r", "-z", "--no-renames", "--name-only", since, to).split("\0")
+        return any(COMPILED.search(name) for name in names)
+
+    if not changed(must("merge-base", seen.main, seen.sha).strip(), seen.sha):
+        return False
+    if not seen.until:
         return True
-    return when(main["commit"]["committer"]["date"]) > when(newest["created_at"]) - timedelta(seconds=60)
+    until = f"--min-age={int(seen.until.timestamp())}"
+    saw = must("rev-list", "--first-parent", "-n", "1", until, seen.main).strip()
+    return not saw or changed(saw, seen.main)
 
 
 def clean_revert(head, main):
@@ -338,6 +365,7 @@ class Look:
     sha: str
     main: str | None = None
     moved: bool = False
+    until: datetime | None = None
     merged: bool = False
     lost: bool = False
     stopped: bool = False
@@ -431,7 +459,10 @@ def look(number, account):
                 + ", ".join(which[:6]) + more,
                 "needs-review",
             )
-    seen.moved = not seen.reasons and main_moved(sha, main)
+    if not seen.reasons:
+        seen.until = ci_saw(sha)
+        # No other commit of main is newer than its newest one, so that one's own date is all there is to ask.
+        seen.moved = not seen.until or when(main["commit"]["committer"]["date"]) > seen.until
     return seen
 
 
@@ -473,16 +504,16 @@ def stop(run):
             return
 
 
-def check(tree, env):
-    """Why the tree does not pass, or None."""
+def check(command, seconds, tree, env):
+    """Why the tree does not pass the command, or None. It is a failure when that does not end in these seconds."""
     with tempfile.TemporaryFile() as said:
         run = subprocess.Popen(
-            JOINED, cwd=tree, env=env, stdin=subprocess.DEVNULL, stdout=said, stderr=said, start_new_session=True
+            command, cwd=tree, env=env, stdin=subprocess.DEVNULL, stdout=said, stderr=said, start_new_session=True
         )
         try:
-            code = run.wait(JOINED_TIME)
+            code = run.wait(seconds)
         except subprocess.TimeoutExpired as late:
-            raise Failed(f"`{CHECK}` did not end in {JOINED_TIME} seconds on this joined with main") from late
+            raise Failed(f"`{' '.join(command)}` did not end in {seconds} seconds on this joined with main") from late
         finally:
             stop(run)
         if not code:
@@ -491,7 +522,7 @@ def check(tree, env):
         last = said.read().decode(errors="replace").splitlines()[-30:]
     return "\n".join(
         [
-            f"`{CHECK}` failed on this joined with main as it is now. Its last lines:",
+            f"`{' '.join(command)}` failed on this joined with main as it is now. Its last lines:",
             *(f"  | {line}" for line in last),
             "  merge main in, mend this, push, and run this again. If main alone fails the same way, it is not this pull"
             " request's: leave it, and run this again once main is mended",
@@ -501,7 +532,7 @@ def check(tree, env):
 
 def on_main_now(number, seen, started):
     """What stands in the way of the commit joined with main as the look saw both, and whose turn it is. (None, None) once
-    the check passed on the two."""
+    the checks passed on the two."""
     env = {name: value for name, value in os.environ.items() if name.upper() in GIVEN or name.startswith("LC_")}
     if not shutil.which(JOINED[0], path=env.get("PATH", "")):
         raise Failed(
@@ -518,16 +549,36 @@ def on_main_now(number, seen, started):
     parents = ("-p", seen.main, "-p", seen.sha)
     both = must(*who, "commit-tree", *parents, "-m", "Joined for a check", made.stdout.split("\0")[0]).strip()
     tree, target = kept(number) / "tree", kept(number) / "target"
+    env["CARGO_TARGET_DIR"] = str(target)
+    left = lambda: int(WHOLE - AFTER - (time.monotonic() - started))
+    late = "main has moved since CI, and `{}` no longer fits in the ten minutes of this run"
+    command = CHECK
     try:
+        compiles = both_compiled(seen)
         clear(tree)
         tree.parent.mkdir(parents=True, exist_ok=True)
         # Forced: git may still know a tree that is gone.
         must("worktree", "add", "-q", "-f", "-f", "--detach", str(tree), both)
-        if time.monotonic() - started + JOINED_TIME + AFTER > WHOLE:
-            return f"main has moved since CI, and `{CHECK}` no longer fits in the ten minutes of this run", None
-        return (why := check(tree, env | {"CARGO_TARGET_DIR": str(target)})), "repair" if why else None
+        if left() < JOINED_TIME:
+            return late.format(CHECK), None
+        if why := check(JOINED, JOINED_TIME, tree, env):
+            return why, "repair"
+        if not compiles:
+            return None, None
+        command = " ".join(COMPILE)
+        if (seconds := left()) < LEAST:
+            return late.format(command), None
+        try:
+            return (why := check(COMPILE, seconds, tree, env)), "repair" if why else None
+        except Failed:
+            if seconds >= ENOUGH:
+                raise
+            return (
+                f"`{command}` did not end in the {seconds} seconds that were left of this run: the next run goes on from"
+                " what is built"
+            ), None
     except OSError as error:
-        raise Failed(f"`{CHECK}` could not run: {error}") from error
+        raise Failed(f"`{command}` could not run: {error}") from error
     finally:
         clear(tree)
 
@@ -565,7 +616,7 @@ def after_ci(sha, left):
 def act(number, account, started):
     """The last look, and the answer."""
     asked, seen, left = None, None, PATIENCE
-    held, checks = None, 0  # The commit and the main whose join passed the check, and how often it ran.
+    held, checks = None, 0  # The commit and the main whose join passed the checks, and how often they ran.
     while True:
         try:
             if seen:  # What a check and GitHub took is not waited for once more.
@@ -588,7 +639,7 @@ def act(number, account, started):
             return seen, "gone"
         if seen.moved and held != (seen.sha, seen.main):
             if checks == 2:
-                seen.no(f"main moved again while `{CHECK}` ran")
+                seen.no("main moved again while the checks ran on the two joined")
                 return seen, "wait"
             checks += 1
             why, turn = on_main_now(number, seen, started)
@@ -675,6 +726,7 @@ def main(args):
     for reason in seen.reasons:
         print(f"- {reason}")
     first = f". main has moved since its CI, so --act first runs `{CHECK}` on the two joined" if seen.moved else ""
+    first += f", and `{' '.join(COMPILE)}` when both changed Rust" if seen.moved else ""
     print(f"{word} {asked.number}: {NEXT[word].format(sha=seen.sha, label=label, would=would(seen), first=first)}")
     return 0
 

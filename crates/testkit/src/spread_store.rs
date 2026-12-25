@@ -12,6 +12,9 @@ use crate::server_store::{ours, server, team};
 #[path = "spread_store_others.rs"]
 mod others;
 pub use others::*;
+#[path = "spread_store_figures.rs"]
+mod figures;
+pub use figures::*;
 
 /// Agents that last called at this time or before are quiet; those that called after it are calling.
 const CUTOFF: u64 = 50;
@@ -286,7 +289,10 @@ macro_rules! spread_store_contract {
                 fails_over_onto_a_serving_spread_making_it_the_home,
                 fails_over_no_app_onto_its_spread_that_starts_or_leaves,
                 fails_over_onto_room_counting_what_is_spread_there,
-                of_two_spreads_onto_room_for_one_one_lands);
+                of_two_spreads_onto_room_for_one_one_lands,
+                a_small_apps_spread_sets_aside_its_figure_or_what_an_older_agent_holds_it_to,
+                a_large_app_never_spreads_where_an_older_agent_would_give_it_less,
+                an_app_with_the_default_spreads_alike_whatever_the_agent);
         }
     };
     ($make:expr) => {
@@ -311,7 +317,10 @@ macro_rules! spread_store_contract {
                 fails_over_onto_a_serving_spread_making_it_the_home,
                 fails_over_no_app_onto_its_spread_that_starts_or_leaves,
                 fails_over_onto_room_counting_what_is_spread_there,
-                of_two_spreads_onto_room_for_one_one_lands);
+                of_two_spreads_onto_room_for_one_one_lands,
+                a_small_apps_spread_sets_aside_its_figure_or_what_an_older_agent_holds_it_to,
+                a_large_app_never_spreads_where_an_older_agent_would_give_it_less,
+                an_app_with_the_default_spreads_alike_whatever_the_agent);
         }
     };
 }

@@ -71,7 +71,7 @@ async fn handle<S: Stores>(state: &AppState<S>, taken: &TakenEvent) {
 
 fn capture_credit<S: Stores>(state: &AppState<S>, awarded: &Awarded) {
     let about = BTreeMap::from([
-        ("referred_team".to_owned(), awarded.referred_team.to_string()),
+        ("referred_team".to_owned(), state.analytics_id(&awarded.referred_team)),
         ("amount_cents".to_owned(), awarded.amount_cents.to_string()),
         ("stripe_balance_tx".to_owned(), awarded.stripe_balance_tx.clone()),
     ]);

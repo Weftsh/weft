@@ -12,3 +12,9 @@ export function markIn(cookies: string, https: boolean): string | undefined {
 export function markNow(): string | undefined {
   return typeof document === "undefined" ? undefined : markIn(document.cookie, location.protocol === "https:");
 }
+
+/** Tells `draw` whether this browser has a mark, for a page that has just been loaded. Asked right after its first draw,
+ * which is the one in the page's file and the same for everyone, as `drawWhoBefore` is. */
+export function drawByMark(draw: (marked: boolean) => void): void {
+  draw(markNow() !== undefined);
+}

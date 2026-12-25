@@ -43,6 +43,7 @@ pub(crate) fn loaded(id: &str, cpus: u32, percents: &[u64], apps: Vec<AppLoad>) 
         memory_reserved_mb: 512 * u64::try_from(apps.len()).unwrap(),
         apps: u32::try_from(apps.len()).unwrap(),
         takes_spreads: false,
+        takes_memory: false,
         labels: ServerLabel::every(),
         arch: None,
         load: ServerLoad { cpus: Some(cpus), cpu_ms, apps },

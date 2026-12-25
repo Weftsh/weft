@@ -1,10 +1,12 @@
 //! Static checks for the shared helpers under `tools/lib/` and the factory's scripts under `tools/factory/`: `bash -n` on
 //! every `*.sh`, and every `*_test.sh` and `*_test.py` must pass (decision 0208). Nothing else ran those smoke tests, so a
-//! regression in `prebuilt-bins.sh` could sit green in CI while the helper itself was broken. And no script under `tools/`
-//! but one may ask bash for whichever job ends next.
+//! regression in `prebuilt-bins.sh` could sit green in CI while the helper itself was broken. None may hold what a Mac's
+//! bash takes apart. And no script under `tools/` but one may ask bash for whichever job ends next.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
+
+use regex_lite::Regex;
 
 use crate::scan::strip_hash_comments;
 
@@ -83,6 +85,26 @@ fn is_wait_n(line: &str) -> bool {
     })
 }
 
+/// `"$(f "{a,b}")"` as bash 3.2, a Mac's, sees it: to it the inner quotes end the outer ones, so the braces stand bare and
+/// `f` is run once for `a` and once for `b`. Not in `v="$(...)"`, whose value no bash takes apart, nor `${a:-b,c}`.
+const TAKEN_APART: &str = r#"(?:^|[^=])"\$\((?:[^"\\]|\\.)*"(?:(?:[^"\\]|\\.)*(?:[^"\\$]|\\.))?\{(?:[^"\\}]|\\.)*(?:,|\.\.)(?:[^"\\]|\\.)*\}"#;
+
+/// Each line of a script that bash 3.2 takes apart at its braces, though the bash of every Linux does not.
+fn taken_apart(rel: &str, text: &str) -> Vec<String> {
+    let Ok(pattern) = Regex::new(TAKEN_APART) else { return vec!["TAKEN_APART is no pattern".to_owned()] };
+    let text = strip_hash_comments(text);
+    let lines = text.lines().enumerate().filter(|(_, line)| pattern.is_match(line));
+    lines
+        .map(|(number, _)| {
+            format!(
+                "{rel}:{}: bash 3.2, a Mac's, takes `\"$(f \"{{a,b}}\")\"` apart at the comma: put what is in the braces \
+                 in a variable first, and pass that",
+                number + 1
+            )
+        })
+        .collect()
+}
+
 fn list_scripts(root: &Path, extensions: &[&str]) -> Result<Vec<PathBuf>, String> {
     let mut scripts = Vec::new();
     for dir in DIRS {
@@ -107,6 +129,9 @@ fn bash_syntax(root: &Path) -> Vec<String> {
     let mut problems = Vec::new();
     for script in scripts {
         let rel = script.strip_prefix(root).unwrap_or(&script).display();
+        if let Ok(text) = std::fs::read_to_string(&script) {
+            problems.extend(taken_apart(&rel.to_string(), &text));
+        }
         match Command::new("bash").arg("-n").arg(&script).output() {
             Ok(output) if output.status.success() => {}
             Ok(output) => {

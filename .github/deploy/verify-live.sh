@@ -294,6 +294,35 @@ check_referral_redirect() {
 }
 check_referral_redirect
 
+# Each name nginx passes on, from the list it includes (decision 0269) and no other: over TLS an answer of any status, which
+# curl gives only when it takes the certificate, and without TLS a 308 to the same name. It ends at the first that fails: a
+# name that never answers takes minutes, and past the job's time limit nothing is put back.
+check_front_door() {
+  local map=$1 names name code location
+  names=$(awk '{ sub(/#.*/, "") } NF { print $1 }' "$map")
+  if [ -z "$names" ]; then
+    echo "FAIL: $map names nothing" >&2
+    return 1
+  fi
+  for name in $names; do
+    code=$(status_of /dev/null "https://$name/")
+    if [ -z "$code" ] || [ "$code" = 000 ]; then
+      echo "FAIL: GET https://$name/ got no answer with a good certificate (docs/working/flow.md, \"A name under weft.sh\")" >&2
+      return 1
+    fi
+    echo "ok: GET https://$name/ -> $code"
+    code=$(status_of /dev/null "http://$name/")
+    location=$(tr -d '\r' < "$tmp_dir/headers" | sed -n 's/^[Ll]ocation: *//p')
+    if [ "$code" != 308 ] || [ "$location" != "https://$name/" ]; then
+      echo "FAIL: GET http://$name/ returned $code to '$location' (expected 308 to https://$name/)" >&2
+      return 1
+    fi
+    echo "ok: GET http://$name/ -> 308 $location"
+  done
+}
+# Late, as Caddy may still be getting a new name's certificate.
+check_front_door "$SCRIPT_DIR/nginx/https-names.map"
+
 if [ -n "$EXPECTED_SHA" ]; then
   if [ ! -f "$DEPLOYED_FILE" ]; then
     echo "FAIL: $DEPLOYED_FILE does not exist" >&2

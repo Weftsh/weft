@@ -23,6 +23,9 @@ mod pip;
 mod sh_scripts;
 #[path = "workflows_triggers.rs"]
 mod triggers;
+#[cfg(test)]
+#[path = "workflows_walk_tests.rs"]
+mod walk_tests;
 
 /// Where the workflows are. Not for a check elsewhere, which asks `holds_steps`.
 const DIR: &str = ".github/workflows";

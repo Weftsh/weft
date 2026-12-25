@@ -106,13 +106,15 @@ web:
   });
 
   it("reads a hostile file in the time it takes to read it, whatever it repeats", () => {
-    const from = performance.now();
+    const from = process.cpuUsage();
     for (const text of ['  a: "', "  b: [\n", "  - 'b\n", ":", "a:", "'", "&", '["a', ",", " ", "\\", "://"]) {
       for (const before of ["services:\n", "a: ", 'a: "', "a: ["]) {
         refused(before + text.repeat(Math.floor(100_000 / text.length / (text.includes("\n") ? 8 : 1))));
       }
     }
-    assert.ok(performance.now() - from < 3_000, `${performance.now() - from} ms`);
+    const { user, system } = process.cpuUsage(from);
+    const worked = (user + system) / 1_000;
+    assert.ok(worked < 3_000, `${worked} ms of work`);
   });
 
   it("keeps a key named like an object's own parts a key", () => {

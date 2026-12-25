@@ -14,7 +14,7 @@ import type { Cloud, Edge, Server } from "@weft/sdk";
 import { Badge, Button, cx, type Tone } from "@weft/ui";
 import { useEffect, useRef, useState } from "react";
 
-import { inStates } from "./app-words.ts";
+import { inStates } from "./server-apps-words.ts";
 import { providerName } from "./cloud-words.ts";
 import { forgetInstall, useInstall } from "./installs.ts";
 import { projectHref } from "./links.ts";

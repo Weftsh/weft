@@ -47,9 +47,11 @@ describe("a schedule, as Weft reads one", () => {
   it("finds a leap day, across a century that has none, and says of a day no month has that it never comes", () => {
     assert.deepEqual(runs("0 12 29 2 *", 2), ["2028-02-29 12:00", "2032-02-29 12:00"]);
     assert.deepEqual(runs("0 0 29 2 *", 1, new Date("2096-03-01T00:00:00Z")), ["2104-02-29 00:00"]);
-    const from = performance.now();
+    const from = process.cpuUsage();
     assert.deepEqual(runs("* * 31 2,4,6 *"), []);
-    assert.ok(performance.now() - from < 500);
+    const { user, system } = process.cpuUsage(from);
+    const worked = (user + system) / 1_000;
+    assert.ok(worked < 500, `${worked} ms of work`);
   });
 
   it("refuses what Weft refuses, in its words", () => {

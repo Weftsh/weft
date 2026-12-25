@@ -269,6 +269,11 @@ Then("the newest change in the activity log reads {string}", async ({ page }, se
   await expect(newestByAPerson(page)).toContainText(sentence);
 });
 
+// Asked of the style, not the picture: which signs a font has for letters differs, and this machine may have none (#967).
+Then("no letter of it is drawn as another sign, so an id in it can be read off and typed", async ({ page }) => {
+  await expect(newestByAPerson(page)).toHaveCSS("font-variant-ligatures", "no-contextual");
+});
+
 Then("it is marked refused, saying {string}", async ({ page }, why: string) => {
   const newest = newestByAPerson(page);
   await expect(newest.getByText("refused", { exact: true })).toBeVisible();

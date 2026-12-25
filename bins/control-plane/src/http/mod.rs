@@ -144,6 +144,8 @@ mod secret_key_status_tests;
 mod secret_key_tests;
 
 #[cfg(test)]
+mod analytics_names_tests;
+#[cfg(test)]
 #[path = "analytics_tests.rs"]
 mod analytics_tests;
 #[cfg(test)]
