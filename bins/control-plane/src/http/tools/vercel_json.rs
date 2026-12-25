@@ -1,6 +1,6 @@
 //! `POST /api/tools/vercel-json-check`: classify a vercel.json with Weft's real parser.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use axum::body::Bytes;
 use axum::extract::State;
@@ -132,11 +132,9 @@ fn track<S: Stores>(
         at: now,
     };
     let mut events = vec![usage];
-    let mut paths: Vec<String> = report.unsupported.iter().map(|n| n.path.clone()).collect();
-    if let Some(fatal) = &report.fatal {
-        paths.push(fatal.path.clone());
-    }
-    let paths = anonymize_paths(paths);
+    // Never a note's path: the names in it are the visitor's own (weft.sh/privacy).
+    let paths: BTreeSet<&str> =
+        report.unsupported.iter().chain(&report.fatal).filter_map(|note| note.counted.as_deref()).collect();
     if !paths.is_empty() {
         events.push(Captured {
             event: UNSUPPORTED_EVENT.to_owned(),
@@ -156,18 +154,4 @@ fn track<S: Stores>(
             tracing::warn!(event = USAGE_EVENT, %error, "the use of a tool was not counted");
         }
     });
-}
-
-fn anonymize_paths(paths: Vec<String>) -> Vec<String> {
-    paths
-        .into_iter()
-        .filter(|path| {
-            !path.is_empty()
-                && path.len() <= 256
-                && !path.chars().any(|c| matches!(c, '\n' | '\r' | '\t'))
-                && !path.contains('=')
-                && !path.contains("://")
-                && !path.contains('@')
-        })
-        .collect()
 }
