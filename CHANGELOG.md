@@ -5,6 +5,47 @@ its own section, and no other change writes here: [decision 0110](docs/decisions
 
 ## Unreleased
 
+## 0.1.20 (2026-12-25)
+
+### Apps on several servers
+
+- An app that calls another app in its private network from the same server gets its answer while the other one moves to
+  another server. Such a call was refused for about ten seconds, which was under "Known" in 0.1.19 (#1013).
+- When a server fails and no other has room for all the memory its app has set aside, the app starts again with 512 or
+  256 MB instead of staying down, and `weft activity` says so. This is for when an app's memory can be set, which it
+  can't be yet (#996).
+
+### Dashboard
+
+- **A page you have not opened before shows its header, title and button at once**, and each part as soon as it is
+  there. When you are signed out, the sign-in page is there at once (#1002).
+- An id in the activity list, or in what Weft shows in a chat, is drawn letter for letter: an x between two digits no
+  longer looks like a multiplication sign (#994).
+
+### Previews
+
+- When a preview has no screenshot, the reason still quotes what Chrome said, with the part of the address that is
+  Weft's own left out (#1037).
+
+### Billing
+
+- When Stripe does not accept a control plane's settings, `weft billing checkout` and `weft billing portal` say whom to
+  turn to (#1026).
+- A referral is credited once, even when Weft stops in the middle of it and tries again days later (#1038).
+
+### Privacy
+
+- **[weft.sh/privacy](https://weft.sh/privacy) says what Weft keeps about you**, for how long and who else handles it
+  (#1014).
+- What Weft's control plane sends to PostHog, its events and its log lines, names your team by an id that says nothing
+  of who you are. It no longer holds your team's name, your GitHub login or your project's name (#988, #1070).
+
+### Known
+
+- A call to another app in the private network is refused for about ten seconds while the app it calls moves to another
+  server, when the calling app runs on a different server from the one it leaves. The app's own visitors are not
+  affected: <https://github.com/Weftsh/weft/issues/1006>.
+
 ## 0.1.19 (2026-12-25)
 
 ### Servers
