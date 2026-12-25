@@ -40,7 +40,9 @@ impl Answer {
 
 /// Runs the agent's loop of claims on `table`, one claim for each of `answers` and a last one that stops it, and hands
 /// back the calls it made for its table, its work and its lines, in order: `read`, `claim <missing revisions>` (with
-/// `, older` where it has another table than this one, and `, untagged` where it did not say which or was not to be held), `report <members the router lets in>`, `said <line>`.
+/// `, older` where it has another table than this one, and `, untagged` where it did not say which or was not to be
+/// held), `ask for a release` (a claim that says the table cannot be read), `report <members the router lets in>`,
+/// `said <line>`.
 fn calls(tagged: bool, table: Value, answers: Vec<Answer>, runtime: &Arc<MemoryRuntime>) -> Vec<String> {
     let data = TempDir::new("agent-table");
     build(&data, "rev_1");
@@ -76,7 +78,10 @@ fn calls(tagged: bool, table: Value, answers: Vec<Answer>, runtime: &Arc<MemoryR
             (Some(20), Some(_)) => ", older",
             _ => ", untagged",
         };
-        call(format!("claim {}{has}", missing.join(" ")));
+        call(match sent["routes_unread"].as_str() {
+            Some(_) => "ask for a release".to_owned(),
+            None => format!("claim {}{has}", missing.join(" ")),
+        });
         let Some(answer) = answers.lock().unwrap().next() else {
             stops.store(true, Ordering::SeqCst);
             return (200, "{}".to_owned());
@@ -143,6 +148,16 @@ fn the_table_is_read_after_every_other_answer() {
             });
         }
     });
+}
+
+/// The table of a control plane newer than the agent, which it cannot read, is never the one the agent has: the tag is a
+/// digest of the bytes sent. So the next claim hears that it moved, and the agent asks for the release that reads it.
+#[test]
+fn a_table_it_cannot_read_is_found_by_the_next_claim_after_a_hold_that_ran_out() {
+    let newer = |table: &mut Value| table["routes"] = json!("as a later release says them");
+    let answers = vec![held(json!({})), held(json!({})).meanwhile(newer), at_once(json!({"changed": true}))];
+    let calls = calls(true, routing("rev_1", None), answers, &Arc::default());
+    assert_eq!(calls, ["read", "claim ", "claim ", "claim , older", "read", "ask for a release"]);
 }
 
 /// `next_for` hands out a job before it compares the table, so the answer that holds one says nothing of the table.

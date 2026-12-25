@@ -48,10 +48,12 @@ the control plane to hold the claim open; how should it, with control planes sha
   control plane make its table twice a turn: once for the read, once to compare. A claim that carried the table's
   `ETag`, was held, and ended with nothing has just had the two compared: the agent claims again with the table it has,
   and does all else a turn does (`bins/agent/src/table.rs`). What changed between the two claims, or was heard by nobody
-  (a server gone quiet), is found by the next claim's first look. After anything else it reads: `changed`, a job, a
-  release to take, an error, an answer at once with nothing, a table with no `ETag`, a claim not held because a move
-  waits on this server, and as it starts. A job is handed out before the table is compared, so the agent also reads as
-  the job starts, beside it, and the job is not reported before that read has ended, whether or not it failed.
+  (a server gone quiet), is found by the next claim's first look. So is a table of a later release that the agent cannot
+  read (`unread.rs`): the `ETag` is a digest of the bytes sent, so it is never the one the agent has. After anything
+  else it reads: `changed`, a job, a release to take, an error, an answer at once with nothing, a table with no `ETag`,
+  a claim not held because a move waits on this server, and as it starts. A job is handed out before the table is
+  compared, so the agent also reads as the job starts, beside it, and the job is not reported before that read has
+  ended, whether or not it failed.
 - **While a job runs** (Changed 21 December 2026) no claim is made, since a server does one job at a time, and a build
   may take an hour. Until then the agent also read no table and reconciled nothing meanwhile: a member removed, a
   share link revoked, a firewall rule or a rollback reached the router only once the build ended, and an app that
