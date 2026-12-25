@@ -169,8 +169,10 @@ fn a_failure_is_known_for_the_kind_it_is() {
         assert_eq!(refused(&ten, &error), Trouble::NoConnectionGiven, "{error}");
 
         // One with connections to spare. Not that one: it would sooner ask its database for a seventh than wait for one
-        // of the six to come back.
-        let spare = PgStores::connect_timed(&empty().await, Shares::default(), times).await.unwrap();
+        // of the six to come back. It waits longer: its caller gives up a quarter after Postgres does, and on a busy
+        // machine Postgres may say so more than a quarter of a second late.
+        let longer = Times { gives_up: Duration::from_secs(4), ..times };
+        let spare = PgStores::connect_timed(&empty().await, Shares::default(), longer).await.unwrap();
         let mut holds = spare.pool.begin().await.unwrap();
         sqlx::query("LOCK TABLE billing").execute(&mut *holds).await.unwrap();
         let error = spare.billing(&team(0)).await.unwrap_err();
