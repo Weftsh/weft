@@ -1,7 +1,7 @@
 # Folders not promoted, and builds made ahead on a server for builds
 
 == a team with a server for production and one for previews
-$ weft --json servers connect 127.0.0.41 --user deploy --port 2222
+$ weft --json servers connect 127.0.0.41 --user deploy --port 2222 --keep-key
 $   (as ah-ivo)
   {
    "id": "srv_<id>",
@@ -23,7 +23,7 @@ $   (as ah-ivo)
   WEFT_ROUTER_LISTEN=0.0.0.0:$http_port
   WEFT_ROUTER_TLS_LISTEN=0.0.0.0:$https_port
   = 0
-$ weft --json servers connect 127.0.0.42 --user deploy --port 2222
+$ weft --json servers connect 127.0.0.42 --user deploy --port 2222 --keep-key
 $   (as ah-ivo)
   {
    "id": "srv_<id>",
@@ -334,7 +334,7 @@ $   (given "walk-secret\n" on its input)
     region       us-east-1
     access key   walk-key
   = 0
-$ weft --json servers connect 127.0.0.43 --user deploy --port 2222
+$ weft --json servers connect 127.0.0.43 --user deploy --port 2222 --keep-key
 $   (as ah-ivo)
   {
    "id": "srv_<id>",

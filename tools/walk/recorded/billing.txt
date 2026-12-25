@@ -67,7 +67,7 @@ one app at a time is free, whichever it is
 < 200
 <   cache-control: no-store
 <   content-type: application/json
-<   server-timing: total;dur=15.5, db;dur=0.0;desc="0 statements"
+<   server-timing: total;dur=26.5, db;dur=0.0;desc="0 statements"
 <   x-content-type-options: nosniff
   {"url":"http://127.0.0.1:<port>/c/pay/cs_test_<n>"}
 > POST http://127.0.0.1:<port>/v1/billing/checkout
@@ -79,7 +79,7 @@ one app at a time is free, whichever it is
 < 200
 <   cache-control: no-store
 <   content-type: application/json
-<   server-timing: total;dur=6.3, db;dur=0.0;desc="0 statements"
+<   server-timing: total;dur=4.4, db;dur=0.0;desc="0 statements"
 <   x-content-type-options: nosniff
   {"url":"http://127.0.0.1:<port>/c/pay/cs_test_<n>"}
 > POST http://127.0.0.1:<port>/v1/billing/checkout
@@ -91,7 +91,7 @@ one app at a time is free, whichever it is
 < 400
 <   cache-control: no-store
 <   content-type: application/json
-<   server-timing: total;dur=16.9, db;dur=0.0;desc="0 statements"
+<   server-timing: total;dur=23.4, db;dur=0.0;desc="0 statements"
 <   x-content-type-options: nosniff
   {"code":"invalid_input","message":"Stripe refused: Promotion code not found or inactive"}
 > POST http://127.0.0.1:<port>/v1/billing/checkout
@@ -103,7 +103,7 @@ one app at a time is free, whichever it is
 < 200
 <   cache-control: no-store
 <   content-type: application/json
-<   server-timing: total;dur=16.7, db;dur=0.0;desc="0 statements"
+<   server-timing: total;dur=20.2, db;dur=0.0;desc="0 statements"
 <   x-content-type-options: nosniff
   {"url":"http://127.0.0.1:<port>/c/pay/cs_test_<n>"}
 > POST http://127.0.0.1:<port>/v1/billing/checkout
@@ -115,7 +115,7 @@ one app at a time is free, whichever it is
 < 200
 <   cache-control: no-store
 <   content-type: application/json
-<   server-timing: total;dur=44.4, db;dur=0.0;desc="0 statements"
+<   server-timing: total;dur=126.5, db;dur=0.0;desc="0 statements"
 <   x-content-type-options: nosniff
   {"url":"http://127.0.0.1:<port>/c/pay/cs_test_<n>"}
 $ weft billing
@@ -164,7 +164,7 @@ $   (WEFT_API_URL=http://127.0.0.1:<port>)
 < 200
 <   cache-control: no-store
 <   content-type: application/json
-<   server-timing: total;dur=64.8, db;dur=0.0;desc="0 statements"
+<   server-timing: total;dur=88.4, db;dur=0.0;desc="0 statements"
 <   x-content-type-options: nosniff
   {"url":"http://127.0.0.1:<port>/c/pay/cs_test_<n>"}
 -> ok       the plan ended at Stripe: what is live stays, deploys and servers wait for a card, and paid again it is all on
