@@ -9,9 +9,9 @@ import { call, type Network } from "@weft/sdk";
 import { Button, Confirm, Notice, SelectField } from "@weft/ui";
 import { useState, type FormEvent } from "react";
 
+import { asApiError } from "./api-error.ts";
 import { projectHref } from "./links.ts";
 import { holds, previews } from "./network-words.ts";
-import { asApiError } from "./use-operation.ts";
 
 /** Runs a change, then has the page read the networks again; says why when the API refuses. */
 function useChange(onChanged: () => void) {

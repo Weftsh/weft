@@ -12,6 +12,7 @@ import { call, type Domain, type DomainRecord, type DomainTarget, type Project }
 import { Badge, Button, Card, Confirm, Notice, TextField, Words } from "@weft/ui";
 import { useState, type FormEvent } from "react";
 
+import { asApiError } from "./api-error.ts";
 import { CloudflareInFront } from "./cloudflare-in-front.tsx";
 import {
   added as addedWords,
@@ -26,7 +27,7 @@ import {
 } from "./domain-words.ts";
 import { cloudflareNotInFront } from "./firewall-words.ts";
 import { Reveal } from "./reveal.tsx";
-import { asApiError, useOperation } from "./use-operation.ts";
+import { useOperation } from "./use-operation.ts";
 
 function AddDomain({ name, onAdded }: { name: string; onAdded: () => void }) {
   const [error, setError] = useState<string>();

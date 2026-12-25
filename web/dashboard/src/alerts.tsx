@@ -9,8 +9,9 @@ import { Badge, Button, Card, Confirm, Notice, TextField, Words } from "@weft/ui
 import { useState, type FormEvent } from "react";
 
 import { AlertSettings } from "./alert-settings.tsx";
+import { asApiError } from "./api-error.ts";
 import { Reveal } from "./reveal.tsx";
-import { asApiError, useOperation } from "./use-operation.ts";
+import { useOperation } from "./use-operation.ts";
 import { ago, at } from "./when.ts";
 
 function AddAddress({ onAdded }: { onAdded: () => void }) {

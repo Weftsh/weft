@@ -8,7 +8,9 @@
 //! would refuse it (`specs/tla/JobLease.tla`).
 
 mod address;
+mod after_release;
 mod ahead;
+mod answered;
 mod app_ports;
 mod app_states;
 mod apps;
@@ -144,6 +146,8 @@ pub struct Agent {
     keeping: keeping::Keeping,
     /// The releases this agent takes and goes back between (decision 0069).
     releases: Releases,
+    /// Which apps answered before the release it runs, and which stopped since (decision 0069).
+    answers: after_release::Answers,
     /// What builds an app from its Dockerfile (decision 0077): none where nothing here can.
     images: Option<Box<dyn ImageBuilder>>,
     /// When the image builder's store was last pruned (decision 0192).
@@ -199,6 +203,7 @@ impl Agent {
         archive::clear_unfinished(&config.data_dir);
         let releases = Releases::standard(&config.data_dir);
         client.updates_itself(releases.updates_itself());
+        let answers = after_release::Answers::at_start(&config.data_dir);
         client.plain_processes(!runtime.takes_calls());
         let apps = Arc::new(Apps::new(
             config.data_dir.clone(),
@@ -227,6 +232,7 @@ impl Agent {
             buckets,
             keeping,
             releases,
+            answers,
             images: None,
             images_pruned: Mutex::new(None),
             disk: disk::DiskWatch::default(),
@@ -298,6 +304,7 @@ impl Agent {
         let claimed = self.client.claim(missing, holds, self.releases.went_back(), moves)?;
         // Answered: the release running is healthy, and what it went back from has been said.
         self.releases.called_in();
+        self.answers.called_in(self.apps.now().as_millis());
         if let Some(update) = claimed.update {
             return Ok(Turn::Update(update));
         }

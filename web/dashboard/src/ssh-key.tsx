@@ -10,8 +10,8 @@ import { call, type Server } from "@weft/sdk";
 import { Button, Command, Confirm, Notice } from "@weft/ui";
 import { useState } from "react";
 
+import { asApiError } from "./api-error.ts";
 import { revokedKey, rotatedKey, type KeySaid } from "./key-words.ts";
-import { asApiError } from "./use-operation.ts";
 
 export function SshKey({ server, onChanged }: { server: Server; onChanged: () => void }) {
   const [said, setSaid] = useState<KeySaid>();

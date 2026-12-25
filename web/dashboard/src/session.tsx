@@ -10,13 +10,14 @@ import { Button, Notice } from "@weft/ui";
 import { useEffect, useLayoutEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 
 import { AgentBridge } from "./agent-bridge.tsx";
+import { asApiError } from "./api-error.ts";
 import { later } from "./later.tsx";
 import { MARKETPLACE_HREF, SERVERS_HREF, teamHref } from "./links.ts";
 import { drawByMark } from "./mark.ts";
 import { Navigation } from "./navigation.tsx";
 import { SignIn } from "./sign-in.tsx";
 import { sweep } from "./kept.ts";
-import { asApiError, began, drawWhoBefore, keptAnswer, onBeganAfresh, read } from "./use-operation.ts";
+import { began, drawWhoBefore, keptAnswer, onBeganAfresh, read } from "./use-operation.ts";
 
 export type Session = (
   | { readonly state: "loading" | "signed-out" | "member" }

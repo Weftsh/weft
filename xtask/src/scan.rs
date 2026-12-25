@@ -40,7 +40,10 @@ pub(crate) fn oversized_files(root: &Path, files: &[String]) -> Vec<String> {
             Path::new(file).extension().and_then(|ext| ext.to_str()).is_some_and(|ext| SIZED_EXTENSIONS.contains(&ext))
         })
         .filter_map(|file| {
-            let lines = std::fs::read_to_string(root.join(file)).ok()?.lines().count();
+            let text = std::fs::read_to_string(root.join(file)).ok()?;
+            // The web lint (Unslop) counts what is after the last newline too. The merger runs only this check on a pull
+            // request joined with main, so a web file this one passes must pass there.
+            let lines = if file.starts_with("web/") { text.split('\n').count() } else { text.lines().count() };
             (lines > MAX_LINES).then(|| {
                 format!("{file} has {lines} lines (limit {MAX_LINES}): split it by responsibility before adding to it")
             })
@@ -84,7 +87,23 @@ pub(crate) use edges::{Strings, at_the_edges, misled};
 
 #[cfg(test)]
 mod tests {
-    use super::forbidden_code;
+    use super::{forbidden_code, oversized_files};
+
+    /// #1053 and #1154 joined: 400 lines and the newline that ends the last, which the web lint calls 401.
+    #[test]
+    fn counts_a_web_file_as_the_web_lint_does() {
+        let dir = std::env::temp_dir().join(format!("weft-xtask-scan-sizes-{}", std::process::id()));
+        let files = ["web/dashboard/src/at.ts", "web/dashboard/src/under.ts", "crates/domain/src/at.rs"];
+        for (file, lines) in files.iter().zip([400, 399, 400]) {
+            let path = dir.join(file);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, "a;\n".repeat(lines)).unwrap();
+        }
+        let found = oversized_files(&dir, &files.map(str::to_owned));
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(found[0].starts_with("web/dashboard/src/at.ts has 401 lines (limit 400)"), "{}", found[0]);
+    }
 
     #[test]
     fn finds_io_in_a_pure_layers_code_but_not_in_its_tests_or_comments() {

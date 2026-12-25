@@ -31,6 +31,11 @@ pub(crate) struct Who<'a> {
     pub(crate) call: Option<crate::calls::Internal>,
 }
 
+/// Marks an uptime check (decision 0055), so that it stays one whatever the build's routes and middleware make of the
+/// headers it came with.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Check;
+
 /// See the module. Read as the request it is; its headers are the build's to change ([`Admitted::headers_mut`]), and
 /// what the router says is in none of them until [`Admitted::into_request`].
 pub(crate) struct Admitted {
@@ -61,6 +66,9 @@ impl Admitted {
     pub(crate) fn of(state: &RouterState, who: Who<'_>, mut request: Request) -> Self {
         let kept = Kept::of(state, &request, who.call.is_some());
         let told = told(state, who, &request);
+        if crate::serve::is_uptime_check(&request) {
+            request.extensions_mut().insert(Check);
+        }
         let headers = request.headers_mut();
         strip_credentials(headers);
         remove(headers, |whose| !kept.keeps(whose));
@@ -103,7 +111,12 @@ impl Admitted {
         // The switch it may ask for is its own to make.
         headers.remove(header::UPGRADE);
         let told = Told { asked: self.told.asked.clone(), who: HeaderMap::new() };
-        Head { headers, told, visitor: self.extensions().get::<Visitor>().copied() }
+        Head {
+            headers,
+            told,
+            visitor: self.extensions().get().copied(),
+            check: self.extensions().get().copied(),
+        }
     }
 
     /// The request as its app is sent it: what the router says in place of whatever else it carries by those names.
@@ -124,6 +137,7 @@ pub(crate) struct Head {
     headers: HeaderMap,
     told: Told,
     visitor: Option<Visitor>,
+    check: Option<Check>,
 }
 
 impl Head {
@@ -151,6 +165,9 @@ impl Head {
         request.headers_mut().clone_from(&self.headers);
         if let Some(visitor) = self.visitor {
             request.extensions_mut().insert(visitor);
+        }
+        if let Some(check) = self.check {
+            request.extensions_mut().insert(check);
         }
         Admitted { request, told: self.told.clone() }
     }
