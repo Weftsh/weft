@@ -180,7 +180,7 @@ async fn views<S: Stores>(
     let ProjectDeployments { revisions, alias, mut writes, waiting, words } = own.map_err(unavailable)?;
     let words = super::app_states::fresh_among(words, &read.servers, now);
     let mut apps = super::app_states::apps_of(&words, &project.id, now);
-    let mut waits = project_list::waits(&read, caller, revisions.iter(), now);
+    let mut waits = project_list::waits(state, &read, caller, revisions.iter(), now).await?;
     let going = weft_domain::going(&waiting, &revisions, alias.current(), &project.production_branch);
     let mut views = Vec::with_capacity(revisions.len());
     for r in &revisions {

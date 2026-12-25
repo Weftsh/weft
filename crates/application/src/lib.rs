@@ -140,6 +140,7 @@ pub mod uploads;
 pub mod uptime;
 mod uptime_mail;
 mod waiting;
+mod waiting_memory;
 pub mod webhooks;
 pub mod whereabouts;
 

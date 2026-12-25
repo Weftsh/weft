@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 
 use super::super::session_tests::send;
 use super::super::tests::{AGENT_TOKEN, TOKEN};
-use super::relay::{Counted, Relay, new_database};
+use super::relay::{Counted, Relay, new_database, run};
 use super::teams::plane;
 use crate::http::router;
 
@@ -73,4 +73,32 @@ async fn who_is_at_work_is_read_in_as_many_trips_however_many_deploys_wait_as_wh
     let none_waits = none_of_all.trips.len();
     let of_all = [&none_of_all, &one_of_all, &two_of_all];
     assert_eq!(trips(of_all), [none_waits; 3], "{of_all:?}");
+}
+
+/// Who has the say over the apps' memory is one trip more, however many deploys wait for it, and none while none does.
+#[tokio::test]
+async fn who_has_the_say_over_memory_is_read_in_one_trip_and_only_when_a_deploy_waits_for_it() {
+    let database = new_database("waits_memory").await;
+    let app = router(plane(&database).await);
+    let hello = json!({"server": "srv_1", "memory_mb": 1200, "takes_memory": true});
+    let claim = async || ask(&app, Method::POST, "/v1/agent/claim", Some(hello.clone())).await;
+    let deploy = async || ask(&app, Method::POST, "/v1/projects/shop/deployments", None).await;
+    claim().await;
+    let project = json!({"name": "shop", "repo": "acme/shop"});
+    ask(&app, Method::POST, "/v1/projects", Some(project)).await;
+    deploy().await;
+    let job = claim().await["job"]["id"].as_str().unwrap().to_owned();
+    let ready = json!({"server": "srv_1", "succeeded": true});
+    ask(&app, Method::POST, &format!("/v1/agent/jobs/{job}/report"), Some(ready)).await;
+    deploy().await;
+    deploy().await;
+
+    let shops = "/v1/projects/shop/deployments";
+    let (_, fits) = read(&database, shops).await;
+    run(&database, "UPDATE projects SET memory_production_mb = 2048").await;
+    let (list, short) = read(&database, shops).await;
+    let words = "shop needs 2048 MB, and srv_1, where it runs, has room for 1200 MB: lower its memory, or make room there";
+    let waits: Vec<_> = list.as_array().unwrap().iter().map(|deploy| deploy["waits"].as_str()).collect();
+    assert_eq!(waits, [Some(words), Some(words), None], "{list}");
+    assert_eq!(short.trips.len(), fits.trips.len() + 1, "{fits:?}\n{short:?}");
 }
