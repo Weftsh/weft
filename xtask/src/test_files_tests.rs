@@ -31,7 +31,10 @@ fn run(root: &Path, node: &str, tests: &[String]) -> Result<(), String> {
         return Err("no test of node's was found under tools/".to_owned());
     }
     let mut command = program(node);
-    let ran = command.args(["--test", "--test-reporter=spec"]).args(tests).current_dir(root).output();
+    command.args(["--test", "--test-reporter=spec", "--test-reporter-destination=stdout"]);
+    command.arg(concat!("--test-reporter=", env!("CARGO_MANIFEST_DIR"), "/src/node_files_that_ended.mjs"));
+    command.arg("--test-reporter-destination=stderr");
+    let ran = command.args(tests).current_dir(root).output();
     let ran = ran.map_err(|error| format!("{node} does not start: {error}"))?;
     if ran.status.success() {
         return Ok(());
@@ -68,6 +71,28 @@ fn says_what_node_said_of_the_test_that_failed_and_of_no_other() {
     assert!(!said.contains("holds"), "{said}");
     assert!(run(&dir, "no-such-node", &[good]).unwrap_err().contains("does not start"));
     assert!(run(&dir, "node", &[]).unwrap_err().contains("no test"));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A file that stops before its tests, or between them, has no failure of its own: node says only 'test failed' of it.
+#[test]
+fn says_what_node_said_of_a_file_that_does_not_load_or_ends_early() {
+    let dir = std::env::temp_dir().join(format!("weft-xtask-node-loads-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let good = "import test from \"node:test\";\nconsole.log(\"chatter\");\ntest(\"holds\", () => {});\n";
+    std::fs::write(dir.join("good.test.mjs"), good).unwrap();
+    for (text, why) in [
+        ("import \"no-such-package\";", "Cannot find package 'no-such-package'"),
+        ("import { moved } from \"node:fs\";", "does not provide an export named 'moved'"),
+        ("const x = ;", "SyntaxError"),
+        ("console.log(\"\u{2714} no database\"); process.exit(3);", "\u{2714} no database"),
+        ("process.exit(3);", "exit code 3"),
+    ] {
+        std::fs::write(dir.join("bad.test.mjs"), text).unwrap();
+        let said = run(&dir, "node", &["good.test.mjs".to_owned(), "bad.test.mjs".to_owned()]).unwrap_err();
+        assert!(said.contains("bad.test.mjs") && said.contains(why), "{text}: {said}");
+        assert!(!said.contains("chatter") && !said.contains("holds"), "{text}: {said}");
+    }
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

@@ -317,6 +317,9 @@ pub(crate) fn plan_for(changed: &[String], packages: &[Package]) -> Plan {
     for file in changed {
         let readers = READ_BY_TESTS.iter().filter(|(read, _)| file.starts_with(read));
         rust.extend(readers.map(|(_, package)| (*package).to_owned()));
+        if crate::test_files::is_of_the_tools(file) {
+            rust.insert("xtask".to_owned());
+        }
     }
     Plan {
         rust: Scope::Packages(rust),

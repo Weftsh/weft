@@ -37,8 +37,8 @@ fn is_a_test(file: &str) -> bool {
     ENDS.iter().any(|end| name.ends_with(end)) || (name.starts_with("test_") && name.ends_with(".py"))
 }
 
-/// Whether `file` is one of node's tests of the scripts under `tools/`.
-fn is_of_the_tools(file: &str) -> bool {
+/// Whether `file` is one of node's tests of the scripts under `tools/`. A change to one starts xtask's tests, which run it.
+pub(crate) fn is_of_the_tools(file: &str) -> bool {
     file.starts_with("tools/") && file.ends_with(".test.mjs")
 }
 
