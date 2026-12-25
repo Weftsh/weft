@@ -44,7 +44,7 @@ impl Signer for CallKey {
 mod tests {
     use std::os::unix::fs::PermissionsExt as _;
 
-    use weft_domain::call_key::Call;
+    use weft_domain::call_key::{Call, CallSignature, KEY_HEADER, SIGNATURE_HEADER};
     use weft_ports::SignatureCheck as _;
 
     use super::*;
@@ -83,6 +83,40 @@ mod tests {
         assert!(
             !Ed25519Check.verify(&other.public_key(), &call("/v1/agent/claim"), &signature),
             "another key"
+        );
+    }
+
+    /// `tools/e2e/as-server.mjs` signs in node as an agent does: `test_one_call_has_one_signature` in
+    /// `tools/lib/as-server_test.py` holds it to these same two headers. Changed here: change the script with it.
+    #[test]
+    fn one_call_has_one_signature() {
+        let dir = weft_testkit::TempDir::new("call-key-fixed");
+        let path = dir.path().join("call-key");
+        std::fs::write(&path, "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f").unwrap();
+        let key = CallKey::kept_at(&path).unwrap();
+        let at_ms = 1_700_000_000_000;
+        let message = Call {
+            method: "POST",
+            path: "/v1/agent/routes?server=srv_a&after=a%20b",
+            at_ms,
+            body_sha256: &crate::sha256_hex(br#"{"server":"srv_a"}"#),
+            authorization: "Bearer wse1.made-up",
+        }
+        .message();
+        let signed = CallSignature { at_ms, signature: key.sign(&message) }.write();
+        assert_eq!(
+            [(KEY_HEADER, key.public_key()), (SIGNATURE_HEADER, signed)],
+            [
+                (
+                    "x-weft-call-key",
+                    "ed25519:a89a69c5951b68fd45644a09312ce4ed3cfbc4832a184e331b4a6656d821c006".to_owned()
+                ),
+                (
+                    "x-weft-call-signature",
+                    "1700000000000.8RbAH15dlYm-gWPiCROX9oVqNDipqsUbp4QBy_STx3DH1tX0m_9ebtOMyzm0T5dNgiHeMxVuuVIc47qWDYG-DQ"
+                        .to_owned()
+                ),
+            ]
         );
     }
 

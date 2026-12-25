@@ -748,3 +748,7 @@ A new one goes at the end, under 600 characters; what takes more goes to `docs/s
   228 runs with 15 ports to choose from and a second before the checks. A step that kills an app keeps its port dead
   (`weft_testkit::port_of_the_killed`, by `kill_all_of` in `crates/features/src/steps/uptime.rs`). An app that ends as its
   port was taken by one that does not answer now goes on another port too, where its deploy had failed.
+- `an install key works only on a call signed with the key pair the agent makes`, a 401 when the agent API is called by hand
+  with a server's key: each call is signed (decision 0181), which curl cannot. `node tools/e2e/as-server.mjs <folder> GET
+  /v1/agent/routes` signs and sends one, with the server's key in `<folder>/key` (`docs/e2e/stack.md` says how to get it).
+  The operator's token (`$WEFT_E2E/agent-token`) gets in unsigned, but does not try who may call.

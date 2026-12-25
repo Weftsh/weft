@@ -28,6 +28,15 @@ Its last lines say how to sign in to the dashboard (`$W members add octocat`, an
 (`psql postgres://weft@127.0.0.1:55432/postgres`), and how to get a second team: start it with `WEFT_OPEN_SIGN_UP=1`
 (before `tools/e2e/up.sh`, or `tools/factory/stack.sh up --keep-data`), then `unset WEFT_TOKEN; $W login` as another login.
 
+A call to the agent API as a server makes it is signed, which curl cannot do (decision 0181). `tools/e2e/as-server.mjs` can,
+as a server whose agent has not called yet; one folder is one server, as its key pair is kept there:
+
+```sh
+mkdir a; (umask 077; $W servers install-script <server> | sed -n 's/^WEFT_AGENT_TOKEN=//p' > a/key)
+node tools/e2e/as-server.mjs a GET /v1/agent/routes      # the status, then the body
+node tools/e2e/as-server.mjs a POST /v1/agent/claim body.json
+```
+
 `WEFT_E2E_PROFILE=release` on all of them runs release builds (`cargo build --release -p ...` first), which is how
 anything timed is run (flow 22).
 
